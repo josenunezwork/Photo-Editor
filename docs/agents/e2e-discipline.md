@@ -1,5 +1,10 @@
 # Playbook: Playwright ground rules & synthetic-input blind spots
 
+Browser suites and the UI census were retired from automatic gates on 2026-11-21.
+Use the suite commands below and `npm run ui:census` for manual runs. To add them to a local gate, run
+`npm run gate -- --browser`. Use `--only default-browser`, `--only hosted-browser`,
+`--only ask-engine` or `--only ui-census` to diagnose one group.
+
 For any agent running, writing, or repairing e2e specs. Read alongside
 [verify-baseline.md](verify-baseline.md) — no failure gets attributed without a baseline repro.
 
@@ -19,23 +24,11 @@ The root Playwright configs and their project names below are the supported rout
 - **The screenshot config declares no `projects` array** (`playwright.docs.config.ts`). It selects
   specs with a top-level `testMatch` and runs under Playwright's implicit unnamed project,
   so `--project=<anything>` fails against it.
-- **`test:e2e:agent-run:shipped` is a real gate, not a nicety.** It is the only suite that runs
-  against the built standalone artifact, and it proves the shipped bundle makes zero cross-origin
-  requests, contains neither `generativelanguage.googleapis.com` nor the companion route, keeps
-  the agent-lazy chunks out of install precache, and still works offline. The nightly workflow
-  (`.github/workflows/nightly.yml`) runs it unconditionally, as the per-push job did before CI10
-  — including on prose pushes eligible to reuse the two dev-server suites' proof — and the static
-  deploy runs it again on the release SHA.
-  The manual static deploy also requires the latest eligible `ci.yml` run for its exact selected
-  SHA to be completed and successful. Only same-repository push or manual CI counts; a PR run,
-  another SHA, or an older green run behind a newer failed/pending run cannot qualify the release.
-  Missing proof or an API error blocks publication; run CI for the selected ref and dispatch again
-  after it succeeds. This applies to rollback refs too.
-  Static deploy then runs the unchanged shipped suite, followed by the existing bundle, privacy,
-  and offline-PWA inspections, and publishes that same `dist/` with no intervening rebuild.
-  Its `webServer` owns the full `npm run build`, so callers do not need a separate build first.
-  **Never start it while another agent is editing the tree.** Lane implementations still run only
-  their scoped scenarios; the scoped landing gate selects its browser groups on quiet ground; the full gate covers both suites before a release tag.
+- **`test:e2e:agent-run:shipped` exercises the built standalone artifact.** It builds its own
+  `dist/` and checks offline behavior, cross-origin requests, provider and companion absence,
+  and the install precache. The static deploy builds the exact selected SHA directly after
+  requiring successful CI for that SHA, then runs the bundle, privacy and offline-PWA checks
+  before publishing the same `dist/`.
 - **`test:e2e:agent-run:agentic` proves the separate ADR 0046 artifact.** It builds to
   `dist-agentic` and serves that directory, keeping its provider-origin CSP and BYO-key transports
   separate from the standalone artifact. The config itself assumes a built preview, not a live
@@ -73,24 +66,6 @@ The root Playwright configs and their project names below are the supported rout
 
 **A spec filename that matches no `testMatch` regex silently never runs.** There is no warning,
 no "0 tests" complaint attributable to your file — the suite just goes green without it.
-
-A spec file is also a CI shard: `nightly.yml` shards the browser suites whole-file (the server
-helper refuses `--fully-parallel`), so no file may carry more than about 7 minutes of Linux time —
-split it by whole `test(...)` blocks into `<topic>.editor-canary.spec.ts` siblings before it does.
-
-**Where each browser suite runs (CI11, 2026-09-17).** The landing proof for every merge is the
-Mac's `npm run gate`, which runs the default suite and Ask/image-engine journeys on the frozen
-tree before the push. An unknown merge base or
-shared test infrastructure change selects all groups; `npm run gate:full` is required before a
-release tag and after shared test infrastructure changes. Linux runs no browser suite per push: `ci.yml` keeps the static checks, the unit shards and
-the hosted database, because on the two-core software-GL runner the two dev-server suites take
-4–6× the Mac's time and their remaining reds were runner timing states, not product defects. All
-four browser suites run in `nightly.yml` — the default suite (`browser` matrix: three canary
-lanes, five pool shards, narrow, hosted), the Ask and image-engine suite (`agent-run` job), the shipped
-and agentic artifact suites (`artifacts`) — once a night against `main` and on demand through
-`workflow_dispatch` with `suite` set to one job; their diagnostics artifacts keep the names they
-had per push (`browser-diagnostics-<lane>`, `agent-run-diagnostics`). A nightly red is a
-Linux finding to reproduce on the runner's terms (§ below), never a reason to skip the Mac gate.
 
 The Ask and image-engine project's shared `AGENT_SPEC_PATTERN` uses a literal
 `.browser.` segment and an end anchor:
@@ -224,10 +199,8 @@ server attached to the main checkout.
 
 The rules, and none of them is negotiable for a speed-up:
 
-- **One file, never a suite.** A lane proves the scenario it changed. `npm run test:e2e` and
-  `npm run test:e2e:agent-run` belong to the landing gate, which selects browser groups
-  sequentially on the frozen root with `E2E_PORT_BASE` unset. Full gate and nightly cover both projects. A lane run is evidence about one
-  spec and nothing else.
+- **Run the file you need.** A targeted run proves the scenario it covers. Run a whole suite
+  by hand on a frozen tree when you need broader evidence.
 - **Never while the root's gate is running, and never two browser runs at once** — a private port
   band separates the servers, not the machine. Both suites are memory-bound (four default workers
   exceeded the measured 16 GB ceiling), and a second browser run turns the gate's failures into

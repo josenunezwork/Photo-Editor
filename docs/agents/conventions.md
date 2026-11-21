@@ -98,7 +98,8 @@ in [`docs/plan/16-agents-md-decision-history.md`](../plan/16-agents-md-decision-
 - **Never end a session with `main` red.** `npm run verify:quick` must be green before you
   stop — typecheck, lint, and the unit tests Vitest attributes to your uncommitted changes. The
   scoped landing gate (`npm run gate`) runs once on the combined frozen tree, not per session
-  or per lane; the full corpus and all browser groups run nightly and through `npm run gate:full`.
+  or per lane. Nightly and `npm run gate:full` run the full unit corpus. Use
+  `npm run gate -- --browser` to opt in to the browser groups and the UI census.
   Run the full corpus earlier when your change touches shared state, a test runner, a store, or a contract
   that other tests read. If you cannot get green, say so explicitly in your final message —
   do not leave it silently broken.

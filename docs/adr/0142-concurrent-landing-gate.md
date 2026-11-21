@@ -2,7 +2,18 @@
 
 Status: Accepted — decided by the planning session under the owner's delegation.
 
-## Decision
+## Browser retirement (2026-11-21)
+
+The owner retired browser suites and the UI census from automatic landing, release, and CI gates.
+The owner reported 1½–3-hour landings, mostly spent waiting for browser slots. The
+Vitest corpus, hosted database checks, build, bundle and chunk checks continue to run.
+
+Use `npm run gate -- --browser` to include browser suites and the census, or
+`npm run gate:full -- --browser` to select every browser group and viewport.
+The standalone `test:e2e*` and `ui:census` scripts remain available. Run the cold startup
+benchmark manually with `npx vite-node scripts/check-startup-timing.ts`.
+
+## Original scheduling decision
 
 The landing gate schedules independent proof concurrently. The production build follows the
 first typecheck, avoiding concurrent writes to its incremental cache. Other static checks retain their order;

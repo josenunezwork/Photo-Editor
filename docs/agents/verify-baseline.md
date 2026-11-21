@@ -51,8 +51,10 @@ the mechanism directly (an open dialog, a disabled control):
 
 The scoped landing gate (`npm run gate`) runs Vitest-related units plus fixed guards on the parallel runner;
 `npm run gate:full` runs the complete corpus and is required before a release tag. Infrastructure changes fall back to all units
-in the scoped gate. Nightly covers all groups. An unknown merge base or changed
-shared test infrastructure selects every group. A `package.json` edit is compared with the merge base by
+in the scoped gate. Nightly runs full unit coverage and production artifact checks. Browser
+suites and the UI census are manual as of 2026-11-21. Use `npm run gate -- --browser` to
+include selected browser checks. An unknown merge base or changed shared test infrastructure
+selects every eligible group. A `package.json` edit is compared with the merge base by
 meaning: any key other than `scripts` (dependencies, devDependencies, overrides, engines, `type` and the
 rest) counts as infrastructure; a `scripts` entry counts only when the gate, Vitest or Playwright reach it
 by name (from `gate`, `gate:full` and `verify`, from the gate's own modules, test configs, runners and
@@ -106,10 +108,11 @@ its failures run again: a unit shard reruns the files its Vitest JSON report did
 a browser suite reruns the `file:line` of each failed test in the failed projects. A step that cannot
 name its failures (no report, an interrupted run, `did not run` tests, a static check) reruns whole. Only bundle consumers are skipped after a failed build. `--check-jobs` performs the same
 foreign-process check without starting work. The final scope line identifies selected unit
-counts and successful browser/census/bundle steps. The released source assertion runs in
+counts and successful bundle checks. It says `browser=retired` by default and reports completed
+browser suites with `--browser`. The released source assertion runs in
 full/nightly proof; all other native-entry admission tests remain mandatory in scoped proof.
 
-Owner-supplied pre-change observations: static 80 s; units 520–550 s; default browser 250 s;
+Historical observations from the owner, before browser retirement: static 80 s; units 520–550 s; default browser 250 s;
 Ask/engine 115–200 s; census 103 s; bundle 1 s. These are contextual observations, not a matched
 benchmark. Do not claim a measured improvement without fresh complete-command evidence.
 
@@ -183,7 +186,7 @@ serial control. Ordinary source edits can omit unrelated units; their complete g
 are not asserted from these collection-only samples.
 
 
-## Concurrent landing-gate measurements (2026-11-15)
+## Historical concurrent landing-gate measurements (2026-11-15)
 
 **The under-ten-minute target is not qualified.** The implementation preserves the selected
 proof, but the measured one-worker browser path exceeds ten minutes by itself. The Agent bundle

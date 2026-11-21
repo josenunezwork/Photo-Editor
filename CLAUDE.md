@@ -75,15 +75,15 @@ heavy jobs are running:
 npm run gate
 ```
 
-`gate` (`scripts/gate.mjs`) checks mechanical pins first, then runs every static check,
-the units Vitest relates to the change plus mandatory repository/build/provider/admission/GPU
-guards, both browser suites, UI census and the experience-tied bundle guard (`check-bundle-budget.ts
---verify-baseline-pin` + `check-chunk-evaluation.ts`, verifying ceilings, per-change alarms against
-`GATE_BASE`, first-use per-chunk/closure caps, structural fences, and baseline pin freshness). The comparison is the merge base with
-`GATE_BASE` (default `origin/main`), including uncommitted and untracked files. Unknown bases,
-shared infrastructure edits and broad changes fall back to all units. Every independent step
-runs after a failure; a failed build skips the bundle check. `--fail-fast` restores early exit.
-The final line states the unit count, browser coverage and scope actually proved.
+`gate` checks mechanical pins, runs static checks and the production build, selects Vitest units
+related to the change plus mandatory guards, and checks the built bundle and chunk evaluation.
+It compares with the merge base of `GATE_BASE` (default `origin/main`), including uncommitted and
+untracked files. Unknown bases, shared infrastructure edits and broad changes select all units.
+Independent checks continue after a failure. `--fail-fast` stops at the first failure.
+
+The final line reports unit coverage and `browser=retired`. To include Playwright suites and
+the UI census, run `npm run gate -- --browser`. Use `npm run gate:full -- --browser` to include
+the hosted suite and all census viewports regardless of change scope.
 
 Run `npm run pins` after changes that affect generated pins; review its per-pin diff before
 committing. It refreshes the source release pin, menu tree, chunk collision table, bundle baseline
@@ -97,10 +97,9 @@ run in every landing. `npm run gate -- --plan` shows group selection; `--only <g
 diagnostic partial run. `--check-jobs` checks the quiet-machine requirement without running any
 checks. Wait for competing jobs; do not use a concurrency override for timings.
 
-Owner-provided prior timings: static checks about 80 s, units 520–550 s, default browser 250 s,
-Ask/engine 115–200 s, census 103 s, bundle 1 s. The final Node 24.20.0 scoped infrastructure gate passed in 1,100.39 s; measurements are recorded in
-[the baseline playbook](docs/agents/verify-baseline.md); these prior numbers are not a matched
-before/after claim. Ask and census overlap after three passing trials; unit and default browser remain serial.
+The owner reported 1½–3 hours per landing, with most of the time spent waiting for browser
+slots. Browser suites and the UI census moved to manual runs on 2026-11-21. Earlier
+[gate timings](docs/agents/verify-baseline.md) describe the previous schedule.
 Do not delete an `eslint-disable` comment to make lint pass: some contain required
 reasoning. The binding completion and safety requirements remain in [AGENTS.md](AGENTS.md).
 

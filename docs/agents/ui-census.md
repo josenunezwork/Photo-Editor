@@ -2,14 +2,12 @@
 
 `npm run ui:census` tours the whole product in a headless browser at five viewports, counts the
 things that make a UI feel unfinished, and compares those counts against a committed per-platform
-baseline. It is the gate that UI round 7's regressions escaped.
+baseline.
 
 - Script: `scripts/ui-census.mjs` (plain ESM, `node`, Playwright from `node_modules`).
 - Baseline: `scripts/ui-census.baseline.<platform>.json` — `darwin` is committed; Linux is not yet.
 - Output: `.artifacts/ui-census/report.json` and `.artifacts/ui-census/shots/*.png` (git-ignored).
-- CI: one step after the Agent Run browser canary, with the same `if:`, run with `--shots key` (one
-  screenshot per context; the counters and the verdict are unaffected); `.artifacts/ui-census`
-  is uploaded by the nightly workflow as the `ui-census` artifact.
+- Manual runs: `npm run ui:census`, or `npm run gate -- --only ui-census` for all viewports.
 
 ## Why it exists
 
@@ -26,7 +24,7 @@ by hand:
   Preferences sat below the fold at 1280×720 with no visible affordance.
 
 Both are geometry. Geometry is only true in a real browser at a real viewport, and neither of the
-two browser suites measures it. This census does, and it fails the build when a number rises.
+two browser suites measures it. The census reports a failure when a measured counter rises above its baseline.
 
 ## What it measures
 
@@ -157,8 +155,7 @@ measurements still fail.
 
 To bootstrap the Linux baseline:
 
-1. Let the nightly workflow run the step once (or dispatch it). Download the `ui-census` artifact and take
-   `ui-census/report.json` from it.
+1. Run `npm run ui:census` on Linux and retain `.artifacts/ui-census/report.json`.
 2. Either run `npm run ui:census:update` on a Linux checkout at the same commit, or derive the
    baseline from that report offline — the baseline is the report reduced to its counters, so the
    two agree by construction:
@@ -175,11 +172,7 @@ To bootstrap the Linux baseline:
    `ui-census.baseline.darwin.json`. `--out-baseline <path>` writes elsewhere, which is how the
    flag is tested without touching `scripts/`.
 
-   Step 1 only yields a report once the nightly workflow's `ui-census` job has run green
-   (`.github/workflows/nightly.yml`, scheduled daily and `workflow_dispatch`); the artifact is
-   named `ui-census`. Before CI10 the census was a step of the per-push job, which had been
-   stopping earlier, at the audit step, until UX9 fixed it (spec G5).
-3. Commit it with the commit hash it was generated at, and CI gates from then on.
+3. Commit the baseline with the source commit that produced the report.
 
 ## Standing debt
 
