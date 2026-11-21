@@ -28,7 +28,7 @@ describe('gate scope', () => {
     expect(selected(['src/ui/panels/ColorPanel.tsx'])).toEqual(['editor-unit', 'default-browser', 'ask-engine']);
     expect(selected([])).toEqual(selected(['src/ui/panels/ColorPanel.tsx']));
   });
-  it.each(['campaignEditions', 'campaignLocations', 'webDelivery', 'photoCrops', 'marketplaceBatch', 'featureAnnotate', 'cameraIntake', 'featureProjects'])(
+  it.each(['campaignEditions', 'campaignLocations', 'webDelivery', 'photoCrops', 'marketplaceBatch', 'featureAnnotate', 'cameraIntake', 'featureProjects', 'engine-eval'])(
     'includes offline coverage for changes under %s', folder => {
       expect(selected([`scripts/${folder}/changed.ts`])).toContain('offline-pipelines');
       expect(selected([`src/ui/${folder}.tsx`])).not.toContain('offline-pipelines');
@@ -86,6 +86,8 @@ describe('test inventory', () => {
   it('classifies every script test, defaults a top-level one to the editor units and refuses a new pipeline directory', () => {
     expect(() => assertClassified(listFiles())).not.toThrow();
     expect(classifyUnitTest('scripts/new-test.test.ts')).toBe('editor-unit');
+    expect(classifyUnitTest('scripts/engine-eval/eval.test.ts')).toBe('offline-pipelines');
+    expect(classifyUnitTest('scripts/engine-eval/judge.test.ts')).toBe('offline-pipelines');
     expect(() => assertClassified(['scripts/newPipeline/new-test.test.ts'])).toThrow('Unclassified');
     expect(() => classifyUnitTest('scripts/not-a-test.ts')).toThrow('Not a test');
     expect(classifyUnitTest('tests/e2e/agent-run-live-score.test.ts')).toBe('editor-unit');
@@ -245,6 +247,27 @@ it('warns once for competing jobs and retains explicit strict admission', () => 
   expect(quiet.status).toBe(0);
   expect(quiet.stdout).toContain('No competing gate/test jobs.');
   expect(quiet.stdout).not.toContain('SELECT');
+});
+
+it('runs real-catalogue parity once after the landing batch and requires its report', () => {
+  const catalogue = 'src/lib/automation/generalImage/methodLocalMarginText.catalogue.test.ts';
+  const npmBody = 'printf "files=%s\\n" "$GATE_UNIT_FILES"';
+  const completed = gateCli(['--full'], 'exit 0', npmBody);
+  expect(completed.status, completed.stdout).toBe(0);
+  const catalogueStart = `=== unit:real-catalogue: npm run test -- --no-file-parallelism ${catalogue}`;
+  expect(completed.stdout).toContain(catalogueStart);
+  expect(completed.stdout).toContain('=== ui-census exit=0');
+  expect(completed.stdout.indexOf(catalogueStart)).toBeGreaterThan(completed.stdout.indexOf('=== ui-census exit=0'));
+  const invocationFiles = completed.stdout.split('\n').filter(line => line.startsWith('files=') && line.includes(catalogue));
+  expect(invocationFiles).toEqual([`files=${JSON.stringify([catalogue])}`]);
+  expect(completed.stdout).toContain('unit=all(');
+
+  const withoutCatalogueReport = 'if [ "$2" = test ]; then for arg do case "$arg" in --outputFile=*) rm "${arg#--outputFile=}" ;; esac; done; fi';
+  const missing = gateCli(['--only', 'editor-unit'], 'exit 0', withoutCatalogueReport);
+  expect(missing.status).toBe(1);
+  expect(missing.stdout.match(/^=== unit:real-catalogue: /gm)).toHaveLength(1);
+  expect(missing.stdout).toContain('FAIL editor-unit: unit:real-catalogue:');
+  expect(missing.stdout).toContain('unit=unproven');
 });
 
 it('warns on unreadable process state unless strict admission is requested and supports fail-fast', () => {

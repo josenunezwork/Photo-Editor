@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { chmod, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { Readable } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   AGY_CLI_INACTIVITY_TIMEOUT_MS,
@@ -14,31 +15,29 @@ import {
 import { admitAgyStream } from './agyCliProtocol';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 
-const observed = vi.hoisted(() => ({ children: [] as { closed: boolean }[], delayClose: 0 }));
+const childStderr = vi.hoisted(() => new Map<number, Readable>());
 vi.mock('node:child_process', async importOriginal => {
   const actual = await importOriginal<typeof import('node:child_process')>();
   return {
     ...actual,
     spawn: (...args: Parameters<typeof actual.spawn>) => {
       const child = actual.spawn(...args);
-      const entry = { closed: false };
-      observed.children.push(entry);
-      if (observed.delayClose) {
-        const emit = child.emit.bind(child);
-        const delay = observed.delayClose;
-        child.emit = ((event: string, ...values: unknown[]) => {
-          if (event === 'close') {
-            setTimeout(() => emit(event, ...values), delay);
-            return true;
-          }
-          return emit(event, ...values);
-        }) as typeof child.emit;
+      const { pid, stderr } = child;
+      if (pid !== undefined && stderr) {
+        childStderr.set(pid, stderr);
+        child.once('close', () => { childStderr.delete(pid); });
       }
-      child.once('close', () => { entry.closed = true; });
       return child;
     },
   };
 });
+
+// The child acknowledges the RPC stage on stderr, outside the ACP transcript.
+function abortWhenFixtureIsReady(controller: AbortController) {
+  return (pid: number) => {
+    childStderr.get(pid)?.once('data', () => controller.abort());
+  };
+}
 
 const roots: string[] = [];
 async function fixture(body: string): Promise<VerifiedClaudeExecutable> {
@@ -385,7 +384,7 @@ describe('Agy warm ACP server runner', () => {
     }
   }, 15_000);
 
-  it('sends session/cancel on abort and respawns the warm server after a protocol error or close hang', async () => {
+  it('sends session/cancel during an active prompt and respawns after a protocol error', async () => {
     const executable = await fixture(`
       const rl = require('node:readline').createInterface({ input: process.stdin });
       let nextSess = 0;
@@ -687,8 +686,10 @@ describe('Agy warm ACP server runner', () => {
         const msg = JSON.parse(line);
         if (msg.method === 'initialize') {
           console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1 } }));
+        } else if (msg.method === 'session/new') {
+          process.stderr.write('session/new received');
+          // Leave the RPC pending so abort has to reap the process group.
         }
-        // Intentionally hang session/new without replying.
       });
     `);
 
@@ -705,6 +706,8 @@ describe('Agy warm ACP server runner', () => {
           console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 'stuck-1', configOptions: [] } }));
         } else if (msg.method === 'session/set_model') {
           console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: {} }));
+        } else if (msg.method === 'session/prompt') {
+          process.stderr.write('prompt received');
         }
         // Intentionally ignore session/prompt, session/cancel, and session/close.
       });
@@ -720,7 +723,7 @@ describe('Agy warm ACP server runner', () => {
         systemAppend: 'no tools',
         promptBlocks: [{ type: 'text', text: 'abort-during-new' }],
         deadline: performance.now() + 8000,
-        onStart: () => { setTimeout(() => abortCtrl.abort(), 50); },
+        onStart: abortWhenFixtureIsReady(abortCtrl),
       }, abortCtrl.signal);
       expect(aborted.receipt).toMatchObject({ failure: 'aborted', groupAbsent: true, workspaceRemoved: true });
       const reapedPid = aborted.receipt.pid!;
@@ -740,7 +743,7 @@ describe('Agy warm ACP server runner', () => {
         systemAppend: 'no tools',
         promptBlocks: [{ type: 'text', text: 'abort-hung-close' }],
         deadline: performance.now() + 8000,
-        onStart: () => { setTimeout(() => abortCtrl.abort(), 80); },
+        onStart: abortWhenFixtureIsReady(abortCtrl),
       }, abortCtrl.signal);
       expect(aborted.receipt).toMatchObject({ failure: 'aborted', groupAbsent: true, workspaceRemoved: true });
       const reapedPid = aborted.receipt.pid!;
