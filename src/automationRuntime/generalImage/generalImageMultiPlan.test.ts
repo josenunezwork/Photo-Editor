@@ -15,6 +15,7 @@ import { GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA } from '@/lib/automation/genera
 import { GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA } from '@/lib/automation/generalImage/continuationReviewTypes';
 import { digestGeneralImageWorkingScope } from '@/lib/automation/generalImage/workingInputProtocol';
 import { digestGeneralImageImageServiceContext } from '@/lib/automation/generalImage/imageServiceContext';
+import { GeneralImageUnsentModelRequestError } from '@/lib/automation/generalImage/errors';
 import { generalImageWorkingPixelDigest } from './generalImageWorkingScope';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { GENERAL_IMAGE_PROTOCOL, GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageCanvasPort, type GeneralImageExperimentOutcome, type GeneralImageModelRequest, type GeneralImagePixels, type GeneralImageTaskInput, type GeneralImageWorkerPort, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
@@ -1019,7 +1020,7 @@ describe('generalImage multi-plan hard-task controller flow', () => {
     }
   });
 
-  it('ignores a failed batch review after the person changes direction', async () => {
+  it.each(['stops', 'changes direction'])('ignores a failed batch review after the person %s', async action => {
     const source: GeneralImageAsset = { id: 'source', name: 'Source', role: 'source', ...makeRgba(8, 8, [30, 30, 30, 255]) };
     const mask = makeLeftHalfMask(8, 8);
     const reviewing = deferred<void>();
@@ -1042,11 +1043,25 @@ describe('generalImage multi-plan hard-task controller flow', () => {
     const controller = makeController(worker, makeCanvas(source, mask));
     const run = controller.start(makeTaskInput('Make what you see through the locker glass look real.', source, mask));
     await reviewing.promise;
-    await controller.steer('Use a subtler effect.');
-    reply.reject(new Error('Old review is unavailable.'));
+    if (action === 'stops') {
+      controller.stop();
+      await Promise.resolve();
+    }
+    else await controller.steer('Use a subtler effect.');
+    const afterAction = controller.getSnapshot();
+    const onChange = vi.fn(() => controller.getSnapshot());
+    const unsubscribe = controller.subscribe(onChange);
+    reply.reject(new GeneralImageUnsentModelRequestError());
     await run;
-    expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', intentRevision: 1 });
-    expect(vi.mocked(worker.propose).mock.calls.some(([req]) => req.role === 'planner' && req.intentEpoch === 1)).toBe(true);
+    if (action === 'stops') {
+      expect(controller.getSnapshot()).toEqual(afterAction);
+      expect(onChange).not.toHaveBeenCalled();
+    } else {
+      expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', intentRevision: 1 });
+      expect(onChange.mock.results.every(({ value }) => value!.modelCalls >= afterAction.modelCalls)).toBe(true);
+      expect(vi.mocked(worker.propose).mock.calls.some(([req]) => req.role === 'planner' && req.intentEpoch === 1)).toBe(true);
+    }
+    unsubscribe();
     controller.dispose();
   });
 

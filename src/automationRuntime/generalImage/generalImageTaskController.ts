@@ -1948,17 +1948,20 @@ export function createGeneralImageTaskController(
 
   /** An accepted or minor-only result, a best-effort pick, or a pick still waiting on its identity check: a planner or worker call that fails with one in hand ends the task as partial and hands it over. */
   const hasDeliverable = (): boolean => { if ((currentIncumbent() ?? minorDelivery()) !== null) return true; const effort = bestEffortNow(); return effort !== null && (effort.pick !== null || effort.pending.length > 0); };
-  const fail = (run: number, reason: GeneralImageTaskTerminalReason, error: string, phase: Extract<GeneralImageTaskPhase, 'failed' | 'partial' | 'unsupported'> = 'failed', refusalCause: GeneralImageModelRefusalCause | null = null) => {
-    if (run !== epoch || disposed) return;
+  const fail = (run: number, reason: GeneralImageTaskTerminalReason, error: string, phase: Extract<GeneralImageTaskPhase, 'failed' | 'partial' | 'unsupported'> = 'failed', refusalCause: GeneralImageModelRefusalCause | null = null, current?: () => boolean) => {
+    if (run !== epoch || disposed || current?.() === false) return;
     // Inside a best-of batch a failure is journal-only: the batch outcome sets the terminal phase and its reason.
     if (variantBatch.active) { journal('failure', error); return; }
     if (pendingMethod) { methods.finish(pendingMethod.invocationId, 'unreviewed'); pendingMethod = null; syncMethods(); }
     releaseHeld(); running = false; endDeadline();
     set({ phase, terminalReason: reason, modelRefusalCause: refusalCause, error: phase === 'failed' ? error : null, summary: phase === 'failed' ? '' : error, unmet: phase === 'failed' ? view.unmet : Object.freeze([...view.unmet, error]), question: null, activeRequirementIds: [] });
+    if (current?.() === false) return;
     restoreIncumbent();
+    if (current?.() === false) return;
     if (phase === 'partial' && MINOR_DELIVERY_FAILURES.has(reason)) settleWithMinorDelivery(error);
+    if (current?.() === false) return;
     recordTask(phase);
-    journal('failure', error);
+    if (current?.() !== false) journal('failure', error);
   };
 
   const hasGatePassingDeliverable = async (run: number): Promise<boolean> => {
@@ -2114,6 +2117,7 @@ export function createGeneralImageTaskController(
         }
         if (batchCurrent?.() === false) return null;
         const result = await worker.propose(current, abort!.signal);
+        if (batchCurrent?.() === false) return null;
         reconcileModelReceipt(result.receipt, current, reservation, run);
         if (batchCurrent?.() === false) return null;
         if (current.role === 'critic' && current.remainingInspections === 0 && result.proposal.kind === 'inspect' && live(run) && current.intentEpoch === view.intentRevision) {
@@ -2123,12 +2127,13 @@ export function createGeneralImageTaskController(
         return result.proposal;
       }
       catch (error) {
+        if (batchCurrent?.() === false) return null;
         if (error instanceof GeneralImageAllowanceMismatchError && live(run) && view.assignmentId === reservation.assignmentId && view.taskId === current.taskId) {
           modelReserved -= reservation.ceiling; taskModelReserved -= reservation.ceiling;
           if (current.routing.route === 'repair') repairModelCalls -= 1;
           set({ modelCalls: view.modelCalls - 1, modelCostMicros: modelReserved });
           if (error.assignment) applyWorkerLedger(error.assignment);
-          if (batchCurrent?.() !== false) fail(run, 'internal', error.message, 'failed');
+          fail(run, 'internal', error.message, 'failed', null, batchCurrent);
           return null;
         }
         if (error instanceof GeneralImageUnsentModelRequestError && live(run) && view.assignmentId === reservation.assignmentId && view.taskId === current.taskId) {
@@ -2155,7 +2160,7 @@ export function createGeneralImageTaskController(
         void previousCapacity;
         current = { ...withoutCapacity, ...(current.role === 'planner' ? { ...plannerCallBudgetFields(current.routing.route === 'repair'), ...(current.imageVariants ? { imageVariants: variantsCapacity(status?.modelRouting[current.routing.route].maxCostMicrosPerCall ?? 0)! } : {}) } : { remainingInspections: Math.min(criticInspectionLimit, criticInspectionCapacity(current.routing.route === 'expert-critic', false, current)) }), feedback: current.role === 'critic' && isGeneralImageCriticInspectionFeedback(current.feedback) ? current.feedback : `${current.feedback.slice(0, MAX_MODEL_FEEDBACK_CHARACTERS - repair.length - 1)}\n${repair}`.trim() };
         journal('failure', `The model response was incomplete or malformed (${error.reason}); one repair was requested.`);
-      } finally { endRequest(active, batchCurrent === undefined); }
+      } finally { if (batchCurrent?.() !== false) endRequest(active, batchCurrent === undefined); }
     }
     return null;
   };
@@ -2707,14 +2712,17 @@ export function createGeneralImageTaskController(
         if (admission === 'redundant') {
           if (!finalVerdict && request.remainingInspections > 0) { finalVerdict = true; continue; }
           updateCandidate(candidate, 'unreviewed', GENERAL_IMAGE_CRITIC_INSPECTION_COPY.repeated);
-          fail(run, 'inspection-limit', GENERAL_IMAGE_CRITIC_INSPECTION_COPY.repeated, 'partial'); return null;
+          if (batchCurrent?.() === false) return 'stale';
+          fail(run, 'inspection-limit', GENERAL_IMAGE_CRITIC_INSPECTION_COPY.repeated, 'partial', null, batchCurrent); return null;
         }
-        const nextCrops = await inspectionPreviews(run, reviewRevision, paired, candidate);
+        const nextCrops = await inspectionPreviews(run, reviewRevision, paired, candidate, candidate.id, false, batchCurrent);
         if (batchCurrent?.() === false) return 'stale';
         if (nextCrops === null) {
           if (reviewRevision !== view.intentRevision) return 'stale';
           if (!finalVerdict && request.remainingInspections > 0) { finalVerdict = true; continue; }
-          updateCandidate(candidate, 'unreviewed', 'The visual critic could not complete review within task limits.'); fail(run, 'inspection-limit', GENERAL_IMAGE_CRITIC_INSPECTION_COPY.outsideLimits, 'partial'); return null;
+          updateCandidate(candidate, 'unreviewed', 'The visual critic could not complete review within task limits.');
+          if (batchCurrent?.() === false) return 'stale';
+          fail(run, 'inspection-limit', GENERAL_IMAGE_CRITIC_INSPECTION_COPY.outsideLimits, 'partial', null, batchCurrent); return null;
         }
         if (sourceAsset(input.assets) !== evidenceBinding.source || !view.candidates.some(entry => entry.id === candidate.id && entry.pixels === candidate.pixels)) return 'stale';
         if (evidence.retain(evidenceBinding, nextCrops, admission === 'focus') === null) { fail(run, 'quality-evidence-unavailable', QUALITY_COPY.unavailable, 'partial'); return null; }
@@ -2723,24 +2731,31 @@ export function createGeneralImageTaskController(
         if (live(run)) {
           if (pendingMethod) { methods.finish(pendingMethod.invocationId, 'unreviewed'); pendingMethod = null; syncMethods(); }
           const unavailable = updateCandidate(candidate, 'unreviewed', error instanceof ModelAdmissionError && error.reason === 'inspection-limit' ? error.message : 'The visual critic was unavailable.');
-          if (error instanceof ModelAdmissionError) { updateAttempt(unavailable); restoreIncumbent(); fail(run, error.reason, error.message, modelReceiptInvalid ? 'failed' : 'partial', error.refusalCause); return null; }
-          if (error instanceof Error && /\(409 working-input-unavailable\)/.test(error.message)) {
-            // A working-input protocol refusal means the worker rejected review admission; never deliver an unreviewed candidate.
-            updateAttempt(unavailable);
-            if (currentIncumbent() === null) set({ selectedCandidateId: null });
+          if (batchCurrent?.() === false) return 'stale';
+          updateAttempt(unavailable);
+          if (batchCurrent?.() === false) return 'stale';
+          if (error instanceof ModelAdmissionError) {
             restoreIncumbent();
-            fail(run, 'internal', 'The local image worker refused the review because its working input was unavailable.', 'partial');
+            fail(run, error.reason, error.message, modelReceiptInvalid ? 'failed' : 'partial', error.refusalCause, batchCurrent);
             return null;
           }
-          updateAttempt(unavailable);
+          if (error instanceof Error && /\(409 working-input-unavailable\)/.test(error.message)) {
+            // A working-input protocol refusal means the worker rejected review admission; never deliver an unreviewed candidate.
+            if (currentIncumbent() === null) set({ selectedCandidateId: null });
+            if (batchCurrent?.() === false) return 'stale';
+            restoreIncumbent();
+            fail(run, 'internal', 'The local image worker refused the review because its working input was unavailable.', 'partial', null, batchCurrent);
+            return null;
+          }
           if (pendingDirection !== null) {
             set({ phase: 'planning', summary: 'The visual critic was unavailable. Re-planning for the queued direction.', question: null });
             return 'stale';
           } else {
             if (!variantBatch.active) running = false;
             set({ phase: 'ready', terminalReason: 'provider-unavailable', summary: 'The visual critic was unavailable.', question: null });
+            if (batchCurrent?.() === false) return 'stale';
             restoreIncumbent();
-            recordTask('ready');
+            if (batchCurrent?.() !== false) recordTask('ready');
           }
         }
         return null;
@@ -2888,10 +2903,10 @@ export function createGeneralImageTaskController(
       } catch (error) {
         if (!inBatch()) return 'stale';
         if (error instanceof ModelAdmissionError) {
-          fail(run, error.reason, error.message, !modelReceiptInvalid && hasDeliverable() ? 'partial' : 'failed', error.refusalCause);
+          fail(run, error.reason, error.message, !modelReceiptInvalid && hasDeliverable() ? 'partial' : 'failed', error.refusalCause, inBatch);
           return null;
         }
-        fail(run, 'internal', 'The batch review could not be completed.', hasDeliverable() ? 'partial' : 'failed');
+        fail(run, 'internal', 'The batch review could not be completed.', hasDeliverable() ? 'partial' : 'failed', null, inBatch);
         return null;
       }
       if (!inBatch()) return 'stale';
@@ -2904,7 +2919,7 @@ export function createGeneralImageTaskController(
             extraFeedback = 'Keep the declared shortlist as the top two in the final ranking.';
             continue;
           }
-          fail(run, 'inspection-limit', 'Batch review ranked a candidate outside the declared shortlist in the top two.', hasDeliverable() ? 'partial' : 'failed');
+          fail(run, 'inspection-limit', 'Batch review ranked a candidate outside the declared shortlist in the top two.', hasDeliverable() ? 'partial' : 'failed', null, inBatch);
           return null;
         }
         return Object.freeze({ critique: proposal, revision, viewSetDigest });
@@ -2938,7 +2953,7 @@ export function createGeneralImageTaskController(
     return null;
   };
 
-  const inspectionPreviews = async (run: number, revision: number, proposal: Extract<GeneralImageProposal, { kind: 'inspect' }>, candidate: GeneralImageCandidate | null, candidateAssetId = candidate?.id, allowDiagnostics = false): Promise<readonly GeneralImagePreview[] | null> => {
+  const inspectionPreviews = async (run: number, revision: number, proposal: Extract<GeneralImageProposal, { kind: 'inspect' }>, candidate: GeneralImageCandidate | null, candidateAssetId = candidate?.id, allowDiagnostics = false, batchCurrent?: () => boolean): Promise<readonly GeneralImagePreview[] | null> => {
     const maxViews = allowDiagnostics ? GENERAL_IMAGE_LIMITS.maxPlannerInspectionViews : GENERAL_IMAGE_LIMITS.maxInspectionViews;
     if (input === null || !input.sharePreviews || proposal.views.length === 0 || proposal.views.length > maxViews || view.inspections >= generalImageTaskInspectionLimit(view)) return null;
     if (proposal.views.some(item => item.assetId.startsWith('diagnostic-output-') || item.assetId.startsWith('diagnostic-map-'))) return null;
@@ -2976,11 +2991,12 @@ export function createGeneralImageTaskController(
           ? createGeneralImagePreviewCrop(asset.pixels, assetId === GENERAL_IMAGE_CONTINUATION_PARENT_ID ? candidate!.id : assetId, asset.role, rect as GeneralImageInspectionRect, zoom)
           : createGeneralImagePreviewCrop(asset.pixels, assetId === GENERAL_IMAGE_CONTINUATION_PARENT_ID ? candidate!.id : assetId, asset.role, rect as GeneralImageInspectionRect);
       }));
-      if (!live(run) || revision !== view.intentRevision || current && currentRegionCandidate()?.pixels !== current.pixels) return null;
+      if (batchCurrent?.() === false || !live(run) || revision !== view.intentRevision || current && currentRegionCandidate()?.pixels !== current.pixels) return null;
       if (proposal.views.some(item => item.assetId === GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID) && localParent !== localRepairParent()) return null;
       if (repair && (repairGeneration !== repairSelectionGeneration || repairCandidateId !== repair.id || !(repairAvailable() || localRepairParent()))) return null;
       if (parentRequested && (!candidate || continuationBinding(candidate)?.parent !== parent?.parent || continuationBinding(candidate)?.parentOutputId !== parent?.parentOutputId)) return null;
       set({ inspections: view.inspections + 1 });
+      if (batchCurrent?.() === false) return null;
       journal('plan', 'The model requested read-only close-up evidence.');
       return Object.freeze(crops);
     } catch {
@@ -5322,7 +5338,7 @@ export function createGeneralImageTaskController(
         } catch {
           // A failed join is recorded in proposal order after checking that the round still owns the task.
         } finally {
-          endRequest(active, false);
+          if (inBatch()) endRequest(active, false);
         }
         if (!inBatch()) continue;
         if (outcomes.length === 0) unavailableBatchRevision = requestRevision;
@@ -5438,7 +5454,7 @@ export function createGeneralImageTaskController(
           if (!inBatch()) continue;
           if (critique === 'stale') { feedback = 'Direction changed. Re-plan before dispatching work.'; continue; }
           if (critique === null) return;
-          if (critique.proposal.kind !== 'critique') { fail(runEpoch, 'internal', 'The critic returned a planner response.'); return; }
+          if (critique.proposal.kind !== 'critique') { fail(runEpoch, 'internal', 'The critic returned a planner response.', 'failed', null, inBatch); return; }
           const settlement = settleCritique(single.candidate, critique.proposal, critique.revision, false, critique.scopeDigest, critique.expertReceipt, critique.reviewBasis, critique.quality, inBatch);
           if (settlement === 'ready') return;
           feedback = settlement === 'continue' ? 'Accepted result retained; open requirements remain. Take one task action.' : '';
@@ -5448,7 +5464,7 @@ export function createGeneralImageTaskController(
         // Review all K >= 2 branch candidates together on ONE contact sheet.
         const batchReviewResult = await criticCandidateBatch(runEpoch, requestRevision, validEntries, inBatch).catch(() => {
           if (!inBatch()) return 'stale' as const;
-          fail(runEpoch, 'internal', 'The batch review evidence could not be prepared.', hasDeliverable() ? 'partial' : 'failed');
+          fail(runEpoch, 'internal', 'The batch review evidence could not be prepared.', hasDeliverable() ? 'partial' : 'failed', null, inBatch);
           return null;
         });
         if (!inBatch()) continue;
