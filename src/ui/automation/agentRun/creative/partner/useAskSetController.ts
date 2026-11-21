@@ -30,11 +30,11 @@ import type { LibraryDocumentRef, LibraryProject, SnapshotFidelity } from '@/lib
 import { TONE_KEPT_NO_PEERS, type ImageToneAdjustment, type ProductToneSample } from '@/lib/marketplace/toneMatch';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { OPEN_PROJECTS_FOR_STORAGE, StorageFullError, STORAGE_FULL_OPERATION, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
-import { openProjectHub } from '@/lib/shell/projectHub';
+import { openProjectsForStorage } from '@/lib/shell/projectHub';
 import type { Document } from '@/model/Document';
 import { createId } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
-import { commandPublishedForDocument, documentCommandHasUndoPreimage, useEditorStore, type DocumentMutationOptions } from '@/state/editorStore';
+import { commandPublishedForDocument, documentCommandHasUndoPreimage, hasPendingRasterCommit, useEditorStore, type DocumentMutationOptions } from '@/state/editorStore';
 import { deferProjectPhotoKeepHistory } from '@/state/projectPhotoKeepHistory';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -2063,7 +2063,7 @@ export function useAskSetController(options: {
         let tabUndoReceipt: AskSetUndoReceipt['tabUndo'] | undefined;
         const persistProjectDraft = async (beforePhoto: Document | null, expectedDocumentId: string | null, open: boolean) => {
           const editor = useEditorStore.getState();
-          if (editor.document !== beforePhoto || open && !beforePhoto) throw new Error(ASK_SET_COPY.changed);
+          if (editor.document !== beforePhoto || open && (!beforePhoto || hasPendingRasterCommit())) throw new Error(ASK_SET_COPY.changed);
           const token = open && beforePhoto ? editor.acquireDocumentIsolation(beforePhoto.id) : undefined;
           const tentative = token ? deferProjectPhotoKeepHistory(token) : undefined;
           let expectedPhoto = beforePhoto;
@@ -2199,7 +2199,7 @@ export function useAskSetController(options: {
             : COPY.noteSaveFailed);
         if (isStillCurrent()) {
           if (quota) actions.showToast?.(quota.message, 'error', {
-            label: OPEN_PROJECTS_FOR_STORAGE, run: () => openProjectHub({ section: 'projects' }),
+            label: OPEN_PROJECTS_FOR_STORAGE, run: openProjectsForStorage,
           });
           commitTiles(current =>
             current.map(item =>
@@ -2265,7 +2265,7 @@ export function useAskSetController(options: {
         await actions.switchDocumentTab(tabUndo.tabId);
         const state = useEditorStore.getState();
         const command = state.history.undoStack.at(-1);
-        if (!command || command !== tabUndo.command || !state.document) throw new Error(COPY.noteUndoRefused);
+        if (!command || command !== tabUndo.command || !state.document || hasPendingRasterCommit()) throw new Error(COPY.noteUndoRefused);
         if (receipt.projectRestore) {
           const token = state.acquireDocumentIsolation(state.document.id);
           const transaction = deferProjectPhotoKeepHistory(token);
@@ -2365,7 +2365,7 @@ export function useAskSetController(options: {
       const note = error instanceof Error && error.message ? error.message : COPY.noteUndoRefused;
       if (internalMapRef.current.get(tileId) === internal) {
         if (error instanceof StorageFullError) actions?.showToast?.(note, 'error', {
-          label: OPEN_PROJECTS_FOR_STORAGE, run: () => openProjectHub({ section: 'projects' }),
+          label: OPEN_PROJECTS_FOR_STORAGE, run: openProjectsForStorage,
         });
         commitTiles(current =>
           current.map(item => (item.id === tileId ? { ...item, busyAction: null, note } : item)),

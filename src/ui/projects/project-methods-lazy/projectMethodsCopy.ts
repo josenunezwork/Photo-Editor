@@ -494,7 +494,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
     'editor-conflict-peer': projectPhotoConflictMessage('peer'),
     'rekeep-fresh': 'Close this photo in the editor, then apply the look again.',
     'redone-undo-first': 'This result is redone in the editor but not saved. Undo it in the editor.',
-    'keep-storage': 'Keeping this photo needs more space. Open Projects to free space.',
+    'keep-storage': 'This result is too large to save here. Try opening the photo in the editor.',
     'full-size-check-failed': PROJECT_METHOD_COPY.fullSizeCheckFailed,
     'keep-check-unavailable': 'The editor couldn’t check available space for this photo.',
     'versions-full': 'This photo has no room for another saved version. Open it in the editor to manage its versions.', ...PROJECT_PHOTO_TAB_COPY },

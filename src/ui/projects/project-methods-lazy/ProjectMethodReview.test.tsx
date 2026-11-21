@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode, type ComponentProps } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { OPEN_PROJECTS_FOR_STORAGE, STORAGE_FULL_OPERATION, storageFullMessage } from '@/lib/platform/storageFullCopy';
 import { readProjectMethodCoverage } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { PROJECT_METHOD_JOB_KIND } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { projectMethodWaiting } from '@/ui/projects/projectWaitingModel';
@@ -233,7 +234,8 @@ it('shows the look’s result size and excludes a known storage refusal from bul
   const footer = renderReview({ onOpenInEditor: vi.fn() });
   expect(await screen.findByText(COPY.resultSize(32, 32))).toBeTruthy();
   const card = within((await screen.findByRole('heading', { name: 'Photo a' })).closest('li')!);
-  expect(await card.findByText(COPY.keepOutcome['keep-storage'])).toBeTruthy();
+  expect(await card.findByText(storageFullMessage(STORAGE_FULL_OPERATION.keep, 150, 100))).toBeTruthy();
+  expect(card.getByRole('button', { name: OPEN_PROJECTS_FOR_STORAGE })).toBeTruthy();
   expect(card.getByRole('button', { name: COPY.openInEditor }).hasAttribute('disabled')).toBe(false);
   expect(card.queryByRole('button', { name: COPY.keep })).toBeNull();
   expect(keep).not.toHaveBeenCalled();
@@ -310,13 +312,14 @@ it.each(['preflight', 'Keep'])('retries a storage refusal from %s on the card wi
     keep.mockResolvedValueOnce(['keep-storage']);
     fireEvent.click(card.getByRole('button', { name: COPY.keep }));
   }
-  await card.findByText(COPY.keepOutcome['keep-storage']);
+  const refusal = stage === 'preflight' ? storageFullMessage(STORAGE_FULL_OPERATION.keep, 40, 30) : COPY.keepOutcome['keep-storage'];
+  await card.findByText(refusal);
   expect(card.queryByRole('button', { name: COPY.keep })).toBeNull();
   headroom.mockResolvedValue(100);
   fireEvent.click(await card.findByRole('button', { name: COPY.checkAgain }));
   const button = await card.findByRole('button', { name: COPY.keep });
   expect(button).toHaveProperty('disabled', false);
-  expect(card.queryByText(COPY.keepOutcome['keep-storage'])).toBeNull();
+  expect(card.queryByText(refusal)).toBeNull();
   expect(await footer.findByRole('button', { name: COPY.keepPassing(2) })).toBeTruthy();
 });
 

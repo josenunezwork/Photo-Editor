@@ -194,7 +194,7 @@ import { HISTORY_THUMBNAIL_MAX_EDGE, historyThumbnailKey } from '@/lib/history/h
 import { activeTabSavepointMatches, useDocumentTabsStore } from '@/state/documentTabsStore';
 import { subscribeLibraryProjectRefresh, useLibraryStore } from '@/state/libraryStore';
 import { isCompositeChannelView } from '@/model/EditorValueTypes';
-import { openProjectHub } from '@/lib/shell/projectHub';
+import { openProjectHub, openProjectsForStorage } from '@/lib/shell/projectHub';
 import { documentTabHasUnsavedWork } from '@/ui/projects/projectCollectionSaveState';
 import { canSaveCurrentDocumentInHub, saveCurrentDocument, saveLinkedProjectDocument, type LinkedProjectSaveAction } from '@/ui/projects/saveLinkedProjectDocument';
 import {
@@ -4900,7 +4900,7 @@ export function CanvasView() {
       toasted.set(entry.tabId, { code: entry.code, documentId });
       const action = entry.code === 'quota' ? {
         label: OPEN_PROJECTS_FOR_STORAGE,
-        run: () => openProjectHub({ section: 'projects' }),
+        run: openProjectsForStorage,
       } : {
         label: AUTOSAVE_SAVE_PROJECT_ACTION_LABEL,
         run: () => {

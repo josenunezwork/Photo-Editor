@@ -44,6 +44,8 @@ import {
   scanMarginTextGroupMarks,
 } from './projectMethodReviewResolve';
 import { formatMethodResultCardMarks, PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
+import { OPEN_PROJECTS_FOR_STORAGE, STORAGE_FULL_OPERATION, storageFullMessage } from '@/lib/platform/storageFullCopy';
+import { openProjectsForStorage } from '@/lib/shell/projectHub';
 import { ProjectMethodProofSheetDialog } from './ProjectMethodProofSheetDialog';
 import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMethodProofSheetCopy';
 import { BUTTON, PRIMARY } from './projectMethodsStyles';
@@ -923,6 +925,10 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
           const editorConflict = isProjectPhotoConflictMessage(storedMessage ?? null);
           const message = editorConflict ? storedMessage : refusal === 'stale-source' && !canApplyAgain ? COPY.stalePhoto : refusal ? COPY.keepOutcome[refusal]
             : storedMessage !== COPY.keepOutcome['rekeep-fresh'] && storedMessage !== COPY.keepOutcome['redone-undo-first'] ? storedMessage : undefined;
+          const estimate = keepChecks.get(row.ordinal);
+          const quotaDetail = messageForRow(messages, row, true)
+            ?? (refusal === 'keep-storage' && typeof estimate === 'number' && availableBytes != null && estimate > availableBytes
+              ? storageFullMessage(STORAGE_FULL_OPERATION.keep, estimate, availableBytes) : undefined);
           const needsEditor = refusal === 'keep-storage' || refusal === 'versions-full'
             || message === COPY.keepOutcome['keep-storage'] || message === COPY.keepOutcome['versions-full']
             || refusal === 'stale-source' || refusal === 'redone-undo-first' || refusal === 'rekeep-fresh' || redone || message === COPY.undoOutcome.edited
@@ -960,10 +966,11 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
               {canApplyAgain
                 ? <button className={BUTTON} disabled={busy} onClick={() => onApplyAgain?.(row.documentRefId, row.undoneOperationId!)} type="button">{COPY.applyAgain}</button> : null}
               {needsEditor ? openEditor(row) : null}
+              {quotaDetail ? <button className={BUTTON} disabled={busy} onClick={openProjectsForStorage} type="button">{OPEN_PROJECTS_FOR_STORAGE}</button> : null}
             </div>
             {redone && <p className="text-[12px] text-secondary" role="status">{COPY.redoneCanKeep}</p>}
             {message && message !== COPY.kept && message !== COPY.undone && <p className="text-[12px] text-secondary" role="status">
-              {messageForRow(messages, row, true) ?? message}
+              {quotaDetail ?? message}
             </p>}
             {editorConflict ? <p className="text-[12px] text-secondary">{COPY.editorConflictNext}</p> : null}
           </li>;

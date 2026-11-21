@@ -18,7 +18,7 @@ import type { Document } from '@/model/Document';
 import { estimateDocumentRetainedBytes, formatBytes } from '@/lib/document/documentTabs';
 import { isQuotaExceededError } from '@/lib/platform/errorLog';
 import { OPEN_PROJECTS_FOR_STORAGE, STORAGE_FULL_OPERATION, storageFullMessage } from '@/lib/platform/storageFullCopy';
-import { openProjectHub } from '@/lib/shell/projectHub';
+import { openProjectsForStorage } from '@/lib/shell/projectHub';
 import { resolveDeviceHistoryMemoryBudgetBytes } from '@/state/history';
 import { useEditorStore, type DocumentCommitWitness } from '@/state/editorStore';
 import type { ToastAction } from './CanvasActionsContext';
@@ -344,7 +344,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
         const checkpointBytes = work.beforePlan.reduce((bytes, entry) => bytes + entry.width * entry.height *
           (Number(entry.source) * (host.precision === 'float16' ? 8 : 4) + Number(entry.mask) * 4), 0);
         host.toast(storageFullMessage(STORAGE_FULL_OPERATION.geometryUndo, checkpointBytes), 'error', {
-          label: OPEN_PROJECTS_FOR_STORAGE, run: () => openProjectHub({ section: 'projects' }),
+          label: OPEN_PROJECTS_FOR_STORAGE, run: openProjectsForStorage,
         });
       } else {
         host.toast(controller.signal.aborted ? geometryEditCancelledMessage(host.plan.operation) : geometryEditFailedMessage(host.plan.operation), controller.signal.aborted ? 'info' : 'error');

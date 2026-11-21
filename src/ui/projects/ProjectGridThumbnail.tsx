@@ -9,7 +9,7 @@ import {
 } from '@/lib/library/projectThumbnailCache';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { OPEN_PROJECTS_FOR_STORAGE, StorageFullError } from '@/lib/platform/storageFullCopy';
-import { openProjectHub } from '@/lib/shell/projectHub';
+import { openProjectsForStorage } from '@/lib/shell/projectHub';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useLibraryThumbnail } from './useLibraryThumbnailSource';
@@ -110,7 +110,7 @@ export function ProjectGridThumbnail({
         }
       }).catch((error: unknown) => {
         if (error instanceof StorageFullError) showToast?.(error.message, 'error', {
-          label: OPEN_PROJECTS_FOR_STORAGE, run: () => openProjectHub({ section: 'projects' }),
+          label: OPEN_PROJECTS_FOR_STORAGE, run: openProjectsForStorage,
         });
       });
     };

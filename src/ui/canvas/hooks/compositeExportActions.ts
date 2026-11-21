@@ -13,7 +13,7 @@ import { ExportSourceChangedError, exportSourceMatches } from '@/lib/export/expo
 import { assertExportByteLimit, EXPORT_DELIVERY_COPY, exportDeliveryReason, validateExportMaxBytes, type ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
 import { isQuotaExceededError } from '@/lib/platform/errorLog';
 import { OPEN_PROJECTS_FOR_STORAGE, STORAGE_FULL_OPERATION, StorageFullError } from '@/lib/platform/storageFullCopy';
-import { openProjectHub } from '@/lib/shell/projectHub';
+import { openProjectsForStorage } from '@/lib/shell/projectHub';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import { sanitizeFileName } from '@/lib/project/projectFileKinds';
 import { createId, findLayerById } from '@/model/Layer';
@@ -213,7 +213,7 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
         if (delivery) throw signal?.aborted ? new Error('Export canceled.') : refusal;
         if (sourceExpectation && !captureStarted && error instanceof ExportSourceChangedError) throw error;
         const failure = refusal instanceof Error && !(refusal instanceof ExportSourceChangedError) ? refusal : new Error('Export failed.');
-        if (quota) showToast(failure.message, 'error', { label: OPEN_PROJECTS_FOR_STORAGE, run: () => openProjectHub({ section: 'projects' }) });
+        if (quota) showToast(failure.message, 'error', { label: OPEN_PROJECTS_FOR_STORAGE, run: openProjectsForStorage });
         else showToast(failure.message, 'error');
         throw failure;
       }

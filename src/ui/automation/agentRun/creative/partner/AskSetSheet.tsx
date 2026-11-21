@@ -13,7 +13,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
-import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore';
+import { commandPublishedForDocument, hasPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import { deferProjectPhotoKeepHistory } from '@/state/projectPhotoKeepHistory';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
 import { ASK_SET_COPY as COPY } from './askSetCopy';
@@ -128,7 +128,7 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
           const rules = mapProjectBriefRules(project?.brief);
           if (rules.protectLabelColours || rules.protectWhiteBackground) throw new Error(COPY.publicationFailed);
           const editor = useEditorStore.getState();
-          if (editor.document !== before) throw new Error(COPY.changed);
+          if (editor.document !== before || hasPendingRasterCommit()) throw new Error(COPY.changed);
           const token = editor.acquireDocumentIsolation(before.id);
           const tentative = deferProjectPhotoKeepHistory(token);
           let expected = before;
