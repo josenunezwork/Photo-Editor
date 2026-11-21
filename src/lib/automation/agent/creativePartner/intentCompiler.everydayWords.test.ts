@@ -20,7 +20,7 @@ const cases = [
   [['more dramatic', 'deeper blacks', 'more punch'], ['brightness-contrast.contrastPermille:1']],
   [['less harsh', 'softer light', 'softer'], ['brightness-contrast.contrastPermille:-1', 'clarity.amountPermille:-1']],
   [['make colors richer', 'richer colors', 'richer colours'], ['vibrance.vibrancePermille:1']],
-  [['underexpose', 'darken', 'dim it', 'too bright'], ['exposure.exposureMilliEv:-1']],
+  [['underexpose', 'darken', 'dim it', 'too bright', 'make the changing room a little darker'], ['exposure.exposureMilliEv:-1']],
   [['overexpose', 'lighter', 'lighten', 'too dark'], ['exposure.exposureMilliEv:1']],
   [['make it flatter', 'flatter', 'flat'], ['brightness-contrast.contrastPermille:-1']],
   [['less yellow', 'make it less yellow', 'less orange', 'too warm', 'cool tones'], ['temperature.temperaturePermille:-1']],
@@ -59,6 +59,7 @@ const refused = [
   'vintage film look', 'pastel sky',
   'warm sunset', 'dramatic', 'cool cinematic', 'not warmer', 'too matte', 'way too faded', 'a bit too matte',
   'brighten the lockers in the locker room',
+  'make the corner of the changing room a bit brighter',
 ];
 function request(text: string, graph = EMPTY, origin: 'local' | 'model' = 'local') {
   return { attempt: { ...creativeAssignmentAttemptFixtureV1(), origin }, brief: { ...creativeAssignmentBriefFixtureV1(), clauses: [] },

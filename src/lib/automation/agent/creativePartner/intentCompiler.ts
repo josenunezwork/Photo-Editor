@@ -1204,12 +1204,21 @@ const CREATIVE_ASSIGNMENT_PART_PHRASE_RE_V1 = new RegExp(
 );
 
 const NAMED_EXPOSURE_REQUEST = /^(brighten|lighten|darken|dim) (?:the|this|that|my|our) ([\p{L}][\p{L}'’-]*(?: [\p{L}][\p{L}'’-]*?)*?)(?: (a little|a bit|slightly|a lot|much|overall))?$/u;
+const NAMED_EXPOSURE_COMPARISON = /^make (?:the|this|that|my|our) ((?:[\p{L}][\p{L}'’-]* )*?(?:room|scene|space)) (?:(a little|a bit|slightly|a lot|much|overall) )?(brighter|lighter|darker|dimmer)$/u;
 const SHADOW_LIFT_WITH_HIGHLIGHTS = /^(?<lift>(?:lift|open(?: up)?|brighten|lighten) (?:the )?(?:shadows|darks|dark areas|dark parts)(?: a bit| a little| slightly)?),? (?:(?<guard>without (?:blowing out|clipping|overexposing)) (?:the )?highlights|without changing (?:the )?highlights|(?:but )?(?:keep(?:ing)?|leav(?:e|ing)) (?:the )?highlights(?: intact| unchanged| alone)?)$/u;
 
 function readNamedExposureRequest(text: string): string | null {
-  const match = NAMED_EXPOSURE_REQUEST.exec(text);
+  const comparison = NAMED_EXPOSURE_COMPARISON.exec(text);
+  let request = text;
+  if (comparison) {
+    const [, scene, amount, direction] = comparison;
+    const verb = direction === 'brighter' || direction === 'lighter' ? 'brighten' : 'darken';
+    request = [verb, 'the', scene, amount].filter(Boolean).join(' ');
+  }
+  const match = NAMED_EXPOSURE_REQUEST.exec(request);
   // An unqualified scene name may be new to Ask. Explicit parts and modifiers still use their own scope.
   if (!match || /\b(?:only|without|except|excluding|while|with|by|in|on|from|less|more|down|up|or|and|but|stops?|ev)\b/u.test(match[2]!)
+    || (comparison && /\bof\b/u.test(match[2]!))
     || /^(?:(?:whole|entire) )?(?:left|right|upper|lower|top|bottom|front|back|edges?|corners?)\b/u.test(match[2]!)) return null;
   return [match[1], 'it', match[3]].filter(Boolean).join(' ');
 }
