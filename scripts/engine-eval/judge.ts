@@ -6,9 +6,11 @@ import { CODEX_CLI_DEFAULT_EXECUTABLE, runCodexCliProcess, verifyCodexExecutable
 import { installedPlannerProfile } from '../generalImageWorker/engineSettings';
 import type { EvalBudgetTracker } from './budget';
 import { encodePngBytes, resizeRgbaBilinear, type RgbaImage } from './imageIo';
-import type { EvalTaskDefinition, JudgeCheckVerdict, JudgeResult } from './types';
+import { selectPreservationCrops } from './preservationCrops';
+import type { EvalTaskDefinition, JudgeCheckVerdict, JudgeResult, PreservationCropLocation } from './types';
 
 const GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1/models/';
+const GEMINI_MAX_INLINE_REQUEST_BYTES = 20_000_000;
 const JUDGE_MAX_INPUT_TOKENS = 16_000;
 const JUDGE_MAX_OUTPUT_TOKENS = 2048;
 const JUDGE_MAX_LONG_EDGE = 1024;
@@ -71,7 +73,34 @@ interface JudgeInput {
   readonly signal?: AbortSignal;
 }
 
-function judgePrompt(input: JudgeInput): string {
+interface JudgeImage {
+  readonly name: string;
+  readonly caption: string;
+  readonly bytes: Uint8Array;
+}
+
+function prepareJudgeEvidence(input: JudgeInput) {
+  const crops = selectPreservationCrops(input.task, input.source, input.result);
+  const images: JudgeImage[] = [];
+  const attach = (label: string, bytes: Uint8Array) => {
+    const number = images.length + 1;
+    const name = `image-${String(number).padStart(2, '0')}.png`;
+    images.push({ name, caption: `Image ${number} (${name}): ${label}`, bytes });
+  };
+  attach('Whole SOURCE photo', prepareJudgeImage(input.source));
+  attach('Whole RESULT photo', prepareJudgeImage(input.result));
+  for (const crop of crops) {
+    attach(`SOURCE crop — ${crop.location.label}`, encodePngBytes(crop.source));
+    attach(`RESULT crop — ${crop.location.label}`, encodePngBytes(crop.result));
+  }
+  return {
+    images,
+    crops: Object.freeze(crops.map(crop => crop.location)),
+    prompt: judgePrompt(input, images.slice(2)),
+  };
+}
+
+function judgePrompt(input: JudgeInput, cropImages: readonly JudgeImage[]): string {
   const rubricLines = input.task.rubric.map(item => `- ${item.id}: ${item.check}`).join('\n');
   return [
     `Task ID: ${input.task.id} (${input.task.category})`,
@@ -82,6 +111,13 @@ function judgePrompt(input: JudgeInput): string {
     'Image 1 is the SOURCE photo. Image 2 is the RESULT photo.',
     'Evaluate strictly as a meticulous commercial photo retoucher. Do not give credit for partial or fake fixes.',
     'If the task asks to preserve the product/people/background, fail any check where unintended collateral edits, blurs, smears, or invented details occurred.',
+    ...(cropImages.length > 0 ? [
+      '',
+      'Inspect every labelled native-resolution SOURCE/RESULT crop pair as well as the whole photos.',
+      'Fail any rubric check contradicted by a crop, even if the whole photos appear to pass. Explain the visible defect in that check’s reason.',
+      ...cropImages.map(image => `- ${image.caption}`),
+      '',
+    ] : []),
     'Return strict JSON with one entry in "checks" for every rubric id below, with a single-sentence reason each.',
     '',
     'Rubric checks:',
@@ -123,6 +159,15 @@ function judgeSignal(signal: AbortSignal | undefined): AbortSignal {
   return signal ? AbortSignal.any([signal, timeout]) : timeout;
 }
 
+function failedJudgeVerdict(task: EvalTaskDefinition, message: string) {
+  return {
+    overallPass: false,
+    checks: task.rubric.map(item => Object.freeze({ id: item.id, pass: false, reason: 'Judge call errored.' })),
+    summary: message,
+    error: message,
+  };
+}
+
 /** Runs one subscription-funded judgement in the shared isolated CLI runner. */
 export async function runCodexCliJudge(input: JudgeInput): Promise<JudgeResult> {
   const start = Date.now();
@@ -136,8 +181,10 @@ export async function runCodexCliJudge(input: JudgeInput): Promise<JudgeResult> 
     inputTokens: null,
     outputTokens: null,
   };
+  let sentPreservationCrops: readonly PreservationCropLocation[] = [];
   try {
     signal.throwIfAborted();
+    const evidence = prepareJudgeEvidence(input);
     const path = CODEX_CLI_DEFAULT_EXECUTABLE;
     const [bytes, sha256, versionLine] = (await installedPlannerProfile('codex-cli', path, { PATH: process.env.PATH })).split(':');
     if (!bytes || !sha256 || !versionLine || !/^codex-cli [0-9.]+$/.test(versionLine)) throw new Error('Invalid Codex CLI version.');
@@ -149,30 +196,56 @@ export async function runCodexCliJudge(input: JudgeInput): Promise<JudgeResult> 
       serviceTier: 'fast',
       subscriptionOnly: true,
       deadline,
-      prompt: [JUDGE_INSTRUCTIONS, judgePrompt(input)].join('\n\n'),
+      prompt: [JUDGE_INSTRUCTIONS, evidence.prompt].join('\n\n'),
       schemaText: JSON.stringify(JUDGE_RESPONSE_SCHEMA),
-      images: [
-        { name: 'image-01.png', bytes: prepareJudgeImage(input.source) },
-        { name: 'image-02.png', bytes: prepareJudgeImage(input.result) },
-      ],
+      images: evidence.images,
     }, signal);
+    if (processResult.receipt.pid !== null) sentPreservationCrops = evidence.crops;
     if (processResult.usageLimited) throw new Error('Codex CLI subscription usage limit reached.');
     if (processResult.receipt.exitCode !== 0 || processResult.receipt.failure) {
       throw new Error(`Codex CLI judge failed (${processResult.receipt.failure ?? 'exit'}).`);
     }
     const verdict = parseJudgeVerdict(new TextDecoder('utf-8', { fatal: true }).decode(processResult.lastMessage), input.task);
-    return Object.freeze({ ...receipt, ...verdict, durationMs: Date.now() - start, error: null });
+    return Object.freeze({ ...receipt, ...verdict, sentPreservationCrops, durationMs: Date.now() - start, error: null });
   } catch (error) {
     const message = error instanceof SyntaxError ? 'Judge returned invalid JSON.' : error instanceof Error ? error.message : 'Judge call failed.';
     return Object.freeze({
       ...receipt,
-      overallPass: false,
-      checks: input.task.rubric.map(item => Object.freeze({ id: item.id, pass: false, reason: 'Judge call errored.' })),
-      summary: message,
+      ...failedJudgeVerdict(input.task, message),
+      sentPreservationCrops,
       durationMs: Date.now() - start,
-      error: message,
     });
   }
+}
+
+function prepareGeminiJudgeRequest(input: JudgeInput) {
+  const evidence = prepareJudgeEvidence(input);
+  const body = JSON.stringify({
+    systemInstruction: {
+      parts: [{ text: JUDGE_INSTRUCTIONS }],
+    },
+    contents: [{
+      role: 'user',
+      parts: [
+        ...evidence.images.flatMap(image => [
+          { text: image.caption },
+          { inlineData: { mimeType: 'image/png', data: Buffer.from(image.bytes).toString('base64') } },
+        ]),
+        { text: evidence.prompt },
+      ],
+    }],
+    generationConfig: {
+      responseFormat: { text: { mimeType: 'APPLICATION_JSON', schema: GEMINI_JUDGE_RESPONSE_SCHEMA } },
+      maxOutputTokens: JUDGE_MAX_OUTPUT_TOKENS,
+      thinkingConfig: { thinkingLevel: 'LOW', includeThoughts: false },
+    },
+    serviceTier: 'standard',
+    store: false,
+  });
+  if (Buffer.byteLength(body) > GEMINI_MAX_INLINE_REQUEST_BYTES) {
+    throw new Error('Judge evidence exceeds the Gemini inline request limit.');
+  }
+  return { body, crops: evidence.crops };
 }
 
 /** Evaluates one result with Gemini, reserving and settling token costs against the bench budget. */
@@ -191,6 +264,7 @@ export async function runMultimodalJudge(input: JudgeInput & {
   if (!input.apiKey.trim()) {
     return Object.freeze({
       model,
+      sentPreservationCrops: [],
       overallPass: false,
       checks: input.task.rubric.map(r => Object.freeze({ id: r.id, pass: false, reason: 'Judge skipped: missing Gemini API key.' })),
       summary: 'Judge skipped: missing Gemini API key.',
@@ -199,6 +273,22 @@ export async function runMultimodalJudge(input: JudgeInput & {
       settledMicros: 0,
       durationMs: Date.now() - startedAt,
       error: 'missing-api-key',
+    });
+  }
+
+  let request: ReturnType<typeof prepareGeminiJudgeRequest>;
+  try {
+    request = prepareGeminiJudgeRequest(input);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Judge evidence could not be prepared.';
+    return Object.freeze({
+      model,
+      ...failedJudgeVerdict(input.task, message),
+      sentPreservationCrops: [],
+      inputTokens: null,
+      outputTokens: null,
+      settledMicros: 0,
+      durationMs: Date.now() - startedAt,
     });
   }
 
@@ -216,35 +306,11 @@ export async function runMultimodalJudge(input: JudgeInput & {
       })
     : await input.budget.reserveAtomic(reserveInput);
 
-  const sourceB64 = Buffer.from(prepareJudgeImage(input.source)).toString('base64');
-  const resultB64 = Buffer.from(prepareJudgeImage(input.result)).toString('base64');
-
-  const body = {
-    systemInstruction: {
-      parts: [{ text: JUDGE_INSTRUCTIONS }],
-    },
-    contents: [{
-      role: 'user',
-      parts: [
-        { text: 'Image 1: SOURCE' },
-        { inlineData: { mimeType: 'image/png', data: sourceB64 } },
-        { text: 'Image 2: RESULT' },
-        { inlineData: { mimeType: 'image/png', data: resultB64 } },
-        { text: judgePrompt(input) },
-      ],
-    }],
-    generationConfig: {
-      responseFormat: { text: { mimeType: 'APPLICATION_JSON', schema: GEMINI_JUDGE_RESPONSE_SCHEMA } },
-      maxOutputTokens: JUDGE_MAX_OUTPUT_TOKENS,
-      thinkingConfig: { thinkingLevel: 'LOW', includeThoughts: false },
-    },
-    serviceTier: 'standard',
-    store: false,
-  };
-
   let settledMicros = holdMicros;
   let inputTokens: number | null = null;
   let outputTokens: number | null = null;
+  const signal = judgeSignal(input.signal);
+  const sentPreservationCrops = signal.aborted ? [] : request.crops;
 
   try {
     const response = await fetcher(`${GEMINI_ENDPOINT}${model}:generateContent`, {
@@ -253,9 +319,9 @@ export async function runMultimodalJudge(input: JudgeInput & {
         'x-goog-api-key': input.apiKey.trim(),
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify(body),
+      body: request.body,
       redirect: 'error',
-      signal: judgeSignal(input.signal),
+      signal,
     });
 
     if (!response.ok) {
@@ -263,6 +329,7 @@ export async function runMultimodalJudge(input: JudgeInput & {
       await input.budget.settleFailClosedAtomic(callId, `judge HTTP ${response.status}`);
       return Object.freeze({
         model,
+        sentPreservationCrops,
         overallPass: false,
         checks: input.task.rubric.map(r => Object.freeze({ id: r.id, pass: false, reason: `Judge HTTP ${response.status}.` })),
         summary: `Judge call failed with HTTP ${response.status}.`,
@@ -310,6 +377,7 @@ export async function runMultimodalJudge(input: JudgeInput & {
     return Object.freeze({
       model,
       ...parseJudgeVerdict(text, input.task),
+      sentPreservationCrops,
       inputTokens,
       outputTokens,
       settledMicros,
@@ -320,6 +388,7 @@ export async function runMultimodalJudge(input: JudgeInput & {
     await input.budget.settleFailClosedAtomic(callId, error instanceof Error ? error.message.slice(0, 120) : 'judge-error');
     return Object.freeze({
       model,
+      sentPreservationCrops,
       overallPass: false,
       checks: input.task.rubric.map(r => Object.freeze({ id: r.id, pass: false, reason: 'Judge call errored.' })),
       summary: error instanceof Error ? error.message : 'Judge call failed.',

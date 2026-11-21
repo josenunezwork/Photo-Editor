@@ -12,6 +12,12 @@ export interface EvalCropBox extends EvalBox {
   readonly label: string;
 }
 
+export interface PreservationCropLocation {
+  readonly label: string;
+  readonly source: EvalBox;
+  readonly result: EvalBox;
+}
+
 export type EvalApprovedArea =
   | 'engine-finds-it'
   | Readonly<{
@@ -35,6 +41,8 @@ export interface EvalTaskDefinition {
   /** Target area used to measure outside-target pixel deltas when approvedArea is "engine-finds-it". */
   readonly evaluationTargetBoxes?: readonly EvalBox[];
   readonly cropBoxes: readonly EvalCropBox[];
+  /** Native source rectangles for close inspection by the bench judge. */
+  readonly preservationCrops?: readonly EvalCropBox[];
   readonly paidCallCap: number;
   readonly rubric: readonly EvalRubricCheck[];
   readonly notes?: string;
@@ -227,6 +235,8 @@ export interface JudgeCheckVerdict {
 export interface JudgeResult {
   readonly provider?: 'codex-cli';
   readonly usageStatus?: 'subscription';
+  /** Native rectangles passed to the judge transport, in attachment-pair order. */
+  readonly sentPreservationCrops?: readonly PreservationCropLocation[];
   readonly model: string;
   readonly overallPass: boolean;
   readonly checks: readonly JudgeCheckVerdict[];
