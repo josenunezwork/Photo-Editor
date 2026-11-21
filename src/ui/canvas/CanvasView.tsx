@@ -8056,6 +8056,7 @@ export function CanvasView() {
     fitViewportOnAspectChange = false,
   ): Promise<DocumentCommitWitness | undefined> => {
     const operation = Object.freeze({ ...operationInput }) as DocumentGeometryOperation;
+    const fitViewportOnSizeChange = operation.kind === 'scale-image';
     return (async (): Promise<DocumentCommitWitness | undefined> => {
       const initial = useEditorStore.getState();
       const beforeDocument = initial.document;
@@ -8214,7 +8215,7 @@ export function CanvasView() {
             () => {},
             undefined,
             0,
-            { isolationToken: token, fitViewportOnAspectChange },
+            { isolationToken: token, fitViewportOnAspectChange, fitViewportOnSizeChange },
           );
           const published = useEditorStore.getState().document;
           publicationStarted = witness !== null || published !== beforeDocument || useEditorStore.getState().history !== initial.history;
@@ -8283,6 +8284,7 @@ export function CanvasView() {
           {
             isolationToken: token,
             fitViewportOnAspectChange,
+            fitViewportOnSizeChange,
             disposeRetainedSnapshots: retire,
             resourceReplayRecovery: {
               compensateRedo: () => compensate(work.beforePlan, retainedBefore),
@@ -8510,6 +8512,7 @@ export function CanvasView() {
             () => compositorRef.current?.invalidate(),
             undefined,
             pixels.byteLength,
+            { fitViewportOnSizeChange: true },
           );
           if (!witness) {
             compositor.disposeLayerResource(layer.id);
