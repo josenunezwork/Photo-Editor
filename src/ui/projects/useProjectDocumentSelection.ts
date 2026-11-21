@@ -11,7 +11,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { documentTabHasUnsavedWork } from './projectCollectionSaveState';
 import { getProjectDocumentLink } from './projectDocumentLinkState';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
-import { captureProjectDocumentTargets, projectDocumentFailureMessage, runProjectDocumentBatch, type ProjectDocumentBatchOperation,
+import { captureProjectDocumentTargets, isRetryableProjectDocumentOutcome, projectDocumentFailureMessage, runProjectDocumentBatch, type ProjectDocumentBatchOperation,
   type ProjectDocumentBatchResult, type ProjectDocumentOutcome, type ProjectDocumentTarget } from './projectDocumentBatch';
 
 export type ProjectSelectionExport = (refs: readonly LibraryDocumentRef[], reservation: ProjectExportReservation,
@@ -171,6 +171,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
         completed = {
           projectId, operation,
           ...(delivery ? { exportDelivery: delivery.kind } : {}),
+          ...(delivery?.manifestFailed ? { exportManifestFailed: true } : {}),
           outcomes: targets.map<ProjectDocumentOutcome>((target, index) => {
             const failure = failures.get(target.id);
             if (failure) return { target, status: 'unconfirmed', reason: failure };
@@ -268,11 +269,12 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
   };
   const retry = (reviewExport?: (refs: readonly LibraryDocumentRef[]) => void) => {
     if (!result || result.projectId !== projectId || owner.current) return;
-    const failed = new Set(result.outcomes.filter(outcome => outcome.status === 'unconfirmed').map(outcome => outcome.target.id));
+    const retryable = result.outcomes.filter(outcome => isRetryableProjectDocumentOutcome(result.operation, outcome));
     const available = useLibraryStore.getState().projects.find(project => project.id === projectId)?.documents ?? [];
     const byId = new Map(available.map(ref => [ref.id, ref]));
-    const refs = result.outcomes.filter(outcome => failed.has(outcome.target.id)).flatMap(outcome => {
-      const ref = byId.get(outcome.target.id); return ref ? [ref] : [];
+    const refs = retryable.flatMap(outcome => {
+      const ref = byId.get(outcome.target.id);
+      return ref && (result.operation.kind !== 'export' || ref.source.kind !== 'placeholder') ? [ref] : [];
     });
     if (result.operation.kind === 'remove' && result.outcomes.some(outcome => outcome.target.removalGuard)) return;
     if (result.operation.kind === 'export') reviewExport?.(refs);

@@ -72,6 +72,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   saveToFolder: (count: number) => `Save ${countNoun(count, 'Photo', 'Photos')} to Folder…`,
   zip: (count: number) => `Download ${countNoun(count, 'Photo', 'Photos')} as ZIP`,
   folderError: 'Could not open that folder for writing. Try another folder or download a ZIP.',
+  resumeFolderHelp: 'Choose the same folder to finish the export. Files already saved stay there.',
   folderWriteUnavailable: 'This browser could not open the file for writing.',
   couldNotDecode: (detail: string) => detail ? `Could not read the image pixels. ${detail}` : 'Could not read the image pixels.',
   linkedCompositeMissing: 'The linked document has no saved composite.',

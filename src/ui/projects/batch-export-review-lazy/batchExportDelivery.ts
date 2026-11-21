@@ -1,8 +1,7 @@
 import { downloadBlob } from '@/lib/export/encode';
-import { batchExportBaseName, type ProjectExportDeps, type ProjectExportWriter } from '@/lib/library/batchExport';
+import { batchExportBaseName, type BatchExportPlanEntry, type ProjectExportDeps, type ProjectExportWriter } from '@/lib/library/batchExport';
 import {
   BATCH_EXPORT_LIST_FILE_NAME,
-  planConfiguredBatchExportNames,
   serializeBatchExportListCsv,
   type BatchExportDestination,
   type BatchExportListRow,
@@ -171,10 +170,7 @@ export async function createFolderDelivery(
           async finish(current) {
             if (!current()) return false;
             const manifest = options.buildManifest?.();
-            if (manifest) {
-              if (!await writeToDirectory(manifest, manifest.name, current, false)) return false;
-            }
-            return current();
+            return !manifest || await writeToDirectory(manifest, manifest.name, current, false);
           },
         }
       : {}),
@@ -263,6 +259,7 @@ export async function runConfiguredBatchExport(input: {
   readonly project: LibraryProject;
   readonly scope: string;
   readonly refs: readonly LibraryDocumentRef[];
+  readonly names: readonly BatchExportPlanEntry[];
   readonly settings: BatchExportSettings;
   readonly destination: BatchExportDestination;
   readonly resolveDocumentFile: (ref: LibraryDocumentRef) => Promise<File | null>;
@@ -277,8 +274,7 @@ export async function runConfiguredBatchExport(input: {
   readonly request: ProjectExportReservation;
   readonly progress?: (done: number) => void;
 }): Promise<ProjectBatchExportOutcome | null> {
-  const { project, scope, refs, settings, destination, resolveDocumentFile, runBatch, request, progress } = input;
-  const plan = planConfiguredBatchExportNames(refs, project.name, settings);
+  const { project, scope, refs, names: plan, settings, destination, resolveDocumentFile, runBatch, request, progress } = input;
   const plannedById = new Map(plan.map(entry => [entry.id, entry.fileName]));
   const resolvedByFile = new WeakMap<File, { sku: string; width: number; height: number }>();
   const resolvedByPlannedName = new Map<string, { sku: string; width: number; height: number }>();
@@ -318,7 +314,7 @@ export async function runConfiguredBatchExport(input: {
     scope,
     refs,
     {
-      planFileNames: () => plan,
+      planFileNames: () => [...plan],
       resolveFile: async ref => {
         const plannedName = plannedById.get(ref.id) ?? ref.title;
         const detailed = await exportConfiguredProjectPhotoDetailed(

@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   BATCH_EXPORT_SETTINGS_STORAGE_KEY,
+  DEFAULT_BATCH_EXPORT_SETTINGS,
+  planConfiguredBatchExportNames,
   readRememberedBatchExportSettings,
 } from '@/lib/library/batchExportSettings';
 import type { LibraryDocumentRef } from '@/lib/library/types';
@@ -63,6 +65,30 @@ afterEach(() => {
 });
 
 describe('ProjectBatchExportReviewDialog', () => {
+  it.each(['folder', 'zip'] as const)('keeps the original sequence for the last photo and offers %s again', async destination => {
+    const user = userEvent.setup();
+    const settings = { ...DEFAULT_BATCH_EXPORT_SETTINGS, namingPattern: 'project-seq' as const };
+    const names = planConfiguredBatchExportNames(docs, 'Catalogue', settings);
+    const directory = { kind: 'directory' } as FileSystemDirectoryHandle;
+    vi.stubGlobal('showDirectoryPicker', vi.fn(async () => directory));
+    const onConfirm = vi.fn();
+    render(<ProjectBatchExportReviewDialog
+      documents={docs.slice(1)}
+      {...reviewScope}
+      resume={{ destination, settings, names }}
+      onCancel={vi.fn()}
+      onConfirm={onConfirm}
+      open
+      projectName="Catalogue"
+    />, { wrapper: TooltipPrimitive.Provider });
+    expect(screen.getByText('Catalogue_002.jpg')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: destination === 'folder' ? COPY.saveToFolder(1) : COPY.zip(1) }));
+    expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      destination: destination === 'folder' ? { kind: 'folder', directory } : { kind: 'zip' },
+      names: names.slice(1),
+    }));
+  });
+
   it('reviews format, long-edge size, quality, and naming pattern, and remembers confirmed choices', async () => {
     const user = userEvent.setup();
     const onConfirm = vi.fn();
@@ -98,6 +124,7 @@ describe('ProjectBatchExportReviewDialog', () => {
       scope: reviewScope.scope,
       documents: docs,
       destination: { kind: 'downloads' },
+      names: expect.arrayContaining([expect.objectContaining({ fileName: 'lookbook_001_listing.webp' })]),
       settings: expect.objectContaining({
         format: 'webp',
         longEdgePreset: '2048',
@@ -328,6 +355,7 @@ describe('ProjectBatchExportReviewDialog', () => {
       scope: scopeNames.selected,
       settings: expect.objectContaining({ format: 'jpeg' }),
       destination: { kind: 'downloads' },
+      names: expect.any(Array),
       documents: selectedDocs,
     });
   });

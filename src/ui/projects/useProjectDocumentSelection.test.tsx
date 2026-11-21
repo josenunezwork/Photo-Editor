@@ -14,6 +14,30 @@ import { useProjectDocumentSelection } from './useProjectDocumentSelection';
 const photo = (id: string): LibraryDocumentRef => ({ id, title: id, addedAt: 1, width: 4000, height: 3000, layerCount: 1, thumbnail: null, source: { kind: 'placeholder', reason: 'remote-pending' } });
 afterEach(() => { cleanup(); localStorage.clear(); clearProjectDocumentLinks(); useEditorStore.setState({ document: null, dirty: false }); });
 
+it('reviews only remaining export photos after a stop, in the original order', async () => {
+  const documents = ['saved', 'failed', 'skipped', 'removed'].map(id => ({
+    ...photo(id), source: { kind: 'snapshot' as const, tileDocumentId: id },
+  }));
+  const project = { id: 'export', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents };
+  useEditorStore.setState({ hubOpen: true });
+  useLibraryStore.setState({ projects: [project], hubSection: 'projects', hubProjectId: project.id,
+    cullRequest: null, projectAutomationProjectId: null });
+  const { result } = renderHook(() => useProjectDocumentSelection(project.id, documents,
+    { claim: () => true, release: () => {}, busy: () => false }));
+  await act(async () => result.current.run({ kind: 'export', scope: 'All' }, documents, async () => ({
+    summary: { total: 4, succeeded: 1, failed: [{ id: 'failed', title: 'failed', reason: 'Read denied' }] },
+    delivery: { kind: 'folder', written: ['saved'], skipped: [
+      { id: 'skipped', title: 'skipped', reason: 'Stopped' },
+      { id: 'removed', title: 'removed', reason: 'Stopped' },
+    ] },
+    processed: 2, unrequested: 2, termination: 'stopped',
+  })));
+  act(() => useLibraryStore.setState({ projects: [{ ...project, documents: documents.slice(0, 3) }] }));
+  const review = vi.fn();
+  act(() => result.current.retry(review));
+  expect(review).toHaveBeenCalledExactlyOnceWith(documents.slice(1, 3));
+});
+
 it('clears a leftover 1-photo click selection when returning from a clean saved single-photo edit', () => {
   const doc = createBlankDocument(1000, 1000, 'Mailbox');
   const ref: LibraryDocumentRef = {

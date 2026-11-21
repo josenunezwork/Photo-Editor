@@ -34,6 +34,15 @@ function memoryStorage(): Storage {
 }
 
 describe('batchExportSettings', () => {
+  it('keeps original sequence numbers and collision suffixes when planning the remaining photos', () => {
+    const subjects = ['first', 'next', 'last'].map(id => ({ id, title: 'Photo' }));
+    for (const namingPattern of ['title', 'project-seq'] as const) {
+      const settings = { ...DEFAULT_BATCH_EXPORT_SETTINGS, namingPattern };
+      const names = planConfiguredBatchExportNames(subjects, 'Catalogue', settings);
+      expect(planConfiguredBatchExportNames(subjects.slice(1), 'Catalogue', settings, { settings, names })).toEqual(names.slice(1));
+    }
+  });
+
   it('remembers an explicit background and adds a suffix after a filename sequence', () => {
     const storage = memoryStorage();
     const settings = writeRememberedBatchExportSettings({

@@ -278,3 +278,29 @@ it('discards the staged ZIP when Stop revokes the final download', async () => {
   expect(result.summary.succeeded).toBe(0);
   expect(result.delivery?.skipped.map(entry => entry.reason)).toEqual(photos.map(() => PROJECT_EXPORT_DELIVERY_COPY.zipStopped));
 });
+
+it.each(['stop', 'csv-error'] as const)('keeps folder saves in the receipt after %s', async (ending) => {
+  let running = true;
+  const finish = vi.fn(async () => { throw new Error('CSV write failed'); });
+  const result = await runControlledProjectExport(photos.slice(0, 2), {
+    resolveFile: async ref => new File([ref.id], ref.title),
+    delivery: { kind: 'folder', open: async () => ({
+      write: async () => {
+        if (ending === 'stop') running = false;
+        return true;
+      },
+      finish,
+    }) },
+  }, {
+    current: () => running, sourceCurrent: () => true, sourceChangedReason: 'Source changed', progress: vi.fn(),
+  });
+  expect(result.summary.succeeded).toBe(ending === 'stop' ? 1 : 2);
+  expect(result.summary.failed).toEqual([]);
+  expect(result.delivery?.written).toEqual(ending === 'stop' ? ['first'] : ['first', 'unreadable']);
+  expect(result.termination).toBe(ending === 'stop' ? 'stopped' : 'completed');
+  if (ending === 'stop') {
+    expect(finish).not.toHaveBeenCalled();
+  } else {
+    expect(result.delivery?.manifestFailed).toBe(true);
+  }
+});

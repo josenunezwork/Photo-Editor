@@ -19,9 +19,11 @@ import {
   type BatchExportFormat,
   type BatchExportLongEdgePreset,
   type BatchExportNamingPattern,
+  type BatchExportResume,
   type BatchExportSettings,
   type BatchExportSourceChoice,
 } from '@/lib/library/batchExportSettings';
+import type { BatchExportPlanEntry } from '@/lib/library/batchExport';
 import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { Dialog } from '@/ui/primitives/Dialog';
@@ -61,6 +63,7 @@ export interface ConfirmedBatchExportReview {
   readonly destination: BatchExportDestination;
   readonly documents: readonly LibraryDocumentRef[];
   readonly scope: string;
+  readonly names: readonly BatchExportPlanEntry[];
 }
 
 export interface BatchExportReviewRequest {
@@ -70,6 +73,7 @@ export interface BatchExportReviewRequest {
   readonly scopeOptions?: readonly BatchExportScopeOption[];
   readonly initialSettings?: BatchExportSettings;
   readonly lookName?: string;
+  readonly resume?: BatchExportResume;
 }
 
 export interface ProjectBatchExportReviewDialogProps extends BatchExportReviewRequest {
@@ -88,12 +92,13 @@ export function ProjectBatchExportReviewDialog({
   scopeOptions,
   initialSettings,
   lookName,
+  resume,
   onConfirm,
   onCancel,
 }: ProjectBatchExportReviewDialogProps) {
   const formId = useId();
   const [draft, setDraft] = useState<BatchExportSettings>(() =>
-    initialSettings ?? readRememberedBatchExportSettings(),
+    resume?.settings ?? initialSettings ?? readRememberedBatchExportSettings(),
   );
   const defaultScopeId = scopeOptions?.[0]?.id ?? 'all';
   const [scopeId, setScopeId] = useState<BatchExportScopeId>(defaultScopeId);
@@ -106,8 +111,9 @@ export function ProjectBatchExportReviewDialog({
   const activeDocuments = activeScope?.documents ?? documents;
   const activeLabel = activeScope ? scopeLabel(activeScope) : scope;
   const count = activeDocuments.length;
-  const individual = count <= INDIVIDUAL_BATCH_EXPORT_LIMIT;
   const canPickFolder = typeof window.showDirectoryPicker === 'function';
+  const resumeFolder = resume?.destination === 'folder' && canPickFolder;
+  const individual = count <= INDIVIDUAL_BATCH_EXPORT_LIMIT && resume?.destination !== 'zip' && !resumeFolder;
   const appearance = useMemo(() => {
     let kept = 0;
     let needsCheck = 0;
@@ -132,14 +138,14 @@ export function ProjectBatchExportReviewDialog({
 
   useEffect(() => {
     if (open) {
-      setDraft(initialSettings ?? readRememberedBatchExportSettings());
+      setDraft(resume?.settings ?? initialSettings ?? readRememberedBatchExportSettings());
       setScopeId(defaultScopeId);
     }
-  }, [defaultScopeId, initialSettings, open]);
+  }, [defaultScopeId, initialSettings, open, resume]);
 
   const previewNames = useMemo(
-    () => planConfiguredBatchExportNames(activeDocuments, projectName, normalizeBatchExportSettings(draft)),
-    [activeDocuments, draft, projectName],
+    () => planConfiguredBatchExportNames(activeDocuments, projectName, normalizeBatchExportSettings(draft), resume),
+    [activeDocuments, draft, projectName, resume],
   );
   const previewExample = useMemo(() => {
     if (draft.namingPattern === 'sku') {
@@ -160,7 +166,7 @@ export function ProjectBatchExportReviewDialog({
     if (count === 0) return;
     const saved = writeRememberedBatchExportSettings(draft);
     const settings: BatchExportSettings = canChooseSource ? saved : { ...saved, sourceChoice: 'edited' };
-    onConfirm({ settings, destination, documents: activeDocuments, scope: activeLabel });
+    onConfirm({ settings, destination, documents: activeDocuments, scope: activeLabel, names: previewNames });
   };
 
   const pickFolder = async () => {
@@ -225,12 +231,12 @@ export function ProjectBatchExportReviewDialog({
             {COPY.cancel}
           </button>
           {!individual && canPickFolder ? (
-            <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={picking} onClick={() => void pickFolder()} type="button">
+            <button className={resumeFolder ? PRIMARY_BUTTON_CLASS : DIALOG_CANCEL_BUTTON_CLASS} disabled={picking || count === 0} onClick={() => void pickFolder()} type="button">
               {COPY.saveToFolder(count)}
             </button>
           ) : null}
           <button
-            className={PRIMARY_BUTTON_CLASS}
+            className={resumeFolder ? DIALOG_CANCEL_BUTTON_CLASS : PRIMARY_BUTTON_CLASS}
             data-batch-export-confirm="true"
             disabled={picking || count === 0}
             onClick={() => submit({ kind: individual ? 'downloads' : 'zip' })}
@@ -251,6 +257,7 @@ export function ProjectBatchExportReviewDialog({
     >
       <div className="mt-3 grid gap-3 text-[12px] text-primary">
         {folderError ? <p role="alert" className="text-secondary">{COPY.folderError}</p> : null}
+        {resumeFolder ? <p className="text-[11px] text-secondary">{COPY.resumeFolderHelp}</p> : null}
         {activeScope ? (
           <div className="grid gap-1" data-batch-export-scope="true">
             <span className="text-[11px] font-medium text-secondary">

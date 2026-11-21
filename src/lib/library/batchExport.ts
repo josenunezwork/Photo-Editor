@@ -247,6 +247,7 @@ export interface ControlledProjectExportResult {
     kind: ProjectExportDeliveryKind;
     written: readonly string[];
     skipped: readonly BatchExportFailure[];
+    manifestFailed?: true;
   };
 }
 
@@ -279,6 +280,7 @@ async function executeProjectExport(
   let succeeded = 0;
   let processed = 0;
   let stopped = false;
+  let manifestFailed = false;
   const current = () => !control || control.current();
   const publish = (entry: BatchExportPlanEntry | null) => control?.progress({
     total: documents.length, processed, requested: succeeded, failed: failed.length,
@@ -329,7 +331,7 @@ async function executeProjectExport(
           } else {
             deps.download?.(file, fileName);
           }
-          if (!writer?.finish) succeeded += 1;
+          if (!writer?.finish || deps.delivery?.kind === 'folder') succeeded += 1;
         }
       } catch (error) {
         // A preparation rejected after revocation has no handoff outcome to report.
@@ -340,7 +342,14 @@ async function executeProjectExport(
       publish(null);
     }
 
-    if (writer?.finish && written.length) {
+    if (deps.delivery?.kind === 'folder' && writer?.finish && written.length) {
+      // The folder already contains these photos. Only the optional CSV is still pending.
+      try {
+        if (!current() || !await writer.finish(current)) stopped = true;
+      } catch {
+        manifestFailed = true;
+      }
+    } else if (writer?.finish && written.length) {
       const canPublish = () => {
         if (!current()) return false;
         if (control && written.some(entry => !control.sourceCurrent(byId.get(entry.id)!))) {
@@ -375,6 +384,11 @@ async function executeProjectExport(
     summary: { total: documents.length, succeeded, failed }, processed,
     termination: stopped ? 'stopped' : 'completed',
     unrequested: documents.length - succeeded - failed.length,
-    ...(deps.delivery ? { delivery: { kind: deps.delivery.kind, written: written.map(entry => entry.id), skipped } } : {}),
+    ...(deps.delivery ? { delivery: {
+      kind: deps.delivery.kind,
+      written: written.map(entry => entry.id),
+      skipped,
+      ...(manifestFailed ? { manifestFailed: true } : {}),
+    } } : {}),
   };
 }

@@ -366,13 +366,33 @@ function buildStem(
   }
 }
 
+export interface BatchExportNamingPlan {
+  readonly settings: BatchExportSettings;
+  readonly names: readonly BatchExportPlanEntry[];
+}
+
+export type BatchExportResume = BatchExportNamingPlan & { readonly destination: BatchExportDestination['kind'] };
+
 export function planConfiguredBatchExportNames(
   subjects: readonly NamedExportSubject[],
   projectName: string,
   settings: BatchExportSettings,
+  previous?: BatchExportNamingPlan,
 ): BatchExportPlanEntry[] {
-  const extension = `.${exportExtension(settings.format)}`;
   const suffix = sanitizeBatchExportStem(settings.customSuffix ?? '');
+  if (previous
+    && previous.settings.format === settings.format
+    && previous.settings.namingPattern === settings.namingPattern
+    && (!batchExportUsesPrefix(settings.namingPattern) || previous.settings.customPrefix === settings.customPrefix)
+    && sanitizeBatchExportStem(previous.settings.customSuffix ?? '') === suffix) {
+    const namesById = new Map(previous.names.map(entry => [entry.id, entry.fileName]));
+    const remaining = subjects.flatMap(({ id, title }) => {
+      const fileName = namesById.get(id);
+      return fileName ? [{ id, title, fileName }] : [];
+    });
+    if (remaining.length === subjects.length) return remaining;
+  }
+  const extension = `.${exportExtension(settings.format)}`;
   const suffixPart = suffix ? `_${suffix}` : '';
   if (settings.namingPattern === 'sku') {
     return planSkuBatchExportNames(subjects, suffixPart + extension);
