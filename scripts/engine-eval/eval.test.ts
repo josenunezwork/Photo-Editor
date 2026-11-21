@@ -654,6 +654,18 @@ describe('buildComparisonSheetsAndMetrics', () => {
 });
 
 describe('eval runner flags and planner matrix comparison', () => {
+  it('forwards an explicit Docker image to managed workers and rejects an unbound image flag', () => {
+    const image = 'gimpshop/general-image-worker:experimental-toolkit-v2';
+    const args = ['--out', '/tmp/toolkit-review'];
+    const parsed = parseCliArgs([...args, '--docker-image', image]);
+    expect(parsed.dockerImage).toBe(image);
+    const workerArgs = buildManagedEngineArgs({ ...parsed, computeSlots: undefined });
+    expect(workerArgs[workerArgs.indexOf('--docker-image') + 1]).toBe(image);
+    expect(() => parseCliArgs([...args, '--docker-image'])).toThrow('Invalid --docker-image');
+    expect(() => parseCliArgs([...args, '--docker-image', '-invalid'])).toThrow('Invalid --docker-image');
+    expect(() => parseCliArgs([...args, '--attach', 'pair-uri', '--docker-image', image])).toThrow('--docker-image requires a managed engine');
+  });
+
   it('defaults the image service and judge to Gemini and routes OpenAI independently of a Codex planner', () => {
     const defaults = parseCliArgs(['--out', '/tmp/default-review']);
     expect(defaults).toMatchObject({ imageProvider: 'gemini', judgeProvider: 'gemini' });

@@ -219,6 +219,7 @@ export interface CliOptions {
   readonly criticModel: string | null;
   readonly criticExecutable: string | null;
   readonly modelServiceTier: 'default' | 'fast' | null;
+  readonly dockerImage: string | null;
 }
 
 export function parseCliArgs(args: readonly string[]): CliOptions {
@@ -229,7 +230,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   const outRoot = val('--out');
   if (!outRoot) {
     throw new Error(
-      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--tasks <tasks.json>] [--only id1,id2] [--run-tag r2 | --run-tags r1,r2,r3 | --repeats 3] [--repeat-only id1,id2] [--repeat-tag r2] [--concurrency 1 | --in-flight 20] [--compute-slots 12] [--dry-run] [--force] [--skip-judge] [--judge-provider gemini|codex-cli] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--budget-ledger <path>] [--budget-scope <id>] [--image-cost-micros 1500000] [--image-provider gemini|openai] [--task-timeout-sec 300] [--planner-turn-timeout-sec 300] [--planner-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--planner-model <model>] [--planner-executable <abs-path>] [--critic-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--critic-model <model>] [--critic-executable <abs-path>] [--model-service-tier default|fast]',
+      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--tasks <tasks.json>] [--only id1,id2] [--run-tag r2 | --run-tags r1,r2,r3 | --repeats 3] [--repeat-only id1,id2] [--repeat-tag r2] [--concurrency 1 | --in-flight 20] [--compute-slots 12] [--dry-run] [--force] [--skip-judge] [--judge-provider gemini|codex-cli] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--budget-ledger <path>] [--budget-scope <id>] [--image-cost-micros 1500000] [--image-provider gemini|openai] [--task-timeout-sec 300] [--planner-turn-timeout-sec 300] [--planner-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--planner-model <model>] [--planner-executable <abs-path>] [--critic-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--critic-model <model>] [--critic-executable <abs-path>] [--model-service-tier default|fast] [--docker-image <tag-or-id>]',
     );
   }
   const resolvedOutRoot = resolve(outRoot);
@@ -308,6 +309,11 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   if (rawServiceTier !== null && rawServiceTier !== 'default' && rawServiceTier !== 'fast') {
     throw new Error('Invalid --model-service-tier value; select default or fast.');
   }
+  const dockerImage = val('--docker-image')?.trim() ?? null;
+  if (args.includes('--docker-image') && (!dockerImage || dockerImage.startsWith('-'))) {
+    throw new Error('Invalid --docker-image value; non-empty image tag or id expected.');
+  }
+  if (dockerImage !== null && attachUri !== null) throw new Error('--docker-image requires a managed engine.');
   allocateWorkerPorts(port, concurrency);
   if (inFlight !== null && args.includes('--concurrency')) throw new Error('Choose --in-flight or --concurrency.');
   if (attachUri !== null && (inFlight !== null || computeSlots !== null || dryRun)) {
@@ -362,6 +368,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     criticModel,
     criticExecutable,
     modelServiceTier: rawServiceTier,
+    dockerImage,
   });
 }
 
@@ -396,6 +403,7 @@ export function buildManagedEngineArgs(options: {
   readonly criticModel?: string | null;
   readonly criticExecutable?: string | null;
   readonly modelServiceTier: 'default' | 'fast' | null;
+  readonly dockerImage?: string | null;
   readonly plannerTurnTimeoutSec?: number | null;
   readonly taskTimeoutSec?: number | null;
 }): string[] {
@@ -410,6 +418,7 @@ export function buildManagedEngineArgs(options: {
     String(options.port),
     '--origin',
     DEFAULT_ORIGIN,
+    ...(options.dockerImage ? ['--docker-image', options.dockerImage] : []),
     ...(options.plannerProvider ? ['--planner-provider', options.plannerProvider] : []),
     ...(options.plannerModel ? ['--planner-model', options.plannerModel] : []),
     ...(options.plannerExecutable ? ['--planner-executable', options.plannerExecutable] : []),
@@ -491,6 +500,7 @@ async function startManagedEngine(options: {
   readonly criticModel: string | null;
   readonly criticExecutable: string | null;
   readonly modelServiceTier: 'default' | 'fast' | null;
+  readonly dockerImage: string | null;
   readonly plannerTurnTimeoutSec: number | null;
   readonly taskTimeoutSec: number;
   readonly signal?: AbortSignal;
@@ -2180,6 +2190,7 @@ async function main(): Promise<void> {
             criticModel: options.criticModel,
             criticExecutable: options.criticExecutable,
             modelServiceTier: options.modelServiceTier,
+            dockerImage: options.dockerImage,
             plannerTurnTimeoutSec: options.plannerTurnTimeoutSec,
             taskTimeoutSec: options.taskTimeoutSec,
             signal,
