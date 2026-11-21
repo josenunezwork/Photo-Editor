@@ -1658,7 +1658,7 @@ const HELD = '\u0000';
 const SPLIT = /\s+(?:and|with|plus|but|then)\s+|[;,\n]+/iu;
 const ANAPHORIC_CLAUSE_RE = /^(?:(?:the )?same(?: (?:look|thing|edit|one|draft|photo))?|(?:keep|leave) (?:that|this|it)(?: as(?: it)? is)?|like (?:this|that)|as (?:it|this) is)$/u;
 function splitSubmission(text: string, hasDraftContext = false): readonly string[] {
-  if (SHADOW_LIFT_WITH_HIGHLIGHTS.test(stripClauseEdges(text))) return [text.trim()];
+  if (SHADOW_LIFT_WITH_HIGHLIGHTS.test(stripClauseEdges(text)) || (/\d{2}/u.test(text) && readCropIntentV1(text)?.kind === 'sized-square')) return [text.trim()];
   const held = text.replace(/\b(?:black\s*(?:and|&)\s*white|airy\s+and\s+bright|bright\s+and\s+airy|light\s+and\s+airy|(?:teal\s*(?:and|&)\s*orange|orange\s*(?:and|&)\s*teal|warm highlights and cool shadows|cool highlights and warm shadows))\b|^\s*(?:(?:and|also|then|so|now|ok|okay|please|just)[\s,]+)*(?:the\s+)?same(?:\s+thing)?\s*,?\s+but\s+(?:a\s+(?:bit|little)\s+)?(?:less|more)\b/giu,
     phrase => phrase.replace(/\s/gu, HELD).replace(/,/gu, ''));
   // MAGIC1 L2: a piece that is nothing but edge filler ("ok", "thanks", the "please" of "warmer, please")

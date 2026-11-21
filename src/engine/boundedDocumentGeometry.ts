@@ -97,6 +97,7 @@ uniform sampler2D u_source;
 uniform vec2 u_before;
 uniform vec2 u_after;
 uniform vec2 u_offset;
+uniform vec4 u_sample_window;
 uniform int u_kind;
 uniform int u_nearest;
 out vec4 outColor;
@@ -104,12 +105,15 @@ vec4 at(ivec2 p) { return texelFetch(u_source, clamp(p, ivec2(0), ivec2(u_before
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy);
   if (u_kind == 0) {
-    vec2 s = clamp((vec2(p)+0.5)*u_before/u_after-0.5, vec2(0), u_before-1.0);
-    if (u_nearest == 1) { outColor = at(ivec2(floor(s+0.5))); return; }
+    vec2 limit = u_sample_window.zw - 1.0;
+    ivec2 origin = ivec2(u_sample_window.xy);
+    vec2 s = clamp((vec2(p)+0.5)*u_sample_window.zw/u_after-0.5, vec2(0), limit);
+    if (u_nearest == 1) { outColor = at(origin+ivec2(floor(s+0.5))); return; }
     ivec2 lo = ivec2(floor(s));
+    ivec2 hi = min(lo+1, ivec2(limit));
     vec2 t = s-vec2(lo);
-    vec4 a = at(lo)*(1.0-t.x) + at(lo+ivec2(1,0))*t.x;
-    vec4 b = at(lo+ivec2(0,1))*(1.0-t.x) + at(lo+ivec2(1,1))*t.x;
+    vec4 a = at(origin+lo)*(1.0-t.x) + at(origin+ivec2(hi.x,lo.y))*t.x;
+    vec4 b = at(origin+ivec2(lo.x,hi.y))*(1.0-t.x) + at(origin+hi)*t.x;
     outColor = a*(1.0-t.y) + b*t.y;
   } else {
     ivec2 s = p;
@@ -173,8 +177,9 @@ function operationShaderParams(
   operation: DocumentGeometryResourceWork['operation'],
   before: AgentDocumentGeometryResourcePlanEntry,
   after: AgentDocumentGeometryResourcePlanEntry,
-): { kind: number; nearest: number; offset: readonly [number, number] } {
-  const kind = operation.kind === 'scale-image' ? 0
+): { kind: number; nearest: number; offset: readonly [number, number]; window: readonly [number, number, number, number] } {
+  const sizedCrop = operation.kind === 'crop' && operation.outputSquarePixels !== undefined && operation.outputSquarePixels !== operation.width;
+  const kind = operation.kind === 'scale-image' || sizedCrop ? 0
     : operation.kind === 'flip-horizontal' ? 1
     : operation.kind === 'flip-vertical' ? 2
     : operation.kind === 'rotate-90-cw' ? 3
@@ -195,6 +200,8 @@ function operationShaderParams(
     kind,
     nearest: operation.kind === 'scale-image' && operation.sampling === 'nearest' ? 1 : 0,
     offset,
+    window: sizedCrop ? [operation.x, before.height - operation.y - operation.height, operation.width, operation.height]
+      : [0, 0, before.width, before.height],
   };
 }
 
@@ -490,6 +497,7 @@ export class BoundedDocumentGeometry {
     program.setUniform('u_before', [before.width, before.height]);
     program.setUniform('u_after', [after.width, after.height]);
     program.setUniform('u_offset', params.offset);
+    program.setUniform('u_sample_window', params.window);
     program.setUniform('u_kind', { kind: 'int', value: params.kind });
     program.setUniform('u_nearest', { kind: 'int', value: params.nearest });
     quad.drawFullscreen(program);

@@ -2,6 +2,7 @@ import { CAST_SMALL_TEMPERATURE, CAST_SMALL_TINT, readColourCastRequest, type Co
 import { readWholeFrameLook } from './lightBackground';
 import { repairAskSpellingV1, type AskSpellingRepairV1 } from './spellingRepair';
 import { COLOR_RANGES, readColorTreatment } from './colorTreatments';
+import { dimensionText } from '@/lib/shell/copyFormat';
 import { describeColorFillLabelV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { isSkyScopeFollowUpV1, readDraftScopeFollowUpV1, type DraftScopeRegionTargetV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import { isBackgroundBlurOnlyRequestV1, readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
@@ -97,6 +98,7 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   alreadyKeptLook: 'What you kept last time is still on this photo. Say what to change from there, for example “a bit warmer than last time”.',
   noStraightenLine: 'I couldn’t find a clear horizon or vertical line to straighten automatically; use Straighten to align a line by hand.',
   croppedAspect: (aw: number, ah: number) => `Cropped to ${aw}:${ah}`,
+  croppedSquarePixels: (edge: number) => `Square crop to ${dimensionText(edge, edge)}`,
   croppedInstagram: (aw: number, ah: number) => `Cropped to ${aw}:${ah} for Instagram`,
   croppedTighter: (little: boolean) => little ? 'Cropped a little tighter' : 'Cropped tighter',
   croppedWider: (little: boolean) => little ? 'Cropped a little wider' : 'Cropped wider',
@@ -452,7 +454,8 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     const afterCrop = findWholePhotoCropV1(after);
     const uncropped = !afterCrop || (afterCrop.leftPixels === 0 && afterCrop.topPixels === 0 && afterCrop.rightPixels === 0 && afterCrop.bottomPixels === 0);
     const cropIntent = readCropIntentV1(repairedInput.text);
-    const cropWords = uncropped ? copy.cropRemoved
+    const outputEdge = afterCrop?.outputSquarePixels ?? 0;
+    const cropWords = outputEdge > 0 ? copy.croppedSquarePixels(outputEdge) : uncropped ? copy.cropRemoved
       : cropIntent?.kind === 'instagram' ? copy.croppedInstagram(afterCrop.aspectWidth || 1, afterCrop.aspectHeight || 1)
         : cropIntent?.kind === 'tighter' || (follow && (follow.kind === 'more' || follow.kind === 'much-more' || follow.kind === 'double'))
           ? copy.croppedTighter(cropIntent?.kind === 'tighter' ? cropIntent.scale === 'small' : Boolean(follow?.small))
@@ -668,7 +671,9 @@ export function describeCreativeAssignmentInspectionV1(
   if (split) items.push(lower(copy.splitTone(split.to < 0, `${Math.round(Math.abs(split.to) / 10)} %`)));
   if (changes.some(c => c.kind === 'crop')) {
     const curCrop = findWholePhotoCropV1(cur);
-    if (curCrop && (curCrop.leftPixels > 0 || curCrop.topPixels > 0 || curCrop.rightPixels > 0 || curCrop.bottomPixels > 0)) {
+    const outputEdge = curCrop?.outputSquarePixels ?? 0;
+    if (outputEdge > 0) items.push(lower(copy.croppedSquarePixels(outputEdge)));
+    else if (curCrop && (curCrop.leftPixels > 0 || curCrop.topPixels > 0 || curCrop.rightPixels > 0 || curCrop.bottomPixels > 0)) {
       items.push(curCrop.aspectWidth > 0 && curCrop.aspectHeight > 0 ? lower(copy.croppedAspect(curCrop.aspectWidth, curCrop.aspectHeight)) : lower(copy.cropped));
     }
   }
@@ -798,7 +803,7 @@ export function describeCreativeAssignmentGraphSummaryV1(
         if (op.sepiaPermille > 0) record('sepia', op.sepiaPermille * 0.85);
         break;
       case 'crop':
-        if (op.leftPixels > 0 || op.topPixels > 0 || op.rightPixels > 0 || op.bottomPixels > 0 || op.aspectWidth > 0) {
+        if (op.leftPixels > 0 || op.topPixels > 0 || op.rightPixels > 0 || op.bottomPixels > 0 || op.aspectWidth > 0 || (op.outputSquarePixels ?? 0) > 0) {
           record('cropped', 840);
         }
         break;
