@@ -344,7 +344,7 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
           const finishHistory = startProjectMethodTiming('keep.history');
           if (live && !redone) editor.redo({ token: isolation, command: live.command });
           const applied = live ? { after: useEditorStore.getState().document!, command: live.command }
-            : applyProjectMethodCandidate(request.candidate.candidate, context.document, context.renderer, { isolationToken: isolation }, request.candidate.nativePixels);
+            : applyProjectMethodCandidate(request.candidate.candidate, context.document, context.renderer, { isolationToken: isolation }, request.candidate.nativePixels ?? undefined);
           finishHistory();
           if (!applied || applied.after === before || useEditorStore.getState().document !== applied.after
             || live && !matchesDocumentResourceRedo(live.command, before, applied.after)

@@ -81,7 +81,7 @@ export function buildProjectMethodResources(candidate: LocalMethodCandidate, bef
   if (before.selection || before.layers.some(layer => layer.visible && layer.locked)) throw new Error(COPY.unlock);
   const c = candidate, n = c.source.width * c.source.height;
   const width = c.width, height = c.height, sourceWidth = c.source.width, sourceHeight = c.source.height;
-  if (c.source.rgba.length !== n * 4 || c.mask.length !== n || c.shadowAlpha && c.shadowAlpha.length !== n
+  if (c.deferredRaster || c.source.rgba.length !== n * 4 || c.mask.length !== n || c.shadowAlpha && c.shadowAlpha.length !== n
     || !Number.isSafeInteger(c.width) || !Number.isSafeInteger(c.height) || c.width < 1 || c.height < 1
     || !Number.isFinite(c.transform.scale) || c.transform.scale <= 0 || !c.background
     || (c.logo && (!Number.isSafeInteger(c.logo.width) || !Number.isSafeInteger(c.logo.height) || c.logo.width < 1 || c.logo.height < 1

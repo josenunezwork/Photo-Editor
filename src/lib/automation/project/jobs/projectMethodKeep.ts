@@ -293,11 +293,11 @@ async function keepOne(jobId: string, ordinal: number, ports: ActiveProjectMetho
           assertCurrent: current => current.id === projectId && projectMethodTargetCurrent(current, scope, target) };
         const intent = () => ({ operationId, state: 'intent', retryFrom: previous?.publication ?? null,
           ...(rasterPayloadDigest ? { rasterPayloadDigest } : {}) }) as const;
+        attempt = intent();
         const start = async () => {
           // History or the closed-photo preimage is checked before crossing the durable boundary.
           if (stopping()) return false;
           const journalIntent = intent();
-          attempt = journalIntent;
           startAttempted = true;
           started = (await measureProjectMethodTiming('keep.journal-intent',
             () => ports.database.writeMethodKeepJournal(jobId, ordinal, previous, journalIntent, undefined, methodResult.payloadDigest))).status === 'updated';
@@ -350,6 +350,7 @@ async function keepOne(jobId: string, ordinal: number, ports: ActiveProjectMetho
           }
           const latest = await measureProjectMethodTiming('keep.head-read', () => ports.getProject(projectId));
           if (!projectMethodTargetCurrent(latest, scope, target)) return 'stale-source';
+          attempt = intent();
           publication = await ports.publish({ ...request, candidate: publishable }, start);
         }
         if (!started) return 'uncertain';
