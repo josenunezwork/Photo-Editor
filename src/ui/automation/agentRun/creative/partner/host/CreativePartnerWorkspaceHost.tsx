@@ -80,7 +80,7 @@ import { useAskOpenQuestionsNavigation } from '@/ui/automation/agentRun/creative
 import { projectAssignmentActivity } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
 import { AskCanvasStatus, askCanvasStatusNeedsPersonV1 } from '@/ui/automation/agentRun/creative/partner/AskCanvasStatus';
 import { ASK_CONTROL_CLASS, ASK_COPY, ASK_REFUSAL_COPY, askSourceRefusalCopy } from '@/ui/automation/agentRun/creative/partner/askCopy';
-import { isExplicitImageEngineRequest, isNonPhotoRequest } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
+import { isExplicitImageEngineRequest, isGlassRealismEdit, isNonPhotoRequest } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
 import { AskOptionAction } from '@/ui/automation/agentRun/creative/partner/askOptionsClose';
 import type { AskBodyView, AskDraft, AskDraftFocusHandoff, AskMessage, AskPhotoPorts, AskPresentation, AskProgressiveDisplay, AskRequestDraftRefusal, AskRequestDraftResult } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import { askOnDeviceGraphV1, askOnDeviceServesV1, type AskOnDevicePhotoV1 } from '@/ui/automation/agentRun/creative/partner/askOnDevice';
@@ -1689,7 +1689,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           return { code: 'accepted' as const };
         }
       }
-      if (generalImageTasksAvailable && !generalImageOpen && currentDocumentId && isExplicitImageEngineRequest(input.text)) {
+      if (generalImageTasksAvailable && !generalImageOpen && currentDocumentId && (isExplicitImageEngineRequest(input.text) || isGlassRealismEdit(input.text))) {
         retireInitialRequest();
         setInstantUnserved(null);
         setFailure(null);
@@ -1855,8 +1855,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       setEngineSetupRequest(value => value + 1);
       return;
     }
-    // Retouch and requests that name the engine open sharing review even with remembered settings.
-    if (generalImageSessionSetup.get() !== null && !readRetouchRemoveTarget(text) && !isExplicitImageEngineRequest(text)) {
+    // Retouch, glass reconstruction and explicit engine requests open sharing review even with remembered settings.
+    if (generalImageSessionSetup.get() !== null && !readRetouchRemoveTarget(text) && !isExplicitImageEngineRequest(text) && !isGlassRealismEdit(text)) {
       setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text }));
       return;
     }

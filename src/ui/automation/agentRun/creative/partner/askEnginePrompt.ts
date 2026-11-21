@@ -42,6 +42,12 @@ export function isExplicitImageEngineRequest(text: string): boolean {
   return IMAGE_ENGINE_DIRECTIVE.test(stripConversationalEdgesV1(text));
 }
 
+/** Rebuilding what shows through glass is a scene edit, even when the next sentence protects the surroundings. */
+export function isGlassRealismEdit(text: string): boolean {
+  const words = stripConversationalEdgesV1(text);
+  return /^(?:make|help make) [^.!?]*\b(?:glass|window panes?)\b[^.!?]*\b(?:look|feel) (?:more )?(?:real(?:istic)?|natural|believable|photorealistic)\b/u.test(words);
+}
+
 /** Requests for other kinds of work should never open the image engine. */
 export function isNonPhotoRequest(text: string): boolean {
   const normalized = stripConversationalEdgesV1(text);
@@ -60,7 +66,7 @@ export function isNonPhotoRequest(text: string): boolean {
 export function isGenerationOnlyRequest(text: string): boolean {
   const normalized = text.trim().replace(/\s+/g, ' ');
   if (!normalized || isNonPhotoRequest(normalized)) return false;
-  if (imageEngineFallbackKind(normalized)) return true;
+  if (imageEngineFallbackKind(normalized) || isGlassRealismEdit(normalized)) return true;
   if (isCompositeIntegrationRequestV1(normalized)) return true;
   if (/\b(?:outpaint|inpaint|uncrop)\b/i.test(normalized)) return true;
   if (/\b(?:extend|expand|widen)\s+(?:the\s+)?(?:photo|image|picture|canvas|frame|background|sky|scene|edges?|sides?|left|right|top|bottom)\b/i.test(normalized)) return true;
@@ -88,7 +94,7 @@ export function decideAskEnginePrompt(input: AskEnginePromptInput): AskEnginePro
   // The engine keeps the photo's size, so it cannot extend one; Ask's on-device extension is the whole answer.
   if (imageEngineFallbackKind(requestText) === 'extension') return { kind: 'none' };
   if (input.hasTools && readRetouchRemoveTarget(requestText)?.toolsOnly) return { kind: 'none' };
-  if (!input.canConnect || !requestText || input.hasTools && (input.hasDraft || imageEngineFallbackKind(requestText) === null && !isRetouchRemoveRequest(requestText))) return { kind: 'none' };
+  if (!input.canConnect || !requestText || input.hasTools && (input.hasDraft || imageEngineFallbackKind(requestText) === null && !isRetouchRemoveRequest(requestText) && !isGlassRealismEdit(requestText))) return { kind: 'none' };
 
   if (input.hasDraft) {
     const skippedGeneration = input.skippedParts?.find(part => isGenerationOnlyRequest(part) && imageEngineFallbackKind(part) !== 'extension')?.trim();

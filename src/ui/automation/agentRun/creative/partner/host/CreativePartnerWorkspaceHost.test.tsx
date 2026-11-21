@@ -1743,6 +1743,26 @@ describe('Ask production workspace host', () => {
     } finally { generalImageSessionSetup.clear(); }
   });
 
+  it('opens sharing review for a glass edit and preserves the separate protection sentence', async () => {
+    const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
+    const request = 'Make what you see through the locker glass look real. Keep the hardware, people, and room as they are.';
+    const { dispatch } = sessionFixture(null, creativeAssignmentViewFixtureV1({ refusal: 'needs-clarification' }));
+    useEditorStore.setState({ document: createBlankDocument(9, 5, 'Sample') });
+    try {
+      generalImageSessionSetup.set({ pairingAddress: 'pair', sharePreviews: true, maxModelCostMicros: 900_000,
+        pace: 'until-accepted', allowImageServices: true, maxImageCostMicros: 500_000, imageServiceName: 'openai / test' });
+      render(<CreativePartnerWorkspaceHost active presentation="column" />);
+      const composer = await screen.findByRole('textbox', { name: ASK_COPY.correctionLabel });
+      fireEvent.change(composer, { target: { value: request } });
+      fireEvent.click(screen.getByRole('button', { name: ASK_COPY.answer }));
+      const task = await screen.findByTestId('engine-task');
+      expect(task.textContent).toBe(request);
+      expect(task.dataset.express).toBe('false');
+      expect(task.dataset.reviewBeforeSend).toBe('true');
+      expect(dispatch).not.toHaveBeenCalled();
+    } finally { generalImageSessionSetup.clear(); }
+  });
+
   it('offers one disconnected-engine reply and probes on click without re-stuffing the composer', async () => {
     const { dispatch } = sessionFixture(null, creativeAssignmentViewFixtureV1({ refusal: 'unsupported' }));
     useEditorStore.setState({ document: createBlankDocument(9, 5, 'Sample') });
