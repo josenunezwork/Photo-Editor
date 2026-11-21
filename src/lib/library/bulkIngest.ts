@@ -35,7 +35,8 @@
 
 import { sha256Blob, sha256Bytes } from '@/lib/automation/core/digest';
 import { countNoun } from '@/lib/shell/copyFormat';
-import { formatBytes } from '@/lib/document/documentStats';
+import { isQuotaExceededError } from '@/lib/platform/errorLog';
+import { STORAGE_FULL_OPERATION, StorageFullError, storageFullMessage } from '@/lib/platform/storageFullCopy';
 import { createDocument, type Document } from '@/model/Document';
 import { createId, createRasterLayer, type Layer } from '@/model/Layer';
 import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/encode';
@@ -592,7 +593,7 @@ export async function ingestFilesToProject(
         added += 1;
         written([entry]);
       } catch (error) {
-        const full = await storageFullSentence(error, deps);
+        const full = await storageFullSentence(error, deps, new TextEncoder().encode(JSON.stringify(entry.ref)).byteLength);
         if (full) {
           storageFull ??= full;
           await notAdded(group.slice(index), full);
@@ -622,7 +623,7 @@ export async function ingestFilesToProject(
         pending.push({ name: source.file.name, ...outcome });
       }
     } catch (error) {
-      const full = await storageFullSentence(error, deps);
+      const full = await storageFullSentence(error, deps, source.file.size);
       if (full) {
         storageFull = full;
         skipped.push({ name: source.file.name, reason: full });
@@ -656,7 +657,7 @@ export async function ingestFilesToProject(
  * `null` when `error` is an ordinary per-file failure. Browser quota errors
  * report how much room the browser says is left, when it says.
  */
-async function storageFullSentence(error: unknown, deps: Pick<IngestDeps, 'estimateStorage'>): Promise<string | null> {
+async function storageFullSentence(error: unknown, deps: Pick<IngestDeps, 'estimateStorage'>, requiredBytes?: number): Promise<string | null> {
   const message = error instanceof Error ? error.message : '';
   const name = error && typeof error === 'object' ? (error as { name?: unknown }).name : undefined;
   if (name === LIBRARY_PROJECT_MISSING_ERROR) return PROJECT_REMOVED_SENTENCE;
@@ -664,7 +665,7 @@ async function storageFullSentence(error: unknown, deps: Pick<IngestDeps, 'estim
   if (message === LIBRARY_PROJECT_BYTES_MESSAGE) return 'Stopped. This project has no room for more photo details.';
   // The snapshot writer's sentence already says how much room is needed and free.
   if (name === 'ProjectSnapshotCapacityError' && message) return 'Stopped. ' + message;
-  if (!isQuotaExceeded(error)) return null;
+  if (!isQuotaExceededError(error)) return null;
   let left: number | null = null;
   try {
     const estimate = await (deps.estimateStorage ?? defaultStorageEstimate)();
@@ -674,20 +675,14 @@ async function storageFullSentence(error: unknown, deps: Pick<IngestDeps, 'estim
   } catch {
     // Without an estimate the sentence still says storage is full.
   }
-  return left === null
-    ? 'Stopped. This browser has no room left to save more photos.'
-    : `Stopped. This browser has no room left to save more photos (about ${formatBytes(left)} free).`;
+  return 'Stopped. ' + storageFullMessage(STORAGE_FULL_OPERATION.importPhoto,
+    error instanceof StorageFullError ? error.requiredBytes ?? requiredBytes : requiredBytes, left ?? undefined);
 }
 
 function defaultStorageEstimate(): Promise<{ quota?: number; usage?: number } | undefined> {
   return typeof navigator !== 'undefined' && navigator.storage?.estimate
     ? navigator.storage.estimate()
     : Promise.resolve(undefined);
-}
-
-function isQuotaExceeded(error: unknown): boolean {
-  const name = error && typeof error === 'object' ? (error as { name?: unknown }).name : undefined;
-  return name === 'QuotaExceededError';
 }
 
 /**

@@ -612,10 +612,10 @@ describe('batched writes and full storage', () => {
 
     const summary = await ingestFilesToProject(rasters(200), 'p1', deps);
 
-    const full = 'Stopped. This browser has no room left to save more photos (about 3.0 MB free).';
+    const full = summary.storageFull!;
     expect(summary.added).toBe(30);
     expect(summary.stopped).toBe(true);
-    expect(summary.storageFull).toBe(full);
+    expect(full).toMatch(/Storage is full\. Adding this photo needs about [\d.]+ [KMG]?B .*3\.0 MB free.*Projects/u);
     // The second group failed at its sixth photo, so only the files already read are accounted for.
     expect(openImageFileMock).toHaveBeenCalledTimes(2 * INGEST_WRITE_BATCH);
     expect(summary.skipped).toHaveLength(2 * INGEST_WRITE_BATCH - 30);
@@ -704,7 +704,7 @@ describe('photos already read when storage runs out', () => {
 
     const summary = await ingestFilesToProject([{ file: makeFile('a.psd') }, { file: makeFile('b.psd') }], 'p1', deps);
 
-    expect(summary).toMatchObject({ added: 0, stopped: true, storageFull: 'Stopped. This browser has no room left to save more photos.' });
+    expect(summary).toMatchObject({ added: 0, stopped: true, storageFull: expect.stringMatching(/Adding this photo needs about [\d.]+ [KMG]?B.*Projects/u) });
     expect(discardSnapshotMock.mock.calls.map(([receipt]) => receipt)).toEqual([receiptA, receiptB]);
   });
 

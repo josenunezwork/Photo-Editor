@@ -29,6 +29,8 @@ import { IMAGE_COLLECTION_STORE_NAMES, deleteProjectImageCollectionRows, type Im
 import { collectionRows, collectionStores, type ImageCollectionTransaction } from './imageCollectionTransactions';
 import { publishLibraryChangeOnCommit } from './libraryNotifications';
 import { createIndexedDbEnvelope, idbRequestResult } from '@/lib/platform/indexedDb';
+import { isQuotaExceededError } from '@/lib/platform/errorLog';
+import { STORAGE_FULL_OPERATION, StorageFullError } from '@/lib/platform/storageFullCopy';
 import {
   DOCUMENT_THUMBNAILS_PROJECT_INDEX,
   DOCUMENT_THUMBNAILS_STORE,
@@ -1364,7 +1366,8 @@ export async function replaceProjectDocumentThumbnail(
   thumbnail: string,
 ): Promise<ProjectMutationResult> {
   requireIdb('update the Library thumbnail');
-  if (utf8ByteLength(thumbnail) > MAX_LIBRARY_THUMBNAIL_BYTES) {
+  let requiredBytes = utf8ByteLength(thumbnail);
+  if (requiredBytes > MAX_LIBRARY_THUMBNAIL_BYTES) {
     throw new Error(`Library thumbnail exceeds the ${MAX_LIBRARY_THUMBNAIL_BYTES}-byte cap.`);
   }
   return libraryDb.transact([PROJECTS_STORE, DOCUMENT_THUMBNAILS_STORE], 'readwrite', async (tx) => {
@@ -1380,8 +1383,14 @@ export async function replaceProjectDocumentThumbnail(
     const next = { ...project, documents: project.documents.map((doc) => (doc.id === refId ? { ...doc, thumbnail } : doc)) };
     // The decision above used the row read in this transaction, so a newer
     // thumbnail another tab committed is never replaced by an older render.
-    putProjectRow(tx, store, next);
+    const rowToWrite = splitProjectRow(tx, next);
+    requiredBytes += projectMetadataBytes(rowToWrite);
+    store.put(rowToWrite);
+    notifyProjectWrite(tx, next);
     return { status: 'changed', project: referencedAsWritten(tx, next) } as const;
+  }).catch((error: unknown) => {
+    if (isQuotaExceededError(error)) throw new StorageFullError(STORAGE_FULL_OPERATION.saveThumbnail, requiredBytes);
+    throw error;
   });
 }
 

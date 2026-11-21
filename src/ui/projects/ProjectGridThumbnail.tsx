@@ -8,7 +8,10 @@ import {
   writeCachedProjectThumbnail,
 } from '@/lib/library/projectThumbnailCache';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
+import { OPEN_PROJECTS_FOR_STORAGE, StorageFullError } from '@/lib/platform/storageFullCopy';
+import { openProjectHub } from '@/lib/shell/projectHub';
 import { useLibraryStore } from '@/state/libraryStore';
+import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useLibraryThumbnail } from './useLibraryThumbnailSource';
 
 interface ThumbnailWatch { visible: (visible: boolean) => void; resized: () => void }
@@ -56,6 +59,7 @@ export function ProjectGridThumbnail({
   square: boolean;
   preview?: string | null;
 }) {
+  const showToast = useOptionalCanvasActions()?.showToast;
   const cacheKey = projectThumbnailCacheKey(photo);
   const [sharp, setSharp] = useState<{ key: string; url: string } | null>(null);
   const cached = preview ? null : readCachedProjectThumbnail(photo);
@@ -104,7 +108,11 @@ export function ProjectGridThumbnail({
           const result = await module.replaceGridThumbnail(projectId, photo, rendered.durableUrl);
           if (result.status === 'changed') useLibraryStore.getState().applySyncProjectPostimage(result.project);
         }
-      }).catch(() => undefined);
+      }).catch((error: unknown) => {
+        if (error instanceof StorageFullError) showToast?.(error.message, 'error', {
+          label: OPEN_PROJECTS_FOR_STORAGE, run: () => openProjectHub({ section: 'projects' }),
+        });
+      });
     };
     const unwatch = watchThumbnail(element, {
       visible: isVisible => { visible = isVisible; void refresh(); },
@@ -114,7 +122,7 @@ export function ProjectGridThumbnail({
       active = false;
       unwatch();
     };
-  }, [projectId, photo, square, preview, cacheKey, cached, activeSharp, durable, waitingForDurable, loaded]);
+  }, [projectId, photo, square, preview, cacheKey, cached, activeSharp, durable, waitingForDurable, loaded, showToast]);
 
   return (
     <div className="pointer-events-none h-full w-full" ref={host}>
