@@ -167,8 +167,11 @@ export function ProjectBatchExportReviewDialog({
 
   const supportsQuality = batchExportFormatSupportsQuality(draft.format);
   const square = draft.longEdgePreset === 'square';
-  const offerExactWhite = supportsQuality && (draft.background === 'white'
-    || draft.format === 'jpeg' && (draft.background ?? 'auto') === 'auto');
+  const losslessWebp = draft.format === 'webp' && draft.quality === MAX_BATCH_EXPORT_QUALITY;
+  const lossyWebp = draft.format === 'webp' && !losslessWebp;
+  const offerExactWhite = draft.format === 'jpeg' && draft.background !== 'black'
+    || lossyWebp && draft.background === 'white';
+  const qualityValue = losslessWebp ? EXPORT_CODEC_COPY.losslessQuality : COPY.qualityValue(draft.quality);
   const usesPrefix = batchExportUsesPrefix(draft.namingPattern);
 
   const submit = (destination: BatchExportDestination) => {
@@ -401,13 +404,13 @@ export function ProjectBatchExportReviewDialog({
               </label>
               {supportsQuality ? (
                 <span className="numeric text-[11px] font-medium text-primary">
-                  {COPY.qualityValue(draft.quality)}
+                  {qualityValue}
                 </span>
               ) : null}
             </div>
             {supportsQuality ? (
               <input
-                aria-valuetext={COPY.qualityValue(draft.quality)}
+                aria-valuetext={qualityValue}
                 className="focus-ring h-7 w-full accent-accent"
                 id={`${formId}-quality`}
                 max={MAX_BATCH_EXPORT_QUALITY}
@@ -447,6 +450,13 @@ export function ProjectBatchExportReviewDialog({
           <button type="button" className="focus-ring min-h-8 rounded text-primary underline underline-offset-2"
             onClick={() => setDraft(current => ({ ...current, format: 'png', background: 'white' }))}>
             {EXPORT_CODEC_COPY.useWhitePng}
+          </button>
+        </div> : null}
+        {lossyWebp && !offerExactWhite ? <div className="-mt-1 text-[11px] leading-4 text-secondary">
+          <p>{EXPORT_CODEC_COPY.lossyTones}</p>
+          <button type="button" className="focus-ring min-h-8 rounded text-primary underline underline-offset-2"
+            onClick={() => setDraft(current => ({ ...current, quality: MAX_BATCH_EXPORT_QUALITY }))}>
+            {EXPORT_CODEC_COPY.useLosslessWebp}
           </button>
         </div> : null}
 

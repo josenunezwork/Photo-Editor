@@ -288,6 +288,19 @@ it('switches the shown white matte to PNG only on explicit request', async () =>
   expect(onSubmit).not.toHaveBeenCalled();
 });
 
+it('switches lossy WebP to full quality without starting an export', async () => {
+  const user = userEvent.setup();
+  const onQualityChange = vi.fn();
+  const { onSubmit } = renderExportDialog({ initialFormat: 'webp', initialQuality: 0.90, onQualityChange });
+
+  expect(screen.getByText(EXPORT_CODEC_COPY.lossyTones)).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: EXPORT_CODEC_COPY.useLosslessWebp }));
+  expect(onQualityChange).toHaveBeenLastCalledWith(1);
+  expect(screen.getByText(EXPORT_CODEC_COPY.losslessQuality)).toBeTruthy();
+  expect(screen.queryByText(EXPORT_CODEC_COPY.lossyTones)).toBeNull();
+  expect(onSubmit).not.toHaveBeenCalled();
+});
+
 async function selectValue(
   user: ReturnType<typeof userEvent.setup>,
   label: string,

@@ -107,6 +107,25 @@ describe('ProjectBatchExportReviewDialog', () => {
     expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ settings: expect.objectContaining(size) }));
     expect(readRememberedBatchExportSettings()).toMatchObject(size);
   });
+
+  it('passes the explicitly chosen lossless WebP quality to delivery', async () => {
+    const user = userEvent.setup();
+    const onConfirm = vi.fn();
+    render(
+      <TooltipPrimitive.Provider>
+        <ProjectBatchExportReviewDialog {...reviewScope} documents={docs} onCancel={vi.fn()}
+          onConfirm={onConfirm} open projectName="Autumn Catalogue" />
+      </TooltipPrimitive.Provider>,
+    );
+    await chooseSelectOption(user, COPY.formatLabel, COPY.formats.webp);
+    await user.click(screen.getByRole('button', { name: EXPORT_CODEC_COPY.useLosslessWebp }));
+    expect(screen.getByText(EXPORT_CODEC_COPY.losslessQuality)).toBeTruthy();
+    expect(onConfirm).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: COPY.confirm(2) }));
+    expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({
+      settings: expect.objectContaining({ format: 'webp', quality: 100 }),
+    }));
+  });
   it('names only the photos in the current export scope that have unsaved edits', async () => {
     const user = userEvent.setup();
     render(
