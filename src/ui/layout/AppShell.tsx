@@ -697,6 +697,9 @@ export function AppShell() {
   // show them. The card then takes the contextual Next strip's place: the strip's portal is
   // hidden (not moved) and returns, unmoved, when the card goes.
   const askManualCardPresent = agentManualPanelsActive && agentSheetMode.mode === 'peek';
+  // Automatic Ask owns the space as soon as the photo is reserved. A brief appearance
+  // of contextual actions would add their Fit inset for a frame before Ask takes over.
+  const contextualActionsHidden = askManualCardPresent || (photoReserved && photoDocumentId === pendingPhotoId);
   const agentWorkspaceModalActive =
     agentSheetPresentationActive && effectiveAgentSheetMode === 'review';
   const agentWorkspaceInColumn =
@@ -1329,7 +1332,7 @@ export function AppShell() {
                 </div>
                 <div
                   className="pointer-events-none absolute inset-0 z-20"
-                  hidden={askManualCardPresent}
+                  hidden={contextualActionsHidden}
                   id={CONTEXTUAL_ACTION_BAR_PORTAL_ID}
                 />
                 {agentWorkspaceModalActive ? (

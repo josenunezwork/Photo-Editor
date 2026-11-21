@@ -965,7 +965,12 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
     await page.evaluate(async () => {
       const { Compositor } = await import('/src/engine/Compositor.ts');
       const original = Compositor.prototype.captureCompositeSample;
-      const observations = { askReadbacks: 0, framesBehindHub: 0, frames: [] as { zoom: number; panX: number; panY: number; width: number }[] };
+      const observations = {
+        askReadbacks: 0,
+        framesBehindHub: 0,
+        frames: [] as { zoom: number; panX: number; panY: number; width: number }[],
+        canvasSizes: [] as unknown[],
+      };
       Object.assign(window, { askPhotoOpenObservations: observations });
       Compositor.prototype.captureCompositeSample = function (...args) {
         if (new Error().stack?.includes('creativePartnerPhotoStatistics')) observations.askReadbacks++;
@@ -977,7 +982,10 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
         // The Project Hub is an opaque layer over the canvas until the editor's layout exists. A composite made under
         // it is counted, not compared: the promise is that the photo a person can see never changes framing.
         if (globalThis.document.getElementById('project-hub')) observations.framesBehindHub++;
-        else observations.frames.push({ ...currentViewport, width: size.width });
+        else {
+          observations.frames.push({ ...currentViewport, width: size.width });
+          observations.canvasSizes.push(size);
+        }
       };
     });
     await openCpFixtureAsDocument(page, 'Automatic Ask');
@@ -998,8 +1006,8 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
     });
     expect(observation.askReadbacks).toBe(0);
     expect(observation.frames.length).toBeGreaterThan(0);
-    expect(new Set(observation.frames.map(frame => JSON.stringify(frame))).size).toBe(1);
     await attachCpEvidence(testInfo, 'automatic-photo-first-frames.json', JSON.stringify(observation), 'application/json');
+    expect(new Set(observation.frames.map(frame => JSON.stringify(frame))).size).toBe(1);
     await attachCpEvidence(testInfo, 'automatic-photo-first-screen.png', await page.screenshot(), 'image/png');
     await host.getByRole('button', { name: ASK_COPY.close, exact: true }).click();
     await expect(composer).toBeHidden();

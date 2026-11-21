@@ -1812,12 +1812,15 @@ describe('automatic photo presentation', () => {
       render(<AppShell />);
       expect(finish).toBeDefined();
       expect(useAgentWorkspaceStore.getState().open).toBe(false);
+      const contextualPortal = document.getElementById(CONTEXTUAL_ACTION_BAR_PORTAL_ID);
+      expect(contextualPortal?.hidden).toBe(true);
       if (outcome === 'replaced') act(() => useEditorStore.setState({ document: createBlankDocument(100, 100) }));
       if (outcome === 'hub') act(() => useEditorStore.setState({ hubOpen: true }));
       if (outcome === 'closed') act(() => useAgentWorkspaceStore.getState().closeWorkspace());
       act(() => finish!(outcome !== 'offline'));
       expect(useAgentWorkspaceStore.getState().open).toBe(outcome === 'success');
       expect(useAgentWorkspaceStore.getState().pendingPhotoId).toBeNull();
+      expect(contextualPortal?.hidden).toBe(false);
       if (outcome === 'hub') {
         act(() => useEditorStore.setState({ hubOpen: false }));
         expect(useAgentWorkspaceStore.getState().open).toBe(false);
