@@ -42,6 +42,11 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
     qualified: 'c0d64be3cbd0cf365f972f3d0086e3feca24d1af74bffe658961151107f82138',
     equivalent: '364acb0965406d97bac08da6c273415d246d155e8bc4b00704c5b69bbed4a468',
   }],
+  ['src/lib/automation/agent/creativePartner/assignmentValidation.ts', {
+    // The optional local Ask crop size leaves saved Look validation and pixel execution intact.
+    qualified: '8260d84c0bac0ccc81a9a130b2a5856a3fe0f0cfc7bb7d75fb7fdcc0b0c46ee8',
+    equivalent: '9c4dc848e63c7ea4ea82555f6bae25ccf75292db2589087fae9ac75db9545489',
+  }],
 ]);
 
 const additionalPinnedSources = [
