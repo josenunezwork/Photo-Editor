@@ -6,6 +6,7 @@ import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors
 import { parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
 import type { GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 import { admitCodexStream, projectCodexRequest } from './codexCliProtocol';
+import { CodexAppServerTurn } from './codexAppServerTurn';
 import { prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
 
 // Real lean-runner turns, frozen with 1x1 previews (see __fixtures__/modelContractReplay/README.md).
@@ -109,6 +110,18 @@ describe('Codex projection of real planner and critic turns', () => {
     const admitted = admitCodexStream(Buffer.from(stream), Buffer.from(message), turn);
     expect(admitted.error).toBeNull();
     expect(admitted.proposal).toEqual(validateGeneralImageModelProposal(JSON.parse(message), turn));
+
+    const fork = new CodexAppServerTurn('fork'), ids = { threadId: 'fork', turnId: 'turn' };
+    fork.bindTurn(ids.turnId);
+    fork.receive('item/started', { ...ids, item: { id: 'answer', type: 'agentMessage' } });
+    fork.receive('item/agentMessage/delta', { ...ids, itemId: 'answer', delta: message });
+    fork.receive('item/completed', { ...ids, item: { id: 'answer', type: 'agentMessage', text: message } });
+    fork.receive('thread/tokenUsage/updated', { ...ids, tokenUsage: { last: { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, reasoningOutputTokens: 0 } } });
+    fork.receive('turn/completed', { ...ids, turn: { id: 'turn', status: 'completed' } });
+    const warm = fork.output();
+    const replayed = admitCodexStream(warm.stdout, warm.lastMessage, turn);
+    expect(replayed.error).toBeNull();
+    expect(replayed.proposal).toEqual(admitted.proposal);
   });
 
   it('shares repeated planner branches while preserving existing references', () => {
