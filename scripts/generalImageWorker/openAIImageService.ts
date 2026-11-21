@@ -373,7 +373,7 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
       finally { clearTimeout(upstreamTimer); }
       const error = isRecord(errPayload) && isRecord(errPayload.error) ? errPayload.error : null;
       const rawErrUsage = isRecord(errPayload) ? errPayload.usage ?? error?.usage : undefined;
-      if (rawErrUsage !== undefined) receiveUsage(rawErrUsage, streamPartials ? OPENAI_PARTIAL_IMAGE_COUNT : 0);
+      if (rawErrUsage !== undefined) receiveUsage(rawErrUsage, 0);
       const baseFailure = imageFailureForStatus(response.status);
       const evidences = buildEvidences();
       const kind = [400, 403, 422].includes(response.status) && isModerationError(error) ? 'content' : baseFailure.kind;
@@ -393,6 +393,8 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
         const maxStreamBytes = MAX_IMAGE_PROVIDER_RESPONSE_BYTES * (OPENAI_PARTIAL_IMAGE_COUNT + 2);
         let totalBytes = 0; let buffer = ''; let lastPartialIndex = -1; let completedB64: string | null = null;
         let previousChunkEndedWithCr = false;
+        // OpenAI may emit fewer partials than requested. Charge observed frames even if the preview is discarded.
+        const emittedPartials = new Set<number>();
         const appendChunk = (chunk: string): void => {
           if (!chunk) return;
           // A CR already ends the line. Swallow its paired LF even when the network splits them.
@@ -412,13 +414,14 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
           if (event.type === 'error') {
             const error = isRecord(event.error) ? event.error : event;
             const errorUsage = event.usage ?? error.usage;
-            if (errorUsage !== undefined) receiveUsage(errorUsage, OPENAI_PARTIAL_IMAGE_COUNT);
+            if (errorUsage !== undefined) receiveUsage(errorUsage, emittedPartials.size);
             if (isModerationError(error)) throw new ImageServiceFailure('content', 'sent');
             throw new ImageServiceFailure('unknown', 'sent', 'The image service stream failed.', undefined, 'upstream-temporary');
           }
           if (event.type === 'image_edit.partial_image') {
-            if (!finiteInteger(event.partial_image_index, 0, OPENAI_PARTIAL_IMAGE_COUNT - 1) || event.partial_image_index <= lastPartialIndex) return;
-            if (!validString(event.b64_json, MAX_IMAGE_PROVIDER_RESPONSE_BYTES, 1)) return;
+            if (!finiteInteger(event.partial_image_index, 0, OPENAI_PARTIAL_IMAGE_COUNT - 1) || !validString(event.b64_json, MAX_IMAGE_PROVIDER_RESPONSE_BYTES, 1)) return;
+            emittedPartials.add(event.partial_image_index);
+            if (event.partial_image_index <= lastPartialIndex) return;
             const partialBytes = providerPngBytes(event.b64_json, carrierWidth, carrierHeight);
             if (!partialBytes || signal.aborted) return;
             try {
@@ -443,7 +446,7 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
             return;
           }
           if (event.type === 'image_edit.completed') {
-            receiveUsage(event.usage, OPENAI_PARTIAL_IMAGE_COUNT);
+            receiveUsage(event.usage, emittedPartials.size);
             if (!validString(event.b64_json, MAX_IMAGE_PROVIDER_RESPONSE_BYTES, 1)) throw new ImageServiceFailure('invalid', 'sent', 'The image service did not return a same-dimension PNG result.');
             completedB64 = event.b64_json;
           }
@@ -469,7 +472,7 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
         rawImages = [completedB64 ? providerPngBytes(completedB64, carrierWidth, carrierHeight) : null];
       } else {
         const payload = await boundedOpenAIJson(response, MAX_IMAGE_PROVIDER_RESPONSE_BYTES * count);
-        if (isRecord(payload)) receiveUsage(payload.usage, streamPartials ? OPENAI_PARTIAL_IMAGE_COUNT : 0);
+        if (isRecord(payload)) receiveUsage(payload.usage, 0);
         if (!isRecord(payload) || !Array.isArray(payload.data) || payload.data.length !== count) throw new ImageServiceFailure('invalid', 'sent');
         rawImages = payload.data.map((data: unknown) => isRecord(data) && validString(data.b64_json, MAX_IMAGE_PROVIDER_RESPONSE_BYTES, 1)
           ? providerPngBytes(data.b64_json, carrierWidth, carrierHeight)
