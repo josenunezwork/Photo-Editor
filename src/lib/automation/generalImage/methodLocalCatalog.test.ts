@@ -14,8 +14,14 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
     equivalent: '5687dac529cd0b731ab602c350afa71867e41b210fd4699051e19b28bf132a88',
   }],
   ['scripts/catalogue/methodRun.ts', {
+    // The delivery readers reuse the runner's journal verification with explicit bounds for new callers.
     qualified: 'bc748a3f3d70f49b49a60349b87b8dc7869691761ec0b0526bc53b1ed11b7418',
-    equivalent: '6033961940e91221f6f1f65e842e88c6738f2d64c799c4df19edca4bb7e5aa00',
+    equivalent: '6c59e7ad7185e119a1ba5686ba3752ed71744bb8ccf259800b85569cbc466e75',
+  }],
+  ['src/lib/export/pngWriter.ts', {
+    // The writer comment names the raster finalizer. The encoded bytes are identical.
+    qualified: '1fccd942b015f5488e27e3bd5349715b20425b85327b8ac91a2aed4d3130dc70',
+    equivalent: 'c0c6de95f7cfbdf589797d72ac166323ce4b697e6bbdf6305fad1a12ef5f6739',
   }],
   ['scripts/catalogue/methodWorker.ts', {
     qualified: 'ebef7b89dd1fc22d567fe783de0de985d2633a6856f89c819ff9480adfbc4629',
@@ -57,6 +63,7 @@ const additionalPinnedSources = [
   ['src/lib/automation/generalImage/methodHandBuiltLimits.ts', '5e8fa4f86ee24c2db756cc303cf0f7bbeee19867ad041283636b7a70acc86e98'],
   ['src/lib/library/projectSnapshotLimits.ts', '61bb8a89cf270c28e7dacd66eeb0ebafd493fdb6e7af7d250865e39fd0ebc4d8'],
   ['scripts/catalogue/methodBatch.ts', '9dea274a0b916ca6ffc3e67a3abbaa8d7e78b2d7ad8ec0964440f470bf465e86'],
+  ['scripts/catalogue/methodFileIO.ts', '1844b0c964fed95cc99763306a08c7d530c61db5c9ba76791ed7c30b1c697c7c'],
   ['src/lib/automation/project/jobs/projectMethodLibrary.ts', '5e31ccd0953673f1c0df11a8d2f3b7daa83732fa521eef7ba0e4381b03f08d62'],
   ['src/lib/automation/project/jobs/projectMethodResultResources.ts', '30842f04acaa1b2183e3044f0f2be7e38f986d592714808accddc77e0cd76850'],
   ['src/lib/automation/project/jobs/projectMethodUndoAll.ts', '6bb293a943f64ffe7eeae3dde0373684733743ada413a35f8bae436e87da4b2f'],
