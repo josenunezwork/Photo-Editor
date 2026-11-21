@@ -64,7 +64,9 @@ it('refuses a missing product, unsafe enlargement, and a product with no floor b
   const t = setup(frame);
   const input = { ...t.input, document: t.before };
   expect(await checkCreativePartnerProductDraftV1({ ...input, context: { ...input.context, getWorking: async () => null } })).toBe('noSubject');
-  expect(await checkCreativePartnerProductDraftV1({ ...input, edits: { frame: { ...frame, squarePixels: 1000 } } })).toBe('enlargement');
+  const tooLarge = { frame: { ...frame, squarePixels: 1000 } };
+  expect(await checkCreativePartnerProductDraftV1({ ...input, edits: tooLarge })).toBe('enlargement');
+  expect(await prepareCreativePartnerProductPreviewV1({ ...t.input, edits: tooLarge })).toBeNull();
   const edgeMatte = t.alpha.slice();
   edgeMatte.fill(255, edgeMatte.length - t.before.width);
   expect(await checkCreativePartnerProductDraftV1({
@@ -154,6 +156,24 @@ it('keeps the contact shadow on its own opacity-adjustable layer outside every s
   await state.undo();
   expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   expect(t.raster).toEqual(new Map([[t.layer.id, t.data]]));
+});
+
+it('grounds the shadow along a sloping product base', async () => {
+  const t = setup({ ...shadow, scope: { kind: 'whole-photo' }, instanceId: 'shadow' });
+  for (let x = 16; x < 55; x++) {
+    const depth = Math.floor((x - 16) / 10);
+    for (let y = 86 - depth; y < 86; y++) t.alpha[y * t.before.width + x] = 0;
+  }
+  const draft = await prepareCreativePartnerProductPreviewV1(t.input);
+  expect(draft).not.toBeNull();
+  draft!.install();
+  const layer = draft!.document.layers[1]!;
+  const data = t.raster.get(layer.id)!;
+  const at = (x: number, y: number) =>
+    data[((y - layer.offset.y) * layer.sourceSize.w + x - layer.offset.x) * 4 + 3];
+  expect(at(21, 86)).toBeGreaterThan(70);
+  expect(at(53, 83)).toBeGreaterThan(70);
+  expect(at(53, 88)).toBeLessThan(at(53, 83)!);
 });
 
 it('never publishes a stale draft when the photo changes during full-size matte preparation', async () => {

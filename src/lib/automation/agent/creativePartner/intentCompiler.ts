@@ -729,7 +729,8 @@ function followUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, reques
         }
         continue;
       }
-      if (change.field === 'squarePixels' || change.field === 'softnessPermille' || change.field === 'square') continue;
+      if (change.field === 'squarePixels' || change.field === 'softnessPermille'
+        || change.field === 'square' && isSizedProductFrameV1(current)) continue;
     }
     const current = valuesOf(findOperation(request.graph, change.kind, change.scope)) ?? valuesOf(findOperation(after, change.kind, change.scope)) ?? { ...NEUTRAL[change.kind] };
     const prior = kind === 'undo' ? valuesOf(findOperation(before, change.kind, change.scope)) : null;
@@ -2346,8 +2347,12 @@ export function scaleCreativeAssignmentChangeV1(
   for (const item of changes) {
     const group = groups.get(scopeKey(item.scope)) ?? { scope: item.scope, operations: new Map() };
     const values = group.operations.get(item.kind) ?? { ...(valuesOf(findOperation(reference, item.kind, item.scope)) ?? NEUTRAL[item.kind]) };
-    if (item.field !== 'squarePixels' && item.field !== 'softnessPermille' && item.field !== 'square') {
-      values[item.field] = clampField(request.attempt.origin, item.kind, item.field, item.from + (item.to - item.from) * percent / 100);
+    const interpolated = item.from + (item.to - item.from) * percent / 100;
+    if (item.field === 'softnessPermille' && item.from && item.to) {
+      values[item.field] = Math.max(500, Math.min(2200, Math.round(interpolated)));
+    } else if (item.field !== 'squarePixels' && item.field !== 'softnessPermille'
+      && (item.field !== 'square' || values.squarePixels === undefined)) {
+      values[item.field] = clampField(request.attempt.origin, item.kind, item.field, interpolated);
     }
     group.operations.set(item.kind, values);
     groups.set(scopeKey(item.scope), group);

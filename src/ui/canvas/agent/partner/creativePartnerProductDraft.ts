@@ -144,8 +144,10 @@ function frameLayout(bounds: Bounds, size: Size, canvas: Size, frame: Frame) {
   });
 }
 
-function productFits(bounds: Bounds, frame: SizedProductFrameV1): boolean {
-  return (1 - 2 * frame.marginPermille / 1000) * frame.squarePixels / Math.max(bounds.width, bounds.height)
+function productFits(bounds: Bounds, pixels: Size, document: Size, frame: SizedProductFrameV1): boolean {
+  const nativeWidth = bounds.width * document.width / pixels.width;
+  const nativeHeight = bounds.height * document.height / pixels.height;
+  return (1 - 2 * frame.marginPermille / 1000) * frame.squarePixels / Math.max(nativeWidth, nativeHeight)
     <= PRODUCT_FRAME_MAX_ENLARGEMENT_V1;
 }
 
@@ -166,11 +168,7 @@ export async function checkCreativePartnerProductDraftV1(input: Readonly<{
   const source = matte && await readProductSource(document, renderer, matte, signal);
   const bounds = source && wholeProductBounds(alphaInProductWindow(source.preview, source), source.preview);
   if (!bounds || !source) return 'noSubject';
-  if (isSizedProductFrameV1(edits.frame)) {
-    const { preview } = source;
-    const fullBounds = { ...bounds, width: bounds.width * document.width / preview.width, height: bounds.height * document.height / preview.height };
-    if (!productFits(fullBounds, edits.frame)) return 'enlargement';
-  }
+  if (isSizedProductFrameV1(edits.frame) && !productFits(bounds, source.preview, document, edits.frame)) return 'enlargement';
   if (edits.shadow && !edits.frame && !hasRoomBelow(bounds, source.preview.height)) return 'noFloor';
   return null;
 }
@@ -184,38 +182,60 @@ function shadowPixels(pixels: PixelsAndMatte, bounds: Bounds, shadow: ContactSha
   x: number; y: number; width: number; height: number; data: Uint8Array;
 }> | null {
   const bottom = bounds.y + bounds.height - 1;
-  const band = Math.max(2, Math.round(bounds.height * 0.035));
-  let first = pixels.width;
-  let last = -1;
-  let contact = -1;
-  for (let y = bottom; y >= Math.max(bounds.y, bottom - band); y--) {
-    for (let x = bounds.x; x < bounds.x + bounds.width; x++) {
+  const band = Math.max(2, Math.round(bounds.height * 0.046));
+  const contact = new Float32Array(bounds.width).fill(-1);
+  let first = -1, last = -1;
+  let minY = pixels.height, maxY = -1;
+  for (let column = 0; column < bounds.width; column++) {
+    const x = bounds.x + column;
+    for (let y = bottom; y >= Math.max(bounds.y, bottom - band); y--) {
       if (pixels.alpha[y * pixels.width + x]! < 128) continue;
-      contact = Math.max(contact, y);
-      first = Math.min(first, x);
-      last = Math.max(last, x);
+      contact[column] = y;
+      if (first < 0) first = column;
+      last = column;
+      minY = Math.min(minY, y);
+      maxY = Math.max(maxY, y);
+      break;
     }
   }
-  if (contact < 0) return null;
+  if (first < 0) return null;
+
+  // Follow the base in perspective. Between feet, interpolate its ground line so the
+  // fade has no steps at narrow gaps in the silhouette.
+  for (let left = first; left < last;) {
+    let right = left + 1;
+    while (contact[right]! < 0) right++;
+    for (let column = left + 1; column < right; column++) {
+      contact[column] = contact[left]! + (contact[right]! - contact[left]!) * (column - left) / (right - left);
+    }
+    left = right;
+  }
   const sigma = Math.max(1, bounds.height * 0.016 * shadow.softnessPermille / 1000);
   const reach = Math.ceil(sigma * 3);
-  const x0 = Math.max(0, first - reach);
-  const x1 = Math.min(pixels.width - 1, last + reach);
-  const y0 = Math.max(0, contact - Math.ceil(sigma * 0.6));
-  const y1 = Math.min(pixels.height - 1, contact + reach);
+  const smooth = Math.max(1, Math.round(sigma / 2));
+  const x0 = Math.max(0, bounds.x + first - reach);
+  const x1 = Math.min(pixels.width - 1, bounds.x + last + reach);
+  const y0 = Math.max(0, minY - Math.ceil(sigma * 0.6));
+  const y1 = Math.min(pixels.height - 1, maxY + reach);
   const width = x1 - x0 + 1;
   const height = y1 - y0 + 1;
   const data = new Uint8Array(width * height * 4);
   let visible = false;
-  for (let y = y0; y <= y1; y++) {
-    const dy = (y - contact) / sigma;
-    const upperFade = Math.max(0, Math.min(1, 1 + dy / 0.6));
-    const lowerFade = Math.min(1, (pixels.height - 1 - y) / Math.max(1, sigma * 0.65));
-    const rowCoverage = 133 * Math.exp(-0.5 * dy * dy) * upperFade * lowerFade;
-    for (let x = x0; x <= x1; x++) {
+  for (let x = x0; x <= x1; x++) {
+    const column = x - bounds.x;
+    const nearest = Math.min(last, Math.max(first, column));
+    const from = Math.max(first, nearest - smooth), to = Math.min(last, nearest + smooth);
+    let sum = 0;
+    for (let q = from; q <= to; q++) sum += contact[q]!;
+    const ground = sum / (to - from + 1);
+    const dx = (column - nearest) / sigma;
+    const peak = 133 * Math.exp(-0.5 * dx * dx);
+    for (let y = Math.max(y0, Math.floor(ground - sigma * 0.6)); y <= Math.min(y1, Math.ceil(ground + reach)); y++) {
       if (pixels.alpha[y * pixels.width + x] !== 0) continue;
-      const dx = Math.max(first - x, x - last, 0) / sigma;
-      const coverage = Math.round(rowCoverage * Math.exp(-0.5 * dx * dx));
+      const dy = (y - ground) / sigma;
+      const upperFade = Math.max(0, Math.min(1, 1 + dy / 0.6));
+      const lowerFade = Math.min(1, (pixels.height - 1 - y) / Math.max(1, sigma * 0.65));
+      const coverage = Math.round(peak * Math.exp(-0.5 * dy * dy) * upperFade * lowerFade);
       if (coverage > 0) {
         data[((y - y0) * width + x - x0) * 4 + 3] = coverage;
         visible = true;
@@ -244,7 +264,6 @@ function buildProductDraft(
   pixels: PixelsAndMatte,
   source: ProductSource,
   edits: ProductEdits,
-  keep: boolean,
 ): Readonly<{ document: Document; resources: readonly ProductResource[] }> | null {
   const base = productRaster(document);
   const productAlpha = alphaInProductWindow(pixels, source);
@@ -261,7 +280,7 @@ function buildProductDraft(
     return { document: { ...compiled, layers, activeLayerId: resource.layer.id }, resources: [resource] };
   }
   const sizedFrame = isSizedProductFrameV1(frame);
-  if (keep && sizedFrame && !productFits(bounds, frame)) return null;
+  if (sizedFrame && !productFits(bounds, pixels, document, frame)) return null;
   const side = frame?.squarePixels ?? Math.max(document.width, document.height);
   const canvas = frame?.square === 1 ? { width: side, height: side } : { width: document.width, height: document.height };
   const layout = frame ? frameLayout(bounds, pixels, canvas, frame)
@@ -329,7 +348,7 @@ export async function prepareCreativePartnerProductPreviewV1(input: ProductRende
   const matte = await context.getWorking(signal);
   const source = matte && await readProductSource(sourceDocument, renderer, matte, signal);
   if (!source || signal.aborted) return null;
-  const prepared = buildProductDraft(sourceDocument, compiledDocument, source.preview, source, edits, false);
+  const prepared = buildProductDraft(sourceDocument, compiledDocument, source.preview, source, edits);
   if (!prepared) return null;
   return {
     document: prepared.document, previewLayerIds: prepared.resources.map(resource => resource.layer.id),
@@ -371,7 +390,7 @@ export async function commitCreativePartnerProductDraftV1(input: ProductRenderIn
   if (signal.aborted) return refused('cancelled');
   if (!current()) return refused('stale-source');
   if (!alpha || alpha.length !== full.width * full.height) return refused('publication-refused');
-  const prepared = buildProductDraft(sourceDocument, compiledDocument, { ...full, alpha }, source, edits, true);
+  const prepared = buildProductDraft(sourceDocument, compiledDocument, { ...full, alpha }, source, edits);
   if (!prepared) return refused('publication-refused');
   const { resources } = prepared;
   const install = () => installProductResources(renderer, resources);
