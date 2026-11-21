@@ -61,22 +61,25 @@ export function projectMethodArrivalPhotoIds(
   methodId?: string,
 ): ReadonlySet<string> {
   let firstRunAt = Infinity;
+  const lastTargetedAt = new Map<string, number>();
   for (const job of jobs) {
-    if (methodId === undefined || job.plan.recipeId === methodId) firstRunAt = Math.min(firstRunAt, job.createdAt);
+    if (!Number.isFinite(job.createdAt) || (methodId !== undefined && job.plan.recipeId !== methodId)) continue;
+    firstRunAt = Math.min(firstRunAt, job.createdAt);
+    for (const target of job.plan.projectMethod?.targets ?? []) {
+      const previous = lastTargetedAt.get(target.documentRefId) ?? -Infinity;
+      lastTargetedAt.set(target.documentRefId, Math.max(previous, job.createdAt));
+    }
   }
   const arrivals = new Set<string>();
   if (!Number.isFinite(firstRunAt)) return arrivals;
   for (const photo of photos) {
-    if (photo.addedAt > firstRunAt) {
-      arrivals.add(photo.id);
-      continue;
-    }
     const replacement = readPhotoReplacement(photo);
     // The replacement archives the prior head at the time the new original is installed.
-    if (replacement && (replacement.lineage?.activeEpoch ?? 1) > 0
-      && photo.versions?.some(version => version.id === replacement.archivedVersionId && version.savedAt > firstRunAt)) {
-      arrivals.add(photo.id);
-    }
+    const replacedAt = replacement && (replacement.lineage?.activeEpoch ?? 1) > 0
+      ? photo.versions?.find(version => version.id === replacement.archivedVersionId)?.savedAt : undefined;
+    const arrivedAt = Math.max(photo.addedAt, replacedAt ?? -Infinity);
+    // Once included in a run, later ordinary edits make the photo eligible to try again.
+    if (arrivedAt > Math.max(firstRunAt, lastTargetedAt.get(photo.id) ?? -Infinity)) arrivals.add(photo.id);
   }
   return arrivals;
 }

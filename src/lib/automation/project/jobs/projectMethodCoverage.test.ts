@@ -18,6 +18,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import { keepProjectMethodResults, undoProjectMethodResult } from './projectMethodKeep';
 import { createProjectMethodSubmission } from './projectMethodPlan';
 import {
+  projectMethodArrivalPhotoIds,
   readProjectKeptLooks,
   readProjectMethodCoverage,
   readProjectMethodKeptPhotoIds,
@@ -25,6 +26,28 @@ import {
   type ProjectPhotoLookState,
 } from './projectMethodCoverage';
 import { methodJobTestSetup } from './projectMethodTestFixtures';
+
+it('offers only post-run imports and replacements whose new originals have never been targeted', async () => {
+  const { project, database, version } = await methodJobTestSetup();
+  const record = (await database.list()).jobs[0]!;
+  const initial = { ...record, createdAt: 10 };
+  const firstTarget = initial.plan.projectMethod!.targets[0]!;
+  const rerun = { ...initial, createdAt: 30, plan: { ...initial.plan, projectMethod: {
+    ...initial.plan.projectMethod!, targets: [{ ...firstTarget, documentRefId: 'arrived-and-tried' }],
+  } } };
+  const firstPhoto = project.documents[0]!;
+  const docs: LibraryProject['documents'] = [
+    { ...firstPhoto, addedAt: 1 },
+    { ...firstPhoto, id: 'arrived-and-tried', addedAt: 20 },
+    { ...firstPhoto, id: 'arrived-but-not-tried', addedAt: 20 },
+    { ...firstPhoto, id: 'replaced', addedAt: 1, source: { kind: 'snapshot', tileDocumentId: 'new-head' },
+      versions: [{ id: 'old-version', tileDocumentId: 'old-head', savedAt: 15, estimatedBytes: 8, revisionAtSave: 1 }],
+      replacedSource: { tileDocumentId: 'new-head', archivedVersionId: 'old-version', priorVersionIds: ['old-version'] } },
+  ];
+  expect(projectMethodArrivalPhotoIds(docs, [], version.methodId)).toEqual(new Set());
+  expect(projectMethodArrivalPhotoIds(docs, [initial, rerun], version.methodId))
+    .toEqual(new Set(['arrived-but-not-tried', 'replaced']));
+});
 
 it('counts distinct current photos per saved look using the run and Keep ledgers', async () => {
   const { project, database, coordinator, version, publication, sources } = await methodJobTestSetup();
