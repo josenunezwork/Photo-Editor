@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { getTexImageSourceSize, Texture } from './texture';
 
@@ -30,16 +30,17 @@ function fakeGl(): WebGL2RenderingContext {
 }
 
 describe('Texture storage mutation generation', () => {
-  afterEach(() => vi.unstubAllGlobals());
-
-  it('reads bitmap dimensions in a worker without DOM video elements', () => {
+  it('reads bitmap dimensions without DOM video elements', () => {
     vi.stubGlobal('HTMLVideoElement', undefined);
-    const bitmap = { width: 1600, height: 1200 } as ImageBitmap;
-    expect(getTexImageSourceSize(bitmap)).toEqual({ width: 1600, height: 1200 });
+    try {
+      const bitmap = { width: 1600, height: 1200 } as ImageBitmap;
+      expect(getTexImageSourceSize(bitmap)).toEqual({ width: 1600, height: 1200 });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('advances for every storage write and effective resize, but not sampling-only changes', () => {
-    vi.stubGlobal('HTMLVideoElement', class HTMLVideoElement {});
     const gl = fakeGl();
     const texture = new Texture(gl, {
       width: 1,
@@ -100,4 +101,10 @@ describe('Texture storage mutation generation', () => {
     expect(texture.format).toBe(gl.RGBA);
     expect(texture.type).toBe(gl.UNSIGNED_BYTE);
   });
+});
+
+it('uses a video’s native size and accepts bitmap dimensions without DOM globals', () => {
+  expect(getTexImageSourceSize({ videoWidth: 640, videoHeight: 480, width: 320, height: 240 } as HTMLVideoElement))
+    .toEqual({ width: 640, height: 480 });
+  expect(getTexImageSourceSize({ width: 64, height: 32 } as ImageBitmap)).toEqual({ width: 64, height: 32 });
 });

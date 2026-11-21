@@ -1,6 +1,8 @@
+import { PRODUCT_FRAME_MAX_SIDE_V1 } from './productFramingIntent';
 import { COLOR_FIELDS } from './colorTreatments';
 import { isExactDataRecord } from '@/lib/automation/guards';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
 import type { CreativeAssignmentInputV1 } from './assignmentEvents';
 import type {
   CreativeAssignmentAttemptV1, CreativeAssignmentBriefV1, CreativeAssignmentDemonstrationV1, CreativeAssignmentDraftV1,
@@ -100,7 +102,7 @@ const OP_PARAMS: FieldRanges = Object.freeze({
   'shadows-highlights': [pm('shadowsPermille'), pm('highlightsPermille')],
   'color-range': COLOR_FIELDS.map(pm),
   'split-tone': [pm('splitTonePermille')],
-  crop: [['leftPixels', 0, 65535], ['topPixels', 0, 65535], ['rightPixels', 0, 65535], ['bottomPixels', 0, 65535], ['aspectWidth', 0, 65535], ['aspectHeight', 0, 65535]],
+  crop: [['leftPixels', 0, 65535], ['topPixels', 0, 65535], ['rightPixels', 0, 65535], ['bottomPixels', 0, 65535], ['aspectWidth', 0, 65535], ['aspectHeight', 0, 65535], ['outputSquarePixels', 0, MAX_PROJECT_DIMENSION]],
   straighten: [['angleMillidegrees', -45000, 45000]],
   denoise: [['denoisePermille', 0, 1000]],
   'frame-subject': [['marginPermille', 20, 350], ['square', 0, 1]],
@@ -112,6 +114,7 @@ const OP_PARAMS: FieldRanges = Object.freeze({
     ['opacityPermille', 0, 1000],
     ['transparentPermille', 0, 1000],
   ],
+  'mark-removal': [['retouchPermille', 0, 1000]],
 });
 /** MAGIC1 L1/L2: the on-device field ranges, read by the local grammar to hold a stepped value inside them. */
 export const CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1 = OP_PARAMS;
@@ -125,11 +128,19 @@ const OP_ORDER = Object.keys(OP_PARAMS);
 function operation(value: unknown, scoped: boolean, ranges: FieldRanges = OP_PARAMS): boolean {
   if (!isExactDataRecord(value) || typeof value.kind !== 'string' || !Object.prototype.hasOwnProperty.call(ranges, value.kind)) return false;
   const params = ranges[value.kind]!;
-  return fields(value, ['kind', ...params.map(([key]) => key), ...(scoped ? ['instanceId', 'scope'] : [])].join(' '), value.kind === 'invert' ? 'enabled' : value.kind === 'vignette' && ranges === OP_PARAMS ? 'centerXPermille centerYPermille radiusXPermille radiusYPermille' : '')
+  const requiredParams = params.map(([key]) => key).filter(key => key !== 'outputSquarePixels');
+  const optional = value.kind === 'invert' ? 'enabled' : ranges !== OP_PARAMS ? ''
+    : value.kind === 'vignette' ? 'centerXPermille centerYPermille radiusXPermille radiusYPermille'
+      : value.kind === 'frame-subject' ? 'squarePixels' : value.kind === 'floor-shadow' ? 'softnessPermille'
+        : value.kind === 'crop' ? 'outputSquarePixels' : '';
+  return fields(value, ['kind', ...requiredParams, ...(scoped ? ['instanceId', 'scope'] : [])].join(' '), optional)
+    && (!Object.hasOwn(value, 'squarePixels') || value.square === 1 && integer(value.squarePixels, 1, PRODUCT_FRAME_MAX_SIDE_V1))
+    && (!Object.hasOwn(value, 'softnessPermille') || integer(value.softnessPermille, 500, 2200))
     && (value.kind !== 'invert' || value.enabled === undefined || typeof value.enabled === 'boolean')
     && (value.kind !== 'vignette' || !Object.hasOwn(value, 'centerXPermille') && !Object.hasOwn(value, 'centerYPermille') && !Object.hasOwn(value, 'radiusXPermille') && !Object.hasOwn(value, 'radiusYPermille')
       || integer(value.centerXPermille, 0, 1000) && integer(value.centerYPermille, 0, 1000) && integer(value.radiusXPermille, 1, 2000) && integer(value.radiusYPermille, 1, 2000))
-    && params.every(([key, min, max]) => integer(value[key], min, max)) && (!scoped || id(value.instanceId) && scope(value.scope));
+    && params.every(([key, min, max]) => key === 'outputSquarePixels' && !Object.hasOwn(value, key) || integer(value[key], min, max))
+    && (!scoped || id(value.instanceId) && scope(value.scope));
 }
 function region(value: unknown): boolean {
   if (!fields(value, 'regionId acceptanceId source referenceBranchId referenceFrameId width height mapping maskGeneration maskDigest provenance polarity')
@@ -143,7 +154,8 @@ function region(value: unknown): boolean {
     && [match[4], match[5]].every(part => part !== undefined && String(Number(part)) === part && integer(Number(part), 0, 0xffffffff));
 }
 function graph(value: unknown): boolean {
-  if (!fields(value, 'version sourceDigest operations regions protection') || value.version !== 'creative-assignment-graph-v1' || !digest(value.sourceDigest)
+  if (!fields(value, 'version sourceDigest operations regions protection', 'operationOrder') || value.version !== 'creative-assignment-graph-v1' || !digest(value.sourceDigest)
+    || (value.operationOrder !== undefined && value.operationOrder !== 'request')
     || !list(value.operations, 8, item => operation(item, true)) || !list(value.regions, 3, region)) return false;
   const regions = value.regions as Data[];
   const operations = value.operations as Data[];
@@ -159,11 +171,12 @@ function graph(value: unknown): boolean {
     const scopeIndex = target.kind === 'whole-photo' ? -1 : regions.findIndex(item => item.regionId === target.regionId);
     if (target.kind === 'region' && (scopeIndex < 0 || regions[scopeIndex]!.polarity !== 'edit-inside')) return false;
     const rank = OP_ORDER.indexOf(op.kind as string);
-    if (scopeIndex < previousScope || scopeIndex === previousScope && rank <= previousKind) return false;
+    if (value.operationOrder !== 'request' && (scopeIndex < previousScope || scopeIndex === previousScope && rank <= previousKind)) return false;
     if (scopeIndex !== previousScope) previousKind = -1;
     previousScope = scopeIndex; previousKind = rank;
     const key = `${scopeIndex}:${String(op.kind)}`;
-    if (used.has(key) || op.kind === 'sharpen' && used.has(`${scopeIndex}:gaussian-blur`)) return false;
+    if (used.has(key) || op.kind === 'sharpen' && used.has(`${scopeIndex}:gaussian-blur`)
+      || op.kind === 'gaussian-blur' && used.has(`${scopeIndex}:sharpen`)) return false;
     used.add(key);
   }
   if (value.protection === null) return regions.every(item => item.polarity === 'edit-inside');
@@ -529,6 +542,9 @@ export const parseCreativeAssignmentCp2OperationValueV1 = parser<CreativeAssignm
  */
 export function creativeAssignmentGraphWithinCp2BoundsV1(graph: CreativeAssignmentGraphV1, base: CreativeAssignmentGraphV1): boolean {
   const canon = (v: unknown) => canonicalStableJson(v, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1);
+  // Request order belongs to the native draft. A model may carry that graph only if every part still matches.
+  if (graph.operationOrder !== base.operationOrder) return false;
+  if (graph.operationOrder === 'request') return canon(graph) === canon(base);
   const newKinds = base.operations.filter(item => !Object.hasOwn(MODEL_PARAMS, item.kind));
   if (newKinds.some(item => {
     const index = base.operations.indexOf(item);

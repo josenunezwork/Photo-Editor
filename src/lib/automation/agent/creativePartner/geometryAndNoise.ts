@@ -5,6 +5,7 @@ import type {
   CreativeAssignmentSourceV1,
 } from './assignmentTypes';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
+import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
 
 export interface CreativeAssignmentSubjectBoundsV1 {
   readonly x: number;
@@ -72,6 +73,7 @@ export function subjectBoundsFromRgbaAlphaV1(
 export type CropIntentV1 =
   | Readonly<{ kind: 'instagram' }>
   | Readonly<{ kind: 'aspect'; aspectWidth: number; aspectHeight: number; orientation?: 'landscape' | 'portrait' }>
+  | Readonly<{ kind: 'sized-square'; pixels: number; centered: boolean }>
   | Readonly<{ kind: 'tighter'; scale: 'small' | 'normal' | 'large' }>
   | Readonly<{ kind: 'wider'; scale: 'small' | 'normal' | 'large' }>;
 
@@ -279,6 +281,12 @@ const KNOWN_RATIOS = new Set(['1:1', '4:5', '5:4', '16:9', '9:16', '3:2', '2:3',
 
 export function readCropIntentV1(wording: string): CropIntentV1 | null {
   const text = cleanClause(wording);
+  const sizedSquare = /^crop(?: (?:it|this|the (?:photo|image|picture)))? (?:to |into |as )?(?:a )?(?:(?<centered>cent(?:ered|red)) )?square(?: (?:at|to|and make (?:it|the (?:photo|image))|and resize(?: it)? to))? (?<edge>[1-9]\d{1,4})(?:\s*(?:[x×]|by)\s*(?<height>[1-9]\d{1,4}))?(?: (?:px|pixels?))?(?: for (?:the |my )?(?:product page|listing|catalogue|catalog|shop))?$/u.exec(text)?.groups;
+  const requestedSquare = /^(?:make|set) (?:it|this|the (?:photo|image|picture)) (?:to )?(?:a )?(?<edge>[1-9]\d{1,4})\s*(?:[x×]|by)\s*(?<height>[1-9]\d{1,4})(?: (?:px|pixels?))? square$/u.exec(text)?.groups;
+  const square = sizedSquare ?? requestedSquare;
+  if (square && (!square.height || square.height === square.edge) && Number(square.edge) <= MAX_PROJECT_DIMENSION) {
+    return { kind: 'sized-square', pixels: Number(square.edge), centered: Boolean(square.centered) };
+  }
   if (!text || /\b(?:resize|upscale|downscale|export|save|crop out|remove|erase|delete)\b/u.test(text)) return null;
 
   if (/^(?:(?:crop|make|format|frame)(?: (?:it|this|that|the (?:photo|image|picture)))? )?(?:for |to )?instagram(?: (?:feed|post|crop))?$|^instagram(?: (?:feed|post))? crop$/u.test(text)) {
@@ -346,7 +354,14 @@ export function applyCropIntentV1(
   }
 
   const cur = cropRectFromOperationV1(source, currentCrop);
-  const hasCurrentCrop = cur.x > 0 || cur.y > 0 || cur.w < source.width || cur.h < source.height;
+  const outputSquarePixels = currentCrop?.outputSquarePixels ?? 0;
+  const hasCurrentCrop = cur.x > 0 || cur.y > 0 || cur.w < source.width || cur.h < source.height || outputSquarePixels > 0;
+
+  if (intent.kind === 'sized-square') {
+    if (!hasCurrentCrop && source.width === intent.pixels && source.height === intent.pixels) return { operation: null, support: 'already-satisfied' };
+    const placed = placeCropRectForSubjectV1(source, 1, 1, intent.centered ? null : subjectBounds);
+    return { operation: { ...placed, outputSquarePixels: intent.pixels }, support: 'executable' };
+  }
 
   if (intent.kind === 'instagram' || intent.kind === 'aspect') {
     const aspectWidth = intent.kind === 'instagram' ? (source.height > source.width ? 4 : 1) : intent.aspectWidth;
@@ -402,7 +417,8 @@ export function applyCropIntentV1(
     }
     const reduced = reduceAspectRatioV1(aw, ah);
     return {
-      operation: cropOperationFromRectV1(source, { x, y, w, h }, reduced.aspectWidth, reduced.aspectHeight),
+      operation: { ...cropOperationFromRectV1(source, { x, y, w, h }, reduced.aspectWidth, reduced.aspectHeight),
+        ...(outputSquarePixels > 0 ? { outputSquarePixels } : {}) },
       support: 'executable',
     };
   }
@@ -428,10 +444,13 @@ export function applyCropIntentV1(
     w = Math.min(maxW, Math.round(h * aspect));
     const x = Math.max(0, Math.min(source.width - w, Math.round(cur.x + cur.w / 2 - w / 2)));
     const y = Math.max(0, Math.min(source.height - h, Math.round(cur.y + cur.h / 2 - h / 2)));
-    const nextOp = cropOperationFromRectV1(source, { x, y, w, h }, aw, ah);
+    const nextOp = { ...cropOperationFromRectV1(source, { x, y, w, h }, aw, ah),
+      ...(outputSquarePixels > 0 ? { outputSquarePixels } : {}) };
     const nextIsFull = nextOp.leftPixels === 0 && nextOp.topPixels === 0 && nextOp.rightPixels === 0 && nextOp.bottomPixels === 0;
-    return { operation: nextOp, support: 'executable', ...(nextIsFull ? { remove: true } : {}) };
+    return { operation: nextOp, support: 'executable', ...(nextIsFull && outputSquarePixels === 0 ? { remove: true } : {}) };
   }
+
+  if (outputSquarePixels > 0 && currentCrop) return { operation: currentCrop, support: 'executable' };
 
   // Already at maximum size for that aspect ratio: relax the active crop insets outward so "wider"
   // visibly opens the frame rather than stalling at the aspect boundary.
@@ -568,4 +587,13 @@ export function formatStraightenDegreesV1(angleMillidegrees: number): string {
   const sign = degrees > 0 ? '+' : degrees < 0 ? '−' : '';
   const formatted = Math.abs(degrees).toFixed(2).replace(/0$/u, '').replace(/\.0$/u, '');
   return `${sign}${formatted}°`;
+}
+
+
+/** The document geometry path treats crop and straightening as one frame transform. */
+export function orderedCreativeAssignmentFrameV1(graph: CreativeAssignmentGraphV1): boolean {
+  return graph.operationOrder === 'request'
+    && graph.operations.some(op => op.kind === 'crop' && (op.leftPixels || op.topPixels || op.rightPixels || op.bottomPixels)
+      || op.kind === 'straighten' && op.angleMillidegrees !== 0)
+    && graph.operations.some(op => op.kind !== 'crop' && op.kind !== 'straighten');
 }

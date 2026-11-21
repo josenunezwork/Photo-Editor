@@ -5,7 +5,7 @@ import math as _shd_math
 import numpy as _shd_np
 from scipy import ndimage as _shd_ndi
 
-CONTACT_SHADOW_REVISION = "add-contact-shadow-v9"
+CONTACT_SHADOW_REVISION = "add-contact-shadow-v11"
 _shd_FLAT = 1.5  # contact shadow is this many times wider than tall (ground perspective)
 _shd_SLAB = 0.03  # lowest fraction of each part's height that rests on the ground
 _shd_SOFT = 0.03  # default softness / part height
@@ -77,7 +77,28 @@ def _shd_seam_boxes(contours, h, w):
     return out
 
 
-def _shd_contact_into(contact, body, height, soft, strength, h, w, yy, *, per_column=False):
+def _shd_matte_field(contact, cols, base, soft, strength, h, w):
+    # The footprint seeds the entire falloff. Seeding from the slab above it
+    # can send an extra lobe up either end when the floor mask spills.
+    reach = int(_shd_math.ceil(4.5 * soft)) + 2
+    tip_feather = max(2.0, 0.35 * soft)
+    y0 = max(0, int(base.min()) - int(_shd_math.ceil(tip_feather)))
+    y1 = min(h, int(base.max()) + reach + 1)
+    x0, x1 = max(0, int(cols[0]) - reach), min(w, int(cols[-1]) + reach + 1)
+    seed = _shd_np.zeros((y1 - y0, x1 - x0), bool)
+    seed[base - y0, cols - x0] = True
+    distance = _shd_ndi.distance_transform_edt(~seed, sampling=(_shd_FLAT, 1.0)).astype(contact.dtype)
+    normalized = distance / soft
+    field = strength * _shd_np.exp(-0.5 * normalized ** 2)
+    projected_base = _shd_np.interp(_shd_np.arange(x0, x1), cols, base).astype(contact.dtype)
+    depth = _shd_np.arange(y0, y1, dtype=contact.dtype)[:, None] - projected_base
+    floor_side = _shd_np.clip(1.0 + depth / tip_feather, 0.0, 1.0)
+    field *= floor_side * floor_side * (3.0 - 2.0 * floor_side)
+    _shd_np.maximum(contact[y0:y1, x0:x1], field, out=contact[y0:y1, x0:x1])
+    return y0, y1, x0, x1, field
+
+
+def _shd_contact_into(contact, body, height, soft, strength, h, w, yy, *, per_column=False, matte_footprint=False):
     rows = _shd_np.nonzero(body.any(1))[0]
     top, bottom = int(rows[0]), int(rows[-1])
     slab_h = max(3, int(round(_shd_SLAB * height)))
@@ -91,12 +112,14 @@ def _shd_contact_into(contact, body, height, soft, strength, h, w, yy, *, per_co
         cols = _shd_np.nonzero(seed.any(0))[0]
         off_frame = (bottom >= h - 2) if not per_column else (not in_f.any())
         pwin = None
-        if strength > 0 and not off_frame:
+        base_rows = cbot[_shd_np.searchsorted(pcols, cols)] if per_column else _shd_np.full(cols.size, bottom, _shd_np.int32)
+        if strength > 0 and not off_frame and matte_footprint:
+            pwin = _shd_matte_field(contact, cols, base_rows, soft, strength, h, w)
+        elif strength > 0 and not off_frame:
             reach = int(_shd_math.ceil(4.5 * soft)) + 2
             cy0, cy1 = max(0, int(_shd_math.floor(slab_top - soft)) - 1), min(h, bottom + reach + 1)
             cx0, cx1 = max(0, int(cols[0]) - reach), min(w, int(cols[-1]) + reach + 1)
             pwin = _shd_ellipse(contact, seed[cy0:cy1, cx0:cx1], slab_top, cy0, cy1, cx0, cx1, soft, strength, yy)
-        base_rows = cbot[_shd_np.searchsorted(pcols, cols)] if per_column else _shd_np.full(cols.size, bottom, _shd_np.int32)
         contour = None if off_frame else (cols, base_rows)
         return cols, off_frame, int(0 if off_frame else cols.size), int(cols.size if off_frame else 0), pwin, contour
 
@@ -120,7 +143,9 @@ def _shd_contact_into(contact, body, height, soft, strength, h, w, yy, *, per_co
         return pcols, True, 0, off_n, None, None
     gbot = fbot[gcols]
     pwin = None
-    if strength > 0:
+    if strength > 0 and matte_footprint:
+        pwin = _shd_matte_field(contact, gcols, gbot, soft, strength, h, w)
+    elif strength > 0:
         reach = int(_shd_math.ceil(4.5 * soft)) + 2
         cy0, cy1 = max(0, int(_shd_math.floor(int((gbot - slab_h).min()) - soft)) - 1), min(h, int(gbot.max()) + reach + 1)
         cx0, cx1 = max(0, int(gcols[0]) - reach), min(w, int(gcols[-1]) + reach + 1)
@@ -398,9 +423,69 @@ def _shd_remove_floor_fringe(img, shadow, scene, contact, floor_contacts, gap, s
         shadow[rows[y, x], cols[x]] = opacity[y, x]
 
 
+def _shd_match_matted_contact(img, shadow, scene, contact, ground, matte, floor_contacts, allowed, soft, lut):
+    # Keep concrete tone continuous through the first few floor rows. A floor-mask
+    # feather is useful at open edges, but can detach the shadow from the plinth.
+    weights = _shd_np.array([0.2126, 0.7152, 0.0722], _shd_np.float32)
+    fade = int(_shd_np.clip(round(soft / 2), 8, 20))
+    h = img.shape[0]
+    mixed = (matte > 0) & (matte < 1)
+    shadow[mixed] = 0.0
+    patches = []
+    for cols, base, first_floor in floor_contacts:
+        offsets = _shd_np.arange(-2, int(first_floor.max(initial=0)) + fade + 1)[:, None]
+        rows = base + 1 + offsets
+        in_frame = (rows >= 0) & (rows < h)
+        rows = _shd_np.clip(rows, 0, h - 1)
+        alpha = matte[rows, cols]
+        active = in_frame & (scene[rows, cols] > 0) & (alpha == 0)
+        start = offsets >= 0
+        connected = _shd_np.logical_and.accumulate(~start | active | ((alpha > 0) & (alpha < 1) & allowed[rows, cols]), axis=0)
+        floor_run = active & connected & start
+        pixels = lut[img[rows, cols, :3]]
+        reference = (first_floor + 2 + _shd_np.arange(4, 9)[:, None], _shd_np.arange(cols.size))
+        usable = floor_run[reference].all(0)
+        floor_rgb = _shd_np.median(pixels[reference], axis=0)
+        # Preserve markings and other materials with a different color from the adjoining floor.
+        floor_delta = pixels - floor_rgb
+        floor_like = (abs(floor_delta).max(2) < 0.20) & (_shd_np.ptp(floor_delta, axis=2) < 0.07)
+        floor_run &= usable & floor_like
+        fade_weight = 1.0 - _shd_np.clip((offsets - first_floor - 2) / (fade - 2), 0.0, 1.0)
+        fade_weight *= fade_weight * (3.0 - 2.0 * fade_weight)
+        field = contact[rows, cols]
+        opacity = shadow[rows, cols]
+        opacity[floor_run] = _shd_np.maximum(opacity, field * fade_weight * ground[rows, cols])[floor_run]
+        luma = pixels @ weights
+        reference_luma = floor_rgb @ weights
+        excess = _shd_np.maximum(luma - 1.05 * reference_luma, 0.0)
+        # Cap a pale residual against the same floor material while retaining its texture.
+        opacity += ((1.0 - opacity) * _shd_np.minimum(excess / _shd_np.maximum(luma, 1e-6), 0.18)
+                    * floor_run * fade_weight * _shd_np.minimum(1.0, 2.0 * field))
+        y, x = _shd_np.nonzero(floor_run)
+        shadow[rows[y, x], cols[x]] = opacity[y, x]
+
+        rim_access = _shd_np.logical_and.accumulate((in_frame & allowed[rows, cols])[:3][::-1], axis=0)[::-1]
+        permitted = in_frame & allowed[rows, cols] & connected
+        permitted[:3] &= rim_access
+        rim = permitted & (alpha > 0) & (alpha < 1) & (abs(offsets) <= 2)
+        first_contact = _shd_np.maximum(field[2], field[3])
+        # Blend the floor's contribution in linear light, even where the mixed
+        # pixel is mostly subject. Darkening the whole pixel paints a second rim.
+        strength = (1.0 - alpha) * first_contact
+        y, x = _shd_np.nonzero(rim & usable & (strength >= 1e-3))
+        ys, xs = rows[y, x], cols[x]
+        floor_contribution = _shd_np.minimum(floor_rgb[x] * (1.0 - alpha[y, x, None]), pixels[y, x])
+        patch = floor_contribution * first_contact[x, None]
+        mixed_opacity = (patch @ weights) / _shd_np.maximum(luma[y, x], 1e-6)
+        hit = mixed_opacity >= 1e-3
+        shadow[ys[hit], xs[hit]] = mixed_opacity[hit]
+        patches.append((ys[hit], xs[hit], (pixels[y, x] - patch)[hit]))
+    return patches
+
+
 def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_strength=0.5, cast_strength=None,
                        cast_length_px=None, softness_px=None, ground_mask=None, edit_mask=None, components="all",
-                       bridge_gap_px=0, protect_mask=None, fill_floor_holes_px=None):
+                       bridge_gap_px=0, protect_mask=None, fill_floor_holes_px=None, subject_matte=None):
     """Darken the scene where each subject part meets the ground.
     Returns revision, pixels, shadow, subjects, ungrounded, seamBoxes and measurements (<= 18 keys).
     """
@@ -446,6 +531,9 @@ def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_
         parts_to_run = [(f"component-{k}", labels == pid, int(areas[pid - 1])) for k, pid in enumerate(eids if components == "all" else [largest_id])]
         largest_body = labels == largest_id
         del labels
+    matte = None if subject_matte is None else _shd_field("subject_matte", subject_matte, h, w)
+    if matte is not None and not _shd_np.array_equal(matte >= 0.5, cover >= 0.5):
+        raise ValueError("subject_matte must agree with subject_mask at 0.5 coverage")
     contact_strength = float(contact_strength)
     cast_strength = None if cast_strength is None else float(cast_strength)
     if not 0.0 <= contact_strength <= 1.0 or (cast_strength is not None and not 0.0 <= cast_strength <= 1.0):
@@ -491,7 +579,10 @@ def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_
         default_soft = max(4.0, _shd_SOFT * height, min(128.0, 0.045 * footprint) if room_base else 0.0)
         soft = default_soft if softness_px is None else float(softness_px)
         length = (max(0.16 * height, 0.12 * footprint) if room_base else 0.4 * height) if cast_length_px is None else float(cast_length_px)
-        cols, off_frame, g_n, o_n, pwin, contour = _shd_contact_into(contact, body, height, soft, contact_strength, h, w, yy, per_column=components == "all" or multi)
+        cols, off_frame, g_n, o_n, pwin, contour = _shd_contact_into(
+            contact, body, height, soft, contact_strength, h, w, yy,
+            per_column=components == "all" or multi, matte_footprint=room_base and matte is not None,
+        )
         off_frames += int(off_frame)
         ok = contact_strength > 0 and not off_frame
         grounded += int(ok)
@@ -563,7 +654,8 @@ def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_
         del floor_edge, edge
     del cover
     scene *= ground * visible * ~protected
-    del ground
+    if matte is None:
+        del ground
     if allowed is not None:
         scene *= allowed
     if multi_part and contact_strength > 0 and any(cw is not None for cw in cwins):
@@ -583,6 +675,12 @@ def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_
     lut = _shd_linear(_shd_np.arange(256, dtype=_shd_np.float64) / 255.0).astype(_shd_np.float32)
     if floor_contacts and contact_strength > 0:
         _shd_remove_floor_fringe(img, shadow, scene, contact, floor_contacts, bridge_gap, min(1.0, 2.0 * contact_strength), lut, broad_base=broad_base)
+    patches = []
+    if matte is not None and floor_contacts and contact_strength > 0:
+        permitted = visible & ~protected
+        if allowed is not None:
+            permitted &= allowed
+        patches = _shd_match_matted_contact(img, shadow, scene, contact, ground, matte, floor_contacts, permitted, main["soft"], lut)
     shadow[shadow < 1e-3] = 0.0
     result = img.copy()
     hit = shadow > 0
@@ -592,6 +690,10 @@ def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_
         before = img[..., :3][hit]
         new = _shd_np.minimum(_shd_np.clip(_shd_np.rint(_shd_srgb(lut[before] * (1.0 - shadow[hit])[:, None]) * 255.0), 0, 255).astype(_shd_np.uint8), before)
         result[..., :3][hit] = new
+        for ys, xs, linear in patches:
+            result[ys, xs, :3] = _shd_np.rint(255.0 * _shd_srgb(linear)).astype(_shd_np.uint8)
+        if patches:
+            new = result[..., :3][hit]
         step = (before.astype(_shd_np.int16) - new.astype(_shd_np.int16)).max(-1)
         changed[hit] = step > 0
         max_delta = int(step.max())

@@ -7,9 +7,10 @@ import { executeBoundedGeometry, GEOMETRY_PROGRESS_DELAY_MS, type BoundedGeometr
 import { useEditorStore } from '@/state/editorStore';
 import { GeometryTextureAllocationError } from '@/engine/boundedDocumentGeometry';
 import type { Compositor } from '@/engine/Compositor';
-import { geometryEditCancelledMessage, geometryEditFailedMessage, geometryEditRecoveryRequiredMessage } from './geometryEditCopy';
+import { geometryEditCancelledMessage, geometryEditFailedMessage, geometryEditRecoveryRequiredMessage, geometryEditSuccessMessage } from './geometryEditCopy';
 
-vi.mock('@/state/editorStore', () => ({ useEditorStore: { getState: vi.fn() } }));
+const command = vi.hoisted(() => ({ label: 'Geometry', do: vi.fn(), undo: vi.fn() }));
+vi.mock('@/state/editorStore', () => ({ useEditorStore: { getState: vi.fn() }, commandPublishedForWitness: () => command }));
 
 function harness(operation: DocumentGeometryOperation = { kind: 'scale-image', width: 900, height: 750 }, layerCount = 1) {
   const layers = Array.from({ length: layerCount }, (_, index) =>
@@ -56,7 +57,7 @@ function harness(operation: DocumentGeometryOperation = { kind: 'scale-image', w
       capturedUndo = undo;
       capturedOptions = options;
       state.document = { ...after, revision: before.revision + 1 };
-      return {};
+      return { documentId: before.id, revision: before.revision + 1 };
     }),
   };
   vi.mocked(useEditorStore.getState).mockImplementation(() => state as unknown as ReturnType<typeof useEditorStore.getState>);
@@ -96,6 +97,8 @@ describe('bounded geometry transaction publication and recovery', () => {
     expect(getOptions()?.spillController).toBeUndefined();
     expect(state.releaseDocumentIsolation).toHaveBeenCalledTimes(1);
     expect(state.quarantineDocumentIsolation).not.toHaveBeenCalled();
+    expect(host.toast).toHaveBeenCalledWith(geometryEditSuccessMessage(host.plan.operation), 'success', undefined, undefined,
+      expect.objectContaining({ undoCommand: expect.any(WeakRef) }));
     // Fast completion stays silent except for the final clear in finally.
     expect(host.busy).toHaveBeenCalledTimes(1);
     expect(host.busy).toHaveBeenLastCalledWith(null, null);
@@ -166,6 +169,19 @@ describe('bounded geometry transaction publication and recovery', () => {
     expect(adapter.transformSync.mock.calls[0]![0]).toMatchObject({
       operation: { kind: 'scale-image', width: 900, height: 750 },
     });
+  });
+
+  it('leaves the photo and History untouched when local storage refuses the Undo checkpoint', async () => {
+    const { host, adapter, state, before } = harness();
+    const history = state.history;
+    adapter.capture.mockRejectedValueOnce(new DOMException('Injected quota refusal.', 'QuotaExceededError'));
+    await expect(executeBoundedGeometry(host)).resolves.toBeUndefined();
+    expect(host.toast).toHaveBeenCalledWith(expect.stringMatching(/Undo needs about [\d.]+ MB.*Projects/u), 'error', expect.objectContaining({ label: 'Open Projects' }));
+    expect(adapter.transform).not.toHaveBeenCalled();
+    expect(state.document).toBe(before);
+    expect(state.history).toBe(history);
+    expect(state.commitCompletedDocumentResourceCommand).not.toHaveBeenCalled();
+    expect(state.releaseDocumentIsolation).toHaveBeenCalledOnce();
   });
 
   it('rolls back before publication when the transformed targets cannot be verified', async () => {

@@ -1,5 +1,6 @@
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
 
 export interface RejectRemovalFailure {
   message: string;
@@ -28,9 +29,9 @@ export async function removeRejectedDocumentsSequentially(
     try {
       await removeDocument(document.id);
       removed += 1;
-    } catch (error) {
+    } catch {
       failed.push({
-        message: error instanceof Error ? error.message : 'Could not remove this document.',
+        message: COPY.mutationFailed,
         title: document.title,
       });
     }

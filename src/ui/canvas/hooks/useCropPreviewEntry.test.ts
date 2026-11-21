@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { act, renderHook, cleanup } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { forgetFullResolutionUpgrade, registerPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
+import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { useCropPreviewEntry } from './useCropPreviewEntry';
@@ -33,6 +35,14 @@ it('seeds the largest centered preset frame, replaces it on an explicit preset c
       moveRef: { current: null }, guideDragRef: { current: null }, layerPicker: null },
   } as unknown as Parameters<typeof useCropPreviewEntry>[0];
   const { result } = renderHook(() => useCropPreviewEntry(ports));
+  registerPendingFullResolutionUpgrade(document.id, new Promise(() => {}));
+  try {
+    act(() => { expect(result.current.start('canvas')).toBe(false); });
+    expect(ports.showToast).toHaveBeenLastCalledWith(FULL_RESOLUTION_COPY.pending, 'info');
+    expect(setInteraction).not.toHaveBeenCalled();
+  } finally {
+    forgetFullResolutionUpgrade(document.id);
+  }
   act(() => { expect(result.current.start('canvas', undefined, true)).toBe(true); });
   expect(interactionRef.current).toMatchObject({ type: 'crop', rect: { x: 200, y: 0, w: 800, h: 800 } });
   (interactionRef.current as { angle?: number }).angle = .1;

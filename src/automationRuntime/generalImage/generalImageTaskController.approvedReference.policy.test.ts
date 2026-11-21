@@ -36,9 +36,10 @@ function solidAsset(
   return { id, name, role, ...encodeGeneralImagePixels(width, height, bytes)! };
 }
 
-function partialMask(width: number, height: number): GeneralImageAsset {
+function partialMask(width: number, height: number, singlePane = false): GeneralImageAsset {
   const bytes = new Uint8Array(width * height * 4);
-  for (let y = 0; y < height; y += 1) {
+  const maskHeight = singlePane ? Math.floor(height / 2) : height;
+  for (let y = 0; y < maskHeight; y += 1) {
     for (let x = 0; x < Math.max(1, Math.floor(width / 2)); x += 1) {
       const off = (y * width + x) * 4;
       bytes[off] = 255;
@@ -74,7 +75,7 @@ function geminiStatus(): GeneralImageWorkerStatus {
 
 function makeHarness(status: GeneralImageWorkerStatus = geminiStatus(), tryGlassLocally = false) {
   const source = solidAsset('source', 'warehouse.png', 'source', 8, 8, [100, 100, 100, 255]);
-  const mask = partialMask(8, 8);
+  const mask = partialMask(8, 8, tryGlassLocally);
   const edited = solidAsset('edited', 'edited.png', 'source', 8, 8, [140, 130, 120, 255]);
   const plannerRequests: GeneralImageModelRequest[] = [];
   const imageRequests: GeneralImageServiceRequest[] = [];
@@ -142,6 +143,35 @@ function makeHarness(status: GeneralImageWorkerStatus = geminiStatus(), tryGlass
 }
 
 describe('GeneralImageTaskController approved reference photo consent & digest recording (ADR 0164)', () => {
+  it('asks for a single cubby when the glass planner proposes a mask spanning two panes', async () => {
+    const { controller, worker, source, plannerRequests } = makeHarness({ ...geminiStatus(), glassRelight: true }, true);
+    const bytes = new Uint8Array(8 * 8 * 4);
+    for (let y = 1; y <= 3; y += 1) {
+      for (const x of [1, 2, 3, 5, 6, 7]) bytes[(y * 8 + x) * 4 + 3] = 255;
+    }
+    const mask: GeneralImageAsset = {
+      id: 'mask', name: 'Locker panes', role: 'mask', ...encodeGeneralImagePixels(8, 8, bytes)!,
+    };
+    try {
+      await controller.start({
+        goal: 'Make the locker glass contents look real.',
+        assets: [source, mask],
+        binding: { documentId: 'doc-glass', revision: 1, generation: 1 },
+        sourceKey: 'doc-glass',
+        areaOrigin: 'person',
+        sharePreviews: false,
+        maxImageCostMicros: 2_000_000,
+        maxModelCostMicros: 1_500_000,
+      });
+      expect(worker.experiment).toHaveBeenCalledTimes(2);
+      expect(worker.imageEdit).not.toHaveBeenCalled();
+      expect(plannerRequests.at(-1)?.feedback).toContain('one original-source cubby');
+      expect(controller.getSnapshot()).toMatchObject({ imageHeldMicros: 0, imageCostMicros: 0 });
+    } finally {
+      controller.dispose();
+    }
+  });
+
   it('opens the single-cubby fallback only after two distinct local glass attempts fail', async () => {
     const { controller, worker, source, mask, plannerRequests, imageRequests } = makeHarness({ ...geminiStatus(), glassRelight: true }, true);
     await controller.start({

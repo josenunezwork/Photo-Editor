@@ -146,6 +146,24 @@ afterEach(() => {
 });
 
 describe('editorStore.addShapeLayer', () => {
+  it('keeps a contact shadow as a separate editable shape below the subject', () => {
+    useEditorStore.getState().setResourceBridge(resourceBridgeMock());
+    const before = useEditorStore.getState();
+    const document = before.document!;
+    const subject = activeLayer();
+    expect(before.addContactShadow({ ...document }, subject, { rect: { x: 8, y: 20, w: 30, h: 5 }, blur: 2 })).toBe(false);
+    expect(before.addContactShadow(document, subject, { rect: { x: 8, y: 20, w: 30, h: 5 }, blur: 2 })).toBe(true);
+    const state = useEditorStore.getState();
+    expect(state.document?.layers.map(layer => layer.id)).toEqual([state.document?.activeLayerId, subject.id]);
+    expect(state.document?.layers[0]).toMatchObject({
+      opacity: 0.35,
+      vector: { shapes: [{ fill: { color: '#000000' } }] },
+      effects: [{ type: 'gaussian-blur', params: { stdDevX: 2, stdDevY: 2 } }],
+    });
+    expect(state.history.undoStack).toHaveLength(before.history.undoStack.length + 1);
+    state.undo();
+    expect(useEditorStore.getState().document).toBe(document);
+  });
   it('adds a document-sized raster layer carrying the shape sidecar under one history command', () => {
     useEditorStore.getState().addShapeLayer('rect', { x: 10, y: 10, w: 30, h: 20 }, { fill: FILL, stroke: STROKE });
 

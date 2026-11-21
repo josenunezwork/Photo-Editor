@@ -309,18 +309,20 @@ describe('ProjectMethodTeachStep & Need-a-check entry', () => {
     expect(teachView.container.firstChild).toBeNull();
   });
 
-  it('offers engine setup before labeling and keeps labels when authoring becomes available', async () => {
+  it('offers engine setup within Teach a Step and keeps labels when authoring becomes available', async () => {
     const user = userEvent.setup();
     connectionState = { phase: 'absent', worker: null };
     const { project, group, readyPhotoIds, readSource, savedMethod, heldRows } = makeFixture();
+    const onTeachStep = vi.fn();
     const groupsView = render(
       <ProjectMethodNeedCheckGroups
-        busy={false} connected={false} jobId="job-offline" onTeachStep={vi.fn()} project={project} rows={heldRows} terminal
+        busy={false} connected={false} jobId="job-offline" onTeachStep={onTeachStep} project={project} rows={heldRows} terminal
       />,
     );
-    expect(screen.getByText(COPY.engineRequired)).toBeTruthy();
-    await user.click(await screen.findByRole('button', { name: ENGINE_CONNECTION_COPY.showSetup }));
-    expect(screen.getByText(ENGINE_CONNECTION_COPY.setup)).toBeTruthy();
+    expect(screen.queryByText(COPY.engineRequired)).toBeNull();
+    expect(screen.queryByRole('button', { name: ENGINE_CONNECTION_COPY.showSetup })).toBeNull();
+    await user.click(screen.getByRole('button', { name: COPY.teachStepAction }));
+    expect(onTeachStep).toHaveBeenCalledOnce();
     groupsView.unmount();
 
     const props = { group, onCancel: vi.fn(), onSaved: vi.fn(), project, readSource, readyPhotoIds, savedMethod };
@@ -342,6 +344,27 @@ describe('ProjectMethodTeachStep & Need-a-check entry', () => {
     expect(screen.getByText(COPY.engineReady)).toBeTruthy();
     expect((stepName as HTMLInputElement).value).toBe('Check hardware kits');
     expect(hold.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('offers an on-device route to logo and margin settings even with no image engine', async () => {
+    const user = userEvent.setup();
+    connectionState = { phase: 'absent', worker: null };
+    const { project, group, readyPhotoIds, readSource, savedMethod } = makeFixture();
+    const onChangeLookSettings = vi.fn();
+    const { container } = render(<ProjectMethodTeachStep
+      group={group}
+      onCancel={vi.fn()}
+      onChangeLookSettings={onChangeLookSettings}
+      onSaved={vi.fn()}
+      project={project}
+      readSource={readSource}
+      readyPhotoIds={readyPhotoIds}
+      savedMethod={savedMethod}
+    />);
+    const shortcut = container.querySelector<HTMLButtonElement>('[data-teach-step-look-settings]');
+    expect(shortcut).toBeTruthy();
+    await user.click(shortcut!);
+    expect(onChangeLookSettings).toHaveBeenCalledOnce();
   });
 
   it('disables Teach a Step… when project has < 6 photos and enables it at >= 6 photos in agentic builds', async () => {
@@ -604,7 +627,7 @@ describe('ProjectMethodTeachStep & Need-a-check entry', () => {
     const user = userEvent.setup();
     const fixture = makeFixture();
     const extra = { ...fixture.project.documents[0]!, id: 'extra-photo', title: 'Extra Photo' };
-    const lookAlike = { ...extra, id: 'look-alike', title: 'Look-alike Photo' };
+    const lookAlike = { ...extra, id: 'look-alike', title: 'Look-alike Photo', thumbnail: TINY_PNG };
     const project = { ...fixture.project, documents: [...fixture.project.documents, extra, lookAlike] };
     let duplicateOf = '';
     const readSource: ProjectMethodSourceReader = vi.fn(async (currentProject, id) => {
@@ -625,13 +648,23 @@ describe('ProjectMethodTeachStep & Need-a-check entry', () => {
     const previousLabels = untouched.map(card => card.querySelector('button[aria-pressed=true]')?.textContent);
     const readCount = vi.mocked(readSource).mock.calls.length;
     await user.click(within(choice).getByRole('button', { name: /^Replace / }));
-    const picker = within(choice).getByLabelText(COPY.replacementPhotoLabel);
-    expect(within(picker).queryByRole('option', { name: sample.querySelector('[title]')?.textContent ?? '' })).toBeNull();
-    await user.selectOptions(picker, lookAlike.id);
-    await user.click(within(choice).getByRole('button', { name: COPY.replaceInSplit('heldOut') }));
+    const picker = screen.getByRole('group', { name: COPY.replacementPhotoLabel });
+    const choices = within(picker);
+    expect(document.activeElement).toBe(choices.getAllByRole('radio')[0]);
+    expect(choice.contains(picker)).toBe(false);
+    expect(choices.queryByRole('radio', { name: sample.querySelector('[title]')?.textContent ?? '' })).toBeNull();
+    await user.type(choices.getByRole('searchbox', { name: COPY.filterReplacementPhotos }), 'LOOK-ALIKE');
+    expect(choices.getAllByRole('radio')).toHaveLength(1);
+    const candidate = choices.getByRole('radio', { name: lookAlike.title }) as HTMLInputElement;
+    expect(candidate.closest('label')?.querySelector('img')?.getAttribute('src')).toBe(TINY_PNG);
+    await user.click(candidate);
+    expect(candidate.checked).toBe(true);
+    expect(vi.mocked(readSource)).toHaveBeenCalledTimes(readCount);
+    await user.click(screen.getByRole('button', { name: COPY.replaceInSplit('heldOut') }));
     const replacementButton = await screen.findByRole('button', { name: COPY.replacePhotoLabel(lookAlike.title) });
     const replacement = replacementButton.closest('li')!;
     expect(replacement.dataset.teachStepSplit).toBe('heldOut');
+    expect(document.activeElement).toBe(replacementButton);
     expect(document.querySelector(`[data-teach-step-example="${originalId}"]`)).toBeNull();
     expect(await within(replacement).findByText(COPY.readinessDuplicatePhoto)).toBeTruthy();
     expect(document.querySelector('[data-teach-step-readiness="ready"]')).toBeNull();
@@ -639,8 +672,9 @@ describe('ProjectMethodTeachStep & Need-a-check entry', () => {
     expect(untouched.map(card => card.querySelector('button[aria-pressed=true]')?.textContent)).toEqual(previousLabels);
 
     await user.click(within(replacement).getByRole('button', { name: COPY.replacePhotoLabel(lookAlike.title) }));
-    await user.selectOptions(within(replacement).getByLabelText(COPY.replacementPhotoLabel), originalId);
-    await user.click(within(replacement).getByRole('button', { name: COPY.replaceInSplit('heldOut') }));
+    const originalTitle = project.documents.find(photo => photo.id === originalId)!.title;
+    await user.click(screen.getByRole('radio', { name: originalTitle }));
+    await user.click(screen.getByRole('button', { name: COPY.replaceInSplit('heldOut') }));
     await waitFor(() => expect(document.querySelector('[data-teach-step-readiness="ready"]')).not.toBeNull());
     expect(untouched.map(card => card.querySelector('button[aria-pressed=true]')?.textContent)).toEqual(previousLabels);
   });
@@ -671,12 +705,11 @@ describe('ProjectMethodTeachStep & Need-a-check entry', () => {
     expect(blocker.parentElement?.querySelector(`[data-teach-step-split="${split}"]`)).not.toBeNull();
     const target = document.querySelector<HTMLElement>(`[data-teach-step-split="${split}"]`)!;
     await user.click(within(target).getByRole('button', { name: /^Replace / }));
-    const picker = within(target).getByLabelText(COPY.replacementPhotoLabel) as HTMLSelectElement;
-    const chosenId = [extra.id, spare.id].find(id => Array.from(picker.options).some(option => option.value === id))!;
-    await user.selectOptions(picker, chosenId);
-    await user.click(within(target).getByRole('button', { name: COPY.replaceInSplit(split) }));
-    const chosenTitle = project.documents.find(doc => doc.id === chosenId)!.title;
-    const replacement = await screen.findByRole('button', { name: COPY.replacePhotoLabel(chosenTitle) });
+    const picker = screen.getByRole('group', { name: COPY.replacementPhotoLabel });
+    const chosen = [extra, spare].find(photo => within(picker).queryByRole('radio', { name: photo.title }))!;
+    await user.click(within(picker).getByRole('radio', { name: chosen.title }));
+    await user.click(screen.getByRole('button', { name: COPY.replaceInSplit(split) }));
+    const replacement = await screen.findByRole('button', { name: COPY.replacePhotoLabel(chosen.title) });
     const newCard = replacement.closest('li')!;
     await user.click(within(newCard).getByRole('button', { name: COPY.labelHold }));
     await waitFor(() => expect(document.querySelector('[data-teach-step-readiness="ready"]')).not.toBeNull());
@@ -689,9 +722,9 @@ describe('ProjectMethodTeachStep & Need-a-check entry', () => {
     expect(previews.checked).toBe(true);
     const sampleCard = document.querySelector<HTMLElement>('[data-teach-step-split="sample"]')!;
     await user.click(within(sampleCard).getByRole('button', { name: /^Replace / }));
-    const samplePicker = within(sampleCard).getByLabelText(COPY.replacementPhotoLabel) as HTMLSelectElement;
-    await user.selectOptions(samplePicker, samplePicker.options[1]!.value);
-    await user.click(within(sampleCard).getByRole('button', { name: COPY.replaceInSplit('sample') }));
+    const samplePicker = screen.getByRole('group', { name: COPY.replacementPhotoLabel });
+    await user.click(within(samplePicker).getAllByRole('radio')[0]!);
+    await user.click(screen.getByRole('button', { name: COPY.replaceInSplit('sample') }));
     await waitFor(() => expect(share.checked).toBe(false));
     expect(previews.checked).toBe(false);
     expect((screen.getByRole('button', { name: COPY.teachStepConfirm }) as HTMLButtonElement).disabled).toBe(true);

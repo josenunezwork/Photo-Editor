@@ -1,18 +1,20 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
 import { buildApprovedMarginTextSetting, encodeApprovedMarginMarkPng } from '@/lib/automation/generalImage/methodBrandMarks';
-import { localMethodPlanPayload, type LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
+import { localMethodPlanPayload, runLocalMethod, type LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
 import { AUTOMATION_JOB_ITEMS_STORE } from '@/lib/automation/project/jobs/database';
-import { createMethodCandidateRecord } from '@/lib/automation/project/jobs/projectMethodCandidate';
+import { createMethodCandidateRecord, deriveReviewedMethodDefinition } from '@/lib/automation/project/jobs/projectMethodCandidate';
 import { keepProjectMethodResults, undoProjectMethodResult } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { readProjectMethodCoverage, readProjectPhotoLookStates } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { methodJobJson } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { methodJobTestSetup } from '@/lib/automation/project/jobs/projectMethodTestFixtures';
 import { projectMethodWaiting } from '@/ui/projects/projectWaitingModel';
+import * as subjectCutout from '@/ui/projects/marketplace-batch-lazy/subjectCutout';
 import { passingOrdinals, projectMethodResultRows } from './projectMethodFlow';
 import { PROJECT_METHODS_COPY } from './projectMethodsCopy';
 import {
   eligibleMarginTextOrdinals,
+  preparePointCutoutInReview,
   removeCapabilityFromLook,
   resolveNeedCheckGroupInReview,
   saveToggledCapabilityToLook,
@@ -57,11 +59,10 @@ async function makeMarginTextSource(identity: string): Promise<LocalMethodSource
   };
 }
 
-async function makeSmallEligibleSource(identity: string, productHeight: number): Promise<LocalMethodSource> {
+async function makeSmallEligibleSource(identity: string, productHeight: number, w = 32, h = 32): Promise<LocalMethodSource> {
   // sampleTestVersion targets 32x32 with margin 0.1 -> subject band = 25.6x25.6 px, maxEnlargement 1.25.
   // An 18 px product needs 1.42x enlargement (> 1.25x), native fill = 18/25.6 = 0.70 >= 0.50 -> eligible for keep-size.
   // A 10 px product needs 2.56x enlargement, native fill = 10/25.6 = 0.39 < 0.50 -> stays held even under keep-size.
-  const w = 32, h = 32;
   const rgba = new Uint8Array(w * h * 4);
   const pw = Math.max(8, Math.round(productHeight * 0.75));
   const x0 = Math.floor((w - pw) / 2), y0 = Math.floor((h - productHeight) / 2);
@@ -74,6 +75,109 @@ async function makeSmallEligibleSource(identity: string, productHeight: number):
 }
 
 describe('resolveNeedCheckGroupInReview', () => {
+  it('uses the picked product to stage a checked draft while preserving the original until Keep and Undo', async () => {
+    const s = await methodJobTestSetup();
+    const source = s.sources[0]!;
+    const pixelDigest = await sha256Bytes(source.rgba);
+    s.publication.readSource.mockResolvedValueOnce({ ...source, evidence: {
+      width: source.width, height: source.height, pixelDigest,
+      refusalReason: 'not-separated; local-object-model-unavailable',
+    } });
+    await s.coordinator.runNext();
+    const before = structuredClone(s.project);
+    const initial = (await s.database.listItems('method-job')).items[0]!;
+    expect(initial).toMatchObject({ status: 'skipped', needsCheck: true });
+    const signal = new AbortController().signal;
+    const input = {
+      database: s.database, jobId: 'method-job', project: s.project, readSource: s.publication.readSource,
+      ordinal: 0, documentRefId: source.identity, signal,
+    };
+    expect(await preparePointCutoutInReview({ ...input, documentRefId: s.sources[1]!.identity })).toBeNull();
+    expect(await preparePointCutoutInReview({ ...input, readSource: async () => ({ ...source, revision: 'changed' }) })).toBeNull();
+    const review = await preparePointCutoutInReview(input);
+    expect(review?.source.rgba).toEqual(source.rgba);
+    const alpha = Uint8Array.from({ length: source.width * source.height }, (_, i) => source.rgba[i * 4 + 3]!);
+    const compute = vi.spyOn(subjectCutout, 'computeSubjectCutout').mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ method: 'contrast', alpha });
+    try {
+      expect(await review?.retry({ x: NaN, y: 0.5 }, signal)).toBe(false);
+      s.publication.readSource.mockResolvedValueOnce({ ...source, revision: 'changed' });
+      expect(await review?.retry({ x: 0.42, y: 0.54 }, signal)).toBe(false);
+      expect(compute).not.toHaveBeenCalled();
+      expect(await review?.retry({ x: 0.01, y: 0.01 }, signal)).toBe(false);
+      expect((await s.database.listItems('method-job')).items[0]).toEqual(initial);
+      expect(await review?.retry({ x: 0.42, y: 0.54 }, signal)).toBe(true);
+      expect(compute).toHaveBeenLastCalledWith({
+        width: source.width, height: source.height, rgba: source.rgba, documentId: source.identity,
+        hint: { point: { x: 0.42, y: 0.54 } },
+      }, signal, undefined, { retainRuntime: true, onFaceGrid: expect.any(Function) });
+      expect(await review?.retry({ x: 0.5, y: 0.5 }, signal)).toBe(false);
+      expect(compute).toHaveBeenCalledTimes(2);
+      expect(s.project).toEqual(before);
+      expect(s.commands()).toBe(0);
+      expect(s.publication.publish).not.toHaveBeenCalled();
+      expect(passingOrdinals(await projectMethodResultRows(s.database, 'method-job'))).toContain(0);
+      const candidate = await s.database.readMethodCandidate('method-job', 0);
+      expect(candidate?.receipt.subject?.route).toBe('product-click');
+      expect(candidate?.receipt.methodDigest).toBe(s.version.contentDigest);
+      expect(candidate?.receipt.failures).toEqual([]);
+      expect(await keepProjectMethodResults('method-job', [0], { database: s.database, ...s.publication })).toEqual(['kept']);
+      expect(s.commands()).toBe(1);
+      expect(await undoProjectMethodResult('method-job', 0, { database: s.database, ...s.publication })).toBe('undone');
+      expect(s.project).toEqual(before);
+    } finally {
+      compute.mockRestore();
+    }
+  });
+
+  it('refuses to stage a passing point result against a non-cutout hold', async () => {
+    const s = await methodJobTestSetup();
+    const source = s.sources[0]!;
+    const pixelDigest = await sha256Bytes(source.rgba);
+    s.publication.readSource.mockResolvedValueOnce({ ...source, evidence: {
+      width: source.width, height: source.height, pixelDigest, refusalReason: 'person-or-animal',
+    } });
+    await s.coordinator.runNext();
+    const initial = (await s.database.listItems('method-job')).items[0]!;
+    const result = await runLocalMethod(s.version.definition, source, s.proof.parameters);
+    if (result.status !== 'checks-passed' || !result.receipt.subject) throw new Error('Expected a fixture candidate');
+    const candidate = await createMethodCandidateRecord('method-job', 0, {
+      ...result, receipt: { ...result.receipt, subject: { ...result.receipt.subject, route: 'product-click' } },
+    });
+    expect(await s.database.stageReviewedMethodCandidate('method-job', initial.methodFailureJson!, candidate))
+      .toMatchObject({ status: 'invalid-transition' });
+    expect((await s.database.listItems('method-job')).items[0]).toEqual(initial);
+    expect(s.commands()).toBe(0);
+  });
+  it('offers reusable scan results only when the stored mark set and every snapshot witness are verified', async () => {
+    const source = await makeMarginTextSource('margin-1');
+    const s = await methodJobTestSetup(undefined, false, [source]);
+    expect(await s.coordinator.runNext()).toMatchObject({ status: 'ran' });
+    const loaded = await s.database.load('method-job');
+    const ordinal = loaded.job!.plan.projectMethod!.targets.findIndex(target => target.documentRefId === source.identity);
+    const scan = {
+      jobId: 'method-job',
+      ordinals: [ordinal],
+      project: s.project,
+      database: s.database,
+      readSource: s.publication.readSource,
+    };
+    expect((await scanMarginTextGroupMarks(scan)).snapshotMarkSetDigest).toBeUndefined();
+
+    const markSetDigest = '0'.repeat(64);
+    const database = {
+      load: async () => ({ ...loaded, job: { ...loaded.job!, methodMarkLearning: {
+        status: 'ok' as const, markSetDigest, photoSetDigest: '1'.repeat(64),
+      } } }),
+      listItems: s.database.listItems.bind(s.database),
+      readProjectMethodMarkSetJson: s.database.readProjectMethodMarkSetJson.bind(s.database),
+    };
+    expect((await scanMarginTextGroupMarks({ ...scan, database })).snapshotMarkSetDigest).toBe(markSetDigest);
+    const stale = await scanMarginTextGroupMarks({ ...scan, database, readSource: async () => ({ ...source, revision: 'changed' }) });
+    expect(stale.markIdsByOrdinal.get(ordinal)).toBeNull();
+    expect(stale.snapshotMarkSetDigest).toBeUndefined();
+  });
+
   it('promotes margin-text rows to Ready without touching Library or History until Keep, and supports exact Undo', async () => {
     const marginSource = await makeMarginTextSource('margin-1');
     const s = await methodJobTestSetup(undefined, false, [marginSource]);
@@ -153,6 +257,48 @@ describe('resolveNeedCheckGroupInReview', () => {
     expect(afterItems[tinyOrd]!.status).toBe('skipped');
   });
 
+  it('stages source-sized drafts on request, keeps the enlargement limit, and uses the checked dimensions for Keep', async () => {
+    const small = await makeSmallEligibleSource('small-source', 18, 24, 22);
+    const tiny = await makeSmallEligibleSource('tiny-product', 10, 24, 22);
+    const s = await methodJobTestSetup(undefined, false, [small, tiny]);
+    const before = structuredClone(s.project);
+    expect(await s.coordinator.runNext()).toMatchObject({ status: 'ran' });
+    const { items } = await s.database.listItems('method-job');
+    const smallItem = items.find(item => item.documentRefId === small.identity)!;
+    const tinyItem = items.find(item => item.documentRefId === tiny.identity)!;
+    for (const item of [smallItem, tinyItem]) {
+      expect(JSON.parse(item.methodFailureJson!).failures).toEqual(['source-enlargement-required']);
+    }
+
+    // A passing draft calculated for a different source size cannot be staged for this row.
+    const wrongDefinition = deriveReviewedMethodDefinition(s.version.definition, 'smaller-result', { width: 20, height: 20 });
+    const wrong = await runLocalMethod(wrongDefinition, small, s.proof.parameters);
+    if (wrong.status !== 'checks-passed') throw new Error(wrong.receipt.failures.join(', '));
+    const foreignSize = await createMethodCandidateRecord('method-job', smallItem.ordinal, wrong, 'smaller-result');
+    expect(await s.database.stageReviewedMethodCandidate('method-job', smallItem.methodFailureJson!, foreignSize))
+      .toEqual({ status: 'invalid-transition' });
+
+    expect(await resolveNeedCheckGroupInReview({
+      jobId: 'method-job', ordinals: [smallItem.ordinal, tinyItem.ordinal], override: 'smaller-result',
+      project: s.project, database: s.database, readSource: s.publication.readSource,
+    })).toEqual({ promoted: 1, stillNeedsCheck: 1, total: 2 });
+    expect(s.project).toEqual(before);
+    expect(s.commands()).toBe(0);
+    const reviewRows = await projectMethodResultRows(s.database, 'method-job');
+    expect(reviewRows[smallItem.ordinal]).toMatchObject({ state: 'changed', resultSize: { width: 22, height: 22 } });
+    expect(reviewRows[tinyItem.ordinal]).toMatchObject({ state: 'needs-check', failure: { failures: ['source-enlargement-required'] } });
+    const candidate = await s.database.readMethodCandidate('method-job', smallItem.ordinal);
+    expect(candidate?.candidate.transform.scale).toBeLessThanOrEqual(1.25);
+    expect(candidate?.candidate.source.rgba).toEqual(small.rgba);
+    const refusePublication = vi.fn(async () => null);
+    const ports = { database: s.database, ...s.publication, refusePublication };
+    expect(await keepProjectMethodResults('method-job', [smallItem.ordinal], ports)).toEqual(['kept']);
+    expect(refusePublication).toHaveBeenCalledWith(s.project, expect.anything(), expect.objectContaining({ width: 22, height: 22 }), false);
+    expect(s.commands()).toBe(1);
+    expect(await undoProjectMethodResult('method-job', smallItem.ordinal, ports)).toBe('undone');
+    expect(s.project.documents[smallItem.ordinal]).toEqual(before.documents[smallItem.ordinal]);
+  });
+
   it('R6 storage refuses a keep-size candidate whose recorded scale is not 1', async () => {
     const eligibleSmall = await makeSmallEligibleSource('small-scale-check', 18);
     const s = await methodJobTestSetup(undefined, false, [eligibleSmall]);
@@ -218,19 +364,21 @@ describe('resolveNeedCheckGroupInReview', () => {
     expect(s2Items[ord]!.methodFailureJson).toBe(failureJson);
   });
 
-  it('R5 refuses promotion when a second failure is present on the receipt (enforced directly in storage)', async () => {
-    const eligibleSmall = await makeSmallEligibleSource('small-two-fail', 18);
+  it.each(['keep-size', 'smaller-result'] as const)('refuses %s promotion when a second failure is present on the receipt', async override => {
+    const eligibleSmall = override === 'keep-size'
+      ? await makeSmallEligibleSource('small-two-fail', 18)
+      : await makeSmallEligibleSource('small-two-fail', 18, 24, 22);
     const s = await methodJobTestSetup(undefined, false, [eligibleSmall]);
     expect(await s.coordinator.runNext()).toMatchObject({ status: 'ran' });
     const initialItems = (await s.database.listItems('method-job')).items;
     const ord = initialItems.findIndex(item => item.documentRefId === 'small-two-fail');
     const origFailureJson = initialItems[ord]!.methodFailureJson!;
 
-    // Compute a valid keep-size candidate first on a sibling setup so we can test direct storage rejection too.
+    // Use the same draft bytes for the valid receipt and for the receipt with a second failure.
     const sValid = await methodJobTestSetup(undefined, false, [eligibleSmall]);
     expect(await sValid.coordinator.runNext()).toMatchObject({ status: 'ran' });
     expect(await resolveNeedCheckGroupInReview({
-      jobId: 'method-job', ordinals: [ord], override: 'keep-size',
+      jobId: 'method-job', ordinals: [ord], override,
       project: sValid.project, database: sValid.database, readSource: sValid.publication.readSource,
     })).toMatchObject({ promoted: 1 });
     const validCandidate = (await sValid.database.readMethodCandidate('method-job', ord))!;
@@ -264,7 +412,7 @@ describe('resolveNeedCheckGroupInReview', () => {
     const outcome = await resolveNeedCheckGroupInReview({
       jobId: 'method-job',
       ordinals: [ord],
-      override: 'keep-size',
+      override,
       project: s.project,
       database: s.database,
       readSource: s.publication.readSource,

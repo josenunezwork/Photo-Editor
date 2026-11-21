@@ -10,16 +10,20 @@ import {
   MAX_BATCH_EXPORT_QUALITY,
   MIN_BATCH_EXPORT_LONG_EDGE_PX,
   MIN_BATCH_EXPORT_QUALITY,
+  normalizeBatchExportSettings,
   planConfiguredBatchExportNames,
   readRememberedBatchExportSettings,
   writeRememberedBatchExportSettings,
+  type BatchExportBackground,
   type BatchExportDestination,
   type BatchExportFormat,
   type BatchExportLongEdgePreset,
   type BatchExportNamingPattern,
+  type BatchExportResume,
   type BatchExportSettings,
   type BatchExportSourceChoice,
 } from '@/lib/library/batchExportSettings';
+import type { BatchExportPlanEntry } from '@/lib/library/batchExport';
 import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { Dialog } from '@/ui/primitives/Dialog';
@@ -38,12 +42,20 @@ const FIELD_CLASS =
 const SELECT_CLASS = 'h-8 w-full border-border [@media(pointer:coarse)]:min-h-11';
 const PRIMARY_BUTTON_CLASS =
   `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-action-border bg-action px-4 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover [@media(pointer:coarse)]:min-h-11`;
+const BACKGROUND_OPTIONS = (Object.keys(COPY.backgrounds) as BatchExportBackground[]).map(value => ({
+  value, label: COPY.backgrounds[value],
+}));
 
-export type BatchExportScopeId = 'all' | 'edited-kept' | 'selected';
+export type BatchExportScopeId = keyof typeof PROJECT_BATCH_EXPORT_COPY.photoScopes;
 
 export interface BatchExportScopeOption {
   readonly id: BatchExportScopeId;
   readonly documents: readonly LibraryDocumentRef[];
+  readonly label?: string;
+}
+
+function scopeLabel(option: BatchExportScopeOption): string {
+  return option.label ?? PROJECT_BATCH_EXPORT_COPY.photoScopes[option.id];
 }
 
 export interface ConfirmedBatchExportReview {
@@ -51,15 +63,18 @@ export interface ConfirmedBatchExportReview {
   readonly destination: BatchExportDestination;
   readonly documents: readonly LibraryDocumentRef[];
   readonly scope: string;
+  readonly names: readonly BatchExportPlanEntry[];
 }
 
 export interface BatchExportReviewRequest {
   readonly documents: readonly LibraryDocumentRef[];
   readonly scope: string;
   readonly lookStates: ReadonlyMap<string, ProjectPhotoLookState>;
+  readonly unsavedPhotoIds?: ReadonlySet<string>;
   readonly scopeOptions?: readonly BatchExportScopeOption[];
   readonly initialSettings?: BatchExportSettings;
   readonly lookName?: string;
+  readonly resume?: BatchExportResume;
 }
 
 export interface ProjectBatchExportReviewDialogProps extends BatchExportReviewRequest {
@@ -75,15 +90,17 @@ export function ProjectBatchExportReviewDialog({
   documents,
   scope,
   lookStates,
+  unsavedPhotoIds,
   scopeOptions,
   initialSettings,
   lookName,
+  resume,
   onConfirm,
   onCancel,
 }: ProjectBatchExportReviewDialogProps) {
   const formId = useId();
   const [draft, setDraft] = useState<BatchExportSettings>(() =>
-    initialSettings ?? readRememberedBatchExportSettings(),
+    resume?.settings ?? initialSettings ?? readRememberedBatchExportSettings(),
   );
   const defaultScopeId = scopeOptions?.[0]?.id ?? 'all';
   const [scopeId, setScopeId] = useState<BatchExportScopeId>(defaultScopeId);
@@ -94,16 +111,19 @@ export function ProjectBatchExportReviewDialog({
   const [folderError, setFolderError] = useState(false);
   const activeScope = scopeOptions?.find(option => option.id === scopeId) ?? scopeOptions?.[0];
   const activeDocuments = activeScope?.documents ?? documents;
-  const activeLabel = activeScope ? PROJECT_BATCH_EXPORT_COPY.photoScopes[activeScope.id] : scope;
+  const activeLabel = activeScope ? scopeLabel(activeScope) : scope;
   const count = activeDocuments.length;
-  const individual = count <= INDIVIDUAL_BATCH_EXPORT_LIMIT;
   const canPickFolder = typeof window.showDirectoryPicker === 'function';
+  const resumeFolder = resume?.destination === 'folder' && canPickFolder;
+  const individual = count <= INDIVIDUAL_BATCH_EXPORT_LIMIT && resume?.destination !== 'zip' && !resumeFolder;
   const appearance = useMemo(() => {
     let kept = 0;
     let needsCheck = 0;
     let withoutOriginal = 0;
     let distinctOriginal = false;
+    const unsavedPhotos: LibraryDocumentRef[] = [];
     for (const photo of activeDocuments) {
+      if (unsavedPhotoIds?.has(photo.id)) unsavedPhotos.push(photo);
       const state = lookStates.get(photo.id);
       if (state === 'kept') kept += 1;
       if (state === 'needs-check') needsCheck += 1;
@@ -111,8 +131,8 @@ export function ProjectBatchExportReviewDialog({
       if (!original) withoutOriginal += 1;
       else if (photo.source.kind === 'snapshot') distinctOriginal = true;
     }
-    return { kept, needsCheck, withoutOriginal, distinctOriginal };
-  }, [activeDocuments, lookStates]);
+    return { kept, needsCheck, withoutOriginal, distinctOriginal, unsavedPhotos };
+  }, [activeDocuments, lookStates, unsavedPhotoIds]);
   const canChooseSource = !lookName && appearance.distinctOriginal;
 
   useEffect(() => {
@@ -122,14 +142,14 @@ export function ProjectBatchExportReviewDialog({
 
   useEffect(() => {
     if (open) {
-      setDraft(initialSettings ?? readRememberedBatchExportSettings());
+      setDraft(resume?.settings ?? initialSettings ?? readRememberedBatchExportSettings());
       setScopeId(defaultScopeId);
     }
-  }, [defaultScopeId, initialSettings, open]);
+  }, [defaultScopeId, initialSettings, open, resume]);
 
   const previewNames = useMemo(
-    () => planConfiguredBatchExportNames(activeDocuments, projectName, draft),
-    [activeDocuments, draft, projectName],
+    () => planConfiguredBatchExportNames(activeDocuments, projectName, normalizeBatchExportSettings(draft), resume),
+    [activeDocuments, draft, projectName, resume],
   );
   const previewExample = useMemo(() => {
     if (draft.namingPattern === 'sku') {
@@ -150,7 +170,7 @@ export function ProjectBatchExportReviewDialog({
     if (count === 0) return;
     const saved = writeRememberedBatchExportSettings(draft);
     const settings: BatchExportSettings = canChooseSource ? saved : { ...saved, sourceChoice: 'edited' };
-    onConfirm({ settings, destination, documents: activeDocuments, scope: activeLabel });
+    onConfirm({ settings, destination, documents: activeDocuments, scope: activeLabel, names: previewNames });
   };
 
   const pickFolder = async () => {
@@ -200,7 +220,7 @@ export function ProjectBatchExportReviewDialog({
   const scopeSelectOptions = useMemo(
     () => (scopeOptions ?? []).map((option) => ({
       value: option.id,
-      label: COPY.scopeOption(PROJECT_BATCH_EXPORT_COPY.photoScopes[option.id], option.documents.length),
+      label: COPY.scopeOption(scopeLabel(option), option.documents.length),
       disabled: option.documents.length === 0,
     })),
     [scopeOptions],
@@ -215,12 +235,12 @@ export function ProjectBatchExportReviewDialog({
             {COPY.cancel}
           </button>
           {!individual && canPickFolder ? (
-            <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={picking} onClick={() => void pickFolder()} type="button">
+            <button className={resumeFolder ? PRIMARY_BUTTON_CLASS : DIALOG_CANCEL_BUTTON_CLASS} disabled={picking || count === 0} onClick={() => void pickFolder()} type="button">
               {COPY.saveToFolder(count)}
             </button>
           ) : null}
           <button
-            className={PRIMARY_BUTTON_CLASS}
+            className={resumeFolder ? DIALOG_CANCEL_BUTTON_CLASS : PRIMARY_BUTTON_CLASS}
             data-batch-export-confirm="true"
             disabled={picking || count === 0}
             onClick={() => submit({ kind: individual ? 'downloads' : 'zip' })}
@@ -241,6 +261,7 @@ export function ProjectBatchExportReviewDialog({
     >
       <div className="mt-3 grid gap-3 text-[12px] text-primary">
         {folderError ? <p role="alert" className="text-secondary">{COPY.folderError}</p> : null}
+        {resumeFolder ? <p className="text-[11px] text-secondary">{COPY.resumeFolderHelp}</p> : null}
         {activeScope ? (
           <div className="grid gap-1" data-batch-export-scope="true">
             <span className="text-[11px] font-medium text-secondary">
@@ -286,6 +307,14 @@ export function ProjectBatchExportReviewDialog({
           : appearance.withoutOriginal > 0
             ? <p className="-mt-1 text-[11px] text-secondary">{COPY.originalFallback(appearance.withoutOriginal)}</p>
             : null}
+        {appearance.unsavedPhotos.length > 0 && (!canChooseSource || draft.sourceChoice === 'edited') && (
+          <div className="rounded border border-border bg-input px-2.5 py-2 text-[11px] text-secondary" aria-live="polite">
+            <p className="font-medium text-primary">{COPY.unsavedPhotos(appearance.unsavedPhotos.length)}</p>
+            <ul className="mt-1 list-disc space-y-0.5 pl-4" role="list">
+              {appearance.unsavedPhotos.map(photo => <li className="break-words" key={photo.id}>{photo.title}</li>)}
+            </ul>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="grid gap-1">
@@ -359,38 +388,53 @@ export function ProjectBatchExportReviewDialog({
           <p className="-mt-1 text-[11px] text-secondary">{COPY.longEdgeHelp}</p>
         ) : null}
 
-        <div className="grid gap-1">
-          <div className="flex items-center justify-between gap-2">
-            <label className="text-[11px] font-medium text-secondary" htmlFor={`${formId}-quality`}>
-              {COPY.qualityLabel}
-            </label>
+        <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
+          <div className="grid gap-1">
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-[11px] font-medium text-secondary" htmlFor={`${formId}-quality`}>
+                {COPY.qualityLabel}
+              </label>
+              {supportsQuality ? (
+                <span className="numeric text-[11px] font-medium text-primary">
+                  {COPY.qualityValue(draft.quality)}
+                </span>
+              ) : null}
+            </div>
             {supportsQuality ? (
-              <span className="numeric text-[11px] font-medium text-primary">
-                {COPY.qualityValue(draft.quality)}
-              </span>
-            ) : null}
+              <input
+                aria-valuetext={COPY.qualityValue(draft.quality)}
+                className="focus-ring h-7 w-full accent-accent"
+                id={`${formId}-quality`}
+                max={MAX_BATCH_EXPORT_QUALITY}
+                min={MIN_BATCH_EXPORT_QUALITY}
+                onChange={(event) =>
+                  setDraft((current) => ({
+                    ...current,
+                    quality: clampBatchExportQuality(Number(event.currentTarget.value)),
+                  }))
+                }
+                type="range"
+                value={draft.quality}
+              />
+            ) : (
+              <p className="rounded border border-border bg-panel-raised px-2.5 py-1.5 text-[11px] text-secondary">
+                {COPY.losslessNote}
+              </p>
+            )}
           </div>
-          {supportsQuality ? (
-            <input
-              aria-valuetext={COPY.qualityValue(draft.quality)}
-              className="focus-ring h-7 w-full accent-accent"
-              id={`${formId}-quality`}
-              max={MAX_BATCH_EXPORT_QUALITY}
-              min={MIN_BATCH_EXPORT_QUALITY}
-              onChange={(event) =>
-                setDraft((current) => ({
-                  ...current,
-                  quality: clampBatchExportQuality(Number(event.currentTarget.value)),
-                }))
-              }
-              type="range"
-              value={draft.quality}
+          <div className="grid gap-1">
+            <span className="text-[11px] font-medium text-secondary">{COPY.backgroundLabel}</span>
+            <Select
+              className={SELECT_CLASS}
+              label={COPY.backgroundLabel}
+              onChange={value => setDraft(current => ({ ...current, background: value as BatchExportBackground }))}
+              options={BACKGROUND_OPTIONS}
+              value={draft.background ?? 'auto'}
             />
-          ) : (
-            <p className="rounded border border-border bg-panel-raised px-2.5 py-1.5 text-[11px] text-secondary">
-              {COPY.losslessNote}
+            <p className="text-[11px] text-secondary">
+              {draft.format === 'jpeg' ? COPY.jpegBackgroundHelp : COPY.alphaBackgroundHelp}
             </p>
-          )}
+          </div>
         </div>
 
         <div className="grid gap-1">
@@ -414,27 +458,37 @@ export function ProjectBatchExportReviewDialog({
           ) : null}
         </div>
 
-        {usesPrefix ? (
+        <div className={usesPrefix ? 'grid grid-cols-1 gap-3 sm:grid-cols-2' : 'grid'}>
+          {usesPrefix ? (
+            <div className="grid gap-1">
+              <label className="text-[11px] font-medium text-secondary" htmlFor={`${formId}-prefix`}>
+                {COPY.prefixLabel}
+              </label>
+              <input
+                className={FIELD_CLASS}
+                id={`${formId}-prefix`}
+                maxLength={64}
+                onChange={event => setDraft(current => ({ ...current, customPrefix: event.target.value }))}
+                placeholder={COPY.prefixPlaceholder}
+                type="text"
+                value={draft.customPrefix}
+              />
+            </div>
+          ) : null}
           <div className="grid gap-1">
-            <label className="text-[11px] font-medium text-secondary" htmlFor={`${formId}-prefix`}>
-              {COPY.prefixLabel}
+            <label className="text-[11px] font-medium text-secondary" htmlFor={`${formId}-suffix`}>
+              {COPY.suffixLabel}
             </label>
             <input
               className={FIELD_CLASS}
-              id={`${formId}-prefix`}
+              id={`${formId}-suffix`}
               maxLength={64}
-              onChange={(event) =>
-                setDraft((current) => ({
-                  ...current,
-                  customPrefix: event.currentTarget.value,
-                }))
-              }
-              placeholder={COPY.prefixPlaceholder}
+              onChange={event => setDraft(current => ({ ...current, customSuffix: event.target.value }))}
               type="text"
-              value={draft.customPrefix}
+              value={draft.customSuffix ?? ''}
             />
           </div>
-        ) : null}
+        </div>
 
         {previewExample ? (
           <div className="rounded border border-border bg-panel-raised px-2.5 py-2">

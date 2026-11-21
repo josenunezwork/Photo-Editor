@@ -1,5 +1,6 @@
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
 import { requestLayerDuplicate } from '@/lib/layer/layerDuplicateRequest';
+import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { useEffect } from 'react';
 
 import { useEditorStore } from '@/state/editorStore';
@@ -18,6 +19,7 @@ import { COMMAND_PALETTE_SHORTCUT_HINTS } from '@/lib/command/commandPaletteCopy
 import { TOOL_IDS, toolDefinition, toolHasFamily, toolIdForKey, toolShortcutDisplay, toolShortcutHelpLabel } from '@/model/toolRegistry';
 import { HEAL_AUTOMATIC_MAX_DIAMETER, HEAL_MAX_DIAMETER, healEffectiveDiameter } from '@/lib/shell/healReadout';
 import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN } from '@/lib/shell/toolStatus';
+import { EXPORT_IMAGE_COPY } from './exportImageCopy';
 
 export type ShortcutPlatform = 'mac' | 'other';
 
@@ -35,6 +37,7 @@ export interface GlobalKeymapActions {
   leaveEditorForProjectHub?: () => Promise<void>;
   copyCompositeToClipboard: () => Promise<void>;
   cutPixelsToClipboard: () => Promise<void>;
+  showToast?: (message: string, tone: 'info') => void;
   fitToWindow: () => void;
   actualSize: () => void;
 }
@@ -343,7 +346,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'New document', shortcut: SHORTCUTS.newDocument },
       { action: 'Open file', shortcut: SHORTCUTS.open },
       { action: 'Save project', shortcut: SHORTCUTS.save },
-      { action: 'Export for Web', shortcut: SHORTCUTS.export },
+      { action: EXPORT_IMAGE_COPY.title, shortcut: SHORTCUTS.export },
       { action: 'Quick Export', shortcut: SHORTCUTS.quickExport },
     ],
   },
@@ -445,11 +448,16 @@ export function countShortcutRows(sections: ShortcutHelpSection[]): number {
   return sections.reduce((sum, section) => sum + section.rows.length, 0);
 }
 
-// Whole-query aliases let a key's spoken name find its printed abbreviation
-// without broadening an ordinary action or section search.
+// Whole-query aliases match spoken key names and common action names while leaving partial searches literal.
 const SHORTCUT_SEARCH_ALIASES: Record<string, string> = {
   escape: 'esc',
   option: 'alt',
+  resize: 'image size',
+  'resize image': 'image size',
+  'resize photo': 'image size',
+  'scale image': 'image size',
+  'resize canvas': 'canvas size',
+  'export for web': EXPORT_IMAGE_COPY.title.toLowerCase(),
 };
 
 const SHORTCUT_SEARCH_MODIFIER = /^(⌘|⌃|⌥|⇧|command|control|option|shift|meta|cmd|ctrl|alt)/i;
@@ -845,6 +853,12 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
       const key = event.key.toLowerCase();
       const command = event.metaKey || event.ctrlKey;
       const hasDocument = store.document !== null;
+      const admitEdit = () => {
+        const reason = fullResolutionBlockReason(store.document?.id);
+        if (!reason) return true;
+        actions?.showToast?.(reason, 'info');
+        return false;
+      };
 
       // Solo is handled first above. Comparison is the next local canvas view,
       // so a later Escape leaves it before it leaves Zen.
@@ -870,7 +884,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
 
         if (alt && !shift) {
           if (key === 'i') {
-            if (hasDocument) {
+            if (hasDocument && admitEdit()) {
               dialogs.openImageSize?.();
             }
             event.preventDefault();
@@ -878,7 +892,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
           }
 
           if (key === 'c') {
-            if (hasDocument) {
+            if (hasDocument && admitEdit()) {
               dialogs.openCanvasSize?.();
             }
             event.preventDefault();
@@ -887,7 +901,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
 
           if (key === 'g') {
             const activeLayer = activeLayerOf(store.document);
-            if (store.document && activeLayer && (activeLayer.clipToBelow || canLayerClipToBelow(store.document.layers, activeLayer.id))) {
+            if (store.document && activeLayer && (activeLayer.clipToBelow || canLayerClipToBelow(store.document.layers, activeLayer.id)) && admitEdit()) {
               store.setLayerClipToBelow(activeLayer.id, !activeLayer.clipToBelow);
             }
             event.preventDefault();
@@ -899,13 +913,13 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
 
         if (shift && !alt) {
           if (key === 'z') {
-            store.redo();
+            if (admitEdit()) store.redo();
             event.preventDefault();
             return;
           }
 
           if (key === 'n') {
-            if (hasDocument) {
+            if (hasDocument && admitEdit()) {
               dialogs.openNewLayer();
             }
             event.preventDefault();
@@ -936,14 +950,14 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
           }
 
           if (key === 'i') {
-            store.invertSelection();
+            if (admitEdit()) store.invertSelection();
             event.preventDefault();
             return;
           }
 
           if (key === 'g') {
             const activeLayer = activeLayerOf(store.document);
-            if (hasDocument && activeLayer?.type === 'group') {
+            if (hasDocument && activeLayer?.type === 'group' && admitEdit()) {
               dialogs.openUngroupLayer?.();
             }
             event.preventDefault();
@@ -951,7 +965,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
           }
 
           if (key === 'u') {
-            if (hasDocument) {
+            if (hasDocument && admitEdit()) {
               store.addEffectToActiveLayer('desaturate');
             }
             event.preventDefault();
@@ -959,7 +973,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
           }
 
           if (bracket !== null) {
-            if (hasDocument) {
+            if (hasDocument && admitEdit()) {
               store.moveActiveLayerToBoundary(bracket);
             }
             event.preventDefault();
@@ -990,13 +1004,13 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         }
 
         if (key === 'z') {
-          store.undo();
+          if (admitEdit()) store.undo();
           event.preventDefault();
           return;
         }
 
         if (key === 'y' && !event.metaKey) {
-          store.redo();
+          if (admitEdit()) store.redo();
           event.preventDefault();
           return;
         }
@@ -1029,7 +1043,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         }
 
         if (key === 'x') {
-          if (hasDocument) {
+          if (hasDocument && admitEdit()) {
             void actions?.cutPixelsToClipboard();
           }
 
@@ -1038,7 +1052,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         }
 
         if (key === 'e') {
-          if (hasDocument) {
+          if (hasDocument && admitEdit()) {
             dialogs.openMergeDown();
           }
 
@@ -1077,19 +1091,19 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         }
 
         if (key === 'g') {
-          store.groupActiveLayer();
+          if (admitEdit()) store.groupActiveLayer();
           event.preventDefault();
           return;
         }
 
         if (key === 'a') {
-          store.selectAll();
+          if (admitEdit()) store.selectAll();
           event.preventDefault();
           return;
         }
 
         if (key === 'd') {
-          store.selectNone();
+          if (admitEdit()) store.selectNone();
           event.preventDefault();
           return;
         }
@@ -1101,7 +1115,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         }
 
         if (key === 'l') {
-          if (hasDocument) {
+          if (hasDocument && admitEdit()) {
             openToneAdjustment(() => store.addEffectToActiveLayer('levels'));
           }
           event.preventDefault();
@@ -1109,7 +1123,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         }
 
         if (key === 'm') {
-          if (hasDocument) {
+          if (hasDocument && admitEdit()) {
             openToneAdjustment(() => store.addEffectToActiveLayer('curves'));
           }
           event.preventDefault();
@@ -1117,7 +1131,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         }
 
         if (key === 'u') {
-          if (hasDocument) {
+          if (hasDocument && admitEdit()) {
             store.addEffectToActiveLayer('hue-saturation');
           }
           event.preventDefault();
@@ -1125,7 +1139,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         }
 
         if (key === 'b') {
-          if (hasDocument) {
+          if (hasDocument && admitEdit()) {
             store.addEffectToActiveLayer('color-balance');
           }
           event.preventDefault();
@@ -1133,7 +1147,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         }
 
         if (key === 'i') {
-          if (hasDocument) {
+          if (hasDocument && admitEdit()) {
             store.addEffectToActiveLayer('invert-perceptual');
           }
           event.preventDefault();
@@ -1141,7 +1155,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         }
 
         if (bracket !== null) {
-          if (hasDocument) {
+          if (hasDocument && admitEdit()) {
             store.moveActiveLayer(bracket);
           }
           event.preventDefault();
@@ -1180,7 +1194,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
           const bracket = bracketDirection(event);
           if (bracket !== null && store.document) {
             const targetId = adjacentLayerId(store.document, bracket);
-            if (targetId) {
+            if (targetId && admitEdit()) {
               store.setActiveLayer(targetId);
             }
             event.preventDefault();
@@ -1227,7 +1241,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
       // Bare digit keys set the active paint/fill tool's opacity when one is active,
       // or the active layer's opacity otherwise (1–9 → 10–90%, 0 → 100%).
       if (/^[0-9]$/.test(event.key) && !event.shiftKey) {
-        if (applyOpacityKey(store, Number(event.key))) {
+        if (applyOpacityKey(store, Number(event.key), admitEdit)) {
           event.preventDefault();
         }
 
@@ -1279,7 +1293,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
           return;
         }
 
-        if (hasDocument) {
+        if (hasDocument && admitEdit()) {
           store.toggleQuickMask();
         }
 
@@ -1414,6 +1428,7 @@ export function applyOpacityKey(
     'activeTool' | 'document' | 'setLayerOpacity' | 'updateToolOptions'
   >,
   digit: number,
+  admitLayerEdit: () => boolean = () => true,
 ): boolean {
   const percent = digit === 0 ? 100 : digit * 10;
 
@@ -1433,7 +1448,7 @@ export function applyOpacityKey(
     return false;
   }
 
-  store.setLayerOpacity(activeLayer.id, percent / 100);
+  if (admitLayerEdit()) store.setLayerOpacity(activeLayer.id, percent / 100);
   return true;
 }
 

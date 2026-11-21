@@ -7,6 +7,7 @@ import { askEditorCommands } from '@/lib/command/askEditorCommands';
 import { commandAliasKeywords } from '@/lib/command/commandAliases';
 import { commandPaletteToolTitle } from '@/lib/command/commandPaletteCore';
 import type { PaletteCommand } from '@/lib/command/commandPalette';
+import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
 import {
   creativeAssignmentAttemptFixtureV1,
   creativeAssignmentBriefFixtureV1,
@@ -377,9 +378,9 @@ export const EVERYDAY_PHRASING_SURVEY: ReadonlyArray<readonly [string, ExpectedO
   ['flip it', { kind: 'tool', commandTitle: 'Flip Horizontal' }],
   ['flip vertical', { kind: 'tool', commandTitle: 'Flip Vertical' }],
   ['resize for instagram', { kind: 'tool', commandTitle: 'Prepare Image Sizes' }],
-  ['export as jpeg', { kind: 'tool', commandTitle: 'Export for Web' }],
-  ['export as png', { kind: 'tool', commandTitle: 'Export for Web' }],
-  ['save as jpeg', { kind: 'tool', commandTitle: 'Export for Web' }],
+  ['export as jpeg', { kind: 'tool', commandTitle: EXPORT_IMAGE_COPY.title }],
+  ['export as png', { kind: 'tool', commandTitle: EXPORT_IMAGE_COPY.title }],
+  ['save as jpeg', { kind: 'tool', commandTitle: EXPORT_IMAGE_COPY.title }],
   ['add text', { kind: 'tool', commandTitle: 'Add Text Layer' }],
   ['add a border', { kind: 'tool', commandTitle: 'Canvas Size' }],
   ['make it smaller', { kind: 'tool', commandTitle: 'Image Size' }],

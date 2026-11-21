@@ -1,6 +1,7 @@
 import { noirCurveEndpoints, subjectVignettePlacement } from './lookPhotoAnalysis';
 import { colourCastOperations, photoComplaintCorrectionWords, readColourCastRequest, readMeasuredWish } from './namedProblems';
 import { measuredEnhancement } from './measuredEnhancement';
+import { MARK_REMOVAL_INITIAL_PERMILLE, readMarkRemovalRequest } from './markRemovalRequest';
 import { isNoiseReductionRequest } from '@/lib/command/commandAliases';
 import { CONVERSATIONAL_EDGE_FILLER_V1, stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { consolidateCreativeAssignmentClausesV1, foldCompatibleCarriedOperationsV1, pruneNeutralCarriedOperationsV1 } from './clauseLedger';
@@ -13,6 +14,8 @@ import { subjectBackgroundCapabilityAdmitsV1 } from './regions/subjectBackground
 import { readSubjectBackgroundRequest } from './regions/subjectBackgroundRequest';
 import { autoCorrectionKind } from './autoCorrectionRequest';
 import { isCompositeIntegrationRequestV1 } from './compositeRequest';
+import { isSizedProductFrameV1, readProductFramingIntentV1, stepProductFramingV1 } from './productFramingIntent';
+import { isContactShadowV1, readContactShadowIntentV1, stepContactShadowV1 } from './regions/contactShadowIntent';
 import {
   autoCorrection, estimateWhiteBalance, isStudioLightBackground, linearToSrgbUnit, safeNegativeExposureMilliEv,
   safePositiveExposureMilliEv, safeTemperaturePermille, safeTintPermille, solveSafeContrast, srgbByteToLinear, type PhotoStatistics,
@@ -141,6 +144,8 @@ type InterpretInput = CreativeAssignmentStageRequestV1 & Readonly<{
   hasMarkedTarget?: boolean;
   subjectBounds?: CreativeAssignmentSubjectBoundsV1 | null;
   straightenProposal?: CreativeAssignmentStraightenProposalV1 | null;
+  markRemovalReady?: boolean;
+  stepOffset?: number;
 }>;
 
 // ── 2. Property Steps and Vocabulary ─────────────────────────────────────────
@@ -418,7 +423,10 @@ export function creativeAssignmentFieldChangesV1(before: CreativeAssignmentGraph
     }
     const from = valuesOf(findOperation(before, operation.kind, operation.scope)) ?? NEUTRAL[operation.kind];
     const to = valuesOf(findOperation(after, operation.kind, operation.scope)) ?? NEUTRAL[operation.kind];
-    for (const field of CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[operation.kind]) {
+    const amounts = CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[operation.kind];
+    const fields = operation.kind === 'frame-subject' ? [...amounts, 'squarePixels']
+      : operation.kind === 'floor-shadow' ? [...amounts, 'softnessPermille'] : amounts;
+    for (const field of fields) {
       if ((from[field] ?? 0) !== (to[field] ?? 0)) changes.push(Object.freeze({ scope: operation.scope, kind: operation.kind, field, from: from[field] ?? 0, to: to[field] ?? 0 }));
     }
     if (operation.kind === 'color-fill' && (from.opacityPermille ?? 0) > 0 && (to.opacityPermille ?? 0) > 0 && from.opacityPermille === to.opacityPermille) {
@@ -456,6 +464,11 @@ export function creativeAssignmentGraphsLookAlikeV1(left: CreativeAssignmentGrap
   // Region bindings and a held protection are part of what Keep records, even where no pixel moves.
   const bindings = (graph: CreativeAssignmentGraphV1) => canonicalStableJson({ regions: graph.regions, protection: graph.protection }, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1);
   if (bindings(left) !== bindings(right)) return false;
+  if (left.operationOrder === 'request' || right.operationOrder === 'request') {
+    const active = (graph: CreativeAssignmentGraphV1) => graph.operations.filter(op => !isNeutralOperationValue(op))
+      .map(op => `${scopeKey(op.scope)}:${op.kind}`).join('|');
+    if (active(left) !== active(right)) return false;
+  }
   for (const operation of [...left.operations, ...right.operations]) {
     if (operation.kind === 'invert' && inversionEnabled(left, operation.scope) !== inversionEnabled(right, operation.scope)) return false;
     const a = valuesOf(findOperation(left, operation.kind, operation.scope)) ?? NEUTRAL[operation.kind];
@@ -594,8 +607,19 @@ const one = (item: ParsedItem): readonly ParsedItem[] => [item];
 const supportAt = (request: InterpretInput, operation: CreativeAssignmentOperationValueV1, scope: CreativeAssignmentScopeV1): CreativeAssignmentSupportV1 =>
   creativeAssignmentOperationSupportV1({ operation, scope, source: request.attempt.source, graph: request.graph, subjectBackgroundCapability: request.subjectBackgroundCapability, attemptOrigin: request.attempt.origin });
 
+function continuedDraftScope(request: InterpretInput): CreativeAssignmentScopeV1 | null {
+  const change = request.conversation?.lastChange;
+  if (!change || !request.conversation?.lastStep) return null;
+  const changes = creativeAssignmentFieldChangesV1(change.before, change.after);
+  const scope = changes[0]?.scope;
+  // A replacement backdrop occupies its own layer. Tone words edit the photograph beneath it.
+  if (scope?.kind !== 'region' || !changes.every(item => sameScope(item.scope, scope) && item.kind !== 'color-fill')
+    || !request.graph.operations.some(operation => sameScope(operation.scope, scope))) return null;
+  return scope;
+}
+
 /** A follow-up applied to the last change: every field it moved, moved again by a fraction of that move. */
-function followUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, request: InterpretInput, scope: CreativeAssignmentScopeV1): readonly ParsedItem[] {
+function followUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, request: InterpretInput, scope: CreativeAssignmentScopeV1, target?: readonly Step[]): readonly ParsedItem[] {
   const failure = (support: CreativeAssignmentSupportV1): readonly ParsedItem[] => one({ operation: null, scope, support });
   const conversation = request.conversation;
   if (kind === 'first' || kind === 'reset') {
@@ -619,7 +643,12 @@ function followUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, reques
       const key = `${scopeKey(c.scope)}:${c.kind}`;
       const targetOp = findOperation(target, c.kind, c.scope);
       const entry = grouped.get(key) ?? { kind: c.kind, scope: c.scope, values: { ...(valuesOf(targetOp) ?? NEUTRAL[c.kind]) }, remove: !targetOp };
-      entry.values[c.field] = clampField(request.attempt.origin, c.kind, c.field, c.to);
+      if (c.field !== 'squarePixels' && c.field !== 'softnessPermille') {
+        entry.values[c.field] = clampField(request.attempt.origin, c.kind, c.field, c.to);
+      }
+      if (entry.remove && (c.kind === 'frame-subject' || c.kind === 'floor-shadow')) {
+        entry.values = valuesOf(findOperation(request.graph, c.kind, c.scope)) ?? entry.values;
+      }
       grouped.set(key, entry);
     }
     for (const entry of grouped.values()) {
@@ -630,14 +659,22 @@ function followUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, reques
     return items;
   }
   // "Undo that" steps back the newest unkept change; the others refer to the last named change.
-  const referent = kind === 'undo' ? conversation?.lastStep : conversation?.lastChange;
+  const prior = kind === 'undo' ? conversation?.lastStep : conversation?.lastChange;
+  const matchesTarget = (change: CreativeAssignmentFieldChangeV1) =>
+    !target || (target.some(([kind, field]) => change.kind === kind && change.field === field)
+      && (scope.kind === 'whole-photo' || sameScope(scope, change.scope)));
+  const targetChanged = prior && creativeAssignmentFieldChangesV1(prior.before, prior.after).some(matchesTarget);
+  const referent = target && !targetChanged && conversation?.baselineGraph && request.currentDraft
+    ? { before: conversation.baselineGraph, after: request.graph } : prior;
   // Nothing changed on this visit yet: the words refer to what an earlier visit kept, if the photo remembers one.
-  if (!referent && !conversation?.lastChange && conversation?.earlierKeep) return earlierFollowUp(kind, small, request, conversation.earlierKeep);
+  if (!referent && !conversation?.lastChange && conversation?.earlierKeep) return target && scope.kind !== 'whole-photo'
+    ? failure('unsupported') : earlierFollowUp(kind, small, request, conversation.earlierKeep, target);
   const before = referent ? parseCreativeAssignmentGraphV1(referent.before) : null;
   const after = referent ? parseCreativeAssignmentGraphV1(referent.after) : null;
   // Nothing to refer to, or only a kept change to undo: the reply says what to ask instead (`replyLine.ts`).
   if (!before || !after) return failure('unsupported');
-  const rawChanges = creativeAssignmentFieldChangesV1(before, after);
+  const rawChanges = creativeAssignmentFieldChangesV1(before, after).filter(matchesTarget);
+  if (target && new Set(rawChanges.map(change => scopeKey(change.scope))).size > 1) return failure('needs-clarification');
   if (rawChanges.length === 0) return failure('unsupported');
   // Steering words scale all adjustments changed by the last request together so compound requests stay steerable.
   const wordings = conversation?.lastChange?.wordings ?? [];
@@ -648,13 +685,14 @@ function followUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, reques
     && !/\b(?:bright|dark|light|dim|exposure|contrast|flat|pop|punch|vintage|retro|cinematic|filmic|moody|moodier|golden|sunset|winter|pastel|noir|key|soft|softer|natural|matte|fade)\b/iu.test(wordings[0]!);
   const changes = keepColourFocus
     ? rawChanges.filter(c => !(c.kind === 'brightness-contrast' && c.from === 0 && c.to <= 0))
-    : rawChanges;
+    : rawChanges.filter(c => kind === 'undo' || c.kind !== 'color-fill' || c.field === 'opacityPermille');
   const toggles: ParsedItem[] = changes.filter(change => change.kind === 'invert').map(change => ({
     operation: { kind: 'invert', enabled: kind === 'undo' ? change.from === 1 : inversionEnabled(request.graph, change.scope) }, scope: change.scope,
     support: request.attempt.origin === 'local' ? 'executable' : 'unsupported',
   }));
   const byOperation = new Map<string, { kind: OperationKind; scope: CreativeAssignmentScopeV1; values: Values }>();
   const handledCropScopes = new Set<string>();
+  const handledProductScopes = new Set<string>();
   for (const change of changes.filter(change => change.kind !== 'invert')) {
     const key = `${scopeKey(change.scope)}:${change.kind}`;
     if (change.kind === 'crop') {
@@ -678,8 +716,25 @@ function followUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, reques
       }
       continue;
     }
+    if (change.kind === 'frame-subject' || change.kind === 'floor-shadow') {
+      const current = findOperation(request.graph, change.kind, change.scope);
+      const previous = findOperation(before, change.kind, change.scope);
+      if (kind === 'undo' && (isSizedProductFrameV1(current) || isContactShadowV1(current)
+        || isSizedProductFrameV1(previous) || isContactShadowV1(previous))) {
+        if (!handledProductScopes.has(key)) {
+          handledProductScopes.add(key);
+          const operation = previous ?? current;
+          const values = valuesOf(operation);
+          if (values) byOperation.set(key, { kind: change.kind, scope: change.scope, values });
+        }
+        continue;
+      }
+      if (change.field === 'squarePixels' || change.field === 'softnessPermille'
+        || change.field === 'square' && isSizedProductFrameV1(current)) continue;
+    }
     const current = valuesOf(findOperation(request.graph, change.kind, change.scope)) ?? valuesOf(findOperation(after, change.kind, change.scope)) ?? { ...NEUTRAL[change.kind] };
-    const entry = byOperation.get(key) ?? { kind: change.kind, scope: change.scope, values: { ...current } };
+    const prior = kind === 'undo' ? valuesOf(findOperation(before, change.kind, change.scope)) : null;
+    const entry = byOperation.get(key) ?? { kind: change.kind, scope: change.scope, values: { ...(prior ?? current) } };
     const delta = change.to - change.from;
     if (change.kind === 'straighten') {
       entry.values[change.field] = clampField(request.attempt.origin, 'straighten', change.field, stepStraightenFollowUpV1(kind, change.from, delta, current[change.field] ?? 0));
@@ -704,12 +759,14 @@ function followUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, reques
   for (const entry of byOperation.values()) {
     const operation = operationOf(request.attempt.origin, entry.kind, entry.values);
     if (!operation) return failure('needs-clarification');
-    items.push({ operation, scope: entry.scope, support: supportAt(request, operation, entry.scope) });
+    const remove = kind === 'undo' && (entry.scope.kind === 'region' || handledProductScopes.has(`${scopeKey(entry.scope)}:${entry.kind}`))
+      && !findOperation(before, entry.kind, entry.scope);
+    items.push({ operation, scope: entry.scope, support: supportAt(request, operation, entry.scope), ...(remove ? { remove: true } : {}) });
   }
   return items;
 }
 
-const EARLIER_KEEP_EXCLUDED_KINDS: ReadonlySet<OperationKind> = new Set<OperationKind>(['crop', 'straighten', 'denoise', 'invert']);
+const EARLIER_KEEP_EXCLUDED_KINDS: ReadonlySet<OperationKind> = new Set<OperationKind>(['crop', 'straighten', 'denoise', 'invert', 'mark-removal']);
 // A fresh scope each time: validation refuses one object shared by two operations.
 const wholePhoto = (): CreativeAssignmentScopeV1 => ({ kind: 'whole-photo' });
 
@@ -725,7 +782,7 @@ function earlierKeptOperations(earlier: CreativeAssignmentEarlierKeepV1): readon
  * carries the kept look, the draft stacks only the difference on top of it; when it does not,
  * the draft carries the whole aimed-for value.
  */
-function earlierFollowUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, request: InterpretInput, earlier: CreativeAssignmentEarlierKeepV1): readonly ParsedItem[] {
+function earlierFollowUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, request: InterpretInput, earlier: CreativeAssignmentEarlierKeepV1, target?: readonly Step[]): readonly ParsedItem[] {
   const kept = earlierKeptOperations(earlier);
   if (kept.length === 0) return one({ operation: null, scope: wholePhoto(), support: 'unsupported' });
   if (kind === 'undo' && !earlier.onPhoto) return one({ operation: null, scope: wholePhoto(), support: 'already-satisfied' });
@@ -739,10 +796,13 @@ function earlierFollowUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean,
   for (const operation of kept) {
     const keptValues = valuesOf(operation)!;
     const neutral = NEUTRAL[operation.kind];
+    const amounts = CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[operation.kind];
+    const fields = target ? amounts.filter(field => target.some(([kind, name]) => operation.kind === kind && field === name)) : amounts;
+    if (fields.length === 0) continue;
     // Shape fields (a radius, a threshold) stay as kept; only the amounts start from no change.
-    const neutralAmounts = Object.fromEntries(CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[operation.kind].map(field => [field, neutral[field] ?? 0]));
+    const neutralAmounts = Object.fromEntries(amounts.map(field => [field, neutral[field] ?? 0]));
     const values: Values = { ...(valuesOf(findOperation(request.graph, operation.kind, wholePhoto())) ?? { ...neutral, ...keptValues, ...neutralAmounts }) };
-    for (const field of CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[operation.kind]) {
+    for (const field of fields) {
       const from = neutral[field] ?? 0, to = keptValues[field] ?? from, delta = to - from;
       if (delta === 0) continue;
       let aim = kind === 'half' ? from + delta / 2 : kind === 'double' ? from + delta * 2 : to + delta * factor;
@@ -755,7 +815,7 @@ function earlierFollowUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean,
     if (!value) { items.push({ operation: null, scope: wholePhoto(), support: 'unsupported' }); continue; }
     items.push({ operation: value, scope: wholePhoto(), support: supportAt(request, value, wholePhoto()) });
   }
-  return items;
+  return items.length > 0 ? items : one({ operation: null, scope: wholePhoto(), support: 'unsupported' });
 }
 
 /**
@@ -1267,7 +1327,7 @@ export type CreativeAssignmentAlreadySatisfiedKindV1 = 'bright' | 'dark' | 'cont
 /** Classifies single-clause tone and colour requests that can report the photo already has that quality. */
 export function creativeAssignmentAlreadySatisfiedKindV1(text: string): CreativeAssignmentAlreadySatisfiedKindV1 | null {
   if (isCompositeIntegrationRequestV1(text)) return null;
-  const clauses = splitSubmission(text);
+  const clauses = splitCreativeAssignmentSubmissionV1(text);
   if (clauses.length !== 1) return null;
   const wording = clauses[0]!;
   if (readColorTreatment(wording) || autoCorrectionKind(wording) || readSubjectBackgroundRequest(wording, 'local')
@@ -1289,16 +1349,61 @@ export function creativeAssignmentAlreadySatisfiedKindV1(text: string): Creative
   return null;
 }
 
+/** The local product operations are whole-photo edits, even when their words name the subject. */
+export function readCreativeAssignmentShopOperationV1(wording: string, request: Pick<InterpretInput, 'graph' | 'conversation'>) {
+  const framing = readProductFramingIntentV1(wording);
+  if (framing) return framing;
+  const whole = wholePhoto();
+  const activeFrame = findOperation(request.graph, 'frame-subject', whole);
+  if (isSizedProductFrameV1(activeFrame)) {
+    const stepped = stepProductFramingV1(wording, activeFrame);
+    if (stepped) return stepped;
+  }
+  const activeShadow = findOperation(request.graph, 'floor-shadow', whole);
+  if (isContactShadowV1(activeShadow)) {
+    const last = request.conversation?.lastChange;
+    const wasLast = last ? creativeAssignmentFieldChangesV1(last.before, last.after).some(change => change.kind === 'floor-shadow') : false;
+    const stepped = stepContactShadowV1(wording, activeShadow, wasLast);
+    if (stepped) return stepped;
+  }
+  return readContactShadowIntentV1(wording);
+}
+
 /** A bounded local grammar. Unconsumed meaning is a visible clause, never silently dropped. */
 function parseClause(wording: string, request: InterpretInput, singleClause = true, siblingAddsGrain = false): readonly ParsedItem[] {
+  if (request.attempt.origin === 'local') {
+    const shopOperation = readCreativeAssignmentShopOperationV1(wording, request);
+    if (shopOperation) {
+      const scope = wholePhoto();
+      if (shopOperation.kind === 'invalid-product-frame') return one({ operation: null, scope, support: 'needs-clarification' });
+      return one({ operation: shopOperation, scope, support: request.scope.kind === 'whole-photo' ? supportAt(request, shopOperation, scope) : 'guided' });
+    }
+    const named = /^(.*?) (?:on|of) (?:the )?([a-z]+)$/u.exec(stripClauseEdges(wording.toLowerCase()));
+    const amount = named ? creativeAssignmentFollowUpV1(named[1]!) : null;
+    const quality = named ? CREATIVE_ASSIGNMENT_VOCABULARY_V1.nouns[named[2]!]
+      ?? CREATIVE_ASSIGNMENT_VOCABULARY_V1.adjectives[named[2]!] : null;
+    if (amount && quality && ['less', 'more', 'much-less', 'much-more', 'half', 'double'].includes(amount.kind)) {
+      const steps = quality[0] === 'brightness' ? [...CREATIVE_ASSIGNMENT_STEPS_V1.brightness.steps, ...CREATIVE_ASSIGNMENT_STEPS_V1.exposure.steps]
+        : CREATIVE_ASSIGNMENT_STEPS_V1[quality[0]].steps;
+      return followUp(amount.kind, amount.small, request, request.scope, steps);
+    }
+  }
   const earlierReference = parseEarlierReferenceClause(wording, request, singleClause, siblingAddsGrain);
   if (earlierReference) return earlierReference;
   const reading = read(request.attempt.origin === 'local' ? photoComplaintCorrectionWords(wording) : wording);
   const text = reading.text;
   const explicitWhole = /\b(?:whole|entire) (?:photo|image)|\b(?:globally|overall)\b/u.test(text);
-  const scope = explicitWhole ? { kind: 'whole-photo' as const } : request.scope;
+  const inherited = request.attempt.origin === 'local' && request.scope.kind === 'whole-photo' && singleClause
+    && reading.numbers.length === 0 && reading.tokens.some(token => CREATIVE_ASSIGNMENT_VOCABULARY_V1.adjectives[token])
+    && reading.tokens.every(token => CREATIVE_ASSIGNMENT_VOCABULARY_V1.adjectives[token] || FOLLOW_UP_SMALL.has(token) || FOLLOW_UP_FILLER.has(token))
+    ? continuedDraftScope(request) : null;
+  const scope = explicitWhole ? { kind: 'whole-photo' as const } : inherited ?? request.scope;
   const failure = (support: CreativeAssignmentSupportV1): readonly ParsedItem[] => one({ operation: null, scope, support });
   if (isCompositeIntegrationRequestV1(wording)) return failure('unsupported');
+  if (request.attempt.origin === 'local' && singleClause && request.markRemovalReady && readMarkRemovalRequest(wording)?.supported) {
+    const operation = { kind: 'mark-removal', retouchPermille: MARK_REMOVAL_INITIAL_PERMILLE } as const;
+    return one({ operation, scope, support: supportAt(request, operation, scope) });
+  }
   const guardedLift = request.attempt.origin === 'local' ? SHADOW_LIFT_WITH_HIGHLIGHTS.exec(stripClauseEdges(wording))?.groups : undefined;
   if (guardedLift?.lift) {
     return parseClause(guardedLift.lift, request, singleClause, siblingAddsGrain).map(item => {
@@ -1594,7 +1699,7 @@ function parseClause(wording: string, request: InterpretInput, singleClause = tr
  */
 export function creativeAssignmentNamedTreatmentV1(wording: string): Readonly<{ kind: 'recipe'; label: string } | { kind: 'look'; look: CreativeAssignmentLookV1 }> | null {
   if (isCompositeIntegrationRequestV1(wording)) return null;
-  const words = splitSubmission(wording);
+  const words = splitCreativeAssignmentSubmissionV1(wording);
   if (words.length === 2) {
     const ending = read(words[1]!).text.replace(/^(?:add |some |a )+/u, '');
     const finishes: Readonly<Record<string, string>> = { 'lifted-shadows': 'lifted shadows', 'recovered-highlights': 'recovered highlights', vignette: 'a vignette', grain: 'grain', sepia: 'sepia', glow: 'a glow', 'soft glow': 'a soft glow' };
@@ -1640,9 +1745,19 @@ export function creativeAssignmentNamedTreatmentV1(wording: string): Readonly<{ 
 const HELD = '\u0000';
 const SPLIT = /\s+(?:and|with|plus|but|then)\s+|[;,\n]+/iu;
 const ANAPHORIC_CLAUSE_RE = /^(?:(?:the )?same(?: (?:look|thing|edit|one|draft|photo))?|(?:keep|leave) (?:that|this|it)(?: as(?: it)? is)?|like (?:this|that)|as (?:it|this) is)$/u;
-function splitSubmission(text: string, hasDraftContext = false): readonly string[] {
-  if (SHADOW_LIFT_WITH_HIGHLIGHTS.test(stripClauseEdges(text))) return [text.trim()];
-  const held = text.replace(/\b(?:black\s*(?:and|&)\s*white|airy\s+and\s+bright|bright\s+and\s+airy|light\s+and\s+airy|(?:teal\s*(?:and|&)\s*orange|orange\s*(?:and|&)\s*teal|warm highlights and cool shadows|cool highlights and warm shadows))\b|^\s*(?:(?:and|also|then|so|now|ok|okay|please|just)[\s,]+)*(?:the\s+)?same(?:\s+thing)?\s*,?\s+but\s+(?:a\s+(?:bit|little)\s+)?(?:less|more)\b/giu,
+export function splitCreativeAssignmentSubmissionV1(text: string, hasDraftContext = false): readonly string[] {
+  if (readProductFramingIntentV1(text) || readContactShadowIntentV1(text)
+    || SHADOW_LIFT_WITH_HIGHLIGHTS.test(stripClauseEdges(text))
+    || (/\d{2}/u.test(text) && readCropIntentV1(text)?.kind === 'sized-square')
+    || readMarkRemovalRequest(text)?.supported) return [text.trim()];
+  // “With marble” belongs to the replacement, so the engine receives the complete edit.
+  const replacementsHeld = text.replace(/(\breplace\b[^,;\n]+?)(\s+with\s+)/giu,
+    (_match, before: string, connective: string) => before + connective.replace(/\s/gu, HELD));
+  const productPhrasesHeld = replacementsHeld.replace(
+    /\s+(?:with|and)\s+(?:an? )?\d+(?:\.\d+)?\s*% margins?\b|\bground (?:it|(?:this|that|the|my) (?:product|subject|item|locker|mailbox)) with\b/giu,
+    phrase => phrase.replace(/\s/gu, HELD),
+  );
+  const held = productPhrasesHeld.replace(/\b(?:black\s*(?:and|&)\s*white|airy\s+and\s+bright|bright\s+and\s+airy|light\s+and\s+airy|(?:teal\s*(?:and|&)\s*orange|orange\s*(?:and|&)\s*teal|warm highlights and cool shadows|cool highlights and warm shadows))\b|^\s*(?:(?:and|also|then|so|now|ok|okay|please|just)[\s,]+)*(?:the\s+)?same(?:\s+thing)?\s*,?\s+but\s+(?:a\s+(?:bit|little)\s+)?(?:less|more)\b/giu,
     phrase => phrase.replace(/\s/gu, HELD).replace(/,/gu, ''));
   // MAGIC1 L2: a piece that is nothing but edge filler ("ok", "thanks", the "please" of "warmer, please")
   // is not a clause; it would otherwise stand as an unmet request of its own.
@@ -1764,7 +1879,12 @@ function combineClauses(words: readonly string[], request: InterpretInput, allow
       }
     }
   }
-  const parsed = words.flatMap(wording => parseClause(wording.replace(/\bsoft glow\b/giu, 'subtle glow'), request, singleClause, siblingAddsGrain).map(item => ({ wording, ...item })));
+  const parsed = words.flatMap(wording => {
+    const items = parseClause(wording.replace(/\bsoft glow\b/giu, 'subtle glow'), request, singleClause, siblingAddsGrain);
+    // Keep a recipe's own native order inside its step, even when several steps are requested.
+    return [...items].sort((a, b) => order.indexOf(a.operation?.kind ?? '') - order.indexOf(b.operation?.kind ?? ''))
+      .map(item => ({ wording, ...item }));
+  });
   if (!allowOverBudget && parsed.length > CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1) return parsed;
   const groups = new Map<string, WordedItem[]>();
   for (const item of parsed) {
@@ -1826,13 +1946,28 @@ const refuse = (reason: CreativeAssignmentRefusedV1['reason']): CreativeAssignme
 
 /** Pure interpretation only; no renderer, provider, resource, publication, or mask authority. */
 function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | 'model'): CreativeAssignmentSubmittedInterpretationV1 | CreativeAssignmentRefusedV1 {
-  const attempt = parseCreativeAssignmentAttemptV1(input.attempt), brief = parseCreativeAssignmentBriefV1(input.brief), graph = parseCreativeAssignmentGraphV1(input.graph);
+  const attempt = parseCreativeAssignmentAttemptV1(input.attempt), brief = parseCreativeAssignmentBriefV1(input.brief);
+  const current = parseCreativeAssignmentGraphV1(input.graph);
+  let graph = current;
   if (!attempt || !brief || !graph || typeof input.text !== 'string' || input.text.trim().length === 0 || input.text.length > 2000
     || attempt.assignmentId !== brief.assignmentId || attempt.intentRevision !== brief.intentRevision) return refuse('invalid-input');
   // Parsing a graph with the requested scope validates the scope without inventing a parallel wire parser.
   const scopeProbe = parseCreativeAssignmentBriefV1({ ...brief, clauses: [{ clauseId: 'scope-probe', wording: 'scope', required: true, acceptanceMethod: 'human', operation: null,
     scope: input.scope, support: 'needs-clarification', assessment: 'unserved', dependsOn: [], conflictsWith: [] }] });
   if (!scopeProbe || (route === 'model' && attempt.origin !== 'model')) return refuse('invalid-input');
+  const words = splitCreativeAssignmentSubmissionV1(route === 'local' ? readWholeFrameLook(input.text).text : input.text, route === 'local');
+  if (route === 'local' && attempt.origin === 'local' && words[0]) {
+    const direction = creativeAssignmentFollowUpV1(words[0])?.kind;
+    const previous = direction === 'undo' ? input.conversation?.lastStep?.before
+      : direction === 'first' ? input.conversation?.firstStep?.after
+        : direction === 'reset' ? input.conversation?.baselineGraph : null;
+    const missing = previous?.regions.filter(region => !current?.regions.some(live => live.regionId === region.regionId)) ?? [];
+    if (missing.length) {
+      const restored = parseCreativeAssignmentGraphV1({ ...graph, regions: [...graph.regions, ...missing] });
+      if (!restored || restored.sourceDigest !== previous?.sourceDigest) return refuse('stale-region');
+      graph = restored;
+    }
+  }
   const request: InterpretInput = { ...input, attempt, brief, graph, scope: scopeProbe.clauses[0]!.scope,
     photoStatistics: route === 'local' && attempt.origin === 'local' ? input.photoStatistics : null };
   if (route === 'local' && attempt.origin === 'local' && isCreativeAssignmentExplorationRequestV1(input.text)) {
@@ -1845,7 +1980,6 @@ function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | '
       ...input, text: direction, graph: baseGraph, brief: { ...brief, clauses: baseClauses }, scope: { kind: 'whole-photo' },
     }, 'local');
   }
-  const words = splitSubmission(route === 'local' ? readWholeFrameLook(input.text).text : input.text, route === 'local');
   // Wording that splits into nothing at all is not a request this grammar can read; it was never
   // a budget question, so it does not borrow a budget's answer either.
   if (words.length === 0) return refuse('invalid-input');
@@ -1856,7 +1990,7 @@ function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | '
     // Pure compositing requests (matching elements to a scene, adding shadows, or blending cut-out edges)
     // collapse to one clean unsupported clause so the refusal names the whole request and points to the engine.
     const wording = input.text.trim();
-    const clauseId = `intent-${attempt.intentRevision}-0`;
+    const clauseId = `intent-${attempt.intentRevision}-${request.stepOffset ?? 0}`;
     const clauses: CreativeAssignmentClauseV1[] = [
       ...brief.clauses.filter(clause => clause.support !== 'already-satisfied'),
       {
@@ -1957,7 +2091,7 @@ function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | '
       || (route === 'local' && clause.support === 'needs-target' && clause.operation === null
         && ((item.operation !== null && stripClauseEdges(clause.wording.toLowerCase()) === stripClauseEdges(item.wording.toLowerCase()))
           || (answersColourQuestion && autoCorrectionKind(clause.wording) === 'colour'))));
-    const clauseId = previous >= 0 && !duplicate ? clauses[previous]!.clauseId : `intent-${attempt.intentRevision}-${index}`;
+    const clauseId = previous >= 0 && !duplicate ? clauses[previous]!.clauseId : `intent-${attempt.intentRevision}-${index + (request.stepOffset ?? 0)}`;
     const acceptanceMethod = route === 'model' && (item.operation === null || !/[0-9]/u.test(item.wording)) ? 'semantic-advisory' as const : 'mechanical' as const;
     const dropNonVignetteRemoval = route === 'local' && item.remove === true && support === 'executable' && item.operation !== null
       && !(item.operation.kind === 'vignette' && item.scope.kind === 'whole-photo');
@@ -1972,7 +2106,7 @@ function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | '
     if (route === 'model' || support !== 'executable' || !item.operation) continue;
     submittedSlotKeys.add(`${scopeKey(item.scope)}:${item.operation.kind}`);
     const slot = operations.findIndex(operation => operation.kind === item.operation!.kind && sameScope(operation.scope, item.scope));
-    const instanceId = slot >= 0 ? operations[slot]!.instanceId : `owned-${attempt.intentRevision}-${index}`;
+    const instanceId = slot >= 0 ? operations[slot]!.instanceId : `owned-${attempt.intentRevision}-${index + (request.stepOffset ?? 0)}`;
     const operation: CreativeAssignmentOperationV1 = { ...item.operation, scope: { ...item.scope }, instanceId };
     if (item.remove) { if (slot >= 0) operations.splice(slot, 1); }
     else if (slot >= 0) operations[slot] = operation; else operations.push(operation);
@@ -1991,7 +2125,7 @@ function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | '
     }
   }
   if (route === 'local' && submittedIds.size === 0 && parsed.some(item => item.remove && item.support === 'executable')) {
-    const resetId = `intent-${attempt.intentRevision}-0`;
+    const resetId = `intent-${attempt.intentRevision}-${request.stepOffset ?? 0}`;
     const vigPrev = clauses.findIndex(c => c.operation?.kind === 'vignette' && c.scope.kind === 'whole-photo');
     const id = vigPrev >= 0 ? clauses[vigPrev]!.clauseId : resetId;
     const resetClause: CreativeAssignmentClauseV1 = {
@@ -2042,14 +2176,17 @@ function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | '
       ...postFoldRegionIds,
       ...targetRegions.map(r => r.regionId),
     ]);
-    nextRegions = graph.regions.filter(r => r.provenance !== 'local-match' || usedIds.has(r.regionId));
+    nextRegions = graph.regions.filter(r => usedIds.has(r.regionId));
   } else if (preFoldRegionIds.size > postFoldRegionIds.size) {
     nextRegions = graph.regions.filter(
       r => r.provenance !== 'local-match' || !preFoldRegionIds.has(r.regionId) || postFoldRegionIds.has(r.regionId),
     );
   }
-  sortOperations({ ...graph, regions: nextRegions }, operations);
-  const nextGraph = parseCreativeAssignmentGraphV1({ ...graph, regions: nextRegions, operations });
+  const ordered = route === 'local' && (graph.operationOrder === 'request' || request.stepOffset !== undefined
+    || (words.length > 1 && operations.length > 1));
+  if (!ordered) sortOperations({ ...graph, regions: nextRegions }, operations);
+  const nextGraph = parseCreativeAssignmentGraphV1({ ...graph, regions: nextRegions, operations,
+    ...(ordered ? { operationOrder: 'request' } : {}) });
   const nextBrief = parseCreativeAssignmentBriefV1({ ...brief, clauses: consolidatedClauses });
   if (!nextGraph || !nextBrief) return refuse('invalid-input');
   return {
@@ -2186,7 +2323,7 @@ export function applyCreativeAssignmentOperationValuesV1(
     const operation: CreativeAssignmentOperationV1 = { ...value, scope: { ...request.scope }, instanceId: slot >= 0 ? operations[slot]!.instanceId : ids[index] as string };
     if (slot >= 0) operations[slot] = operation; else operations.push(operation);
   }
-  sortOperations(graph, operations);
+  if (graph.operationOrder !== 'request') sortOperations(graph, operations);
   return parseCreativeAssignmentGraphV1({ ...graph, operations }) ?? refuse('invalid-input');
 }
 
@@ -2213,7 +2350,13 @@ export function scaleCreativeAssignmentChangeV1(
   for (const item of changes) {
     const group = groups.get(scopeKey(item.scope)) ?? { scope: item.scope, operations: new Map() };
     const values = group.operations.get(item.kind) ?? { ...(valuesOf(findOperation(reference, item.kind, item.scope)) ?? NEUTRAL[item.kind]) };
-    values[item.field] = clampField(request.attempt.origin, item.kind, item.field, item.from + (item.to - item.from) * percent / 100);
+    const interpolated = item.from + (item.to - item.from) * percent / 100;
+    if (item.field === 'softnessPermille' && item.from && item.to) {
+      values[item.field] = Math.max(500, Math.min(2200, Math.round(interpolated)));
+    } else if (item.field !== 'squarePixels' && item.field !== 'softnessPermille'
+      && (item.field !== 'square' || values.squarePixels === undefined)) {
+      values[item.field] = clampField(request.attempt.origin, item.kind, item.field, interpolated);
+    }
     group.operations.set(item.kind, values);
     groups.set(scopeKey(item.scope), group);
   }

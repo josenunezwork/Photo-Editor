@@ -68,6 +68,12 @@ const WORKER_SEGMENTATION_SOURCES: readonly string[] = [
   'src/lib/selection/subjectMattePreparation.ts',
   'src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts',
   'src/lib/automation/spatial/localSegmentation.ts',
+  'src/ui/canvas/segmentation-lazy/localObjectEvidence.ts',
+  'src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts',
+  'src/ui/canvas/segmentation-lazy/objectSegmentationClient.ts',
+  'src/ui/canvas/segmentation-lazy/createLiteRtWorker.ts',
+  'src/lib/segmentation/objectSegmentationPort.ts',
+  'src/lib/segmentation/salientObjectModel.ts',
 ];
 const WORKER_ONLY_SEGMENTATION_SOURCES = [
   'src/ui/canvas/segmentation-lazy/projectPhotoSubjectAnalyzer.ts',
@@ -192,7 +198,7 @@ export function evaluateSegmentationLazyArtifact(artifactPath = dist): string[] 
   if (workerMathReachesUi(distPath, `segmentation-lazy/${worker}`)) {
     errors.push('Segmentation lazy boundary: worker math statically imports UI initialization');
   }
-  for (const file of files.filter(file => /^projectPhotoPrepObject\.worker-[^/]+\.js$/u.test(file))) {
+  for (const file of files.filter(file => /^(?:projectPhotoPrepObject|objectSegmentation)\.worker-[^/]+\.js$/u.test(file))) {
     const entry = `segmentation-lazy/${file}`;
     if (workerMathReachesUi(distPath, entry)) errors.push(`Worker module boundary: ${entry} statically imports UI initialization`);
   }
@@ -200,7 +206,7 @@ export function evaluateSegmentationLazyArtifact(artifactPath = dist): string[] 
   for (const directory of ['agent-lazy', 'marketplace-batch-lazy', 'worker-lazy']) {
     const path = resolve(distPath, directory);
     if (!existsSync(path)) continue;
-    for (const file of readdirSync(path).filter(file => /^(?:askPreparation\.worker|pixelPreparation\.worker|subjectCutout\.worker|agent-set-pixels|set-photo-math)-[^/]+\.js$/u.test(file))) {
+    for (const file of readdirSync(path).filter(file => /^(?:askPreparation\.worker|pixelPreparation\.worker|subjectCutout\.worker|objectSegmentation\.worker|agent-set-pixels|set-photo-math)-[^/]+\.js$/u.test(file))) {
       if (workerMathReachesUi(distPath, `${directory}/${file}`)) {
         errors.push(`Worker module boundary: ${directory}/${file} statically imports UI initialization`);
       }

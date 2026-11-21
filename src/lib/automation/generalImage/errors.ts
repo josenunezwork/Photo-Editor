@@ -134,6 +134,7 @@ export const GENERAL_IMAGE_SERVICE_FAILURE_COPY = Object.freeze({
   'boundary-spill-rejected': 'This draft spilled across the area edge and left a visible cut when locked to the area. Try again or adjust the area.',
   'misaligned-candidate': 'The result did not line up with your photo.',
   'people-check-failed': "Couldn't check this photo for people, so nothing was sent.",
+  'protected-product-check-failed': 'I couldn’t separate the mark from the product. Nothing was sent to the image service.',
   'cancel-timeout': 'The image service did not reply after stopping, so the hold was released.',
 });
 export type GeneralImageServiceFailureReason = keyof typeof GENERAL_IMAGE_SERVICE_FAILURE_COPY;

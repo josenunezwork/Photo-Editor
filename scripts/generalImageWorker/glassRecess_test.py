@@ -467,7 +467,7 @@ class GlassRecessTests(unittest.TestCase):
         src[10:25, 10:25, 3] = 180
         res = glass_recess(src, mask, light_dir="top-right")
         self.assertEqual(res["revision"], rev)
-        self.assertEqual(rev, "glass-recess-v5")
+        self.assertEqual(rev, "glass-recess-v6")
         out = res["pixels"]
         self.assertEqual(out.shape, src.shape)
         self.assertEqual(out.dtype, np.uint8)
@@ -901,6 +901,140 @@ class GlassRecessTests(unittest.TestCase):
         src[y0 + 88:y1, x0:x1, :3] = (96, 97, 99)
         result = glass_recess(src, mask, mode="contents", reflection_strength=0)
         self.assertEqual(result["measurements"]["contactPixels"], 0)
+
+    def test_through_glass_grounds_item_base_on_floor_without_bright_rim(self):
+        glass_recess, _ = load_helper()
+        src, mask, [(x0, y0, x1, y1)] = make_pane_bank(rows=1, cols=1, pw=46, ph=92, margin=20)
+        src[~mask, :3] = (72, 70, 66)
+        src[y0:y1, x0:x1, :3] = (14, 14, 15)
+        # Yellow hard-hat dome resting directly on the bottom and side bezels with a
+        # 2 px desaturated white-matte rim along its outer edge.
+        src[y0 + 44:y1, x0 + 2:x1 - 2, :3] = (199, 181, 57)
+        src[y0 + 44:y1, x0:x0 + 2, :3] = (194, 177, 108)
+        src[y0 + 44:y1, x1 - 2:x1, :3] = (194, 177, 108)
+        src[y1 - 2:y1, x0:x1, :3] = (186, 172, 102)
+        for mode in ("through-glass", "contents"):
+            with self.subTest(mode=mode):
+                out = glass_recess(src, mask, mode=mode, light_dir="top")["pixels"]
+                no_contact = glass_recess(src, mask, mode=mode, light_dir="top", contact_strength=0.0)["pixels"]
+                self.assertTrue(np.array_equal(out[~mask], src[~mask]))
+                self.assertTrue(np.array_equal(out[..., 3], src[..., 3]))
+                core_luma = float(luma(out)[y0 + 54:y0 + 72, x0 + 12:x1 - 12].mean())
+                right_rim = float(luma(out)[y0 + 54:y0 + 72, x1 - 2:x1].mean())
+                bottom_rim = float(luma(out)[y1 - 3:y1, x0 + 8:x1 - 8].mean())
+                bottom_no_contact = float(luma(no_contact)[y1 - 3:y1, x0 + 8:x1 - 8].mean())
+                # No bright unshaded bezel rim around the dome; resting bottom is grounded darker than core.
+                self.assertLess(right_rim, core_luma - 4.0)
+                self.assertLess(bottom_rim, core_luma - 15.0)
+                self.assertLess(bottom_rim, bottom_no_contact - 8.0)
+
+    def test_shelf_edge_occlusion_line_follows_perspective_pane_bottom(self):
+        glass_recess, _ = load_helper()
+        h, w = 136, 92
+        src = np.full((h, w, 4), 255, dtype=np.uint8)
+        src[..., :3] = (70, 68, 65)
+        mask = np.zeros((h, w), dtype=bool)
+        # Perspective-slanted pane whose bottom shelf rises 8 px from left to right.
+        for c in range(22, 68):
+            bot = 114 - int(round(8.0 * (c - 22) / 45.0))
+            mask[20:bot, c] = True
+            src[20:bot, c, :3] = (14, 15, 16)
+            src[64:bot, c, :3] = (198, 92, 68)
+        out = glass_recess(src, mask, mode="through-glass", light_dir="top", reflection_strength=0.0)["pixels"]
+        self.assertTrue(np.array_equal(out[~mask], src[~mask]))
+        ly = luma(out)
+        sill_vals = []
+        above_vals = []
+        for c in range(28, 62):
+            bot = 114 - int(round(8.0 * (c - 22) / 45.0))
+            sill_vals.append(float(ly[bot - 1, c]))
+            above_vals.append(float(ly[bot - 12, c]))
+        # Shelf-edge occlusion line tracks the slanted bottom smoothly with no bright bottom gap.
+        self.assertLess(float(np.mean(sill_vals)), float(np.mean(above_vals)) - 14.0)
+        self.assertLess(float(np.abs(np.diff(sill_vals)).max()), 8.0)
+
+    def test_through_glass_preserves_white_objects_next_to_keypads_and_dark_bases(self):
+        glass_recess, _ = load_helper()
+        src, mask, [(x0, y0, x1, y1)] = make_pane_bank(rows=1, cols=1, pw=42, ph=84, margin=22)
+        src[~mask, :3] = (72, 70, 66)
+        # High-contrast keypad immediately left of the pane.
+        src[y0 + 18:y1 - 14, x0 - 9:x0 - 1, :3] = (36, 36, 38)
+        for by in range(y0 + 21, y1 - 17, 5):
+            src[by:by + 2, x0 - 7:x0 - 3, :3] = (205, 206, 210)
+        # White cooler body above a dark neutral base inside the cubby.
+        src[y0:y1, x0:x1, :3] = (12, 13, 14)
+        src[y0 + 26:y1 - 16, x0 + 2:x1 - 2, :3] = (214, 216, 218)
+        src[y1 - 16:y1, x0 + 2:x1 - 2, :3] = (72, 72, 72)
+        out = glass_recess(src, mask, mode="through-glass", light_dir="top", reflection_strength=0.0)["pixels"]
+        self.assertTrue(np.array_equal(out[~mask], src[~mask]))
+        # Neither keypad-fringe erosion nor rail trimming carves a sharp cliff into the white body.
+        mid_row = luma(out)[y0 + 44, x0 + 4:x1 - 4]
+        self.assertLess(float(np.abs(np.diff(mid_row)).max()), 12.0)
+        self.assertLess(float(mid_row.mean()), float(luma(src)[y0 + 44, x0 + 4:x1 - 4].mean()) - 20.0)
+
+    def test_through_glass_reflections_align_smoothly_across_neighbouring_panes(self):
+        glass_recess, _ = load_helper()
+        src, mask, boxes = make_pane_bank(rows=2, cols=4, pw=52, ph=86, gap_x=16, gap_y=18)
+        for x0, y0, x1, y1 in boxes:
+            src[y0:y0 + 36, x0:x1, :3] = (18, 19, 21)
+        with_refl = glass_recess(src, mask, mode="through-glass", light_dir="top", reflection_strength=0.20, seed=0)["pixels"]
+        no_refl = glass_recess(src, mask, mode="through-glass", light_dir="top", reflection_strength=0.0, seed=0)["pixels"]
+        lift = luma(with_refl) - luma(no_refl)
+        # Reflection carries smoothly across adjacent mullions near pane edges without boxed-in cutouts.
+        edge_lifts = []
+        for a, b in zip(boxes[:3], boxes[1:4]):
+            y_mid = (a[1] + a[1] + 32) // 2
+            left_edge = float(lift[y_mid - 2:y_mid + 3, a[2] - 5:a[2] - 2].mean())
+            right_edge = float(lift[y_mid - 2:y_mid + 3, b[0] + 2:b[0] + 5].mean())
+            edge_lifts.extend([left_edge, right_edge])
+            self.assertLessEqual(abs(right_edge - left_edge), 4.5)
+        # Reflection reaches cleanly to 3..5 px inside the bezel rather than fading into a boxed patch.
+        self.assertGreater(max(edge_lifts), 3.0)
+        streak = measure_pane_streak_repetition(src, with_refl, mask)
+        self.assertIsNotNone(streak)
+        self.assertFalse(streak["repeated"])
+        self.assertFalse(streak["uniformHaze"])
+
+    def test_real_locker_crops_remove_hard_hat_rim_and_ground_objects(self):
+        glass_recess, _ = load_helper()
+        replay_dir = os.environ.get("GIMPSHOP_GLASS_REPLAY_DIR")
+        if not replay_dir:
+            self.skipTest("Set GIMPSHOP_GLASS_REPLAY_DIR to a retained warehouse photo and pane-mask replay.")
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest("Pillow is required to read the optional PNG replay.")
+        src_path = os.path.join(replay_dir, "source.png")
+        mask_path = os.path.join(replay_dir, "masks", "region_9.png")
+        src = np.array(Image.open(src_path).convert("RGBA"), dtype=np.uint8)
+        mask = np.array(Image.open(mask_path))[..., 0] > 127
+        out = glass_recess(src, mask, mode="through-glass", light_dir="top", reflection_strength=0.20)["pixels"]
+        no_contact = glass_recess(src, mask, mode="through-glass", light_dir="top", reflection_strength=0.20, contact_strength=0.0)["pixels"]
+        self.assertTrue(np.array_equal(out[~mask], src[~mask]))
+        self.assertTrue(np.array_equal(out[..., 3], src[..., 3]))
+        # Faces stay byte-identical.
+        self.assertTrue(np.array_equal(out[125:260, 830:1095], src[125:260, 830:1095]))
+        # Both yellow hard hats lose their bright rim and gain grounded bottom contact shading.
+        lo, lnc = luma(out), luma(no_contact)
+        for x0, y0, x1, y1 in ((81, 286, 127, 381), (735, 459, 768, 533)):
+            m = mask[y0:y1, x0:x1]
+            dist = ndi.distance_transform_edt(m)
+            low = np.zeros_like(m)
+            low[m.shape[0] // 2:, :] = True
+            rim = m & low & (dist <= 3.0)
+            core = m & low & (dist >= 6.0)
+            self.assertLess(float(lo[y0:y1, x0:x1][rim].mean()), float(lo[y0:y1, x0:x1][core].mean()) - 4.0)
+            bot = np.zeros_like(m)
+            for c in range(m.shape[1]):
+                ys = np.flatnonzero(m[:, c])
+                if ys.size:
+                    bot[max(0, ys[-1] - 2):ys[-1] + 1, c] = True
+            bot &= m
+            self.assertLess(float(lo[y0:y1, x0:x1][bot].mean()), float(lnc[y0:y1, x0:x1][bot].mean()) - 8.0)
+        streak = measure_pane_streak_repetition(src, out, mask)
+        self.assertIsNotNone(streak)
+        self.assertFalse(streak["repeated"])
+        self.assertFalse(streak["uniformHaze"])
 
 if __name__ == "__main__":
     unittest.main()

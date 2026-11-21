@@ -1,6 +1,7 @@
 import type { CreativePartnerSourceRefusalDetailV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import type { CreativeAssignmentAssessmentV1, CreativeAssignmentDecisionKindV1, CreativeAssignmentInvolvementV1, CreativeAssignmentRefusalV1, CreativeAssignmentSupportV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
 import { describeImageEngineFallback } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import type { CreativeAssignmentPropertyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
@@ -65,12 +66,15 @@ export const ASK_COPY = Object.freeze({
   help: 'What Ask can do here', photoPreviewAlt: (name: string) => `Your photo: ${name}`, trySample: 'Try a Sample',
   markArea: 'Mark Area',
   brushAreaOnPhoto: 'Brush on Photo',
+  brushOverLettering: 'Brush Over Lettering',
   pointSubjectOnPhoto: 'Click Subject on Photo',
+  pointSubjectPrompt: 'Click the subject you want to protect.',
   pointAtLightingArea: 'Point to Area',
   pointAtLightingAreaHint: 'Click a neutral surface under the light you want to correct.',
   retouchTools: (target: string, engine: boolean) => engine
     ? `To remove the ${target}, use Healing Brush or Clone, or try the optional image engine.`
     : `To remove the ${target}, use Healing Brush or Clone.`,
+  markRemovalDeclined: (target: string) => `I couldn’t isolate the ${target} on a plain background.`,
   matchNoPeers: (project: string | null) => project
     ? `I couldn’t find comparable photos in “${project}”. This photo stayed as it was.`
     : 'I couldn’t find comparable photos among the open photos. This photo stayed as it was.',
@@ -99,9 +103,10 @@ export const ASK_COPY = Object.freeze({
   withdraw: 'Remove',
   draftPreview: 'Draft Preview', checkedDraft: 'Checked Draft', checkingDraft: 'Checking Draft…', readyNext: 'What next?',
   progressiveShown: 'Your draft is showing while it is checked.',
-  export: 'Export…', exportPng: 'Export PNG…', exportUnavailable: 'Export could not open. Try File → Export for Web.',
+  export: 'Export…', exportPng: 'Export PNG…', exportUnavailable: `Export could not open. Try File → ${EXPORT_IMAGE_COPY.title}.`,
   kept: 'Kept', keptPartial: 'Kept Supported Changes', keptReceipt: 'Kept.', undoKeep: 'Undo',
   keep: 'Keep',
+  noDraftToKeep: 'Make a draft first, then keep the result you want.',
   keepPartialDetail: 'Keep applies these edits in one step. Unfinished parts stay listed.',
   keeping: 'Keeping This Draft…', keepQueued: 'Keeping this edit. Your next direction is ready.',
   successorBlocked: 'Your next words are saved. Resolve this issue to continue.',
@@ -135,6 +140,12 @@ export const ASK_COPY = Object.freeze({
   staleDraft: 'These words refer to an earlier view. Review it before sending.',
   useCurrentDraft: 'Use on Current Draft',
   // MAGIC1 A1: the bar over the photo, and Ask's own line in the conversation.
+  draftSteps: 'Draft Steps',
+  protectBeforeDraft: (request: string) => `I need to know how to protect this part before drafting: “${request}”.`,
+  compoundEngineReason: 'These edits need the image engine. Review what to send before starting.',
+  compoundKeepFirst: 'Keep the draft to include these changes in the photo you send.',
+  compoundUpscale: 'Open On-Device Upscale…',
+  compoundUpscaleReason: 'Upscale runs separately on the photo you have kept.',
   draftMoreParts: (count: number) => `…and ${count.toString()} more`,
   draftBar: 'Draft on your photo', before: 'Before', holdBefore: 'Hold to See Before', discard: 'Discard', checking: 'Checking…',
   keys: 'Keys',

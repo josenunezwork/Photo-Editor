@@ -16,7 +16,7 @@ export const GENERAL_IMAGE_METHOD_LOCALIZATION_COPY = {
   reused: 'This example reused checked support within the same request. No new region operations were charged and no new masks were registered.',
   accounting: (completed: number, charged: number, registered: number) => `Newly completed: ${countNoun(completed, 'operation')}. Charged: ${countNoun(charged, 'region operation')}. Registered: ${countNoun(registered, 'region')}.`,
   originAccounting: (operations: number, regions: number) => `Original support computation: ${countNoun(operations, 'operation')} and ${countNoun(regions, 'region')}.`,
-  sourceDigest: 'Recorded source pixel digest', effectiveMaskDigest: 'Recorded effective-mask digest',
+  sourceDigest: 'Recorded source pixel fingerprint', effectiveMaskDigest: 'Recorded editing-area fingerprint',
   query: 'Target description',
   matches: { 'exactly-one': 'Requires exactly one complete target', 'all-complete': 'Uses every complete target, up to four' },
   target: { inside: 'Edits inside the located target', outside: 'Edits outside the located target, within the permitted editing area' },

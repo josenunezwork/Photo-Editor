@@ -1,9 +1,10 @@
+import { dimensionText } from '@/lib/shell/copyFormat';
 import { CAST_SMALL_TEMPERATURE, CAST_SMALL_TINT, readColourCastRequest, type ColourCast } from './namedProblems';
 import { readWholeFrameLook } from './lightBackground';
 import { repairAskSpellingV1, type AskSpellingRepairV1 } from './spellingRepair';
 import { COLOR_RANGES, readColorTreatment } from './colorTreatments';
 import { describeColorFillLabelV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
-import { isSkyScopeFollowUpV1, type DraftScopeRegionTargetV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
+import { isSkyScopeFollowUpV1, readDraftScopeFollowUpV1, type DraftScopeRegionTargetV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import { isBackgroundBlurOnlyRequestV1, readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { autoCorrectionKind } from './autoCorrectionRequest';
 import { isCompositeIntegrationRequestV1 } from './compositeRequest';
@@ -36,9 +37,8 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   scoped: (target: DraftScopeRegionTargetV1, description: string) => scopedSentence(target, description),
   backgroundWhitened: 'Cleaner and whiter',
   surfaceRecolored: (color: string) => `Recolored the surface to ${color}.`,
-  backgroundReplaced: (label: string, percent?: number) => percent !== undefined && percent < 100
-    ? `Made the background ${label.toLowerCase()}, ${percent} %.`
-    : `Made the background ${label.toLowerCase()}.`,
+  backgroundReplaced: (label: string, percent?: number, area?: string) =>
+    `Made the background${area ? ` on ${area}` : ''} ${label.toLowerCase()}${percent !== undefined && percent < 100 ? `, ${percent} %` : ''}.`,
   framedEvenMargin: 'Centred with an even margin.',
   framedEvenMarginReply: 'Centred with an even margin.',
   extendedSquare: 'Extended to 1:1',
@@ -48,7 +48,12 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   subjectStandOut: 'Brought out with more contrast and colour',
   subjectPopped: 'Brought out the subject and dimmed the background',
   inverted: 'Inverted', inversionRemoved: 'Inversion removed', inversion: 'inversion',
+  markRemoved: 'Removed the mark.',
+  markCleanupWider: 'Cleaned farther around the mark.',
+  markCleanupSofter: 'Softened the mark removal.',
   vignetteWholePhoto: 'A vignette works on the whole photo. Choose Use Whole Photo, then ask again.',
+  geometryWholePhoto: 'Cropping and straightening change the whole photo. Your draft is still ready.',
+  backgroundAtFullStrength: 'The background replacement is at full strength.',
   noLastChange: 'Say what to change first, for example “Make it warmer” or “More contrast”.',
   nothingToUndo: 'There is no draft change to undo yet; try “Make it warmer” or “Brighter”.',
   /** Said only when Ask cannot undo the Keep itself: something else has landed in History since. */
@@ -96,6 +101,7 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   alreadyKeptLook: 'What you kept last time is still on this photo. Say what to change from there, for example “a bit warmer than last time”.',
   noStraightenLine: 'I couldn’t find a clear horizon or vertical line to straighten automatically; use Straighten to align a line by hand.',
   croppedAspect: (aw: number, ah: number) => `Cropped to ${aw}:${ah}`,
+  croppedSquarePixels: (edge: number) => `Square crop to ${dimensionText(edge, edge)}`,
   croppedInstagram: (aw: number, ah: number) => `Cropped to ${aw}:${ah} for Instagram`,
   croppedTighter: (little: boolean) => little ? 'Cropped a little tighter' : 'Cropped tighter',
   croppedWider: (little: boolean) => little ? 'Cropped a little wider' : 'Cropped wider',
@@ -105,6 +111,12 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   cropQuality: 'framing',
   extendedSquareBackdrop: 'Extended to 1:1 from the backdrop.',
   addedFloorShadow: 'Added a soft floor shadow.',
+  squareProductFrame: (side: number, margin: number) => `Centred on white at ${dimensionText(side, side)} with a ${margin}% margin.`,
+  contactShadowAdded: 'Added a soft contact shadow.',
+  contactShadowSofter: 'Softened the contact shadow.',
+  contactShadowSharper: 'Sharpened the contact shadow.',
+  contactShadowDarker: 'Darkened the contact shadow.',
+  contactShadowLighter: 'Lightened the contact shadow.',
   alreadySoftBackground: (amountText: string) => `Blurred the background (${amountText}); it was already soft.`,
   corrected: (details: string) => `Balanced the light and colour: ${details}`,
   correctedLight: (details: string) => `Balanced the light: ${details}`,
@@ -113,7 +125,8 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   wholePhotoCorrection: 'Based on the whole photo',
   splitToneQuality: 'split toning',
   absentColor: (range: string) => `I couldn’t find much ${range} in this photo.`,
-  colorRange: (range: string, change: string, amount: string, regional = false) => `Adjusted all ${range} in ${regional ? 'this area' : 'the photo'}: ${change}, ${amount}`,
+  colorRange: (range: string, change: string, amount: string, regional = false, target?: DraftScopeRegionTargetV1) =>
+    `Adjusted all ${range} ${target ? `on ${TARGET_LABEL[target]}` : regional ? 'in this area' : 'in the photo'}: ${change}, ${amount}`,
   splitTone: (reverse: boolean, amount: string) => `${reverse ? 'Cool highlights and warm shadows' : 'Warm highlights and cool shadows'}, ${amount}`,
   lessColor: (color: string) => `Less ${color}`,
   /** MAGIC1 L2 item 3: the draft now equals the kept photo, so there is nothing to keep. */
@@ -125,6 +138,7 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   /** MAGIC1 L2 item 2: the words asked for an area, which Ask never guesses from a noun. */
   needsArea: 'Mark the area on the photo first, then say what to change there.',
   confirmSubject: 'Needs a check. Click the subject on the photo to confirm what to keep.',
+  protectLettering: 'Brush over the lettering you want to protect, then send your request again.',
   dragOverPart: (part: string) => `Drag over ${part}`,
   /** MAGIC1 L2 item 2: the words pulled two ways, or named a number outside what Ask can set. */
   unclear: 'I wasn’t sure what to change; try “Warmer”, “A bit less” or “More contrast”.',
@@ -171,6 +185,7 @@ const FIELD_WORDS: Readonly<Record<string, Words>> = Object.freeze({
   scalePermille: fw('sharpness', 'Sharper', 'Less sharp', 'less sharp', 'sharper'),
   angleMillidegrees: fw('straightening', 'Straightened', 'Straightened', 'less straightening', 'less straightening'),
   denoisePermille: fw('noise reduction', 'Reduced noise', 'Less noise reduction', 'less noise reduction', 'more noise reduction'),
+  retouchPermille: fw('mark removal', 'Removed the mark', 'Less cleanup', 'less cleanup', 'more cleanup'),
   marginPermille: fwl('margin', 'More margin', 'Less margin', 'margin', 'tight'),
   strengthPermille: fwl('floor shadow', 'Stronger floor shadow', 'Softer floor shadow', 'shadow', 'soft'),
   opacityPermille: fw('background fill', 'Filled'),
@@ -221,15 +236,18 @@ const UNDO_ACTION: Readonly<Record<string, readonly [string, string]>> = Object.
   saturationPermille: ['saturation boost', 'desaturation'], amountPermille: ['clarity boost', 'softening'],
   stdDevMilliPixels: ['blur', 'blur reduction'], scalePermille: ['sharpening', 'sharpening reduction'],
   shadowsPermille: ['shadow lift', 'shadow deepening'], highlightsPermille: ['highlight brightening', 'highlight recovery'],
+  angleMillidegrees: ['straightening', 'straightening'], opacityPermille: ['background fill', 'background fill'],
   blackPermille: ['black lift', 'black deepening'], toePermille: ['shadow lift', 'shadow deepening'],
   midPermille: ['midtone brightening', 'midtone darkening'], shoulderPermille: ['highlight brightening', 'highlight compression'],
   whitePermille: ['white brightening', 'white softening'], present: ['colour inversion', 'removal of the colour inversion'],
   glowPermille: ['glow', 'glow reduction'], sepiaPermille: ['sepia tone', 'sepia reduction'],
   grainPermille: ['film grain', 'grain reduction'], vignettePermille: ['white vignette', 'vignette'],
+  retouchPermille: ['mark cleanup', 'reduction in mark cleanup'],
 });
 
 function undoneChanges(changes: readonly CreativeAssignmentFieldChangeV1[]): string {
   const actions = changes.map(change => {
+    if (change.kind === 'crop') return 'crop change';
     const reduced = change.to !== 0 && Math.sign(change.from) === Math.sign(change.to) && Math.abs(change.from) < Math.abs(change.to);
     const action = reduced ? `reduction in ${UNDO_ACTION[change.field]?.[change.to > 0 ? 0 : 1] ?? FIELD_WORDS[change.field]?.quality ?? 'the adjustment'}`
       : UNDO_ACTION[change.field]?.[change.from > change.to ? 0 : 1]
@@ -360,6 +378,10 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   if (input.undone === true) return reply(copy.undone(undoneChanges(changes), target), false);
   if (readWholeFrameLook(repairedInput.text).includingBackground) return reply(copy.includingBackground);
   if (changes.length === 0) return reply(copy.noChange);
+  if (changes.length === 1 && changes[0]!.kind === 'mark-removal') {
+    const { from, to } = changes[0]!;
+    return reply(from === 0 ? copy.markRemoved : to > from ? copy.markCleanupWider : copy.markCleanupSofter);
+  }
   const recolor = requests?.[0]?.recolor;
   if (recolor && target === 'subject' && changes.every(change => change.kind === 'color-range')) {
     return reply(copy.surfaceRecolored(recolor.destinationText), false);
@@ -389,18 +411,26 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   if (target && changes.length === 1 && changes[0]!.field === 'saturationPermille' && changes[0]!.to === -1000) {
     return reply(CREATIVE_ASSIGNMENT_STEPS_V1.monochrome.label!);
   }
+  const requestedSide = target ?? readDraftScopeFollowUpV1(repairedInput.text, 'local');
+  const backdropSide = requestedSide === 'left' || requestedSide === 'right' || requestedSide === 'top' || requestedSide === 'bottom'
+    ? TARGET_LABEL[requestedSide] : undefined;
   const backgroundFillReplaced = (
     target === 'background'
+    || backdropSide !== undefined
     || (requests?.length === 1 && requests[0]!.target === 'background')
   )
     && changes.some(change => change.kind === 'color-fill' && change.scope.kind === 'region')
     && changes.every(change => change.scope.kind === 'region');
   if (backgroundFillReplaced) {
-    const fillOp = after.operations.find(op => op.kind === 'color-fill' && op.scope.kind === 'region');
+    const fillOp = after.operations.find(op => {
+      if (op.kind !== 'color-fill' || op.scope.kind !== 'region') return false;
+      const regionId = op.scope.regionId;
+      return changes.some(change => change.kind === 'color-fill' && change.scope.kind === 'region' && change.scope.regionId === regionId);
+    });
     if (fillOp && fillOp.kind === 'color-fill') {
       const label = describeColorFillLabelV1(fillOp.redByte, fillOp.greenByte, fillOp.blueByte, fillOp.transparentPermille);
       const pct = Math.round(fillOp.opacityPermille / 10);
-      return reply(copy.backgroundReplaced(label, pct), false);
+      return reply(copy.backgroundReplaced(label, pct, backdropSide), false);
     }
   }
   if (!follow && target === 'background' && requests?.length === 1
@@ -429,10 +459,21 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   }
   const frameOp = after.operations.find(op => op.kind === 'frame-subject');
   if (frameOp && frameOp.kind === 'frame-subject' && changes.some(change => change.kind === 'frame-subject')) {
+    if (frameOp.squarePixels !== undefined) return reply(copy.squareProductFrame(frameOp.squarePixels, frameOp.marginPermille / 10), false);
     return reply(frameOp.square === 1 ? copy.extendedSquareBackdrop : copy.framedEvenMargin, false);
   }
   const shadowOp = after.operations.find(op => op.kind === 'floor-shadow');
   if (shadowOp && shadowOp.kind === 'floor-shadow' && changes.some(change => change.kind === 'floor-shadow')) {
+    if (shadowOp.softnessPermille !== undefined) {
+      const previous = before.operations.find(op => op.kind === 'floor-shadow');
+      if (previous?.softnessPermille !== undefined) {
+        if (shadowOp.softnessPermille !== previous.softnessPermille) {
+          return reply(shadowOp.softnessPermille > previous.softnessPermille ? copy.contactShadowSofter : copy.contactShadowSharper, false);
+        }
+        return reply(shadowOp.strengthPermille > previous.strengthPermille ? copy.contactShadowDarker : copy.contactShadowLighter, false);
+      }
+      return reply(copy.contactShadowAdded, false);
+    }
     return reply(copy.addedFloorShadow, false);
   }
   const cropChanges = changes.filter(change => change.kind === 'crop');
@@ -440,7 +481,8 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     const afterCrop = findWholePhotoCropV1(after);
     const uncropped = !afterCrop || (afterCrop.leftPixels === 0 && afterCrop.topPixels === 0 && afterCrop.rightPixels === 0 && afterCrop.bottomPixels === 0);
     const cropIntent = readCropIntentV1(repairedInput.text);
-    const cropWords = uncropped ? copy.cropRemoved
+    const outputEdge = afterCrop?.outputSquarePixels ?? 0;
+    const cropWords = outputEdge > 0 ? copy.croppedSquarePixels(outputEdge) : uncropped ? copy.cropRemoved
       : cropIntent?.kind === 'instagram' ? copy.croppedInstagram(afterCrop.aspectWidth || 1, afterCrop.aspectHeight || 1)
         : cropIntent?.kind === 'tighter' || (follow && (follow.kind === 'more' || follow.kind === 'much-more' || follow.kind === 'double'))
           ? copy.croppedTighter(cropIntent?.kind === 'tighter' ? cropIntent.scale === 'small' : Boolean(follow?.small))
@@ -485,24 +527,25 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     || recipeSpecs.every(spec => spec.steps.every(([kind]) => input.after.operations.some(operation => operation.kind === kind)));
   if (colours.length > 0 || (split && !(named?.kind === 'recipe' && recipeMade) && !listed.some(item => item.reduction))) {
     const descriptions = listed.map(item => `${capitalise(item.words)}, ${amount(item.change)}`);
+    const colourTarget = listed.length === 0 && !split ? target ?? undefined : undefined;
     for (const range of COLOR_RANGES) {
       const fields = colours.filter(change => change.field.startsWith(range));
       if (fields.length === 0) continue;
       const satField = fields.find(change => change.field.includes('Saturation'));
       const lightField = fields.find(change => change.field.includes('Lightness'));
       if (fields.length === 2 && satField && lightField && satField.to > 0 && lightField.to < 0) {
-        descriptions.push(copy.colorRange(range, 'richer and deeper', amount(satField), satField.scope.kind === 'region'));
+        descriptions.push(copy.colorRange(range, 'richer and deeper', amount(satField), satField.scope.kind === 'region', colourTarget));
         continue;
       }
       const details = fields.map(change => {
         const label = change.field.includes('Hue') ? (change.to < 0 ? 'hue shifted cooler' : 'hue shifted warmer')
           : change.field.includes('Lightness') ? (change.to > 0 ? 'brighter' : 'darker') : change.to > 0 ? 'richer' : 'less saturated';
-        return copy.colorRange(range, label, amount(change), change.scope.kind === 'region');
+        return copy.colorRange(range, label, amount(change), change.scope.kind === 'region', colourTarget);
       });
       descriptions.push(...details);
     }
     if (split) descriptions.push(copy.splitTone(split.to < 0, `${Math.round(Math.abs(split.to) / 10)} %`));
-    return reply(descriptions.join('; '));
+    return reply(descriptions.join('; '), colourTarget === undefined);
   }
   if (named?.kind === 'look' && named.look.operations) return reply(copy.look(named.look.label));
   if (named?.kind === 'recipe' && recipeMade) {
@@ -558,6 +601,8 @@ export function describeCreativeAssignmentHintV1(input: Readonly<{
       if (range) return hint('not-understood', copy.absentColor(range === 'yellows' ? 'yellow or orange' : range.slice(0, -1)));
     }
     if (clause.support === 'guided' && clause.operation?.kind === 'vignette') return hint('not-understood', copy.vignetteWholePhoto);
+    if (clause.support === 'guided' && (clause.operation?.kind === 'crop' || clause.operation?.kind === 'straighten')
+      && readDraftScopeFollowUpV1(clause.wording, 'local') !== null) return hint('not-understood', copy.geometryWholePhoto);
     if (clause.support === 'guided' && autoCorrectionKind(clause.wording) === 'colour') return hint('needs-area', copy.noAreaColourCorrection);
     const follow = creativeAssignmentFollowUpV1(clause.wording);
     const changesOf = (change: Readonly<{ before: CreativeAssignmentGraphV1; after: CreativeAssignmentGraphV1 }> | null | undefined) => {
@@ -601,6 +646,9 @@ export function describeCreativeAssignmentFallbackHintV1(unserved: readonly Read
   const targetClause = unserved.find(clause => clause.support === 'needs-target');
   if (targetClause?.wording && autoCorrectionKind(targetClause.wording) === 'colour') {
     return hintOf('needs-area', copy.pointForColourCast);
+  }
+  if (targetClause?.wording && readSubjectBackgroundRequest(targetClause.wording, 'local')?.some(request => request.protectMarkedLettering)) {
+    return hintOf('needs-area', copy.protectLettering);
   }
   // Only a request the on-device face mask serves has looked for a face; other face words ask for the drag.
   if (targetClause && typeof targetClause.wording === 'string'
@@ -653,7 +701,9 @@ export function describeCreativeAssignmentInspectionV1(
   if (split) items.push(lower(copy.splitTone(split.to < 0, `${Math.round(Math.abs(split.to) / 10)} %`)));
   if (changes.some(c => c.kind === 'crop')) {
     const curCrop = findWholePhotoCropV1(cur);
-    if (curCrop && (curCrop.leftPixels > 0 || curCrop.topPixels > 0 || curCrop.rightPixels > 0 || curCrop.bottomPixels > 0)) {
+    const outputEdge = curCrop?.outputSquarePixels ?? 0;
+    if (outputEdge > 0) items.push(lower(copy.croppedSquarePixels(outputEdge)));
+    else if (curCrop && (curCrop.leftPixels > 0 || curCrop.topPixels > 0 || curCrop.rightPixels > 0 || curCrop.bottomPixels > 0)) {
       items.push(curCrop.aspectWidth > 0 && curCrop.aspectHeight > 0 ? lower(copy.croppedAspect(curCrop.aspectWidth, curCrop.aspectHeight)) : lower(copy.cropped));
     }
   }
@@ -667,6 +717,9 @@ export function describeCreativeAssignmentInspectionV1(
  */
 export function describeCreativeAssignmentUnchangedHintV1(operations: readonly CreativeAssignmentOperationValueV1[]): CreativeAssignmentReplyV1 {
   const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;
+  if (operations.some(operation => operation.kind === 'color-fill' && operation.opacityPermille === 1000)) {
+    return hintOf('at-limit', copy.backgroundAtFullStrength);
+  }
   const qualities: string[] = operations.some(operation => operation.kind === 'invert') ? [copy.inversion] : [];
   for (const operation of operations) {
     const values = operation as unknown as Readonly<Record<string, number>>;
@@ -780,7 +833,7 @@ export function describeCreativeAssignmentGraphSummaryV1(
         if (op.sepiaPermille > 0) record('sepia', op.sepiaPermille * 0.85);
         break;
       case 'crop':
-        if (op.leftPixels > 0 || op.topPixels > 0 || op.rightPixels > 0 || op.bottomPixels > 0 || op.aspectWidth > 0) {
+        if (op.leftPixels > 0 || op.topPixels > 0 || op.rightPixels > 0 || op.bottomPixels > 0 || op.aspectWidth > 0 || (op.outputSquarePixels ?? 0) > 0) {
           record('cropped', 840);
         }
         break;
@@ -868,6 +921,9 @@ export function describeCreativeAssignmentGraphSummaryV1(
         break;
       case 'denoise':
         if (op.denoisePermille > 0) record('reduced noise', op.denoisePermille * 0.65);
+        break;
+      case 'mark-removal':
+        if (op.retouchPermille > 0) record('mark removal', op.retouchPermille);
         break;
       case 'frame-subject':
         record(op.square === 1 ? 'extended to 1:1' : 'centred with an even margin', 860);

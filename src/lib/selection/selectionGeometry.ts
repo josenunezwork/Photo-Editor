@@ -5,13 +5,12 @@ import {
 } from '@/model/Selection';
 
 /**
- * A translation maps an output pixel `(x, y)` to source `(x - offset.x,
- * y - offset.y)`. This represents both anchored canvas resizing and cropping
- * without treating either operation as a resample.
+ * Canvas resizing and native-sized crops map output pixels by translation.
+ * A crop can also scale the selected rectangle to a requested output size.
  */
 export type SelectionGeometryOperation =
   | Readonly<{ kind: 'resize'; width: number; height: number; offset: Readonly<{ x: number; y: number }> }>
-  | Readonly<{ kind: 'crop'; width: number; height: number; offset: Readonly<{ x: number; y: number }>; angle?: number }>
+  | Readonly<{ kind: 'crop'; width: number; height: number; offset: Readonly<{ x: number; y: number }>; angle?: number; scale?: number }>
   | Readonly<{ kind: 'scale'; width: number; height: number; sampling?: 'bilinear' | 'nearest' }>
   | Readonly<{ kind: 'flip-horizontal' }>
   | Readonly<{ kind: 'flip-vertical' }>
@@ -42,7 +41,10 @@ function canonicalOperation(input: SelectionGeometryOperation): SelectionGeometr
     case 'crop': {
       const offset = input.offset;
       if (input.kind === 'crop' && input.angle !== undefined && !Number.isFinite(input.angle)) throw new Error('Selection crop angle must be finite.');
-      return Object.freeze({ kind: input.kind, width: input.width, height: input.height, offset: Object.freeze({ x: offset.x, y: offset.y }), ...(input.kind === 'crop' && input.angle !== undefined ? { angle: input.angle } : {}) });
+      if (input.kind === 'crop' && input.scale !== undefined && (!Number.isFinite(input.scale) || input.scale <= 0)) throw new Error('Selection crop scale must be positive and finite.');
+      return Object.freeze({ kind: input.kind, width: input.width, height: input.height, offset: Object.freeze({ x: offset.x, y: offset.y }),
+        ...(input.kind === 'crop' && input.angle !== undefined ? { angle: input.angle } : {}),
+        ...(input.kind === 'crop' && input.scale !== undefined ? { scale: input.scale } : {}) });
     }
     case 'scale': return Object.freeze({ kind: 'scale', width: input.width, height: input.height, ...(input.sampling === undefined ? {} : { sampling: input.sampling }) });
     case 'flip-horizontal': return Object.freeze({ kind: 'flip-horizontal' });
@@ -105,7 +107,8 @@ function outputShape(source: Selection, operation: SelectionGeometryOperation): 
     return {
       width: shift.width,
       height: shift.height,
-      unchanged: !(operation.kind === 'crop' && operation.angle) && shift.width === source.width && shift.height === source.height && shift.offsetX === 0 && shift.offsetY === 0,
+      unchanged: !(operation.kind === 'crop' && (operation.angle || (operation.scale ?? 1) !== 1))
+        && shift.width === source.width && shift.height === source.height && shift.offsetX === 0 && shift.offsetY === 0,
     };
   }
 
@@ -228,9 +231,12 @@ export function materializeSelectionGeometry(plan: SelectionGeometryPlan): Selec
   const expectedBytes = outputByteLength(plan.width, plan.height);
   if (expectedBytes !== plan.outputBytes) throw new Error('Selection geometry plan byte length is inconsistent.');
 
-  if (plan.operation.kind === 'crop' && plan.operation.angle) {
-    const size = { w: plan.source.width, h: plan.source.height };
-    return sourceSelectionToDocument(plan.source, { size, sourceSize: size, offset: plan.operation.offset, rotation: plan.operation.angle }, plan);
+  if (plan.operation.kind === 'crop' && (plan.operation.angle || (plan.operation.scale ?? 1) !== 1)) {
+    const scale = plan.operation.scale ?? 1;
+    const sourceSize = { w: plan.source.width, h: plan.source.height };
+    const size = { w: sourceSize.w * scale, h: sourceSize.h * scale };
+    const offset = { x: plan.operation.offset.x * scale, y: plan.operation.offset.y * scale };
+    return sourceSelectionToDocument(plan.source, { size, sourceSize, offset, rotation: plan.operation.angle ?? 0 }, plan);
   }
   const shift = translation(plan.operation);
   const output = shift

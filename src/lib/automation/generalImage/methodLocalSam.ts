@@ -7,9 +7,9 @@ import { downscaleForSam } from '@/lib/segmentation/localSamRaster';
 import type { LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubject';
 import { bytesToBase64, decodeGeneralImageBytes } from './pixels';
 import {
-  admittedMatteConfidence, applyApprovedMarginMarks, applyCapabilityExclusionMask, applyCapabilityExclusionToMarkOutcome, assessCapabilitySubjectMatte, assessSubjectMatte, CAPABILITY_MAX_PRODUCT_SET_PIECES, CAPABILITY_SUBJECT_ROUTE, clearMarkFromAlpha, consolidateCapabilitySubjectMatte, consolidateSubjectMatte, decodeApprovedMarginMarkSpecs, decodeReplacementMarkSpec,
-  deriveClassicalSubject, LOCAL_OBJECT_ROUTE, localObjectModelMayAnswer, resampleAlphaArea, subjectMaskOverlap,
-  SUBJECT_MATTE_ADMISSION, validateLocalMethodMarkEvidence, type CapabilityExclusionMaskOutcome, type PreparedClassicalReader, type SubjectMatteMeasures,
+  admittedMatteConfidence, analyzeLocalMethodPhotoMarks, applyCapabilityExclusionMask, applyCapabilityExclusionToMarkOutcome, assessCapabilitySubjectMatte, assessSubjectMatte, CAPABILITY_MAX_PRODUCT_SET_PIECES, CAPABILITY_SUBJECT_ROUTE, clearMarkFromAlpha, consolidateCapabilitySubjectMatte, consolidateSubjectMatte,
+  countSubjectMattePieces, deriveClassicalSubject, LOCAL_OBJECT_ROUTE, localObjectModelMayAnswer, resampleAlphaArea, subjectMaskOverlap,
+  SUBJECT_MATTE_ADMISSION, type CapabilityExclusionMaskOutcome, type LocalMethodPhotoAnalysis, type PreparedClassicalReader, type SubjectMatteMeasures,
 } from './methodLocalSubject';
 import {
   buildCapabilityDefinitionFromBinding,
@@ -30,6 +30,7 @@ export interface MethodSamPort {
 interface MethodSubjectOptions {
   readonly segmenter?: MethodSamPort;
   readonly readClassical?: PreparedClassicalReader;
+  readonly photoAnalysis?: LocalMethodPhotoAnalysis;
   readonly getObjectModel?: () => LocalObjectModelPorts | Promise<LocalObjectModelPorts>;
   readonly subjectOverride?: string;
   readonly signal?: AbortSignal;
@@ -168,35 +169,15 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
       }
     }
   }
-  const decodedReplacementMark = artifact.logos?.policy === 'replace'
-    ? await decodeReplacementMarkSpec(artifact.logos.mark)
-    : null;
-  const approvedMarginMarks = await decodeApprovedMarginMarkSpecs(artifact.marginText);
-  if (approvedMarginMarks.status === 'invalid') {
+  const markAnalysis = await (options.photoAnalysis?.marks(artifact, source, bound.pixelDigest, source.markEvidence)
+    ?? analyzeLocalMethodPhotoMarks(artifact, source, bound.pixelDigest, source.markEvidence));
+  if (!markAnalysis.ok) {
     return {
-      evidence: { ...bound, refusalReason: 'invalid-margin-marks', route: 'mark-evidence' },
+      evidence: { ...bound, refusalReason: markAnalysis.reason, route: 'mark-evidence' },
       record: { route: 'mark-evidence', classicalReason: null, attempts: [] },
     };
   }
-  // Validate learned corner-mark evidence against the untouched `source` (matching `methodLocalRunner.ts`),
-  // then compose any pre-subject exclusion mask onto the mark/margin-text outcome.
-  const validatedMark = validateLocalMethodMarkEvidence(
-    source,
-    bound.pixelDigest,
-    source.markEvidence,
-    decodedReplacementMark,
-  );
-  if (!validatedMark.ok) {
-    return {
-      evidence: { ...bound, refusalReason: validatedMark.reason, route: 'mark-evidence' },
-      record: { route: 'mark-evidence', classicalReason: null, attempts: [] },
-    };
-  }
-  const marginTextOutcome = applyApprovedMarginMarks(
-    source,
-    validatedMark,
-    approvedMarginMarks.status === 'approved' ? approvedMarginMarks.marks : [],
-  );
+  const { validatedMark, marginTextOutcome } = markAnalysis;
   const exclusionComposed = appliedExclusion
     ? applyCapabilityExclusionToMarkOutcome(source, marginTextOutcome, source.markEvidence?.overlayText, appliedExclusion)
     : null;
@@ -244,11 +225,12 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
   // A cleaned source has its own pixels, so an original-source matte cannot stand in for it.
   const prepared = cleanedPixels ? undefined : await options.readClassical?.(bound.pixelDigest, anchorClipped);
   runSignal?.throwIfAborted();
-  const classical = prepared ?? deriveClassicalSubject(cleanSource, anchorClipped);
-  const { evidence: initial, working } = classical;
-  const classicalReason = initial.reason;
   const markCleared = (artifact.logos?.policy === 'remove' || artifact.logos?.policy === 'replace')
     && validatedMark.mark?.onPlainBackground === true;
+  const classical = prepared ?? deriveClassicalSubject(cleanSource, anchorClipped, markCleared ? validatedMark.mark : null,
+    options.photoAnalysis?.working(cleanSource, bound.pixelDigest, cleanedPixels ?? null));
+  const { evidence: initial, working } = classical;
+  const classicalReason = initial.reason;
   const outcome = (
     route: string,
     result: Pick<Evidence, 'alpha' | 'confidence' | 'refusalReason' | 'failedCapability'>,
@@ -450,7 +432,7 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
         // A closely matching source contour can restore parts that SAM shaved off the clipped product.
         if (anchoring && contour && measures.frameContact > 0.01 && subjectMaskOverlap(coarse, contour).iou >= 0.95) {
           const joined = unionMasks(coarse, contour);
-          const { pieces } = consolidateSubjectMatte(joined, working.width, working.height);
+          const pieces = countSubjectMattePieces(joined, working.width, working.height);
           const checked = assessSubjectMatte(working, joined, { ...admission, pieces });
           const joinedRoute = route + '+source-contour';
           attempts.push({ route: joinedRoute, prompt: noun, ...checked });

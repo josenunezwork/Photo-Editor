@@ -36,20 +36,21 @@ function roundPercent(fraction: number): number {
 export function ProjectMethodDetectedMarks({
   markSet,
   scopeLabel,
-  willRemove = false,
+  forecast,
 }: {
   readonly markSet: BrandMarkSet;
   readonly scopeLabel?: string;
-  readonly willRemove?: boolean;
+  readonly forecast?: 'match' | 'removal';
 }) {
   if (!markSet.templates.length) return null;
+  const countText = forecast === 'removal' ? COPY.detectedLogoMayRemove
+    : forecast === 'match' ? COPY.detectedLogoMayMatch : COPY.detectedLogoCount;
   return (
-    <ul className="grid gap-1.5 text-[12px] text-secondary" data-project-method-brand-marks="found">
-      {markSet.templates.map(template => {
-        const sentence = willRemove
-          ? COPY.detectedLogoWillRemove(template.members)
-          : COPY.detectedLogoCount(template.members, scopeLabel);
-        return (
+    <div className="grid gap-1.5 text-[12px] text-secondary">
+      {forecast && markSet.templates.length > 1
+        ? <p>{forecast === 'removal' ? COPY.detectedLogoMatchOverlap : COPY.detectedLogoMultipleMatches}</p> : null}
+      <ul className="grid gap-1.5 sm:grid-cols-2" data-project-method-brand-marks="found">
+        {markSet.templates.map(template => (
           <li
             className="flex flex-wrap items-center gap-2"
             data-project-method-brand-mark-template={template.id}
@@ -62,11 +63,11 @@ export function ProjectMethodDetectedMarks({
                 pixels={template.sample}
               />
             </span>
-            <span className="tabular-nums">{sentence}</span>
+            <span className="tabular-nums">{countText(template.members, scopeLabel)}</span>
           </li>
-        );
-      })}
-    </ul>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -265,13 +266,6 @@ export function ProjectMethodLogoControl({
   return (
     <fieldset className="grid gap-2 rounded border border-border bg-panel-raised p-2.5 text-[12px] text-primary" data-project-method-logo-control="true">
       <legend className="px-1 font-medium text-primary">{COPY.logoSectionTitle}</legend>
-      {markSet?.templates.length ? (
-        <ProjectMethodDetectedMarks
-          markSet={markSet}
-          scopeLabel={markScopeLabel}
-          willRemove={effectivePolicy === 'remove' || effectivePolicy === 'replace'}
-        />
-      ) : null}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
         <label className="flex items-center gap-1.5">
           <input
@@ -457,6 +451,13 @@ export function ProjectMethodLogoControl({
             <p className="text-[11px] text-secondary" id={errorId} role="status">{COPY.logoMissingError}</p>
           ) : null}
         </div>
+      ) : null}
+      {markSet?.templates.length ? (
+        <ProjectMethodDetectedMarks
+          markSet={markSet}
+          forecast={effectivePolicy === 'remove' || effectivePolicy === 'replace' ? 'removal' : undefined}
+          scopeLabel={markScopeLabel}
+        />
       ) : null}
     </fieldset>
   );

@@ -363,7 +363,7 @@ describe('project grid windowing with 2,000 photos', () => {
     const description = projectVersionDescription(version, 1, 1);
     await user.click(screen.getByRole('button', { name: PROJECT_DETAIL_COPY.restoreVersion(description) }));
     await user.click(screen.getByRole('button', { name: PROJECT_DETAIL_COPY.restoreVersionTitle }));
-    expect((await screen.findByRole('alert')).textContent).toContain('Restore write failed.');
+    expect((await screen.findByRole('alert')).textContent).toContain(PROJECT_DETAIL_COPY.restoreVersionUnconfirmed);
 
     await user.click(screen.getByRole('button', { name: PROJECT_DETAIL_COPY.restoreVersionView }));
     expect(screen.queryByRole('alertdialog', { name: PROJECT_DETAIL_COPY.restoreVersionTitle })).toBeNull();

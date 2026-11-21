@@ -127,7 +127,7 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(PROJECT_DETAIL_SOURCE.match(/maxFiles: PROJECT_FOLDER_SCAN_MAX_FILES/g)).toHaveLength(2);
     expect(PROJECT_DETAIL_SOURCE).toContain('maxDepth: DIRECTORY_SCAN_MAX_DEPTH');
     // The tooltip is derived, so it cannot promise "every image" again.
-    expect(PROJECT_DETAIL_SOURCE).toContain('canPickFolder ? addFolderTooltip()');
+    expect(PROJECT_DETAIL_SOURCE).toMatch(/\{canPickFolder \? \(\s*<Tooltip content=\{ingestBusy \? PROJECT_DETAIL_COPY\.addFolderIngestBusy : addFolderTooltip\(\)\}/u);
     expect(PROJECT_DETAIL_SOURCE).not.toContain('Add every image in a folder');
   });
 
@@ -152,9 +152,10 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     // `project.documents` here reopens the "walk the whole project backwards"
     // defect, and no rendered assertion can see the difference once the store
     // is seeded by hand.
-    expect(PROJECT_DETAIL_SOURCE).toContain(
-      'openCull(project.id, 0, visibleDocuments.map((ref) => ref.id))',
+    expect(PROJECT_DETAIL_SOURCE).toMatch(
+      /const ordered = grid\.scope\.groupByProduct && groupedOrderRef\.current\?\.length === visibleDocuments\.length\s*\? groupedOrderRef\.current : visibleDocuments;/u,
     );
+    expect(PROJECT_DETAIL_SOURCE).toContain('openCull(project.id, 0, ordered.map(ref => ref.id), true);');
     expect(PROJECT_DETAIL_SOURCE).not.toContain('openCull(project.id, 0)');
     // The button is gated on the visible set too: culling an empty filtered grid
     // would open an overlay that immediately closes itself.
@@ -244,7 +245,7 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(PROJECT_DETAIL_SOURCE).toContain('editProjectNotesDraft(project.id, clamped, setProjectNotes, reportNotesFailure);');
     expect(PROJECT_DETAIL_SOURCE).toContain('flushProjectNotesDraft(project.id)');
     expect(PROJECT_DETAIL_SOURCE).toContain('retryProjectNotesDraft(project.id, setProjectNotes, reportNotesFailure);');
-    expect(PROJECT_DETAIL_SOURCE).toContain('actions?.showToast(error instanceof Error ? error.message : PROJECT_DETAIL_COPY.notesSaveFailedToast, \'error\');');
+    expect(PROJECT_DETAIL_SOURCE).toContain('actions?.showToast(PROJECT_DETAIL_COPY.notesSaveFailedToast, \'error\');');
   });
 
   it('distinguishes saved versions with captured position and title even when their times coincide', () => {

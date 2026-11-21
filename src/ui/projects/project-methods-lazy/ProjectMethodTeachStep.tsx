@@ -1,14 +1,15 @@
 /**
  * Agentic-only `view === 'teach-step'` flow inside `ProjectMethodsDialog`.
  *
- * Lets a person describe a new step for a saved look from a Need-a-check group, label 6–8 project
+ * Lets a person describe a new step for a saved look and label 6–8 project
  * photos split into tuning samples and unseen held-out test photos ($0, on-device), review the
  * actual connected engine recipient and spending limit, explicitly tick consent before sending,
  * watch turn-by-turn progress + browser-sandbox checks, and save ONLY a proven step to Version N+1.
  *
  * Standalone builds (`!__AGENTIC_PROVIDERS__`) render nothing and ship zero authoring transport.
  */
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { ImageOff } from 'lucide-react';
 import type { CapabilitySandboxFactory } from '@/lib/automation/generalImage/capability/capabilityProof';
 import {
   PROJECT_CAPABILITY_AUTHORING,
@@ -17,7 +18,7 @@ import {
   type ProjectCapabilityAuthoringStatus,
 } from '@/lib/automation/generalImage/capabilityAuthoringProtocol';
 import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
-import { MAX_METHOD_CAPABILITIES } from '@/lib/automation/generalImage/methodRecipeTypes';
+import { MAX_METHOD_CAPABILITIES, type GeneralImageMethodCapabilityBinding } from '@/lib/automation/generalImage/methodRecipeTypes';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import type { ProjectMethodExecutionPorts } from '@/lib/automation/project/jobs/projectMethodExecutor';
 import { projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethodCoverage';
@@ -25,6 +26,7 @@ import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/security/imageWorkerOrigin';
 import type { LibraryProject } from '@/lib/library/types';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
+import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { ProjectEngineStatusLazy } from '@/ui/projects/ProjectEngineStatusLazy';
 import type { ProjectMethodSourceReader, SavedProjectMethod } from './projectMethodFlow';
 import type { ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
@@ -76,7 +78,8 @@ const VERDICT_REASON_OPTIONS: readonly { readonly code: number; readonly label: 
 export interface ProjectMethodTeachStepProps {
   readonly project: LibraryProject;
   readonly savedMethod: SavedProjectMethod;
-  readonly group: ProjectMethodNeedCheckGroup;
+  readonly group?: ProjectMethodNeedCheckGroup;
+  readonly editingStep?: GeneralImageMethodCapabilityBinding;
   readonly readyPhotoIds: readonly string[];
   readonly readSource: ProjectMethodSourceReader;
   readonly subjectEvidence?: ProjectMethodExecutionPorts['subjectEvidence'];
@@ -88,6 +91,7 @@ export interface ProjectMethodTeachStepProps {
   /** Optional injectable PNG thumbnail encoder for tests. */
   readonly encodeThumbnailPng?: (rgba: Uint8Array, width: number, height: number) => Promise<string>;
   readonly onBusyChange?: (busy: boolean) => void;
+  readonly onChangeLookSettings?: () => void;
   readonly onSaved: (saved: { readonly name: string; readonly version: number; readonly nextVersion: GeneralImageMethodVersion }) => void;
   readonly onCancel: () => void;
 }
@@ -196,6 +200,7 @@ function ProjectMethodTeachStepBody({
   project,
   savedMethod,
   group,
+  editingStep,
   readyPhotoIds,
   readSource,
   subjectEvidence,
@@ -204,15 +209,21 @@ function ProjectMethodTeachStepBody({
   statusOverride,
   encodeThumbnailPng,
   onBusyChange,
+  onChangeLookSettings,
   onSaved,
   onCancel,
 }: ProjectMethodTeachStepProps) {
   const initialDefaults = useMemo(
-    () => defaultTeachStepKindForGroup(group.kind, group.capability?.outputKind),
-    [group.capability?.outputKind, group.kind],
+    () => defaultTeachStepKindForGroup(group?.kind ?? 'other-check', group?.capability?.outputKind),
+    [group?.capability?.outputKind, group?.kind],
   );
-  const [kind, setKind] = useState<TeachStepKind>(initialDefaults.defaultKind);
+  const [kind, setKind] = useState<TeachStepKind>(() => {
+    const output = editingStep?.outputKind;
+    return output && output !== 'measurement' ? output : initialDefaults.defaultKind;
+  });
   const [stepName, setStepName] = useState(() => {
+    if (editingStep) return editingStep.name;
+    if (!group) return '';
     if (group.kind === 'capability-held' && group.capability?.name) {
       return group.capability.name;
     }
@@ -223,6 +234,8 @@ function ProjectMethodTeachStepBody({
         : `Hold ${group.title.toLowerCase()}`;
   });
   const [sentence, setSentence] = useState(() => {
+    if (editingStep) return editingStep.sentence;
+    if (!group) return '';
     if (initialDefaults.defaultKind === 'exclusion-mask') {
       return 'Clean unwanted marks or text on the plain background without touching the product.';
     }
@@ -240,7 +253,7 @@ function ProjectMethodTeachStepBody({
     () => (latestLook?.version.definition.schema === 'general-image-method-v6' ? (latestLook.version.definition.artifact.capabilities ?? []) : []),
     [latestLook],
   );
-  const needsReplaceChoice = existingCapabilities.length >= MAX_METHOD_CAPABILITIES;
+  const needsReplaceChoice = !editingStep && existingCapabilities.length >= MAX_METHOD_CAPABILITIES;
   const [replaceCapabilityId, setReplaceCapabilityId] = useState<string>(
     () => existingCapabilities[0]?.capabilityId ?? '',
   );
@@ -258,15 +271,25 @@ function ProjectMethodTeachStepBody({
   const diagnostics = checkedSplit?.examples === examples && checkedSplit.kind === kind ? checkedSplit.diagnostics : null;
   const [replacementFor, setReplacementFor] = useState<string | null>(null);
   const [replacementId, setReplacementId] = useState('');
+  const [replacementFilter, setReplacementFilter] = useState('');
   const [replacementError, setReplacementError] = useState(false);
   const [readingReplacement, setReadingReplacement] = useState(false);
   const replacementAbort = useRef<AbortController | null>(null);
-  const replacementSelectRef = useRef<HTMLSelectElement>(null);
+  const replacementChoicesName = useId();
+  const replacementPickerId = `${replacementChoicesName}-picker`;
+  const replacementPickerRef = useRef<HTMLDivElement>(null);
+  const firstReplacementChoice = useRef<HTMLInputElement>(null);
   const replacementFocusId = useRef<string | null>(null);
   const replacementPhotos = useMemo(() => {
     const used = new Set(examples.map(example => example.documentRefId));
     return projectMethodPhotos(project).filter(photo => !used.has(photo.id));
   }, [examples, project]);
+
+  const replacementExample = examples.find(example => example.documentRefId === replacementFor);
+  const normalizedReplacementFilter = replacementFilter.trim().toLowerCase();
+  const matchingReplacementPhotos = normalizedReplacementFilter
+    ? replacementPhotos.filter(photo => photo.title.toLowerCase().includes(normalizedReplacementFilter))
+    : replacementPhotos;
 
   // Engine connection & actual recipient discovery
   const connection = useSyncExternalStore(generalImageConnection.subscribe, generalImageConnection.get);
@@ -310,7 +333,11 @@ function ProjectMethodTeachStepBody({
 
   useEffect(() => () => activeAbort.current?.abort(), []);
   useEffect(() => () => replacementAbort.current?.abort(), []);
-  useEffect(() => { if (replacementFor) replacementSelectRef.current?.focus(); }, [replacementFor]);
+  useEffect(() => {
+    if (!replacementFor) return;
+    replacementPickerRef.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    firstReplacementChoice.current?.focus({ preventScroll: true });
+  }, [replacementFor]);
   useEffect(() => { titleRef.current?.focus(); }, []);
 
   useEffect(() => {
@@ -318,9 +345,9 @@ function ProjectMethodTeachStepBody({
   }, [onBusyChange, progress, saving]);
 
   const exampleLabels = useMemo(() => {
-    const heldPhotoIds = new Set(group.rows.map(row => row.documentRefId));
+    const heldPhotoIds = new Set(group?.rows.map(row => row.documentRefId));
     const recordedReasons = new Map<string, number>();
-    for (const row of group.rows) {
+    for (const row of group?.rows ?? []) {
       const code = row.failure?.failedCapability?.reasonCode
         ?? row.failure?.capabilityVerdicts?.find(v => !v.pass)?.reasonCode;
       if (typeof code === 'number' && Number.isInteger(code) && code >= 1 && code <= 15) {
@@ -330,9 +357,9 @@ function ProjectMethodTeachStepBody({
     const distinctRecorded = new Set(recordedReasons.values());
     // When every held photo in a step-held group shares one recorded reason, carry it as the group fallback.
     const defaultVerdictReasonCode = initialDefaults.defaultVerdictReasonCode
-      ?? (group.kind === 'capability-held' && distinctRecorded.size === 1 ? [...distinctRecorded][0]! : null);
-    return { heldPhotoIds, defaultVerdictReasonCode, groupKind: group.kind, recordedVerdictReasonsByPhotoId: recordedReasons };
-  }, [group.kind, group.rows, initialDefaults.defaultVerdictReasonCode]);
+      ?? (group?.kind === 'capability-held' && distinctRecorded.size === 1 ? [...distinctRecorded][0]! : null);
+    return { heldPhotoIds, defaultVerdictReasonCode, groupKind: group?.kind, recordedVerdictReasonsByPhotoId: recordedReasons };
+  }, [group, initialDefaults.defaultVerdictReasonCode]);
 
   // Load initial 6–8 examples on-device ($0)
   useEffect(() => {
@@ -479,6 +506,7 @@ function ProjectMethodTeachStepBody({
     replacementFocusId.current = focusId;
     setReplacementFor(null);
     setReplacementId('');
+    setReplacementFilter('');
     setReplacementError(false);
   };
   const replaceExample = async (example: TeachStepPhotoExample) => {
@@ -539,6 +567,7 @@ function ProjectMethodTeachStepBody({
       const result = await runTeachStepAuthoring({
         projectId: project.id,
         kind,
+        capabilityId: editingStep?.capabilityId,
         name: stepName.trim(),
         sentence: sentence.trim(),
         examples,
@@ -589,7 +618,7 @@ function ProjectMethodTeachStepBody({
         name: outcome.name,
         sentence: outcome.sentence,
         verificationBundle: outcome.verificationBundle,
-        replaceCapabilityId: needsReplaceChoice ? replaceCapabilityId : undefined,
+        replaceCapabilityId: editingStep?.capabilityId ?? (needsReplaceChoice ? replaceCapabilityId : undefined),
         readSource,
         subjectEvidence,
         openCapabilitySandbox,
@@ -635,6 +664,70 @@ function ProjectMethodTeachStepBody({
       : progress?.phase === 'checking-held-out'
         ? COPY.checkingHeldOut(progress.count)
         : null;
+
+  const renderReplacementPicker = (example: TeachStepPhotoExample) => (
+    <div className="grid min-w-0 gap-2 rounded border border-border bg-panel-raised p-2.5"
+      data-teach-step-replacement-picker="true" id={replacementPickerId} ref={replacementPickerRef}>
+      <fieldset className="min-w-0" disabled={editingLocked}>
+        <legend className="mb-2 text-[12px] font-medium text-primary">{COPY.replacementPhotoLabel}</legend>
+        <input
+          aria-label={COPY.filterReplacementPhotos}
+          className="focus-ring mb-1 h-8 w-full max-w-72 rounded border border-border bg-input px-2 text-[12px] text-primary"
+          onChange={event => {
+            setReplacementFilter(event.currentTarget.value);
+            setReplacementId('');
+            setReplacementError(false);
+          }}
+          placeholder={COPY.filterReplacementPhotos}
+          type="search"
+          value={replacementFilter}
+        />
+        {matchingReplacementPhotos.length ? (
+          <div className="grid max-h-52 grid-cols-[repeat(auto-fill,minmax(108px,1fr))] gap-1.5 overflow-y-auto overscroll-contain p-1">
+            {matchingReplacementPhotos.map((photo, index) => (
+              <label className="relative min-w-0" key={photo.id}>
+                <input
+                  checked={replacementId === photo.id}
+                  className="peer sr-only"
+                  name={replacementChoicesName}
+                  onChange={() => { setReplacementId(photo.id); setReplacementError(false); }}
+                  ref={index === 0 ? firstReplacementChoice : undefined}
+                  type="radio"
+                />
+                <span className="grid h-full cursor-pointer content-start gap-1 rounded border border-border bg-panel p-1 text-[11px] text-primary hover:bg-hover peer-checked:border-accent peer-checked:bg-accent-surface peer-focus-visible:ring-2 peer-focus-visible:ring-accent peer-disabled:cursor-default">
+                  <LibraryThumbnailImage
+                    alt=""
+                    className="max-h-full max-w-full object-contain"
+                    fallback={<ImageOff aria-hidden="true" className="h-4 w-4 text-secondary" />}
+                    value={photo.thumbnail}
+                    wrapperClassName="flex h-16 items-center justify-center overflow-hidden rounded bg-input"
+                  />
+                  <span className="truncate" title={photo.title}>{photo.title}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+        ) : (
+          <p className="px-1 py-2 text-[12px] text-secondary" role="status">
+            {normalizedReplacementFilter ? COPY.noMatchingReplacementPhotos : COPY.noReplacementPhotos}
+          </p>
+        )}
+      </fieldset>
+      {readingReplacement || replacementError ? (
+        <p className="text-[11px] text-primary" role="status">
+          {readingReplacement ? COPY.replacingPhoto : COPY.replacePhotoFailed}
+        </p>
+      ) : null}
+      <div className="flex flex-wrap gap-1">
+        <button className={PRIMARY} disabled={editingLocked || !replacementId} onClick={() => void replaceExample(example)} type="button">
+          {COPY.replaceInSplit(example.split)}
+        </button>
+        <button className={BUTTON} disabled={editingLocked} onClick={() => closeReplacement(example.documentRefId)} type="button">
+          {COPY.cancel}
+        </button>
+      </div>
+    </div>
+  );
 
   const renderExampleCard = (example: TeachStepPhotoExample) => {
     const source = sourcesById.get(example.documentRefId);
@@ -730,6 +823,7 @@ function ProjectMethodTeachStepBody({
         {issue ? <p className="text-[11px] font-medium text-primary">{issue}</p> : null}
         <div className="flex flex-wrap gap-1">
           <button
+            aria-controls={replacing ? replacementPickerId : undefined}
             aria-expanded={replacing}
             aria-label={COPY.replacePhotoLabel(example.title)}
             className={`${BUTTON} px-2 text-[11px]`}
@@ -739,6 +833,7 @@ function ProjectMethodTeachStepBody({
               else {
                 setReplacementFor(example.documentRefId);
                 setReplacementId('');
+                setReplacementFilter('');
                 setReplacementError(false);
               }
             }}
@@ -765,36 +860,6 @@ function ProjectMethodTeachStepBody({
             {example.split === 'sample' ? COPY.swapToHeldOut : COPY.swapToSample}
           </button>
         </div>
-        {replacing ? (
-          <div className="grid min-w-0 gap-2 rounded border border-border bg-panel p-2">
-            <label className="grid min-w-0 gap-1 text-[11px] text-secondary">
-              {COPY.replacementPhotoLabel}
-              <select
-                className="focus-ring h-8 w-full min-w-0 rounded border border-border bg-input px-1.5 text-[11px] text-primary"
-                disabled={editingLocked}
-                onChange={event => { setReplacementId(event.currentTarget.value); setReplacementError(false); }}
-                ref={replacementSelectRef}
-                value={replacementId}
-              >
-                <option value="">{COPY.replacementPlaceholder}</option>
-                {replacementPhotos.map(photo => <option key={photo.id} value={photo.id}>{photo.title}</option>)}
-              </select>
-            </label>
-            {readingReplacement || replacementError ? (
-              <p className="text-[11px] text-primary" role="status">
-                {readingReplacement ? COPY.replacingPhoto : COPY.replacePhotoFailed}
-              </p>
-            ) : null}
-            <div className="flex flex-wrap gap-1">
-              <button className={PRIMARY} disabled={editingLocked || !replacementId} onClick={() => void replaceExample(example)} type="button">
-                {COPY.replaceInSplit(example.split)}
-              </button>
-              <button className={BUTTON} disabled={editingLocked} onClick={() => closeReplacement(example.documentRefId)} type="button">
-                {COPY.cancel}
-              </button>
-            </div>
-          </div>
-        ) : null}
       </li>
     );
   };
@@ -802,8 +867,17 @@ function ProjectMethodTeachStepBody({
   return (
     <section aria-labelledby="project-methods-teach-step-title" className={SECTION} data-project-method-teach-step="true">
       <div className="grid gap-1">
-        <h3 className="text-[13px] font-semibold text-primary" id="project-methods-teach-step-title" ref={titleRef} tabIndex={-1}>{COPY.title}</h3>
-        <p className="text-[12px] text-secondary">{COPY.intro}</p>
+        <h3 className="text-[13px] font-semibold text-primary" id="project-methods-teach-step-title" ref={titleRef} tabIndex={-1}>{editingStep ? COPY.editTitle : COPY.title}</h3>
+        <p className="text-[12px] text-secondary">{editingStep ? COPY.editIntro : COPY.intro}</p>
+        {!editingStep && !outcome && !progress ? (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            {onChangeLookSettings ? (
+              <button className={BUTTON} data-teach-step-look-settings="true" disabled={editingLocked}
+                onClick={onChangeLookSettings} type="button">{COPY.changeLogoOrMargin}</button>
+            ) : null}
+            <p className="text-[11px] text-secondary">{COPY.letteringHelp}</p>
+          </div>
+        ) : null}
       </div>
       {!outcome && !progress ? (
         <div className="grid gap-1.5 rounded border border-border bg-panel-raised p-3" data-project-method-teach-engine="true">
@@ -1034,6 +1108,7 @@ function ProjectMethodTeachStepBody({
                 <ul className="grid gap-2 sm:grid-cols-2 md:grid-cols-4">
                   {sampleExamples.map(renderExampleCard)}
                 </ul>
+                {replacementExample?.split === 'sample' ? renderReplacementPicker(replacementExample) : null}
               </div>
               <div className="grid gap-1.5">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -1044,6 +1119,7 @@ function ProjectMethodTeachStepBody({
                 <ul className="grid gap-2 sm:grid-cols-2 md:grid-cols-4">
                   {heldOutExamples.map(renderExampleCard)}
                 </ul>
+                {replacementExample?.split === 'heldOut' ? renderReplacementPicker(replacementExample) : null}
               </div>
 
               {diagnostics?.cornerLogoNudge ? (

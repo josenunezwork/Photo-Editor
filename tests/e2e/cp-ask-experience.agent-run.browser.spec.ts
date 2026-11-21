@@ -668,8 +668,10 @@ test('Ask auditions a starter and restores the photo without a request or Histor
   const source = await readCcDocument(page);
   const host = await openPublicAsk(page);
   const original = await canvasArtifact(page, testInfo, 'starter-original');
-  const selectedTiles = host.locator('[data-ask-starter-tiles="recommended"] button');
+  const recommendations = host.locator('[data-ask-starter-tiles="recommended"]');
+  const selectedTiles = recommendations.getByRole('button');
   await expect(selectedTiles.first()).toBeVisible();
+  await expect(recommendations.locator('[data-ask-starter-thumb]:not([data-ask-starter-thumb="ready"])')).toHaveCount(0);
   const labels = await selectedTiles.allTextContents();
   expect(labels.length).toBeGreaterThanOrEqual(2);
   for (const label of labels.slice(0, 2)) {
@@ -691,7 +693,7 @@ test('Ask auditions a starter and restores the photo without a request or Histor
 });
 
 /** Compare the whole document at a fixed scale; Keep changes fitted framing. */
-async function subjectCanvasArtifact(page: Page, testInfo: TestInfo, name: string) {
+async function subjectCanvasArtifact(page: Page, testInfo: TestInfo, name: string, inset = 0) {
   const saved = await page.evaluate(async () => {
     const { useEditorStore } = await import('/src/state/editorStore.ts');
     const state = useEditorStore.getState();
@@ -710,8 +712,8 @@ async function subjectCanvasArtifact(page: Page, testInfo: TestInfo, name: strin
     const { viewport } = geometry;
     expect(geometry.width * viewport.zoom + 28).toBeLessThanOrEqual(box.width);
     expect(geometry.height * viewport.zoom + 24).toBeLessThanOrEqual(box.height);
-    const clip = { x: box.x + viewport.panX + 28, y: box.y + viewport.panY + 24,
-      width: geometry.width * viewport.zoom, height: geometry.height * viewport.zoom };
+    const clip = { x: box.x + viewport.panX + 28 + inset, y: box.y + viewport.panY + 24 + inset,
+      width: geometry.width * viewport.zoom - 2 * inset, height: geometry.height * viewport.zoom - 2 * inset };
     const capture = async () => {
       await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
       const bytes = await page.screenshot({ clip, animations: 'disabled' });
@@ -860,11 +862,15 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
     const host = await openPublicAsk(page);
     await expect(host.getByRole('group', { name: ASK_COPY.subjectBackground })).toHaveCount(1);
     const original = await subjectCanvasArtifact(page, testInfo, 'background-original');
+    // The transient frame and the live canvas can draw a different border around the photo.
+    const photoInset = 32;
+    const originalInterior = await subjectCanvasArtifact(page, testInfo, 'background-original-interior', photoInset);
     if (viewport.width === 1440) await portraitScreenshots(page, testInfo, 'portrait-original');
     // Subject-and-background starters have their own always-present group; they become available, with a preview,
     // once the idle cutout has found the subject.
-    const blurTile = host.getByRole('group', { name: ASK_COPY.subjectBackground }).locator('[data-ask-starter-tile="background"]')
-      .filter({ hasText: ASK_SUBJECT_STARTERS[0]!.label });
+    const blurStarter = ASK_SUBJECT_STARTERS.find(starter => starter.id === 'blur-background')!;
+    const blurTile = host.getByRole('group', { name: ASK_COPY.subjectBackground })
+      .getByRole('button', { name: blurStarter.label, exact: true });
     await expect(blurTile).toBeVisible({ timeout: 30_000 });
     await expect(blurTile).not.toHaveAttribute('aria-disabled', 'true');
     await expect(blurTile.locator('[data-ask-starter-thumb="ready"]')).toBeVisible();
@@ -884,8 +890,13 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
     expect(first.hash).not.toBe(original.hash);
     if (viewport.width === 1440) await portraitScreenshots(page, testInfo, 'portrait-blur');
     await attachCpEvidence(testInfo, 'background-draft-screen.png', await page.screenshot(), 'image/png');
-    await submitPublicAsk(page, 'undo that');
-    await expect(host.locator('[data-ask-reply="true"]')).toContainText(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.scoped('background', '').trim());
+    const composer = host.locator('[data-ask-composer="true"]');
+    await composer.fill('undo that');
+    await composer.press('Enter');
+    await expect(page.locator('[data-ask-draft-bar="true"]')).toContainText(ASK_COPY.samePhoto);
+    await expect(page.locator('[data-ask-keep="bar"]')).toBeDisabled();
+    expect(await readPortraitDocument(page)).toEqual(source);
+    expect((await subjectCanvasArtifact(page, testInfo, 'background-draft-undo', photoInset)).hash).toBe(originalInterior.hash);
     await submitPublicAsk(page, 'blur the background');
     await submitPublicAsk(page, 'more');
     await expect(host.locator('[data-ask-reply="true"]')).toContainText(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.scoped('background', '').trim());
@@ -1287,9 +1298,10 @@ test('Ask explains the retouch target, selects each tool and preserves a separat
   const tools = host.locator('[data-ask-editor-tools]');
   const tool = (name: string) => tools.getByRole('button', { name, exact: true });
   const activeTool = () => page.evaluate(() => window.gimpshopAutomation!.getStatus().activeTool);
+  const declined = (target: string) => `${ASK_COPY.markRemovalDeclined(target)} ${ASK_COPY.retouchTools(target, false)}`;
 
   await askWords(page, 'remove the red promotional text');
-  await expect(host.locator('[data-ask-reply]')).toHaveText(ASK_COPY.retouchTools('text', false));
+  await expect(host.locator('[data-ask-reply]')).toHaveText(declined('text'));
   await expect(tool('Healing Brush')).toBeEnabled();
   await expect(tool('Clone')).toBeEnabled();
   await tool('Healing Brush').click();
@@ -1299,7 +1311,7 @@ test('Ask explains the retouch target, selects each tool and preserves a separat
   expect(await readCcDocument(page)).toEqual(source);
 
   await askWords(page, 'remove the logo in the corner');
-  await expect(host.locator('[data-ask-reply]')).toHaveText(ASK_COPY.retouchTools('logo', false));
+  await expect(host.locator('[data-ask-reply]')).toHaveText(declined('logo'));
   await expect(tool('Healing Brush')).toBeEnabled();
   await tool('Clone').click();
   await expect.poll(activeTool).toBe('clone');
@@ -1309,7 +1321,7 @@ test('Ask explains the retouch target, selects each tool and preserves a separat
   const draft = page.locator('[data-ask-full-draft-name]');
   const summary = await draft.textContent();
   await askWords(page, 'remove the logo in the corner');
-  await expect(host.locator('[data-ask-reply]')).toHaveText(ASK_COPY.retouchTools('logo', false));
+  await expect(host.locator('[data-ask-reply]')).toHaveText(declined('logo'));
   await expect(tool('Healing Brush')).toBeEnabled();
   await expect(tool('Clone')).toBeEnabled();
   await expect(draft).toHaveText(summary!);
@@ -1322,10 +1334,43 @@ test('Ask explains the retouch target, selects each tool and preserves a separat
   await expectExactAskUndo(page, source);
 });
 
-function colourTestPhoto(colourAt: (x: number) => readonly number[]) {
+test('Ask drafts a detached corner logo removal and keeps one editable repair', async ({ page }) => {
+  await page.setViewportSize(askReviewViewports[0]);
+  await openFreshEditor(page);
+  const photo = colourTestPhoto((x, y) => {
+    if (x >= 120 && x < 300 && y >= 40 && y < 256) return [54, 74, 98];
+    if (x >= 388 && x < 442 && y >= 288 && y < 302 && ((x - 388) % 11 < 3 || y % 6 < 2)) return [20, 20, 20];
+    return [255, 255, 255];
+  });
+  const source = await openAskTestPhoto(page, 'Detached corner logo', photo);
+  const host = await openPublicAsk(page);
+  const keep = page.locator('[data-ask-keep="bar"]');
+  await askWords(page, 'remove the logo');
+  await expect(keep).toBeEnabled();
+  expect(await readCcDocument(page)).toEqual(source);
+  await askWords(page, 'a bit more');
+  await expect(keep).toBeEnabled();
+  await expect(host.locator('[data-ask-reply]')).toHaveText(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.markCleanupWider);
+  expect(await readCcDocument(page)).toEqual(source);
+  await askWords(page, 'undo that');
+  await expect(keep).toBeEnabled();
+  expect(await readCcDocument(page)).toEqual(source);
+  await askWords(page, 'keep it');
+  await expect.poll(async () => (await readCcDocument(page))?.undo).toBe(source.undo + 1);
+  const kept = await readCcDocument(page);
+  expect(kept?.layers).toHaveLength(2);
+  expect(kept?.layers[0]).toEqual(source.layers[0]);
+  expect(kept?.layers[1]?.sourceWidth).toBeLessThan(100);
+  await page.locator('[data-ask-kept-undo="true"]').click();
+  await expectExactAskUndo(page, source);
+  await expect(host.locator('[data-ask-reply]')).toHaveText(ASK_COPY.replyUndone);
+  await expect(keep).toHaveCount(0);
+});
+
+function colourTestPhoto(colourAt: (x: number, y: number) => readonly number[]) {
   const image = new PNG({ width: 480, height: 320 });
   for (let y = 0; y < image.height; y++) {
-    for (let x = 0; x < image.width; x++) image.data.set([...colourAt(x), 255], (y * image.width + x) * 4);
+    for (let x = 0; x < image.width; x++) image.data.set([...colourAt(x, y), 255], (y * image.width + x) * 4);
   }
   return image;
 }

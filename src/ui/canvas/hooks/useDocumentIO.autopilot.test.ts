@@ -14,6 +14,7 @@ import {
 import { createHistoryState } from '@/state/history';
 import type { Compositor } from '@/engine/Compositor';
 import { useDocumentLifecycle, type DocumentLifecyclePorts } from './useDocumentIO';
+import { DOCUMENT_IO_ERROR_COPY } from './documentIoErrorCopy';
 
 type NewTabSource = Readonly<{ document: Document | null; tabId: string }>;
 type NewTabOptions = {
@@ -188,7 +189,7 @@ describe('Autopilot document output tab transactions', () => {
     expect(useEditorStore.getState().document).toBeNull();
     expect(useDocumentTabsStore.getState().busy).toBe(false);
     expect(useDocumentTabsStore.getState().transitioning).toBe(false);
-    expect(ports.showToast).toHaveBeenCalledWith('model output could not be installed', 'error');
+    expect(ports.showToast).toHaveBeenCalledExactlyOnceWith(DOCUMENT_IO_ERROR_COPY.openTab, 'error');
   });
 
   it('rolls back a publication when a tab subscriber throws, preserving source identity and history', async () => {
@@ -215,7 +216,7 @@ describe('Autopilot document output tab transactions', () => {
     expect(useDocumentTabsStore.getState().activeTabId).toBe('source');
     expect(useDocumentTabsStore.getState().busy).toBe(false);
     expect(useDocumentTabsStore.getState().transitioning).toBe(false);
-    expect(showToast).toHaveBeenCalledWith(expect.stringContaining('tab subscriber publication failed'), 'error');
+    expect(showToast).toHaveBeenCalledExactlyOnceWith(DOCUMENT_IO_ERROR_COPY.openTab, 'error');
   });
 
   it('holds a failed cleanup transition for caller quarantine and recovery', async () => {

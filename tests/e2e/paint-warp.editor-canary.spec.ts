@@ -1,5 +1,6 @@
 import { inlineTextBoxCopy, textPlacementCopy } from '@/ui/canvas/textEditCopy';
 import { transformGeometryCopy } from '@/lib/shell/transformGeometryCopy';
+import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import {
   type ProjectManifest,
   PNG_SIGNATURE,
@@ -868,7 +869,8 @@ test('sample, comparison, mode toggle, and project roundtrip preserve the render
   await expect.poll(async () => (await getStatus(page)).selection?.active).toBe(true);
 
   const downloadPromise = page.waitForEvent('download');
-  await page.keyboard.press('Control+s');
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('menuitem', { name: PROJECT_LINKED_COPY.saveProjectFile, exact: true }).click();
   const download = await downloadPromise;
   const projectPath = testInfo.outputPath('layered-sample.gimpshop');
   await download.saveAs(projectPath);

@@ -1,3 +1,4 @@
+import type { GeneralImagePreservationCheckResult } from '@/lib/automation/generalImage/preservationRubric';
 import type { GeneralImageCandidate, GeneralImageProposal, GeneralImageReviewedRound, GeneralImageRoundForecastContext, GeneralImageRoundForecastProposal, GeneralImageRoundForecastRecord, GeneralImageRoundTrajectory } from '@/lib/automation/generalImage/types';
 import type { GeneralImageQualityBox } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import { extractGeneralImageProgramHelpers } from '@/lib/automation/generalImage/multiPlanPolicy';
@@ -54,6 +55,7 @@ interface ReviewRoundInput {
   readonly verdict: 'accept' | 'revise' | 'reject' | 'uncertain';
   readonly met: readonly string[];
   readonly issues: readonly string[];
+  readonly preservationChecks?: readonly GeneralImagePreservationCheckResult[];
   readonly requirements: readonly Readonly<{ id: string; text: string }>[];
   readonly bestCandidateId: string | null;
   readonly bestScore: readonly number[] | null;
@@ -151,7 +153,11 @@ export class GeneralImageRoundLedger {
     const prior = this.#rounds.at(-1);
     const previous = this.#open;
     const activeFindings = input.candidate?.qualityEvidence?.findings.filter(finding => finding.disposition !== 'nonissue' && finding.severity !== 'none') ?? [];
+    const checks = new Map(input.preservationChecks?.map(check => [`check-${check.id}`, check]));
     const open: OpenFinding[] = !input.candidate && previous.length > 0 ? [...previous] : input.requirements.filter(required => !input.met.includes(required.id)).map(required => ({ id: required.id, text: required.text, requirementId: required.id }));
+    for (const [id, check] of checks) {
+      if (check.result !== 'pass' && !open.some(item => item.id === id)) open.push({ id, text: check.observation });
+    }
     for (const finding of activeFindings) {
       const before = previous.find(item => item.requirementId === finding.requirementId && item.category === finding.category
         && item.bbox && overlaps(item.bbox, finding.bbox) && !open.some(entry => entry.id === item.id));
@@ -163,13 +169,19 @@ export class GeneralImageRoundLedger {
     }
     const closed = previous.filter(finding => {
       if (!input.candidate || open.some(item => item.id === finding.id)) return false;
+      const check = checks.get(finding.id);
+      if (check) return check.result === 'pass';
+      if (finding.id.startsWith('check-')) return false;
       if (!finding.bbox) return finding.requirementId ? input.met.includes(finding.requirementId) : input.verdict === 'accept';
       return (finding.requirementId !== undefined && input.met.includes(finding.requirementId)) ||
         input.candidate.qualityEvidence?.findings.some(item => item.disposition === 'nonissue'
           && item.requirementId === finding.requirementId && overlaps(item.bbox, finding.bbox!)) === true;
     }).map(finding => finding.id);
     const carried = previous.filter(finding => !closed.includes(finding.id) && !open.some(item => item.id === finding.id));
-    this.#open = Object.freeze([...open, ...carried].slice(0, MAX_FINDINGS));
+    const next = [...open, ...carried];
+    // Extra localized findings must not displace required checklist failures from the forecast.
+    next.sort((a, b) => Number(b.id.startsWith('check-')) - Number(a.id.startsWith('check-')));
+    this.#open = Object.freeze(next.slice(0, MAX_FINDINGS));
     if (input.candidate) this.#candidateOpen.set(input.candidate.id, this.#open);
     this.#attemptSequence = input.attempts.at(-1)?.sequence ?? this.#attemptSequence;
     const round = this.#rounds.length + 1;

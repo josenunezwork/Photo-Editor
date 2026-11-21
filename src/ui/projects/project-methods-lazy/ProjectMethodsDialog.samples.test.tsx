@@ -162,6 +162,41 @@ function stubPickerChecks({ missing, misses = [], clipped, beforeDecode }: {
 const suggestions = () => ids.filter(id => within(tile(id)).queryByText(new RegExp(COPY.suggested)));
 const waitForTiles = () => waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(ids.length));
 
+it('moves focus into the sample and size steps when the activating button disappears', async () => {
+  const user = userEvent.setup();
+  const { photos } = stubPickerChecks();
+  mocks.readSaved.mockResolvedValue({ methods: [], unavailableCount: 1 });
+  const documents = [...photos.documents, ...photos.documents.slice(0, 2)].map((ref, index) => ({
+    ...ref, id: `size-${index}`, width: index > 2 ? 1800 : 1200, height: index > 2 ? 1800 : 1200,
+  }));
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...photos, documents }} selectedIds={[]} /></TooltipProvider>);
+  const start = await screen.findByRole('button', { name: COPY.newMethod });
+  start.focus();
+  await user.keyboard('{Enter}');
+  const heading = await screen.findByRole('heading', { name: COPY.samplesTitle });
+  expect(document.activeElement).toBe(heading);
+  const oneSize = screen.getByRole('button', { name: COPY.useOneSizeForPhotos(6) });
+  oneSize.focus();
+  await user.keyboard('{Enter}');
+  expect(document.activeElement).toBe(heading);
+});
+
+it('uses one Tab stop for sample choices and moves it with the arrow keys', async () => {
+  const user = userEvent.setup();
+  const { photos } = stubPickerChecks();
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={photos} selectedIds={[]} /></TooltipProvider>);
+  await waitForTiles();
+  const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-project-method-sample-option]'));
+  expect(buttons.map(button => button.tabIndex)).toEqual([0, -1, -1, -1]);
+  buttons[0]!.focus();
+  await user.keyboard('{ArrowRight}');
+  expect(document.activeElement).toBe(buttons[1]);
+  expect(buttons.map(button => button.tabIndex)).toEqual([-1, 0, -1, -1]);
+  const selected = buttons[1]!.getAttribute('aria-pressed');
+  await user.keyboard(' ');
+  expect(buttons[1]!.getAttribute('aria-pressed')).toBe(selected === 'true' ? 'false' : 'true');
+});
+
 it('publishes thumbnail batches and leaves the first batch usable while more thumbnails load', async () => {
   let resumeFirst!: () => void;
   let resumeSecond!: () => void;
@@ -565,12 +600,15 @@ it('prompts before sample selection on mixed sizes, scopes to the chosen group, 
     },
   ];
   render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...project, documents }} selectedIds={[]} /></TooltipProvider>);
-  await screen.findByText('These photos come in two sizes: 43 at 1000 × 1000 and 75 at 320 × 320. Make a look for each.');
+  await screen.findByText(COPY.mixedSizesLead(2));
   expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(0);
   expect(screen.getByText(COPY.mixedSizesOthers(1))).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Start with the 75' })).toBeTruthy();
 
-  fireEvent.click(screen.getByRole('button', { name: COPY.useOneSizeForAll }));
+  const oneSize = screen.getByRole('button', { name: COPY.useOneSizeForPhotos(118) });
+  const sizeChoice = within(oneSize.closest<HTMLElement>('[data-project-method-size-split]')!);
+  expect(sizeChoice.getAllByRole('button')[0]).toBe(oneSize);
+  fireEvent.click(oneSize);
   await waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(118));
   expect(document.querySelector('[data-project-method-sample-option="room-1"]')).toBeNull();
   expect(screen.getByText(COPY.smallerThanOriginalPhotos(43, 1000, 1000, 320, 320))).toBeTruthy();
@@ -638,16 +676,19 @@ it('defaults Use One Size for All to the majority size, suggests modal samples, 
   vi.stubGlobal('ImageData', class {});
   try {
     render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...project, documents }} selectedIds={[]} /></TooltipProvider>);
-    fireEvent.click(await screen.findByRole('button', { name: COPY.useOneSizeForAll }));
+    fireEvent.click(await screen.findByRole('button', { name: COPY.useOneSizeForPhotos(40) }));
     await waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(40));
     await waitFor(() => expect(chosen().length).toBeGreaterThanOrEqual(3));
+    const firstTiles = [...document.querySelectorAll('[data-project-method-sample-option]')].slice(0, chosen().length);
+    expect(firstTiles.every(tile => tile.getAttribute('aria-pressed') === 'true')).toBe(true);
     for (const id of chosen()) expect(id.startsWith('m-')).toBe(true);
     expect(screen.getByText(COPY.smallerPhotos(9, 1000, 1000))).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
     expect(screen.getByRole('option', { name: COPY.mostPhotosSize(1000, 1000) })).toHaveProperty('selected', true);
     expect(screen.queryByRole('option', { name: COPY.sameAsPhotos(1000, 1000) })).toBeNull();
-    expect(screen.getByRole('option', { name: COPY.squareSize(1000) })).toBeTruthy();
+    expect(screen.queryByRole('option', { name: COPY.squareSize(1000) })).toBeNull();
+    expect(screen.getByRole('option', { name: COPY.squareSize(1200) })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: COPY.tryOnSamples }));
     const removeBtn = await screen.findByRole('button', { name: COPY.fixSampleRemoveLogo });
@@ -663,9 +704,9 @@ it('defaults Use One Size for All to the majority size, suggests modal samples, 
   }
 });
 
-it.each([false, true])('uses the chosen photo IDs from setup through Apply (include outside sizes: %s)', async includeOutside => {
+it.each(['single scope', 'size choice', 'all photos'] as const)('uses the chosen photo IDs from setup through Apply (%s)', async scope => {
   stubPickerChecks();
-  const documents = mixedSizeDocuments();
+  const documents = scope === 'single scope' ? mixedSizeDocuments().slice(0, 40) : mixedSizeDocuments();
   mocks.tryOnSamples.mockImplementation(async (_project, _version, _parameters, refIds: readonly string[], _read, onProgress) => {
     refIds.forEach((refId, index) => onProgress(index + 1, {
       refId, witness: null, reason: null, trial: { sample: { id: refId }, result: { status: 'checks-passed', receipt: { checks: [] } } },
@@ -679,11 +720,11 @@ it.each([false, true])('uses the chosen photo IDs from setup through Apply (incl
   mocks.submit.mockResolvedValue({ status: 'created', job: { id: 'scoped-run' } });
 
   render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...project, documents }} selectedIds={[]} /></TooltipProvider>);
-  fireEvent.click(await screen.findByRole('button', { name: COPY.useOneSizeForAll }));
+  fireEvent.click(await screen.findByRole('button', { name: COPY.useOneSizeForPhotos(40) }));
   const continueButton = await screen.findByRole('button', { name: COPY.continue });
   await waitFor(() => expect(continueButton).toHaveProperty('disabled', false));
   expect(screen.getByText(COPY.includedSizeMix(31, 9, 1000, 1000))).toBeTruthy();
-  expect(screen.getByText(COPY.mixedSizesOthers(2))).toBeTruthy();
+  if (scope !== 'single scope') expect(screen.getByText(COPY.mixedSizesOthers(2))).toBeTruthy();
   expect(screen.getByText(COPY.smallerPhotos(9, 1000, 1000))).toBeTruthy();
   fireEvent.click(continueButton);
   fireEvent.click(screen.getByRole('button', { name: COPY.tryOnSamples }));
@@ -693,18 +734,23 @@ it.each([false, true])('uses the chosen photo IDs from setup through Apply (incl
   const saveButton = screen.getByRole('button', { name: COPY.saveLook });
   await waitFor(() => expect(saveButton).toHaveProperty('disabled', false));
   fireEvent.click(saveButton);
-  const included = await screen.findByRole('radio', { name: COPY.runSizeChoice(40) });
-  const all = screen.getByRole('radio', { name: COPY.runProjectIncludingOutside(42, 2) });
-  expect(included).toHaveProperty('checked', true);
-  expect(all).toHaveProperty('checked', false);
-  expect(screen.getByText(COPY.includedSizeMix(31, 9, 1000, 1000))).toBeTruthy();
-  expect(screen.getByText(COPY.mixedSizesOthers(2))).toBeTruthy();
+  expect(await screen.findByText(COPY.includedSizeMix(31, 9, 1000, 1000))).toBeTruthy();
   expect(screen.getByText(COPY.smallerPhotos(9, 1000, 1000))).toBeTruthy();
-  if (includeOutside) fireEvent.click(all);
-  expect(all).toHaveProperty('checked', includeOutside);
+  if (scope === 'single scope') {
+    expect(await screen.findByText(COPY.runSizeChoice(40))).toBeTruthy();
+    expect(screen.queryByRole('radio')).toBeNull();
+  } else {
+    const included = await screen.findByRole('radio', { name: COPY.runSizeChoice(40) });
+    const all = screen.getByRole('radio', { name: COPY.runProjectIncludingOutside(42, 2) });
+    expect(included).toHaveProperty('checked', true);
+    expect(all).toHaveProperty('checked', false);
+    expect(screen.getByText(COPY.mixedSizesOthers(2))).toBeTruthy();
+    if (scope === 'all photos') fireEvent.click(all);
+    expect(all).toHaveProperty('checked', scope === 'all photos');
+  }
   fireEvent.click(screen.getByRole('button', { name: COPY.run }));
   await waitFor(() => expect(mocks.submit).toHaveBeenCalledExactlyOnceWith(submission));
-  expect(mocks.runSubmission.mock.calls[0]![3]).toEqual(documents.slice(0, includeOutside ? 42 : 40).map(doc => doc.id));
+  expect(mocks.runSubmission.mock.calls[0]![3]).toEqual(documents.slice(0, scope === 'all photos' ? 42 : 40).map(doc => doc.id));
 });
 
 it('shows the detected logo crop on Samples, reports fewer than 3 different photos, and builds logos: keep when none is found', async () => {
@@ -758,10 +804,11 @@ it('shows the detected logo crop on Samples, reports fewer than 3 different phot
   });
   const templateRows = multiBanner.querySelectorAll('[data-project-method-brand-mark-template]');
   expect(templateRows).toHaveLength(2);
+  expect(screen.getByText(COPY.detectedLogoMultipleMatches)).toBeTruthy();
   expect(templateRows[0]?.getAttribute('data-project-method-brand-mark-template')).toBe('mark-1-bottom-right');
-  expect(templateRows[0]?.textContent).toBe(COPY.detectedLogoCount(7, COPY.detectedLogoScopeProject(7)));
+  expect(templateRows[0]?.textContent).toBe(COPY.detectedLogoMayMatch(7, COPY.detectedLogoScopeProject(7)));
   expect(templateRows[1]?.getAttribute('data-project-method-brand-mark-template')).toBe('mark-2-bottom-right');
-  expect(templateRows[1]?.textContent).toBe(COPY.detectedLogoCount(3, COPY.detectedLogoScopeProject(7)));
+  expect(templateRows[1]?.textContent).toBe(COPY.detectedLogoMayMatch(3, COPY.detectedLogoScopeProject(7)));
   expect(within(multiBanner as HTMLElement).getAllByRole('img', { name: COPY.detectedLogoAlt('bottom right') })).toHaveLength(2);
 
   cleanup();
@@ -830,7 +877,7 @@ it('counts what the person sees on Samples with one sentence and crop per learne
     ],
   });
   render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...project, documents: mixedDocs }} selectedIds={[]} /></TooltipProvider>);
-  fireEvent.click(await screen.findByRole('button', { name: COPY.useOneSizeForAll }));
+  fireEvent.click(await screen.findByRole('button', { name: COPY.useOneSizeForPhotos(86) }));
   const oneSizeBanner = await waitFor(() => {
     const el = document.querySelector('[data-project-method-brand-marks="found"]');
     expect(el).not.toBeNull();
@@ -842,11 +889,9 @@ it('counts what the person sees on Samples with one sentence and crop per learne
   const oneSizeRows = oneSizeBanner.querySelectorAll('[data-project-method-brand-mark-template]');
   expect(oneSizeRows).toHaveLength(2);
   expect(within(oneSizeRows[0] as HTMLElement).getByRole('img', { name: COPY.detectedLogoAlt('bottom right') })).toBeTruthy();
-  expect(oneSizeRows[0]?.textContent).toBe(COPY.detectedLogoCount(63, COPY.detectedLogoScopeThese(86)));
-  expect(oneSizeRows[0]?.textContent).toBe('63 of these 86 photos carry this logo.');
+  expect(oneSizeRows[0]?.textContent).toBe(COPY.detectedLogoMayMatch(63, COPY.detectedLogoScopeThese(86)));
   expect(within(oneSizeRows[1] as HTMLElement).getByRole('img', { name: COPY.detectedLogoAlt('bottom left') })).toBeTruthy();
-  expect(oneSizeRows[1]?.textContent).toBe(COPY.detectedLogoCount(23, COPY.detectedLogoScopeThese(86)));
-  expect(oneSizeRows[1]?.textContent).toBe('23 of these 86 photos carry this logo.');
+  expect(oneSizeRows[1]?.textContent).toBe(COPY.detectedLogoMayMatch(23, COPY.detectedLogoScopeThese(86)));
 
   // Case 2: real user selection (12 selected photos out of 20 uniform photos).
   cleanup();
@@ -871,11 +916,9 @@ it('counts what the person sees on Samples with one sentence and crop per learne
   const selectionRows = selectionBanner.querySelectorAll('[data-project-method-brand-mark-template]');
   expect(selectionRows).toHaveLength(2);
   expect(within(selectionRows[0] as HTMLElement).getByRole('img', { name: COPY.detectedLogoAlt('bottom right') })).toBeTruthy();
-  expect(selectionRows[0]?.textContent).toBe(COPY.detectedLogoCount(9, COPY.detectedLogoScopeSelection(12)));
-  expect(selectionRows[0]?.textContent).toBe('9 of the 12 selected photos carry this logo.');
+  expect(selectionRows[0]?.textContent).toBe(COPY.detectedLogoMayMatch(9, COPY.detectedLogoScopeSelection(12)));
   expect(within(selectionRows[1] as HTMLElement).getByRole('img', { name: COPY.detectedLogoAlt('bottom right') })).toBeTruthy();
-  expect(selectionRows[1]?.textContent).toBe(COPY.detectedLogoCount(3, COPY.detectedLogoScopeSelection(12)));
-  expect(selectionRows[1]?.textContent).toBe('3 of the 12 selected photos carry this logo.');
+  expect(selectionRows[1]?.textContent).toBe(COPY.detectedLogoMayMatch(3, COPY.detectedLogoScopeSelection(12)));
 });
 
 it('names the logo policy in words on the saved look row', async () => {

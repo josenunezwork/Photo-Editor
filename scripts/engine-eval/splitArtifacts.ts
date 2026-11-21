@@ -1,0 +1,71 @@
+import { lstat, mkdir, realpath, stat, writeFile } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join, parse } from 'node:path';
+import type { EvalSplitSelection, EvalTaskSplit } from './types';
+
+export interface EvalArtifactRoots {
+  readonly dev: string;
+  readonly heldout: string | null;
+}
+
+export async function prepareEvalArtifactRoots(
+  outRoot: string, split: EvalSplitSelection, freshOutput = false,
+): Promise<EvalArtifactRoots> {
+  if (split === 'heldout' && basename(outRoot) !== 'heldout') {
+    throw new Error('--split heldout requires a fresh --out directory named heldout.');
+  }
+  if (split === 'dev') return { dev: outRoot, heldout: null };
+  const parent = split === 'heldout' ? dirname(outRoot) : outRoot;
+  if (freshOutput) {
+    await mkdir(dirname(parent), { recursive: true });
+    await mkdir(parent, { mode: 0o700 });
+  } else {
+    await mkdir(parent, { recursive: true });
+  }
+  const resolvedParent = await realpath(parent);
+  const heldout = join(resolvedParent, 'heldout');
+  // Exclusive creation keeps old runs and symlinked destinations out of the private write path.
+  await mkdir(heldout, { mode: 0o700 });
+  return { dev: resolvedParent, heldout };
+}
+
+export function artifactRootFor(roots: EvalArtifactRoots, split: EvalTaskSplit): string {
+  if (split === 'dev') return roots.dev;
+  if (roots.heldout === null) throw new Error('Held-out output requires a private heldout directory.');
+  return roots.heldout;
+}
+
+export async function assertPrivateEvalLedger(requestedPath: string): Promise<string> {
+  // A shared ledger retains task IDs and reservations from both runs.
+  const parent = await realpath(dirname(requestedPath));
+  let ancestor = parent;
+  while (basename(ancestor) !== 'heldout' && ancestor !== parse(ancestor).root) ancestor = dirname(ancestor);
+  if (basename(ancestor) !== 'heldout' || ((await stat(ancestor)).mode & 0o077) !== 0) {
+    throw new Error('--budget-ledger must be inside a private heldout directory (mode 0700).');
+  }
+  const path = join(parent, basename(requestedPath));
+  const existing = await lstat(path).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT') throw error;
+    return null;
+  });
+  if (existing && (!existing.isFile() || existing.nlink !== 1 || (existing.mode & 0o077) !== 0)) {
+    throw new Error('--budget-ledger must be a private regular file.');
+  }
+  return path;
+}
+
+/** Docker attaches experiment rasters on stdout. A private worker uses attach without a daemon log copy. */
+export async function installPrivateEvalDocker(dir: string, executable: string): Promise<void> {
+  if (!isAbsolute(executable) || /[\r\n\0]/.test(executable)) throw new Error('Cannot locate the Docker client for the held-out worker.');
+  const command = "'" + executable.replaceAll("'", "'\\''") + "'";
+  const script = [
+    '#!/bin/sh',
+    'if [ "$1" = "--host" ] && [ "$3" = "create" ]; then',
+    '  eval_socket="$2"',
+    '  shift 3',
+    `  exec ${command} --host "$eval_socket" create --log-driver none "$@"`,
+    'fi',
+    `exec ${command} "$@"`,
+    '',
+  ].join('\n');
+  await writeFile(join(dir, 'docker'), script, { flag: 'wx', mode: 0o700 });
+}

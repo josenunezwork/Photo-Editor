@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode, type ComponentProps } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { OPEN_PROJECTS_FOR_STORAGE, STORAGE_FULL_OPERATION, storageFullMessage } from '@/lib/platform/storageFullCopy';
 import { readProjectMethodCoverage } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { PROJECT_METHOD_JOB_KIND } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { projectMethodWaiting } from '@/ui/projects/projectWaitingModel';
@@ -23,6 +24,7 @@ import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReview
 
 const items = vi.hoisted(() => ({ value: [] as unknown[] }));
 const listItems = vi.hoisted(() => vi.fn(async () => ({ items: items.value, corruptCount: 0 })));
+const listItemsSince = vi.hoisted(() => vi.fn(async (_id: string, from: number, to: number) => ({ items: items.value.slice(from, to), corruptCount: 0 })));
 const keep = vi.hoisted(() => vi.fn(async (_jobId: string, ordinals: readonly number[], ..._options: unknown[]) => ordinals.map(() => 'kept')));
 const undo = vi.hoisted(() => vi.fn());
 const reconcileUndo = vi.hoisted(() => vi.fn());
@@ -32,6 +34,7 @@ const readMarkSetJson = vi.hoisted(() => vi.fn(async (): Promise<string | null> 
 const ports = vi.hoisted(() => ({ publish: vi.fn(), undo: vi.fn(), readSource: vi.fn(), estimatePublication: vi.fn(), checkRekeepSource: vi.fn(), rekeepCardState: vi.fn() }));
 vi.mock('@/lib/automation/project/jobs/database', () => ({ automationJobsDatabase: {
   listItems,
+  listItemsSince,
   readMethodCandidate: candidate,
   readProjectMethodMarkSetJson: readMarkSetJson,
 } }));
@@ -79,6 +82,46 @@ it('passes the chosen portrait dimensions from the saved look to the review capa
   await waitFor(() => expect(ports.estimatePublication).toHaveBeenCalledExactlyOnceWith('p', { documentRefId: 'a' },
     expect.objectContaining(size)));
 });
+
+it('identifies mixed result sizes and checks Keep capacity for the smaller draft', async () => {
+  await capacityJob([0, 2]);
+  const size = { width: 16, height: 16 };
+  items.value[0] = item(0, 'succeeded', { methodResult: {
+    executionJson: JSON.stringify({ derived: { transform: { canvas: size } } }),
+  } });
+  renderReview();
+  expect(await screen.findByText(COPY.mixedResultSize(32, 32, 1))).toBeTruthy();
+  expect(screen.queryByText(COPY.resultSize(32, 32))).toBeNull();
+  expect(screen.getByText(COPY.smallerResultSize(size.width, size.height))).toBeTruthy();
+  await waitFor(() => expect(ports.estimatePublication).toHaveBeenCalledWith('p', { documentRefId: 'a' },
+    expect.objectContaining(size)));
+});
+
+it('filters Review to smaller drafts on demand and restores all results with Show All', async () => {
+  await capacityJob([0, 2]);
+  const size = { width: 16, height: 16 };
+  items.value[0] = item(0, 'succeeded', { methodResult: {
+    executionJson: JSON.stringify({ derived: { transform: { canvas: size } } }),
+  } });
+  renderReview();
+  const showSmaller = await screen.findByRole('button', { name: COPY.showSmallerResults(1) });
+  expect(screen.getByRole('heading', { name: COPY.readySection(2) })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Photo a' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Photo c' })).toBeTruthy();
+  expect(screen.getByRole('region', { name: COPY.checksSection(1) })).toBeTruthy();
+
+  fireEvent.click(showSmaller);
+  expect(screen.getByRole('heading', { name: COPY.readySection(1) })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Photo a' })).toBeTruthy();
+  expect(screen.queryByRole('heading', { name: 'Photo c' })).toBeNull();
+  expect(screen.queryByRole('region', { name: COPY.checksSection(1) })).toBeNull();
+
+  fireEvent.click(screen.getByRole('button', { name: COPY.undoAllShowAll }));
+  expect(screen.getByRole('heading', { name: COPY.readySection(2) })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Photo c' })).toBeTruthy();
+  expect(screen.getByRole('region', { name: COPY.checksSection(1) })).toBeTruthy();
+});
+
 const renderReview = (props: Partial<ComponentProps<typeof ProjectMethodReview>> = {}) => {
   const footer = document.createElement('footer');
   document.body.append(footer);
@@ -88,6 +131,7 @@ const renderReview = (props: Partial<ComponentProps<typeof ProjectMethodReview>>
 
 beforeEach(() => {
   listItems.mockClear();
+  listItemsSince.mockClear();
   candidate.mockResolvedValue(null);
   readMarkSetJson.mockReset().mockResolvedValue(null);
   ports.estimatePublication.mockReset().mockResolvedValue(40);
@@ -153,11 +197,14 @@ it('moves a committed card while Keep is running and refreshes the ledger once a
   const bulk = await footer.findByRole('button', { name: COPY.keepPassing(2) });
   await waitFor(() => expect(bulk).toHaveProperty('disabled', false));
   listItems.mockClear();
+  bulk.focus();
   fireEvent.click(bulk);
   await screen.findByRole('region', { name: COPY.keptSection(1) });
   expect(screen.getByRole('region', { name: COPY.readySection(1) })).toBeTruthy();
   expect(listItems).not.toHaveBeenCalled();
-  fireEvent.click(footer.getByRole('button', { name: COPY.keepStop }));
+  const stop = footer.getByRole('button', { name: COPY.keepStop });
+  expect(document.activeElement).toBe(stop);
+  fireEvent.click(stop);
   expect(footer.getByText(COPY.keepStopping)).toBeTruthy();
   await act(async () => finish());
   expect(await footer.findByRole('button', { name: COPY.keepPassing(1) })).toHaveProperty('disabled', false);
@@ -184,6 +231,30 @@ it('refreshes the Review ledger once when the running job poll finds progress', 
   }
 });
 
+it('reads only newly settled Apply rows and reloads a prefix when mark learning withdraws it', async () => {
+  let job = { ...await capacityJob(), status: 'running', fencingEpoch: 1,
+    lease: { ownerId: 'tab', fencingEpoch: 1, expiresAt: 99 }, outcome: null,
+    batchSummary: { total: 3, completed: 1, processed: 1, skipped: 0, exported: 0, nextOrdinal: 1,
+      activeOrdinal: null, activeTimeMs: null, resumeSafety: 'safe', candidateStorageBytes: 100 },
+  } satisfies AutomationJobRecord;
+  useAutomationJobsStore.setState({ jobs: [job] });
+  renderReview();
+  expect(await screen.findByText(COPY.preparing(1, 3))).toBeTruthy();
+  expect(listItemsSince.mock.calls).toEqual([['job', 0, 1]]);
+  job = { ...job, updatedAt: 2, batchSummary: { ...job.batchSummary, nextOrdinal: 2, completed: 2, skipped: 1 } };
+  act(() => useAutomationJobsStore.setState({ jobs: [job] }));
+  expect(await screen.findByText(COPY.preparing(2, 3))).toBeTruthy();
+  expect(listItemsSince.mock.calls.at(-1)).toEqual(['job', 1, 2]);
+  expect(listItems).not.toHaveBeenCalled();
+
+  items.value[0] = item(0, 'skipped', { needsCheck: true });
+  act(() => useAutomationJobsStore.setState({ jobs: [{ ...job, updatedAt: 3,
+    methodMarkLearning: { status: 'failed', photoSetDigest: '0'.repeat(64), error: 'Unavailable' },
+  }] }));
+  await waitFor(() => expect(listItemsSince.mock.calls.at(-1)).toEqual(['job', 0, 2]));
+  await waitFor(() => expect(screen.queryByRole('region', { name: COPY.readySection(1) })).toBeNull());
+});
+
 it('shows the look’s result size and excludes a known storage refusal from bulk Keep before a click', async () => {
   await capacityJob();
   vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
@@ -191,7 +262,8 @@ it('shows the look’s result size and excludes a known storage refusal from bul
   const footer = renderReview({ onOpenInEditor: vi.fn() });
   expect(await screen.findByText(COPY.resultSize(32, 32))).toBeTruthy();
   const card = within((await screen.findByRole('heading', { name: 'Photo a' })).closest('li')!);
-  expect(await card.findByText(COPY.keepOutcome['keep-storage'])).toBeTruthy();
+  expect(await card.findByText(storageFullMessage(STORAGE_FULL_OPERATION.keep, 150, 100))).toBeTruthy();
+  expect(card.getByRole('button', { name: OPEN_PROJECTS_FOR_STORAGE })).toBeTruthy();
   expect(card.getByRole('button', { name: COPY.openInEditor }).hasAttribute('disabled')).toBe(false);
   expect(card.queryByRole('button', { name: COPY.keep })).toBeNull();
   expect(keep).not.toHaveBeenCalled();
@@ -268,13 +340,14 @@ it.each(['preflight', 'Keep'])('retries a storage refusal from %s on the card wi
     keep.mockResolvedValueOnce(['keep-storage']);
     fireEvent.click(card.getByRole('button', { name: COPY.keep }));
   }
-  await card.findByText(COPY.keepOutcome['keep-storage']);
+  const refusal = stage === 'preflight' ? storageFullMessage(STORAGE_FULL_OPERATION.keep, 40, 30) : COPY.keepOutcome['keep-storage'];
+  await card.findByText(refusal);
   expect(card.queryByRole('button', { name: COPY.keep })).toBeNull();
   headroom.mockResolvedValue(100);
   fireEvent.click(await card.findByRole('button', { name: COPY.checkAgain }));
   const button = await card.findByRole('button', { name: COPY.keep });
   expect(button).toHaveProperty('disabled', false);
-  expect(card.queryByText(COPY.keepOutcome['keep-storage'])).toBeNull();
+  expect(card.queryByText(refusal)).toBeNull();
   expect(await footer.findByRole('button', { name: COPY.keepPassing(2) })).toBeTruthy();
 });
 
@@ -346,13 +419,14 @@ it('keeps and undoes only the clicked card, and updates the pinned counts', asyn
   expect(await footer.findByRole('button', { name: COPY.keepPassing(1) })).toBeTruthy();
   fireEvent.click(within(screen.getByRole('region', { name: COPY.keptSection(1) })).getByRole('button', { name: COPY.undo }));
   const undone = within(await screen.findByRole('region', { name: REVIEW_COPY.undone(1) }));
-  expect(undo).toHaveBeenCalledWith('job', 2, ports);
+  expect(undo).toHaveBeenCalledWith('job', 2, expect.objectContaining({ ...ports, onStorageRefusal: expect.any(Function) }));
   expect(footer.getByText(COPY.keptCount(0, 2))).toBeTruthy();
   const ready = await screen.findByRole('region', { name: COPY.readySection(1) });
   expect(within(ready).queryByText(COPY.undone)).toBeNull();
   expect((await undone.findByRole('button', { name: COPY.keep })).className).toBe(BUTTON);
   fireEvent.click(await footer.findByRole('button', { name: COPY.keepPassing(1) }));
-  expect(keep.mock.calls[1]!.slice(1)).toEqual([[0], ports, expect.any(Function), 'ready-only', expect.any(AbortSignal), expect.any(Function)]);
+  expect(keep.mock.calls[1]!.slice(1)).toEqual([[0], expect.objectContaining({ ...ports, onStorageRefusal: expect.any(Function) }),
+    expect.any(Function), 'ready-only', expect.any(AbortSignal), expect.any(Function)]);
   await footer.findByText(COPY.keptCount(1, 2));
   expect(undone.getByText(COPY.undone)).toBeTruthy();
   fireEvent.click(undone.getByRole('button', { name: COPY.keep }));
@@ -372,9 +446,11 @@ it.each(['stale-source', 'storage-refused', 'keep-storage', 'keep-check-unavaila
       target.documentRefId === 'a' ? refusal : null);
     const onApplyAgain = vi.fn();
     const footer = renderReview({ onApplyAgain });
-    const note = await screen.findByText(COPY.keepOutcome[refusal]);
+    const note = await screen.findByText(refusal === 'keep-storage'
+      ? storageFullMessage(STORAGE_FULL_OPERATION.keep, 110, 100) : COPY.keepOutcome[refusal]);
     const card = within(note.closest('li')!);
     expect(card.queryByRole('button', { name: COPY.keep })).toBeNull();
+    expect(footer.queryByRole('button', { name: COPY.keepAgain(1) })).toBeNull();
     if (refusal === 'stale-source' || refusal === 'rekeep-fresh') {
       fireEvent.click(card.getByRole('button', { name: COPY.applyAgain }));
       expect(onApplyAgain).toHaveBeenCalledExactlyOnceWith('a', 'old-keep');
@@ -476,6 +552,7 @@ it.each(['first', 'repeat'])('restores a receipt-free %s Keep to its prior card 
   candidate.mockResolvedValue({ candidate: {}, receipt: {} });
   vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
   items.value[0] = item(0, 'succeeded', { methodResult: {}, methodKeep: { state: 'intent', operationId: 'abandoned' } });
+  items.value[2] = item(2, 'skipped', { needsCheck: true });
   reconcileKeep.mockResolvedValue(kind === 'first' ? 'prepared' : { undoneOperationId: 'old-keep' });
   const footer = renderReview();
   const card = within((await screen.findByRole('heading', { name: 'Photo a' })).closest('li')!);
@@ -484,8 +561,8 @@ it.each(['first', 'repeat'])('restores a receipt-free %s Keep to its prior card 
   if (kind === 'first') {
     await footer.findByRole('button', { name: COPY.keepPassing(1) });
   } else {
-    await waitFor(() => expect(footer.queryByRole('button', { name: COPY.keepPassing(0) })).toBeNull());
-    expect(footer.getByRole('button', { name: COPY.done }).className).toBe(PRIMARY);
+    expect((await footer.findByRole('button', { name: COPY.keepAgain(1) })).className).toBe(PRIMARY);
+    expect(footer.queryByRole('button', { name: COPY.keepPassing(0) })).toBeNull();
   }
   expect(keep).not.toHaveBeenCalled();
 });
@@ -567,7 +644,9 @@ it('offers a single Ask handoff only with a live engine in a provider build', as
   const onOpenInAsk = vi.fn();
   renderReview({ onOpenInAsk, onOpenInEditor: vi.fn() });
   const check = await screen.findByRole('region', { name: COPY.checksSection(1) });
-  expect(within(check).getAllByRole('button').map(button => button.textContent)).toEqual([COPY.openInEditor]);
+  const photoActions = within(within(check).getByRole('listitem'));
+  expect(photoActions.getAllByRole('button').map(button => button.textContent)).toEqual([COPY.openInEditor]);
+  expect(within(check).queryByRole('button', { name: COPY.openInAsk })).toBeNull();
 
   vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
   setConnection('found');
@@ -575,7 +654,7 @@ it('offers a single Ask handoff only with a live engine in a provider build', as
   setConnection('connected');
   const ask = within(check).getByRole('button', { name: COPY.openInAsk });
   expect(screen.getAllByRole('button', { name: COPY.openInAsk })).toEqual([ask]);
-  expect(within(check).getAllByRole('button').map(button => button.textContent)).toEqual([COPY.openInEditor, COPY.openInAsk]);
+  expect(photoActions.getAllByRole('button').map(button => button.textContent)).toEqual([COPY.openInEditor, COPY.openInAsk]);
   fireEvent.click(ask);
   expect(onOpenInAsk).toHaveBeenCalledExactlyOnceWith('b');
   expect(fetchSpy).not.toHaveBeenCalled();
@@ -619,12 +698,35 @@ it('compares before and after in the same card without keeping a result', async 
   const before = card.getByRole('img', { name: `Photo a ${COPY.before}` });
   expect(before).not.toBe(after);
   expect(before.className).toBe(after.className);
-  fireEvent.click(card.getByRole('button', { name: COPY.actual }));
+  fireEvent.click(card.getByRole('button', { name: COPY.draftDetail }));
   expect(card.getByRole('img', { name: `Photo a ${COPY.before} ${COPY.actual}` })).toBe(before);
   expect(card.getByRole('img', { name: `Photo a ${COPY.after} ${COPY.actual}` })).toBe(after);
   fireEvent.click(card.getByRole('button', { name: COPY.whole }));
   expect(card.getByRole('img', { name: `Photo a ${COPY.after}` })).toBe(after);
   expect(keep).not.toHaveBeenCalled();
+});
+
+it('switches an entire section to Logo Detail, including cards that load after the click', async () => {
+  const pixels = { width: 8, height: 8, rgba: new Uint8Array(8 * 8 * 4) };
+  const record = { receipt: {}, candidate: { width: 8, height: 8, preview: pixels, source: pixels,
+    transform: { scale: 1, translateX: 0, translateY: 0 }, logo: { box: { x: 1, y: 1, width: 2, height: 2 } } } };
+  let finish!: (value: typeof record) => void;
+  candidate.mockImplementation((_id, ordinal) => ordinal === 0 ? Promise.resolve(record)
+    : new Promise<typeof record>(resolve => { finish = resolve; }));
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  renderReview();
+  const first = within((await screen.findByRole('img', { name: `Photo a ${COPY.after}` })).closest('li')!);
+  const section = within(screen.getByRole('region', { name: COPY.readySection(2) }));
+  const toggle = section.getByRole('button', { name: COPY.sectionLogoDetail });
+  fireEvent.click(toggle);
+  expect(first.getByRole('button', { name: COPY.logoDetail }).getAttribute('aria-pressed')).toBe('true');
+  await waitFor(() => expect(finish).toBeDefined());
+  await act(async () => finish(record));
+  const second = within((await screen.findByRole('img', { name: `Photo c ${COPY.after} ${COPY.logoDetail}` })).closest('li')!);
+  fireEvent.click(first.getByRole('button', { name: COPY.whole }));
+  expect(second.getByRole('button', { name: COPY.logoDetail }).getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(toggle);
+  expect(second.getByRole('button', { name: COPY.whole }).getAttribute('aria-pressed')).toBe('true');
 });
 
 it('never presents the original thumbnail as a prepared result while its preview loads', async () => {
@@ -638,6 +740,49 @@ it('never presents the original thumbnail as a prepared result while its preview
   expect(card.queryByRole('img')).toBeNull();
   finish(null);
   expect(await card.findByText(COPY.previewUnavailable)).toBeTruthy();
+});
+
+it('releases a comparison after its card scrolls away and reads the next visible result', async () => {
+  let viewport!: IntersectionObserverCallback;
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(callback: IntersectionObserverCallback) { viewport = callback; }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  });
+  candidate.mockResolvedValue(null);
+  renderReview();
+  const first = (await screen.findByRole('heading', { name: 'Photo a' })).closest('li')!;
+  const second = (await screen.findByRole('heading', { name: 'Photo c' })).closest('li')!;
+  expect(candidate).not.toHaveBeenCalled();
+  const visible = (target: Element, isIntersecting: boolean) => ({ target, isIntersecting } as IntersectionObserverEntry);
+  act(() => viewport([visible(first, true)], {} as IntersectionObserver));
+  expect(await within(first).findByText(COPY.previewUnavailable)).toBeTruthy();
+  expect(candidate.mock.calls).toEqual([['job', 0]]);
+  act(() => viewport([visible(first, false), visible(second, true)], {} as IntersectionObserver));
+  expect(await within(second).findByText(COPY.previewUnavailable)).toBeTruthy();
+  expect(within(first).getByText(COPY.loadingPreview)).toBeTruthy();
+  expect(candidate.mock.calls).toEqual([['job', 0], ['job', 2]]);
+});
+
+it('requests Stop in the open Review and leaves its completed results available', async () => {
+  const job = await capacityJob([0, 2]);
+  items.value[1] = item(1, 'pending', { startedAt: null, endedAt: null });
+  useAutomationJobsStore.setState({ jobs: [{ ...job, status: 'running' } as AutomationJobRecord] });
+  const onStopRun = vi.fn(async () => {
+    useAutomationJobsStore.setState({ jobs: [{ ...job, status: 'cancelled', updatedAt: 2 } as AutomationJobRecord] });
+    return true;
+  });
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
+  const footer = renderReview({ onStopRun });
+  const ready = await screen.findByRole('region', { name: COPY.readySection(2) });
+  expect(within(ready).queryByRole('button', { name: COPY.keep })).toBeNull();
+  fireEvent.click(footer.getByRole('button', { name: COPY.stopRun }));
+  await waitFor(() => expect(onStopRun).toHaveBeenCalledOnce());
+  expect(await screen.findByText(COPY.runStopped(2, 3))).toBeTruthy();
+  expect(footer.queryByRole('button', { name: COPY.stopRun })).toBeNull();
+  await waitFor(() => expect(footer.getByRole<HTMLButtonElement>('button', { name: COPY.keepPassing(2) }).disabled).toBe(false));
+  expect(keep).not.toHaveBeenCalled();
 });
 
 it('reads the current progress from the photos after reopening and focuses it', async () => {

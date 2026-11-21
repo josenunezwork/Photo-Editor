@@ -4,9 +4,10 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { LibraryProject } from '@/lib/library/types';
+import { STORAGE_FULL_OPERATION, storageFullMessage } from '@/lib/platform/storageFullCopy';
 import { ProjectImportResultNotice } from './ProjectImportResultNotice';
 import { PROJECT_IMPORT_RESULT_COPY as COPY, importResultHasDiagnostics, isCleanImportResult } from './projectImportResultCopy';
-import { projectImportResult, type ProjectImportResult, type ProjectImportSettlement } from './projectImportResultModel';
+import { PROJECT_IMPORT_RESULT_LIMITS, projectImportResult, type ProjectImportResult, type ProjectImportSettlement } from './projectImportResultModel';
 import { useProjectImportResults, type ProjectImportResults } from './useProjectImportResults';
 
 const makeProject = (id: string, name: string): LibraryProject => ({
@@ -73,6 +74,21 @@ it('renders a concise banner without View Import Results for clean zero-issue im
   expect(row.textContent).not.toContain('Photos added');
   expect(screen.queryByRole('button', { name: COPY.review })).toBeNull();
   expect(screen.getByRole('button', { name: COPY.dismiss })).toBeTruthy();
+});
+
+it('surfaces the storage refusal even when file diagnostics reach the report limit', () => {
+  const reason = storageFullMessage(STORAGE_FULL_OPERATION.importPhoto, 3 * 1024 ** 2);
+  const earlierSkips = Array.from({ length: PROJECT_IMPORT_RESULT_LIMITS.rows }, (_, index) => ({ name: `file-${index}.jpg`, reason: 'Unreadable' }));
+  const refused = makeResult({
+    kind: 'returned',
+    summary: { added: 0, total: earlierSkips.length + 1, stopped: true, storageFull: `Stopped. ${reason}`,
+      skipped: [...earlierSkips, { name: 'photo.jpg', reason }] },
+    sources: [],
+    scanLimitReached: false,
+  });
+  expect(refused.omittedSkipped).toBe(1);
+  render(<ProjectImportResultNotice workflow={mockWorkflow([refused])} />);
+  expect(screen.getByRole('status').textContent).toBe(reason);
 });
 
 it('appends diagnostics and shows View Import Results when files are skipped, unattempted, already present, or interrupted', () => {

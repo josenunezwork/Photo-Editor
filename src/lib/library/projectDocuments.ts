@@ -22,6 +22,7 @@ import { createId, createRasterLayer, layerSourceSize, normalizeLayerTextStyles,
 import { normalizeLayoutFrames } from '@/model/LayoutFrame';
 import { formatBytes } from '@/lib/document/documentStats';
 import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/encode';
+import { MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES } from './projectSnapshotLimits';
 
 import {
   decodeRecoveryPixelResource,
@@ -42,6 +43,8 @@ import {
 
 import type { LibraryDocumentRef, SnapshotFidelity } from './types';
 import { estimateBrowserStorage } from './storageUsage';
+import { isQuotaExceededError } from '@/lib/platform/errorLog';
+import { STORAGE_FULL_OPERATION, StorageFullError } from '@/lib/platform/storageFullCopy';
 import {
   claimTileDeletion,
   completeTileDeletion,
@@ -73,13 +76,7 @@ export const PROJECT_SNAPSHOT_TILE_DATABASE = 'gimpshop-library-tiles';
 /** Per-snapshot logical ceiling (supports 50–100+ MP editable captures) and fallback aggregate ceiling. */
 export const MAX_PROJECT_SNAPSHOT_RECORD_BYTES = 1024 * 1024 * 1024;
 export const MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES = 4 * 1024 * 1024 * 1024;
-/**
- * Editable-capture logical budget before offering a flattened snapshot.
- * Streaming content-addressed encoding processes one layer readback at a time,
- * allowing 24–50+ MP camera photos with adjustment layers and masks to save
- * as editable while still gating multi-layer stacks that exceed 640 MiB.
- */
-export const MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES = 640 * 1024 * 1024;
+export { MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES } from './projectSnapshotLimits';
 
 /** Reserved resource id for the flattened full-document raster. */
 export const PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID = '__composite__';
@@ -802,6 +799,7 @@ async function persistPreparedProjectDocumentSnapshot(snapshot: PreparedProjectD
   }
   const compressedPixelBytes = uniqueHashes.reduce((sum, hash) => sum + (byteLengthByHash.get(hash) ?? 0), 0);
   const estimatedBytes = compressedPixelBytes + metaBytes;
+  const incrementalWriteBytes = [...casWrites.values()].reduce((sum, entry) => sum + entry.byteLength, 0) + metaBytes;
   const releasePin = snapshotStore.pinInFlightResources(uniqueHashes);
 
   let reservation: number | null = null;
@@ -814,7 +812,6 @@ async function persistPreparedProjectDocumentSnapshot(snapshot: PreparedProjectD
     if (!createOnly) await reserveTileProvisioning(tileDocumentId, savedAt);
 
     return await enqueueSnapshotMutation(async () => {
-      const incrementalWriteBytes = [...casWrites.values()].reduce((sum, entry) => sum + entry.byteLength, 0) + metaBytes;
       const originEstimate = await estimateBrowserStorage();
 
       const hasOriginQuota = Boolean(originEstimate && originEstimate.quotaBytes > 0);
@@ -886,11 +883,14 @@ async function persistPreparedProjectDocumentSnapshot(snapshot: PreparedProjectD
       return receipt;
     });
   } catch (error) {
+    const quota = isQuotaExceededError(error) ? new StorageFullError(STORAGE_FULL_OPERATION.savePhoto, incrementalWriteBytes) : null;
     if (reservation !== null) {
       try { await cancelFreshTileProvisioningV1(tileDocumentId, reservation); }
-      catch (cleanupCause) { throw Object.assign(new Error('Snapshot creation failed and its provisioning cleanup needs a retry.'), { creationCause: error, cleanupCause }); }
+      catch (cleanupCause) {
+        throw Object.assign(quota ?? new Error('Snapshot creation failed and its provisioning cleanup needs a retry.'), { creationCause: error, cleanupCause });
+      }
     }
-    throw error;
+    throw quota ?? error;
   } finally {
     releasePin();
   }
@@ -967,11 +967,17 @@ function isValidSnapshotResourceRef(value: unknown): value is ProjectDocumentSna
     && candidate.height > 0;
 }
 
+export interface ProjectSnapshotResourceCache {
+  take(contentHash: string): PixelBuffer | undefined;
+  remember(contentHash: string, pixels: PixelBuffer): void;
+}
+
 async function loadResourceBuffer(
   tileDocumentId: string,
   resourceId: string,
   knownRecord?: TileDocumentRecord<ProjectDocumentSnapshotPayload> | null,
   maxPixels = Infinity,
+  cache?: ProjectSnapshotResourceCache,
 ): Promise<PixelBuffer | null> {
   const record = knownRecord === undefined
     ? await snapshotStore.loadDocument<ProjectDocumentSnapshotPayload>(tileDocumentId)
@@ -982,6 +988,9 @@ async function loadResourceBuffer(
     if (!isValidSnapshotResourceRef(ref) || ref.width * ref.height > maxPixels) {
       return null;
     }
+    // Resolve the live manifest even on a cache hit; a tile ID by itself can refer to a refreshed snapshot.
+    const cached = cache?.take(ref.contentHash);
+    if (cached?.width === ref.width && cached.height === ref.height) return cached;
     const loaded = await snapshotStore.loadCasResource(ref.contentHash);
     if (!loaded || loaded.format !== ref.format || loaded.width !== ref.width || loaded.height !== ref.height) {
       return null;
@@ -991,7 +1000,9 @@ async function loadResourceBuffer(
       return null;
     }
     const rgba = decoded.format === 'mask8' ? expandMask8ToRgba8(decoded.data) : decoded.data;
-    return { width: decoded.width, height: decoded.height, data: rgba };
+    const pixels = { width: decoded.width, height: decoded.height, data: rgba };
+    cache?.remember(ref.contentHash, pixels);
+    return pixels;
   }
 
   const loaded = await snapshotStore.loadLayer(tileDocumentId, resourceId);
@@ -1012,10 +1023,11 @@ export async function loadProjectDocumentSnapshotResource(
   tileDocumentId: string,
   resourceId: string,
   maxPixels?: number,
+  cache?: ProjectSnapshotResourceCache,
 ): Promise<PixelBuffer | null> {
   if (!idbAvailable()) return null;
   await snapshotMutationQueue;
-  return loadResourceBuffer(tileDocumentId, resourceId, undefined, maxPixels);
+  return loadResourceBuffer(tileDocumentId, resourceId, undefined, maxPixels, cache);
 }
 
 /**
@@ -1260,6 +1272,7 @@ export function downsamplePixelBuffer(source: PixelBuffer, maxEdge: number): Pix
 export async function loadProjectDocumentFittedComposite(
   tileDocumentId: string,
   maxEdge: number,
+  cache?: ProjectSnapshotResourceCache,
 ): Promise<FittedCompositeResult | null> {
   if (!idbAvailable()) {
     return null;
@@ -1269,8 +1282,15 @@ export async function loadProjectDocumentFittedComposite(
     await snapshotMutationQueue;
     const record = await snapshotStore.loadDocument<ProjectDocumentSnapshotPayload>(tileDocumentId);
     if (record?.payload?.resourceRefs !== undefined) {
-      const composite = await loadResourceBuffer(tileDocumentId, PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, record);
+      let remembered = false;
+      const fittedCache = cache ? {
+        take: (hash: string) => cache.take(hash),
+        remember: (hash: string, pixels: PixelBuffer) => { remembered = true; cache.remember(hash, pixels); },
+      } : undefined;
+      const composite = await loadResourceBuffer(tileDocumentId, PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, record, undefined, fittedCache);
       if (!composite) return null;
+      const ref = record.payload.resourceRefs[PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID];
+      if (!remembered && isValidSnapshotResourceRef(ref)) cache?.remember(ref.contentHash, composite);
       return {
         pixels: downsamplePixelBuffer(composite, maxEdge),
         sourceWidth: composite.width,

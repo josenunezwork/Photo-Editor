@@ -45,6 +45,32 @@ function compile(value: CreativeAssignmentCompileInputV1): CreativeAssignmentCom
 }
 
 describe('Creative Partner owned graph compiler', () => {
+  it('keeps an ordered local region between two whole-photo steps through the publication remap', () => {
+    const request = input(true);
+    const [first, last, middle] = request.graph.operations;
+    const ordered = { ...request.graph, operationOrder: 'request' as const, operations: [first!, middle!, last!] };
+    const orderedIds = (prefix: string): CreativeAssignmentNativeIdsV1 => ({
+      ...ids(), globalEffects: [], orderedAdjustments: ordered.operations.map((operation, index) => ({
+        regionId: operation.scope.kind === 'region' ? operation.scope.regionId : null,
+        layerId: `${prefix}-layer-${index}`, effects: [{ instanceId: operation.instanceId, effectId: `${prefix}-effect-${index}` }],
+      })),
+    });
+    const from = orderedIds('preview'), to = orderedIds('kept');
+    const preview = compile({ ...request, ownedIds: from, graph: ordered, attemptOrigin: 'local' });
+    const kept = compile({ ...request, ownedIds: to, graph: ordered, attemptOrigin: 'local' });
+    expect(preview.document.layers.map(layer => [layer.id, layer.hasMask])).toEqual([
+      ['base', false], ['preview-layer-0', false], ['preview-layer-1', true], ['preview-layer-2', false],
+    ]);
+    expect(preview.proofStages).toEqual([{ regionId: 'area', adjustmentLayerId: 'preview-layer-1' }]);
+    expect(creativeAssignmentPreparedGraphsMatchV1(preview, kept, { from, to })).toBe(true);
+    const layers = kept.document.layers;
+    [layers[1], layers[2]] = [layers[2]!, layers[1]!];
+    expect(creativeAssignmentPreparedGraphsMatchV1(preview, kept, { from, to })).toBe(false);
+    expect(compileCreativeAssignmentGraphV1({ ...request, ownedIds: from, graph: ordered, attemptOrigin: 'model' })).toEqual({
+      code: 'refused', reason: 'unsupported',
+    });
+  });
+
   it('appends exactly one S4 adjustment and remaps only owned IDs above all seven baseline layers', () => {
     const document = layeredBackdropFixture(), original = structuredClone(document);
     const request = { ...input(), sourceDocument: document, anchorDocument: document,
@@ -126,13 +152,21 @@ describe('Creative Partner owned graph compiler', () => {
     expect(compile({ ...initial, anchorDocument: anchor, graph: changed }).document).toEqual(next.document);
   });
 
-  it('distinguishes absent temperature from an explicit zero-temperature pass', () => {
+  it('keeps explicit zero-temperature slots and bypasses the local no-op at render time', () => {
     const request = input();
     const absent = compile({ ...request, graph: { ...request.graph, operations: request.graph.operations.slice(0, 1) }, ownedIds: { ...request.ownedIds, globalEffects: request.ownedIds.globalEffects.slice(0, 1) } });
-    const zero = compile({ ...request, graph: { ...request.graph, operations: [request.graph.operations[0]!, { ...globalOperations()[1]!, kind: 'temperature', temperaturePermille: 0, tintPermille: 0 }] } });
+    const zeroGraph: CreativeAssignmentGraphV1 = { ...request.graph, operations: [
+      request.graph.operations[0]!, { ...globalOperations()[1]!, kind: 'temperature', temperaturePermille: 0, tintPermille: 0 },
+    ] };
+    const zero = compile({ ...request, graph: zeroGraph });
+    const local = compile({ ...request, graph: zeroGraph, attemptOrigin: 'local' });
     expect(absent.nativeNodeCount).toBe(1);
     expect(zero.nativeNodeCount).toBe(2);
-    expect(zero.document.layers[0]!.effects[1]!.params.temperature).toBe(0);
+    expect(zero.document.layers[0]!.effects[1]).toMatchObject({ enabled: true, params: { temperature: 0 } });
+    expect(local.document.layers[0]!.effects).toMatchObject([
+      { type: 'exposure', enabled: true },
+      { type: 'color-temperature', enabled: false, params: { temperature: 0, tint: 0 } },
+    ]);
   });
 
   it('accepts a privately resolved area bound to a later kept anchor, retaining the immutable base', () => {

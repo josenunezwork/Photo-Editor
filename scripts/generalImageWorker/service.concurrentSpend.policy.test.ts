@@ -2,7 +2,13 @@ import { createServer } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_TEST_POLICY as policy, generalImageTestTurn } from '@/test/generalImageModelFixture';
+import { codexAppServerAuthFile } from './codexAppServerProcess';
+import { verifyCodexExecutable } from './codexCliProcess';
+import { createCodexCliGeneralImageProviderBackend, createCodexCliRoutingPolicy } from './codexCliProvider';
 import { createGeneralImageWorkerService, type GeneralImageWorkerBackend, type GeneralImageWorkerService } from './service';
+
+vi.mock('./codexAppServerProcess', async importOriginal => ({ ...await importOriginal<typeof import('./codexAppServerProcess')>(), codexAppServerAuthFile: vi.fn() }));
+vi.mock('./codexCliProcess', async importOriginal => ({ ...await importOriginal<typeof import('./codexCliProcess')>(), verifyCodexExecutable: vi.fn() }));
 
 const origin = 'http://127.0.0.1:38481';
 const token = 'a'.repeat(64);
@@ -30,7 +36,7 @@ async function fixture(modelRouting: GeneralImageModelRoutingPolicy, propose: Ge
   });
   const backend: GeneralImageWorkerBackend = {
     status: async () => ({
-      version: GENERAL_IMAGE_PROTOCOL, workerId: 'fixture', runtime: 'ready', provider: 'openai',
+      version: GENERAL_IMAGE_PROTOCOL, workerId: 'fixture', runtime: 'ready', provider: modelRouting.plannerProvider,
       model: modelRouting.routine.model, providerReady: true, modelRouting, imageService: null,
     }),
     propose,
@@ -50,6 +56,38 @@ async function fixture(modelRouting: GeneralImageModelRoutingPolicy, propose: Ge
 }
 
 describe('shared assignment model spend', () => {
+ it('releases a Codex setup refusal before dispatch so a sibling can use the same allowance', async () => {
+  const routing = createCodexCliRoutingPolicy();
+  const cap = routing.routine.maxCostMicrosPerCall;
+  const codex = createCodexCliGeneralImageProviderBackend({ executablePath: '/fixture/codex', workerId: 'fixture' });
+  vi.mocked(verifyCodexExecutable).mockResolvedValue({ path: '/fixture/codex', requestedPath: '/fixture/codex', identity: 'fixture' });
+  vi.mocked(codexAppServerAuthFile).mockRejectedValueOnce(new Error('App server setup failed.'));
+  try {
+   const { call, service: worker } = await fixture(routing, async (request, signal, deadline) => {
+    if (request.taskId === 'first') return codex.propose(request, signal, deadline);
+    const answer = generalImageTestTurn(request, { kind: 'question', question: 'Which color?', options: [] });
+    return { ...answer, receipt: { ...answer.receipt, model: routing.routine.model, reservedMicros: cap } };
+   });
+   const shared = {
+    ...payload, routingPolicyId: routing.policyId, assignmentId: 'shared-setup', maxModelCostMicros: cap,
+    assignmentModelAllowanceMicros: cap, assignmentTotalAllowanceMicros: cap, assignmentAllowanceMicros: 0,
+   };
+   const first = await call({ ...shared, taskId: 'first' });
+   expect(first.status).toBe(422);
+   expect(await first.json()).toMatchObject({ reason: 'provider-refused', receipt: null });
+   expect(codexAppServerAuthFile).toHaveBeenCalledOnce();
+   const settled = worker.spendLedgerSnapshot!('shared-setup');
+   expect(settled.blocked).not.toBe(true);
+   expect(settled).toMatchObject({
+    heldMicros: 0, unconfirmedMicros: 0, settledMicros: 0,
+    calls: [expect.objectContaining({ taskId: 'first', status: 'released' })],
+   });
+   expect((await call({ ...shared, taskId: 'second' })).status).toBe(200);
+  } finally {
+   await codex.close?.();
+  }
+ });
+
  it.each(['overage', 'unconfirmed'] as const)('waits for settlement and blocks siblings after %s', async failure => {
   const ceiling = 200_000;
   const cap = 500_000;

@@ -18,7 +18,7 @@ export const GENERAL_IMAGE_PERFORMANCE_COPY = Object.freeze({
   receiptMeaning: 'Model receipts cover this request and its follow-ups. Missing or unfinished calls may have no receipt. Usage estimates and conservative reservations are separate; neither is a provider invoice.',
   noReceipts: 'No model usage receipts recorded yet.',
   stage: (stage: GeneralImageJournalEntry['stage'], count: number) => `${({ plan: 'Planning', experiment: 'Local work and generation', review: 'Review', question: 'Questions', failure: 'Failures and stops', publish: 'Publication' })[stage]}: ${countNoun(count, 'entry', 'entries')}`,
-  route: (route: GeneralImageModelRoute) => ({ routine: 'Routine planning', repair: 'Repair planning', critic: 'Critic', 'expert-critic': 'Expert critic' })[route],
+  route: (route: GeneralImageModelRoute) => ({ routine: 'Routine planning', repair: 'Repair planning', critic: 'Review', 'expert-critic': 'Expert review' })[route],
   receipts: (count: number) => countNoun(count, 'receipt'),
   observed: (micros: number, count: number) => `${generalImageModelMoney(micros)} estimated from ${countNoun(count, 'usage receipt')}`,
   unknown: (micros: number, count: number) => `${generalImageModelMoney(micros)} conservatively reserved across ${countNoun(count, 'receipt')} with unknown usage`,

@@ -9,3 +9,14 @@ export const SUBJECT_BACKGROUND_REFUSAL_COPY = Object.freeze({
   'needs-draft': 'Show a draft before choosing a subject or background region.',
   'stale-source': 'The photo changed. Ask again to find its subject.',
 });
+
+export const PRODUCT_DRAFT_COPY = Object.freeze({
+  noSubject: 'I couldn’t cleanly separate the product from the background in this photo.',
+  enlargement: 'The product is too small for that size and margin. Try a smaller square or more margin.',
+  noFloor: 'There isn’t enough room beneath the product for a contact shadow.',
+  layered: 'This product draft needs a single, unmasked photo layer.',
+  invalidFrame: 'Choose a square size up to 8192 × 8192 px and a margin between 2% and 35%.',
+  backgroundLayer: 'Background',
+  whiteLayer: 'White Background',
+  shadowLayer: 'Contact Shadow',
+});

@@ -26,6 +26,35 @@ function resourceFreeResizeSource() {
 }
 
 describe('manual document geometry history', () => {
+  it('re-fits proportional Image Size changes and follows those dimensions through Undo and Redo', () => {
+    const store = useEditorStore.getState;
+    store().setCanvasSize({ width: 800, height: 600, dpr: 1 });
+    store().setDocument(resourceFreeResizeSource());
+    const before = store().document!;
+    store().actualSize();
+    const plan = planDocumentGeometry(before, { kind: 'scale-image', width: 8, height: 6 });
+    if (plan.kind !== 'planned') throw new Error('fixture geometry plan was unexpectedly unavailable');
+    const after = materializeDocumentGeometryPlan(plan, before)!;
+    const token = store().acquireDocumentIsolation(before.id, { mode: 'strict' });
+    const options = { isolationToken: token, fitViewportOnSizeChange: true };
+    store().commitCompletedDocumentResourceCommand('Image Size', before, after, vi.fn(), vi.fn(), undefined, 0, options);
+    const published = store().document;
+    store().releaseDocumentIsolation(token, () => store().document === published);
+
+    const fitted = (document: typeof before) => fitViewport(document, store().canvasSize);
+    expect(store().viewport).toEqual(fitted(after));
+    expect(store().history.undoStack).toHaveLength(1);
+    store().undo();
+    expect(store().document).toBe(before);
+    expect(store().viewport).toEqual(fitted(before));
+    store().redo();
+    expect(store().viewport).toEqual(fitted(after));
+    store().actualSize();
+    const handHeldView = store().viewport;
+    store().undo();
+    expect(store().viewport).toBe(handHeldView);
+  });
+
   it.each([
     { kind: 'rotate-90-cw', swapsAspect: true },
     { kind: 'rotate-90-ccw', swapsAspect: true },

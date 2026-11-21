@@ -5,6 +5,7 @@ import type { ResourceManager } from '@/engine/ResourceManager';
 import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { embedPngPixelDensity } from '@/lib/export/metadata';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { imageResizeWarning } from './imageOpenCopy';
 import { decodeBlobToSrgbBitmap, decodeToDocument, decodeToLayer, imageColorProfileWarning, probePlacedImageSourceSize, warmImageOpen } from './open';
 
 /** Real pixel payload: the production exact decoder now runs in the density test. */
@@ -68,6 +69,7 @@ describe('file-open raster provenance', () => {
     );
     expect(result.document.width).toBe(2);
     expect(result.document.height).toBe(1);
+    expect(result).toMatchObject({ resized: true, warning: imageResizeWarning('large', 3, 2, 2, 1) });
     expect(createBitmap).toHaveBeenCalledWith(expect.any(File), expect.objectContaining({ resizeWidth: 2, resizeHeight: 1 }));
     expect(upload).toHaveBeenCalledWith(expect.any(String), bitmap);
   });
@@ -282,7 +284,7 @@ describe('placed-image probe reuse', () => {
     // and it still read the NATURAL size from the token, never the fitted one: the
     // resample target and the warning both stay 3 x 2 -> 2 x 1.
     expect(createBitmap).toHaveBeenCalledWith(expect.any(File), expect.objectContaining({ resizeWidth: 2, resizeHeight: 1 }));
-    expect(warning).toContain('resized from 3 × 2 px to 2 × 1 px');
+    expect(warning).toContain(imageResizeWarning('placed', 3, 2, 2, 1));
     expect(layer.size).toEqual({ w: 2, h: 1 });
   });
 
@@ -316,7 +318,7 @@ describe('placed-image probe reuse', () => {
 
     expect(imageLoads()).toBe(1);
     expect(createBitmap).toHaveBeenCalledWith(expect.any(File), expect.objectContaining({ resizeWidth: 2, resizeHeight: 1 }));
-    expect(warning).toContain('resized from 3 × 2 px to 2 × 1 px');
+    expect(warning).toContain(imageResizeWarning('unfitted', 3, 2, 2, 1));
   });
 });
 

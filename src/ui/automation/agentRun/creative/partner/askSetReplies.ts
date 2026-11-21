@@ -12,6 +12,7 @@ export function retainAskSetRequestReply(messages: readonly AskMessage[], reques
 /** Button actions have their own entry; progress replaces only that action's words. */
 export function retainAskSetActionReply(messages: readonly AskMessage[], actionId: string, reply: string, savedPhotos?: readonly StoredAskSavedPhoto[]): readonly AskMessage[] {
   const existing = messages.find(message => message.id === actionId && message.role === 'assistant');
+  if (!reply && !savedPhotos?.length) return existing ? messages.filter(message => message !== existing) : messages;
   return existing ? messages.map(message => message === existing ? { ...message, text: reply, ...(savedPhotos ? { savedPhotos } : {}) } : message)
     : [...messages, { id: actionId, role: 'assistant', text: reply, ...(savedPhotos ? { savedPhotos } : {}) }];
 }

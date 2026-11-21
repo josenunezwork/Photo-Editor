@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 import { isRecord } from '@/lib/guards';
+import { generalImageModelRefusalCauseForStatus, type GeneralImageModelRefusalCause } from '@/lib/automation/generalImage/errors';
 import { PlannerExecutableProfileError, verifyClaudeExecutable, recheckClaudeExecutable, type VerifiedClaudeExecutable } from './claudeCliProcess';
 export type { VerifiedClaudeExecutable } from './claudeCliProcess';
 export interface CodexCliExecutableProfile { readonly version: string; readonly versionLine: string; readonly bytes: number; readonly sha256: string }
@@ -108,7 +109,31 @@ export function codexCliArguments(input: { model: string; effort: CodexCliEffort
   return [...fixed, '--output-schema', input.schemaPath, '-o', input.lastMessagePath, ...input.imagePaths.flatMap(path => ['--image', path])];
 }
 export interface CodexProcessReceipt { readonly pid: number | null; readonly exitCode: number | null; readonly seconds: number; readonly stdoutBytes: number; readonly stderrBytes: number; readonly lastMessageBytes: number; readonly signalFailures: number; readonly groupAbsent: boolean; readonly workspaceRemoved: boolean; readonly retainedWorkspace: string | null; readonly failure: 'spawn-error' | 'stdin-error' | 'output-limit' | 'last-message-limit' | 'aborted' | 'deadline' | 'inactivity' | 'cleanup-uncertain' | null }
-export interface CodexProcessResult { readonly stdout: Uint8Array; readonly lastMessage: Uint8Array; readonly receipt: CodexProcessReceipt; /** Set when a failed run's stream said the account's usage limit was reached; the stream itself is not returned. */ readonly usageLimited?: true }
+export interface CodexProcessResult { readonly stdout: Uint8Array; readonly lastMessage: Uint8Array; readonly receipt: CodexProcessReceipt; /** Closed diagnostics from failed events. The failed stream itself is not returned. */ readonly usageLimited?: true; readonly providerHttpStatus?: number }
+
+export function codexProviderStatusCause(status: number | undefined): GeneralImageModelRefusalCause | null {
+  return status === 402 ? 'provider-rate-limited' : status === undefined ? null : generalImageModelRefusalCauseForStatus(status);
+}
+
+export function codexProcessRefusalCause(result: CodexProcessResult): GeneralImageModelRefusalCause | null {
+  if (result.usageLimited) return 'provider-rate-limited';
+  if (!result.receipt.groupAbsent || !result.receipt.workspaceRemoved) return null;
+  if (result.receipt.failure === 'deadline') return 'turn-deadline';
+  if (result.receipt.failure === 'inactivity' || result.receipt.failure === 'stdin-error') return 'provider-unavailable';
+  return codexProviderStatusCause(result.providerHttpStatus);
+}
+
+function failedCodexProviderStatus(stdout: string): number | undefined {
+  for (const line of stdout.trimEnd().split('\n').reverse()) {
+    let event: unknown;
+    try { event = JSON.parse(line); } catch { continue; }
+    if (!isRecord(event) || (event.type !== 'error' && event.type !== 'turn.failed')) continue;
+    const message = isRecord(event.error) ? event.error.message : event.message;
+    const match = typeof message === 'string' ? /^(?:unexpected status|HTTP) ([45]\d\d)\b/i.exec(message) : null;
+    if (match) return Number(match[1]);
+  }
+  return undefined;
+}
 export interface CodexProcessInput {
   readonly executable: VerifiedClaudeExecutable;
   readonly model: string;
@@ -230,7 +255,8 @@ export async function runCodexCliProcess(input: CodexProcessInput, signal: Abort
   }
   const receipt: CodexProcessReceipt = Object.freeze({ pid, exitCode, seconds: (performance.now() - start) / 1000, stdoutBytes, stderrBytes, lastMessageBytes, signalFailures, groupAbsent: absent, workspaceRemoved: removed, retainedWorkspace: removed ? null : workspace, failure });
   const succeeded = failure === null && exitCode === 0;
-  // A failed run returns no bytes; whether it failed on the usage limit is the one fact kept from them.
-  const usageLimited = !succeeded && /hit your usage limit/i.test(Buffer.concat(chunks).subarray(0, 65_536).toString('utf8'));
-  return Object.freeze({ stdout: succeeded ? Buffer.concat(chunks) : new Uint8Array(), lastMessage: succeeded ? lastMessage : new Uint8Array(), receipt, ...(usageLimited ? { usageLimited: true as const } : {}) });
+  const stdout = Buffer.concat(chunks);
+  const usageLimited = !succeeded && /hit your usage limit/i.test(stdout.subarray(0, 65_536).toString('utf8'));
+  const providerHttpStatus = succeeded ? undefined : failedCodexProviderStatus(stdout.toString('utf8'));
+  return Object.freeze({ stdout: succeeded ? stdout : new Uint8Array(), lastMessage: succeeded ? lastMessage : new Uint8Array(), receipt, ...(usageLimited ? { usageLimited: true as const } : {}), ...(providerHttpStatus === undefined ? {} : { providerHttpStatus }) });
 }

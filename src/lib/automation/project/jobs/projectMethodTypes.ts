@@ -15,15 +15,44 @@ export type {
 };
 import type { GeneralImageMethodApprovedMarginText } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { MAX_REPLACEMENT_EPOCHS, type ProjectPhotoConflictOrigin } from '@/lib/library/projectPhotoHead';
+import type { Size } from '@/lib/marketplace/types';
 
 export const PROJECT_METHOD_JOB_KIND = 'project-method-v1' as const;
 export const projectMethodPublicationId = (operationId: string): string => `publication-attempt:${operationId}`;
 
+export const PROJECT_METHOD_APPLY_CHUNK_SIZE = 256;
+// Interactive Apply can cover the Library's full project capacity. Only witnesses and heads live in the plan.
+export const MAX_PROJECT_METHOD_RUN_TARGETS = 5_000;
+
+/** A resumed window ends at the same ordinal as an uninterrupted one. */
+export function projectMethodChunkEnd(ordinal: number, total: number): number {
+  return Math.min(total, (Math.floor(ordinal / PROJECT_METHOD_APPLY_CHUNK_SIZE) + 1) * PROJECT_METHOD_APPLY_CHUNK_SIZE);
+}
+
+const POINT_CUTOUT_FAILURES = new Set([
+  'more-than-one-product', 'not-separated', 'matte-confidence-unavailable', 'matte-confidence-too-low',
+  'edge-disagreement', 'model-unsure', 'split-subject', 'contradicts-classical-mask',
+  'implausible-subject-size', 'admitted-matte-required', 'subject-evidence-unavailable', 'subject-prompt-not-found',
+]);
+const POINT_CUTOUT_DETAILS = new Set(['local-object-model-unavailable']);
+
+/** A point can disambiguate a product outline. Other holds require their own review action. */
+export function isMethodPointCutoutFailure(failures: readonly string[]): boolean {
+  if (failures.length !== 1) return false;
+  const [reason, ...details] = failures[0]!.split('; ');
+  return POINT_CUTOUT_FAILURES.has(reason!)
+    && details.every(token => POINT_CUTOUT_FAILURES.has(token) || POINT_CUTOUT_DETAILS.has(token));
+}
+
 export function methodProductPointDigest(receipt: string | undefined): string | null {
   if (!receipt) return null;
   try {
-    const { failures, pixelDigest } = JSON.parse(receipt) as { failures: unknown; pixelDigest: unknown };
-    return Array.isArray(failures) && failures.length === 1 && failures[0] === 'more-than-one-product'
+    const { failures, pixelDigest, failedCapability, capabilityVerdicts } = JSON.parse(receipt) as {
+      failures: unknown; pixelDigest: unknown; failedCapability?: LocalMethodFailedCapability;
+      capabilityVerdicts?: readonly LocalMethodCapabilityVerdictRecord[];
+    };
+    return !failedCapability && !capabilityVerdicts?.some(verdict => !verdict.pass)
+      && Array.isArray(failures) && typeof failures[0] === 'string' && isMethodPointCutoutFailure(failures)
       && typeof pixelDigest === 'string' && /^[0-9a-f]{64}$/.test(pixelDigest) ? pixelDigest : null;
   } catch { return null; }
 }
@@ -31,12 +60,19 @@ export function methodProductPointDigest(receipt: string | undefined): string | 
 /** Bounded scoped review-resolution modes allowed when promoting a held Need a check row into Ready to keep. */
 export type ProjectMethodReviewOverride =
   | 'keep-size'
+  | 'smaller-result'
   | Readonly<{ readonly kind: 'margin-text-leave-out'; readonly marginText: GeneralImageMethodApprovedMarginText }>;
 
 export function isMarginTextReviewOverride(
   override: ProjectMethodReviewOverride | undefined,
 ): override is Readonly<{ readonly kind: 'margin-text-leave-out'; readonly marginText: GeneralImageMethodApprovedMarginText }> {
   return typeof override === 'object' && override !== null && override.kind === 'margin-text-leave-out';
+}
+
+export function projectMethodResultSize(derived: LocalMethodReceipt['derived'] | undefined): Size | undefined {
+  const canvas = derived?.transform?.canvas;
+  return canvas && Number.isSafeInteger(canvas.width) && canvas.width > 0
+    && Number.isSafeInteger(canvas.height) && canvas.height > 0 ? { width: canvas.width, height: canvas.height } : undefined;
 }
 
 export function methodReviewFailureDigest(
@@ -57,7 +93,8 @@ export class ProjectMethodNotPublishedError extends Error {
   override readonly name = 'ProjectMethodNotPublishedError';
   /** True when a publication receipt was written and the Library transaction then committed no change. */
   constructor(message: string, readonly markerWritten = false, readonly editorBusy = false, readonly storageFull = false,
-    readonly staleSource = false, readonly rekeepRefusal?: ProjectMethodRekeepEditorRefusal) { super(message); }
+    readonly staleSource = false, readonly rekeepRefusal?: ProjectMethodRekeepEditorRefusal,
+    readonly quotaRefusal?: import('@/lib/platform/storageFullCopy').StorageFullError) { super(message); }
 }
 
 export class ProjectMethodEditorConflictError extends ProjectMethodNotPublishedError {
@@ -80,6 +117,8 @@ export interface ProjectMethodScope {
   readonly targets: readonly ProjectMethodTarget[];
   readonly browserOnly?: true;
   readonly offlineOnly?: true;
+  /** Interactive Apply may defer full-frame raster checks until the person chooses Keep. */
+  readonly reviewDrafts?: true;
   /** Exact document-ref IDs the proof learned corner logos from when proved on a scoped subset. */
   readonly markLearningDocumentIds?: readonly string[];
   /** Present when at least one shared corner logo was learned while proving this look. */
@@ -106,6 +145,8 @@ export interface ProjectMethodPublicationReceipt {
   readonly priorHeadTileDocumentId: string;
   readonly documentRevision: number;
   readonly replacementEpoch?: number;
+  /** Digest of the full candidate that passed the Keep-time raster checks. */
+  readonly rasterPayloadDigest?: string;
 }
 export interface ProjectMethodKeepJournal {
   readonly operationId: string;
@@ -113,6 +154,16 @@ export interface ProjectMethodKeepJournal {
   readonly publication?: ProjectMethodPublicationReceipt;
   /** Null identifies a first Keep. Absence leaves older interrupted attempts fenced. */
   readonly retryFrom?: ProjectMethodPublicationReceipt | null;
+  /** Persists the checked full payload across an interrupted Keep intent. */
+  readonly rasterPayloadDigest?: string;
+}
+
+export interface ProjectMethodLibrarySettlement {
+  readonly jobId: string;
+  readonly ordinal: number;
+  readonly projectCreatedAt: number;
+  readonly documentRefId: string;
+  readonly journal: ProjectMethodKeepJournal & { readonly state: 'kept' | 'undone' };
 }
 /** Durable run-level mark-learning outcome stored on a project-method job before any photo runs. */
 export type ProjectMethodMarkLearningOutcome =
@@ -132,7 +183,7 @@ export interface ProjectMethodCandidateRecord {
   readonly jobId: string;
   readonly ordinal: number;
   readonly candidate: LocalMethodCandidate;
-  readonly nativePixels: ProjectMethodNativePixels;
+  readonly nativePixels: ProjectMethodNativePixels | null;
   readonly receipt: LocalMethodReceipt;
   readonly payloadDigest: string;
   /** Exact photo head this candidate was computed from; readiness is derived from this head on every read. */
@@ -140,6 +191,10 @@ export interface ProjectMethodCandidateRecord {
   /** Present only when promoted from Need a check via a bounded review group action. */
   readonly reviewOverride?: ProjectMethodReviewOverride;
 }
+export type MaterializedProjectMethodCandidate = ProjectMethodCandidateRecord & {
+  readonly nativePixels: ProjectMethodNativePixels;
+};
+
 const id = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/.test(v);
 const hash = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
 const integer = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
@@ -151,12 +206,13 @@ export const MAX_PROJECT_METHOD_TARGETS = 256;
 export function decodeProjectMethodScope(value: unknown): ProjectMethodScope | null {
   const v = readExactDataRecord(value, {
     required: ['versionJson', 'proofJson', 'projectCreatedAt', 'targets'],
-    optional: ['browserOnly', 'offlineOnly', 'markLearningDocumentIds', 'provedWithLearnedMarks'],
+    optional: ['browserOnly', 'offlineOnly', 'reviewDrafts', 'markLearningDocumentIds', 'provedWithLearnedMarks'],
   });
-  const targets = v && readDenseDataArray(v.targets, MAX_PROJECT_METHOD_TARGETS);
+  const targets = v && readDenseDataArray(v.targets, v.reviewDrafts === true ? MAX_PROJECT_METHOD_RUN_TARGETS : MAX_PROJECT_METHOD_TARGETS);
   if (!v || !jsonText(v.versionJson, 200_000) || !jsonText(v.proofJson, 65536) || !integer(v.projectCreatedAt) || !targets?.length
     || (v.browserOnly !== undefined && v.browserOnly !== true)
     || (v.offlineOnly !== undefined && (v.offlineOnly !== true || v.browserOnly !== true))
+    || (v.reviewDrafts !== undefined && v.reviewDrafts !== true)
     || (v.provedWithLearnedMarks !== undefined && v.provedWithLearnedMarks !== true)) return null;
   let markLearningDocumentIds: string[] | undefined;
   if (v.markLearningDocumentIds !== undefined) {
@@ -189,6 +245,7 @@ export function decodeProjectMethodScope(value: unknown): ProjectMethodScope | n
   if (new Set(parsed.map(t => t.documentRefId)).size !== parsed.length) return null;
   return { versionJson: v.versionJson, proofJson: v.proofJson, projectCreatedAt: v.projectCreatedAt, targets: parsed,
     ...(v.browserOnly ? { browserOnly: true } : {}), ...(v.offlineOnly ? { offlineOnly: true } : {}),
+    ...(v.reviewDrafts ? { reviewDrafts: true } : {}),
     ...(markLearningDocumentIds ? { markLearningDocumentIds } : {}),
     ...(v.provedWithLearnedMarks ? { provedWithLearnedMarks: true } : {}) };
 }
@@ -219,17 +276,20 @@ export function decodeProjectMethodResult(value: unknown): ProjectMethodResultRe
 function decodeProjectMethodPublication(value: unknown): ProjectMethodPublicationReceipt | null {
   const p = readExactDataRecord(value, {
     required: ['operationId', 'commandId', 'versionId', 'headTileDocumentId', 'priorHeadTileDocumentId', 'documentRevision'],
-    optional: ['replacementEpoch'],
+    optional: ['replacementEpoch', 'rasterPayloadDigest'],
   });
   return p && id(p.operationId) && id(p.commandId) && id(p.versionId) && id(p.headTileDocumentId)
     && id(p.priorHeadTileDocumentId) && integer(p.documentRevision)
+    && (p.rasterPayloadDigest === undefined || hash(p.rasterPayloadDigest))
     && (p.replacementEpoch === undefined || (integer(p.replacementEpoch) && p.replacementEpoch <= MAX_REPLACEMENT_EPOCHS))
     ? p as unknown as ProjectMethodPublicationReceipt : null;
 }
 
 export function decodeProjectMethodKeep(value: unknown): ProjectMethodKeepJournal | null {
-  const v = readExactDataRecord(value, { required: ['operationId', 'state'], optional: ['publication', 'retryFrom'] });
+  const v = readExactDataRecord(value, { required: ['operationId', 'state'], optional: ['publication', 'retryFrom', 'rasterPayloadDigest'] });
   if (!v || !id(v.operationId) || !['intent', 'kept', 'undo-intent', 'undone', 'uncertain'].includes(String(v.state))) return null;
+  if (v.rasterPayloadDigest !== undefined && (!hash(v.rasterPayloadDigest) || v.publication
+    || (v.state !== 'intent' && v.state !== 'uncertain'))) return null;
   if (v.publication !== undefined && decodeProjectMethodPublication(v.publication)?.operationId !== v.operationId) return null;
   if (['kept', 'undo-intent', 'undone'].includes(String(v.state)) && !v.publication) return null;
   if (v.state === 'intent' && v.publication !== undefined) return null;

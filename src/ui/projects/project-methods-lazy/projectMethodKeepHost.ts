@@ -5,9 +5,13 @@ import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { createProjectMethodLibraryPorts, stageProjectMethodSnapshot, type ProjectMethodPhotoContext, type ProjectMethodRekeepEditorState } from '@/lib/automation/project/jobs/projectMethodLibrary';
 import { projectMethodTargetCurrent, type readProjectMethodPlan } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
+import { measureProjectMethodTiming } from '@/lib/automation/project/jobs/projectMethodTiming';
+import type { ProjectMethodReviewRasters } from '@/lib/automation/project/jobs/projectMethodReviewRasters';
 import { checkUndoneProjectMethodSource, type ProjectMethodKeepPorts, type ProjectMethodKeepRefusal, type ProjectMethodStagedSnapshot } from '@/lib/automation/project/jobs/projectMethodKeep';
-import { ProjectMethodEditorConflictError, projectMethodSource, type ProjectMethodScope, type ProjectMethodTarget } from '@/lib/automation/project/jobs/projectMethodTypes';
-import { loadProjectStrict, MAX_DOCUMENT_VERSIONS } from '@/lib/library/libraryDb';
+import { PROJECT_METHOD_APPLY_CHUNK_SIZE, ProjectMethodEditorConflictError, ProjectMethodNotPublishedError, projectMethodSource, type ProjectMethodScope, type ProjectMethodTarget } from '@/lib/automation/project/jobs/projectMethodTypes';
+import { PROJECT_METHOD_COPY as COPY } from '@/lib/automation/project/jobs/projectMethodCopy';
+import { loadProjectStrict, MAX_DOCUMENT_VERSIONS, readLibraryThumbnailRecords } from '@/lib/library/libraryDb';
+import { parseLibraryThumbnailReference, storedThumbnailDataUrl } from '@/lib/library/documentThumbnailStore';
 import { estimateProjectSnapshotBytes, loadProjectDocumentSnapshotHeader, MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES,
   projectSnapshotStorageHeadroom, type ProjectSnapshotReadMode } from '@/lib/library/projectDocuments';
 import { projectMethodResultDocument } from '@/lib/automation/project/jobs/projectMethodResources';
@@ -23,13 +27,14 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { projectEditorSession, projectSessionHasUnsavedEdit } from '@/ui/projects/projectEditorSession';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { createProjectMethodKeepPool, createProjectMethodKeepWorker, projectMethodKeepPoolLimits, projectMethodKeepWorkingBytes } from './projectMethodKeepPool';
-import type { ProjectMethodKeepWorkResult } from './projectMethodKeep.worker';
+import type { ProjectMethodKeepWork, ProjectMethodKeepWorkResult } from './projectMethodKeep.worker';
 
 export type ProjectMethodKeepEstimate = number | ProjectMethodKeepRefusal | null;
 export type ProjectMethodRekeepRefusal = 'stale-source' | 'storage-refused' | 'unavailable';
 
 let ports: (ReturnType<typeof createProjectMethodLibraryPorts> & Pick<ProjectMethodKeepPorts, 'refusePublication'>
-  & { estimatePublication: typeof estimatePublication; checkRekeepSource: typeof checkRekeepSource; prepareKeep: typeof prepareKeep }) | null = null;
+  & { estimatePublication: typeof estimatePublication; checkRekeepSource: typeof checkRekeepSource;
+    prepareKeep: NonNullable<ProjectMethodKeepPorts['prepareKeep']> }) | null = null;
 let probedLimit: number | null | undefined;
 /** Before the editor's renderer exists, the same WebGL2 limit is read from a throwaway context. */
 function probedTextureLimit(): number | null {
@@ -140,10 +145,10 @@ export async function withBulkProjectMethodKeepPorts<T>(current: CanvasActions, 
   try {
     return await run({
       ...immediate,
-      prepareKeep: (jobId, ordinals, project, plan, signal) =>
-        prepareKeep(jobId, ordinals, project, plan, signal, () => takeWarmWorker?.() ?? createProjectMethodKeepWorker(), true),
+      prepareKeep: (jobId, ordinals, project, plan, signal, reviewRasters) =>
+        prepareKeep(jobId, ordinals, project, plan, signal, () => takeWarmWorker?.() ?? createProjectMethodKeepWorker(), true, reviewRasters),
       publish: (request, start) => immediate.publish(request, start, queueProject),
-      publishPrepared: (request, project, prepared, start) => immediate.publishPrepared(request, project, prepared, start, queueProject),
+      publishPrepared: (request, project, prepared, start, enter) => immediate.publishPrepared(request, project, prepared, start, enter, queueProject),
       undo: (request, start) => immediate.undo(request, start, queueProject),
     });
   } finally {
@@ -153,7 +158,7 @@ export async function withBulkProjectMethodKeepPorts<T>(current: CanvasActions, 
 
 function prepareKeep(jobId: string, ordinals: readonly number[], project: LibraryProject,
   plan: Awaited<ReturnType<typeof readProjectMethodPlan>>, signal?: AbortSignal, makeWorker?: () => Worker,
-  stageSnapshots = false) {
+  stageSnapshots = false, reviewRasters?: ProjectMethodReviewRasters) {
   if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined'
     || plan.version.definition.schema !== 'general-image-method-v6'
     || projectSyncAuthorityProjection(useLibraryStore.getState(), project.id) !== 'local-only') return null;
@@ -173,6 +178,8 @@ function prepareKeep(jobId: string, ordinals: readonly number[], project: Librar
       ...(ref.source.kind === 'handle' ? { sourceHandle: ref.source.handle } : {}) };
   });
   if (!refs.size) return null;
+  const priorThumbnails = stageSnapshots && refs.size <= PROJECT_METHOD_APPLY_CHUNK_SIZE ? measureProjectMethodTiming('keep.prior-thumbnails',
+    () => readLibraryThumbnailRecords([...refs.values()].map(ref => ref.thumbnail))).catch(() => null) : null;
   const memory = (performance as Performance & { memory?: { jsHeapSizeLimit: number; usedJSHeapSize: number } }).memory;
   const limits = projectMethodKeepPoolLimits(refs.size, {
     hardwareConcurrency: navigator.hardwareConcurrency,
@@ -182,37 +189,55 @@ function prepareKeep(jobId: string, ordinals: readonly number[], project: Librar
   });
   const stages = new Map<number, ProjectMethodStagedSnapshot>();
   const ready = new Map<number, ProjectMethodKeepWorkResult>();
-  let lastTaken: number | undefined;
   const stageReady = () => {
     if (signal?.aborted) return;
     for (const [index, result] of ready) {
-      // Keep at most two outputs staged. The worker pool still owns publication order.
-      if (stages.size >= 2) return;
+      // The worker window charges these bundles until the publisher releases them.
+      if (stages.size >= limits.workers) return;
       ready.delete(index);
       const request = work[index]!;
-      // The source head is already attached. Waiting for unrelated output writes here serializes the pipeline.
+      // Prepared renders can write only reserved, unattached snapshots. Publication checks both fences.
+      const { width, height } = result.snapshot.document;
       stages.set(index, stageProjectMethodSnapshot(result.snapshot,
-        () => refusePublication(project, request.target, profile, false, 'committed-only'), signal));
+        () => refusePublication(project, request.target, { ...profile, width, height }, false, 'committed-only'), signal, result.originalSnapshot, result.ordinal));
     }
   };
+  const reviewItems = reviewRasters && measureProjectMethodTiming('keep.review-bind-items',
+    () => automationJobsDatabase.loadItemsWithJob(jobId, ordinals)).catch(() => null);
+  const getReviewRaster = reviewRasters && (async ({ ordinal }: ProjectMethodKeepWork) => {
+    const read = await reviewItems;
+    const job = read?.job;
+    const draftDigest = read?.items.get(ordinal)?.methodResult?.payloadDigest;
+    if (!job || !draftDigest || signal?.aborted) return undefined;
+    const prepared = await reviewRasters.take(job.plan, { jobId, ordinal, payloadDigest: draftDigest });
+    return prepared?.kind === 'full' ? { draftDigest, plan: job.plan, record: prepared.record } : undefined;
+  });
   const pool = createProjectMethodKeepPool(work, limits, signal, makeWorker, stageSnapshots ? (index, result) => {
     const request = work[index];
-    if (request?.jobId !== result.jobId || request.ordinal !== result.ordinal || refs.get(result.ordinal)?.source.kind !== 'snapshot') return;
+    if (request?.jobId !== result.jobId || request.ordinal !== result.ordinal
+      || !!request.sourceHandle !== !!result.originalSnapshot) return;
     ready.set(index, result);
     stageReady();
-  } : undefined);
+  } : undefined, getReviewRaster);
   return {
-    async takeNext(remaining: ReadonlySet<number>) {
-      if (lastTaken !== undefined) {
-        await stages.get(lastTaken)?.discard();
-        stages.delete(lastTaken);
-      }
+    takeNext: (remaining: ReadonlySet<number>) => measureProjectMethodTiming('keep.host-take', async () => {
       stageReady();
       const { index, result } = await pool.takeNext(remaining);
-      lastTaken = index;
       ready.delete(index);
       const ref = result && refs.get(ordinals[index]!);
-      return { index, result: result && ref ? { ...result, ref, staged: stages.get(index) } : null };
+      if (!result || !ref) return { index, result: null };
+      const record = ref.thumbnail ? (await priorThumbnails)?.get(ref.thumbnail) : null;
+      const reference = parseLibraryThumbnailReference(ref.thumbnail);
+      // The fresh Library row must still name this exact revision before publishing.
+      const priorThumbnail = record && reference?.rev === record.rev ? storedThumbnailDataUrl(record) : undefined;
+      return { index, result: { ...result, ref, priorThumbnail, staged: stages.get(index) } };
+    }),
+    ...(stageSnapshots ? { lookahead: limits.workers } : {}),
+    async release(index: number) {
+      await stages.get(index)?.discard();
+      stages.delete(index);
+      pool.release(index);
+      stageReady();
     },
     async dispose() {
       pool.dispose();
@@ -225,8 +250,7 @@ function prepareKeep(jobId: string, ordinals: readonly number[], project: Librar
 
 /**
  * One adapter for the tab: its live History receipts must survive between a Keep and its Undo, even when a rerender
- * replaces the canvas actions object. A photo that is not open is borrowed in a transient tab and returned; an open
- * photo is edited in its own tab.
+ * replaces the canvas actions object. Open photos are edited in their own tab.
  */
 export function projectMethodKeepPorts(current: CanvasActions) {
   liveActions = current;
@@ -262,12 +286,7 @@ export function projectMethodKeepPorts(current: CanvasActions) {
         return actions().withTransientLibrarySnapshotDocument({ tileDocumentId: ref.source.tileDocumentId, title: ref.title },
           lease => run(context(leaseActive(lease), lease.mutationAuthority.isolationToken)), { isolateDocument: true, preserveHubOnOpen: true });
       }
-      if (!await ensureReadPermission(ref.source.handle)) throw new Error('This photo could not be read on the device.');
-      const file = await ref.source.handle.getFile();
-      const borrow = actions().withTransientImageDocument;
-      if (!borrow) throw new Error('This photo could not be opened on the device.');
-      return borrow(file, lease => run(context(leaseActive(lease), lease.mutationAuthority.isolationToken)),
-        { isolateDocument: true, preserveHubOnOpen: true });
+      throw new ProjectMethodNotPublishedError(COPY.keepRefused);
     },
     openPhotoHistory(projectId, documentRefId) {
       const tabs = useDocumentTabsStore.getState();
@@ -284,6 +303,8 @@ export function projectMethodKeepPorts(current: CanvasActions) {
     },
     cloudBackupEnabled: projectId => projectSyncAuthorityProjection(useLibraryStore.getState(), projectId) !== 'local-only',
   });
-  ports = { ...created, estimatePublication, checkRekeepSource, prepareKeep, refusePublication };
+  ports = { ...created, estimatePublication, checkRekeepSource, refusePublication,
+    prepareKeep: (jobId, ordinals, project, plan, signal, reviewRasters) =>
+      prepareKeep(jobId, ordinals, project, plan, signal, undefined, false, reviewRasters) };
   return ports;
 }

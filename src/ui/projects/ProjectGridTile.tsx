@@ -86,6 +86,7 @@ export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, tab
       <button className="focus-ring peer block w-full truncate rounded text-left text-[11px] font-medium leading-[13px] text-primary"
         aria-label={productLabel ? PROJECT_GRID_COPY.photoIdentity(photo.title, productLabel) : undefined}
         data-project-doc-title={photo.id} tabIndex={tabIndex} title={identity} type="button" onDoubleClick={onRename}
+        onClick={event => { if (event.detail === 0) onRename?.(); }}
         onKeyDown={event => { if (event.key === 'F2' && onRename) { event.preventDefault(); onRename(); } }}>
         {productLabel ? <span data-project-doc-sku={photo.id}>{productLabel}</span> : photo.title}
       </button>
@@ -132,7 +133,7 @@ function ProjectGridTileView({
     >
       <div className={'relative w-full overflow-hidden rounded-t border-b border-border bg-inset ' + (square ? '' : 'p-1')} style={{ height: square ? undefined : thumbnailHeight, aspectRatio: square ? '1 / 1' : undefined }}>
         <button aria-label={PROJECT_GRID_COPY.select(ref.title)} aria-pressed={selected}
-          className={'focus-ring absolute h-full w-full ' + (square ? 'inset-0' : 'inset-0 p-1')} type="button" data-project-photo-target={ref.id}
+          className={'focus-ring focus-ring-overlay absolute h-full w-full ' + (square ? 'inset-0' : 'inset-0 p-1')} type="button" data-project-photo-target={ref.id}
           tabIndex={tabStop ? 0 : -1} aria-disabled={working || undefined}
           onFocus={event => call(actions => actions.focus(ref.id, event.currentTarget))}
           onBlur={event => call(actions => actions.blur(event))}

@@ -106,7 +106,7 @@ interface RepairDisposition { readonly sequence: number; readonly state: 'pendin
 interface VariantReviewEvidence { readonly coverage: GeneralImageQualityCoverage; readonly detailAvailability: 'available' | 'unavailable' }
 interface Review { readonly variantEvidence: VariantReviewEvidence | null; readonly sequence: number; readonly output: GeneralImageWorkingOutputProof; readonly scope: GeneralImageWorkingScope; readonly inputDigest: string; readonly route: 'critic' | 'expert-critic'; readonly model: string }
 interface BatchReviewEntry { readonly label: GeneralImageMultiPlanLabel; readonly candidateId: string; readonly sequence: number; readonly output: GeneralImageWorkingOutputProof }
-interface BatchReview { readonly entries: readonly BatchReviewEntry[]; readonly scope: GeneralImageWorkingScope; readonly inputDigest: string; readonly route: 'critic' | 'expert-critic'; readonly model: string }
+interface BatchReview { readonly entries: readonly BatchReviewEntry[]; readonly scope: GeneralImageWorkingScope; readonly inputDigest: string; readonly route: 'critic' | 'expert-critic'; readonly model: string; readonly requireIndividualReview: boolean }
 const jsonBudget = { maxDepth: 30, maxNodes: 100000, maxStringCodeUnits: 40_000_000, maxUtf8Bytes: GENERAL_IMAGE_MAX_WIRE_BYTES };
 const unique = (kind: string) => `${kind}_${randomBytes(16).toString('hex')}`;
 const pixelData = (value: GeneralImagePixels) => ({ width: value.width, height: value.height, rgbaBase64: value.rgbaBase64 });
@@ -589,7 +589,7 @@ export class WorkingInputRegistry {
         return Object.freeze({ label: item.label, candidateId: item.candidateId, sequence, output: item.output });
       });
       const token = Object.freeze({ reviewId: unique('batch_review') });
-      this.#batchReviews.set(token, Object.freeze({ entries: Object.freeze(entries), scope, inputDigest, route: request.routing.route, model: this.#policy[request.routing.route].model }));
+      this.#batchReviews.set(token, Object.freeze({ entries: Object.freeze(entries), scope, inputDigest, route: request.routing.route, model: this.#policy[request.routing.route].model, requireIndividualReview: request.preservationReview === true }));
       this.#reviewCount += 1;
       return { request: canonical, token };
     } catch { return null; }
@@ -619,6 +619,8 @@ export class WorkingInputRegistry {
       if (entry.output.scopeDigest !== this.#scopeDigest || this.#output(entry.output.outputId) !== entry.output) continue;
       const candReview = verdict.candidates.find(c => c.label === entry.label);
       if (!candReview || !batchCandidateReviewCoversRequirements(candReview, all)) continue;
+      // A sheet ranks these candidates. Only the individual checklist review can authorize CURRENT reuse.
+      if (candReview.verdict === 'accept' && pending.requireIndividualReview) continue;
       this.#invalidateRepair(entry.output.outputId, entry.sequence, candReview.verdict);
       const met = candReview.metRequirementIds, unmet = candReview.unmetRequirementIds;
       if (candReview.verdict === 'accept') {

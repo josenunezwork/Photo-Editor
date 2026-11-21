@@ -67,3 +67,11 @@ it('does not offer a Keep for photos whose previews could not load', async () =>
   expect(screen.getByRole('button', { name: COPY.keepCount(0) }).hasAttribute('disabled')).toBe(true);
   expect(preview).not.toHaveBeenCalled();
 });
+
+it('does not display exception details when a preview fails', async () => {
+  vi.mocked(openAskSetProjectPhoto).mockRejectedValue(new Error('RAW_PRIVATE_PATH 409'));
+  render(<TooltipProvider><AskSetSheet look={look} actions={actions} onClose={vi.fn()} /></TooltipProvider>);
+  await screen.findByText(COPY.reviewCount(0, 2));
+  expect(window.document.body.textContent).not.toContain('RAW_PRIVATE_PATH 409');
+  expect(screen.getAllByText(COPY.previewFailed).length).toBeGreaterThan(0);
+});

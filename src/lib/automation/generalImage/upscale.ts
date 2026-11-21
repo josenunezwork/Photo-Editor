@@ -6,18 +6,24 @@ export const UPSCALE_MAX_OUTPUT_PIXELS = 4_194_304;
 export const UPSCALE_MAX_EDGE = 4096;
 export const UPSCALE_MODEL_SCALE = 4;
 
+const SHARPNESS_UNVERIFIED = 'Sharpness still needs your review.';
+
 export const GENERAL_IMAGE_UPSCALE_COPY = Object.freeze({
   start: 'Upscale on This Device',
   preparing: 'Upscaling on this device…',
   layer: 'Upscaled Photo',
   keepHistory: 'Keep upscaled photo',
-  ready: (width: number, height: number) => `Upscaled to ${dimensionText(width, height)} on this device. Review the estimated detail before keeping.`,
+  ready: (width: number, height: number, sharpnessRequested = false) => `Upscaled to ${dimensionText(width, height)} on this device. ${sharpnessRequested ? SHARPNESS_UNVERIFIED : 'Review the estimated detail before keeping.'}`,
+  sharpnessUnverified: SHARPNESS_UNVERIFIED,
   scope: 'Upscaling changes the whole photo. Clear the marked area, remove reference photos and deselect project methods to try it.',
   ratio: 'Use dimensions that keep the photo’s proportions and enlarge both sides, or ask for a scale such as 2×.',
   size: 'On-device upscaling supports source photos up to 1 megapixel and results up to 4 megapixels, 4096 pixels per side, and 4× the original size.',
   unavailable: 'On-device upscaling could not run on this device.',
   fidelity: 'The enlargement did not pass the source fidelity check.',
   first: 'Ask for another size, or keep the enlargement before requesting another edit.',
+  atLimit: 'This is the closest supported size. The current enlargement is still ready to keep.',
+  wholePhotoOnly: 'Upscaling changes the whole photo. You can still keep this enlargement.',
+  repeatOnOtherPhotos: 'Open another photo to ask for the same enlargement there. You can still keep this one.',
 });
 
 interface Dimensions { readonly width: number; readonly height: number }
@@ -67,6 +73,23 @@ export function generalImageUpscaleDimensions(source: Dimensions, request: Gener
   return 'scale' in request
     ? { width: Math.round(source.width * request.scale), height: Math.round(source.height * request.scale) }
     : request;
+}
+
+/** Relative strength changes the enlargement above the source size, preserving its aspect ratio. */
+export function steerGeneralImageUpscale(
+  source: Dimensions, current: Dimensions, reference: Dimensions, factor: number, absolute: boolean,
+): Dimensions | null {
+  const horizontal = source.width >= source.height;
+  const length = (size: Dimensions) => horizontal ? size.width : size.height;
+  const base = length(source);
+  const other = horizontal ? source.height : source.width;
+  const amount = length(reference) - base;
+  const target = absolute ? base + factor * amount : length(current) + factor * amount;
+  const limit = Math.floor(Math.min(base * UPSCALE_MODEL_SCALE, UPSCALE_MAX_EDGE, Math.sqrt(UPSCALE_MAX_OUTPUT_PIXELS * base / other)));
+  const edge = Math.max(base + 1, Math.min(limit, Math.round(target)));
+  const cross = Math.round(other * edge / base);
+  const next = horizontal ? { width: edge, height: cross } : { width: cross, height: edge };
+  return generalImageUpscaleRefusal(source, next) === null && edge !== length(current) ? next : null;
 }
 
 export interface GeneralImageUpscaleKeep {

@@ -4,13 +4,21 @@ import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/security/imageWorkerOrigin';
 import type { GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 
 /** `interrupted` = a live transport failed (polling confirms recovery); `capacity` = the engine refused a new pairing. */
-export type EngineConnection = Readonly<{ phase: 'checking' | 'absent' | 'origin-refused' | 'found' | 'connected' | 'interrupted' | 'capacity'; worker: GeneralImageWorkerStatus | null; working?: boolean }>;
+export type EngineConnection = Readonly<{ phase: 'checking' | 'absent' | 'origin-refused' | 'found' | 'connected' | 'interrupted' | 'capacity'; worker: GeneralImageWorkerStatus | null; working?: boolean; needsReconnect?: boolean }>;
 let current: EngineConnection = { phase: 'checking', worker: null };
 let challenge: string | null = null;
 let pending: Promise<void> | null = null;
 const listeners = new Set<() => void>();
-const publish = (value: EngineConnection) => { current = { ...value, working: value.working ?? current.working }; for (const listener of listeners) listener(); };
+const publish = (value: EngineConnection) => {
+  current = { ...value, working: value.working ?? current.working, needsReconnect: value.needsReconnect ?? current.needsReconnect };
+  for (const listener of listeners) listener();
+};
 const validSecret = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+
+export function generalImageSessionAddress(): string | null {
+  const offer = generalImageSessionSetup.getOffer();
+  return generalImageSessionSetup.get()?.pairingAddress ?? (offer ? `${GENERAL_IMAGE_WORKER_ORIGIN}#${offer}` : null);
+}
 
 // The build flag must guard the import itself: Vite emits workers before Rollup removes unused code.
 const probeEngineConnection = (input: EngineProbeInput): Promise<EngineProbeResult> => __AGENTIC_PROVIDERS__
@@ -22,14 +30,18 @@ async function probe(): Promise<void> {
   if (!(typeof __AGENTIC_PROVIDERS__ !== 'undefined' && __AGENTIC_PROVIDERS__)) return;
   try {
     const setup = generalImageSessionSetup.get();
-    const offered = generalImageSessionSetup.getOffer();
-    const address = setup?.pairingAddress ?? (offered ? `${GENERAL_IMAGE_WORKER_ORIGIN}#${offered}` : null);
+    const address = generalImageSessionAddress();
     if (address) {
       try {
         const result = await probeEngineConnection({ kind: 'status', address });
+        if (generalImageSessionAddress() !== address) return probe();
         if (result?.kind !== 'status') throw Error();
         publish({ phase: 'connected', worker: result.worker }); return;
-      } catch { generalImageSessionSetup.clear(); }
+      } catch {
+        if (generalImageSessionAddress() !== address) return probe();
+        if (setup || current.phase === 'connected') generalImageConnection.transportFailed();
+        generalImageSessionSetup.clear();
+      }
     }
     const response = await probeEngineConnection({ kind: 'discover' });
     if (response?.kind !== 'response') throw Error();
@@ -43,8 +55,21 @@ async function probe(): Promise<void> {
 
 export const generalImageConnection = {
   get: () => current,
-  transportFailed() { publish({ phase: 'interrupted', worker: null, working: false }); },
-  paired(worker: GeneralImageWorkerStatus) { publish({ phase: 'connected', worker }); },
+  transportFailed() {
+    const lostPairing = current.phase === 'connected' || generalImageSessionSetup.get() !== null;
+    publish({ phase: 'interrupted', worker: null, working: false, needsReconnect: lostPairing || undefined });
+  },
+  paired(worker: GeneralImageWorkerStatus) { publish({ phase: 'connected', worker, needsReconnect: false }); },
+  disconnect() {
+    generalImageSessionSetup.clear();
+    publish({ phase: 'checking', worker: null, needsReconnect: false });
+    return this.discover();
+  },
+  reconnect(): Promise<void> {
+    // An offer permits status checks and pairing, while remembered choices also admit local photo warmup.
+    generalImageSessionSetup.offerForReview();
+    return this.connect();
+  },
   setWorking(working: boolean) { if (current.working !== working) publish({ ...current, working }); },
   subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
   discover(): Promise<void> {
@@ -56,7 +81,11 @@ export const generalImageConnection = {
   async connect(): Promise<void> {
     if (!(typeof __AGENTIC_PROVIDERS__ !== 'undefined' && __AGENTIC_PROVIDERS__)) return;
     await this.discover();
-    if (current.phase === 'connected' || !challenge) return;
+    if (current.phase === 'connected') {
+      if (current.needsReconnect) publish({ ...current, needsReconnect: false });
+      return;
+    }
+    if (!challenge) return;
     try {
       const response = await probeEngineConnection({ kind: 'connect', challenge });
       if (response?.kind !== 'response') throw Error();
@@ -65,6 +94,8 @@ export const generalImageConnection = {
       if (!response.ok || value.version !== 'engine-connect-v1' || !validSecret(value.token)) throw Error();
       generalImageSessionSetup.offer(value.token);
       await this.discover();
+      const checked = this.get();
+      if (checked.phase === 'connected' && checked.needsReconnect) publish({ ...checked, needsReconnect: false });
     } catch { publish({ phase: 'absent', worker: null }); }
   },
 };

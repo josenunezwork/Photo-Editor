@@ -42,6 +42,7 @@ import {
 } from '@/ui/projects/projectDocumentLinkage';
 import { openProjectPhotoWithGuard } from '@/ui/projects/openProjectPhotoGuard';
 import { PROJECT_DETAIL_COPY } from '@/ui/projects/projectDetailCopy';
+import { PROJECT_CLEANUP_COPY } from '@/ui/projects/projectCleanupCopy';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { Document as EditorDocument } from '@/model/Document';
 import { addCurrentDocument } from '@/ui/projects/addCurrentDocument';
@@ -208,8 +209,8 @@ export function ProjectPanel() {
     if (!removeTarget || documentWorkBusy()) {
       return;
     }
-    void removeDocumentFromProject(removeTarget.project.id, removeTarget.ref.id).catch((error: unknown) => {
-      actions?.showToast(error instanceof Error ? error.message : 'Could not remove the document from the project.', 'error');
+    void removeDocumentFromProject(removeTarget.project.id, removeTarget.ref.id).catch(() => {
+      actions?.showToast(PROJECT_DETAIL_COPY.removeDocumentFailed, 'error');
     });
     setRemoveTarget(null);
   };
@@ -240,8 +241,8 @@ export function ProjectPanel() {
     try {
       const ref = await addCurrentDocument({ projectId: owner.project.id, document: owner.document, actions: owner.actions, addDocumentToProject, fidelity });
       if (isAddCurrentOwnerCurrent(owner)) owner.actions.showToast(`Added “${ref.title}” to ${owner.project.name}.`, 'success');
-    } catch (error) {
-      if (isAddCurrentOwnerCurrent(owner)) owner.actions.showToast(error instanceof Error ? error.message : 'Could not add the document.', 'error');
+    } catch {
+      if (isAddCurrentOwnerCurrent(owner)) owner.actions.showToast(PROJECT_DETAIL_COPY.addDocumentFailed, 'error');
     } finally {
       releaseAddCurrentOwner(owner);
     }
@@ -268,8 +269,8 @@ export function ProjectPanel() {
       } else {
         owner.actions.showToast(choice.message, 'error');
       }
-    } catch (error) {
-      if (isAddCurrentOwnerCurrent(owner)) owner.actions.showToast(error instanceof Error ? error.message : 'Could not add the document.', 'error');
+    } catch {
+      if (isAddCurrentOwnerCurrent(owner)) owner.actions.showToast(PROJECT_DETAIL_COPY.addDocumentFailed, 'error');
     } finally {
       if (owner.phase !== 'confirming') releaseAddCurrentOwner(owner);
     }
@@ -337,8 +338,8 @@ export function ProjectPanel() {
       }
       // Best-effort open-tracking analytics (never blocks or fails the open).
       void touchProjectOpened(project.id, guarded.ref.id);
-    } catch (error) {
-      actions.showToast(error instanceof Error ? error.message : 'Could not open the document.', 'error');
+    } catch {
+      actions.showToast(PROJECT_DETAIL_COPY.openDocumentFailed, 'error');
     } finally {
       setWorking(false);
     }
@@ -619,6 +620,7 @@ export function ProjectPanel() {
       <ConfirmDialog
         body={deleteTarget ? projectDeleteConfirmationBody(deleteTarget) : ''}
         confirmLabel="Delete Project"
+        failureMessage={PROJECT_CLEANUP_COPY.deleteFailed}
         onConfirm={confirmDelete}
         onOpenChange={(open) => {
           if (!open) {

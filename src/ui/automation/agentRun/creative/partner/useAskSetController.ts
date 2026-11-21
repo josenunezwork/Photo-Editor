@@ -21,16 +21,24 @@ import {
 } from '@/lib/automation/agent/creativePartner/setPhotoOperations';
 import { SET_FRAMING_COPY } from '@/lib/automation/agent/creativePartner/setFramingCopy';
 import { readAskSetRequest, type AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
-import { MAX_DOCUMENT_VERSIONS, libraryThumbnailDataUrl, mutateProjectTileReferences, refsWithLibraryThumbnailDataUrls } from '@/lib/library/libraryDb';
+import { isAskKeepConfirmation } from '@/lib/automation/agent/creativePartner/steeringPhrases';
+import { MAX_DOCUMENT_VERSIONS, libraryThumbnailDataUrl, mutateProjectTileReferences, projectMetadataBytes, refsWithLibraryThumbnailDataUrls } from '@/lib/library/libraryDb';
 import type { AskSetProjectRevertReceipt } from './askSetProjectRevert';
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
 import { projectPhotoSelection, projectPhotoSelectionRevision, subscribeProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import type { LibraryDocumentRef, LibraryProject, SnapshotFidelity } from '@/lib/library/types';
 import { TONE_KEPT_NO_PEERS, type ImageToneAdjustment, type ProductToneSample } from '@/lib/marketplace/toneMatch';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
+import { METHOD_CLIPPED_CONTACT } from '@/lib/automation/generalImage/methodLocalFraming';
+import { TextureLimitError } from '@/lib/platform/gpuTextureLimits';
+import { OPEN_PROJECTS_FOR_STORAGE, StorageFullError, STORAGE_FULL_OPERATION, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
+import { openProjectsForStorage } from '@/lib/shell/projectHub';
+import type { Document } from '@/model/Document';
 import { createId } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
-import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore';
+import { commandPublishedForDocument, documentCommandHasUndoPreimage, hasPendingRasterCommit, useEditorStore, type DocumentMutationOptions } from '@/state/editorStore';
+import type { Command } from '@/state/history';
+import { deferProjectPhotoKeepHistory } from '@/state/projectPhotoKeepHistory';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { AskSetWorkingCutoutSeed } from '@/ui/canvas/agent/partner/askSetFullSizeKeep';
@@ -46,10 +54,14 @@ import { askSetStorageFit } from './askSetStorage';
 import type { AskSetReplyHandler } from './askSetReplies';
 import { askSetToneSummary, canKeepSetTile, canKeepSetTileInBatch, countAskSetOutcomes, needsSetProductChoice } from './askSetProgress';
 import { ASK_SET_COPY, ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
-import type { GeneralImageCanvasPort, GeneralImageSourceBinding, GeneralImageTaskController, GeneralImageSpendLedgerSnapshot } from '@/lib/automation/generalImage/types';
+import type { GeneralImageCanvasPort, GeneralImagePublication, GeneralImageSourceBinding, GeneralImageTaskController, GeneralImageSpendLedgerSnapshot } from '@/lib/automation/generalImage/types';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { askSetEngineConsentKey } from './askSetEngineConsent';
+import {
+  askSetProjectLookSamples, askSetProjectLookSettings, sameAskSetProjectLookSettings,
+  type AskSetProjectLookOffer, type AskSetProjectLookSample, type AskSetProjectLookSettings,
+} from './askSetToProjectLook';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Types and Pure Helpers       — Tile/session views, working-pixel decode and tile notes.
@@ -71,7 +83,7 @@ interface AskSetUndoReceipt {
   readonly tabUndo?: {
     readonly tabId: string;
     /** The History command the Keep added; Undo refuses once another command sits above it. */
-    readonly command: unknown;
+    readonly command: Command | null;
   };
   readonly projectRestore?: AskSetProjectRevertReceipt;
 }
@@ -154,6 +166,7 @@ export interface AskSetSessionView {
   readonly engineSpend?: GeneralImageSpendLedgerSnapshot | null;
   readonly engineSpendUnavailable?: boolean;
   readonly engineStarted?: boolean;
+  readonly projectLook?: AskSetProjectLookOffer;
 }
 
 interface InternalTileData {
@@ -179,6 +192,8 @@ interface InternalTileData {
   /** Follow-up words in the order the person gave them; replayed whenever the base draft is recompiled. */
   steerWords: string[];
   undoReceipt: AskSetUndoReceipt | null;
+  originalProjectPhoto?: AskSetProjectLookSample;
+  keptProjectLook?: AskSetProjectLookSettings;
   engineController?: GeneralImageTaskController;
   refreshEngineTile?: () => void;
   engineDispatchCurrent?: () => Promise<boolean>;
@@ -187,6 +202,11 @@ interface InternalTileData {
   enginePresentedPixels?: string;
   engineEverReady?: boolean;
   engineExpectedTarget?: Readonly<{ documentId: string; revision: number }>;
+  engineKeepWrite?: {
+    readonly mutation?: DocumentMutationOptions;
+    readonly persist: (document: Document, signal?: AbortSignal) => Promise<void>;
+    failure?: { readonly error: unknown };
+  };
   engineDocumentId?: string;
   defaultNote: string;
 }
@@ -332,9 +352,12 @@ function compileTileOperations(
     referenceProfile,
   });
   const undoDraftStack: (readonly CreativeAssignmentOperationValueV1[])[] = [];
-  for (const words of internal.steerWords) {
+  for (const [index, words] of internal.steerWords.entries()) {
+    const steered = appendSetPhotoFollowUpWords(operations, words, size, internal.statistics, {
+      words: internal.steerWords.slice(0, index), undo: undoDraftStack,
+    });
     undoDraftStack.push(operations);
-    operations = appendSetPhotoFollowUpWords(operations, words, size, internal.statistics);
+    operations = steered;
   }
   internal.operations = operations;
   internal.undoDraftStack = undoDraftStack;
@@ -605,6 +628,11 @@ export function useAskSetController(options: {
   const replyHandlerRef = useRef(options.getReplyHandler);
   replyHandlerRef.current = options.getReplyHandler;
   const captureReply = useCallback(() => replyHandlerRef.current?.() ?? onReplyRef.current, []);
+  const pendingEngineReplyRef = useRef<AskSetReplyHandler | null>(null);
+  const clearPendingEngineReply = useCallback(() => {
+    pendingEngineReplyRef.current?.('', false);
+    pendingEngineReplyRef.current = null;
+  }, []);
 
   const [open, setOpen] = useState(false);
   const [intent, setIntent] = useState<AskSetCompiledIntent | null>(null);
@@ -1057,7 +1085,26 @@ export function useAskSetController(options: {
                 const target = internal.engineExpectedTarget;
                 const document = useEditorStore.getState().document;
                 if (!liveCanvas || !target || !document || target.documentId !== document.id || target.revision !== document.revision) return null;
-                return callback(liveCanvas, target, () => internal.engineExpectedTarget === target && useEditorStore.getState().document === document);
+                const write = internal.engineKeepWrite;
+                const settle = async (pending: Promise<GeneralImagePublication>, signal: AbortSignal): Promise<GeneralImagePublication> => {
+                  const publication = await pending;
+                  if (!write || publication.status !== 'published') return publication;
+                  const published = useEditorStore.getState().document;
+                  if (!published || published.id !== document.id || published.revision !== document.revision + 1) return { status: 'uncertain' };
+                  try { await write.persist(published, signal); }
+                  catch (error) {
+                    write.failure = { error };
+                    return useEditorStore.getState().automationIsolationQuarantine ? { status: 'uncertain' } : { status: 'failed' };
+                  }
+                  return publication;
+                };
+                const canvas: GeneralImageCanvasPort = write ? {
+                  ...liveCanvas,
+                  publish: request => settle(liveCanvas.publish(request, write.mutation), request.signal),
+                  publishComposition: liveCanvas.publishComposition
+                    ? request => settle(liveCanvas.publishComposition!(request, write.mutation), request.signal) : undefined,
+                } : liveCanvas;
+                return callback(canvas, target, () => internal.engineExpectedTarget === target && useEditorStore.getState().document === document);
               },
             });
             const dispatchCurrent = async () => current() && await sourceCurrent() && current();
@@ -1117,7 +1164,7 @@ export function useAskSetController(options: {
                 void createGeneralImagePreview(candidate.pixels, candidate.id, 'candidate').then(preview => {
                   const latest = controller.getSnapshot();
                   const selected = latest.candidates.find(item => item.id === latest.selectedCandidateId);
-                  if (witnessCurrent() && internalMapRef.current.get(tile.id) === internal
+                  if (!abort.signal.aborted && witnessCurrent() && internalMapRef.current.get(tile.id) === internal
                     && selected?.id === candidate.id && selected.pixels.rgbaBase64 === candidatePixels) {
                     internal.enginePreviewPixels = candidatePixels;
                     commitTiles(existing => existing.map(item => item.id === tile.id
@@ -1182,6 +1229,7 @@ export function useAskSetController(options: {
       const actionReply = captureReply();
       const actionId = createId('ask-set');
       const reply: AskSetReplyHandler = requestReply ?? ((text, drafted) => actionReply?.(text, drafted, actionId));
+      clearPendingEngineReply();
       const openDoc = useEditorStore.getState().document;
       const library = useLibraryStore.getState();
       const projectScopeId = readEffectiveAskProjectScopeId();
@@ -1190,6 +1238,7 @@ export function useAskSetController(options: {
         const storageKey = source ? projectAskPhotoStorageKey(source.id, library.projects) : null;
         const reusable = peekReusablePhotoLook(source?.id ?? null, storageKey, source);
         if (!reusable) { reply(COPY.noReusableEdit, false); return; }
+        if (reusable.requiresMarkedArea) { reply(ASK_DOCUMENT_COPY.repeatMarkedArea, false); return; }
 
         const reusableText = reusable.requests.join(' and ').trim();
         const recompiled = reusableText
@@ -1322,7 +1371,6 @@ export function useAskSetController(options: {
       setScope(chosenScope);
       setProjectId(project?.id ?? null);
       setIntent(compiled);
-      setOpen(true);
       referenceProfileRef.current = null;
       frozenToneSamplesRef.current = [];
 
@@ -1408,11 +1456,15 @@ export function useAskSetController(options: {
       setPreparedCount(rawTargets.length - unkeptTargetCount);
       setFirstPreviewMs(null);
       setAllPreviewsMs(null);
-        commitTiles(initialViews);
+      commitTiles(initialViews);
+      setOpen(true);
 
       if (rawTargets.length === 0 || unkeptTargetCount === 0 || engineOnly) {
         markPreparing(false);
-        if (engineOnly) reply(COPY.noDraft, false);
+        if (engineOnly && unkeptTargetCount > 0) {
+          pendingEngineReplyRef.current = reply;
+          reply(COPY.replyNeedsEngine, false);
+        }
         return;
       }
 
@@ -1708,13 +1760,13 @@ export function useAskSetController(options: {
             colorRangeFractions: analyzed.statistics?.colorRangeFractions,
             note: internal.defaultNote,
           }));
-        } catch (error) {
+        } catch {
           if (abort.signal.aborted) return;
           patchTile(entry.id, prev => ({
             ...prev,
             status: 'error',
             checked: false,
-            note: error instanceof Error ? error.message : COPY.noteSaveFailed,
+            note: ASK_SET_COPY.previewFailed,
           }));
         }
 
@@ -1788,7 +1840,7 @@ export function useAskSetController(options: {
       replyPending = false;
       reply?.(COPY.replyPreparedSet(outcomes, toneSummary), outcomes.drafts > 0);
     },
-    [captureReply, commitTiles, isTileFrozen, makePngUrl, markPreparing, readWorkingPixelsForTarget, revokeAllUrls],
+    [captureReply, clearPendingEngineReply, commitTiles, isTileFrozen, makePngUrl, markPreparing, readWorkingPixelsForTarget, revokeAllUrls],
   );
 
   const commitTileDraftChange = useCallback(
@@ -1923,12 +1975,16 @@ export function useAskSetController(options: {
         toneAdjustment: internal.toneAdjustment?.regional || (activeIntent.backgroundFill && internal.cutout) ? internal.toneAdjustment : null,
         cutout: internal.cutout,
       };
-      let engineUndoCommand: unknown = null;
-      const applyDraft = async (expectedDocument = useEditorStore.getState().document, expectedDocumentId = expectedDocument?.id ?? null) => {
+      let engineUndoCommand: Command | null = null;
+      let snapshotEstimate: number | undefined;
+      const applyDraft = async (expectedDocument = useEditorStore.getState().document,
+        expectedDocumentId = expectedDocument?.id ?? null, mutation?: DocumentMutationOptions,
+        persist?: (document: Document, signal?: AbortSignal) => Promise<void>) => {
         if (!isStillCurrent() || internal.revision !== keptRevision) throw new Error(ASK_SET_COPY.changed);
         if (!internal.engineController) return await actions.applyAskSetFullSize!({
           ...applyRequest,
           expectedDocument: expectedDocument ?? undefined,
+          ...(mutation ? { mutation } : {}),
         });
         const task = internal.engineController.getSnapshot();
         const selected = task.candidates.find(candidate => candidate.id === task.selectedCandidateId);
@@ -1939,8 +1995,11 @@ export function useAskSetController(options: {
           || internal.engineDocumentId && target.id !== internal.engineDocumentId) return null;
         const previousHistory = useEditorStore.getState().history.undoStack;
         internal.engineExpectedTarget = { documentId: target.id, revision: target.revision };
+        const write: InternalTileData['engineKeepWrite'] = persist ? { mutation, persist } : undefined;
+        internal.engineKeepWrite = write;
         try {
           const publication = await internal.engineController.keep('human');
+          if (write?.failure) throw write.failure.error;
           const state = useEditorStore.getState();
           if (publication.status !== 'published' || publication.binding.documentId !== target.id || state.document?.id !== target.id
             || state.document.revision !== publication.binding.revision + 1) return null;
@@ -1948,7 +2007,7 @@ export function useAskSetController(options: {
           if (!command || command !== state.history.undoStack.at(-1) || previousHistory.includes(command)) return null;
           engineUndoCommand = command;
           return state.document;
-        } finally { internal.engineExpectedTarget = undefined; }
+        } finally { internal.engineExpectedTarget = undefined; internal.engineKeepWrite = undefined; }
       };
 
       const reviewedSource = async () => {
@@ -2005,6 +2064,7 @@ export function useAskSetController(options: {
         if (!project || !beforeRef || beforeRef.source.kind === 'placeholder') {
           throw new Error(COPY.noteSaveFailed);
         }
+        snapshotEstimate = beforeRef.width * beforeRef.height * 4;
 
         const tabsState = useDocumentTabsStore.getState();
         const existingOpen = projectEditorSession(
@@ -2020,13 +2080,47 @@ export function useAskSetController(options: {
         const boundSource = await reviewedSource();
         let savedRef: LibraryDocumentRef;
         let tabUndoReceipt: AskSetUndoReceipt['tabUndo'] | undefined;
+        const persistProjectDraft = async (beforePhoto: Document | null, expectedDocumentId: string | null, open: boolean) => {
+          const editor = useEditorStore.getState();
+          if (editor.document !== beforePhoto || open && (!beforePhoto || hasPendingRasterCommit())) throw new Error(ASK_SET_COPY.changed);
+          const token = open && beforePhoto ? editor.acquireDocumentIsolation(beforePhoto.id) : undefined;
+          const tentative = token ? deferProjectPhotoKeepHistory(token) : undefined;
+          let expectedPhoto = beforePhoto;
+          let saved: LibraryDocumentRef | undefined;
+          const persist = async (published: Document, signal?: AbortSignal) => {
+            expectedPhoto = published;
+            const command = commandPublishedForDocument(published);
+            try {
+              const current = () => !signal?.aborted && isStillCurrent() && internal.revision === keptRevision;
+              if (!current()) throw new Error(ASK_SET_COPY.changed);
+              saved = await saveProjectEdit(project.id, beforeRef, published, actions, currentFidelity, { assertMaySave: current });
+            } catch (error) {
+              if (tentative && published !== beforePhoto) {
+                expectedPhoto = beforePhoto;
+                if (command && useEditorStore.getState().document === published) tentative.rollback(command);
+              }
+              throw storageFullErrorFor(error, STORAGE_FULL_OPERATION.keep, published.width * published.height * 4) ?? error;
+            }
+          };
+          try {
+            const published = await applyDraft(beforePhoto, expectedDocumentId, tentative?.options, persist);
+            if (!published) throw new Error(COPY.noteSaveFailed);
+            if (!internal.engineController) await persist(published);
+            if (!saved) throw new Error(COPY.noteSaveFailed);
+            return saved;
+          } finally {
+            if (token) {
+              editor.releaseDocumentIsolation(token, () => useEditorStore.getState().document === expectedPhoto
+                && (expectedPhoto !== beforePhoto || useEditorStore.getState().history === editor.history), tentative?.finish);
+            }
+          }
+        };
 
         if (existingOpen) {
           await actions.switchDocumentTab(existingOpen.tabId);
           const source = await reviewedSource();
-          const published = await applyDraft(source.kind === 'document' ? source.doc : existingOpen.document, existingOpen.document.id);
-          if (!published) throw new Error(COPY.noteSaveFailed);
-          savedRef = await saveProjectEdit(project.id, beforeRef, published, actions, currentFidelity);
+          const beforePhoto = source.kind === 'document' ? source.doc : existingOpen.document;
+          savedRef = await persistProjectDraft(beforePhoto, existingOpen.document.id, true);
           tabUndoReceipt = { tabId: existingOpen.tabId, command: internal.engineController ? engineUndoCommand : useEditorStore.getState().history.undoStack.at(-1) ?? null };
         } else if (beforeRef.source.kind === 'snapshot' && tileView.smallerVersionAvailable && allowSmallerVersion) {
           const { projectDocumentToFile } = await loadProjectDocuments();
@@ -2034,9 +2128,7 @@ export function useAskSetController(options: {
           if (!file) throw new Error(COPY.noteSaveFailed);
           savedRef = await actions.withTransientImageDocument(file, async lease => {
             if (internal.engineController) lease?.assertActive();
-            const published = await applyDraft(undefined, lease?.documentId ?? null);
-            if (!published) throw new Error(COPY.noteSaveFailed);
-            return saveProjectEdit(project.id, beforeRef, published, actions, currentFidelity);
+            return persistProjectDraft(useEditorStore.getState().document, lease?.documentId ?? null, false);
           }, { allowTextureLimitResize: true });
         } else if (beforeRef.source.kind === 'snapshot') {
           const snapshotSource = beforeRef.source;
@@ -2044,9 +2136,7 @@ export function useAskSetController(options: {
             { tileDocumentId: snapshotSource.tileDocumentId, title: beforeRef.title },
             async lease => {
               if (internal.engineController) lease?.assertActive();
-              const published = await applyDraft(undefined, lease?.documentId ?? null);
-              if (!published) throw new Error(COPY.noteSaveFailed);
-              return saveProjectEdit(project.id, beforeRef, published, actions, currentFidelity);
+              return persistProjectDraft(useEditorStore.getState().document, lease?.documentId ?? null, false);
             },
           );
         } else {
@@ -2056,9 +2146,7 @@ export function useAskSetController(options: {
             file,
             async lease => {
               if (internal.engineController) lease?.assertActive();
-              const published = await applyDraft(undefined, lease?.documentId ?? null);
-              if (!published) throw new Error(COPY.noteSaveFailed);
-              return saveProjectEdit(project.id, beforeRef, published, actions, currentFidelity);
+              return persistProjectDraft(useEditorStore.getState().document, lease?.documentId ?? null, false);
             },
             { allowTextureLimitResize: Boolean(tileView.smallerVersionAvailable && allowSmallerVersion) },
           );
@@ -2076,6 +2164,8 @@ export function useAskSetController(options: {
               refId: beforeRef.id,
               keptTileDocumentId: savedRef.source.tileDocumentId,
               archivedVersionId: archived.id,
+              beforeThumbnail,
+              beforeImportedSnapshot: beforeRef.importedSnapshot,
             };
           }
         } else if (beforeRef.source.kind === 'handle' && savedRef.source.kind === 'snapshot') {
@@ -2103,6 +2193,13 @@ export function useAskSetController(options: {
         };
 
         if (isStillCurrent()) {
+          internal.originalProjectPhoto = { photo: beforeRef, ...(boundSource.kind === 'handle' ? { file: boundSource.file } : {}) };
+          const mask = applyRequest.cutout;
+          const lookSettings = mask?.matteConfidence === 'high' && !mask.hasFace && mask.sourceBorderContact <= METHOD_CLIPPED_CONTACT
+            && !tileView.productChosen && !tileView.smallerVersionAvailable && !internal.engineController
+            && !applyRequest.operations.length && !internal.steerWords.length && !hasRegionalTone(applyRequest.toneAdjustment)
+            ? askSetProjectLookSettings(activeIntent, savedRef) : null;
+          internal.keptProjectLook = lookSettings ?? undefined;
           const nextTiles = commitTiles(current =>
             current.map(item =>
               item.id === tileId
@@ -2122,17 +2219,21 @@ export function useAskSetController(options: {
         }
         return true;
       } catch (error) {
-        const message = error instanceof Error && error.message === PROJECT_LINKED_COPY.full
+        const quota = error instanceof StorageFullError ? error : storageFullErrorFor(error, STORAGE_FULL_OPERATION.keep, snapshotEstimate);
+        const sizeLimited = error instanceof TextureLimitError || error instanceof Error && (/texture limit/i.test(error.message) || /device supports up to \d+ px per side/i.test(error.message));
+        const message = quota?.message ?? (error instanceof Error && error.message === PROJECT_LINKED_COPY.full
           ? COPY.noteCapacityFull
-          : error instanceof Error
-            ? error.message
-            : COPY.noteSaveFailed;
+          : error instanceof Error && error.message === ASK_SET_COPY.changed ? ASK_SET_COPY.changed
+            : sizeLimited ? COPY.smallerVersionMeaning(COPY.deviceSizeLimit) : COPY.noteSaveFailed);
         if (isStillCurrent()) {
+          if (quota) actions.showToast?.(quota.message, 'error', {
+            label: OPEN_PROJECTS_FOR_STORAGE, run: openProjectsForStorage,
+          });
           commitTiles(current =>
             current.map(item =>
               item.id === tileId
-                ? { ...item, busyAction: null, note: message.includes('texture limit') ? COPY.smallerVersionMeaning(message) : message,
-                    smallerVersionAvailable: message.includes('texture limit') && internal.projectId !== null }
+                ? { ...item, busyAction: null, note: message,
+                    smallerVersionAvailable: sizeLimited && internal.projectId !== null }
                 : item,
             ),
           );
@@ -2183,33 +2284,74 @@ export function useAskSetController(options: {
     const originTabId = useDocumentTabsStore.getState().activeTabId;
     try {
       let restoredDocument: ReturnType<typeof useEditorStore.getState>['document'] = null;
+      let liveUndo: Readonly<{ apply: () => void; release: (commit: boolean) => void }> | undefined;
+      const revert = receipt.projectRestore ? await import('./askSetProjectRevert') : null;
       if (receipt.tabUndo) {
         // Undo only the Keep's own command; a later edit on that photo makes this Undo refuse.
         const tabUndo = receipt.tabUndo;
         if (!actions || !useDocumentTabsStore.getState().tabs.some(t => t.id === tabUndo.tabId)) throw new Error(COPY.noteUndoRefused);
         await actions.switchDocumentTab(tabUndo.tabId);
+        const command = tabUndo.command;
         const state = useEditorStore.getState();
-        if (tabUndo.command === null || state.history.undoStack.at(-1) !== tabUndo.command) throw new Error(COPY.noteUndoRefused);
-        state.undo();
-        restoredDocument = useEditorStore.getState().document;
+        if (!command || !state.document || state.history.undoStack.at(-1) !== command
+          || commandPublishedForDocument(state.document) !== command || hasPendingRasterCommit()
+          || state.opacityDraft || state.effectDraft) throw new Error(COPY.noteUndoRefused);
+        if (receipt.projectRestore) {
+          // Load the exact replay before the project transaction, whose callback must run synchronously.
+          if (command.spill?.needsHydration() && !await command.spill.hydrate()) throw new Error(COPY.noteUndoFailed);
+          const current = useEditorStore.getState();
+          if (current.document !== state.document || current.history !== state.history
+            || current.documentReplacementEpoch !== state.documentReplacementEpoch || hasPendingRasterCommit()
+            || current.opacityDraft || current.effectDraft) throw new Error(COPY.noteUndoRefused);
+          const token = state.acquireDocumentIsolation(state.document.id);
+          const transaction = deferProjectPhotoKeepHistory(token);
+          liveUndo = {
+            apply() {
+              const cached = useEditorStore.getState();
+              if (cached.document !== state.document || cached.history !== state.history) throw new Error(COPY.noteUndoRefused);
+              cached.undo({ token, command });
+              const undone = useEditorStore.getState();
+              if (!undone.document || undone.history.redoStack.at(-1) !== command || !documentCommandHasUndoPreimage(command, undone.document)) throw new Error(COPY.noteUndoRefused);
+              restoredDocument = undone.document;
+            },
+            release(commit) {
+              try {
+                if (!commit && useEditorStore.getState().history.redoStack.at(-1) === command) transaction.rollbackUndo(command);
+              } finally {
+                state.releaseDocumentIsolation(token, () => commit
+                  ? restoredDocument !== null && useEditorStore.getState().document === restoredDocument
+                  : useEditorStore.getState().document === state.document && useEditorStore.getState().history === state.history);
+              }
+            },
+          };
+        } else {
+          const replay = state.undoExpectedCommand(command, { refusePendingEdits: true });
+          const settled = replay.code === 'hydrating' ? await replay.settled : replay;
+          if (settled.code !== 'undone') throw new Error(COPY.noteUndoRefused);
+        }
       }
 
-      if (receipt.projectRestore) {
+      if (receipt.projectRestore && revert) {
         const pr = receipt.projectRestore;
-        const { planAskSetProjectRevert } = await import('./askSetProjectRevert');
         const now = Date.now();
         const archivedHeadId = createId('library-doc-version');
         let refusal: string | null = null;
-        const result = await mutateProjectTileReferences(
-          pr.projectId,
-          fresh => {
-            const plan = planAskSetProjectRevert(fresh, pr, archivedHeadId, now, MAX_DOCUMENT_VERSIONS);
+        let bytes: number | undefined;
+        let committed = false;
+        let result: Awaited<ReturnType<typeof mutateProjectTileReferences>>;
+        try {
+          result = await mutateProjectTileReferences(pr.projectId, fresh => {
+            const plan = revert.planAskSetProjectRevert(fresh, pr, archivedHeadId, now, MAX_DOCUMENT_VERSIONS);
             refusal = plan.refusal;
+            if (plan.project) {
+              bytes = projectMetadataBytes(plan.project);
+              liveUndo?.apply();
+            }
             return plan.project;
-          },
-          'version-eviction',
-          now,
-        );
+          }, 'version-eviction', now, undefined, undefined, saved => { committed = saved; });
+        } catch (error) {
+          throw storageFullErrorFor(error, STORAGE_FULL_OPERATION.undo, bytes) ?? error;
+        } finally { liveUndo?.release(committed); }
         if (refusal === 'version-slots-full') throw new Error(COPY.noteUndoNoSlot);
         if (refusal !== null || result.status !== 'changed') throw new Error(COPY.noteUndoRefused);
         const ref = result.project.documents.find(item => item.id === pr.refId);
@@ -2222,6 +2364,8 @@ export function useAskSetController(options: {
       }
 
       internal.undoReceipt = null;
+      internal.originalProjectPhoto = undefined;
+      internal.keptProjectLook = undefined;
       if (internal.engineController) {
         internal.engineController.dispose();
         engineControllersRef.current.delete(internal.engineController);
@@ -2257,8 +2401,13 @@ export function useAskSetController(options: {
       }
       return true;
     } catch (error) {
-      const note = error instanceof Error && error.message ? error.message : COPY.noteUndoRefused;
+      const note = error instanceof StorageFullError ? error.message
+        : error instanceof Error && (error.message === COPY.noteUndoRefused || error.message === COPY.noteUndoNoSlot)
+          ? error.message : COPY.noteUndoFailed;
       if (internalMapRef.current.get(tileId) === internal) {
+        if (error instanceof StorageFullError) actions?.showToast?.(note, 'error', {
+          label: OPEN_PROJECTS_FOR_STORAGE, run: openProjectsForStorage,
+        });
         commitTiles(current =>
           current.map(item => (item.id === tileId ? { ...item, busyAction: null, note } : item)),
         );
@@ -2305,10 +2454,12 @@ export function useAskSetController(options: {
         }))
         && reviewRevisionRef.current === capturedReviewRevision
       ) {
+        followUpStateRef.current = { ...followUpStateRef.current, lastChangedOrdinals: [tile.ordinal] };
+        if (tile.engineDraft) clearPendingEngineReply();
         actionReply?.(COPY.replyKeptSet(1, 1), false, createId('ask-set'), savedPhotosForTiles([tileId]));
       }
     },
-    [captureReply, fidelity, intent, keepSingleTileInternal, keepingAll, savedPhotosForTiles, withEngineSourceGate],
+    [captureReply, clearPendingEngineReply, fidelity, intent, keepSingleTileInternal, keepingAll, savedPhotosForTiles, withEngineSourceGate],
   );
 
   const keepAll = useCallback(async () => {
@@ -2360,7 +2511,7 @@ export function useAskSetController(options: {
         return;
       }
       setStorageNotice(null);
-      let keptCount = 0;
+      const keptOrdinals: number[] = [];
       reply(COPY.keepingAll(0, batchSnapshots.length), false);
       for (let i = 0; i < batchSnapshots.length; i += 1) {
         if (controller.signal.aborted || reviewRevisionRef.current !== batchReviewRevision) break;
@@ -2370,15 +2521,19 @@ export function useAskSetController(options: {
           internal: snap.internal,
           tileRevision: snap.tileRevision,
         }));
-        if (kept) keptCount += 1;
+        if (kept) {
+          keptOrdinals.push(snap.tile.ordinal);
+          if (snap.tile.engineDraft && reviewRevisionRef.current === batchReviewRevision) clearPendingEngineReply();
+        }
         if (controller.signal.aborted || reviewRevisionRef.current !== batchReviewRevision) break;
         setKeepProgress({ done: i + 1, total: batchSnapshots.length });
         reply(COPY.keepingAll(i + 1, batchSnapshots.length), false);
         await new Promise<void>(resolve => setTimeout(resolve, 0));
       }
       if (!controller.signal.aborted && reviewRevisionRef.current === batchReviewRevision) {
+        if (keptOrdinals.length > 0) followUpStateRef.current = { ...followUpStateRef.current, lastChangedOrdinals: keptOrdinals };
         actionReply?.(
-          COPY.replyKeptSet(keptCount, batchSnapshots.length),
+          COPY.replyKeptSet(keptOrdinals.length, batchSnapshots.length),
           false,
           actionId,
           savedPhotosForTiles(batchSnapshots.map(({ tile }) => tile.id)),
@@ -2391,7 +2546,7 @@ export function useAskSetController(options: {
         setKeepProgress(null);
       }
     }
-  }, [captureReply, currentTargetProjectId, fidelity, intent, keepSingleTileInternal, keepingAll, retire, savedPhotosForTiles, withEngineSourceGate]);
+  }, [captureReply, clearPendingEngineReply, currentTargetProjectId, fidelity, intent, keepSingleTileInternal, keepingAll, retire, savedPhotosForTiles, withEngineSourceGate]);
 
   const undoTile = useCallback(
     async (tileId: string) => {
@@ -2546,7 +2701,7 @@ export function useAskSetController(options: {
             ? {
                 ...current,
                 loading: false,
-                error: error instanceof Error ? error.message : COPY.noteSaveFailed,
+                error: error instanceof Error && error.message === ASK_SET_COPY.changed ? ASK_SET_COPY.changed : ASK_SET_COPY.previewFailed,
               }
             : current,
         );
@@ -2720,6 +2875,13 @@ export function useAskSetController(options: {
   const handleFollowUp = useCallback(
     async (text: string, onAccepted?: () => AskSetReplyHandler | void): Promise<boolean> => {
       if (!open || !intent || isEngineOnlySetIntent(intent) || tilesRef.current.length === 0) return false;
+      if (isAskKeepConfirmation(text)) {
+        const reply = onAccepted?.() ?? captureReply();
+        if (preparingRef.current || engineStarted || tilesRef.current.some(tile => tile.engineDraft) || !tilesRef.current.some(canKeepSetTileInBatch)) {
+          reply?.(COPY.replyKeepUnavailable, false);
+        } else await keepAll();
+        return true;
+      }
 
       const pendingReference = pendingReferenceRef.current;
       if (pendingReference?.referenceLook) {
@@ -2753,6 +2915,11 @@ export function useAskSetController(options: {
       if (!resolved) return false;
 
       const reply = onAccepted?.() ?? captureReply();
+
+      if (resolved.kind === 'photo-area') {
+        reply?.(COPY.replyAreaOnOnePhoto, false);
+        return true;
+      }
 
       if (resolved.kind === 'clarify-once') {
         followUpStateRef.current = {
@@ -2794,6 +2961,7 @@ export function useAskSetController(options: {
           words,
           { width: internal.workingWidth, height: internal.workingHeight },
           internal.statistics,
+          { words: internal.steerWords, undo: internal.undoDraftStack },
         );
         if (operations === internal.operations) return null;
         return {
@@ -2821,6 +2989,7 @@ export function useAskSetController(options: {
           if (outcome === 'updated') updatedOrdinals.push(tile.ordinal);
         }
         if (reviewRevisionRef.current !== activeReviewRevision) return true;
+        if (updatedOrdinals.length) followUpStateRef.current = { ...followUpStateRef.current, lastChangedOrdinals: updatedOrdinals };
         reply?.(updatedOrdinals.length > 0 ? COPY.replyAdjustedTiles(updatedOrdinals, resolved.words) : COPY.replyNoAdjustments,
           updatedOrdinals.length > 0);
         return true;
@@ -2828,6 +2997,7 @@ export function useAskSetController(options: {
 
       // `resolved.kind === 'resolved'`
       followUpStateRef.current = {
+        ...followUpStateRef.current,
         lastFocusedOrdinals: resolved.focusOrdinals,
         pendingClarification: null,
       };
@@ -2908,6 +3078,7 @@ export function useAskSetController(options: {
           else if (outcome === 'frozen') heldOrdinals.push(tile.ordinal);
         }
         if (reviewRevisionRef.current !== activeReviewRevision) return true;
+        if (updatedOrdinals.length) followUpStateRef.current = { ...followUpStateRef.current, lastChangedOrdinals: updatedOrdinals };
         const parts = [
           ...(updatedOrdinals.length > 0 ? [COPY.replyAdjustedTiles(updatedOrdinals, action.words)] : []),
           ...(heldOrdinals.length > 0 ? [COPY.replyKeptUnchanged(heldOrdinals)] : []),
@@ -2971,7 +3142,7 @@ export function useAskSetController(options: {
 
       return false;
     },
-    [captureReply, commitTileDraftChange, commitTiles, intent, isTileFrozen, open, runPreparation, scope, undoSingleTileInternal],
+    [captureReply, commitTileDraftChange, commitTiles, engineStarted, intent, isTileFrozen, keepAll, open, runPreparation, scope, undoSingleTileInternal],
   );
 
   const changeScope = useCallback(
@@ -3079,6 +3250,35 @@ export function useAskSetController(options: {
   useSyncExternalStore(subscribeProjectPhotoSelection, projectPhotoSelectionRevision, projectPhotoSelectionRevision);
   const hasSelection = Boolean(projectObj && projectPhotoSelection(projectObj.id).length > 0);
 
+  let projectLook: AskSetProjectLookOffer | undefined;
+  if (open && projectObj && scope !== 'tabs' && !preparing && !keepingAll && !tiles.some(tile => tile.busyAction !== null)) {
+    const kept = tiles.filter(tile => tile.status === 'kept');
+    const records = kept.map(tile => internalMapRef.current.get(tile.id));
+    const settings = records[0]?.keptProjectLook;
+    if (settings && records.every(record => record?.keptProjectLook && sameAskSetProjectLookSettings(settings, record.keptProjectLook))) {
+      const originals = new Map<string, AskSetProjectLookSample>();
+      for (const { internal } of keptRecordsRef.current.values()) {
+        if (internal.projectId === projectObj.id && internal.originalProjectPhoto) {
+          originals.set(internal.originalProjectPhoto.photo.id, internal.originalProjectPhoto);
+        }
+      }
+      const samples = askSetProjectLookSamples(projectObj, originals);
+      const revision = reviewRevisionRef.current;
+      const preparation = prepAbortRef.current;
+      if (samples.length === 3) projectLook = {
+        project: projectObj, settings, samples,
+        isCurrent: () => {
+          const liveProject = useLibraryStore.getState().projects.find(project => project.id === projectObj.id);
+          return liveProject?.createdAt === projectObj.createdAt && liveProject.updatedAt === projectObj.updatedAt
+            && liveProject.deletedAt === undefined && currentTargetProjectId() === projectObj.id
+            && revision === reviewRevisionRef.current && preparation === prepAbortRef.current
+            && kept.every((tile, i) => internalMapRef.current.get(tile.id) === records[i] && Boolean(records[i]?.keptProjectLook))
+            && !tilesRef.current.some(tile => tile.busyAction !== null);
+        },
+      };
+    }
+  }
+
   const view: AskSetSessionView = {
     open,
     intent,
@@ -3101,6 +3301,7 @@ export function useAskSetController(options: {
     inspection,
     engineRunning: engineRunning || engineRepliesRunning > 0,
     engineStarted,
+    ...(projectLook ? { projectLook } : {}),
     engineSpend,
     engineSpendUnavailable,
   };

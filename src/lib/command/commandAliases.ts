@@ -19,6 +19,10 @@ function normalizeTitle(title: string): string {
   return title.trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
+function normalizeAliasTitle(title: string): string {
+  return normalizeTitle(title).replace(/^export (?:as|image)$/u, 'export for web');
+}
+
 export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   // File
   new: 'new document new canvas create blank document canvas start',
@@ -435,7 +439,7 @@ for (const [title, phrases] of Object.entries(COMMAND_PHRASES)) {
 export function commandPhraseRank(title: string, query: string): number | null {
   const normalizedQuery = normalizeCommandPhrase(query);
   const titles = PHRASE_TITLES.get(normalizedQuery) ?? [];
-  const rank = titles.indexOf(normalizeTitle(title));
+  const rank = titles.indexOf(normalizeAliasTitle(title));
   return rank < 0 ? null : rank;
 }
 
@@ -444,9 +448,8 @@ export function commandPhraseRank(title: string, query: string): number | null {
  * curated. Matching is case-insensitive and whitespace-insensitive.
  */
 export function commandAliasKeywords(title: string): string | undefined {
-  const key = normalizeTitle(title)
+  const key = normalizeAliasTitle(title)
     .replace(/^blur \/ sharpen$/, 'blur / sharpen brush')
-    .replace(/^export as$/, 'export for web')
     .replace(/^compare effects$/, 'show before/after effects')
     .replace(/^focus properties panel$/, 'focus inspector panel')
     .replace(/^toggle (scopes|navigator) panel$/, 'hide $1 panel');

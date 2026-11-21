@@ -254,8 +254,8 @@ export async function copyImageBlobToClipboard(blob: Blob): Promise<void> {
 }
 
 export function downloadBlob(blob: Blob, fileName: string): void {
-  const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
+  const url = URL.createObjectURL(blob);
   let revoked = false;
   const revoke = () => {
     if (revoked) {
@@ -267,13 +267,19 @@ export function downloadBlob(blob: Blob, fileName: string): void {
     pendingDownloadUrls.delete(url);
   };
 
-  registerDownloadUrl(url);
-  anchor.href = url;
-  anchor.download = fileName;
-  anchor.rel = 'noopener';
-  document.body.append(anchor);
-  anchor.click();
-  anchor.remove();
+  try {
+    registerDownloadUrl(url);
+    anchor.href = url;
+    anchor.download = fileName;
+    anchor.rel = 'noopener';
+    document.body.append(anchor);
+    anchor.click();
+  } catch (error) {
+    revoke();
+    throw error;
+  } finally {
+    anchor.remove();
+  }
   window.setTimeout(revoke, DOWNLOAD_URL_REVOKE_DELAY_MS);
 }
 
@@ -287,9 +293,9 @@ export function uint8ArrayToArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   return buffer;
 }
 
-export async function decodeBlobToImageData(blob: Blob): Promise<ImageData> {
+export async function decodeBlobToImageData(blob: Blob, options?: Pick<ImageBitmapOptions, 'colorSpaceConversion'>): Promise<ImageData> {
   const encoding = await import('./encoding');
-  return encoding.decodeBlobToImageData(blob);
+  return encoding.decodeBlobToImageData(blob, options);
 }
 
 export function maskDataToPixels(width: number, height: number, data: Float32Array): PixelBuffer {

@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createRef } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { STORAGE_FULL_OPERATION, storageFullMessage } from '@/lib/platform/storageFullCopy';
 
 import { ProjectBatchExportStatus } from './ProjectBatchExportStatus';
 import { ProjectDocumentSelectionResults } from './ProjectDocumentSelectionResults';
@@ -128,4 +129,36 @@ it('shows written, skipped and failed ZIP totals with reasons for incomplete pho
   expect(screen.getByText('Read denied')).toBeTruthy();
   expect(screen.getByText(SELECTION_COPY.zipNotice)).toBeTruthy();
   expect(screen.getByText(COPY.photoScopeCount(COPY.photoScopes['edited-kept'], 3))).toBeTruthy();
+});
+
+it('shows the CSV storage refusal alongside the completed folder writes', () => {
+  const storageFull = storageFullMessage(STORAGE_FULL_OPERATION.exportFile, 160, undefined, 'drive');
+  render(<ProjectDocumentSelectionResults {...props} result={{
+    ...result,
+    exportDelivery: 'folder',
+    exportManifestIssue: { storageFull },
+    outcomes: result.outcomes.map(outcome => ({ ...outcome, status: 'written' })),
+  }} />);
+  expect(screen.getByRole('alert').textContent).toBe(`${COPY.manifestFailed} ${storageFull}`);
+  expect(screen.getByText(SELECTION_COPY.deliverySummary(3, 0, 0))).toBeTruthy();
+});
+
+it('names incomplete photos on the first page even when they come after 200 successful photos', () => {
+  const written = Array.from({ length: 200 }, (_, index) => ({
+    target: { id: String(index), title: `Photo ${index}`, sourceKind: 'handle' as const },
+    status: 'written' as const,
+  }));
+  const unreadable = {
+    target: { id: 'unreadable', title: 'Broken photo.png', sourceKind: 'handle' as const },
+    status: 'unconfirmed' as const,
+    reason: 'Incomplete PNG image.',
+  };
+  render(<ProjectDocumentSelectionResults {...props} result={{
+    ...result, exportDelivery: 'zip', outcomes: [...written, unreadable],
+  }} />);
+
+  const first = screen.getByRole('list', { name: SELECTION_COPY.targets }).firstElementChild;
+  expect(first?.textContent).toContain(unreadable.target.title);
+  expect(first?.textContent).toContain(unreadable.reason);
+  expect(screen.getByText(SELECTION_COPY.deliverySummary(200, 0, 1))).toBeTruthy();
 });

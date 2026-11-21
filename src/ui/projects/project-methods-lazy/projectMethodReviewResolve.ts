@@ -19,8 +19,11 @@ import {
 } from '@/lib/automation/generalImage/methodCapabilitySessions';
 import type { CapabilitySandboxFactory, SavedCapability } from '@/lib/automation/generalImage/capability/capabilityProof';
 import type { StoredCapabilityVerificationBundle } from '@/lib/automation/generalImage/methodLibrary';
-import { runLocalMethod, type LocalMethodCapabilitySessionHandle } from '@/lib/automation/generalImage/methodLocalRunner';
-import { decodeApprovedMarginMarkSpecs, validateLocalMethodMarkEvidence } from '@/lib/automation/generalImage/methodLocalSubject';
+import { runLocalMethod, type LocalMethodCapabilitySessionHandle, type LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
+import {
+  admittedMatteConfidence, assessSubjectMatte, countSubjectMattePieces, decodeApprovedMarginMarkSpecs,
+  localMethodWorkingSource, methodRequiresSubject, validateLocalMethodMarkEvidence,
+} from '@/lib/automation/generalImage/methodLocalSubject';
 import { digestGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
 import { setMethodCapabilityBindingEnabled } from '@/lib/automation/generalImage/methodRecipeProtocol';
 import {
@@ -39,6 +42,7 @@ import type { ProjectMethodExecutionPorts } from '@/lib/automation/project/jobs/
 import { methodJobJson, projectMethodTargetCurrent, projectMethodTargetHead, readProjectMethodPlan } from '@/lib/automation/project/jobs/projectMethodPlan';
 import {
   isMarginTextReviewOverride,
+  methodProductPointDigest,
   methodReviewFailureDigest,
   projectMethodSource,
   type ProjectMethodReviewOverride,
@@ -71,6 +75,8 @@ export interface ScannedMarginTextMarks {
   readonly marks: readonly ReviewMarginMarkOption[];
   /** Maps each scanned ordinal to the distinct mark IDs that must all be ticked before that photo is eligible, or null if held. */
   readonly markIdsByOrdinal: ReadonlyMap<number, readonly string[] | null>;
+  /** Present when the scan used only verified snapshots and the run's stored mark set. */
+  readonly snapshotMarkSetDigest?: string;
 }
 
 /** A photo becomes eligible only when every detached mark proposed on it is ticked by the person. */
@@ -114,19 +120,26 @@ export async function scanMarginTextGroupMarks(input: {
   const existingRasters: readonly BrandMarkRaster[] = decodedExisting.status === 'approved' ? decodedExisting.marks : [];
 
   let learnedMarkSet: BrandMarkSet | null = null;
+  let storedMarkSetDigest: string | undefined;
   const markLearning = job.methodMarkLearning;
   if (markLearning?.status === 'ok' && markLearning.markSetDigest !== NONE_MARK_SET_DIGEST) {
     const persisted = await database.readProjectMethodMarkSetJson?.(jobId).catch(() => null);
-    if (persisted) learnedMarkSet = deserializeBrandMarkSet(persisted);
+    if (persisted) {
+      learnedMarkSet = deserializeBrandMarkSet(persisted);
+      if (learnedMarkSet) storedMarkSetDigest = markLearning.markSetDigest;
+    }
     if (!learnedMarkSet && project.documents.length > 0) {
       learnedMarkSet = await learnProjectBrandMarks(project, readSource, signal).catch(() => null);
     }
   } else if (markLearning?.status === 'ok') {
     learnedMarkSet = { photos: 0, distinctPhotos: 0, templates: [] };
+    storedMarkSetDigest = markLearning.markSetDigest;
   }
 
   const perPhoto: { readonly photoId: string; readonly image: BrandMarkRaster; readonly proposal: DetachedMarginMarkProposal }[] = [];
   const markIdsByOrdinal = new Map<number, readonly string[] | null>();
+  const snapshots = new Set(project.documents.filter(ref => ref.source.kind === 'snapshot').map(ref => ref.id));
+  let verifiedSnapshots = 0;
 
   for (const ordinal of ordinals) {
     signal?.throwIfAborted();
@@ -153,17 +166,13 @@ export async function scanMarginTextGroupMarks(input: {
       }
       const workingRaster: BrandMarkRaster = { width: source.width, height: source.height, rgba: workingRgba };
       const proposal = proposeDetachedMarginMarks(workingRaster);
-      if (!proposal.found || proposal.marks.length === 0) continue;
-
-      const unseen = existingRasters.length > 0
-        ? proposal.marks.filter(proposed => !existingRasters.some(template => matchApprovedMarginMark(workingRaster, proposed, template)))
-        : proposal.marks;
-      if (unseen.length === 0) continue;
-      perPhoto.push({
-        photoId: String(ordinal),
-        image: workingRaster,
-        proposal: { ...proposal, marks: unseen },
-      });
+      if (proposal.found && proposal.marks.length > 0) {
+        const unseen = existingRasters.length > 0
+          ? proposal.marks.filter(proposed => !existingRasters.some(template => matchApprovedMarginMark(workingRaster, proposed, template)))
+          : proposal.marks;
+        if (unseen.length > 0) perPhoto.push({ photoId: String(ordinal), image: workingRaster, proposal: { ...proposal, marks: unseen } });
+      }
+      if (snapshots.has(target.documentRefId)) verifiedSnapshots++;
     } catch {
       if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     }
@@ -171,8 +180,9 @@ export async function scanMarginTextGroupMarks(input: {
 
   const remainingSlots = Math.max(0, APPROVED_MARGIN_MARK_RULES.maxReviewableMarks - existingMarks.length);
   const grouped = groupProposedMarginMarks(perPhoto, remainingSlots);
+  let snapshotMarkSetDigest = verifiedSnapshots === ordinals.length && decodedExisting.status !== 'invalid' ? storedMarkSetDigest : undefined;
   if (grouped.overflow) {
-    return { overflow: true, marks: [], markIdsByOrdinal: new Map() };
+    return { overflow: true, marks: [], markIdsByOrdinal: new Map(), ...(snapshotMarkSetDigest ? { snapshotMarkSetDigest } : {}) };
   }
 
   const optionById = new Map<string, { readonly mark: GeneralImageMethodApprovedMarginMark; readonly photos: Set<string>; readonly ambiguous: boolean }>();
@@ -193,6 +203,7 @@ export async function scanMarginTextGroupMarks(input: {
     } catch {
       // A crop that cannot be encoded inside the plain-PNG cap stays unselectable and holds its photos.
       shaByGroupId.set(group.id, null);
+      snapshotMarkSetDigest = undefined;
     }
   }
 
@@ -224,7 +235,7 @@ export async function scanMarginTextGroupMarks(input: {
     }))
     .sort((a, b) => Number(Boolean(a.ambiguous)) - Number(Boolean(b.ambiguous)) || b.photoCount - a.photoCount || a.id.localeCompare(b.id));
 
-  return { overflow: false, marks, markIdsByOrdinal };
+  return { overflow: false, marks, markIdsByOrdinal, ...(snapshotMarkSetDigest ? { snapshotMarkSetDigest } : {}) };
 }
 
 export interface ReviewGroupResolveOutcome {
@@ -233,32 +244,138 @@ export interface ReviewGroupResolveOutcome {
   readonly total: number;
 }
 
-/**
- * Re-runs a held Need a check group in place with a bounded review override (`margin-text-leave-out` with
- * human-approved marks or `keep-size`), staging passing candidates into Ready to keep without touching any
- * document or History.
- */
-export async function resolveNeedCheckGroupInReview(input: {
+export interface ProductCutoutPoint {
+  readonly x: number;
+  readonly y: number;
+}
+
+interface ReviewResolveContext {
   readonly jobId: string;
-  readonly ordinals: readonly number[];
-  readonly override: ProjectMethodReviewOverride;
   readonly project: LibraryProject;
   readonly database: Pick<
     AutomationJobsDatabase,
     'load' | 'listItems' | 'readProjectMethodMarkSetJson' | 'stageReviewedMethodCandidate' | 'updateReviewedMethodFailure'
   >;
   readonly readSource: ProjectMethodSourceReader;
-  readonly subjectEvidence?: ProjectMethodExecutionPorts['subjectEvidence'];
   readonly openCapabilitySandbox?: CapabilitySandboxFactory;
+}
+
+export interface PreparedPointCutoutReview {
+  readonly source: Pick<LocalMethodSource, 'width' | 'height' | 'rgba'>;
+  retry(point: ProductCutoutPoint, signal: AbortSignal): Promise<boolean>;
+}
+
+/** Binds the point picker to the exact original and held receipt the person is reviewing. */
+export async function preparePointCutoutInReview(input: ReviewResolveContext & {
+  readonly ordinal: number;
+  readonly documentRefId: string;
+  readonly signal: AbortSignal;
+}): Promise<PreparedPointCutoutReview | null> {
+  const { database, project, jobId, ordinal, documentRefId, readSource, signal } = input;
+  const [{ job }, { items }] = await Promise.all([database.load(jobId), database.listItems(jobId)]);
+  if (!job || job.lease || !['succeeded', 'interrupted', 'cancelled'].includes(job.status)) return null;
+  const { scope, version } = await readProjectMethodPlan(job.plan);
+  const item = items.find(entry => entry.ordinal === ordinal);
+  const target = scope.targets[ordinal];
+  const failure = item?.methodFailureJson;
+  if (!target || target.documentRefId !== documentRefId || item?.status !== 'skipped' || !item.needsCheck || !failure
+    || version.definition.schema !== 'general-image-method-v6' || !methodRequiresSubject(version.definition.artifact)
+    || !projectMethodTargetCurrent(project, scope, target)) return null;
+  const expected = projectMethodSource(target);
+  if (methodProductPointDigest(failure) !== expected.pixelDigest) return null;
+  signal.throwIfAborted();
+  const source = await readSource(project, documentRefId);
+  const witness = await methodSampleWitness(expected.id, source);
+  if (!witness || methodJobJson(witness) !== methodJobJson(expected)) return null;
+  signal.throwIfAborted();
+  return {
+    source,
+    async retry(point, retrySignal) {
+      if (!Number.isFinite(point.x) || !Number.isFinite(point.y)
+        || point.x < 0 || point.x > 1 || point.y < 0 || point.y > 1) return false;
+      const outcome = await resolveHeldReviewRows({
+        ...input,
+        ordinals: [ordinal],
+        override: { kind: 'product-click', point, failure, signal: retrySignal },
+        signal: retrySignal,
+      });
+      return outcome.promoted === 1;
+    },
+  };
+}
+
+async function pointCutoutEvidence(
+  source: LocalMethodSource,
+  pixelDigest: string,
+  point: ProductCutoutPoint,
+  signal: AbortSignal,
+): Promise<LocalMethodSource['evidence']> {
+  const working = localMethodWorkingSource(source);
+  const { computeSubjectCutout } = await import('@/ui/projects/marketplace-batch-lazy/subjectCutout');
+  let hasFace = false;
+  const cutout = await computeSubjectCutout(
+    { width: working.width, height: working.height, rgba: working.data, documentId: source.identity, hint: { point } },
+    signal, undefined, { retainRuntime: true, onFaceGrid: face => { hasFace = face !== null; } },
+  );
+  if (!cutout || cutout.faceGrid || hasFace) return undefined;
+  const assessed = assessSubjectMatte(working, cutout.alpha, {
+    pieces: countSubjectMattePieces(cutout.alpha, working.width, working.height),
+  });
+  if (assessed.reason) return undefined;
+  const { refineSubjectCutout } = await import('@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement');
+  signal.throwIfAborted();
+  return {
+    width: source.width,
+    height: source.height,
+    pixelDigest,
+    alpha: refineSubjectCutout(source, cutout.alpha, working),
+    confidence: admittedMatteConfidence(assessed.measures),
+    route: 'product-click',
+  };
+}
+
+type PointCutoutRetry = {
+  readonly kind: 'product-click';
+  readonly point: ProductCutoutPoint;
+  readonly failure: string;
+  readonly signal: AbortSignal;
+};
+
+function isPointCutoutRetry(override: ProjectMethodReviewOverride | PointCutoutRetry): override is PointCutoutRetry {
+  return typeof override === 'object' && override.kind === 'product-click';
+}
+
+type ReviewGroupOptions = {
+  readonly ordinals: readonly number[];
+  readonly subjectEvidence?: ProjectMethodExecutionPorts['subjectEvidence'];
   readonly signal?: AbortSignal;
   readonly onProgress?: (done: number, total: number) => void;
-}): Promise<ReviewGroupResolveOutcome> {
+};
+
+/**
+ * Re-runs a held Need a check group with the review choice and stages passing drafts.
+ * Smaller frames are derived per photo, so a read of the result can verify the same size against the job's source.
+ */
+export async function resolveNeedCheckGroupInReview(input: ReviewResolveContext & {
+  readonly override: ProjectMethodReviewOverride;
+} & ReviewGroupOptions): Promise<ReviewGroupResolveOutcome> {
+  return resolveHeldReviewRows(input);
+}
+
+async function resolveHeldReviewRows(input: ReviewResolveContext & {
+  readonly override: ProjectMethodReviewOverride | PointCutoutRetry;
+} & ReviewGroupOptions): Promise<ReviewGroupResolveOutcome> {
   const { jobId, ordinals, override, project, database, readSource, subjectEvidence, openCapabilitySandbox, signal, onProgress } = input;
   const loaded = await database.load(jobId);
   const job = loaded.job;
   if (!job) throw new Error('The run is no longer available.');
   const { scope, version, proof } = await readProjectMethodPlan(job.plan);
-  const derivedDefinition = deriveReviewedMethodDefinition(version.definition, override);
+  const isPointRetry = isPointCutoutRetry(override);
+  const pointRetry = isPointRetry ? override : null;
+  const reviewOverride = isPointRetry ? undefined : override;
+  const useSmallerResult = reviewOverride === 'smaller-result';
+  const derivedDefinition = !reviewOverride || useSmallerResult
+    ? version.definition : deriveReviewedMethodDefinition(version.definition, reviewOverride);
   if (!derivedDefinition) throw new Error('This look cannot run that group action.');
 
   const { items } = await database.listItems(jobId);
@@ -280,7 +397,7 @@ export async function resolveNeedCheckGroupInReview(input: {
   let stillNeedsCheck = 0;
   const total = ordinals.length;
 
-  const isMarginText = isMarginTextReviewOverride(override);
+  const isMarginText = isMarginTextReviewOverride(reviewOverride);
   const expectedFailureToken = isMarginText ? 'margin-text' : 'source-enlargement-required';
   const boundCapabilities = derivedDefinition.schema === 'general-image-method-v6'
     ? (derivedDefinition.artifact.capabilities ?? [])
@@ -315,7 +432,9 @@ export async function resolveNeedCheckGroupInReview(input: {
       const target = scope.targets[ordinal];
       const item = itemByOrdinal.get(ordinal);
       if (!target || !item || item.status !== 'skipped' || !item.needsCheck || !item.methodFailureJson
-        || methodReviewFailureDigest(item.methodFailureJson, expectedFailureToken) === null) {
+        || (pointRetry
+          ? item.methodFailureJson !== pointRetry.failure || methodProductPointDigest(pointRetry.failure) !== projectMethodSource(target).pixelDigest
+          : methodReviewFailureDigest(item.methodFailureJson, expectedFailureToken) === null)) {
         stillNeedsCheck++;
         onProgress?.(i + 1, total);
         continue;
@@ -334,26 +453,40 @@ export async function resolveNeedCheckGroupInReview(input: {
           onProgress?.(i + 1, total);
           continue;
         }
+        const definition = useSmallerResult ? deriveReviewedMethodDefinition(derivedDefinition, reviewOverride, witness) : derivedDefinition;
+        if (!definition) {
+          stillNeedsCheck++;
+          onProgress?.(i + 1, total);
+          continue;
+        }
         const markEvidence = learnedMarkSet
           ? await buildLocalMethodMarkEvidence(source, learnedMarkSet, witness.pixelDigest)
           : undefined;
         const sourceWithMark = markEvidence ? { ...source, markEvidence } : source;
         const effectiveSubjectEvidence = scope.offlineOnly ? undefined : subjectEvidence;
-        const evidence = await (
+        const evidence = pointRetry
+          ? await pointCutoutEvidence(source, witness.pixelDigest, pointRetry.point, pointRetry.signal)
+          : await (
           capabilityRunOptions
-            ? effectiveSubjectEvidence?.(derivedDefinition, sourceWithMark, signal, capabilityRunOptions)
-            : effectiveSubjectEvidence?.(derivedDefinition, sourceWithMark, signal)
+            ? effectiveSubjectEvidence?.(definition, sourceWithMark, signal, capabilityRunOptions)
+            : effectiveSubjectEvidence?.(definition, sourceWithMark, signal)
         )?.catch(() => undefined);
         signal?.throwIfAborted();
+        if (pointRetry && !evidence) {
+          stillNeedsCheck++;
+          onProgress?.(i + 1, total);
+          continue;
+        }
         const result = await runLocalMethod(
-          derivedDefinition,
+          definition,
           evidence ? { ...sourceWithMark, evidence } : sourceWithMark,
           proof.parameters,
           undefined,
           capabilityRunOptions,
         );
         if (result.status === 'checks-passed') {
-          const record = await createMethodCandidateRecord(jobId, ordinal, result, override, projectMethodTargetHead(target));
+          const record = await createMethodCandidateRecord(jobId, ordinal, result, reviewOverride, projectMethodTargetHead(target));
+          signal?.throwIfAborted();
           const stored = await database.stageReviewedMethodCandidate(jobId, item.methodFailureJson, record);
           if (stored.status === 'updated') promoted++;
           else stillNeedsCheck++;
@@ -364,7 +497,7 @@ export async function resolveNeedCheckGroupInReview(input: {
               await database.updateReviewedMethodFailure(
                 jobId,
                 ordinal,
-                override,
+                reviewOverride,
                 item.methodFailureJson,
                 nextFailureJson,
                 PROJECT_METHOD_COPY.failedChecks,

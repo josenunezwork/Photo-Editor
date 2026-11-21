@@ -200,6 +200,24 @@ describe('the shipping tree', () => {
   }, 180_000);
 });
 
+describe('internal terms in copy modules', () => {
+  it('reports internal terminology in strings and template text with its source line', () => {
+    const file = 'src/ui/example/Example.copy.ts';
+    const source = [
+      '// A worker can fail.',
+      "const worker = 'worker-failed';",
+      "export const failed = 'The image worker returned 409.';",
+      'export const size = `The ${width} px GPU texture could not be made.`;',
+      "export const mismatch = 'The input digest does not match.';",
+      "export const invalid = 'The PNG checksum is invalid.';",
+      "export const photo = 'Preserve the wood texture.';",
+      "export const curve = 'Move the curve endpoint.';",
+      'export const limit = `This GPU’s ${width} px texture limit was exceeded.`;',
+    ].join('\n');
+    expect(collectUiContractViolations([], [{ file, source }]).map(({ line }) => line)).toEqual([3, 4, 5, 6, 9]);
+  });
+});
+
 describe('semantic action fills (rule 7)', () => {
   const ACTION_FILL_RULE = ruleMatching('raw accent/danger fills may not carry label text');
 

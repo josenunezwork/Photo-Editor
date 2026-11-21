@@ -1,4 +1,5 @@
 import { normalizeHexColor } from '@/lib/color/color';
+import { CLIPBOARD_COPY } from './clipboardCopy';
 
 export interface TextClipboard {
   writeText: (text: string) => Promise<void>;
@@ -9,18 +10,17 @@ export interface TextClipboardReader {
 }
 
 export function clipboardErrorMessage(error: unknown, fallback: string): string {
-  const fallbackMessage = fallback.trim() || 'Clipboard action failed.';
+  const fallbackMessage = fallback.trim() || CLIPBOARD_COPY.failed;
 
   if (error instanceof Error) {
-    const message = error.message.trim();
-
-    if (/document is not focused/i.test(message)) {
-      return fallbackMessage + ' Click inside the editor and try again.';
+    if (/document is not focused/i.test(error.message)) {
+      return fallbackMessage + ' ' + CLIPBOARD_COPY.focus;
     }
-
-    if (message.length > 0) {
-      return message;
+    if (error.name === 'NotAllowedError' || error.name === 'SecurityError') {
+      return fallbackMessage + ' ' + CLIPBOARD_COPY.permission;
     }
+    const authored = Object.values(CLIPBOARD_COPY).find((message) => message === error.message);
+    if (authored) return authored;
   }
 
   return fallbackMessage;
@@ -80,7 +80,7 @@ async function writeClipboardText(text: string, clipboard: TextClipboard | null)
     throw writeError;
   }
 
-  throw new Error('Copying text to the clipboard is not supported in this browser.');
+  throw new Error(CLIPBOARD_COPY.writeUnavailable);
 }
 
 export function hexColorClipboardText(color: string): string | null {
@@ -116,7 +116,7 @@ export function paletteClipboardText(colors: readonly string[]): string | null {
 
 export async function copyTextToClipboard(text: string, clipboard: TextClipboard | null = browserClipboard()): Promise<void> {
   if (!text.trim()) {
-    throw new Error('Clipboard text cannot be empty.');
+    throw new Error(CLIPBOARD_COPY.empty);
   }
 
   await writeClipboardText(text, clipboard);
@@ -126,7 +126,7 @@ export async function copyHexColorToClipboard(color: string, clipboard: TextClip
   const text = hexColorClipboardText(color);
 
   if (!text) {
-    throw new Error('Color is not a valid HEX value.');
+    throw new Error(CLIPBOARD_COPY.invalidColor);
   }
 
   await writeClipboardText(text, clipboard);
@@ -137,7 +137,7 @@ export async function copyPaletteToClipboard(colors: readonly string[], clipboar
   const text = paletteClipboardText(colors);
 
   if (!text) {
-    throw new Error('Palette does not contain any valid HEX colors.');
+    throw new Error(CLIPBOARD_COPY.invalidPalette);
   }
 
   await writeClipboardText(text, clipboard);
@@ -146,13 +146,13 @@ export async function copyPaletteToClipboard(colors: readonly string[], clipboar
 
 export async function readPaletteFromClipboard(clipboard: TextClipboardReader | null = browserClipboardReader()): Promise<string[]> {
   if (!clipboard) {
-    throw new Error('Reading text from the clipboard is not supported in this browser.');
+    throw new Error(CLIPBOARD_COPY.readUnavailable);
   }
 
   const colors = parsePaletteClipboardText(await clipboard.readText());
 
   if (colors.length === 0) {
-    throw new Error('Clipboard does not contain any valid HEX colors.');
+    throw new Error(CLIPBOARD_COPY.noColors);
   }
 
   return colors;
@@ -163,7 +163,7 @@ export async function readHexColorFromClipboard(clipboard: TextClipboardReader |
   const color = colors[0];
 
   if (!color) {
-    throw new Error('Clipboard does not contain any valid HEX colors.');
+    throw new Error(CLIPBOARD_COPY.noColors);
   }
 
   return color;

@@ -1,6 +1,6 @@
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import type { SubjectCutoutRefusalReason } from '@/lib/marketplace/busySceneCutout';
-import { applyCutoutDetailMask, type CutoutDetailMask } from '@/lib/marketplace/cutoutDetails';
+import { applyCutoutDetailMask, cutoutDetailMask, trimStudioWhiteMatteSpill, type CutoutDetailMask } from '@/lib/marketplace/cutoutDetails';
 import type { CreativeAssignmentAttemptV1, CreativeAssignmentSourceV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { createSelectionFromNormalizedMask, featherSelection } from '@/model/Selection';
 import { regionMaskIsAdmittedV1, regionGridIsAdmittedV1, regionComplementMaskV1 } from '@/lib/selection/subjectMask';
@@ -49,6 +49,28 @@ export interface WorkingSubjectCutout {
   readonly backgroundFeatureless: boolean;
 }
 
+function replacementMatteDetails(
+  work: WorkingSubjectCutout,
+  pixels: Uint8Array | null,
+  hasFace: boolean,
+) {
+  if (pixels?.length !== work.width * work.height * 4) return { tightened: work.alpha, shadow: null };
+  return {
+    tightened: tightenSubjectEdgeSpill(work.width, work.height, pixels, work.alpha),
+    shadow: extractGroundedContactShadowAlpha8(work.width, work.height, pixels, work.alpha, { hasFace }),
+  };
+}
+
+function limitReplacementSpill(subject: Uint8Array, tightened: Uint8Array): Uint8Array {
+  const out = subject.slice();
+  for (let i = 0; i < out.length; i += 1) {
+    const coverage = tightened[i]!;
+    if (coverage === 0 && out[i]! <= 190) out[i] = 0;
+    else if (coverage < out[i]! && coverage <= 140) out[i] = coverage;
+  }
+  return out;
+}
+
 type CachedCutoutVersion =
   | {
       readonly kind: 'ready';
@@ -89,6 +111,13 @@ function readVersionCache(scope: object, key: string): CachedCutoutVersion | nul
   return entry;
 }
 
+function releaseExpandedCacheMasks(entry: CachedCutoutVersion): void {
+  if (entry.kind !== 'ready') return;
+  entry.expandedSubjectMask = null;
+  // A matte prepared at source size shares its working buffer and has no smaller seed to refine again.
+  if (entry.fullSubjectMask !== entry.workingAlpha) entry.fullSubjectMask = null;
+}
+
 function writeVersionCache(scope: object, key: string, entry: CachedCutoutVersion): void {
   let map = versionCacheByScope.get(scope);
   if (!map) {
@@ -97,12 +126,7 @@ function writeVersionCache(scope: object, key: string, entry: CachedCutoutVersio
   } else {
     map.delete(key);
     if (entry.kind === 'ready') {
-      for (const prior of map.values()) {
-        if (prior.kind === 'ready') {
-          prior.expandedSubjectMask = null;
-          prior.fullSubjectMask = null;
-        }
-      }
+      for (const prior of map.values()) releaseExpandedCacheMasks(prior);
     }
   }
   map.set(key, entry);
@@ -326,6 +350,23 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
         }
         refusalReason = null;
         const guidedByRegion = !(rawOutcome instanceof Uint8Array) && rawOutcome?.guidedByRegion === true;
+        if (!guidedByRegion && faceGrid === null) {
+          const { width, height } = workingSource;
+          const trimmed = trimStudioWhiteMatteSpill({ width, height, data: rgba }, alpha);
+          if (trimmed !== alpha && regionMaskIsAdmittedV1(trimmed, width, height)) {
+            if (preview) {
+              // Keep reuses the same measured paper evidence after refining the full-size subject.
+              const spill = cutoutDetailMask(width, height, alpha, trimmed);
+              if (spill && details?.width === width && details.height === height) {
+                for (let i = 0; i < spill.alpha.length; i++) {
+                  if (spill.alpha[i] === 0) spill.alpha[i] = details.alpha[i]!;
+                }
+              }
+              details = spill ?? details;
+            }
+            alpha = trimmed;
+          }
+        }
         working = { width: workingSource.width, height: workingSource.height, alpha, guidedByRegion };
         backgroundFeatureless = isBackgroundFeaturelessV1(workingSource.width, workingSource.height, rgba, alpha);
         const methodForConfidence = guidedByRegion && cutoutMethod === 'contrast' ? 'plain-background' : cutoutMethod;
@@ -521,10 +562,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
               const cached = readVersionCache(scope, expected.versionKey);
               if (cached?.kind === 'ready' && cached.width === expected.width && cached.height === expected.height) {
                 for (const prior of versionCacheByScope.get(scope)?.values() ?? []) {
-                  if (prior.kind === 'ready') {
-                    prior.expandedSubjectMask = null;
-                    prior.fullSubjectMask = null;
-                  }
+                  releaseExpandedCacheMasks(prior);
                 }
                 cached.fullSubjectMask = result;
               }
@@ -542,6 +580,32 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       await preparation.getWorking(signal);
       if (signal.aborted || disposed) return null;
       return preparation.forKeep(target, 'local', signal);
+    },
+    async getReplacementBackgroundDraft(signal: AbortSignal): Promise<Readonly<{ width: number; height: number; alpha: Uint8Array }> | null> {
+      const work = await preparation.getWorking(signal);
+      const expected = source;
+      const current = () => !signal.aborted && !disposed && matches(expected, source) && matches(expected, ports.read());
+      if (!work || !expected || !current() || lowConfidence) return null;
+      const { width, height } = work;
+      if (width === expected.width && height === expected.height) {
+        const alpha = await preparation.getReplacementBackground(signal);
+        return alpha && current() ? { width, height, alpha } : null;
+      }
+      let subject = work.alpha;
+      if (!work.sourceAlphaCutout) {
+        const preview = ports.capturePreviewAsync
+          ? await ports.capturePreviewAsync(expected, signal)
+          : ports.capturePreview?.(expected);
+        if (!current()) return null;
+        const pixels = preview?.width === width && preview.height === height ? preview.data : null;
+        const { tightened, shadow } = replacementMatteDetails(work, pixels, faceGrid !== null);
+        subject = limitReplacementSpill(work.alpha, tightened);
+        if (shadow) {
+          for (let i = 0; i < subject.length; i += 1) subject[i] = Math.max(subject[i]!, shadow[i]!);
+        }
+      }
+      const alpha = regionComplementMaskV1(subject);
+      return regionMaskIsAdmittedV1(alpha, width, height) ? { width, height, alpha } : null;
     },
     async getReplacementBackground(signal: AbortSignal): Promise<Uint8Array | null> {
       const work = await preparation.getWorking(signal);
@@ -563,30 +627,15 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       const large = !regionGridIsAdmittedV1(expected.width, expected.height);
       const preview = (large || expected.sourceTier === 'S1') && ports.capturePreview ? ports.capturePreview(expected) : null;
       const workingPixels = preview ? preview.data : ports.capture(expected);
-      const validPixels = workingPixels && workingPixels.length === work.width * work.height * 4 ? workingPixels : null;
-      const tightenedWorking = validPixels
-        ? tightenSubjectEdgeSpill(work.width, work.height, validPixels, work.alpha)
-        : work.alpha;
-      const shadowWorking = validPixels
-        ? extractGroundedContactShadowAlpha8(work.width, work.height, validPixels, work.alpha, { hasFace: faceGrid !== null })
-        : null;
+      const { tightened, shadow } = replacementMatteDetails(work, workingPixels, faceGrid !== null);
 
       let subjectFull = await preparation.forKeep('subject', 'local', signal);
       if (signal.aborted || disposed || !matches(expected, source) || !matches(expected, ports.read())) return null;
 
-      const tightenedFull = upsampleAlpha8Bilinear(tightenedWorking, work.width, work.height, expected.width, expected.height);
-      if (!subjectFull) {
-        subjectFull = tightenedFull;
-      } else {
-        subjectFull = subjectFull.slice();
-        for (let i = 0; i < subjectFull.length; i += 1) {
-          const tf = tightenedFull[i]!;
-          if (tf === 0 && subjectFull[i]! <= 190) subjectFull[i] = 0;
-          else if (tf < subjectFull[i]! && tf <= 140) subjectFull[i] = tf;
-        }
-      }
-      if (shadowWorking) {
-        const shadowFull = upsampleAlpha8Bilinear(shadowWorking, work.width, work.height, expected.width, expected.height);
+      const tightenedFull = upsampleAlpha8Bilinear(tightened, work.width, work.height, expected.width, expected.height);
+      subjectFull = subjectFull ? limitReplacementSpill(subjectFull, tightenedFull) : tightenedFull;
+      if (shadow) {
+        const shadowFull = upsampleAlpha8Bilinear(shadow, work.width, work.height, expected.width, expected.height);
         for (let i = 0; i < subjectFull.length; i += 1) {
           if (shadowFull[i]! > subjectFull[i]!) subjectFull[i] = shadowFull[i]!;
         }

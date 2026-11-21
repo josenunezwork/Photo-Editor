@@ -78,7 +78,7 @@ describe('SaveProjectAsDialog', () => {
 
     await user.click(screen.getByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.saveAction }));
 
-    expect((await screen.findByRole('alert')).textContent).toBe('Storage quota exceeded.');
+    expect((await screen.findByRole('alert')).textContent).toBe(SAVE_PROJECT_AS_DIALOG_COPY.unsuccessfulSave);
     expect(document.activeElement).toBe(screen.getByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.saveAction }));
     expect(onOpenChange).not.toHaveBeenCalled();
   });

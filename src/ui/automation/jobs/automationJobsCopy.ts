@@ -15,6 +15,7 @@ export const ACTIVITY_COPY = {
   runningCount: (count: number) => `${count} running`,
   queuedCount: (count: number) => `${count} queued`,
   attentionCount: (count: number) => `${count} ${count === 1 ? 'needs' : 'need'} attention`,
+  jobFailed: 'This batch could not finish. Some photos may already have been processed. Review target results before trying again.',
   privacy: 'Activity stores recipe settings, progress, and report and export details on this device. Original and exported photo files and provider credentials stay outside this history. Keep secrets out of recipe names, notes, and variables.',
   pauseLook: 'Pause After This Photo',
   pausingLook: 'Pausing After This Photo…',

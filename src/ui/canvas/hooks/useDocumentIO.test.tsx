@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
+import { DOCUMENT_IO_ERROR_COPY as IO_COPY } from './documentIoErrorCopy';
 import { TextureLimitError } from '@/lib/platform/gpuTextureLimits';
+import { imageResizeWarning } from '@/lib/image/imageOpenCopy';
 import { fullResolutionBlockReason, awaitPendingFullResolutionUpgrade, forgetFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { operationNotificationPolicy } from '@/lib/platform/notifications';
 import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
@@ -296,6 +298,7 @@ describe('useDocumentIO', () => {
 
     expect(showToast).toHaveBeenCalledTimes(1);
     expect(showToast).toHaveBeenCalledWith(UNSUPPORTED_OPEN_FILE_MESSAGE, 'error');
+    expect(showToast.mock.lastCall?.[0]).toMatch(/\bJPEG\b.*\bPNG\b.*\bWebP\b/u);
   });
 
   it('opens the first supported file in the requested mode and fans remaining files into tabs', async () => {
@@ -741,7 +744,7 @@ describe('useDocumentLifecycle close ordering', () => {
     expect(editorDocumentSessionsEqual(useEditorStore.getState().captureDocumentSession(), sourceSession)).toBe(true);
     expect(useDocumentTabsStore.getState().tabs.map((tab) => tab.id)).toEqual(['source']);
     expect(useDocumentTabsStore.getState().activeTabId).toBe('source');
-    expect(ports.showToast).toHaveBeenCalledWith('decoder failed after publication', 'error');
+    expect(ports.showToast).toHaveBeenCalledWith(IO_COPY.openTab, 'error');
   });
 
   it('reports the exact permanent document owner during the tab transition', async () => {
@@ -792,7 +795,7 @@ describe('useDocumentLifecycle close ordering', () => {
     expect(editorDocumentSessionsEqual(useEditorStore.getState().captureDocumentSession(), sourceSession)).toBe(true);
     expect(useDocumentTabsStore.getState().tabs.map((tab) => tab.id)).toEqual(['source', 'filler-a', 'filler-b']);
     expect(showToast).toHaveBeenCalledTimes(1);
-    expect(showToast).toHaveBeenCalledWith(expect.stringContaining('invalid memory estimate'), 'error');
+    expect(showToast).toHaveBeenCalledWith(IO_COPY.openTab, 'error');
     expect(recent).not.toHaveBeenCalled();
     expect(success).not.toHaveBeenCalled();
   });
@@ -850,12 +853,14 @@ describe('useDocumentLifecycle close ordering', () => {
     }
   });
 
-  it('flushes the actual image-loader Recent token and warning only after the tab publishes', async () => {
+  it.each([false, true])('flushes the image-loader Recent token and warning after publication (reduced size: %s)', async (resized) => {
     const source = createBlankDocument(8, 8, 'Source');
     const opened = createBlankDocument(8, 8, 'Opened');
     useEditorStore.getState().setDocument(source, { dirty: false });
     useDocumentTabsStore.getState().publish([sessionTab('source', useEditorStore.getState().captureDocumentSession())], 'source');
-    vi.mocked(decodeToDocument).mockResolvedValueOnce({ document: opened, warning: 'Color profile preserved.' } as never);
+    const warning = resized ? imageResizeWarning('opened', 16, 16, 8, 8) : 'Color profile preserved.';
+    const decoded = { document: opened, warning, ...(resized ? { resized: true as const } : {}) };
+    vi.mocked(decodeToDocument).mockResolvedValueOnce(decoded);
     const showToast = vi.fn();
     const ports = lifecyclePorts(source, showToast);
     ports.compositorRef.current = {
@@ -890,7 +895,9 @@ describe('useDocumentLifecycle close ordering', () => {
     useAgentWorkspaceStore.setState({ pendingPhotoId: null, showAskOnPhotoOpen: false });
     expect(rememberRecentFile).toHaveBeenCalledWith('opened.png', 'image');
     expect(capture).toHaveBeenCalledWith('opened.png', 'image', token);
-    expect(showToast).toHaveBeenCalledWith('Color profile preserved.', 'info', undefined, undefined, operationNotificationPolicy(opened.id, 'info'));
+    expect(showToast).toHaveBeenCalledWith(warning, 'info', undefined, undefined, resized
+      ? { subject: { kind: 'document', documentId: opened.id }, ending: { kind: 'dismissed' } }
+      : operationNotificationPolicy(opened.id, 'info'));
     rememberRecentFile.mockRestore();
   });
 
@@ -953,7 +960,7 @@ describe('useDocumentLifecycle close ordering', () => {
     expect(rememberRecentFile).not.toHaveBeenCalled();
     expect(capture).not.toHaveBeenCalled();
     expect(showToast).toHaveBeenCalledTimes(1);
-    expect(showToast).toHaveBeenCalledWith(expect.stringContaining('invalid memory estimate'), 'error');
+    expect(showToast).toHaveBeenCalledWith(IO_COPY.openTab, 'error');
     rememberRecentFile.mockRestore();
   });
 
@@ -1049,7 +1056,7 @@ describe('useDocumentLifecycle close ordering', () => {
     expect(useDocumentTabsStore.getState().tabs.map((tab) => tab.id)).toEqual(['source']);
     expect(useEditorStore.getState().document).toBe(source);
     expect(dispose).toHaveBeenCalledWith(targetSession);
-    expect(showToast).toHaveBeenCalledWith(expect.stringContaining('partial inactive cleanup'), 'error');
+    expect(showToast).toHaveBeenCalledWith(IO_COPY.closedCleanup, 'error');
   });
 
   it('publishes the empty hub target before a last-tab disposal failure', async () => {
@@ -1070,7 +1077,7 @@ describe('useDocumentLifecycle close ordering', () => {
     expect(useDocumentTabsStore.getState().activeTabId).toBe(useDocumentTabsStore.getState().tabs[0]?.id);
     expect(useEditorStore.getState().document).toBeNull();
     expect(dispose).toHaveBeenCalledWith(sourceSession);
-    expect(showToast).toHaveBeenCalledWith(expect.stringContaining('partial last cleanup'), 'error');
+    expect(showToast).toHaveBeenCalledWith(IO_COPY.closedCleanup, 'error');
   });
 
   it('keeps the restored target authoritative when active-tab disposal partially fails', async () => {
@@ -1094,7 +1101,7 @@ describe('useDocumentLifecycle close ordering', () => {
     expect(useDocumentTabsStore.getState().tabs.map((tab) => tab.id)).toEqual(['target']);
     expect(useEditorStore.getState().document).toBe(target);
     expect(dispose).toHaveBeenCalledWith(sourceSession);
-    expect(showToast).toHaveBeenCalledWith(expect.stringContaining('partial active cleanup'), 'error');
+    expect(showToast).toHaveBeenCalledWith(IO_COPY.closedCleanup, 'error');
   });
 
   it('restores the inactive tab’s on-disk save destination when switching back', async () => {
@@ -1258,7 +1265,7 @@ describe('useDocumentLifecycle close ordering', () => {
     first.resolve('save-copy');
     await waitFor(() => expect(captured.current).not.toBe(first));
     await waitFor(() => expect(captured.current).not.toBeNull());
-    expect(captured.current!.feedback).toBe(succeeds ? CLOSE_DOCUMENT_DIALOG_COPY.copyRequested : 'Archive refused.');
+    expect(captured.current!.feedback).toBe(succeeds ? CLOSE_DOCUMENT_DIALOG_COPY.copyRequested : IO_COPY.save);
     expect(useEditorStore.getState().document).toBe(document);
     expect(useEditorStore.getState().dirty).toBe(true);
     expect(useDocumentTabsStore.getState().tabs).toHaveLength(1);
@@ -1588,7 +1595,7 @@ describe('useDocumentLifecycle save identity', () => {
     await expect(result.current.saveProject()).resolves.toBe(false);
     expect(ports.saveInFlightRef.current).toHaveLength(0);
     expect(ports.tabOperationBusyRef.current).toBe(false);
-    expect(ports.showToast).toHaveBeenCalledWith(expect.stringContaining('tab subscriber failed'), 'error');
+    expect(ports.showToast).toHaveBeenCalledWith(IO_COPY.prepareSave, 'error');
     expect(ports.showToast).not.toHaveBeenCalledWith(expect.stringContaining('permission'), 'error');
     publish.mockRestore();
     useDocumentTabsStore.getState().publish([sessionTab('source', useEditorStore.getState().captureDocumentSession())], 'source');
@@ -1936,6 +1943,10 @@ describe('useDocumentLifecycle automation variant failure reporting', () => {
 
     expect(fullResolutionBlockReason(openedDoc.id)).toBe(FULL_RESOLUTION_COPY.pending);
     expect(() => useEditorStore.getState().setLayerOpacity(primaryLayer.id, 0.5)).toThrow(FULL_RESOLUTION_COPY.pending);
+    await expect(result.current.openImageInDocumentTab(file, 'place')).resolves.toBe(false);
+    expect(ports.showToast).toHaveBeenLastCalledWith(FULL_RESOLUTION_COPY.pending, 'info');
+    expect(useEditorStore.getState().document).toBe(openedDoc);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
     ports.dirtyRef.current = false;
     const closeFirst = vi.fn();
     const fullBitmap = { width: 4800, height: 3200 } as ImageBitmap;

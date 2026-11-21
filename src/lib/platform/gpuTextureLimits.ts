@@ -1,5 +1,6 @@
 import { layerSourceSize, type Layer } from '@/model/Layer';
 import type { Document } from '@/model/Document';
+import { imageSizeLimitCopy } from './imageSizeLimitCopy';
 
 export class TextureLimitError extends Error {
   override readonly name = 'TextureLimitError';
@@ -21,7 +22,7 @@ export function textureLimitError(
     return null;
   }
 
-  return `${label} is ${dimensions.width.toString()} × ${dimensions.height.toString()} px, above this GPU's ${maximum.toString()} px texture limit.`;
+  return imageSizeLimitCopy(label, dimensions.width, dimensions.height, maximum);
 }
 
 export function documentTextureLimitError(document: Document, maxTextureSize: number): string | null {

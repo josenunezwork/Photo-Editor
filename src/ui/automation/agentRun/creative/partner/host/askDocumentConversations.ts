@@ -4,6 +4,7 @@ import type { CreativeAssignmentRestorableKeepV1 } from '@/lib/automation/agent/
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { parseCreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import { creativeAssignmentFollowUpV1, creativeAssignmentUndoWordsV1, type CreativeAssignmentEarlierKeepV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { isAskRepeatOnOtherPhotos } from '@/lib/automation/agent/creativePartner/steeringPhrases';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { Document } from '@/model/Document';
 import { readBackgroundReplacementRequestV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
@@ -95,6 +96,7 @@ export interface AskReusablePhotoLook {
   readonly requests: readonly string[];
   readonly operations: readonly CreativeAssignmentOperationValueV1[];
   readonly portable: boolean;
+  readonly requiresMarkedArea?: true;
 }
 
 interface AskBoundPhotoLook {
@@ -112,6 +114,7 @@ export function bindAskPhotoLook(
   requests: readonly string[],
   operations: readonly CreativeAssignmentOperationValueV1[],
   allWholePhoto: boolean,
+  requiresMarkedArea = false,
 ): AskBoundPhotoLook | null {
   const words = collapseAskPhotoRequests(requests);
   if (!words.length && !operations.length) return null;
@@ -119,6 +122,7 @@ export function bindAskPhotoLook(
     document: new WeakRef(document),
     look: Object.freeze({ sourceDocumentId: document.id, sourceName: document.name, kind,
       requests: Object.freeze([...words]), operations: Object.freeze(structuredClone(operations)),
+      ...(requiresMarkedArea ? { requiresMarkedArea: true as const } : {}),
       portable: allWholePhoto && operations.length > 0 && new Set(operations.map(operation => operation.kind)).size === operations.length
         && operations.every(operation => formatAskOperationsAsWords([operation]).length > 0) }),
   };
@@ -203,9 +207,10 @@ export function peekReusablePhotoLook(
   return earlier?.onPhoto ? bindAskPhotoLook(document, 'kept', earlier.wordings, earlier.operations, true)?.look ?? null : null;
 }
 
-export function askPhotoReuseRequest(text: string): 'previous' | 'all' | 'next' | null {
+export function askPhotoReuseRequest(text: string): 'previous' | 'all' | 'others' | 'next' | null {
   const words = text.toLowerCase().trim().replace(/[.!?]+$/u, '').replace(/\s+/gu, ' ');
   if (/^apply (?:this|that|the same(?: edit)?) to all (?:the )?open photos$/u.test(words)) return 'all';
+  if (isAskRepeatOnOtherPhotos(words)) return 'others';
   if (
     /^(?:do|apply|try|use|repeat|copy) (?:this|that|it|the same(?: (?:edit|look|changes?|adjustments?|treatment))?) (?:to|on|for) the next (?:photo|image|picture|shot|tab|one)$/u.test(words)
     || /^next (?:photo|image|tab|one)[,:]?\s*(?:do |apply |try |use )?(?:this|that|it|the same(?: (?:edit|look|changes?))?|same(?: (?:edit|look))?)$/u.test(words)
@@ -430,8 +435,8 @@ export async function replayAskPhotoRequests(
 
 // ── Edit memory: what a Keep left on the photo, for the next visit ──────────
 
-/** Steps a Keep bakes into pixels or only toggles: the next visit cannot stack on or take back those. */
-const UNREMEMBERED_KINDS: ReadonlySet<string> = new Set(['crop', 'straighten', 'denoise', 'invert']);
+/** Keep can replay remembered adjustment nodes. Pixel edits have their own History resources. */
+const UNREMEMBERED_KINDS: ReadonlySet<string> = new Set(['crop', 'straighten', 'denoise', 'invert', 'mark-removal']);
 const MEMORY_WORDING_LIMIT = 8;
 const MEMORY_EFFECT_LIMIT = 24;
 

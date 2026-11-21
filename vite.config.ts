@@ -412,6 +412,15 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/spatial/localSegmentation.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/projectPhotoSubjectAnalyzer.ts' },
+  // The on-device object model for saved methods: reached only by a dynamic import when a photo the classical routes
+  // refused could use it. Its model file is fetched on that first use and never ships in the build.
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/localObjectEvidence.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/objectSegmentationClient.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/createLiteRtWorker.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/objectSegmentationPort.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/salientObjectModel.ts' },
+  { chunk: 'objectSegmentation.worker', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/objectSegmentation.worker.ts' },
   { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/library/photoMeasurements.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/library/photoMeasurementWorker.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/toneMatch.ts' },
@@ -477,6 +486,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetProgress.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetStorage.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetProjectRevert.ts' },
+  // The set can offer a Look without loading its sample-review dialog or recipe builder.
+  { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetToProjectLook.ts' },
+  { chunk: 'project-methods', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskSetProjectLookSave.tsx' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/lib/automation/agent/creativePartner/setPhotoOperations.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/lib/automation/agent/creativePartner/referenceLookDerivation.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/lib/automation/agent/creativePartner/setFollowUpResolver.ts' },
@@ -484,6 +496,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   ...AUTOMATION_RUNTIME_SOURCE_PATHS.map(path => ({ chunk: 'AutomationRoot' as const, match: 'exact' as const, path })),
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/platform/swPreload.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/platform/recoveryResourceHash.ts' },
+  { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/library/projectSnapshotLimits.ts' },
   { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/PhotoActionDialog.tsx' },
   { chunk: 'native-selection', match: 'exact', path: 'src/lib/automation/agent/selection/agentColorRangeSelection.ts' },
   { chunk: 'native-selection', match: 'exact', path: 'src/ui/dialogs/ColorRangeDialogHost.tsx' },
@@ -561,7 +574,10 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // other, so keymap can read the Ask shortcuts before they initialize.
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/effect/effectHistoryCopy.ts' },
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/layer/layerDuplicateRequest.ts' },
+  { chunk: 'editor-core', match: 'exact', path: 'src/lib/layer/lutEffect.ts' },
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/shell/toneAdjustmentEntry.ts' },
+  // Quota feedback uses documentStats and errorLog. A shared shell chunk would import back into editor-core.
+  { chunk: 'editor-core', match: 'exact', path: 'src/lib/platform/storageFullCopy.ts' },
   ...EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS.map(path => ({ chunk: 'export-dialog' as const, match: 'exact' as const, path })),
   // Layered Export opens only from File > Export Layered, after a click, behind the same
   // retryable seat as Export; its copy stays precached because useDocumentIO reads it.
@@ -761,9 +777,10 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'image-size-pack', match: 'prefix', path: 'src/ui/projects/image-size-pack-lazy/' },
   { chunk: 'image-size-pack', match: 'prefix', path: 'src/lib/export/pngSizePack/' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/projects/marketplace-batch-lazy/subjectCutout.ts' },
-  // Only saved-look execution and sample review detect brand marks; leaving it on the marketplace prefix
-  // couples project-method to the MarketplaceBatchDialog UI chunk.
+  // Saved looks and local mark removal share the detector without loading the marketplace dialog.
   { chunk: 'project-method', match: 'exact', path: 'src/lib/marketplace/brandMarks.ts' },
+  // The patch is loaded for a draft. The broader Ask pin would load its pixel helpers when Ask opens.
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/agent/creativePartner/markRemovalPatch.ts' },
   // Shared cutout and fill math has worker-safe identities above; batch UI keeps its own first-use boundary.
   { chunk: 'marketplace-batch', match: 'prefix', path: 'src/ui/projects/marketplace-batch-lazy/' },
   { chunk: 'marketplace-batch', match: 'prefix', path: 'src/lib/marketplace/' },
@@ -963,11 +980,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/CircleItCandidateHost.tsx' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/circleItCandidateModel.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/circleItCopy.ts' },
-  // The on-device object model for saved methods: reached only by a dynamic import when a photo the classical routes
-  // refused could use it. Its model file is fetched on that first use and never ships in the build.
-  { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/localObjectEvidence.ts' },
-  { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts' },
-  { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/segmentation/salientObjectModel.ts' },
   { chunk: 'local-upscale', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/localUpscaleRuntime.ts' },
   { chunk: 'local-upscale', match: 'exact', path: 'src/lib/automation/generalImage/upscaleLiteRt.ts' },
   { chunk: 'pixel-provenance-inspector', match: 'exact', path: 'src/ui/canvas/overlay/PixelProvenanceInspector.tsx' },
@@ -1026,6 +1038,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Assignment cleanup and synchronous Jobs wire parsing stay in precached
   // seams; they must never acquire a static dependency on these optional roots.
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerCandidateAdapter.ts' },
+  { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerMarkRemoval.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerReviewedRegionInspection.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerNativeProof.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerKeptProof.ts' },
@@ -1113,12 +1126,34 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Draft-only controls load when Ask has a draft, after the workspace opens.
   { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskStrength.tsx' },
   { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskBeforePreview.tsx' },
-  { chunk: 'agent-run', match: 'exact', path: 'src/ui/automation/agentRun/generalImage/GeneralImageTaskEntry.tsx' },
-  { chunk: 'agent-run', match: 'exact', path: 'src/ui/automation/agentRun/generalImage/generalImageCopy.ts' },
+  // Ask renders these controls and reads their state before the image task is opened.
+  // Colocate these dependencies so mounting Ask does not load the image task.
+  ...([
+    'src/ui/automation/agentRun/generalImage/GeneralImageCandidateOptions.tsx',
+    'src/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus.tsx',
+    'src/ui/automation/agentRun/generalImage/GeneralImageTaskEntry.tsx',
+    'src/ui/automation/agentRun/generalImage/generalImageCandidateCopy.ts',
+    'src/ui/automation/agentRun/generalImage/generalImageCanvasResultCopy.ts',
+    'src/ui/automation/agentRun/generalImage/generalImageConnection.ts',
+    'src/ui/automation/agentRun/generalImage/generalImageConnectionCopy.ts',
+    'src/ui/automation/agentRun/generalImage/generalImageCopy.ts',
+    'src/ui/automation/agentRun/generalImage/generalImageEstimate.ts',
+    'src/ui/automation/agentRun/generalImage/generalImageMoney.ts',
+    'src/ui/automation/agentRun/generalImage/generalImageSessionSetup.ts',
+    'src/ui/automation/agentRun/generalImage/generalImageSetupCopy.ts',
+    'src/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo.ts',
+    'src/lib/automation/generalImage/candidateOptions.ts',
+    'src/lib/automation/generalImage/discovery.ts',
+    'src/lib/automation/generalImage/money.ts',
+    'src/lib/automation/generalImage/upscale.ts',
+  ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'agent-run', match: 'exact', path })),
   { chunk: 'agent-image-task', match: 'prefix', path: 'src/ui/automation/agentRun/generalImage/' },
   // The Jobs ledger and command grammar decode synchronously. Their execution paths import these chunks on demand.
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodApplyParallel.ts' },
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodBatchPool.ts' },
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodReviewRasters.ts' },
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodPrepareItem.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodCandidate.ts' },
-  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodCopy.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodExecutor.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodKeep.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodLibrary.ts' },
@@ -1145,10 +1180,14 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // The Hub compares saved look identities without loading the pixel runner or the image task.
   { chunk: 'project-method-catalog', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalCatalog.ts' },
   { chunk: 'project-method-catalog', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalCompatibility.ts' },
+  // Both execution and Review read these messages during initialization, even when opened in either order.
+  { chunk: 'project-method-catalog', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodCopy.ts' },
+  { chunk: 'project-method-catalog', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodStaleResult.ts' },
   // Pure source-digest manifest read by `methodLocalCompatibility.ts` to verify capability runtime freshness without loading the sandbox.
   { chunk: 'project-method-catalog', match: 'exact', path: 'src/lib/automation/generalImage/capability/capabilityRuntimeManifest.ts' },
   // Carries runtime limits the pixel workers read (logo size bounds, keep-size fill): worker-safe, never beside the recipe parser.
   { chunk: 'project-method-catalog', match: 'exact', path: 'src/lib/automation/generalImage/methodRecipeTypes.ts' },
+  { chunk: 'project-method-catalog', match: 'exact', path: 'src/lib/automation/generalImage/methodHandBuiltLimits.ts' },
   { chunk: 'project-method-catalog', match: 'exact', path: 'src/lib/automation/generalImage/methodJsonBudgets.ts' },
   // Sandboxed capability compiler, stdlib, proof parser, and browser iframe/worker host: reached only via `await import()`
   // when a saved look actually binds a capability, keeping `agent-image-task` and ordinary looks free of sandbox bytes.
@@ -1216,6 +1255,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // cycle without adding an editor boot dependency or a new on-demand root.
   { chunk: 'agent-run-contracts', match: 'exact', path: 'src/lib/automation/agent/run/agentRunLimits.ts' },
   { chunk: 'agent-run-contracts', match: 'exact', path: 'src/lib/automation/agent/capability/agentToolNames.ts' },
+  { chunk: 'agent-run-contracts', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetProjectLookCopy.ts' },
   // cr-bytes B4: with the automation runtime and the minted-step replayer
   // reaching it through `await import()`, every remaining static importer of
   // the exact-store command graph is an `agent-lazy/` chunk — but Rollup, left

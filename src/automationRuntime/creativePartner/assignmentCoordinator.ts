@@ -86,7 +86,7 @@ export interface CreativeAssignmentCoordinatorOptionsV1 {
     coversRequest?(request: CreativeAssignmentStageRequestV1): boolean;
   }>;
   /** Chosen by explicit host routing, never inferred from allowance or local failure. */
-  readonly getOrigin?: () => CreativeAssignmentAttemptV1['origin'];
+  readonly getOrigin?: (text: string, graph: CreativeAssignmentGraphV1) => CreativeAssignmentAttemptV1['origin'];
   readonly targetForSubjectBackgroundRegion?: (region: import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentRegionV1) => DraftScopeRegionTargetV1 | null;
   readonly isSubjectBackgroundFeatureless?: () => boolean;
   readonly getSubjectBackgroundCapability?: () => SubjectBackgroundCapabilityV1 | undefined;
@@ -703,7 +703,8 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       }
       const isSteering = readSteeringFollowUpPhraseV1(input.text) !== null
         || creativeAssignmentFollowUpV1(input.text) !== null
-        || creativeAssignmentContextualFollowUpV1(input.text, request) !== null;
+        || creativeAssignmentContextualFollowUpV1(input.text, request) !== null
+        || readDraftScopeFollowUpV1(input.text, attempt.origin) !== null;
       if (hint) {
         answerWithoutChange(hint, unmetReason, isSteering ? previousBrief : undefined);
         return;
@@ -1271,7 +1272,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     const nextEpoch = state.workEpoch + 1;
     const attempt = parseCreativeAssignmentAttemptV1({ sessionId: state.view.sessionId, assignmentId: state.view.assignmentId,
       intentRevision: state.intentRevision + 1, workEpoch: nextEpoch, attemptId: `attempt-${++attemptSerial}`,
-      source: state.view.source, parentBranchId: directGraph ? directParent : state.view.currentDraft?.branchId ?? null, origin: directGraph ? 'local' : options.getOrigin?.() ?? 'local' });
+      source: state.view.source, parentBranchId: directGraph ? directParent : state.view.currentDraft?.branchId ?? null, origin: directGraph ? 'local' : options.getOrigin?.(input.text, state.graph) ?? 'local' });
     if (!attempt) { stageRefused('invalid-input'); return; }
     const signal = interruption.begin(attempt);
     if (!signal) return;
@@ -1762,13 +1763,26 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
             update({ publication: 'uncertain', publicationReview: null, announcement: announce('recovery-required') }, { publicationAttempt: null });
             break;
           }
-          const destructiveKept = state.view.currentDraft!.graph.operations.some(op =>
+          const keptNow = state.view.currentDraft!.graph;
+          const markRemovalKept = keptNow.operations.some(op => op.kind === 'mark-removal');
+          const destructiveKept = markRemovalKept || keptNow.operations.some(op =>
             op.kind === 'crop' || op.kind === 'straighten' || op.kind === 'denoise'
             || op.kind === 'frame-subject' || op.kind === 'floor-shadow');
           const rebasedGraph = destructiveKept ? parseCreativeAssignmentGraphV1({
             version: 'creative-assignment-graph-v1', sourceDigest: anchor.sourceDigest, operations: [], regions: [], protection: null,
           }) : null;
-          const keptNow = state.view.currentDraft!.graph;
+          // A new pixel source retires the old operation and mask bindings. Unserved whole-photo wording can still
+          // open its review after Keep, without carrying any effect, area, or provider authority to the new source.
+          const remaining = state.view.brief?.clauses.filter(clause => clause.scope.kind === 'whole-photo'
+            && (clause.support === 'unsupported' || clause.support === 'guided')) ?? [];
+          const remainingIds = new Set(remaining.map(clause => clause.clauseId));
+          const rebasedBrief = rebasedGraph && state.view.brief ? parseCreativeAssignmentBriefV1({
+            ...state.view.brief,
+            clauses: remaining.map(clause => ({
+              ...clause, operation: null, dependsOn: clause.dependsOn.filter(id => remainingIds.has(id)),
+              conflictsWith: clause.conflictsWith.filter(id => remainingIds.has(id)),
+            })),
+          }) : null;
           const executableClauses = (state.view.brief?.clauses ?? []).filter(
             clause => clause.support === 'executable' && !clause.contextDependencies?.length,
           );
@@ -1776,7 +1790,8 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           const firstKeep = baselineGraph !== null
             && baselineGraph.operations.length === 0 && baselineGraph.regions.length === 0;
           const latestText = steps[steps.length - 1]?.text ?? state.view.brief?.originalText ?? '';
-          undoableKeep = state.view.source && firstKeep && keptNow.regions.length === 0 && keptNow.protection === null && latestText.trim().length > 0
+          // A kept repair owns a raster layer. The unkept patch belonged to the previous source session.
+          undoableKeep = !markRemovalKept && state.view.source && firstKeep && keptNow.regions.length === 0 && keptNow.protection === null && latestText.trim().length > 0
             ? Object.freeze({
                 width: state.view.source.width,
                 height: state.view.source.height,
@@ -1807,7 +1822,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           keptIsNewest = true;
           update({ source: anchor, sourceStatus: 'current', publication: 'committed', publicationReview: null, strength: null,
             ...(state.view.refusal === 'needs-clarification' ? { refusal: null } : {}),
-            ...(rebasedGraph ? { currentDraft: null, retainedDrafts: [], brief: state.view.brief ? Object.freeze({ ...state.view.brief, clauses: Object.freeze([]) }) : null } : {}),
+            ...(rebasedGraph ? { currentDraft: null, retainedDrafts: [], brief: rebasedBrief } : {}),
             presentation: 'live-document', displayedFrame: null, execution: stopped ? 'stopped' : 'idle',
             inputContext: Object.freeze({ ...context(), sourceDigest: anchor.sourceDigest, ...(rebasedGraph ? { parentBranchId: null } : {}) }),
             allowance: options.coverage.getSnapshot(), announcement: announce(state.view.brief?.clauses.some((clause) => clause.required

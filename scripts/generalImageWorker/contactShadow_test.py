@@ -320,7 +320,7 @@ class ContactShadowTest(unittest.TestCase):
         default = shadow(img, inside)["measurements"]
         self.assertAlmostEqual(default["maxDarkening"], 0.5, delta=0.02)
         self.assertGreater(default["maxDarkening"], shadow(img, inside, contact_strength=0.45)["measurements"]["maxDarkening"])
-        self.assertEqual(NS["CONTACT_SHADOW_REVISION"], "add-contact-shadow-v9")
+        self.assertEqual(NS["CONTACT_SHADOW_REVISION"], "add-contact-shadow-v11")
 
     def test_q_grounds_diagonal_edge_touching_base_and_staggered_feet_and_reports_ungrounded(self):
         # Perspective locker bank whose left corner touches the bottom edge while its diagonal base sits on the floor,
@@ -431,6 +431,35 @@ class ContactShadowTest(unittest.TestCase):
             self.assertTrue(0 <= bx < w and 0 <= by0 < h and bw > 0 and bh > 0 and bx + bw <= w and by0 + bh <= h)
         with self.assertRaises(ValueError):
             shadow(img, lockers, ground_mask=floor, bridge_gap_px=-1)
+
+    def test_matted_footprint_keeps_the_soft_shadow_below_the_cabinet_end(self):
+        y, x = np.ogrid[:180, :260]
+        base = 136 - x // 5
+        span = (x >= 22) & (x < 191)
+        subject = span & (y > 30) & (y <= base)
+        matte = np.where(subject & (y == base), 0.74, subject).astype(np.float32)
+        matte[(y == base + 1) & span] = 0.26
+        img = np.full((*subject.shape, 4), 255, np.uint8)
+        img[..., :3] = (154, 162, 170)
+        img[subject, :3] = (57, 59, 63)
+        allowed = np.broadcast_to((x >= 12) & (x < 232), subject.shape)
+        protected = (x > 192) & (x < 207) & (y > 111) & (y < 130)
+        # A floor prediction that extends above the actual footprint also covers the false end lobe.
+        grounded = shadow(img, subject, subject_matte=matte, ground_mask=~subject,
+                          edit_mask=allowed, protect_mask=protected, softness_px=22,
+                          bridge_gap_px=8, cast_strength=0)
+        opacity = grounded["shadow"]
+        self.assertEqual(opacity[83, 194], 0.0)
+        cols = np.arange(42, 167)
+        rows = base[0, cols]
+        self.assertTrue((opacity[rows + 3, cols] >= 0.36).all())
+        self.assertTrue((opacity[rows + 25, cols] < 0.20).all())
+        falloff = opacity[rows + np.arange(2, 29)[:, None], cols]
+        self.assertTrue((np.diff(falloff, axis=0) <= 0.004).all())
+        out = grounded["pixels"]
+        locked = ~allowed | protected | (matte == 1)
+        np.testing.assert_array_equal(out[locked], img[locked])
+        np.testing.assert_array_equal(out[..., 3], img[..., 3])
 
     def test_wide_sloped_subject_spreads_contact_and_cast_across_floor(self):
         h, w = 300, 500

@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { activeLayerOf } from '@/model/Layer';
 import { createBlankDocument } from '@/model/Document';
 import { createSelectionFromMask } from '@/model/Selection';
+import { forgetFullResolutionUpgrade, registerPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
+import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
 import { type LayerResourceBridge, useEditorStore } from '@/state/editorStore';
 import { HIDDEN_DRAWABLE_EDIT_NOTICE } from '@/ui/canvas/pixelOps/drawableEditCopy';
 import {
@@ -85,6 +87,35 @@ describe('Delete and Backspace selection clear and fill behaviours', () => {
     expect(bridge.applyCoverage).not.toHaveBeenCalled();
     expect(useEditorStore.getState().history).toBe(history);
     unmount();
+  });
+
+  it.each([true, false])('reports a pending full photo before keyboard fills or layer visibility checks (visible: %s)', visible => {
+    const bridge = bridgeRecorder();
+    bridge.copyLayer.mockImplementation(() => { throw new Error(FULL_RESOLUTION_COPY.pending); });
+    const blank = createBlankDocument(8, 8, 'pending-fill');
+    const doc = { ...blank, layers: blank.layers.map(layer => ({ ...layer, visible })) };
+    useEditorStore.setState({ resourceBridge: bridge, document: doc });
+    registerPendingFullResolutionUpgrade(doc.id, new Promise(() => {}));
+    const showToast = vi.fn();
+    const pageError = vi.fn((event: ErrorEvent) => event.preventDefault());
+    const { unmount } = renderHook(() => useHarness(showToast));
+    window.addEventListener('error', pageError);
+    try {
+      const events = [{ altKey: true }, { metaKey: true }].map(modifier =>
+        new KeyboardEvent('keydown', { key: 'Backspace', ...modifier, cancelable: true }));
+      act(() => { for (const event of events) window.dispatchEvent(event); });
+      expect(pageError).not.toHaveBeenCalled();
+      expect(events.every(event => event.defaultPrevented)).toBe(true);
+      expect(showToast).toHaveBeenCalledTimes(2);
+      expect(showToast).toHaveBeenLastCalledWith(FULL_RESOLUTION_COPY.pending, 'info');
+      expect(bridge.copyLayer).not.toHaveBeenCalled();
+      expect(bridge.applyCoverage).not.toHaveBeenCalled();
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    } finally {
+      window.removeEventListener('error', pageError);
+      unmount();
+      forgetFullResolutionUpgrade(doc.id);
+    }
   });
 
   it('clears selected pixels on Delete, fills foreground on Alt+Backspace, and fills background on Cmd+Backspace', () => {

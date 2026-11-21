@@ -10,13 +10,17 @@ async function intent() {
 }
 function filesystem(fail?: string) {
   let written = new Uint8Array(new ArrayBuffer(0)), created = false;
+  const abort = vi.fn(async () => { written = new Uint8Array(new ArrayBuffer(0)); });
   const read = vi.fn(async () => written.buffer);
   const handle: WritableFile = {
     createWritable: async () => {
       if (fail === 'permission') throw new DOMException('permission', 'NotAllowedError');
       return {
         write: async bytes => { written = bytes.slice(); if (fail === 'write') throw new Error('write'); },
-        close: async () => { if (fail === 'close') throw new Error('close'); }, abort: vi.fn(async () => undefined),
+        close: async () => {
+          if (fail === 'close') throw new Error('close');
+          if (fail === 'quota') throw new DOMException('Injected quota refusal.', 'QuotaExceededError');
+        }, abort,
       };
     },
     getFile: async () => {
@@ -39,7 +43,7 @@ function filesystem(fail?: string) {
       throw new DOMException('absent', 'NotFoundError');
     }),
   };
-  return { parent, child, read };
+  return { parent, child, read, abort, writtenBytes: () => written.length };
 }
 it('binds selection hashes and fresh intent; saves only byte-verified outputs', async () => {
   const first = await intent(), second = await intent(); expect(first.id).not.toBe(second.id); expect(first.digest).not.toBe(second.digest);
@@ -62,4 +66,13 @@ it('retains saved status after Stop and refuses changed hashes', async () => {
   expect(result.files.map(f => f.state)).toEqual(['saved', 'unwritten']); expect(result.error).toBe('stopped');
   const changed = await intent(); changed.files[0]!.bytes[0] = 8;
   expect((await deliverDirectory(changed, filesystem().parent, () => true, vi.fn())).error).toBe('output-changed');
+});
+
+it('aborts the refused file and gives the destination and byte count on export quota', async () => {
+  const fs = filesystem('quota');
+  const result = await deliverDirectory(await intent(), fs.parent, () => true, vi.fn());
+  expect(fs.abort).toHaveBeenCalledOnce();
+  expect(fs.writtenBytes()).toBe(0);
+  expect(result.files.map(file => file.state)).toEqual(['uncertain', 'unwritten']);
+  expect(result.error).toMatch(/Exporting this file needs about 3 B.*destination drive/u);
 });

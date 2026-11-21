@@ -5,6 +5,7 @@ import { float32ToHalfBits } from './documentGeometryResources';
 // eslint-disable-next-line no-restricted-imports
 import { createRegionTileSpillId, deleteRegionTileSpillRecord, readRegionTileSpillRecord, writeRegionTileSpillRecord } from '@/ui/canvas/pixelOps/regionTileSpillStore';
 import type { CommandSpillController } from '@/state/history';
+import { STORAGE_FULL_OPERATION, StorageFullError } from '@/lib/platform/storageFullCopy';
 
 interface SavedTile {
   readonly metadata: Omit<RawTextureTileSnapshot, 'data'>;
@@ -86,8 +87,10 @@ export class BoundedGeometryCheckpoint {
       const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
       if (this.disposed) throw new Error('Geometry checkpoint was retired.');
       const id = createRegionTileSpillId();
-      if (await writeRegionTileSpillRecord(id, bytes) === 'unavailable') {
+      const written = await writeRegionTileSpillRecord(id, bytes);
+      if (written === 'quota' || written === 'unavailable') {
         await deleteRegionTileSpillRecord(id);
+        if (written === 'quota') throw new StorageFullError(STORAGE_FULL_OPERATION.geometryUndo, bytes.byteLength);
         throw new Error('Local storage is unavailable for geometry Undo.');
       }
       if (this.disposed) {
@@ -221,12 +224,10 @@ export class BoundedGeometryCheckpoint {
     return this.hydration;
   }
 
-  dispose(): void {
+  async dispose(): Promise<void> {
     this.disposed = true;
     this.release();
-    for (const tile of this.slots) {
-      if (tile) void deleteRegionTileSpillRecord(tile.id);
-    }
+    await Promise.all([...this.pendingWrites, ...this.slots.flatMap(tile => tile ? [deleteRegionTileSpillRecord(tile.id)] : [])]);
   }
 }
 

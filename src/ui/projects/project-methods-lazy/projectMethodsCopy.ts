@@ -1,3 +1,4 @@
+import { PROJECT_METHOD_COPY } from '@/lib/automation/project/jobs/projectMethodCopy';
 import { PROJECT_METHOD_AUTHORING } from '@/lib/automation/generalImage/methodAuthoringLimits';
 import type { ProjectMethodAuthoringRefusal, ProjectMethodAuthoringSpend } from '@/lib/automation/generalImage/methodAuthoringProtocol';
 import { arrowText, countNoun, dimensionText } from '@/lib/shell/copyFormat';
@@ -19,7 +20,6 @@ import { projectPhotoConflictMessage } from '@/ui/projects/projectLinkedCopy';
 
 const authoringMoney = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 6 });
 const dollars = (micros: number) => authoringMoney.format(micros / 1_000_000);
-const runScopePrefix = (count: number, limit: number, normal: string) => count > limit ? `First ${limit} of ` : normal;
 
 export const PROJECT_METHODS_COPY = Object.freeze({
   title: 'Make These Consistent',
@@ -76,37 +76,36 @@ export const PROJECT_METHODS_COPY = Object.freeze({
     scope
       ? `${count} of ${scope} ${count === 1 ? 'carries' : 'carry'} this logo.`
       : `${countNoun(count, 'photo')} ${count === 1 ? 'carries' : 'carry'} this logo.`,
-  detectedLogoWillRemove: (count: number) => `This will be removed from ${countNoun(count, 'photo')}.`,
+  detectedLogoMayRemove: (count: number, scope?: string) =>
+    `Possible removal in ${scope ? `${count} of ${scope}` : countNoun(count, 'photo')}.`,
+  detectedLogoMayMatch: (count: number, scope?: string) =>
+    `Possible match in ${scope ? `${count} of ${scope}` : countNoun(count, 'photo')}.`,
+  detectedLogoMultipleMatches: 'A photo can match more than one logo.',
+  detectedLogoMatchOverlap: 'A photo can match more than one logo. The look checks each photo before removing its logo.',
   detectedLogoAlt: (corner: string) => `Detected logo from the ${corner} corner`,
   logosNotCheckedTooFew: 'Logos were not checked: fewer than 3 different photos',
   continue: 'Continue',
   tooFewPhotos: 'Add at least 3 photos to the project to try a look.',
   tooFewInGroup: 'A new look needs 3 sample photos. You can apply a saved look to this group.',
-  mixedSizesLead: (groups: readonly { readonly count: number; readonly width: number; readonly height: number }[]) => {
-    const parts = groups.map(group => `${group.count} at ${dimensionText(group.width, group.height, '')}`);
-    const word = groups.length === 2 ? 'two' : String(groups.length);
-    const list = parts.length <= 2 ? parts.join(' and ') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`;
-    return `These photos come in ${word} sizes: ${list}. Make a look for each.`;
-  },
+  mixedSizesLead: (count: number) => `These photos come in ${countNoun(count, 'size')}. Choose one result size or start with one size group.`,
   mixedSizesGroupSummary: (count: number, width: number, height: number) =>
     `${countNoun(count, 'photo')} · ${dimensionText(width, height)}`,
   startWithSizeGroup: (count: number, duplicateCount = false, width = 0, height = 0) =>
     duplicateCount ? `Start with the ${count} (${dimensionText(width, height, '')})` : `Start with the ${count}`,
-  useOneSizeForAll: 'Use One Size for All',
+  useOneSizeForPhotos: (count: number) => `Use One Size for ${countNoun(count, 'Photo')}`,
   makeLookForEachSize: 'Make a Look for Each Size',
   mixedSizesOthers: (count: number) =>
     `${countNoun(count, 'room or differently shaped photo')} ${count === 1 ? 'is' : 'are'} outside this size choice.`,
   includedSizeMix: (modalCount: number, otherCount: number, width: number, height: number) =>
     `${modalCount} at ${dimensionText(width, height)} and ${countNoun(otherCount, 'photo')} at other included sizes.`,
-  oneSizeForGroupCount: (count: number) => `${countNoun(count, 'photo')} in the size groups will use one look.`,
   applyLookToSmaller: (count: number) => `Apply a look to the ${countNoun(count, 'smaller photo')}…`,
   applyLookToLarger: (count: number) => `Apply a look to the ${countNoun(count, 'larger photo')}…`,
   applyLookToSizeGroup: (count: number, width: number, height: number) =>
     `Apply a look to the ${countNoun(count, 'photo')} at ${dimensionText(width, height, '')}…`,
   unmatchedSizeGroupHint: (donorName: string, width: number, height: number) =>
     `Starts with the same margin, background and shadow as “${donorName}” at ${dimensionText(width, height)}.`,
-  runSizeGroup: (count: number, width: number, height: number, limit = count) =>
-    `${runScopePrefix(count, limit, 'The ')}${countNoun(count, 'photo')} at ${dimensionText(width, height)}`,
+  runSizeGroup: (count: number, width: number, height: number) =>
+    `The ${countNoun(count, 'photo')} at ${dimensionText(width, height)}`,
   // Request
   requestTitle: 'How should every photo look?',
   requestLabel: 'Describe the look',
@@ -167,8 +166,8 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   handName: (background: string, margin: number, width: number, height: number) =>
     `${background}, ${margin}% margin, ${width === height ? `${width} px` : dimensionText(width, height)}`,
   engineNameFallback: 'Catalogue look',
-  handSummary: (background: string, margin: number, shadow: 'keep' | 'remove', anchorClipped: boolean, width: number, height: number, logoSummary?: string | null, marginTextSummary?: string | null) =>
-    `${background} background, product centred with ${margin}% margin, shadow ${shadow === 'keep' ? 'kept' : 'removed'}${logoSummary ? `, ${logoSummary}` : ''}${marginTextSummary ? `, ${marginTextSummary}` : ''}, ${dimensionText(width, height)}.${anchorClipped ? ' Cut edges stay flush on photos with transparent backgrounds.' : ''}`,
+  handSummary: (background: string, margin: number, shadow: 'keep' | 'remove' | 'add', anchorClipped: boolean, width: number, height: number, logoSummary?: string | null, marginTextSummary?: string | null, referenceTone = false) =>
+    `${background} background, product centred with ${margin}% margin, shadow ${shadow === 'keep' ? 'kept' : shadow === 'remove' ? 'removed' : 'added'}${logoSummary ? `, ${logoSummary}` : ''}${marginTextSummary ? `, ${marginTextSummary}` : ''}${referenceTone ? ', lighting matched to a reference photo' : ''}, ${dimensionText(width, height)}.${anchorClipped ? ' Cut edges stay flush on photos with transparent backgrounds.' : ''}`,
   logoSummaryRemoved: 'logo removed',
   logoSummaryReplaced: (corner: string) => `new logo, ${corner}`,
   marginTextSummaryApproved: (count: number) => `leaves out ${countNoun(count, 'approved mark')}`,
@@ -219,6 +218,8 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   enlargementSliderLabel: 'Maximum enlargement',
   enlargementValue: (value: number) => `${Number(value.toFixed(2)) === Math.round(value * 10) / 10 ? value.toFixed(1) : value.toFixed(2)}×`,
   logoSectionTitle: 'Logo in the corner',
+  logoOverlapWiderMargin: 'Use a wider margin.',
+  logoOverlapInspectOriginal: 'Open in the editor to check the overlap in the original.',
   logoKeep: 'Keep it',
   logoRemove: 'Remove it',
   logoReplace: 'Replace it with…',
@@ -294,14 +295,23 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   backgroundHex: 'Hex colour',
   backgroundInvalid: 'Enter a six-digit hex colour, such as #F2F2F2.',
   shadow: 'Contact shadow',
-  keepShadow: 'Keep', removeShadow: 'Remove',
+  keepShadow: 'Keep', removeShadow: 'Remove', addShadow: 'Add soft shadow',
+  referenceToneLabel: 'Match lighting to a photo',
+  referenceToneNone: 'Keep each photo’s lighting',
+  referenceToneReading: 'Measuring lighting on this device…',
+  referenceToneUnavailable: 'This photo’s lighting couldn’t be measured. Choose another photo or keep each photo’s lighting.',
+  referenceToneSaved: 'Saved lighting reference',
+  referenceToneExposureOnly: 'This reference can match brightness. Its white balance couldn’t be measured.',
   tryOnSamples: 'Try on Samples',
   // Proof
   proofTitle: 'Check the Samples',
   proofHelp: 'Compare Before and After. Accept the results you’d be happy to keep.',
   trying: (done: number, total: number) => `Trying the look on this device… ${done} of ${total}`,
   before: 'Before', after: 'After',
-  whole: 'Whole Photo', actual: '100%',
+  whole: 'Whole Photo', actual: '100%', draftDetail: 'Detail', logoDetail: 'Logo Detail',
+  sectionLogoDetail: 'Logo Detail for This Section',
+  actualDetailHelp: 'Detail shows pixels at 100%.',
+  draftDetailHelp: 'Detail uses the smaller draft preview.',
   viewLabel: (title: string) => `${title} view`,
   accept: 'Accept', accepted: 'Accepted', reject: 'Reject', rejected: 'Rejected',
   replace: 'Replace Sample',
@@ -348,19 +358,20 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   // Run
   runTitle: 'Apply the Saved Look',
   loadingSavedLook: 'Loading the saved look…',
-  runSelection: (count: number, limit = count) => `${runScopePrefix(count, limit, 'The ')}${countNoun(count, 'selected photo')}`,
-  runProject: (count: number, limit = count) => `${runScopePrefix(count, limit, 'All ')}${countNoun(count, 'photo')} in the project`,
-  runProjectIncludingOutside: (count: number, extra: number, limit = count) => count > limit
-    ? `${runScopePrefix(count, limit, '')}${countNoun(count, 'photo')} in the project`
-    : `All ${countNoun(count, 'photo')} in the project, including the ${extra} outside this size choice`,
-  runSizeChoice: (count: number, limit = count) => `${runScopePrefix(count, limit, 'The ')}${countNoun(count, 'photo')} included in the size choice`,
-  runWaiting: (count: number, limit = count) => `${runScopePrefix(count, limit, '')}${countNoun(count, 'photo')} waiting to try this look`,
-  runNew: (count: number, limit = count) => `${runScopePrefix(count, limit, '')}${countNoun(count, 'new photo')}`,
+  runSelection: (count: number) => `The ${countNoun(count, 'selected photo')}`,
+  runProject: (count: number) => `All ${countNoun(count, 'photo')} in the project`,
+  runNew: (count: number) => countNoun(count, 'new photo'),
+  runProjectIncludingOutside: (count: number, extra: number) => `All ${countNoun(count, 'photo')} in the project, including the ${extra} outside this size choice`,
+  runSizeChoice: (count: number) => `The ${countNoun(count, 'photo')} included in the size choice`,
+  runWaiting: (count: number) => `${countNoun(count, 'photo')} waiting to try this look`,
   run: 'Apply Look',
-  runLimit: (limit: number) => `You can apply this look to up to ${countNoun(limit, 'photo')} at a time. Apply it to the remaining photos in another run.`,
   runHelp: 'Results are prepared on this device and wait for you. No photo changes until you keep it.',
   starting: 'Starting the run on this device…',
   preparing: (done: number, total: number) => `Preparing results… ${done} of ${total}`,
+  stopRun: 'Stop',
+  runStopping: 'Stopping…',
+  runIntakeStopped: 'Stopped before preparing results.',
+  runStopFailed: 'The run couldn’t be stopped. Try again.',
   runSkipped: (count: number) => `Skipped ${countNoun(count, 'photo')} that couldn’t be read. Open ${count === 1 ? 'it' : 'them'} in the editor to check the source.`,
   runStopped: (done: number, total: number) => `The run stopped after ${done} of ${countNoun(total, 'photo')}. You can review the results already prepared.`,
   runFailed: 'The editor couldn’t apply the look. Check the photos and try again.',
@@ -370,12 +381,17 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   reviewLookupFailed: 'Couldn’t read recent results right now.',
   retryReviewLookup: 'Try Again',
   resultSize: (width: number, height: number) => `Results are ${dimensionText(width, height)}`,
+  mixedResultSize: (width: number, height: number, smaller: number) =>
+    `Look size ${dimensionText(width, height)} · ${countNoun(smaller, 'smaller result')}`,
   reviewNoSharedLogoLearned: 'Logos can be removed or replaced only when at least 3 photos share the same logo.',
   readySection: (count: number) => `Ready to keep (${count})`,
   keptSection: (count: number) => `Kept (${count})`,
   preparedSection: (count: number) => `Prepared results (${count})`,
   checksSection: (count: number) => `Need a check (${count})`,
   original: 'Original',
+  checkOriginalSize: (width: number, height: number) => `Original · ${dimensionText(width, height)}`,
+  checkCanvasEnlargement: (width: number, height: number, scale: string) =>
+    `Canvas scaling · up to ${scale} for ${dimensionText(width, height)}`,
   resultDraft: 'Draft',
   needCheckGroupHeading: (title: string, count: number) => `${title} (${count})`,
   tryGroupAgain: (count: number) => `Try These ${count} Again with Other Settings…`,
@@ -387,6 +403,10 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   clearMarginMarks: 'Clear',
   tooManyMarginMarks: 'Too many different marks to review here',
   noReviewableMarginMarks: 'No detachable marks could be grouped here. Open these photos in the editor to clean them up.',
+  marginMarksUnavailable: 'No complete set of marks is available to select for this photo. Its text still needs a check.',
+  marginMarksHeld: (count: number) => count === 1
+    ? 'One photo still needs a check because it has no complete set of marks to select.'
+    : `${countNoun(count, 'photo')} still need a check because they have no complete set of marks to select.`,
   marginMarkOnPhotos: (count: number) => `on ${countNoun(count, 'photo')}`,
   cantSeparateMarginMark: 'Can’t separate this mark',
   marginMarkCropAlt: (index: number, count: number) => `Detached mark ${index + 1} found on ${countNoun(count, 'photo')}`,
@@ -417,6 +437,14 @@ export const PROJECT_METHODS_COPY = Object.freeze({
     : promoted > 0
       ? `Prepared ${promoted} of ${countNoun(total, 'photo')} at their own size. Nothing changes until you keep them.`
       : 'None of these photos could be kept at their own size.',
+  trySmallerResults: (count: number) => count === 1 ? 'Try a Smaller Result (1)' : `Try Smaller Results (${count})`,
+  trySmallerResultsHelp: 'Try drafts at smaller sizes with this look’s proportions and enlargement limit.',
+  preparingSmallerResults: (done: number, total: number) => `Preparing smaller drafts… ${done} of ${total}`,
+  smallerResultsSummary: (promoted: number, total: number) => promoted > 0
+    ? `Prepared smaller drafts for ${promoted} of ${countNoun(total, 'photo')}. Review their sizes before keeping them.`
+    : 'None of these photos passed the checks at a smaller size.',
+  showSmallerResults: (count: number) => count === 1 ? 'Show Smaller Result (1)' : `Show Smaller Results (${count})`,
+  smallerResultSize: (width: number, height: number) => `Smaller result · ${dimensionText(width, height)}`,
   keptCount: (kept: number, total: number) => `${kept} of ${total} kept`,
   waiting: 'Waiting', processing: 'Preparing…', notProcessed: 'Not processed',
   checkFailed: 'A required check did not pass.',
@@ -459,6 +487,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   undone: 'Undone',
   uncertain: 'Check this photo before continuing.',
   keepPassing: (count: number) => `Keep All Ready (${count})`,
+  keepAgain: (count: number) => `Keep Again (${count})`,
   bulkStorageFit: (fit: number, total: number) => `${fit} of ${total} fit. Free up space to keep the rest.`,
   checkAgain: 'Check Again',
   applyAgain: 'Apply Look Again',
@@ -489,13 +518,15 @@ export const PROJECT_METHODS_COPY = Object.freeze({
     'editor-conflict-peer': projectPhotoConflictMessage('peer'),
     'rekeep-fresh': 'Close this photo in the editor, then apply the look again.',
     'redone-undo-first': 'This result is redone in the editor but not saved. Undo it in the editor.',
-    'keep-storage': 'This photo is too large to keep here. Free up space or open it in the editor.',
+    'keep-storage': 'This result is too large to save here. Try opening the photo in the editor.',
+    'full-size-check-failed': PROJECT_METHOD_COPY.fullSizeCheckFailed,
     'keep-check-unavailable': 'The editor couldn’t check available space for this photo.',
     'versions-full': 'This photo has no room for another saved version. Open it in the editor to manage its versions.', ...PROJECT_PHOTO_TAB_COPY },
   undoOutcome: { undone: 'Undone', edited: 'Undo the edits made after Keep in the editor, then try Undo again here.', unavailable: 'This photo could not be undone here. It stayed as it was.',
     'close-editor': 'Close this photo in the editor, then try Undo again here.',
     'editor-busy': 'Nothing was changed. This photo is busy in the editor or in another tab. Try again in a moment.',
     'storage-refused': 'Undo could not be saved. The photo is still kept. You can try again.',
+    'undo-storage': 'Saving Undo needs more space. The photo is still kept. Open Projects to free space.',
     'editor-check': 'The project still has the kept photo. The editor is showing the original: press Redo there, or reopen the photo.',
     'journal-check': 'The project still has the kept photo. Reopen Review Results before trying Undo again.',
     uncertain: 'Undo was interrupted. Check this photo before continuing.', ...PROJECT_PHOTO_TAB_COPY },
@@ -503,8 +534,8 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   reviewMore: 'More',
   undoAllKept: (count: number) => `Undo All Kept (${count})…`,
   undoAllTitle: 'Undo All Kept',
-  undoAllBody: (count: number) => count === 1 ? 'Put back the original for 1 photo? You can keep it again from its card.'
-    : `Put back the original for ${countNoun(count, 'photo')}? You can keep any of them again from its card.`,
+  undoAllBody: (count: number) => count === 1 ? 'Put back the original for 1 photo? You can keep its draft again.'
+    : `Put back the originals for ${countNoun(count, 'photo')}? You can keep the drafts again.`,
   undoAllConfirm: 'Put Back Originals',
   undoAllProgress: (done: number, total: number) => `Putting back originals… ${done} of ${total}`,
   undoAllStop: 'Stop',

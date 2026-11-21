@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { prepareSubjectRecolor } from './subjectRecolor';
 import { readSubjectBackgroundRequest } from './subjectBackgroundRequest';
 
 describe('local subject and background words', () => {
@@ -34,6 +35,22 @@ describe('local subject and background words', () => {
     expect(result?.[0]).not.toHaveProperty('regionId');
     expect(readSubjectBackgroundRequest(words, 'model')).toBeNull();
   });
+  it('drafts forest green as a muted paint color while excluding the silver hardware', () => {
+    const signal = new AbortController().signal;
+    const paint = [34, 88, 157, 255];
+    const silver = [177, 181, 184, 255];
+    const sample = { width: 4, height: 2, data: new Uint8Array([...paint, ...paint, ...paint, ...paint, ...paint, ...paint, ...silver, ...silver]) };
+    const matte = new Uint8Array(8).fill(255);
+    const finish = (color: string) => {
+      const request = readSubjectBackgroundRequest(`Recolor the blue locker ${color}, keeping the handles silver`, 'local')![0]!.recolor!;
+      return prepareSubjectRecolor(request, sample, matte, signal, true)!;
+    };
+    const forest = finish('forest green');
+    expect(forest.operation.bluesSaturationPermille).toBeLessThan(-400);
+    expect(forest.operation.bluesLightnessPermille).toBeLessThan(-300);
+    expect(forest.alpha8.slice(6)).toEqual(new Uint8Array(2));
+    expect(finish('#228b22').operation.bluesSaturationPermille).toBeGreaterThan(-100);
+  });
   it('uses a visible blur, a stronger request, and a smaller request', () => {
     expect(readSubjectBackgroundRequest('blur the background', 'local')?.[0]?.operations).toEqual([{ kind: 'gaussian-blur', stdDevMilliPixels: 8000 }]);
     expect(readSubjectBackgroundRequest('blur the background a lot', 'local')?.[0]?.operations).toEqual([{ kind: 'gaussian-blur', stdDevMilliPixels: 16000 }]);
@@ -61,6 +78,25 @@ import { interpretSubjectBackgroundRequestV1 } from './subjectBackgroundRequest'
 import { creativeAssignmentGraphSupportV1 } from '@/lib/automation/agent/creativePartner/capabilityRelease';
 
 describe('private local subject capability', () => {
+  it('retires the matching area question once the native region resolves that step', () => {
+    const attempt = creativeAssignmentAttemptFixtureV1();
+    const region = creativeAssignmentRegionFixtureV1();
+    const brief = creativeAssignmentBriefFixtureV1();
+    const pending = { ...brief.clauses[0]!, wording: 'Darken the background', operation: null,
+      support: 'needs-target' as const, assessment: 'unserved' as const };
+    const result = interpretSubjectBackgroundRequestV1({
+      attempt, graph: { ...creativeAssignmentGraphFixtureV1(), regions: [], operations: [] },
+      brief: { ...brief, clauses: [pending, { ...pending, clauseId: 'clause-2', wording: 'brighten the face' }] },
+      currentDraft: null, scope: { kind: 'whole-photo' }, text: 'darken the background', stepOffset: 8,
+      subjectBackgroundCapability: issueSubjectBackgroundCapabilityV1(attempt, [region])!,
+    }, [{ target: 'background', region }]);
+    expect(result.code).toBe('interpreted');
+    if (result.code !== 'interpreted') return;
+    expect(result.brief.clauses.map(clause => [clause.wording, clause.support])).toEqual([
+      ['brighten the face', 'needs-target'], ['darken the background', 'executable'],
+    ]);
+  });
+
   it('admits the exact local region and rejects copies of authority, changed regions and model origin', () => {
     const attempt = creativeAssignmentAttemptFixtureV1(), region = creativeAssignmentRegionFixtureV1();
     const capability = issueSubjectBackgroundCapabilityV1(attempt, [region]);
@@ -123,5 +159,14 @@ describe('private local subject capability', () => {
     expect(intent?.[0]?.operations).toEqual([
       { kind: 'color-fill', redByte: 255, greenByte: 255, blueByte: 255, opacityPermille: 1000, transparentPermille: 0 },
     ]);
+  });
+  it('drafts only the background when the request explicitly protects the foreground product', () => {
+    const plain = readSubjectBackgroundRequest('make the background pure white', 'local');
+    expect(plain?.[0]?.target).toBe('background');
+    expect(readSubjectBackgroundRequest('Make the background pure white without touching the locker', 'local')).toEqual(plain);
+    expect(readSubjectBackgroundRequest('Make the background pure white, leaving the mailbox unchanged', 'local')).toEqual(plain);
+    expect(readSubjectBackgroundRequest('Make the background pure white without touching its shadow', 'local')).toBeNull();
+    expect(readSubjectBackgroundRequest('Make the background pure white without touching the locker or the lettering', 'local')).toBeNull();
+    expect(readSubjectBackgroundRequest('Make the background pure white without touching the locker', 'model')).toBeNull();
   });
 });

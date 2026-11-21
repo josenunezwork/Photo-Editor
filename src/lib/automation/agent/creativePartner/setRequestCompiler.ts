@@ -1,11 +1,12 @@
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { resolveBackgroundColourName } from '@/lib/selection/subjectBackgroundColours';
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
-import { interpretCreativeAssignmentLocallyV1 } from './intentCompiler';
+import { interpretCreativeAssignmentLocallyV1, splitCreativeAssignmentSubmissionV1 } from './intentCompiler';
 import { photoComplaintCorrectionWords } from './namedProblems';
 import { SET_FRAMING_COPY } from './setFramingCopy';
 import { readBackgroundReplacementRequestV1 } from './regions/backgroundReplacement';
 import { repairAskSpellingV1 } from './spellingRepair';
+import { dimensionText } from '@/lib/shell/copyFormat';
 import type { ToneScope } from '@/lib/marketplace/toneMatch';
 
 export type AskSetRequestedScope = 'auto' | 'tabs' | 'project' | 'selection';
@@ -20,6 +21,7 @@ export interface AskSetBackgroundFillIntent {
   readonly frameSubject: boolean;
   readonly margin: number;
   readonly frameShape?: 'square';
+  readonly frameSize?: Readonly<{ width: number; height: number }>;
   /** Legacy intent key for explicit catalogue framing; fill follows the limiting frame axis. */
   readonly frameToShorterSide?: boolean;
   readonly preserveBackground?: boolean;
@@ -100,6 +102,11 @@ const DEICTIC_SET_TARGET_SOURCE =
 
 const DEICTIC_SET_REUSE_RE = new RegExp(
   `^(?:(?:do|apply|try|use|repeat|copy)\\s+(?:this|that|it|the same(?:\\s+(?:edit|look|changes?|adjustments?|treatment))?)\\s+(?:to|on|for|across)\\s+${DEICTIC_SET_TARGET_SOURCE}|(?:the\\s+)?same\\s+(?:edit|look|changes?|treatment)\\s+(?:to|on|for|across)\\s+${DEICTIC_SET_TARGET_SOURCE})$`,
+  'iu',
+);
+
+const SET_EXPOSURE_REQUEST_RE = new RegExp(
+  `^(brighten|lighten|darken|dim)\\s+${DEICTIC_SET_TARGET_SOURCE}(\\s+(?:a little|a bit|slightly|a lot|much|overall))?$`,
   'iu',
 );
 
@@ -245,6 +252,7 @@ function parseReferenceLookClause(text: string): {
 function stripSetFramingWords(clause: string): string {
   return clause
     .replace(/^(?:and|also|then|with|plus)\s+/iu, '')
+    .replace(SET_EXPOSURE_REQUEST_RE, (_, verb: string, amount?: string) => `${verb} it${amount ?? ''}`)
     .replace(
       /^(?:make|keep|turn|get|set|give|bring|put|place|center|centre|match|even out|balance|equalize|equalise|normalize|normalise)\s+(?:all of (?:these|them)|(?:all )?(?:the )?(?:open |selected )?(?:photos|images|pictures|shots|products|portraits|items)|every (?:photo|image|product|portrait|item|one)|each (?:photo|image|product|portrait|item|one)|these(?: (?:photos|images|products|portraits|items))?|them(?:\s+all)?|(?:the )?whole (?:project|set)|this (?:project|set))\s+/iu,
       match => `${/^(?:put|place|set|center|centre|match|even out|balance|equalize|equalise|normalize|normalise)/iu.exec(match)?.[0] ?? 'make'} it `,
@@ -418,7 +426,9 @@ export function readAskSetRequest(
   const subjectFilter = detectSubjectFilter(repaired);
   const mentionsConsistent = /\b(?:consistent|uniform)\b/iu.test(repaired);
 
-  let working = setWords;
+  const header = /^(?:(?:do|apply) (?:this|it) (?:to|on|for) |for )?([^:]+):\s*(.+)$/iu.exec(setWords);
+  let working = header && hasExplicitSetTarget(header[1]!) && !/\b(?:consistent|uniform)\b/iu.test(header[1]!)
+    ? header[2]! : setWords;
   // A consistency header describes the clauses that follow, rather than an engine task.
   const colonSplit = /^(?:make|keep|get|bring)\b[^:]{0,80}?\b(?:consistent|uniform)\s*:\s*(.+)$/iu.exec(working);
   if (colonSplit) working = colonSplit[1]!.trim();
@@ -427,12 +437,7 @@ export function readAskSetRequest(
   const referenceLook = refParsed?.reference ?? null;
   if (refParsed) working = refParsed.remainder;
 
-  const rawParts = working
-    ? working
-        .split(/\s*(?:,|;|\band\b|\bwith\b)\s*/iu)
-        .map(part => part.trim())
-        .filter(Boolean)
-    : [];
+  const rawParts = working ? splitCreativeAssignmentSubmissionV1(working) : [];
 
   let backgroundFill: AskSetBackgroundFillIntent | null = null;
   let toneMatch: AskSetToneMatchMode = 'none';
@@ -440,6 +445,7 @@ export function readAskSetRequest(
   let framingRequested = false;
   let squareFrame = false;
   let frameMargin: number | null = null;
+  let frameSize: AskSetBackgroundFillIntent['frameSize'];
   const directParts: string[] = [];
   const engineParts: string[] = [];
 
@@ -453,6 +459,14 @@ export function readAskSetRequest(
       if (bg) {
         backgroundFill = bg;
         words = words.slice(0, onBackground.index).replace(/^(?:put|place|set) it$/iu, '').trim();
+      }
+    }
+    const size = /^(?:(?:resize|scale|make)(?: it)? (?:to )?)?(\d{1,4})\s*[×x]\s*(\d{1,4})(?:\s*(?:px|pixels))?$/iu.exec(words);
+    if (size) {
+      const width = Number(size[1]), height = Number(size[2]);
+      if (!frameSize && width > 0 && height > 0 && Math.max(width, height) <= 4096 && width * height <= 4_194_304) {
+        frameSize = { width, height };
+        continue;
       }
     }
     const frame = readFramingClause(words);
@@ -487,7 +501,11 @@ export function readAskSetRequest(
     }
   }
 
-  if (framingRequested && !backgroundFill?.transparent) {
+  if (frameSize && backgroundFill?.transparent) {
+    engineParts.push(SET_FRAMING_COPY.transparentFraming);
+    frameSize = undefined;
+  }
+  if ((framingRequested || frameSize) && !backgroundFill?.transparent) {
     backgroundFill = Object.freeze({
       ...(backgroundFill ?? {
         rgb: [255, 255, 255] as const, hex: '#ffffff', label: SET_FRAMING_COPY.existingBackground,
@@ -497,6 +515,7 @@ export function readAskSetRequest(
       frameToShorterSide: true,
       margin: frameMargin ?? 0.1,
       ...(squareFrame ? { frameShape: 'square' as const } : {}),
+      ...(frameSize ? { frameSize } : {}),
     });
   } else if (framingRequested) {
     engineParts.push(SET_FRAMING_COPY.transparentFraming);
@@ -515,6 +534,7 @@ export function readAskSetRequest(
   }
 
   const summaryBits: string[] = [];
+  if (frameSize) summaryBits.push(dimensionText(frameSize.width, frameSize.height));
   if (backgroundFill?.frameSubject && framingRequested) summaryBits.push(SET_FRAMING_COPY.summary(squareFrame, Math.round((1 - 2 * backgroundFill.margin) * 100)));
   if (backgroundFill && !backgroundFill.preserveBackground) {
     summaryBits.push(backgroundFill.transparent ? 'Transparent cutout' : `${backgroundFill.label} background`);

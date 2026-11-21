@@ -43,6 +43,41 @@ describe('source-bound subject preparation', () => {
     await vi.runAllTimersAsync();
     expect(await result).toEqual(alpha);
   });
+  it('lets connected studio white and a white lettering counter darken through an overly broad product matte', async () => {
+    const f = fixture();
+    const width = 300, height = 200;
+    f.change({ width, height });
+    const alpha = new Uint8Array(width * height);
+    const rgba = new Uint8Array(alpha.length * 4).fill(255);
+    const at = (x: number, y: number) => y * width + x;
+    for (let y = 20; y < 180; y++) for (let x = 80; x < 220; x++) {
+      const i = at(x, y);
+      alpha[i] = 255;
+      const label = x >= 130 && x < 144 && y >= 36 && y < 44;
+      if (x >= 100 && x < 200 && !label) rgba.set([65, 47, 36, 255], i * 4);
+    }
+    // The white center of a printed letter has a soft JPEG rim like the white backdrop.
+    for (let y = 65; y <= 135; y++) for (let x = 205; x <= 275; x++) {
+      const distance = Math.abs(x - 240) + Math.abs(y - 100);
+      if (distance > 35) continue;
+      alpha[at(x, y)] = 255;
+      if (distance > 23) rgba.set([218, 121, 111, 255], at(x, y) * 4);
+      else if (distance > 17) rgba.set([251, 252, 251, 255], at(x, y) * 4);
+    }
+    f.capture.mockReturnValue(rgba);
+    f.cutout.mockResolvedValue(alpha);
+    const result = f.cache.get('background', 'local', new AbortController().signal);
+    await vi.runAllTimersAsync();
+    const background = (await result)!;
+    expect(background[at(95, 40)]).toBe(255);
+    expect(background[at(240, 100)]).toBe(255);
+    expect(background[at(240, 71)]).toBe(0);
+    expect(background[at(137, 39)]).toBe(0);
+    expect(background[at(150, 55)]).toBe(0);
+    const kept = await f.cache.forKeep('background', 'local', new AbortController().signal);
+    expect(kept).toEqual(background);
+  });
+
   it('drops work on revision change, including an in-flight result', async () => {
     const f = fixture(); let finish!: (value: typeof f.alpha) => void;
     f.cutout.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
@@ -111,6 +146,41 @@ describe('source-bound subject preparation', () => {
 });
 
 describe('large source subject preparation', () => {
+  it('keeps the native-size matte available after drafting and refining another photo', async () => {
+    const scope = {};
+    const original: SubjectBackgroundSource = { identity: {}, width: 40, height: 20, revision: 1,
+      sourceTier: 'S0', versionKey: 'original', cacheScope: scope };
+    const peer: SubjectBackgroundSource = { ...original, identity: {}, sourceTier: 'S1', versionKey: 'peer' };
+    const opaque = (width: number, height: number) => new Uint8Array(width * height * 4).fill(255);
+    const divided = (width: number, height: number) => Uint8Array.from({ length: width * height }, (_, index) => index % width < width / 2 ? 0 : 255);
+    const cutout = vi.fn(async (source: SubjectBackgroundSource) => divided(source.width, source.height));
+    const refineFull = vi.fn(async (width: number, height: number) => divided(width, height));
+    const admit = (source: SubjectBackgroundSource) => createSubjectBackgroundPreparation({ read: () => source,
+      capture: () => opaque(source.width, source.height), capturePreview: () => ({ width: 20, height: 10, data: opaque(20, 10) }),
+      cutout, refineFull });
+    const signal = new AbortController().signal;
+    const first = admit(original);
+    const firstDraft = first.get('background', 'local', signal);
+    await vi.runAllTimersAsync();
+    const originalMask = await firstDraft;
+    expect(originalMask?.length).toBe(800);
+    first.dispose();
+
+    const other = admit(peer);
+    const peerDraft = other.get('background', 'local', signal);
+    await vi.runAllTimersAsync();
+    expect(await peerDraft).not.toBeNull();
+    const peerKeep = other.forKeep('background', 'local', signal);
+    await vi.runAllTimersAsync();
+    expect(await peerKeep).not.toBeNull();
+    other.dispose();
+
+    const returned = admit({ ...original, identity: {} });
+    expect(await returned.get('background', 'local', signal)).toEqual(originalMask);
+    expect(await returned.forKeep('background', 'local', signal)).toEqual(originalMask);
+    expect(cutout).toHaveBeenCalledTimes(2);
+    expect(refineFull).toHaveBeenCalledOnce();
+  });
   it('infers once on a preview and captures full pixels only for Keep', async () => {
     const source: SubjectBackgroundSource = { identity: {}, width: 40, height: 20, revision: 1, sourceTier: 'S1' };
     const capture = vi.fn(() => new Uint8Array(40 * 20 * 4).fill(255));

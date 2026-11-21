@@ -119,6 +119,15 @@ function openStrict(documents: LibraryDocumentRef[]) {
   return render(<StrictMode><CullMode /></StrictMode>);
 }
 
+it('keeps the focused Cull control when another photo leaves the project', async () => {
+  loadComposite.mockResolvedValue(pixels());
+  openStrict([snapshot('first', 'first'), snapshot('second', 'second')]);
+  const next = screen.getByRole('button', { name: 'Next document' });
+  next.focus();
+  act(() => useLibraryStore.setState({ projects: [project([snapshot('first', 'first')])] }));
+  expect(document.activeElement).toBe(next);
+});
+
 describe('CullMode preview cache wiring', () => {
   it('deduplicates current-load/prefetch and serves the next matching snapshot from the cache', async () => {
     loadComposite.mockResolvedValue(pixels());

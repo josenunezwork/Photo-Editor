@@ -8,7 +8,7 @@ export const EXPORT_BYTE_LIMIT_COPY = {
   bytes: 'Bytes',
   kilobytes: `kB (${countNoun(1_000, 'byte')})`,
   megabytes: `MB (${countNoun(1_000_000, 'byte')})`,
-  invalid: 'Enter a positive whole number whose byte total is within the safe integer range.',
+  invalid: 'Enter a positive whole number. If the limit is too large, choose a smaller number or unit.',
   composing: 'Finish entering the maximum size before exporting.',
   unlimited: 'No maximum file size.',
   presets: 'Delivery presets store this choice.',

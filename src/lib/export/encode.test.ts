@@ -245,6 +245,49 @@ describe('isAvifExportSupported', () => {
   });
 });
 
+describe('encodePixelsToBlob JPEG raster preparation', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('hands an opaque RGBA subarray to ImageData without copying its backing buffer', async () => {
+    const { records } = installCanvasMocks(new Uint8ClampedArray());
+    const bytes = Uint8Array.from([19, 0, 0, 0, 20, 40, 60, 255, 30, 50, 70, 255, 42]);
+    const source = bytes.subarray(4, 12);
+
+    await encodePixelsToBlob({ data: source, width: 2, height: 1 }, { format: 'jpeg' });
+
+    const putImageData = vi.mocked(records[0]!.context.putImageData);
+    const prepared = putImageData.mock.calls[0]![0].data;
+    expect(prepared.buffer).toBe(bytes.buffer);
+    expect(prepared.byteOffset).toBe(4);
+    expect([...prepared]).toEqual([...source]);
+  });
+
+  it('flattens only into owned storage when the source contains translucency', async () => {
+    const { records } = installCanvasMocks(new Uint8ClampedArray());
+    const source = Uint8Array.from([20, 40, 60, 255, 200, 100, 50, 128, 90, 80, 70, 255]);
+
+    await encodePixelsToBlob({ data: source, width: 3, height: 1 }, { format: 'jpeg', matte: [0, 0, 0] });
+
+    const putImageData = vi.mocked(records[0]!.context.putImageData);
+    const prepared = putImageData.mock.calls[0]![0].data;
+    expect([...prepared]).toEqual([20, 40, 60, 255, 147, 72, 34, 255, 90, 80, 70, 255]);
+    expect([...source]).toEqual([20, 40, 60, 255, 200, 100, 50, 128, 90, 80, 70, 255]);
+  });
+
+  it('composites translucent edges in linear light and writes exact white where alpha is zero', async () => {
+    const { records } = installCanvasMocks(new Uint8ClampedArray());
+    await encodePixelsToBlob({
+      width: 3, height: 1,
+      data: Uint8Array.of(0, 0, 0, 128, 40, 90, 170, 0, 15, 25, 35, 255),
+    }, { format: 'jpeg' });
+
+    const prepared = vi.mocked(records[0]!.context.putImageData).mock.calls[0]![0];
+    expect([...prepared.data]).toEqual([187, 187, 187, 255, 255, 255, 255, 255, 15, 25, 35, 255]);
+  });
+});
+
 describe('encodePixelsToBlob PDF browser integration', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -276,7 +319,7 @@ describe('encodePixelsToBlob PDF browser integration', () => {
     expect(Array.from(pdfObjectStream(bytes, 5))).toEqual(Array.from(TEST_JPEG));
     const sourcePut = mocks.records[0]?.context.putImageData as ReturnType<typeof vi.fn> | undefined;
     const prepared = sourcePut?.mock.calls[0]?.[0] as ImageData | undefined;
-    expect(Array.from(prepared?.data ?? []).slice(0, 4)).toEqual([100, 50, 25, 255]);
+    expect(Array.from(prepared?.data ?? []).slice(0, 4)).toEqual([147, 72, 34, 255]);
     expect(Array.from(prepared?.data ?? []).slice(-4)).toEqual([20, 40, 60, 255]);
     expect(mocks.records.map((record) => record.alpha)).toEqual([false]);
     expect(mocks.records.map((record) => [record.canvas.width, record.canvas.height])).toEqual([[4, 2]]);
@@ -461,6 +504,19 @@ describe('saveTextFile', () => {
 
     const blob = createObjectURL.mock.calls[0]![0] as Blob;
     expect(blob.type).toBe('text/plain;charset=utf-8');
+  });
+
+  it('releases the temporary anchor and URL if the browser refuses download handoff', () => {
+    const quota = new DOMException('Injected quota refusal.', 'QuotaExceededError');
+    const revokeObjectURL = vi.fn();
+    const anchor = { click: vi.fn(() => { throw quota; }), remove: vi.fn() };
+    vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:refused'), revokeObjectURL });
+    vi.stubGlobal('document', { createElement: () => anchor, body: { append: vi.fn() } });
+    vi.stubGlobal('window', { setTimeout: vi.fn(), addEventListener: vi.fn() });
+
+    expect(() => saveTextFile('notes.txt', 'body')).toThrow(quota);
+    expect(anchor.remove).toHaveBeenCalledOnce();
+    expect(revokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:refused');
   });
 });
 

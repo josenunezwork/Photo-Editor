@@ -1,3 +1,4 @@
+import { GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE, GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER } from './types';
 import { isRecord } from '@/lib/guards';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { GENERAL_IMAGE_MAX_WIRE_BYTES } from './protocol';
@@ -71,7 +72,7 @@ function retryAfter(response: Response): number {
 
 /** Feature fallbacks share one 90-second deadline and two extra transport attempts; only paired status GETs enter this session. */
 export function createGeneralImageStatusRequest(pairing: Readonly<{ origin: string; token: string }>, callerSignal: AbortSignal, onTransportFailure?: () => void, onHeaders?: (response: Response) => void): Readonly<{
-  read: (features: string) => Promise<Readonly<{ value: unknown; glassRelight: boolean }>>;
+  read: (features: string) => Promise<Readonly<{ value: unknown; glassRelight: boolean; preservationReview: boolean }>>;
   assertActive: () => void;
   close: () => void;
 }> {
@@ -109,7 +110,8 @@ export function createGeneralImageStatusRequest(pairing: Readonly<{ origin: stri
           assertActive();
           if (response.ok) {
             onHeaders?.(response);
-            return { value, glassRelight: response.headers.get(GENERAL_IMAGE_GLASS_RELIGHT_HEADER) === GENERAL_IMAGE_GLASS_RELIGHT_FEATURE };
+            return { value, glassRelight: response.headers.get(GENERAL_IMAGE_GLASS_RELIGHT_HEADER) === GENERAL_IMAGE_GLASS_RELIGHT_FEATURE,
+              preservationReview: response.headers.get(GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER) === GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE };
           }
           const refusal = readExactDataRecord(value, { required: ['code'] });
           if (response.status === 429 && refusal?.code === 'busy') { busy = true; delay = retryAfter(response); }

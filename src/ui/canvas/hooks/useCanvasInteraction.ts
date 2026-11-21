@@ -41,8 +41,9 @@ import {
   tightenTileRectsByCoverage,
   tileRectsForDirtyRect,
 } from '@/engine/gl/rawTextureTileSnapshot';
-import { errorMessage } from '@/lib/platform/errors';
+import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActionErrorCopy';
 import { operationNotificationPolicy, type ShowNotification } from '@/lib/platform/notifications';
+import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
 import {
   DEFAULT_GUIDE_SNAP_THRESHOLD_PX,
@@ -215,7 +216,7 @@ import {
   type TileCaptureRect,
 } from '@/ui/canvas/pixelOps/regionTileHistory';
 import {
-  brushTipStampOptions,
+  brushStampOptions,
   cloneFramePixels,
   clonePixelsFromStroke,
   coverageEffectForTool,
@@ -1982,7 +1983,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     ownsActiveCanvasDrag: () => marqueeGestureRef.current !== null
       || (interactionRef.current?.type === 'marquee' && Boolean(interactionRef.current.drag)),
     openImage: async (file: File, mode: 'open' | 'place') => { await openImageInDocumentTab(file, mode); },
-    showError: (error: unknown) => showToast(errorMessage(error, 'Paste from clipboard failed.'), 'error'),
+    showError: () => showToast(EDITOR_ERROR.paste, 'error'),
   }), [interactionRef, openImageInDocumentTab, setSpacePanning, showToast, spacePressedRef]);
   useCanvasKeyboardInteraction(canvasKeyboardInteractionPorts);
 
@@ -2449,7 +2450,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         flow: toolOptions.brushFlow,
         spacing: toolOptions.brushSpacing,
         kind: activeTool === 'eraser' ? 'eraser' : activeTool === 'pencil' ? 'pencil' : 'brush',
-        ...brushTipStampOptions(activeTool, toolOptions),
+        ...brushStampOptions(activeTool, toolOptions),
       };
       const gpuStrokeKey = (
         !paintOptions.tip
@@ -2538,7 +2539,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         flow: toolOptions.brushFlow,
         spacing: toolOptions.brushSpacing,
         kind: activeTool === 'eraser' ? 'eraser' : activeTool === 'pencil' ? 'pencil' : 'brush',
-        ...brushTipStampOptions(activeTool, toolOptions),
+        ...brushStampOptions(activeTool, toolOptions),
         deferCpuRaster: Boolean(session.gpuStrokeKey),
       };
       const selection = document?.selection ?? null;
@@ -2653,7 +2654,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           flow: toolOptions.brushFlow,
           spacing: toolOptions.brushSpacing,
           kind: activeTool === 'eraser' ? 'eraser' : activeTool === 'pencil' ? 'pencil' : 'brush',
-          ...brushTipStampOptions(activeTool, toolOptions),
+          ...brushStampOptions(activeTool, toolOptions),
           deferCpuRaster: Boolean(session.gpuStrokeKey),
         };
         const selection = document?.selection ?? null;
@@ -2939,7 +2940,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       flow: toolOptions.brushFlow,
       spacing: toolOptions.brushSpacing,
       kind,
-      ...brushTipStampOptions(activeTool, toolOptions),
+      ...brushStampOptions(activeTool, toolOptions),
     }),
     [activeTool, toolOptions],
   );
@@ -3500,7 +3501,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     selectionMathLoadFinishRef.current = cleanup;
     void loadWandSelectionMath().then(() => {
       if (selectionMathLoadEpochRef.current === epoch && useEditorStore.getState().document === expectedDocument) retry();
-    }).catch((error: unknown) => showToast(errorMessage(error, selectionLoadFailure), 'error')).finally(cleanup);
+    }).catch(() => showToast(selectionLoadFailure, 'error')).finally(cleanup);
     return true;
   }, [beginWandBusyOverlay, showToast]);
 
@@ -4516,12 +4517,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       ? { ...style.stroke, enabled: true, width: Math.max(1, style.stroke.width) }
       : style.stroke;
 
-    useEditorStore.getState().addShapeLayer(
+    const before = useEditorStore.getState();
+    before.addShapeLayer(
       toolOptions.shapeKind,
       { x: rect.x, y: rect.y, w: rect.w, h: rect.h },
       { sides: toolOptions.shapeSides, cornerRadius: toolOptions.shapeCornerRadius, fill: style.fill, stroke },
     );
-    showToast('Shape layer added', 'success');
+    showDocumentEditSuccess(showToast, 'Shape layer added', before);
   }, [showToast, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, vectorStyleFromToolOptions]);
 
   const commitPenPath = useCallback((session: PenInteraction) => {
@@ -4542,9 +4544,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       ? style.stroke
       : { ...style.stroke, enabled: true, width: Math.max(1, style.stroke.width) };
 
-    useEditorStore.getState().addPathLayer(path, { fill: style.fill, stroke });
+    const before = useEditorStore.getState();
+    before.addPathLayer(path, { fill: style.fill, stroke });
     setInteraction(null);
-    showToast('Path layer added', 'success');
+    showDocumentEditSuccess(showToast, 'Path layer added', before);
   }, [setInteraction, showToast, vectorStyleFromToolOptions]);
 
   // Abandons an unfinished path on a tool or document switch, exactly as the
@@ -4696,8 +4699,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             color = samplePixels(pixels, layerPoint.x, layerPoint.y, toolOptions.pickerSampleSize);
           }
         }
-      } catch (error) {
-        showToast(errorMessage(error, 'Could not sample that pixel.'), 'error');
+      } catch {
+        showToast(EDITOR_ERROR.sample, 'error');
         return;
       }
 
@@ -5176,6 +5179,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     event.preventDefault();
+    const blocked = fullResolutionBlockReason(document.id);
+    if (blocked) {
+      showToast(blocked, 'info');
+      return;
+    }
     if (inlineTextEdit && inlineTextSettlementRequiresRetry(commitInlineTextEdit())) {
       return;
     }
@@ -5239,7 +5247,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     const pixelsBlocked = fullResolutionBlockReason(document.id);
-    if (pixelsBlocked && event.button !== 1 && activeTool !== 'hand' && !spacePressedRef.current) {
+    if (pixelsBlocked && event.button !== 1 && event.button !== 2 && activeTool !== 'hand' && !spacePressedRef.current) {
       event.preventDefault();
       showToast(pixelsBlocked, 'info');
       return;
@@ -7117,6 +7125,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         const isBackgroundFill = command && !event.altKey;
 
         if (currentDocument && (isClear || isForegroundFill || isBackgroundFill)) {
+          const blocked = fullResolutionBlockReason(currentDocument.id);
+          if (blocked) {
+            showToast(blocked, 'info');
+            event.preventDefault();
+            return;
+          }
           if (documentDrawableIsHidden(currentDocument)) {
             showToast(HIDDEN_DRAWABLE_EDIT_NOTICE, 'info');
             event.preventDefault();
@@ -7166,7 +7180,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
               }
             }
 
-            event.preventDefault();
             return;
           }
         }
@@ -7224,6 +7237,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           return;
         }
 
+        event.preventDefault();
+        const blocked = fullResolutionBlockReason(currentDocument.id);
+        if (blocked) {
+          showToast(blocked, 'info');
+          return;
+        }
+
         const amount = event.shiftKey ? 10 : 1;
         const dx = event.key === 'ArrowLeft' ? -amount : event.key === 'ArrowRight' ? amount : 0;
         const dy = event.key === 'ArrowUp' ? -amount : event.key === 'ArrowDown' ? amount : 0;
@@ -7243,7 +7263,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           after,
           { coalesceKey: run.key, undoDocument: run.undoDocument },
         );
-        event.preventDefault();
       }
     };
 

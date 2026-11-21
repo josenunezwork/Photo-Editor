@@ -1,6 +1,10 @@
+// @vitest-environment jsdom
+import { MATCH_COLOR_COPY } from '@/ui/canvas/hooks/matchColorCopy';
+import { smartObjectPreviewCopy } from '@/ui/canvas/hooks/smartObjectPreviewCopy';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { createEmptyDocumentTab } from '@/lib/document/documentTabs';
 import { MASK_COMMAND_COPY } from '@/ui/dialogs/maskCommandCopy';
 import { createSelectionFromMask } from '@/model/Selection';
-// @vitest-environment jsdom
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { savedPaletteReceiptMessage } from '@/lib/shell/savedColors';
 import { useState } from 'react';
@@ -8,8 +12,10 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
+import type { ProjectSaveDestination } from '@/lib/project/projectSavePresentation';
 import { forgetProjectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
+import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
 
 const CONTEXTUAL_ACTION_BAR_PORTAL_TEST_ID = vi.hoisted(() => 'test-contextual-actions');
 
@@ -24,8 +30,10 @@ const canvasActionsMock = vi.hoisted(() => ({
   current: null as null | {
     copyCompositeToClipboard?: (scale?: number) => Promise<void>;
     cutPixelsToClipboard?: (scale?: number) => Promise<void>;
+    commitSmartObjectContents?: () => Promise<void>;
     previewSelectionOverlay?: (selection: unknown) => void;
     previewLookPreset?: (request: unknown) => boolean;
+    readProjectSaveDestination?: () => Pick<ProjectSaveDestination, 'kind'>;
     saveProject?: () => Promise<boolean>;
     saveCurrentDocument?: () => Promise<boolean>;
     showToast?: (message: string, tone?: string) => void;
@@ -166,6 +174,32 @@ vi.mock('@/ui/automation/shared/EditorCommandRegistry', () => ({
   }),
 }));
 
+it('keeps the primary file save when the document has an opened project file', () => {
+  useEditorStore.setState({ document: createBlankDocument(64, 48, 'Photo'), hubOpen: false });
+  const saveCurrentDocument = vi.fn().mockResolvedValue(true);
+  canvasActionsMock.current = { saveCurrentDocument, readProjectSaveDestination: () => ({ kind: 'opened-file' }) };
+  render(<MenuBar />);
+
+  const save = screen.getByRole('button', { name: PROJECT_LINKED_COPY.saveOpenedProjectFile });
+  expect(screen.queryByRole('button', { name: PROJECT_LINKED_COPY.saveToProjects })).toBeNull();
+  expect(screen.queryByRole('button', { name: PROJECT_LINKED_COPY.saveProjectFile })).toBeNull();
+  expect(save.getAttribute('data-command-id')).toBe('editor.file.save-project');
+  fireEvent.click(save);
+  expect(saveCurrentDocument).toHaveBeenCalledExactlyOnceWith();
+  expect([...registeredCommands.current].reverse().find(command => command.id === 'editor.file.save-project'))
+    .toMatchObject({ title: 'Save Project', automation: { requiresConfirmation: true } });
+});
+
+it('offers configurable image export in File with its existing automation identity', () => {
+  useEditorStore.setState({ document: createBlankDocument(64, 48, 'Photo'), hubOpen: false });
+  render(<MenuBar />);
+
+  expect(screen.getByRole('button', { name: EXPORT_IMAGE_COPY.menu }).getAttribute('data-command-id'))
+    .toBe('editor.file.export-as');
+  expect([...registeredCommands.current].reverse().find(command => command.id === 'editor.file.export-as'))
+    .toMatchObject({ title: 'Export for Web', automation: { requiresConfirmation: true, requiresInput: true } });
+});
+
 it('routes operator Save to the project while registering the file writer under the existing bridge id', async () => {
   const document = createBlankDocument(64, 48, 'Photo');
   useEditorStore.setState({ document, hubOpen: false });
@@ -187,6 +221,25 @@ it('routes operator Save to the project while registering the file writer under 
     view.unmount();
     forgetProjectDocumentLink(document.id);
   }
+});
+
+it('offers a standalone photo a primary Projects save and a separate file download', async () => {
+  useEditorStore.setState({ document: createBlankDocument(64, 48, 'Photo'), hubOpen: false });
+  const saveProject = vi.fn().mockResolvedValue(true);
+  const saveCurrentDocument = vi.fn().mockResolvedValue(true);
+  canvasActionsMock.current = { saveProject, saveCurrentDocument };
+  render(<MenuBar />);
+
+  const projects = screen.getByRole('button', { name: PROJECT_LINKED_COPY.saveToProjects });
+  const file = screen.getByRole('button', { name: PROJECT_LINKED_COPY.saveProjectFile });
+  expect(projects.getAttribute('data-shortcut')).toBeTruthy();
+  expect(file.hasAttribute('data-shortcut')).toBe(false);
+  fireEvent.click(projects);
+  expect(saveCurrentDocument).toHaveBeenCalledOnce();
+  expect(saveProject).not.toHaveBeenCalled();
+  fireEvent.click(file);
+  expect(saveProject).toHaveBeenCalledExactlyOnceWith();
+  expect(saveCurrentDocument).toHaveBeenCalledOnce();
 });
 vi.mock('@/ui/layout/CommandPalette', () => ({
   CommandPalette: ({ onOpenChange, onReturnFocus }: { onOpenChange: (open: boolean) => void; onReturnFocus?: () => void }) => (
@@ -386,6 +439,7 @@ describe('named tone adjustments', () => {
       useAgentWorkspaceStore.setState(previousAsk);
     }
   });
+
 });
 
 describe('Window panel commands under the Essentials focus dock', () => {
@@ -945,6 +999,61 @@ describe('menu information architecture', () => {
     expect([...new Set(commands.map((command) => command.group))]).toEqual(['Image']);
   });
 
+  it('offers replacement directly beside subject and background selection', () => {
+    renderMenusWithDocument();
+    const items = capturedMenu('Select');
+    const index = items.findIndex(item => item.commandId === 'editor.select.background');
+    expect(items[index + 1]).toMatchObject({
+      commandId: 'editor.select.replace-background',
+      disabled: false,
+      onSelect: expect.any(Function),
+    });
+  });
+
+  it('asks for an explicit flatten-and-commit before closing layered Smart Object contents', async () => {
+    const tabs = useDocumentTabsStore.getState();
+    const commitSmartObjectContents = vi.fn(async () => undefined);
+    canvasActionsMock.current = { commitSmartObjectContents };
+    const child = { ...createEmptyDocumentTab('child'), smartObjectEdit: {
+      parentTabId: 'parent', parentDocumentId: 'parent-photo', layerId: 'object', layerName: 'Product',
+    } };
+    useDocumentTabsStore.setState({ tabs: [child], activeTabId: child.id });
+    try {
+      renderMenusWithDocument();
+      const command = registeredCommands.current.find(candidate => candidate.id === 'editor.layer.commit-contents');
+      act(() => { void command?.run(); });
+      expect(commitSmartObjectContents).not.toHaveBeenCalled();
+      expect(screen.getByRole('alertdialog')).toBeTruthy();
+      const confirm = () => fireEvent.click(screen.getByRole('button', { name: smartObjectPreviewCopy.commitConfirm }));
+      act(() => useEditorStore.setState({ document: { ...useEditorStore.getState().document! } }));
+      confirm();
+      await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(smartObjectPreviewCopy.changed));
+      expect(commitSmartObjectContents).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      act(() => { void command?.run(); });
+      confirm();
+      await waitFor(() => expect(commitSmartObjectContents).toHaveBeenCalledTimes(1));
+    } finally { useDocumentTabsStore.setState(tabs); }
+  });
+
+  it('exposes the grounded contact shadow as a separate layer command', () => {
+    renderMenusWithDocument();
+    expect(capturedMenu('Layer').find(item => item.commandId === 'editor.layer.add-contact-shadow'))
+      .toMatchObject({ disabled: false, sideEffect: 'reversible-edit' });
+  });
+
+  it.each([
+    ['editor.layer.new-exposure-adjustment-layer', 'exposure'],
+    ['editor.layer.new-hue-saturation-adjustment-layer', 'hue-saturation'],
+    ['editor.layer.new-white-balance-adjustment-layer', 'color-temperature'],
+  ])('creates a dedicated adjustment layer for %s', (id, type) => {
+    renderMenusWithDocument();
+    const command = registeredCommands.current.find(candidate => candidate.id === id);
+    expect(command).toBeDefined();
+    act(() => { void command?.run(); });
+    expect(useEditorStore.getState().document?.layers.at(-1)).toMatchObject({ type: 'adjustment', effects: [{ type }] });
+  });
+
   it('folds Image into 23 rows: Auto, the op categories, geometry, then the grouped photo actions', () => {
     renderMenusWithDocument();
 
@@ -967,7 +1076,7 @@ describe('menu information architecture', () => {
       'Crop to Selection',
       'Flatten Image',
       '-',
-      'Repair & Detail ▸10',
+      'Repair & Detail ▸11',
       'Artistic ▸11',
       // A map is not a treatment, and two rows do not earn a submenu.
       'Canny Edges…',
@@ -975,7 +1084,7 @@ describe('menu information architecture', () => {
     ]);
   });
 
-  it('keeps all 23 whole-layer photo actions reachable after the regrouping', () => {
+  it('keeps all whole-layer photo actions and the reference picker reachable', () => {
     renderMenusWithDocument();
 
     const image = capturedMenu('Image');
@@ -985,6 +1094,7 @@ describe('menu information architecture', () => {
     expect(group('Repair & Detail')).toEqual([
       'Adaptive Equalize (CLAHE)…',
       'Dehaze…',
+      MATCH_COLOR_COPY.menu,
       'Match Color to Layer Below',
       'Surface Blur…',
       'Denoise (Non-Local Means)…',

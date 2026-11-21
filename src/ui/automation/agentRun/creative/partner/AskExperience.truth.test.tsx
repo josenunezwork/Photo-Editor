@@ -14,6 +14,29 @@ function input(view: AskExperienceProps['view']): AskExperienceProps {
 }
 afterEach(() => { cleanup(); document.getElementById('canvas-workspace')?.remove(); });
 
+it('hands keyboard focus back to the composer when Keep or Undo replaces its button', async () => {
+  const canvas = document.createElement('div'); canvas.id = 'canvas-workspace'; document.body.append(canvas);
+  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  const props = { ...input(checked), onKeep: vi.fn() };
+  const mounted = render(<AskExperience {...props} />);
+  const composer = screen.getByRole('textbox');
+  const keep = document.querySelector<HTMLButtonElement>('[data-ask-keep="bar"]')!;
+  keep.focus();
+  fireEvent.click(keep, { detail: 0 });
+  expect(document.activeElement).toBe(composer);
+  expect(props.onKeep).toHaveBeenCalledOnce();
+
+  const kept = { ...checked, currentDraft: null, displayedFrame: null, publicationReview: null,
+    decision: null, presentation: 'live-document' as const, publication: 'committed' as const };
+  const onUndo = vi.fn();
+  mounted.rerender(<AskExperience {...props} view={kept} keptUndo={{ available: true, undone: false, onUndo }} />);
+  const undo = screen.getByRole('button', { name: ASK_COPY.undoKeep });
+  undo.focus();
+  fireEvent.click(undo, { detail: 0 });
+  expect(document.activeElement).toBe(composer);
+  expect(onUndo).toHaveBeenCalledOnce();
+});
+
 it.each(['capacity', 'unsupported'] as const)('keeps the successful draft description after %s and gives the new request its own retained reply', async refusal => {
   const canvas = document.createElement('div'); canvas.id = 'canvas-workspace'; document.body.append(canvas);
   const checked = await creativeAssignmentCheckedViewFixtureV1();
@@ -53,7 +76,7 @@ it('answers the latest failure even when an earlier request retains an editor to
 
 it.each([
   ['remove the red promotional text', 'text', true],
-  ['remove the logo in the corner', 'logo', false],
+  ['remove the logo in the corner', 'logo', true],
 ] as const)('hands off “%s” without taking ownership of the previous draft', async (text, target, offerEngine) => {
   const canvas = document.createElement('div'); canvas.id = 'canvas-workspace'; document.body.append(canvas);
   const checked = await creativeAssignmentCheckedViewFixtureV1();
@@ -72,8 +95,11 @@ it.each([
   const clause = { ...checked.brief!.clauses[0]!, wording: text, support: 'unsupported' as const, operation: null };
   const failure = { ...initial, reply: null, refusal: 'unsupported' as const,
     brief: { ...checked.brief!, clauses: [clause] }, viewRevision: initial.viewRevision + 1 };
+  mounted.rerender(<AskExperience {...props} view={{ ...failure, execution: 'interpreting', refusal: null }} messages={[priorRequest, failedRequest]} />);
+  expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Healing Brush' })).toBeNull();
   mounted.rerender(<AskExperience {...props} view={failure} messages={[priorRequest, failedRequest]} />);
-  const line = ASK_COPY.retouchTools(target, offerEngine);
+  const line = `${ASK_COPY.markRemovalDeclined(target)} ${ASK_COPY.retouchTools(target, offerEngine)}`;
   expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(line);
   expect(screen.getByRole('status').textContent).toBe(line);
   expect(document.querySelector('[data-ask-full-draft-name]')?.textContent).toBe(description);

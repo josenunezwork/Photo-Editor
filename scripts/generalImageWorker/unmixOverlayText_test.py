@@ -121,7 +121,7 @@ class UnmixOverlayTextTests(unittest.TestCase):
         unmix = load_helper()
         clean, composited, stroke = make_scene_with_translucent_red()
         res = unmix(composited, stroke)
-        self.assertEqual(res["revision"], "unmix-overlay-text-v4")
+        self.assertEqual(res["revision"], "unmix-overlay-text-v7")
         m = res["measurements"]
         self.assertLessEqual(len(m), 20)
         for k, v in m.items():
@@ -564,6 +564,119 @@ class UnmixOverlayTextTests(unittest.TestCase):
         bronze_rgb = res_bronze["pixels"][bronze_core, :3].astype(float)
         self.assertGreater(float((bronze_rgb[..., 0] - bronze_rgb[..., 1]).mean()), 15.0)
         self.assertGreater(float((bronze_rgb[..., 1] - bronze_rgb[..., 2]).mean()), 8.0)
+
+    def test_preserves_rivet_highlight_and_shadow_inside_spread_drop_shadow(self):
+        unmix = load_helper()
+        h, w = 260, 420
+        yy, xx = np.mgrid[0:h, 0:w]
+        clean = np.full((h, w, 4), 255, dtype=np.uint8)
+        clean[..., :3] = (224, 224, 222)
+        # Left gray studio wall so opacity estimation has a second surface anchor.
+        clean[:, :90, :3] = (162, 162, 160)
+        # Horizontal door seam above the rivet row.
+        clean[132:134, 90:, :3] = (86, 86, 88)
+        # Two round embossed rivets sitting directly in the cast shadow of the letters.
+        for cy, cx in ((149, 152), (149, 212)):
+            r2 = (yy - cy) ** 2 + (xx - cx) ** 2
+            hi = (r2 <= 25) & ((xx - cx) + (yy - cy) <= -1)
+            sh = (r2 <= 25) & ((xx - cx) + (yy - cy) >= 2)
+            clean[hi, :3] = (248, 248, 246)
+            clean[sh, :3] = (158, 158, 160)
+        clean[..., 3] = 247
+
+        # Red lettering strokes with a spread/saturated drop shadow (gamma < 1) offset (+4, -4).
+        ink = np.zeros((h, w), dtype=np.float32)
+        ink[72:144, 48:114] = 1.0
+        ink[88:128, 62:100] = 0.0
+        ink[72:144, 134:150] = 1.0
+        ink[72:144, 176:236] = 1.0
+        ink[88:128, 192:220] = 0.0
+        ink[72:144, 258:318] = 1.0
+        ink[88:128, 274:302] = 0.0
+        coverage = ndimage.gaussian_filter(ink, sigma=0.7)
+        blurred = np.clip(ndimage.shift(ndimage.gaussian_filter(ink, 2.8), (4, -4), order=1), 0.0, 1.0)
+        shadow = (0.48 * np.power(blurred, 0.52) * (1.0 - coverage)).astype(np.float32)
+        shaded = clean[..., :3].astype(np.float32) * (1.0 - shadow[..., None]) + 14.0 * shadow[..., None]
+        alpha = (coverage * 0.66)[..., None]
+        comp = shaded * (1.0 - alpha) + np.array([204.0, 72.0, 53.0], dtype=np.float32) * alpha
+        source = clean.copy()
+        source[..., :3] = np.rint(np.clip(comp, 0.0, 255.0)).astype(np.uint8)
+        grown = ndimage.binary_dilation(coverage > 0.03, iterations=22)
+
+        res = unmix(source, grown, mode="auto", edit_mask=grown, clean_white_backdrop=False)
+        out = res["pixels"]
+        self.assertEqual(res["measurements"].get("sourceDetailRecovered", 0), 1)
+        np.testing.assert_array_equal(out[~grown], source[~grown])
+        np.testing.assert_array_equal(out[..., 3], source[..., 3])
+        # Both rivets inside the shadow keep crisp 3D highlight-to-shadow contrast instead of smearing.
+        for cy, cx in ((149, 152), (149, 212)):
+            patch = out[cy - 6:cy + 7, cx - 6:cx + 7, :3].astype(float).mean(axis=-1)
+            self.assertGreater(float(patch.max() - patch.min()), 75.0)
+            self.assertGreater(float(patch.max()), 240.0)
+            self.assertLess(float(patch.min()), 168.0)
+        # Flat panel under the shadow recovers its clean tone without an overbright halo.
+        flat_sh = (yy >= 146) & (yy <= 160) & (xx >= 252) & (xx <= 300) & (coverage == 0) & (shadow > 0.12)
+        self.assertLess(float(np.abs(out[flat_sh, :3].astype(float) - clean[flat_sh, :3].astype(float)).mean()), 4.5)
+
+    def test_reconstructs_tilted_seam_and_preserves_black_slot_across_chroma_blurred_rim(self):
+        unmix = load_helper()
+        h, w = 360, 460
+        yy, xx = np.mgrid[0:h, 0:w]
+        clean = np.full((h, w, 4), 255, dtype=np.uint8)
+        # Brushed silver cabinet on x=110..420 with a dark outgoing slot, a bright vertical step edge,
+        # and a perspective-tilted horizontal door seam (slope -1/8).
+        cab = (xx >= 110) & (xx < 420) & (yy >= 24) & (yy < 336)
+        clean[cab, :3] = (184, 185, 186)
+        # Dark recessed cavity on x=330..365 and a bright vertical silver trim edge at x=322..327.
+        clean[cab & (xx >= 330) & (xx < 365), :3] = (76, 77, 79)
+        clean[cab & (xx >= 322) & (xx < 327), :3] = (232, 233, 234)
+        clean[cab & (xx >= 327) & (xx < 330), :3] = (118, 119, 120)
+        # Black outgoing mail slot at y=118..128, x=150..300.
+        slot = (yy >= 118) & (yy < 128) & (xx >= 150) & (xx < 300)
+        clean[slot, :3] = (14, 14, 15)
+        # Perspective-tilted horizontal door seam (slope -1/8) crossing the stroke rim.
+        tilted_y = 216.0 - (xx - 150.0) / 8.0
+        tilted_seam = (xx >= 120) & (xx < 320) & (np.abs(yy - tilted_y) <= 1.0)
+        clean[tilted_seam, :3] = (62, 63, 65)
+        clean[..., 3] = 233
+
+        # Diagonal translucent red stroke crossing white backdrop, black slot, tilted seam, and vertical edge
+        # with 4:2:0-style 2x2 chroma subsampling blur so the chroma edge lags the crisp luminance edge.
+        cov = np.clip((26.0 - np.abs((yy - 175.0) * 0.62 - (xx - 250.0) * 0.78)) / 1.5, 0.0, 1.0)
+        cov *= (xx >= 40) & (xx < 410) & (yy >= 55) & (yy < 305)
+        alpha = (cov * 0.64).astype(np.float32)
+        rgb = clean[..., :3].astype(np.float32)
+        obs = (1.0 - alpha[..., None]) * rgb + alpha[..., None] * np.array([205.0, 68.0, 48.0], dtype=np.float32)
+        lw = np.array([0.299, 0.587, 0.114], dtype=np.float32)
+        obs_l = obs @ lw
+        obs_c = obs - obs_l[..., None]
+        # 2x2 downsample + bilinear upsample + mild Gaussian blur reproduces JPEG 4:2:0 chroma spread.
+        sub_c = obs_c.reshape(h // 2, 2, w // 2, 2, 3).mean(axis=(1, 3))
+        up_c = ndimage.zoom(sub_c, (2.0, 2.0, 1.0), order=1)
+        up_c = ndimage.gaussian_filter(up_c, sigma=(0.9, 0.9, 0.0))
+        source = clean.copy()
+        source[..., :3] = np.rint(np.clip(obs_l[..., None] + up_c, 0, 255)).astype(np.uint8)
+        grown = ndimage.binary_dilation(cov > 0.02, iterations=8)
+
+        res = unmix(source, grown, mode="auto", edit_mask=grown)
+        out = res["pixels"]
+        np.testing.assert_array_equal(out[~grown], source[~grown])
+        np.testing.assert_array_equal(out[..., 3], source[..., 3])
+        # Black outgoing slot stays dark right through the crossing stroke rim (no silver bar painted across it).
+        rim_band = ndimage.binary_dilation(cov > 0.05, iterations=3) & ~ndimage.binary_erosion(cov >= 0.85, iterations=4)
+        slot_cross = slot & rim_band
+        self.assertGreater(int(slot_cross.sum()), 20)
+        self.assertLess(float(out[slot_cross, :3].mean()), 35.0)
+        # Bright vertical step edge stays crisp and continuous through the diagonal rim crossing.
+        edge_cross = (xx >= 323) & (xx < 326) & rim_band
+        self.assertGreater(int(edge_cross.sum()), 20)
+        edge_err = np.abs(out[edge_cross, :3].astype(float) - clean[edge_cross, :3].astype(float))
+        self.assertLess(float(edge_err.mean()), 4.5)
+        self.assertLess(float(edge_err.max()), 20.0)
+        # Perspective-tilted horizontal seam stays dark and continuous through the rim crossing.
+        seam_cross = tilted_seam & rim_band
+        self.assertGreater(int(seam_cross.sum()), 20)
+        self.assertLess(float(np.abs(out[seam_cross, :3].astype(float) - clean[seam_cross, :3].astype(float)).mean()), 12.0)
 
 
 if __name__ == "__main__":

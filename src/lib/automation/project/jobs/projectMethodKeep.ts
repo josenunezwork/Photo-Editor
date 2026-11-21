@@ -3,21 +3,27 @@ import { withProjectPhotoWrite, type ProjectPhotoWriteRefusal } from '@/lib/libr
 import { anotherProjectTabDetected } from '@/lib/library/libraryNotifications';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
-import { projectMethodSource } from './projectMethodTypes';
+import { MAX_PROJECT_METHOD_RUN_TARGETS, projectMethodResultSize, projectMethodSource } from './projectMethodTypes';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
-import { readProjectMethods } from '@/lib/automation/generalImage/methodLibrary';
+import { createProjectMethodReader, readProjectMethods } from '@/lib/automation/generalImage/methodLibrary';
+import { smallerLocalMethodCanvas } from '@/lib/automation/generalImage/methodLocalFraming';
+import type { LocalMethodReceipt } from '@/lib/automation/generalImage/methodLocalRunner';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import type { AutomationJobsDatabase } from './database';
 import type { MethodJournalWrite } from './projectMethodStorage';
 import type { ProjectMethodExecutionPorts } from './projectMethodExecutor';
-import type { ProjectMethodCandidateRecord, ProjectMethodKeepJournal, ProjectMethodPublicationReceipt, ProjectMethodRekeepEditorRefusal, ProjectMethodScope, ProjectMethodTarget } from './projectMethodTypes';
+import type { MaterializedProjectMethodCandidate, ProjectMethodCandidateRecord, ProjectMethodKeepJournal, ProjectMethodPublicationReceipt, ProjectMethodRekeepEditorRefusal, ProjectMethodScope, ProjectMethodTarget } from './projectMethodTypes';
 import { decodeProjectMethodKeep, ProjectMethodEditorConflictError, ProjectMethodNotPublishedError } from './projectMethodTypes';
 import { methodCapabilityBindingsSuperseded, methodJobJson, projectMethodTargetCurrent, projectMethodTargetHead, readProjectMethodPlan, requireCurrentProjectLook, sameProjectMethodSourceHead } from './projectMethodPlan';
-import type { AutomationJobItem, AutomationJobRecord } from './types';
+import type { AutomationJobItem, AutomationJobPlan, AutomationJobRecord } from './types';
 import type { GeneralImageMethodRecipeArtifact } from '@/lib/automation/generalImage/methodRecipeTypes';
+import { materializeProjectMethodCandidate, validateMethodCandidate, type ProjectMethodMaterialization } from './projectMethodCandidate';
 import { markProjectMethodTiming, measureProjectMethodTiming } from './projectMethodTiming';
 import type { AuthoritativeSavedProjectDocumentSnapshot, PreparedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
+import type { ProjectMethodReviewRasters } from './projectMethodReviewRasters';
+import { STORAGE_FULL_OPERATION, StorageFullError, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
+import type { ProjectMethodPublicationData } from './projectMethodLibrary';
 
 export interface ProjectMethodPublicationAuthority {
   readonly projectId: string;
@@ -25,6 +31,7 @@ export interface ProjectMethodPublicationAuthority {
   readonly target: ProjectMethodTarget;
   readonly operationId: string;
   readonly undoneOperationId?: string;
+  readonly rasterPayloadDigest?: string;
   /** Rechecked synchronously in the Library transaction immediately before the head changes. */
   readonly assertCurrent: (project: LibraryProject) => boolean;
 }
@@ -37,21 +44,35 @@ export interface PreparedProjectMethodKeep {
   readonly ordinal: number;
   readonly candidateId: string;
   readonly payloadDigest: string;
+  readonly rasterPayloadDigest?: string;
   readonly snapshot: PreparedProjectDocumentSnapshot;
   readonly originalSnapshot?: PreparedProjectDocumentSnapshot;
   readonly thumbnail: string | null;
   readonly ref: LibraryDocumentRef;
+  readonly priorThumbnail?: string;
   readonly staged?: ProjectMethodStagedSnapshot;
 }
 
 export interface ProjectMethodStagedSnapshot {
   readonly capacity: Promise<ProjectMethodKeepRefusal | null>;
-  take(): Promise<AuthoritativeSavedProjectDocumentSnapshot | null>;
+  take(): Promise<{
+    readonly result: AuthoritativeSavedProjectDocumentSnapshot;
+    readonly original: AuthoritativeSavedProjectDocumentSnapshot | null;
+  } | null>;
   discard(): Promise<void>;
 }
 
+export interface ProjectMethodPreparedPublication {
+  readonly receipt: ProjectMethodPublicationReceipt;
+  readonly project: LibraryProject;
+}
+
+export type StartPreparedProjectMethodKeep = (publication?: ProjectMethodPublicationData) => Promise<boolean>;
+
 interface ProjectMethodKeepPreparation {
+  readonly lookahead?: number;
   takeNext(remaining: ReadonlySet<number>): Promise<{ index: number; result: PreparedProjectMethodKeep | null }>;
+  release?(index: number): void | Promise<void>;
   dispose(): void | Promise<void>;
 }
 
@@ -60,19 +81,25 @@ export interface ProjectMethodUndoRequest {
   readonly projectCreatedAt: number;
   readonly documentRefId: string;
   readonly receipt: ProjectMethodPublicationReceipt;
+  readonly reportStorageRefusal?: (detail: string) => void;
 }
-export type ProjectMethodUndoRefusal = 'edited' | 'close-editor' | 'unavailable' | 'storage-refused' | 'editor-check' | ProjectPhotoWriteRefusal;
+export type ProjectMethodUndoRefusal = 'edited' | 'close-editor' | 'unavailable' | 'storage-refused' | 'undo-storage' | 'editor-check' | ProjectPhotoWriteRefusal;
 export type ProjectMethodUndoOutcome = 'undone' | 'uncertain' | 'journal-check' | ProjectMethodUndoRefusal;
 export interface ProjectMethodKeepPorts extends ProjectMethodExecutionPorts {
   readonly database: AutomationJobsDatabase;
   readonly getProject: (projectId: string) => Promise<LibraryProject | null>;
+  readonly onStorageRefusal?: (ordinal: number, message: string) => void;
+  /** The Library adapter commits the terminal journal with the photo head. */
+  readonly durableLibraryJournal?: true;
   /** One resource History command and one guarded Library version for this exact detached candidate. */
   readonly publish: (request: ProjectMethodPublicationRequest, start: () => Promise<boolean>) => Promise<ProjectMethodPublicationReceipt>;
   readonly prepareKeep?: (jobId: string, ordinals: readonly number[], project: LibraryProject,
-    plan: Awaited<ReturnType<typeof readProjectMethodPlan>>, signal?: AbortSignal) => ProjectMethodKeepPreparation | null;
+    plan: Awaited<ReturnType<typeof readProjectMethodPlan>>, signal?: AbortSignal,
+    reviewRasters?: ProjectMethodReviewRasters) => ProjectMethodKeepPreparation | null;
   /** Returns null when an opened editor tab must take the live History route. */
   readonly publishPrepared?: (request: ProjectMethodPublicationAuthority, project: LibraryProject,
-    prepared: PreparedProjectMethodKeep, start: () => Promise<boolean>) => Promise<ProjectMethodPublicationReceipt | null>;
+    prepared: PreparedProjectMethodKeep, start: StartPreparedProjectMethodKeep,
+    enterPublication?: () => Promise<boolean>) => Promise<ProjectMethodPreparedPublication | null>;
   /** Starts the journal only after tab activation and isolation, and restores only if the journal accepts the intent. */
   readonly undo: (request: ProjectMethodUndoRequest, start: () => Promise<boolean>) => Promise<boolean | ProjectMethodUndoRefusal>;
   /**
@@ -80,13 +107,16 @@ export interface ProjectMethodKeepPorts extends ProjectMethodExecutionPorts {
    */
   readonly refusePublication?: (project: LibraryProject, target: ProjectMethodTarget,
     profile: GeneralImageMethodRecipeArtifact['targetProfile'], requireKnownCapacity: boolean) => Promise<ProjectMethodKeepRefusal | null>;
+  /** The browser replays detached raster checks in the Apply worker pool. */
+  readonly materializeCandidate?: (plan: AutomationJobPlan, candidate: ProjectMethodCandidateRecord) => Promise<ProjectMethodMaterialization>;
+  readonly reviewRasters?: ProjectMethodReviewRasters;
   /** Optional override for the installed capability runtime digest (defaults to the installed manifest). */
   readonly expectedCapabilityRuntimeDigest?: string;
   /** Optional reader for the project's latest saved version of a look, used to reject superseded capability proofs. */
   readonly currentLookVersion?: (projectId: string, methodId: string) => Promise<GeneralImageMethodVersion | null>;
 }
 export type ProjectMethodKeepRefusal = 'cannot-open' | 'keep-storage' | 'versions-full' | 'keep-check-unavailable';
-export type ProjectMethodKeepOutcome = ProjectMethodKeepRefusal | ProjectMethodRekeepEditorRefusal | 'kept' | 'already-kept' | 'stale-source' | 'stale-look' | 'storage-refused' | 'unavailable' | 'uncertain' | 'not-kept' | ProjectPhotoWriteRefusal
+export type ProjectMethodKeepOutcome = ProjectMethodKeepRefusal | ProjectMethodRekeepEditorRefusal | 'kept' | 'already-kept' | 'stale-source' | 'stale-look' | 'storage-refused' | 'unavailable' | 'uncertain' | 'not-kept' | 'full-size-check-failed' | ProjectPhotoWriteRefusal
   | `editor-conflict-${ProjectPhotoConflictOrigin}`;
 
 export async function projectMethodSourceMatches(project: LibraryProject, target: ProjectMethodTarget,
@@ -118,18 +148,23 @@ const canKeepJob = (job: AutomationJobRecord | null) =>
   job && !job.lease && ['succeeded', 'interrupted', 'failed', 'cancelled', 'paused'].includes(job.status) ? job : null;
 
 /** Called only by explicit Keep. Outcomes index the original selection, with gaps for photos skipped by Stop. */
+export type ProjectMethodKeepSelection = 'card' | 'ready-only' | { readonly undoneOperations: ReadonlyMap<number, string> };
+
 export async function keepProjectMethodResults(jobId: string, ordinals: readonly number[], ports: ProjectMethodKeepPorts,
   onResult?: (ordinal: number, outcome: ProjectMethodKeepOutcome, done: number) => Promise<void>,
-  mode: 'card' | 'ready-only' = 'card',
+  mode: ProjectMethodKeepSelection = 'card',
   stop?: (() => boolean) | AbortSignal,
   onProgress?: (done: number) => void): Promise<(ProjectMethodKeepOutcome | undefined)[]> {
   const selected = [...ordinals];
-  if (!selected.length || selected.length > 256 || selected.some(n => !Number.isSafeInteger(n) || n < 0) || new Set(selected).size !== selected.length) return ['unavailable'];
+  const selection = typeof mode === 'object' ? { undoneOperations: new Map(mode.undoneOperations) } : mode;
+  if (!selected.length || selected.length > MAX_PROJECT_METHOD_RUN_TARGETS
+    || selected.some(n => !Number.isSafeInteger(n) || n < 0) || new Set(selected).size !== selected.length) return ['unavailable'];
   markProjectMethodTiming('keep.start');
   const outcomes: (ProjectMethodKeepOutcome | undefined)[] = [];
   const loadPlan = projectMethodPlanReader('keep.plan');
   const signal = typeof stop === 'function' ? undefined : stop;
   const stopping = typeof stop === 'function' ? stop : () => signal?.aborted === true;
+  ports.reviewRasters?.beginKeep(selected);
   let preparation: ProjectMethodKeepPreparation | null = null;
   let preparationPlan: Awaited<ReturnType<typeof readProjectMethodPlan>> | null = null;
   if (ports.prepareKeep && ports.publishPrepared && !stopping()) {
@@ -138,11 +173,32 @@ export async function keepProjectMethodResults(jobId: string, ordinals: readonly
       if (job) {
         preparationPlan = await loadPlan(job.plan);
         const project = await ports.getProject(preparationPlan.projectId);
-        if (project && !stopping()) preparation = ports.prepareKeep(jobId, selected, project, preparationPlan, signal);
+        if (project && !stopping()) preparation = ports.prepareKeep(jobId, selected, project, preparationPlan, signal, ports.reviewRasters);
       }
     } catch { /* Fall back before any publication if the worker cannot be prepared. */ }
   }
   const checkedLooks = new WeakMap<GeneralImageMethodVersion, Promise<void>>();
+  let pool: import('./projectMethodBatchPool').ProjectMethodBatchPool | undefined;
+  const keepPorts: ActiveProjectMethodKeepPorts = {
+    ...ports,
+    readSavedLooks: preparation?.lookahead ? createProjectMethodReader() : readProjectMethods,
+    materializeCandidate: ports.materializeCandidate ?? (async (plan, candidate) => {
+      if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined') return materializeProjectMethodCandidate(plan, candidate);
+      const { ProjectMethodBatchPool } = await import('./projectMethodBatchPool');
+      pool ??= new ProjectMethodBatchPool(1);
+      try {
+        return await pool.materialize(plan, candidate, signal);
+      } catch {
+        pool.dispose();
+        pool = undefined;
+        if (stopping()) return { kind: 'unavailable' };
+        // The failed worker may have taken ownership of the buffers. Re-read the same detached draft.
+        const restored = await ports.database.readMethodCandidate(candidate.jobId, candidate.ordinal);
+        return restored && restored.payloadDigest === candidate.payloadDigest
+          ? materializeProjectMethodCandidate(plan, restored) : { kind: 'unavailable' };
+      }
+    }),
+  };
   const checkLook = (version: GeneralImageMethodVersion) => {
     const checked = checkedLooks.get(version);
     if (checked) return checked;
@@ -154,34 +210,68 @@ export async function keepProjectMethodResults(jobId: string, ordinals: readonly
   let firstCommitted = false;
   let done = 0;
   const remaining = new Set(selected.keys());
-  const batch = onProgress && selected.length > 1 ? createProjectMethodJournalBatch(jobId, ports.database, 'keep.journal-commit') : null;
+  const batch = !ports.durableLibraryJournal && onProgress && selected.length > 1
+    ? createProjectMethodJournalBatch(jobId, ports.database, 'keep.journal-commit', ports.onStorageRefusal) : null;
   const tried: number[] = [];
   let refused: ReadonlySet<number> | undefined;
+  const pending = new Set<Promise<void>>();
+  let tail = Promise.resolve();
+  let failed: { error: unknown } | undefined;
   try {
     while (remaining.size) {
-      if (stopping()) break;
+      if (pending.size >= (preparation?.lookahead ?? 1)) await Promise.race(pending);
+      if (stopping() || failed) break;
       const { index, result: detached } = preparation ? await preparation.takeNext(remaining)
         : { index: remaining.values().next().value!, result: null };
-      if (stopping()) break;
+      // An editor-path photo owns the live renderer. Finish any detached publications before opening it.
+      if (!detached) await tail;
+      if (stopping() || failed) break;
       remaining.delete(index);
-      done++;
       const ordinal = selected[index]!;
-      const run = (settle?: DeferJournalSettlement) => keepOne(jobId, ordinal, ports, mode === 'ready-only', loadPlan, checkLook, stopping,
-        detached && preparationPlan ? { detached, plan: preparationPlan } : undefined, settle);
-      const outcome = batch ? await batch.run(ordinal, run) : await withMethodKeepItem(jobId, ordinal, 'action', 'editor-busy' as const, run);
-      outcomes[index] = outcome;
-      if (outcome === 'kept' && !firstCommitted) {
-        firstCommitted = true;
-        markProjectMethodTiming('keep.first-committed');
-      }
-      if (batch) tried.push(index);
-      else await onResult?.(ordinal, outcome, done);
-      onProgress?.(done);
+      const previous = tail;
+      let admitted = pending.size === 0;
+      const enterPublication = async () => {
+        if (!admitted) await measureProjectMethodTiming('keep.publication-turn', () => previous, ordinal);
+        if (stopping() || failed) return false;
+        admitted = true;
+        return true;
+      };
+      const run = async () => {
+        try {
+          const attempt = (settle?: DeferJournalSettlement) => keepOne(jobId, ordinal, keepPorts, selection, loadPlan, checkLook, stopping,
+            detached && preparationPlan ? { detached, plan: preparationPlan } : undefined, settle, enterPublication);
+          const outcome = batch ? await batch.run(ordinal, attempt)
+            : await withMethodKeepItem(jobId, ordinal, 'action', 'editor-busy' as const, attempt);
+          await previous;
+          if (!admitted && (stopping() || failed)) return;
+          outcomes[index] = outcome;
+          done++;
+          if (outcome === 'kept' && !firstCommitted) {
+            firstCommitted = true;
+            markProjectMethodTiming('keep.first-committed');
+          }
+          if (batch) tried.push(index);
+          else await onResult?.(ordinal, outcome, done);
+          onProgress?.(done);
+        } finally {
+          ports.reviewRasters?.release(ordinal);
+          await preparation?.release?.(index);
+        }
+      };
+      const task = run().catch(error => { failed ??= { error }; }).finally(() => { pending.delete(task); });
+      pending.add(task);
+      tail = task;
+      if (!detached) await task;
     }
   } finally {
+    await Promise.all(pending);
     try { refused = await batch?.flush(); }
-    finally { await preparation?.dispose(); }
+    finally {
+      pool?.dispose();
+      await preparation?.dispose();
+    }
   }
+  if (failed) throw failed.error;
   for (const [position, index] of tried.entries()) {
     const ordinal = selected[index]!;
     if (refused?.has(ordinal)) outcomes[index] = 'uncertain';
@@ -190,12 +280,16 @@ export async function keepProjectMethodResults(jobId: string, ordinals: readonly
   markProjectMethodTiming('keep.complete');
   return outcomes;
 }
-async function keepOne(jobId: string, ordinal: number, ports: ProjectMethodKeepPorts, readyOnly: boolean,
+type ActiveProjectMethodKeepPorts = ProjectMethodKeepPorts & Required<Pick<ProjectMethodKeepPorts, 'materializeCandidate'>> & {
+  readonly readSavedLooks: typeof readProjectMethods;
+};
+
+async function keepOne(jobId: string, ordinal: number, ports: ActiveProjectMethodKeepPorts, selection: ProjectMethodKeepSelection,
   loadPlan: typeof readProjectMethodPlan, checkLook: (version: GeneralImageMethodVersion) => Promise<void>,
   stopping: () => boolean, prepared?: { detached: PreparedProjectMethodKeep; plan: Awaited<ReturnType<typeof readProjectMethodPlan>> },
-  settle?: DeferJournalSettlement): Promise<ProjectMethodKeepOutcome> {
+  settle?: DeferJournalSettlement, enterPublication?: () => Promise<boolean>): Promise<ProjectMethodKeepOutcome> {
   try {
-    const live = await measureProjectMethodTiming('keep.item-with-job-read', () => ports.database.loadItemWithJob(jobId, ordinal));
+    const live = await measureProjectMethodTiming('keep.item-with-job-read', () => ports.database.loadItemWithJob(jobId, ordinal), ordinal);
     const job = canKeepJob(live.job);
     if (!job) return 'unavailable';
     const plan = await loadPlan(job.plan);
@@ -205,8 +299,11 @@ async function keepOne(jobId: string, ordinal: number, ports: ProjectMethodKeepP
     if (!item || item.status !== 'succeeded' || !item.methodResult || !target || item.documentRefId !== target.documentRefId) return 'unavailable';
     const methodResult = item.methodResult;
     const previous = item.methodKeep ?? null;
+    // A batch repeat applies only to the Undo the person saw when choosing Keep Again.
+    if (typeof selection === 'object'
+      && (previous?.state !== 'undone' || previous.operationId !== selection.undoneOperations.get(ordinal))) return 'unavailable';
     if (previous && previous.state !== 'undone') return previous.state === 'kept' ? 'already-kept' : 'uncertain';
-    if (previous && readyOnly) return 'unavailable';
+    if (previous && selection === 'ready-only') return 'unavailable';
     if (version.definition.schema !== 'general-image-method-v6') return 'unavailable';
     try {
       await checkLook(version);
@@ -214,13 +311,13 @@ async function keepOne(jobId: string, ordinal: number, ports: ProjectMethodKeepP
       if (error instanceof Error && error.message === COPY.staleLook) return 'stale-look';
       return 'unavailable';
     }
-    {
+    const checkSavedLook = async () => {
       let latestVersion: GeneralImageMethodVersion | null = null;
       if (ports.currentLookVersion) {
-        latestVersion = await measureProjectMethodTiming('keep.saved-look-read', () => ports.currentLookVersion!(projectId, version.methodId));
+        latestVersion = await measureProjectMethodTiming('keep.saved-look-read', () => ports.currentLookVersion!(projectId, version.methodId), ordinal);
       } else {
-        const stored = await measureProjectMethodTiming('keep.saved-look-read', () => readProjectMethods(projectId));
-        if (stored.status === 'corrupt') return 'stale-look';
+        const stored = await measureProjectMethodTiming('keep.saved-look-read', () => ports.readSavedLooks(projectId), ordinal);
+        if (stored.status === 'corrupt') return false;
         if (stored.status === 'ready') {
           for (const candidateVersion of stored.methods) {
             if (candidateVersion.methodId === version.methodId
@@ -230,67 +327,133 @@ async function keepOne(jobId: string, ordinal: number, ports: ProjectMethodKeepP
           }
         }
       }
-      if (methodCapabilityBindingsSuperseded(version, latestVersion)) return 'stale-look';
-    }
+      return !methodCapabilityBindingsSuperseded(version, latestVersion);
+    };
+    if (!prepared && !await checkSavedLook()) return 'stale-look';
     return await withProjectPhotoWrite<ProjectMethodKeepOutcome>(projectId, target.documentRefId, async () => {
       let attempt: ProjectMethodKeepJournal | null = null;
       let startAttempted = false;
       let started = false;
+      let staleLook = false;
+      let savedLookCheck: Promise<boolean> | undefined;
+      const admitPublication = async () => {
+        if ((enterPublication && !await enterPublication()) || stopping()) return false;
+        // An overlapping render can wait behind another Keep while the saved Look changes.
+        if (prepared && !await (savedLookCheck ??= checkSavedLook())) {
+          staleLook = true;
+          return false;
+        }
+        return !stopping();
+      };
       try {
-        const project = await measureProjectMethodTiming('keep.head-read', () => ports.getProject(projectId));
+        const project = await measureProjectMethodTiming('keep.head-read', () => ports.getProject(projectId), ordinal);
         if (!projectMethodTargetCurrent(project, scope, target)) return 'stale-source';
         const expectedHead = projectMethodTargetHead(target);
         if (methodResult.sourceHead && !sameProjectMethodSourceHead(methodResult.sourceHead, expectedHead)) return 'stale-source';
         if (version.definition.schema !== 'general-image-method-v6') return 'unavailable';
         const { targetProfile } = version.definition.artifact;
+        // The capacity check can refuse before loading candidate pixels. Bound the reported size to the frozen source.
+        const smaller = smallerLocalMethodCanvas(targetProfile, projectMethodSource(target));
+        let resultProfile = targetProfile;
+        if (smaller) {
+          const receipt = JSON.parse(methodResult.executionJson) as LocalMethodReceipt | null;
+          const reported = projectMethodResultSize(receipt?.derived);
+          if (reported?.width === smaller.width && reported.height === smaller.height) {
+            resultProfile = { ...targetProfile, ...smaller };
+          }
+        }
         const detached = prepared && prepared.plan === plan && prepared.detached.jobId === jobId && prepared.detached.ordinal === ordinal
           && prepared.detached.candidateId === methodResult.candidateId && prepared.detached.payloadDigest === methodResult.payloadDigest
+          && prepared.detached.snapshot.document.width === resultProfile.width && prepared.detached.snapshot.document.height === resultProfile.height
           ? prepared.detached : undefined;
         const refusal = !previous && detached?.staged ? await detached.staged.capacity
-          : await measureProjectMethodTiming('keep.capacity', async () => ports.refusePublication?.(project!, target, targetProfile, previous !== null));
+          : await measureProjectMethodTiming('keep.capacity', async () => ports.refusePublication?.(project!, target, resultProfile, previous !== null));
         if (refusal) return refusal;
-        const journalIntent = { operationId: crypto.randomUUID(), state: 'intent', retryFrom: previous?.publication ?? null } as const;
+        let rasterPayloadDigest = detached?.rasterPayloadDigest;
+        const operationId = crypto.randomUUID();
         const request: ProjectMethodPublicationAuthority = { projectId, projectCreatedAt: scope.projectCreatedAt, target,
-          operationId: journalIntent.operationId, undoneOperationId: previous?.operationId,
+          operationId, undoneOperationId: previous?.operationId,
           assertCurrent: current => current.id === projectId && projectMethodTargetCurrent(current, scope, target) };
-        const start = async () => {
+        const intent = () => ({ operationId, state: 'intent', retryFrom: previous?.publication ?? null,
+          ...(rasterPayloadDigest ? { rasterPayloadDigest } : {}) }) as const;
+        attempt = intent();
+        const start: StartPreparedProjectMethodKeep = async publication => {
           // History or the closed-photo preimage is checked before crossing the durable boundary.
-          if (stopping()) return false;
-          attempt = journalIntent;
+          if (!await admitPublication()) return false;
+          const journalIntent = intent();
           startAttempted = true;
-          started = (await measureProjectMethodTiming('keep.journal-intent',
-            () => ports.database.writeMethodKeepJournal(jobId, ordinal, previous, journalIntent))).status === 'updated';
+          started = (await measureProjectMethodTiming(publication ? 'keep.journal-intent-and-marker' : 'keep.journal-intent',
+            () => ports.database.writeMethodKeepJournal(jobId, ordinal, previous, journalIntent, undefined, methodResult.payloadDigest, publication),
+          ordinal)).status === 'updated';
           return started;
         };
-        let publication = detached ? await ports.publishPrepared?.(request, project!, detached, start) : null;
+        const preparedPublication = detached ? await ports.publishPrepared?.({ ...request, rasterPayloadDigest }, project!, detached, start, admitPublication) : null;
+        let publication = preparedPublication?.receipt;
         if (!publication) {
-          if (stopping()) return 'not-kept';
+          if (!await admitPublication()) return staleLook ? 'stale-look' : 'not-kept';
           if (!previous && detached?.staged) {
             await detached.staged.discard();
-            const liveRefusal = await ports.refusePublication?.(project!, target, targetProfile, false);
+            const liveRefusal = await ports.refusePublication?.(project!, target, resultProfile, false);
             if (liveRefusal) return liveRefusal;
           }
-          const candidate = await measureProjectMethodTiming('keep.candidate-read', () => ports.database.readMethodCandidate(jobId, ordinal));
-          if (!candidate) return 'storage-refused';
+          const revalidateSource = () => measureProjectMethodTiming('keep.source-revalidation', () => projectMethodSourceMatches(project!, target, ports.readSource));
+          const [candidate, snapshotMatches] = await Promise.all([
+            measureProjectMethodTiming('keep.candidate-read', () => ports.database.readMethodCandidate(jobId, ordinal)),
+            // Linked originals can prompt for permission. Snapshot reads can run alongside the draft read.
+            ports.reviewRasters && target.headTileDocumentId !== null ? revalidateSource().catch(() => 'storage-refused' as const) : undefined,
+          ]);
+          if (!candidate || candidate.payloadDigest !== methodResult.payloadDigest) return 'storage-refused';
+          if (candidate.candidate.width !== resultProfile.width || candidate.candidate.height !== resultProfile.height) return 'storage-refused';
           if (candidate.sourceHead && !sameProjectMethodSourceHead(candidate.sourceHead, expectedHead)) return 'stale-source';
-          if (!await measureProjectMethodTiming('keep.source-revalidation', () => projectMethodSourceMatches(project!, target, ports.readSource))) return 'stale-source';
+          if (snapshotMatches === 'storage-refused') return snapshotMatches;
+          if (!(snapshotMatches ?? await revalidateSource())) return 'stale-source';
+          let publishable: MaterializedProjectMethodCandidate;
+          if (candidate.candidate.deferredRaster) {
+            const { result, checkedInReview } = await measureProjectMethodTiming('keep.materialize', async () => {
+              const prepared = await ports.reviewRasters?.take(job.plan, candidate);
+              return prepared ? { result: prepared, checkedInReview: true }
+                : { result: await ports.materializeCandidate(job.plan, candidate), checkedInReview: false };
+            });
+            if (stopping()) return 'not-kept';
+            if (result.kind === 'needs-check') {
+              const latest = await ports.getProject(projectId);
+              if (!projectMethodTargetCurrent(latest, scope, target)) return 'stale-source';
+              if (!previous && (await ports.database.recordMethodRasterFailure(
+                job.plan, jobId, ordinal, candidate.payloadDigest, result.receipt, COPY.fullSizeCheckFailed,
+              )).status !== 'updated') return 'storage-refused';
+              return 'full-size-check-failed';
+            }
+            if (result.kind !== 'full' || result.record.id !== candidate.id
+              || result.record.receipt.planDigest !== candidate.receipt.planDigest
+              || result.record.candidate.deferredRaster || !result.record.nativePixels
+              || (!checkedInReview && !await validateMethodCandidate(job.plan, result.record))) return 'storage-refused';
+            publishable = result.record;
+            rasterPayloadDigest = publishable.payloadDigest;
+          } else {
+            if (!candidate.nativePixels) return 'storage-refused';
+            publishable = { ...candidate, nativePixels: candidate.nativePixels };
+            rasterPayloadDigest = undefined;
+          }
           const latest = await measureProjectMethodTiming('keep.head-read', () => ports.getProject(projectId));
           if (!projectMethodTargetCurrent(latest, scope, target)) return 'stale-source';
-          attempt = journalIntent;
-          publication = await ports.publish({ ...request, candidate }, start);
+          attempt = intent();
+          publication = await ports.publish({ ...request, rasterPayloadDigest, candidate: publishable }, start);
         }
         if (!started) return 'uncertain';
-        const after = await measureProjectMethodTiming('keep.head-read', () => ports.getProject(projectId));
+        const journalIntent = intent();
+        const after = preparedPublication?.project ?? await measureProjectMethodTiming('keep.head-read', () => ports.getProject(projectId));
         const ref = after?.documents.find(row => row.id === target.documentRefId);
         const recordedPublication: ProjectMethodPublicationReceipt = {
           ...publication,
           replacementEpoch: publication.replacementEpoch ?? photoReplacementEpoch(ref),
+          ...(rasterPayloadDigest ? { rasterPayloadDigest } : {}),
         };
         const journal: ProjectMethodKeepJournal = { operationId: journalIntent.operationId, state: 'kept', publication: recordedPublication };
         if (!decodeProjectMethodKeep(journal) || publication.operationId !== journalIntent.operationId || target.headTileDocumentId !== null && publication.priorHeadTileDocumentId !== target.headTileDocumentId
           || after?.createdAt !== scope.projectCreatedAt || ref?.source.kind !== 'snapshot'
           || !matchesProjectPhotoHead(ref, { tileDocumentId: publication.headTileDocumentId, revisionAtAdd: publication.documentRevision }) || ref.versions?.length !== target.versionCount + 1
           || !ref.versions.some(v => v.id === publication.versionId && v.tileDocumentId === publication.priorHeadTileDocumentId)) throw new Error(COPY.uncertainPublication);
+        if (ports.durableLibraryJournal) return 'kept';
         if (settle) {
           settle({ ordinal, expected: journalIntent, journal });
           return 'kept';
@@ -299,7 +462,13 @@ async function keepOne(jobId: string, ordinal: number, ports: ProjectMethodKeepP
           () => ports.database.writeMethodKeepJournal(jobId, ordinal, journalIntent, journal))).status !== 'updated') return 'uncertain';
         return 'kept';
       } catch (error) {
+        if (staleLook) return 'stale-look';
         if (error instanceof ProjectMethodNotPublishedError) {
+          if (error.quotaRefusal) {
+            ports.onStorageRefusal?.(ordinal, error.quotaRefusal.message);
+            // The quota abort refused the intent transaction itself.
+            if (!started) return 'keep-storage';
+          }
           try {
             if (!startAttempted || attempt && started && (await ports.database.releaseMethodKeepIntent(jobId, ordinal, attempt, error.markerWritten)).status === 'updated') {
               if (error instanceof ProjectMethodEditorConflictError) return `editor-conflict-${error.origin}`;
@@ -307,8 +476,14 @@ async function keepOne(jobId: string, ordinal: number, ports: ProjectMethodKeepP
             }
           } catch { /* A failed withdrawal leaves the intent fenced. */ }
         }
+        if (error instanceof StorageFullError) {
+          ports.onStorageRefusal?.(ordinal, error.message);
+          if (!started) return 'keep-storage';
+        }
         if (attempt && startAttempted) {
-          try { await ports.database.writeMethodKeepJournal(jobId, ordinal, attempt, { ...attempt, state: 'uncertain' }); } catch { /* The intent remains the no-replay fence. */ }
+          if (!ports.durableLibraryJournal) {
+            try { await ports.database.writeMethodKeepJournal(jobId, ordinal, attempt, { ...attempt, state: 'uncertain' }); } catch { /* The intent remains the no-replay fence. */ }
+          }
           return 'uncertain';
         }
         return 'storage-refused';
@@ -338,7 +513,7 @@ async function withMethodKeepItem<T, R>(jobId: string, ordinal: number, mode: 'a
 type DeferJournalSettlement = (write: MethodJournalWrite) => void;
 
 export function createProjectMethodJournalBatch(jobId: string, database: AutomationJobsDatabase,
-  timing: 'keep.journal-commit' | 'undo.journal-commit') {
+  timing: 'keep.journal-commit' | 'undo.journal-commit', onStorageRefusal?: ProjectMethodKeepPorts['onStorageRefusal']) {
   const writes: MethodJournalWrite[] = [];
   const held: Promise<unknown>[] = [];
   let release!: () => void;
@@ -347,11 +522,11 @@ export function createProjectMethodJournalBatch(jobId: string, database: Automat
     run<T>(ordinal: number, work: (settle: DeferJournalSettlement) => Promise<T>): Promise<T | 'editor-busy'> {
       return new Promise(resolve => {
         const locked = withMethodKeepItem(jobId, ordinal, 'action', 'editor-busy' as const, async () => {
-          const before = writes.length;
-          const outcome = await work(write => { writes.push(write); });
+          let deferred = false;
+          const outcome = await work(write => { writes.push(write); deferred = true; });
           resolve(outcome);
           // Recovery and duplicate actions must wait while our durable intent still owns this photo.
-          if (writes.length !== before) await flushed;
+          if (deferred) await flushed;
           return outcome;
         });
         held.push(locked);
@@ -367,8 +542,11 @@ export function createProjectMethodJournalBatch(jobId: string, database: Automat
             if (results[index]?.status !== 'updated') refused.add(write.ordinal);
           }
         }
-      } catch {
-        for (const write of writes) refused.add(write.ordinal);
+      } catch (error) {
+        for (const write of writes) {
+          refused.add(write.ordinal);
+          if (error instanceof StorageFullError) onStorageRefusal?.(write.ordinal, error.message);
+        }
       } finally {
         release();
         await Promise.all(held);
@@ -401,6 +579,7 @@ export function createProjectMethodUndo(jobId: string, ports: ProjectMethodKeepP
 async function undoOne(jobId: string, ordinal: number, ports: ProjectMethodKeepPorts,
   loadPlan: typeof readProjectMethodPlan, prefetched?: UndoRead, settle?: DeferJournalSettlement): Promise<ProjectMethodUndoOutcome> {
   let intentAttempted = false;
+  let intentWritten = false;
   try {
     const { job, item } = prefetched ? { job: prefetched.job, item: prefetched.items.get(ordinal) }
       : await ports.database.loadItemWithJob(jobId, ordinal);
@@ -414,13 +593,15 @@ async function undoOne(jobId: string, ordinal: number, ports: ProjectMethodKeepP
       const project = await measureProjectMethodTiming('undo.head-read', () => ports.getProject(projectId));
       const refs = project?.documents.filter(row => row.id === item.documentRefId) ?? [];
       if (project?.createdAt !== scope.projectCreatedAt || refs.length !== 1 || !matchesKeptHead(refs[0], target, receipt)) return 'unavailable';
-      const request = { projectId, projectCreatedAt: scope.projectCreatedAt, documentRefId: item.documentRefId, receipt };
+      const request = { projectId, projectCreatedAt: scope.projectCreatedAt, documentRefId: item.documentRefId, receipt,
+        reportStorageRefusal: (detail: string) => ports.onStorageRefusal?.(ordinal, detail) };
       const intent = { ...journal, state: 'undo-intent' } as const;
       let started = false;
       const outcome = await ports.undo(request, async () => {
         intentAttempted = true;
         started = (await measureProjectMethodTiming('undo.journal-intent', () => ports.database.writeMethodKeepJournal(jobId, ordinal,
           journal, intent, prefetched && { projectId, projectCreatedAt: scope.projectCreatedAt, target }))).status === 'updated';
+        intentWritten = started;
         return started;
       });
       if (outcome !== true) {
@@ -434,6 +615,7 @@ async function undoOne(jobId: string, ordinal: number, ports: ProjectMethodKeepP
       }
       const restored = await measureProjectMethodTiming('undo.head-read', () => ports.getProject(projectId));
       if (!started || !projectMethodTargetCurrent(restored, scope, target)) return 'uncertain';
+      if (ports.durableLibraryJournal) return 'undone';
       const undone = { ...intent, state: 'undone' } as const;
       if (settle) {
         settle({ ordinal, expected: intent, journal: undone });
@@ -442,7 +624,14 @@ async function undoOne(jobId: string, ordinal: number, ports: ProjectMethodKeepP
       return (await measureProjectMethodTiming('undo.journal-commit',
         () => ports.database.writeMethodKeepJournal(jobId, ordinal, intent, undone))).status === 'updated' ? 'undone' : 'uncertain';
     });
-  } catch { return intentAttempted ? 'uncertain' : 'unavailable'; }
+  } catch (error) {
+    const quota = storageFullErrorFor(error, STORAGE_FULL_OPERATION.undo);
+    if (quota) {
+      ports.onStorageRefusal?.(ordinal, quota.message);
+      if (!intentWritten) return 'undo-storage';
+    }
+    return intentAttempted ? 'uncertain' : 'unavailable';
+  }
 }
 
 export type ProjectMethodUndoReconciliation = 'kept' | 'undone' | 'uncertain' | 'peer-busy';
@@ -507,7 +696,8 @@ export function reconcileProjectMethodKeep(jobId: string, ordinal: number,
       || !ref.versions.some(version => version.id === data.operationId && version.tileDocumentId === (data.priorRef.source.kind === 'snapshot' ? data.priorRef.source.tileDocumentId : ''))) return 'uncertain';
     const publication: ProjectMethodPublicationReceipt = { operationId: data.operationId, commandId: data.commandId, versionId: data.operationId,
       headTileDocumentId: data.nextTileDocumentId, priorHeadTileDocumentId: data.priorRef.source.tileDocumentId, documentRevision: data.nextRevision,
-      replacementEpoch: photoReplacementEpoch(data.priorRef) };
+      replacementEpoch: photoReplacementEpoch(data.priorRef),
+      ...(journal.rasterPayloadDigest ? { rasterPayloadDigest: journal.rasterPayloadDigest } : {}) };
     return (await ports.database.writeMethodKeepJournal(jobId, ordinal, journal, { operationId: journal.operationId, state: 'kept', publication })).status === 'updated'
       ? 'kept' : 'uncertain';
   }, 'uncertain');

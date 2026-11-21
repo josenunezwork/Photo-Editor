@@ -21,23 +21,27 @@ generalImageSessionSetup.subscribe(() => {
   for (const key of connections.keys()) if (key !== address) connections.delete(key);
 });
 
-/** Kept choices permit local preparation; an offered token alone never admits photo bytes. */
+/** Photo warmup requires a remembered preview-sharing choice for this connection. */
 export function GeneralImagePhotoWarmup({ pairingAddress, enabled, capture, controller }: Props) {
   const setup = useSyncExternalStore(generalImageSessionSetup.subscribe, generalImageSessionSetup.get, generalImageSessionSetup.get);
   const keptAddress = setup?.pairingAddress;
+  const sharePreviews = setup?.sharePreviews === true;
   const document = useEditorStore(state => state.document);
   const replacementEpoch = useEditorStore(state => state.documentReplacementEpoch);
   const captureRef = useRef(capture);
   captureRef.current = capture;
   useEffect(() => {
-    if (!enabled || !document || keptAddress !== pairingAddress) return;
+    if (!enabled || !document || !sharePreviews || keptAddress !== pairingAddress) return;
     const connection: Connection = connections.get(pairingAddress) ?? { attempted: new Set<string>(), ready: false, unavailable: false };
     connections.set(pairingAddress, connection);
     if (controller && connection.controller?.deref() !== controller) { connection.controller = new WeakRef(controller); connection.unavailable = false; }
     if (connection.unavailable) return;
     const abort = new AbortController();
-    const current = () => !abort.signal.aborted && generalImageSessionSetup.get()?.pairingAddress === pairingAddress
-      && useEditorStore.getState().document === document && useEditorStore.getState().documentReplacementEpoch === replacementEpoch;
+    const current = () => {
+      const liveSetup = generalImageSessionSetup.get();
+      return !abort.signal.aborted && liveSetup?.sharePreviews === true && liveSetup.pairingAddress === pairingAddress
+        && useEditorStore.getState().document === document && useEditorStore.getState().documentReplacementEpoch === replacementEpoch;
+    };
     const timer = window.setTimeout(() => { void (async () => {
       try {
         let warm: (source: GeneralImageAsset, signal: AbortSignal) => Promise<unknown>;
@@ -72,6 +76,6 @@ export function GeneralImagePhotoWarmup({ pairingAddress, enabled, capture, cont
       }
     })(); }, 150);
     return () => { window.clearTimeout(timer); abort.abort(); };
-  }, [controller, document, enabled, keptAddress, pairingAddress, replacementEpoch]);
+  }, [controller, document, enabled, keptAddress, pairingAddress, replacementEpoch, sharePreviews]);
   return null;
 }

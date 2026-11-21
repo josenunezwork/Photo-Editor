@@ -158,7 +158,7 @@ describe('byte admission precedes the first allocation in every UI-shaped guarde
       'clearLayer(',
       '} catch {\n',
       'compositor.resources.dispose(layer.id)',
-      'throw new Error(',
+      'throw new FileOpenRefusal(',
       'setLoadedDocument(',
     ].map((effect) => {
       const index = slice.indexOf(effect);

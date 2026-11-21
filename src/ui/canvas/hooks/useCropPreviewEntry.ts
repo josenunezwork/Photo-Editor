@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, type MutableRefObject } from 'react';
 
 import { sessionCropRect, useCropSession } from '@/tools/cropSession';
 import type { Compositor } from '@/engine/Compositor';
+import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import type { Document } from '@/model/Document';
 import type { HistoryState } from '@/state/history';
 import { useEditorStore } from '@/state/editorStore';
@@ -147,6 +148,8 @@ export function useCropPreviewEntry(ports: Ports) {
     const live = useEditorStore.getState();
     if (source !== 'canvas' && source !== 'selection') return false;
     if (!live.document) { ports.showToast(COPY.noDocument, 'info'); return false; }
+    const blocked = fullResolutionBlockReason(live.document.id);
+    if (blocked) { ports.showToast(blocked, 'info'); return false; }
     if (!current() || !eligible()) { ports.showToast(COPY.unavailable, 'info'); return false; }
     const priorCrop = ports.state.interactionRef.current;
     const existing = reset ? null : priorCrop;

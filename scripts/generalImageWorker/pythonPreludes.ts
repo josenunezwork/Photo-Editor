@@ -12,9 +12,9 @@ import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
  */
 export const GENERAL_IMAGE_DEFRINGE_HELPER_REVISION = 'defringe-subject-edges-v6' as const;
 export const GENERAL_IMAGE_DEFRINGE_HELPER_NAME = 'defringe_subject_edges' as const;
-export const GENERAL_IMAGE_HARMONIZE_HELPER_REVISION = 'harmonize-subject-to-scene-v3' as const;
+export const GENERAL_IMAGE_HARMONIZE_HELPER_REVISION = 'harmonize-subject-to-scene-v4' as const;
 export const GENERAL_IMAGE_HARMONIZE_HELPER_NAME = 'harmonize_subject_to_scene' as const;
-export const GENERAL_IMAGE_CONTACT_SHADOW_HELPER_REVISION = 'add-contact-shadow-v9' as const;
+export const GENERAL_IMAGE_CONTACT_SHADOW_HELPER_REVISION = 'add-contact-shadow-v11' as const;
 export const GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME = 'add_contact_shadow' as const;
 export const GENERAL_IMAGE_PRODUCT_FRAME_HELPER_REVISION = 'product-frame-v2' as const;
 export const GENERAL_IMAGE_MEASURE_PRODUCT_FRAME_HELPER_NAME = 'measure_product_frame' as const;
@@ -23,11 +23,11 @@ export const GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_REVISION = 'recolor-to-targe
 export const GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_NAME = 'recolor_to_target' as const;
 export const GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_REVISION = 'refine-mask-edges-v1' as const;
 export const GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_NAME = 'refine_mask_edges' as const;
-export const GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_REVISION = 'unmix-overlay-text-v4' as const;
+export const GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_REVISION = 'unmix-overlay-text-v7' as const;
 export const GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_NAME = 'unmix_overlay_text' as const;
-export const GENERAL_IMAGE_REFINE_OVERLAY_RESIDUE_HELPER_REVISION = 'refine-overlay-residue-v3' as const;
+export const GENERAL_IMAGE_REFINE_OVERLAY_RESIDUE_HELPER_REVISION = 'refine-overlay-residue-v4' as const;
 export const GENERAL_IMAGE_REFINE_OVERLAY_RESIDUE_HELPER_NAME = 'refine_overlay_residue' as const;
-export const GENERAL_IMAGE_GLASS_RECESS_HELPER_REVISION = 'glass-recess-v5' as const;
+export const GENERAL_IMAGE_GLASS_RECESS_HELPER_REVISION = 'glass-recess-v6' as const;
 export const GENERAL_IMAGE_GLASS_RECESS_HELPER_NAME = 'glass_recess' as const;
 export const GENERAL_IMAGE_FLOOR_SHADOW_COMPOSITE_HELPER_REVISION = 'composite-floor-shadow-v1' as const;
 export const GENERAL_IMAGE_FLOOR_SHADOW_COMPOSITE_HELPER_NAME = 'composite_floor_shadow' as const;
@@ -174,7 +174,8 @@ function jointHelperPrelude(used: readonly GeneralImagePythonHelperName[]): stri
     const compressed = deflateSync(Buffer.from(payload, 'utf8'), { level: 9 });
     const execute = `.decode('utf-8').split('\\x00');[exec(compile(_gp_p[i+1],f'<{_gp_p[i]}>','exec'),globals())for i in range(0,len(_gp_p),2)];`;
     const ascii = `import zlib as _gp_z,base64 as _gp_b;_gp_p=_gp_z.decompress(_gp_b.b85decode('${encodePythonBase85(compressed)}'))${execute}del _gp_z,_gp_b,_gp_p\n`;
-    if (ascii.length >= GENERAL_IMAGE_LIMITS.maxProgramCharacters - 10_000) {
+    // Switch before the helper source uses half the budget, leaving room for longer caller programs.
+    if (ascii.length >= GENERAL_IMAGE_LIMITS.maxProgramCharacters / 2) {
       const words = encodePythonPackedWords(compressed);
       // zlib ignores the last padding byte when the compressed stream has an odd length.
       const unpack = `b''.join((ord(c)-(0x100 if ord(c)<0xe000 else 0x900)).to_bytes(2,'big') for c in '${words}')`;

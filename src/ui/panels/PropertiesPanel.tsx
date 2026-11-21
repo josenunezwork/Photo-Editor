@@ -2,6 +2,7 @@ import { layerTransformSize } from '@/lib/layer/layerQuad';
 import { layerHasVisibleAncestry } from '@/lib/layer/layerTransform';
 import { LayerTransformFields } from '@/ui/layout/LayerTransformFields';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
+import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
@@ -143,6 +144,7 @@ import {
   type LayerAnchor,
 } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import { ConfirmDialog, DraftNumberInput, NumberInput, ScrubValue, SearchInput, Select, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { LayerName } from '@/ui/primitives/LayerName';
 import { FontBrowser } from './FontBrowser';
@@ -190,6 +192,9 @@ import {
   LUT_IMPORT_ACTION_LABEL,
   LUT_IMPORT_AVAILABLE_TOOLTIP,
   LUT_IMPORT_UNAVAILABLE_ERROR,
+  LUT_IMPORT_SIZE_ERROR,
+  LUT_IMPORT_CHANGED_ERROR,
+  LUT_IMPORT_FAILED,
   LUT_IMPORT_INPUT_LABEL,
   LUT_IMPORT_UNAVAILABLE_TOOLTIP,
   addPickerActiveOptionAnnouncement,
@@ -451,19 +456,29 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
 
   const importLut = useCallback(async (file: File | null) => {
     if (!file) return;
+    const expected = document && activeLayer ? { documentId: document.id, revision: document.revision, layerId: activeLayer.id } : null;
+    if (!canAddToLayer || !expected) {
+      actions?.showToast(LUT_IMPORT_UNAVAILABLE_ERROR, 'error');
+      return;
+    }
+    if (!Number.isFinite(file.size) || file.size <= 0 || file.size > 2 * 1024 * 1024) {
+      actions?.showToast(LUT_IMPORT_SIZE_ERROR, 'error');
+      return;
+    }
     try {
-      if (!canAddToLayer) throw new Error(LUT_IMPORT_UNAVAILABLE_ERROR);
-      const expected = document && activeLayer ? { documentId: document.id, revision: document.revision, layerId: activeLayer.id } : null;
-      if (!expected) throw new Error('Open or create a document before importing a 3D LUT.');
-      if (!Number.isFinite(file.size) || file.size <= 0 || file.size > 2 * 1024 * 1024) throw new Error('LUT files must be between 1 byte and 2 MiB.');
       // Parsing only begins after a person chooses a local file. It is an
       // optional picker surface, not part of opening/recovering/rendering an
       // existing LUT-bearing document.
       const { importLocalLutAsset } = await import('./properties/lutImport');
-      if (!addLutEffect(await importLocalLutAsset(file, createId('lut')), expected)) throw new Error('The document changed while the LUT was importing. Choose the file again.');
-      actions?.showToast?.('Imported 3D LUT.', 'success');
-    } catch (error) {
-      actions?.showToast?.(error instanceof Error ? error.message : 'Unable to import 3D LUT.', 'error');
+      const asset = await importLocalLutAsset(file, createId('lut'));
+      const before = useEditorStore.getState();
+      if (!addLutEffect(asset, expected)) {
+        actions?.showToast(LUT_IMPORT_CHANGED_ERROR, 'error');
+        return;
+      }
+      showDocumentEditSuccess(actions?.showToast, 'Imported 3D LUT.', before);
+    } catch {
+      actions?.showToast(LUT_IMPORT_FAILED, 'error');
     }
   }, [actions, activeLayer, addLutEffect, canAddToLayer, document]);
   const filteredBuiltInLookPresets = useMemo(() => filterEffectPresets(OP_PRESETS, lookPresetSearch), [lookPresetSearch]);
@@ -3160,6 +3175,7 @@ function LayerStyleSliderControl({ accessibleLabel, spec, styleId, value, defaul
 }
 
 function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }) {
+  const actions = useCanvasActions();
   const documentId = useEditorStore((state) => state.document?.id ?? null);
   const addLayerStyle = useEditorStore((state) => state.addLayerStyle);
   const applyLayerStylePreset = useEditorStore((state) => state.applyLayerStylePreset);
@@ -3483,6 +3499,10 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
         </TooltipButton>
       </div>
 
+      {active && layer.type === 'raster' && layer.visible && !layer.locked && !layer.clipToBelow && layer.hasMask && layer.maskEnabled && (
+        <button className="focus-ring min-h-8 rounded border border-border bg-input px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+          onClick={() => void actions?.addContactShadow()} type="button">{CONTACT_SHADOW_COPY.menu}</button>
+      )}
       {styles.length === 0 ? (
         <div className="rounded border border-dashed border-border bg-input px-3 py-4 text-center">
           <Sparkles aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />

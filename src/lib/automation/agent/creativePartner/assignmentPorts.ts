@@ -29,6 +29,8 @@ export type CreativeAssignmentNativeIdsV1 = Readonly<{
   strategy: CreativeAssignmentNativeStrategyV1;
   /** Ordered local stacks; each mask is applied once after its entire stack. */
   regionAdjustments: readonly Readonly<{ regionId: string; layerId: string; effects: readonly CreativeAssignmentNativeEffectIdV1[] }>[];
+  /** Ordered local compounds create a backdrop layer for each consecutive run of steps. */
+  orderedAdjustments?: readonly Readonly<{ regionId: string | null; layerId: string; effects: readonly CreativeAssignmentNativeEffectIdV1[] }>[];
   /** Optional last opaque frozen-reference raster, separately proven by the native owner. */
   protectionLayerId: string | null;
 }>;

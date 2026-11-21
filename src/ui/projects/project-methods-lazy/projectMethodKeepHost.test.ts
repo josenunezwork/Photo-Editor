@@ -1,27 +1,36 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
-import * as methodLibrary from '@/lib/automation/project/jobs/projectMethodLibrary';
+import { ProjectMethodNotPublishedError } from '@/lib/automation/project/jobs/projectMethodTypes';
+import type { ProjectMethodLibraryHost } from '@/lib/automation/project/jobs/projectMethodLibrary';
 import { readProjectCollectionSave, documentTabHasUnsavedWork } from '@/ui/projects/projectCollectionSaveState';
 import { clearProjectDocumentLinks, projectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import * as libraryDb from '@/lib/library/libraryDb';
 import * as snapshots from '@/lib/library/projectDocuments';
-import * as library from '@/lib/library/libraryDb';
 import type { LibraryProject } from '@/lib/library/types';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { projectMethodKeepPorts, withBulkProjectMethodKeepPorts } from './projectMethodKeepHost';
 
+const capturedHost = vi.hoisted(() => ({ current: null as ProjectMethodLibraryHost | null }));
+vi.mock('@/lib/automation/project/jobs/projectMethodLibrary', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/lib/automation/project/jobs/projectMethodLibrary')>();
+  return {
+    ...actual,
+    createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) {
+      capturedHost.current = host;
+      return actual.createProjectMethodLibraryPorts(host);
+    },
+  };
+});
+
 const MiB = 1024 * 1024;
 const project = { id: 'project', name: 'Photos', documents: [], createdAt: 1, updatedAt: 1 } satisfies LibraryProject;
 const actions = { projectMethodRenderer: () => ({ maxTextureSize: 16384 }) } as unknown as CanvasActions;
 const handleTarget = { documentRefId: 'photo', headTileDocumentId: null, revisionAtAdd: null, versionCount: 0,
   sourceJson: JSON.stringify({ width: 8495, height: 5663 }) };
-const observeHost = vi.spyOn(methodLibrary, 'createProjectMethodLibraryPorts');
-projectMethodKeepPorts(actions);
-const host = observeHost.mock.calls[0]![0];
-observeHost.mockRestore();
 
 async function profile() {
   const { definition } = await sampleTestVersion();
@@ -31,7 +40,14 @@ async function profile() {
 
 afterEach(() => vi.restoreAllMocks());
 
+function keepHost(canvasActions: CanvasActions) {
+  projectMethodKeepPorts(canvasActions);
+  if (!capturedHost.current) throw new Error('Keep host was not initialized.');
+  return capturedHost.current;
+}
+
 it('records a committed look Keep for the open photo and recognizes an exact restoration', () => {
+  const host = keepHost(actions);
   const priorEditor = useEditorStore.getState();
   const priorProjects = useLibraryStore.getState().projects;
   const document = createDocument({ name: 'Photo', width: 20, height: 20, layers: [] });
@@ -64,17 +80,20 @@ it('records a committed look Keep for the open photo and recognizes an exact res
   }
 });
 
-it('keeps Review open when borrowing a linked photo during Keep', async () => {
-  const file = new File([], 'Photo.png');
-  vi.spyOn(library, 'loadProjectStrict').mockResolvedValue({ ...project, documents: [{
-    id: 'photo', title: file.name, addedAt: 1, thumbnail: null, width: 100, height: 100, layerCount: 1,
-    source: { kind: 'handle', handle: { queryPermission: async () => 'granted', getFile: async () => file } as unknown as FileSystemFileHandle },
-  }] });
-  const withTransientImageDocument = vi.fn(async () => 'borrowed');
-  projectMethodKeepPorts({ ...actions, withTransientImageDocument } as unknown as CanvasActions);
-  expect(await host.withPhoto(project.id, 'photo', async () => 'borrowed')).toBe('borrowed');
-  expect(withTransientImageDocument).toHaveBeenCalledExactlyOnceWith(file, expect.any(Function),
-    { isolateDocument: true, preserveHubOnOpen: true });
+it('leaves a closed linked photo off the editor when detached preparation is unavailable', async () => {
+  const file = new File(['photo'], 'shop-photo.jpg', { type: 'image/jpeg' });
+  const getFile = vi.fn(async () => file);
+  const handle = { kind: 'file', name: file.name, getFile } as unknown as FileSystemFileHandle;
+  const photo = { id: 'ref', title: file.name, width: 32, height: 32, layerCount: 1, addedAt: 1, thumbnail: null,
+    source: { kind: 'handle' as const, handle } };
+  vi.spyOn(libraryDb, 'loadProjectStrict').mockResolvedValue({ ...project, documents: [photo] });
+  const withTransientImageDocument = vi.fn();
+  const host = keepHost({ ...actions, withTransientImageDocument });
+  const run = vi.fn();
+  await expect(host.withPhoto(project.id, photo.id, run)).rejects.toBeInstanceOf(ProjectMethodNotPublishedError);
+  expect(getFile).not.toHaveBeenCalled();
+  expect(withTransientImageDocument).not.toHaveBeenCalled();
+  expect(run).not.toHaveBeenCalled();
 });
 
 it('flushes only the latest committed project view after a bulk Keep exits early', async () => {
@@ -86,7 +105,7 @@ it('flushes only the latest committed project view after a bulk Keep exits early
   const interrupted = new Error('Keep was interrupted');
   const peerEdit = { ...first, name: 'Renamed' };
   const otherIncarnation = { ...project, createdAt: 2 };
-  const load = vi.spyOn(library, 'loadProjectStrict').mockImplementationOnce(async () => {
+  const load = vi.spyOn(libraryDb, 'loadProjectStrict').mockImplementationOnce(async () => {
     useLibraryStore.setState({ projects: [peerEdit] });
     return last;
   }).mockResolvedValue(peerEdit);

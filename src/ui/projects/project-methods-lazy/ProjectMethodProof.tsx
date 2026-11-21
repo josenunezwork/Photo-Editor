@@ -25,7 +25,7 @@ export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepte
   readonly substitute?: { readonly label: string; readonly retry?: () => void };
   readonly previousSettings?: boolean;
   readonly maskInspector?: ProjectMethodSampleMaskInspector;
-  readonly onAccept: () => void; readonly onReject: () => void; readonly onReplace: () => void;
+  readonly onAccept: (button: HTMLButtonElement) => void; readonly onReject: () => void; readonly onReplace: () => void;
 }) {
   const fixHelpId = useId();
   const [maskView, setMaskView] = useState<'original' | 'mask'>('original');
@@ -137,7 +137,7 @@ export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepte
       {issues.map(check => <li key={check.metric}>{projectMethodSampleCheckText(check.metric, check.label, check.status === 'fail' ? 'fail' : 'unavailable')}</li>)}
     </ul> : !passed ? <p className="text-[12px] text-primary" data-project-method-sample-reason="true">{reason}</p> : null}
     {previousSettings ? <p className="text-[11px] text-secondary">{COPY.previousSampleSettings}</p> : passed ? <div className="flex flex-wrap items-center gap-2">
-      <button aria-pressed={accepted} className={accepted ? TOGGLE : PRIMARY} disabled={busy} onClick={onAccept} type="button">{accepted ? COPY.accepted : COPY.accept}</button>
+      <button aria-pressed={accepted} className={accepted ? TOGGLE : PRIMARY} disabled={busy} onClick={event => onAccept(event.currentTarget)} type="button">{accepted ? COPY.accepted : COPY.accept}</button>
       <button aria-pressed={rejected} className={TOGGLE} disabled={busy} onClick={onReject} type="button">{rejected ? COPY.rejected : COPY.reject}</button>
       {rejected ? <><span className="text-[11px] text-secondary">{COPY.rejectedHelp}</span>
         <button className={BUTTON} disabled={busy} onClick={onReplace} type="button">{COPY.replace}</button></> : null}

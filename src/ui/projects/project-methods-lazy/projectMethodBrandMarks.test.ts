@@ -3,10 +3,14 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import jpeg from 'jpeg-js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BRAND_MARK_LEARN_MAX_EDGE, type BrandMarkRaster } from '@/lib/automation/generalImage/methodBrandMarks';
+import { BRAND_MARK_LEARN_MAX_EDGE, createBrandMarkLearner, type BrandMarkRaster } from '@/lib/automation/generalImage/methodBrandMarks';
+import { ProjectMethodBatchPool, takeProjectMethodBatchPool } from '@/lib/automation/project/jobs/projectMethodBatchPool';
+import { summarizePhotoForBrandMarks } from '@/lib/marketplace/brandMarks';
 import * as projectDocuments from '@/lib/library/projectDocuments';
 import type { LibraryProject } from '@/lib/library/types';
 import { clearLearnedBrandMarkCache, learnProjectBrandMarks } from './projectMethodBrandMarks';
+import type { ProjectBrandMarkReply, ProjectBrandMarkTask } from './projectMethodBrandMarks.worker';
+import type { ProjectMethodSourceReader } from './projectMethodFlow';
 
 const LOCKERS_DIR = [
   resolve(process.cwd(), 'tests/fixtures/photos/smb/lockers'),
@@ -64,6 +68,80 @@ function makeSyntheticCornerLogoPhoto(width: number, height: number, productVari
 }
 
 describe('projectMethodBrandMarks shared learner', () => {
+  it('streams one fitted photo at a time to a worker and returns the same marks as the local learner', async () => {
+    const photos = Array.from({ length: 6 }, (_, i) => makeSyntheticCornerLogoPhoto(320, 320, i));
+    const project: LibraryProject = {
+      id: 'worker-parity', name: 'Worker Parity', createdAt: 1, updatedAt: 1,
+      documents: photos.map((photo, i) => ({
+        id: String(i), title: String(i), width: photo.width, height: photo.height, layerCount: 1,
+        thumbnail: null, addedAt: 1, source: { kind: 'snapshot', tileDocumentId: String(i) },
+      })),
+    };
+    vi.spyOn(projectDocuments, 'loadProjectDocumentFittedComposite').mockImplementation(async (id) => {
+      if (id === '0') return null;
+      const { width, height, rgba } = photos[Number(id)]!;
+      return { pixels: { width, height, data: rgba.slice() }, sourceWidth: width, sourceHeight: height };
+    });
+    const readSource = vi.fn<ProjectMethodSourceReader>().mockResolvedValue({
+      ...photos[0]!, identity: '0', revision: '1', decoder: 'test', orientation: 1, profile: 'srgb',
+    });
+    const local = await learnProjectBrandMarks(project, readSource, undefined, 'local');
+    const learner = createBrandMarkLearner();
+    const terminate = vi.fn();
+    const transfers: number[] = [];
+    let awaitingReply = false;
+    vi.stubGlobal('window', {});
+    vi.stubGlobal('Worker', class {
+      onmessage: ((event: MessageEvent<ProjectBrandMarkReply>) => void) | null = null;
+      terminate = terminate;
+      postMessage(task: ProjectBrandMarkTask, transfer: ArrayBuffer[]) {
+        expect(awaitingReply).toBe(false);
+        awaitingReply = true;
+        const request = structuredClone(task, { transfer });
+        if (request.kind === 'add') transfers.push(transfer.length);
+        queueMicrotask(() => {
+          awaitingReply = false;
+          if (request.kind === 'add') {
+            learner.add(request.image);
+            this.onmessage?.(new MessageEvent('message', { data: { kind: 'added' } }));
+          } else {
+            this.onmessage?.(new MessageEvent('message', { data: { kind: 'finished', result: learner.finish() } }));
+          }
+        });
+      }
+    });
+
+    const remote = await learnProjectBrandMarks(project, readSource, undefined, 'worker');
+    expect(remote).toEqual(local);
+    expect(remote.templates.length).toBeGreaterThan(0);
+    expect(transfers).toEqual([0, 1, 1, 1, 1, 1]);
+    expect(photos[0]!.rgba.byteLength).toBe(320 * 320 * 4);
+    expect(terminate).toHaveBeenCalledOnce();
+  });
+
+  it('terminates the worker when learning is cancelled during computation', async () => {
+    const photo = makeSyntheticCornerLogoPhoto(320, 320, 0);
+    const project: LibraryProject = {
+      id: 'cancel-worker', name: 'Cancel Worker', createdAt: 1, updatedAt: 1,
+      documents: [{
+        id: 'photo', title: 'Photo', width: photo.width, height: photo.height, layerCount: 1,
+        thumbnail: null, addedAt: 1, source: { kind: 'snapshot', tileDocumentId: 'photo' },
+      }],
+    };
+    const load = vi.spyOn(projectDocuments, 'loadProjectDocumentFittedComposite').mockResolvedValue({
+      pixels: { width: photo.width, height: photo.height, data: photo.rgba }, sourceWidth: photo.width, sourceHeight: photo.height,
+    });
+    const terminate = vi.fn();
+    const controller = new AbortController();
+    const started = vi.fn(() => controller.abort());
+    vi.stubGlobal('window', {});
+    vi.stubGlobal('Worker', class { postMessage = started; terminate = terminate; });
+    await expect(learnProjectBrandMarks(project, undefined, controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
+    expect(started).toHaveBeenCalledOnce();
+    expect(terminate).toHaveBeenCalledOnce();
+    expect(load).toHaveBeenCalledOnce();
+  });
+
   it('uses fitted composites up to BRAND_MARK_LEARN_MAX_EDGE, never fetches data URLs, and never downgrades to 256 px thumbnails', async () => {
     const photos = Array.from({ length: 6 }, (_, i) => makeSyntheticCornerLogoPhoto(320, 320, i));
     const byTile = new Map(photos.map((photo, i) => [`tile-${i}`, photo]));
@@ -111,6 +189,19 @@ describe('projectMethodBrandMarks shared learner', () => {
     expect(jobSet.templates.map(t => ({ id: t.id, corner: t.corner, members: t.members, witnesses: t.witnesses }))).toEqual(
       sampleSet.templates.map(t => ({ id: t.id, corner: t.corner, members: t.members, witnesses: t.witnesses })),
     );
+
+    vi.stubGlobal('Worker', class {});
+    vi.stubGlobal('OffscreenCanvas', class {});
+    const workerRead = vi.spyOn(ProjectMethodBatchPool.prototype, 'brandSummary')
+      .mockImplementation(async source => summarizePhotoForBrandMarks(byTile.get(source.tileDocumentId)!));
+    try {
+      const parallelSet = await learnProjectBrandMarks(project, readSource, undefined, '3'.repeat(64), { useWorkers: true });
+      expect(parallelSet).toEqual(sampleSet);
+      expect(workerRead).toHaveBeenCalledTimes(photos.length);
+      expect(fittedSpy).toHaveBeenCalledTimes(photos.length * 2);
+    } finally {
+      takeProjectMethodBatchPool(project.id, 1).dispose();
+    }
   });
 
   it('learns the SALSBURY badge on the sixteen 320 px lockers identically across the sample and job paths', async () => {

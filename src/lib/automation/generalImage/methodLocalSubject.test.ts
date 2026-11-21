@@ -3,8 +3,12 @@ import {
   applyCapabilityExclusionMask,
   assessCapabilitySubjectMatte,
   CAPABILITY_SUBJECT_ROUTE,
+  consolidateSubjectMatte,
+  countSubjectMattePieces,
+  deriveClassicalSubject,
   deriveLocalSubjectEvidence,
   localMethodWorkingSource,
+  type ValidatedLocalMethodMark,
 } from './methodLocalSubject';
 
 function makeSolidPhoto(width: number, height: number, bg: readonly [number, number, number] = [255, 255, 255]) {
@@ -47,6 +51,44 @@ function maskRect(width: number, height: number, x0: number, y0: number, w: numb
   }
   return out;
 }
+
+it('counts only significant subjects independently of holes or which pieces are retained', () => {
+  const size = 80;
+  const mask = maskRect(size, size, 4, 4, 38, 38);
+  expect(countSubjectMattePieces(new Uint8Array(mask.length), size, size)).toBe(0);
+  mask.fill(0, size * 10 + 10, size * 10 + 12);
+  mask[size * 55 + 22] = 255;
+  expect(countSubjectMattePieces(mask, size, size)).toBe(1);
+  maskRect(size, size, 50, 50, 12, 12, mask);
+  expect(countSubjectMattePieces(mask, size, size)).toBe(2);
+  for (const pair of [false, true]) {
+    expect(consolidateSubjectMatte(mask, size, size, pair).pieces).toBe(countSubjectMattePieces(mask, size, size));
+  }
+});
+
+it('drops tiny backdrop specks near a cleared logo while retaining its nearby product details', () => {
+  const photo = makeSolidPhoto(320, 320);
+  paintRect(photo, 75, 28, 137, 262, [55, 75, 95]);
+  paintRect(photo, 310, 293, 2, 1, [239, 239, 239]);
+  paintRect(photo, 310, 302, 2, 1, [80, 80, 80]);
+  paintRect(photo, 310, 311, 4, 4, [239, 239, 239]);
+  const mark: ValidatedLocalMethodMark = {
+    template: 'verified-logo', corner: 'bottom-right', box: { x: 236, y: 290, width: 81, height: 28 },
+    ink: new Uint8Array(81 * 28), onPlainBackground: true, hasUnexplainedInk: false, fillRgb: [255, 255, 255],
+    cleanedRgba: photo.rgba,
+  };
+  const base = deriveClassicalSubject(photo).workingAlpha!;
+  const cleared = deriveClassicalSubject(photo, false, mark).workingAlpha!;
+  const speck = 293 * photo.width + 310;
+  const darkDetail = 302 * photo.width + 310;
+  const paleDetail = 312 * photo.width + 311;
+  expect(base[speck]).toBeGreaterThanOrEqual(31);
+  expect(cleared[speck]).toBe(0);
+  expect(base[darkDetail]).toBeGreaterThanOrEqual(31);
+  expect(base[paleDetail]).toBeGreaterThanOrEqual(31);
+  expect(cleared[darkDetail]).toBe(base[darkDetail]);
+  expect(cleared[paleDetail]).toBe(base[paleDetail]);
+});
 
 describe('applyCapabilityExclusionMask host guards', () => {
   it('Claim 1a: refuses a mask shaving a light product 6-px rim (including very pale [238,238,238])', () => {

@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterImagePaint } from './afterImagePaint';
 import { decodeImageInWorker } from './decodeWorkerClient';
 import { decodeToDocument } from './open';
 import type { ResourceManager } from '@/engine/ResourceManager';
 
 vi.mock('./decodeWorkerClient', () => ({ decodeImageInWorker: vi.fn() }));
+vi.mock('./afterImagePaint', () => ({ afterImagePaint: vi.fn() }));
 afterEach(() => vi.unstubAllGlobals());
 
 function encodedHeader(kind: 'jpeg' | 'png'): Uint8Array<ArrayBuffer> {
@@ -23,8 +25,11 @@ function encodedHeader(kind: 'jpeg' | 'png'): Uint8Array<ArrayBuffer> {
 }
 
 describe('progressive import format parity', () => {
-  it.each(['jpeg', 'png'] as const)('previews %s without allocating full-size GPU storage and upgrades exact full pixels', async (kind) => {
+  it.each(['jpeg', 'png'] as const)('decodes full-size %s while the preview paints and waits to upgrade', async (kind) => {
     vi.mocked(decodeImageInWorker).mockReset();
+    let finishPaint!: () => void;
+    const paint = new Promise<void>((resolve) => { finishPaint = resolve; });
+    vi.mocked(afterImagePaint).mockReturnValue(paint);
     vi.stubGlobal('createImageBitmap', vi.fn());
     class Bitmap {
       close = vi.fn();
@@ -45,7 +50,12 @@ describe('progressive import format parity', () => {
     expect(uploadPreview).toHaveBeenCalledWith(opened.document.layers[0]!.id, preview, 8000, 6000);
     expect(upload).not.toHaveBeenCalled();
     expect(preview.close).toHaveBeenCalledOnce();
+    expect(decodeImageInWorker).toHaveBeenNthCalledWith(2, expect.objectContaining({ file, width: 8000, height: 6000, preview: false }));
+    expect(await Promise.race([
+      opened.fullResolutionReady,
+      new Promise(resolve => setTimeout(() => resolve('waiting for paint'), 0)),
+    ])).toBe('waiting for paint');
+    finishPaint();
     expect((await opened.fullResolutionReady)?.bitmap).toBe(full);
-    expect(decodeImageInWorker).toHaveBeenLastCalledWith(expect.objectContaining({ file, width: 8000, height: 6000, preview: false }));
   });
 });

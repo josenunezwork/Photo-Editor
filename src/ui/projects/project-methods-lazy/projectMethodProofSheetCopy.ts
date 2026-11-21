@@ -22,14 +22,16 @@ export const PROJECT_METHOD_PROOF_SHEET_COPY = Object.freeze({
   sheetSettings: (
     background: string,
     margin: number,
-    shadow: 'keep' | 'remove',
+    shadow: 'keep' | 'remove' | 'add',
     anchorClipped: boolean,
     width: number,
     height: number,
+    referenceTone = false,
   ) => [
     `${background} background`,
     `${margin}% margin`,
-    shadow === 'remove' ? 'shadow removed' : '',
+    shadow === 'remove' ? 'shadow removed' : shadow === 'add' ? 'soft shadow added' : '',
+    referenceTone ? 'lighting matched to a reference photo' : '',
     anchorClipped ? 'cut edges flush' : '',
     dimensionText(width, height),
   ].filter(Boolean).join(', '),

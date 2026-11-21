@@ -186,7 +186,10 @@ test('samples → proof → saved method → run → review → Keep → Undo �
   await expect(options).toHaveCount(8);
   await expect(dialog.getByRole('status').and(dialog.locator('[data-project-method-sample-readiness]')))
     .toContainText(COPY.sampleCheckProgress(3, 3), { timeout: 90_000 });
-  const chosen = () => dialog.locator('[data-project-method-sample-option][aria-pressed="true"]').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-project-method-sample-option')!));
+  const selectedOptions = dialog.locator('[data-project-method-sample-option][aria-pressed="true"]');
+  const checkingOptions = selectedOptions.filter({ has: page.getByText(COPY.sampleChecking, { exact: true }) });
+  await expect(checkingOptions).toHaveCount(0, { timeout: 90_000 });
+  const chosen = () => selectedOptions.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-project-method-sample-option')!));
   const allIds = await options.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-project-method-sample-option')!));
   const tried = new Set<string>();
   let proven = false;
@@ -197,6 +200,7 @@ test('samples → proof → saved method → run → review → Keep → Undo �
       if (picks.length >= 3) break;
       if (!picks.includes(id) && !tried.has(id)) { await dialog.locator(`[data-project-method-sample-option="${id}"]`).click(); picks.push(id); tried.add(id); }
     }
+    await expect(checkingOptions).toHaveCount(0, { timeout: 90_000 });
     const tryNew = dialog.locator('[data-project-method-try-new]');
     if (await tryNew.count()) {
       // A replaced sample: the samples that already have results keep them and only the newcomers are tried.
@@ -338,19 +342,40 @@ test('samples → proof → saved method → run → review → Keep → Undo �
   // The first ready result compares both sides and has an individual Keep.
   await expect(firstResult.getByRole('img', { name: new RegExp(` ${COPY.before}$`) })).toBeVisible();
   await expect(firstResult.getByRole('img', { name: new RegExp(` ${COPY.after}$`) })).toBeVisible();
+  await firstResult.getByRole('button', { name: COPY.draftDetail, exact: true }).press('Enter');
+  await expect(firstResult.getByRole('img', { name: new RegExp(` ${COPY.after} ${COPY.draftDetail}$`) })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('review-detail-1440.png') });
+  await firstResult.getByRole('button', { name: COPY.whole, exact: true }).click();
   await firstResult.getByRole('button', { name: COPY.keep, exact: true }).click();
   await expect(firstResult).toHaveAttribute('data-project-method-result-state', 'kept', { timeout: 120_000 });
   await expect(footer.getByText(COPY.keptCount(1, 5))).toBeVisible();
   await expect(review.getByRole('heading', { name: COPY.readySection(4), exact: true })).toBeVisible();
 
-  // Progress counts the first publication before the journal settles the batch's cards.
-  await footer.getByRole('button', { name: COPY.keepPassing(4), exact: true }).click();
-  await page.waitForFunction(
-    () => document.querySelector('[data-project-method-keep-progress]')?.getAttribute('aria-valuenow') === '1',
-    undefined,
-    { timeout: 120_000 },
-  );
-  await footer.getByRole('button', { name: COPY.keepStop, exact: true }).press('Enter');
+  // Bulk Keep settles the cards together. Hold the second publication so Stop can land after the first commit.
+  const publicationGate = await page.evaluateHandle(async () => {
+    const { automationJobsDatabase: database } = await import('/src/lib/automation/project/jobs/database.ts') as typeof import('@/lib/automation/project/jobs/database');
+    const write = database.writeMethodPublicationData;
+    let attempts = 0;
+    let resume!: () => void;
+    const paused = new Promise<void>(resolve => { resume = resolve; });
+    const gate = { waiting: false, release() { database.writeMethodPublicationData = write; resume(); } };
+    database.writeMethodPublicationData = async data => {
+      if (++attempts === 2) {
+        gate.waiting = true;
+        await paused;
+      }
+      return write.call(database, data);
+    };
+    return gate;
+  });
+  try {
+    await footer.getByRole('button', { name: COPY.keepPassing(4), exact: true }).click();
+    await page.waitForFunction(gate => gate.waiting, publicationGate, { timeout: 120_000 });
+    await expect(footer.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '1');
+    await footer.getByRole('button', { name: COPY.keepStop, exact: true }).press('Enter');
+  } finally {
+    await publicationGate.evaluate(gate => gate.release()).finally(() => publicationGate.dispose());
+  }
   await expect(dialog.locator('[data-project-method-activity="keep"]')).toHaveCount(0, { timeout: 120_000 });
   const stopped = await storedRefs(page, project.id);
   const published = stopped.filter(ref => ref.source.tileDocumentId !== before.find(prior => prior.id === ref.id)?.source.tileDocumentId);

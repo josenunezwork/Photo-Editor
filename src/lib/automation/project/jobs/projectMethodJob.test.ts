@@ -6,6 +6,8 @@ import { runLocalMethod } from '@/lib/automation/generalImage/methodLocalRunner'
 import { createMethodCandidateRecord } from './projectMethodCandidate';
 import { AutomationJobCoordinator } from './coordinator';
 import { sha256Bytes } from '@/lib/automation/core/digest';
+import { IDBObjectStore } from 'fake-indexeddb';
+import { AUTOMATION_JOB_ITEMS_STORE } from './database';
 describe('saved local method Jobs', () => {
   it('measures the preparation and Keep milestones at their durable boundaries', async () => {
     const s = await setup();
@@ -173,6 +175,25 @@ describe('saved local method Jobs', () => {
     expect(automationJobOutcomeLabel(loaded)).toBe('Done: 2 results prepared, 1 needs a check');
     expect(await s.coordinator.runNext()).toMatchObject({ status: 'idle' });
   });
+  it('reports a sized quota refusal when the draft receipt cannot commit after writing candidate bytes', async () => {
+    const s = await setup();
+    const before = structuredClone(s.project);
+    const put = IDBObjectStore.prototype.put;
+    const quota = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, ...args) {
+      const row = args[0] as { ordinal?: number; methodResult?: unknown };
+      if (this.name === AUTOMATION_JOB_ITEMS_STORE && row.ordinal === 0 && row.methodResult) {
+        throw new DOMException('Injected quota refusal.', 'QuotaExceededError');
+      }
+      return put.apply(this, args);
+    });
+    try { await s.coordinator.runNext(); } finally { quota.mockRestore(); }
+    const item = (await s.database.listItems('method-job')).items[0];
+    expect(item).toMatchObject({ status: 'skipped', needsCheck: true, skipReason: expect.stringMatching(/Saving this draft needs about [\d.]+ [KMG]?B.*Projects/u) });
+    expect(item?.methodResult).toBeUndefined();
+    expect(await s.database.readMethodCandidate('method-job', 0)).toBeNull();
+    expect(s.project).toEqual(before);
+    expect(s.commands()).toBe(0);
+  });
   it('never repeats an uncertain Keep, even after a new coordinator resumes', async () => {
     const s = await setup(); await s.coordinator.runNext();
     s.publication.publish.mockImplementationOnce(async (_request, start) => {
@@ -254,6 +275,45 @@ it('refuses an expired preparation fence before claiming a pending photo', async
   now = claim.job.lease!.expiresAt + 1;
   expect(await s.database.beginItem('method-job', claim.fence, 0)).toEqual({ status: 'fenced' });
   expect((await s.database.loadItemWithJob('method-job', 0)).item?.status).toBe('pending');
+});
+
+it('fences a late worker even when a new lease owns the same pending ordinal', async () => {
+  let now = 1_000;
+  const s = await setup(() => now);
+  const older = await s.database.claim('method-job', 'first-tab', 100);
+  if (older.status !== 'claimed') throw new Error('Expected the first claim');
+  const result = await runLocalMethod(s.version.definition, s.sources[0]!, s.proof.parameters);
+  if (result.status !== 'checks-passed') throw new Error('Expected a ready candidate');
+  const candidate = await createMethodCandidateRecord('method-job', 0, result);
+  now = older.job.lease!.expiresAt + 1;
+  await s.database.recoverStaleRunning();
+  await s.database.requestControl('method-job', 'resume', 'person');
+  const current = await s.database.claim('method-job', 'second-tab', 100);
+  if (current.status !== 'claimed') throw new Error('Expected a replacement claim');
+
+  expect(await s.database.stageNextMethodItem('method-job', older.fence, candidate, older.job.plan)).toEqual({ status: 'fenced' });
+  expect(await s.database.skipNextMethodItem('method-job', older.fence, 0, 'Needs a check.')).toEqual({ status: 'fenced' });
+  expect((await s.database.loadItemWithJob('method-job', 0)).item?.status).toBe('pending');
+  expect(await s.database.stageNextMethodItem('method-job', current.fence, candidate, current.job.plan)).toMatchObject({ status: 'updated' });
+  expect((await s.database.load('method-job')).job?.batchSummary).toMatchObject({
+    completed: 1, nextOrdinal: 1, activeOrdinal: null, resumeSafety: 'safe',
+  });
+  expect(await s.database.readMethodCandidate('method-job', 0)).toEqual(candidate);
+  expect(s.commands()).toBe(0);
+});
+
+it('settles only the head of the queue and leaves pending rows untouched after Pause', async () => {
+  const s = await setup();
+  const claim = await s.database.claim('method-job', 'worker', 10_000);
+  if (claim.status !== 'claimed') throw new Error('Expected a job claim');
+
+  expect(await s.database.skipNextMethodItem('method-job', claim.fence, 1, 'Needs a check.')).toEqual({ status: 'invalid-transition' });
+  expect(await s.database.skipNextMethodItem('method-job', claim.fence, 0, 'Needs a check.')).toMatchObject({ status: 'updated' });
+  expect((await s.database.listItemsSince('method-job', 0, 1)).items.map(item => item.status)).toEqual(['skipped']);
+  await s.database.requestControl('method-job', 'pause', 'person');
+  expect(await s.database.skipNextMethodItem('method-job', claim.fence, 1, 'Needs a check.')).toEqual({ status: 'invalid-transition' });
+  expect((await s.database.listItems('method-job')).items.map(item => item.status)).toEqual(['skipped', 'pending', 'pending']);
+  expect((await s.database.load('method-job')).job?.batchSummary?.candidateStorageBytes).toBe(0);
 });
 
 it('resumes only proven pending photos after a safe pause', async () => {

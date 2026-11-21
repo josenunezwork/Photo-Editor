@@ -350,6 +350,14 @@ export function upsampleAlpha8Bilinear(
 ): Uint8Array {
   if (srcWidth === dstWidth && srcHeight === dstHeight) return src.slice();
   const out = new Uint8Array(dstWidth * dstHeight);
+  const left = new Uint32Array(dstWidth), right = new Uint32Array(dstWidth), weights = new Float64Array(dstWidth);
+  for (let x = 0; x < dstWidth; x += 1) {
+    const sx = Math.max(0, Math.min(srcWidth - 1, ((x + 0.5) * srcWidth) / dstWidth - 0.5));
+    const x0 = Math.floor(sx);
+    left[x] = x0;
+    right[x] = Math.min(srcWidth - 1, x0 + 1);
+    weights[x] = sx - x0;
+  }
   for (let y = 0; y < dstHeight; y += 1) {
     const sy = Math.max(0, Math.min(srcHeight - 1, ((y + 0.5) * srcHeight) / dstHeight - 0.5));
     const y0 = Math.floor(sy);
@@ -359,10 +367,7 @@ export function upsampleAlpha8Bilinear(
     const row1 = y1 * srcWidth;
     const dstRow = y * dstWidth;
     for (let x = 0; x < dstWidth; x += 1) {
-      const sx = Math.max(0, Math.min(srcWidth - 1, ((x + 0.5) * srcWidth) / dstWidth - 0.5));
-      const x0 = Math.floor(sx);
-      const x1 = Math.min(srcWidth - 1, x0 + 1);
-      const fx = sx - x0;
+      const x0 = left[x]!, x1 = right[x]!, fx = weights[x]!;
       const top = src[row0 + x0]! * (1 - fx) + src[row0 + x1]! * fx;
       const bot = src[row1 + x0]! * (1 - fx) + src[row1 + x1]! * fx;
       out[dstRow + x] = Math.round(top * (1 - fy) + bot * fy);

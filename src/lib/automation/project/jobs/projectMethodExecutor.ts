@@ -1,18 +1,17 @@
 import type { PreparedClassicalReader } from '@/lib/automation/generalImage/methodLocalSubject';
 import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
 import {
-  buildLocalMethodMarkEvidence,
   deserializeBrandMarkSet,
   serializeBrandMarkSet,
   type BrandMarkSet,
 } from '@/lib/automation/generalImage/methodBrandMarks';
 import { isMethodCapabilityBindingEnabled } from '@/lib/automation/generalImage/methodRecipeTypes';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
-import { MAX_PROJECT_METHOD_TARGETS, projectMethodSource } from './projectMethodTypes';
+import { MAX_PROJECT_METHOD_TARGETS, PROJECT_METHOD_APPLY_CHUNK_SIZE, projectMethodChunkEnd, projectMethodSource } from './projectMethodTypes';
 import { isValidImportedSnapshotProvenance, projectPhotoHead } from '@/lib/library/projectPhotoHead';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { StorageFullError } from '@/lib/platform/storageFullCopy';
 import {
-  runLocalMethod,
   type LocalMethodCapabilitySessionHandle,
   type LocalMethodSource,
 } from '@/lib/automation/generalImage/methodLocalRunner';
@@ -24,7 +23,7 @@ import {
 } from '@/lib/automation/generalImage/methodCapabilitySessions';
 import type { CapabilityDefinition } from '@/lib/automation/generalImage/capability/capabilityProtocol';
 import type { CapabilitySandboxFactory, CapabilitySandboxSession } from '@/lib/automation/generalImage/capability/capabilityProof';
-import { methodSampleWitness, type MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
+import type { MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import type { AutomationRunGuard } from '@/lib/automation/recipe/runtime';
 import type { AutomationJobsDatabase, AutomationJobMutationResult } from './database';
 import type { AutomationJobFence, AutomationJobRecord } from './types';
@@ -34,6 +33,10 @@ import { createMethodCandidateRecord } from './projectMethodCandidate';
 import { automationJobPhotoCountsLabel } from './jobOutcomeCopy';
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
 import { markProjectMethodTiming, measureProjectMethodTiming } from './projectMethodTiming';
+import { formatMarkCheckError, prepareProjectMethodItem, type PreparedProjectMethodItem } from './projectMethodPrepareItem';
+import type { OpenObjectSegmentation } from '@/lib/segmentation/objectSegmentationPort';
+import type { MethodSamPort } from '@/lib/automation/generalImage/methodLocalSam';
+import type { ProjectMethodReadPermission } from './projectMethodSourceReader';
 
 const MARK_SET_CACHE_LIMIT = 8;
 const NONE_MARK_SET_DIGEST = '0'.repeat(64);
@@ -66,13 +69,18 @@ export interface ProjectMethodExecutionPorts {
   ) => Promise<LocalMethodSource['evidence']>;
   readonly browserSubjectEvidence?: ProjectMethodExecutionPorts['subjectEvidence'];
   readonly projectPhotoPrepReader?: (project: LibraryProject, refId: string, source: LocalMethodSource,
-    witness: NonNullable<Awaited<ReturnType<typeof methodSampleWitness>>>, signal?: AbortSignal) => PreparedClassicalReader;
+    witness: MethodSampleWitness, signal?: AbortSignal) => PreparedClassicalReader;
   readonly learnBrandMarks?: (
     project: LibraryProject,
     definition: GeneralImageMethodDefinition,
     photoSetDigest: string,
     signal?: AbortSignal,
   ) => Promise<BrandMarkSet | null | undefined>;
+  readonly browserWorker?: {
+    readonly ensureReadPermission: ProjectMethodReadPermission;
+    readonly getPairedSam?: () => Promise<MethodSamPort | undefined>;
+    readonly openObjectSegmentation?: OpenObjectSegmentation;
+  };
   /** Optional sandbox opener for saved look capabilities; defaults to the browser opaque-origin sandbox. */
   readonly openCapabilitySandbox?: (
     definition: CapabilityDefinition,
@@ -82,17 +90,6 @@ export interface ProjectMethodExecutionPorts {
 function requireWrite(result: AutomationJobMutationResult): AutomationJobRecord {
   if (result.status !== 'updated') throw new Error(COPY.checkpointRefused);
   return result.job;
-}
-function formatMarkCheckError(error: unknown): string {
-  const raw = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
-  const cleaned = raw
-    .replace(/[\r\n\t]+/gu, ' ')
-    .replace(/\b(?:Bearer|Basic)\s+\S+/giu, '[redacted]')
-    .replace(/data:[^,\s]+,\S+/giu, '[redacted]')
-    .replace(/\s+/gu, ' ')
-    .trim();
-  if (!cleaned) return 'Unexpected error';
-  return cleaned.length > 160 ? `${cleaned.slice(0, 157)}…` : cleaned;
 }
 /**
  * Resolves the exact photo set to learn corner logos from. When the look was proved on a scoped subset
@@ -216,17 +213,19 @@ async function storedPhotoContentIdentity(
 
 /**
  * Order-independent digest over each photo's stored content identity (snapshot head/provenance, handle file bytes,
- * and target source witnesses) rather than filenames or display thumbnails. Hashes one file at a time so peak memory
- * stays flat and digests each sorted entry so 256-photo projects remain well within `methodJobJson`'s budget.
+ * and target source witnesses) rather than filenames or display thumbnails. Reads one file at a time, and hashes
+ * large target lists in blocks so the outer digest stays within the canonical JSON budget.
  */
 async function computePhotoSetDigest(
   projectId: string,
   scope: Awaited<ReturnType<typeof readProjectMethodPlan>>['scope'],
   learningDocs: readonly LibraryDocumentRef[],
+  assertActive: () => void,
 ): Promise<string> {
   const targetById = new Map<string, MethodSampleWitness>();
   const targetDigests: string[] = [];
   for (const target of scope.targets) {
+    assertActive();
     const witness = projectMethodSource(target);
     targetById.set(target.documentRefId, witness);
     targetDigests.push(await sha256Text(methodJobJson({ id: target.documentRefId, source: witness })));
@@ -235,21 +234,34 @@ async function computePhotoSetDigest(
 
   const learningDigests: string[] = [];
   for (const doc of learningDocs) {
+    assertActive();
     const identity = await storedPhotoContentIdentity(doc, targetById.get(doc.id));
     learningDigests.push(await sha256Text(methodJobJson(identity)));
   }
   learningDigests.sort();
 
+  // Keep the hash of existing smaller jobs stable so their cached mark set still matches on resume.
+  if (scope.targets.length <= PROJECT_METHOD_APPLY_CHUNK_SIZE) {
+    return sha256Text(methodJobJson({ projectId, targets: targetDigests, learningDocuments: learningDigests }));
+  }
+  const targetChunks: string[] = [];
+  for (let start = 0; start < targetDigests.length;) {
+    const end = projectMethodChunkEnd(start, targetDigests.length);
+    targetChunks.push(await sha256Text(methodJobJson(targetDigests.slice(start, end))));
+    start = end;
+  }
   return sha256Text(methodJobJson({
     projectId,
-    targets: targetDigests,
+    targetChunks,
     learningDocuments: learningDigests,
   }));
 }
 export async function runProjectMethodJob(job: AutomationJobRecord, fence: AutomationJobFence, database: AutomationJobsDatabase,
-  ports: ProjectMethodExecutionPorts, getProject: (id: string) => Promise<LibraryProject | null>, guard: AutomationRunGuard): Promise<void> {
+  ports: ProjectMethodExecutionPorts, getProject: (id: string) => Promise<LibraryProject | null>, guard: AutomationRunGuard,
+  progress?: { readonly signal: AbortSignal; readonly onProgress: () => void }): Promise<void> {
   markProjectMethodTiming('prepare.start');
-  const { scope, version, proof, projectId } = await readProjectMethodPlan(job.plan);
+  const parsed = await readProjectMethodPlan(job.plan);
+  const { scope, version, proof, projectId } = parsed;
   try {
     await requireCurrentProjectLook(version);
   } catch (error) {
@@ -268,7 +280,9 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
   let fresh = (await measureProjectMethodTiming('prepare.job-read', () => database.load(job.id))).job;
   if (!fresh || fresh.status !== 'running') throw new Error(COPY.leaseUnavailable);
   const ledger = await database.listItems(job.id);
-  if (ledger.corruptCount || ledger.items.length !== scope.targets.length || !fresh.batchSummary || fresh.batchSummary.resumeSafety !== 'safe'
+  const candidateBytes = ledger.items.reduce((sum, item) => sum + (item.methodResult?.storageBytes ?? 0), 0);
+  if ((fresh.batchSummary?.candidateStorageBytes !== undefined && fresh.batchSummary.candidateStorageBytes !== candidateBytes)
+    || ledger.corruptCount || ledger.items.length !== scope.targets.length || !fresh.batchSummary || fresh.batchSummary.resumeSafety !== 'safe'
     || ledger.items.some((item, i) => (item.status === 'succeeded' && !item.methodResult) || item.ordinal !== i || item.documentRefId !== scope.targets[i]?.documentRefId
       || (i < fresh!.batchSummary!.nextOrdinal ? !['succeeded', 'skipped'].includes(item.status) : item.status !== 'pending'))) throw new Error(COPY.ledgerCheck);
   if (fresh.steps[0]?.status === 'pending') fresh = requireWrite(await database.updateStep(job.id, fence, 'run-batch', { status: 'running' }));
@@ -303,7 +317,8 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
     const project = await getProject(projectId);
     guard.assertActive();
     const learningDocs = resolveMarkLearningDocuments(project, scope);
-    photoSetDigest = await measureProjectMethodTiming('prepare.photo-set-digest', () => computePhotoSetDigest(projectId, scope, learningDocs));
+    photoSetDigest = await measureProjectMethodTiming('prepare.photo-set-digest', () => computePhotoSetDigest(projectId, scope, learningDocs, () => guard.assertActive()));
+    guard.assertActive();
     if (markCheckError !== null) {
       // Ensure any previously staged candidates are withdrawn and the failure is latched durably.
       const hasStaged = ledger.items.some(item => item.status === 'succeeded');
@@ -421,116 +436,87 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
         capabilitySessions = opened.sessions;
       }
     }
-    const capabilityRunOptions = capabilitySessions.size > 0 ? { capabilitySessions } : undefined;
-    for (let ordinal = startOrdinal; ordinal < scope.targets.length; ordinal++) {
-      await guard.checkpoint?.(); guard.assertActive();
-      fresh = (await measureProjectMethodTiming('prepare.job-read', () => database.load(job.id))).job;
-      if (!fresh || fresh.status !== 'running') throw new Error(COPY.leaseUnavailable);
-      if (fresh.control.kind === 'pause') { requireWrite(await database.transition(job.id, fence, { status: 'paused' })); return; }
-      if (fresh.control.kind === 'cancel') { requireWrite(await database.finalizeProjectBatchCancellation(job.id, fence, COPY.cancelled)); return; }
-      requireWrite(await measureProjectMethodTiming('prepare.claim', () => database.beginItem(job.id, fence, ordinal)));
-      if (ordinal === startOrdinal) markProjectMethodTiming('prepare.first-progress');
-      if (markCheckError !== null) {
-        requireWrite(await database.skipItem(job.id, fence, ordinal, COPY.markCheckFailed, true, MARK_CHECK_FAILED_JSON));
-        continue;
-      }
-      const target = scope.targets[ordinal]!;
-      let result: Awaited<ReturnType<typeof runLocalMethod>> | null = null;
-      let reason: string = COPY.unavailableSource;
-      let evidenceError: string | null = null;
-      try {
-        const project = await measureProjectMethodTiming('prepare.head-read', () => getProject(projectId));
-        if (!projectMethodTargetCurrent(project, scope, target)) reason = COPY.staleSource;
-        else {
-          const source = await measureProjectMethodTiming('prepare.source-read', () => ports.readSource(project!, target.documentRefId));
-          guard.assertActive();
-          const witness = await measureProjectMethodTiming('prepare.source-witness', () => methodSampleWitness(projectMethodSource(target).id, source));
-          if (!witness || methodJobJson(witness) !== methodJobJson(projectMethodSource(target))) reason = COPY.staleSource;
+    const effectiveMarkSet = learnedMarkSet
+      ?? (ports.learnBrandMarks && version.definition.schema === 'general-image-method-v6'
+        ? { photos: 0, distinctPhotos: 0, templates: [] } : null);
+    const browserWorker = ports.browserWorker;
+    if (browserWorker && typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined'
+      && (markCheckError !== null || boundCapabilities.every(binding => capabilitySessions.has(binding.capabilityId)))) {
+      const { applyProjectMethodItems } = await import('./projectMethodApplyParallel');
+      const outcome = await applyProjectMethodItems({ parsed, job: fresh, fence, database, readProject: getProject, browserWorker,
+        capabilitySessions, effectiveMarkSet, photoSetDigest, markCheckError, guard, workerSignal: progress?.signal, onProgress: progress?.onProgress });
+      if (outcome.stopped) return;
+      markCheckError = outcome.markCheckError;
+    } else {
+      const capabilityRunOptions = capabilitySessions.size > 0 ? { capabilitySessions } : undefined;
+      for (let ordinal = startOrdinal; ordinal < scope.targets.length; ordinal++) {
+        await guard.checkpoint?.(); guard.assertActive();
+        fresh = (await measureProjectMethodTiming('prepare.job-read', () => database.load(job.id))).job;
+        if (!fresh || fresh.status !== 'running') throw new Error(COPY.leaseUnavailable);
+        if (fresh.control.kind === 'pause') { requireWrite(await database.transition(job.id, fence, { status: 'paused' })); return; }
+        if (fresh.control.kind === 'cancel') { requireWrite(await database.finalizeProjectBatchCancellation(job.id, fence, COPY.cancelled)); return; }
+        requireWrite(await measureProjectMethodTiming('prepare.claim', () => database.beginItem(job.id, fence, ordinal)));
+        if (ordinal === startOrdinal) markProjectMethodTiming('prepare.first-progress');
+        if (markCheckError !== null) {
+          requireWrite(await database.skipItem(job.id, fence, ordinal, COPY.markCheckFailed, true, MARK_CHECK_FAILED_JSON));
+          continue;
+        }
+        const target = scope.targets[ordinal]!;
+        let prepared: PreparedProjectMethodItem = { kind: 'skip', reason: COPY.unavailableSource };
+        try {
+          const project = await measureProjectMethodTiming('prepare.head-read', () => getProject(projectId));
+          if (!projectMethodTargetCurrent(project, scope, target)) prepared = { kind: 'skip', reason: COPY.staleSource };
           else {
-            let markEvidence: LocalMethodSource['markEvidence'];
-            const effectiveMarkSet = learnedMarkSet
-              ?? (ports.learnBrandMarks && version.definition.schema === 'general-image-method-v6'
-                ? { photos: 0, distinctPhotos: 0, templates: [] }
-                : null);
-            if (effectiveMarkSet) {
-              try {
-                markEvidence = await measureProjectMethodTiming('prepare.mark-evidence',
-                  () => buildLocalMethodMarkEvidence(source, effectiveMarkSet, witness.pixelDigest));
-              } catch (error) {
-                guard.assertActive();
-                evidenceError = formatMarkCheckError(error);
-              }
-              if (evidenceError === null && (!markEvidence
-                || markEvidence.pixelDigest !== witness.pixelDigest
-                || markEvidence.width !== source.width
-                || markEvidence.height !== source.height)) {
-                evidenceError = 'stale-mark-evidence';
-              }
-            }
-            if (evidenceError === null) {
-              guard.assertActive();
-              const sourceWithMark = markEvidence ? { ...source, markEvidence } : source;
-              const readClassical = ports.projectPhotoPrepReader?.(project!, target.documentRefId, source, witness, guard.signal);
-              const photoOptions = readClassical ? { ...capabilityRunOptions, readClassical } : capabilityRunOptions;
-              const evidence = await measureProjectMethodTiming('prepare.subject-evidence', async () => (
-                photoOptions
-                  ? subjectEvidence?.(version.definition, sourceWithMark, guard.signal, photoOptions)
-                  : subjectEvidence?.(version.definition, sourceWithMark, guard.signal)
-              )?.catch(() => undefined));
-              guard.assertActive();
-              result = await measureProjectMethodTiming('prepare.local-method', () => runLocalMethod(
-                version.definition,
-                evidence ? { ...sourceWithMark, evidence } : sourceWithMark,
-                proof.parameters,
-                undefined,
-                photoOptions,
-              ));
-              const failedVerdict = result.status === 'needs-check'
-                ? result.receipt.capabilityVerdicts?.find(v => !v.pass)
-                : undefined;
-              reason = failedVerdict
-                ? failedVerdict.name
-                : result.status === 'needs-check' && result.receipt.failedCapability
-                  ? result.receipt.failedCapability.name
-                  : COPY.failedChecks;
-              if (result.status === 'needs-check') {
-                const markFailure = result.receipt.failures.find(f => f === 'stale-mark-evidence' || f === 'invalid-mark-evidence');
-                if (markFailure) evidenceError = markFailure;
-              }
+            const source = await measureProjectMethodTiming('prepare.source-read', () => ports.readSource(project!, target.documentRefId));
+            const expected = projectMethodSource(target);
+            const readClassical = ports.projectPhotoPrepReader?.(project!, target.documentRefId, source, expected, guard.signal);
+            const runOptions = readClassical ? { ...capabilityRunOptions, readClassical } : capabilityRunOptions;
+            prepared = await prepareProjectMethodItem({ source, expected, definition: version.definition,
+              parameters: proof.parameters, markSet: effectiveMarkSet, assertActive: () => guard.assertActive(), runOptions,
+              ...(subjectEvidence ? {
+                subjectEvidence: (photo: LocalMethodSource) => runOptions
+                  ? subjectEvidence(version.definition, photo, guard.signal, runOptions)
+                  : subjectEvidence(version.definition, photo, guard.signal),
+              } : {}),
+            });
+          }
+        } catch { guard.assertActive(); }
+        await guard.checkpoint?.(); guard.assertActive();
+        if (prepared.kind === 'mark-error') {
+          markCheckError = prepared.error;
+          fresh = requireWrite(await database.failProjectMethodMarkLearning(
+            job.id, fence, photoSetDigest, markCheckError, COPY.markCheckFailed, MARK_CHECK_FAILED_JSON,
+          ));
+          continue;
+        }
+        if (prepared.kind === 'skip') {
+          requireWrite(await database.skipItem(job.id, fence, ordinal, prepared.reason, true, prepared.failureJson));
+          continue;
+        }
+        const { result } = prepared;
+        let record: Awaited<ReturnType<typeof createMethodCandidateRecord>>;
+        try { record = await measureProjectMethodTiming('prepare.pack-candidate',
+          () => createMethodCandidateRecord(job.id, ordinal, result, undefined, projectMethodTargetHead(target))); }
+        catch { requireWrite(await database.skipItem(job.id, fence, ordinal, COPY.storageRefused, true)); continue; }
+        try {
+          const stored = await measureProjectMethodTiming('prepare.stage', () => database.stageMethodCandidate(job.id, fence, record));
+          if (stored.status === 'invalid-transition') requireWrite(await database.skipItem(job.id, fence, ordinal, COPY.storageRefused, true));
+          else {
+            requireWrite(stored);
+            if (!firstReady) {
+              firstReady = true;
+              markProjectMethodTiming('prepare.first-ready');
             }
           }
-        }
-      } catch { guard.assertActive(); }
-      await guard.checkpoint?.(); guard.assertActive();
-      if (evidenceError !== null) {
-        markCheckError = evidenceError;
-        fresh = requireWrite(await database.failProjectMethodMarkLearning(
-          job.id, fence, photoSetDigest, markCheckError, COPY.markCheckFailed, MARK_CHECK_FAILED_JSON,
-        ));
-        continue;
-      }
-      if (!result || result.status === 'needs-check') {
-        requireWrite(await database.skipItem(job.id, fence, ordinal, reason, true, result ? methodJobJson(result.receipt) : undefined));
-        continue;
-      }
-      let record: Awaited<ReturnType<typeof createMethodCandidateRecord>>;
-      try { record = await measureProjectMethodTiming('prepare.pack-candidate',
-        () => createMethodCandidateRecord(job.id, ordinal, result!, undefined, projectMethodTargetHead(target))); }
-      catch { requireWrite(await database.skipItem(job.id, fence, ordinal, COPY.storageRefused, true)); continue; }
-      try {
-        const stored = await measureProjectMethodTiming('prepare.stage', () => database.stageMethodCandidate(job.id, fence, record));
-        if (stored.status === 'invalid-transition') requireWrite(await database.skipItem(job.id, fence, ordinal, COPY.storageRefused, true));
-        else {
-          requireWrite(stored);
-          if (!firstReady) {
-            firstReady = true;
-            markProjectMethodTiming('prepare.first-ready');
+        } catch (error) {
+          if (error instanceof StorageFullError) {
+            await database.skipItem(job.id, fence, ordinal, error.message, true).catch(() => undefined);
+            throw error;
           }
+          // A rejected storage promise can have committed. Preserve uncertainty; never recompute it on resume.
+          await database.markItemUncertain(job.id, fence, ordinal, COPY.uncertainStorage);
+          throw error;
         }
-      } catch (error) {
-        // A rejected storage promise can have committed. Preserve uncertainty; never recompute it on resume.
-        await database.markItemUncertain(job.id, fence, ordinal, COPY.uncertainStorage);
-        throw error;
       }
     }
   } finally {
@@ -538,6 +524,8 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
   }
   fresh = (await database.load(job.id)).job;
   if (!fresh?.batchSummary) throw new Error(COPY.summaryUnavailable);
+  if (fresh.control.kind === 'pause') { requireWrite(await database.transition(job.id, fence, { status: 'paused' })); return; }
+  if (fresh.control.kind === 'cancel') { requireWrite(await database.finalizeProjectBatchCancellation(job.id, fence, COPY.cancelled)); return; }
   if (fresh.steps[0]?.status === 'running') requireWrite(await database.updateStep(job.id, fence, 'run-batch', { status: 'succeeded' }));
   if (fresh.steps[1]?.status === 'pending') requireWrite(await database.updateStep(job.id, fence, 'record-report', { status: 'running' }));
   const baseSummary = automationJobPhotoCountsLabel(fresh.batchSummary, 'prepared');

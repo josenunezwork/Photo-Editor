@@ -17,6 +17,11 @@ Write each milestone's bounded spec in [`.codex/`](.codex/README.md) before edit
 Use one writer per worktree, explicit file ownership, serial integration, and a
 shared final gate. Historical implementer assignments belong to the dated rounds.
 
+On 2026-11-21 the owner retired the Playwright suites. Prove changes with unit
+and integration tests, and check visible changes once in a private desktop
+browser with real mouse and keyboard input at 1440 × 900. Also check 1280 × 720
+when layout changes. Earlier suite results remain part of their dated receipts.
+
 ## Status legend and file rules
 
 ⬜ todo · 🔵 in progress · ✅ done · ⚠️ needs rework · ⚪ closed here (the landed part is done; any
@@ -65,35 +70,28 @@ remainder is tracked elsewhere or was superseded — the entry's *Status note* s
 
 ## Open work
 
-**Image engine and project looks (2026-11-21).** The two November 21 landing reports close the work recorded in
-[the first landing](#image-engine-sets-and-project-look-review-2026-11-21) and
-[the second landing](#editable-ask-sets-and-local-image-repairs-2026-11-21).
+**November 21 integration follow-ups.** Land7 through land9, including the land9b reconciliation, are on main
+at `8872a87ea`. See the [300-photo rehearsal](#full-project-apply-review-and-catalogue-delivery-2026-11-21)
+for the single Apply above 256 photos and the linked-file Keep and Undo proof.
 
-- ⚠️ **Glass realism (T1 and T13).** The replay separated 49 panes and found 47 shelf contacts in each fixture.
-  Hardware samples and pixels outside the masks matched. A bright rim remains on the blue container in T1 at
-  200%. Check the remaining cut-out edges and shelf contact on both tasks with fresh masks. The 15.8 MP check
-  covered a native pane crop. The full raster exceeded the helper's size limit.
-- ⚠️ **Mailbox overlay residue (T3).** The broad grey letter shadows are gone in the local replay. A faint dash
-  below mailbox 02's outgoing slot and small rail marks still show at 200%. Clear the residue while preserving
-  the door, seams and original plate.
-- ⬜ **Apply and Keep speed.** Idle preparation landed. Its 42-photo lane run took 39.54 s from Apply to Review
-  with a warm cache versus 47.60 s with the cache disabled. The separate pool lanes still miss the projections.
-  Apply took 8.12 s cold and 6.41 s warm for 42 shop photos (targets ~5.6 s and ~3.6 s), and 6.08 s cold
-  and 3.10 s warm for five camera photos (targets ~3.4 s and ~2.3 s). Keep All took 3.16 s for 23 shop results
-  and 5.89 s for three camera results (targets ~1.9 s and ~3.1 s). Shop Undo All took 0.72 s (target ~0.35 s).
-  Measure the combined path after integration, including cached IS-Net on real photos.
-- ⬜ **Linked-file Keep speed.** The separate 500-photo trial kept 154 results in 38m 31s and another 53 in
-  8m 48s. Undo All restored the linked originals. Keep and Undo on linked files still need merged-tree proof
-  and Keep still needs a faster path. The Ask Set browser check covered saved snapshots.
-- ⬜ **Apply's 256-photo cap.** Main refuses a single Apply above 256 photos. A separate branch showed a
-  256-photo run followed by the remaining 244 via **New Photos**, with a separate Review for each run. A single
-  Apply for the whole catalogue remains open.
+- 🔵 **Engine merge (`england1`).** Hold the merge until the live gate passes on the repaired candidate. The
+  first live gate failed after preservation crops with extra fields were refused. A follow-up removed that
+  client refusal but hit the worker's preview limit on five trials. Live delivery, judge results and paid
+  settlement need a passing receipt on the candidate to be merged.
+- ⬜ **Engine quality.** Once `loopsetup1` lands, use the held-out loop in `docs/engine-loop/`. Establish
+  baseline repeatability first, then look for gains on fresh photos beyond the measured run-to-run variation.
+  The baseline pair is pending a confirmed provider charge bound. Carry forward glass edge and shelf-contact
+  issues (T1/T13), mailbox lettering and rail traces, and the floor and panel findings on T2. The archived
+  R11 and R12 results lack streamed branch receipts for a retrospective early-exit check.
+- ⬜ **Apply, Keep and Undo speed at ordinary photo sizes.** Idle preparation and background workers landed.
+  The 300-photo rehearsal closed the linked-file correctness check using 320 × 320 shop photos. Measure the
+  combined cold and warm paths with ordinary 12 MP or larger photos, including cached IS-Net, and revisit Keep
+  throughput for linked files.
 - ⬜ **Ask Set review copy.** After a successful Keep on closed project photos, remove the stale “No draft was
   made” message beside “Kept 2 of 2 photos”.
-- ⬜ **Live engine evidence.** Provider behavior, paid repair quality, live judge verdicts and billed usage
-  remain open. The archived R11 and R12 runs lack streamed branch receipts for testing historical early exit.
-  The saved T2 repair still shows floor changes, and two local T2 repeats still have panel findings. The
-  benchmark's OpenAI billing and rate-limit dispatch stop is on a separate branch.
+- 🔵 **Editor integration (land10).** The separate branch passed its standalone build and real-photo
+  walkthrough. Integrate it with current main and verify the combined tree. The chained background-to-recolor
+  flow after Undo, recolor spill, keyboard travel to Ask and integrated cold-start timings remain open.
 
 **Simpler UI programme (2026-11-12, owner direction).** Four directions were approved: Ask becomes photo, box and
 button; one primary action per screen; plain words for machinery terms; and results shown as the image with
@@ -2419,3 +2417,80 @@ Integration recorded 7,033 scoped unit passes, all five serial catalogue cases, 
 and 60 Chromium spec cases. Static, production bundle and chunk checks passed. Ask Set preview wrote zero History
 entries and Undo restored all 12 photo composites byte-for-byte, including four above 12 MP. Two closed project
 photos also restored their prior editable versions. Spend was $0.
+
+### Local logo removal, editor tools and folder workflows (2026-11-21)
+
+Land7 landed at `ced2df810`. Ask drafts small logo and watermark repairs on-device and keeps an editable
+repair layer. Explicit image-engine requests and glass reconstruction open sharing review before sending.
+The editor adds selected-pixel copy, reference color matching, background replacement, contact shadow, local
+edge refinement and new adjustment-layer shortcuts. Projects can link a folder on import, resume grid Cull
+at the last photo, and export the visible scope with a format and a receipt.
+
+Static, build and bundle checks and 472 fresh-page import orders passed. The broad unit run and isolated
+rechecks established 28,091 distinct passes, including 1,041 image-runtime and 2,393 worker tests. The Python
+helpers passed 193 tests and all 74 requested browser cases passed. A 16 MP marked shop photo kept in one
+History step and Undo restored the exact composite. The native crop retained faint lettering. Reference color
+matching and background replacement passed exact Undo on real photos, with small floor patches by the soles in
+the replacement result. The folder walkthrough exported all 200 linked photos successfully. Spend was $0.
+
+### Ordered Ask drafts and broader engine benchmarks (2026-11-21)
+
+Land8 landed at `06114bb67`. Ask shows supported steps in order, takes follow-ups on a named step and keeps
+the local draft available while unsupported steps get a separate sharing review. Standalone logo repair keeps
+its own on-device proof. The benchmark adds managed worker readiness, everyday edits, a difficulty ladder and
+follow-ups, with dispatch stopping on billing or quota refusals while started calls settle. The 13 hard task
+definitions remained byte-identical to land7.
+
+Static, build and bundle checks and 472 fresh-page import orders passed. The merged unit run passed 9,058 tests
+and the worker's 2,393 cases passed across two runs and focused retries. Ask passed all 92 follow-up checks and
+all 38 browser cases across a run and resume. The 20-request real-photo walkthrough included a 12 MP photo kept
+with one History entry and byte-exact Undo at both desktop sizes. Spend was $0.
+
+### Full-project Apply, Review and catalogue delivery (2026-11-21)
+
+Land9 merged in `80eb31368`, with final main pins at `8872a87ea`. One Apply processes the full selected scope
+in ordered windows and opens one Review. The `run-project-look` automation command has its own 256-photo
+request limit. Review has sticky navigation, a smaller-results filter and a focused Undo All receipt. Saved Looks
+can open Teach a Step or re-teach a saved step. Storage refusals preserve completed work, including successful
+folder exports if the CSV cannot be written. Catalogue export adds presets, a filename plan and resume.
+The [saved-look CLI](docs/manual/saved-look-cli.md) adds dry runs, JSON summaries, exit statuses and verified resume.
+
+The Chromium rehearsal at both desktop sizes used 300 linked copies of three 320 × 320 shop photos. Apply
+took 59.7 s and prepared 300 drafts without changing the saved photos. Keep All took 144.6 s and saved 300
+versions. Undo All took 87.5 s and restored all original handles, version lists and file hashes. Catalogue
+ZIP delivery took 4.2 s for 300 JPEGs and 300 CSV rows. The run saw zero page errors or cross-origin requests.
+The CLI planned 142 photos, delivered 47 output pairs, flagged 95 for review and verified resume with zero
+provider requests or spend.
+
+Static, build and bundle checks and 466 fresh-page import orders passed on the landing branch. The report
+records 3,293 scoped unit cases across runs and focused retries, 18 browser cases and passing storage and
+publication guards. Both engine policy folders passed with 1,041 runtime and 2,389 worker tests.
+
+### Land9 reconciliation with main (2026-11-21)
+
+Land9b merged the land7 revision into the land9 branch in `35b11df3e`, retained the stricter folder picker and
+grouped Cull assertions, and refreshed pins in `d2a149c01`. Both commits are in main through `80eb31368`.
+The reconciliation passed static, build and bundle checks, all 472 fresh-page import orders, 1,041 runtime
+tests and 2,393 worker tests. All 3,295 scoped Vitest cases passed across runs. Each full invocation left a
+different CLI timeout that passed in a focused retry. A single all-green scoped invocation was outstanding at
+that revision. Browser proof covered production chunk imports.
+
+### Save to Projects, keyboard navigation and earlier drafts (2026-11-21)
+
+Land10 integrated its six branches at `ccdcfa8be`. Integration with main is pending. **Save to Projects** saves
+an editable standalone photo locally and updates the same photo on later saves. **Save Project File** remains
+the archive action. **Export Image** names the configurable export. Project photo grids and Cull support
+keyboard navigation, Ask returns focus to its composer after Keep and Undo, and on-device background drafts
+preview before the full mask is refined at Keep. Editor chrome and the image task load on demand. Resize refits
+the canvas, notices follow their History entries, and file and project refusals say what to try next.
+
+The branch passed 14,517 editor tests, 1,041 runtime tests and 2,389 worker tests, plus static and standalone
+production checks and 476 fresh-page import orders. At both desktop sizes a 2830 × 4245 photo reopened after
+Save to Projects and reload. Independent white-background, recolor and exposure requests previewed with zero
+History writes, kept in one step and undid exactly. The chained run after Undo either missed the next draft or
+changed its composite hash. The reviewed cap recolor tinted the contents and label, and it took 50 forward Tab
+presses to reach Ask from the reopened editor. The walkthrough recorded zero outgoing requests and $0 spend.
+
+Export decisions passed five legacy browser cases and paint/warp passed ten. The documentation screenshot
+journey reloaded before the Pro dock check, RF2 geometry was interrupted, and the scheduler declined the
+remaining suites after retirement. Hosted and agentic builds and integrated cold-start timings remain unverified.

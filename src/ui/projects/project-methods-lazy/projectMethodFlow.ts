@@ -29,13 +29,14 @@ import { automationJobsDatabase, type AutomationJobsDatabase } from '@/lib/autom
 import { projectMethodPhotos, readReferencedProjectMethodDigests } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import type { ProjectMethodExecutionPorts } from '@/lib/automation/project/jobs/projectMethodExecutor';
 import { createProjectMethodSubmission, projectMethodHeadCurrent, requireCurrentProjectLook, type ProjectMethodEnqueueRequest } from '@/lib/automation/project/jobs/projectMethodPlan';
-import { MAX_PROJECT_METHOD_TARGETS, type ProjectMethodScope, type ProjectMethodSourceHead, type ProjectMethodTarget } from '@/lib/automation/project/jobs/projectMethodTypes';
+import { MAX_PROJECT_METHOD_RUN_TARGETS, MAX_PROJECT_METHOD_TARGETS, projectMethodChunkEnd, projectMethodResultSize, type ProjectMethodScope, type ProjectMethodSourceHead, type ProjectMethodTarget } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { PROJECT_METHOD_COPY } from '@/lib/automation/project/jobs/projectMethodCopy';
 import { projectMethodItemHasStaleLook } from '@/lib/automation/project/jobs/projectMethodStaleResult';
-import { ProjectMethodSourceError } from '@/lib/automation/project/jobs/projectMethodSourceReader';
+import { ProjectMethodSourceError, type ProjectMethodReadPermission } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import type { AutomationJobItem, AutomationJobSubmission } from '@/lib/automation/project/jobs/types';
 import { projectMethodReviewItemMissing, projectMethodReviewItemState } from '@/ui/projects/projectMethodReviewModel';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import type { Size } from '@/lib/marketplace/types';
 import { PROJECT_METHODS_COPY, projectMethodReasonText } from './projectMethodsCopy';
 import { rgbaPreviewDataUrl } from './projectMethodPreviewThumb';
 import { assessProjectSampleSubject, projectMethodSubjectFraming, UNASSESSED_PROJECT_SAMPLE, type ProjectMethodSubjectFraming, type ProjectSampleSubject } from './projectMethodSampleSubject';
@@ -344,8 +345,8 @@ export async function deleteProjectMethodVersion(projectId: string, version: Gen
 
 // ── Run ─────────────────────────────────────────────────────────────────────
 type ProjectMethodRunOutcome = { readonly state: 'submitted'; readonly jobId: string; readonly unreadable: readonly string[] }
-  | { readonly state: 'failed' };
-type ProjectMethodRunStart = { readonly state: 'reading'; readonly done: number; readonly total: number } | ProjectMethodRunOutcome;
+  | { readonly state: 'failed' | 'stopped' };
+type ProjectMethodRunStart = { readonly state: 'reading'; readonly done: number; readonly total: number; readonly controller: AbortController } | ProjectMethodRunOutcome;
 const runStarts = new Map<string, ProjectMethodRunStart>();
 const runStartListeners = new Set<() => void>();
 export const projectMethodRunStart = (projectId: string) => runStarts.get(projectId) ?? null;
@@ -363,15 +364,25 @@ export function consumeProjectMethodRunStart(projectId: string, run: ProjectMeth
 
 /** Reading source photos begins with Run Method and continues if the dialog is closed. */
 export async function startProjectMethodRun(projectId: string, total: number,
-  submit: (progress: (done: number) => void) => Promise<{ readonly jobId: string; readonly unreadable: readonly string[] }>): Promise<ProjectMethodRunOutcome | null> {
+  submit: (progress: (done: number) => void, signal: AbortSignal) => Promise<{ readonly jobId: string; readonly unreadable: readonly string[] }>): Promise<ProjectMethodRunOutcome | null> {
   if (runStarts.get(projectId)?.state === 'reading') return null;
-  const progress = (done: number) => setRunStart(projectId, { state: 'reading', done, total });
+  const controller = new AbortController();
+  const progress = (done: number) => {
+    if (!controller.signal.aborted) setRunStart(projectId, { state: 'reading', done, total, controller });
+  };
   progress(0);
   let outcome: ProjectMethodRunOutcome;
-  try { outcome = { state: 'submitted', ...await submit(progress) }; }
-  catch { outcome = { state: 'failed' }; }
+  try { outcome = { state: 'submitted', ...await submit(progress, controller.signal) }; }
+  catch { outcome = { state: controller.signal.aborted ? 'stopped' : 'failed' }; }
   setRunStart(projectId, outcome);
   return outcome;
+}
+
+export function stopProjectMethodRunIntake(projectId: string): void {
+  const run = runStarts.get(projectId);
+  if (run?.state !== 'reading' || run.done === run.total) return;
+  run.controller.abort();
+  setRunStart(projectId, { ...run });
 }
 
 /**
@@ -380,33 +391,59 @@ export async function startProjectMethodRun(projectId: string, total: number,
  */
 export async function projectMethodRunSubmission(project: LibraryProject, version: GeneralImageMethodVersion, proof: MethodSampleProof,
   refIds: readonly string[], readSource: ProjectMethodSourceReader, onProgress?: (done: number) => void,
-  subjectPolicy?: Pick<ProjectMethodEnqueueRequest, 'browserOnly' | 'offlineOnly' | 'markLearningDocumentIds' | 'provedWithLearnedMarks'>,
+  runPolicy?: Pick<ProjectMethodEnqueueRequest, 'browserOnly' | 'offlineOnly' | 'reviewDrafts' | 'markLearningDocumentIds' | 'provedWithLearnedMarks'>,
   signal?: AbortSignal, readPrepared?: typeof import('@/lib/library/projectPhotoPrepStore').readValidPhotoPreps,
+  workerReadPermission?: ProjectMethodReadPermission,
 ): Promise<{ submission: AutomationJobSubmission; unreadable: readonly string[] }> {
   await requireCurrentProjectLook(version);
-  if (refIds.length > MAX_PROJECT_METHOD_TARGETS) throw new Error(PROJECT_METHOD_COPY.invalidSelection);
+  const maxTargets = runPolicy?.reviewDrafts ? MAX_PROJECT_METHOD_RUN_TARGETS : MAX_PROJECT_METHOD_TARGETS;
+  if (refIds.length > maxTargets) throw new Error(PROJECT_METHOD_COPY.invalidSelection);
   const targets: { documentRefId: string; source: MethodSampleWitness }[] = [];
   const unreadable: string[] = [];
-  const prepared = await readPrepared?.(project, refIds, { signal }).catch(() => undefined);
-  for (const refId of refIds) {
+  let reported = 0;
+  const report = (done: number) => {
+    if (done <= reported) return;
+    reported = done;
+    onProgress?.(done);
+  };
+  for (let start = 0; start < refIds.length;) {
+    const end = projectMethodChunkEnd(start, refIds.length);
+    const chunk = refIds.slice(start, end);
     signal?.throwIfAborted();
-    const cached = prepared?.get(refId);
-    if (cached) {
-      targets.push({ documentRefId: refId, source: cached.witness });
-      onProgress?.(targets.length + unreadable.length);
-      continue;
+    const prepared = await readPrepared?.(project, chunk, { signal }).catch(() => undefined);
+    signal?.throwIfAborted();
+    const missing = chunk.filter(refId => !prepared?.has(refId));
+    let witnesses: readonly (MethodSampleWitness | null)[] | undefined;
+    if (missing.length && workerReadPermission && typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined') {
+      const { computeTargetWitnessesParallel } = await import('@/lib/automation/project/jobs/projectMethodBatchPool');
+      witnesses = await computeTargetWitnessesParallel(project, missing, workerReadPermission,
+        done => report(end - missing.length + done), signal).catch(() => undefined);
+      signal?.throwIfAborted();
     }
-    try {
-      const witness = await methodSampleWitness(refId, await readSource(project, refId));
-      if (witness) targets.push({ documentRefId: refId, source: witness }); else unreadable.push(refId);
-    } catch { unreadable.push(refId); }
-    onProgress?.(targets.length + unreadable.length);
-    await yieldPixelSlice();
+    let missingOrdinal = 0;
+    for (const refId of chunk) {
+      signal?.throwIfAborted();
+      const cached = prepared?.get(refId);
+      let witness: MethodSampleWitness | null | undefined = cached?.witness;
+      if (!cached) {
+        if (witnesses) witness = witnesses[missingOrdinal++];
+        else {
+          try { witness = await methodSampleWitness(refId, await readSource(project, refId)); }
+          catch { /* An unreadable photo is reported with the other intake failures. */ }
+          await yieldPixelSlice();
+        }
+      }
+      if (witness) targets.push({ documentRefId: refId, source: witness });
+      else unreadable.push(refId);
+      if (!witnesses) report(targets.length + unreadable.length);
+    }
+    start = end;
   }
   signal?.throwIfAborted();
   if (!targets.length) throw new Error(PROJECT_METHOD_COPY.noReadablePhotos);
   const submission = await createProjectMethodSubmission({ dedupeKey: `project-method:${project.id}:${version.methodId}:${version.version}:${crypto.randomUUID()}`,
-    project, version, proof, targets, ...subjectPolicy });
+    project, version, proof, targets, ...runPolicy });
+  signal?.throwIfAborted();
   return { submission, unreadable };
 }
 
@@ -537,6 +574,7 @@ export interface ProjectMethodResultRow {
   readonly markAction?: 'kept' | 'removed' | 'replaced' | 'not-checked';
   readonly markNotCheckedReason?: 'too-few-photos';
   readonly appliedCapabilities?: readonly LocalMethodAppliedCapability[];
+  readonly resultSize?: Size;
 }
 export async function projectMethodResultRows(database: AutomationJobsDatabase, jobId: string, options: {
   readonly finishedTargets?: readonly (Partial<ProjectMethodTarget> & { readonly documentRefId: string })[];
@@ -672,6 +710,7 @@ export async function projectMethodRowsFromItems(items: readonly AutomationJobIt
       } catch { /* Optional display notes do not alter row state. */ }
     }
     const notes = describeMethodResultNotes(derivedSummary);
+    const resultSize = projectMethodResultSize(derivedSummary);
     const rawState = projectMethodReviewItemState(item, keep ?? null);
     const recordedHead: ProjectMethodSourceHead | undefined = item.methodResult?.sourceHead
       ?? item.methodFailureSourceHead
@@ -690,6 +729,7 @@ export async function projectMethodRowsFromItems(items: readonly AutomationJobIt
       : undefined;
     rows.push({ ordinal, documentRefId, state,
       ...(item.methodResult ? { hasCandidate: true } : {}),
+      ...(resultSize ? { resultSize } : {}),
       ...(recordedHead ? { recordedHead } : {}),
       ...(peerBusy ? { peerBusy: true } : {}),
       ...(state === 'undone' && undoneOperationId ? { undoneOperationId } : {}),

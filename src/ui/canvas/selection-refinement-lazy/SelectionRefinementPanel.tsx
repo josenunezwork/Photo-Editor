@@ -2,6 +2,7 @@ import { useRef } from 'react';
 
 import type { RefinementKind, RefinementViewMode } from '@/lib/selection/refinementMask';
 import { SelectionRefinementPreview } from './SelectionRefinementPreview';
+import { EdgeRefinementArea } from './EdgeRefinementArea';
 import { SelectionRefinementNumberInput } from '@/ui/canvas/SelectionRefinementNumberInput';
 import type { SelectionRefinementView, SelectionRefinementWorkflow } from '@/ui/canvas/hooks/useSelectionRefinementWorkflow';
 import { SELECTION_REFINEMENT_COPY as COPY, refinementSelectionText } from '@/ui/canvas/selectionRefinementCopy';
@@ -29,16 +30,15 @@ export function SelectionRefinementPanel({ workflow, view }: SelectionRefinement
       </div>
       <SelectionRefinementNumberInput key={view.kind} inputRef={radiusInputRef}
         value={view.radii[view.kind]} onCommit={(radius) => workflow.change(view.token, view.kind, radius)} />
+      {view.kind === 'edge' && <EdgeRefinementArea workflow={workflow} view={view} />}
       <label className="my-3 flex items-center gap-2">{COPY.view}
         <select aria-label={COPY.view} className="focus-ring min-h-8 rounded border border-border bg-input px-2" value={view.mode}
           onChange={(event) => workflow.mode(view.token, event.target.value as RefinementViewMode)}>
           {(Object.keys(COPY.views) as RefinementViewMode[]).map((mode) => <option key={mode} value={mode}>{COPY.views[mode]}</option>)}
         </select>
       </label>
-      <p className="mt-2 text-[11px] text-secondary">{COPY.viewHint}</p>
       <p className="mt-2 text-secondary">{view.previewBusy ? COPY.previewBusy : view.preview ? COPY.preview : COPY.previewFailed}</p>
-      <p role="status" aria-live="polite" aria-atomic="true" className="my-3 text-secondary">{view.message}</p>
-      <div className="flex flex-wrap gap-2">
+      <div className="mt-3 flex flex-wrap gap-2">
         {view.ready ? <button type="button" className={button} disabled={view.previewBusy || !view.preview} onClick={() => {
           radiusInputRef.current?.blur();
           workflow.apply(view.token, view.decision);
@@ -47,6 +47,8 @@ export function SelectionRefinementPanel({ workflow, view }: SelectionRefinement
         <button type="button" className={button} disabled={!view.ready || !view.bounds}
           onClick={() => workflow.save(view.token, view.decision)}>{COPY.save}</button>
       </div>
+      <p role="status" aria-live="polite" aria-atomic="true" className="mt-3 text-secondary">{view.message}</p>
+      <p className="mt-2 text-[11px] text-secondary">{COPY.viewHint}</p>
       <p className="mt-3 text-[11px] leading-5 text-secondary">{COPY.retained}</p>
     </div>
   );

@@ -38,8 +38,8 @@ export async function undoProjectMethodResults(jobId: string, ordinals: readonly
     try { prefetched = await measureProjectMethodTiming('undo.prefetch', () => ports.database.loadItemsWithJob(jobId, selected)); }
     catch { /* The per-photo reader can still retry individual reads. */ }
   }
-  const batch = options.onProgress && selected.length > 1
-    ? createProjectMethodJournalBatch(jobId, ports.database, 'undo.journal-commit') : undefined;
+  const batch = !ports.durableLibraryJournal && options.onProgress && selected.length > 1
+    ? createProjectMethodJournalBatch(jobId, ports.database, 'undo.journal-commit', ports.onStorageRefusal) : undefined;
   const undo = createProjectMethodUndo(jobId, ports, prefetched, batch);
   const notify = async (result: ProjectMethodUndoAllResult, done: number) => {
     try { await options.onResult?.(result, done, selected.length); } catch { /* The report still carries the outcome. */ }

@@ -1,7 +1,9 @@
 import { isRecord } from '@/lib/guards';
 import { readFile } from 'node:fs/promises';
 import { isAbsolute, resolve } from 'node:path';
-import type { EvalApprovedArea, EvalBox, EvalCropBox, EvalRubricCheck, EvalTaskDefinition, EvalTaskFile } from './types';
+import { readImageRgba } from './imageIo';
+import { ADDITIONAL_EVAL_TASKS, evalTaskSet, evalTaskSplit } from './taskSets';
+import { EVAL_TASK_SETS, type EvalApprovedArea, type EvalBox, type EvalCropBox, type EvalRubricCheck, type EvalSplitSelection, type EvalTaskDefinition, type EvalTaskFile, type EvalTaskSet } from './types';
 
 const VALID_CATEGORIES = new Set<EvalTaskDefinition['category']>([
   'glass',
@@ -137,10 +139,14 @@ export function parseEvalTaskFile(raw: unknown): EvalTaskFile {
       ? undefined
       : parsePreservationCrops(item.preservationCrops, item.id);
     const rubric = parseRubric(item.rubric, item.id);
+    if (item.split !== undefined && item.split !== 'dev' && item.split !== 'heldout') {
+      throw new Error(`Task ${item.id}: split must be "dev" or "heldout".`);
+    }
     const notes = typeof item.notes === 'string' ? item.notes : undefined;
     return Object.freeze({
       id: item.id,
       category: item.category as EvalTaskDefinition['category'],
+      split: item.split ?? 'dev',
       photoPaths: Object.freeze(item.photoPaths.map(p => p.trim())),
       ...(referencePhotoPaths ? { referencePhotoPaths } : {}),
       prompt: item.prompt.trim(),
@@ -168,4 +174,70 @@ export async function loadEvalTasks(filePath: string): Promise<EvalTaskFile> {
 
 export function resolveEvalPhotoPath(photoPath: string, defaultPhotoRoot: string): string {
   return isAbsolute(photoPath) ? photoPath : resolve(defaultPhotoRoot, photoPath);
+}
+
+export function parseEvalTaskSets(values: readonly string[]): readonly EvalTaskSet[] {
+  if (values.length === 0) return ['hard'];
+  if (values.length === 1 && values[0] === 'all') return EVAL_TASK_SETS;
+  for (const value of values) {
+    if (!EVAL_TASK_SETS.some(set => set === value)) throw new Error('Invalid --set value; choose hard, everyday, ladder, followup, or all.');
+  }
+  return EVAL_TASK_SETS.filter(set => values.includes(set));
+}
+
+export async function loadEvalTaskSelection(tasksPath: string, sets: readonly EvalTaskSet[], split: EvalSplitSelection = 'dev'): Promise<EvalTaskFile> {
+  const taskFile = await loadEvalTasks(tasksPath);
+  return {
+    ...taskFile,
+    tasks: [...taskFile.tasks, ...ADDITIONAL_EVAL_TASKS].filter(task => sets.includes(evalTaskSet(task))
+      && (split === 'all' || evalTaskSplit(task) === split)),
+  };
+}
+
+export function nearMissPath(task: EvalTaskDefinition, nearMissRoot: string | null): string | null {
+  if (!task.followup) return null;
+  if (!nearMissRoot) throw new Error(`Task ${task.id} needs --near-miss-root <prior report directory>.`);
+  return resolve(nearMissRoot, task.followup.resultPath);
+}
+
+/** Check the new fixtures as a group before dispatch, so a missing draft or bad crop cannot spoil a paid cohort. */
+export async function verifyEvalTaskFixtures(
+  tasks: readonly EvalTaskDefinition[], photoRoot: string, nearMissRoot: string | null,
+): Promise<void> {
+  const dimensions = new Map<string, Pick<EvalBox, 'width' | 'height'>>();
+  const getDimensions = async (path: string, digest?: string) => {
+    const key = digest ? `${path}:${digest}` : path;
+    const cached = dimensions.get(key);
+    if (cached) return cached;
+    const { width, height } = await readImageRgba(path, digest);
+    const size = { width, height };
+    dimensions.set(key, size);
+    return size;
+  };
+  for (const task of tasks) {
+    if (evalTaskSet(task) === 'hard') continue;
+    const measures = task.measures ?? [];
+    const measureIds = new Set(measures.map(measure => measure.id));
+    const labels = new Set(task.cropBoxes.map(box => box.label));
+    if (!measureIds.size || measureIds.size !== measures.length || labels.size !== task.cropBoxes.length
+      || measures.some(measure => measure.zero <= measure.full || ('crop' in measure && measure.crop && !labels.has(measure.crop)))) {
+      throw new Error(`Task ${task.id}: invalid measurement thresholds, check ids, or crop labels.`);
+    }
+    if (task.followup && !measureIds.has(task.followup.primaryMeasure)) {
+      throw new Error(`Task ${task.id}: the primary follow-up measure is missing.`);
+    }
+    const priorPath = nearMissPath(task, nearMissRoot);
+    const draft = priorPath ? await getDimensions(priorPath, task.followup?.sha256) : null;
+    const boxes = [...task.cropBoxes, ...(task.preservationCrops ?? []), ...(task.evaluationTargetBoxes ?? [])];
+    for (const path of task.photoPaths) {
+      const { width, height } = await getDimensions(resolveEvalPhotoPath(path, photoRoot));
+      if (draft && (draft.width !== width || draft.height !== height)) {
+        throw new Error(`Task ${task.id}: saved draft has different dimensions from its original.`);
+      }
+      if (boxes.some(box => box.x + box.width > width || box.y + box.height > height)) {
+        throw new Error(`Task ${task.id}: a crop or edit region falls outside the ${width} × ${height} source ${path}.`);
+      }
+    }
+    for (const path of task.referencePhotoPaths ?? []) await getDimensions(resolveEvalPhotoPath(path, photoRoot));
+  }
 }

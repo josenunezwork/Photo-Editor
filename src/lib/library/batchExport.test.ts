@@ -5,10 +5,12 @@ import {
   planProjectExport,
   planUniqueExportNames,
   projectExportTone,
+  runControlledProjectExport,
   runProjectExport,
   summarizeProjectExport,
   type BatchExportSummary,
   type ProjectExportDeps,
+  type ProjectExportWriter,
 } from './batchExport';
 import { batchExportFirstFailureDetail } from './batchExportCopy';
 import type { LibraryDocumentRef } from './types';
@@ -201,6 +203,49 @@ describe('projectExportTone', () => {
 });
 
 describe('runProjectExport', () => {
+  it('prepares a bounded set ahead of delivery and writes in planned order', async () => {
+    const documents = Array.from({ length: 5 }, (_, index) => ({
+      id: String(index), title: `Photo ${index}`, width: 1000, height: 1000, layerCount: 1,
+      thumbnail: null, addedAt: index, source: { kind: 'snapshot' as const, tileDocumentId: String(index) },
+    }));
+    const release = new Map<string, (file: File) => void>();
+    const resolveFile = vi.fn((ref: LibraryDocumentRef) => new Promise<File>(resolve => release.set(ref.id, resolve)));
+    const write = vi.fn<ProjectExportWriter['write']>(async () => true);
+    const pending = runProjectExport(documents, {
+      resolveFile,
+      prepareAhead: true,
+      delivery: { kind: 'folder', open: async () => ({ write }) },
+    });
+    await vi.waitFor(() => expect(resolveFile).toHaveBeenCalledTimes(3));
+    const finish = (id: string) => release.get(id)!(new File([id], `Photo ${id}.png`));
+    finish('2');
+    finish('1');
+    expect(write).not.toHaveBeenCalled();
+    expect(resolveFile).toHaveBeenCalledTimes(3);
+    finish('0');
+    await vi.waitFor(() => expect(resolveFile).toHaveBeenCalledTimes(5));
+    finish('4');
+    finish('3');
+    await expect(pending).resolves.toMatchObject({ succeeded: 5 });
+    expect(write.mock.calls.map(call => call[1])).toEqual(documents.map(ref => `${ref.title}.png`));
+  });
+
+  it('discards prepared photos after Stop and reads no additional sources', async () => {
+    const documents = Array.from({ length: 5 }, (_, index) => docRef({ id: String(index), title: `Photo ${index}` }));
+    let current = true;
+    const write = vi.fn<ProjectExportWriter['write']>(async () => { current = false; return true; });
+    const resolveFile = vi.fn(async (ref: LibraryDocumentRef) => new File([ref.id], ref.title));
+    const result = await runControlledProjectExport(documents, {
+      resolveFile,
+      prepareAhead: true,
+      delivery: { kind: 'folder', open: async () => ({ write }) },
+    }, { current: () => current, sourceCurrent: () => true, sourceChangedReason: 'Source changed', progress: vi.fn() });
+    expect(resolveFile.mock.calls.map(([ref]) => ref.id)).toEqual(['0', '1', '2']);
+    expect(write).toHaveBeenCalledOnce();
+    expect(result.termination).toBe('stopped');
+    expect(result.delivery?.written).toEqual(['0']);
+  });
+
   function fakeFile(name: string): File {
     return new File([new Uint8Array([1, 2, 3])], name, { type: 'image/png' });
   }

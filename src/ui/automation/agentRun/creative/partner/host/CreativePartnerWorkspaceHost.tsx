@@ -15,6 +15,7 @@ import { askProjectConversationKey, useAskProjectConversation } from './askProje
 import { askProjectExportRequest, askProjectExportPhotos } from '@/lib/command/askProjectExport';
 import { imageEngineFallbackKind } from '@/lib/command/imageEngineFallbackKind';
 import { readRetouchRemoveTarget } from '@/lib/command/spotHealRequest';
+import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 import { projectPhotoSelection, projectPhotoSelectionRevision, subscribeProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { mapProjectBriefRules } from '@/lib/automation/agent/creativePartner/projectBriefRules';
 import { ASK_PROJECT_COPY } from './askProjectCopy';
@@ -80,7 +81,7 @@ import { useAskOpenQuestionsNavigation } from '@/ui/automation/agentRun/creative
 import { projectAssignmentActivity } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
 import { AskCanvasStatus, askCanvasStatusNeedsPersonV1 } from '@/ui/automation/agentRun/creative/partner/AskCanvasStatus';
 import { ASK_CONTROL_CLASS, ASK_COPY, ASK_REFUSAL_COPY, askSourceRefusalCopy } from '@/ui/automation/agentRun/creative/partner/askCopy';
-import { isNonPhotoRequest } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
+import { askCompoundHandoffs, isExplicitImageEngineRequest, isGlassRealismEdit, isNonPhotoRequest } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
 import { AskOptionAction } from '@/ui/automation/agentRun/creative/partner/askOptionsClose';
 import type { AskBodyView, AskDraft, AskDraftFocusHandoff, AskMessage, AskPhotoPorts, AskPresentation, AskProgressiveDisplay, AskRequestDraftRefusal, AskRequestDraftResult } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import { askOnDeviceGraphV1, askOnDeviceServesV1, type AskOnDevicePhotoV1 } from '@/ui/automation/agentRun/creative/partner/askOnDevice';
@@ -586,7 +587,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (graph && askCanReviewKeep(view) && view.displayedFrame?.attempt.origin === 'local') {
       const operations = askWholePhotoOperations(graph);
       conversation.draftLook = bindAskPhotoLook(currentDocumentRevision, 'draft', conversation.pending, operations,
-        operations.length === graph.operations.length && !graph.protection);
+        operations.length === graph.operations.length && !graph.protection,
+        graph.regions.some(region => region.provenance === 'drawn')
+          || operations.length < graph.operations.length && conversation.draftLook?.look.requiresMarkedArea === true);
     } else if (!graph || view.sourceStatus !== 'current' || view.publication === 'committed') {
       conversation.draftLook = null;
     }
@@ -872,10 +875,13 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     : null;
   const latestUserMessage = useMemo(() => [...messages].reverse().find(message => message.role === 'user') ?? null, [messages]);
   const [clearedUnmetIds, setClearedUnmetIds] = useState<ReadonlySet<string>>(() => new Set());
-  const retireUnmetClauses = (sourceView: CreativeAssignmentViewV1 | null | undefined) => {
-    const ids = sourceView?.brief?.clauses
-      .filter(clause => clause.support !== 'executable' && clause.support !== 'already-satisfied')
-      .map(clause => clause.clauseId) ?? [];
+  const retireUnmetClauses = (sourceView: CreativeAssignmentViewV1 | null | undefined, keepHandoffs = false) => {
+    const clauses = sourceView?.brief?.clauses ?? [];
+    const handoffs = new Set(keepHandoffs ? messages.flatMap(message => message.role === 'user' && !message.discarded
+      ? askCompoundHandoffs(message.text, clauses)?.clauseIds ?? [] : []) : []);
+    const ids = clauses
+      .filter(clause => clause.support !== 'executable' && clause.support !== 'already-satisfied' && !handoffs.has(clause.clauseId))
+      .map(clause => clause.clauseId);
     if (!ids.length) return;
     setClearedUnmetIds(previous => {
       const next = new Set(previous);
@@ -1030,11 +1036,12 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     ),
   );
   const subjectBackgroundEligible = askSubjectStartersEligible(currentDocumentRevision);
+  // The visible looks use a small local sample. Preparing the editing session and subject cutouts still waits for interaction.
   const { starterThumbnails, onMoreMoodsOpenChange } = useAskStarterThumbnails({
-    active: active && preparationEnabled,
+    active,
     startersVisible,
     area: areaStarters,
-    subjectBackgroundEligible,
+    subjectBackgroundEligible: preparationEnabled && subjectBackgroundEligible,
     measuredEnhance,
     session,
   });
@@ -1432,11 +1439,18 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           void live.subjectBackground?.warmWorking?.();
         }
         void admitSource(request.text).then(admitted => {
-          if (!initialRequest.settle(request, sessionRef.current, admitted && useEditorStore.getState().document === requestedDocument)) {
+          const markRemoval = readMarkRemovalRequest(request.text);
+          if (!initialRequest.settle(request, sessionRef.current, (admitted || markRemoval !== null)
+            && useEditorStore.getState().document === requestedDocument)) {
             dropInitialPreview();
             return;
           }
           const rebound = { type: 'submit' as const, text: request.text, context: live.client.getView().inputContext };
+          if (!admitted) {
+            dropInitialPreview();
+            consumeSubmittedKeepUndoWords(rebound, request.draftGeneration);
+            return;
+          }
           const result = live.client.dispatch(rebound);
           if (result.code === 'refused') {
             dropInitialPreview();
@@ -1496,8 +1510,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     } });
   // ASK2: once this person has set up one engine task in this page session, a first request from Ask's own box
   // goes to the engine with that same setup. Everything else is the ordinary Ask input.
-  // MAGIC1 addition A: quick edits stay on the device. The on-device planner reads the words first; only a request it
-  // cannot serve whole (any part unsupported, needing an area or an answer) goes to the engine.
+  // Ask reads a compound request locally whenever it can serve a step or needs a person's answer.
   const onDeviceServes = (text: string): boolean => {
     if (askPhotoReuseRequest(text) !== null || isMatchPhotoToOthersRequest(text)) return true;
     const set = detectAvailableAskSetContext();
@@ -1508,6 +1521,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     const activeArea = resolveActiveAskArea(document);
     return document !== null && (generalImageTasksAvailable && generalImageUpscaleRequestForSource(text, document) !== null
       || autoCorrectionKind(text) !== null || readStraightenIntentV1(text) !== null || readSubjectBackgroundRequest(text, 'local') !== null
+      || readMarkRemovalRequest(text)?.supported === true
       || (activeArea.hasArea && canDraftCreativeAssignmentInRegionV1(text, view?.source ?? undefined))
       || creativeAssignmentFollowUpV1(text)?.kind === 'undo'
       || (keptUndo.available && splitKeepUndoPrefix(text) !== null)
@@ -1592,7 +1606,11 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       if (projectWorkspace && askProjectExportRequest(input.text)) { requestProjectExport(input.text); return; }
       if (isNonPhotoRequest(input.text)) return onInput(input, scopeSettled, expectedSession);
       const reuse = askPhotoReuseRequest(input.text);
-      if (reuse === 'all') {
+      if (askSet.view.open && reuse === 'others') {
+        recordSetSubmission(input.text)(ASK_SET_REVIEW_COPY.replyRepeatSet, false);
+        return { code: 'accepted' as const };
+      }
+      if (reuse === 'all' || reuse === 'others') {
         if (!documentWorkspace.currentLook()) {
           recordMessage(input.text);
           changeDraft({ text: '', context: null });
@@ -1601,7 +1619,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         }
         if (askSet.view.open) askSet.close();
         recordMessage(input.text);
-        documentWorkspace.onAllPhotos(input.text);
+        documentWorkspace.onAllPhotos(input.text, reuse === 'others');
         changeDraft({ text: '', context: null });
         return;
       }
@@ -1634,10 +1652,10 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       const ownEarlierKeep = reference?.thisPhoto === true
         || (reuse === 'previous' && !previousLook && reference?.same === true && readEarlierKeep() !== null);
       if (reuse === 'previous' && !ownEarlierKeep) {
-        if (!previousLook) {
+        if (!previousLook || previousLook.requiresMarkedArea) {
           recordMessage(input.text);
           changeDraft({ text: '', context: null });
-          setFailure(ASK_DOCUMENT_COPY.noEditToRepeat);
+          setFailure(previousLook ? ASK_DOCUMENT_COPY.repeatMarkedArea : ASK_DOCUMENT_COPY.noEditToRepeat);
           return;
         }
         if (askSet.view.open) askSet.close();
@@ -1689,6 +1707,15 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           return { code: 'accepted' as const };
         }
       }
+      if (generalImageTasksAvailable && !generalImageOpen && currentDocumentId && (isExplicitImageEngineRequest(input.text) || isGlassRealismEdit(input.text))) {
+        retireInitialRequest();
+        setInstantUnserved(null);
+        setFailure(null);
+        recordMessage(input.text);
+        changeDraft({ text: '', context: null });
+        openEngine(input.text);
+        return { code: 'accepted' as const };
+      }
     }
     const upscaleSource = generalImageTasksAvailable && !generalImageOpen ? useEditorStore.getState().document : null;
     if (input.type === 'submit' && upscaleSource && upscaleSource.id === currentDocumentId
@@ -1700,7 +1727,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (generalImageTasksAvailable && input.type === 'submit' && view?.brief === null && !generalImageOpen && (generalImageSessionSetup.get() !== null || generalImageSessionSetup.getOffer() !== null)
       // The engine keeps the photo's size, so an extension would be paid for and then refused; Ask answers it on the device.
       && !onDeviceServes(input.text) && imageEngineFallbackKind(input.text) !== 'extension'
-      // Retouch starts with the editor tools. The optional engine gets its own explicit send review.
+      // Retouch starts on the device. The optional engine gets its own explicit send review.
       && !readRetouchRemoveTarget(input.text)) {
       if (generalImageSessionSetup.get()) setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: input.text }));
       else setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: input.text }));
@@ -1846,12 +1873,16 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       setEngineSetupRequest(value => value + 1);
       return;
     }
-    // A retouch handoff always opens send review, including when the workspace already remembers an engine setup.
-    if (generalImageSessionSetup.get() !== null && !readRetouchRemoveTarget(text)) { setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text })); return; }
+    // Retouch, glass reconstruction and explicit engine requests open sharing review even with remembered settings.
+    if (generalImageSessionSetup.get() !== null && !readRetouchRemoveTarget(text) && !isExplicitImageEngineRequest(text) && !isGlassRealismEdit(text)) {
+      setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text }));
+      return;
+    }
     setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text }));
   };
   const changeGeneralImageOpen = (open: boolean, localUpscale = false) => {
     if (!open) setConnectionGoal(null);
+    else setEngineSetupRequest(0);
     setGeneralImageOpen(open);
     setLocalUpscaleOpen(open && localUpscale);
     onEnginePanelOpenChange(open);
@@ -1864,9 +1895,14 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     : view?.refusal ? session?.subjectBackground?.getFailure?.() ?? null : null;
   const estimate = generalImageTasksAvailable ? engineEstimate(connection.worker) : emptyEngineEstimate;
   // Recompute on-device routing only when the draft words, photo or statistics change, never on unrelated renders.
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- `onDeviceServes` reads current store/session refs for `draft.text`.
-  const engineWordsPending = useMemo(() => generalImageTasksAvailable && draft.text.trim().length > 0 && !onDeviceServes(draft.text), [currentDocumentId, draft.text, measuredStatistics]);
-  const engineOffered = generalImageTasksAvailable && !generalImageOpen && (engineSetup !== null || engineOffer !== null);
+  const engineWordsPending = useMemo(
+    () => generalImageTasksAvailable && draft.text.trim().length > 0
+      && !readMarkRemovalRequest(draft.text) && !onDeviceServes(draft.text),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `onDeviceServes` reads current store/session refs for `draft.text`.
+    [currentDocumentId, draft.text, measuredStatistics],
+  );
+  const engineNeedsReconnect = generalImageTasksAvailable && !generalImageOpen && connection.needsReconnect === true;
+  const engineOffered = generalImageTasksAvailable && !generalImageOpen && !engineNeedsReconnect && (engineSetup !== null || engineOffer !== null);
   const consumedContext = session?.context.getConsumed() ?? null;
   const taste = view?.decision?.kind === 'taste' ? session?.getTasteReview(view.decision.decisionId) : null;
   const consumedProjectId = consumedContext?.manifest.projectId ?? null;
@@ -1927,6 +1963,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (!live || askSet.view.open) return false;
     const keepingView = live.client.getView();
     const keptGraph = keepingView.displayedFrame?.attempt.origin === 'local' ? keepingView.currentDraft?.graph : null;
+    const requiresMarkedArea = conversation.draftLook?.look.requiresMarkedArea === true;
     const lookName = keepingView.brief?.originalText ?? '';
     const beforeKeep = useEditorStore.getState().document;
     setUndone(false);
@@ -1936,7 +1973,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       recordAskKeepCommand(outcome.historyCommand);
       rememberKeep(keepingView, beforeKeep);
       if (!mounted.current) return !batch;
-      retireUnmetClauses(keepingView);
+      retireUnmetClauses(keepingView, true);
       clearAskMarkedArea();
       const keptRequests = conversation.pending;
       conversation.draftLook = null;
@@ -1953,7 +1990,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         if (keptGraph) {
           const operations = askWholePhotoOperations(keptGraph);
           const look = bindAskPhotoLook(keptDocument, 'kept', keptRequests, operations,
-            operations.length === keptGraph.operations.length && !keptGraph.protection);
+            operations.length === keptGraph.operations.length && !keptGraph.protection, requiresMarkedArea);
           if (look) conversation.keptLooks.set(outcome.historyCommand, look);
         }
         // History may have trimmed an earlier Keep while publishing this one.
@@ -2053,9 +2090,10 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         setReviewStatus={askSet.status}
         setReviewPreparing={askSet.preparing}
         subjectBackgroundEligible={subjectBackgroundEligible}
-        engineConnected={connection.phase === 'connected'}
+        engineConnected={connection.phase === 'connected' && !engineNeedsReconnect}
+        engineNeedsReconnect={engineNeedsReconnect}
         engineSetupOpen={engineSetupRequest > 0}
-        onOpenEngineStarter={generalImageTasksAvailable && !generalImageOpen && connection.phase === 'connected' ? openEngine : undefined}
+        onOpenEngineStarter={generalImageTasksAvailable && !generalImageOpen && !engineNeedsReconnect && connection.phase === 'connected' ? openEngine : undefined}
         onKeep={async review => { await keepPhotoDraft(review); }}
         onApplyToOtherPhotos={setLook && askSetLook.receipt === currentDocumentRevision ? askSetLook.open : undefined}
         photo={photoPorts}
@@ -2080,14 +2118,20 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         photoPreviewUrl={photoPreviewUrl}
         onReply={retainReply}
         onCheckEngine={generalImageTasksAvailable && !generalImageOpen ? text => { if (!onDeviceServes(text)) void generalImageConnection.discover(); } : undefined}
-        onConnectEngine={generalImageTasksAvailable && engineSetupRequest === 0 && connection.phase !== 'connected' && connection.phase !== 'checking' && !generalImageOpen && !engineOffered ? text => {
+        onConnectEngine={generalImageTasksAvailable && engineSetupRequest === 0 && connection.phase !== 'connected' && connection.phase !== 'checking' && !generalImageOpen && !engineOffered && !engineNeedsReconnect ? text => {
           setConnectionGoal(text);
           setEngineSetupRequest(value => value + 1);
           if (connection.phase === 'found') void generalImageConnection.connect().then(() => { if (generalImageConnection.get().phase === 'connected') { setEngineSetupRequest(0); openEngine(text); } });
           else void generalImageConnection.discover();
         } : undefined}
+        onReviewCompoundEngine={generalImageTasksAvailable && !generalImageOpen ? text => {
+          setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text }));
+        } : undefined}
+        onOpenCompoundUpscale={generalImageTasksAvailable && !generalImageOpen ? text => {
+          setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text, localUpscale: true }));
+        } : undefined}
         onOpenEngine={engineOffered && (!subjectFailure || engineSetup !== null) ? text => openEngine(readRetouchRemoveTarget(text) ? text : connectionGoal ?? text) : undefined}
-        onSendToEngine={generalImageTasksAvailable && engineSetup !== null && !generalImageOpen ? text => { setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text })); changeDraft({ text: '', context: null }); } : undefined}
+        onSendToEngine={generalImageTasksAvailable && engineSetup !== null && !generalImageOpen && !engineNeedsReconnect ? text => { setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text })); changeDraft({ text: '', context: null }); } : undefined}
         // The sample is a layered design; Ask's quick edits serve one layer, so the sample opened from here is flattened.
         onTrySample={actions?.createSample ? () => { void actionsRef.current?.createSample({ awaitFullHydration: true }).then(created => { if (created) actionsRef.current?.flattenImage(); }); } : undefined}
         onReconcileSource={() => { void admitSource(); }} sourceLabel={multiplePhotos ? currentDocumentName ?? undefined : undefined}
@@ -2096,10 +2140,13 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           else setFailure(ASK_SET_REVIEW_COPY.savedPhotoUnavailable);
         }}
         messages={messages} composerRef={composerRef} onMarkArea={startRegion}
-        slots={{ project: <>{currentDocumentId && !projectWorkspace?.thread && (messages.length > 0 || photoStorageFailed) ? <p className="mb-3 text-[11px] text-secondary">{photoStorageFailed ? ASK_PROJECT_COPY.storageFailed : documentWorkspace.storageKey ? ASK_PROJECT_COPY.local : ASK_PROJECT_COPY.notSaved}</p> : null}{projectWorkspace?.controls}</>, engineSetup: generalImageTasksAvailable && engineSetupRequest > 0 && !generalImageOpen ? <GeneralImageConnectionStatus setupRequest={engineSetupRequest} active={active} working={false} onDismiss={() => { setEngineSetupRequest(0); setConnectionGoal(null); }} onConnected={() => { setEngineSetupRequest(0); openEngine(connectionGoal ?? draftRef.current.text); }} /> : null,
-          engineStatus: generalImageTasksAvailable && !(generalImageOpen && localUpscaleOpen) && (engineSetupRequest === 0 || generalImageOpen) ? <GeneralImageConnectionStatus compact={generalImageOpen} setupRequest={engineSetupRequest} active={active} working={connection.working === true} onConnected={() => { if (connectionGoal !== null || engineWordsPending) openEngine(connectionGoal ?? draft.text); }} /> : null,
-          engineEstimate: generalImageTasksAvailable && !(generalImageOpen && localUpscaleOpen) && connection.phase === 'connected' && (estimate.minutes !== null || estimate.costMicros !== null) && (engineWordsPending || draft.text.trim().length === 0) ? <div data-engine-estimate="true" className="text-[11px] leading-4 text-secondary"><span className="inline-block rounded-full border border-border px-2 py-1">{ENGINE_CONNECTION_COPY.estimate(estimate.minutes, engineSetup?.allowImageServices ? null : estimate.costMicros)}</span>{engineSetup && estimate.costMicros !== null && estimate.costMicros > engineSetup.maxModelCostMicros + engineSetup.maxImageCostMicros ? <p>{ENGINE_CONNECTION_COPY.exceeds}</p> : null}</div> : null,
-          selectedAreaAction: session ? <AskSelectedAreaAction session={session} isCurrent={() => sessionRef.current === session} onInput={onInput} /> : null, workspaceSwitch: <>{!generalImageTasksAvailable && import.meta.env.DEV ? <p data-general-image-engine="absent" className="mb-3 border-b border-border pb-3 text-[12px] leading-5 text-secondary">{COPY.engineAbsent}</p> : null}{generalImageTasksAvailable ? <GeneralImageTaskEntry onKept={() => changeDraft({ text: '', context: null })} renderQuickVersion={renderQuickVersion} initialGoal={connectionGoal ?? draft.text} expressRequest={engineRequest} openRequest={engineOpenRequest} actions={actions} projectId={consumedProjectId && libraryProjects.some(project => project.id === consumedProjectId) ? consumedProjectId : null} projects={libraryProjects.map(({ id, name }) => ({ id, name }))} onOpenChange={changeGeneralImageOpen} onTryOnDevice={goalText => { setGeneralImageOpen(false); setBody('conversation'); changeDraft({ text: goalText, context: sessionRef.current?.client.getView().inputContext ?? null }); window.requestAnimationFrame(() => composerRef.current?.focus()); }} /> : null}</>, context: session ? <>{pendingContext && <section className="space-y-2 rounded border border-border p-3">
+        slots={{ project: <>{currentDocumentId && !projectWorkspace?.thread && (messages.length > 0 || photoStorageFailed) ? <p className="mb-3 text-[11px] text-secondary">{photoStorageFailed ? ASK_PROJECT_COPY.storageFailed : documentWorkspace.storageKey ? ASK_PROJECT_COPY.local : ASK_PROJECT_COPY.notSaved}</p> : null}{projectWorkspace?.controls}</>, engineSetup: generalImageTasksAvailable && engineSetupRequest > 0 && !generalImageOpen && !engineNeedsReconnect ? <GeneralImageConnectionStatus setupRequest={engineSetupRequest} active={active} working={false} onDismiss={() => { setEngineSetupRequest(0); setConnectionGoal(null); }} onConnected={() => { setEngineSetupRequest(0); openEngine(connectionGoal ?? draftRef.current.text); }} /> : null,
+          engineStatus: generalImageTasksAvailable && !engineNeedsReconnect && !(generalImageOpen && localUpscaleOpen) && (engineSetupRequest === 0 || generalImageOpen) ? <GeneralImageConnectionStatus compact={generalImageOpen} setupRequest={engineSetupRequest} active={active} working={connection.working === true} onConnected={() => { if (connectionGoal !== null || engineWordsPending) openEngine(connectionGoal ?? draft.text); }} /> : null,
+          engineEstimate: generalImageTasksAvailable && !engineNeedsReconnect && !(generalImageOpen && localUpscaleOpen) && connection.phase === 'connected' && (estimate.minutes !== null || estimate.costMicros !== null) && (engineWordsPending || draft.text.trim().length === 0) ? <div data-engine-estimate="true" className="text-[11px] leading-4 text-secondary"><span className="inline-block rounded-full border border-border px-2 py-1">{ENGINE_CONNECTION_COPY.estimate(estimate.minutes, engineSetup?.allowImageServices ? null : estimate.costMicros)}</span>{engineSetup && estimate.costMicros !== null && estimate.costMicros > engineSetup.maxModelCostMicros + engineSetup.maxImageCostMicros ? <p>{ENGINE_CONNECTION_COPY.exceeds}</p> : null}</div> : null,
+          selectedAreaAction: session ? <AskSelectedAreaAction session={session} isCurrent={() => sessionRef.current === session} onInput={onInput} /> : null, workspaceSwitch: <>{!generalImageTasksAvailable && import.meta.env.DEV ? <p data-general-image-engine="absent" className="mb-3 border-b border-border pb-3 text-[12px] leading-5 text-secondary">{COPY.engineAbsent}</p> : null}{generalImageTasksAvailable ? <GeneralImageTaskEntry onKept={result => {
+            if (result.upscale) keptUndo.admit(result.before, result.layerId);
+            changeDraft({ text: '', context: null });
+          }} renderQuickVersion={renderQuickVersion} initialGoal={connectionGoal ?? draft.text} expressRequest={engineRequest} openRequest={engineOpenRequest} actions={actions} projectId={consumedProjectId && libraryProjects.some(project => project.id === consumedProjectId) ? consumedProjectId : null} projects={libraryProjects.map(({ id, name }) => ({ id, name }))} onOpenChange={changeGeneralImageOpen} onTryOnDevice={goalText => { setGeneralImageOpen(false); setBody('conversation'); changeDraft({ text: goalText, context: sessionRef.current?.client.getView().inputContext ?? null }); window.requestAnimationFrame(() => composerRef.current?.focus()); }} /> : null}</>, context: session ? <>{pendingContext && <section className="space-y-2 rounded border border-border p-3">
           <p className="text-[12px] text-secondary">{assignmentOccupied ? COPY.contextQueued : COPY.contextReady}</p>
           <button type="button" className={ASK_CONTROL_CLASS} disabled={assignmentOccupied} onClick={() => {
             const claimed = claimProjectContextHandoffV1(pendingContext.id); if (claimed) setContextHandoff(claimed);

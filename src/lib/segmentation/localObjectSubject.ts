@@ -1,4 +1,4 @@
-import { SALIENT_OBJECT_MODEL, type SalientObjectProbability } from '@/lib/segmentation/salientObjectModel';
+import { SALIENT_OBJECT_SIZE, type SalientObjectProbability } from '@/lib/segmentation/salientObjectModel';
 import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectMattePreparation';
 import {
   admittedMatteConfidence, assessSubjectMatte, consolidateSubjectMatte, LOCAL_OBJECT_ROUTE, localObjectModelMayAnswer,
@@ -60,7 +60,7 @@ export async function resolveLocalObjectSubject(source: Source, classical: Class
     signal?.throwIfAborted();
     return refuse('local-object-model-unavailable');
   }
-  if (probability.width !== SALIENT_OBJECT_MODEL.size || probability.height !== SALIENT_OBJECT_MODEL.size || probability.alpha.length !== probability.width * probability.height) return refuse('local-object-model-unavailable');
+  if (probability.width !== SALIENT_OBJECT_SIZE || probability.height !== SALIENT_OBJECT_SIZE || probability.alpha.length !== probability.width * probability.height) return refuse('local-object-model-unavailable');
   if (people && people.length !== working.width * working.height) return refuse('local-object-model-unavailable');
   const small = resampleAlphaArea(probability.alpha, probability.width, probability.height, working.width, working.height);
   const consolidated = consolidateSubjectMatte(small, working.width, working.height);

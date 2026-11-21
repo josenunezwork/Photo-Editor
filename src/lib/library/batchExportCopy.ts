@@ -12,13 +12,10 @@ const BATCH_EXPORT_FAILURE_COPY = {
   untitled: 'Untitled',
 } as const;
 
-export function batchExportFirstFailureDetail(title: string, reason: string): string {
+export function batchExportFirstFailureDetail(title: string, reason: string, storageFull = false): string {
   const titleText = shortenName(title.trim() || BATCH_EXPORT_FAILURE_COPY.untitled);
-  const detail = reason === BATCH_EXPORT_FAILURE_COPY.permissionDenied
-    ? BATCH_EXPORT_FAILURE_COPY.permissionDenied
-    : reason === BATCH_EXPORT_FAILURE_COPY.unreadablePixels
-      ? BATCH_EXPORT_FAILURE_COPY.unreadablePixels
-      : BATCH_EXPORT_FAILURE_COPY.unconfirmed;
+  const detail = storageFull || reason === BATCH_EXPORT_FAILURE_COPY.permissionDenied || reason === BATCH_EXPORT_FAILURE_COPY.unreadablePixels
+    ? reason : BATCH_EXPORT_FAILURE_COPY.unconfirmed;
 
   return `First failure: “${titleText}”. ${detail}`;
 }

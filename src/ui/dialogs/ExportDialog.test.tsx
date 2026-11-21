@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -6,6 +7,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event';
 import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { EXPORT_DELIVERY_COPY, ExportRefusal } from '@/lib/export/exportDeliveryOutcome';
 
 type SelectStubProps = {
   disabled?: boolean;
@@ -554,7 +556,7 @@ describe('ExportDialog', () => {
     await screen.findByRole('img', { name: 'Campaign ' + EXPORT_PREVIEW_SOURCE_ERROR_LABEL.toLocaleLowerCase() });
     expect(screen.getByTestId('export-preview-source').getAttribute('data-export-preview-fallback')).toBe('error');
     expect(screen.getByTestId('export-preview-source').textContent).toBe(EXPORT_PREVIEW_SOURCE_ERROR_LABEL);
-    expect(screen.getByText('Preview ready, but encoded size could not be measured: Encoder rejected this preview.')).toBeTruthy();
+    expect(screen.queryByText(/Encoder rejected this preview/)).toBeNull();
   });
 
   it('rebuilds the encoded preview with the latest quality setting', async () => {
@@ -803,8 +805,8 @@ describe('ExportDialog', () => {
 
   it('keeps the close tooltip shut for programmatic focus until the person presses a key in the dialog', async () => {
     renderExportDialog();
-    const close = screen.getByRole('button', { name: 'Close Export for Web' });
-    const tooltipShown = () => screen.queryAllByText('Close Export for Web').length > 0;
+    const close = screen.getByRole('button', { name: EXPORT_IMAGE_COPY.close });
+    const tooltipShown = () => screen.queryAllByText(EXPORT_IMAGE_COPY.close).length > 0;
 
     act(() => close.focus());
     await act(async () => {});
@@ -908,7 +910,7 @@ describe('ExportDialog', () => {
     expect(onOpenChange).toHaveBeenLastCalledWith(false);
 
     onOpenChange.mockClear();
-    await user.click(screen.getByRole('button', { name: 'Close Export for Web' }));
+    await user.click(screen.getByRole('button', { name: EXPORT_IMAGE_COPY.close }));
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
   });
 
@@ -929,7 +931,7 @@ describe('ExportDialog', () => {
     await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
     const encoding = await screen.findByRole('button', { name: exportActionLabel(EXPORT_BATCH_ENCODING_LABEL, EXPORT_WORKSPACE_COPY.exportPending) }) as HTMLButtonElement;
     const cancel = screen.getByRole('button', { name: EXPORT_BATCH_STOP_LABEL }) as HTMLButtonElement;
-    const close = screen.getByRole('button', { name: 'Close Export for Web' }) as HTMLButtonElement;
+    const close = screen.getByRole('button', { name: EXPORT_IMAGE_COPY.close }) as HTMLButtonElement;
     expect(encoding.disabled).toBe(true);
     expect(cancel.disabled).toBe(false);
     expect(close.disabled).toBe(true);
@@ -1009,7 +1011,7 @@ describe('ExportDialog', () => {
     await screen.findByRole('button', { name: exportActionLabel(exportBatchEncodingLabel(2, 8), EXPORT_WORKSPACE_COPY.exportPending) });
     // The header close stays shut: a half-written batch must not vanish before
     // it has reported what it wrote.
-    expect((screen.getByRole('button', { name: 'Close Export for Web' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: EXPORT_IMAGE_COPY.close }) as HTMLButtonElement).disabled).toBe(true);
 
     const stop = screen.getByRole('button', { name: EXPORT_BATCH_STOP_LABEL }) as HTMLButtonElement;
     expect(stop.disabled).toBe(false);
@@ -1094,7 +1096,7 @@ describe('ExportDialog', () => {
     await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(8) }));
 
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(
-      exportBatchOutcomeMessage(2, 8, 'Disk access was denied.'),
+      exportBatchOutcomeMessage(2, 8, EXPORT_DELIVERY_COPY.failed),
     ));
     expect(onOpenChange).not.toHaveBeenCalled();
   });
@@ -1168,7 +1170,7 @@ describe('ExportDialog', () => {
   it('gives the largest dialog in the app the same 44px dismiss target as every other', () => {
     renderExportDialog();
 
-    expect(screen.getByRole('button', { name: 'Close Export for Web' }).className).toContain('h-11');
+    expect(screen.getByRole('button', { name: EXPORT_IMAGE_COPY.close }).className).toContain('h-11');
   });
 
   it('gives its hand-rolled footer the same phone-sized targets as the shared one', () => {
@@ -1264,10 +1266,9 @@ describe('ExportDialog', () => {
     // The footer's file-name preview is truncated on purpose; the refusal reason
     // beside it is the one string the operator has to read in full.
     const user = userEvent.setup();
-    const reason =
-      "16-bit export needs the float compositing pipeline, which this device's WebGL2 lacks.";
+    const reason = EXPORT_DELIVERY_COPY.deepUnavailable;
     const onSubmit = vi.fn(async () => {
-      throw new Error(reason);
+      throw new ExportRefusal(reason);
     });
     renderExportDialog({ onSubmit });
 
@@ -1342,8 +1343,8 @@ describe('Export for Web keeps its raised header on a token that carries prose',
     // dialog declares no description rather than reading a removed sentence aloud on open.
     const dialog = screen.getByRole('dialog');
     expect(dialog.getAttribute('aria-describedby')).toBeNull();
-    const header = screen.getByRole('heading', { name: 'Export for Web' }).parentElement!;
-    expect(header.textContent).toBe('Export for Web');
+    const header = screen.getByRole('heading', { name: EXPORT_IMAGE_COPY.title }).parentElement!;
+    expect(header.textContent).toBe(EXPORT_IMAGE_COPY.title);
 
     const emitted = new Set(['text-primary']);
     for (const element of Array.from(header.querySelectorAll<HTMLElement>('*')).concat(header)) {
@@ -1474,7 +1475,7 @@ describe('Export for Web speaks its queue progress instead of writing it on the 
     });
 
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(
-      exportBatchOutcomeMessage(1, 2, 'Disk access was denied.'),
+      exportBatchOutcomeMessage(1, 2, EXPORT_DELIVERY_COPY.failed),
     ));
     expect(region?.textContent).toBe('');
     expect(screen.queryByRole('progressbar')).toBeNull();

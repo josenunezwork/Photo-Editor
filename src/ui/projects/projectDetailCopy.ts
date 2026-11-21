@@ -1,5 +1,8 @@
 import type { LibraryDocumentVersion } from '@/lib/library/types';
+import { PROJECT_ARCHIVE_EXTENSION } from '@/lib/project/projectFileKinds';
 import { countNoun, sentenceFragment } from '@/lib/shell/copyFormat';
+
+const backUpProject = `Back Up Project (${PROJECT_ARCHIVE_EXTENSION})`;
 
 /** Copy owned by Project Detail for capture identity, opening, save feedback, and archive requests. */
 export const PROJECT_DETAIL_COPY = {
@@ -15,11 +18,13 @@ export const PROJECT_DETAIL_COPY = {
   addFilesName: 'Add Files',
   addFolder: 'Add Folder…',
   addFolderName: 'Add Folder',
+  addFolderIngestBusy: 'Finish adding files before adding a folder.',
+  addFolderUnavailable: 'Folder import needs a Chromium browser',
   addPhotosTooltip: (projectName: string): string => `Add photos from your device to “${projectName}”`,
   exportPhotos: 'Export Photos…',
-  backupProject: 'Back Up Project (.gimpshop)…',
+  backupProject: backUpProject + '…',
   backupProjectBusy: 'Backing Up…',
-  backupProjectName: 'Back Up Project (.gimpshop)',
+  backupProjectName: backUpProject,
   runRecipe: 'Apply Recipe…',
   recipeHistory: 'Recipe History…',
   runRecipeDetail: 'Apply a saved or built-in recipe to this project or selection',
@@ -34,7 +39,10 @@ export const PROJECT_DETAIL_COPY = {
   notesFailed: 'Notes could not be saved. Your draft remains available while this tab is open.',
   notesHeaderFailed: 'Save failed',
   notesRetry: 'Retry Save',
-  notesSaveFailedToast: 'Could not save the project notes.',
+  notesSaveFailedToast: 'Could not save the project notes. Your draft remains in this tab. Try saving again.',
+  addDocumentFailed: 'Could not confirm the document was added. Check the project before trying again.',
+  exportFailed: 'Could not export the document. The project is unchanged. Try again.',
+  removeDocumentFailed: 'Could not remove the document. Check the project and try again.',
   notesSaveUnconfirmed: 'Could not confirm the project notes were saved.',
   archivePartialRequested: 'Browser download requested. Check your downloads before requesting another copy; GIMPshop Web cannot confirm it saved.',
   archivePartialFailed: 'Could not request the browser download. Try again.',
@@ -52,8 +60,8 @@ export const PROJECT_DETAIL_COPY = {
   openReplacedWhileOpening: 'This photo was replaced while it was opening.',
   openTabLimit: 'Document tab limit reached — close a tab before opening another.',
   openPixelsUnavailable: 'This document’s pixels are no longer available.',
-  openDocumentFailed: 'Could not open the document.',
-  openVersionFailed: 'Could not open the version.',
+  openDocumentFailed: 'Could not confirm the document opened. Check your open tabs before trying again.',
+  openVersionFailed: 'Could not confirm the version opened. Check your open tabs before trying again.',
   openVersionCopy: (description: string): string => `Open a copy of ${description}`,
   pinVersion: (description: string): string => `Keep ${description} forever`,
   unpinVersion: (description: string): string => `Stop keeping ${description} forever`,
@@ -81,14 +89,15 @@ export const PROJECT_FOOTER_COPY = {
   region: 'On this device',
   details: 'Details',
   count: (total: number, allPhotos: boolean) => countNoun(total, allPhotos ? 'photo' : 'document'),
-  size: (bytes: string) => `${bytes} on this device`,
+  size: (bytes: string) => `${bytes} of project storage`,
+  projectStorageDetail: 'Project storage includes saved copies and project details. Linked originals stay in their folders.',
   edited: (time: string) => `edited ${sentenceFragment(time)}`,
   layers: 'Layers',
   megapixels: 'Megapixels',
   created: 'Created',
   lastOpened: 'Last opened',
   timesOpened: 'Times opened',
-  deviceStorage: 'Device storage',
+  browserStorage: 'GIMPshop browser storage',
   storageUsage: (used: string, quota: string) => `${used} / ${quota}`,
   storageEviction: 'Your browser may clear saved projects when space runs low.',
 } as const;
@@ -159,7 +168,7 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
     `${written} written · ${skipped} skipped · ${failed} failed`,
   zipNotice: 'Check Downloads to confirm the ZIP saved.',
 
-  mutationFailed: 'Could not confirm this document’s change.',
+  mutationFailed: 'Could not confirm this document’s change. Review the project before trying again.',
   sourceChanged: 'This document’s source changed. Review its current source before confirming removal again.',
   stopped: 'The remaining photos were not processed.',
   exportNotice: 'Check Downloads to confirm the files saved. Downloads already requested cannot be undone here.',

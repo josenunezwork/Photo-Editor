@@ -37,11 +37,12 @@ export type CreativeAssignmentOperationValueV1 =
   | Readonly<{ kind: 'glow'; glowPermille: number }>
   | Readonly<{ kind: 'invert'; enabled?: boolean }>
   | Readonly<{ kind: 'shadows-highlights'; shadowsPermille: number; highlightsPermille: number }>
-  | Readonly<{ kind: 'crop'; leftPixels: number; topPixels: number; rightPixels: number; bottomPixels: number; aspectWidth: number; aspectHeight: number }>
+  | Readonly<{ kind: 'crop'; leftPixels: number; topPixels: number; rightPixels: number; bottomPixels: number; aspectWidth: number; aspectHeight: number; outputSquarePixels?: number }>
   | Readonly<{ kind: 'straighten'; angleMillidegrees: number }>
   | Readonly<{ kind: 'denoise'; denoisePermille: number }>
-  | Readonly<{ kind: 'frame-subject'; marginPermille: number; square: 0 | 1 }>
-  | Readonly<{ kind: 'floor-shadow'; strengthPermille: number }>
+  | Readonly<{ kind: 'frame-subject'; marginPermille: number; square: 0 | 1; squarePixels?: number }>
+  | Readonly<{ kind: 'floor-shadow'; strengthPermille: number; softnessPermille?: number }>
+  | Readonly<{ kind: 'mark-removal'; retouchPermille: number }>
   | Readonly<{ kind: 'color-fill'; redByte: number; greenByte: number; blueByte: number; opacityPermille: number; transparentPermille: number }>;
 /** Parameters are absolute per semantic instance. An absent node differs from explicit zero. */
 export type CreativeAssignmentOperationV1 = CreativeAssignmentOperationValueV1 & Readonly<{
@@ -74,6 +75,8 @@ export interface CreativeAssignmentGraphV1 {
   readonly version: typeof CREATIVE_ASSIGNMENT_GRAPH_VERSION_V1;
   readonly sourceDigest: string;
   readonly operations: readonly CreativeAssignmentOperationV1[];
+  /** Local compounds retain their step order, which is part of the draft's identity. */
+  readonly operationOrder?: 'request';
   readonly regions: readonly CreativeAssignmentRegionV1[];
   readonly protection: CreativeAssignmentProtectionV1 | null;
 }

@@ -30,6 +30,7 @@ vi.mock('@/lib/platform/eyeDropper', async (importOriginal) => ({
   pickScreenColor: external.pickScreenColor,
 }));
 
+import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
 import { hexToRgba, hsvToRgb, rgbToHsv, rgbaToHex } from '@/lib/color/color';
 import { colorContrastReadoutMeta, colorContrastSummary } from '@/lib/color/colorContrast';
 import { colorHarmonySwatches } from '@/lib/color/colorHarmony';
@@ -779,7 +780,9 @@ describe('ColorPanel contrast and external color actions', () => {
   it('keeps cancellation silent and reports real eyedropper or clipboard failures without mutating the color', async () => {
     const abort = new Error('cancelled');
     abort.name = 'AbortError';
-    external.copyHex.mockRejectedValueOnce(new Error('Clipboard denied'));
+    const denied = new Error('Clipboard denied');
+    denied.name = 'NotAllowedError';
+    external.copyHex.mockRejectedValueOnce(denied);
     external.pickScreenColor
       .mockResolvedValueOnce(null)
       .mockRejectedValueOnce(abort)
@@ -788,7 +791,8 @@ describe('ColorPanel contrast and external color actions', () => {
     const actions = renderPanel();
 
     await user.click(screen.getByRole('button', { name: /^Copy foreground HEX/ }));
-    await waitFor(() => expect(actions.showToast).toHaveBeenCalledWith('Clipboard denied', 'error'));
+    await waitFor(() => expect(actions.showToast).toHaveBeenCalledWith(expect.stringContaining(CLIPBOARD_COPY.permission), 'error'));
+    expect(actions.showToast).not.toHaveBeenCalledWith(expect.stringContaining(denied.message), 'error');
     const toastCount = actions.showToast.mock.calls.length;
 
     const picker = screen.getByRole('button', { name: 'Pick foreground color from screen' });

@@ -1,7 +1,7 @@
 import { toneAdjustmentToShaderControls, type ImageToneAdjustment } from '@/lib/marketplace/toneMatch';
-import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
+import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1 } from './assignmentTypes';
 import { parseCreativeAssignmentOperationValueV1 } from './assignmentValidation';
-import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1, interpretCreativeAssignmentLocallyV1 } from './intentCompiler';
+import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1, creativeAssignmentFollowUpV1, interpretCreativeAssignmentLocallyV1 } from './intentCompiler';
 import { photoComplaintCorrectionWords } from './namedProblems';
 import {
   safeNegativeExposureMilliEv,
@@ -17,6 +17,7 @@ import type { AskSetCompiledIntent } from './setRequestCompiler';
 function mergeOperationList(
   lists: readonly (readonly CreativeAssignmentOperationValueV1[])[],
   stats: PhotoStatistics | null,
+  preserveOrder = false,
 ): readonly CreativeAssignmentOperationValueV1[] {
   const byKind = new Map<CreativeAssignmentOperationValueV1['kind'], CreativeAssignmentOperationValueV1>();
 
@@ -71,9 +72,9 @@ function mergeOperationList(
   }
 
   const order = CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1;
-  return Object.freeze(
-    [...byKind.values()].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind)),
-  );
+  const operations = [...byKind.values()];
+  if (!preserveOrder) operations.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
+  return Object.freeze(operations);
 }
 
 export function compileMeasuredDirectWordsForPhoto(
@@ -81,9 +82,22 @@ export function compileMeasuredDirectWordsForPhoto(
   size: { readonly width: number; readonly height: number },
   photoStatistics: PhotoStatistics | null,
 ): readonly CreativeAssignmentOperationValueV1[] {
+  return compileDirectWords(words, size, photoStatistics) ?? [];
+}
+
+type Operations = readonly CreativeAssignmentOperationValueV1[];
+type SetPhotoDraftSteps = Readonly<{ words: readonly string[]; undo: readonly Operations[] }>;
+
+function compileDirectWords(
+  words: string,
+  size: { readonly width: number; readonly height: number },
+  photoStatistics: PhotoStatistics | null,
+  current?: Operations,
+  lastChange?: Readonly<{ before: Operations; after: Operations; words: string }>,
+): Operations | null {
   const complaint = photoComplaintCorrectionWords(words);
   const query = (complaint ?? words).trim();
-  if (!query) return [];
+  if (!query) return null;
   const digest = '0'.repeat(64);
   const source = {
     documentId: 'ask-set-photo',
@@ -98,6 +112,11 @@ export function compileMeasuredDirectWordsForPhoto(
     sourceDigestAlgorithm: 'sha256-native-source-v1' as const,
     sourceTier: 'S0' as const,
   };
+  const graph = (operations: Operations = []): CreativeAssignmentGraphV1 => ({
+    version: 'creative-assignment-graph-v1', sourceDigest: digest, regions: [], protection: null,
+    operations: operations.map(value => ({ ...value, instanceId: value.kind, scope: { kind: 'whole-photo' } })),
+    ...(operations.length > 1 ? { operationOrder: 'request' } : {}),
+  });
   try {
     const interpreted = interpretCreativeAssignmentLocallyV1({
       attempt: {
@@ -119,20 +138,23 @@ export function compileMeasuredDirectWordsForPhoto(
         context: null,
         clauses: [],
       },
-      graph: { version: 'creative-assignment-graph-v1', sourceDigest: digest, operations: [], regions: [], protection: null },
+      graph: graph(current),
       currentDraft: null,
       scope: { kind: 'whole-photo' },
       text: query,
       photoStatistics,
+      ...(lastChange ? { conversation: { lastStep: null, lastChange: {
+        before: graph(lastChange.before), after: graph(lastChange.after), wordings: [lastChange.words],
+      } } } : {}),
     });
-    if (!interpreted || interpreted.code !== 'interpreted') return [];
+    if (interpreted.code !== 'interpreted' || !interpreted.brief.clauses.some(clause => clause.support === 'executable')) return null;
     return Object.freeze(
       interpreted.graph.operations
         .filter(op => op.scope.kind === 'whole-photo')
         .map(({ instanceId: _id, scope: _scope, ...value }) => value),
     );
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -224,7 +246,7 @@ export function compileSetPhotoOperations(
     lists.push(input.followUpOperations);
   }
 
-  return mergeOperationList(lists, input.statistics);
+  return mergeOperationList(lists, input.statistics, Boolean(input.intent.directAdjustmentWords || input.intent.reusedOperations?.length));
 }
 
 /** Merges an incremental follow-up adjustment onto an existing per-tile operation list. */
@@ -233,8 +255,20 @@ export function appendSetPhotoFollowUpWords(
   words: string,
   size: { readonly width: number; readonly height: number },
   statistics: PhotoStatistics | null,
+  steps?: SetPhotoDraftSteps,
 ): readonly CreativeAssignmentOperationValueV1[] {
+  if (creativeAssignmentFollowUpV1(words)) {
+    const wordings = steps?.words ?? [];
+    let lastNamed = wordings.length - 1;
+    while (lastNamed >= 0 && creativeAssignmentFollowUpV1(wordings[lastNamed]!) !== null) lastNamed--;
+    const before = steps?.undo[lastNamed] ?? [];
+    const after = steps?.undo[lastNamed + 1] ?? currentOperations;
+    const next = compileDirectWords(words, size, statistics, currentOperations, {
+      before, after, words: steps?.words[lastNamed] ?? '',
+    });
+    return next && JSON.stringify(next) !== JSON.stringify(currentOperations) ? next : currentOperations;
+  }
   const delta = compileMeasuredDirectWordsForPhoto(words, size, statistics);
   if (delta.length === 0) return currentOperations;
-  return mergeOperationList([currentOperations, delta], statistics);
+  return mergeOperationList([currentOperations, delta], statistics, true);
 }

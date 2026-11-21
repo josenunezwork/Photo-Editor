@@ -10,6 +10,17 @@ import { KEEP_SIZE_MIN_FILL } from './methodRecipeTypes';
 
 export { KEEP_SIZE_MIN_FILL };
 
+/** Retain the look's aspect ratio on a canvas no larger than the source in either dimension. */
+export function smallerLocalMethodCanvas(target: Size, source: Size): Size | null {
+  if (![target.width, target.height, source.width, source.height].every(edge => Number.isSafeInteger(edge) && edge > 0)) return null;
+  if (source.width >= target.width && source.height >= target.height) return null;
+  const scaleX = source.width / target.width;
+  const scaleY = source.height / target.height;
+  const width = scaleX <= scaleY ? source.width : Math.floor(target.width * scaleY);
+  const height = scaleY <= scaleX ? source.height : Math.floor(target.height * scaleX);
+  return width > 0 && height > 0 ? { width, height } : null;
+}
+
 /** Fit the product on its limiting axis; reduce the frame before enlarging source pixels. */
 export function askSetFrameLayout(width: number, height: number, fill: AskSetBackgroundFillIntent, alpha: Uint8Array) {
   const targetFill = 1 - 2 * fill.margin;

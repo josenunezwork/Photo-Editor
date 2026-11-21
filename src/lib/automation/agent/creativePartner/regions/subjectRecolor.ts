@@ -7,7 +7,7 @@ import { dilate, labelComponents } from '@/lib/marketplace/morphology';
 type Hsl = readonly [hue: number, saturation: number, lightness: number];
 export type SubjectRecolorOperation = Extract<CreativeAssignmentOperationValueV1, { kind: 'color-range' }>;
 
-interface SubjectRecolorRequest {
+export interface SubjectRecolorRequest {
   readonly source: Hsl | null;
   readonly destination: Hsl;
   readonly destinationText: string;
@@ -31,7 +31,7 @@ function saturationOf(max: number, min: number): number {
 function colorHsl(words: string): Hsl | null {
   const hex = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/u.exec(words);
   const rgb = hex ? [Number.parseInt(hex[1]!, 16), Number.parseInt(hex[2]!, 16), Number.parseInt(hex[3]!, 16)] as const
-    : words === 'forest green' ? [34, 139, 34] as const
+    : words === 'forest green' ? [45, 81, 53] as const
     : resolveBackgroundColourName(words)?.rgb;
   if (!rgb || /^(?:transparent|clear|alpha|png|plain|studio|clean studio)$/u.test(words)) return null;
   const [r, g, b] = rgb;

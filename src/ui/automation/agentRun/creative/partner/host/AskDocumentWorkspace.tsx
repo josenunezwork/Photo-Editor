@@ -38,7 +38,7 @@ export interface AskDocumentWorkspaceBinding {
   readonly storageKey: string | null;
   readonly currentLook: () => AskReusablePhotoLook | null;
   readonly previousLook: () => AskReusablePhotoLook | null;
-  readonly onAllPhotos: (requestText?: string) => void;
+  readonly onAllPhotos: (requestText?: string, othersOnly?: boolean) => void;
   readonly onNextPhoto: (requestText?: string) => void;
   readonly onMatchToOthers: (requestText: string) => Promise<AskDocumentMatchOutcome>;
   readonly register: (port: AskDocumentPort) => () => void;
@@ -109,15 +109,24 @@ export function AskDocumentWorkspace({ children }: Readonly<{ children: (binding
     if (!session?.document) return null;
     return conversations.reusableLook(session.document, session.history.undoStack, projectAskPhotoStorageKey(session.document.id, projects));
   };
-  const run = async (keep: boolean, requestText?: string) => {
+  const run = async (keep: boolean, requestText?: string, othersOnly = false) => {
     if (running.current || !actions) return;
     const reusable = currentReusableLook();
     if (!keep && !reusable) {
       setBatch({ ids: [], message: COPY.noEditToRepeat, ready: false });
       return;
     }
-    const targets = keep ? [...(batch?.ids ?? [])] : useDocumentTabsStore.getState().tabs.filter(tab => tab.session?.document).map(tab => tab.id);
+    if (!keep && reusable?.requiresMarkedArea) {
+      setBatch({ ids: [], message: COPY.repeatMarkedArea, ready: false });
+      return;
+    }
     const origin = useDocumentTabsStore.getState().activeTabId;
+    const targets = keep ? [...(batch?.ids ?? [])] : useDocumentTabsStore.getState().tabs
+      .filter(tab => tab.session?.document && (!othersOnly || tab.id !== origin)).map(tab => tab.id);
+    if (targets.length === 0) {
+      if (!keep) setBatch({ ids: [], message: COPY.noOtherOpenPhotos, ready: false });
+      return;
+    }
     running.current = true; batchVisiting.current = true; setWorking(true);
     setNotice(null);
     if (!keep) tickets.current.clear();
@@ -150,9 +159,9 @@ export function AskDocumentWorkspace({ children }: Readonly<{ children: (binding
   const runNextPhoto = async (requestText?: string) => {
     if (running.current || !actions) return;
     const reusable = currentReusableLook();
-    if (!reusable) {
+    if (!reusable || reusable.requiresMarkedArea) {
       setBatch(null);
-      setNotice({ documentId: id || null, message: COPY.noEditToRepeat });
+      setNotice({ documentId: id || null, message: reusable ? COPY.repeatMarkedArea : COPY.noEditToRepeat });
       return;
     }
     running.current = true; setWorking(true);
@@ -247,7 +256,7 @@ export function AskDocumentWorkspace({ children }: Readonly<{ children: (binding
     storageKey,
     currentLook: currentReusableLook,
     previousLook: previousReusableLook,
-    onAllPhotos: text => { void run(false, text); },
+    onAllPhotos: (text, othersOnly) => { void run(false, text, othersOnly); },
     onNextPhoto: text => { void runNextPhoto(text); },
     onMatchToOthers: text => runMatchToOthers(text),
     register: value => { const held = { id, value }; port.current = held; return () => { if (port.current === held) port.current = null; }; },

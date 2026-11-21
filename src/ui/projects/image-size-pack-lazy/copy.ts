@@ -36,16 +36,16 @@ export const COPY = {
   dimensions: dimensionText,
   countLimit: 'Choose at most 24 files. This selection was not started.',
   unexpected: 'Processing could not finish. Prepare the sizes again.',
-  deliveryError: (reason: string) => `Delivery stopped: ${reason}. Check the per-file results below; existing files were not removed.`,
+  deliveryError: (_reason: string) => 'Delivery stopped. Check the per-file results below before trying again. Existing files were not removed.',
 } as const;
 const reasons: Record<string, string> = {
   'metadata-unsupported': 'PNG metadata or extra chunks are not supported.',
   'alpha-unsupported': 'This PNG contains transparent or translucent pixels.', 'png-format': 'Use noninterlaced 8-bit RGB or RGBA PNG.',
   'jpeg-memory-limit': 'This JPEG is too large to open in this tool.',
   'jpeg-invalid-data': 'JPEG image data is invalid or incomplete.',
-  'jpeg-worker-required': 'JPEG decoding requires the dedicated image worker.',
+  'jpeg-worker-required': 'This JPEG could not be opened. Try preparing the sizes again.',
   'decoder-dimension-mismatch': 'The photo’s dimensions changed while opening it.',
-  'invalid-png': 'This PNG is incomplete or unsupported.', 'invalid-crc': 'A PNG chunk checksum is invalid.',
+  'invalid-png': 'This PNG is incomplete or unsupported.', 'invalid-crc': 'This PNG is damaged or incomplete. Choose another file.',
   'invalid-stream': 'PNG image data is invalid, incomplete or exceeds its declared dimensions.',
   'upscale-required': 'This size would enlarge the source.', 'projected-frame-below-one-pixel': 'The source would become thinner than one pixel.',
   'source-bytes-limit': 'Source exceeds the 32 MiB encoded limit.', 'source-dimensions-limit': 'Source exceeds 8 million pixels or 8192 px on a side.',
@@ -53,7 +53,7 @@ const reasons: Record<string, string> = {
   'target-name': 'Enter a size name of 1–80 characters.', 'duplicate-target': 'Size names and dimensions must be distinct.',
   'resample-work-or-memory-limit': 'This pair exceeds the resampling work or memory limit.', 'retained-memory-limit': 'This photo and size need more preview memory than this tool supports.',
   'batch-work-limit': 'This pair exceeds the total processing work limit.', 'stopped': COPY.stopped,
-  'worker-failed': 'The image worker stopped unexpectedly. Prepare the sizes again.', 'processing-failed': COPY.unexpected,
+  'worker-failed': 'Preparing the sizes stopped unexpectedly. Your source files are unchanged. Try again.', 'processing-failed': COPY.unexpected,
 };
 const jpegMetadata = 'This JPEG contains unsupported metadata. Use baseline JFIF without EXIF, ICC, Adobe or other APP metadata.';
 const jpegContainer = 'Use a complete baseline JFIF JPEG with valid markers, tables and image data. Progressive JPEG is held.';

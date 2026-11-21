@@ -2,6 +2,8 @@ import { resampleBilinearUncached } from '@/lib/bilinearResample';
 import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
 import { layerQuadFromCorners } from '@/lib/layer/layerQuad';
 import { layerRotationCenter } from '@/lib/layer/layerTransform';
+import type { AdjustmentNode } from '@/model/AdjustmentNode';
+import type { CreativeAssignmentNativeEffectIdV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import type { Compositor, ReadbackPixels } from '@/engine/Compositor';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import {
@@ -17,7 +19,7 @@ import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 import { addSubjectContactShadow, frameSubjectOnBackground, replaceSubjectBackground, upsampleAlpha8Bilinear, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import type { Document } from '@/model/Document';
-import { createId, createRasterLayer } from '@/model/Layer';
+import { createAdjustmentLayer, createId, createRasterLayer } from '@/model/Layer';
 import { commandPublishedForDocument, commandPublishedForWitness, useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import type { Command, HistoryState } from '@/state/history';
 import { constrainRotatedCrop, cropOutputRect, documentForCropRotation } from '@/tools/cropGeometry';
@@ -57,8 +59,9 @@ export interface SplitCreativeAssignmentGraphV1 {
   readonly denoise: DenoiseOperationValueV1 | null;
   readonly frameSubject: FrameSubjectOperationValueV1 | null;
   readonly floorShadow: FloorShadowOperationValueV1 | null;
+  readonly markRemoval: Extract<CreativeAssignmentGraphV1['operations'][number], { kind: 'mark-removal' }> | null;
   readonly backdropRgb: readonly [number, number, number] | null;
-  readonly hasGeometryOrDenoise: boolean;
+  readonly changesDocumentPixelsOrGeometry: boolean;
 }
 
 export function splitCreativeAssignmentGraphV1(graph: CreativeAssignmentGraphV1): SplitCreativeAssignmentGraphV1 {
@@ -67,11 +70,12 @@ export function splitCreativeAssignmentGraphV1(graph: CreativeAssignmentGraphV1)
   let denoise: DenoiseOperationValueV1 | null = null;
   let frameSubject: FrameSubjectOperationValueV1 | null = null;
   let floorShadow: FloorShadowOperationValueV1 | null = null;
+  let markRemoval: SplitCreativeAssignmentGraphV1['markRemoval'] = null;
   const backdrop = graph.operations.some(op => op.kind === 'frame-subject' || op.kind === 'floor-shadow')
     ? findSolidSubjectBackdropV1(graph) : null;
   const mappedOperations = graph.operations.filter(op => {
     if (op.kind === 'crop') {
-      if (op.leftPixels > 0 || op.topPixels > 0 || op.rightPixels > 0 || op.bottomPixels > 0) {
+      if (op.leftPixels > 0 || op.topPixels > 0 || op.rightPixels > 0 || op.bottomPixels > 0 || (op.outputSquarePixels ?? 0) > 0) {
         const { instanceId: _id, scope: _scope, ...value } = op;
         crop = value;
       }
@@ -101,6 +105,10 @@ export function splitCreativeAssignmentGraphV1(graph: CreativeAssignmentGraphV1)
       floorShadow = value;
       return false;
     }
+    if (op.kind === 'mark-removal') {
+      if (op.retouchPermille > 0) markRemoval = op;
+      return false;
+    }
     return op.instanceId !== backdrop?.instanceId && CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1.includes(op.kind);
   });
   const mappedRegions = backdrop ? graph.regions.filter(region => region.regionId !== backdrop.scope.regionId
@@ -113,8 +121,9 @@ export function splitCreativeAssignmentGraphV1(graph: CreativeAssignmentGraphV1)
     denoise,
     frameSubject,
     floorShadow,
+    markRemoval,
     backdropRgb: backdrop ? [backdrop.redByte, backdrop.greenByte, backdrop.blueByte] : null,
-    hasGeometryOrDenoise: crop !== null || straighten !== null || denoise !== null || frameSubject !== null || floorShadow !== null,
+    changesDocumentPixelsOrGeometry: crop !== null || straighten !== null || denoise !== null || frameSubject !== null || floorShadow !== null || markRemoval !== null,
   };
 }
 
@@ -341,7 +350,41 @@ export function buildGeometryKeepOperationV1(
     width: out.w,
     height: out.h,
     ...(angle !== 0 ? { angle } : {}),
+    ...((crop?.outputSquarePixels ?? 0) > 0 ? { outputSquarePixels: crop?.outputSquarePixels } : {}),
   };
+}
+
+/**
+ * Raster effects ahead of the frame stay on the source raster. Later effects need the
+ * cropped backdrop, where a spatial filter can no longer sample pixels outside the frame.
+ */
+export function installOrderedFrameEffectsV1(
+  after: Document,
+  compiled: Document,
+  graph: CreativeAssignmentGraphV1,
+  effectIds: readonly CreativeAssignmentNativeEffectIdV1[],
+  adjustmentLayerId: string,
+): Document {
+  const border = graph.operations.findIndex(op => op.kind === 'crop' || op.kind === 'straighten');
+  const trailingInstances = new Set(graph.operations.slice(border + 1).map(op => op.instanceId));
+  const trailingIds = new Set(effectIds.filter(effect => trailingInstances.has(effect.instanceId)).map(effect => effect.effectId));
+  const trailing: AdjustmentNode[] = [];
+  const beforeOnly = (effects: readonly AdjustmentNode[]) => effects.filter(effect => {
+    if (!trailingIds.has(effect.id)) return true;
+    trailing.push(effect);
+    return false;
+  });
+  const layers = after.layers.map((layer, index) =>
+    index === 0 ? { ...layer, effects: beforeOnly(compiled.layers[0]?.effects ?? layer.effects) } : layer);
+  const size = { w: after.width, h: after.height };
+  for (const layer of compiled.layers.slice(after.layers.length)) {
+    const effects = beforeOnly(layer.effects);
+    if (effects.length) layers.push({ ...layer, effects, size, sourceSize: size });
+  }
+  if (trailing.length) layers.push(createAdjustmentLayer({
+    id: adjustmentLayerId, name: after.name, width: after.width, height: after.height, effects: trailing,
+  }));
+  return { ...after, layers };
 }
 
 export async function commitFullSizeDenoiseKeepV1(input: Readonly<{

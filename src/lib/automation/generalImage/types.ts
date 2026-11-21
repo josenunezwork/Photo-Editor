@@ -1,3 +1,4 @@
+import type { GeneralImagePreservationCheckResult } from './preservationRubric';
 import type { GeneralImageImageVariantsCapability, GeneralImageImageVariantsCapacity, GeneralImageImageVariantsProposal, GeneralImageImageVariantsWorkerPort } from './imageVariantTypes';
 import type { GeneralImageBatchCritiqueProposal, GeneralImageBatchReviewContext, GeneralImageBatchWorkingReviewBinding, GeneralImageMultiPlanLabel, GeneralImageMultiPlanPlanningContext, GeneralImageMultiPlanProposal, GeneralImageTaskDifficulty } from './multiPlanTypes';
 import type { GeneralImageOriginalReferenceSelection, GeneralImageOriginalReferenceCapability, GeneralImageOriginalReferenceAdmission } from './originalReferenceTypes';
@@ -31,6 +32,8 @@ import type { WholePhotoScalePlan } from './wholePhotoScale';
 
 /** Inert task data crosses compute and model boundaries; only the canvas host publishes pixels. */
 export const GENERAL_IMAGE_PROTOCOL = 'general-image-v13' as const;
+export const GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER = 'X-Gimpshop-Preservation-Review';
+export const GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE = 'general-image-preservation-review-v1';
 export const GENERAL_IMAGE_LIMITS = /*#__PURE__*/ Object.freeze({ maxPixels: 4_194_304, maxAssets: 8, maxTotalPixels: 8_388_608, maxProgramCharacters: 32_768, maxGoalCharacters: 4000, maxTurns: 16, maxExperiments: 16, maxModelCalls: 24, maxCandidates: 6, maxInspections: 4, maxInspectionViews: 2, maxPlannerInspectionViews: 4, maxModelRepairsPerTurn: 1, experimentTimeoutMs: 30_000, taskTimeoutMs: 1_200_000, maxHistory: 32, maxRequirements: 6, maxMethodRequirements: 2, maxLedgerRequirements: 8, maxRequirementCharacters: 300, maxAssignmentTasks: 8 });
 /** Bounds for an explicit per-task model-call cap (experiments); a task without one uses GENERAL_IMAGE_LIMITS.maxModelCalls. */
 export const GENERAL_IMAGE_MODEL_CALL_CAP_BOUNDS = /*#__PURE__*/ Object.freeze({ min: 8, max: 48 });
@@ -215,6 +218,8 @@ export type GeneralImagePriorOpenFinding = Readonly<{ bbox: GeneralImageQualityB
 export interface GeneralImageModelRequest {
   /** Negotiated on the turn URL. The worker replaces it with its admitted step capacity. */
   readonly regionChainMaxSteps?: number;
+  /** Negotiated alongside the region chain; never part of the model request body. */
+  readonly regionChainExperiment?: true;
   readonly imageVariants?: GeneralImageImageVariantsCapacity;
   readonly originalReference?: GeneralImageOriginalReferenceCapability;
   readonly originalReferenceEligible?: boolean;
@@ -240,6 +245,8 @@ export interface GeneralImageModelRequest {
   /** Browser-controlled monotonic task intent; the worker rejects older region handles. */
   readonly intentEpoch: number;
   readonly role: 'planner' | 'critic';
+  /** Critic-only: enables the task-family preservation checklist on a paired worker that advertises it. */
+  readonly preservationReview?: true;
   readonly workingInput?: GeneralImageWorkingInputCapability;
   readonly nativeAdjustmentStep?: GeneralImageNativeAdjustmentStepPlanningContext;
   readonly continuationReview?: GeneralImageContinuationReviewBinding;
@@ -318,6 +325,7 @@ export interface GeneralImageModelRequest {
 }
 export type GeneralImageRegionFallback = Readonly<{ modelId: string; prompt: Extract<import('./regionTypes').GeneralImageRegionPrompt, { kind: 'geometric' }> }>;
 export const GENERAL_IMAGE_REGION_CHAIN_FEATURE = 'region-chain-v1';
+export const GENERAL_IMAGE_REGION_CHAIN_EXPERIMENT = 'application/json;profile=region-chain-experiment-v1';
 export const GENERAL_IMAGE_REGION_CHAIN_MAX_STEPS = 4;
 export type GeneralImageRegionChainStep = Readonly<{
   id: string;
@@ -330,7 +338,10 @@ export type GeneralImageRegionChainStep = Readonly<{
 export type GeneralImageRegionChainProposal = Readonly<{
   kind: 'chain';
   steps: readonly GeneralImageRegionChainStep[];
-  edit: Readonly<{ stepId: string; prompt: string; requirementIds?: readonly string[] }> | null;
+  edit: Readonly<{
+    stepId: string;
+    requirementIds?: readonly string[];
+  } & ({ prompt: string } | { program: string })> | null;
   explanation: string;
 }>;
 export interface GeneralImageRegionChainRequest {
@@ -372,7 +383,7 @@ type GeneralImageOrdinaryProposal =
   | Readonly<{ kind: 'question'; question: string; options: readonly string[] }>
   | Readonly<{ kind: 'inspect'; shortlist?: readonly GeneralImageMultiPlanLabel[]; views: readonly Readonly<{ assetId: string; rect: GeneralImageInspectionRect; zoom?: GeneralImageInspectionZoom }>[] }>
   | Readonly<{ kind: 'finish'; outcome: 'complete' | 'partial' | 'unsupported'; summary: string; unmet: readonly string[] }>
-  | Readonly<{ kind: 'critique'; qualityEvidence?: GeneralImageQualityEvidence; branchCheck?: Readonly<{ confidence: 'low' | 'medium' | 'high'; cropObservations: readonly string[] }>; verdict: 'accept' | 'revise' | 'reject' | 'uncertain'; uncertainReason?: 'insufficient-evidence' | 'ambiguous-result'; summary: string; issues: readonly string[]; metRequirementIds?: readonly string[]; unmetRequirementIds?: readonly string[] }>;
+  | Readonly<{ kind: 'critique'; preservationChecks?: readonly GeneralImagePreservationCheckResult[]; qualityEvidence?: GeneralImageQualityEvidence; branchCheck?: Readonly<{ confidence: 'low' | 'medium' | 'high'; cropObservations: readonly string[] }>; verdict: 'accept' | 'revise' | 'reject' | 'uncertain'; uncertainReason?: 'insufficient-evidence' | 'ambiguous-result'; summary: string; issues: readonly string[]; metRequirementIds?: readonly string[]; unmetRequirementIds?: readonly string[] }>;
 export interface GeneralImageRoundForecastContext {
   readonly openFindingIds: readonly string[];
   readonly maxAdditionalRounds: 0 | 1 | 2 | 3;
@@ -438,7 +449,7 @@ export interface GeneralImageServiceResult extends GeneralImageExperimentResult 
 /** Display-only progressive frame from an in-flight image edit; never a candidate, never keepable, never stored. */
 export interface GeneralImagePartialPreview { readonly index: number; readonly total: number; readonly pixels: GeneralImagePixels }
 export type GeneralImagePartialPreviewListener = (partial: GeneralImagePartialPreview) => void;
-export interface GeneralImageWorkerStatus { readonly glassRelight?: true; readonly imageProviderRefusal?: import('./imageProviderRefusal').GeneralImageProviderRefusal; readonly localCritic?: import('./localCriticTypes').GeneralImageLocalCriticCapability; readonly imageVariants?: GeneralImageImageVariantsCapability; readonly modelCallCapacity?: GeneralImageModelCallCapacityCapability; readonly originalReference?: GeneralImageOriginalReferenceCapability; readonly diagnosticCandidate?: GeneralImageDiagnosticCandidateCapability; readonly diagnosticRaster?: GeneralImageDiagnosticRasterCapability; readonly currentRegionInput?: GeneralImageCurrentRegionInputCapability; readonly localRepairInput?: GeneralImageLocalRepairInputCapability; readonly continuationReview?: GeneralImageContinuationReviewCapability; readonly qualityEvidence?: GeneralImageQualityEvidenceCapability; readonly repairInput?: GeneralImageRepairInputCapability; readonly nativeAdjustmentStep?: GeneralImageNativeAdjustmentStepCapability; readonly generativeReview?: GeneralImageGenerativeReviewCapability; readonly workingInput?: GeneralImageWorkingInputCapability; readonly version: typeof GENERAL_IMAGE_PROTOCOL; readonly workerId: string; readonly runtime: 'ready' | 'unavailable'; readonly provider: string; readonly model: string; readonly providerReady: boolean; readonly modelRouting: GeneralImageModelRoutingPolicy; readonly imageService: GeneralImageImageServiceDescriptor | null; readonly methodPreparedReference?: GeneralImageMethodPreparedReferenceCapability; readonly methodSupportSet?: GeneralImageMethodSupportSetCapability; readonly methodRegionPreparation?: GeneralImageMethodRegionPreparationCapability; readonly collectionExecution?: GeneralImageCollectionExecutionCapability; readonly collectionReference?: GeneralImageCollectionReferenceCapability; readonly collectionSelection?: GeneralImageCollectionSelectionCapability; readonly collectionRepair?: GeneralImageCollectionRepairCapability; readonly collection?: GeneralImageCollectionCapability; readonly regionCapabilities?: readonly GeneralImageRegionCapability[] }
+export interface GeneralImageWorkerStatus { readonly glassRelight?: true; readonly preservationReview?: true; readonly imageProviderRefusal?: import('./imageProviderRefusal').GeneralImageProviderRefusal; readonly localCritic?: import('./localCriticTypes').GeneralImageLocalCriticCapability; readonly imageVariants?: GeneralImageImageVariantsCapability; readonly modelCallCapacity?: GeneralImageModelCallCapacityCapability; readonly originalReference?: GeneralImageOriginalReferenceCapability; readonly diagnosticCandidate?: GeneralImageDiagnosticCandidateCapability; readonly diagnosticRaster?: GeneralImageDiagnosticRasterCapability; readonly currentRegionInput?: GeneralImageCurrentRegionInputCapability; readonly localRepairInput?: GeneralImageLocalRepairInputCapability; readonly continuationReview?: GeneralImageContinuationReviewCapability; readonly qualityEvidence?: GeneralImageQualityEvidenceCapability; readonly repairInput?: GeneralImageRepairInputCapability; readonly nativeAdjustmentStep?: GeneralImageNativeAdjustmentStepCapability; readonly generativeReview?: GeneralImageGenerativeReviewCapability; readonly workingInput?: GeneralImageWorkingInputCapability; readonly version: typeof GENERAL_IMAGE_PROTOCOL; readonly workerId: string; readonly runtime: 'ready' | 'unavailable'; readonly provider: string; readonly model: string; readonly providerReady: boolean; readonly modelRouting: GeneralImageModelRoutingPolicy; readonly imageService: GeneralImageImageServiceDescriptor | null; readonly methodPreparedReference?: GeneralImageMethodPreparedReferenceCapability; readonly methodSupportSet?: GeneralImageMethodSupportSetCapability; readonly methodRegionPreparation?: GeneralImageMethodRegionPreparationCapability; readonly collectionExecution?: GeneralImageCollectionExecutionCapability; readonly collectionReference?: GeneralImageCollectionReferenceCapability; readonly collectionSelection?: GeneralImageCollectionSelectionCapability; readonly collectionRepair?: GeneralImageCollectionRepairCapability; readonly collection?: GeneralImageCollectionCapability; readonly regionCapabilities?: readonly GeneralImageRegionCapability[] }
 export interface GeneralImageExperimentBatchRequest {
   readonly version: typeof GENERAL_IMAGE_PROTOCOL;
   readonly taskId: string;
@@ -490,15 +501,17 @@ export interface GeneralImageCapture { readonly binding: GeneralImageSourceBindi
 /** A canvas-issued capability that restores a checked resource on a freshly captured source. */
 export type GeneralImageDeferredResource = (binding: GeneralImageSourceBinding, signal: AbortSignal) => Promise<string | null>;
 export type GeneralImagePublication = Readonly<{ status: 'published'; historyEntryId: string; layerId: string; form: GeneralImagePublicationForm; binding: GeneralImageSourceBinding; sourceKey: string | null; pixelLockVerdict?: import('./pixelLock').CanonicalRegionDocumentVerdict }> | Readonly<{ status: 'invalid'; reason?: string }> | Readonly<{ status: 'stale' | 'cancelled' | 'unavailable' | 'failed' | 'uncertain' }>;
+/** Local canvas authority for an editable project save. This never enters a worker request. */
+export type GeneralImageProjectKeepMutation = Pick<import('@/state/editorStore').DocumentMutationOptions, 'isolationToken' | 'deferHistoryCleanup'>;
 export interface GeneralImageCanvasPort {
   capture(signal: AbortSignal, options?: GeneralImageCaptureOptions): Promise<GeneralImageCapture | null>;
-  publish(input: Readonly<{ binding: GeneralImageSourceBinding; pixels: GeneralImagePixels; name: string; form: GeneralImagePublicationForm; upscaleKeep?: import('./upscale').GeneralImageUpscaleKeep; canonicalRegionKey?: string | null; areaEdit?: boolean; wholePhotoScope?: import('./editScope').GeneralImageKeepWholePhotoScope | null; localProgramKeep?: import('./editScope').GeneralImageLocalProgramKeepConditions | null; signal: AbortSignal }>): Promise<GeneralImagePublication>;
+  publish(input: Readonly<{ binding: GeneralImageSourceBinding; pixels: GeneralImagePixels; name: string; form: GeneralImagePublicationForm; upscaleKeep?: import('./upscale').GeneralImageUpscaleKeep; canonicalRegionKey?: string | null; areaEdit?: boolean; wholePhotoScope?: import('./editScope').GeneralImageKeepWholePhotoScope | null; localProgramKeep?: import('./editScope').GeneralImageLocalProgramKeepConditions | null; signal: AbortSignal }>, mutation?: GeneralImageProjectKeepMutation): Promise<GeneralImagePublication>;
   registerCanonicalRegion?(input: Readonly<{ binding: GeneralImageSourceBinding; region: import('./pixelLock').CanonicalApprovedRegion; baseRegionKey?: string | null; origin?: import('./editScope').GeneralImageAreaOrigin; workingCoordinates?: boolean; isCurrent?: () => boolean }>): Promise<string | null>;
   deferCanonicalRegion?(binding: GeneralImageSourceBinding, key: string): Promise<GeneralImageDeferredResource | null>;
   stageNativeAdjustmentStep?(input: GeneralImageNativeAdjustmentStageInput): Promise<GeneralImageStagedNativeAdjustmentStep | null>;
   stageComposition?(input: Readonly<{ binding: GeneralImageSourceBinding; source: GeneralImageAsset; plan: GeneralImageCompositionPlan; regions: readonly GeneralImageRegionResource[]; protectionMask: GeneralImageAsset | null; canonicalRegionKey?: string | null; areaEdit?: boolean; areaOrigin?: import('./editScope').GeneralImageAreaOrigin; wholePhotoScope?: import('./editScope').GeneralImageWholePhotoFlag | null; signal: AbortSignal }>): Promise<GeneralImageStagedComposition | GeneralImageCompositionRefusal | null>;
   deferComposition?(stagedId: string, signal: AbortSignal): Promise<GeneralImageDeferredResource | null>;
-  publishComposition?(input: Readonly<{ stagedId: string; signal: AbortSignal }>): Promise<GeneralImagePublication>;
+  publishComposition?(input: Readonly<{ stagedId: string; signal: AbortSignal }>, mutation?: GeneralImageProjectKeepMutation): Promise<GeneralImagePublication>;
   releaseComposition?(stagedId: string): Promise<void>;
 }
 export type GeneralImageCandidateReview = 'pending' | 'unreviewed' | 'accepted' | 'revise' | 'rejected';

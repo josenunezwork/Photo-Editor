@@ -1,19 +1,168 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { PNG } from 'pngjs';
+import { strToU8, zipSync } from 'fflate';
 
+import { readExportBitmapPixels } from '@/engine/readExportBitmapPixels';
+import * as encoding from '@/lib/export/encode';
 import { encodeRgba8PngFastBytes } from '@/lib/export/pngWriter';
 import { DEFAULT_BATCH_EXPORT_SETTINGS } from '@/lib/library/batchExportSettings';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { decodeRgba8Png } from '@/lib/image/pngDecoder';
-import { loadProjectDocumentComposite } from '@/lib/library/projectDocuments';
+import { downsamplePixelBuffer, loadProjectDocumentComposite, loadProjectDocumentFittedComposite } from '@/lib/library/projectDocuments';
+import { buildPng, type PngFixture } from '@/test/pngFixtures';
+
+vi.mock('@/engine/readExportBitmapPixels', () => ({ readExportBitmapPixels: vi.fn() }));
 
 vi.mock('@/lib/library/projectDocuments', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/library/projectDocuments')>(),
   loadProjectDocumentComposite: vi.fn(),
+  loadProjectDocumentFittedComposite: vi.fn(),
 }));
 
 import { exportConfiguredProjectPhotoDetailed } from './convertBatchExportFile';
+import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
+
+const linkedRef: LibraryDocumentRef = {
+  id: 'linked', title: 'Linked photo', width: 2, height: 1, layerCount: 1, thumbnail: null, addedAt: 0,
+  source: { kind: 'handle', handle: {} as FileSystemFileHandle },
+};
 
 describe('exportConfiguredProjectPhotoDetailed', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('applies an explicit opaque background even on full-size PNG originals', async () => {
+    const rgba = new Uint8Array([220, 20, 30, 0, 12, 34, 56, 255]);
+    const bytes = encodeRgba8PngFastBytes({ width: 2, height: 1, data: rgba });
+    const source = new File([bytes], 'product.png', { type: 'image/png' });
+    const exported = await exportConfiguredProjectPhotoDetailed(linkedRef, 'product.png', {
+      ...DEFAULT_BATCH_EXPORT_SETTINGS, format: 'png', background: 'black',
+    }, async () => source);
+    const decoded = await decodeRgba8Png(new Uint8Array(await exported!.file.arrayBuffer()));
+    expect(decoded.data).toEqual(new Uint8Array([0, 0, 0, 255, 12, 34, 56, 255]));
+  });
+
+  it.each(['snapshot', 'handle'] as const)('resizes a %s with the same linear-light filter as editor export', async kind => {
+    const pixels = { width: 128, height: 1, data: new Uint8Array(128 * 4) };
+    for (let x = 0; x < pixels.width; x++) {
+      const code = x % 2 === 0 ? 0 : 255;
+      pixels.data.set([code, code, code, 255], x * 4);
+    }
+    const source = new File([encodeRgba8PngFastBytes(pixels)], 'stripes.png', { type: 'image/png' });
+    const ref: LibraryDocumentRef = kind === 'handle' ? linkedRef : {
+      ...linkedRef, source: { kind: 'snapshot', tileDocumentId: 'saved-head' },
+    };
+    vi.mocked(loadProjectDocumentComposite).mockResolvedValue(pixels);
+    vi.mocked(loadProjectDocumentFittedComposite).mockResolvedValue({
+      pixels: downsamplePixelBuffer(pixels, 64), sourceWidth: 128, sourceHeight: 1,
+    });
+
+    const result = await exportConfiguredProjectPhotoDetailed(ref, 'resized.png', {
+      ...DEFAULT_BATCH_EXPORT_SETTINGS, format: 'png', longEdgePreset: 'custom', customLongEdgePx: 64,
+    }, async () => source);
+
+    expect(result).toMatchObject({ width: 64, height: 1 });
+    const decoded = await decodeRgba8Png(new Uint8Array(await result!.file.arrayBuffer()));
+    expect(decoded).toMatchObject({ width: 64, height: 1 });
+    expect(Array.from(decoded.data.subarray(4, 8))).toEqual([188, 188, 188, 255]);
+  });
+
+  it('stops a prepared photo before decoding when the source read completes after Stop', async () => {
+    let running = true;
+    const decode = vi.spyOn(encoding, 'decodeBlobToImageData')
+      .mockRejectedValue(new Error('The decoder should not run after Stop'));
+    const source = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'photo.jpg', { type: 'image/jpeg' });
+    await expect(exportConfiguredProjectPhotoDetailed(linkedRef, 'photo.jpg', DEFAULT_BATCH_EXPORT_SETTINGS,
+      async () => {
+        running = false;
+        return source;
+      }, () => running)).resolves.toBeNull();
+    expect(decode).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      { width: 2, height: 1, bitDepth: 1, colorType: 3, palette: [200, 100, 37, 40, 50, 60], transparency: [1], sample: (x: number) => x },
+      [200, 100, 37, 1, 40, 50, 60, 255],
+    ],
+    [
+      { width: 2, height: 1, bitDepth: 8, colorType: 4, sample: (x: number, _y: number, channel: number) => x * 30 + channel + 100 },
+      [100, 100, 100, 101, 130, 130, 130, 131],
+    ],
+  ] satisfies [PngFixture, number[]][])('converts a supported PNG variant to JPEG with straight-alpha pixels', async (fixture, expected) => {
+    const encode = vi.spyOn(encoding, 'encodePixelsToBlob').mockResolvedValue(new Blob(['jpeg'], { type: 'image/jpeg' }));
+    const source = new File([new Uint8Array(buildPng(fixture))], 'photo.png', { type: 'image/png' });
+    const result = await exportConfiguredProjectPhotoDetailed(linkedRef, 'photo.jpg',
+      DEFAULT_BATCH_EXPORT_SETTINGS, async () => source);
+
+    expect(result).toMatchObject({ width: 2, height: 1, file: { name: 'photo.jpg', type: 'image/jpeg' } });
+    expect(encode).toHaveBeenCalledWith({ width: 2, height: 1, data: new Uint8Array(expected) },
+      expect.objectContaining({ format: 'jpeg' }), true);
+  });
+
+  it('uses color-managed browser decoding for 16-bit PNG and closes the bitmap', async () => {
+    const png = new PNG({ width: 1, height: 1 });
+    const source = new File([new Uint8Array(PNG.sync.write(png, { bitDepth: 16, colorType: 6 }))], 'deep.png', { type: 'image/png' });
+    const bitmap = { close: vi.fn() };
+    const decode = vi.fn(async () => bitmap);
+    vi.stubGlobal('createImageBitmap', decode);
+    const pixels = { width: 1, height: 1, data: new Uint8Array([17, 23, 39, 255]) };
+    vi.mocked(readExportBitmapPixels).mockReturnValueOnce(pixels);
+    const encode = vi.spyOn(encoding, 'encodePixelsToBlob').mockResolvedValue(new Blob(['jpeg'], { type: 'image/jpeg' }));
+
+    await exportConfiguredProjectPhotoDetailed(linkedRef, 'deep.jpg', DEFAULT_BATCH_EXPORT_SETTINGS, async () => source);
+
+    expect(decode).toHaveBeenCalledExactlyOnceWith(source, {
+      colorSpaceConversion: 'default', imageOrientation: 'from-image', premultiplyAlpha: 'none',
+    });
+    expect(encode).toHaveBeenCalledWith(pixels, expect.objectContaining({ format: 'jpeg' }), true);
+    expect(bitmap.close).toHaveBeenCalledOnce();
+  });
+
+  it('asks the browser to normalize JPEG color', async () => {
+    const data = new Uint8ClampedArray([100, 110, 120, 255]);
+    const decode = vi.spyOn(encoding, 'decodeBlobToImageData').mockResolvedValue({ width: 1, height: 1, data } as ImageData);
+    const encode = vi.spyOn(encoding, 'encodePixelsToBlob').mockResolvedValue(new Blob(['jpeg'], { type: 'image/jpeg' }));
+    const source = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'photo.jpg', { type: 'image/jpeg' });
+
+    await exportConfiguredProjectPhotoDetailed(linkedRef, 'photo.jpg', DEFAULT_BATCH_EXPORT_SETTINGS, async () => source);
+
+    expect(decode).toHaveBeenCalledWith(source, { colorSpaceConversion: 'default' });
+    expect(encode).toHaveBeenCalledWith({ width: 1, height: 1, data: new Uint8Array(data) },
+      expect.objectContaining({ format: 'jpeg' }), true);
+  });
+
+  it('converts a linked OpenRaster file from its stored full-size composite', async () => {
+    vi.stubGlobal('createImageBitmap', vi.fn(async () => { throw new Error('No browser decoder'); }));
+    const pixels = { width: 2, height: 1, data: new Uint8Array([102, 124, 41, 255, 4, 8, 12, 7]) };
+    const png = encodeRgba8PngFastBytes(pixels);
+    const archive = zipSync({
+      mimetype: strToU8('image/openraster'),
+      'stack.xml': strToU8('<image version="0.0.6" w="2" h="1"><stack><layer name="Layer" src="data/layer.png"/></stack></image>'),
+      'data/layer.png': png,
+      'mergedimage.png': png,
+      'Thumbnails/thumbnail.png': png,
+    });
+    const source = new File([new Uint8Array(archive)], 'photo.ora');
+    const result = await exportConfiguredProjectPhotoDetailed(linkedRef, 'photo.png',
+      { ...DEFAULT_BATCH_EXPORT_SETTINGS, format: 'png' }, async () => source);
+
+    expect(result).toMatchObject({ width: 2, height: 1, file: { name: 'photo.png', type: 'image/png' } });
+    expect((await decodeRgba8Png(new Uint8Array(await result!.file.arrayBuffer()))).data).toEqual(pixels.data);
+  });
+
+  it('reports a corrupt PNG with its decode reason even for full-size PNG export', async () => {
+    const bytes = buildPng({
+      width: 2, height: 1, bitDepth: 1, colorType: 3, palette: [1, 2, 3], sample: x => x,
+    });
+    const source = new File([new Uint8Array(bytes)], 'broken.png', { type: 'image/png' });
+    await expect(exportConfiguredProjectPhotoDetailed(linkedRef, 'broken.png', {
+      ...DEFAULT_BATCH_EXPORT_SETTINGS, format: 'png', longEdgePreset: 'full',
+    }, async () => source)).rejects.toThrow(COPY.couldNotDecode('PNG palette index is out of range.'));
+  });
+
   it('records measured pixel dimensions from passed-through PNG files rather than stale Library record dimensions', async () => {
     const actualWidth = 320;
     const actualHeight = 180;

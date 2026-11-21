@@ -1614,7 +1614,8 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
     },
     deferCanonicalRegion,
     // ── 5. Full-Resolution Candidate Publication ──────────────────────────────
-    publish: async ({ binding, pixels, name, form, upscaleKeep, canonicalRegionKey, areaEdit, wholePhotoScope, localProgramKeep, signal }: Parameters<GeneralImageCanvasPort['publish']>[0]): Promise<GeneralImagePublication> => {
+    publish: async ({ binding, pixels, name, form, upscaleKeep, canonicalRegionKey, areaEdit, wholePhotoScope, localProgramKeep, signal }: Parameters<GeneralImageCanvasPort['publish']>[0],
+      mutation?: Parameters<GeneralImageCanvasPort['publish']>[1]): Promise<GeneralImagePublication> => {
       if (!generalImageSignalIsLive(signal) || !generalImagePixelsAreAdmissible(pixels)) {
         return Object.freeze({ status: signal.aborted ? 'cancelled' as const : 'invalid' as const });
       }
@@ -2129,6 +2130,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
             redo,
             undo: () => useEditorStore.getState().resourceBridge?.disposeLayer(layer.id),
             bytes: candidate.byteLength,
+            options: mutation,
             scope: keepScope,
           });
           const published = useEditorStore.getState();
@@ -2609,7 +2611,8 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         return retained ? retainedId : null;
       }, { signal: resumeSignal });
     }, { signal }),
-    publishComposition: async ({ stagedId, signal }: Parameters<NonNullable<GeneralImageCanvasPort['publishComposition']>>[0]): Promise<GeneralImagePublication> => {
+    publishComposition: async ({ stagedId, signal }: Parameters<NonNullable<GeneralImageCanvasPort['publishComposition']>>[0],
+      mutation?: Parameters<NonNullable<GeneralImageCanvasPort['publishComposition']>>[1]): Promise<GeneralImagePublication> => {
       if (!generalImageSignalIsLive(signal)) { await releaseStagedComposition(stagedId).catch(() => undefined); return Object.freeze({ status: 'cancelled' as const }); }
       return automationExecutionGate.runExclusive(async () => {
         const staged = stagedCompositions.get(stagedId);
@@ -2729,7 +2732,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
             redo,
             undo,
             bytes: prepared?.retainedBytes ?? compositionLayerBytes(staged.layers),
-            options: preparedCallbacks?.options,
+            options: mutation ? { ...preparedCallbacks?.options, ...mutation } : preparedCallbacks?.options,
             scope: keepScope,
           });
           const published = useEditorStore.getState();

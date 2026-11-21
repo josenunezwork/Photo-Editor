@@ -1,3 +1,4 @@
+import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActionErrorCopy';
 /**
  * Native layer-stack actions and the human-only photographic review entry.
  *
@@ -30,7 +31,8 @@ import { replaceLayers, type Document as EditorDocument } from '@/model/Document
 import { createRasterLayer, findLayerById } from '@/model/Layer';
 import type { RectShape } from '@/model/Selection';
 import { commandPublishedForDocument, commandPublishedForWitness, normalizeLayerOperationIds, useEditorStore, type CompletedDocumentResourceCommandOptions, type DocumentCommitWitness } from '@/state/editorStore';
-import type { ToastAction, ToastTone } from '@/ui/canvas/CanvasActionsContext';
+import type { ShowNotification } from '@/lib/platform/notifications';
+import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 
 /** Everything the moved bodies read from `CanvasView`'s closure. */
 export interface LayerMergeActionsPorts {
@@ -50,7 +52,7 @@ export interface LayerMergeActionsPorts {
   readonly deferHeavyWork: (label: string, work: () => void) => Promise<void>;
   /** Human-only live work admission; execution includes this runner's one deferred entry. */
   readonly reviewedWorkIsAvailable?: (phase: 'review' | 'execution') => boolean;
-  readonly showToast: (message: string, tone?: ToastTone, action?: ToastAction) => void;
+  readonly showToast: ShowNotification;
 }
 
 export interface LayerMergeActions extends LayerPhotographicMergeActions {
@@ -319,7 +321,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
     compositor.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data);
     const after = replaceLayers({ ...currentDocument, selection: null }, [layer], layer.id);
 
-    commitCompletedDocumentResourceCommand(
+    const witness = commitCompletedDocumentResourceCommand(
       'Flatten image',
       currentDocument,
       after,
@@ -328,7 +330,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
       undefined,
       pixels.data.byteLength,
     );
-    showToast('Image flattened', 'success');
+    showDocumentEditSuccess(showToast, 'Image flattened', witness);
   }, [commitCompletedDocumentResourceCommand, compositorRef, showToast]);
 
   const stampVisible = useCallback(() => {
@@ -363,7 +365,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
     afterLayers.splice(summary.insertIndex, 0, layer);
     const after = replaceLayers(currentDocument, afterLayers, layer.id);
 
-    commitCompletedDocumentResourceCommand(
+    const witness = commitCompletedDocumentResourceCommand(
       'Stamp visible',
       currentDocument,
       after,
@@ -372,7 +374,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
       undefined,
       pixels.data.byteLength,
     );
-    showToast('Stamped visible composite', 'success');
+    showDocumentEditSuccess(showToast, 'Stamped visible composite', witness);
   }, [commitCompletedDocumentResourceCommand, compositorRef, showToast]);
 
   const mergeDown = useCallback(() => {
@@ -429,7 +431,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
       mergedLayer.id,
     ];
 
-    commitCompletedDocumentResourceCommand(
+    const witness = commitCompletedDocumentResourceCommand(
       'Merge down',
       currentDocument,
       after,
@@ -439,7 +441,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
       pixels.data.byteLength,
       { selectedLayerIdsAfter },
     );
-    showToast('Merged layer down', 'success');
+    showDocumentEditSuccess(showToast, 'Merged layer down', witness);
   }, [commitCompletedDocumentResourceCommand, compositorRef, showToast]);
 
   /**
@@ -559,7 +561,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
         afterLayers.splice(summary.insertIndex, 0, mergedLayer);
         const after = replaceLayers(currentDocument, afterLayers, mergedLayer.id);
 
-        commitCompletedDocumentResourceCommand(
+        const witness = commitCompletedDocumentResourceCommand(
           summary.historyLabel,
           currentDocument,
           after,
@@ -569,13 +571,14 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
           outputPixels.byteLength,
           { selectedLayerIdsAfter: [mergedLayer.id] },
         );
-        showToast(
+        showDocumentEditSuccess(
+          showToast,
           summary.historyLabel + ' of ' + countNoun(summary.layerIds.length, 'layer'),
-          'success',
+          witness,
         );
       });
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : 'The merge could not be completed.', 'error');
+    } catch {
+      showToast(EDITOR_ERROR.merge, 'error');
     }
   }, [commitCompletedDocumentResourceCommand, compositorRef, deferHeavyWork, showToast]);
 

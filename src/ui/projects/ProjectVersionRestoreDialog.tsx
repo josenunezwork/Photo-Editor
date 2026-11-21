@@ -57,9 +57,8 @@ export function ProjectVersionRestoreDialog({ target, restore, close, viewVersio
       if (outcome.status === 'changed') close(target, focusOwner);
       else if (outcome.status !== 'retired') setPresentation({ phase: outcome.status,
         ...('reason' in outcome && outcome.reason ? { reason: outcome.reason } : {}) });
-    } catch (error) {
-      if (mounted.current && attempt.current === request) setPresentation({ phase: 'unconfirmed',
-        ...(error instanceof Error ? { reason: error.message.slice(0, 1024) } : {}) });
+    } catch {
+      if (mounted.current && attempt.current === request) setPresentation({ phase: 'unconfirmed' });
     } finally { if (attempt.current === request) attempt.current = null; }
   };
 

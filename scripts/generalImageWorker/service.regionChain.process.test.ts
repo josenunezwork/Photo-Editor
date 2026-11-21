@@ -2,7 +2,7 @@ import { createServer } from 'node:net';
 import { afterEach, expect, it, vi } from 'vitest';
 import { parseGeneralImageRegionChainResult } from '@/lib/automation/generalImage/protocol';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { GENERAL_IMAGE_PROTOCOL, GENERAL_IMAGE_REGION_CHAIN_FEATURE, type GeneralImageModelRequest, type GeneralImageRegionChainProposal } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_PROTOCOL, GENERAL_IMAGE_REGION_CHAIN_EXPERIMENT, GENERAL_IMAGE_REGION_CHAIN_FEATURE, type GeneralImageModelRequest, type GeneralImageRegionChainProposal } from '@/lib/automation/generalImage/types';
 import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID, SAM31_VERSION } from '@/lib/segmentation/sam31Protocol';
 import { candidateFixtureService, candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
@@ -74,17 +74,43 @@ async function setup(proposal: GeneralImageRegionChainProposal | Readonly<{ kind
       detectedCount: request.mode === 'text' && request.text === 'person' ? 0 : 1, hasMore: false, elapsedMs: { encode: 1, decode: 1 },
     })),
   };
+  const experiment = vi.fn(async () => ({ kind: 'observation' as const, report: { summary: 'Fixture', measurements: {} } }));
   service = createGeneralImageWorkerService({
-    port, origin, token, backend, sam31, runner: { available: async () => true, experiment: async () => ({ kind: 'observation', report: { summary: 'Fixture', measurements: {} } }), cancel: async () => undefined },
+    port, origin, token, backend, sam31, runner: { available: async () => true, experiment, cancel: async () => undefined },
   });
   await service.listen();
   const base = `http://127.0.0.1:${port}`;
-  const call = (path: string, body: unknown) => fetch(`${base}/v1/${path}`, {
-    method: 'POST', headers: { Origin: origin, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  const call = (path: string, body: unknown, accept = 'application/json') => fetch(`${base}/v1/${path}`, {
+    method: 'POST', headers: { Origin: origin, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: accept }, body: JSON.stringify(body),
   });
-  const turn = (request = context) => call(`turn?features=${GENERAL_IMAGE_REGION_CHAIN_FEATURE}`, request);
-  return { backend, sam31, call, turn };
+  const turn = (request = context, accept?: string) => call(`turn?features=${GENERAL_IMAGE_REGION_CHAIN_FEATURE}`, request, accept);
+  return { backend, sam31, call, turn, experiment };
 }
+
+it('executes the negotiated local program once and only against its finalized chain target', async () => {
+  const program = 'def edit(images, context): return images["source"]';
+  const { backend, call, turn, experiment } = await setup({ ...chain(), edit: { stepId: '$2', program } });
+  const localContext = { ...context, imageServicesAllowed: false, maxImageCostMicros: 0 };
+  const experimentRequest = { ...chainRequest, program };
+  expect((await turn(localContext)).status).toBe(502);
+  expect((await turn(localContext, GENERAL_IMAGE_REGION_CHAIN_EXPERIMENT)).status).toBe(200);
+  expect((await call('experiment', experimentRequest)).status).toBe(409);
+  expect(experiment).not.toHaveBeenCalled();
+
+  const response = await call('region-chain', chainRequest);
+  expect(response.status).toBe(200);
+  const local = parseGeneralImageRegionChainResult(await response.json())!;
+  const request = { ...experimentRequest, targetRegionId: local.targetRegionId };
+  expect(local.targetRegionId).toBe(local.regions[1]?.id);
+  expect((await call('experiment', { ...request, targetRegionId: local.regions[0]?.id })).status).toBe(409);
+  expect((await call('experiment', { ...request, program: 'different program' })).status).toBe(409);
+  expect(experiment).not.toHaveBeenCalled();
+
+  expect((await call('experiment', request)).status).toBe(200);
+  expect((await call('experiment', request)).status).toBe(409);
+  expect(experiment).toHaveBeenCalledOnce();
+  expect(backend.imageEdit).not.toHaveBeenCalled();
+});
 
 it('admits the chain only when requested and dispatches the exact measured edit once', async () => {
   const { backend, call, turn } = await setup(chain());

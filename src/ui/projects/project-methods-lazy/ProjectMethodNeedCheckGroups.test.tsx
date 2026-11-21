@@ -3,10 +3,13 @@ import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReview
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryProject } from '@/lib/library/types';
+import * as fileExport from '@/lib/export/encode';
 import type { ProjectMethodResultRow } from './projectMethodFlow';
 import { ProjectMethodNeedCheckGroups } from './ProjectMethodNeedCheckGroups';
 import { PROJECT_METHOD_TEACH_STEP_COPY } from './projectMethodTeachStepCopy';
 import { BUTTON, PRIMARY } from './projectMethodsStyles';
+import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './projectMethodHandBuilt';
+import * as reviewResolve from './projectMethodReviewResolve';
 import {
   PROJECT_METHODS_COPY as COPY,
   PROJECT_METHOD_NEED_CHECK_GROUPS,
@@ -51,6 +54,96 @@ function row(ordinal: number, documentRefId: string, extra: Partial<ProjectMetho
 }
 
 describe('ProjectMethodNeedCheckGroups', () => {
+  it('opens an inline source picker only for cutout holds and passes the clicked image point to retry', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    vi.spyOn(HTMLCanvasElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      x: 10, y: 20, left: 10, top: 20, right: 110, bottom: 100, width: 100, height: 80, toJSON: vi.fn(),
+    });
+    const retry = vi.fn().mockResolvedValue(false);
+    const prepare = vi.spyOn(reviewResolve, 'preparePointCutoutInReview').mockResolvedValue({
+      source: { width: 100, height: 80, rgba: new Uint8Array(100 * 80 * 4) }, retry,
+    });
+    const project = makeProject(['a', 'b']);
+    const before = structuredClone(project);
+    const version = await handBuiltMethodVersion({ ...HAND_BUILT_DEFAULTS, name: 'Review cutouts', request: 'Center the product' });
+    render(<ProjectMethodNeedCheckGroups jobId="job-1" project={project} lookDefinition={version.definition}
+      rows={[
+        row(0, 'a', { failure: { failures: ['more-than-one-product'] } }),
+        row(1, 'b', { failure: { failures: ['person-or-animal'] } }),
+      ]} busy={false} connected={false} terminal />);
+    fireEvent.click(screen.getByRole('button', { name: REVIEW_COPY.pointCutout }));
+    const picker = await screen.findByRole('button', { name: REVIEW_COPY.pointCutoutPicker('Photo a') });
+    expect(prepare).toHaveBeenCalledWith(expect.objectContaining({ ordinal: 0, documentRefId: 'a', project }));
+    fireEvent.click(picker, { clientX: 5, clientY: 80, detail: 1 });
+    expect(retry).not.toHaveBeenCalled();
+    fireEvent.click(picker, { clientX: 35, clientY: 80, detail: 1 });
+    expect(retry).toHaveBeenCalledExactlyOnceWith({ x: 0.25, y: 0.75 }, expect.any(AbortSignal));
+    await screen.findByText(REVIEW_COPY.pointCutoutHeld);
+    fireEvent.keyDown(picker, { key: 'ArrowRight' });
+    fireEvent.click(picker, { detail: 0 });
+    expect(retry).toHaveBeenLastCalledWith({ x: 0.3, y: 0.75 }, expect.any(AbortSignal));
+    await screen.findByText(REVIEW_COPY.pointCutoutHeld);
+    expect(project).toEqual(before);
+  });
+
+  it('downloads all held rows or just the chosen reason group as a local CSV', () => {
+    const download = vi.spyOn(fileExport, 'saveTextFile').mockImplementation(() => undefined);
+    render(<ProjectMethodNeedCheckGroups jobId="job-1" project={makeProject(['a', 'b'])}
+      rows={[
+        row(0, 'a', { reason: 'Unclear edges', failure: { failures: ['not-separated'] } }),
+        row(1, 'b', { reason: 'Too small', failure: { failures: ['source-enlargement-required'] } }),
+      ]} busy={false} connected={false} terminal />);
+    fireEvent.click(screen.getByRole('button', { name: REVIEW_COPY.downloadCheckList }));
+    expect(download).toHaveBeenLastCalledWith('check-list.csv', expect.stringContaining('Photo a,Unclear edges,320,320'), 'text/csv;charset=utf-8');
+    expect(download.mock.lastCall?.[1]).toContain('Photo b,Too small,320,320');
+    fireEvent.click(screen.getByRole('button', {
+      name: REVIEW_COPY.downloadGroupCheckList(PROJECT_METHOD_NEED_CHECK_GROUPS['would-enlarge'].title),
+    }));
+    expect(download.mock.lastCall?.[1]).toContain('Photo b,Too small,320,320');
+    expect(download.mock.lastCall?.[1]).not.toContain('Photo a');
+  });
+
+  it('steps across reason groups, opens a collapsed group and leaves text entry alone', () => {
+    const project = makeProject(['a', 'b', 'c']);
+    const { container } = render(<ProjectMethodNeedCheckGroups
+      jobId="job-1"
+      project={project}
+      rows={[
+        row(0, 'a', { failure: { failures: ['not-separated'] } }),
+        row(1, 'b', { failure: { failures: ['source-enlargement-required'] } }),
+        row(2, 'c', { failure: { failures: ['source-enlargement-required'] } }),
+      ]}
+      busy={false}
+      connected={false}
+      terminal
+    />);
+    const a = screen.getByRole('heading', { name: 'Photo a' }).closest('li')!;
+    const b = screen.getByRole('heading', { name: 'Photo b' }).closest('li')!;
+    const c = screen.getByRole('heading', { name: 'Photo c' }).closest('li')!;
+    const collapsed = a.closest('details')!;
+    collapsed.open = false;
+    const scroll = vi.fn();
+    a.scrollIntoView = scroll;
+    const next = screen.getByRole('button', { name: REVIEW_COPY.nextCheck });
+    fireEvent.click(next);
+    expect(document.activeElement).toBe(b);
+    fireEvent.keyDown(b, { key: 'j' });
+    expect(document.activeElement).toBe(c);
+    fireEvent.keyDown(c, { key: 'j' });
+    expect(document.activeElement).toBe(a);
+    expect(collapsed.open).toBe(true);
+    expect(scroll).toHaveBeenCalledWith({ block: 'nearest' });
+    fireEvent.keyDown(a, { key: 'k' });
+    expect(document.activeElement).toBe(c);
+    fireEvent.click(screen.getByRole('button', { name: REVIEW_COPY.previousCheck }));
+    expect(document.activeElement).toBe(b);
+    const input = document.createElement('input');
+    container.firstElementChild!.append(input);
+    input.focus();
+    expect(fireEvent.keyDown(input, { key: 'j' })).toBe(true);
+    expect(fireEvent.keyDown(input, { key: 'k' })).toBe(true);
+    expect(document.activeElement).toBe(input);
+  });
   it('shows the labelled original thumbnail when no candidate exists and never renders an empty box', () => {
     const project = makeProject(['with-thumb', 'without-thumb'], {
       nullThumbIds: new Set(['without-thumb']),
@@ -73,11 +166,11 @@ describe('ProjectMethodNeedCheckGroups', () => {
     );
 
     const firstCard = within(screen.getByRole('heading', { name: 'Photo with-thumb' }).closest('li')!);
-    expect(firstCard.getByText(COPY.original)).toBeTruthy();
+    expect(firstCard.getByText(COPY.checkOriginalSize(320, 320))).toBeTruthy();
     expect(firstCard.getByRole('img', { name: 'Photo with-thumb' }).getAttribute('src')).toBe(THUMB);
 
     const secondCard = within(screen.getByRole('heading', { name: 'Photo without-thumb' }).closest('li')!);
-    expect(secondCard.getByText(COPY.original)).toBeTruthy();
+    expect(secondCard.getByText(COPY.checkOriginalSize(320, 320))).toBeTruthy();
     expect(secondCard.queryByRole('img')).toBeNull();
     expect(secondCard.getByText(COPY.samplePreviewUnavailable)).toBeTruthy();
   });
@@ -296,8 +389,25 @@ describe('ProjectMethodNeedCheckGroups', () => {
     expect(within(smallGroupEl!).getByText(COPY.needCheckGroupHeading('Too small for this size', 1))).toBeTruthy();
   });
 
+  it('shows the original dimensions and canvas scale with the smaller draft action first', async () => {
+    const project = makeProject(['small']);
+    const { definition } = await handBuiltMethodVersion({
+      ...HAND_BUILT_DEFAULTS, name: 'Test look', request: 'Match the photos', size: { width: 1000, height: 1000 },
+    });
+    const { container } = render(<ProjectMethodNeedCheckGroups busy={false} connected={false} jobId="job-sized"
+      lookDefinition={definition} onFindLargerOriginals={vi.fn()} onTrySmallerResults={vi.fn()} project={project} terminal
+      rows={[row(0, 'small', { failure: { failures: ['source-enlargement-required'], sourceSize: { width: 320, height: 320 } } })]} />);
+    const group = within(container.querySelector<HTMLDetailsElement>('[data-project-method-check-group="would-enlarge"]')!);
+    expect(group.getByText(COPY.checkOriginalSize(320, 320))).toBeTruthy();
+    expect(group.getByText(COPY.checkCanvasEnlargement(1000, 1000, '3.13×'))).toBeTruthy();
+    const actions = container.querySelectorAll('[data-project-method-group-action]');
+    expect(actions[0]?.textContent).toBe(COPY.trySmallerResults(1));
+    expect(actions[0]?.className).toBe(PRIMARY);
+    expect(actions[1]?.className).toBe(BUTTON);
+  });
+
   it('offers grouped mark approval on margin-text, Find Larger Originals… on would-enlarge, and Keep at Their Own Size only when eligible', async () => {
-    const project = makeProject(['m1', 'm2', 'tiny1', 'tiny2', 'mb1', 'mb2']);
+    const project = makeProject(['m1', 'm2', 'tiny1', 'tiny2', 'mb1', 'mb2', 'm3']);
     const rows: ProjectMethodResultRow[] = [
       row(0, 'm1', { failure: { failures: ['margin-text'] } }),
       row(1, 'm2', { failure: { failures: ['margin-text'] } }),
@@ -305,10 +415,15 @@ describe('ProjectMethodNeedCheckGroups', () => {
       row(3, 'tiny2', { failure: { failures: ['source-enlargement-required'], sourceSize: { width: 320, height: 320 }, keepSizeEligible: false } }),
       row(4, 'mb1', { failure: { failures: ['source-enlargement-required'], sourceSize: { width: 1000, height: 1000 }, keepSizeEligible: true } }),
       row(5, 'mb2', { failure: { failures: ['source-enlargement-required'], sourceSize: { width: 1000, height: 1000 }, keepSizeEligible: true } }),
+      row(6, 'm3', { failure: { failures: ['margin-text'] } }),
     ];
     const onLeaveOutMarginText = vi.fn();
     const onFindLargerOriginals = vi.fn();
     const onKeepOwnSize = vi.fn();
+    const onTrySmallerResults = vi.fn();
+    const { definition } = await handBuiltMethodVersion({
+      ...HAND_BUILT_DEFAULTS, name: 'Test look', request: 'Match the photos', size: { width: 1000, height: 1000 },
+    });
 
     const markA = {
       pngBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAFklEQVR4nGNgGAWjYBSMglEwCkYBCAAAJAAAnjU8YQAAAABJRU5ErkJggg==',
@@ -331,6 +446,7 @@ describe('ProjectMethodNeedCheckGroups', () => {
       markIdsByOrdinal: new Map<number, readonly string[] | null>([
         [0, [markA.sha256]],
         [1, [markA.sha256, markB.sha256]],
+        [6, null],
       ]),
     });
 
@@ -339,9 +455,11 @@ describe('ProjectMethodNeedCheckGroups', () => {
         busy={false}
         connected={false}
         jobId="job-actions"
+        lookDefinition={definition}
         onFindLargerOriginals={onFindLargerOriginals}
         onKeepOwnSize={onKeepOwnSize}
         onLeaveOutMarginText={onLeaveOutMarginText}
+        onTrySmallerResults={onTrySmallerResults}
         project={project}
         rows={rows}
         scanMarginMarks={scanMarginMarks}
@@ -352,6 +470,9 @@ describe('ProjectMethodNeedCheckGroups', () => {
     const marginGroup = within(container.querySelector<HTMLDetailsElement>('[data-project-method-check-group="margin-text"]')!);
     const checkboxA = await marginGroup.findByRole<HTMLInputElement>('checkbox', { name: COPY.marginMarkCheckboxLabel(0, 2) });
     const checkboxB = marginGroup.getByRole<HTMLInputElement>('checkbox', { name: COPY.marginMarkCheckboxLabel(1, 1) });
+    const heldPhoto = within(marginGroup.getByRole('heading', { name: 'Photo m3' }).closest('li')!);
+    expect(heldPhoto.getByText(COPY.marginMarksUnavailable)).toBeTruthy();
+    expect(marginGroup.getByText(COPY.marginMarksHeld(1))).toBeTruthy();
     // Default unticked: zero eligible photos and button disabled.
     expect(checkboxA.checked).toBe(false);
     expect(checkboxB.checked).toBe(false);
@@ -376,7 +497,7 @@ describe('ProjectMethodNeedCheckGroups', () => {
 
     const smallGroup = within(container.querySelector<HTMLDetailsElement>('[data-project-method-check-group="would-enlarge"]')!);
     const findLargerBtn = smallGroup.getByRole('button', { name: COPY.findLargerOriginals });
-    expect(findLargerBtn.className).toBe(PRIMARY);
+    expect(findLargerBtn.className).toBe(BUTTON);
     fireEvent.click(findLargerBtn);
     expect(onFindLargerOriginals).toHaveBeenCalledTimes(1);
 
@@ -384,6 +505,9 @@ describe('ProjectMethodNeedCheckGroups', () => {
     expect(keepOwnBtn.className).toBe(BUTTON);
     fireEvent.click(keepOwnBtn);
     expect(onKeepOwnSize).toHaveBeenCalledExactlyOnceWith([4, 5]);
+    fireEvent.click(smallGroup.getByRole('button', { name: COPY.trySmallerResults(2) }));
+    expect(onTrySmallerResults).toHaveBeenCalledExactlyOnceWith([2, 3]);
+    expect(marginGroup.queryByRole('button', { name: COPY.trySmallerResults(2) })).toBeNull();
 
     // Overflow (> 24 distinct marks) shows honest message and leaves them held with no Leave Out button.
     const overflowScan = vi.fn().mockResolvedValue({ overflow: true, marks: [], markIdsByOrdinal: new Map() });
@@ -422,6 +546,58 @@ describe('ProjectMethodNeedCheckGroups', () => {
     const tinyOnly = within(container.querySelector<HTMLDetailsElement>('[data-project-method-check-group="would-enlarge"]')!);
     expect(tinyOnly.getByRole('button', { name: COPY.findLargerOriginals })).toBeTruthy();
     expect(tinyOnly.queryByRole('button', { name: /Keep at .*Own Size/i })).toBeNull();
+  });
+
+  it('keeps the verified margin-mark scan through other photos’ writes and rescans a changed held photo once Review is idle', async () => {
+    const project = makeProject(['held', 'kept']);
+    const rows = [row(0, 'held', { failure: { failures: ['margin-text'] } })];
+    const mark = { pngBase64: THUMB.slice(22), sha256: 'a'.repeat(64), width: 4, height: 4 };
+    const markSetDigest = 'b'.repeat(64);
+    const scanMarginMarks = vi.fn().mockResolvedValue({
+      overflow: false,
+      marks: [{ id: mark.sha256, photoCount: 1, mark }],
+      markIdsByOrdinal: new Map([[0, [mark.sha256]]]),
+      snapshotMarkSetDigest: markSetDigest,
+    });
+    const onLeaveOutMarginText = vi.fn();
+    const groups = (current: LibraryProject, busy: boolean) => <ProjectMethodNeedCheckGroups
+      busy={busy}
+      connected={false}
+      jobId="job-margin-scan"
+      marginMarkSetDigest={markSetDigest}
+      onLeaveOutMarginText={onLeaveOutMarginText}
+      project={current}
+      rows={rows}
+      scanMarginMarks={scanMarginMarks}
+      terminal
+    />;
+    const changeHead = (current: LibraryProject, id: string, tileDocumentId: string): LibraryProject => ({
+      ...current,
+      updatedAt: current.updatedAt + 1,
+      documents: current.documents.map(photo => photo.id === id
+        ? { ...photo, source: { kind: 'snapshot', tileDocumentId } }
+        : photo),
+    });
+    const { rerender } = render(groups(project, false));
+    const name = COPY.marginMarkCheckboxLabel(0, 1);
+    const tick = await screen.findByRole<HTMLInputElement>('checkbox', { name });
+    fireEvent.click(tick);
+    expect(tick.checked).toBe(true);
+
+    const kept = changeHead(project, 'kept', 'kept-result');
+    rerender(groups(project, true));
+    rerender(groups(kept, true));
+    rerender(groups(kept, false));
+    expect(scanMarginMarks).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name }).checked).toBe(true);
+
+    const changed = changeHead(kept, 'held', 'different-held-original');
+    rerender(groups(changed, true));
+    expect(scanMarginMarks).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('checkbox', { name })).toBeNull();
+    rerender(groups(changed, false));
+    expect((await screen.findByRole<HTMLInputElement>('checkbox', { name })).checked).toBe(false);
+    expect(scanMarginMarks).toHaveBeenCalledTimes(2);
   });
 
   it('shows ambiguous margin marks with "Can’t separate this mark", no checkbox, and keeps their photos held', async () => {

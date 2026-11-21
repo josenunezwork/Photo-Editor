@@ -30,6 +30,8 @@ interface DialogProps {
   onOpenChange: (open: boolean) => void;
   open: boolean;
   overlayClassName?: string;
+  /** Local return target when the opener can no longer receive focus. */
+  returnFocusFallback?: () => HTMLElement | null;
   role?: 'alertdialog' | 'dialog';
   showCloseButton?: boolean;
   /** Extra utilities appended to the surface (rarely needed). */
@@ -90,6 +92,7 @@ export function Dialog({
   onOpenChange,
   open,
   overlayClassName,
+  returnFocusFallback,
   role = 'dialog',
   showCloseButton = true,
   surfaceClassName,
@@ -98,7 +101,7 @@ export function Dialog({
   title,
 }: DialogProps) {
   const closeMeta = dialogCloseMeta(title);
-  useDialogFocusRestore(open);
+  useDialogFocusRestore(open, returnFocusFallback);
   const closeTooltip = useQuietCloseTooltip(open);
 
   return (

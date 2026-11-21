@@ -1,5 +1,7 @@
 import { LOCAL_METHOD_IMPLEMENTATION_DIGEST } from '@/lib/automation/generalImage/methodLocalCatalog';
+import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Bytes } from '@/lib/automation/core/digest';
+import { GENERAL_IMAGE_METHOD_PROOF_JSON_BUDGET } from '@/lib/automation/generalImage/methodJsonBudgets';
 import { parseMethodSampleWitness, type MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import type { LocalSubjectEvidence } from '@/lib/automation/generalImage/methodLocalSubject';
 import type { BrandMarkPhotoSummary } from '@/lib/marketplace/brandMarks';
@@ -263,6 +265,31 @@ export async function readValidPhotoPreps(
 
 export async function readValidPhotoPrep(project: ProjectSource, refId: string, options?: PhotoPrepReadOptions): Promise<ProjectPhotoPreparation | null> {
   return (await readValidPhotoPreps(project, [refId], options)).get(refId) ?? null;
+}
+
+export interface ProjectPhotoPrepLocator {
+  readonly prepKey: string;
+  readonly projectCreatedAt: number;
+}
+
+/** Apply already verified the live source witness. Reuse that proof without reopening a linked file in the worker. */
+export async function readVerifiedPhotoPrepClassical(
+  { prepKey, projectCreatedAt }: ProjectPhotoPrepLocator,
+  verified: MethodSampleWitness,
+): Promise<PreparedClassicalSubject | undefined> {
+  try {
+    return await database.transact([PHOTO_PREP, MATTES], 'readonly', async tx => {
+      const [row, mattes] = await Promise.all([
+        request(tx.objectStore(PHOTO_PREP).get(prepKey)) as Promise<PrepMetadataRow | undefined>,
+        request(tx.objectStore(MATTES).get(prepKey)) as Promise<PreparedMattes | undefined>,
+      ]);
+      if (!row || row.projectCreatedAt !== projectCreatedAt || row.implementationDigest !== LOCAL_METHOD_IMPLEMENTATION_DIGEST
+        || mattes?.pixelDigest !== verified.pixelDigest) return undefined;
+      const witness = parseMethodSampleWitness(row.witness);
+      const budget = GENERAL_IMAGE_METHOD_PROOF_JSON_BUDGET;
+      return witness && canonicalStableJson(witness, budget) === canonicalStableJson(verified, budget) ? mattes.classical : undefined;
+    });
+  } catch { return undefined; }
 }
 
 async function removeWhere(projectId: string, remove: (entry: PrepIndex) => boolean, signal?: AbortSignal): Promise<void> {

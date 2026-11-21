@@ -7,11 +7,11 @@ import { createDocumentColorSettings, extractColorProfileFromBytes, type ColorPr
 import { extractImageDensityFromBytes } from './density';
 import { createRasterSourceProvenance } from './sourceProvenance';
 import { declaresNoColorTransform } from './srgbSource';
-import { dimensionText } from '@/lib/shell/copyFormat';
+import { imageResizeWarning } from './imageOpenCopy';
 import { TextureLimitError, textureLimitError } from '@/lib/platform/gpuTextureLimits';
 import { PNG_SIGNATURE } from './encodedDimensions';
 import { afterImagePaint } from './afterImagePaint';
-import { decodeImageInWorker, type ImageWorkerDecoder } from './decodeWorkerClient';
+import { decodeImageInWorker, type DecodedImageSurface, type ImageDecodeRequest, type ImageWorkerDecoder } from './decodeWorkerClient';
 import { probeImageDimensionsFast } from './fastHeaderProbe';
 
 export interface OpenedImage {
@@ -84,6 +84,8 @@ export interface OpenImageOptions {
    */
   progressive?: boolean;
   uploadPreviewToLayer?: ScaledLayerUploader;
+  /** Callers already rendering off-thread can decode in place using the bytes read for import. */
+  decodeSurface?: (request: ImageDecodeRequest, bytes: Uint8Array) => Promise<DecodedImageSurface>;
 }
 
 export interface ImportedLayer {
@@ -158,7 +160,10 @@ async function openImageFileInternal(
   const sourceProvenancePromise = createRasterSourceProvenance(file, sourceImportMode, content);
   const target = fitWithinTextureLimit(dimensions.width, dimensions.height, options.maxTextureSize, options.allowTextureLimitResize);
 
-  const workerSurface = await (options.decodeWorker ?? decodeImageInWorker)({ file, ...target, preview: false });
+  const request = { file, ...target, preview: false };
+  const workerSurface = await (options.decodeSurface
+    ? options.decodeSurface(request, sourceBytes)
+    : (options.decodeWorker ?? decodeImageInWorker)(request));
   if (workerSurface) {
     return {
       ...workerSurface, width: target.width, height: target.height,
@@ -216,8 +221,13 @@ async function decodeFullResolutionBitmap(
   file: File,
   target: { width: number; height: number; resized: boolean },
   sourceBytes: Uint8Array,
+  previewPaint?: Promise<void>,
 ): Promise<TexImageSource> {
-  const workerSurface = await decodeImageInWorker({ file, ...target, preview: false });
+  const workerDecode = decodeImageInWorker({ file, ...target, preview: false });
+  // The worker can decode while the preview presents. Even a fast worker must
+  // leave time for that preview before handing over the full bitmap or falling
+  // back to decoding and normalizing on the main thread.
+  const workerSurface = await (previewPaint ? workerDecode.finally(() => previewPaint) : workerDecode);
   if (workerSurface) return workerSurface.bitmap;
   if (!target.resized && PNG_SIGNATURE.every((byte, index) => sourceBytes[index] === byte)) {
     const { canDecodePngWithoutColorConversion, decodePngPixels } = await import('./pngDecoder');
@@ -333,14 +343,12 @@ export class ImageDecodeError extends Error {}
  * Node test seam has no DOM and keeps the synthetic bitmap unchanged.
  */
 function normalizeBitmapToSrgbSurface(bitmap: ImageBitmap, width: number, height: number): TexImageSource {
-  if (typeof document === 'undefined') {
-    return bitmap;
-  }
+  if (typeof document === 'undefined' && typeof OffscreenCanvas === 'undefined') return bitmap;
 
-  const canvas = document.createElement('canvas');
+  const canvas = typeof document === 'undefined' ? new OffscreenCanvas(width, height) : document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
-  const context = canvas.getContext('2d', { alpha: true, colorSpace: 'srgb' });
+  const context = canvas.getContext('2d', { alpha: true, colorSpace: 'srgb' }) as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
 
   if (!context) {
     bitmap.close();
@@ -386,6 +394,8 @@ export async function decodeToDocument(
 ): Promise<{
   document: ReturnType<typeof createDocument>;
   warning: string | null;
+  /** The device limit reduced the document's editing dimensions. */
+  resized?: true;
   fullResolutionReady?: Promise<OpenedFullResolutionImage | null>;
 }> {
   const decoderMime = progressiveDecoderMime(file);
@@ -445,8 +455,7 @@ export async function decodeToDocument(
 
       const fullResolutionReady: Promise<OpenedFullResolutionImage | null> = (async () => {
         try {
-          await afterImagePaint();
-          const fullBitmap = await decodeFullResolutionBitmap(file, target, sourceBytes);
+          const fullBitmap = await decodeFullResolutionBitmap(file, target, sourceBytes, afterImagePaint());
           return {
             layerId: layer.id,
             bitmap: fullBitmap,
@@ -461,6 +470,7 @@ export async function decodeToDocument(
 
       return {
         document,
+        ...(target.resized ? { resized: true } : {}),
         warning: joinedImageWarnings({
           bitmap: previewBitmap,
           width: target.width,
@@ -512,6 +522,7 @@ export async function decodeToDocument(
 
   return {
     document,
+    ...(opened.resized ? { resized: true } : {}),
     warning: joinedImageWarnings(opened),
   };
 }
@@ -661,8 +672,4 @@ function fitWithinTextureLimit(
     height: Math.max(1, Math.floor(height * scale)),
     resized: true,
   };
-}
-
-function imageResizeWarning(name: string, originalWidth: number, originalHeight: number, width: number, height: number): string {
-  return `${name} was resized from ${dimensionText(originalWidth, originalHeight)} to ${dimensionText(width, height)} to fit the GPU texture limit.`;
 }

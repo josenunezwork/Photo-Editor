@@ -3,12 +3,11 @@
  *
  * Contract: every card displays either a rendered result draft or the original's thumbnail
  * labelled "Original" (with a text fallback when no thumbnail is readable, never an empty box).
- * Group actions only navigate to scoped settings or select photos in the project grid; nothing
- * here keeps, alters or flags a photo.
+ * Group actions can prepare drafts, open scoped settings or select photos in the project grid.
  *
  * Pointer: grouping and near-miss ordering live in `./projectMethodNeedCheckModel`.
  */
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { queryOnlyReadPermission } from '@/automationRuntime/AutomationJobCoordinatorProvider';
 import type { CapabilitySandboxFactory } from '@/lib/automation/generalImage/capability/capabilityProof';
@@ -24,19 +23,23 @@ import {
   type GeneralImageMethodCapabilityBinding,
 } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { runLocalMethod, type LocalMethodCandidate, type LocalMethodCapabilitySessionHandle } from '@/lib/automation/generalImage/methodLocalRunner';
+import { smallerLocalMethodCanvas } from '@/lib/automation/generalImage/methodLocalFraming';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
+import { saveTextFile } from '@/lib/export/encode';
 import { readCachedProjectThumbnail } from '@/lib/library/projectThumbnailCache';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
-import { ProjectEngineStatusLazy } from '@/ui/projects/ProjectEngineStatusLazy';
 import { useLibraryThumbnail } from '@/ui/projects/useLibraryThumbnailSource';
 import type { ProjectMethodResultRow, ProjectMethodSourceReader } from './projectMethodFlow';
-import { groupNeedCheckRows, needCheckCardDetail, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
+import { canRetryNeedCheckCutout, canvasEnlargement, formatNeedCheckCsv, groupNeedCheckRows, needCheckCardDetail, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 import {
   eligibleMarginTextOrdinals,
+  preparePointCutoutInReview,
   scanMarginTextGroupMarks,
+  type PreparedPointCutoutReview,
+  type ProductCutoutPoint,
   type ScannedMarginTextMarks,
 } from './projectMethodReviewResolve';
 import { formatMethodResultCardMarks, PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
@@ -83,6 +86,114 @@ function OriginalThumbnail({ photo, title }: {
   );
 }
 
+const CENTER_POINT: ProductCutoutPoint = { x: 0.5, y: 0.5 };
+const POINT_STEP = 0.05;
+const clampPoint = (n: number) => Math.max(0, Math.min(1, n));
+
+function PointCutoutPicker({ title, jobId, ordinal, documentRefId, project, readSource, openCapabilitySandbox, busy }: {
+  readonly title: string;
+  readonly jobId: string;
+  readonly ordinal: number;
+  readonly documentRefId: string;
+  readonly project: LibraryProject;
+  readonly readSource: ProjectMethodSourceReader;
+  readonly openCapabilitySandbox?: CapabilitySandboxFactory;
+  readonly busy: boolean;
+}) {
+  const helpId = useId();
+  const [point, setPoint] = useState(CENTER_POINT);
+  const [state, setState] = useState<'loading' | 'unavailable' | 'pick' | 'checking' | 'held' | 'ready'>('loading');
+  const [preview, setPreview] = useState<RgbaPixels | null>(null);
+  const review = useRef<PreparedPointCutoutReview['retry'] | null>(null);
+  const controller = useRef<AbortController | null>(null);
+  const retryRunning = useRef(false);
+  useEffect(() => {
+    const active = new AbortController();
+    controller.current = active;
+    setPreview(null);
+    setState('loading');
+    void preparePointCutoutInReview({
+      jobId, ordinal, documentRefId, project, readSource, openCapabilitySandbox,
+      database: automationJobsDatabase, signal: active.signal,
+    }).then(prepared => {
+      if (active.signal.aborted) return;
+      if (prepared) {
+        setPreview(downscaleRgba(prepared.source, DRAFT_PREVIEW_EDGE));
+        review.current = prepared.retry;
+        setState('pick');
+      } else {
+        setState('unavailable');
+      }
+    }).catch(() => {
+      if (!active.signal.aborted) setState('unavailable');
+    });
+    return () => {
+      active.abort();
+      review.current = null;
+      retryRunning.current = false;
+    };
+  }, [documentRefId, jobId, openCapabilitySandbox, ordinal, project, readSource]);
+
+  const canPick = !busy && (state === 'pick' || state === 'held');
+  const retry = async (nextPoint: ProductCutoutPoint) => {
+    const active = controller.current;
+    if (!canPick || !active || !review.current || retryRunning.current) return;
+    retryRunning.current = true;
+    setPoint(nextPoint);
+    setState('checking');
+    try {
+      const ready = await review.current(nextPoint, active.signal);
+      if (!active.signal.aborted) setState(ready ? 'ready' : 'held');
+    } catch {
+      if (!active.signal.aborted) setState('held');
+    } finally {
+      if (!active.signal.aborted) retryRunning.current = false;
+    }
+  };
+
+  return <>
+    <div className={FRAME}>
+      {preview ? (
+        <button aria-describedby={helpId} aria-disabled={!canPick} aria-label={REVIEW_COPY.pointCutoutPicker(title)}
+          className={`focus-ring group/point relative flex max-h-full max-w-full items-center justify-center ${canPick ? 'cursor-crosshair' : 'cursor-default'}`}
+          onClick={event => {
+            if (event.detail === 0) {
+              void retry(point);
+              return;
+            }
+            const image = event.currentTarget.querySelector('canvas')?.getBoundingClientRect();
+            if (!image || !image.width || !image.height || event.clientX < image.left || event.clientX > image.right
+              || event.clientY < image.top || event.clientY > image.bottom) return;
+            void retry({ x: (event.clientX - image.left) / image.width, y: (event.clientY - image.top) / image.height });
+          }}
+          onKeyDown={event => {
+            if (!canPick || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+            const dx = event.key === 'ArrowLeft' ? -POINT_STEP : event.key === 'ArrowRight' ? POINT_STEP : 0;
+            const dy = event.key === 'ArrowUp' ? -POINT_STEP : event.key === 'ArrowDown' ? POINT_STEP : 0;
+            if (!dx && !dy) return;
+            event.preventDefault();
+            setPoint(current => ({ x: clampPoint(current.x + dx), y: clampPoint(current.y + dy) }));
+          }}
+          type="button"
+        >
+          <span className="relative flex max-h-full max-w-full">
+            <RgbaView className="max-h-[6.875rem] max-w-full" label={title} pixels={preview} />
+            <span aria-hidden="true" className="pointer-events-none absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-black opacity-0 group-focus-visible/point:opacity-100"
+              style={{ left: `${point.x * 100}%`, top: `${point.y * 100}%` }} />
+          </span>
+        </button>
+      ) : <span className="px-2 text-center text-[11px] text-secondary" role="status">
+        {state === 'loading' ? REVIEW_COPY.pointCutoutLoading : REVIEW_COPY.pointCutoutUnavailable}
+      </span>}
+    </div>
+    {preview ? <p className="text-[11px] text-secondary" id={helpId} role="status">
+      {state === 'checking' ? REVIEW_COPY.pointCutoutWorking
+        : state === 'held' ? REVIEW_COPY.pointCutoutHeld
+          : state === 'ready' ? REVIEW_COPY.pointCutoutReady : REVIEW_COPY.pointCutoutHelp}
+    </p> : null}
+  </>;
+}
+
 export interface ProjectMethodNeedCheckGroupsProps {
   readonly jobId: string;
   readonly project: LibraryProject;
@@ -99,11 +210,13 @@ export interface ProjectMethodNeedCheckGroupsProps {
   readonly onOpenInAsk?: (documentRefId: string) => void;
   readonly onTryGroupAgain?: (photoIds: readonly string[]) => void;
   readonly onSelectInProject?: (photoIds: readonly string[]) => void;
-  readonly scanMarginMarks?: (ordinals: readonly number[], signal: AbortSignal) => Promise<ScannedMarginTextMarks>;
+  readonly scanMarginMarks?: (project: LibraryProject, ordinals: readonly number[], signal: AbortSignal) => Promise<ScannedMarginTextMarks>;
+  readonly marginMarkSetDigest?: string | null;
   readonly onLeaveOutMarginText?: (ordinals: readonly number[], marks: readonly GeneralImageMethodApprovedMarginMark[]) => void;
   readonly onFindLargerOriginals?: (rows: readonly ProjectMethodResultRow[]) => void;
   readonly onKeepOwnSize?: (ordinals: readonly number[]) => void;
-  readonly onTeachStep?: (group: ProjectMethodNeedCheckGroup) => void;
+  readonly onTrySmallerResults?: (ordinals: readonly number[]) => void;
+  readonly onTeachStep?: (group: ProjectMethodNeedCheckGroup, opener: HTMLButtonElement) => void;
   readonly onTurnOffStep?: (capabilityId: string, stepName: string) => void;
   readonly enabledCapabilityIds?: ReadonlySet<string>;
   readonly turningOffCapabilityId?: string | null;
@@ -155,15 +268,20 @@ export function ProjectMethodNeedCheckGroups({
   onTryGroupAgain,
   onSelectInProject,
   scanMarginMarks,
+  marginMarkSetDigest,
   onLeaveOutMarginText,
   onFindLargerOriginals,
   onKeepOwnSize,
+  onTrySmallerResults,
   onTeachStep,
   onTurnOffStep,
   enabledCapabilityIds,
   turningOffCapabilityId = null,
 }: ProjectMethodNeedCheckGroupsProps) {
   const groupId = useId();
+  const [activeOrdinal, setActiveOrdinal] = useState<number | null>(null);
+  const [pointCutoutOrdinal, setPointCutoutOrdinal] = useState<number | null>(null);
+  const previousCheckIndex = useRef(-1);
   const [drafts, setDrafts] = useState<ReadonlyMap<number, RgbaPixels | null>>(() => new Map());
   const [cardViewMode, setCardViewMode] = useState<ReadonlyMap<number, 'original' | 'mask'>>(() => new Map());
   const [maskPreviews, setMaskPreviews] = useState<ReadonlyMap<string, MaskPreviewEntry>>(() => new Map());
@@ -179,6 +297,14 @@ export function ProjectMethodNeedCheckGroups({
     readonly loading: boolean;
   }>({ key: '', result: null, loading: false });
   const [tickedMarginMarks, setTickedMarginMarks] = useState<ReadonlySet<string>>(() => new Set());
+  const completedMarginScan = useRef<{
+    readonly key: string;
+    readonly project: LibraryProject;
+    readonly definition: typeof lookDefinition;
+    readonly readSource: typeof readDraftSource;
+    readonly scan: typeof scanMarginMarks;
+    readonly snapshotMarkSetDigest?: string;
+  }>();
 
   const refs = useMemo(() => new Map(project.documents.map(ref => [ref.id, ref])), [project.documents]);
   const photoSizes = useMemo(
@@ -191,35 +317,78 @@ export function ProjectMethodNeedCheckGroups({
     () => groupNeedCheckRows(rows, { lookDefinition, parameters, photoSizes }),
     [rows, lookDefinition, parameters, photoSizes],
   );
+  const orderedChecks = useMemo(() => groups.flatMap(group => group.rows), [groups]);
+  const activeIndex = orderedChecks.findIndex(row => row.ordinal === activeOrdinal);
+  const focusCheck = useCallback((index: number) => {
+    const row = orderedChecks[index];
+    if (!row) return;
+    const card = document.getElementById(`${groupId}-photo-${row.ordinal}`);
+    if (!card) return;
+    const details = card.closest<HTMLDetailsElement>('details');
+    if (details) details.open = true;
+    card.focus({ preventScroll: true });
+    card.scrollIntoView?.({ block: 'nearest' });
+  }, [groupId, orderedChecks]);
+  useLayoutEffect(() => {
+    if (activeIndex < 0 && activeOrdinal === pointCutoutOrdinal && pointCutoutOrdinal !== null
+      && previousCheckIndex.current >= 0) {
+      setPointCutoutOrdinal(null);
+      if (document.activeElement === document.body) {
+        focusCheck(Math.min(previousCheckIndex.current, orderedChecks.length - 1));
+      }
+    }
+    previousCheckIndex.current = activeIndex;
+  }, [activeIndex, activeOrdinal, focusCheck, orderedChecks.length, pointCutoutOrdinal]);
+  const stepCheck = (direction: -1 | 1) => {
+    focusCheck(activeIndex < 0 ? (direction === 1 ? 0 : orderedChecks.length - 1) : activeIndex + direction);
+  };
+  const downloadChecks = (selection: readonly ProjectMethodNeedCheckGroup[]) => {
+    saveTextFile('check-list.csv', formatNeedCheckCsv(selection, refs, terminal), 'text/csv;charset=utf-8');
+  };
   const teachStepHasEnoughPhotos = eligiblePhotoIds.size >= 6;
   const canOfferTeachStep = __AGENTIC_PROVIDERS__ && terminal && Boolean(onTeachStep);
-  const showTeachEngine = canOfferTeachStep && teachStepHasEnoughPhotos && groups.some(group => (
-    group.kind !== 'peer-busy' && group.rows.some(row => eligiblePhotoIds.has(row.documentRefId))
-  ));
 
   const hasLeaveOutMarginText = Boolean(onLeaveOutMarginText);
-  const marginTextGroupOrdinalsRaw = useMemo(() => {
+  const marginTextGroupRows = useMemo(() => {
     const group = groups.find(entry => entry.kind === 'margin-text');
     if (!group || !terminal || !hasLeaveOutMarginText) return [];
-    return group.rows.filter(row => eligiblePhotoIds.has(row.documentRefId)).map(row => row.ordinal);
+    return group.rows.filter(row => eligiblePhotoIds.has(row.documentRefId));
   }, [eligiblePhotoIds, groups, hasLeaveOutMarginText, terminal]);
-  const marginScanKey = marginTextGroupOrdinalsRaw.length > 0 ? `${jobId}:${marginTextGroupOrdinalsRaw.join(',')}` : '';
+  const marginOrdinalsKey = marginTextGroupRows.map(row => row.ordinal).join(',');
   const marginTextGroupOrdinals = useMemo(
-    () => (marginScanKey ? marginScanKey.slice(jobId.length + 1).split(',').map(Number) : []),
-    [jobId, marginScanKey],
+    () => marginOrdinalsKey ? marginOrdinalsKey.split(',').map(Number) : [],
+    [marginOrdinalsKey],
   );
+  const marginScanKey = useMemo(() => {
+    if (!marginTextGroupRows.length) return '';
+    const photoIds = new Set(marginTextGroupRows.map(row => row.documentRefId));
+    const heads = project.documents.filter(ref => photoIds.has(ref.id)).map(ref => [
+      ref.id, ref.source.kind, ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : null,
+      ref.revisionAtAdd ?? null, ref.versions?.length ?? 0,
+    ]);
+    return JSON.stringify([jobId, project.id, project.createdAt, marginMarkSetDigest,
+      marginTextGroupRows.map(row => [row.ordinal, row.documentRefId]), heads]);
+  }, [jobId, marginMarkSetDigest, marginTextGroupRows, project]);
 
   useEffect(() => {
+    // A bulk action can publish many unrelated heads; wait for its settled project before scanning pixels.
+    if (busy) return;
     if (!marginScanKey) {
+      completedMarginScan.current = undefined;
       setMarginScan({ key: '', result: null, loading: false });
       setTickedMarginMarks(new Set());
       return;
     }
+    const previous = completedMarginScan.current;
+    if (previous?.key === marginScanKey && previous.definition === lookDefinition
+      && previous.readSource === readDraftSource && previous.scan === scanMarginMarks
+      && (previous.project === project || (marginMarkSetDigest && previous.snapshotMarkSetDigest === marginMarkSetDigest))) return;
+    completedMarginScan.current = undefined;
     const controller = new AbortController();
     setMarginScan({ key: marginScanKey, result: null, loading: true });
     setTickedMarginMarks(new Set());
     const runScan = scanMarginMarks
-      ? scanMarginMarks(marginTextGroupOrdinals, controller.signal)
+      ? scanMarginMarks(project, marginTextGroupOrdinals, controller.signal)
       : scanMarginTextGroupMarks({
           jobId,
           ordinals: marginTextGroupOrdinals,
@@ -231,6 +400,8 @@ export function ProjectMethodNeedCheckGroups({
     void runScan
       .then(result => {
         if (!controller.signal.aborted) {
+          completedMarginScan.current = { key: marginScanKey, project, definition: lookDefinition,
+            readSource: readDraftSource, scan: scanMarginMarks, snapshotMarkSetDigest: result.snapshotMarkSetDigest };
           setMarginScan({ key: marginScanKey, result, loading: false });
         }
       })
@@ -240,7 +411,7 @@ export function ProjectMethodNeedCheckGroups({
         }
       });
     return () => controller.abort();
-  }, [jobId, marginScanKey, marginTextGroupOrdinals, project, readDraftSource, scanMarginMarks]);
+  }, [busy, jobId, lookDefinition, marginMarkSetDigest, marginScanKey, marginTextGroupOrdinals, project, readDraftSource, scanMarginMarks]);
 
   const capabilitySessionsRef = useRef<{
     readonly key: string;
@@ -408,11 +579,18 @@ export function ProjectMethodNeedCheckGroups({
     return () => { active = false; };
   }, [activeCapabilities, boundCapabilities, capabilitySessionKey, drafts, ensureCapabilitySessions, jobId, lookDefinition, openCapabilitySandbox, parameters, project, readCandidate, readDraftSource, rows, terminal]);
 
-  const renderCard = (row: ProjectMethodResultRow, group: ProjectMethodNeedCheckGroup) => {
+  const renderCard = (row: ProjectMethodResultRow, group: ProjectMethodNeedCheckGroup, marginMarksHeld: boolean) => {
     const ref = refs.get(row.documentRefId);
     const title = ref?.title ?? row.documentRefId;
     const draft = drafts.get(row.ordinal) ?? null;
     const detail = needCheckCardDetail(row, group, terminal);
+    const canPointCutout = terminal && lookDefinition?.schema === 'general-image-method-v6'
+      && eligiblePhotoIds.has(row.documentRefId) && canRetryNeedCheckCutout(row);
+    const pointCutoutOpen = canPointCutout && pointCutoutOrdinal === row.ordinal;
+    const originalSize = (row.state === 'needs-check' ? row.failure?.sourceSize : undefined) ?? photoSizes.get(row.documentRefId);
+    const target = lookDefinition?.schema === 'general-image-method-v6' ? lookDefinition.artifact.targetProfile : undefined;
+    const scale = group.kind === 'would-enlarge' ? canvasEnlargement(originalSize, target) : null;
+    const originalLabel = originalSize ? COPY.checkOriginalSize(originalSize.width, originalSize.height) : COPY.original;
     const inspectableMask = terminal ? inspectableMaskForRow(row) : null;
     const activeView = inspectableMask && cardViewMode.get(row.ordinal) === 'mask' ? 'mask' : 'original';
     const maskCacheKey = inspectableMask ? `${row.ordinal}:${inspectableMask.binding.capabilityId}` : '';
@@ -429,10 +607,13 @@ export function ProjectMethodNeedCheckGroups({
 
     return (
       <li
-        className={CARD}
+        className={`${CARD} focus-ring scroll-mt-24`}
         data-project-method-result={row.documentRefId}
         data-project-method-result-state={row.state}
+        id={`${groupId}-photo-${row.ordinal}`}
         key={row.ordinal}
+        onFocus={() => setActiveOrdinal(row.ordinal)}
+        tabIndex={-1}
       >
         <h4 className="truncate text-[12px] font-medium text-primary" title={title}>{title}</h4>
         <figure className="grid min-w-0 grid-cols-1 gap-1">
@@ -462,10 +643,22 @@ export function ProjectMethodNeedCheckGroups({
             </div>
           ) : (
             <figcaption className="text-[11px] text-secondary">
-              {draft ? COPY.resultDraft : COPY.original}
+              {draft && !pointCutoutOpen ? COPY.resultDraft : originalLabel}
             </figcaption>
           )}
-          {activeView === 'mask' && inspectableMask ? (
+          {canPointCutout ? <button
+            aria-expanded={pointCutoutOpen}
+            className={`${BUTTON} justify-self-start`}
+            disabled={busy}
+            onClick={() => setPointCutoutOrdinal(pointCutoutOpen ? null : row.ordinal)}
+            type="button"
+          >
+            {pointCutoutOpen ? REVIEW_COPY.closePointCutout : REVIEW_COPY.pointCutout}
+          </button> : null}
+          {pointCutoutOpen ? (
+            <PointCutoutPicker title={title} jobId={jobId} ordinal={row.ordinal} documentRefId={row.documentRefId}
+              project={project} readSource={readDraftSource} openCapabilitySandbox={openCapabilitySandbox} busy={busy} />
+          ) : activeView === 'mask' && inspectableMask ? (
             <div className={FRAME} data-project-method-mask-frame={row.documentRefId}>
               {maskEntry?.status === 'ready' ? (
                 <RgbaView
@@ -493,6 +686,10 @@ export function ProjectMethodNeedCheckGroups({
             />
           ) : null}
         </figure>
+        {(draft || inspectableMask) && originalSize ? <p className="text-[11px] text-secondary">{originalLabel}</p> : null}
+        {scale !== null && target ? <p className="text-[11px] text-secondary">
+          {COPY.checkCanvasEnlargement(target.width, target.height, COPY.enlargementValue(scale))}
+        </p> : null}
         {cardNotes ? (
           <p className="text-[11px] text-secondary" data-project-method-card-notes="true">{cardNotes}</p>
         ) : null}
@@ -507,6 +704,7 @@ export function ProjectMethodNeedCheckGroups({
         {detail ? (
           <p className="text-[12px] text-secondary" role={row.peerBusy ? 'status' : undefined}>{detail}</p>
         ) : null}
+        {marginMarksHeld ? <p className="text-[12px] text-secondary">{COPY.marginMarksUnavailable}</p> : null}
         {terminal ? (
           <div className="flex flex-wrap gap-2">
             <button
@@ -535,7 +733,36 @@ export function ProjectMethodNeedCheckGroups({
   };
 
   return (
-    <div className="grid gap-3" data-project-method-check-groups="true">
+    <div
+      className="grid gap-3"
+      data-project-method-check-groups="true"
+      onKeyDown={event => {
+        if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey
+          || event.nativeEvent.isComposing
+          || !(event.target instanceof Element)
+          || event.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]')) return;
+        const key = event.key.toLowerCase();
+        if (key !== 'j' && key !== 'k') return;
+        event.preventDefault();
+        event.stopPropagation();
+        stepCheck(key === 'j' ? 1 : -1);
+      }}
+    >
+      {orderedChecks.length > 0 ? (
+        <nav aria-label={REVIEW_COPY.stepThroughChecks}
+          className="sticky top-10 z-10 flex flex-wrap items-center gap-2 bg-panel py-1">
+          <button aria-keyshortcuts="K" className={BUTTON} disabled={activeIndex === 0}
+            onClick={() => stepCheck(-1)} type="button">{REVIEW_COPY.previousCheck}</button>
+          <button aria-keyshortcuts="J" className={BUTTON} disabled={activeIndex === orderedChecks.length - 1}
+            onClick={() => stepCheck(1)} type="button">{REVIEW_COPY.nextCheck}</button>
+          {activeIndex >= 0 ? <span className="text-[11px] text-secondary">
+            {REVIEW_COPY.checkPosition(activeIndex + 1, orderedChecks.length)}
+          </span> : null}
+          <button className={BUTTON} onClick={() => downloadChecks(groups)} type="button">
+            {REVIEW_COPY.downloadCheckList}
+          </button>
+        </nav>
+      ) : null}
       {groups.length > 1 ? <nav aria-label={REVIEW_COPY.reasons} className="flex flex-wrap gap-2">
         {groups.map((group, index) => <button className={BUTTON} key={group.groupKey} onClick={() => {
           const summary = document.getElementById(`${groupId}-${index}`);
@@ -543,12 +770,6 @@ export function ProjectMethodNeedCheckGroups({
           summary?.scrollIntoView?.({ block: 'start' });
         }} type="button">{REVIEW_COPY.reason(COPY.needCheckGroupHeading(group.title, group.rows.length))}</button>)}
       </nav> : null}
-      {showTeachEngine ? (
-        <div className="grid gap-1.5 rounded border border-border bg-panel p-3" data-project-method-teach-entry-engine="true">
-          <p className="text-[12px] text-primary">{TEACH_COPY.engineRequired}</p>
-          <ProjectEngineStatusLazy />
-        </div>
-      ) : null}
       {groups.map((group, index) => {
         const groupPhotoIds = [...new Set(
           group.rows.map(row => row.documentRefId).filter(id => eligiblePhotoIds.has(id)),
@@ -557,6 +778,9 @@ export function ProjectMethodNeedCheckGroups({
         const isMarginTextGroup = group.kind === 'margin-text' && terminal && Boolean(onLeaveOutMarginText) && marginTextGroupOrdinals.length > 0;
         const currentMarginScan = isMarginTextGroup && marginScan.key === marginScanKey ? marginScan : null;
         const scannedMarginMarks = currentMarginScan?.result ?? null;
+        const heldMarginOrdinals = scannedMarginMarks?.marks.length
+          ? new Set([...scannedMarginMarks.markIdsByOrdinal].filter(([, ids]) => !ids?.length).map(([ordinal]) => ordinal))
+          : null;
         const eligibleMarginOrdinals = scannedMarginMarks
           ? eligibleMarginTextOrdinals(scannedMarginMarks, tickedMarginMarks)
           : [];
@@ -574,6 +798,14 @@ export function ProjectMethodNeedCheckGroups({
             .map(row => row.ordinal)
           : [];
         const canKeepOwnSize = terminal && Boolean(onKeepOwnSize) && keepSizeEligibleOrdinals.length > 0;
+        const smallerResultOrdinals = group.kind === 'would-enlarge' && v6Artifact && terminal && onTrySmallerResults
+          ? group.rows.filter(row => {
+            const source = row.failure?.sourceSize ?? photoSizes.get(row.documentRefId);
+            return eligiblePhotoIds.has(row.documentRefId) && row.failure?.failures.length === 1
+              && row.failure.failures[0] === 'source-enlargement-required'
+              && source && smallerLocalMethodCanvas(v6Artifact.targetProfile, source);
+          }).map(row => row.ordinal)
+          : [];
         const canTrySettings = terminal && Boolean(onTryGroupAgain) && group.canRetryWithSettings && groupPhotoIds.length >= 3;
         const showTooFewNote = terminal && Boolean(onTryGroupAgain) && group.canRetryWithSettings
           && group.kind !== 'capability-held' && groupPhotoIds.length > 0 && groupPhotoIds.length < 3;
@@ -597,7 +829,7 @@ export function ProjectMethodNeedCheckGroups({
             key={group.groupKey}
             open
           >
-            <summary id={`${groupId}-${index}`} className="focus-ring scroll-mt-12 flex cursor-pointer list-none flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded select-none [&::-webkit-details-marker]:hidden">
+            <summary id={`${groupId}-${index}`} className="focus-ring scroll-mt-16 flex cursor-pointer list-none flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded select-none [&::-webkit-details-marker]:hidden">
               <span
                 className="flex items-center gap-1.5 text-[12px] font-semibold text-primary"
                 role={group.kind === 'peer-busy' ? 'status' : undefined}
@@ -608,6 +840,14 @@ export function ProjectMethodNeedCheckGroups({
               <span className="text-[12px] text-secondary">{group.fix}</span>
             </summary>
             <div className="grid gap-2.5 pt-2.5">
+              {groups.length > 1 ? <button
+                aria-label={REVIEW_COPY.downloadGroupCheckList(group.title)}
+                className={`${BUTTON} w-fit`}
+                onClick={() => downloadChecks([group])}
+                type="button"
+              >
+                {REVIEW_COPY.downloadCheckList}
+              </button> : null}
               {isMarginTextGroup ? (
                 <div className="grid gap-2 rounded border border-border bg-panel-raised p-2.5" data-project-method-margin-marks-review="true">
                   {currentMarginScan?.loading || !scannedMarginMarks ? (
@@ -643,6 +883,7 @@ export function ProjectMethodNeedCheckGroups({
                           </div>
                         ) : null}
                       </div>
+                      {heldMarginOrdinals?.size ? <p className="text-[12px] text-secondary">{COPY.marginMarksHeld(heldMarginOrdinals.size)}</p> : null}
                       <ul className="flex flex-wrap gap-2" data-project-method-margin-marks-list="true">
                         {scannedMarginMarks.marks.map((option, index) => {
                           if (option.ambiguous) {
@@ -723,7 +964,8 @@ export function ProjectMethodNeedCheckGroups({
                   )}
                 </div>
               ) : null}
-              {canTurnOffStep || canFindLargerOriginals || canKeepOwnSize || canTrySettings || canSelectInProject || canTeachStep || showTooFewNote ? (
+              {canTurnOffStep || canFindLargerOriginals || canKeepOwnSize || smallerResultOrdinals.length > 0
+                || canTrySettings || canSelectInProject || canTeachStep || showTooFewNote ? (
                 <div className="flex flex-wrap items-center gap-2">
                   {canTurnOffStep && heldCapability ? (
                     <button
@@ -737,15 +979,16 @@ export function ProjectMethodNeedCheckGroups({
                       {isTurningOffThisStep ? COPY.turningOffStep : COPY.turnOffStepForLook(heldCapability.name)}
                     </button>
                   ) : null}
-                  {canFindLargerOriginals ? (
+                  {smallerResultOrdinals.length > 0 ? (
                     <button
                       className={PRIMARY}
-                      data-project-method-group-action="find-larger-originals"
+                      data-project-method-group-action="try-smaller-results"
                       disabled={busy}
-                      onClick={() => onFindLargerOriginals?.(group.rows)}
+                      onClick={() => onTrySmallerResults?.(smallerResultOrdinals)}
+                      title={COPY.trySmallerResultsHelp}
                       type="button"
                     >
-                      {COPY.findLargerOriginals}
+                      {COPY.trySmallerResults(smallerResultOrdinals.length)}
                     </button>
                   ) : null}
                   {canKeepOwnSize ? (
@@ -757,6 +1000,17 @@ export function ProjectMethodNeedCheckGroups({
                       type="button"
                     >
                       {COPY.keepOwnSize(keepSizeEligibleOrdinals.length)}
+                    </button>
+                  ) : null}
+                  {canFindLargerOriginals ? (
+                    <button
+                      className={smallerResultOrdinals.length > 0 ? BUTTON : PRIMARY}
+                      data-project-method-group-action="find-larger-originals"
+                      disabled={busy}
+                      onClick={() => onFindLargerOriginals?.(group.rows)}
+                      type="button"
+                    >
+                      {COPY.findLargerOriginals}
                     </button>
                   ) : null}
                   {canTrySettings ? (
@@ -785,8 +1039,8 @@ export function ProjectMethodNeedCheckGroups({
                       className={`${BUTTON}${!teachStepHasEnoughPhotos ? ' cursor-not-allowed opacity-50' : ''}`}
                       data-project-method-group-action="teach-step"
                       disabled={busy}
-                      onClick={() => {
-                        if (!busy && teachStepHasEnoughPhotos) onTeachStep?.(group);
+                      onClick={event => {
+                        if (!busy && teachStepHasEnoughPhotos) onTeachStep?.(group, event.currentTarget);
                       }}
                       title={teachStepHasEnoughPhotos ? undefined : TEACH_COPY.teachStepNeedsPhotosHint}
                       type="button"
@@ -805,7 +1059,7 @@ export function ProjectMethodNeedCheckGroups({
                 </p>
               ) : null}
               <ul className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-                {group.rows.map(row => renderCard(row, group))}
+                {group.rows.map(row => renderCard(row, group, heldMarginOrdinals?.has(row.ordinal) ?? false))}
               </ul>
             </div>
           </details>

@@ -1,5 +1,6 @@
 import { canonicalStableJson as stableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Text } from '@/lib/automation/core/digest';
+import { isRecord } from '@/lib/guards';
 import { GENERAL_IMAGE_METHOD_DEFINITION_JSON_BUDGET } from './methodJsonBudgets';
 import type { GeneralImageMethodRecipeHelper, GeneralImageMethodRecipeCheck } from './methodRecipeTypes';
 const canonicalStableJson = (value: unknown) => stableJson(value, GENERAL_IMAGE_METHOD_DEFINITION_JSON_BUDGET);
@@ -46,13 +47,19 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/automation/recipe/recipeSchemas.ts',
   'src/lib/automation/recipe/recipeValidation.ts',
   'src/lib/automation/project/jobs/database.ts',
+  'src/lib/automation/project/jobs/projectMethodApplyParallel.ts',
+  'src/lib/automation/project/jobs/projectMethodBatchPool.ts',
+  'src/lib/automation/project/jobs/projectMethodBatchProtocol.ts',
+  'src/lib/automation/project/jobs/projectMethodBatch.worker.ts',
   'src/lib/automation/project/jobs/projectMethodCandidate.ts',
   'src/lib/automation/project/jobs/projectMethodCoverage.ts',
   'src/lib/automation/project/jobs/projectMethodKeep.ts',
   'src/lib/automation/project/jobs/projectMethodNativePixels.ts',
   'src/lib/automation/project/jobs/projectMethodExecutor.ts',
   'src/lib/automation/project/jobs/projectMethodPlan.ts',
+  'src/lib/automation/project/jobs/projectMethodPrepareItem.ts',
   'src/lib/automation/project/jobs/projectMethodResources.ts',
+  'src/lib/automation/project/jobs/projectMethodReviewRasters.ts',
   'src/lib/automation/project/jobs/projectMethodSourceReader.ts',
   'src/lib/automation/project/jobs/projectMethodStaleResult.ts',
   'src/lib/automation/project/jobs/projectMethodStorage.ts',
@@ -71,6 +78,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/automation/agent/creativePartner/regions/subjectCutoutQuality.ts',
   'src/lib/automation/agent/creativePartner/regions/subjectCutoutGrid.ts',
   'src/lib/segmentation/localObjectSubject.ts',
+  'src/lib/segmentation/objectSegmentationPort.ts',
   'src/lib/segmentation/salientObjectModel.ts',
   'src/lib/automation/spatial/localSegmentation.ts',
   'src/ui/canvas/segmentation-lazy/localObjectEvidence.ts',
@@ -78,6 +86,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts',
   'src/ui/projects/project-methods-lazy/projectMethodSamConnection.ts',
   'src/ui/projects/project-methods-lazy/projectMethodBrandMarks.ts',
+  'src/ui/projects/project-methods-lazy/projectMethodBrandMarks.worker.ts',
   'src/ui/projects/project-methods-lazy/projectMethodBrowserSubject.ts',
   'src/ui/projects/project-methods-lazy/projectMethodFlow.ts',
   'src/ui/projects/project-methods-lazy/projectMethodReviewResolve.ts',
@@ -91,6 +100,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/export/pngWriter.ts',
   'src/lib/image/colorProfile.ts',
   'src/lib/image/decode.worker.ts',
+  'src/lib/image/decodeImageSurface.ts',
   'src/lib/image/decodeWorkerClient.ts',
   'src/lib/image/documentColorSettings.ts',
   'src/lib/image/encodedDimensions.ts',
@@ -124,13 +134,17 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/marketplace/cutoutDetails.ts',
   'src/lib/marketplace/color.ts',
   'src/lib/marketplace/morphology.ts',
+  'src/lib/pixelOps/connectedComponents.ts',
   'src/lib/marketplace/resample.ts',
   'src/lib/marketplace/toneMatch.ts',
   'src/lib/color/color.ts',
   'src/engine/ops/registry.ts',
   'src/engine/ops/presets.ts',
 ] as const;
-export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = 'cbde083366cbd20ae19fd46fc42cd09c97d4dab7de230b5af377e309c158edc8';
+export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = '986262f2052452cd32ffc8f7bfbd3b2850a37f9465cf8839b4dedb80dc20e833';
+const LEGACY_IMPLEMENTATION_DIGEST = 'a67441a9fa44cdf9e23867eec8d1cf1ac85ffff0b5dbcdd0ee4fa5862f1cb679';
+const LEGACY_REFERENCE_TONE_DESCRIPTION = 'Frozen comparable-product or neutral-reference target, source-bound evidence, bounded EV and native effect nodes.';
+const LEGACY_SHADOW_DESCRIPTION = 'Retain grounded contact shadow or remove it; no invented shadow.';
 
 const helpers = {
   'measure-source': 'Fresh source bounds, exterior statistics and linear subject tone; unknown stays unavailable.',
@@ -138,8 +152,8 @@ const helpers = {
   'cutout-subject': 'Only a fresh source-bound host matte with measured confidence. On-device inference sends no photo pixels to a provider.',
   'frame-subject': 'Uniform limiting-axis fill 1-2*margin and centre; retain complete source and editable transform.',
   'background-fill': 'Linear-light subject decontamination and background replacement from fresh admitted evidence.',
-  shadow: 'Retain grounded contact shadow or remove it; no invented shadow.',
-  'reference-tone': 'Frozen comparable-product or neutral-reference target, source-bound evidence, bounded EV and native effect nodes.',
+  shadow: 'Retain or remove grounded contact shadow, or synthesize a soft contact shadow outside subject coverage.',
+  'reference-tone': 'Frozen reference target with measured subject luminance and illuminant, bounded EV and native effect nodes.',
 } as const;
 const checks = {
   'subject-position': 'Actual rendered alpha bbox centre distance on each output axis.',
@@ -152,24 +166,63 @@ const checks = {
 } as const;
 export type LocalHelperOp = GeneralImageMethodRecipeHelper['op'];
 export type LocalCheckMetric = GeneralImageMethodRecipeCheck['metric'];
-export async function localMethodIdentity<T extends LocalHelperOp | LocalCheckMetric>(name: T): Promise<(T extends LocalHelperOp ? { op: T } : { metric: T }) & { revision: string; digest: string }> {
+type LocalMethodIdentity<T extends LocalHelperOp | LocalCheckMetric> =
+  (T extends LocalHelperOp ? { op: T } : { metric: T }) & { revision: string; digest: string };
+
+function identityForImplementation<T extends LocalHelperOp | LocalCheckMetric>(name: T, legacy: boolean): Promise<LocalMethodIdentity<T>> {
   const helper = Object.hasOwn(helpers, name);
-  const semantics = helper ? helpers[name as LocalHelperOp] : checks[name as LocalCheckMetric];
+  const legacyDescriptions = { shadow: LEGACY_SHADOW_DESCRIPTION, 'reference-tone': LEGACY_REFERENCE_TONE_DESCRIPTION };
+  const semantics = (legacy && legacyDescriptions[name as keyof typeof legacyDescriptions])
+    || (helper ? helpers[name as LocalHelperOp] : checks[name as LocalCheckMetric]);
   if (!semantics) throw new Error('Unknown local method capability.');
   const revision = `${name}-v1`;
-  const digest = await sha256Text(canonicalStableJson({ revision, semantics, implementationDigest: LOCAL_METHOD_IMPLEMENTATION_DIGEST, runner: 'local-method-runner-v1' }));
-  return { [helper ? 'op' : 'metric']: name, revision, digest } as unknown as (T extends LocalHelperOp ? { op: T } : { metric: T }) & { revision: string; digest: string };
+  const implementationDigest = legacy ? LEGACY_IMPLEMENTATION_DIGEST : LOCAL_METHOD_IMPLEMENTATION_DIGEST;
+  return sha256Text(canonicalStableJson({ revision, semantics, implementationDigest, runner: 'local-method-runner-v1' }))
+    .then(digest => ({ [helper ? 'op' : 'metric']: name, revision, digest }) as unknown as LocalMethodIdentity<T>);
 }
-/** Lazy capabilities contain identities, not imports of heavy segmentation or rendering implementations. */
-export async function localMethodCatalog() {
+
+export function localMethodIdentity<T extends LocalHelperOp | LocalCheckMetric>(name: T): Promise<LocalMethodIdentity<T>> {
+  return identityForImplementation(name, false);
+}
+
+/** Lazy capabilities contain identities, so callers can check saved looks without loading pixel code. */
+async function catalogForImplementation(legacy: boolean) {
   const { helpers: _helperCount, ...limits } = GENERAL_IMAGE_METHOD_RECIPE_LIMITS;
   return {
     revision: GENERAL_IMAGE_METHOD_LOCAL_REVISION,
-    helpers: await Promise.all((Object.keys(helpers) as LocalHelperOp[]).map(localMethodIdentity)),
-    checks: await Promise.all((Object.keys(checks) as LocalCheckMetric[]).map(localMethodIdentity)),
+    helpers: await Promise.all((Object.keys(helpers) as LocalHelperOp[]).map(name => identityForImplementation(name, legacy))),
+    checks: await Promise.all((Object.keys(checks) as LocalCheckMetric[]).map(name => identityForImplementation(name, legacy))),
     requiredChecks: ['output-size', 'source-preservation'] as LocalCheckMetric[],
     recipeSteps: [{ type: 'fit-to-window' as const }], limits,
   };
 }
+
+export const localMethodCatalog = () => catalogForImplementation(false);
+
+let legacyCatalog: Awaited<ReturnType<typeof localMethodCatalog>> | undefined;
+let loadingLegacyCatalog: ReturnType<typeof localMethodCatalog> | undefined;
+export function loadLegacyLocalMethodCatalog() {
+  return loadingLegacyCatalog ??= catalogForImplementation(true).then(catalog => (legacyCatalog = catalog)).catch(error => {
+    loadingLegacyCatalog = undefined;
+    throw error;
+  });
+}
+
+export function localMethodCatalogMatches(artifact: unknown, catalog: Awaited<ReturnType<typeof localMethodCatalog>>): boolean {
+  return isRecord(artifact) && artifact.capabilityRevision === catalog.revision
+    && Array.isArray(artifact.helpers) && artifact.helpers.every(helper => isRecord(helper)
+      && catalog.helpers.some(current => current.op === helper.op && current.revision === helper.revision && current.digest === helper.digest))
+    && Array.isArray(artifact.checks) && artifact.checks.every(check => isRecord(check)
+      && catalog.checks.some(current => current.metric === check.metric && current.revision === check.revision && current.digest === check.digest));
+}
+
+export function matchesLegacyLocalMethodCatalog(artifact: unknown): boolean {
+  // Saved proofs keep their original catalog digest only for policies available under that catalog.
+  return legacyCatalog !== undefined && isRecord(artifact) && isRecord(artifact.targetProfile)
+    && (artifact.targetProfile.shadow === 'keep' || artifact.targetProfile.shadow === 'remove')
+    && (!isRecord(artifact.targetProfile.tone) || artifact.targetProfile.tone.evidence !== 'project-photo')
+    && localMethodCatalogMatches(artifact, legacyCatalog);
+}
+
 export const LOCAL_METHOD_HELPER_DESCRIPTIONS = helpers;
 export const LOCAL_METHOD_CHECK_DESCRIPTIONS = checks;

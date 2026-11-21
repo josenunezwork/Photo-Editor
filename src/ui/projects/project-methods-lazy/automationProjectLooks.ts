@@ -11,6 +11,7 @@ import { MAX_PROJECT_METHOD_TARGETS } from '@/lib/automation/project/jobs/projec
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import { photoMeasurementSourceKey, reusablePhotoMeasurements } from '@/lib/library/photoMeasurementCache';
 import { loadProjectStrict } from '@/lib/library/libraryDb';
+import { readValidPhotoPreps } from '@/lib/library/projectPhotoPrepStore';
 import type { LibraryProject } from '@/lib/library/types';
 import { PROJECT_MANAGEMENT_COPY } from '@/ui/automation/shared/automationProjectManagementCopy';
 import { PROJECT_DETAIL_COPY } from '@/ui/projects/projectDetailCopy';
@@ -120,7 +121,7 @@ async function runLook(project: LibraryProject, request: ProjectLookRequests['ru
   try {
     const { submission, unreadable } = await projectMethodRunSubmission(project, entry.version, entry.proof,
       targets.map(ref => ref.id), (source, id) => readProjectMethodSource(source, id, { ensureReadPermission: queryOnlyReadPermission }),
-      undefined, { browserOnly: true }, lifetime.signal);
+      undefined, { browserOnly: true }, lifetime.signal, readValidPhotoPreps, queryOnlyReadPermission);
     const current = await loadProjectStrict(project.id);
     lifetime.signal.throwIfAborted();
     if (!current || current.createdAt !== project.createdAt) throw new Error(PROJECT_MANAGEMENT_COPY.lookProjectReplaced);

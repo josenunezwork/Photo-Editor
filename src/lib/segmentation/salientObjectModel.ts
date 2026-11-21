@@ -6,7 +6,9 @@
 // first use from the pinned revision below, checked against its SHA-256 and byte length, and cached on the device.
 // Nothing about the photograph is sent anywhere; the request carries only the fixed model URL.
 
-export const SALIENT_OBJECT_MODEL = Object.freeze({
+export const SALIENT_OBJECT_SIZE = 1024;
+
+export const SALIENT_OBJECT_MODEL = /* @__PURE__ */ Object.freeze({
   id: 'isnet-general-use-1024-f32-v1',
   fileName: 'isnet-general-use-1024-f32.tflite',
   /** Revision-pinned, so the bytes behind the URL cannot change; the hash below is still checked on every load. */
@@ -14,7 +16,7 @@ export const SALIENT_OBJECT_MODEL = Object.freeze({
   byteLength: 176_223_448,
   sha256: '0c3c93b6a2a65e7c69137ec82596944e6bfb97d982c75bab03acb0738dbaa087',
   licence: 'Apache-2.0',
-  size: 1024,
+  size: SALIENT_OBJECT_SIZE,
 });
 
 /** A probability plane on the model's square grid, 0..255. */
@@ -30,7 +32,7 @@ export interface SalientObjectProbability {
  */
 export function preprocessForSalientObject(rgba: Uint8Array, width: number, height: number): Float32Array {
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1 || rgba.length !== width * height * 4) throw new Error('Invalid image for local object segmentation.');
-  const size = SALIENT_OBJECT_MODEL.size, plane = size * size;
+  const size = SALIENT_OBJECT_SIZE, plane = size * size;
   const out = new Float32Array(3 * plane);
   // Precompute the source span of each output column and row; both axes are resampled independently.
   const span = (count: number, source: number) => {
@@ -72,7 +74,7 @@ const DOUBLE_SIGMOID_CEILING = 1 / (1 + Math.exp(-1));
  * correctly, and is refused rather than read.
  */
 export function salientObjectProbability(values: ArrayLike<number>): SalientObjectProbability {
-  const size = SALIENT_OBJECT_MODEL.size;
+  const size = SALIENT_OBJECT_SIZE;
   if (values.length !== size * size) throw new Error('The local object segmentation model returned an unexpected output.');
   const alpha = new Uint8Array(size * size);
   for (let i = 0; i < alpha.length; i++) {

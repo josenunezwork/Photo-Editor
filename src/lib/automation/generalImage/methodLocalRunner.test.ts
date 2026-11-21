@@ -6,10 +6,11 @@ import * as pngDecoder from '@/lib/image/pngDecoder';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { bytesToBase64 } from './pixels';
+import { srgbToLinearChannel } from '@/lib/color/color';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { describe, expect, it, vi } from 'vitest';
 import { buildLocalMethodMarkEvidence, encodeReplacementMarkPng, findBrandMark, learnBrandMarks } from './methodBrandMarks';
-import { runLocalMethod, type LocalMethodSource } from './methodLocalRunner';
+import { finishLocalMethodReview, measureLocalProjectReferenceTone, runLocalMethod, type LocalMethodSource } from './methodLocalRunner';
 import {
   assessCapabilitySubjectMatte,
   CAPABILITY_SUBJECT_ROUTE,
@@ -154,6 +155,110 @@ describe('local frozen method execution', () => {
     const changed = await whiteMethod(); changed.artifact.helpers[0]!.digest = '0'.repeat(64);
     expect((await runLocalMethod(changed, product())).status).toBe('needs-check');
   });
+  it('adds a soft shadow below the contact area with zero changes on subject coverage', async () => {
+    const method = await whiteMethod();
+    const source = product();
+    // A feathered bottom edge must be preserved too.
+    for (let x = 60; x < 140; x++) source.rgba[(128 * source.width + x) * 4 + 3] = 80;
+    method.artifact.targetProfile.background = '#f2f2f2';
+    Object.assign(method.artifact.helpers.find(h => h.op === 'shadow')!, { preserve: false });
+    const removed = await runLocalMethod({ ...method, artifact: {
+      ...method.artifact, targetProfile: { ...method.artifact.targetProfile, shadow: 'remove' },
+    } }, source);
+    const added = await runLocalMethod({ ...method, artifact: {
+      ...method.artifact, targetProfile: { ...method.artifact.targetProfile, shadow: 'add' },
+    } }, source);
+    if (removed.status !== 'checks-passed' || added.status !== 'checks-passed') throw new Error(JSON.stringify(added.receipt.failures));
+    const { preview, shadowAlpha, transform } = added.candidate;
+    expect(shadowAlpha).toHaveLength(preview.width * preview.height);
+    let changed = 0;
+    for (let i = 0; i < preview.width * preview.height; i++) {
+      const p = i * 4, alpha = shadowAlpha![i]!;
+      const before = removed.candidate.preview.rgba.subarray(p, p + 4);
+      const after = preview.rgba.subarray(p, p + 4);
+      if (!alpha) {
+        expect(after).toEqual(before);
+        continue;
+      }
+      expect(before).toEqual(Uint8Array.of(242, 242, 242, 255));
+      expect(Math.floor(i / preview.width)).toBeGreaterThanOrEqual(Math.floor(transform.placedBox.bottom) - 3);
+      expect(srgbToLinearChannel(after[0]! / 255)).toBeCloseTo(srgbToLinearChannel(242 / 255) * (1 - alpha / 255), 2);
+      if (after[0] !== before[0]) changed++;
+    }
+    expect(changed).toBeGreaterThan(100);
+    expect(added.receipt.checks).toContainEqual(expect.objectContaining({ metric: 'background-evenness', value: 0, status: 'pass' }));
+    expect(added.candidate.source.rgba).toEqual(source.rgba);
+  });
+
+  it('regenerates the same output-space contact shadow when finishing a small review draft', async () => {
+    const method = await whiteMethod();
+    Object.assign(method.artifact.targetProfile, { width: 720, height: 720, shadow: 'add' });
+    Object.assign(method.artifact.helpers.find(h => h.op === 'shadow')!, { preserve: false });
+    const source = product(1000, 900);
+    const review = await runLocalMethod(method, source, {}, undefined, undefined, 'review');
+    const direct = await runLocalMethod(method, source);
+    if (review.status !== 'review-draft' || direct.status !== 'checks-passed') throw new Error(JSON.stringify(review.receipt.failures));
+    expect(review.candidate.shadowAlpha).toBeNull();
+    const checks = method.artifact.checks as Parameters<typeof finishLocalMethodReview>[2];
+    const full = await finishLocalMethodReview(review.candidate, review.receipt, checks, {});
+    expect(full.status).toBe('checks-passed');
+    if (full.status !== 'checks-passed') throw new Error(JSON.stringify(full.receipt.failures));
+    expect(full.candidate.shadowAlpha).not.toBeNull();
+    expect(full.candidate.shadowAlpha).toEqual(direct.candidate.shadowAlpha);
+    expect(full.receipt.outputPixelDigest).toBe(direct.receipt.outputPixelDigest);
+  });
+
+  it('converges mixed subject brightness and cast toward one project photo without newly clipping', async () => {
+    const colored = (rgb: readonly [number, number, number]) => {
+      const source = product();
+      for (let i = 0; i < source.rgba.length; i += 4) source.rgba.set(rgb, i);
+      return source;
+    };
+    const referenceRgb = [139, 138, 137] as const;
+    const reference = await measureLocalProjectReferenceTone('reference', colored(referenceRgb));
+    expect(reference).not.toBeNull();
+    const base = await whiteMethod();
+    const method = { ...base, artifact: {
+      ...base.artifact, referenceProfileDigest: reference!.profileDigest,
+      targetProfile: { ...base.artifact.targetProfile, tone: reference!.tone },
+      helpers: [...base.artifact.helpers, { ...await localMethodIdentity('reference-tone'),
+        profileDigest: reference!.profileDigest, evidence: 'project-photo', maximumEv: 1 }],
+      checks: [...base.artifact.checks, { ...await localMethodIdentity('tone-clipping'),
+        scope: 'output', unit: 'fraction', required: true, maximum: 0 }],
+    } };
+    const distance = (rgb: ArrayLike<number>) => referenceRgb.reduce((sum, channel, c) => sum + Math.abs(rgb[c]! - channel), 0);
+    for (const rgb of [[112, 116, 118], [168, 166, 161], referenceRgb] as const) {
+      const source = colored(rgb);
+      const baseline = source.rgba.slice();
+      const result = await runLocalMethod(method, source);
+      if (result.status !== 'checks-passed') throw new Error(result.receipt.failures.join(', '));
+      const { effects, preview } = result.candidate;
+      const center = (60 * preview.width + 60) * 4;
+      const corrected = preview.rgba.subarray(center, center + 3);
+      expect(distance(corrected)).toBeLessThanOrEqual(3);
+      if (rgb !== referenceRgb) {
+        expect(distance(corrected)).toBeLessThan(distance(rgb) * 0.15);
+        expect(effects.map(effect => effect.type)).toEqual(expect.arrayContaining(['exposure', 'color-temperature']));
+      } else expect(effects).toEqual([]);
+      expect(result.receipt.checks).toContainEqual(expect.objectContaining({ metric: 'tone-clipping', status: 'pass', value: 0 }));
+      expect(result.candidate.source.rgba).toEqual(baseline);
+    }
+    const coloredReference = await measureLocalProjectReferenceTone('coloured-reference', colored([81, 150, 87]));
+    expect(coloredReference?.tone.linearRgb).toBeNull();
+    const exposureOnly = { ...method, artifact: {
+      ...method.artifact, referenceProfileDigest: coloredReference!.profileDigest,
+      targetProfile: { ...method.artifact.targetProfile, tone: coloredReference!.tone },
+      helpers: method.artifact.helpers.map(helper => helper.op === 'reference-tone'
+        ? { ...helper, profileDigest: coloredReference!.profileDigest } : helper),
+    } };
+    const withoutNeutral = await runLocalMethod(exposureOnly, colored([112, 116, 118]));
+    expect(withoutNeutral).toMatchObject({ status: 'checks-passed', candidate: { effects: [expect.objectContaining({ type: 'exposure' })] } });
+    const brightDetail = colored([112, 116, 118]);
+    for (let y = 75; y < 80; y++) for (let x = 95; x < 105; x++) brightDetail.rgba.set([245, 245, 245], (y * brightDetail.width + x) * 4);
+    expect((await runLocalMethod(method, brightDetail)).receipt.failures).toContain('tone-clipping:outside-method-threshold');
+    expect((await runLocalMethod(method, colored([82, 84, 86]))).receipt.failures).toContain('reference-tone-cap-exceeded');
+  });
+
   it('retains tone as effect nodes toward a frozen comparable reference', async () => {
     const method = await whiteMethod();
     const raw = method as unknown as Record<string, unknown>;
@@ -1441,6 +1546,23 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     expect(unexplainedRes).toEqual({ ok: false, reason: 'mark-overlap' });
     // Nothing zeroed when refusing.
     expect(unitAlpha[301 * w + 301]).toBe(240);
+
+    const inPadding = new Uint8Array(w * h);
+    for (let y = 40; y < 306; y++) inPadding.fill(255, y * w + 55, y * w + 258);
+    for (let y = 301; y < 305; y++) inPadding.fill(255, y * w + 258, y * w + 264);
+    const paddingSnapshot = inPadding.slice();
+    expect(clearMarkFromAlpha(inPadding, w, unitMark, true)).toEqual({ ok: true });
+    expect(inPadding).toEqual(paddingSnapshot);
+    // The same part crossing from padding onto the verified ink must still hold.
+    inPadding[302 * w + 264] = 12;
+    expect(clearMarkFromAlpha(inPadding, w, unitMark, true)).toEqual({ ok: false, reason: 'mark-overlap' });
+    expect(inPadding[302 * w + 264]).toBe(12);
+
+    const inEmptyCorner = new Uint8Array(w * h);
+    for (let y = 200; y < 305; y++) inEmptyCorner.fill(255, y * w + 295, y * w + 312);
+    const inEmptyCornerSnapshot = inEmptyCorner.slice();
+    expect(clearMarkFromAlpha(inEmptyCorner, w, unitMark, true)).toEqual({ ok: true });
+    expect(inEmptyCorner).toEqual(inEmptyCornerSnapshot);
 
     // Case B: product matte reaches into mark.box via an alpha-12 bridge crossing the verified ink -> mark-overlap, nothing zeroed.
     const photo = studioProductWithCornerMark({

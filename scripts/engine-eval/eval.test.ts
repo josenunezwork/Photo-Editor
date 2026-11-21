@@ -41,6 +41,7 @@ import {
   classifyExperimentStart,
   classifyImagePricingBasis,
   createLoopbackPortRouter,
+  createEvalQuotaStop,
   detectAgyQuotaBlock,
   extractImageEditUpstreamFailure,
   formatModelTurnError,
@@ -111,6 +112,26 @@ describe('EvalBudgetTracker', () => {
     expect(() =>
       tracker.reserve({ taskRunId: 'T3', kind: 'image-edit', holdMicros: 1_500_000, taskImageCap: 3 }),
     ).toThrow(EvalTaskCallCapError);
+  });
+
+  it('counts each reserved image in a variant batch after reloading the ledger', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'engine-eval-variant-cap-'));
+    try {
+      const path = join(dir, 'budget-ledger.json');
+      const first = await EvalBudgetTracker.open(path);
+      const variants = { taskRunId: 'run-a/T1', kind: 'image-variants' as const, holdMicros: 1_500_000, taskImageCap: 3, callWeight: 3 };
+      const unsent = await first.reserveAtomic(variants);
+      await first.releaseUnsentAtomic(unsent);
+      const sent = await first.reserveAtomic(variants);
+      await first.settleAtomic(sent, 150_000);
+      const second = await EvalBudgetTracker.open(path);
+      expect(second.taskImageCalls('run-a/T1')).toBe(3);
+      await expect(second.reserveAtomic({
+        taskRunId: 'run-a/T1', kind: 'image-edit', holdMicros: 500_000, taskImageCap: 3,
+      })).rejects.toThrow(EvalTaskCallCapError);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it('persists and reloads settled spend across resumable runs', async () => {
@@ -654,6 +675,18 @@ describe('buildComparisonSheetsAndMetrics', () => {
 });
 
 describe('eval runner flags and planner matrix comparison', () => {
+  it('forwards an explicit Docker image to managed workers and rejects an unbound image flag', () => {
+    const image = 'gimpshop/general-image-worker:experimental-toolkit-v2';
+    const args = ['--out', '/tmp/toolkit-review'];
+    const parsed = parseCliArgs([...args, '--docker-image', image]);
+    expect(parsed.dockerImage).toBe(image);
+    const workerArgs = buildManagedEngineArgs({ ...parsed, computeSlots: undefined });
+    expect(workerArgs[workerArgs.indexOf('--docker-image') + 1]).toBe(image);
+    expect(() => parseCliArgs([...args, '--docker-image'])).toThrow('Invalid --docker-image');
+    expect(() => parseCliArgs([...args, '--docker-image', '-invalid'])).toThrow('Invalid --docker-image');
+    expect(() => parseCliArgs([...args, '--attach', 'pair-uri', '--docker-image', image])).toThrow('--docker-image requires a managed engine');
+  });
+
   it('defaults the image service and judge to Gemini and routes OpenAI independently of a Codex planner', () => {
     const defaults = parseCliArgs(['--out', '/tmp/default-review']);
     expect(defaults).toMatchObject({ imageProvider: 'gemini', judgeProvider: 'gemini' });
@@ -1337,9 +1370,91 @@ describe('eval runner flags and planner matrix comparison', () => {
     expect(extractImageEditUpstreamFailure(new GeneralImageImageServiceError('unknown', 'sent'))).toBeNull();
     expect(extractImageEditUpstreamFailure(new Error('plain'))).toBeNull();
   });
+
+  it('stops image reservations on the first CLI model or judge usage refusal', async () => {
+    const quota = createEvalQuotaStop();
+    const tracker = new EvalBudgetTracker({ budgetMicros: 4_000_000 });
+    const reservation = { taskRunId: 'other-worker', kind: 'image-edit' as const, holdMicros: 500_000 };
+    quota.observeModel('unrelated', 'codex-cli', new GeneralImageModelTurnError('invalid-proposal'));
+    expect(quota.block()).toBeNull();
+    const active = await quota.reserve(tracker, reservation, false);
+    quota.observeModel('critic-task', 'codex-cli', new GeneralImageModelTurnError('provider-refused', null, null, 'provider-rate-limited'));
+    quota.observeJudge('judge-task', 'codex-cli', null);
+    await expect(quota.reserve(tracker, reservation, true)).rejects.toThrow('codex-cli reported a model usage, billing or rate limit on critic-task');
+    expect(quota.block()).toMatchObject({ runKey: 'critic-task', status: null });
+    await tracker.settleAtomic(active, 50_000);
+    expect(tracker.heldMicros()).toBe(0);
+    expect(tracker.settledMicros()).toBe(50_000);
+  });
+
+  it('stops new OpenAI sends on sent HTTP 402 or 429 and releases reservations caught before dispatch', async () => {
+    for (const [kind, status] of [['billing', 402], ['rate', 429]] as const) {
+      const quota = createEvalQuotaStop();
+      const tracker = new EvalBudgetTracker({ budgetMicros: 6_000_000 });
+      const reservation = { taskRunId: 'T1-glass', kind: 'image-edit' as const, holdMicros: 500_000, taskImageCap: 3 };
+      quota.observeImage('unsent', 'openai', new GeneralImageImageServiceError(kind, 'notSent'));
+      quota.observeImage('unknown', 'openai', new GeneralImageImageServiceError(kind, 'unknown'));
+      quota.observeImage('server-error', 'openai', new GeneralImageImageServiceError('unknown', 'sent', undefined, 'upstream-temporary'));
+      expect(quota.block()).toBeNull();
+
+      const dispatched = await quota.reserve(tracker, reservation, false);
+      const racing = quota.reserve(tracker, { ...reservation, taskRunId: 'T2-composite' }, true);
+      quota.observeImage('T1-glass', 'openai', new GeneralImageImageServiceError(kind, 'sent'));
+      quota.observeImage('later', 'openai', new GeneralImageImageServiceError(kind, 'sent'));
+      await expect(racing).rejects.toThrow(`HTTP ${status}`);
+      await expect(quota.reserve(tracker, reservation, false)).rejects.toThrow(`HTTP ${status}`);
+      expect(quota.block()).toMatchObject({ runKey: 'T1-glass', status });
+      expect(tracker.heldMicros()).toBe(500_000);
+      await tracker.settleFailClosedAtomic(dispatched);
+      expect(tracker.settledMicros()).toBe(500_000);
+    }
+  });
+
+  it('stops scoring on an individual variant overcharge even if the batch settles below its hold', async () => {
+    const quota = createEvalQuotaStop(true);
+    const tracker = new EvalBudgetTracker({ budgetMicros: 6_000_000 });
+    const batch = { taskRunId: 'batch', kind: 'image-variants' as const, holdMicros: 1_500_000, callWeight: 3 };
+    const active = await quota.reserve(tracker, batch, false);
+    quota.observeVariantCharge('batch', { retainedMicros: 500_000 }, 500_000);
+    expect(quota.block()).toBeNull();
+    quota.observeVariantCharge('batch', {
+      retainedMicros: 500_000,
+      actual: { chargedMicros: 500_001, costStatus: 'actual', reservedMicros: 500_000 },
+    }, 500_000);
+    await expect(quota.reserve(tracker, batch, true)).rejects.toThrow('charge above its reservation');
+    await tracker.settleAtomic(active, 600_001);
+    expect(tracker.settledMicros()).toBe(600_001);
+  });
 });
 
 describe('parallel bench execution, atomic budget cap, failure recovery, and report determinism', () => {
+  it.each([false, true])('qualifies every worker before task dispatch (startup fails: %s)', async fails => {
+    const events: string[] = [];
+    const startWorker = async (slot: number) => {
+      events.push(`start:${slot}`);
+      if (fails && slot === 1) throw new Error('SAM unavailable');
+      events.push(`ready:${slot}`);
+      return { slot };
+    };
+    const queue = runTaskQueue({
+      items: ['T1', 'T2'],
+      concurrency: 2,
+      requireAllWorkers: parseCliArgs(['--out', '/tmp/eval', '--require-ready-workers']).requireReadyWorkers,
+      startWorker,
+      closeWorker: async worker => { events.push(`close:${worker.slot}`); },
+      runItem: async (_, item) => { events.push(`run:${item}`); return item; },
+    });
+    if (fails) {
+      await expect(queue).rejects.toThrow('failed readiness before task dispatch: Error: SAM unavailable');
+      expect(events).toEqual(['start:0', 'ready:0', 'start:1', 'close:0']);
+    } else {
+      const result = await queue;
+      expect(result.results).toEqual(['T1', 'T2']);
+      expect(events.slice(0, 6)).toEqual(['start:0', 'ready:0', 'start:1', 'ready:1', 'run:T1', 'run:T2']);
+      expect(events.slice(6).sort()).toEqual(['close:0', 'close:1']);
+    }
+  });
+
   it('enforces one shared hard budget cap atomically across racing trackers and OS processes without overspending', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'engine-eval-budget-race-'));
     try {

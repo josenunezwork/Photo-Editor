@@ -105,8 +105,198 @@ it('readmits the exact same photo over a restored draft and retires that draftâ€
   expect(f.session.client.getView().publicationReview?.finalFrameId).not.toBe(retired.finalFrameId);
 });
 
+it('prepares a mark removal on the device when the model route is selected', async () => {
+  const f = fixture();
+  const prepare = vi.fn(async () => true);
+  f.adapter.prepareMarkRemoval = prepare;
+  expect(await f.session.admitSource(f.document)).toEqual({ code: 'admitted' });
+  f.session.provider.setRoute('model');
+  expect(f.session.provider.getView().route).toBe('model');
+  expect(f.session.client.dispatch({ type: 'submit', text: 'remove the watermark', context: f.session.client.getView().inputContext }).code).toBe('accepted');
+  await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+  expect(prepare).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ origin: 'local' }),
+    expect.objectContaining({ target: 'watermark' }), expect.any(AbortSignal));
+  expect(f.session.client.getView().currentDraft?.graph.operations[0]).toMatchObject({ kind: 'mark-removal' });
+  expect(f.adapter.captureProviderImage).not.toHaveBeenCalled();
+});
+
+it('drafts the named corner logo repair while preserving the rest of the locker photo', async () => {
+  const f = fixture();
+  const prepare = vi.fn(async () => true);
+  f.adapter.prepareMarkRemoval = prepare;
+  await f.session.admitSource(f.document);
+  const before = useEditorStore.getState();
+  const text = 'Remove the little logo in the bottom right. Keep the rest of the locker photo exactly the same.';
+  expect(f.session.client.dispatch({ type: 'submit', text, context: f.session.client.getView().inputContext }).code).toBe('accepted');
+  await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+  expect(prepare).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ origin: 'local' }),
+    { target: 'logo', corner: 'bottom-right', cornerOnly: true, red: false, supported: true }, expect.any(AbortSignal));
+  expect(f.session.client.getView().currentDraft?.graph.operations).toMatchObject([{ kind: 'mark-removal' }]);
+  expect(f.adapter.captureProviderImage).not.toHaveBeenCalled();
+  expect(useEditorStore.getState().document).toBe(before.document);
+  expect(useEditorStore.getState().history).toBe(before.history);
+});
+
+it('keeps a compound native draft available when a logo step requires a separate repair', async () => {
+  const f = fixture();
+  const prepare = vi.fn(async () => true);
+  f.adapter.prepareMarkRemoval = prepare;
+  await f.session.admitSource(f.document);
+  const text = 'Remove the small logo, warm it and darken the background';
+  expect(f.session.client.dispatch({ type: 'submit', text, context: f.session.client.getView().inputContext }).code).toBe('accepted');
+  await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+  expect(prepare).not.toHaveBeenCalled();
+  expect(f.session.client.getView().currentDraft?.graph.operations).toEqual([
+    expect.objectContaining({ kind: 'temperature' }),
+  ]);
+  expect(f.session.client.getView().brief?.clauses).toContainEqual(expect.objectContaining({
+    wording: 'Remove the small logo', support: 'unsupported',
+  }));
+});
+
 describe('source-bound subject proposals through the canvas host', () => {
-  it('recolors only the requested finish of the subject and carries the exclusion into Keep', async () => {
+  it('binds replacement refinement separately when a prior background draft has the same preview mask', async () => {
+    const f = fixture(60, 40);
+    const source = { ...f.adapter.getSource(), sourceTier: 'S1' as const };
+    f.adapter.getSource = () => source;
+    const pixels = (width: number, height: number) => {
+      const data = new Uint8Array(width * height * 4);
+      for (let y = height / 4; y < height * 3 / 4; y++) {
+        for (let x = width / 3; x < width * 2 / 3; x++) data.set([60, 82, 170, 255], (y * width + x) * 4);
+      }
+      return { width, height, data };
+    };
+    f.environment.renderer = { deepColorReadbackSupported: () => false,
+      captureCompositeSample: (_document: Document, edge: number) => edge === 1500 ? pixels(30, 20) : pixels(60, 40),
+    } as unknown as Compositor;
+    const regions: CreativeAssignmentRegionV1[] = [];
+    let capability: SubjectBackgroundCapabilityV1 | undefined;
+    vi.mocked(f.adapter.adoptLocalSubjectBackground).mockImplementation(async ({ attempt, alpha8 }) => {
+      const index = regions.length;
+      const region: CreativeAssignmentRegionV1 = { regionId: `background-region-${index}`, acceptanceId: `background-acceptance-${index}`,
+        source: attempt.source, referenceBranchId: 'source-branch', referenceFrameId: 'source-frame',
+        width: source.width, height: source.height, mapping: 'identity-v1', maskGeneration: 0,
+        maskDigest: reviewedSelectionAlpha8DigestV1(source.width, source.height, alpha8)!,
+        provenance: 'local-match', polarity: 'edit-inside' };
+      regions.push(region);
+      capability = issueSubjectBackgroundCapabilityV1(attempt, regions)!;
+      return { code: 'accepted', region, capability };
+    });
+    f.adapter.getSubjectBackgroundCapability = () => capability;
+    expect(await f.session.admitSource(f.document)).toEqual({ code: 'admitted' });
+    const send = (text: string) => f.session.client.dispatch({ type: 'submit', text, context: f.session.client.getView().inputContext });
+    expect(send('Darken the background').code).toBe('accepted');
+    await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
+    expect({ draft: f.session.client.getView().currentDraft !== null,
+      reply: f.session.client.getView().reply, adopted: regions.length }).toMatchObject({ draft: true, adopted: 1 });
+    expect(send('Make the background pure white').code).toBe('accepted');
+    await vi.waitFor(() => expect(f.adapter.adoptLocalSubjectBackground).toHaveBeenCalledTimes(2));
+    expect(regions[1]!.maskDigest).toBe(regions[0]!.maskDigest);
+    const latest = vi.mocked(f.adapter.adoptLocalSubjectBackground).mock.calls[1]![0];
+    expect(latest.forKeep).toEqual(expect.any(Function));
+  });
+
+  it.each([false, true])('darkens the background around separately protected lettering, marked = %s', async marked => {
+    const width = 40, height = 30;
+    const f = fixture(width, height);
+    const alpha = new Uint8Array(width * height);
+    for (let y = 5; y < 25; y++) alpha.fill(255, y * width + 10, y * width + 30);
+    const data = new Uint8Array(width * height * 4);
+    for (let i = 0; i < alpha.length; i++) data.set(alpha[i] ? [90, 110, 130, 255] : [235, 235, 235, 255], i * 4);
+    data.set([151, 36, 24, 255], (4 * width + 4) * 4);
+    f.environment.renderer = { captureCompositeSample: () => ({ width, height, data }),
+      deepColorReadbackSupported: () => false } as unknown as Compositor;
+    subjectCutout.compute.mockResolvedValue({ alpha, method: 'portrait' });
+    let capability: SubjectBackgroundCapabilityV1 | undefined;
+    vi.mocked(f.adapter.adoptLocalSubjectBackground).mockImplementation(async ({ attempt, alpha8 }) => {
+      const region = { regionId: 'lettering-bg', acceptanceId: 'lettering-bg-acceptance', source: attempt.source,
+        referenceBranchId: 'lettering-source', referenceFrameId: 'lettering-frame', width, height,
+        mapping: 'identity-v1' as const, maskGeneration: 0, maskDigest: reviewedSelectionAlpha8DigestV1(width, height, alpha8)!,
+        provenance: 'local-match' as const, polarity: 'edit-inside' as const };
+      capability = issueSubjectBackgroundCapabilityV1(attempt, [region]) ?? undefined;
+      return { code: 'accepted', region, capability: capability! };
+    });
+    f.adapter.getSubjectBackgroundCapability = () => capability;
+    await f.session.admitSource(f.document);
+    if (marked) {
+      const lettering = new Float32Array(width * height);
+      for (let y = 2; y < 8; y++) lettering.fill(1, y * width + 2, y * width + 8);
+      setAskMarkedArea({ documentId: f.document.id, revision: f.document.revision, width, height }, lettering);
+    }
+    const text = 'Darken the background without changing the mailbox or the lettering';
+    const before = useEditorStore.getState();
+    f.session.client.dispatch({ type: 'submit', text, context: f.session.client.getView().inputContext });
+    if (!marked) {
+      await vi.waitFor(() => expect(f.session.client.getView().reply).toMatchObject({
+        kind: 'hint', reason: 'needs-area', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.protectLettering,
+      }));
+      expect(f.session.client.getView().currentDraft).toBeNull();
+      expect(f.adapter.adoptLocalSubjectBackground).not.toHaveBeenCalled();
+    } else {
+      await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+      expect(f.session.client.getView().currentDraft?.graph.operations).toMatchObject([
+        { kind: 'exposure', exposureMilliEv: -350, scope: { kind: 'region', regionId: 'lettering-bg' } },
+      ]);
+      const admitted = vi.mocked(f.adapter.adoptLocalSubjectBackground).mock.calls[0]![0];
+      for (const mask of [admitted.alpha8, await admitted.forKeep?.(new AbortController().signal)]) {
+        expect(mask?.[15 * width + 18]).toBe(0);
+        expect(mask?.[4 * width + 4]).toBe(0);
+        expect(mask?.[4 * width + 5]).toBe(255);
+        expect(mask?.[1 * width + 38]).toBe(255);
+      }
+    }
+    expect(f.adapter.captureProviderImage).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document).toBe(before.document);
+    expect(useEditorStore.getState().history).toBe(before.history);
+  });
+
+  it.each([false, true])('keeps the matching square and drafts both listing edits with a confirmed subject = %s', async confirmed => {
+    const side = 40;
+    const f = fixture(side, side);
+    const inside = (index: number) => index % side >= 10 && index % side < 30 && index >= 5 * side && index < 35 * side;
+    const alpha = Uint8Array.from({ length: side * side }, (_, index) => inside(index) ? 255 : 0);
+    const data = new Uint8Array(side * side * 4);
+    for (let index = 0; index < alpha.length; index++) data.set(inside(index) ? [90, 110, 130, 255] : [240, 240, 240, 255], index * 4);
+    f.environment.renderer = { captureCompositeSample: () => ({ width: side, height: side, data }),
+      deepColorReadbackSupported: () => false } as unknown as Compositor;
+    subjectCutout.compute.mockResolvedValue({ alpha, method: 'portrait' });
+    let capability: SubjectBackgroundCapabilityV1 | undefined;
+    const admittedRegions: CreativeAssignmentRegionV1[] = [];
+    vi.mocked(f.adapter.adoptLocalSubjectBackground).mockImplementation(async ({ attempt, alpha8, target }) => {
+      const region = { regionId: `${target}-region`, acceptanceId: `${target}-acceptance`, source: attempt.source,
+        referenceBranchId: 'listing-source', referenceFrameId: 'listing-frame', width: side, height: side,
+        mapping: 'identity-v1' as const, maskGeneration: 0, maskDigest: reviewedSelectionAlpha8DigestV1(side, side, alpha8)!,
+        provenance: 'local-match' as const, polarity: 'edit-inside' as const };
+      admittedRegions.push(region);
+      capability = issueSubjectBackgroundCapabilityV1(attempt, admittedRegions) ?? undefined;
+      return { code: 'accepted', region, capability: capability! };
+    });
+    f.adapter.getSubjectBackgroundCapability = () => capability;
+    await f.session.admitSource(f.document);
+    if (confirmed) {
+      setAskMarkedArea({ documentId: f.document.id, revision: f.document.revision, width: side, height: side },
+        Float32Array.from(alpha, value => value / 255));
+    }
+    const before = useEditorStore.getState();
+    const text = 'Make it a 40 Ã— 40 square, turn the background white, and brighten the locker a little.';
+    expect(f.session.client.dispatch({ type: 'submit', text, context: f.session.client.getView().inputContext }).code).toBe('accepted');
+    await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+    const view = f.session.client.getView();
+    expect(view.brief?.clauses.map(clause => clause.support)).toEqual(['executable', 'executable']);
+    expect(view.currentDraft?.graph.operations).toMatchObject([
+      { kind: 'color-fill', redByte: 255, greenByte: 255, blueByte: 255, scope: { kind: 'region', regionId: 'background-region' } },
+      { kind: 'exposure', exposureMilliEv: 120, scope: { kind: 'region', regionId: 'subject-region' } },
+    ]);
+    const calls = vi.mocked(f.adapter.adoptLocalSubjectBackground).mock.calls;
+    expect(calls[0]?.[0].alpha8[20 * side + 20]).toBe(0);
+    expect(calls[1]?.[0].alpha8[0]).toBe(0);
+    expect(calls[1]?.[0].alpha8[20 * side + 20]).toBe(255);
+    expect(f.adapter.captureProviderImage).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document).toBe(before.document);
+    expect(useEditorStore.getState().history).toBe(before.history);
+  });
+
+  it.each(['single', 'compound'] as const)('preserves the finish exclusion and admits each %s step in order', async kind => {
     const width = 40, height = 30;
     const f = fixture(width, height);
     const blue = [55, 97, 164, 255], silver = [150, 154, 159, 255];
@@ -122,18 +312,22 @@ describe('source-bound subject proposals through the canvas host', () => {
       deepColorReadbackSupported: () => false } as unknown as Compositor;
     subjectCutout.compute.mockResolvedValue({ alpha, method: 'portrait' });
     let capability: SubjectBackgroundCapabilityV1 | undefined;
-    vi.mocked(f.adapter.adoptLocalSubjectBackground).mockImplementation(async ({ attempt, alpha8 }) => {
-      const region = { regionId: 'recolor-region', acceptanceId: 'recolor-acceptance', source: attempt.source,
+    const admittedRegions: CreativeAssignmentRegionV1[] = [];
+    vi.mocked(f.adapter.adoptLocalSubjectBackground).mockImplementation(async ({ attempt, alpha8, target }) => {
+      const area = target === 'subject' ? 'recolor' : target;
+      const region = { regionId: `${area}-region`, acceptanceId: `${area}-acceptance`, source: attempt.source,
         referenceBranchId: 'recolor-source', referenceFrameId: 'recolor-frame', width, height,
         mapping: 'identity-v1' as const, maskGeneration: 0, maskDigest: reviewedSelectionAlpha8DigestV1(width, height, alpha8)!,
         provenance: 'local-match' as const, polarity: 'edit-inside' as const };
-      capability = issueSubjectBackgroundCapabilityV1(attempt, [region]) ?? undefined;
+      admittedRegions.push(region);
+      capability = issueSubjectBackgroundCapabilityV1(attempt, admittedRegions) ?? undefined;
       return { code: 'accepted', region, capability: capability! };
     });
     f.adapter.getSubjectBackgroundCapability = () => capability;
     await f.session.admitSource(f.document);
     const before = useEditorStore.getState();
-    const text = 'Recolor the blue locker forest green, keeping the handles silver';
+    const text = kind === 'single' ? 'Recolor the blue locker forest green, keeping the handles silver'
+      : 'Recolor the blue locker forest green and darken the background, but keep the handles silver';
     expect(f.session.client.dispatch({ type: 'submit', text, context: f.session.client.getView().inputContext }).code).toBe('accepted');
     await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
     const admitted = vi.mocked(f.adapter.adoptLocalSubjectBackground).mock.calls[0]![0];
@@ -145,10 +339,34 @@ describe('source-bound subject proposals through the canvas host', () => {
     const view = f.session.client.getView();
     expect(view.currentDraft?.graph.operations).toEqual([
       expect.objectContaining({ kind: 'color-range', scope: { kind: 'region', regionId: 'recolor-region' } }),
+      ...(kind === 'compound' ? [
+        expect.objectContaining({ kind: 'exposure', exposureMilliEv: -350, scope: { kind: 'region', regionId: 'background-region' } }),
+      ] : []),
     ]);
-    expect(view.brief?.clauses.map(clause => clause.wording)).toEqual([text]);
-    expect(view.reply).toMatchObject({ kind: 'draft', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.surfaceRecolored('forest green') });
+    if (kind === 'compound') {
+      const background = vi.mocked(f.adapter.adoptLocalSubjectBackground).mock.calls[1]![0];
+      expect(background.alpha8[15 * width + 24]).toBe(0);
+      expect(view.brief?.clauses.map(clause => clause.wording)).toEqual([
+        'Recolor the blue locker forest green but keep the handles silver', 'darken the background',
+      ]);
+    } else {
+      expect(view.brief?.clauses.map(clause => clause.wording)).toEqual([text]);
+      expect(view.reply).toMatchObject({ kind: 'draft', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.surfaceRecolored('forest green') });
+    }
     expect(f.adapter.keep).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document).toBe(before.document);
+    expect(useEditorStore.getState().history).toBe(before.history);
+  });
+
+  it('holds an edit whose requested protection needs a target before presenting a draft', async () => {
+    const { session, document, adapter } = fixture();
+    await session.admitSource(document);
+    const before = useEditorStore.getState();
+    const text = 'Warm it, but keep the labels unchanged';
+    session.client.dispatch({ type: 'submit', text, context: session.client.getView().inputContext });
+    await vi.waitFor(() => expect(session.client.getView()).toMatchObject({ refusal: 'needs-clarification', currentDraft: null }));
+    expect(session.client.getView().brief?.clauses).toMatchObject([{ wording: 'keep the labels unchanged', support: 'needs-clarification' }]);
+    expect(adapter.native.prepare).not.toHaveBeenCalled();
     expect(useEditorStore.getState().document).toBe(before.document);
     expect(useEditorStore.getState().history).toBe(before.history);
   });
@@ -1395,10 +1613,11 @@ describe('Ask follow-ups on an automatically protected light background', () => 
     expect(left.operations.length).toBeGreaterThan(0);
     expect(left.operations.every(op => op.scope.kind === 'region')).toBe(true);
     expect(left.operations.some(op => op.scope.kind === 'region' && op.scope.regionId === 'area-1')).toBe(true);
-    // Protection is still the conversation's default: a new look lands inside the protected subject.
+    // A warmer follow-up steers the current intersection without extending it to the rest of the subject.
     const warmer = await follow('warmer');
-    expect(warmer.operations.every(op => op.scope.kind === 'region')).toBe(true);
-    expect(warmer.regions.map(region => region.regionId)).toContain('area-0');
+    expect(warmer.operations.length).toBeGreaterThan(0);
+    expect(warmer.operations.every(op => op.scope.kind === 'region' && op.scope.regionId === 'area-1')).toBe(true);
+    expect(warmer.regions.map(region => region.regionId)).toEqual(['area-1']);
     // An explicit whole-photo choice then drops both masks, and a side named afterwards is no longer narrowed.
     const everywhere = await follow('the whole photo instead');
     expect(everywhere.operations.every(op => op.scope.kind === 'whole-photo')).toBe(true);

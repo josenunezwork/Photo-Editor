@@ -6,24 +6,29 @@ import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
 import { digestCanonicalJson } from '@/lib/automation/core/digest';
 import { localMethodCatalog, localMethodIdentity, LOCAL_METHOD_IMPLEMENTATION_DIGEST, LOCAL_METHOD_IMPLEMENTATION_FILES } from './methodLocalCatalog';
 
-// The CLI and detached Keep pools share the qualified pixel operations and evidence checks.
 // Only these exact source revisions retain the hashes used by existing looks and journals.
 const equivalentSourceRevisions = new Map<string, { qualified: string; equivalent: string }>([
+  // Request-ordered Ask graphs are opt-in. Existing Look operations and canonical graphs use the same validation.
+  ['src/lib/automation/agent/creativePartner/assignmentValidation.ts', {
+    qualified: 'c044a701ae5c130d55b9f8578a90b8c2d39e5cf400877856252a5cea9fc82c10',
+    equivalent: '5687dac529cd0b731ab602c350afa71867e41b210fd4699051e19b28bf132a88',
+  }],
   ['scripts/catalogue/methodRun.ts', {
     qualified: 'bc748a3f3d70f49b49a60349b87b8dc7869691761ec0b0526bc53b1ed11b7418',
-    equivalent: 'e020c98261f26134885cded643f642144a36f0a1961d71670be52631950eaebf',
+    equivalent: '6033961940e91221f6f1f65e842e88c6738f2d64c799c4df19edca4bb7e5aa00',
   }],
   ['scripts/catalogue/methodWorker.ts', {
     qualified: 'ebef7b89dd1fc22d567fe783de0de985d2633a6856f89c819ff9480adfbc4629',
-    equivalent: '2fd442dd8be41aa6febae36f2476fae466bacc7fc5bc093622e0e66b272fff85',
+    equivalent: '65acad6cb3e123ac56a7314d2aff445dba73b3bf3b0808930b4fe8d245bc48e4',
   }],
   ['src/lib/automation/project/jobs/database.ts', {
     qualified: '5b3b1d59bae4409d38f90cf111d5af47d535b993f09542bb8816d5504d2df4cf',
-    equivalent: 'c55a398e05ea50b41ba95c3286d68c21a52fa33d4030b8c7ab77b06f8ae5b5b2',
+    equivalent: 'd0a5ff3fcb2770f9b53ec16acdfa859f54468801a6a8d63523741f10070badf6',
   }],
   ['src/lib/automation/project/jobs/projectMethodKeep.ts', {
     qualified: '4200115baa58ce1339791a2ab7eb9c61bd4726d6263d682b682013ff07c8d132',
-    equivalent: 'a843ec8c8e4345cae7c8b39e24973a7471397fa11c567d3776bef5976bff1540',
+    // Keep Again binds the selected Undo records before the existing publication path.
+    equivalent: 'b1bf272ee59523017a7131e8344dbe70e165bd06283216a54588ffd1b39435a0',
   }],
   ['src/lib/automation/project/jobs/projectMethodResources.ts', {
     qualified: 'b9cd5376dde80482f8f277c1d4e783004c95b43cd3d7ac0ee2d9116be79628c0',
@@ -35,22 +40,29 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
   }],
   ['src/lib/automation/project/jobs/projectMethodStorage.ts', {
     qualified: '4a7f220ebe8a9716b3db294843aa2883198dc042cb14bcf5618037d352d9bb9d',
-    equivalent: 'b1be7467c2a8b039c2f92f3162236c1aecffc7743eefcb8687ff068dec835e41',
+    equivalent: '3b6e5893fb045363aae152dbc7bd20be1da67b35e22e05a27337d3acc1f721b1',
   }],
   ['src/lib/library/projectDocuments.ts', {
-    qualified: '4f1583a338514c9261022c42f66853117bf65c9c6be486bc55f65dc62e90e1b4',
-    equivalent: 'fd587d6f3854b8fd92f9e4750414664062610755984b6608ce6388e3c14d5a97',
+    qualified: 'c0d64be3cbd0cf365f972f3d0086e3feca24d1af74bffe658961151107f82138',
+    equivalent: '364acb0965406d97bac08da6c273415d246d155e8bc4b00704c5b69bbed4a468',
+  }],
+  ['src/lib/automation/agent/creativePartner/assignmentValidation.ts', {
+    // The optional local Ask crop size leaves saved Look validation and pixel execution intact.
+    qualified: '8260d84c0bac0ccc81a9a130b2a5856a3fe0f0cfc7bb7d75fb7fdcc0b0c46ee8',
+    equivalent: '9c4dc848e63c7ea4ea82555f6bae25ccf75292db2589087fae9ac75db9545489',
   }],
 ]);
 
 const additionalPinnedSources = [
+  ['src/lib/automation/generalImage/methodHandBuiltLimits.ts', '5e8fa4f86ee24c2db756cc303cf0f7bbeee19867ad041283636b7a70acc86e98'],
+  ['src/lib/library/projectSnapshotLimits.ts', '61bb8a89cf270c28e7dacd66eeb0ebafd493fdb6e7af7d250865e39fd0ebc4d8'],
   ['scripts/catalogue/methodBatch.ts', '9dea274a0b916ca6ffc3e67a3abbaa8d7e78b2d7ad8ec0964440f470bf465e86'],
-  ['src/lib/automation/project/jobs/projectMethodLibrary.ts', '0af62ed316c56a73be4332b12d9220faea609a65a411b11027a8f89545051f9b'],
-  ['src/lib/automation/project/jobs/projectMethodResultResources.ts', '0af72f27eedd537e3b81889c83dec9f246503d2c8275ec48698d411fd1bf8222'],
-  ['src/lib/automation/project/jobs/projectMethodUndoAll.ts', 'd2e34743a5eee127b01786a14b3a082a6aef34514fe71f28773ae70e8adb5c2a'],
-  ['src/ui/projects/project-methods-lazy/projectMethodKeepHost.ts', '4f8149960c19b7a07607239fbaa80b721f60b3c39b0fcd82ae09e6ecad569898'],
-  ['src/ui/projects/project-methods-lazy/projectMethodKeepPool.ts', '5e0173148bdab2541f242d13730e288b46b712dddd582e86b75b5ed1c5cbfef0'],
-  ['src/ui/projects/project-methods-lazy/projectMethodKeep.worker.ts', 'cc0480730653a7720f9ee90e4509a277ee07a68d1ee76fd31d55db843d0e364b'],
+  ['src/lib/automation/project/jobs/projectMethodLibrary.ts', '5e31ccd0953673f1c0df11a8d2f3b7daa83732fa521eef7ba0e4381b03f08d62'],
+  ['src/lib/automation/project/jobs/projectMethodResultResources.ts', '30842f04acaa1b2183e3044f0f2be7e38f986d592714808accddc77e0cd76850'],
+  ['src/lib/automation/project/jobs/projectMethodUndoAll.ts', '6bb293a943f64ffe7eeae3dde0373684733743ada413a35f8bae436e87da4b2f'],
+  ['src/ui/projects/project-methods-lazy/projectMethodKeepHost.ts', '6c7c00b6a9b0b6380c5f16228c2fcac4fa706594449331ab6dfdb53275ab47e6'],
+  ['src/ui/projects/project-methods-lazy/projectMethodKeepPool.ts', '982588c33702c73e905864dbbdf8691254f67ff430794cd0503d6d5c1e5ac4cb'],
+  ['src/ui/projects/project-methods-lazy/projectMethodKeep.worker.ts', 'e4a644eb7a64988ca6c903b72fb3145c337dc236dad23d12fbe0f67483207ad9'],
 ] as const;
 const digestFile = async (file: string) => createHash('sha256').update(await readFile(file)).digest('hex');
 
@@ -116,6 +128,7 @@ describe('installed local helper and check identities', () => {
       'src/lib/library/projectDocuments.ts',
       'src/lib/library/projectPhotoHead.ts',
       'src/lib/marketplace/maskSanity.ts',
+      'src/lib/pixelOps/connectedComponents.ts',
       'src/tools/select/fuzzy.ts',
       'src/ui/projects/project-methods-lazy/projectMethodBrandMarks.ts',
       'src/ui/projects/project-methods-lazy/projectMethodBrowserSubject.ts',

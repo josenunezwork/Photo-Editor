@@ -17,17 +17,31 @@ export interface SubjectBackgroundRequest {
   readonly target: SubjectBackgroundTarget;
   readonly operations: readonly CreativeAssignmentOperationValueV1[];
   readonly recolor?: NonNullable<ReturnType<typeof readSubjectRecolor>>;
+  readonly protectMarkedLettering?: true;
 }
 
 const DARKER_BACKGROUND = /^(?:(?:only )?(?:darken|dim) (?:the )?background|make (?:the )?background (?:darker|dimmer))(?<amount> a little| a bit| slightly)?(?:,? (?:(?:without (?:changing|affecting|touching) )(?<protected>.+)|(?:but )?(?:keep(?:ing)?|leav(?:e|ing)) (?<intact>.+) (?:unchanged|intact|alone|as it is)))?$/u;
+const FOREGROUND_PRODUCT = '(?:the |this |that )?(?:subject|product|item|locker(?:s)?|mailbox(?:es)?)';
+const LETTERING = '(?:the |its |their )?(?:lettering|text|words)';
+const PROTECT_LETTERING = new RegExp(
+  `^(?:${LETTERING}|${FOREGROUND_PRODUCT} (?:and|or) ${LETTERING}|${LETTERING} (?:and|or) ${FOREGROUND_PRODUCT})$`,
+  'u',
+);
+const PROTECT_FOREGROUND = new RegExp(
+  `,? (?:without (?:changing|affecting|touching) ${FOREGROUND_PRODUCT}|(?:but )?(?:keep(?:ing)?|leav(?:e|ing)) ${FOREGROUND_PRODUCT} (?:unchanged|intact|alone|as it is))$`,
+  'u',
+);
 
-function readBackgroundDarkening(text: string): number | null {
-  const match = DARKER_BACKGROUND.exec(text)?.groups;
+function readBackgroundDarkening(text: string): Readonly<{ exposureMilliEv: number; protectMarkedLettering: boolean }> | null {
+  // A background-only edit keeps the existing finish of hardware inside the subject matte.
+  const guarded = text.replace(/\b(keep(?:ing)? (?:the )?(?:handles?|hardware)) (?:silver|chrome|metallic)$/u, '$1 unchanged');
+  const match = DARKER_BACKGROUND.exec(guarded)?.groups;
   if (!match) return null;
   const preserved = match.protected ?? match.intact;
-  if (preserved && (!/^(?:the |this |that )?[\p{L}'’-]+(?: [\p{L}'’-]+)*$/u.test(preserved)
+  const protectMarkedLettering = preserved !== undefined && PROTECT_LETTERING.test(preserved);
+  if (preserved && !protectMarkedLettering && (!/^(?:the |this |that )?[\p{L}'’-]+(?: [\p{L}'’-]+)*$/u.test(preserved)
     || /\b(?:background|backdrop|lighting|color|colour|exposure|shadows?|highlights?|contrast|its|and|or|but|then|in|of|on)\b/u.test(preserved))) return null;
-  return match.amount ? -120 : -350;
+  return { exposureMilliEv: match.amount ? -120 : -350, protectMarkedLettering };
 }
 
 /** Target words describe a proposal only; they never supply a mask or admit an operation. */
@@ -43,14 +57,16 @@ export function readSubjectBackgroundRequest(
   if (recolor) return Object.freeze([{ target: 'subject', operations: [], recolor }]);
   // Face words name the face target below; "the face" is not the whole subject.
   const personSubject = '(?:(?:the )?(?:subject|person|people|portrait)|them)';
-  const productSubject = '(?:the )?(?:product|item|shoe|shoes|sneaker|sneakers|bottle|watch|bag)';
+  const productNoun = '(?:product|item|shoes?|sneakers?|bottle|watch|bag|lockers?|mailbox(?:es)?)';
+  const productSubject = `(?:the )?${productNoun}`;
   const sceneSubject = '(?:the )?(?:dish|plate|food|meal|dog|puppy|cat|kitten|pet|animal)';
   const subject = `(?:${personSubject}|${productSubject}|${sceneSubject})`;
-  const bareSubjectNoun = '(?:subject|person|people|portrait|product|item|shoe|shoes|sneaker|sneakers|bottle|watch|bag|dish|plate|food|meal|dog|puppy|cat|kitten|pet|animal)';
+  const bareSubjectNoun = `(?:subject|person|people|portrait|${productNoun}|dish|plate|food|meal|dog|puppy|cat|kitten|pet|animal)`;
   const facePhrase = '(?:(?:just|only) )?(?:the )?faces?(?: only)?';
   const background = '(?:the )?background';
-  const at = (target: SubjectBackgroundTarget, operations: readonly CreativeAssignmentOperationValueV1[]): SubjectBackgroundRequest =>
-    Object.freeze({ target, operations: Object.freeze(operations.map(operation => Object.freeze(operation))) });
+  const at = (target: SubjectBackgroundTarget, operations: readonly CreativeAssignmentOperationValueV1[], protectMarkedLettering = false): SubjectBackgroundRequest =>
+    Object.freeze({ target, operations: Object.freeze(operations.map(operation => Object.freeze(operation))),
+      ...(protectMarkedLettering ? { protectMarkedLettering: true as const } : {}) });
   const faceStepScale = /\b(?:slightly|a little|a bit)\b/u.test(text) ? 0.6 : /\b(?:a lot|much|strong)\b/u.test(text) ? 1.5 : 1;
   const trimmedFace = text.replace(/ (?:slightly|a little|a bit|a lot|much|strong)$/u, '');
   if (new RegExp(`^(?:(?:just |only )?(?:brighten|lighten) ${facePhrase}|make ${facePhrase} (?:a little |a bit |slightly )?(?:brighter|lighter)|(?:a little |a bit |slightly )?(?:brighter|lighter) (?:on )?${facePhrase})$`, 'u').test(trimmedFace)) {
@@ -94,14 +110,15 @@ export function readSubjectBackgroundRequest(
   }
   const darkening = readBackgroundDarkening(text);
   if (darkening !== null) {
-    return Object.freeze([at('background', [{ kind: 'exposure', exposureMilliEv: darkening }])]);
+    return Object.freeze([at('background', [{ kind: 'exposure', exposureMilliEv: darkening.exposureMilliEv }], darkening.protectMarkedLettering)]);
   }
   if (new RegExp(`^(?:(?:brighten|lighten) ${background}|make ${background} (?:brighter|lighter)|(?:brighter|lighter) background)$`, 'u').test(text)) {
     return Object.freeze([at('background', [{ kind: 'exposure', exposureMilliEv: 350 }])]);
   }
-  const replacement = readBackgroundReplacementRequestV1(text);
+  // The existing subject matte keeps the foreground out of a background fill. Additional protected areas still need their own scope.
+  const replacement = readBackgroundReplacementRequestV1(text.replace(PROTECT_FOREGROUND, ''));
   if (replacement) {
-    if (replacement.isWhiteStudio && options?.nearWhiteBackground === true && !/\bpure white\b/u.test(text)) {
+    if (replacement.isWhiteStudio && options?.nearWhiteBackground === true && !/\bpure white\b|^turn /u.test(text)) {
       return Object.freeze([at('background', [
         { kind: 'exposure', exposureMilliEv: 350 },
         { kind: 'vibrance', vibrancePermille: 0, saturationPermille: -600 },
@@ -130,8 +147,9 @@ export function readSubjectBackgroundRequest(
       { kind: 'vibrance', vibrancePermille: 0, saturationPermille: -400 },
     ])]);
   }
-  if (new RegExp(`^(?:(?:brighten|lighten) ${subject}|make ${subject} (?:brighter|lighter)|(?:brighter|lighter) (?:the )?${bareSubjectNoun})$`, 'u').test(text)) {
-    return Object.freeze([at('subject', [{ kind: 'exposure', exposureMilliEv: 350 }])]);
+  if (new RegExp(`^(?:(?:brighten|lighten) ${subject}|make ${subject} (?:brighter|lighter)|(?:brighter|lighter) (?:the )?${bareSubjectNoun})(?: (?:a little|a bit|slightly))?$`, 'u').test(text)) {
+    const exposureMilliEv = / (?:a little|a bit|slightly)$/u.test(text) ? 120 : 350;
+    return Object.freeze([at('subject', [{ kind: 'exposure', exposureMilliEv }])]);
   }
   if (/^(?:(?:warm up|warm) (?:the )?skin(?: tones)?|make (?:the )?skin(?: tones)? warmer|warmer skin(?: tones)?)$/u.test(text)) {
     return Object.freeze([at('subject', [{ kind: 'temperature', temperaturePermille: 280, tintPermille: 0 }])]);
@@ -176,6 +194,7 @@ export function isBackgroundBlurOnlyRequestV1(wording: string, origin: CreativeA
 export function interpretSubjectBackgroundRequestV1(
   request: import('@/lib/automation/agent/creativePartner/assignmentPorts').CreativeAssignmentStageRequestV1 & Readonly<{
     text: string;
+    stepOffset?: number;
     studioLightBackground?: boolean;
     nearWhiteBackground?: boolean;
     supersededBackgroundRegionIds?: ReadonlySet<string>;
@@ -190,7 +209,10 @@ export function interpretSubjectBackgroundRequestV1(
   const regions = [...request.graph.regions];
   const localMatchRegionIds = new Set(regions.filter(r => r.provenance === 'local-match').map(r => r.regionId));
   let operations = [...request.graph.operations];
-  let clauses = [...request.brief.clauses];
+  const wording = stripConversationalEdgesV1(request.text);
+  const clausesForOtherSteps = request.brief.clauses.filter(clause => clause.support !== 'needs-target'
+    || clause.scope.kind !== 'whole-photo' || stripConversationalEdgesV1(clause.wording) !== wording);
+  let clauses = [...clausesForOtherSteps];
   const submittedClauseIds: string[] = [];
   const submittedSlotKeys = new Set<string>();
   let index = 0;
@@ -204,7 +226,7 @@ export function interpretSubjectBackgroundRequestV1(
       candidateId === regionId
       || (request.supersededBackgroundRegionIds?.has(candidateId) ?? false);
     const replacingBackground = description.target === 'background' && description.operations.some(op => op.kind === 'color-fill');
-    if (replacingBackground) {
+    if (request.stepOffset === undefined && replacingBackground) {
       operations = operations.filter(op => !(
         op.scope.kind === 'region'
         && (isBackgroundRegion(op.scope.regionId) || (localMatchRegionIds.has(op.scope.regionId) && op.kind === 'gaussian-blur'))
@@ -215,7 +237,7 @@ export function interpretSubjectBackgroundRequestV1(
         && (isBackgroundRegion(c.scope.regionId) || (localMatchRegionIds.has(c.scope.regionId) && c.operation?.kind === 'gaussian-blur'))
         && c.operation?.kind !== 'color-fill'
       ));
-    } else if (description.target === 'background') {
+    } else if (request.stepOffset === undefined && description.target === 'background') {
       operations = operations.filter(op => !(
         op.scope.kind === 'region'
         && (isBackgroundRegion(op.scope.regionId) || localMatchRegionIds.has(op.scope.regionId))
@@ -235,13 +257,13 @@ export function interpretSubjectBackgroundRequestV1(
         && clause.scope.kind === 'region'
         && (clause.scope.regionId === regionId || (description.target === 'background' && isBackgroundRegion(clause.scope.regionId))),
       );
-      const clauseId = previous < 0 ? `intent-${request.attempt.intentRevision}-${index}` : clauses[previous]!.clauseId;
+      const clauseId = previous < 0 ? `intent-${request.attempt.intentRevision}-${index + (request.stepOffset ?? 0)}` : clauses[previous]!.clauseId;
       const slot = operations.findIndex(operation =>
         operation.kind === value.kind
         && operation.scope.kind === 'region'
         && (operation.scope.regionId === regionId || (description.target === 'background' && isBackgroundRegion(operation.scope.regionId))),
       );
-      const operation = { ...value, scope: { kind: 'region' as const, regionId }, instanceId: slot < 0 ? `owned-${request.attempt.intentRevision}-${index}` : operations[slot]!.instanceId };
+      const operation = { ...value, scope: { kind: 'region' as const, regionId }, instanceId: slot < 0 ? `owned-${request.attempt.intentRevision}-${index + (request.stepOffset ?? 0)}` : operations[slot]!.instanceId };
       if (slot < 0) operations.push(operation); else operations[slot] = operation;
       const clause = { clauseId, wording: request.text, required: true, acceptanceMethod: 'mechanical' as const, operation: { ...value }, scope: { kind: 'region' as const, regionId }, support: 'executable' as const, assessment: 'unattempted' as const, dependsOn: [], conflictsWith: [] };
       if (previous < 0) clauses.push(clause); else clauses[previous] = clause;
@@ -264,14 +286,17 @@ export function interpretSubjectBackgroundRequestV1(
     if (scope.kind === 'whole-photo') return -1;
     return activeRegions.findIndex(region => region.regionId === scope.regionId);
   };
-  operations.sort((a, b) => scopeOrder(a.scope) - scopeOrder(b.scope) || order.indexOf(a.kind) - order.indexOf(b.kind));
+  const ordered = request.stepOffset !== undefined || request.graph.operationOrder === 'request';
+  if (!ordered) {
+    operations.sort((a, b) => scopeOrder(a.scope) - scopeOrder(b.scope) || order.indexOf(a.kind) - order.indexOf(b.kind));
+  }
   const boundedSubmitted = submittedClauseIds.slice(0, 8);
   const consolidatedClauses = consolidateCreativeAssignmentClausesV1({
     clauses,
     operations,
     submittedIds: new Set(boundedSubmitted),
   });
-  const graph = parseCreativeAssignmentGraphV1({ ...request.graph, regions: activeRegions, operations });
+  const graph = parseCreativeAssignmentGraphV1({ ...request.graph, regions: activeRegions, operations, ...(ordered ? { operationOrder: 'request' } : {}) });
   const brief = parseCreativeAssignmentBriefV1({ ...request.brief, clauses: consolidatedClauses });
   return graph && brief ? { code: 'interpreted', graph, brief, submittedClauseIds: boundedSubmitted } : { code: 'refused', reason: 'capacity' };
 }

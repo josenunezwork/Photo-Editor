@@ -25,8 +25,8 @@ const MAX_MEASUREMENTS = 32;
 const MAX_SUMMARY = 4000;
 
 /** True when the task goal, user directions, or edit prompt requests removing overlay/promotional text or a watermark. */
-export function isOverlayTextRemovalTask(texts: readonly (string | null | undefined)[]): boolean {
-  return isOverlayTextRemovalIntent(texts);
+export function isOverlayTextRemovalTask(texts: readonly (string | null | undefined)[], proposedEdits?: readonly string[]): boolean {
+  return isOverlayTextRemovalIntent(texts, proposedEdits);
 }
 
 /** Deterministic worker program that runs plate restoration and flat-panel tonal levelling inside the sandboxed Python toolkit. */

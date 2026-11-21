@@ -246,6 +246,7 @@ describe('bench planner policy contracts', () => {
     const turn3Contract = prepareGeneralImageModelContract(turn3Req);
     expect(turn3Contract.turnGuidance).toContain('Intent: composite room grounding.');
     expect(turn3Contract.turnGuidance).toMatch(/harmonize_subject_to_scene.*add_contact_shadow.*(?:same|one).*(?:experiment|pass)/i);
+    expect(turn3Contract.turnGuidance).toContain('lit["subjectMatte"] as subject_matte');
     expect(turn3Contract.turnGuidance).toMatch(/do not split|never omit.*lighting/i);
     expect(turn3Contract.turnGuidance).toMatch(/never combine.*maskRegionIds.*repair-integration/i);
 
@@ -283,8 +284,8 @@ describe('bench planner policy contracts', () => {
           "    src = images[context['sourceAssetId']]",
           "    subject = images['region_1_1'][..., 3] > 0",
           "    floor = images['region_2_1'][..., 3] > 0",
-          '    lit = harmonize_subject_to_scene(src, subject, strength=0.65)',
-          "    grounded = add_contact_shadow(lit['pixels'], subject, ground_mask=floor)",
+          '    lit = harmonize_subject_to_scene(src, subject, strength=0.65, scene_mask=floor)',
+          "    grounded = add_contact_shadow(lit['pixels'], lit['subjectMask'], ground_mask=floor, subject_matte=lit['subjectMatte'], bridge_gap_px=12)",
           "    return {'pixels': grounded['pixels'], 'summary': 'Matched locker lighting to the warehouse and added a soft floor contact shadow.', 'measurements': {'changed': 1}}",
         ].join('\n'),
         explanation: 'Run lighting match and floor contact shadow together on-device before considering an image-edit.',

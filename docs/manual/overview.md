@@ -80,11 +80,13 @@ afterwards.
 5. **Make one edit and undo it.** Any edit you make is one entry in **History** (**Cmd+Z** undoes,
    **Shift+Cmd+Z** redoes). Open the History panel and hover a row: the canvas shows that past state
    without committing anything. Move the pointer away and the live canvas returns.
-6. **Save or export.** **File ▸ Save Project** (**Cmd+S**) writes the native `.gimpshop` archive
-   with layers, masks, effects, styles, text, guides, and annotations intact. **File ▸ Export for
-   Web…** opens the **Export for Web** workspace dialog, which encodes PNG, JPEG, WebP, TIFF, BMP,
-   and PDF — plus AVIF where the browser can encode it. **File ▸ Quick Export PNG** is the one-step
-   version.
+6. **Save or export.** **File ▸ Save to Projects** (**Cmd+S**) saves a standalone photo as an
+   editable project on this device. Later saves update the same photo and keep its previous
+   version. **File ▸ Save Project File** downloads an editable `.gimpshop` archive. When the
+   browser can write back to an opened `.gimpshop` file, use **File ▸ Save Project**.
+   **File ▸ Export Image…**
+   opens the **Export Image** dialog for PNG, JPEG, WebP, TIFF, BMP, PDF, and AVIF where the
+   browser supports it. **File ▸ Quick Export PNG** exports in one step.
 7. **Get back to the hub.** Click the **GIMPshop Web** wordmark button at the far left of the menu
    bar (its accessible name is **GIMPshop Web, open the Project Hub** — it opens with the words
    printed on the button, so you can say them aloud to Voice Control; on the hub itself it names
@@ -316,8 +318,8 @@ content, so placing, moving, editing, or deleting one is an ordinary undoable ed
 | Project Hub | `Cmd+Shift+P` |
 | New document | `Cmd+N` |
 | Open | `Cmd+O` |
-| Save project | `Cmd+S` |
-| Export for Web | `Shift+Cmd+E` |
+| Save to Projects or save the open project file | `Cmd+S` |
+| Export Image | `Shift+Cmd+E` |
 | Undo / Redo | `Cmd+Z` / `Shift+Cmd+Z` |
 | Fit on screen / Actual size | `Cmd+0` / `Cmd+1` |
 | Zoom in / out | `Cmd++` / `Cmd+-` |
@@ -330,24 +332,22 @@ content, so placing, moving, editing, or deleting one is an ordinary undoable ed
 
 ## What can go wrong
 
-**Your browser has no WebGL2.** The engine requires it and reports `WebGL2 is required for GIMPshop
-Web.` There is no software fallback. The panel names the two things that can help — turning on
+**Your browser has no WebGL2.** The editor says it could not start the photo display and your files
+are unchanged. The panel names the two things that can help — turning on
 hardware acceleration in your browser settings, or opening GIMPshop Web in a browser that supports
 WebGL2 — and offers **Reload** as a secondary action for the case where you have just changed one of
 them. Where WebGL2 exists but `EXT_color_buffer_float` does not, the
 engine detects that and falls back from RGBA16F to RGBA8 intermediates automatically — you keep
 editing, with less headroom against banding.
 
-**The editor stops rendering.** A render error is caught by a top-level boundary that shows
-**Something went wrong**: "The editor hit an unexpected error and stopped rendering. GIMPshop Web
-keeps a crash-recovery checkpoint for each edited tab, and reloading offers to restore it — a tab
-whose status bar read Not protected has none. A restored tab uses 8-bit pixels and starts with empty
-undo history. Copy the diagnostic details for a bug report, then reload."
-It offers **Copy diagnostic details** and **Reload**. The diagnostics are local; nothing is sent.
+**The editor stops working.** The **Something went wrong** screen offers **Reload** to check for a
+recovery copy. Tabs marked **Not protected** may have no recent copy. A restored tab uses 8-bit
+pixels and starts with empty Undo history. **Copy diagnostic details** puts a report on your
+clipboard for sharing yourself.
 
-**The previous session ended with unsaved tabs.** On the next boot a one-line notice at the top of
-the Hub says "Unsaved work from an earlier session" with the number of documents (or the one
-document's name and age), and offers **Restore** and **Dismiss**; nothing opens over the app.
+**Recovery copies are available.** On the next boot a notice at the top of the Hub names the
+document and age, or gives the number of documents. The notice offers **Restore** and **Dismiss**.
+A browser download request can leave a recovery copy available for the same document.
 **Restore** opens **Review Recovery Checkpoints** — or, for a single checkpoint, restores it directly.
 **Dismiss** hides the notice for this session and keeps the checkpoints; the Hub's **Review Recovery
 Checkpoints** button still offers them. A checkpoint list that could not be read is stated in the same
@@ -391,7 +391,7 @@ scale, and place flows reject or warn rather than fail silently.
 
 **Browser storage is cleared.** The project library, recents, recovery checkpoints, and version
 history live in browser storage on this device. If the browser clears site data or storage is
-disabled, that content is gone; survival is explicitly not promised. Use **Save Project**,
+disabled, that content is gone; survival is explicitly not promised. Use **Save Project File**,
 **Export project…**, or a `.gimpshoproj` archive for anything you need to keep.
 
 ## Where to go next
