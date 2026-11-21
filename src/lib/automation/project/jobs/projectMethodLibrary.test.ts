@@ -199,10 +199,10 @@ async function detachedPreparation(s: Awaited<ReturnType<typeof setup>>, order =
   const bundles = await Promise.all(order.map(async ordinal => {
     const candidate = (await s.database.readMethodCandidate('method-job', ordinal))!;
     const ref = original.documents[ordinal]!;
-    const source = s.sources[ordinal]!;
-    const composite = { width: source.width, height: source.height, data: source.rgba };
-    const document = { ...createDocument({ name: ref.title, width: source.width, height: source.height,
-      layers: [createRasterLayer({ name: 'Original', width: source.width, height: source.height })] }), revision: s.before.revision + 1 };
+    const { width, height, rgba } = candidate.candidate.preview;
+    const composite = { width, height, data: rgba };
+    const document = { ...createDocument({ name: ref.title, width, height,
+      layers: [createRasterLayer({ name: 'Original', width, height })] }), revision: s.before.revision + 1 };
     const snapshot = snapshots.prepareProjectDocumentSnapshot({ document, composite,
       fidelity: 'editable', readLayerPixels: () => composite }, new Set());
     return { jobId: 'method-job', ordinal, candidateId: candidate.id, payloadDigest: candidate.payloadDigest, snapshot, ref,
