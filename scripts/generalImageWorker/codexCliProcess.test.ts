@@ -65,6 +65,26 @@ describe('Codex process owner', () => {
     expect(value.a).toEqual(codexCliArguments({ ...args, workspace: value.cwd, schemaPath: join(value.cwd, 'schema.json'), lastMessagePath: join(value.cwd, 'last-message.json'), imagePaths: [join(value.cwd, 'image-01.png')] }));
     expect(Buffer.from(result.lastMessage).toString()).toBe('{}'); expect(result.receipt).toMatchObject({ failure: null, groupAbsent: true, workspaceRemoved: true }); await expect(stat(value.cwd)).rejects.toMatchObject({ code: 'ENOENT' });
   });
+  it('reads the engine instructions from a private file and retains the execution guards', async () => {
+    const executable = await fixture(`
+      const fs = require('node:fs'), argv = process.argv.slice(2);
+      const setting = argv.find(arg => arg.startsWith('model_instructions_file='));
+      const path = JSON.parse(setting.slice(setting.indexOf('=') + 1));
+      fs.writeFileSync(argv[argv.indexOf('-o') + 1], '{}');
+      console.log(JSON.stringify({ argv, cwd: process.cwd(), instructions: fs.readFileSync(path, 'utf8'), mode: fs.statSync(path).mode & 511 }));
+    `);
+    const signal = new AbortController().signal;
+    const result = await runCodexCliProcess({
+      executable, model: args.model, effort: args.effort, subscriptionOnly: true, baseInstructions: 'Engine role rules',
+      prompt: 'Task data', schemaText: '{}', images: [], deadline: performance.now() + 6000,
+    }, signal);
+    const value = JSON.parse(Buffer.from(result.stdout).toString());
+    expect(value).toMatchObject({ instructions: 'Engine role rules', mode: 0o600 });
+    expect(value.argv).toEqual(expect.arrayContaining(['include_environment_context=false', 'forced_login_method="chatgpt"', '--sandbox', 'read-only', 'approval_policy="never"', '--ephemeral']));
+    expect(value.argv).not.toContain('Engine role rules');
+    expect(result.receipt).toMatchObject({ groupAbsent: true, workspaceRemoved: true });
+    await expect(stat(value.cwd)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
   it('verifies digest and exact version', async () => {
     const executable = await fixture("console.log('fixture 1')"), bytes = await readFile(executable.path);
     const profile = { version: '1', versionLine: 'fixture 1', bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
