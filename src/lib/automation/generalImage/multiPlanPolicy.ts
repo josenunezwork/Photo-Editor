@@ -1,5 +1,4 @@
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
-import { isExactDataRecord } from '@/lib/automation/guards';
 import {
   GENERAL_IMAGE_QUALITY_CATEGORIES,
   GENERAL_IMAGE_QUALITY_CONFIDENCES,
