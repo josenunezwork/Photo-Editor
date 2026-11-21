@@ -417,6 +417,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/localObjectEvidence.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/objectSegmentationClient.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/createLiteRtWorker.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/objectSegmentationPort.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/salientObjectModel.ts' },
   { chunk: 'objectSegmentation.worker', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/objectSegmentation.worker.ts' },

@@ -1,3 +1,5 @@
+import workerUrl from './objectSegmentation.worker?worker&url';
+import { createLiteRtWorker } from './createLiteRtWorker';
 import { ObjectSegmentationPort, type ObjectSegmentationControl } from './objectSegmentationPort';
 
 interface Connection {
@@ -11,7 +13,7 @@ const failures = new Map<number, () => void>();
 
 export function connectObjectSegmentation(onFailure: () => void): Connection {
   if (!worker) {
-    const started = new Worker(new URL('./objectSegmentation.worker.ts', import.meta.url), { type: 'module' });
+    const started = createLiteRtWorker(workerUrl);
     const failed = () => {
       if (worker !== started) return;
       worker = null;

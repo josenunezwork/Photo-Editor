@@ -10,8 +10,8 @@ const fixtures: string[] = [];
 /*
  * The reviewed membership of the segmentation boundary, exactly as the
  * evaluator's own `LOCAL_SEGMENTATION_SOURCES` and the `match: 'exact'` pins in
- * `vite.config.ts` require it. The three CircleIt modules are CR7c Cut 2's
- * additions to that existing root; the last four are the on-device object model for saved methods.
+ * `vite.config.ts` require it. The object model files join the worker-safe chunk
+ * that the shared LiteRT launcher and segmentation entry both use.
  *
  * ONE LIST, SHARED BY EVERY CASE. The happy path proves the evaluator is
  * satisfied by a complete chunk, and each negative case adds its single
@@ -48,6 +48,9 @@ const REVIEWED_LOCAL_SEGMENTATION_SOURCES = [
   '../../src/ui/canvas/segmentation-lazy/circleItCopy.ts',
   '../../src/ui/canvas/segmentation-lazy/localObjectEvidence.ts',
   '../../src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts',
+  '../../src/ui/canvas/segmentation-lazy/objectSegmentationClient.ts',
+  '../../src/ui/canvas/segmentation-lazy/createLiteRtWorker.ts',
+  '../../src/ui/canvas/segmentation-lazy/objectSegmentationPort.ts',
   '../../src/lib/segmentation/salientObjectModel.ts',
 ] as const;
 
@@ -55,6 +58,8 @@ const WORKER_SOURCES = REVIEWED_LOCAL_SEGMENTATION_SOURCES.filter(source => [
   '/subjectCutoutRefinement.ts', '/subjectCutoutGrid.ts', '/faceRegionMask.ts', '/subjectCutoutQuality.ts', '/subjectMask.ts',
   '/subjectCutoutLocal.ts', '/plainBackgroundCutout.ts', '/contrastSubjectCutout.ts', '/busySceneCutout.ts', '/morphology.ts', '/cutoutDetails.ts',
   '/maskSanity.ts', '/subjectMattePreparation.ts', '/localSegmentationRuntime.ts', '/localSegmentation.ts',
+  '/localObjectEvidence.ts', '/objectSegmentationRuntime.ts', '/objectSegmentationClient.ts', '/createLiteRtWorker.ts',
+  '/objectSegmentationPort.ts', '/salientObjectModel.ts',
 ].some(suffix => source.endsWith(suffix)));
 const LOCAL_SOURCES = REVIEWED_LOCAL_SEGMENTATION_SOURCES.filter(source => !WORKER_SOURCES.includes(source));
 const WORKER_ONLY_SOURCES = [
@@ -169,6 +174,17 @@ describe('segmentation built artifact evaluator', () => {
     writeFileSync(resolve(dist, 'assets/neutral.js'), 'export const math=0;');
     writeFileSync(resolve(dist, 'assets/neutral.js.map'), JSON.stringify({ sources: ['../../node_modules/react-dom/index.js'] }));
     expect(evaluateSegmentationLazyArtifact(dist)).toEqual(['Segmentation lazy boundary: worker math statically imports UI initialization']);
+  });
+
+  it('rejects a segmentation worker entry that imports an editor component', () => {
+    const dist = artifact();
+    mkdirSync(resolve(dist, 'worker-lazy'));
+    writeFileSync(resolve(dist, 'worker-lazy/objectSegmentation.worker-test.js'), 'import "../assets/ui.js";');
+    writeFileSync(resolve(dist, 'assets/ui.js'), 'export {};');
+    writeFileSync(resolve(dist, 'assets/ui.js.map'), JSON.stringify({ sources: ['../../src/ui/Editor.tsx'] }));
+    expect(evaluateSegmentationLazyArtifact(dist)).toEqual([
+      'Worker module boundary: worker-lazy/objectSegmentation.worker-test.js statically imports UI initialization',
+    ]);
   });
 
   it('rejects an install-precache regression', () => {

@@ -71,6 +71,7 @@ const WORKER_SEGMENTATION_SOURCES: readonly string[] = [
   'src/ui/canvas/segmentation-lazy/localObjectEvidence.ts',
   'src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts',
   'src/ui/canvas/segmentation-lazy/objectSegmentationClient.ts',
+  'src/ui/canvas/segmentation-lazy/createLiteRtWorker.ts',
   'src/ui/canvas/segmentation-lazy/objectSegmentationPort.ts',
   'src/lib/segmentation/salientObjectModel.ts',
 ];
