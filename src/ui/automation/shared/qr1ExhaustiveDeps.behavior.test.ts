@@ -18,19 +18,6 @@ function sourceRegion(
 }
 
 describe('QR1a behavior-bearing hook dependencies', () => {
-
-
-  it('seeds Export dialog defaults only on an open transition', () => {
-    const dialog = source('../../dialogs/ExportDialog.tsx');
-    const effect = sourceRegion(
-      dialog,
-      'const opening = open && !wasOpenRef.current;',
-      '\n\n  useEffect(() => {\n    if (!open || !sourceCurrent) {',
-    );
-
-    expect(effect).toContain('}, [open]);');
-  });
-
   it('seeds Saved Selection form state only when its exact reviewed request changes', () => {
     const dialog = source('../../dialogs/SavedSelectionDialog.tsx');
     const reset = sourceRegion(

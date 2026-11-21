@@ -356,7 +356,8 @@ describe('ExportDialog', () => {
     background: 'white', metadataPolicy: 'strip-location', size: { kind: 'long-edge', pixels: 1_200 },
   };
 
-  it('applies the remembered long edge to each visit’s reviewed source', async () => {
+  it('applies the remembered long edge once per visit and preserves edits on source refresh', async () => {
+    const user = userEvent.setup();
     const actions = createCanvasActions();
     const onSubmit = vi.fn(requestDownloads);
     const props = { actions, onOpenChange: vi.fn(), onSubmit, documentWidth: 2_000, documentHeight: 1_341 };
@@ -374,11 +375,20 @@ describe('ExportDialog', () => {
       view.rerender(<ExportHarness {...props} open={false} />);
       view.rerender(<ExportHarness {...props} />);
       expectSize(1_200, 805, 60);
+      const scale = screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.scale });
+      await user.click(scale);
+      fireEvent.change(scale, { target: { value: '50' } });
+      await user.tab();
+      expect(screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.width })).toHaveProperty('value', '1000');
+      act(() => useEditorStore.getState().setDocument({ ...useEditorStore.getState().document! }));
+      await user.click(screen.getByRole('button', { name: EXPORT_SOURCE_REVIEW_COPY.refresh }));
+      expect(screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.scale })).toHaveProperty('value', '50');
+      expect(screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.width })).toHaveProperty('value', '1000');
       view.rerender(<ExportHarness {...props} open={false} />);
       act(() => useEditorStore.getState().setDocument(createBlankDocument(1_000, 1_000, 'Second photo')));
       view.rerender(<ExportHarness {...props} />);
       expectSize(1_200, 1_200, 120);
-      await clickWhenEnabled(userEvent.setup(), screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+      await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
       expect(onSubmit.mock.calls[0]?.[0].targets[0]).toMatchObject({ width: 1_200, height: 1_200, scale: 1.2 });
     } finally {
       localStorage.removeItem('gimpshop:export-last-used:v1');
