@@ -3,6 +3,7 @@ import type { GeneralImageWorkerBackend } from './service';
 import type { GeneralImageOriginalReferenceCapability } from '@/lib/automation/generalImage/originalReferenceTypes';
 import { parseGeneralImageOriginalReferenceCapability } from '@/lib/automation/generalImage/originalReferenceProtocol';
 import type { OriginalReferenceCall } from './originalReferenceBinding';
+import type { GeneralImageProviderRefusal } from '@/lib/automation/generalImage/imageProviderRefusal';
 
 export interface GeneralImageImageService {
   status(signal: AbortSignal): Promise<NonNullable<GeneralImageWorkerStatus['imageService']>>;
@@ -13,8 +14,13 @@ export interface GeneralImageImageService {
 }
 
 /** A task chooses one image service; planner failure or image failure never changes recipients. */
-export function createGeneralImageMixedBackend(options: Readonly<{ planner: GeneralImageWorkerBackend; imageService: GeneralImageImageService }>): GeneralImageWorkerBackend {
+export function createGeneralImageMixedBackend(options: Readonly<{
+  planner: GeneralImageWorkerBackend;
+  imageService: GeneralImageImageService;
+  providerRefusal?: (activeProvider: string | undefined) => GeneralImageProviderRefusal | undefined;
+}>): GeneralImageWorkerBackend {
   return {
+    ...(options.providerRefusal ? { orderedImageProviders: true } : {}),
     async status(signal) {
       const status = await options.planner.status(signal);
       if (signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
@@ -24,7 +30,8 @@ export function createGeneralImageMixedBackend(options: Readonly<{ planner: Gene
       if (signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
       const {originalReference:_plannerReference,...plannerStatus}=status;
       const reference=options.imageService.imageEditWithOriginalReference?parseGeneralImageOriginalReferenceCapability(options.imageService.originalReferenceCapability?.()):null;
-      return { ...plannerStatus, ...(reference&&imageService&&reference.executionRevision===imageService.executionRevision?{originalReference:reference}:{}), ...(status.collectionSelection ? { collectionSelection: { ...status.collectionSelection, ready: status.collectionSelection.ready && typeof options.planner.selectRepresentative === 'function' } } : {}), imageService };
+      const imageProviderRefusal = options.providerRefusal?.(imageService?.provider);
+      return { ...plannerStatus, ...(reference&&imageService&&reference.executionRevision===imageService.executionRevision?{originalReference:reference}:{}), ...(status.collectionSelection ? { collectionSelection: { ...status.collectionSelection, ready: status.collectionSelection.ready && typeof options.planner.selectRepresentative === 'function' } } : {}), imageService, ...(imageProviderRefusal ? { imageProviderRefusal } : {}) };
     },
     ...(options.planner.selectImageVariant ? { selectImageVariant: (request, signal, deadlineAt) => options.planner.selectImageVariant!(request, signal, deadlineAt) } satisfies Pick<GeneralImageWorkerBackend, 'selectImageVariant'> : {}),
     ...(options.planner.selectRepresentative ? { selectRepresentative: (request, signal) => options.planner.selectRepresentative!(request, signal) } satisfies Pick<GeneralImageWorkerBackend, 'selectRepresentative'> : {}),

@@ -28,6 +28,7 @@ import {
   GENERAL_IMAGE_MODEL_SERVICE_TIERS,
   GENERAL_IMAGE_PLANNER_PROVIDERS,
   generalImagePlannerUsesCli,
+  parseImageProviderOrder,
   type GeneralImageLauncherBackendConfiguration,
   type GeneralImageModelServiceTier,
   type GeneralImagePlannerProvider,
@@ -44,7 +45,7 @@ export const ENGINE_SETTINGS_FLAGS = Object.freeze([
   'critic-provider', 'critic-executable', 'critic-executable-profile', 'critic-model',
   'routine-reasoning-effort', 'repair-reasoning-effort', 'critic-reasoning-effort', 'expert-critic-reasoning-effort',
   'planner-turn-timeout-sec', 'model-service-tier', 'model-concurrency', 'model-repair-calls',
-  'image-provider', 'image-cost-micros', 'image-best-of', 'sam31-python', 'sam31-checkpoint', 'sam31-code-root',
+  'image-provider', 'image-providers', 'image-cost-micros', 'image-best-of', 'sam31-python', 'sam31-checkpoint', 'sam31-code-root',
 ] as const);
 export type EngineSettings = Readonly<Partial<Record<(typeof ENGINE_SETTINGS_FLAGS)[number], string>>>;
 
@@ -88,11 +89,12 @@ export function mergeEngineSettings(args: readonly string[], settings: EngineSet
   const cliPlanner = provider === 'codex-cli' || provider === 'claude-cli' || provider === 'agy-cli';
   const cliCritic = effectiveCriticProvider === 'codex-cli' || effectiveCriticProvider === 'claude-cli' || effectiveCriticProvider === 'agy-cli';
   const cliSpecifiedModel = args.includes('--planner-model') || args.includes('--routine-model');
-  const openAIImageSelected = flag(args, 'image-provider') === 'openai';
+  const imageProviderOverride = flag(args, 'image-provider') ?? flag(args, 'image-providers')?.split(',')[0]?.trim();
   for (const flag of ENGINE_SETTINGS_FLAGS) {
     const value = settings[flag];
     if (value === undefined || args.includes('--' + flag)) continue;
-    if (openAIImageSelected && flag === 'image-best-of') continue;
+    if ((flag === 'image-provider' && args.includes('--image-providers')) || (flag === 'image-providers' && args.includes('--image-provider'))) continue;
+    if (imageProviderOverride === 'openai' && flag === 'image-best-of') continue;
     if (!cliPlanner && (flag === 'planner-executable' || flag === 'planner-executable-profile')) continue;
     if (!cliCritic && (flag === 'critic-executable' || flag === 'critic-executable-profile')) continue;
     if (!cliPlanner && !cliCritic && flag === 'planner-turn-timeout-sec') continue;
@@ -207,10 +209,21 @@ function credentialFailure(error: unknown): CredentialFailure {
 type ImageServiceConfig =
   | { readonly kind: 'off' }
   | { readonly kind: 'invalid'; readonly check: EngineCheck }
-  | { readonly kind: 'on'; readonly provider: 'openai' | 'gemini'; readonly ceiling: number; readonly bestOf?: number };
+  | { readonly kind: 'on'; readonly provider: 'openai' | 'gemini'; readonly providers?: readonly ('openai' | 'gemini')[]; readonly ceiling: number; readonly bestOf?: number };
 
 function parseImageServiceConfig(args: readonly string[], planner: string): ImageServiceConfig {
   const name = 'Image service';
+  const singleProvider = flag(args, 'image-provider');
+  const rawProviders = flag(args, 'image-providers');
+  let providers: ReturnType<typeof parseImageProviderOrder> | undefined;
+  if (args.includes('--image-providers')) {
+    try {
+      if (rawProviders === null || args.includes('--image-provider')) throw new Error();
+      providers = parseImageProviderOrder(rawProviders);
+    } catch {
+      return { kind: 'invalid', check: { name, ok: false, detail: 'Invalid image provider order.', fix: 'Use image-provider or image-providers. For image-providers, list gemini and openai in order without duplicates.' } };
+    }
+  }
   const rawBestOf = flag(args, 'image-best-of');
   const bestOf = rawBestOf === null ? null : Number(rawBestOf);
   if (bestOf !== null && (!Number.isSafeInteger(bestOf) || bestOf < 1 || bestOf > 3)) {
@@ -223,21 +236,21 @@ function parseImageServiceConfig(args: readonly string[], planner: string): Imag
     }
     return { kind: 'off' };
   }
-  const provider = flag(args, 'image-provider') ?? 'openai', ceiling = Number(raw);
+  const provider = providers?.[0] ?? singleProvider ?? 'openai', ceiling = Number(raw);
   if (provider !== 'openai' && provider !== 'gemini') {
     return { kind: 'invalid', check: { name, ok: false, detail: `${provider} is not an image provider.`, fix: 'Set image-provider to gemini or openai, or remove image-cost-micros.' } };
   }
-  const minimum = provider === 'gemini' ? GEMINI_IMAGE_MIN_RESERVATION_MICROS : 1;
+  const minimum = (providers ?? [provider]).includes('gemini') ? GEMINI_IMAGE_MIN_RESERVATION_MICROS : 1;
   if (!Number.isSafeInteger(ceiling) || ceiling < minimum || ceiling > 100_000_000) {
     return { kind: 'invalid', check: { name, ok: false, detail: `image-cost-micros ${raw} is not a per-request ceiling the ${provider} image service accepts.`, fix: `Set image-cost-micros to a whole number of micro-dollars from ${String(minimum)} to 100000000.` } };
   }
-  if (provider === 'openai' && planner !== 'openai' && flag(args, 'image-provider') === null) {
+  if (planner !== 'openai' && singleProvider === null && providers === undefined) {
     return { kind: 'invalid', check: { name, ok: false, detail: 'Select an image provider explicitly when enabling image edits with this planner.', fix: 'Set image-provider to openai or gemini, or remove image-cost-micros.' } };
   }
   if (bestOf !== null && bestOf >= 2 && provider !== 'gemini') {
     return { kind: 'invalid', check: { name, ok: false, detail: 'image-best-of requires the Gemini image service.', fix: 'Set image-provider to gemini, or remove image-best-of.' } };
   }
-  return { kind: 'on', provider, ceiling, ...(bestOf !== null && bestOf >= 2 ? { bestOf } : {}) };
+  return { kind: 'on', provider, ceiling, ...(providers ? { providers } : {}), ...(bestOf !== null && bestOf >= 2 ? { bestOf } : {}) };
 }
 
 interface ResolvedDoctorCredentials {
@@ -265,6 +278,7 @@ async function resolveDoctorCredentials(
     plannerProvider: planner ?? 'codex-cli',
     ...(critic !== null && critic !== (planner ?? 'codex-cli') ? { criticProvider: critic } : {}),
     imageProvider: imageConfig.kind === 'on' ? imageConfig.provider : 'openai',
+    ...(imageConfig.kind === 'on' && imageConfig.providers ? { imageProviders: imageConfig.providers } : {}),
     imageCost: imageConfig.kind === 'on' ? imageConfig.ceiling : null,
     maxRepairCallsPerTask: 24,
     maxConcurrentModelCalls: 4,
@@ -565,22 +579,23 @@ function imageServiceCheck(
   if (credentials.failure !== null) return { name, ok: false, detail: credentials.failure.detail, fix: credentials.failure.fix };
   const { provider, ceiling } = config;
   const perRequest = `up to ${dollars(ceiling)} per image request`;
-  const hasKey = provider === 'gemini' ? credentials.hasGeminiKey : credentials.hasOpenAIKey;
-  if (!hasKey) {
+  const missingProvider = (config.providers ?? [provider]).find(candidate => candidate === 'gemini' ? !credentials.hasGeminiKey : !credentials.hasOpenAIKey);
+  if (missingProvider) {
     if (credentials.source === 'photo-editor-session') {
       return { name, ok: false, detail: launcherCredentialErrors.unavailable, fix: 'Unlock or refresh the local login-session cache for the photo-editor profile, or start the engine through your key session with credential-source environment.' };
     }
-    const envVarNames = provider === 'gemini' ? 'GEMINI_API_KEY or GOOGLE_API_KEY' : 'OPENAI_API_KEY';
+    const envVarNames = missingProvider === 'gemini' ? 'GEMINI_API_KEY or GOOGLE_API_KEY' : 'OPENAI_API_KEY';
     return {
       name,
       ok: false,
-      detail: `On: ${provider}, ${perRequest}, but no ${envVarNames} is in the environment, so every image request will fail.`,
+      detail: `On: ${missingProvider}, ${perRequest}, but no ${envVarNames} is in the environment, so image requests to that provider will fail.`,
       fix: `Start the engine through your key session with ${envVarNames}, set credential-source to photo-editor-session, or remove image-cost-micros.`,
     };
   }
   const chargeNote = imageServiceChargeNote(provider, recordedCharges?.[provider]);
   const bestOfNote = config.bestOf ? ` Best-of-${String(config.bestOf)} opt-in enabled.` : '';
-  return { name, ok: true, detail: `On: ${provider}, ${perRequest}.${bestOfNote} ${chargeNote} Configured, not provider-tested. A task uses it only when the person allows it and sets an image limit.` };
+  const providerSummary = config.providers ? config.providers.join(' → ') : provider;
+  return { name, ok: true, detail: `On: ${providerSummary}, ${perRequest}.${bestOfNote} ${chargeNote} Configured, not provider-tested. A task uses it only when the person allows it and sets an image limit.` };
 }
 
 const dollars = (micros: number): string => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 6 }).format(micros / 1_000_000);

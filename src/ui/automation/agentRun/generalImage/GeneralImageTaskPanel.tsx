@@ -1,3 +1,4 @@
+import { GENERAL_IMAGE_PROVIDER_REFUSAL_COPY as PROVIDER_REFUSAL_COPY } from '@/lib/automation/generalImage/imageProviderRefusalCopy';
 import { generalImageSpendCopy, generalImageStopSettlementCopy, generalImageUnconfirmedHoldCopy } from '@/lib/automation/generalImage/imageSpend';
 import { ENGINE_CONNECTION_COPY } from './generalImageConnectionCopy';
 import { findLayerById } from '@/model/Layer';
@@ -799,8 +800,9 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       generalImageConnection.paired(paired.status);
       paired.controller.setPace(pace);
       if (reviewBeforeSend && expressSetup?.allowImageServices && generalImageServiceName(paired.status) !== expressSetup.imageServiceName) {
-        setAllowImageServices(false); setMaxCostMicros(0); setExpressNotice(COPY.expressImageServiceChanged); setCardActive(false);
+        setAllowImageServices(false); setMaxCostMicros(0); setExpressNotice(paired.status.imageProviderRefusal ? null : COPY.expressImageServiceChanged); setCardActive(false);
       }
+      if (paired.status.imageProviderRefusal && !collectionHandoff && goal.trim()) setCardActive(true);
       setState({ controller: paired.controller, worker: paired.status, view: paired.controller.getSnapshot(),
         error: paired.status.runtime === 'ready' ? null : COPY.unavailable });
       void paired.controller.refreshSpendLedger?.();
@@ -1174,8 +1176,8 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     if (generalImageServiceName(state.worker) !== expressSetup.imageServiceName) {
       setAllowImageServices(false);
       setMaxCostMicros(0);
-      setExpressNotice(COPY.expressImageServiceChanged);
-      setCardActive(false);
+      setExpressNotice(state.worker.imageProviderRefusal ? null : COPY.expressImageServiceChanged);
+      setCardActive(!!state.worker.imageProviderRefusal);
     }
   }, [paidExpressRequiresDisclosure, expressSetup, state.worker, state.view?.taskId]);
   useEffect(() => {
@@ -1586,6 +1588,9 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
             rememberReferencesForProject={rememberReferencesForProject}
             onRememberReferencesForProjectChange={changeRememberReferencesForProject}
             sending={launching || starting || loadingAsset} blockedReason={cardNonImageAllowanceBlockedReason} onSend={launch} onMoreOptions={() => setCardActive(false)} /> : null}
+          {settingUp && !cardActive && state.worker?.imageProviderRefusal ? <p role="status" className="text-[12px] leading-5 text-primary">
+            {PROVIDER_REFUSAL_COPY.declined(state.worker.imageProviderRefusal)} {PROVIDER_REFUSAL_COPY.next(state.worker.imageService?.provider)}
+          </p> : null}
           {settingUp && !cardActive ? <GeneralImageSetup {...setupProps} mode="edit" requestFromAsk={requestFromAskShown && !collectionHandoff && initialGoal.trim() !== ''} addressOpen={revealAddress || initialPairingAddress !== ''} pace={pace} locked={starting} /> : null}
           {settingUp && individualSource ? <section className="grid gap-1 text-[12px] text-primary"><label htmlFor={`${id}-individual-criteria`}>{INDIVIDUAL_COPY.criteria}</label><textarea id={`${id}-individual-criteria`} aria-describedby={`${id}-individual-criteria-meaning`} className="focus-ring min-h-20 rounded border border-control bg-input p-2" value={individualCriteria} maxLength={GENERAL_IMAGE_LIMITS.maxGoalCharacters} disabled={starting} onChange={event => setIndividualCriteria(event.target.value)} /><p id={`${id}-individual-criteria-meaning`} className="text-secondary">{INDIVIDUAL_COPY.criteriaMeaning}</p></section> : null}
           {/* The one closed disclosure for the other routes; it does not follow the remembered task Details choice. */}
@@ -1664,7 +1669,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                 </section>
               ) : null}
               {(view.phase === 'ready' || view.phase === 'partial') && selected ? <p data-general-image-result-headline={view.delivery?.basis ?? 'review'} className="text-[13px] font-medium leading-5 text-primary">{view.humanCandidates ? `${view.humanCandidateBatch ? CANDIDATE_COPY.ready(view.humanCandidateBatch.ready, view.humanCandidateBatch.requested, view.humanCandidateBatch.sent) + ' · ' : ''}${CANDIDATE_COPY.choose}` : generalImageResultHeadline(selected.review === 'pending' || selected.review === 'unreviewed' ? '' : selected.reviewSummary, selected.summary, selected.localFallback)}</p> : null}
-              {view.humanCandidates && view.humanCandidateBatch?.failures?.length && !ACTIVE.has(view.phase) ? <GeneralImageFailedOptions failures={view.humanCandidateBatch.failures} cost={state.worker?.imageService?.maxCostMicrosPerCall} remaining={(allowance ?? 0) - view.imageCostMicros} busy={!!view.transitionPending} onRetry={option => void state.controller?.retryFailedOption?.(option)} /> : null}
+              {view.humanCandidates && view.humanCandidateBatch?.failures?.length && view.notice?.kind !== 'image-provider-refused' && !ACTIVE.has(view.phase) ? <GeneralImageFailedOptions failures={view.humanCandidateBatch.failures} cost={state.worker?.imageService?.maxCostMicrosPerCall} remaining={(allowance ?? 0) - view.imageCostMicros} busy={!!view.transitionPending} onRetry={option => void state.controller?.retryFailedOption?.(option)} /> : null}
               {retryOpen && (view.phase === 'ready' || view.phase === 'partial') && selected ? <GeneralImageRetry busy={!!view.transitionPending} imageHoldNotice={canvasCorrectionHoldSummary ?? imageHoldCopy} blockedReason={continuationDisabledReason} onCorrection={text => { sendDirection(text); setRetryOpen(false); }} /> : null}
               {(view.phase === 'ready' || view.phase === 'partial') && selected && selectedScopeSentence ? <p data-general-image-area-preserved={selectedScopeSentence.kind === 'locked' ? 'true' : undefined} data-general-image-whole-photo-result={selectedScopeSentence.kind === 'whole-photo' ? 'true' : undefined} className="text-[12px] leading-4 text-secondary">{selectedScopeSentence.text}</p> : null}
               {(view.phase === 'ready' || view.phase === 'partial') && selected && scaledRasterResult ? <p data-general-image-lower-resolution="true" className="text-[12px] leading-4 text-secondary">{RESULT_COPY.lowerResolutionChangedAreas}</p> : null}
@@ -1767,10 +1772,10 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                       </div>
                     ) : null}
                     {startAgainReason ? <p data-general-image-start-again-reason="true" className="text-[11px] leading-4 text-secondary">{startAgainReason}</p> : null}
-                    <div className="flex flex-wrap items-center gap-2">
+                    {view.notice?.kind !== 'image-provider-refused' ? <div className="flex flex-wrap items-center gap-2">
                       <button type="button" data-general-image-start-again="true" className={`${startAgainClass} min-h-11 w-fit`} disabled={startAgainDisabled} onClick={handleStartAgain}>{COPY.startAgain}</button>
                       <GeneralImagePaidHoldDisclosure entry="start-again" summary={startAgainHoldSummary} inline />
-                    </div>
+                    </div> : null}
                     {showMakeThreeOptions ? (
                       <div className="grid gap-1">
                         <div className="flex flex-wrap items-center gap-2">
@@ -1800,7 +1805,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                   keptClosedDetails.current = false; writeTaskDetailsOpen(open); }}>
                 <summary className="focus-ring flex min-h-11 cursor-pointer items-center text-[12px] font-medium text-primary">{COPY.details}</summary>
                 <div className="grid gap-3">
-          {view?.notice ? (
+          {view?.notice && view.notice.kind !== 'image-provider-refused' ? (
             <section className="grid gap-2 rounded border border-warn-border bg-warn-surface p-2">
               <p className="text-[12px] leading-5 text-primary">{view.notice.text}</p>
               {view.notice.kind === 'publication-uncertain' ? <p className="text-[12px] leading-5 text-primary">{COPY.checkHistory}</p> : null}
@@ -1810,7 +1815,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
               </button>
             </section>
           ) : null}
-              {(view.phase === 'ready' || view.phase === 'partial') ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} disabled={view.transitionPending} onClick={requestNewAssignment}>{COPY.newTask}</button> : null}
+              {(view.phase === 'ready' || view.phase === 'partial') && view.notice?.kind !== 'image-provider-refused' ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} disabled={view.transitionPending} onClick={requestNewAssignment}>{COPY.newTask}</button> : null}
               {view.candidates.length > 1 ? <CandidateStrip view={view} selected={selected} onSelect={candidateId => state.controller?.selectCandidate(candidateId)} /> : null}
               {stageInDetails && !stageOnPhoto ? stageSection : null}
               {generalImageProgressFinished(view) ? <GeneralImageSpendLine view={view} imageAllowanceMicros={effectiveAllowance} /> : null}
@@ -1859,7 +1864,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         </div>
       </div>
       {revisionHandoff && view?.steps.length ? <section className="grid gap-2 rounded border border-border bg-panel-raised p-3"><p className="text-[12px] text-secondary">{REVISION_COPY.reviewMeaning}</p><button type="button" className={ASK_CONTROL_CLASS} disabled={addingReplacement || !hasRevisionReplacement} onClick={() => void addReplacement()}>{addingReplacement ? REVISION_COPY.adding : REVISION_COPY.add}</button>{replacementNotice ? <p role="status" className="text-[12px] text-secondary">{replacementNotice}</p> : null}</section> : null}
-      {view?.humanCandidates && selected ? <div className="lg:hidden"><GeneralImageCandidateFilmstrip candidates={view.candidates} selectedId={selected.id} busy={loadingAsset || pairing || view.transitionPending} onSelect={id => state.controller?.selectCandidate(id)} onTryMore={() => void state.controller?.tryThreeMore?.()} cost={state.worker?.imageService?.maxCostMicrosPerCall} canTryMore={!ACTIVE.has(view.phase) && generalImageCandidateCostFits(3, state.worker?.imageService?.maxCostMicrosPerCall, (allowance ?? 0) - view.imageCostMicros)} /></div> : null}
+      {view?.humanCandidates && selected ? <div className="lg:hidden"><GeneralImageCandidateFilmstrip candidates={view.candidates} selectedId={selected.id} busy={loadingAsset || pairing || view.transitionPending} onSelect={id => state.controller?.selectCandidate(id)} onTryMore={() => void state.controller?.tryThreeMore?.()} cost={state.worker?.imageService?.maxCostMicrosPerCall} canTryMore={view.notice?.kind !== 'image-provider-refused' && !ACTIVE.has(view.phase) && generalImageCandidateCostFits(3, state.worker?.imageService?.maxCostMicrosPerCall, (allowance ?? 0) - view.imageCostMicros)} /></div> : null}
       {quickVersionShown ? <GeneralImageCanvasQuickVersion url={quickVersion.url} documentId={quickVersion.documentId} revision={quickVersion.revision} label={IMAGE_ENGINE_QUICK_PREVIEW_LABEL} /> : null}
       {view && sourceCapture && ACTIVE.has(view.phase) ? <GeneralImageCanvasProgress
         onPresentedChange={setProgressLayerShown}
@@ -1875,7 +1880,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         regions={view.regions ?? []} sourceSize={view.source} /> : null}
       {view && selected && sourceCapture && (['ready', 'partial', 'held', 'planning', 'experimenting', 'reviewing', 'publishing', 'stopped'].includes(view.phase)) ? <GeneralImageCanvasResult key={`${view.taskId}-${String(followups?.snapshot().selected ?? 0)}`}
         reviewRef={canvasReviewRef}
-        options={view.humanCandidates ? <GeneralImageCandidateFilmstrip compact candidates={view.candidates} selectedId={selected.id} busy={loadingAsset || pairing || view.transitionPending} onSelect={id => state.controller?.selectCandidate(id)} onTryMore={() => void state.controller?.tryThreeMore?.()} cost={state.worker?.imageService?.maxCostMicrosPerCall} canTryMore={!ACTIVE.has(view.phase) && generalImageCandidateCostFits(3, state.worker?.imageService?.maxCostMicrosPerCall, (allowance ?? 0) - view.imageCostMicros)} /> : undefined}
+        options={view.humanCandidates ? <GeneralImageCandidateFilmstrip compact candidates={view.candidates} selectedId={selected.id} busy={loadingAsset || pairing || view.transitionPending} onSelect={id => state.controller?.selectCandidate(id)} onTryMore={() => void state.controller?.tryThreeMore?.()} cost={state.worker?.imageService?.maxCostMicrosPerCall} canTryMore={view.notice?.kind !== 'image-provider-refused' && !ACTIVE.has(view.phase) && generalImageCandidateCostFits(3, state.worker?.imageService?.maxCostMicrosPerCall, (allowance ?? 0) - view.imageCostMicros)} /> : undefined}
         candidateId={selected.id} pixels={(sourceCapture.areaEdit || sourceCapture.scaledPhoto?.downscaled ? followups?.pixels() : followups?.preview()) ?? selected.pixels} documentId={sourceCapture.binding.documentId}
         sourceCapture={sourceCapture}
         holdReveal={holdReveal}

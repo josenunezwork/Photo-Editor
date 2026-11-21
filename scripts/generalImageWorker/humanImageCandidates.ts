@@ -2,6 +2,7 @@ import { GENERAL_IMAGE_PROTOCOL, type GeneralImageImageReceipt, type GeneralImag
 import { parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
 import type { GeneralImageImageVariantOutcome, GeneralImageImageVariantReceipt, GeneralImageImageVariantsRequest } from '@/lib/automation/generalImage/imageVariantTypes';
 import { ImageServiceFailure } from './imageServiceFailure';
+import { imageProviderDispatchRefusal } from './imageProviderFallback';
 import type { PaidImageCallOutcome, PaidImageCallRunner } from './paidImageCall';
 
 export interface HumanImageCandidatePorts {
@@ -152,7 +153,7 @@ export async function generateHumanImageCandidates(request: GeneralImageImageVar
     }
 
     const dispatch = failure?.dispatch ?? 'sent';
-    const reservedMicros = spend?.costStatus === 'upper-bound' ? Math.max(1, spend.chargedMicros) : request.maxCostMicrosPerCall;
+    const reservedMicros = result && spend?.costStatus === 'upper-bound' ? Math.max(1, spend.chargedMicros) : request.maxCostMicrosPerCall;
     const retainedMicros = dispatch === 'notSent' ? 0 : spend?.costStatus === 'actual' ? spend.chargedMicros : reservedMicros;
     const receipt: GeneralImageImageVariantReceipt = {
       taskId: request.taskId,
@@ -167,9 +168,10 @@ export async function generateHumanImageCandidates(request: GeneralImageImageVar
       dispatchedAt: dispatch === 'sent' ? (dispatchedAt ?? Date.now()) : dispatchedAt,
       settledAt: Date.now(),
     };
+    const imageProviderRefusal = failure ? imageProviderDispatchRefusal(failure) : undefined;
     const outcome: GeneralImageImageVariantOutcome = result
       ? { kind: 'candidate', receipt, result }
-      : { kind: 'failed', receipt, failure: { code: 'image-service-failed', kind: failure!.kind, dispatch, ...(failure!.reason ? { reason: failure!.reason } : {}) } };
+      : { kind: 'failed', receipt, failure: { code: 'image-service-failed', kind: failure!.kind, dispatch, ...(imageProviderRefusal ? { imageProviderRefusal } : {}), ...(failure!.reason ? { reason: failure!.reason } : {}) } };
     outcomeSettled = true;
     if (host.current() && !signal.aborted) ports.onOutcome?.(outcome);
     return outcome;

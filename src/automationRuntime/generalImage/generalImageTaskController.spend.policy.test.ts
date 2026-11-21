@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { candidateFixtureResult, candidateFixtureStatus, streamCandidateFixtureOutcomes } from '@/test/generalImageCandidateFixture';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { GeneralImageImageServiceError, GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
+import { GENERAL_IMAGE_PROVIDER_REFUSAL_COPY } from '@/lib/automation/generalImage/imageProviderRefusalCopy';
 import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA } from '@/lib/automation/generalImage/imageVariantTypes';
 import { generalImageStopSettlementCopy } from '@/lib/automation/generalImage/imageSpend';
 import {
@@ -2333,6 +2334,33 @@ describe('automatic single retry on pre-image upstream image-edit failure', () =
     costStatus: 'upper-bound',
     reservedMicros: 1_500_000,
     usageStatus: 'estimated-failed-no-image',
+  });
+
+  it('settles a documented unbilled refusal without a retry when the provider is cooling down', async () => {
+    const f = makeTaskFixture({ criticVerdict: 'accept' });
+    const refusal = { provider: 'gemini', reason: 'not-billed' } as const;
+    vi.mocked(f.worker.imageEdit).mockRejectedValueOnce(new GeneralImageImageServiceError('unknown', 'sent', undefined, undefined, notBilled500().receipt, refusal));
+    try {
+      await f.controller.start({
+        goal: 'Remove the red promotional text.',
+        assets: [sourceAsset, personMask],
+        areaEdit: true,
+        areaOrigin: 'person',
+        binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+        sourceKey: 'src-1',
+        sharePreviews: true,
+        maxImageCostMicros: 1_500_000,
+        maxModelCostMicros: 5_000_000,
+      });
+      const snap = f.controller.getSnapshot();
+      expect(f.worker.imageEdit).toHaveBeenCalledTimes(1);
+      expect(snap.imageCostMicros).toBe(0);
+      expect(snap.imageReceipts).toEqual([notBilled500().receipt]);
+      expect(snap.notice).toEqual({ kind: 'image-provider-refused', text: `${GENERAL_IMAGE_PROVIDER_REFUSAL_COPY.declined(refusal)} ${GENERAL_IMAGE_PROVIDER_REFUSAL_COPY.newRequest}` });
+      expect(snap.journal.some(entry => entry.summary.includes(GENERAL_IMAGE_PROVIDER_REFUSAL_COPY.declined(refusal)))).toBe(true);
+    } finally {
+      f.controller.dispose();
+    }
   });
 
   it('retries once automatically on HTTP 5xx / no-usage failure when allowance covers it and stays within the same paid-call cap', async () => {

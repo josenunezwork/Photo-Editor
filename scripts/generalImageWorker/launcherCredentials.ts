@@ -68,7 +68,11 @@ export async function generalImageLauncherCredentials(
     aliases.push(configuration.criticProvider);
   }
   if (aliases.length === 0 && configuration.imageCost === null) return Object.freeze({});
-  if (configuration.imageCost !== null && !aliases.includes(configuration.imageProvider)) aliases.push(configuration.imageProvider);
+  if (configuration.imageCost !== null) {
+    for (const provider of configuration.imageProviders ?? [configuration.imageProvider]) {
+      if (!aliases.includes(provider)) aliases.push(provider);
+    }
+  }
   const protocolError = new Error(launcherCredentialErrors.protocol);
   try {
     const client = await loadClient();

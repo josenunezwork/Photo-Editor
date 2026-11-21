@@ -6,6 +6,7 @@ import { ENGINE_CONNECTION_COPY } from './generalImageConnectionCopy';
 import { generalImagePaidHoldSummary } from './generalImagePaidDisclosure';
 import { GENERAL_IMAGE_SEND_CARD_COPY, describeGeneralImageSendRecipients } from './generalImageSendCardCopy';
 import { GENERAL_IMAGE_SETUP_COPY } from './generalImageSetupCopy';
+import { GENERAL_IMAGE_PROVIDER_REFUSAL_COPY } from '@/lib/automation/generalImage/imageProviderRefusalCopy';
 import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
@@ -49,6 +50,21 @@ function cardFaceText(container: HTMLElement): string {
   clone.querySelectorAll('details').forEach(el => el.remove());
   return clone.textContent ?? '';
 }
+
+it('names the declined provider and offers the next one before image sharing is enabled', () => {
+  const refusal = { provider: 'gemini', reason: 'billing' } as const;
+  const onConsent = vi.fn();
+  const worker = { ...readyWorker(), imageProviderRefusal: refusal, imageService: { provider: 'openai', model: 'openai-image', maxCostMicrosPerCall: 250_000, executionRevision: 'openai-v1' } };
+  const { container } = render(<GeneralImageSendCard goal="Remove an object" worker={worker} photoUrl={null} maxModelCostMicros={1_500_000}
+    sending={false} blockedReason={null} onAllowImageServicesChange={onConsent} onSend={vi.fn()} onMoreOptions={vi.fn()} />);
+  expect(cardFaceText(container)).toContain(GENERAL_IMAGE_PROVIDER_REFUSAL_COPY.declined(refusal));
+  expect(cardFaceText(container)).toContain(GENERAL_IMAGE_PROVIDER_REFUSAL_COPY.next('openai'));
+  const consent = screen.getByRole('checkbox', { name: GENERAL_IMAGE_SETUP_COPY.imageServiceConsent });
+  expect((consent as HTMLInputElement).checked).toBe(false);
+  expect(container.querySelector('[data-general-image-send-service-recipient]')).toBeNull();
+  fireEvent.click(consent);
+  expect(onConsent).toHaveBeenCalledExactlyOnceWith(true);
+});
 
 it('shows connecting status while no worker is connected and never renders a duplicate engine-ready pill', () => {
   const { container, rerender } = render(<GeneralImageSendCard goal="Remove an object" worker={null} photoUrl={null} maxModelCostMicros={0}

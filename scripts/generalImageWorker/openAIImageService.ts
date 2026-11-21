@@ -12,7 +12,7 @@ import { cropGeminiFocusWindow, geminiFocusWindowMeasurements, mapGeminiFullFram
 import { generativePreservationMode, restoreGenerativeDetail } from './generativeDetailRestoration';
 import { guardGenerativeDetail } from './localDetailGuard';
 import { openAIImageActualCost, openAIImageCostBound, openAIImageInputTokenBound, openAIImagePricingBasis, openAIImageTextTokenEstimate, openAIImageUsage, OPENAI_IMAGE_MODELS } from './imagePrices';
-import { ImageServiceFailure, imageFailureForStatus } from './imageServiceFailure';
+import { ImageServiceFailure, imageFailureForStatus, markImageQuotaRefusal } from './imageServiceFailure';
 import type { GeneralImageImageService } from './mixedBackend';
 import { boundedOpenAIJson } from './openAIResponseBody';
 import { attachAdapterBatchSettlementEvidence, attachAdapterSettlementEvidence, splitQuoteMicros, type AdapterSettlementEvidence } from './paidImageCall';
@@ -27,6 +27,7 @@ const PNG_SIGNATURE = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const OPENAI_IMAGE_MAX_WIDTH = 3840;
 const OPENAI_IMAGE_MAX_HEIGHT = 2160;
 const OPENAI_MODERATION_CODES = new Set(['moderation_blocked', 'content_policy_violation', 'safety_violations']);
+const OPENAI_BILLING_CODES = new Set(['credit_balance_exhausted', 'organization_spend_limit_exceeded', 'project_spend_limit_exceeded']);
 
 function validString(value: unknown, maximum: number, minimum = 0): value is string {
   return typeof value === 'string' && value.length >= minimum && value.length <= maximum;
@@ -377,9 +378,13 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
       if (rawErrUsage !== undefined) receiveUsage(rawErrUsage, 0);
       const baseFailure = imageFailureForStatus(response.status);
       const evidences = buildEvidences();
-      const kind = [400, 403, 422].includes(response.status) && isModerationError(error) ? 'content' : baseFailure.kind;
-      const reason = response.status === 429 || response.status >= 500 ? 'upstream-temporary' : undefined;
+      const code = error?.code;
+      const billingRefusal = response.status === 429 && typeof code === 'string' && OPENAI_BILLING_CODES.has(code);
+      const quotaRefusal = response.status === 429 && !billingRefusal && (code === 'organization_usage_limit_exceeded' || code === 'insufficient_quota' || error?.type === 'insufficient_quota');
+      const kind = billingRefusal ? 'billing' : [400, 403, 422].includes(response.status) && isModerationError(error) ? 'content' : baseFailure.kind;
+      const reason = response.status === 429 && !billingRefusal && !quotaRefusal || response.status >= 500 ? 'upstream-temporary' : undefined;
       const failure = new ImageServiceFailure(kind, 'sent', baseFailure.message, undefined, reason, receipts[0], receipts);
+      if (quotaRefusal) markImageQuotaRefusal(failure);
       attachAdapterSettlementEvidence(failure, evidences[0]!);
       attachAdapterBatchSettlementEvidence(failure, evidences);
       throw failure;

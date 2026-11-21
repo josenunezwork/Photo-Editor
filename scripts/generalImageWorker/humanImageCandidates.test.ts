@@ -5,7 +5,8 @@ import type { GeneralImageImageVariantsRequest } from '@/lib/automation/generalI
 import { generateHumanImageCandidates } from './humanImageCandidates';
 import { createInMemoryImageReservationLedger } from './imageReservationLedger';
 import { ImageServiceFailure } from './imageServiceFailure';
-import { createPaidImageCallRunner } from './paidImageCall';
+import { attachAdapterSettlementEvidence, createPaidImageCallRunner } from './paidImageCall';
+import { createImageProviderFallback } from './imageProviderFallback';
 
 it.each([1, 3])('retains the safe pricing reason for %i human options without the provider message', async count => {
   const failure = new ImageServiceFailure('input', 'notSent', 'PRIVATE PROVIDER BODY', undefined, 'token-count-rejected');
@@ -32,6 +33,37 @@ it.each([1, 3])('retains the safe pricing reason for %i human options without th
   for (const outcome of outcomes) expect(outcome).toMatchObject({ kind: 'failed', receipt: { dispatch: 'notSent', retainedMicros: 0 }, failure: { reason: 'token-count-rejected' } });
   expect(JSON.stringify(outcomes)).not.toContain('PRIVATE');
   expect(count === 3 ? imageEditMany : imageEdit).toHaveBeenCalledOnce();
+});
+
+it('keeps a billing refusal bound to the reserved ceiling while settling the lower estimate', async () => {
+  const source = { id: 'source', name: 'Photo', role: 'source' as const, width: 1, height: 1, rgbaBase64: 'ChQe/w==' };
+  const imageService = { provider: 'gemini', model: 'image', executionRevision: 'gemini-v1', maxCostMicrosPerCall: 500_000 };
+  const failure = attachAdapterSettlementEvidence(new ImageServiceFailure('billing', 'sent'), {
+    quoteMicros: 100_000, failedWithoutImage: true, failedNoImageEstimateMicros: 50_000,
+  });
+  const fallback = createImageProviderFallback(['gemini'], () => ({
+    status: async () => imageService,
+    imageEdit: async () => { throw failure; },
+  }));
+  const ledger = createInMemoryImageReservationLedger();
+  await ledger.ensureAssignment('asgn', 500_000);
+  const paidCall = createPaidImageCallRunner(() => ledger);
+  const reservationIds = await paidCall.reserveMany({ assignmentId: 'asgn', taskId: 'task', count: 1, reservedMicrosPerCall: 500_000 });
+  if (!reservationIds) throw new Error('Expected reservation to succeed');
+  const request: GeneralImageImageVariantsRequest = {
+    version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, requestId: 'request', humanSelection: true,
+    source, mask: null, variants: [{ prompt: 'Add a lemon', explanation: 'Add the object' }],
+    imageService, maxCostMicrosPerCall: 500_000, reviewCeilingMicros: 0, selectorCeilingMicros: 0,
+  };
+  const [outcome] = await generateHumanImageCandidates(request, {
+    signal: new AbortController().signal, paidCall, reservationIds, imageEdit: fallback.service.imageEdit,
+    acquireImage: async () => () => undefined, verifyCurrent: async () => true,
+  }, { batchId: 'batch', variantId: () => 'variant', current: () => true, register: vi.fn(), failed: vi.fn() });
+  expect(parseGeneralImageImageVariantOutcome(outcome)).toMatchObject({
+    kind: 'failed', receipt: { dispatch: 'sent', reservedMicros: 500_000 },
+    failure: { imageProviderRefusal: { provider: 'gemini', reason: 'billing' } },
+  });
+  expect(ledger.assignmentSnapshot('asgn')).toMatchObject({ settledMicros: 50_000, heldMicros: 0 });
 });
 
 it.each(['null', 'throw', 'provider'] as const)('settles actual spending even when registration fails with %s', async mode => {

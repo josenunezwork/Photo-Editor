@@ -10,7 +10,7 @@ import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automa
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 import { createExperimentalGeminiFullFrameImageService, createGeminiImageService, GEMINI_IMAGE_MIN_RESERVATION_MICROS } from './geminiImageService';
 import { createInMemoryImageReservationLedger } from './imageReservationLedger';
-import { ImageServiceFailure } from './imageServiceFailure';
+import { ImageServiceFailure, isImageQuotaRefusal } from './imageServiceFailure';
 import { createPaidImageCallRunner, getAdapterSettlementEvidence } from './paidImageCall';
 import { geminiImageCostBound, geminiImagePublishedPrice } from './imagePrices';
 import { createGeminiFrameMapping, mapGeminiFullFrame, pasteGeminiFullFrame, prepareGeminiFullFrame } from './geminiFrameMapping';
@@ -549,6 +549,32 @@ it('reports dispatch unknown (unconfirmed) without cancel-timeout release when t
   });
   expect(err).not.toMatchObject({ reason: 'cancel-timeout' });
   expect(upstreamAborted).toBe(true);
+});
+
+it.each([
+  [{ code: 'quota_exceeded' }, true],
+  [{ code: 'rate_limit_exceeded', status: 'RESOURCE_EXHAUSTED' }, false],
+  [{ code: 429, status: 'RESOURCE_EXHAUSTED' }, true],
+  [{ code: 429, status: 'UNAVAILABLE' }, false],
+])('distinguishes Gemini HTTP 429 response %j', async (error, quota) => {
+  const fetcher = vi.fn<typeof fetch>(async (_url, init) => init?.method === 'POST'
+    ? Response.json({ error }, { status: 429 })
+    : catalog());
+  const adapter = createGeminiImageService({ apiKey: 'fixture-key', maxCostMicrosPerCall: cap, fetcher });
+  const failure = await adapter.imageEdit({ ...request, mask: null }, signal()).catch((error: unknown) => error);
+  expect(failure).toBeInstanceOf(ImageServiceFailure);
+  expect(isImageQuotaRefusal(failure as ImageServiceFailure)).toBe(quota);
+  expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
+});
+
+it('classifies a documented Gemini generation block even without a prose explanation', async () => {
+  const fetcher = vi.fn<typeof fetch>(async (_url, init) => init?.method === 'POST'
+    ? Response.json({ error: { code: 'content_blocked', message: 'Blocked.' } }, { status: 400 })
+    : catalog());
+  const adapter = createGeminiImageService({ apiKey: 'fixture-key', maxCostMicrosPerCall: cap, fetcher });
+  await expect(adapter.imageEdit({ ...request, mask: null }, signal())).rejects.toMatchObject({
+    kind: 'content', dispatch: 'sent', receipt: { chargedMicros: 0, usageStatus: 'not-billed-provider-docs' },
+  });
 });
 
 it('Ruling 7: settles Gemini no-usage failures honestly ($0 on 400/5xx per docs, published 1-image price on no-image errors, full quote when an image was returned or body is unparseable)', async () => {

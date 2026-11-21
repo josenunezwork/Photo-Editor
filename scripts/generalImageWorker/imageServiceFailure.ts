@@ -13,3 +13,8 @@ export function imageFailureForStatus(status: number): ImageServiceFailure {
   const kind: ImageFailureKind = status === 402 ? 'billing' : status === 401 || status === 403 ? 'auth' : status === 404 ? 'model-unavailable' : status === 429 ? 'rate' : status === 400 || status === 413 ? 'input' : 'unknown';
   return new ImageServiceFailure(kind, 'sent');
 }
+
+// A quota code is different from a transient HTTP 429. Keep the raw response out of the error and its receipts.
+const quotaRefusals = new WeakSet<ImageServiceFailure>();
+export function markImageQuotaRefusal(failure: ImageServiceFailure): void { quotaRefusals.add(failure); }
+export function isImageQuotaRefusal(failure: ImageServiceFailure): boolean { return quotaRefusals.has(failure); }
