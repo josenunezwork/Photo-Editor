@@ -65,7 +65,9 @@ export async function exportConfiguredProjectPhotoDetailed(
   fileName: string,
   settings: BatchExportSettings,
   resolveSavedFile: (ref: LibraryDocumentRef) => Promise<File | null>,
+  current: () => boolean = () => true,
 ): Promise<DetailedConfiguredExportPhoto | null> {
+  if (!current()) return null;
   const targetLongEdge = resolveBatchExportLongEdgePx(settings);
   const original = settings.sourceChoice === 'originals' ? projectExportOriginalHandle(ref) : undefined;
   const matte: EncodeOptions['matte'] = settings.background === 'black' ? [0, 0, 0]
@@ -83,13 +85,15 @@ export async function exportConfiguredProjectPhotoDetailed(
     }
   } else {
     const sourceFile = original ? await readProjectExportOriginal(original) : await resolveSavedFile(ref);
-    if (!sourceFile) return null;
+    if (!sourceFile || !current()) return null;
     const signature = new Uint8Array(await sourceFile.slice(0, PNG_SIGNATURE.length).arrayBuffer());
+    if (!current()) return null;
     const png = PNG_SIGNATURE.every((byte, index) => signature[index] === byte);
     const decoded = await decodeFileToPixelBuffer(sourceFile, signature, png).catch((error: unknown) => {
       const detail = error instanceof Error ? error.message : '';
       throw new Error(COPY.couldNotDecode(detail), { cause: error });
     });
+    if (!current()) return null;
     if (targetLongEdge === null && settings.format === 'png' && png && !matte) {
       return {
         file: new File([sourceFile], fileName, { type: 'image/png' }),
@@ -103,7 +107,7 @@ export async function exportConfiguredProjectPhotoDetailed(
         : decoded;
   }
 
-  if (!pixels) return null;
+  if (!pixels || !current()) return null;
 
   const encoded = await encodePixelsToBlob(
     pixels,
@@ -114,6 +118,7 @@ export async function exportConfiguredProjectPhotoDetailed(
     },
     true,
   );
+  if (!current()) return null;
   return {
     file: new File([encoded], fileName, { type: exportMimeType(settings.format) }),
     width: pixels.width,

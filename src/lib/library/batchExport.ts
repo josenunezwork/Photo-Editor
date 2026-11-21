@@ -203,7 +203,7 @@ interface ProjectExportPreparation {
    * `projectDocumentToFile`; handle refs re-request read permission then
    * `getFile()`.
    */
-  resolveFile: (ref: LibraryDocumentRef) => Promise<File | null>;
+  resolveFile: (ref: LibraryDocumentRef, current: () => boolean) => Promise<File | null>;
 }
 
 export type ProjectExportDeliveryKind = 'folder' | 'zip';
@@ -294,7 +294,8 @@ async function executeProjectExport(
   };
   const prepare = async (ref: LibraryDocumentRef): Promise<PreparedExport> => {
     try {
-      return { file: sourceCurrent(ref) ? await deps.resolveFile(ref) : null };
+      const canPrepare = () => sourceCurrent(ref);
+      return { file: canPrepare() ? await deps.resolveFile(ref, canPrepare) : null };
     } catch (error) {
       return { error };
     }
@@ -340,7 +341,7 @@ async function executeProjectExport(
           file = ready.file;
         } else {
           if (!canHandoff()) { stopped = true; break; }
-          file = await deps.resolveFile(ref);
+          file = await deps.resolveFile(ref, canHandoff);
         }
         if (!canHandoff()) { stopped = true; break; }
         if (!file) {

@@ -320,10 +320,10 @@ export async function runConfiguredBatchExport(input: {
     {
       planFileNames: () => [...plan],
       prepareAhead: destination.kind !== 'downloads' && longEdge !== null && longEdge <= 2048,
-      resolveFile: async ref => {
+      resolveFile: async (ref, current) => {
         const plannedName = plannedById.get(ref.id) ?? ref.title;
         const detailed = await exportConfiguredProjectPhotoDetailed(
-          ref, plannedName, settings, resolveDocumentFile,
+          ref, plannedName, settings, resolveDocumentFile, current,
         );
         if (!detailed) return null;
         const meta = {
