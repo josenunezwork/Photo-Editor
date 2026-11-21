@@ -119,6 +119,7 @@ export const ASK_SET_REVIEW_COPY = {
   noteKeptProject: 'Saved as new project version',
   noteKeptTab: 'Kept in open tab (1 History step)',
   noteUndone: 'Reverted to previous state',
+  noteUndoTabOnly: 'Undone in the tab. The project version still needs to be restored.',
   noteUndoRefused: 'Not undone: this photo changed after it was kept. Its versions are in the project.',
   noteUndoNoSlot: 'Not undone: this photo has no free version slot. Remove a version in the project first.',
   noteUndoUnavailable: 'Not undone: this kept photo has no Undo here. Its versions are in the project.',

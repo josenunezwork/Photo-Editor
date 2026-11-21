@@ -12,6 +12,7 @@ import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setReq
 import { rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
+import type { Command } from '@/state/history';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -205,6 +206,47 @@ it('retains the kept open-tab state when another tile is changed', async () => {
   expect(result.current.view.tiles[0]?.status).toBe('kept');
   act(() => result.current.toggleChecked('tab-2', false));
   expect(result.current.view.tiles[0]?.status).toBe('kept');
+});
+
+it('waits for the exact kept History command to hydrate before reporting Undo', async () => {
+  useLibraryStore.setState({ projects: [], hubProjectId: null });
+  const original = createBlankDocument(20, 20, 'Open photo');
+  const editor = useEditorStore.getState();
+  editor.setDocument(original);
+  const session = editor.captureDocumentSession();
+  useDocumentTabsStore.setState({ activeTabId: 'tab-1', tabs: [1, 2].map(i => ({ ...createEmptyDocumentTab(`tab-${i}`),
+    kind: 'document' as const, title: `Photo ${i}`, session })) });
+  const actions = { switchDocumentTab: vi.fn(), applyAskSetFullSize: vi.fn(async () => {
+    const active = useEditorStore.getState();
+    active.commitDocumentChange('Keep', original, { ...original, name: 'Kept photo' });
+    return useEditorStore.getState().document;
+  }), sampleAskSetDocument: vi.fn(async () => ({ width: 20, height: 20, data: new Uint8Array(1600).fill(160) })) } as unknown as CanvasActions;
+  let release: () => void = () => {};
+  const hydration = new Promise<void>(resolve => { release = resolve; });
+  const undoExpectedCommand = vi.fn((command: Command) => ({ code: 'hydrating' as const, settled: hydration.then(async () => {
+    const outcome = editor.undoExpectedCommand(command);
+    return outcome.code === 'hydrating' ? outcome.settled : outcome;
+  }) }));
+  useEditorStore.setState({ undoExpectedCommand });
+  try {
+    const { result } = renderHook(() => useAskSetController({ actions }));
+    await act(() => result.current.startSetDraft(compile('make all open photos warmer')));
+    await act(() => result.current.keepTile('tab-1'));
+    const command = useEditorStore.getState().history.undoStack.at(-1);
+    expect(command).toBeDefined();
+    let undo: Promise<void> = Promise.resolve();
+    await act(async () => { undo = result.current.undoTile('tab-1'); });
+    expect(undoExpectedCommand).toHaveBeenCalledExactlyOnceWith(command);
+    expect(result.current.view.tiles[0]).toMatchObject({ status: 'kept', busyAction: 'undoing' });
+    expect(useEditorStore.getState().history.undoStack).toEqual([command]);
+    await act(async () => { release(); await undo; });
+    expect(result.current.view.tiles[0]?.note).toBe(COPY.noteUndone);
+    expect(useEditorStore.getState().document).toBe(original);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  } finally {
+    release();
+    useEditorStore.setState({ undoExpectedCommand: editor.undoExpectedCommand });
+  }
 });
 
 

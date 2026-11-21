@@ -30,9 +30,11 @@ import type { LibraryDocumentRef, LibraryProject, SnapshotFidelity } from '@/lib
 import { TONE_KEPT_NO_PEERS, type ImageToneAdjustment, type ProductToneSample } from '@/lib/marketplace/toneMatch';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { METHOD_CLIPPED_CONTACT } from '@/lib/automation/generalImage/methodLocalFraming';
+import type { Document } from '@/model/Document';
 import { createId } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore';
+import type { Command } from '@/state/history';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { AskSetWorkingCutoutSeed } from '@/ui/canvas/agent/partner/askSetFullSizeKeep';
@@ -77,8 +79,9 @@ interface AskSetUndoReceipt {
   readonly tabUndo?: {
     readonly tabId: string;
     /** The History command the Keep added; Undo refuses once another command sits above it. */
-    readonly command: unknown;
+    readonly command: Command | null;
   };
+  readonly restoredTab?: Document;
   readonly projectRestore?: AskSetProjectRevertReceipt;
 }
 
@@ -1945,7 +1948,7 @@ export function useAskSetController(options: {
         toneAdjustment: internal.toneAdjustment?.regional || (activeIntent.backgroundFill && internal.cutout) ? internal.toneAdjustment : null,
         cutout: internal.cutout,
       };
-      let engineUndoCommand: unknown = null;
+      let engineUndoCommand: Command | null = null;
       const applyDraft = async (expectedDocument = useEditorStore.getState().document, expectedDocumentId = expectedDocument?.id ?? null) => {
         if (!isStillCurrent() || internal.revision !== keptRevision) throw new Error(ASK_SET_COPY.changed);
         if (!internal.engineController) return await actions.applyAskSetFullSize!({
@@ -2211,16 +2214,21 @@ export function useAskSetController(options: {
 
     const originTabId = useDocumentTabsStore.getState().activeTabId;
     try {
-      let restoredDocument: ReturnType<typeof useEditorStore.getState>['document'] = null;
+      let restoredDocument = receipt.restoredTab ?? null;
       if (receipt.tabUndo) {
         // Undo only the Keep's own command; a later edit on that photo makes this Undo refuse.
         const tabUndo = receipt.tabUndo;
         if (!actions || !useDocumentTabsStore.getState().tabs.some(t => t.id === tabUndo.tabId)) throw new Error(COPY.noteUndoRefused);
         await actions.switchDocumentTab(tabUndo.tabId);
-        const state = useEditorStore.getState();
-        if (tabUndo.command === null || state.history.undoStack.at(-1) !== tabUndo.command) throw new Error(COPY.noteUndoRefused);
-        state.undo();
-        restoredDocument = useEditorStore.getState().document;
+        if (tabUndo.command === null) throw new Error(COPY.noteUndoRefused);
+        const replay = useEditorStore.getState().undoExpectedCommand(tabUndo.command);
+        const settled = replay.code === 'hydrating' ? await replay.settled : replay;
+        if (settled.code !== 'undone') throw new Error(COPY.noteUndoRefused);
+        restoredDocument = settled.preimage;
+        // A retry after a storage refusal restores only the saved head. The tab's command has already run.
+        if (receipt.projectRestore && restoredDocument) {
+          internal.undoReceipt = { projectRestore: receipt.projectRestore, restoredTab: restoredDocument };
+        }
       }
 
       if (receipt.projectRestore) {
@@ -2288,7 +2296,8 @@ export function useAskSetController(options: {
       }
       return true;
     } catch (error) {
-      const note = error instanceof Error && error.message ? error.message : COPY.noteUndoRefused;
+      const note = internal.undoReceipt?.restoredTab ? COPY.noteUndoTabOnly
+        : error instanceof Error && error.message ? error.message : COPY.noteUndoRefused;
       if (internalMapRef.current.get(tileId) === internal) {
         commitTiles(current =>
           current.map(item => (item.id === tileId ? { ...item, busyAction: null, note } : item)),
