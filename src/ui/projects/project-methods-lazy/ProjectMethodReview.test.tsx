@@ -18,6 +18,7 @@ import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTes
 import * as snapshots from '@/lib/library/projectDocuments';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './projectMethodHandBuilt';
 import { PROJECT_METHODS_COPY as COPY, PROJECT_METHOD_NEED_CHECK_GROUPS } from './projectMethodsCopy';
+import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
 
 const items = vi.hoisted(() => ({ value: [] as unknown[] }));
 const keep = vi.hoisted(() => vi.fn(async (_jobId: string, ordinals: readonly number[], ..._options: unknown[]) => ordinals.map(() => 'kept')));
@@ -110,6 +111,23 @@ it('groups results in order and Keep All Ready requests only the prepared ordina
   await waitFor(() => expect(keep).toHaveBeenCalledTimes(1));
   expect(keep.mock.calls[0]![1]).toEqual([0, 2]);
   expect(fetchSpy).not.toHaveBeenCalled();
+});
+
+it('shows counts above the results and moves focus to the chosen section', async () => {
+  await capacityJob();
+  items.value[2] = item(2, 'succeeded', { methodResult: {}, methodKeep: { state: 'kept' } });
+  renderReview();
+  const nav = within(await screen.findByRole('navigation', { name: REVIEW_COPY.navigation }));
+  const ready = screen.getByRole('region', { name: COPY.readySection(1) });
+  const checks = screen.getByRole('region', { name: COPY.checksSection(1) });
+  const kept = screen.getByRole('region', { name: COPY.keptSection(1) });
+  expect(within(ready).queryByText(COPY.kept)).toBeNull();
+  expect(within(kept).getByText(COPY.kept)).toBeTruthy();
+  expect(nav.getByRole('button', { name: REVIEW_COPY.ready(1) })).toBeTruthy();
+  fireEvent.click(nav.getByRole('button', { name: REVIEW_COPY.checks(1) }));
+  expect(document.activeElement).toBe(within(checks).getByRole('heading', { name: COPY.checksSection(1) }));
+  fireEvent.click(nav.getByRole('button', { name: REVIEW_COPY.kept(1) }));
+  expect(document.activeElement).toBe(within(kept).getByRole('heading', { name: COPY.keptSection(1) }));
 });
 
 it('shows the look’s result size and excludes a known storage refusal from bulk Keep before a click', async () => {
@@ -265,24 +283,25 @@ it('keeps and undoes only the clicked card, and updates the pinned counts', asyn
   await footer.findByRole('button', { name: COPY.keepPassing(2) });
   const card = within(screen.getByRole('heading', { name: 'Photo c' }).closest('li')!);
   fireEvent.click(card.getByRole('button', { name: COPY.keep }));
-  await card.findByText(COPY.kept);
+  await screen.findByRole('region', { name: COPY.keptSection(1) });
   expect(keep.mock.calls[0]![1]).toEqual([2]);
   expect(footer.getByText(COPY.keptCount(1, 2))).toBeTruthy();
   const remaining = screen.getByRole('region', { name: COPY.readySection(1) });
-  expect(within(remaining).getByText(COPY.kept)).toBeTruthy();
+  expect(within(remaining).queryByText(COPY.kept)).toBeNull();
+  expect(within(screen.getByRole('region', { name: COPY.keptSection(1) })).getByText(COPY.kept)).toBeTruthy();
   expect(await footer.findByRole('button', { name: COPY.keepPassing(1) })).toBeTruthy();
-  fireEvent.click(card.getByRole('button', { name: COPY.undo }));
-  await card.findByText(COPY.undone);
+  fireEvent.click(within(screen.getByRole('region', { name: COPY.keptSection(1) })).getByRole('button', { name: COPY.undo }));
+  const undone = within(await screen.findByRole('region', { name: REVIEW_COPY.undone(1) }));
   expect(undo).toHaveBeenCalledWith('job', 2, ports);
   expect(footer.getByText(COPY.keptCount(0, 2))).toBeTruthy();
   const ready = await screen.findByRole('region', { name: COPY.readySection(1) });
-  expect(within(ready).getByText(COPY.undone)).toBeTruthy();
-  expect((await card.findByRole('button', { name: COPY.keep })).className).toBe(BUTTON);
+  expect(within(ready).queryByText(COPY.undone)).toBeNull();
+  expect((await undone.findByRole('button', { name: COPY.keep })).className).toBe(BUTTON);
   fireEvent.click(await footer.findByRole('button', { name: COPY.keepPassing(1) }));
   expect(keep.mock.calls[1]!.slice(1)).toEqual([[0], ports, expect.any(Function), 'ready-only']);
   await footer.findByText(COPY.keptCount(1, 2));
-  expect(card.getByText(COPY.undone)).toBeTruthy();
-  fireEvent.click(card.getByRole('button', { name: COPY.keep }));
+  expect(undone.getByText(COPY.undone)).toBeTruthy();
+  fireEvent.click(undone.getByRole('button', { name: COPY.keep }));
   expect(keep.mock.calls[2]![1]).toEqual([2]);
   await screen.findByRole('region', { name: COPY.keptSection(2) });
 });
@@ -613,7 +632,7 @@ it.each(['editor-busy', 'editor-check'] as const)('shows the %s recovery instruc
   await card.findByText(COPY.undoOutcome[outcome]);
   if (outcome === 'editor-check') expect(card.getByRole('button', { name: COPY.openInEditor })).toBeTruthy();
   fireEvent.click(card.getByRole('button', { name: COPY.undo }));
-  await card.findByText(COPY.undone);
+  expect(await screen.findByText(COPY.undone)).toBeTruthy();
   expect(undo).toHaveBeenCalledTimes(2);
 });
 
@@ -677,8 +696,8 @@ it('retires a local Keep refusal when the peer keeps the photo', async () => {
   await card.findByText(COPY.keepOutcome['open-in-other-tab']);
   items.value[0] = item(0, 'succeeded', { methodResult: {}, methodKeep: { state: 'kept' } });
   await act(async () => { useAutomationJobsStore.setState({ jobs: [{ ...job, updatedAt: 2 }] }); });
-  await card.findByText(COPY.kept);
-  expect(card.queryByText(COPY.keepOutcome['open-in-other-tab'])).toBeNull();
+  const keptCard = within((await screen.findByText(COPY.kept)).closest('li')!);
+  expect(keptCard.queryByText(COPY.keepOutcome['open-in-other-tab'])).toBeNull();
 });
 
 it('shows a finished run with a missing result and the actions for that photo', async () => {

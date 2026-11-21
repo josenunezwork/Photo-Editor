@@ -47,6 +47,7 @@ import { undoProjectMethodResults } from '@/lib/automation/project/jobs/projectM
 import { ProjectMethodNeedCheckGroups } from './ProjectMethodNeedCheckGroups';
 import type { ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 import { ProjectMethodReviewMenu, ProjectMethodUndoAllDialog, type ProjectMethodUndoAllPhase } from './ProjectMethodUndoAll';
+import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
 
 const CARD = 'grid min-w-0 grid-cols-1 content-start gap-2 rounded border border-border bg-panel-raised p-3';
 const NONE_MARK_SET_DIGEST = '0'.repeat(64);
@@ -680,13 +681,26 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   const showKeepAllReady = terminal && Boolean(actions) && prepared.length > 0 && !staleLook
     && (passing.length > 0 || awaitingBulkCapacity);
   const doneIsPrimary = terminal && !showKeepAllReady;
-  const preparedHeading = changed.length > 0 ? COPY.readySection(changed.length)
-    : kept === prepared.length ? COPY.keptSection(kept) : COPY.preparedSection(prepared.length);
+  const sections = [
+    { state: 'changed', id: 'method-review-prepared', heading: COPY.readySection(prepared.filter(row => row.state === 'changed').length), label: REVIEW_COPY.ready(prepared.filter(row => row.state === 'changed').length) },
+    { state: 'kept', id: 'method-review-kept', heading: COPY.keptSection(kept), label: REVIEW_COPY.kept(kept) },
+    { state: 'undone', id: 'method-review-undone', heading: REVIEW_COPY.undone(prepared.filter(row => row.state === 'undone').length), label: REVIEW_COPY.undone(prepared.filter(row => row.state === 'undone').length) },
+  ] as const;
+  const focusSection = (id: string) => {
+    const heading = document.getElementById(id);
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView?.({ block: 'start' });
+  };
   return <section aria-labelledby="project-method-review-title" className="grid gap-4" data-project-method-review={terminal ? 'ready' : 'running'}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="text-[13px] font-semibold text-primary" id="project-method-review-title" ref={initialSection === 'progress' ? setSectionTarget : undefined} tabIndex={-1}>{COPY.reviewTitle}</h3>
       {!terminal ? <p className="text-[12px] text-secondary" role="status">{total ? COPY.preparing(done, total) : COPY.starting}</p> : null}
     </div>
+    {(prepared.length > 0 || checks.length > 0) && !showOnly ? <nav aria-label={REVIEW_COPY.navigation} className="sticky top-0 z-10 flex flex-wrap gap-2 bg-panel py-2" data-project-method-review-navigation="true">
+      {sections.filter(section => section.state === 'changed' && prepared.some(row => row.state === section.state)).map(section => <button className={BUTTON} key={section.state} onClick={() => focusSection(section.id)} type="button">{section.label}</button>)}
+      {checks.length > 0 ? <button className={BUTTON} onClick={() => focusSection('method-review-checks')} type="button">{REVIEW_COPY.checks(checks.length)}</button> : null}
+      {sections.filter(section => section.state !== 'changed' && prepared.some(row => row.state === section.state)).map(section => <button className={BUTTON} key={section.state} onClick={() => focusSection(section.id)} type="button">{section.label}</button>)}
+    </nav> : null}
     {profile ? <p className="text-[12px] text-secondary">{COPY.resultSize(profile.width, profile.height)}</p> : null}
     {stepActivityParts.length > 0 ? (
       <p className="text-[12px] text-secondary" data-project-method-step-activity="true">
@@ -742,18 +756,21 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     </div> : null}
     {stopped ? <p className="text-[12px] text-secondary" ref={initialSection === 'stopped' ? setSectionTarget : undefined} tabIndex={-1}>{COPY.runStopped(done, total)}</p> : null}
     {terminal && !actions && (changed.length > 0 || kept > 0) ? <p className="text-[12px] text-secondary">{COPY.keepUnavailable}</p> : null}
-    {prepared.length ? <section aria-labelledby="method-review-prepared" className="grid gap-2">
-      <h4 className="text-[13px] font-semibold text-primary" id="method-review-prepared" ref={initialSection === 'ready' ? setSectionTarget : undefined} tabIndex={-1}>
-        {preparedHeading}
-      </h4>
-      {undoAllSummary ? <div className="flex flex-wrap items-center gap-2" data-project-method-undo-all-summary="true">
+    {undoAllSummary ? <div className="flex flex-wrap items-center gap-2" data-project-method-undo-all-summary="true">
         <p className="text-[12px] tabular-nums text-primary" role="status">{COPY.undoAllSummary(putBackCount, undoAllSummary.ordinals.length - putBackCount)}</p>
         {showOnly ? <button className={BUTTON} onClick={() => setShowOnly(null)} type="button">{COPY.undoAllShowAll}</button>
           : undoAllSummary.leftKept.size > 0 && putBackCount < undoAllSummary.ordinals.length
             ? <button className={BUTTON} onClick={() => setShowOnly(undoAllSummary.leftKept)} type="button">{COPY.undoAllShowThose}</button> : null}
       </div> : null}
+    {sections.map(section => {
+      const sectionRows = shownPrepared.filter(row => row.state === section.state);
+      if (!sectionRows.length) return null;
+      return <section aria-labelledby={section.id} className="grid gap-2" key={section.state}>
+      <h4 className="scroll-mt-12 text-[13px] font-semibold text-primary" id={section.id} ref={initialSection === 'ready' && section.state === 'changed' ? setSectionTarget : undefined} tabIndex={-1}>
+        {section.heading}
+      </h4>
       <ul className="grid items-start gap-3 md:grid-cols-2 lg:grid-cols-3">
-        {shownPrepared.map(row => {
+        {sectionRows.map(row => {
           const title = refs.get(row.documentRefId)?.title ?? row.documentRefId;
           const comparison = previews.get(row.ordinal);
           const refusal = refusals.get(row.ordinal);
@@ -808,9 +825,10 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
           </li>;
         })}
       </ul>
-    </section> : null}
+    </section>;
+    })}
     {checks.length && !showOnly ? <section aria-labelledby="method-review-checks" className="grid gap-2">
-      <h4 className="text-[13px] font-semibold text-primary" id="method-review-checks" ref={initialSection === 'checks' ? setSectionTarget : undefined} tabIndex={-1}>{COPY.checksSection(checks.length)}</h4>
+      <h4 className="scroll-mt-12 text-[13px] font-semibold text-primary" id="method-review-checks" ref={initialSection === 'checks' ? setSectionTarget : undefined} tabIndex={-1}>{COPY.checksSection(checks.length)}</h4>
       <ProjectMethodNeedCheckGroups
         busy={busy}
         connected={connected}
