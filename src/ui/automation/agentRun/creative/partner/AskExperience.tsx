@@ -27,6 +27,7 @@ import {
 import { AskConversation, AskRequestOptions, askReplyLineV1 } from './AskConversation';
 import { canDraftCreativeAssignmentInRegionV1, creativeAssignmentFollowUpV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
+import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentGraphSummaryV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { useEditorStore } from '@/state/editorStore';
 import { AskDecisionSlot } from './AskDecisionSlot';
@@ -283,7 +284,9 @@ export function AskExperience(props: AskExperienceProps) {
     : (latestWords.trim().length > 0 ? [latestWords] : []);
   const needsSubjectPointConfirm = needsAreaHint && regionDraftWords.length > 0
     && regionDraftWords.every(words => readSubjectBackgroundRequest(words, 'local')?.some(r => r.target === 'subject' || r.target === 'background') === true);
-  const canDraftInRegion = needsSubjectPointConfirm || (needsAreaHint && regionDraftWords.length > 0
+  const needsLightingPoint = needsAreaHint && autoCorrectionKind(latestWords) === 'colour';
+  const areaMode = needsLightingPoint || needsSubjectPointConfirm ? 'point' : 'brush';
+  const canDraftInRegion = needsLightingPoint || needsSubjectPointConfirm || (needsAreaHint && regionDraftWords.length > 0
     && regionDraftWords.every(words => canDraftCreativeAssignmentInRegionV1(words, view.source ?? undefined)));
   const toolWords = view.brief?.clauses.filter(clause => (clause.support === 'unsupported' || clause.support === 'guided'
     || clause.support === 'needs-clarification'
@@ -295,7 +298,7 @@ export function AskExperience(props: AskExperienceProps) {
   const selectionTools = subjectBackgroundFailure ? (props.editorCommands ?? []).filter(command =>
     command.id === 'tool:lasso' || command.id === 'tool:wand' || command.id === 'tool:marquee').slice(0, 3) : [];
   const toolCommands = selectionTools.length > 0 ? selectionTools : [...new Map(wordsForTools.flatMap(words => askEditorCommands(props.editorCommands ?? [], words)).map(command => [command.id, command])).values()].slice(0, 3);
-  const hasTools = !props.projectReplyOverride && !taskWorkspaceActive && toolCommands.length > 0;
+  const hasTools = !props.projectReplyOverride && !needsLightingPoint && !taskWorkspaceActive && toolCommands.length > 0;
   const nativeSpotRequest = !taskWorkspaceActive && !view.currentDraft && isSpotHealRequest(latestWords)
     && (props.editorCommands ?? []).some(command => (command.id === 'tool:heal' || command.id === 'tool.heal') && command.enabled);
   // An over-large request still drafts what fits (the clause ledger), so its budget refusal does not unname the draft.
@@ -780,10 +783,11 @@ export function AskExperience(props: AskExperienceProps) {
         text: latestWords,
         prompt: subjectBackgroundFailure === SUBJECT_BACKGROUND_REFUSAL_COPY['more-than-one-product']
           ? subjectBackgroundFailure : replyLine ?? CREATIVE_ASSIGNMENT_REPLY_COPY_V1.needsArea,
-        mode: needsSubjectPointConfirm ? 'point' : 'brush',
+        mode: areaMode,
+        ...(needsLightingPoint ? { pointTarget: 'area' as const } : {}),
       });
     }
-  }, [canDraftInRegion, hasOpenPhoto, latestWords, needsSubjectPointConfirm, presentation, replyLine, replyRequestKey, replySettled, subjectBackgroundFailure, taskWorkspaceActive]);
+  }, [areaMode, canDraftInRegion, hasOpenPhoto, latestWords, needsLightingPoint, presentation, replyLine, replyRequestKey, replySettled, subjectBackgroundFailure, taskWorkspaceActive]);
 
   const discardDisabled = !view.actions['dismiss-preview'].enabled || view.publication === 'committing' || keepControl.pending;
   const discardDraft = () => { setHolding(false); emit({ type: 'dismiss-preview' }); inputRef.current?.focus({ preventScroll: true }); };
@@ -910,13 +914,14 @@ export function AskExperience(props: AskExperienceProps) {
                 key: replyRequestKey,
                 text: latestWords,
                 prompt: replyLine ?? CREATIVE_ASSIGNMENT_REPLY_COPY_V1.needsArea,
-                mode: needsSubjectPointConfirm ? 'point' : 'brush',
+                mode: areaMode,
+                ...(needsLightingPoint ? { pointTarget: 'area' as const } : {}),
               });
             } else {
               if (draft.text.trim().length === 0 && latestWords.trim().length > 0) onDraftChange({ text: latestWords, context: view.inputContext });
-              setAskAreaToolMode(needsSubjectPointConfirm ? 'point' : 'brush');
+              setAskAreaToolMode(areaMode);
             }
-          }}>{needsSubjectPointConfirm ? ASK_COPY.pointSubjectOnPhoto : ASK_COPY.brushAreaOnPhoto}</button></div> : null}{props.getEditorCommands ? <AskEditorTools onSpotComplete={onReconcileSource} spotRequestKey={nativeSpotRequest && latestMessage && view.execution === 'idle' ? `${view.sessionId}:${latestMessage.id}` : undefined} commands={hasTools ? toolCommands : []} getCommands={props.getEditorCommands} composerRef={inputRef} alternative={Boolean(onSendToEngine) || needsAreaHint || noStraightenLineHint} /> : null}</>} /> : null}
+          }}>{needsLightingPoint ? ASK_COPY.pointAtLightingArea : needsSubjectPointConfirm ? ASK_COPY.pointSubjectOnPhoto : ASK_COPY.brushAreaOnPhoto}</button></div> : null}{props.getEditorCommands ? <AskEditorTools onSpotComplete={onReconcileSource} spotRequestKey={nativeSpotRequest && latestMessage && view.execution === 'idle' ? `${view.sessionId}:${latestMessage.id}` : undefined} commands={hasTools ? toolCommands : []} getCommands={props.getEditorCommands} composerRef={inputRef} alternative={Boolean(onSendToEngine) || needsAreaHint || noStraightenLineHint} /> : null}</>} /> : null}
         {hasTools && engineReply && !onSendToEngine ? <div className="mt-2" data-ask-help="engine"><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button></div> : null}
         {!taskWorkspaceActive ? slots?.engineSetup : null}
         <div data-ask-engine-entry="true" hidden={!engineEntryShown} className={engineEntryShown ? 'contents' : 'hidden'}>{slots?.workspaceSwitch}</div>

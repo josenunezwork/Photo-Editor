@@ -289,6 +289,24 @@ describe('photo-aware corrections remain local and optional', () => {
 
 
 describe('photo corrections respect reviewed region capabilities', () => {
+  it.each(['fix the colour cast', 'remove the colour cast'])('asks for an area for "%s" when the global evidence conflicts, then drafts only there', text => {
+    const photoStatistics = { ...measured(125, 125, 125), conflictingWhiteBalance: true };
+    expect(interpretCreativeAssignmentLocallyV1({ ...request(text), photoStatistics })).toMatchObject({
+      graph: EMPTY, brief: { clauses: [{ support: 'needs-target', operation: null }] },
+    });
+    expect(interpretCreativeAssignmentLocallyV1({ ...request(text), photoStatistics: measured(125, 125, 125) })).toMatchObject({
+      graph: EMPTY, brief: { clauses: [{ support: 'already-satisfied' }] },
+    });
+    const region = creativeAssignmentRegionFixtureV1();
+    const graph = { ...EMPTY, regions: [region] };
+    const scope = { kind: 'region' as const, regionId: region.regionId };
+    const input = { ...request(text, graph), scope, photoStatistics };
+    const regional = interpretCreativeAssignmentLocallyV1({ ...input, regionPhotoStatistics: measured(120, 140, 150) });
+    expect(regional).toMatchObject({ graph: { operations: [{ kind: 'temperature', scope, tintPermille: 0 }] } });
+    expect(interpretCreativeAssignmentLocallyV1({ ...input, photoStatistics: measured(120, 140, 150) })).toMatchObject({
+      graph, brief: { clauses: [{ support: 'guided', operation: null }] },
+    });
+  });
   it('enhances only the area when every measured correction fits, even without whole-photo statistics', () => {
     const region = creativeAssignmentRegionFixtureV1();
     const graph = { ...EMPTY, regions: [region] };

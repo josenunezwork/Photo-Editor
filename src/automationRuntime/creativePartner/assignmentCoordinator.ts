@@ -671,7 +671,8 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       const alreadySatisfiedReply = attempt.origin === 'local' && ownClauses.length > 0
         && ownClauses.every(clause => clause.support === 'already-satisfied' && describeAlreadySatisfiedReplyV1(clause.wording) !== null)
         && canonicalStableJson(interpretedGraph, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1) === canonicalStableJson(startGraph, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1)
-        ? describeAlreadySatisfiedReplyV1(input.text) ?? describeAlreadySatisfiedReplyV1(ownClauses[0]!.wording) : null;
+        ? describeAlreadySatisfiedReplyV1(input.text, ownClauses[0]!.scope)
+          ?? describeAlreadySatisfiedReplyV1(ownClauses[0]!.wording, ownClauses[0]!.scope) : null;
       if (alreadySatisfiedReply) {
         answerWithoutChange(alreadySatisfiedReply, null, state.view.currentDraft ? previousBrief : undefined); return;
       }

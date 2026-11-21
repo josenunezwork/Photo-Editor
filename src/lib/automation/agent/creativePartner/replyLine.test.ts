@@ -139,6 +139,11 @@ describe('everyday reply labels', () => {
 });
 
 describe('photo-aware correction replies', () => {
+  it.each(['fix the colour cast', 'remove the colour cast'])('offers a Point action after an inconclusive "%s"', wording => {
+    expect(describeCreativeAssignmentFallbackHintV1([{ support: 'needs-target', wording }])).toMatchObject({
+      reason: 'needs-area', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.pointForColourCast,
+    });
+  });
   it('names the measured changes and their visible values', () => {
     const after: CreativeAssignmentGraphV1 = { ...EMPTY, operations: [
       { instanceId: 'light', scope: { kind: 'whole-photo' }, kind: 'exposure', exposureMilliEv: 400 },

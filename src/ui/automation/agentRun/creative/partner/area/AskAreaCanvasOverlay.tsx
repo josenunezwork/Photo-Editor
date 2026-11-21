@@ -213,13 +213,20 @@ export function AskAreaCanvasOverlay({
     setCursorDoc(pt);
 
     if (area.toolMode === 'point') {
-      const sample = sampleMergedPixels?.(1024) ?? null;
       const binding = {
         documentId: openDocument.id,
         revision: openDocument.revision,
         width: openDocument.width,
         height: openDocument.height,
       };
+      // Lighting is spatial and can cross objects. Use a compact feathered area around the click.
+      if (area.pendingRequest?.pointTarget === 'area') {
+        const radius = Math.max(8, Math.round(Math.min(openDocument.width, openDocument.height) * 0.16));
+        completeAskAreaMarkedGesture(binding, rasterizeRoughBrushStroke([pt], radius, binding.width, binding.height));
+        composerRef?.current?.focus({ preventScroll: true });
+        return;
+      }
+      const sample = sampleMergedPixels?.(1024) ?? null;
       // A one-click subject confirmation (subject or background replacement) never applies the rough disc.
       const confirmingSubject = getAskAreaRawState().pendingRequest?.mode === 'point';
       if (!sample && confirmingSubject) {

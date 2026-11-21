@@ -67,6 +67,16 @@ export const ASK_COPY = Object.freeze({
   markArea: 'Mark Area',
   brushAreaOnPhoto: 'Brush on Photo',
   pointSubjectOnPhoto: 'Click Subject on Photo',
+  pointAtLightingArea: 'Point to Area',
+  matchNoPeers: (project: string | null) => project
+    ? `I couldn’t find comparable photos in “${project}”. This photo stayed as it was.`
+    : 'I couldn’t find comparable photos among the open photos. This photo stayed as it was.',
+  matchPeerGroup: (group: string, project: string | null) => project
+    ? `the “${group}” photos in “${project}”` : `the other open “${group}” photos`,
+  matchAlready: (peers: string) => `No adjustment was needed to match ${peers}.`,
+  matchLimited: (peers: string) => `I couldn’t make a safe adjustment to match ${peers}. This photo stayed as it was.`,
+  matchDraft: (axes: readonly string[], peers: string) =>
+    `Adjusted ${axes.length > 2 ? `${axes.slice(0, -1).join(', ')} and ${axes.at(-1)}` : axes.join(' and ')} to match ${peers}.`,
   initialLabel: 'What would you like to change?', correctionLabel: 'What would you change next?',
   composerExample: 'Try “make it brighter”',
   submit: 'Show Me', steer: 'Change Direction', answer: 'Reply',

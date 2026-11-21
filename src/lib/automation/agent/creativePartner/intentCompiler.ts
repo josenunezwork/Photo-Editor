@@ -14,7 +14,7 @@ import { readSubjectBackgroundRequest } from './regions/subjectBackgroundRequest
 import { autoCorrectionKind } from './autoCorrectionRequest';
 import { isCompositeIntegrationRequestV1 } from './compositeRequest';
 import {
-  autoCorrection, isStudioLightBackground, linearToSrgbUnit, safeNegativeExposureMilliEv,
+  autoCorrection, estimateWhiteBalance, isStudioLightBackground, linearToSrgbUnit, safeNegativeExposureMilliEv,
   safePositiveExposureMilliEv, safeTemperaturePermille, safeTintPermille, solveSafeContrast, srgbByteToLinear, type PhotoStatistics,
 } from './photoStatistics';
 import type { CreativeAssignmentStagePortsV1, CreativeAssignmentStageRequestV1 } from './assignmentPorts';
@@ -1314,10 +1314,24 @@ function parseClause(wording: string, request: InterpretInput, singleClause = tr
   const correctionKind = autoCorrectionKind(wording);
   if (correctionKind) {
     const statistics = scope.kind === 'region' ? request.regionPhotoStatistics ?? request.photoStatistics : request.photoStatistics;
-    if (request.attempt.origin !== 'local' || !statistics) return failure('unsupported');
+    if (request.attempt.origin !== 'local') return failure('unsupported');
     let target = scope;
-    let corrections = autoCorrection(statistics, correctionKind);
-    if (scope.kind === 'region' && (!request.regionPhotoStatistics || corrections.some(operation => supportAt(request, operation, scope) !== 'executable'))) {
+    let corrections: readonly CreativeAssignmentOperationValueV1[];
+    if (correctionKind === 'colour') {
+      // A cast in the marked area may differ from the whole photo. Never substitute one for the other.
+      const regional = scope.kind === 'region';
+      const measured = regional ? request.regionPhotoStatistics : request.photoStatistics;
+      const balance = measured ? estimateWhiteBalance(measured, 'colour', regional) : null;
+      if (balance?.status === 'balanced') return one({ operation: null, scope, support: 'already-satisfied' });
+      if (balance?.status !== 'correction') {
+        return one({ operation: null, scope, support: regional ? 'guided' : measured ? 'needs-target' : 'unsupported' });
+      }
+      corrections = [balance.operation];
+    } else {
+      if (!statistics) return failure('unsupported');
+      corrections = autoCorrection(statistics, correctionKind);
+    }
+    if (correctionKind !== 'colour' && scope.kind === 'region' && (!request.regionPhotoStatistics || corrections.some(operation => supportAt(request, operation, scope) !== 'executable'))) {
       target = { kind: 'whole-photo' };
       if (!request.photoStatistics) return one({ operation: null, scope: target, support: 'unsupported' });
       corrections = autoCorrection(request.photoStatistics, correctionKind);

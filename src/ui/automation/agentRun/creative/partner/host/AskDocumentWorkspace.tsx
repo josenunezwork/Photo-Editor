@@ -7,8 +7,8 @@ import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
-import { openNextAskPhoto, planMatchPhotoToOthers } from '@/ui/automation/agentRun/creative/partner/askSetProject';
+import { ASK_CONTROL_CLASS, ASK_COPY, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { describeMatchPhotoToOthers, openNextAskPhoto, planMatchPhotoToOthers } from '@/ui/automation/agentRun/creative/partner/askSetProject';
 import {
   AskDocumentConversations,
   bindActiveAskDocumentConversations,
@@ -191,7 +191,7 @@ export function AskDocumentWorkspace({ children }: Readonly<{ children: (binding
   const runMatchToOthers = async (requestText: string): Promise<AskDocumentMatchOutcome> => {
     const currentDoc = useEditorStore.getState().document;
     if (running.current || !actions || !currentDoc) {
-      return { handled: true, drafted: false, reply: COPY.noOtherPhotosToMatch };
+      return { handled: true, drafted: false, reply: ASK_COPY.matchNoPeers(null) };
     }
     running.current = true; setWorking(true);
     setBatch(null);
@@ -202,21 +202,14 @@ export function AskDocumentWorkspace({ children }: Readonly<{ children: (binding
         return { handled: true, drafted: false, reply: null };
       }
       setNotice(null);
-      if (plan.status === 'no-peers') {
-        return { handled: true, drafted: false, reply: COPY.noOtherPhotosToMatch };
-      }
-      if (plan.status === 'already-matched') {
-        return {
-          handled: true,
-          drafted: false,
-          reply: plan.sourceName ? COPY.alreadyMatchedToOthers(plan.sourceName) : COPY.alreadyMatchedToOpenPhotos,
-        };
+      const replyText = describeMatchPhotoToOthers(plan);
+      if (plan.status !== 'ready') {
+        return { handled: true, drafted: false, reply: replyText };
       }
       const live = await waitForPort(currentDoc.id);
       if (!lifetime.current || !live || useEditorStore.getState().document?.id !== currentDoc.id) {
         return { handled: true, drafted: false, reply: COPY.restoreFailed };
       }
-      const replyText = plan.sourceName ? COPY.matchedToOthers(plan.sourceName) : COPY.matchedToOpenPhotos;
       const prepared = await live.prepare([], requestText, {
         fallbackOperations: plan.operations,
         replyOverride: replyText,
