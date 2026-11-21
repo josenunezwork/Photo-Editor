@@ -76,23 +76,28 @@ export async function runOfflineEvalWorker(args: readonly string[]): Promise<voi
   const slots = value('--compute-slots');
   const active = value('--max-active-tasks');
   const pool = openHostWorkerComputePool(`eval-${port}`, slots === undefined ? undefined : Number(slots));
+  let service: ReturnType<typeof createGeneralImageWorkerService>;
   try {
-    const service = createGeneralImageWorkerService({
+    service = createGeneralImageWorkerService({
       backend: offlineBackend(), runner: fixtureRunner, computePool: pool, port, origin: value('--origin'),
       ...(active === undefined ? {} : { maxActiveTasks: Number(active) }),
     });
     await service.listen();
-    try {
-      await new Promise<void>(resolve => {
-        const stop = () => { process.off('SIGINT', stop); process.off('SIGTERM', stop); resolve(); };
-        process.once('SIGINT', stop);
-        process.once('SIGTERM', stop);
-        process.stdout.write('General Image worker paired at ' + service.pairUri + '\n');
-      });
-    } finally {
-      await service.close();
-    }
-  } finally {
+  } catch (error) {
     pool.close();
+    throw error;
   }
+  let stopping = false;
+  const stop = () => {
+    if (stopping) return;
+    stopping = true;
+    void service.close().finally(() => pool.close()).then(
+      () => { process.exit(0); },
+      () => { process.stderr.write('Offline eval worker cleanup did not complete.\n'); process.exit(1); },
+    );
+  };
+  process.once('SIGINT', stop);
+  process.once('SIGTERM', stop);
+  // Returning lets vite-node close its transform server before worker shutdown signals can arrive.
+  process.stdout.write('General Image worker paired at ' + service.pairUri + '\n');
 }
