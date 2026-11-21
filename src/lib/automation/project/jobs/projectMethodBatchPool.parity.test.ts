@@ -14,10 +14,88 @@ import { applyProjectMethodItems } from './projectMethodApplyParallel';
 import { AutomationJobCoordinator } from './coordinator';
 import { ProjectMethodReviewRasters } from './projectMethodReviewRasters';
 import type { ProjectMethodWorkerRequest, ProjectMethodWorkerResponse } from './projectMethodBatchProtocol';
+import { DEFAULT_AUTOMATION_JOBS_POLICY, utf8AutomationBytes } from './types';
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 const ALL = Array.from({ length: 12 }, (_, index) => index);
+
+it.each([
+  { total: 600, stopAt: null, inside: false, kept: [0, 255, 256, 512, 599] },
+  { total: 257, stopAt: 256, inside: false, kept: [0, 255] },
+  { total: 260, stopAt: 257, inside: true, kept: [0, 255, 256] },
+])('prepares $total ordered targets under one job with Stop at $stopAt', async ({ total, stopAt, inside, kept }) => {
+  const [sample] = await sampleTestSources(1);
+  const extra = Array.from({ length: total - 3 }, (_, index) => ({ ...sample!, identity: `catalogue-photo-${index + 3}` }));
+  const s = await methodJobTestSetup(() => 1_000, false, extra, { targetEdge: 32, sourceScale: 1 });
+  if (total === 600) expect(utf8AutomationBytes(s.submission.plan)).toBeGreaterThan(DEFAULT_AUTOMATION_JOBS_POLICY.maxPlanBytes);
+  const before = structuredClone(s.project.documents);
+  const claim = await s.database.claim('method-job', 'tab', 10_000);
+  if (claim.status !== 'claimed') throw new Error('Expected the full selection to claim one job.');
+  const parsed = await readProjectMethodPlan(claim.job.plan);
+  const stop = new AbortController();
+  const stopJob = async () => {
+    expect(await s.database.requestControl('method-job', 'cancel', 'person')).toMatchObject({ status: 'updated' });
+    if (inside) stop.abort();
+  };
+  vi.stubGlobal('navigator', { hardwareConcurrency: 8 });
+  const preparedOrdinals: number[] = [];
+  vi.spyOn(ProjectMethodBatchPool.prototype, 'prepare').mockImplementation(async ordinal => {
+    preparedOrdinals.push(ordinal);
+    if (ordinal === 256 || ordinal === 512) {
+      expect((await s.database.load(claim.job.id)).job?.batchSummary?.nextOrdinal).toBe(ordinal);
+    }
+    if (inside && ordinal === stopAt) {
+      // Wait for the prior photo to reach disk, then stop with work outstanding in this window.
+      await new Promise<void>(resolve => stop.signal.addEventListener('abort', () => resolve(), { once: true }));
+    }
+    if (!kept.includes(ordinal)) return { kind: 'skip', reason: 'Needs a closer look' };
+    const target = parsed.scope.targets[ordinal]!;
+    const prepared = await prepareProjectMethodItem({ source: s.sources[ordinal]!, expected: projectMethodSource(target),
+      definition: s.version.definition, parameters: s.proof.parameters, markSet: null, assertActive: () => undefined });
+    if (prepared.kind !== 'passed') throw new Error('Expected a candidate.');
+    return { kind: 'candidate', record: await createMethodCandidateRecord(claim.job.id, ordinal, prepared.result, undefined, projectMethodTargetHead(target)) };
+  });
+  const stage = s.database.stageNextMethodItem.bind(s.database);
+  vi.spyOn(s.database, 'stageNextMethodItem').mockImplementation(async (...args) => {
+    const result = await stage(...args);
+    if (args[2].ordinal === (stopAt ?? 0) - 1) await stopJob();
+    return result;
+  });
+  const run = await applyProjectMethodItems({
+    parsed, job: claim.job, fence: claim.fence, database: s.database, readProject: async () => s.project,
+    browserWorker: { ensureReadPermission: async () => false }, capabilitySessions: new Map(), effectiveMarkSet: null,
+    photoSetDigest: '0'.repeat(64), markCheckError: null, guard: { assertActive: () => undefined }, workerSignal: stop.signal,
+  });
+  expect(run.stopped).toBe(stopAt !== null);
+  if (stopAt === null) {
+    for (const step of ['run-batch', 'record-report']) {
+      expect(await s.database.updateStep(claim.job.id, claim.fence, step, { status: 'running' })).toMatchObject({ status: 'updated' });
+      expect(await s.database.updateStep(claim.job.id, claim.fence, step, { status: 'succeeded' })).toMatchObject({ status: 'updated' });
+    }
+    expect(await s.database.transition(claim.job.id, claim.fence, { status: 'succeeded' })).toMatchObject({ status: 'updated' });
+  }
+  if (stopAt !== null && !inside) expect(preparedOrdinals).not.toContain(stopAt);
+  if (inside) expect(preparedOrdinals).toContain(stopAt);
+  const { job } = await s.database.load(claim.job.id);
+  expect(job).toMatchObject({ status: stopAt === null ? 'succeeded' : 'cancelled',
+    batchSummary: { total, nextOrdinal: stopAt ?? total, processed: kept.length } });
+  const { items } = await s.database.listItems(claim.job.id);
+  expect(items.map(item => item.documentRefId)).toEqual(before.map(ref => ref.id));
+  expect(items.filter(item => item.status === 'succeeded').map(item => item.ordinal)).toEqual(kept);
+  expect(items.slice(stopAt ?? total).map(item => item.status)).toEqual(Array(total - (stopAt ?? total)).fill('pending'));
+  expect(s.commands()).toBe(0);
+  expect(s.project.documents).toEqual(before);
+  const ports = { database: s.database, ...s.publication };
+  const selection = stopAt === null ? [...kept, ...Array.from({ length: 256 }, (_, i) => i + 1).filter(ordinal => !kept.includes(ordinal))] : kept;
+  const keepProcessed = () => s.commands() === kept.length;
+  expect(await keepProjectMethodResults(claim.job.id, selection, ports, undefined, 'ready-only', keepProcessed))
+    .toEqual(kept.map(() => 'kept'));
+  expect(s.commands()).toBe(kept.length);
+  const undone = await undoProjectMethodResults(claim.job.id, kept, ports);
+  expect(undone.results.map(row => row.outcome)).toEqual(kept.map(() => 'undone'));
+  expect(s.project.documents).toEqual(before);
+}, 60_000);
 
 it('settles the same source-bound candidates, journals, and restored refs in serial and with four workers', async () => {
   const extra = (await sampleTestSources(12)).slice(3);

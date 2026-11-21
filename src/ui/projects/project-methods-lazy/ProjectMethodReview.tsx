@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentPropsWithoutRef } from 'react';
 import { createPortal } from 'react-dom';
-import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
+import { LibraryThumbnailImage, useLibraryThumbnailVisibility } from '@/ui/projects/LibraryThumbnailImage';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { keepProjectMethodResults, reconcileProjectMethodKeep, reconcileProjectMethodUndo, undoProjectMethodResult, type ProjectMethodKeepOutcome,
   type ProjectMethodKeepRefusal, type ProjectMethodUndoOutcome } from '@/lib/automation/project/jobs/projectMethodKeep';
@@ -65,6 +65,7 @@ interface ProjectMethodReviewProps {
   readonly actions: CanvasActions | null;
   readonly footerHost: HTMLElement | null;
   readonly onDone: () => void;
+  readonly onStopRun?: () => Promise<boolean>;
   readonly onOpenInAsk?: (documentRefId: string) => void;
   readonly onOpenInEditor?: (documentRefId: string, opener: HTMLButtonElement) => void;
   readonly onChangeSettings?: () => void;
@@ -101,11 +102,51 @@ function messageForRow(messages: ReadonlyMap<number, ResultMessage>, row: Projec
   return message?.state === row.state && message.undoneOperationId === row.undoneOperationId ? message.text : undefined;
 }
 
-function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone, onOpenInAsk, onOpenInEditor, onChangeSettings, onApplyAgain, onRetryStaleLook, onApplyUpdatedLook, onTurnOffStep, turningOffCapabilityId, onExportKept, onTryGroupAgain, onSelectInProject, savedMethod, onLookSaved, staleLookUnavailable, onTeachStep }: ProjectMethodReviewProps) {
+function PreparedResultCard({ ordinal, onVisible, ...props }: ComponentPropsWithoutRef<'li'> & {
+  readonly ordinal: number;
+  readonly onVisible: (ordinal: number, visible: boolean) => void;
+}) {
+  const { host, near } = useLibraryThumbnailVisibility<HTMLLIElement>();
+  const [focused, setFocused] = useState(false);
+  const visible = near || focused;
+  useEffect(() => {
+    if (!visible) return;
+    onVisible(ordinal, true);
+    return () => onVisible(ordinal, false);
+  }, [onVisible, ordinal, visible]);
+  return <li {...props} ref={host} onFocus={() => setFocused(true)} onBlur={event => {
+    if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
+  }} />;
+}
+
+function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone, onStopRun, onOpenInAsk, onOpenInEditor, onChangeSettings, onApplyAgain, onRetryStaleLook, onApplyUpdatedLook, onTurnOffStep, turningOffCapabilityId, onExportKept, onTryGroupAgain, onSelectInProject, savedMethod, onLookSaved, staleLookUnavailable, onTeachStep }: ProjectMethodReviewProps) {
   const connected = useSyncExternalStore(generalImageConnection.subscribe, engineConnected);
   const job = useAutomationJobsStore(state => state.jobs.find(item => item.id === jobId) ?? null);
   const [rawRows, setRows] = useState<readonly ProjectMethodResultRow[]>([]);
   const [previews, setPreviews] = useState<ReadonlyMap<number, ReturnType<typeof prepareMethodComparison> | null>>(new Map());
+  const visibleOrdinals = useRef(new Set<number>());
+  const [visibilityRevision, setVisibilityRevision] = useState(0);
+  const onVisible = useCallback((ordinal: number, visible: boolean) => {
+    if (visible) visibleOrdinals.current.add(ordinal);
+    else {
+      visibleOrdinals.current.delete(ordinal);
+      setPreviews(current => {
+        if (!current.has(ordinal)) return current;
+        const next = new Map(current);
+        next.delete(ordinal);
+        return next;
+      });
+    }
+    setVisibilityRevision(revision => revision + 1);
+  }, []);
+  const [stopRequest, setStopRequest] = useState<'requesting' | 'failed' | null>(null);
+  const stoppingRun = stopRequest === 'requesting' || job?.control?.kind === 'cancel';
+  const stopRun = async () => {
+    if (!onStopRun || stoppingRun) return;
+    setStopRequest('requesting');
+    const stopped = await onStopRun().catch(() => false);
+    setStopRequest(stopped ? null : 'failed');
+  };
   const [activity, setActivity] = useState<
     | { kind: 'keep'; done: number; total: number; stopping: boolean }
     | { kind: 'undo-all'; done: number; total: number }
@@ -319,11 +360,11 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   }, [actions, activeEditorTab, editorDocument, editorHistory, editorTabs, project, rows, scope, targets, terminal]);
   const settlingPhotos = activity?.kind === 'keep' || activity?.kind === 'undo' || activity?.kind === 'undo-all';
   useEffect(() => {
-    // Staged candidates may contain full-size photos. Read one at a time and retain only the display copies.
+    // Read at most one candidate at a time and release the display pixels when its card leaves the viewport.
     if (loading.current || settlingPhotos) return;
     const undone = !busy && terminal && actions && scope
-      ? rows.find(row => row.undoneOperationId && targets?.[row.ordinal] && !undoneCheckCurrent(row)) : undefined;
-    const next = undone ?? rows.find(row => isPrepared(row) && !previews.has(row.ordinal));
+      ? rows.find(row => visibleOrdinals.current.has(row.ordinal) && row.undoneOperationId && targets?.[row.ordinal] && !undoneCheckCurrent(row)) : undefined;
+    const next = undone ?? rows.find(row => visibleOrdinals.current.has(row.ordinal) && isPrepared(row) && !previews.has(row.ordinal));
     if (!next) return;
     loading.current = true;
     void (async () => {
@@ -341,11 +382,16 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
           : 'storage-refused' as const
         : null;
       loading.current = false;
-      if (!previews.has(next.ordinal)) setPreviews(current => new Map(current).set(next.ordinal, comparison));
+      if (visibleOrdinals.current.has(next.ordinal) && !previews.has(next.ordinal)) {
+        setPreviews(current => new Map(current).set(next.ordinal, comparison));
+      } else {
+        // A scroll can replace the queue while the one in-flight read settles.
+        setVisibilityRevision(revision => revision + 1);
+      }
       const operationId = undone?.undoneOperationId;
       if (operationId) setUndoneChecks(current => new Map(current).set(next.ordinal, { operationId, refusal }));
     })();
-  }, [actions, busy, jobId, rows, previews, projectId, scope, settlingPhotos, targets, terminal, undoneCheckCurrent]);
+  }, [actions, busy, jobId, rows, previews, projectId, scope, settlingPhotos, targets, terminal, undoneCheckCurrent, visibilityRevision]);
   const changed = useMemo(() => terminal ? passingOrdinals(rows) : [], [rows, terminal]);
   const warmKeep = useRef<ReturnType<typeof warmProjectMethodKeepWorker> | null>(null);
   const canWarmKeep = !!actions && !!profile && changed.length > 1;
@@ -817,8 +863,11 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   return <section aria-labelledby="project-method-review-title" className="grid gap-4" data-project-method-review={terminal ? 'ready' : 'running'}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="text-[13px] font-semibold text-primary" id="project-method-review-title" ref={initialSection === 'progress' ? setSectionTarget : undefined} tabIndex={-1}>{COPY.reviewTitle}</h3>
-      {!terminal ? <p className="text-[12px] text-secondary" role="status">{total ? COPY.preparing(done, total) : COPY.starting}</p> : null}
+      {!terminal ? <p className="text-[12px] text-secondary" role="status">
+        {stoppingRun ? COPY.runStopping : total ? COPY.preparing(done, total) : COPY.starting}
+      </p> : null}
     </div>
+    {!terminal && stopRequest === 'failed' ? <p className="text-[12px] text-secondary" role="status">{COPY.runStopFailed}</p> : null}
     {(prepared.length > 0 || checks.length > 0) && !showOnly ? <nav aria-label={REVIEW_COPY.navigation} className="sticky top-0 z-10 flex flex-wrap gap-2 bg-panel py-2" data-project-method-review-navigation="true">
       {readySection.count > 0 ? sectionLink(readySection.id, readySection.label) : null}
       {checks.length > 0 ? sectionLink('method-review-checks', REVIEW_COPY.checks(checks.length)) : null}
@@ -920,7 +969,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
           const smallerSize = smallerResultSizes.get(row.ordinal);
           const cardNotes = [...(smallerSize ? [COPY.smallerResultSize(smallerSize.width, smallerSize.height)] : []), ...cardMarks.visible].join(' · ');
           const extraCardDetails = [...cardMarks.overflow, ...cardMarks.details];
-          return <li className={CARD} data-project-method-result={row.documentRefId} data-project-method-result-state={row.state}
+          return <PreparedResultCard className={CARD} data-project-method-result={row.documentRefId} data-project-method-result-state={row.state}
+            ordinal={row.ordinal} onVisible={onVisible}
             data-project-method-keep-refusal={refusal ?? undefined} data-project-method-keep-checking={checking || undefined} key={row.ordinal}>
             <ProjectMethodComparison afterFallback={comparison === null ? COPY.previewUnavailable : COPY.loadingPreview} comparison={comparison ?? null} title={title} />
             {cardNotes ? <p className="text-[11px] text-secondary" data-project-method-card-notes="true">{cardNotes}</p> : null}
@@ -953,7 +1003,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
             {redone && <p className="text-[12px] text-secondary" role="status">{COPY.redoneCanKeep}</p>}
             {message && message !== COPY.kept && message !== COPY.undone && <p className="text-[12px] text-secondary" role="status">{message}</p>}
             {editorConflict ? <p className="text-[12px] text-secondary">{COPY.editorConflictNext}</p> : null}
-          </li>;
+          </PreparedResultCard>;
         })}
       </ul>
     </section>;
@@ -1044,6 +1094,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
         </div> : null}
       </div>
       <div className="ml-auto flex flex-wrap items-center gap-2">
+        {!terminal && onStopRun && job ? <button className={BUTTON} disabled={stoppingRun} onClick={() => void stopRun()}
+          type="button">{COPY.stopRun}</button> : null}
         {terminal && spaceExcluded > 0 ? <p className="text-[12px] text-secondary" role="status">{COPY.bulkStorageFit(passing.length, passing.length + spaceExcluded)}</p> : null}
         {terminal ? <p className="pr-1 text-[12px] tabular-nums text-primary" role="status">{COPY.keptCount(kept, preparedCount)}</p> : null}
         {terminal && keptIds.length > 0 && onExportKept ? <button className={BUTTON} disabled={busy}

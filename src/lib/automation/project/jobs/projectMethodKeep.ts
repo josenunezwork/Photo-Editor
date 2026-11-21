@@ -3,7 +3,7 @@ import { withProjectPhotoWrite, type ProjectPhotoWriteRefusal } from '@/lib/libr
 import { anotherProjectTabDetected } from '@/lib/library/libraryNotifications';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
-import { projectMethodResultSize, projectMethodSource } from './projectMethodTypes';
+import { MAX_PROJECT_METHOD_RUN_TARGETS, projectMethodResultSize, projectMethodSource } from './projectMethodTypes';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import { readProjectMethods } from '@/lib/automation/generalImage/methodLibrary';
@@ -136,7 +136,8 @@ export async function keepProjectMethodResults(jobId: string, ordinals: readonly
   stop?: (() => boolean) | AbortSignal,
   onProgress?: (done: number) => void): Promise<(ProjectMethodKeepOutcome | undefined)[]> {
   const selected = [...ordinals];
-  if (!selected.length || selected.length > 256 || selected.some(n => !Number.isSafeInteger(n) || n < 0) || new Set(selected).size !== selected.length) return ['unavailable'];
+  if (!selected.length || selected.length > MAX_PROJECT_METHOD_RUN_TARGETS
+    || selected.some(n => !Number.isSafeInteger(n) || n < 0) || new Set(selected).size !== selected.length) return ['unavailable'];
   markProjectMethodTiming('keep.start');
   const outcomes: (ProjectMethodKeepOutcome | undefined)[] = [];
   const loadPlan = projectMethodPlanReader('keep.plan');

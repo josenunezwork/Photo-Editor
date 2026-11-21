@@ -11,7 +11,7 @@ import type { ProjectMethodExecutionPorts } from './projectMethodExecutor';
 import { methodJobJson, projectMethodTargetCurrent, type readProjectMethodPlan } from './projectMethodPlan';
 import { projectMethodSourceInput } from './projectMethodSourceReader';
 import { markProjectMethodTiming, measureProjectMethodTiming } from './projectMethodTiming';
-import { projectMethodSource } from './projectMethodTypes';
+import { projectMethodChunkEnd, projectMethodSource } from './projectMethodTypes';
 import type { AutomationJobFence, AutomationJobRecord } from './types';
 
 const MARK_CHECK_FAILED_JSON = methodJobJson({ failures: ['mark-check-failed'] });
@@ -88,8 +88,8 @@ export async function applyProjectMethodItems(input: {
         reviewDrafts: scope.reviewDrafts,
         capabilitySummaries: [...capabilitySessions].map(([id, { setSummary }]) => ({ id, setSummary })) }, start);
       markProjectMethodTiming('prepare.first-progress');
-      await runOrderedProjectMethodWindow<ProjectMethodWorkerOutcome>({
-        from: start, end: scope.targets.length, workers: limits.applyWorkers, byteLimit: limits.maxInFlightCandidateBytes,
+      const runChunk = (from: number, end: number) => runOrderedProjectMethodWindow<ProjectMethodWorkerOutcome>({
+        from, end, workers: limits.applyWorkers, byteLimit: limits.maxInFlightCandidateBytes,
         estimateBytes: ordinal => 14 * sourcePixels[ordinal]! + 8 * outputPixels,
         async prepare(ordinal) {
           const target = scope.targets[ordinal]!;
@@ -142,6 +142,14 @@ export async function applyProjectMethodItems(input: {
         },
         signal,
       });
+      for (let from = start; from < scope.targets.length;) {
+        if (from !== start && await honorControl()) return { stopped: true, markCheckError };
+        signal?.throwIfAborted();
+        const end = projectMethodChunkEnd(from, scope.targets.length);
+        await runChunk(from, end);
+        if (stopped || markCheckError !== null) break;
+        from = end;
+      }
     }
     if (stopped) return { stopped, markCheckError };
     if (markCheckError !== null) {

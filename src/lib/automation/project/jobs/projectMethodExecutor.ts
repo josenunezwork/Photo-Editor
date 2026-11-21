@@ -7,7 +7,7 @@ import {
 } from '@/lib/automation/generalImage/methodBrandMarks';
 import { isMethodCapabilityBindingEnabled } from '@/lib/automation/generalImage/methodRecipeTypes';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
-import { MAX_PROJECT_METHOD_TARGETS, projectMethodSource } from './projectMethodTypes';
+import { MAX_PROJECT_METHOD_TARGETS, PROJECT_METHOD_APPLY_CHUNK_SIZE, projectMethodChunkEnd, projectMethodSource } from './projectMethodTypes';
 import { isValidImportedSnapshotProvenance, projectPhotoHead } from '@/lib/library/projectPhotoHead';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import {
@@ -212,17 +212,19 @@ async function storedPhotoContentIdentity(
 
 /**
  * Order-independent digest over each photo's stored content identity (snapshot head/provenance, handle file bytes,
- * and target source witnesses) rather than filenames or display thumbnails. Hashes one file at a time so peak memory
- * stays flat and digests each sorted entry so 256-photo projects remain well within `methodJobJson`'s budget.
+ * and target source witnesses) rather than filenames or display thumbnails. Reads one file at a time, and hashes
+ * large target lists in blocks so the outer digest stays within the canonical JSON budget.
  */
 async function computePhotoSetDigest(
   projectId: string,
   scope: Awaited<ReturnType<typeof readProjectMethodPlan>>['scope'],
   learningDocs: readonly LibraryDocumentRef[],
+  assertActive: () => void,
 ): Promise<string> {
   const targetById = new Map<string, MethodSampleWitness>();
   const targetDigests: string[] = [];
   for (const target of scope.targets) {
+    assertActive();
     const witness = projectMethodSource(target);
     targetById.set(target.documentRefId, witness);
     targetDigests.push(await sha256Text(methodJobJson({ id: target.documentRefId, source: witness })));
@@ -231,14 +233,25 @@ async function computePhotoSetDigest(
 
   const learningDigests: string[] = [];
   for (const doc of learningDocs) {
+    assertActive();
     const identity = await storedPhotoContentIdentity(doc, targetById.get(doc.id));
     learningDigests.push(await sha256Text(methodJobJson(identity)));
   }
   learningDigests.sort();
 
+  // Keep the hash of existing smaller jobs stable so their cached mark set still matches on resume.
+  if (scope.targets.length <= PROJECT_METHOD_APPLY_CHUNK_SIZE) {
+    return sha256Text(methodJobJson({ projectId, targets: targetDigests, learningDocuments: learningDigests }));
+  }
+  const targetChunks: string[] = [];
+  for (let start = 0; start < targetDigests.length;) {
+    const end = projectMethodChunkEnd(start, targetDigests.length);
+    targetChunks.push(await sha256Text(methodJobJson(targetDigests.slice(start, end))));
+    start = end;
+  }
   return sha256Text(methodJobJson({
     projectId,
-    targets: targetDigests,
+    targetChunks,
     learningDocuments: learningDigests,
   }));
 }
@@ -303,7 +316,8 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
     const project = await getProject(projectId);
     guard.assertActive();
     const learningDocs = resolveMarkLearningDocuments(project, scope);
-    photoSetDigest = await measureProjectMethodTiming('prepare.photo-set-digest', () => computePhotoSetDigest(projectId, scope, learningDocs));
+    photoSetDigest = await measureProjectMethodTiming('prepare.photo-set-digest', () => computePhotoSetDigest(projectId, scope, learningDocs, () => guard.assertActive()));
+    guard.assertActive();
     if (markCheckError !== null) {
       // Ensure any previously staged candidates are withdrawn and the failure is latched durably.
       const hasStaged = ledger.items.some(item => item.status === 'succeeded');

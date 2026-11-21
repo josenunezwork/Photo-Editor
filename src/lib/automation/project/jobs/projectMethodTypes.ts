@@ -20,6 +20,15 @@ import type { Size } from '@/lib/marketplace/types';
 export const PROJECT_METHOD_JOB_KIND = 'project-method-v1' as const;
 export const projectMethodPublicationId = (operationId: string): string => `publication-attempt:${operationId}`;
 
+export const PROJECT_METHOD_APPLY_CHUNK_SIZE = 256;
+// Interactive Apply can cover the Library's full project capacity. Only witnesses and heads live in the plan.
+export const MAX_PROJECT_METHOD_RUN_TARGETS = 5_000;
+
+/** A resumed window ends at the same ordinal as an uninterrupted one. */
+export function projectMethodChunkEnd(ordinal: number, total: number): number {
+  return Math.min(total, (Math.floor(ordinal / PROJECT_METHOD_APPLY_CHUNK_SIZE) + 1) * PROJECT_METHOD_APPLY_CHUNK_SIZE);
+}
+
 export function methodProductPointDigest(receipt: string | undefined): string | null {
   if (!receipt) return null;
   try {
@@ -171,7 +180,7 @@ export function decodeProjectMethodScope(value: unknown): ProjectMethodScope | n
     required: ['versionJson', 'proofJson', 'projectCreatedAt', 'targets'],
     optional: ['browserOnly', 'offlineOnly', 'reviewDrafts', 'markLearningDocumentIds', 'provedWithLearnedMarks'],
   });
-  const targets = v && readDenseDataArray(v.targets, MAX_PROJECT_METHOD_TARGETS);
+  const targets = v && readDenseDataArray(v.targets, v.reviewDrafts === true ? MAX_PROJECT_METHOD_RUN_TARGETS : MAX_PROJECT_METHOD_TARGETS);
   if (!v || !jsonText(v.versionJson, 200_000) || !jsonText(v.proofJson, 65536) || !integer(v.projectCreatedAt) || !targets?.length
     || (v.browserOnly !== undefined && v.browserOnly !== true)
     || (v.offlineOnly !== undefined && (v.offlineOnly !== true || v.browserOnly !== true))

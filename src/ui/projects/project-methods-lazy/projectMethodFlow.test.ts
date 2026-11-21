@@ -21,7 +21,7 @@ import { editMethodVersion } from '@/lib/automation/generalImage/methodVersionMo
 import type { LibraryProject } from '@/lib/library/types';
 import { catalogueSubjectPhoto, matchingShoes } from '@/test/localMethodSamFixture';
 import { acceptProjectSample, passingOrdinals, ProjectMethodStaleSampleError, projectMethodResultRows, projectMethodRowsFromItems, projectMethodRunSubmission, projectSampleFeatures, projectSampleOption, proveProjectMethod,
-  consumeProjectMethodRunStart, projectMethodRunStart, readSavedProjectMethods, saveProvenProjectMethod, startProjectMethodRun, subscribeProjectMethodRunStarts,
+  consumeProjectMethodRunStart, projectMethodRunStart, readSavedProjectMethods, saveProvenProjectMethod, startProjectMethodRun, stopProjectMethodRunIntake, subscribeProjectMethodRunStarts,
   tryProjectMethodOnSamples } from './projectMethodFlow';
 import { HAND_BUILT_DEFAULTS, HAND_BUILT_LOGOS_DEFAULT, HAND_BUILT_MAX_ENLARGEMENT_DEFAULT, handBuiltMethodVersion, handBuiltSettingsOf } from './projectMethodHandBuilt';
 import { prepareProjectLookReproof } from './projectMethodReproof';
@@ -291,7 +291,7 @@ describe('project method runs', () => {
     const close = subscribeProjectMethodRunStarts(opened);
     const run = startProjectMethodRun('shop', 3, submit);
     close();
-    expect(projectMethodRunStart('shop')).toEqual({ state: 'reading', done: 1, total: 3 });
+    expect(projectMethodRunStart('shop')).toMatchObject({ state: 'reading', done: 1, total: 3 });
     await startProjectMethodRun('shop', 3, submit);
     expect(submit).toHaveBeenCalledTimes(1);
     const reopened = vi.fn();
@@ -304,6 +304,30 @@ describe('project method runs', () => {
     consumeProjectMethodRunStart('shop', started);
     unsubscribe();
     expect(projectMethodRunStart('shop')).toBeNull();
+  });
+
+  it('stops intake before a later window can read or submit any more photos', async () => {
+    const s = await methodJobTestSetup();
+    const ids = Array.from({ length: 600 }, (_, i) => `ref-${i}`);
+    const windows: string[][] = [];
+    const readPrepared = vi.fn(async (_project: LibraryProject, chunk: readonly string[]) => {
+      windows.push([...chunk]);
+      return new Map();
+    });
+    const read = vi.fn(async () => s.sources[0]!);
+    const submit = vi.fn();
+    const run = startProjectMethodRun('stop-intake', ids.length, async (progress, signal) => {
+      const staged = await projectMethodRunSubmission(s.project, s.version, s.proof, ids, read, done => {
+        progress(done);
+        if (done === 257) stopProjectMethodRunIntake('stop-intake');
+      }, { reviewDrafts: true }, signal, readPrepared);
+      return submit(staged);
+    });
+    expect(await run).toEqual({ state: 'stopped' });
+    consumeProjectMethodRunStart('stop-intake', projectMethodRunStart('stop-intake')!);
+    expect(windows).toEqual([ids.slice(0, 256), ids.slice(256, 512)]);
+    expect(read).toHaveBeenCalledTimes(257);
+    expect(submit).not.toHaveBeenCalled();
   });
 
   it('reports each Keep as it finishes without publishing the next photo early', async () => {
