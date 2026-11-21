@@ -601,11 +601,30 @@ function hasOnlyKeys(value: Record<string, unknown>, keys: readonly string[]): b
   return Object.keys(value).every((key) => allowed.has(key));
 }
 
+const MAX_CACHED_METADATA_STRINGS = 2_048;
+const MAX_CACHED_METADATA_CODE_UNITS = 512 * 1024;
+const MAX_CACHED_METADATA_STRING_LENGTH = 4_096;
+const screenedMetadataStrings = new Set<string>();
+let cachedMetadataCodeUnits = 0;
+
 /** Rejects data-bearing/secret-like values before JSON size checks can hide them. */
 export function assertAutomationMetadataSafe(value: unknown, path = 'value'): void {
   if (typeof value === 'string') {
+    // Jobs reread the same frozen witnesses and receipts throughout a batch. Only an exact string that passed
+    // the context-free portable policy is reusable; the durable ledger's additional bearer check still runs.
+    if (screenedMetadataStrings.has(value)) return;
     if (!inspectPortableStringSafety(value).safe) {
       throw new Error(`${path} contains a forbidden opaque, image, or credential payload.`);
+    }
+    if (value.length <= MAX_CACHED_METADATA_STRING_LENGTH) {
+      while (screenedMetadataStrings.size >= MAX_CACHED_METADATA_STRINGS
+        || cachedMetadataCodeUnits + value.length > MAX_CACHED_METADATA_CODE_UNITS) {
+        const oldest = screenedMetadataStrings.values().next().value!;
+        screenedMetadataStrings.delete(oldest);
+        cachedMetadataCodeUnits -= oldest.length;
+      }
+      screenedMetadataStrings.add(value);
+      cachedMetadataCodeUnits += value.length;
     }
     return;
   }
@@ -1473,11 +1492,13 @@ export function decodeAutomationJobRecord(value: unknown): AutomationJobRecord |
       || (status === 'interrupted' && steps[0]?.status !== 'uncertain')) return null;
   }
   try {
-    assertDurableAutomationMetadataSafe(
-      plan.kind === PROJECT_METHOD_JOB_KIND
-        ? { ...value, plan: projectMethodMetadataForSafetyCheck(plan) }
-        : value,
-    );
+    if (plan.kind === PROJECT_METHOD_JOB_KIND) {
+      // decodeAutomationJobPlan already screened the normalized method plan, including its bounded PNG exception.
+      const { plan: _screenedPlan, ...recordMetadata } = value;
+      assertDurableAutomationMetadataSafe(recordMetadata);
+    } else {
+      assertDurableAutomationMetadataSafe(value);
+    }
   } catch { return null; }
   return { ...value, plan, attempts: attempts as AutomationJobAttempt[], steps: steps as AutomationJobStep[], artifacts: artifacts as AutomationJobArtifact[], control, lease, outcome, ...(batchSummary ? { batchSummary } : {}), ...(methodMarkLearning ? { methodMarkLearning } : {}) } as AutomationJobRecord;
 }

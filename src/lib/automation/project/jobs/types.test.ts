@@ -1,5 +1,6 @@
 import { IDBFactory } from 'fake-indexeddb';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import * as portableStringSafety from '@/lib/automation/core/planningGoalSafety';
 
 import { AutomationJobsDatabase } from './database';
 import { methodJobJson } from './projectMethodPlan';
@@ -60,6 +61,26 @@ function adaptiveProjectPlan(overrides: Record<string, unknown> = {}): Record<st
 }
 
 describe('automation job metadata safety', () => {
+  it('reuses exact accepted string checks across reads and still refuses changed or durable-only violations', () => {
+    const inspect = vi.spyOn(portableStringSafety, 'inspectPortableStringSafety');
+    const accepted = 'Use the saved studio backdrop on catalogue photographs.';
+    const refused = `${accepted} Bearer synthetic-token-123456`;
+    try {
+      assertAutomationMetadataSafe({ status: accepted });
+      assertDurableAutomationMetadataSafe({ status: accepted });
+      expect(inspect.mock.calls.filter(([value]) => value === accepted)).toHaveLength(1);
+      for (let repeat = 0; repeat < 2; repeat++) {
+        expect(() => assertAutomationMetadataSafe({ status: refused })).toThrow(/forbidden/u);
+      }
+      expect(inspect.mock.calls.filter(([value]) => value === refused)).toHaveLength(2);
+      const portableOnly = 'Bearer of good news';
+      assertAutomationMetadataSafe(portableOnly);
+      expect(() => assertDurableAutomationMetadataSafe(portableOnly)).toThrow(/bearer/iu);
+    } finally {
+      inspect.mockRestore();
+    }
+  });
+
   it('rejects embedded credential and opaque payload substrings without rejecting ordinary prose', () => {
     const forbidden = [
       'note: sk-abcdefghijklmnopqrstuvwxyz1234',
