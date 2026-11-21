@@ -14,16 +14,17 @@ import { isRecord } from '@/lib/guards';
 import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { isProductFamilyOverride } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef, LibraryProductFamilyOverride } from '@/lib/library/types';
-import { countNoun, shortenName } from '@/lib/shell/copyFormat';
+import { countNoun } from '@/lib/shell/copyFormat';
 import { useLibraryStore, type DocumentProductFamilyUpdate } from '@/state/libraryStore';
 import { documentFlag, documentRating } from '@/ui/projects/browserModel';
 import { flagBadge, ratingLabel } from '@/ui/projects/detailModel';
+import { ProjectGridTileFooter } from '@/ui/projects/ProjectGridTile';
 import { ProjectGridThumbnail } from '@/ui/projects/ProjectGridThumbnail';
 import { ProjectPhotoContextMenu } from '@/ui/projects/ProjectPhotoContextMenu';
 import { PROJECT_DOCUMENT_SELECTION_COPY } from '@/ui/projects/projectDetailCopy';
 import { PROJECT_GRID_COPY } from '@/ui/projects/projectGridCopy';
 import { PROJECT_OPEN_SESSION_COPY } from '@/ui/projects/projectOpenSessionCopy';
-import { projectPhotoCardMetaLine, projectPhotoCardTooltip, projectPhotoProductLabel } from '@/ui/projects/projectPhotoCardMeta';
+import { projectPhotoProductLabel } from '@/ui/projects/projectPhotoCardMeta';
 import { customFamilyForPair, groupProductFamilies, type ProductFamilyGroup } from './productFamilies';
 import { PRODUCT_FAMILY_COPY as COPY } from './productFamilyCopy';
 import type { ScannedProductShape } from './productFamilyShapes';
@@ -387,8 +388,6 @@ export function ProjectProductFamiliesGrid({
   const renderVariantTile = (photo: LibraryDocumentRef, owningFamily: ProductFamilyGroup | null) => {
     const selected = selectedIds.has(photo.id);
     const lookState: ProjectPhotoLookState = lookStates?.get(photo.id) ?? 'none';
-    const cardMeta = projectPhotoCardMetaLine(photo, { hideVersion: lookState === 'kept' });
-    const visibleTitle = shortenName(photo.title, 26);
     const productLabel = projectPhotoProductLabel(photo);
     const isPlaceholder = photo.source.kind === 'placeholder';
     const rating = documentRating(photo);
@@ -504,45 +503,8 @@ export function ProjectProductFamiliesGrid({
             </span>
           ) : null}
         </div>
-        <div
-          className={`flex min-w-0 items-center gap-1.5 px-2 ${reserveProductSlot ? 'h-10' : 'h-7'}`}
-          data-project-doc-footer={photo.id}
-        >
-          {reserveProductSlot ? (
-            <div className="min-w-0 flex-1">
-              <button
-                className="focus-ring block w-full truncate rounded text-left text-[11px] font-medium leading-4 text-primary"
-                data-project-doc-title={photo.id}
-                onDoubleClick={() => { if (!working) onRenamePhoto(photo); }}
-                onKeyDown={event => { if (event.key === 'F2' && !working) { event.preventDefault(); onRenamePhoto(photo); } }}
-                title={projectPhotoCardTooltip(photo)}
-                type="button"
-              >
-                {visibleTitle}
-              </button>
-              {productLabel ? (
-                <span
-                  className="block truncate text-[10px] leading-3.5 text-secondary"
-                  data-project-doc-sku={photo.id}
-                  title={photo.product?.title ? `${productLabel} · ${photo.product.title}` : productLabel}
-                >
-                  {productLabel}
-                </span>
-              ) : null}
-            </div>
-          ) : (
-            <button
-              className="focus-ring min-w-0 flex-1 truncate rounded text-left text-[11px] font-medium text-primary"
-              data-project-doc-title={photo.id}
-              onDoubleClick={() => { if (!working) onRenamePhoto(photo); }}
-              onKeyDown={event => { if (event.key === 'F2' && !working) { event.preventDefault(); onRenamePhoto(photo); } }}
-              title={projectPhotoCardTooltip(photo)}
-              type="button"
-            >
-              {visibleTitle}
-            </button>
-          )}
-          {cardMeta ? <span className="numeric shrink-0 text-[10px] text-muted" data-project-doc-meta={photo.id}>{cardMeta}</span> : null}
+        <ProjectGridTileFooter photo={photo} hideVersion={lookState === 'kept'} showProductSlot={reserveProductSlot}
+          onRename={working ? undefined : () => onRenamePhoto(photo)}>
           <DropdownMenu.Root modal={false}>
             <DropdownMenu.Trigger asChild>
               <button
@@ -567,6 +529,9 @@ export function ProjectProductFamiliesGrid({
                 }}
                 sideOffset={4}
               >
+                <DropdownMenu.Label className="break-words px-2 py-1 text-[11px] text-secondary">
+                  {productLabel ? PROJECT_GRID_COPY.photoIdentity(photo.title, productLabel) : photo.title}
+                </DropdownMenu.Label>
                 <DropdownMenu.Item
                   className={MENU_ITEM_CLASS}
                   disabled={isPlaceholder}
@@ -656,7 +621,7 @@ export function ProjectProductFamiliesGrid({
               </DropdownMenu.Content>
             </DropdownMenu.Portal>
           </DropdownMenu.Root>
-        </div>
+        </ProjectGridTileFooter>
       </div>
       </ProjectPhotoContextMenu>
     );

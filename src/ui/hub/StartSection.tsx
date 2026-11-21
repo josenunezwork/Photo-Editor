@@ -18,7 +18,6 @@ import { dimensionText } from '@/lib/shell/copyFormat';
 import { Tooltip } from '@/ui/primitives';
 
 import type { NewDocumentRequest } from '@/ui/canvas/CanvasActionsContext';
-import { showStartProjectsCta } from './hubModel';
 import { START_SECTION_COPY } from './startSectionCopy';
 import { HubPhotoEntry } from './HubPhotoEntry';
 import { HubSamplePhotos } from './HubSamplePhotos';
@@ -87,8 +86,6 @@ export interface StartSectionProps {
   sampleMeta: EmptyCanvasActionMeta;
   sampleTourItems: EmptyCanvasSampleTourItem[];
   quickCanvasRequest: NewDocumentRequest;
-  /** Durable project count — drives the empty-library Projects CTA (S4). */
-  projectCount: number;
   onOpenNewDocumentSetup: () => void;
   onOpenFilePicker: () => void;
   /** Import every supported image in a folder (multi-file picker fallback). */
@@ -110,7 +107,6 @@ export function StartSection({
   sampleMeta,
   sampleTourItems,
   quickCanvasRequest,
-  projectCount,
   onOpenNewDocumentSetup,
   onOpenFilePicker,
   onImportFolder,
@@ -250,19 +246,6 @@ export function StartSection({
         <Suspense fallback={null}>
           {marketplaceOpen ? <MarketplaceBatchDialog onClose={() => setMarketplaceOpen(false)} /> : null}
         </Suspense>
-
-        {showStartProjectsCta(projectCount) ? (
-          <div className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-secondary" data-start-projects-cta="true">
-            <span>{START_SECTION_COPY.projectsDescription}</span>
-            <button
-              className="focus-ring rounded px-1 text-[12px] font-medium text-secondary underline-offset-2 hover:underline"
-              onClick={onOpenProjects}
-              type="button"
-            >
-              {START_SECTION_COPY.createProject}
-            </button>
-          </div>
-        ) : null}
       </div>
     </div>
   );

@@ -225,7 +225,7 @@ it('Start requests the create dialog with its Projects navigation', async () => 
   takeProjectCreationRequest();
   useLibraryStore.setState({ hydrated: true, hubSection: 'start', hubAdaptiveLandingPending: false });
   renderHub();
-  fireEvent.click(screen.getByRole('button', { name: START_SECTION_COPY.createProject }));
+  fireEvent.click(screen.getByRole('button', { name: START_SECTION_COPY.newProject }));
   expect(useLibraryStore.getState().hubSection).toBe('projects');
   expect(takeProjectCreationRequest()).toBe(true);
 });

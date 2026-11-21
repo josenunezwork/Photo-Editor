@@ -1,11 +1,9 @@
 import { Suspense, useEffect, useRef, useState } from 'react';
 
-import type { BatchExportDestination, BatchExportSettings } from '@/lib/library/batchExportSettings';
-import type { LibraryDocumentRef } from '@/lib/library/types';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import type {
-  BatchExportScopeId,
-  BatchExportScopeOption,
+  BatchExportReviewRequest,
+  ConfirmedBatchExportReview,
 } from '@/ui/projects/batch-export-review-lazy/ProjectBatchExportReviewDialog';
 
 // Export Selected's settings review loads when an export is requested, not with Projects (ADR 0148).
@@ -14,24 +12,9 @@ const ProjectBatchExportReviewDialog = retryableSurface(async () => {
   return { default: module.ProjectBatchExportReviewDialog };
 }, 'Export Selected Photos');
 
-interface PendingReviewState {
-  readonly documents: readonly LibraryDocumentRef[];
-  readonly hasEdits: boolean;
-  readonly scopeOptions?: readonly BatchExportScopeOption[];
-  readonly initialScopeId?: BatchExportScopeId;
-  readonly initialSettings?: BatchExportSettings;
-  readonly lookName?: string;
-}
-
-interface ConfirmedReview {
-  readonly settings: BatchExportSettings;
-  readonly destination: BatchExportDestination;
-  readonly documents: readonly LibraryDocumentRef[];
-}
-
 export function useProjectBatchExportReview(projectId: string, projectName: string) {
-  const [pendingState, setPendingState] = useState<PendingReviewState | null>(null);
-  const resolverRef = useRef<((review: ConfirmedReview | null) => void) | null>(null);
+  const [pendingState, setPendingState] = useState<BatchExportReviewRequest | null>(null);
+  const resolverRef = useRef<((review: ConfirmedBatchExportReview | null) => void) | null>(null);
 
   useEffect(
     () => () => {
@@ -41,7 +24,7 @@ export function useProjectBatchExportReview(projectId: string, projectName: stri
     [projectId],
   );
 
-  const settle = (review: ConfirmedReview | null) => {
+  const settle = (review: ConfirmedBatchExportReview | null) => {
     const resolve = resolverRef.current;
     resolverRef.current = null;
     setPendingState(null);
@@ -50,43 +33,21 @@ export function useProjectBatchExportReview(projectId: string, projectName: stri
 
   return {
     showing: pendingState !== null,
-    review: (
-      documents: readonly LibraryDocumentRef[],
-      hasEdits: boolean,
-      initialSettings?: BatchExportSettings,
-      lookName?: string,
-      options?: {
-        readonly scopeOptions?: readonly BatchExportScopeOption[];
-        readonly initialScopeId?: BatchExportScopeId;
-      },
-    ) =>
-      new Promise<ConfirmedReview | null>((resolve) => {
+    review: (request: BatchExportReviewRequest) =>
+      new Promise<ConfirmedBatchExportReview | null>((resolve) => {
         resolverRef.current?.(null);
         resolverRef.current = resolve;
-        setPendingState({
-          documents,
-          hasEdits,
-          scopeOptions: options?.scopeOptions,
-          initialScopeId: options?.initialScopeId,
-          initialSettings,
-          lookName,
-        });
+        setPendingState(request);
       }),
     dialog: pendingState ? (
       <Suspense fallback={null}>
         <ProjectBatchExportReviewDialog
-          documents={pendingState.documents}
-          hasEdits={pendingState.hasEdits}
-          initialScopeId={pendingState.initialScopeId}
-          initialSettings={pendingState.initialSettings}
-          lookName={pendingState.lookName}
+          {...pendingState}
           onCancel={() => settle(null)}
-          onConfirm={(settings, destination = { kind: 'downloads' }, selectedDocuments) =>
-            settle({ settings, destination, documents: selectedDocuments ?? pendingState.documents })}
+          onConfirm={settle}
           onLoadClose={() => settle(null)}
           open={true}
           projectName={projectName}
-          scopeOptions={pendingState.scopeOptions}
         />
       </Suspense>
     ) : null,

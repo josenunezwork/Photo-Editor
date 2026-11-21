@@ -1,5 +1,5 @@
 import type { RestoreProjectDocumentVersionExpectationV1 } from '@/lib/library/libraryDb';
-import { earlierVersionCount } from './projectPhotoCardMeta';
+import { earlierVersionCount, projectPhotoProductLabel } from './projectPhotoCardMeta';
 import { activeProjectMethodRun, ProjectJobOutcome } from './ProjectJobOutcome';
 import { ProjectWaitingNotice } from './ProjectWaitingNotice';
 import { projectCullWaiting, projectWaitingCullQuery, projectWaitingMethodsFlow } from './projectWaitingModel';
@@ -18,6 +18,7 @@ import { ProjectEditSaveDialog, useProjectExportChoice } from './ProjectEditDial
 import { projectEditorSession, projectSessionHasUnsavedEdit, projectUnsavedSessionPreview } from './projectEditorSession';
 import { projectDocumentHasEdits, projectEditExportFile } from './projectEditExport';
 import { useProjectBatchExportReview } from './useProjectBatchExportReview';
+import type { BatchExportReviewRequest } from './batch-export-review-lazy/ProjectBatchExportReviewDialog';
 import type { BatchExportDestination, BatchExportSettings } from '@/lib/library/batchExportSettings';
 import { PROJECT_LINKED_COPY } from './projectLinkedCopy';
 import { hasProjectContinueHistory, projectContinueTarget, projectContinueSources, reopenProjectSources } from './projectContinueModel';
@@ -482,7 +483,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
 
   const rollup = useMemo(() => projectRollup(project), [project]);
   const hasProductMatches = useMemo(
-    () => project.documents.some(ref => Boolean(ref.product?.sku || ref.product?.handle)),
+    () => project.documents.some(ref => projectPhotoProductLabel(ref) !== null),
     [project.documents],
   );
 
@@ -1296,8 +1297,8 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
   };
   const runSelectedExportWithSettings = (
     settings: BatchExportSettings,
-    destination: BatchExportDestination = { kind: 'downloads' },
-    scope: string = PROJECT_BATCH_EXPORT_COPY.selected,
+    destination: BatchExportDestination,
+    scope: string,
   ): ProjectSelectionExport => async (refs, request, progress) => {
     if (!actions || !request.current()) return null;
     // Export settings, naming and conversion load with the first export, not with Projects (ADR 0148).
@@ -1308,32 +1309,28 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
       refs,
       settings,
       destination,
-      actions,
       resolveDocumentFile,
       runBatch: batchExport.run,
       request,
       progress,
     });
   };
-  const selectedExport: ProjectSelectionExport = async (refs, request, progress) =>
-    runSelectedExportWithSettings(lastBatchExportSettingsRef.current
-      ?? (await import('@/lib/library/batchExportSettings')).readRememberedBatchExportSettings())(
-      refs,
-      request,
-      progress,
-    );
+  const reviewExport = (request: BatchExportReviewRequest) => {
+    if (!actions || documentWorkRef.current || request.documents.length === 0) return;
+    void batchExportReview.review(request).then(review => {
+      if (!review || !selection.isCurrentView()) return;
+      lastBatchExportSettingsRef.current = review.settings;
+      selection.run({ kind: 'export', scope: review.scope }, review.documents,
+        runSelectedExportWithSettings(review.settings, review.destination, review.scope));
+    });
+  };
   const reviewSelectedExport = (
     refs: readonly LibraryDocumentRef[],
     initialSettings?: BatchExportSettings,
     lookName?: string,
-    scopeLabel: string = PROJECT_BATCH_EXPORT_COPY.selected,
+    scope: string = lookName ? PROJECT_BATCH_EXPORT_COPY.lookScope(lookName) : PROJECT_BATCH_EXPORT_COPY.photoScopes.selected,
   ) => {
-    if (!actions || documentWorkRef.current || refs.length === 0) return;
-    void batchExportReview.review(refs, hasEdits(refs), initialSettings, lookName).then(review => {
-      if (!review || !selection.isCurrentView()) return;
-      lastBatchExportSettingsRef.current = review.settings;
-      selection.run({ kind: 'export' }, review.documents, runSelectedExportWithSettings(review.settings, review.destination, scopeLabel));
-    });
+    reviewExport({ documents: refs.filter(ref => ref.source.kind !== 'placeholder'), lookStates: photoLookStates, initialSettings, lookName, scope });
   };
   const beginSelectedExportReview = () => reviewSelectedExport(captureSelectedDocuments());
   const exportableProjectDocuments = useMemo(
@@ -1343,26 +1340,21 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
   const beginProjectExportReview = () => {
     if (!actions || documentWorkRef.current || exportableProjectDocuments.length === 0) return;
     const editedKept = exportableProjectDocuments.filter(
-      ref => photoLookStates.get(ref.id) === 'kept' || projectDocumentHasEdits(ref, editSession(ref)) || earlierVersionCount(ref) > 0,
+      ref => photoLookStates.get(ref.id) === 'kept' || earlierVersionCount(ref) > 0,
     );
     const selectedExportable = captureSelectedDocuments().filter(ref => ref.source.kind !== 'placeholder');
     const scopeOptions = [
-      { id: 'all' as const, documents: exportableProjectDocuments, hasEdits: hasEdits(exportableProjectDocuments) },
-      { id: 'edited-kept' as const, documents: editedKept, hasEdits: hasEdits(editedKept) },
+      { id: 'all' as const, documents: exportableProjectDocuments },
+      { id: 'edited-kept' as const, documents: editedKept },
       ...(selectedExportable.length > 0
-        ? [{ id: 'selected' as const, documents: selectedExportable, hasEdits: hasEdits(selectedExportable) }]
+        ? [{ id: 'selected' as const, documents: selectedExportable }]
         : []),
     ];
-    void batchExportReview.review(
-      exportableProjectDocuments,
-      hasEdits(exportableProjectDocuments),
-      undefined,
-      undefined,
-      { scopeOptions, initialScopeId: 'all' },
-    ).then(review => {
-      if (!review || !selection.isCurrentView() || review.documents.length === 0) return;
-      lastBatchExportSettingsRef.current = review.settings;
-      selection.run({ kind: 'export' }, review.documents, runSelectedExportWithSettings(review.settings, review.destination, PROJECT_BATCH_EXPORT_COPY.all));
+    reviewExport({
+      documents: exportableProjectDocuments,
+      scope: PROJECT_BATCH_EXPORT_COPY.photoScopes.all,
+      lookStates: photoLookStates,
+      scopeOptions,
     });
   };
   const retrySelectedAvailable = !selection.result?.outcomes.some(outcome => outcome.target.removalGuard)
@@ -1907,7 +1899,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
           </span>
         </div>
       ) : null}
-      <div className="flex flex-wrap items-center gap-1.5 sm:flex-nowrap" ref={titleRow.row}>
+      <div className={`flex items-center gap-1.5 ${titleRow.layout === 'stacked' ? 'flex-wrap' : 'flex-nowrap'}`} ref={titleRow.row}>
         <button
           aria-label="Back to all projects"
           className="focus-ring inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-border bg-panel-raised px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover"
@@ -1923,7 +1915,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
           aria-label="Project title"
           aria-describedby={rename.view && rename.view.phase !== 'draft' ? 'project-detail-rename-outcome' : undefined}
           aria-busy={rename.busy}
-          className="focus-ring h-8 min-w-20 flex-1 truncate rounded border border-transparent bg-transparent px-2 text-[15px] font-semibold text-primary hover:border-border focus:border-border focus:bg-input focus:text-clip"
+          className="focus-ring h-8 min-w-0 flex-1 truncate rounded border border-transparent bg-transparent px-2 text-[15px] font-semibold text-primary hover:border-border focus:border-border focus:bg-input focus:text-clip"
           data-project-detail-title="true"
           onBlur={commitTitle}
           onChange={(event) => {
@@ -1957,74 +1949,73 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
           title={rename.view?.name ?? project.name}
           value={rename.view?.name ?? project.name}
         />
-        <Tooltip content={ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : PROJECT_DETAIL_COPY.addPhotosTooltip(project.name)} side="bottom">
-          <button
-            aria-disabled={ingestBusy || undefined}
-            aria-label={refusedProjectControlName(FIRST_RUN_EMPTY_COPY.addPhotos, ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : null)}
-            className={`focus-ring inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded border px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-10 ${hasPhotos ? 'border-border bg-panel-raised text-primary hover:bg-hover' : 'border-action-border bg-action text-white hover:bg-action-hover'}`}
-            data-project-add-photos="true"
-            onClick={() => { if (!ingestBusy) void handleAddFiles(); }}
-            type="button"
-          >
-            <Upload aria-hidden="true" className="h-3.5 w-3.5" />
-            <span className={titleRow.layout === 'icon-import' ? 'invisible absolute whitespace-nowrap' : 'whitespace-nowrap'} ref={titleRow.addLabel}>
-              {FIRST_RUN_EMPTY_COPY.addPhotos}
-            </span>
-          </button>
-        </Tooltip>
-        {canContinueProject ? <button type="button" data-project-continue={continueInOptions ? undefined : 'true'}
-          aria-disabled={openSessionBlocked}
-          className={`focus-ring inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded border border-border bg-panel-raised px-3 text-[12px] font-medium text-primary hover:bg-hover aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11${continueInOptions ? ' invisible pointer-events-none absolute' : ''}`}
-          onClick={event => continueProject(event.currentTarget)}
-          ref={titleRow.continueButton}>{PROJECT_CONTEXT_RETURN_COPY.continue}</button> : null}
-        {hasPhotos ? (
-          <button
-            className="focus-ring inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-border bg-panel-raised px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
-            data-project-export-photos="true"
-            disabled={working || !actions || exportableProjectDocuments.length === 0}
-            onClick={beginProjectExportReview}
-            type="button"
-          >
-            <Download aria-hidden="true" className="h-3.5 w-3.5" />
-            {PROJECT_DETAIL_COPY.exportPhotos}
-          </button>
-        ) : null}
-        {hasPhotos ? <Tooltip content={methodsRefusal ?? PROJECT_METHODS_LAUNCH_HINT} open={methodsOpen ? false : methodsTooltipOpen}
-          onOpenChange={next => setMethodsTooltipOpen(methodsOpen ? false : next)} side="bottom">
-          <button
-            aria-disabled={methodsRefusal !== null || undefined}
-            aria-label={refusedProjectControlName(PROJECT_METHODS_LAUNCH, methodsRefusal)}
-            className="focus-ring inline-flex h-11 shrink-0 items-center whitespace-nowrap rounded border border-action-border bg-action px-3 text-[12px] font-semibold text-white hover:bg-action-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 sm:h-8 [@media(pointer:coarse)]:h-11"
-            data-project-methods-open="true"
-            ref={methodsTriggerRef}
-            onClick={() => {
-              if (methodsRefusal === null && !ingestOwnerRef.current && !cardIngest?.hasRequest(project.id)) {
-                setMethodsTooltipOpen(false);
-                setMethodsOpen({ reviewJobId: null });
-              }
+        <div className={`relative flex min-w-0 items-center gap-x-1 gap-y-1.5 ${titleRow.layout === 'stacked' ? 'basis-full flex-wrap' : 'shrink-0'}`} ref={titleRow.actions}>
+          <Tooltip content={ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : PROJECT_DETAIL_COPY.addPhotosTooltip(project.name)} side="bottom">
+            <button
+              aria-disabled={ingestBusy || undefined}
+              aria-label={refusedProjectControlName(FIRST_RUN_EMPTY_COPY.addPhotos, ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : null)}
+              className={`focus-ring inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded border px-2 text-[12px] font-medium transition-colors duration-150 ease-pro aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-10 ${hasPhotos ? 'border-border bg-panel-raised text-primary hover:bg-hover' : 'border-action-border bg-action text-white hover:bg-action-hover'}`}
+              data-project-add-photos="true"
+              onClick={() => { if (!ingestBusy) void handleAddFiles(); }}
+              type="button"
+            >
+              <Upload aria-hidden="true" className="h-3.5 w-3.5" />
+              <span className="whitespace-nowrap">{FIRST_RUN_EMPTY_COPY.addPhotos}</span>
+            </button>
+          </Tooltip>
+          {canContinueProject ? <button type="button" data-project-continue={continueInOptions ? undefined : 'true'}
+            aria-disabled={openSessionBlocked}
+            className={`focus-ring inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded border border-border bg-panel-raised px-3 text-[12px] font-medium text-primary hover:bg-hover aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11${continueInOptions ? ' invisible pointer-events-none absolute' : ''}`}
+            onClick={event => continueProject(event.currentTarget)}>{PROJECT_CONTEXT_RETURN_COPY.continue}</button> : null}
+          {hasPhotos ? (
+            <button
+              className="focus-ring inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-border bg-panel-raised px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
+              data-project-export-photos="true"
+              disabled={working || !actions || exportableProjectDocuments.length === 0}
+              onClick={beginProjectExportReview}
+              type="button"
+            >
+              <Download aria-hidden="true" className="h-3.5 w-3.5" />
+              {PROJECT_DETAIL_COPY.exportPhotos}
+            </button>
+          ) : null}
+          {hasPhotos ? <Tooltip content={methodsRefusal ?? PROJECT_METHODS_LAUNCH_HINT} open={methodsOpen ? false : methodsTooltipOpen}
+            onOpenChange={next => setMethodsTooltipOpen(methodsOpen ? false : next)} side="bottom">
+            <button
+              aria-disabled={methodsRefusal !== null || undefined}
+              aria-label={refusedProjectControlName(PROJECT_METHODS_LAUNCH, methodsRefusal)}
+              className="focus-ring inline-flex h-11 shrink-0 items-center whitespace-nowrap rounded border border-action-border bg-action px-2 text-[12px] font-semibold text-white hover:bg-action-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 sm:h-8 [@media(pointer:coarse)]:h-11"
+              data-project-methods-open="true"
+              ref={methodsTriggerRef}
+              onClick={() => {
+                if (methodsRefusal === null && !ingestOwnerRef.current && !cardIngest?.hasRequest(project.id)) {
+                  setMethodsTooltipOpen(false);
+                  setMethodsOpen({ reviewJobId: null });
+                }
+              }}
+              type="button"
+            >{PROJECT_METHODS_LAUNCH}</button>
+          </Tooltip> : null}
+          <ProjectOptionsMenu
+            actions={projectOptionActions}
+            colorTag={project.colorTag}
+            onColor={(colorTag) => {
+              void setProjectColor(project.id, colorTag).catch(() => {
+                actions?.showToast(PROJECT_DETAIL_COPY.colorSaveFailed(project.name), 'error');
+              });
             }}
-            type="button"
-          >{PROJECT_METHODS_LAUNCH}</button>
-        </Tooltip> : null}
-        <ProjectOptionsMenu
-          actions={projectOptionActions}
-          colorTag={project.colorTag}
-          onColor={(colorTag) => {
-            void setProjectColor(project.id, colorTag).catch(() => {
-              actions?.showToast(PROJECT_DETAIL_COPY.colorSaveFailed(project.name), 'error');
-            });
-          }}
-          onDelete={openDeleteDialog}
-          onOpenChange={setOptionsOpen}
-          onRename={() => {
-            const title = detailTitleRef.current;
-            if (title && !title.readOnly) title.select();
-          }}
-          triggerRef={archiveExportTriggerRef}
-        />
-        {__AGENTIC_PROVIDERS__ ? <span className={`inline-flex min-w-8 whitespace-nowrap${titleRow.layout === 'icon-import' ? '' : ' shrink-0'}`}>
-          <ProjectEngineStatusLazy header />
-        </span> : null}
+            onDelete={openDeleteDialog}
+            onOpenChange={setOptionsOpen}
+            onRename={() => {
+              const title = detailTitleRef.current;
+              if (title && !title.readOnly) title.select();
+            }}
+            triggerRef={archiveExportTriggerRef}
+          />
+          {__AGENTIC_PROVIDERS__ ? <span className="inline-flex shrink-0 whitespace-nowrap">
+            <ProjectEngineStatusLazy header />
+          </span> : null}
+        </div>
       </div>
 
       {waitingNotice ? <ProjectWaitingNotice waiting={waitingNotice}
@@ -2098,7 +2089,8 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
             dateError={photoQuery.dateError} cameraOptions={photoQuery.cameraOptions} shown={visibleDocuments.length}
             total={project.documents.length} photosOnly={photosOnly} sourceInventory={photoQuery.sourceInventory} titleInputRef={photoQuery.titleInputRef}
             onChange={patch => { tileCull.cancelFocus(); photoQuery.change(patch); }}
-            onClear={() => { tileCull.cancelFocus(); photoQuery.clear(); }} onExpandedChange={photoQuery.setExpanded} resetVersion={photoQuery.resetVersion}>
+            onClear={() => { tileCull.cancelFocus(); photoQuery.clear(); }} onExpandedChange={photoQuery.setExpanded} resetVersion={photoQuery.resetVersion}
+            stackGridControls={titleRow.layout === 'stacked'}>
             {visibleDocuments.length > 0 ? (
               <Tooltip content={photoQueryCullTooltip(photoQuery.query, visibleDocuments.length)} side="bottom">
                 <button
@@ -2302,10 +2294,11 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
         ? <Suspense fallback={null}><ProjectDocumentSelectionResults result={selection.result} removal={selection.removal} projectName={project.name} progress={selection.progress}
           busy={working} retryAvailable={retrySelectedAvailable} triggerRef={selectionTriggerRef} isCurrentView={selection.isCurrentView}
           onRetry={() => {
-            if (selection.result?.operation.kind === 'export' && !actions) return;
-            selection.retry(selectedExport, selection.result?.exportDelivery
-              ? refs => reviewSelectedExport(refs, lastBatchExportSettingsRef.current ?? undefined)
-              : undefined);
+            if (selection.result?.operation.kind === 'export') {
+              if (!actions) return;
+              selection.retry(refs => reviewSelectedExport(refs, lastBatchExportSettingsRef.current ?? undefined,
+                undefined, PROJECT_BATCH_EXPORT_COPY.retryScope));
+            } else selection.retry();
           }}
           onDismiss={() => { selection.dismiss(); batchExport.dismiss(); }} onConfirm={selection.confirmRemoval} onClose={selection.closeRemoval}
           onLoadClose={() => { selection.closeRemoval(); selection.dismiss(); batchExport.dismiss(); }}
@@ -2402,6 +2395,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
             const matchesActive = activeLink?.projectId === project.id && activeLink.refId === ref.id;
             const edits = editsSinceAdded(ref, matchesActive ? activeDocument?.revision : undefined);
             const detailsOpen = photoDetailsRefId === ref.id;
+            const productLabel = detailsOpen ? projectPhotoProductLabel(ref) : null;
             const rating = documentRating(ref);
             const flag = documentFlag(ref);
             // EXIF capture facts, read locally at ingest; null for non-photos and
@@ -2425,16 +2419,17 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
                 showProductSlot={hasProductMatches}
                 details={detailsOpen ? (
                     <div className="flex min-w-0 flex-col gap-1">
+                      <span className="break-words text-[12px] font-medium text-primary">{ref.title}</span>
                       {shouldShowSourceBadge(ref) ? <span className="text-[10px] text-muted">{documentSourceBadge(ref)}</span> : null}
                       <button type="button" disabled={working} className="focus-ring mb-1 rounded border border-border px-2 py-1 text-[12px] text-primary"
                         onClick={() => grid.beginRename(ref, [ref])}>{PROJECT_GRID_COPY.renameOne}</button>
-                      {ref.product?.sku || ref.product?.handle ? (
-                        <span className="truncate text-[10px] font-medium text-primary" data-project-doc-detail-sku={ref.id}>
-                          SKU {ref.product.sku ?? ref.product.handle}
+                      {productLabel ? (
+                        <span className="break-words text-[10px] font-medium text-primary" data-project-doc-detail-sku={ref.id}>
+                          SKU {productLabel}
                         </span>
                       ) : null}
                       {ref.product?.title ? (
-                        <span className="truncate text-[10px] text-secondary" data-project-doc-detail-product-title={ref.id}>
+                        <span className="break-words text-[10px] text-secondary" data-project-doc-detail-product-title={ref.id}>
                           {ref.product.title}
                         </span>
                       ) : null}
