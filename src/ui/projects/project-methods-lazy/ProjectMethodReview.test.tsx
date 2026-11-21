@@ -682,6 +682,49 @@ it('never presents the original thumbnail as a prepared result while its preview
   expect(await card.findByText(COPY.previewUnavailable)).toBeTruthy();
 });
 
+it('releases a comparison after its card scrolls away and reads the next visible result', async () => {
+  let viewport!: IntersectionObserverCallback;
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(callback: IntersectionObserverCallback) { viewport = callback; }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  });
+  candidate.mockResolvedValue(null);
+  renderReview();
+  const first = (await screen.findByRole('heading', { name: 'Photo a' })).closest('li')!;
+  const second = (await screen.findByRole('heading', { name: 'Photo c' })).closest('li')!;
+  expect(candidate).not.toHaveBeenCalled();
+  const visible = (target: Element, isIntersecting: boolean) => ({ target, isIntersecting } as IntersectionObserverEntry);
+  act(() => viewport([visible(first, true)], {} as IntersectionObserver));
+  expect(await within(first).findByText(COPY.previewUnavailable)).toBeTruthy();
+  expect(candidate.mock.calls).toEqual([['job', 0]]);
+  act(() => viewport([visible(first, false), visible(second, true)], {} as IntersectionObserver));
+  expect(await within(second).findByText(COPY.previewUnavailable)).toBeTruthy();
+  expect(within(first).getByText(COPY.loadingPreview)).toBeTruthy();
+  expect(candidate.mock.calls).toEqual([['job', 0], ['job', 2]]);
+});
+
+it('requests Stop in the open Review and leaves its completed results available', async () => {
+  const job = await capacityJob([0, 2]);
+  items.value[1] = item(1, 'pending', { startedAt: null, endedAt: null });
+  useAutomationJobsStore.setState({ jobs: [{ ...job, status: 'running' } as AutomationJobRecord] });
+  const onStopRun = vi.fn(async () => {
+    useAutomationJobsStore.setState({ jobs: [{ ...job, status: 'cancelled', updatedAt: 2 } as AutomationJobRecord] });
+    return true;
+  });
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
+  const footer = renderReview({ onStopRun });
+  const ready = await screen.findByRole('region', { name: COPY.readySection(2) });
+  expect(within(ready).queryByRole('button', { name: COPY.keep })).toBeNull();
+  fireEvent.click(footer.getByRole('button', { name: COPY.stopRun }));
+  await waitFor(() => expect(onStopRun).toHaveBeenCalledOnce());
+  expect(await screen.findByText(COPY.runStopped(2, 3))).toBeTruthy();
+  expect(footer.queryByRole('button', { name: COPY.stopRun })).toBeNull();
+  await waitFor(() => expect(footer.getByRole<HTMLButtonElement>('button', { name: COPY.keepPassing(2) }).disabled).toBe(false));
+  expect(keep).not.toHaveBeenCalled();
+});
+
 it('reads the current progress from the photos after reopening and focuses it', async () => {
   const job = completedJob('job');
   items.value = [item(0, 'succeeded'), item(1, 'running'), item(2, 'pending')];

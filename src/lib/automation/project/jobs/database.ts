@@ -1,5 +1,5 @@
 import type { ProjectMethodPublicationData } from './projectMethodLibrary';
-import { PROJECT_METHOD_JOB_KIND, decodeProjectMethodKeep, type ProjectMethodCandidateRecord, type ProjectMethodKeepJournal, type ProjectMethodMarkLearningOutcome, type ProjectMethodReviewOverride } from './projectMethodTypes';
+import { PROJECT_METHOD_APPLY_CHUNK_SIZE, PROJECT_METHOD_JOB_KIND, decodeProjectMethodKeep, type ProjectMethodCandidateRecord, type ProjectMethodKeepJournal, type ProjectMethodMarkLearningOutcome, type ProjectMethodReviewOverride } from './projectMethodTypes';
 import type { CapturedMethodJournalWrite, MethodJournalWrite, PrefetchedMethodUndoTarget } from './projectMethodStorage';
 import type { LibraryProject } from '@/lib/library/types';
 import type { AutomationProjectResultReceipt } from '@/lib/automation/recipe/runtime';
@@ -383,6 +383,12 @@ function assertTextSafe(value: string, field: string, maxBytes = 16 * 1024): voi
   }
 }
 
+function planByteLimit(plan: AutomationJobPlan, policy: AutomationJobsPolicy): number {
+  const scope = plan.projectMethod;
+  // Each Apply window adds source witnesses to the same plan, with one shared proof.
+  return policy.maxPlanBytes * (scope?.reviewDrafts ? Math.ceil(scope.targets.length / PROJECT_METHOD_APPLY_CHUNK_SIZE) : 1);
+}
+
 function assertSubmissionValid(submission: AutomationJobSubmission, policy: AutomationJobsPolicy): AutomationJobSubmission {
   if (typeof submission.dedupeKey !== 'string' || submission.dedupeKey.length === 0 || submission.dedupeKey.length > 512) {
     throw new Error('Automation job dedupeKey must contain 1–512 characters.');
@@ -393,8 +399,9 @@ function assertSubmissionValid(submission: AutomationJobSubmission, policy: Auto
   if (plan.kind === INTERACTIVE_AGENT_RUN_JOB_KIND) {
     throw new Error('Interactive Agent Run checkpoints must use the dedicated non-runnable Jobs API.');
   }
-  if (utf8AutomationBytes(plan) > policy.maxPlanBytes) {
-    throw new Error(`Automation job plan exceeds ${policy.maxPlanBytes} bytes.`);
+  const maxPlanBytes = planByteLimit(plan, policy);
+  if (utf8AutomationBytes(plan) > maxPlanBytes) {
+    throw new Error(`Automation job plan exceeds ${maxPlanBytes} bytes.`);
   }
   if (submission.id !== undefined && (typeof submission.id !== 'string' || submission.id.length === 0 || submission.id.length > 512)) {
     throw new Error('Automation job id must contain 1–512 characters.');
@@ -424,7 +431,7 @@ function assertRecordStorable(record: AutomationJobRecord, policy: AutomationJob
 }
 
 function assertDecodedRecordWithinPolicy(decoded: AutomationJobRecord, policy: AutomationJobsPolicy): AutomationJobRecord {
-  if (utf8AutomationBytes(decoded.plan) > policy.maxPlanBytes) throw new Error('Refusing to persist an oversized automation job plan.');
+  if (utf8AutomationBytes(decoded.plan) > planByteLimit(decoded.plan, policy)) throw new Error('Refusing to persist an oversized automation job plan.');
   if (decoded.attempts.length > policy.maxAttemptsPerJob || decoded.artifacts.length > policy.maxArtifactsPerJob) {
     throw new Error('Refusing to persist an automation job over its record limits.');
   }

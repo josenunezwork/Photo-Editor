@@ -35,7 +35,7 @@ import { resolveProjectWaitingReview } from '@/ui/projects/projectWaitingModel';
 import { useProjectMethodCoverage } from '@/ui/projects/useProjectMethodCoverage';
 import { acceptProjectSample, consumeProjectMethodRunStart, localThumbnailDataUrls, deleteProjectMethodVersion, projectMethodRunStart,
   projectMethodRunSubmission, projectSampleOption, proveProjectMethod, readSavedProjectMethods, saveProvenProjectMethod,
-  startProjectMethodRun, subscribeProjectMethodRunStarts, successorProjectMethod, suggestProjectSamples, tryProjectMethodOnSamples,
+  startProjectMethodRun, stopProjectMethodRunIntake, subscribeProjectMethodRunStarts, successorProjectMethod, suggestProjectSamples, tryProjectMethodOnSamples,
   type ProjectMethodSourceReader, type ProjectSampleOption, type ProjectSampleTrial, type SavedProjectMethod, type ThumbnailPixels } from './projectMethodFlow';
 import { HAND_BUILT_DEFAULTS, HAND_BUILT_MARGIN_TEXT_DEFAULT, HAND_BUILT_MAX_ENLARGEMENT_DEFAULT, HAND_BUILT_WHEN_TOO_SMALL_DEFAULT, handBuiltMethodVersion, handBuiltSettingsOf, handBuiltSizeIssue, newProjectMethodVersion, validHandBuiltBackground, type HandBuiltMethodSettings } from './projectMethodHandBuilt';
 import { documentContentVersionKey, learnProjectBrandMarks } from './projectMethodBrandMarks';
@@ -438,7 +438,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   }, [fixedScope, projectPhotoIds, runTarget]);
   const scopedArrivals = !newPhotos?.waitingToTry && runTarget?.newPhotoIds && scopedRunIds
     ? scopedRunIds.filter(id => arrivalsFor(runTarget.version.methodId)?.has(id)).length : 0;
-  const requestedRunIds = useMemo(() => {
+  const runIds = useMemo(() => {
     if (scopedRunIds) return scopedRunIds;
     if (effectiveRunScope === 'new' && runNewPhotoIds?.length) return runNewPhotoIds;
     if (effectiveRunScope === 'waiting') return runWaitingIds;
@@ -447,8 +447,6 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     if (effectiveRunScope === 'selection' && selectedRunIds.length) return selectedRunIds;
     return projectPhotoIds;
   }, [scopedRunIds, effectiveRunScope, runNewPhotoIds, runWaitingIds, runSizeChoiceIds, runMatchingGroupIds, selectedRunIds, projectPhotoIds]);
-  const runLimit = MAX_PROJECT_METHOD_TARGETS;
-  const runIds = useMemo(() => requestedRunIds.slice(0, runLimit), [requestedRunIds, runLimit]);
   const runProgress = start?.state === 'reading' ? start : null;
   const [jobId, setJobId] = useState<string | null>(reviewJobId);
   const methodJobsKey = methodJobs.map(job => `${job.id}:${job.status}:${job.updatedAt}`).join('|');
@@ -1264,7 +1262,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     const offlineOnly = fixedScope || runTarget.offlineOnly ? true : undefined;
     const applyingUncoveredPhotos = Boolean(runTarget.newPhotoIds || (!scopedRunIds && (effectiveRunScope === 'new' || effectiveRunScope === 'waiting')));
     const browserOnly = offlineOnly || applyingUncoveredPhotos || runTarget.version.provenance.model === 'on-device' ? true : runTarget.browserOnly;
-    await startProjectMethodRun(project.id, ids.length, async progress => {
+    await startProjectMethodRun(project.id, ids.length, async (progress, signal) => {
       const { submission, unreadable } = await projectMethodRunSubmission(project, runTarget.version, runTarget.proof, ids, readSource, progress,
         {
           browserOnly,
@@ -1272,7 +1270,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
           reviewDrafts: true,
           ...(runTarget.markLearningDocumentIds?.length ? { markLearningDocumentIds: runTarget.markLearningDocumentIds } : {}),
           ...(runTarget.provedWithLearnedMarks ? { provedWithLearnedMarks: true } : {}),
-        }, undefined, readValidPhotoPreps, ensureReadPermission);
+        }, signal, readValidPhotoPreps, ensureReadPermission);
+      signal.throwIfAborted();
       const result = await coordinator.submitProjectMethod(submission);
       if (result.status === 'conflict') throw new Error('conflict');
       return { jobId: result.job.id, unreadable };
@@ -1285,7 +1284,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       setMessage(start.unreadable.length ? COPY.runSkipped(start.unreadable.length) : null);
       setJobId(start.jobId); setView('review'); onReviewJob?.(start.jobId);
     } else {
-      setMessage(COPY.runFailed);
+      setMessage(start.state === 'stopped' ? COPY.runIntakeStopped : COPY.runFailed);
       if (!runTarget) setView('list');
     }
   }, [onReviewJob, project.id, runTarget, start]);
@@ -1924,38 +1923,44 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
           {!fixedScope && !runTarget.offlineOnly && runMethod && runEntry ? <button className={`${PRIMARY} w-fit`} onClick={() => void retryStale(runMethod, runEntry)} type="button">{COPY.retryStaleLook}</button> : null}
         </> : <>
           {runTarget && !runProgress && !scopedRunIds ? <fieldset className="grid gap-1 text-[12px] text-primary">
-            {runNewPhotoIds?.length ? <label className="flex items-center gap-1.5"><input checked={effectiveRunScope === 'new'} className="focus-ring accent-accent" name="project-method-scope" onChange={() => { pendingAutoNewScope.current = false; setRunScope('new'); }} type="radio" />{COPY.runNew(runNewPhotoIds.length, runLimit)}</label> : null}
+            {runNewPhotoIds?.length ? <label className="flex items-center gap-1.5"><input checked={effectiveRunScope === 'new'} className="focus-ring accent-accent" name="project-method-scope" onChange={() => { pendingAutoNewScope.current = false; setRunScope('new'); }} type="radio" />{COPY.runNew(runNewPhotoIds.length)}</label> : null}
             {runWaitingIds.length > 0 && !runSizeChoiceIds ? <label className="flex items-center gap-1.5">
               <input checked={effectiveRunScope === 'waiting'} className="focus-ring accent-accent" name="project-method-scope" onChange={() => { pendingAutoNewScope.current = false; setRunScope('waiting'); }} type="radio" />{COPY.runWaiting(runWaitingIds.length)}
             </label> : null}
             {runSizeChoice && runSizeChoiceIds ? <label className="flex items-center gap-1.5">
               <input checked={effectiveRunScope === 'size-choice'} className="focus-ring accent-accent" name="project-method-scope" onChange={() => { pendingAutoNewScope.current = false; setRunScope('size-choice'); }} type="radio" />
               {runSizeChoice.choice.kind === 'group'
-                ? COPY.runSizeGroup(runSizeChoiceIds.length, runSizeChoice.choice.group.displaySize.width, runSizeChoice.choice.group.displaySize.height, runLimit)
+                ? COPY.runSizeGroup(runSizeChoiceIds.length, runSizeChoice.choice.group.displaySize.width, runSizeChoice.choice.group.displaySize.height)
                 : COPY.runSizeChoice(runSizeChoiceIds.length)}
             </label> : null}
-            {runMatchingGroup && runMatchingGroupIds?.length ? <label className="flex items-center gap-1.5"><input checked={effectiveRunScope === 'group'} className="focus-ring accent-accent" name="project-method-scope" onChange={() => { pendingAutoNewScope.current = false; setRunScope('group'); }} type="radio" />{COPY.runSizeGroup(runMatchingGroupIds.length, runMatchingGroup.displaySize.width, runMatchingGroup.displaySize.height, runLimit)}</label> : null}
-            {selectedRunIds.length ? <label className="flex items-center gap-1.5"><input checked={effectiveRunScope === 'selection'} className="focus-ring accent-accent" name="project-method-scope" onChange={() => { pendingAutoNewScope.current = false; setRunScope('selection'); }} type="radio" />{COPY.runSelection(selectedRunIds.length, runLimit)}</label> : null}
+            {runMatchingGroup && runMatchingGroupIds?.length ? <label className="flex items-center gap-1.5"><input checked={effectiveRunScope === 'group'} className="focus-ring accent-accent" name="project-method-scope" onChange={() => { pendingAutoNewScope.current = false; setRunScope('group'); }} type="radio" />{COPY.runSizeGroup(runMatchingGroupIds.length, runMatchingGroup.displaySize.width, runMatchingGroup.displaySize.height)}</label> : null}
+            {selectedRunIds.length ? <label className="flex items-center gap-1.5"><input checked={effectiveRunScope === 'selection'} className="focus-ring accent-accent" name="project-method-scope" onChange={() => { pendingAutoNewScope.current = false; setRunScope('selection'); }} type="radio" />{COPY.runSelection(selectedRunIds.length)}</label> : null}
             {!runSizeChoiceIds || runOutsideSizeChoice > 0 ? <label className="flex items-center gap-1.5">
               <input checked={effectiveRunScope === 'project'} className="focus-ring accent-accent" name="project-method-scope" onChange={() => { pendingAutoNewScope.current = false; setRunScope('project'); }} type="radio" />
-              {runSizeChoiceIds ? COPY.runProjectIncludingOutside(projectPhotoIds.length, runOutsideSizeChoice) : COPY.runProject(projectPhotoIds.length, runLimit)}
+              {runSizeChoiceIds ? COPY.runProjectIncludingOutside(projectPhotoIds.length, runOutsideSizeChoice) : COPY.runProject(projectPhotoIds.length)}
             </label> : null}
           </fieldset> : null}
           {scopedRunIds ? <p className="text-[12px] text-primary">{scopedRunIds.length
             ? runTarget?.retryPhotoId
               ? COPY.runAgainPhoto(documentById.get(runTarget.retryPhotoId)?.title ?? runTarget.retryPhotoId)
-              : fixedScope ? COPY.runSelection(scopedRunIds.length, runLimit)
+              : fixedScope ? COPY.runSelection(scopedRunIds.length)
                 : newPhotos?.waitingToTry ? PROJECT_CARD_COPY.tryPhotoScope(scopedRunIds.length)
                 : [scopedArrivals > 0 ? COPY.runNew(scopedArrivals) : null,
                   scopedRunIds.length > scopedArrivals ? COPY.runWaiting(scopedRunIds.length - scopedArrivals) : null].filter(Boolean).join(' · ')
             : COPY.newScopeUnavailable}</p> : null}
-          {runTarget && !runProgress && requestedRunIds.length > runLimit ? <p className="text-[12px] text-secondary">{COPY.runLimit(runLimit)}</p> : null}
           {runTarget && !runProgress ? <SmallerPhotosNotice onSelect={selectSmaller} photos={runSmaller} size={runSize} /> : null}
           {runSizeMix && !runProgress ? <p className="text-[11px] text-secondary">{runSizeMix}</p> : null}
           {runOtherSizeCount > 0 && !runProgress ? <p className="text-[11px] text-secondary">{COPY.mixedSizesOthers(runOtherSizeCount)}</p> : null}
           {runTarget && !runProgress ? <MuchSmallerResultNotice onSelect={selectSmaller} photos={runShrunk} size={runSize} /> : null}
           <p className="text-[11px] text-secondary">{COPY.runHelp}</p>
-          {runProgress ? <p className="text-[12px] text-primary" role="status">{runProgress.done === runProgress.total ? COPY.starting : COPY.reading(runProgress.done, runProgress.total)}</p> : null}
+          {runProgress ? <div className="flex flex-wrap items-center gap-2">
+            <p className="text-[12px] text-primary" role="status">
+              {runProgress.controller.signal.aborted ? COPY.runStopping
+                : runProgress.done === runProgress.total ? COPY.starting : COPY.reading(runProgress.done, runProgress.total)}
+            </p>
+            {runProgress.done < runProgress.total ? <button className={BUTTON} disabled={runProgress.controller.signal.aborted}
+              onClick={() => stopProjectMethodRunIntake(project.id)} type="button">{COPY.stopRun}</button> : null}
+          </div> : null}
           {runTarget && !runProgress ? <button className={`${PRIMARY} w-fit`} disabled={runIds.length === 0} onClick={() => void run()} type="button">{COPY.run}</button> : null}
         </>}
       </section> : null}
@@ -1963,6 +1968,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       {/* Teach temporarily hides Review so comparisons and expanded groups are still there on return. */}
       {(view === 'review' || view === 'teach-step') && jobId ? <div hidden={view !== 'review'}>
         <ProjectMethodReview actions={actions} footerHost={view === 'review' ? reviewFooterHost : null} initialSection={jobId === reviewJobId ? reviewSection : undefined} jobId={jobId} key={reviewRevision} onDone={onClose} onExportKept={onExportKept} onOpenInAsk={onOpenInAsk} onOpenInEditor={onOpenInEditor} project={project}
+          onStopRun={async () => (await coordinator.requestJobControl(jobId, 'cancel')).status === 'updated'}
           onApplyAgain={reviewedPlan?.projectMethod ? (id, operationId) => void applyAgain(id, operationId) : undefined}
           onApplyUpdatedLook={
             !fixedScope && reviewedMethod && reviewedMethod.versions.at(-1) && !reviewedMethod.versions.at(-1)!.stale
