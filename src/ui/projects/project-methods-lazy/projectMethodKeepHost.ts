@@ -99,6 +99,38 @@ async function estimatePublication(projectId: string, target: ProjectMethodTarge
   }
 }
 
+function showCommittedProject(project: LibraryProject): void {
+  useLibraryStore.setState(state => ({ projects: state.projects.map(item =>
+    item.id === project.id && item.createdAt === project.createdAt && item.updatedAt <= project.updatedAt ? project : item) }));
+}
+
+async function refreshKeptProjectView(projectId: string, createdAt: number): Promise<void> {
+  const cached = () => useLibraryStore.getState().projects.find(project => project.id === projectId);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const before = cached();
+    if (before?.createdAt !== createdAt) return;
+    const latest = await loadProjectStrict(projectId).catch(() => null);
+    if (latest?.createdAt !== createdAt) return;
+    // An intervening cache update can include a peer edit with an earlier clock value.
+    if (cached() !== before) continue;
+    useLibraryStore.setState(state => ({ projects: state.projects.map(project => project === before ? latest : project) }));
+    return;
+  }
+}
+
+export async function withBulkProjectMethodKeepPorts<T>(current: CanvasActions, run: (ports: ProjectMethodKeepPorts) => Promise<T>): Promise<T> {
+  const immediate = projectMethodKeepPorts(current);
+  let pending: Pick<LibraryProject, 'id' | 'createdAt'> | undefined;
+  try {
+    return await run({ ...immediate, publish: (request, start) => immediate.publish(request, start, project => {
+      // Each closed photo already has a durable head. Show the latest project once when the loop stops.
+      pending = project;
+    }) });
+  } finally {
+    if (pending) await refreshKeptProjectView(pending.id, pending.createdAt);
+  }
+}
+
 /**
  * One adapter for the tab: its live History receipts must survive between a Keep and its Undo, even when a rerender
  * replaces the canvas actions object. A photo that is not open is borrowed in a transient tab and returned; an open
@@ -142,7 +174,8 @@ export function projectMethodKeepPorts(current: CanvasActions) {
       const file = await ref.source.handle.getFile();
       const borrow = actions().withTransientImageDocument;
       if (!borrow) throw new Error('This photo could not be opened on the device.');
-      return borrow(file, lease => run(context(leaseActive(lease), lease.mutationAuthority.isolationToken)), { isolateDocument: true });
+      return borrow(file, lease => run(context(leaseActive(lease), lease.mutationAuthority.isolationToken)),
+        { isolateDocument: true, preserveHubOnOpen: true });
     },
     openPhotoHistory(projectId, documentRefId) {
       const tabs = useDocumentTabsStore.getState();
@@ -152,10 +185,10 @@ export function projectMethodKeepPorts(current: CanvasActions) {
       const session = open.tabId === tabs.activeTabId ? editor : tabs.tabs.find(tab => tab.id === open.tabId)?.session;
       return session ? { document: open.document, history: session.history } : null;
     },
-    onProjectChanged(project: LibraryProject, document, refId, kind) {
+    onProjectChanged(project: LibraryProject, document, refId, kind, queueProjectView) {
       const ref = project.documents.find(item => item.id === refId);
       if (document && ref) recordProjectDocumentCommit(document, project, ref, kind);
-      useLibraryStore.setState(state => ({ projects: state.projects.map(item => item.id === project.id && item.updatedAt <= project.updatedAt ? project : item) }));
+      (queueProjectView ?? showCommittedProject)(project);
     },
     cloudBackupEnabled: projectId => projectSyncAuthorityProjection(useLibraryStore.getState(), projectId) !== 'local-only',
   });

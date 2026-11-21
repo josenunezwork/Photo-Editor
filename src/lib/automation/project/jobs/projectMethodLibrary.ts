@@ -56,7 +56,8 @@ export interface ProjectMethodLibraryHost extends ProjectMethodExecutionPorts {
   readonly getProject: (projectId: string) => Promise<LibraryProject | null>;
   readonly withPhoto: <T>(projectId: string, documentRefId: string, run: (context: ProjectMethodPhotoContext) => Promise<T>) => Promise<T>;
   readonly openPhotoHistory: (projectId: string, documentRefId: string) => { document: Document; history: HistoryState } | null;
-  readonly onProjectChanged: (project: LibraryProject, document: Document | undefined, refId: string, kind: 'capture' | 'restore') => void;
+  readonly onProjectChanged: (project: LibraryProject, document: Document | undefined, refId: string, kind: 'capture' | 'restore',
+    queueProjectView?: (project: LibraryProject) => void) => void;
   readonly cloudBackupEnabled: (projectId: string) => boolean;
 }
 
@@ -119,7 +120,8 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
       const open = host.openPhotoHistory(projectId, documentRefId);
       return open ? repeatHistory(open, operationId, ref).state : null;
     },
-    async publish(request: ProjectMethodPublicationRequest, start: () => Promise<boolean>) {
+    async publish(request: ProjectMethodPublicationRequest, start: () => Promise<boolean>,
+      queueProjectView?: (project: LibraryProject) => void) {
       if (host.cloudBackupEnabled(request.projectId)) throw new ProjectMethodNotPublishedError(COPY.cloudBackup);
       if (useEditorStore.getState().automationDocumentIsolationActive) throw new ProjectMethodNotPublishedError(COPY.keepRefused, false, true);
       let applying = false;
@@ -247,7 +249,7 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
             liveCommands.set(request.operationId, { command: applied.command, before });
             undoneCommands.delete(applied.command);
             const finishNotify = startProjectMethodTiming('keep.library-notify');
-            host.onProjectChanged(changed.project, applied.after, ref.id, 'capture');
+            host.onProjectChanged(changed.project, applied.after, ref.id, 'capture', context.isolationToken ? queueProjectView : undefined);
             finishNotify();
             return { operationId: request.operationId, commandId: request.operationId, versionId: request.operationId,
               headTileDocumentId: saved.tileDocumentId, priorHeadTileDocumentId, documentRevision: applied.after.revision,

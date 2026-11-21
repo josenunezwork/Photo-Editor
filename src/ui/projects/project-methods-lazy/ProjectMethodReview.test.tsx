@@ -9,6 +9,7 @@ import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { useEditorStore } from '@/state/editorStore';
 import { BUTTON, PRIMARY } from './projectMethodsStyles';
 import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
+import type { ProjectMethodKeepOutcome } from '@/lib/automation/project/jobs/projectMethodKeep';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
@@ -21,6 +22,7 @@ import { PROJECT_METHODS_COPY as COPY, PROJECT_METHOD_NEED_CHECK_GROUPS } from '
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
 
 const items = vi.hoisted(() => ({ value: [] as unknown[] }));
+const listItems = vi.hoisted(() => vi.fn(async () => ({ items: items.value, corruptCount: 0 })));
 const keep = vi.hoisted(() => vi.fn(async (_jobId: string, ordinals: readonly number[], ..._options: unknown[]) => ordinals.map(() => 'kept')));
 const undo = vi.hoisted(() => vi.fn());
 const reconcileUndo = vi.hoisted(() => vi.fn());
@@ -29,13 +31,17 @@ const candidate = vi.hoisted(() => vi.fn());
 const readMarkSetJson = vi.hoisted(() => vi.fn(async (): Promise<string | null> => null));
 const ports = vi.hoisted(() => ({ publish: vi.fn(), undo: vi.fn(), readSource: vi.fn(), estimatePublication: vi.fn(), checkRekeepSource: vi.fn(), rekeepCardState: vi.fn() }));
 vi.mock('@/lib/automation/project/jobs/database', () => ({ automationJobsDatabase: {
-  listItems: async () => ({ items: items.value, corruptCount: 0 }),
+  listItems,
   readMethodCandidate: candidate,
   readProjectMethodMarkSetJson: readMarkSetJson,
 } }));
 vi.mock('@/lib/automation/project/jobs/projectMethodKeep', () => ({ keepProjectMethodResults: keep, undoProjectMethodResult: undo,
   reconcileProjectMethodKeep: reconcileKeep, reconcileProjectMethodUndo: reconcileUndo }));
-vi.mock('./projectMethodKeepHost', () => ({ projectMethodKeepPorts: () => ports, projectMethodRekeepCardState: ports.rekeepCardState }));
+vi.mock('./projectMethodKeepHost', () => ({
+  projectMethodKeepPorts: () => ports,
+  projectMethodRekeepCardState: ports.rekeepCardState,
+  withBulkProjectMethodKeepPorts: (_actions: CanvasActions, run: (value: typeof ports) => unknown) => run(ports),
+}));
 const engine = vi.hoisted(() => ({ phase: 'absent', listeners: new Set<() => void>() }));
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ generalImageConnection: {
   get: () => ({ phase: engine.phase }),
@@ -81,6 +87,7 @@ const renderReview = (props: Partial<ComponentProps<typeof ProjectMethodReview>>
 };
 
 beforeEach(() => {
+  listItems.mockClear();
   candidate.mockResolvedValue(null);
   readMarkSetJson.mockReset().mockResolvedValue(null);
   ports.estimatePublication.mockReset().mockResolvedValue(40);
@@ -123,11 +130,58 @@ it('shows counts above the results and moves focus to the chosen section', async
   const kept = screen.getByRole('region', { name: COPY.keptSection(1) });
   expect(within(ready).queryByText(COPY.kept)).toBeNull();
   expect(within(kept).getByText(COPY.kept)).toBeTruthy();
-  expect(nav.getByRole('button', { name: REVIEW_COPY.ready(1) })).toBeTruthy();
-  fireEvent.click(nav.getByRole('button', { name: REVIEW_COPY.checks(1) }));
+  expect(nav.getByRole('link', { name: REVIEW_COPY.ready(1) })).toBeTruthy();
+  fireEvent.click(nav.getByRole('link', { name: REVIEW_COPY.checks(1) }));
   expect(document.activeElement).toBe(within(checks).getByRole('heading', { name: COPY.checksSection(1) }));
-  fireEvent.click(nav.getByRole('button', { name: REVIEW_COPY.kept(1) }));
+  fireEvent.click(nav.getByRole('link', { name: REVIEW_COPY.kept(1) }));
   expect(document.activeElement).toBe(within(kept).getByRole('heading', { name: COPY.keptSection(1) }));
+});
+
+it('moves a committed card while Keep is running and refreshes the ledger once after Stop', async () => {
+  await capacityJob();
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
+  let finish!: () => void;
+  keep.mockImplementationOnce(async (_jobId, ordinals, _ports, notify, _mode, shouldStop) => {
+    const first = ordinals[0]!;
+    items.value[first] = item(first, 'succeeded', { methodResult: {}, methodKeep: { state: 'kept' } });
+    await (notify as (ordinal: number, outcome: ProjectMethodKeepOutcome, done: number) => Promise<void>)(first, 'kept', 1);
+    await new Promise<void>(resolve => { finish = resolve; });
+    expect((shouldStop as () => boolean)()).toBe(true);
+    return ['kept'];
+  });
+  const footer = renderReview();
+  const bulk = await footer.findByRole('button', { name: COPY.keepPassing(2) });
+  await waitFor(() => expect(bulk).toHaveProperty('disabled', false));
+  listItems.mockClear();
+  fireEvent.click(bulk);
+  await screen.findByRole('region', { name: COPY.keptSection(1) });
+  expect(screen.getByRole('region', { name: COPY.readySection(1) })).toBeTruthy();
+  expect(listItems).not.toHaveBeenCalled();
+  fireEvent.click(footer.getByRole('button', { name: COPY.keepStop }));
+  expect(footer.getByText(COPY.keepStopping)).toBeTruthy();
+  await act(async () => finish());
+  expect(await footer.findByRole('button', { name: COPY.keepPassing(1) })).toHaveProperty('disabled', false);
+  expect(listItems).toHaveBeenCalledTimes(1);
+});
+
+it('refreshes the Review ledger once when the running job poll finds progress', async () => {
+  const job = await capacityJob();
+  const running = { ...job, status: 'running' } as AutomationJobRecord;
+  useAutomationJobsStore.setState({ jobs: [running] });
+  const refresh = vi.spyOn(useAutomationJobsStore.getState(), 'refresh').mockImplementation(async () => {
+    useAutomationJobsStore.setState({ jobs: [{ ...running, updatedAt: running.updatedAt + 1 }] });
+    return true;
+  });
+  vi.useFakeTimers();
+  try {
+    await act(async () => { renderReview(); });
+    expect(listItems).toHaveBeenCalledTimes(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(700); });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(listItems).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('shows the look’s result size and excludes a known storage refusal from bulk Keep before a click', async () => {
