@@ -5038,6 +5038,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     event.preventDefault();
+    const blocked = fullResolutionBlockReason(document.id);
+    if (blocked) {
+      showToast(blocked, 'info');
+      return;
+    }
     if (inlineTextEdit && inlineTextSettlementRequiresRetry(commitInlineTextEdit())) {
       return;
     }
@@ -5101,7 +5106,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     const pixelsBlocked = fullResolutionBlockReason(document.id);
-    if (pixelsBlocked && event.button !== 1 && activeTool !== 'hand' && !spacePressedRef.current) {
+    if (pixelsBlocked && event.button !== 1 && event.button !== 2 && activeTool !== 'hand' && !spacePressedRef.current) {
       event.preventDefault();
       showToast(pixelsBlocked, 'info');
       return;
@@ -6948,6 +6953,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           const isBackgroundFill = command && !event.altKey;
 
           if (isClear || isForegroundFill || isBackgroundFill) {
+            event.preventDefault();
+            const blocked = fullResolutionBlockReason(currentDocument.id);
+            if (blocked) {
+              showToast(blocked, 'info');
+              return;
+            }
             const coverage = eraseCoverageForTarget(target, currentDocument.selection);
             const dirtyRect = coverageBytesDirtyRect(coverage, target.width, target.height);
 
@@ -6989,7 +7000,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
               }
             }
 
-            event.preventDefault();
             return;
           }
         }
@@ -7047,6 +7057,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           return;
         }
 
+        event.preventDefault();
+        const blocked = fullResolutionBlockReason(currentDocument.id);
+        if (blocked) {
+          showToast(blocked, 'info');
+          return;
+        }
+
         const amount = event.shiftKey ? 10 : 1;
         const dx = event.key === 'ArrowLeft' ? -amount : event.key === 'ArrowRight' ? amount : 0;
         const dy = event.key === 'ArrowUp' ? -amount : event.key === 'ArrowDown' ? amount : 0;
@@ -7066,7 +7083,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           after,
           { coalesceKey: run.key, undoDocument: run.undoDocument },
         );
-        event.preventDefault();
       }
     };
 
@@ -7084,7 +7100,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // `nudgeListenerPhase.test.ts`.
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTool, applyCoverage, applySelection, backgroundColor, brushCursorRef, cancelActiveTransform, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCompletedResourceCommand, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitQuadTransform, commitRegionTileCommand, commitRotation, commitTransform, copyTarget, deleteGuide, foregroundColor, getDrawableTarget, interaction, interactionRef, layerPicker, moveGuide, planTileHistory, releaseMagneticSession, restoreDragStartDocument, restoreTarget, selectedGuideId, setCropHoverTarget, setInteraction, setLayerPicker, setSelectedGuideId, spacePressedRef, straightPaintGesture, toolOptions.featherRadius, toolOptions.selectionMode, zoomRegionGesture]);
+  }, [activeTool, applyCoverage, applySelection, backgroundColor, brushCursorRef, cancelActiveTransform, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCompletedResourceCommand, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitQuadTransform, commitRegionTileCommand, commitRotation, commitTransform, copyTarget, deleteGuide, foregroundColor, getDrawableTarget, interaction, interactionRef, layerPicker, moveGuide, planTileHistory, releaseMagneticSession, restoreDragStartDocument, restoreTarget, selectedGuideId, setCropHoverTarget, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, toolOptions.featherRadius, toolOptions.selectionMode, zoomRegionGesture]);
 
   const onWheel = (event: WheelEvent<HTMLElement>) => {
     if (!document) {
