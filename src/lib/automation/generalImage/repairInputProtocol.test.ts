@@ -68,7 +68,8 @@ describe('separate canonically reviewed REPAIR wire contracts', () => {
     expect(parseGeneralImageRepairInputPlanningContext({ ...context, findings: [finding] })).toEqual({ ...context, findings: [finding] });
     expect(parseGeneralImageRepairInputPlanningContext({ ...context, findings: [{ ...finding, pixelBox: [420, 500, 150, 780] }] })).toBeNull();
     expect(parseGeneralImageRepairInputPlanningContext({ ...context, findings: [{ ...finding, bbox: [-0.1, 0.5, 0.2, 0.2] }] })).toBeNull();
-    expect(parseGeneralImageRepairInputPlanningContext({ ...context, findings: Array(5).fill(finding) })).toBeNull();
+    expect(parseGeneralImageRepairInputPlanningContext({ ...context, findings: Array(12).fill(finding) })).not.toBeNull();
+    expect(parseGeneralImageRepairInputPlanningContext({ ...context, findings: Array(13).fill(finding) })).toBeNull();
     expect(parseGeneralImageRepairInputPlanningContext({ ...context, reviseReviewId: review.reviseReviewId })).toBeNull();
     expect(parseGeneralImageRepairInputPlanningContext({ ...context, sourceAssetId: 'output' })).toBeNull();
     expect(parseGeneralImageRepairInputPlanningContext({ ...context, issues: Array(1) })).toBeNull();
