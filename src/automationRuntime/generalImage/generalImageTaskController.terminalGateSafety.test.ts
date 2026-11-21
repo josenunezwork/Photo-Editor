@@ -33,6 +33,8 @@ const source: GeneralImageAsset = {
 const PASS: GeneralImageDeliveryGateResult = { pass: true, failures: [], measured: ['person-identity'] };
 const FAIL_PERSON: GeneralImageDeliveryGateResult = { pass: false, failures: ['person-identity'], measured: ['person-identity'] };
 
+const FLOOR_DEFECT = 'A hard diagonal line remains under the base without a soft contact shadow.';
+
 const editProposal = (step: number): GeneralImageProposal => ({
   kind: 'experiment',
   program: `def edit(images, context):\n    return images  # step ${step}`,
@@ -82,6 +84,7 @@ function stepPixels(step: number) {
 }
 
 interface FixtureConfig {
+  readonly preservationReview?: true;
   readonly planner: (request: GeneralImageModelRequest, index: number, signal: AbortSignal) => Promise<GeneralImageProposal> | GeneralImageProposal;
   readonly critic?: (request: GeneralImageModelRequest, index: number) => GeneralImageProposal;
   readonly gate: (candidate: GeneralImageCandidate) => GeneralImageDeliveryGateResult;
@@ -106,6 +109,7 @@ function buildFixture(cfg: FixtureConfig) {
       model: 'planner',
       providerReady: true,
       modelRouting: policy,
+      ...(cfg.preservationReview ? { preservationReview: true as const } : {}),
       imageService: { provider: 'image', model: 'generation', maxCostMicrosPerCall: 10, executionRevision: 'fixed' },
       generativeReview: { version: 'general-image-generative-review-v1' as const, executionRevision: 'direct-expert-generative-review-v1' as const, ready: true },
       qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, ready: true },
@@ -141,7 +145,7 @@ function buildFixture(cfg: FixtureConfig) {
     ...cfg.options,
   });
   const start = () => controller.start({
-    goal: 'Match warehouse lighting and ground the lockers without altering the people.',
+    goal: cfg.preservationReview ? 'Ground the lockers on the floor. Keep the people unchanged.' : 'Match warehouse lighting and ground the lockers without altering the people.',
     assets: [source],
     binding: { documentId: 'doc-gate', revision: 1, generation: 1 },
     sourceKey: null,
@@ -151,6 +155,38 @@ function buildFixture(cfg: FixtureConfig) {
   });
   return { controller, worker, start };
 }
+
+describe('preservation review settlement', () => {
+  it('gives the named check to the existing forecast and keeps a checked draft available on stop', async () => {
+    const planner = vi.fn((_request: GeneralImageModelRequest, index: number): GeneralImageProposal => index === 1 ? editProposal(1) : {
+      kind: 'round-forecast', decision: 'stop', reason: 'Could not reach believable floor contact within the available attempts.',
+    });
+    const { controller, worker, start } = buildFixture({
+      gate: () => PASS, planner, preservationReview: true,
+      critic: request => ({
+        ...introducedMajorRevise(request, FLOOR_DEFECT), kind: 'critique', verdict: 'revise', summary: FLOOR_DEFECT,
+        issues: [FLOOR_DEFECT], qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: request.qualityEvidence!.viewSetDigest, findings: [] },
+        preservationChecks: [{ id: 'floor-shadow', result: 'fail', observation: FLOOR_DEFECT }],
+      }),
+      options: {
+        preservationCrops: Array.from({ length: 5 }, (_, index) => ({ x: index % 4, y: Math.floor(index / 4), width: 1, height: 1, label: `Detail ${index + 1}` })),
+        deliveryPolicy: { bestEffort: true, gateVetoesAccept: true, relaxedAccept: true, gate: () => PASS },
+      },
+    });
+    try {
+      await start();
+      const critic = vi.mocked(worker.propose).mock.calls.find(([request]) => request.role === 'critic')?.[0];
+      expect(critic?.previews.filter(preview => preview.crop)).toHaveLength(10);
+      expect(critic?.feedback).toContain('Detail 5: x 0, y 1, 1 × 1 px.');
+      expect(planner.mock.calls[1]?.[0].roundForecast?.openFindingIds).toContain('check-floor-shadow');
+      expect(worker.imageEdit).not.toHaveBeenCalled();
+      expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', selectedCandidateId: 'candidate-1', delivery: { basis: 'best-effort' } });
+      expect(controller.getSnapshot().summary).toContain(FLOOR_DEFECT);
+    } finally {
+      controller.dispose();
+    }
+  });
+});
 
 describe('terminal delivery gate safety by construction', () => {
   it('stalled-no-progress (T2 pattern, basis: null): selects best gate-passing candidate instead of gate-failed latest', async () => {

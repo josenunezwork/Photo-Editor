@@ -17,7 +17,7 @@ import { GENERAL_IMAGE_MODEL_REFUSAL_CAUSES, GeneralImageModelTurnError, General
 import { candidateFixtureOutcomes, candidateFixtureResult, candidateFixtureService } from '@/test/generalImageCandidateFixture';
 import { encodeGeneralImagePixels } from './pixels';
 import { GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS, GENERAL_IMAGE_MAX_WIRE_BYTES } from './protocol';
-import { GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from './types';
+import { GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE, GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER, GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from './types';
 const policy = { policyId: 'a'.repeat(64), plannerProvider: 'gemini' as const, plannerAdapterRevision: 'gemini-generate-content-v1' as const, routine: { model: 'configured', maxCostMicrosPerCall: 21000 }, repair: { model: 'repair', maxCostMicrosPerCall: 210000 }, critic: { model: 'critic', maxCostMicrosPerCall: 21000 }, 'expert-critic': { model: 'expert', maxCostMicrosPerCall: 210000 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64000, maxOutputTokens: 8192 };
 const token = 'a'.repeat(64);
 const uri = `http://127.0.0.1:48732#${token}`;
@@ -83,6 +83,19 @@ describe('paired image worker transport', () => {
     expect((await createGeneralImageWorkerClient(uri).status(new AbortController().signal)).glassRelight)
       .toBe(revision === GENERAL_IMAGE_GLASS_RELIGHT_FEATURE ? true : undefined);
     expect(fetcher).toHaveBeenCalledOnce();
+  });
+  it.each([GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE, 'unknown-revision', null])('negotiates preservation review only for the supported status header %s', async revision => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    const status = {
+      version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'gemini',
+      model: policy.routine.model, providerReady: true, modelRouting: policy, imageService: null,
+      localCritic: { version: GENERAL_IMAGE_LOCAL_CRITIC_FEATURE, ready: true },
+      modelCallCapacity: { version: GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, ready: true },
+    };
+    const headers = revision === null ? undefined : { [GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER]: revision };
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(status), { headers })));
+    expect((await createGeneralImageWorkerClient(uri).status(new AbortController().signal)).preservationReview)
+      .toBe(revision === GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE ? true : undefined);
   });
   it('rejects malformed wire responses before returning to the controller', async () => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', true);

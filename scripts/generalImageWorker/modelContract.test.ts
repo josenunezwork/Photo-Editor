@@ -14,6 +14,7 @@ import { createGeneralImagePreview, createGeneralImagePreviewCrop, encodeGeneral
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 import { prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
 import { modelMetadata, modelMetadataText, modelText } from './modelContractTestView';
+import { criticPreservationChecks } from './criticPreservation';
 
 const request: GeneralImageModelRequest = {
   version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, role: 'planner', routingPolicyId: 'policy', routing: { route: 'routine', reason: 'routine' }, maxModelCostMicros: 5_000_000, planAllowed: true, goal: 'replace the old logo',
@@ -356,6 +357,42 @@ describe('provider-private source comparison', () => {
     const inspect = { proposal: { kind: 'inspect', views: [{ assetId: 'source', rect: { x: 0, y: 0, width: 1, height: 1 } }] } };
     expect(validateGeneralImageModelProposal(inspect, { ...critic, shareEvidence: true }).kind).toBe('inspect');
     expect(review({ ...critique, sourceComparison: { ...comparison, edgeEvidence: 'not-applicable', preservation: { sourceLandmarks: ['Original position before requested relocation'], candidateDifferences: ['Requested relocation changes position intentionally'], result: 'not-applicable' } } })).toMatchObject({ verdict: 'accept' });
+  });
+});
+
+describe('native preservation checklist', () => {
+  it('overrules a recolor accept when even one protected hardware check fails', async () => {
+    const pixels = encodeGeneralImagePixels(2, 1, Uint8Array.from([20, 40, 80, 255, 30, 40, 90, 255]))!;
+    const previews = await Promise.all([
+      createGeneralImagePreview(pixels, 'source', 'source'),
+      createGeneralImagePreview(pixels, 'candidate-1', 'candidate'),
+    ]);
+    const goal = 'Make this locker dark blue. Keep everything else the same.';
+    const critic: GeneralImageModelRequest = {
+      ...request, role: 'critic', routing: { route: 'critic', reason: 'critic' }, planAllowed: false,
+      goal, shareEvidence: true, preservationReview: true, remainingInspections: 0, previews,
+      assets: [{ id: 'source', role: 'source', name: 'Source', width: 2, height: 1 }],
+      requirements: [{ id: 'req-1', text: goal }],
+    };
+    const checklist = criticPreservationChecks(critic);
+    const pass = Object.fromEntries(checklist.map(({ id }) => [id, { result: 'pass', observation: 'The corresponding feature holds in the paired views.' }]));
+    const comparison = {
+      revision: 'source-comparison-v2', reviewScope: 'individual-item', edgeEvidence: 'sufficient',
+      requirements: [{ requirementId: 'req-1', sourceObservation: 'The cabinet is tan.', candidateObservation: 'The cabinet is navy.', result: 'met' }],
+      preservation: { sourceLandmarks: ['Handles and vents'], candidateDifferences: ['Only the finish changed.'], result: 'preserved' },
+    };
+    const review = (preservationChecks: Record<string, unknown> | undefined) => validateGeneralImageModelProposal({ proposal: {
+      kind: 'critique', verdict: 'accept', summary: 'The recolor is ready.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: [],
+      sourceComparison: { ...comparison, ...(preservationChecks ? { preservationChecks } : {}) },
+    } }, critic);
+    expect(modelText(prepareGeneralImageModelContract(critic))).toContain('hardware-preserved');
+    expect(prepareGeneralImageModelContract({ ...critic, shareEvidence: false }).turnGuidance).not.toContain('preservationChecks');
+    expect(review(pass)).toMatchObject({ verdict: 'accept', preservationChecks: expect.arrayContaining([expect.objectContaining({ id: 'hardware-preserved', result: 'pass' })]) });
+    const observation = 'Blue spill cuts into the lower silver handle rim.';
+    expect(review({ ...pass, 'hardware-preserved': { result: 'fail', observation } })).toMatchObject({ verdict: 'revise', summary: observation, issues: [`hardware-preserved: ${observation}`], metRequirementIds: [] });
+    expect(review({ ...pass, 'hardware-preserved': { result: 'unclear', observation: 'The upper handle rim is too small.' } })).toMatchObject({ verdict: 'uncertain', uncertainReason: 'insufficient-evidence' });
+    expect(() => review(undefined)).toThrow();
+    expect(() => review({ ...pass, 'hardware-preserved': { result: 'pass', observation: ' ' } })).toThrow();
   });
 });
 

@@ -3,6 +3,7 @@ import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImagePixels, 
 import { GENERAL_IMAGE_CONTINUATION_PARENT_ID } from '@/lib/automation/generalImage/continuationReviewTypes';
 import { generalImageTaskInspectionLimit, type GeneralImageOrdinaryInspectionLimit } from '@/lib/automation/generalImage/ordinaryTaskPolicy';
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_LIMITS, type GeneralImageQualityEvidence, type GeneralImageQualityFinding, type GeneralImageQualityReviewContext } from '@/lib/automation/generalImage/qualityEvidenceTypes';
+import type { GeneralImagePreservationFamily } from '@/lib/automation/generalImage/preservationRubric';
 
 /** Close-ups one critic review, or one planner turn after a critique, may request; repeated zooms otherwise starve candidate attempts. */
 export const GENERAL_IMAGE_CRITIC_REVIEW_INSPECTIONS = 2;
@@ -14,6 +15,8 @@ export const generalImageRectContains = (outer: GeneralImageInspectionRect, inne
 /** Host-attached native crop rects for a fresh review, and for a continuation review, which also carries parent views. */
 export const GENERAL_IMAGE_FRESH_AUTO_EVIDENCE_RECTS = 4;
 export const GENERAL_IMAGE_CONTINUATION_AUTO_EVIDENCE_RECTS = 2;
+export const GENERAL_IMAGE_MAX_PRESERVATION_RECTS = 5;
+export type GeneralImagePreservationCrop = GeneralImageInspectionRect & Readonly<{ label: string }>;
 const union = (left: GeneralImageInspectionRect, right: GeneralImageInspectionRect): GeneralImageInspectionRect => {
   const x = Math.min(left.x, right.x), y = Math.min(left.y, right.y);
   return { x, y, width: Math.max(left.x + left.width, right.x + right.width) - x, height: Math.max(left.y + left.height, right.y + right.height) - y };
@@ -95,6 +98,29 @@ export function generalImageAutoEvidenceRects(prior: readonly GeneralImageInspec
   return rects;
 }
 
+/** Choose native-scale views of different parts of the edit when no source-specific inspector boxes are provided. */
+export function generalImagePreservationRects(
+  family: GeneralImagePreservationFamily,
+  width: number,
+  height: number,
+  target: GeneralImageInspectionRect | null,
+): readonly GeneralImageInspectionRect[] {
+  const frame = target ?? { x: 0, y: 0, width, height };
+  const horizontal = frame.width >= frame.height;
+  const focus = family === 'composite'
+    ? [[0.25, 1], [0.75, 1], [0.85, 0.18]]
+    : family === 'glass'
+      ? [[0.22, 0.48], [0.74, 0.48], [0.92, 0.72]]
+      : horizontal && family !== 'recolor' ? [[0.25, 0.5], [0.75, 0.5], [0.5, 0.82]] : [[0.5, 0.25], [0.5, 0.75], [0.78, 0.5]];
+  const cropWidth = Math.min(width, MAX_FINDING_CROP, Math.max(MIN_FINDING_CROP, Math.ceil(frame.width * 0.52)));
+  const cropHeight = Math.min(height, MAX_FINDING_CROP, Math.max(MIN_FINDING_CROP, Math.ceil(frame.height * 0.52)));
+  return focus.map(([fx, fy]) => ({
+    x: Math.max(0, Math.min(width - cropWidth, Math.round(frame.x + frame.width * fx! - cropWidth / 2))),
+    y: Math.max(0, Math.min(height - cropHeight, Math.round(frame.y + frame.height * fy! - cropHeight / 2))),
+    width: cropWidth, height: cropHeight,
+  }));
+}
+
 const cropKey = (preview: GeneralImagePreview) => [preview.assetId, preview.role, preview.crop?.x, preview.crop?.y, preview.crop?.width, preview.crop?.height, preview.crop?.sourceWidth, preview.crop?.sourceHeight, preview.crop?.zoom ?? 1].join(':');
 const candidateCropCount = (crops: readonly GeneralImagePreview[], candidateId: string) => new Set(crops.filter(preview => preview.role === 'candidate' && preview.assetId === candidateId).map(cropKey)).size;
 interface EvidenceBinding { readonly taskId: string; readonly intentEpoch: number; readonly source: GeneralImageAsset; readonly candidateId: string; readonly pixels: GeneralImagePixels; readonly parentOutputId?: string; readonly parent?: GeneralImagePixels }
@@ -134,6 +160,7 @@ function nativeCoverage(binding: EvidenceBinding, request: InspectionRequest, as
 }
 /** Actual captures stay stable within one review binding; no serialized preview restores this lifetime. */
 export class GeneralImageCriticEvidence {
+  constructor(private readonly maxCrops = GENERAL_IMAGE_LIMITS.maxInspections * GENERAL_IMAGE_LIMITS.maxInspectionViews) {}
   private binding: EvidenceBinding | null = null;
   private crops: readonly GeneralImagePreview[] = Object.freeze([]);
   private focused = false;
@@ -154,7 +181,7 @@ export class GeneralImageCriticEvidence {
   grantExtraCoverageInspection(binding: EvidenceBinding): boolean {
     this.read(binding);
     if (this.extraCoverageAllowance > 0) return false;
-    if (this.crops.length + GENERAL_IMAGE_LIMITS.maxInspectionViews > GENERAL_IMAGE_LIMITS.maxInspections * GENERAL_IMAGE_LIMITS.maxInspectionViews) return false;
+    if (this.crops.length + GENERAL_IMAGE_LIMITS.maxInspectionViews > this.maxCrops) return false;
     if (binding.parentOutputId !== undefined && candidateCropCount(this.crops, binding.candidateId) + 1 > GENERAL_IMAGE_LIMITS.maxInspections) return false;
     this.extraCoverageAllowance = 1;
     this.extraCoverageOnly = true;
@@ -202,7 +229,7 @@ export class GeneralImageCriticEvidence {
       if (!capture.crop) return null;
       if (!retained.some(previous => cropKey(previous) === cropKey(capture))) retained.push(Object.freeze({ ...capture, crop: Object.freeze({ ...capture.crop }) }));
     }
-    if (retained.length > GENERAL_IMAGE_LIMITS.maxInspections * GENERAL_IMAGE_LIMITS.maxInspectionViews || binding.parentOutputId !== undefined && candidateCropCount(retained, binding.candidateId) > GENERAL_IMAGE_LIMITS.maxInspections) return null;
+    if (retained.length > this.maxCrops || binding.parentOutputId !== undefined && candidateCropCount(retained, binding.candidateId) > GENERAL_IMAGE_LIMITS.maxInspections) return null;
     this.crops = Object.freeze(retained);
     if (retained.length > previousCount) this.corrected = false;
     if (inspection) {
@@ -213,8 +240,8 @@ export class GeneralImageCriticEvidence {
   }
 }
 /** Each distinct child detail adds a parent view to the existing bounded canonical review context. */
-export function generalImageCriticEvidenceCapacity(crops: readonly GeneralImagePreview[], candidateId: string, continuation: boolean): number {
-  const detail = Math.floor((GENERAL_IMAGE_LIMITS.maxInspections * GENERAL_IMAGE_LIMITS.maxInspectionViews - crops.length) / GENERAL_IMAGE_LIMITS.maxInspectionViews);
+export function generalImageCriticEvidenceCapacity(crops: readonly GeneralImagePreview[], candidateId: string, continuation: boolean, maxCrops = GENERAL_IMAGE_LIMITS.maxInspections * GENERAL_IMAGE_LIMITS.maxInspectionViews): number {
+  const detail = Math.floor((maxCrops - crops.length) / GENERAL_IMAGE_LIMITS.maxInspectionViews);
   return Math.max(0, Math.min(detail, continuation ? Math.floor((GENERAL_IMAGE_LIMITS.maxInspections - candidateCropCount(crops, candidateId)) / GENERAL_IMAGE_LIMITS.maxInspectionViews) : detail));
 }
 export function pairGeneralImageCriticInspection(proposal: Extract<GeneralImageProposal, { kind: 'inspect' }>, sourceId: string, candidateId: string): Extract<GeneralImageProposal, { kind: 'inspect' }> {
