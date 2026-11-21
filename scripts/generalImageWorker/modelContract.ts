@@ -1240,10 +1240,87 @@ function requestMetadata(request: GeneralImageModelRequest, pythonTools: General
         };
       })()
     : null;
-  const metadata: Record<string, unknown> = critic ? review : { ...review, ...(plannerProgramBudget ? { programCharacterBudget: plannerProgramBudget } : {}), ...taskTime(request) };
+  const plannerPythonInputs = !critic && request.remainingExperiments !== 0
+    ? buildPlannerPythonInputsMetadata(request, localRepair, repair)
+    : null;
+  const metadata: Record<string, unknown> = critic
+    ? review
+    : {
+        ...review,
+        ...(plannerProgramBudget ? { programCharacterBudget: plannerProgramBudget } : {}),
+        ...(plannerPythonInputs ? { pythonInputs: plannerPythonInputs } : {}),
+        ...taskTime(request),
+      };
   const stableKeys: readonly string[] = critic ? CRITIC_STABLE_KEYS : [...PLANNER_STATIC_KEYS, ...PLANNER_TASK_KEYS];
   const pick = (stable: boolean) => Object.fromEntries((stable ? stableKeys.filter(key => Object.hasOwn(metadata, key)) : Object.keys(metadata).filter(key => !stableKeys.includes(key))).map(key => [key, metadata[key]]));
   return { stable: JSON.stringify(pick(true)), turn: JSON.stringify(pick(false)) };
+}
+
+/** Exact per-turn Python `images` and `context` keys available to an experiment on this turn (placed in turnMetadata after the cached prefix). */
+interface PlannerPythonInputsMetadata {
+  readonly defaultImagesKeys: readonly string[];
+  readonly repairIntegrationImagesKeys?: readonly string[];
+  readonly repairIntegrationAvailable?: false;
+  readonly optionalMaskRegionKeys?: readonly string[];
+  readonly contextKeys: readonly string[];
+  readonly openFindingBoxesItemKeys?: readonly string[];
+}
+
+function buildPlannerPythonInputsMetadata(
+  request: GeneralImageModelRequest,
+  localRepair: GeneralImageLocalRepairInputPlanningContext | null,
+  repair: GeneralImageRepairInputPlanningContext | null,
+): PlannerPythonInputsMetadata {
+  const baseAssetKeys = request.assets.map(asset => asset.id);
+  const hasPreviousCandidate = request.previews.some(preview => preview.assetId === 'previous-candidate' && !preview.crop);
+  const hasOpenFindings = priorOpenFindings(request).length > 0
+    || (localRepair?.findings?.length ?? 0) > 0
+    || (repair?.findings?.length ?? 0) > 0
+    || /\bOpen repair finding boxes for images\[/.test(request.feedback);
+  const defaultImagesKeys = [...new Set([
+    ...baseAssetKeys,
+    ...(hasPreviousCandidate ? ['previous-candidate'] : []),
+    ...(hasOpenFindings ? ['finding_mask'] : []),
+  ])];
+  const repairIntegrationImagesKeys = localRepair
+    ? [...new Set([
+        ...baseAssetKeys,
+        GENERAL_IMAGE_REPAIR_ASSET_ID,
+        ...(localRepair.parentAssetId === GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID ? [GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID] : []),
+        ...(hasOpenFindings ? ['finding_mask'] : []),
+      ])]
+    : null;
+  const optionalMaskRegionKeys = regionMaskIds(request);
+  const contextKeys = [
+    'sourceAssetId',
+    ...(hasOpenFindings ? ['openFindingBoxes'] : []),
+  ];
+  return {
+    defaultImagesKeys,
+    ...(repairIntegrationImagesKeys !== null
+      ? { repairIntegrationImagesKeys }
+      : { repairIntegrationAvailable: false as const }),
+    ...(optionalMaskRegionKeys.length > 0 ? { optionalMaskRegionKeys } : {}),
+    contextKeys,
+    ...(hasOpenFindings ? { openFindingBoxesItemKeys: ['x', 'y', 'width', 'height', 'severity', 'category', 'origin'] } : {}),
+  };
+}
+
+function plannerPythonInputsTurnGuidance(
+  request: GeneralImageModelRequest,
+  localRepair: GeneralImageLocalRepairInputPlanningContext | null,
+  repair: GeneralImageRepairInputPlanningContext | null,
+): string {
+  if (request.role !== 'planner' || request.remainingExperiments === 0) return '';
+  const inputs = buildPlannerPythonInputsMetadata(request, localRepair, repair);
+  const pieces: string[] = [];
+  if (localRepair === null && inputs.defaultImagesKeys.includes('previous-candidate')) {
+    pieces.push(`This turn has no localRepairInput binding so images["REPAIR"] is NOT present; exact available keys are pythonInputs.defaultImagesKeys (${inputs.defaultImagesKeys.join(', ')}) and pythonInputs.contextKeys (${inputs.contextKeys.join(', ')}).`);
+  }
+  if (inputs.contextKeys.includes('openFindingBoxes')) {
+    pieces.push('context["openFindingBoxes"] is a tuple of dicts with keys x, y, width, height, severity, category, origin in working-image pixels (not 4-tuples).');
+  }
+  return pieces.length > 0 ? ` ${pieces.join(' ')}` : '';
 }
 
 /** Remaining task time and the host's cycle estimate (added by the controller); last in the per-turn metadata part. */
@@ -1779,6 +1856,7 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
     (repair ? REPAIR_PLANNER_GUIDANCE : ''),
     localizedPythonRepairGuidance(request, repair, originalReference?.actionAvailableNow === true && originalReference.targets.includes(GENERAL_IMAGE_REPAIR_ASSET_ID)),
     (localRepair ? LOCAL_REPAIR_PLANNER_GUIDANCE : ''),
+    plannerPythonInputsTurnGuidance(request, localRepair, repair),
     (isPostCandidateRepairRequest(request) ? POST_CANDIDATE_REPAIR_CONCISENESS_GUIDANCE : ''),
     (defringePlanning(request, pythonTools) ? DEFRINGE_PLANNER_GUIDANCE : ''),
     (overlayResiduePlanning(request, pythonTools) ? OVERLAY_RESIDUE_PLANNER_GUIDANCE : ''),

@@ -1973,12 +1973,16 @@ export function createGeneralImageTaskController(
       if (disposed || run !== epoch) return;
       effort = bestEffortNow();
     }
-    if (!effort?.pick) {
-      const gatePassing = bestGatePassingNow();
+    if (effort !== null && !effort.pick) {
+      let gatePassing = bestGatePassingNow();
       if (gatePassing.pending.length > 0) {
         await Promise.allSettled(gatePassing.pending);
         if (disposed || run !== epoch) return;
         effort = bestEffortNow();
+        gatePassing = bestGatePassingNow();
+      }
+      if (effort !== null && !effort.pick && gatePassing.pick) {
+        effort = gatePassing;
       }
     }
     if (effort?.pick && deliveryGateDisposition(effort.pick.candidate, effort.pick.gate) === 'hold-people-unchecked') {
@@ -2265,9 +2269,16 @@ export function createGeneralImageTaskController(
     const polish = !generalImageCycleFits(deadline, requestedAt, cycleEstimateMs) && !generalImageWithinDeadlineReserve(deadline, requestedAt) && !(planRequired && !planAdmitted)
       && view.candidates.some(candidate => candidate.review === 'revise' && candidate.reviewRevision === view.intentRevision);
     const methodPlanning = methodSurface() && !polish;
+    const plannerPriorOpenFindings = input.sharePreviews && partialRepairTarget?.qualityEvidence
+      ? Object.freeze(partialRepairTarget.qualityEvidence.findings.flatMap(({ bbox, severity, category, disposition }) =>
+          disposition === 'nonissue' || severity === 'none' || bbox.width <= 0 || bbox.height <= 0
+            ? []
+            : [Object.freeze({ bbox, severity, category })]).slice(0, GENERAL_IMAGE_QUALITY_EVIDENCE_LIMITS.findings))
+      : Object.freeze([]);
     const request: GeneralImageModelRequest = {
       version: GENERAL_IMAGE_PROTOCOL, ...(criteriaRevision ? { criteriaRevision } : {}), taskId: view.taskId!, ...(view.assignmentId ? { assignmentId: view.assignmentId, assignmentAllowanceMicros: assignmentAllowance } : {}), intentEpoch: revision, role: 'planner', routingPolicyId: status!.modelRouting.policyId, routing: routingReason === 'routine' ? { route: 'routine', reason: 'routine' } : { route: 'repair', reason: routingReason === 'localization-no-progress' ? 'no-progress' : routingReason }, maxModelCostMicros: input.maxModelCostMicros, ...modelCallCapField, planAllowed: !criteriaRevision && !planAdmitted && !polish, ...(planRequired && !planAdmitted && !criteriaRevision && !polish ? { planRequired: true } : {}), goal: view.goal,
       assets: input.assets.map(({ id, name, role, width, height }) => ({ id, name, role, width, height })), journal: plannerJournal(), previews: observationEvidence.previews, ...(observationTool ? { diagnosticCandidate: { ...observationTool, ready: candidateDiagnostics.available(diagnostics.snapshot().records.length) && view.experiments < GENERAL_IMAGE_LIMITS.maxExperiments } } : {}), ...(observedRead && observationTarget ? { diagnosticCandidateSelection: observedRead.selection, diagnosticCandidateTarget: observationTarget } : {}), ...(observationEvidence.descriptors.length ? { diagnosticCandidates: observationEvidence.descriptors } : {}), ...(diagnosticEvidence.descriptors.length ? { diagnosticRasters: diagnosticEvidence.descriptors } : {}), ...(diagnosticTool ? { diagnosticRaster: { ...diagnosticTool, ready: diagnostics.available() && diagnostics.snapshot().records.length + candidateDiagnostics.snapshot().records.length < 2 && view.experiments < GENERAL_IMAGE_LIMITS.maxExperiments } } : {}), feedback: boundedFeedback, previousProgram: prevProgram, remainingExperiments: GENERAL_IMAGE_LIMITS.maxExperiments - view.experiments,
+      ...(plannerPriorOpenFindings.length > 0 ? { priorOpenFindings: plannerPriorOpenFindings } : {}),
       ...(!observedRead && current ? { currentRegionInput: status!.currentRegionInput } : {}),
       ...(workingAvailable() ? { workingInput: status!.workingInput } : {}),
       ...(localParent && repair ? { localRepairInput: workingInputs.localRepairPlanning(repair, localParent) } : {}),
@@ -3154,16 +3165,17 @@ export function createGeneralImageTaskController(
     void Promise.allSettled(pending).then(() => {
       if (disposed || running || keeping || epoch !== run || view.taskId !== task || (view.delivery ?? null) !== delivered || view.selectedCandidateId !== (delivered?.candidateId ?? null)) return;
       const effort = bestEffortNow();
-      if (!effort?.pick || effort.pick.candidate.id === delivered?.candidateId) return;
-      if (deliveryGateDisposition(effort.pick.candidate, effort.pick.gate) === 'hold-people-unchecked') {
-        holdUncheckedPeople(effort.pick.candidate);
+      const settled = effort?.pick ? effort : cause === 'stalled-no-progress' && effort !== null ? bestGatePassingNow() : effort;
+      if (!settled?.pick || settled.pick.candidate.id === delivered?.candidateId) return;
+      if (deliveryGateDisposition(settled.pick.candidate, settled.pick.gate) === 'hold-people-unchecked') {
+        holdUncheckedPeople(settled.pick.candidate);
         return;
       }
-      const fields = bestEffortFields(effort.pick, cause, stopReason);
-      deadlineDelivery = view.taskId === null ? null : { taskId: view.taskId, candidateId: effort.pick.candidate.id };
+      const fields = bestEffortFields(settled.pick, cause, stopReason);
+      deadlineDelivery = view.taskId === null ? null : { taskId: view.taskId, candidateId: settled.pick.candidate.id };
       set({ ...fields, unmet: Object.freeze(view.unmet.includes(fields.summary!) ? view.unmet : [...view.unmet, fields.summary!]) });
-      journal('review', fields.summary!, effort.pick.candidate.id, effort.pick.candidate.measurement); recordTask(view.phase);
-      followPendingGates(effort.pending, cause, stopReason);
+      journal('review', fields.summary!, settled.pick.candidate.id, settled.pick.candidate.measurement); recordTask(view.phase);
+      followPendingGates(settled.pending, cause, stopReason);
     });
   };
   /** At a failure stop with nothing accepted or minor-only, hands over the best-effort pick; with none, the selection is cleared. */
@@ -3466,7 +3478,11 @@ export function createGeneralImageTaskController(
         const unmetList = Object.freeze([...new Set([...view.unmet, ...verdict.issues.filter(Boolean)])]);
         running = false;
         restoreIncumbent();
-        const effort = currentIncumbent() === null ? bestEffortNow() : null;
+        let effort = currentIncumbent() === null ? bestEffortNow() : null;
+        if (currentIncumbent() === null && effort !== null && !effort.pick) {
+          const gatePassing = bestGatePassingNow();
+          if (gatePassing.pick) effort = gatePassing;
+        }
         if (effort?.pick && deliveryGateDisposition(effort.pick.candidate, effort.pick.gate) === 'hold-people-unchecked') {
           holdUncheckedPeople(effort.pick.candidate);
           return 'ready';
@@ -4971,7 +4987,20 @@ export function createGeneralImageTaskController(
           workingBase = parent.candidate.pixels;
         }
         const experimentMaskIds = resolveExperimentMaskRegionIds(proposal, regionSelection, pendingMethod !== null);
-        const findingScopeCandidate = localRepairCandidate ?? (!regionSelection && !pendingMethod ? referenceCandidate() : null);
+        const candidateWithFindings = (candidate: GeneralImageCandidate | null): GeneralImageCandidate | null =>
+          candidate !== null
+          && candidate.reviewRevision === requestRevision
+          && (candidate.qualityEvidence?.findings.some(finding => finding.disposition !== 'nonissue' && finding.severity !== 'none' && finding.bbox.width > 0 && finding.bbox.height > 0) ?? false)
+            ? candidate
+            : null;
+        const findingScopeCandidate = localRepairCandidate
+          ?? (!pendingMethod
+            ? candidateWithFindings(regionSelection ? currentRegionCandidate() : null)
+              ?? candidateWithFindings(repairCandidate())
+              ?? candidateWithFindings(referenceCandidate())
+              ?? candidateWithFindings(lastCandidate)
+              ?? (!regionSelection ? referenceCandidate() : null)
+            : null);
         const findingScopeFields = findingScopeCandidate?.qualityEvidence?.findings
           ? (() => {
               const openFindingBoxes = generalImageOpenFindingBoxMetadata(findingScopeCandidate.qualityEvidence.findings, source.width, source.height);
