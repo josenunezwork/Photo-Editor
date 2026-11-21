@@ -120,14 +120,14 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   const groupResolveAbort = useRef<AbortController | null>(null);
   const busy = activity !== null;
   const [undoAllPhase, setUndoAllPhase] = useState<ProjectMethodUndoAllPhase | null>(null);
-  const stopKeepRef = useRef(false);
-  const keepInProgress = useRef(false);
+  const keepAbort = useRef<AbortController | null>(null);
+  const reviewMutationInProgress = useRef(false);
   const stopUndoAll = useRef(false);
   // The photos of the last Undo All, and those it left kept; counts are read from the rows so they stay true afterwards.
   const [undoAllSummary, setUndoAllSummary] = useState<{ ordinals: readonly number[]; leftKept: ReadonlySet<number> } | null>(null);
   const [showOnly, setShowOnly] = useState<ReadonlySet<number> | null>(null);
   // Leaving the review stops before the next photo; the photo under way finishes through its own fences.
-  useEffect(() => () => { stopKeepRef.current = true; stopUndoAll.current = true; groupResolveAbort.current?.abort(); }, []);
+  useEffect(() => () => { keepAbort.current?.abort(); stopUndoAll.current = true; groupResolveAbort.current?.abort(); }, []);
   const [messages, setMessages] = useState<ReadonlyMap<number, ResultMessage>>(new Map());
   const [keepChecks, setKeepChecks] = useState<ReadonlyMap<number, ProjectMethodKeepEstimate>>(new Map());
   const [undoneChecks, setUndoneChecks] = useState<ReadonlyMap<number, {
@@ -221,7 +221,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     } catch { /* The job record remains the durable source. */ }
   }, [jobId, project]);
   useEffect(() => {
-    if (keepInProgress.current) return;
+    if (reviewMutationInProgress.current) return;
     const previous = lastRefresh.current;
     if (previous?.terminal !== terminal || previous.updatedAt !== job?.updatedAt) {
       lastRefresh.current = { terminal, updatedAt: job?.updatedAt };
@@ -237,13 +237,13 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   useEffect(() => {
     if (!terminal) return;
     return subscribeLibraryChanges(change => {
-      if (!keepInProgress.current && (!change || change.kind === 'look-results-changed' && change.jobId === jobId)) void refresh(true);
+      if (!reviewMutationInProgress.current && (!change || change.kind === 'look-results-changed' && change.jobId === jobId)) void refresh(true);
     });
   }, [jobId, refresh, terminal]);
   useEffect(() => {
     if (!rows.some(row => row.peerBusy)) return;
     // A peer can release its lock without another journal write, such as when its tab closes.
-    const timer = window.setTimeout(() => { if (!keepInProgress.current) void refresh(true); }, 700);
+    const timer = window.setTimeout(() => { if (!reviewMutationInProgress.current) void refresh(true); }, 700);
     return () => window.clearTimeout(timer);
   }, [refresh, rows]);
   useEffect(() => {
@@ -349,9 +349,10 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   }, [actions, busy, checkCapacity, profile, refreshHeadroom, rows, terminal, undoneCheckCurrent]);
 
   const keep = async (ordinals: readonly number[], mode: 'card' | 'ready-only') => {
-    if (!actions || busy || keepInProgress.current || !ordinals.length) return;
-    stopKeepRef.current = false;
-    keepInProgress.current = true;
+    if (!actions || busy || reviewMutationInProgress.current || !ordinals.length) return;
+    const controller = new AbortController();
+    keepAbort.current = controller;
+    reviewMutationInProgress.current = true;
     refreshVersion.current += 1;
     setActivity({ kind: 'keep', done: 0, total: ordinals.length, stopping: false });
     // A Keep changes what the last Undo All summary counted.
@@ -369,8 +370,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
       };
       const outcomes: readonly ProjectMethodKeepOutcome[] = ordinals.length > 1
         ? await measureProjectMethodTiming('review.bulk-keep', () => withBulkProjectMethodKeepPorts(actions,
-          ports => keepProjectMethodResults(jobId, ordinals, ports, onResult, mode, () => stopKeepRef.current)))
-        : await keepProjectMethodResults(jobId, ordinals, projectMethodKeepPorts(actions), onResult, mode);
+          ports => keepProjectMethodResults(jobId, ordinals, ports, onResult, mode, controller.signal)))
+        : await keepProjectMethodResults(jobId, ordinals, projectMethodKeepPorts(actions), onResult, mode, controller.signal);
       setMessages(current => {
         const next = new Map(current);
         for (let i = 0; i < outcomes.length; i++) {
@@ -391,8 +392,9 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
       const latest = useAutomationJobsStore.getState().jobs.find(item => item.id === jobId);
       lastRefresh.current = { terminal: Boolean(latest && !projectMethodReviewIsLive(latest)), updatedAt: latest?.updatedAt };
       await refresh(true);
-      keepInProgress.current = false;
+      reviewMutationInProgress.current = false;
       setActivity(null);
+      keepAbort.current = null;
       markProjectMethodTiming('review.keep-complete');
     }
   };
@@ -418,7 +420,9 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     }
   };
   const undoAll = async (ordinals: readonly number[]) => {
-    if (!actions || busy || !ordinals.length) return;
+    if (!actions || busy || reviewMutationInProgress.current || !ordinals.length) return;
+    reviewMutationInProgress.current = true;
+    refreshVersion.current += 1;
     stopUndoAll.current = false;
     setUndoAllSummary(null);
     setShowOnly(null);
@@ -426,7 +430,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     setActivity({ kind: 'undo-all', done: 0, total: ordinals.length });
     const outcomes = new Map<number, string>();
     try {
-      await undoProjectMethodResults(jobId, ordinals, projectMethodKeepPorts(actions), {
+      await withBulkProjectMethodKeepPorts(actions, ports => undoProjectMethodResults(jobId, ordinals, ports, {
         shouldStop: () => stopUndoAll.current,
         onResult: async ({ ordinal, outcome }, done, total) => {
           outcomes.set(ordinal, outcome);
@@ -440,14 +444,18 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
           setKeepChecks(current => { const next = new Map(current); next.delete(ordinal); return next; });
           setActivity({ kind: 'undo-all', done, total });
           setUndoAllPhase(phase => phase?.kind === 'running' ? { ...phase, done } : phase);
-          await refresh();
+          if (outcome === 'undone') setRows(current => current.map(row =>
+            row.ordinal === ordinal ? { ...row, state: 'undone' } : row));
         },
-      });
+      }));
     } finally {
       setUndoAllSummary({ ordinals, leftKept: new Set(ordinals.filter(ordinal => outcomes.get(ordinal) !== 'undone')) });
       setUndoAllPhase(null);
-      await refresh();
       await useAutomationJobsStore.getState().refresh().catch(() => undefined);
+      const latest = useAutomationJobsStore.getState().jobs.find(item => item.id === jobId);
+      lastRefresh.current = { terminal: Boolean(latest && !projectMethodReviewIsLive(latest)), updatedAt: latest?.updatedAt };
+      await refresh(true);
+      reviewMutationInProgress.current = false;
       setAvailableBytes(undefined);
       refreshHeadroom();
       setActivity(null);
@@ -566,6 +574,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     && groupResolveNotice.override.marginText.marks.some(mark => !savedApprovedShas.has(mark.sha256)),
   );
   const prepared = rows.filter(isPrepared);
+  const preparedCount = prepared.length + rows.filter(row => row.state === 'uncertain' && row.peerBusy && row.hasCandidate).length;
   const kept = prepared.filter(row => row.state === 'kept').length;
   const keptOrdinals = prepared.filter(row => row.state === 'kept').map(row => row.ordinal);
   const shownPrepared = showOnly ? prepared.filter(row => showOnly.has(row.ordinal)) : prepared;
@@ -927,7 +936,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
               data-project-method-keep-stop="true"
               disabled={activity.stopping}
               onClick={() => {
-                stopKeepRef.current = true;
+                keepAbort.current?.abort();
                 setActivity(current => current?.kind === 'keep' ? { ...current, stopping: true } : current);
               }}
               type="button"
@@ -939,7 +948,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
       </div>
       <div className="ml-auto flex flex-wrap items-center gap-2">
         {terminal && spaceExcluded > 0 ? <p className="text-[12px] text-secondary" role="status">{COPY.bulkStorageFit(passing.length, passing.length + spaceExcluded)}</p> : null}
-        {terminal ? <p className="pr-1 text-[12px] tabular-nums text-primary" role="status">{COPY.keptCount(kept, prepared.length)}</p> : null}
+        {terminal ? <p className="pr-1 text-[12px] tabular-nums text-primary" role="status">{COPY.keptCount(kept, preparedCount)}</p> : null}
         {terminal && keptIds.length > 0 && onExportKept ? <button className={BUTTON} disabled={busy}
           onClick={() => onExportKept(keptIds, lookName, hasTransparency)} type="button">{COPY.exportKept}</button> : null}
         {terminal && (kept > 0 || changed.length > 0) ? <button className={BUTTON} data-project-method-proof-sheet="true" disabled={busy}
