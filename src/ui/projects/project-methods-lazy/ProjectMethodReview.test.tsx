@@ -658,6 +658,13 @@ it.each([
   await waitFor(() => expect(document.activeElement?.id).toBe(heading));
 });
 
+it('focuses the Kept heading when the requested Ready section has since emptied', async () => {
+  await capacityJob([0]);
+  items.value[0] = item(0, 'succeeded', { methodResult: {}, methodKeep: { state: 'kept' } });
+  renderReview({ initialSection: 'ready' });
+  await waitFor(() => expect(document.activeElement?.id).toBe('method-review-kept'));
+});
+
 it('reports a later edit and opens that exact kept photo in the editor', async () => {
   items.value[0] = item(0, 'succeeded', { methodKeep: { state: 'kept' } });
   undo.mockResolvedValue('edited');

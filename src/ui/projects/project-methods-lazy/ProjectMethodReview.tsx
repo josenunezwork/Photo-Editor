@@ -702,11 +702,15 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   const showKeepAllReady = terminal && Boolean(actions) && prepared.length > 0 && !staleLook
     && (passing.length > 0 || awaitingBulkCapacity);
   const doneIsPrimary = terminal && !showKeepAllReady;
-  const sections = [
-    { state: 'changed', id: 'method-review-prepared', heading: COPY.readySection(prepared.filter(row => row.state === 'changed').length), label: REVIEW_COPY.ready(prepared.filter(row => row.state === 'changed').length) },
-    { state: 'kept', id: 'method-review-kept', heading: COPY.keptSection(kept), label: REVIEW_COPY.kept(kept) },
-    { state: 'undone', id: 'method-review-undone', heading: REVIEW_COPY.undone(prepared.filter(row => row.state === 'undone').length), label: REVIEW_COPY.undone(prepared.filter(row => row.state === 'undone').length) },
+  const readyCount = prepared.filter(row => row.state === 'changed').length;
+  const undoneCount = prepared.length - readyCount - kept;
+  const readySection = { state: 'changed', id: 'method-review-prepared', count: readyCount, heading: COPY.readySection(readyCount), label: REVIEW_COPY.ready(readyCount) } as const;
+  const otherSections = [
+    { state: 'kept', id: 'method-review-kept', count: kept, heading: COPY.keptSection(kept), label: REVIEW_COPY.kept(kept) },
+    { state: 'undone', id: 'method-review-undone', count: undoneCount, heading: REVIEW_COPY.undone(undoneCount), label: REVIEW_COPY.undone(undoneCount) },
   ] as const;
+  const sections = [readySection, ...otherSections];
+  const firstResultSection = sections.find(section => section.count > 0);
   const focusSection = (id: string) => {
     const heading = document.getElementById(id);
     heading?.focus({ preventScroll: true });
@@ -722,9 +726,9 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
       {!terminal ? <p className="text-[12px] text-secondary" role="status">{total ? COPY.preparing(done, total) : COPY.starting}</p> : null}
     </div>
     {(prepared.length > 0 || checks.length > 0) && !showOnly ? <nav aria-label={REVIEW_COPY.navigation} className="sticky top-0 z-10 flex flex-wrap gap-2 bg-panel py-2" data-project-method-review-navigation="true">
-      {sections.filter(section => section.state === 'changed' && prepared.some(row => row.state === section.state)).map(section => sectionLink(section.id, section.label))}
+      {readySection.count > 0 ? sectionLink(readySection.id, readySection.label) : null}
       {checks.length > 0 ? sectionLink('method-review-checks', REVIEW_COPY.checks(checks.length)) : null}
-      {sections.filter(section => section.state !== 'changed' && prepared.some(row => row.state === section.state)).map(section => sectionLink(section.id, section.label))}
+      {otherSections.filter(section => section.count > 0).map(section => sectionLink(section.id, section.label))}
     </nav> : null}
     {profile ? <p className="text-[12px] text-secondary">{COPY.resultSize(profile.width, profile.height)}</p> : null}
     {stepActivityParts.length > 0 ? (
@@ -791,7 +795,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
       const sectionRows = shownPrepared.filter(row => row.state === section.state);
       if (!sectionRows.length) return null;
       return <section aria-labelledby={section.id} className="grid gap-2" key={section.state}>
-      <h4 className="scroll-mt-12 text-[13px] font-semibold text-primary" id={section.id} ref={initialSection === 'ready' && section.state === 'changed' ? setSectionTarget : undefined} tabIndex={-1}>
+      <h4 className="scroll-mt-12 text-[13px] font-semibold text-primary" id={section.id} ref={initialSection === 'ready' && section === firstResultSection ? setSectionTarget : undefined} tabIndex={-1}>
         {section.heading}
       </h4>
       <ul className="grid items-start gap-3 md:grid-cols-2 lg:grid-cols-3">
