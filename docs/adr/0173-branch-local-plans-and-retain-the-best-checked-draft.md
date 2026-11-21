@@ -10,6 +10,12 @@ It reviews a common sheet with native detail crops for at most two candidates. P
 CURRENT and REPAIR continuations use the serial approval and spending paths. An uncertain
 paid draft can use one bounded on-device repair on its recovery turn.
 
+Review starts with the overview. For downsampled text removal, glass and edge work, the
+critic needs paired source and candidate crops at native scale before it can accept.
+A clear defect can trigger revision from the overview. A small photo shown at full
+resolution already provides native evidence. The worker assembles overview sheets from
+the existing preview payload under the task's sharing choice.
+
 The controller retains a running best across attempts and applies the same eligibility and
 ranking when a repair or paid call stops. The interface can still select a gate-passing
 result for inspection when every candidate has a severe introduced flaw and none qualifies
