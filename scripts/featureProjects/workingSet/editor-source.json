@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "89590576e991bc70afed0e8f30e34146c866e163",
-  "editorRevision": "89590576e991bc70afed0e8f30e34146c866e163",
+  "qualifiedBase": "6605ae393b8171dc102aab625628b42a94371c17",
+  "editorRevision": "6605ae393b8171dc102aab625628b42a94371c17",
   "files": [
     {
       "path": "index.html",
@@ -731,8 +731,8 @@
     },
     {
       "path": "scripts/check-segmentation-lazy-boundary.ts",
-      "sha256": "6b852c58661f6947b0dfb1ecbdf9500afbf157f7e97a2f3641041d69acf4ce9a",
-      "bytes": 14030
+      "sha256": "f75800fc28c2c0897ca187e894ed0aad73ab056859bfe78a216e48f0afefc260",
+      "bytes": 14316
     },
     {
       "path": "scripts/check-ui-contract.ts",
@@ -746,8 +746,8 @@
     },
     {
       "path": "scripts/chunk-policy.ts",
-      "sha256": "21df78842dda1e8de2de821039f116408d2c675acdf7608dfd7ec1da3158b354",
-      "bytes": 58190
+      "sha256": "cada4fd205980bb6d145e39d07153d021777e0a067a032659fac161bcacaf062",
+      "bytes": 58414
     },
     {
       "path": "scripts/ci-browser-proof.ts",
@@ -16296,8 +16296,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "e5f934bdbc5d4490d227c27ff3a66a6b421d3d0ae58b47a0c93c6a52a35f0dd3",
-      "bytes": 127512
+      "sha256": "fa4318229ed1628cbcda0df08a5a8b26ef171a1f16a5abecb1653c935c53164c",
+      "bytes": 127742
     }
   ]
 }
