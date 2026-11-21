@@ -34,7 +34,7 @@ const STEPS_BY_REASON = new Map<string, MethodExceptionNextStep>([
   ['overlay-text', 'engine-overlay-text'], ['possible-overlay-text', 'engine-overlay-text'],
   ['margin-text', 'manual-crop'], ['adjacent-text-or-marks', 'manual-crop'], ['edge-text-or-marks', 'manual-crop'],
   ['cropped-at-source-frame', 'manual-crop'], ['mark-overlap', 'manual-crop'],
-  ['subject-fill', 'manual-crop'], ['subject-position', 'manual-crop'], ['source-contact', 'manual-crop'],
+  ['subject-fill', 'manual-crop'], ['subject-position', 'manual-crop'],
   ['more-than-one-product', 'multi-product'], ['incomplete-pair', 'multi-product'],
   ['not-separated', 'unseparable-scene'], ['split-subject', 'unseparable-scene'],
   ['empty-subject', 'unseparable-scene'], ['no-subject', 'unseparable-scene'], ['person-or-animal', 'unseparable-scene'],

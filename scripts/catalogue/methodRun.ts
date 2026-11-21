@@ -44,6 +44,11 @@ export interface MethodRunRow {
   readonly outputWidth?: number;
   readonly outputHeight?: number;
 }
+
+const RETRYABLE_METHOD_FAILURES = new Set([
+  INTERNAL_METHOD_ERROR, 'execution-time-limit', 'local-segmenter-unavailable', 'local-object-model-unavailable',
+]);
+
 function completedHold(row: MethodRunRow): boolean {
   if (row.status !== 'needs-check' || row.outputs.length !== 0 || !row.execution || typeof row.execution !== 'object') return false;
   const execution = row.execution as { methodDigest?: unknown; source?: { originalByteDigest?: unknown }; failures?: unknown };
@@ -52,8 +57,8 @@ function completedHold(row: MethodRunRow): boolean {
   return typeof execution.methodDigest === 'string' && isDigest(execution.methodDigest)
     && execution.source?.originalByteDigest === row.sourceSha256 && Array.isArray(failures)
     && row.failures.length > 0 && row.failures.length === failures.length
-    && row.failures.every((failure, i) => failure === failures[i] && failure !== INTERNAL_METHOD_ERROR
-      && failure !== 'execution-time-limit' && !failure.startsWith('capability-'));
+    && row.failures.every((failure, i) => failure === failures[i] && !failure.startsWith('capability-')
+      && failure.split('; ').every(reason => !RETRYABLE_METHOD_FAILURES.has(reason)));
 }
 export function assertMethodDestination(input: string, destination: string) {
   if (destination === input || destination.startsWith(input + sep) || input.startsWith(destination + sep)) throw new Error('Input and output must be separate.');
@@ -410,7 +415,7 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
       const prior = previous.get(name);
       const outputBase = join(prior?.status === 'needs-check' ? 'needs-check' : '', dirname(name), `${String(numbers[index]).padStart(4, '0')}-${basename(name)}-result`);
       if (prior && prior.sourceSha256 === sourceSha256 && prior.originalUnchanged === true
-        && (completedHold(prior) || (prior.outputs.length === 2
+        && ((!matteDirectory && completedHold(prior)) || (prior.outputs.length === 2
           && ['.png', '.gimpshop'].every(extension => prior.outputs.some(output => output.path === outputBase + extension && output.verified === true && isDigest(output.sha256)))))) {
         return { kind: 'prior', sourceSha256, row: prior };
       }

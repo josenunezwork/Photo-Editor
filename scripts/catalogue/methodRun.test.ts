@@ -435,6 +435,20 @@ it('verifies earlier reports on resume without rewriting them or appending a dup
   await writeFile(exceptionsPath, exceptions + '\n');
   await expect(runMethodFiles({ ...options, resume: true })).rejects.toThrow('existing-output-hash-mismatch');
 });
+
+it('retries a hold when a local subject model was unavailable', async () => {
+  const fixture = await setup();
+  const execute = vi.fn(async (work: Parameters<typeof executeMethodWork>[0]) => {
+    const prepared = await executeMethodWork(work);
+    return { status: 'needs-check' as const, outputs: [],
+      receipt: { ...prepared.receipt, failures: ['local-segmenter-unavailable; local-object-model-unavailable'] } };
+  });
+  const options = { ...fixture, execute, allowSmaller: true };
+  const first = await runMethodFiles(options);
+  expect(first).toMatchObject({ written: 0, needsCheck: 1 });
+  expect(await runMethodFiles({ ...options, resume: true })).toEqual(first);
+  expect(execute).toHaveBeenCalledTimes(2);
+});
 it('does not deliver a candidate when the original changes during execution', async () => {
   const fixture = await setup();
   const result = await runMethodFiles({ ...fixture, execute: async work => {
