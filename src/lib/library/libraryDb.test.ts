@@ -40,6 +40,7 @@ import {
   removeProjectDocument,
   replaceProjectWithTileIntegrity,
   reserveTileProvisioning,
+  reserveFreshTileProvisioningBatch,
   recentAssetId,
   readProjectIncarnationV1,
   readProjectSyncAuthorityV1,
@@ -1503,6 +1504,13 @@ describe('libraryDb projects', () => {
 describe('libraryDb tile integrity', () => {
   beforeEach(() => {
     vi.stubGlobal('indexedDB', new IDBFactory());
+  });
+
+  it('refuses the entire fresh reservation pair when either identity is already attached', async () => {
+    const project = makeProject();
+    await saveProject(project);
+    await expect(reserveFreshTileProvisioningBatch(['fresh-output', 'library/doc-1'])).rejects.toThrow(/already referenced/u);
+    expect(await loadTileMaintenanceRecords()).toEqual([]);
   });
 
   const emptyProject = (): LibraryProject => makeProject({ documents: [] });

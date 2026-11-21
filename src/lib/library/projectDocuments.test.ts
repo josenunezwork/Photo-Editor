@@ -51,6 +51,7 @@ import {
   saveProjectDocumentSnapshotAtIdV1,
   prepareProjectDocumentSnapshot,
   savePreparedProjectDocumentSnapshot,
+  savePreparedLinkedProjectDocumentSnapshots,
   discardFreshProjectDocumentSnapshotV1,
   snapshotBytesForRefs,
   withProjectSnapshotDeletionQueue,
@@ -1318,6 +1319,32 @@ describe('preallocated fresh project snapshots', () => {
       readLayerPixels: (layer: ReturnType<typeof createRasterLayer>) => source.sources.get(layer.id) ?? null,
       readMaskPixels: (layer: ReturnType<typeof createRasterLayer>) => source.masks.get(layer.id) ?? null };
   }
+
+  it('reserves the linked archive and prepared result in one Library scan', async () => {
+    const original = prepareProjectDocumentSnapshot(input(), new Set());
+    const result = prepareProjectDocumentSnapshot(input(), new Set(original.casWrites.map(write => write.contentHash)));
+    const scan = vi.spyOn(IDBObjectStore.prototype, 'getAll');
+    try {
+      const saved = await savePreparedLinkedProjectDocumentSnapshots(original, result, () => true);
+      expect(saved?.original.tileDocumentId).not.toBe(saved?.result.tileDocumentId);
+      expect(scan.mock.contexts.filter(store => (store as IDBObjectStore).name === 'projects')).toHaveLength(1);
+      const tiles = new IndexedDbTileStore({ databaseName: PROJECT_SNAPSHOT_TILE_DATABASE });
+      expect(await tiles.loadDocuments()).toHaveLength(2);
+      expect(await loadTileMaintenanceRecords()).toHaveLength(2);
+    } finally {
+      scan.mockRestore();
+    }
+  });
+
+  it('cleans up its original and unclaimed result reservation when Keep stops between saves', async () => {
+    const original = prepareProjectDocumentSnapshot(input(), new Set());
+    const result = prepareProjectDocumentSnapshot(input(), new Set(original.casWrites.map(write => write.contentHash)));
+    const canContinue = vi.fn().mockReturnValueOnce(true).mockReturnValue(false);
+    await expect(savePreparedLinkedProjectDocumentSnapshots(original, result, canContinue)).resolves.toBeNull();
+    const tiles = new IndexedDbTileStore({ databaseName: PROJECT_SNAPSHOT_TILE_DATABASE });
+    expect(await tiles.loadDocuments()).toEqual([]);
+    expect(await loadTileMaintenanceRecords()).toEqual([]);
+  });
 
   it('publishes detached CAS bytes with the same snapshot resources and deduplicates concurrent preparation', async () => {
     const { document, composite, sources, masks } = twoLayerDocument();

@@ -1265,16 +1265,25 @@ export async function reserveTileProvisioning(tileDocumentId: string, now = Date
 
 /** Preallocated output identities cannot refresh another writer's provisioning reservation. */
 export async function reserveFreshTileProvisioningV1(tileDocumentId: string, now = Date.now()): Promise<number> {
+  return (await reserveFreshTileProvisioningBatch([tileDocumentId], now))[0]!;
+}
+
+/** Reserves the original and result against the same set of durable references. */
+export async function reserveFreshTileProvisioningBatch(tileDocumentIds: readonly string[], now = Date.now()): Promise<readonly number[]> {
   return withTileIntegrityLock(() => transactProjectRows((rows, store) => {
-    if (collectProjectsTileIds(rows.projects).has(tileDocumentId)
-      || rows.values.some(value => isRecord(value) && value.id === tileMaintenanceId(tileDocumentId))) {
+    const referenced = collectProjectsTileIds(rows.projects);
+    const maintenanceIds = new Set(rows.values.flatMap(value => isRecord(value) ? [value.id] : []));
+    if (new Set(tileDocumentIds).size !== tileDocumentIds.length
+      || tileDocumentIds.some(id => referenced.has(id) || maintenanceIds.has(tileMaintenanceId(id)))) {
       throw new Error('The requested snapshot identity is already referenced or reserved.');
     }
-    // A random safe integer keeps the existing strict maintenance grammar and leaves room for lease increments.
-    const fence = Number.parseInt(crypto.randomUUID().replace(/-/g, '').slice(0, 12), 16) + 1;
-    store.put({ ...createTileMaintenanceRecord(tileDocumentId, 'provisioning', 'snapshot-provision', now,
-      now + TILE_PROVISIONING_GRACE_MS), fence });
-    return fence;
+    return tileDocumentIds.map(id => {
+      // A random safe integer keeps the maintenance grammar and leaves room for lease increments.
+      const fence = Number.parseInt(crypto.randomUUID().replace(/-/g, '').slice(0, 12), 16) + 1;
+      store.put({ ...createTileMaintenanceRecord(id, 'provisioning', 'snapshot-provision', now,
+        now + TILE_PROVISIONING_GRACE_MS), fence });
+      return fence;
+    });
   }));
 }
 
