@@ -493,7 +493,10 @@ describe('fast-loop retry cap, clean-source retries, routine critic, and target-
     expect(gateFailed.criticRequests.map(request => request.routing.route)).toEqual(['critic', 'expert-critic']);
   });
 
-  it('executes plan.initialAction segment -> image-edit -> deliveryGate in one planner turn on a single-intent request', async () => {
+  it.each(['image service', 'sandbox', 'private source'] as const)('respects scope in the region-chain path with a %s', async (route) => {
+    const useSandbox = route === 'sandbox';
+    const sharePreviews = route !== 'private source';
+    const program = 'def edit(images, context): return images["source"]';
     const sourceSha256 = await sha256Bytes(decodeGeneralImagePixels(sourceAsset)!);
     const regionAlpha = new Uint8Array(sourceAsset.width * sourceAsset.height);
     regionAlpha.fill(255, 0, 4);
@@ -521,9 +524,11 @@ describe('fast-loop retry cap, clean-source retries, routine critic, and target-
         regionCapabilities,
         generativeReview: { version: 'general-image-generative-review-v1' as const, executionRevision: 'direct-expert-generative-review-v1' as const, ready: true },
       })),
+      prewarmPhoto: vi.fn(() => new Promise<never>(() => {})),
       propose: vi.fn(async (request: GeneralImageModelRequest) => {
         if (request.role === 'planner') {
           plannerRequests.push(request);
+          if (!sharePreviews) return generalImageTestTurn(request, { kind: 'finish', outcome: 'unsupported', summary: 'Photo sharing is off.', unmet: [] });
           return generalImageTestTurn(request, {
             kind: 'plan',
             requirements: ['Remove the red promotional text.'],
@@ -538,7 +543,7 @@ describe('fast-loop retry cap, clean-source retries, routine critic, and target-
                 minScore: 0.5,
                 scoreKind: 'detector-confidence',
               }],
-              edit: { stepId: '$1', prompt: 'LOCAL EDIT: remove the red promotional text cleanly.' },
+              edit: useSandbox ? { stepId: '$1', program } : { stepId: '$1', prompt: 'LOCAL EDIT: remove the red promotional text cleanly.' },
               explanation: 'Segment and remove the red text in one turn.',
             },
           });
@@ -581,7 +586,11 @@ describe('fast-loop retry cap, clean-source retries, routine critic, and target-
         targetRegionId: 'region_1_1',
         feedback: 'Region chain completed.',
       })),
-      experiment: vi.fn(),
+      experiment: vi.fn(async () => ({
+        kind: 'candidate' as const,
+        pixels: editedPixels(30),
+        report: { summary: 'Removed the red text.', measurements: {} },
+      })),
       imageEdit: vi.fn(async () => ({
         pixels: editedPixels(30),
         summary: 'Removed the red text.',
@@ -593,7 +602,8 @@ describe('fast-loop retry cap, clean-source retries, routine critic, and target-
       cancel: vi.fn(async () => undefined),
     };
 
-    const controller = createGeneralImageTaskController(worker, { capture: vi.fn(), publish: vi.fn() }, {
+    const publish = vi.fn();
+    const controller = createGeneralImageTaskController(worker, { capture: vi.fn(), publish }, {
       createTaskId: () => 'task-chain',
       createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
       deliveryPolicy: {
@@ -610,15 +620,31 @@ describe('fast-loop retry cap, clean-source retries, routine critic, and target-
         assets: [sourceAsset],
         binding: { documentId: 'doc-chain', revision: 1, generation: 1 },
         sourceKey: 'src-chain',
-        sharePreviews: true,
-        maxImageCostMicros: 10_000_000,
+        sharePreviews,
+        maxImageCostMicros: route === 'image service' ? 10_000_000 : 0,
         maxModelCostMicros: 5_000_000,
       });
+      if (!sharePreviews) {
+        expect(worker.prewarmPhoto).not.toHaveBeenCalled();
+        expect(worker.experiment).not.toHaveBeenCalled();
+        expect(worker.imageEdit).not.toHaveBeenCalled();
+        return;
+      }
       expect(controller.getSnapshot().phase).toBe('ready');
       expect(plannerRequests).toHaveLength(1);
       expect(worker.regionChain).toHaveBeenCalledTimes(1);
-      expect(worker.imageEdit).toHaveBeenCalledTimes(1);
-      expect(vi.mocked(worker.imageEdit).mock.calls[0]![0].targetRegionId).toBe('region_1_1');
+      expect(worker.prewarmPhoto).toHaveBeenCalledOnce();
+      expect(vi.mocked(worker.prewarmPhoto!).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(worker.propose).mock.invocationCallOrder[0]!);
+      expect(plannerRequests[0]?.regionChainExperiment).toBe(true);
+      expect(publish).not.toHaveBeenCalled();
+      if (useSandbox) {
+        expect(worker.imageEdit).not.toHaveBeenCalled();
+        expect(worker.experiment).toHaveBeenCalledOnce();
+        expect(worker.experiment).toHaveBeenCalledWith(expect.objectContaining({ program, targetRegionId: 'region_1_1' }), expect.any(AbortSignal));
+      } else {
+        expect(worker.imageEdit).toHaveBeenCalledOnce();
+        expect(vi.mocked(worker.imageEdit).mock.calls[0]![0].targetRegionId).toBe('region_1_1');
+      }
       expect(gateCalls).toBe(1);
       expect(criticRequests).toHaveLength(1);
       expect(criticRequests[0]!.routing.route).toBe('critic');

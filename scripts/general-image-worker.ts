@@ -10,6 +10,7 @@ import { GeneralImageDockerRunner } from './generalImageWorker/dockerRunner';
 import { createGeneralImageLauncherBackend, generalImageLauncherBackendConfiguration } from './generalImageWorker/launcherBackend';
 import { generalImageLauncherCredentials, generalImageLauncherCredentialSource } from './generalImageWorker/launcherCredentials';
 import { geminiPlannerPriceReviewNotice } from './generalImageWorker/geminiProviderRouting';
+import { logImageWorkerPhases } from './generalImageWorker/phaseTiming';
 import { createGeneralImageWorkerService } from './generalImageWorker/service';
 import { Sam31Runner } from './generalImageWorker/sam31Runner';
 import { removedWorkerFlagMessage } from './generalImageWorker/removedWorkerFlags';
@@ -30,6 +31,7 @@ if (process.argv.includes('--provider')) {
   const { runGeneralImageReplay } = await import('./generalImageWorker/replayService');
   await runGeneralImageReplay(process.argv.slice(2));
 } else {
+if (process.argv.includes('--phase-timing')) logImageWorkerPhases();
 const port = numberArgument('--port', 48732);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid local image engine port.');
 const dockerSocket = stringArgument('--docker-socket') ?? '/var/run/docker.sock';

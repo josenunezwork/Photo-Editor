@@ -91,10 +91,12 @@ function regionChainProposal(value: unknown): GeneralImageRegionChainProposal | 
     parsed.push({ id: step.id, operation, minCoverage: step.minCoverage, maxCoverage: step.maxCoverage, minScore, scoreKind });
   }
   if (v.edit === null) return { kind: 'chain', steps: parsed, edit: null, explanation: v.explanation };
-  const edit = readExactDataRecord(v.edit, { required: ['stepId', 'prompt'], optional: ['requirementIds'] });
-  const ids = edit ? requirementIds(edit.requirementIds) : null;
-  return edit && typeof edit.stepId === 'string' && parsed.some(step => step.id === edit.stepId) && text(edit.prompt) && ids
-    ? { kind: 'chain', steps: parsed, edit: { stepId: edit.stepId, prompt: edit.prompt, requirementIds: ids }, explanation: v.explanation } : null;
+  const edit = readExactDataRecord(v.edit, { required: ['stepId'], optional: ['prompt', 'program', 'requirementIds'] });
+  if (!edit || typeof edit.stepId !== 'string' || !parsed.some(step => step.id === edit.stepId)) return null;
+  const ids = requirementIds(edit.requirementIds);
+  const action = edit.program === undefined && text(edit.prompt) ? { prompt: edit.prompt }
+    : edit.prompt === undefined && text(edit.program, LIMIT.maxProgramCharacters) ? { program: edit.program } : null;
+  return ids && action ? { kind: 'chain', steps: parsed, edit: { stepId: edit.stepId, ...action, requirementIds: ids }, explanation: v.explanation } : null;
 }
 
 export function generalImageRegionChainCapacity(request: GeneralImageModelRequest): number {
@@ -105,7 +107,9 @@ export function generalImageRegionChainCapacity(request: GeneralImageModelReques
 }
 
 export function generalImageRegionChainProposalAllowed(request: GeneralImageModelRequest, proposal: GeneralImageRegionChainProposal): boolean {
-  if (proposal.steps.length > generalImageRegionChainCapacity(request) || proposal.edit && (!request.imageServicesAllowed || proposal.steps.length >= request.remainingExperiments)) return false;
+  if (proposal.steps.length > generalImageRegionChainCapacity(request)) return false;
+  if (proposal.edit && (proposal.steps.length >= request.remainingExperiments
+    || ('program' in proposal.edit ? !request.regionChainExperiment : !request.imageServicesAllowed))) return false;
   const source = request.assets.find(asset => asset.role === 'source');
   const claimable = request.requirements.filter(item => !item.proof || item.proof.kind === 'visual');
   return !!source && !proposal.edit?.requirementIds?.some(id => !claimable.some(item => item.id === id))

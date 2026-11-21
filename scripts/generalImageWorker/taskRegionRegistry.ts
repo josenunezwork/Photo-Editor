@@ -431,8 +431,9 @@ export interface GeneralImageRegionChainAdmission {
 
 export function regionChainAllowsImage(chain: GeneralImageRegionChainAdmission | undefined, request: GeneralImageServiceRequest): boolean {
   if (!chain) return true;
+  const edit = chain.proposal.edit;
   return chain.executed && chain.targetRegionId !== null && request.targetRegionId === chain.targetRegionId
-    && request.prompt === chain.proposal.edit?.prompt && !request.method && !request.workingInput && !request.repairInput
+    && edit !== null && 'prompt' in edit && request.prompt === edit.prompt && !request.method && !request.workingInput && !request.repairInput
     && !request.reference && !request.collectionBinding && !request.targetRects;
 }
 
