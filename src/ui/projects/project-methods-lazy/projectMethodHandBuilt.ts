@@ -12,8 +12,11 @@ import {
   type GeneralImageMethodWhenTooSmall,
 } from '@/lib/automation/generalImage/methodRecipeTypes';
 import type { GeneralImageMethodDefinition, GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
-import { MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES } from '@/lib/library/projectDocuments';
+import { HAND_BUILT_MAX_MARGIN, HAND_BUILT_MIN_MARGIN, handBuiltSizeIssue, validHandBuiltBackground } from '@/lib/automation/generalImage/methodHandBuiltLimits';
 import type { Size } from '@/lib/marketplace/types';
+
+export { HAND_BUILT_MAX_EDGE, HAND_BUILT_MAX_MARGIN, HAND_BUILT_MIN_MARGIN, handBuiltSizeIssue, validHandBuiltBackground,
+  validHandBuiltEdge } from '@/lib/automation/generalImage/methodHandBuiltLimits';
 
 export interface HandBuiltMethodSettings {
   readonly name: string;
@@ -50,24 +53,7 @@ export const HAND_BUILT_DEFAULTS = Object.freeze({
   size: HAND_BUILT_SIZES['square-1200'],
   maxEnlargement: HAND_BUILT_MAX_ENLARGEMENT_DEFAULT,
 });
-export const HAND_BUILT_MIN_MARGIN = 0.05;
-export const HAND_BUILT_MAX_MARGIN = 0.45;
-export const HAND_BUILT_MAX_EDGE = 16384; // The method recipe protocol caps each edge independently.
 const clip = (text: string, max: number) => text.replace(/\s+/g, ' ').trim().slice(0, max);
-
-export function validHandBuiltEdge(edge: number): boolean {
-  return Number.isSafeInteger(edge) && edge >= 1 && edge <= HAND_BUILT_MAX_EDGE;
-}
-
-export function handBuiltSizeIssue({ width, height }: Size): 'edge' | 'area' | null {
-  if (!validHandBuiltEdge(width) || !validHandBuiltEdge(height)) return 'edge';
-  // The RGBA background and composite alone need eight bytes per output pixel.
-  return width * height * 8 >= MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES ? 'area' : null;
-}
-
-export function validHandBuiltBackground(background: string): boolean {
-  return /^#[a-f0-9]{6}$/i.test(background);
-}
 
 export function newProjectMethodId(): string {
   return `method-${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;

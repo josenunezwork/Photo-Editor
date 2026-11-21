@@ -2,14 +2,13 @@ import type { AskSetCompiledIntent } from '@/lib/automation/agent/creativePartne
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { Size } from '@/lib/marketplace/types';
+import type { HandBuiltMethodSettings } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import {
   HAND_BUILT_MAX_MARGIN,
   HAND_BUILT_MIN_MARGIN,
-  handBuiltMethodVersion,
   handBuiltSizeIssue,
   validHandBuiltBackground,
-  type HandBuiltMethodSettings,
-} from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
+} from '@/lib/automation/generalImage/methodHandBuiltLimits';
 
 export type AskSetProjectLookSettings = Readonly<HandBuiltMethodSettings & { size: Size }>;
 
@@ -73,6 +72,7 @@ export function askSetProjectLookSamples(
   return [...kept, ...targets.filter(photo => !originals.has(photo.id)).map(photo => ({ photo }))].slice(0, 3);
 }
 
-export function askSetToProjectLook(settings: AskSetProjectLookSettings): Promise<GeneralImageMethodVersion> {
+export async function askSetToProjectLook(settings: AskSetProjectLookSettings): Promise<GeneralImageMethodVersion> {
+  const { handBuiltMethodVersion } = await import('@/ui/projects/project-methods-lazy/projectMethodHandBuilt');
   return handBuiltMethodVersion(settings);
 }

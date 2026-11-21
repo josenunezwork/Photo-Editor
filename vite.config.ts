@@ -486,6 +486,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetProgress.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetStorage.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetProjectRevert.ts' },
+  // The set can offer a Look without loading its sample-review dialog or recipe builder.
+  { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetToProjectLook.ts' },
+  { chunk: 'project-methods', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskSetProjectLookSave.tsx' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/lib/automation/agent/creativePartner/setPhotoOperations.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/lib/automation/agent/creativePartner/referenceLookDerivation.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/lib/automation/agent/creativePartner/setFollowUpResolver.ts' },
@@ -1182,6 +1185,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-method-catalog', match: 'exact', path: 'src/lib/automation/generalImage/capability/capabilityRuntimeManifest.ts' },
   // Carries runtime limits the pixel workers read (logo size bounds, keep-size fill): worker-safe, never beside the recipe parser.
   { chunk: 'project-method-catalog', match: 'exact', path: 'src/lib/automation/generalImage/methodRecipeTypes.ts' },
+  { chunk: 'project-method-catalog', match: 'exact', path: 'src/lib/automation/generalImage/methodHandBuiltLimits.ts' },
   { chunk: 'project-method-catalog', match: 'exact', path: 'src/lib/automation/generalImage/methodJsonBudgets.ts' },
   // Sandboxed capability compiler, stdlib, proof parser, and browser iframe/worker host: reached only via `await import()`
   // when a saved look actually binds a capability, keeping `agent-image-task` and ordinary looks free of sandbox bytes.
