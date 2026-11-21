@@ -1018,8 +1018,10 @@ export function workerOutputFileName(kind: WorkerOutputFileKind): string {
   return `${WORKER_ON_DEMAND_OUTPUT_ROOT}/[name]-[hash].${kind === 'asset' ? '[ext]' : 'js'}`;
 }
 
-/** Ask and the image engine construct these workers; editor workers keep their own aggregate. */
+/** Feature-specific workers use their first-use roots; other workers keep the common on-demand root. */
 export function workerEntryFileName(chunk: { readonly name: string }): string {
+  // The cache-only object worker shares the verified model loader, so its pinned URL stays in the segmentation root.
+  if (chunk.name === 'projectPhotoPrepObject.worker') return 'segmentation-lazy/[name]-[hash].js';
   return ['askPreparation.worker', 'pixelPreparation.worker', 'subjectCutoutFull.worker', 'generalImageConnection.worker', 'generalImageStatus.worker'].includes(chunk.name)
     ? 'agent-lazy/[name]-[hash].js'
     : workerOutputFileName('entry');

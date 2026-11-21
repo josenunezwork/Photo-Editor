@@ -550,6 +550,11 @@ describe('worker-build output root', () => {
     }
   });
 
+  it('routes the cache-only object prep worker with the local segmentation model', () => {
+    expect(chunkPolicy.workerEntryFileName({ name: 'projectPhotoPrepObject.worker' })).toBe('segmentation-lazy/[name]-[hash].js');
+    expect(chunkPolicy.workerEntryFileName({ name: 'projectPhotoPrep.worker' })).toBe('worker-lazy/[name]-[hash].js');
+  });
+
   it('keeps the emitted directory unhashed, like every other root', () => {
     // A root that hashed its own directory would break every path-segment
     // predicate downstream: the precache filter, the budget root lists and

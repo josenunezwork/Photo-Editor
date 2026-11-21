@@ -1683,6 +1683,12 @@ describe('vite.config.ts worker-build output route', () => {
     { command: 'build', mode: 'production' },
   ).worker?.rollupOptions?.output ?? {};
 
+  it('keeps overlay measurement in the pixel worker’s numerical dependency graph', () => {
+    for (const file of ['overlayStrokeFootprint', 'overlayStructureGate']) {
+      expect(manualChunkForPinnedSource(`/project/src/lib/automation/generalImage/${file}.ts`)).toBe('agent-pixel-math');
+    }
+  });
+
   it('routes all three worker output kinds through the reserved root', () => {
     // The step this file exists for, applied to the worker pass: a root
     // registered in chunk-policy.ts that the config never USES emits into

@@ -171,6 +171,16 @@ describe('segmentation built artifact evaluator', () => {
     expect(evaluateSegmentationLazyArtifact(dist)).toEqual(['Segmentation lazy boundary: worker math statically imports UI initialization']);
   });
 
+  it('rejects UI sources bundled into the cache-only object preparation worker', () => {
+    const dist = artifact();
+    const worker = 'segmentation-lazy/projectPhotoPrepObject.worker-test.js';
+    writeFileSync(resolve(dist, worker), 'self.onmessage = () => {};');
+    writeFileSync(resolve(dist, worker + '.map'), JSON.stringify({ sources: ['../../src/ui/projects/ProjectDetail.tsx'] }));
+    expect(evaluateSegmentationLazyArtifact(dist)).toEqual([
+      'Worker module boundary: segmentation-lazy/projectPhotoPrepObject.worker-test.js statically imports UI initialization',
+    ]);
+  });
+
   it('rejects an install-precache regression', () => {
     const dist = artifact();
     writeFileSync(resolve(dist, 'precache-manifest.json'), JSON.stringify(['./segmentation-lazy/local-segmentation-test.js']));
