@@ -39,8 +39,9 @@ function toastUndo(): ToastAction {
 describe('manual layer duplication', () => {
   it('reports the pending photo from the duplicate shortcut and allows a fresh request when ready', async () => {
     const { document, result } = setup();
-    const pending = Promise.withResolvers<void>();
-    registerPendingFullResolutionUpgrade(document.id, pending.promise);
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    registerPendingFullResolutionUpgrade(document.id, pending);
     const pageError = vi.fn((event: ErrorEvent) => event.preventDefault());
     window.addEventListener('error', pageError);
     try {
@@ -51,7 +52,7 @@ describe('manual layer duplication', () => {
       expect(useEditorStore.getState().document).toBe(document);
       expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
 
-      pending.resolve();
+      finish();
       await awaitPendingFullResolutionUpgrade(document.id);
       act(() => { requestLayerDuplicate(); });
       expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
