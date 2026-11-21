@@ -1,0 +1,17 @@
+export const DOCUMENT_IO_ERROR_COPY = {
+  openTab: 'The editor could not open a new tab. Your files are unchanged. Try again or choose another file.',
+  switchTab: 'The editor could not switch tabs. Your current work is still open. Try switching again.',
+  closeTab: 'The editor could not confirm the tab closed. Check which tabs are open and save your work before trying again.',
+  closedCleanup: 'The tab closed, but the editor could not finish freeing its memory. If the editor slows down, save your other work and reload.',
+  openFile: (name: string) => `“${name}” could not be opened. The file is unchanged. Check that it can be opened elsewhere, then try again.`,
+  openPickedFile: 'The file could not be opened. Your work is still open. Choose the file again or check that you can access it.',
+  openFolder: 'The folder could not be read. Your files are unchanged. Check that you can access the folder and try again.',
+  placeFile: (name: string) => `“${name}” could not be added as a layer. Check the Layers panel, then try again or choose a different image.`,
+  largePhotoshop: 'This Photoshop file is larger than the 512 MB import limit. The original is unchanged. Open a smaller copy.',
+  prepareSave: 'The editor could not prepare the save. Your edits are still open. Review the document and try again.',
+  save: 'The save could not be confirmed. Your edits are still open. Check the destination before trying again.',
+  downloadUnconfirmed: 'The browser download could not be confirmed. Your edits are still open. Check your downloads before saving again.',
+  savedCleanup: 'The editor could not finish updating the tab after the save attempt. Your edits are still open. Check the destination before trying again.',
+  openLibrary: 'The saved project document could not open. The saved copy is unchanged. Try again or open another version.',
+  readLibrary: 'The editor could not read your saved projects. Your project files are unchanged. Reload and try again.',
+} as const;

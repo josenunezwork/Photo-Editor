@@ -28,7 +28,6 @@ import {
   clearRecoverySession,
   cleanupRecoveryCheckpoint,
 } from '@/lib/platform/sessionRecovery';
-import { errorMessage } from '@/lib/platform/errors';
 import { operationNotificationPolicy, snapshotNotificationDetails, type ShowNotification } from '@/lib/platform/notifications';
 import {
   ensureReadPermission,
@@ -136,6 +135,7 @@ import {
   transientSourceRestorationHolds,
 } from '@/ui/canvas/transientDocumentLifecycle';
 import { PLACE_IMAGE_UNAVAILABLE_MESSAGE } from './openImportCopy';
+import { DOCUMENT_IO_ERROR_COPY as IO_COPY } from './documentIoErrorCopy';
 import { clearRecoveryCheckpointAfterCompletedAction } from '@/ui/canvas/recoveryCheckpointCleanup';
 import {
   recoveryCleanupFailureMessage,
@@ -173,9 +173,18 @@ interface DocumentTabFailureFeedback {
 }
 
 class LayeredExportPreflightRefusal extends Error {
-  constructor(message: string, readonly notificationTone: 'info' | null = 'info') {
+  constructor(message: string, readonly notificationTone: 'info' | 'error' | null = 'info') {
     super(message);
   }
+}
+
+/** File admission can supply its own recovery text before decoding begins. */
+class FileOpenRefusal extends Error {}
+
+function fileOpenFailure(error: unknown, fallback: string): string {
+  if (error instanceof PhotoshopSupportUnavailableError) return photoshopSupportCopy.unavailable;
+  if (error instanceof TextureLimitError || error instanceof FileOpenRefusal) return error.message;
+  return fallback;
 }
 
 interface OpenProjectRuntimeOptions {
@@ -643,7 +652,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         return;
       }
       if (sourceDocumentEditIsActive()) {
-        throw new Error(useEditorStore.getState().effectDraft ? EFFECT_DRAFT_COPY.blocked : useEditorStore.getState().opacityDraft ? LAYER_OPACITY_DRAFT_COPY.blocked : 'Finish or cancel the active edit before placing an image.');
+        throw new FileOpenRefusal(useEditorStore.getState().effectDraft ? EFFECT_DRAFT_COPY.blocked : useEditorStore.getState().opacityDraft ? LAYER_OPACITY_DRAFT_COPY.blocked : 'Finish or cancel the active edit before placing an image.');
       }
       const documentWitness = {
         document: currentDocument,
@@ -669,7 +678,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       });
 
       if (!placeAdmission.admitted) {
-        throw new Error(placeAdmission.refusal.message);
+        throw new FileOpenRefusal(placeAdmission.refusal.message);
       }
 
       const { layer, warning } = await (await import('@/lib/image/open')).decodeToLayer(
@@ -688,7 +697,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       );
       if (sourceDocumentEditIsActive()) {
         compositor.disposeLayerResource(layer.id);
-        throw new Error(useEditorStore.getState().effectDraft ? EFFECT_DRAFT_COPY.blocked : useEditorStore.getState().opacityDraft ? LAYER_OPACITY_DRAFT_COPY.blocked : 'Finish or cancel the active edit before placing an image.');
+        throw new FileOpenRefusal(useEditorStore.getState().effectDraft ? EFFECT_DRAFT_COPY.blocked : useEditorStore.getState().opacityDraft ? LAYER_OPACITY_DRAFT_COPY.blocked : 'Finish or cancel the active edit before placing an image.');
       }
       const liveDocument = useEditorStore.getState().document;
       if (
@@ -697,7 +706,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         liveDocument.revision !== documentWitness.revision
       ) {
         compositor.disposeLayerResource(layer.id);
-        throw new Error('The document changed while the image was being placed. Try again.');
+        throw new FileOpenRefusal('The document changed while the image was being placed. Try again.');
       }
       const activeIndex = currentDocument.layers.findIndex((candidate) => candidate.id === currentDocument.activeLayerId);
       const insertIndex = activeIndex >= 0 ? activeIndex + 1 : currentDocument.layers.length;
@@ -830,7 +839,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           );
 
           if (selectionLimitError) {
-            throw new Error(selectionLimitError);
+            throw new TextureLimitError(selectionLimitError);
           }
         }
 
@@ -1021,7 +1030,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       const photoshop = await loadPhotoshop();
 
       if (file.size > photoshop.MAX_PHOTOSHOP_FILE_BYTES) {
-        throw new Error('PSD file exceeds the 512MB browser import limit.');
+        throw new FileOpenRefusal(IO_COPY.largePhotoshop);
       }
 
       const content = await file.arrayBuffer();
@@ -1178,7 +1187,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         compositor.clearLayer(layer.id, fillColor);
       } catch {
         try { compositor.resources.dispose(layer.id); } catch { /* The refusal below still stands. */ }
-        throw new Error(`This device could not make a ${safeWidth} × ${safeHeight} px canvas. Try a smaller size.`);
+        throw new FileOpenRefusal(`This device could not make a ${safeWidth} × ${safeHeight} px canvas. Try a smaller size.`);
       }
       setLoadedDocument(nextDocument, {
         dirty: true,
@@ -1644,7 +1653,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       storageFailure = error instanceof (await import('./documentTabPaging')).DocumentPagingStorageError;
       if (!storageFailure) {
         const failureAction = options.failureAction?.(error);
-        const message = errorMessage(error, 'The document tab could not be opened.');
+        const message = fileOpenFailure(error, IO_COPY.openTab);
         if (failureAction) showToast(message, 'error', failureAction);
         else showToast(message, 'error');
       }
@@ -1673,10 +1682,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       } else {
         try {
           opened = await automationExecutionGate.runExclusive(transition);
-        } catch (error) {
+        } catch {
           // A lock advertised at capability-check time but rejected at acquisition
           // is a fail-closed condition: never retry the transition unlocked.
-          showToast(errorMessage(error, 'The document tab could not be opened.'), 'error');
+          showToast(IO_COPY.openTab, 'error');
           if (options.failureFeedback) options.failureFeedback.reported = true;
           opened = false;
         }
@@ -2189,8 +2198,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
       try {
         acquireTabBusy();
-      } catch (error) {
-        outcome = { disposition: 'refused', code: 'failure', reason: errorMessage(error, 'The document tab could not be switched.') };
+      } catch {
+        outcome = { disposition: 'refused', code: 'failure', reason: IO_COPY.switchTab };
         showToast(outcome.reason!, 'error');
         return;
       }
@@ -2245,7 +2254,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         outcome = { disposition: 'refused', code: 'failure' };
         if (error instanceof (await import('./documentTabPaging')).DocumentPagingStorageError) {
           queueMicrotask(() => storageCloseRef.current(currentTabId));
-        } else showToast(errorMessage(error, 'The document tab could not be switched.'), 'error');
+        } else showToast(IO_COPY.switchTab, 'error');
       } finally {
         releaseResourceVisit?.();
         try {
@@ -2555,7 +2564,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           } catch (error) {
             observationError = error;
             outcome = { ...outcome, disposition: 'completed-with-cleanup', code: 'cleanup' };
-            showToast(errorMessage(error, 'The document tab was closed, but some resources could not be cleaned up.'), 'error');
+            showToast(IO_COPY.closedCleanup, 'error');
           }
           return;
         }
@@ -2632,7 +2641,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           } catch (error) {
             observationError = error;
             outcome = { ...outcome, disposition: 'completed-with-cleanup', code: 'cleanup' };
-            showToast(errorMessage(error, 'The document tab was closed, but some resources could not be cleaned up.'), 'error');
+            showToast(IO_COPY.closedCleanup, 'error');
           }
         } catch (error) {
           observationError = error;
@@ -2671,7 +2680,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             // all source resources when its tab correspondence cannot be proven.
             quarantineClose('publishing');
           }
-          showToast(errorMessage(error, 'The document tab could not be closed.'), 'error');
+          showToast(IO_COPY.closeTab, 'error');
         }
       } catch (error) {
         observationError = error;
@@ -2680,7 +2689,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             : outcome.disposition === 'completed' || outcome.disposition === 'completed-with-cleanup'
               ? 'completed-with-cleanup' : 'refused',
           code: retainedCloseFence ? 'quarantined' : 'failure' };
-        showToast(errorMessage(error, 'The document tab could not be closed.'), 'error');
+        showToast(IO_COPY.closeTab, 'error');
       } finally {
         releaseResourceVisit?.();
         finishCloseTransition();
@@ -3107,7 +3116,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       if (error instanceof FileHandleWriteError) saveStage = error.stage;
       const name = useEditorStore.getState().savedProjectName ?? projectDownloadName(initialDocument);
       const recovery = saveStage === 'admission' || saveStage === 'prepare'
-        ? errorMessage(error, 'Could not prepare this document for saving. Review it and try again.')
+        ? IO_COPY.prepareSave
         : saveStage === 'permission'
         ? `Save needs permission to write ${name}. Grant permission and try again, or use Save Project As…`
         : saveStage === 'create-writable'
@@ -3117,16 +3126,16 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             : saveStage === 'close'
               ? `Could not finish saving ${name}. Check the file and retry before closing this document.`
               : null;
-      return refuse(recovery ?? errorMessage(error, 'Save failed.'), 'error');
+      return refuse(recovery ?? (delivery === 'download-unconfirmed' ? IO_COPY.downloadUnconfirmed : IO_COPY.save), 'error');
     } finally {
       let cleanupFailed = false;
       try {
         if (transitionToken) useEditorStore.getState().releaseDocumentTransition(transitionToken);
-      } catch (error) {
+      } catch {
         cleanupFailed = true;
         if (!cleanupFailureReported) {
           cleanupFailureReported = true;
-          const reason = errorMessage(error, 'The save finished, but the document transition could not be released. Review the document before saving again.');
+          const reason = IO_COPY.savedCleanup;
           refusalReason = reason;
           showToast(reason, 'error');
           try {
@@ -3138,11 +3147,11 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       } finally {
         try {
           if (editFenceHeld) releaseTabBusy();
-        } catch (error) {
+        } catch {
           cleanupFailed = true;
           if (!cleanupFailureReported) {
             cleanupFailureReported = true;
-            const reason = errorMessage(error, 'The save finished, but the editor save fence could not be released. Review the document before saving again.');
+            const reason = IO_COPY.savedCleanup;
             refusalReason = reason;
             showToast(reason, 'error');
             try {
@@ -3225,12 +3234,12 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       const assertSource = () => {
         const current = useEditorStore.getState();
         if (signal?.aborted) throw new Error(LAYERED_EXPORT_COPY.retired);
-        if (current.effectDraft) throw new Error(EFFECT_DRAFT_COPY.blocked);
-        if (current.opacityDraft) throw new Error(LAYER_OPACITY_DRAFT_COPY.blocked);
+        if (current.effectDraft) throw new LayeredExportPreflightRefusal(EFFECT_DRAFT_COPY.blocked, 'error');
+        if (current.opacityDraft) throw new LayeredExportPreflightRefusal(LAYER_OPACITY_DRAFT_COPY.blocked, 'error');
         if (current.document !== sourceDocument || current.documentReplacementEpoch !== sourceEpoch
           || activeDocumentTabIdRef.current !== sourceTabId || compositorRef.current !== compositor || compositor.isContextLost()
           || sourceDocumentEditIsActive() || deferHeavyWorkRef.current.size > 0
-          || !tabOperationBusyRef.current || !tabTransitionRef.current) throw new Error(LAYERED_EXPORT_COPY.changed);
+          || !tabOperationBusyRef.current || !tabTransitionRef.current) throw new LayeredExportPreflightRefusal(LAYERED_EXPORT_COPY.changed, 'error');
       };
       assertSource();
       const readLayerPixels = (layer: Layer) => {
@@ -3272,7 +3281,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         encoded = { data: result.archive, fileName, mimeType: OPEN_RASTER_MIME_TYPE, fidelity: result.fidelity, warnings: result.warnings, warningSummary: openRaster.openRasterWarningSummary(result.warnings) };
       }
       assertSource();
-      if (reviewed && encoded.data.byteLength > MAX_REVIEWED_LAYERED_EXPORT_BYTES) throw new Error(LAYERED_EXPORT_COPY.tooLarge);
+      if (reviewed && encoded.data.byteLength > MAX_REVIEWED_LAYERED_EXPORT_BYTES) throw new LayeredExportPreflightRefusal(LAYERED_EXPORT_COPY.tooLarge, 'error');
       const blob = new Blob([uint8ArrayToArrayBuffer(encoded.data)], { type: encoded.mimeType });
       const details: LayeredExportDetails = Object.freeze({
         documentId: sourceDocument.id, documentName: sourceDocument.name, documentRevision: sourceDocument.revision,
@@ -3293,7 +3302,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         catch { cleanupFailed = true; }
       }
     }
-    if (cleanupFailed) throw new Error(LAYERED_EXPORT_COPY.cleanup);
+    if (cleanupFailed) throw new LayeredExportPreflightRefusal(LAYERED_EXPORT_COPY.cleanup, 'error');
     if (!prepared) throw preparationError ?? new Error(LAYERED_EXPORT_COPY.failed);
     return prepared;
   }, [acquireTabBusy, activeDocumentTabIdRef, compositorRef, deferHeavyWorkRef, releaseTabBusy,
@@ -3311,7 +3320,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         prepared = await prepareLayeredExport(mode, requestedFileName, !!reviewPrepared, signal);
       } catch (error) {
         if (signal?.aborted) return { status: 'discarded' };
-        const reason = errorMessage(error, LAYERED_EXPORT_COPY.failed);
+        const reason = error instanceof LayeredExportPreflightRefusal ? error.message
+          : error instanceof PhotoshopSupportUnavailableError ? photoshopSupportCopy.unavailable
+            : LAYERED_EXPORT_COPY.failed;
         const tone = error instanceof LayeredExportPreflightRefusal ? error.notificationTone : 'error';
         if (tone) {
           try {
@@ -3501,7 +3512,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         showToast(UNSUPPORTED_OPEN_FILE_MESSAGE, 'error');
         return createOpenFileResult(false);
       } catch (error) {
-        showToast(errorMessage(error, `Could not open ${file.name}.`), 'error');
+        showToast(fileOpenFailure(error, mode === 'place' ? IO_COPY.placeFile(file.name) : IO_COPY.openFile(file.name)), 'error');
         return createOpenFileResult(false);
       } finally {
         // The capture callback, not the presence of a File System Access
@@ -3598,8 +3609,8 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       }
 
       await openFileList(entries.map((entry) => entry.file), {}, entries.map((entry) => entry.handle));
-    } catch (error) {
-      showToast(errorMessage(error, 'Could not open the selected folder.'), 'error');
+    } catch {
+      showToast(IO_COPY.openFolder, 'error');
     }
   }, [fileInputRef, filePickerModeRef, isOpenableFileName, openFileList, showToast]);
 
@@ -3615,8 +3626,8 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         if (picked) {
           await openFileByMode(picked.file, 'open', {}, picked.handle);
         }
-      } catch (error) {
-        showToast(errorMessage(error, 'Could not open the file.'), 'error');
+      } catch {
+        showToast(IO_COPY.openPickedFile, 'error');
       }
 
       return;
@@ -3946,8 +3957,8 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     let projectDocuments: Awaited<ReturnType<typeof loadProjectDocuments>>;
     try {
       projectDocuments = await loadProjectDocuments();
-    } catch (error) {
-      return { opened: false, reason: errorMessage(error, 'Library snapshot storage could not be loaded.') };
+    } catch {
+      return { opened: false, reason: IO_COPY.readLibrary };
     }
     const {
       loadProjectDocumentSnapshotHeader,
@@ -3957,8 +3968,8 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       // Header-first means corrupt editable inventory fails before we allocate a
       // single full-size raster buffer. Flattened legacy heads normalize here.
       header = await loadProjectDocumentSnapshotHeader(tileDocumentId);
-    } catch (error) {
-      return { opened: false, reason: errorMessage(error, 'The Library snapshot is corrupt.') };
+    } catch {
+      return { opened: false, reason: IO_COPY.openLibrary };
     }
 
     if (!header) {
@@ -3977,7 +3988,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         : null,
     };
     const failureFeedback: DocumentTabFailureFeedback = { reported: false };
-    let failureReason = 'The Library snapshot could not be opened into a document tab.';
+    let failureReason: string = IO_COPY.openLibrary;
     const opened = await runAsNewDocumentTab(title || runtimeDocument.name || 'Library Snapshot', async (transitionToken) => {
       const compositor = compositorRef.current;
       if (!compositor) throw new Error('The WebGL editor is not ready.');
@@ -4044,7 +4055,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         setLoadedDocument(runtimeDocument, { dirty: false, savedProjectName: null, transitionToken });
         compositor.invalidate();
       } catch (error) {
-        failureReason = errorMessage(error, failureReason);
+        failureReason = fileOpenFailure(error, failureReason);
         for (const resourceId of createdResourceIds) {
           compositor.disposeLayerResource(resourceId);
         }
@@ -4089,9 +4100,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         // A Keep from the project page borrows the photo without leaving the page.
         preserveHubOnOpen: options.preserveHubOnOpen,
       });
-      // The reason is the hydration's own: "corrupt", "unavailable on this
-      // device", "exceeds the GPU texture limit". Replacing it with a generic
-      // failure would cost the person the one sentence that says what to do.
+      // Hydration returns recovery copy for the source the operation attempted to open.
       if (!result.opened) throw new Error(result.reason);
     },
     callback,

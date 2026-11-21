@@ -1,6 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 
-import { errorMessage } from '@/lib/platform/errors';
 import { projectFileNamePreview } from '@/lib/project/projectFileKinds';
 import type { ProjectSaveOutcome, ProjectSaveOutcomeObserver } from '@/lib/project/projectSaveOutcome';
 import { Dialog } from '@/ui/primitives';
@@ -108,10 +107,10 @@ export function SaveProjectAsDialog({
       } else {
         setSaveError(refusal ?? SAVE_PROJECT_AS_DIALOG_COPY.unsuccessfulSave);
       }
-    } catch (error) {
+    } catch {
       if (!ownsSubmission()) return;
       if (observation.outcome) setOutcome(observation.outcome);
-      else setSaveError(errorMessage(error, refusal ?? SAVE_PROJECT_AS_DIALOG_COPY.unsuccessfulSave));
+      else setSaveError(refusal ?? SAVE_PROJECT_AS_DIALOG_COPY.unsuccessfulSave);
     } finally {
       if (ownsSubmission()) {
         submissionRef.current = null;

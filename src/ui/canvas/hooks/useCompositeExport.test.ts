@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Compositor } from '@/engine/Compositor';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
+import { EXPORT_DELIVERY_COPY } from '@/lib/export/exportDeliveryOutcome';
 import { ExportSourceChangedError } from '@/lib/export/exportSource';
 import * as exportEncode from '@/lib/export/encode';
 import type { Document as EditorDocument } from '@/model/Document';
@@ -70,8 +71,8 @@ describe('useCompositeExport', () => {
     const { result } = renderHook(() => useCompositeExport(ports({ showToast })));
 
     await expect(result.current.exportComposite({ format: 'png', quality: 1 }))
-      .rejects.toThrow('The canvas export engine is still starting. Try again in a moment.');
-    expect(showToast).toHaveBeenCalledWith('The canvas export engine is still starting. Try again in a moment.', 'error');
+      .rejects.toThrow(EXPORT_DELIVERY_COPY.unavailable);
+    expect(showToast).toHaveBeenCalledWith(EXPORT_DELIVERY_COPY.unavailable, 'error');
   });
 
   it('swallows that rejection for the menu s quick PNG export, which has no dialog to keep open', async () => {
@@ -79,7 +80,7 @@ describe('useCompositeExport', () => {
     const { result } = renderHook(() => useCompositeExport(ports({ showToast })));
 
     await expect(result.current.quickExportPng()).resolves.toBeUndefined();
-    expect(showToast).toHaveBeenCalledWith('The canvas export engine is still starting. Try again in a moment.', 'error');
+    expect(showToast).toHaveBeenCalledWith(EXPORT_DELIVERY_COPY.unavailable, 'error');
   });
 
   it('prepares nothing and says nothing when the engine is absent', async () => {
@@ -189,7 +190,7 @@ describe('interactive export exact source refusal', () => {
         sourceExpectation: expectation,
       })).resolves.toEqual({
         status: 'not-requested', fileName: 'Reviewed.' + (bitDepth === 16 ? 'tif' : 'png'),
-        reason: new ExportSourceChangedError().message, sourceChanged: true,
+        reason: EXPORT_DELIVERY_COPY.sourceChanged, sourceChanged: true,
       });
       await expect(result.current.runCompositeExport({
         bitDepth, beforeDownload, format: bitDepth === 16 ? 'tiff' : 'png', quality: 1,
@@ -236,7 +237,7 @@ describe('native export handoff evidence and byte limits', () => {
         bitDepth, beforeDownload, format: bitDepth === 16 ? 'tiff' : 'png', fileName: 'final', quality: 0.82, maxBytes: 4,
       });
       expect(receipt).toEqual({ status: 'not-requested', fileName: bitDepth === 16 ? 'final.tif' : 'final.png',
-        reason: 'Encoded file is 5 bytes; the maximum is 4 bytes. Download was not requested. Revise the settings or limit before starting a new run.' });
+        reason: EXPORT_DELIVERY_COPY.tooLarge(5, 4) });
       expect(bitDepth === 16 ? encodeDeep : encode).toHaveBeenCalledTimes(1);
       expect(beforeDownload).not.toHaveBeenCalled();
       expect(downloadBlob).not.toHaveBeenCalled();
@@ -260,7 +261,7 @@ describe('native export handoff evidence and byte limits', () => {
     } finally { encode.mockRestore(); encodeDeep.mockRestore(); }
   });
 
-  it.each(['encode', 'fence', 'download', 'recent', 'toast'] as const)('classifies the exact %s failure without losing native handoff evidence', async (phase) => {
+  it.each(['encode', 'fence', 'download', 'recent', 'toast'] as const)('shows recovery copy for a %s failure without losing native handoff evidence', async (phase) => {
     const native = nativePorts();
     const failure = new Error('Exact failure.');
     const encode = vi.spyOn(exportEncode, 'encodePixelsToBlob');
@@ -273,11 +274,12 @@ describe('native export handoff evidence and byte limits', () => {
     if (phase === 'toast') native.showToast.mockImplementation(() => { throw failure; });
     const { result } = renderHook(() => useCompositeExport(native.ports));
     try {
-      const { EXPORT_DELIVERY_COPY } = await import('@/lib/export/exportDeliveryOutcome');
       const receipt = await result.current.exportCompositeWithMetadata({ format: 'png', fileName: 'final', quality: 0.82, beforeDownload });
       expect(receipt).toEqual({
         status: phase === 'encode' || phase === 'fence' ? 'not-requested' : phase === 'download' ? 'request-unconfirmed' : 'download-requested',
-        fileName: 'final.png', ...(phase === 'recent' || phase === 'toast' ? { byteSize: 4 } : {}), reason: phase === 'recent' || phase === 'toast' ? EXPORT_DELIVERY_COPY.publicationWarning : failure.message,
+        fileName: 'final.png', ...(phase === 'recent' || phase === 'toast' ? { byteSize: 4 } : {}),
+        reason: phase === 'recent' || phase === 'toast' ? EXPORT_DELIVERY_COPY.publicationWarning
+          : phase === 'download' ? EXPORT_DELIVERY_COPY.unconfirmed : EXPORT_DELIVERY_COPY.beforeDownload,
       });
       expect(downloadBlob).toHaveBeenCalledTimes(phase === 'encode' || phase === 'fence' ? 0 : 1);
       expect(native.rememberRecentFile).toHaveBeenCalledTimes(phase === 'recent' || phase === 'toast' ? 1 : 0);
@@ -302,7 +304,7 @@ describe('native export handoff evidence and byte limits', () => {
       await rejected;
       expect(downloadBlob).not.toHaveBeenCalled();
       expect(native.rememberRecentFile).not.toHaveBeenCalled();
-      expect(native.showToast).toHaveBeenCalledWith(failure.message, 'error');
+      expect(native.showToast).toHaveBeenCalledWith(EXPORT_DELIVERY_COPY.failed, 'error');
     } finally { encode.mockRestore(); }
   });
 });

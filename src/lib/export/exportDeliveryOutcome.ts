@@ -1,4 +1,7 @@
-import { countNoun } from '@/lib/shell/copyFormat';
+import { EXPORT_DELIVERY_COPY } from './exportDeliveryCopy';
+import { ExportSourceChangedError } from './exportSource';
+
+export { EXPORT_DELIVERY_COPY } from './exportDeliveryCopy';
 
 /** Browser handoff evidence only; a requested download does not prove a file reached disk. */
 export interface ExportDeliveryOutcome {
@@ -9,25 +12,25 @@ export interface ExportDeliveryOutcome {
   readonly sourceChanged?: true;
 }
 
-export const EXPORT_DELIVERY_COPY = {
-  failed: 'Export could not finish.',
-  publicationWarning: 'The download was requested, but editor notifications could not finish.',
-  invalidMaximum: 'Maximum file size must be a positive whole number of bytes within the safe integer range.',
-} as const;
+/** Created by local export checks with authored recovery text. */
+export class ExportRefusal extends Error {}
 
 export function validateExportMaxBytes(maxBytes: number | undefined): void {
   if (maxBytes !== undefined && (!Number.isSafeInteger(maxBytes) || maxBytes < 1)) {
-    throw new Error(EXPORT_DELIVERY_COPY.invalidMaximum);
+    throw new ExportRefusal(EXPORT_DELIVERY_COPY.invalidMaximum);
   }
 }
 
 export function assertExportByteLimit(byteLength: number, maxBytes: number | undefined): void {
   if (maxBytes !== undefined && byteLength > maxBytes) {
-    throw new Error(`Encoded file is ${countNoun(byteLength, 'byte')}; the maximum is ${countNoun(maxBytes, 'byte')}. Download was not requested. Revise the settings or limit before starting a new run.`);
+    throw new ExportRefusal(EXPORT_DELIVERY_COPY.tooLarge(byteLength, maxBytes));
   }
 }
 
-/** Error text is retained with at most eight dialog-local receipts. */
-export function exportDeliveryReason(error: unknown): string {
-  return (error instanceof Error ? error.message.trim() : '').slice(0, 240) || EXPORT_DELIVERY_COPY.failed;
+export function exportDeliveryReason(error: unknown, status?: ExportDeliveryOutcome['status']): string {
+  if (status === 'download-requested') return EXPORT_DELIVERY_COPY.publicationWarning;
+  if (status === 'request-unconfirmed') return EXPORT_DELIVERY_COPY.unconfirmed;
+  if (error instanceof ExportRefusal) return error.message;
+  if (error instanceof ExportSourceChangedError) return EXPORT_DELIVERY_COPY.sourceChanged;
+  return status === 'not-requested' ? EXPORT_DELIVERY_COPY.beforeDownload : EXPORT_DELIVERY_COPY.failed;
 }
