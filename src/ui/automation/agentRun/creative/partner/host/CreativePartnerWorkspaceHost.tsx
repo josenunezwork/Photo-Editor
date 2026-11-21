@@ -227,6 +227,22 @@ export function rebindDemonstratedDraftV1(draft: AskDraft, captured: CreativePar
   return { text: draft.text, context: live.client.getView().inputContext };
 }
 
+/**
+ * Splits a compound post-Keep undo (e.g. "undo that and try cooler") into its undo prefix
+ * and replacement direction so Ask can undo the Keep and draft the replacement on the preimage.
+ */
+export function splitKeepUndoPrefix(text: string): Readonly<{ undoText: string; followUpText: string | null }> | null {
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+  const match = /^(undo(?: that| it| last)?|go back|step back)\s*(?:,?\s+(?:and|then)\s+|,\s+)(.+)$/iu.exec(trimmed);
+  if (!match) return null;
+  const undoText = match[1]!.trim();
+  const rawFollowUp = match[2]!.trim();
+  if (!rawFollowUp) return null;
+  const followUpText = rawFollowUp.replace(/^try(?:\s+to)?\s+/iu, '').trim() || rawFollowUp;
+  return { undoText, followUpText };
+}
+
 // ── 2. Project and Photo Bindings ────────────────────────────────────────────
 
 /**
@@ -1086,7 +1102,18 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (!live || !keptUndo.available) return false;
     if (live.refersToKeep?.(text)) return true;
     const currentView = live.client.getView();
-    return currentView.brief === null && currentView.currentDraft === null && creativeAssignmentFollowUpV1(text)?.kind === 'undo';
+    return (currentView.brief === null || currentView.publication === 'committed')
+      && currentView.currentDraft === null
+      && creativeAssignmentFollowUpV1(text)?.kind === 'undo';
+  };
+  const matchKeepUndo = (live: CreativePartnerCanvasSessionV1 | null, text: string): Readonly<{ followUpText: string | null }> | null => {
+    if (!live || !keptUndo.available) return null;
+    if (refersToKeepWord(live, text)) return { followUpText: null };
+    const compound = splitKeepUndoPrefix(text);
+    if (compound && refersToKeepWord(live, compound.undoText)) {
+      return { followUpText: compound.followUpText };
+    }
+    return null;
   };
   const consumeSubmittedKeepUndoWords = (
     input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>,
@@ -1105,6 +1132,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     settled: import('@/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo').GeneralImageKeptUndoSettled<import('./askDocumentConversations').AskKeptUndoReceipt>,
     fromButton: boolean,
     hadSubmittedWords: boolean,
+    followUpText: string | null = null,
   ): void => {
     if (settled.code === 'refused') {
       if (!mounted.current) return;
@@ -1124,8 +1152,30 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     // Wait for the restored photo to render: admitting in the same task as Undo reads the photo mid-change and refuses.
     window.setTimeout(() => {
       if (!mounted.current || useEditorStore.getState().document !== preimage) return;
-      void admitSource(undefined, preimage).then(admitted => {
+      void admitSource(followUpText ?? undefined, preimage).then(admitted => {
         if (!admitted || !mounted.current || sessionRef.current !== live || useEditorStore.getState().document !== preimage) return;
+        if (followUpText) {
+          setUndone(false);
+          if (!live) return;
+          const liveView = live.client.getView();
+          const result = live.client.dispatch(
+            liveView.actions.steer.enabled && liveView.inputContext !== null
+              ? { type: 'steer', text: followUpText, context: liveView.inputContext }
+              : { type: 'submit', text: followUpText, context: liveView.inputContext },
+          );
+          if (result.code === 'refused') {
+            const answer = ASK_REFUSAL_COPY[result.reason];
+            setFailure(answer);
+            setMessages(current => retainAskReply(current, answer, false));
+          } else if (result.code === 'accepted' || result.code === 'queued') {
+            setFailure(null);
+            conversation.generation++;
+            conversation.strength = null;
+            conversation.pending = [followUpText];
+            conversation.candidate = [followUpText];
+          }
+          return;
+        }
         if (!live?.restoreUndoneKeep?.(receipt?.restorable ?? null)) return;
         setUndone(false);
         if (fromButton) {
@@ -1143,7 +1193,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   };
   const undoKeep = (
     fromButton = false,
-    submitted?: Readonly<{ input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>; generation: number }>,
+    submitted?: Readonly<{ input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>; generation: number; followUpText?: string | null }>,
   ): void => {
     const live = sessionRef.current;
     // A replay that fails once started has already been held for recovery by History; Ask says the action did
@@ -1160,12 +1210,13 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       if (outcome?.code !== 'refused') { conversation.pending = []; conversation.candidate = []; }
     }
     if (!outcome) { replayFailed(); return; }
+    const followUpText = submitted?.followUpText ?? null;
     if (outcome.code === 'hydrating') {
       setFailure(null);
-      void outcome.settled.then(settled => settleUndoneKeep(live, settled, fromButton, Boolean(submitted)), replayFailed);
+      void outcome.settled.then(settled => settleUndoneKeep(live, settled, fromButton, Boolean(submitted), followUpText), replayFailed);
       return;
     }
-    settleUndoneKeep(live, outcome, fromButton, Boolean(submitted));
+    settleUndoneKeep(live, outcome, fromButton, Boolean(submitted), followUpText);
   };
   const takeOffEarlierKeep = (live: CreativePartnerCanvasSessionV1, input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>): boolean => {
     const current = live.client.getView();
@@ -1199,11 +1250,13 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (!live) return { code: 'refused' as const, reason: 'needs-source' as const };
     if (expectedSession && expectedSession !== live) return { code: 'refused' as const, reason: 'stale-attempt' as const };
     if (input.type === 'submit' && checkingRef.current) return { code: 'refused' as const, reason: 'busy' as const };
-    // "Undo that" with no unkept step over the newest Keep means that Keep: Ask runs its own Undo of it.
-    if ((input.type === 'submit' || input.type === 'steer') && refersToKeepWord(live, input.text)) {
+    // "Undo that" (or "undo that and try cooler") with no unkept step over the newest Keep means that Keep:
+    // Ask runs its own Undo of it, then drafts any replacement direction on the restored preimage.
+    const keepUndoMatch = (input.type === 'submit' || input.type === 'steer') ? matchKeepUndo(live, input.text) : null;
+    if (keepUndoMatch && (input.type === 'submit' || input.type === 'steer')) {
       const generation = initialRequest.captureDraftGeneration();
       retireInitialRequest();
-      undoKeep(false, { input, generation });
+      undoKeep(false, { input, generation, followUpText: keepUndoMatch.followUpText });
       return { code: 'accepted' as const };
     }
     // After a reload History no longer holds the Keep, but the photo may still carry an earlier visit's Keep
@@ -1370,6 +1423,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     return document !== null && (autoCorrectionKind(text) !== null || readStraightenIntentV1(text) !== null || readSubjectBackgroundRequest(text, 'local') !== null
       || (activeArea.hasArea && canDraftCreativeAssignmentInRegionV1(text, view?.source ?? undefined))
       || creativeAssignmentFollowUpV1(text)?.kind === 'undo'
+      || (keptUndo.available && splitKeepUndoPrefix(text) !== null)
       || photo !== null && askOnDeviceServesV1(text, photo, sessionRef.current?.peekPhotoStatistics?.() ?? null,
         readCreativeAssignmentEarlierReferenceV1(text) ? readEarlierKeep() : null));
   };

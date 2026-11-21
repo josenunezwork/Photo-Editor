@@ -50,7 +50,7 @@ import { ACTIVITY_COPY } from '@/ui/automation/agentRun/creative/partner/activit
 import { useLibraryStore } from '@/state/libraryStore';
 import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
 import { AgentWorkspacePeekProvider, type AgentWorkspacePeekContextValue } from '@/ui/automation/agentRun/workspace/AgentWorkspacePeekContext';
-import { CreativePartnerWorkspaceHost, creativePartnerSeriesContextSelectionV1, dispatchWrittenIntentionV1, rebindDemonstratedDraftV1 } from './CreativePartnerWorkspaceHost';
+import { CreativePartnerWorkspaceHost, creativePartnerSeriesContextSelectionV1, dispatchWrittenIntentionV1, rebindDemonstratedDraftV1, splitKeepUndoPrefix } from './CreativePartnerWorkspaceHost';
 
 const engineConnection = vi.hoisted(() => ({ state: { phase: 'found', worker: null } as EngineConnection, discover: vi.fn(async () => {}), connect: vi.fn(async () => {}) }));
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ generalImageConnection: {
@@ -1001,6 +1001,153 @@ describe('Ask production workspace host', () => {
     await new Promise(resolve => setTimeout(resolve, 320));
     expect(fixture.admitSource).not.toHaveBeenCalled();
     expect(restoreUndoneKeep).not.toHaveBeenCalled();
+  });
+
+  it('parses compound post-Keep undo prefixes without matching bare undo or ordinary requests', () => {
+    expect(splitKeepUndoPrefix('undo that and try cooler')).toEqual({ undoText: 'undo that', followUpText: 'cooler' });
+    expect(splitKeepUndoPrefix('Undo, then try to make it warmer')).toEqual({ undoText: 'Undo', followUpText: 'make it warmer' });
+    expect(splitKeepUndoPrefix('go back and brighter')).toEqual({ undoText: 'go back', followUpText: 'brighter' });
+    expect(splitKeepUndoPrefix('undo that')).toBeNull();
+    expect(splitKeepUndoPrefix('make it cooler')).toBeNull();
+  });
+
+  it('undoes a kept edit and drafts the replacement direction on "undo that and try cooler", while still refusing after a manual edit', async () => {
+    const { createCreativeAssignmentCoordinatorV1 } = await import('@/automationRuntime/creativePartner/assignmentCoordinator');
+    const { interpretCreativeAssignmentLocallyV1 } = await import('@/lib/automation/agent/creativePartner/intentCompiler');
+    const original = createBlankDocument(12, 8, 'Photo');
+    let branch = 0;
+    const controller = createCreativeAssignmentCoordinatorV1({
+      sessionId: 'post-keep-compound',
+      assignmentId: 'post-keep-compound-a1',
+      source: null,
+      graph: null,
+      coverage: {
+        getSnapshot: () => ({ allowanceId: null, status: 'none', requestsSpent: 0, requestsLimit: 0, modelAttemptsSpent: 0, modelAttemptsLimit: 0,
+          automaticRevisionsSpent: 0, automaticRevisionsLimit: 0, activeMillisecondsSpent: 0, activeMillisecondsLimit: 0, expiresAt: null }),
+        admit: () => ({ code: 'admitted' }),
+        revoke: () => {},
+        continue: () => ({ code: 'covered' }),
+      },
+      stages: {
+        observe: async request => ({ code: 'observed', source: request.attempt.source }),
+        interpret: async request => interpretCreativeAssignmentLocallyV1(request),
+        propose: async request => {
+          if (!request.brief.clauses.some(clause => clause.support === 'executable')) return { code: 'refused', reason: 'needs-clarification' };
+          const draft = await createCreativeAssignmentDraftV1({ assignmentId: request.attempt.assignmentId, branchId: `b-${++branch}`,
+            parentBranchId: request.attempt.parentBranchId, intentRevision: request.attempt.intentRevision, graph: request.graph });
+          return draft ? { code: 'proposed', drafts: [draft] } : { code: 'refused', reason: 'invalid-input' };
+        },
+        render: async request => {
+          const frame = { frameId: `f-${request.attempt.attemptId}`, branchId: request.draft.branchId, graphDigest: request.draft.graphDigest,
+            attempt: request.attempt, renderGeneration: request.attempt.source.rendererGeneration, quality: 'exact' as const };
+          const evidence = { evidenceId: `proof-${request.attempt.attemptId}`, binding: { attempt: request.attempt, branchId: frame.branchId,
+            graphDigest: frame.graphDigest, frameId: frame.frameId, renderGeneration: frame.renderGeneration, quality: 'exact' as const,
+            contextManifestDigest: null }, clauseIds: [], channel: 'mechanical' as const, kind: 'native-operations' as const,
+            status: 'proven' as const, proofDigest: 'd'.repeat(64), reason: null };
+          return { code: 'draft-ready', draft: request.draft, frame, evidence: [evidence] };
+        },
+        evaluate: async request => ({ code: 'evaluated', evaluation: {
+          disposition: request.currentDraft?.graphDigest === request.draft.graphDigest ? 'no-change' : 'present',
+          branchId: request.draft.branchId, clauseIds: [], evidence: request.evidence } }),
+        showRetained: async request => {
+          const frame = { frameId: `f-${request.attempt.attemptId}`, branchId: request.draft.branchId, graphDigest: request.draft.graphDigest,
+            attempt: request.attempt, renderGeneration: request.attempt.source.rendererGeneration, quality: 'exact' as const };
+          return { code: 'draft-ready', draft: request.draft, frame, evidence: [] };
+        },
+        dismissPreview: () => {},
+        release: () => {},
+      },
+    });
+    const prepareReviewIfReady = () => {
+      const current = controller.client.getView();
+      if (!current.currentDraft || !current.displayedFrame || !current.source || current.publicationReview || current.execution !== 'idle') return;
+      controller.host.notify({
+        type: 'publication-review-prepared',
+        review: {
+          reviewId: `review-${current.currentDraft.branchId}`,
+          branchId: current.currentDraft.branchId,
+          graphDigest: current.currentDraft.graphDigest,
+          source: current.source,
+          finalFrameId: current.displayedFrame.frameId,
+          proofDigests: ['d'.repeat(64)],
+          destination: 'active-document',
+          count: 1,
+        },
+      });
+    };
+    controller.client.subscribe(() => queueMicrotask(prepareReviewIfReady));
+    const base = sessionFixture();
+    const restoreUndoneKeep = vi.fn(() => true);
+    const session: CreativePartnerCanvasSessionV1 = {
+      ...base.session,
+      client: controller.client,
+      admitSource: vi.fn(async doc => {
+        const source = {
+          documentId: doc!.id, revision: doc!.revision, replacementEpoch: 0, historyEpoch: 0, resourceGeneration: 1, rendererGeneration: 1,
+          width: doc!.width, height: doc!.height, sourceDigest: `${String(doc!.revision).padStart(2, '0')}`.padEnd(64, 'b'),
+          sourceDigestAlgorithm: 'sha256-native-source-v1' as const, sourceTier: 'S0' as const,
+        };
+        controller.host.notify({ type: 'source-changed', source });
+        const res = controller.client.dispatch({ type: 'reconcile-source', source });
+        return res.code === 'refused' ? res : { code: 'admitted' as const };
+      }),
+      refersToKeep: text => controller.host.refersToKeep?.(text) ?? false,
+      restoreUndoneKeep,
+      keep: vi.fn(async review => {
+        controller.host.notify({ type: 'publication-started', reviewId: review.reviewId, branchId: review.branchId });
+        const historyCommand = commitAskTestLayer();
+        const doc = useEditorStore.getState().document!;
+        const nextSource = { ...review.source, revision: doc.revision, historyEpoch: review.source.historyEpoch + 1, sourceDigest: `${String(doc.revision).padStart(2, '0')}`.padEnd(64, 'c') };
+        const outcome = { code: 'committed' as const, reviewId: review.reviewId, branchId: review.branchId,
+          anchor: { currentSource: nextSource, publicationId: review.reviewId, commandId: `command-${review.reviewId}`, ownedGraphDigest: review.graphDigest } };
+        controller.host.notify({ type: 'publication-settled', outcome });
+        return { ...outcome, historyCommand };
+      }),
+    };
+    actions.createCreativePartnerSession.mockResolvedValue(session);
+    act(() => useEditorStore.setState({ document: original }));
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
+    const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+    fireEvent.change(composer, { target: { value: 'brighten it' } });
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+    await waitFor(() => expect(screen.getAllByRole('button', { name: ASK_COPY.keep }).some(button => !(button as HTMLButtonElement).disabled)).toBe(true));
+    await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: ASK_COPY.keep })[0]!); });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    await screen.findByRole('button', { name: ASK_COPY.undoKeep });
+
+    // Compound post-Keep undo reverts History (1 -> 0) and drafts Cooler instead of saying "already kept".
+    const nextComposer = screen.getByRole('textbox', { name: ASK_COPY.correctionLabel });
+    fireEvent.change(nextComposer, { target: { value: 'undo that and try cooler' } });
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.steer }));
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    await waitFor(() => {
+      const reply = document.querySelector('[data-ask-reply]')?.textContent ?? '';
+      expect(reply).toMatch(/^Cooler\b/);
+    }, { timeout: 2000 });
+    expect(screen.queryByText(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.alreadyKept)).toBeNull();
+    expect(restoreUndoneKeep).not.toHaveBeenCalled();
+    await waitFor(() => {
+      const keepButtons = screen.getAllByRole('button', { name: ASK_COPY.keep }) as HTMLButtonElement[];
+      expect(keepButtons.some(button => !button.disabled)).toBe(true);
+    }, { timeout: 2000 });
+    const keepButtons = screen.getAllByRole('button', { name: ASK_COPY.keep }) as HTMLButtonElement[];
+
+    // Keep Cooler, paint a pending stroke, and confirm compound undo fails closed without undoing that stroke.
+    await act(async () => { fireEvent.click(keepButtons[0]!); });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    const keptLayerId = useEditorStore.getState().activeLayerId!;
+    const unregister = registerPendingRasterCommit(() => {
+      useEditorStore.getState().setLayerName(keptLayerId, 'Manual stroke');
+    });
+    try {
+      const postKeepComposer = screen.getByRole('textbox', { name: ASK_COPY.correctionLabel });
+      fireEvent.change(postKeepComposer, { target: { value: 'undo that and try warmer' } });
+      fireEvent.click(screen.getByRole('button', { name: ASK_COPY.steer }));
+    } finally {
+      unregister();
+    }
+    expect(useEditorStore.getState().document!.layers.find(layer => layer.id === keptLayerId)?.name).toBe('Manual stroke');
+    expect((await screen.findAllByText(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.pendingEditSaved(false))).length).toBeGreaterThan(0);
   });
 
   it.each([true, false])('waits for disk-backed crop Undo to hydrate (read succeeds: %s)', async (hydrationSucceeded) => {
