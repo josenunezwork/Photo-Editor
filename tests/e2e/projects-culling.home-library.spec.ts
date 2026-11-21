@@ -750,8 +750,8 @@ test('a hub-search jump inside the open project reveals a document the active fi
   await expect(page.locator('[data-hub-search-result]').first()).toContainText('hidden-cove');
   await search.press('Enter');
 
-  // The search reveal clears obstructing criteria when jumping back into the project detail.
-  await page.getByRole('button', { exact: true, name: PROJECT_PHOTO_QUERY_COPY.moreFilters }).click();
+  // The reveal clears obstructing criteria in place while the advanced controls stay open.
+  await expect(page.getByRole('button', { exact: true, name: PROJECT_PHOTO_QUERY_COPY.moreFilters })).toHaveAttribute('aria-expanded', 'true');
   await expect(flagFilter).toHaveText(PROJECT_PHOTO_QUERY_COPY.anyFlag);
   await expect(page.getByRole('button', { exact: true, name: PROJECT_PHOTO_QUERY_COPY.clear })).toBeHidden();
   await expect(page.locator('[data-project-photo-summary]')).toHaveCount(0);
