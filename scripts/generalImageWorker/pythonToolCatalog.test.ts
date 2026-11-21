@@ -67,7 +67,7 @@ describe('add_contact_shadow and harmonize_subject_to_scene catalog entries', ()
   it('lists the ringSharpness measurement the helper now returns', () => {
     expect(catalog.addContactShadow!.returns).toContain('flat numeric dict of at most 18 keys');
     expect(catalog.addContactShadow!.returns).toContain('componentsGrounded (parts given a contact shadow)');
-    expect(catalog.addContactShadow!.call).toContain('components="all", bridge_gap_px=0, protect_mask=None, fill_floor_holes_px=0)');
+    expect(catalog.addContactShadow!.call).toContain('components="all", bridge_gap_px=0, protect_mask=None, fill_floor_holes_px=None)');
     expect(catalog.addContactShadow!.returns).toContain('seamBoxes');
     expect(catalog.harmonizeSubjectToScene!.call).toContain('feather_px=2.0, close_px=None, protect_mask=None)');
     expect(catalog.addContactShadow!.inputs).toContain('pass the union of every product or person mask in one call');
