@@ -31,7 +31,7 @@ export function canKeepGeneralImageSelection(props: Pick<GeneralImageActionBarPr
 }
 
 /** Persistent, phase-aware controls for the locally bounded General Image task. */
-export function GeneralImageActionBar(props: GeneralImageActionBarProps & ReviewControls & { readonly refiningResult?: boolean; readonly suppressDirection?: boolean; readonly onRequestRetry?: () => void; readonly resultOnPhoto?: boolean; readonly stopInProgress?: boolean; readonly onDiscard?: () => void; readonly criticWarning?: string | null; readonly directionInputRef?: RefObject<HTMLInputElement> }) {
+export function GeneralImageActionBar(props: GeneralImageActionBarProps & ReviewControls & { readonly refiningResult?: boolean; readonly suppressDirection?: boolean; readonly onRequestRetry?: () => void; readonly resultOnPhoto?: boolean; readonly resultSwapPending?: boolean; readonly stopInProgress?: boolean; readonly onDiscard?: () => void; readonly criticWarning?: string | null; readonly directionInputRef?: RefObject<HTMLInputElement> }) {
   const [composing, setComposing] = useState(false);
   const view = props.view;
   const phase = view?.phase ?? 'idle';
@@ -54,7 +54,7 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
   const hasDecisionActions = phase !== 'idle' && (!answering || freshTaskRequired);
   // Try Again sits beside the sentence that says what it sends, as Start does, and is the primary action after a failure.
   const retry = !providerRefused && view && generalImagePresentedPhase(view) === 'failed' && props.onRetry && props.retryDisclosure ? props.retryDisclosure : null;
-  const canKeep = canKeepGeneralImageSelection(props);
+  const canKeep = !props.resultSwapPending && canKeepGeneralImageSelection(props);
   // Keep one accent button in the panel at a time; continuation, stopped, failed, and keepable states keep the input button plain.
   const directionActionClass = result || continuation || phase === 'failed' || canKeep ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS;
   const modelAccepted = props.selected?.review === 'accepted' && props.selected.reviewRevision === view?.intentRevision;

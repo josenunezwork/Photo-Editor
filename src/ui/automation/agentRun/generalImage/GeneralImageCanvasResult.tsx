@@ -92,6 +92,7 @@ export interface GeneralImageCanvasResultProps {
   readonly onDiscard: () => void;
   /** Reports the result owning canvas controls; narrow sheets leave those controls in the panel. */
   readonly onPresentedChange?: (candidateId: string | null) => void;
+  readonly onSwapPendingChange?: (pending: boolean) => void;
 }
 
 /** Where a document rectangle sits in the canvas area: the editor viewport's own projection. */
@@ -307,11 +308,64 @@ function containComparisonKeys(event: KeyboardEvent<HTMLElement>): void {
   if (!event.ctrlKey && !event.metaKey && [' ', 'Enter', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) event.stopPropagation();
 }
 
+interface ResultPicture {
+  readonly candidateId: string;
+  readonly pixels: GeneralImagePixels;
+  readonly capture: GeneralImageCapture | null;
+  readonly slot: 0 | 1;
+}
+
+function CanvasResultPicture({ picture, shown, before, split, viewport, bounds, documentSize, onDecoded }: {
+  picture: ResultPicture;
+  shown: boolean;
+  before: boolean;
+  split: number;
+  viewport: { zoom: number; panX: number; panY: number };
+  bounds: { width: number; height: number };
+  documentSize: { width: number; height: number };
+  onDecoded: (picture: ResultPicture | null) => void;
+}) {
+  const image = useRef<HTMLImageElement>(null);
+  const { capture, pixels } = picture;
+  const area = useGeneralImageAreaPreview(capture, pixels);
+  const downscaled = capture?.scaledPhoto?.downscaled;
+  const scaled = useGeneralImageScaledPreview(capture, area.areaEdit ? null : pixels);
+  const fullUrl = useResultUrl(area.areaEdit || downscaled ? null : pixels);
+  const url = area.areaEdit ? area.patchUrl : downscaled ? scaled.previewUrl : fullUrl;
+  const native = useGeneralImageNativePreview(capture, shown ? pixels : null, viewport, bounds);
+
+  useLayoutEffect(() => {
+    const element = image.current;
+    if (shown || !element || !url) return undefined;
+    if (typeof element.decode !== 'function') {
+      onDecoded(picture);
+      return undefined;
+    }
+    let current = true;
+    void element.decode().then(
+      () => { if (current) onDecoded(picture); },
+      () => { if (current) onDecoded(null); },
+    );
+    return () => { current = false; };
+  }, [onDecoded, picture, shown, url]);
+
+  if (!url) return null;
+  const clipPath = area.areaEdit
+    ? generalImageAreaClipPath(area.areaEdit.cropRect, documentSize.width, split, before)
+    : `inset(0 0 0 ${String(before ? 100 : split)}%)`;
+  return <>
+    <img ref={image} aria-hidden={!shown || undefined} alt={shown ? COPY.resultAlt : ''} src={url} draggable={false}
+      className={area.areaEdit ? 'absolute select-none' : `absolute inset-0 h-full w-full select-none${downscaled ? '' : ' checkerboard'}`}
+      style={{ ...(area.areaEdit ? area.frameStyle : {}), clipPath, visibility: shown ? undefined : 'hidden' }} />
+    {shown && native.url && native.rect ? <img data-general-image-native-detail="true" alt="" src={native.url} draggable={false} className="absolute select-none" style={{ ...generalImageAreaCropFrame(native.rect, documentSize), clipPath: generalImageAreaClipPath(native.rect, documentSize.width, split, before) }} /> : null}
+  </>;
+}
+
 /**
  * The result covers the source photo until Before is held or Compare clips it. The layer changes no document
  * pixels or History; Keep delegates to the same checked publication used by the panel.
  */
-export function GeneralImageCanvasResult({ options, reviewRef, candidateId, pixels, documentId, sourceCapture = null, keepLabel, keepDescriptionId, busy, keeping = false, advice, criticWarning = null, keepBlockedReason, correctionHoldSummary = null, correctionBlockedReason = null, holdReveal = false, onKeep, onTryAgain, onRequestRetry, onDiscard, onPresentedChange }: GeneralImageCanvasResultProps) {
+export function GeneralImageCanvasResult({ options, reviewRef, candidateId, pixels, documentId, sourceCapture = null, keepLabel, keepDescriptionId, busy, keeping = false, advice, criticWarning = null, keepBlockedReason, correctionHoldSummary = null, correctionBlockedReason = null, holdReveal = false, onKeep, onTryAgain, onRequestRetry, onDiscard, onPresentedChange, onSwapPendingChange }: GeneralImageCanvasResultProps) {
   const id = useId();
   const layerRef = useRef<HTMLElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
@@ -322,11 +376,14 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, pixe
   const [host, setHost] = useState<HTMLElement | null>(null);
   const [showKeepProgress, setShowKeepProgress] = useState(false);
   const keepProgress = useGeneralImageKeepProgress(showKeepProgress);
-  const areaPreview = useGeneralImageAreaPreview(sourceCapture, pixels);
-  const nativePreview = useGeneralImageNativePreview(sourceCapture, pixels, viewport, bounds);
-  const scaledPreview = useGeneralImageScaledPreview(sourceCapture, areaPreview.areaEdit ? null : pixels);
-  const fullUrl = useResultUrl(areaPreview.areaEdit || sourceCapture?.scaledPhoto?.downscaled ? null : pixels);
-  const url = areaPreview.areaEdit ? areaPreview.patchUrl : sourceCapture?.scaledPhoto?.downscaled ? scaledPreview.previewUrl : fullUrl;
+  const [displayed, setDisplayed] = useState<ResultPicture | null>(null);
+  const [requested, setRequested] = useState<ResultPicture>({ candidateId, pixels, capture: sourceCapture, slot: 0 });
+  if (requested.candidateId !== candidateId || requested.pixels !== pixels || requested.capture !== sourceCapture) {
+    setRequested({ candidateId, pixels, capture: sourceCapture, slot: displayed?.slot === 0 ? 1 : 0 });
+  }
+  const areaEdit = sourceCapture?.areaEdit ?? null;
+  const areaFrame = areaEdit ? generalImageAreaCropFrame(areaEdit.cropRect, { width: areaEdit.documentWidth, height: areaEdit.documentHeight }) : null;
+  const scaledPhoto = sourceCapture?.scaledPhoto?.downscaled ? sourceCapture.scaledPhoto : null;
   const [split, setSplit] = useState(0);
   const [comparing, setComparing] = useState(false);
   const [beforeHold, setBeforeHold] = useState<'button' | 'shortcut' | null>(null);
@@ -360,27 +417,21 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, pixe
     const timer = window.setTimeout(() => setShowKeepProgress(true), KEEP_PROGRESS_DELAY_MS);
     return () => window.clearTimeout(timer);
   }, [keeping]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     setSplit(0);
     setComparing(false);
     setBeforeHold(null);
     setChoosingReason(false);
-    // Comparing human options on the filmstrip switches candidateId inside one arrived batch without replaying the wipe.
-    if (options !== undefined && revealedId.current !== null) {
-      revealedId.current = candidateId;
-      return;
-    }
-    revealedId.current = null;
-    setRevealState(holdReveal ? 'waiting-return' : reducedMotion ? 'settled' : 'wiping');
-  }, [candidateId]); // eslint-disable-line react-hooks/exhaustive-deps -- reset reveal once per arrived candidateId
-  useEffect(() => {
-    if (reducedMotion) {
-      revealedId.current = candidateId;
-      if (revealState === 'wiping') setRevealState('settled');
+  }, [displayed]);
+  useLayoutEffect(() => {
+    if (!displayed) return undefined;
+    if (reducedMotion || (revealedId.current !== null && revealedId.current !== displayed.candidateId)) {
+      revealedId.current = displayed.candidateId;
+      setRevealState('settled');
       return undefined;
     }
-    if (holdReveal) {
-      if (revealedId.current !== candidateId) setRevealState('waiting-return');
+    if (holdReveal && revealedId.current === null) {
+      setRevealState('waiting-return');
       return undefined;
     }
     if (revealState === 'waiting-return') {
@@ -388,22 +439,30 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, pixe
       return undefined;
     }
     if (revealState !== 'wiping') return undefined;
-    revealedId.current = candidateId;
+    revealedId.current = displayed.candidateId;
     const timer = window.setTimeout(() => setRevealState('settled'), REVEAL_WIPE_FALLBACK_MS);
     return () => window.clearTimeout(timer);
-  }, [candidateId, holdReveal, reducedMotion, revealState]);
-  const matches = areaPreview.areaEdit
-    ? generalImageResultMatchesAreaDocument(openDocument, documentId, areaPreview.areaEdit, pixels) && areaPreview.frameStyle !== null
-    : (scaledPreview.scaledPhoto !== null && generalImageResultMatchesScaledDocument(openDocument, documentId, scaledPreview.scaledPhoto, pixels))
-      || resultMatchesDocument(openDocument, documentId, pixels);
-  const presented = host !== null && url !== null && matches;
-  useImperativeHandle(reviewRef, () => presented && controlsOnPhoto && layerRef.current
+  }, [displayed, holdReveal, reducedMotion, revealState]);
+  const matches = (picture: ResultPicture) => areaEdit
+    ? generalImageResultMatchesAreaDocument(openDocument, documentId, areaEdit, picture.pixels) && areaFrame !== null
+    : (scaledPhoto !== null && generalImageResultMatchesScaledDocument(openDocument, documentId, scaledPhoto, picture.pixels))
+      || resultMatchesDocument(openDocument, documentId, picture.pixels);
+  const shown = displayed && displayed.capture === sourceCapture && matches(displayed) ? displayed : null;
+  const canPrepare = host !== null && matches(requested);
+  const presented = host !== null && shown !== null;
+  const swapPending = presented && shown !== requested;
+  useLayoutEffect(() => {
+    if (swapPending) setRevealState('settled');
+  }, [swapPending]);
+  const canReview = presented && !swapPending && controlsOnPhoto;
+  useImperativeHandle(reviewRef, () => canReview && layerRef.current
     ? { element: layerRef.current, before, holdBefore: held => holdBefore('shortcut', held) }
     : null);
-  usePresentedReport(presented && controlsOnPhoto ? candidateId : null, null, onPresentedChange);
+  usePresentedReport(canReview ? candidateId : null, null, onPresentedChange);
+  usePresentedReport(swapPending, false, onSwapPendingChange);
   useDraftPresence(presented);
   useLayoutEffect(() => {
-    if (!host || !presented || !controlsOnPhoto) return undefined;
+    if (!host || !canReview) return undefined;
     const measure = () => {
       const bar = barRef.current;
       if (!bar) return;
@@ -416,26 +475,24 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, pixe
     observer.observe(host);
     if (barRef.current) observer.observe(barRef.current);
     return () => observer.disconnect();
-  }, [host, presented, controlsOnPhoto]);
-  if (!presented) return null;
-  const frame = generalImageCanvasResultFrame(viewport, openDocument!);
-  const isDownscaledDraft = scaledPreview.scaledPhoto !== null
-    || (areaPreview.areaEdit !== null
-      ? areaPreview.areaEdit.requestWidth < areaPreview.areaEdit.cropRect.width || areaPreview.areaEdit.requestHeight < areaPreview.areaEdit.cropRect.height
-      : pixels.width < openDocument!.width || pixels.height < openDocument!.height);
-  const activeReveal = before || comparing ? 'settled' : revealState;
+  }, [host, canReview]);
+  if (!host || !openDocument || (!canPrepare && !shown)) return null;
+  const frame = generalImageCanvasResultFrame(viewport, openDocument);
+  const isDownscaledDraft = scaledPhoto !== null
+    || (areaEdit !== null
+      ? areaEdit.requestWidth < areaEdit.cropRect.width || areaEdit.requestHeight < areaEdit.cropRect.height
+      : pixels.width < openDocument.width || pixels.height < openDocument.height);
+  const activeReveal = before || comparing || swapPending || (shown && revealedId.current !== null && revealedId.current !== shown.candidateId) ? 'settled' : revealState;
   const placement = generalImageResultPlacement(frame, bounds, { width: bounds.barWidth, height: bounds.barHeight });
-  const activeSplit = comparing && controlsOnPhoto ? split : 0;
-  const imageClipPath = areaPreview.areaEdit
-    ? generalImageAreaClipPath(areaPreview.areaEdit.cropRect, openDocument!.width, activeSplit, before)
-    : `inset(0 0 0 ${String(before ? 100 : activeSplit)}%)`;
-  // Placement follows the projected photo and measured chrome, including pan, zoom and option arrivals.
-  return createPortal(<section ref={layerRef} aria-label={COPY.region} data-general-image-canvas-result={candidateId} className="pointer-events-none absolute inset-0 overflow-clip" onPointerDown={event => event.stopPropagation()} onKeyDown={containComparisonKeys} onKeyUp={containComparisonKeys}>
-    <div data-general-image-reveal={activeReveal} className={activeReveal === 'wiping' ? 'absolute z-[8] engine-result-reveal' : 'absolute z-[8]'} style={activeReveal === 'waiting-return' ? { ...frame, clipPath: 'inset(0 100% 0 0)' } : frame} onAnimationEnd={() => setRevealState('settled')}>
-      <img alt={COPY.resultAlt} src={url} draggable={false} className={areaPreview.areaEdit ? 'absolute select-none' : `absolute inset-0 h-full w-full select-none${sourceCapture?.scaledPhoto?.downscaled ? '' : ' checkerboard'}`} style={{ ...(areaPreview.areaEdit ? areaPreview.frameStyle : {}), clipPath: imageClipPath }} />
-      {nativePreview.url && nativePreview.rect ? <img data-general-image-native-detail="true" alt="" src={nativePreview.url} draggable={false} className="absolute select-none" style={{ ...generalImageAreaCropFrame(nativePreview.rect, openDocument!), clipPath: generalImageAreaClipPath(nativePreview.rect, openDocument!.width, activeSplit, before) }} /> : null}
-      {showKeepProgress && !reducedMotion ? <div aria-hidden="true" data-general-image-keep-sheen="true" className={areaPreview.areaEdit && areaPreview.frameStyle ? 'engine-photo-sheen pointer-events-none absolute overflow-hidden' : 'engine-photo-sheen pointer-events-none absolute inset-0 overflow-hidden'} style={areaPreview.areaEdit && areaPreview.frameStyle ? areaPreview.frameStyle : undefined}><div className="engine-photo-sheen-band absolute inset-y-0 -inset-x-1/3" /></div> : null}
-      {comparing && controlsOnPhoto ? <><div aria-hidden="true" className="absolute inset-y-0 w-0.5 bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.6)]" style={{ left: `${String(split)}%` }} />
+  const activeSplit = comparing && controlsOnPhoto && !swapPending ? split : 0;
+  // Both image elements retain their URLs until the incoming one decodes; only then is the old element removed.
+  const pictures = shown && swapPending ? (canPrepare ? [shown, requested] : [shown]) : [shown ?? requested];
+  return createPortal(<section ref={layerRef} aria-label={COPY.region} data-general-image-canvas-result={shown?.candidateId} className="pointer-events-none absolute inset-0 overflow-clip" onPointerDown={event => event.stopPropagation()} onKeyDown={containComparisonKeys} onKeyUp={containComparisonKeys}>
+    <div data-general-image-reveal={shown ? activeReveal : undefined} className={shown && activeReveal === 'wiping' ? 'absolute z-[8] engine-result-reveal' : 'absolute z-[8]'} style={shown && activeReveal === 'waiting-return' ? { ...frame, clipPath: 'inset(0 100% 0 0)' } : frame} onAnimationEnd={() => setRevealState('settled')}>
+      {pictures.map(picture => <CanvasResultPicture key={picture.slot} picture={picture} shown={picture === shown}
+        before={before && !swapPending} split={activeSplit} viewport={viewport} bounds={bounds} documentSize={openDocument} onDecoded={setDisplayed} />)}
+      {showKeepProgress && !reducedMotion ? <div aria-hidden="true" data-general-image-keep-sheen="true" className={areaFrame ? 'engine-photo-sheen pointer-events-none absolute overflow-hidden' : 'engine-photo-sheen pointer-events-none absolute inset-0 overflow-hidden'} style={areaFrame ?? undefined}><div className="engine-photo-sheen-band absolute inset-y-0 -inset-x-1/3" /></div> : null}
+      {comparing && canReview ? <><div aria-hidden="true" className="absolute inset-y-0 w-0.5 bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.6)]" style={{ left: `${String(split)}%` }} />
       <span aria-hidden="true" className="absolute left-2 top-2 rounded bg-black/70 px-2 py-1 text-[11px] font-medium text-white">{COPY.before}</span>
       <span aria-hidden="true" className="absolute right-2 top-2 rounded bg-black/70 px-2 py-1 text-[11px] font-medium text-white">{COPY.after}</span>
       <input aria-label={COPY.slider} id={`${id}-split`} type="range" min={0} max={100} step={1} value={split} className="pointer-events-auto absolute inset-x-0 bottom-0 min-h-11 w-full" onChange={event => setSplit(Number(event.target.value))} /></> : null}
@@ -449,7 +506,7 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, pixe
       <span className="font-medium">{COPY.keepingOnPhoto}</span>
       {keepProgress !== null && keepProgress > 0 ? <span className="numeric text-secondary">{COPY.keepingPercent(keepProgress * 100)}</span> : null}
     </div> : null}
-    {controlsOnPhoto ? <div ref={barRef} data-general-image-canvas-result-bar="true" style={placement} className="pointer-events-auto absolute z-[12] grid w-max max-w-[calc(100%-1rem)] gap-1 rounded-floating border border-border bg-panel-raised p-1 shadow-xl">
+    {canReview ? <div ref={barRef} data-general-image-canvas-result-bar="true" style={placement} className="pointer-events-auto absolute z-[12] grid w-max max-w-[calc(100%-1rem)] gap-1 rounded-floating border border-border bg-panel-raised p-1 shadow-xl">
       <div className="flex items-center gap-1">
         <button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-pressed={before} title={askKeyTitle(COPY.holdBefore, ASK_ARIA_KEYS.before)} aria-keyshortcuts={ASK_ARIA_KEYS.before}
           onPointerDown={event => { if (event.button !== 0) return; event.currentTarget.setPointerCapture?.(event.pointerId); holdBefore('button', true); }}

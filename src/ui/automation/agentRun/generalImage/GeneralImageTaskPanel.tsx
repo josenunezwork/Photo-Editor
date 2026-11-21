@@ -193,6 +193,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const [detailsOpen, setDetailsOpen] = useState(readTaskDetailsOpen);
   // What the layers over the photo report as mounted; the panel repeats neither the result nor the photo while they are.
   const [resultLayerId, setResultLayerId] = useState<string | null>(null);
+  const [resultSwapPending, setResultSwapPending] = useState(false);
   const canvasReviewRef = useRef<GeneralImageCanvasReview | null>(null);
   const [progressLayerShown, setProgressLayerShown] = useState(false);
   const [panelElement, setPanelElement] = useState<HTMLElement | null>(null);
@@ -939,7 +940,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     }
   }
   async function keepCandidate(review?: 'human') {
-    if (!state.controller || !selected) return;
+    if (!state.controller || !selected || resultSwapPending) return;
     // The controller can advance before React presents its new selection. Keep must apply the result the person saw.
     const live = state.controller.getSnapshot();
     if (live.taskId !== state.view?.taskId || live.selectedCandidateId !== selected.id) return;
@@ -1948,7 +1949,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         documentId={sourceCapture.binding.documentId}
         sourceCapture={sourceCapture}
         regions={view.regions ?? []} sourceSize={view.source} /> : null}
-      {view && selected && sourceCapture && (['ready', 'partial', 'held', 'planning', 'experimenting', 'reviewing', 'publishing', 'stopped'].includes(view.phase)) ? <GeneralImageCanvasResult key={`${view.taskId}-${String(followups?.snapshot().selected ?? 0)}`}
+      {view && selected && sourceCapture && (['ready', 'partial', 'held', 'planning', 'experimenting', 'reviewing', 'publishing', 'stopped'].includes(view.phase)) ? <GeneralImageCanvasResult key={view.taskId}
         reviewRef={canvasReviewRef}
         options={view.humanCandidates ? <GeneralImageCandidateFilmstrip compact candidates={view.candidates} selectedId={selected.id} busy={loadingAsset || pairing || view.transitionPending} onSelect={id => state.controller?.selectCandidate(id)} onTryMore={() => void state.controller?.tryThreeMore?.()} cost={state.worker?.imageService?.maxCostMicrosPerCall} canTryMore={view.notice?.kind !== 'image-provider-refused' && !ACTIVE.has(view.phase) && generalImageCandidateCostFits(3, state.worker?.imageService?.maxCostMicrosPerCall, (allowance ?? 0) - view.imageCostMicros)} /> : undefined}
         candidateId={selected.id} pixels={selected.upscale ? selected.pixels : (sourceCapture.areaEdit || sourceCapture.scaledPhoto?.downscaled ? followups?.pixels() : followups?.preview()) ?? selected.pixels} documentId={sourceCapture.binding.documentId}
@@ -1956,6 +1957,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         holdReveal={holdReveal}
         keeping={view.phase === 'publishing'}
         onPresentedChange={setResultLayerId}
+        onSwapPendingChange={setResultSwapPending}
         keepDescriptionId={`${id}-selected-candidate`}
         keepLabel={COPY.keep}
         criticWarning={criticWarning}
@@ -1968,7 +1970,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         correctionBlockedReason={continuationDisabledReason}
         onDiscard={discardResult} /> : null}
       {/* The card's own send buttons are its Start; the bar returns with the form or the request. */}
-      {settingUp && cardActive ? null : <GeneralImageActionBar refiningResult={refiningResult} suppressDirection={retryOpen && (view?.phase === 'ready' || view?.phase === 'partial')} onRequestRetry={() => setRetryOpen(true)} resultOnPhoto={resultOnPhoto} stopInProgress={!!view && ACTIVE.has(view.phase)} onDiscard={discardResult} view={view} selected={selected} direction={direction}
+      {settingUp && cardActive ? null : <GeneralImageActionBar refiningResult={refiningResult} suppressDirection={retryOpen && (view?.phase === 'ready' || view?.phase === 'partial')} onRequestRetry={() => setRetryOpen(true)} resultOnPhoto={resultOnPhoto} resultSwapPending={resultSwapPending} stopInProgress={!!view && ACTIVE.has(view.phase)} onDiscard={discardResult} view={view} selected={selected} direction={direction}
         criticWarning={criticWarning} directionInputRef={directionInputRef}
         canvasReviewRef={canvasReviewRef} onSelectOption={selectOption}
         onDirectionChange={setDirection} startDisabledReason={startDisabledReason} startHoldSummary={startHoldSummary} continuationDisabledReason={continuationDisabledReason} continueHoldSummary={continueHoldSummary} sendHoldSummary={sendHoldSummary} answerHoldSummary={answerHoldSummary} proceedHoldSummary={proceedHoldSummary} retryHoldSummary={retryHoldSummary}
