@@ -163,6 +163,10 @@ export function inspectInitialLocalSubmissionV1(input: Readonly<{
   }
 
   const clauses = interpreted.brief.clauses;
+  // The lighting point belongs to the native source so the next click can draft directly.
+  if (clauses.some(clause => clause.support === 'needs-target' && autoCorrectionKind(clause.wording) === 'colour')) {
+    return { kind: 'admit-first' };
+  }
   if (
     photoStatistics === null
     && (autoCorrectionKind(wholeFrame.text) !== null || clauses.some(clause => autoCorrectionKind(clause.wording) !== null))

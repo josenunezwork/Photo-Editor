@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
+import { analysePhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { inspectInitialLocalSubmissionV1 } from './askFastPath';
 
 describe('inspectInitialLocalSubmissionV1', () => {
@@ -63,6 +64,15 @@ describe('inspectInitialLocalSubmissionV1', () => {
       text: 'enhance',
       document: base,
       photoStatistics: null,
+    })).toEqual({ kind: 'admit-first' });
+  });
+
+  it.each(['fix the colour cast', 'remove the colour cast'])('admits the native source before asking for a lighting point for "%s"', text => {
+    const data = new Uint8Array(100 * 4).fill(180);
+    const balanced = analysePhotoStatistics(data)!;
+    expect(inspectInitialLocalSubmissionV1({
+      text, document: createBlankDocument(800, 528, 'Photo'),
+      photoStatistics: { ...balanced, conflictingWhiteBalance: true },
     })).toEqual({ kind: 'admit-first' });
   });
 });
