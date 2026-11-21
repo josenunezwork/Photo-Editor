@@ -931,14 +931,27 @@ describe('ProjectMethodNeedCheckGroups', () => {
     fireEvent.click(turnOffVerdict);
     expect(onTurnOffStep).toHaveBeenCalledWith('hold-sheets-and-kits', 'Hold number sheets and hardware kits');
 
+    // Held cards with a mask toggle render the segmented control alone (with an accessible group name)
+    // and never duplicate the active view label in a separate figcaption beside it.
+    const diagramCard = document.querySelector('[data-project-method-result="diagram-photo"]') as HTMLElement;
+    expect(diagramCard.querySelector('figcaption')).toBeNull();
+    const maskToggle = within(diagramCard).getByRole('group', { name: COPY.viewLabel('Photo diagram-photo') });
+    expect(within(diagramCard).getAllByText(COPY.cardMaskViewOriginal)).toHaveLength(1);
+    expect(within(maskToggle).getByRole('button', { name: COPY.cardMaskViewOriginal }).getAttribute('aria-pressed')).toBe('true');
+
     // Click Step Mask on the mask-guard-held card -> computes on-demand and shows coral+amber overlap legend
-    const maskToggle = document.querySelector('[data-project-method-mask-toggle="diagram-photo"]')!;
-    fireEvent.click(within(maskToggle as HTMLElement).getByRole('button', { name: COPY.cardMaskViewStep }));
+    fireEvent.click(within(maskToggle).getByRole('button', { name: COPY.cardMaskViewStep }));
     await vi.waitFor(() => expect(document.querySelector('[data-project-method-mask-legend="diagram-photo"]')?.textContent).toBe(COPY.cardMaskOverlapLegend));
     expect(openCapabilitySandbox).toHaveBeenCalledTimes(2);
+    expect(diagramCard.querySelector('figcaption')).toBeNull();
+    expect(within(diagramCard).getAllByText(COPY.cardMaskViewStep)).toHaveLength(1);
+    expect(within(maskToggle).getByRole('button', { name: COPY.cardMaskViewStep }).getAttribute('aria-pressed')).toBe('true');
 
-    // Verdict-held cards also expose Margin Mask toggle when the look has a pre-subject exclusion-mask
-    const verdictToggle = document.querySelector('[data-project-method-mask-toggle="kit-photo"]')!;
-    expect(within(verdictToggle as HTMLElement).getByRole('button', { name: COPY.cardMaskViewMargin })).toBeTruthy();
+    // Verdict-held cards also expose Margin Mask toggle alone with accessible group name and no duplicate figcaption
+    const kitCard = document.querySelector('[data-project-method-result="kit-photo"]') as HTMLElement;
+    expect(kitCard.querySelector('figcaption')).toBeNull();
+    const verdictToggle = within(kitCard).getByRole('group', { name: COPY.viewLabel('Photo kit-photo') });
+    expect(within(verdictToggle).getByRole('button', { name: COPY.cardMaskViewMargin })).toBeTruthy();
+    expect(within(kitCard).getAllByText(COPY.cardMaskViewOriginal)).toHaveLength(1);
   });
 });

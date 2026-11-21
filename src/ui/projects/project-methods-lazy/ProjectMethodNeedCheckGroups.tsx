@@ -427,38 +427,35 @@ export function ProjectMethodNeedCheckGroups({
       >
         <h4 className="truncate text-[12px] font-medium text-primary" title={title}>{title}</h4>
         <figure className="grid min-w-0 grid-cols-1 gap-1">
-          <div className="flex flex-wrap items-center justify-between gap-1.5">
-            <figcaption className="text-[11px] text-secondary">
-              {activeView === 'mask' && inspectableMask
-                ? inspectableMask.toggleLabel
-                : draft ? COPY.resultDraft : COPY.original}
-            </figcaption>
-            {inspectableMask ? (
-              <div
-                aria-label={COPY.viewLabel(title)}
-                className="flex shrink-0 items-center gap-1"
-                data-project-method-mask-toggle={row.documentRefId}
-                role="group"
+          {inspectableMask ? (
+            <div
+              aria-label={COPY.viewLabel(title)}
+              className="flex flex-wrap items-center gap-1"
+              data-project-method-mask-toggle={row.documentRefId}
+              role="group"
+            >
+              <button
+                aria-pressed={activeView === 'original'}
+                className={`${TOGGLE} min-h-6 px-2 text-[11px]`}
+                onClick={() => setCardViewMode(current => new Map(current).set(row.ordinal, 'original'))}
+                type="button"
               >
-                <button
-                  aria-pressed={activeView === 'original'}
-                  className={`${TOGGLE} min-h-6 px-2 text-[11px]`}
-                  onClick={() => setCardViewMode(current => new Map(current).set(row.ordinal, 'original'))}
-                  type="button"
-                >
-                  {COPY.cardMaskViewOriginal}
-                </button>
-                <button
-                  aria-pressed={activeView === 'mask'}
-                  className={`${TOGGLE} min-h-6 px-2 text-[11px]`}
-                  onClick={() => requestCardMaskPreview(row, inspectableMask.binding, inspectableMask.includeProductOverlap)}
-                  type="button"
-                >
-                  {inspectableMask.toggleLabel}
-                </button>
-              </div>
-            ) : null}
-          </div>
+                {draft ? COPY.resultDraft : COPY.cardMaskViewOriginal}
+              </button>
+              <button
+                aria-pressed={activeView === 'mask'}
+                className={`${TOGGLE} min-h-6 px-2 text-[11px]`}
+                onClick={() => requestCardMaskPreview(row, inspectableMask.binding, inspectableMask.includeProductOverlap)}
+                type="button"
+              >
+                {inspectableMask.toggleLabel}
+              </button>
+            </div>
+          ) : (
+            <figcaption className="text-[11px] text-secondary">
+              {draft ? COPY.resultDraft : COPY.original}
+            </figcaption>
+          )}
           {activeView === 'mask' && inspectableMask ? (
             <div className={FRAME} data-project-method-mask-frame={row.documentRefId}>
               {maskEntry?.status === 'ready' ? (

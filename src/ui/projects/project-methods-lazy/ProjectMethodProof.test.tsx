@@ -309,8 +309,11 @@ it('shows acted capability marks on passing samples and supports Original | Step
     COPY.cardCapabilityHeldByStep('Clear top heading text', COPY.cardMaskTouchedProduct),
   );
   expect(loadMask).not.toHaveBeenCalled();
+  expect(screen.getByRole('group', { name: COPY.viewLabel('HeldDiagram') })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: COPY.cardMaskViewStep }));
   await vi.waitFor(() => expect(document.querySelector('[data-project-method-mask-legend="HeldDiagram"]')?.textContent).toBe(COPY.cardMaskOverlapLegend));
+  expect(document.querySelector('[data-project-method-mask-frame="HeldDiagram"] figcaption')).toBeNull();
+  expect(screen.getAllByText(COPY.cardMaskViewStep)).toHaveLength(1);
   expect(loadMask).toHaveBeenCalledTimes(1);
 });
 

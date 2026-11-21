@@ -95,7 +95,6 @@ export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepte
     ) : null}
     {!passed && maskInspector && maskView === 'mask' ? (
       <figure className="grid min-w-0 grid-cols-1 gap-1" data-project-method-mask-frame={trial.refId}>
-        <figcaption className="text-[11px] text-secondary">{maskInspector.toggleLabel}</figcaption>
         <div className="flex h-36 items-center justify-center overflow-hidden rounded border border-border bg-input">
           {maskState.status === 'ready' ? (
             <RgbaView className="max-h-full max-w-full object-contain" label={`${title} ${maskInspector.toggleLabel}`} pixels={maskState.preview.pixels} />
