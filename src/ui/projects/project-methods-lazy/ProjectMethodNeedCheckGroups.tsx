@@ -28,12 +28,13 @@ import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
+import { saveTextFile } from '@/lib/export/encode';
 import { readCachedProjectThumbnail } from '@/lib/library/projectThumbnailCache';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { ProjectEngineStatusLazy } from '@/ui/projects/ProjectEngineStatusLazy';
 import { useLibraryThumbnail } from '@/ui/projects/useLibraryThumbnailSource';
 import type { ProjectMethodResultRow, ProjectMethodSourceReader } from './projectMethodFlow';
-import { groupNeedCheckRows, needCheckCardDetail, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
+import { formatNeedCheckCsv, groupNeedCheckRows, needCheckCardDetail, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 import {
   eligibleMarginTextOrdinals,
   scanMarginTextGroupMarks,
@@ -203,6 +204,9 @@ export function ProjectMethodNeedCheckGroups({
     () => groupNeedCheckRows(rows, { lookDefinition, parameters, photoSizes }),
     [rows, lookDefinition, parameters, photoSizes],
   );
+  const downloadChecks = (selection: readonly ProjectMethodNeedCheckGroup[]) => {
+    saveTextFile('check-list.csv', formatNeedCheckCsv(selection, refs, terminal), 'text/csv;charset=utf-8');
+  };
   const teachStepHasEnoughPhotos = eligiblePhotoIds.size >= 6;
   const canOfferTeachStep = __AGENTIC_PROVIDERS__ && terminal && Boolean(onTeachStep);
   const showTeachEngine = canOfferTeachStep && teachStepHasEnoughPhotos && groups.some(group => (
@@ -568,6 +572,9 @@ export function ProjectMethodNeedCheckGroups({
 
   return (
     <div className="grid gap-3" data-project-method-check-groups="true">
+      {groups.length > 0 ? <button className={`${BUTTON} w-fit`} onClick={() => downloadChecks(groups)} type="button">
+        {REVIEW_COPY.downloadCheckList}
+      </button> : null}
       {groups.length > 1 ? <nav aria-label={REVIEW_COPY.reasons} className="flex flex-wrap gap-2">
         {groups.map((group, index) => <button className={BUTTON} key={group.groupKey} onClick={() => {
           const summary = document.getElementById(`${groupId}-${index}`);
@@ -648,6 +655,14 @@ export function ProjectMethodNeedCheckGroups({
               <span className="text-[12px] text-secondary">{group.fix}</span>
             </summary>
             <div className="grid gap-2.5 pt-2.5">
+              {groups.length > 1 ? <button
+                aria-label={REVIEW_COPY.downloadGroupCheckList(group.title)}
+                className={`${BUTTON} w-fit`}
+                onClick={() => downloadChecks([group])}
+                type="button"
+              >
+                {REVIEW_COPY.downloadCheckList}
+              </button> : null}
               {isMarginTextGroup ? (
                 <div className="grid gap-2 rounded border border-border bg-panel-raised p-2.5" data-project-method-margin-marks-review="true">
                   {currentMarginScan?.loading || !scannedMarginMarks ? (

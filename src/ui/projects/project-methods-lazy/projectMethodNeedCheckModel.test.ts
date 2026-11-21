@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { encodeReplacementMarkPng, type GeneralImageMethodLogos } from '@/lib/automation/generalImage/methodBrandMarks';
 import type { ProjectMethodResultRow } from './projectMethodFlow';
+import type { LibraryDocumentRef } from '@/lib/library/types';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './projectMethodHandBuilt';
 import {
   classifyNeedCheckRow,
+  formatNeedCheckCsv,
   groupNeedCheckRows,
   needCheckCardDetail,
   needCheckRowDistance,
@@ -30,6 +32,23 @@ function checkRow(
 }
 
 describe('projectMethodNeedCheckModel', () => {
+  it('exports one CSV record per held photo, escaping filenames and reasons and retaining source dimensions', () => {
+    const groups = groupNeedCheckRows([
+      checkRow(0, 'a', { reason: 'Outline was "unclear",\ntry a different angle', failure: {
+        failures: ['not-separated'], sourceSize: { width: 1200, height: 800 },
+      } }),
+      checkRow(1, 'b', { reason: 'Original is small', failure: { failures: ['source-enlargement-required'] } }),
+    ]);
+    const photos = new Map<string, LibraryDocumentRef>([['a', {
+      id: 'a', title: 'Small, "blue" locker.jpg', width: 600, height: 400, layerCount: 1, thumbnail: null, addedAt: 1,
+      source: { kind: 'snapshot', tileDocumentId: 'tile-a' },
+    }]]);
+    const firstRow = `"Small, ""blue"" locker.jpg","Outline was ""unclear"",\ntry a different angle",1200,800,${groups[0]!.fix}`;
+    const secondRow = `b,Original is small,,,${groups[1]!.fix}`;
+    const header = 'filename,reason,width,height,suggested next step\r\n';
+    expect(formatNeedCheckCsv(groups, photos, true)).toBe(`${header}${firstRow}\r\n${secondRow}\r\n`);
+    expect(formatNeedCheckCsv(groups.slice(1), photos, true)).toBe(`${header}${secondRow}\r\n`);
+  });
   it('groups mixed shop reasons largest-first, keeps single-photo groups, and orders size near-misses first', async () => {
     const version = await handBuiltMethodVersion({
       ...HAND_BUILT_DEFAULTS,
