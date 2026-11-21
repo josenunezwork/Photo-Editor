@@ -29,7 +29,7 @@ import { useAgentWorkspaceStore, openAgentWorkspace } from '@/lib/shell/agentWor
 import { publishProjectContextHandoffV1, useProjectContextHandoffStore } from '@/lib/shell/projectContextHandoff';
 import { CREATIVE_PARTNER_HOST_COPY as HOST_COPY } from './creativePartnerHostCopy';
 import { askKeepInHistory } from './askDocumentConversations';
-import { askRequestLabel, askSourceRefusalCopy, ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_STARTERS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { askSourceRefusalCopy, ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_STARTERS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
 import { beginAskAreaPendingRequest, getAskAreaRawState, resetAskAreaState } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { GENERAL_IMAGE_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCopy';
