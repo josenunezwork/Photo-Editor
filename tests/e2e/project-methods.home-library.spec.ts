@@ -77,8 +77,8 @@ async function exportProjectPhotos(page: Page, detail: Locator, scope: string, c
     await dialog.getByLabel(EXPORT.customLongEdgeLabel).fill('320');
   }
   const [download] = await Promise.all([
-    page.waitForEvent('download'),
-    dialog.getByRole('button', { name: EXPORT.zip(count), exact: true }).click(),
+    page.waitForEvent('download', { timeout: 120_000 }),
+    dialog.getByRole('button', { name: EXPORT.zip(count), exact: true }).click({ timeout: 15_000 }),
   ]);
   expect(await download.failure()).toBeNull();
   const receipt = page.getByRole('region', { name: PROJECT_DOCUMENT_SELECTION_COPY.results, exact: true });
@@ -388,17 +388,19 @@ test('samples → proof → saved method → run → review → Keep → Undo �
   const sourceRefs = await storedRefs(page, project.id);
   const heldId = docs.filter(doc => checkedIds.includes(doc.id))
     .sort((left, right) => left.width * left.height - right.width * right.height)[0]!.id;
-  const keptId = changed[1]!;
-  const selectedIds = [keptId, heldId];
+  const keptIds = changed.slice(1, 3);
+  // Two photos use individual downloads. The third selection exercises the ZIP path.
+  const selectedIds = [...keptIds, heldId];
   const all = await exportProjectPhotos(page, detail, EXPORT_SCOPE.photoScopes.all, 8, EXPORT.scopeAppearance(4, 3));
   expect(all.entries.size).toBe(8);
   const edited = await exportProjectPhotos(page, detail, EXPORT_SCOPE.photoScopes['edited-kept'], 4, EXPORT.scopeAppearance(4, 0));
   const fileName = (id: string) => `${docs.find(doc => doc.id === id)!.title.replace(/\.[^.]+$/, '')}.png`;
   expect([...edited.entries.keys()].sort()).toEqual(changed.slice(1).map(fileName).sort());
   const tile = (id: string) => detail.locator(`[data-project-doc-tile="${id}"]`);
-  await tile(keptId).click();
-  await tile(heldId).click({ modifiers: ['ControlOrMeta'] });
-  const selected = await exportProjectPhotos(page, detail, EXPORT_SCOPE.photoScopes.selected, 2, EXPORT.scopeAppearance(1, 1));
+  for (const [index, id] of selectedIds.entries()) {
+    await tile(id).click({ modifiers: index === 0 ? [] : ['ControlOrMeta'] });
+  }
+  const selected = await exportProjectPhotos(page, detail, EXPORT_SCOPE.photoScopes.selected, 3, EXPORT.scopeAppearance(2, 1));
   expect([...selected.entries.keys()].sort()).toEqual(selectedIds.map(fileName).sort());
   for (const id of selectedIds) {
     const ref = sourceRefs.find(candidate => candidate.id === id)!;
@@ -406,9 +408,9 @@ test('samples → proof → saved method → run → review → Keep → Undo �
     const bytes = await selected.read(fileName(id));
     expect(bytes).not.toBeNull();
     const { width, height, data } = PNG.sync.read(Buffer.from(bytes!));
-    const expectedPixels = await savedPixels(page, id === keptId ? ref.source.tileDocumentId! : original.source.tileDocumentId!);
+    const expectedPixels = await savedPixels(page, id === heldId ? original.source.tileDocumentId! : ref.source.tileDocumentId!);
     expect({ width, height, sha256: createHash('sha256').update(data).digest('hex') }).toEqual(expectedPixels);
-    if (id === keptId) expect(expectedPixels).not.toEqual(await savedPixels(page, original.source.tileDocumentId!));
+    if (id !== heldId) expect(expectedPixels).not.toEqual(await savedPixels(page, original.source.tileDocumentId!));
   }
   expect(await storedRefs(page, project.id)).toEqual(sourceRefs);
 
