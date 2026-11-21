@@ -137,6 +137,7 @@ export interface BatchExportFailure {
   id: string;
   title: string;
   reason: string;
+  storageFull?: true;
 }
 
 /** Aggregate outcome of a project export run. */
@@ -163,7 +164,7 @@ export function summarizeProjectExport(summary: BatchExportSummary): string {
 
   const firstFailure = summary.failed[0];
   const failureDetail = firstFailure
-    ? ' ' + batchExportFirstFailureDetail(firstFailure.title, firstFailure.reason)
+    ? ' ' + batchExportFirstFailureDetail(firstFailure.title, firstFailure.reason, firstFailure.storageFull)
     : '';
 
   if (summary.succeeded === 0) {
@@ -323,7 +324,10 @@ async function executeProjectExport(
   const skipped: BatchExportFailure[] = [];
   const written: BatchExportPlanEntry[] = [];
   let writer: ProjectExportWriter | undefined;
-  const reason = (error: unknown) => error instanceof Error ? error.message : DELIVERY_COPY.failed;
+  const failureDetail = (error: unknown) => ({
+    reason: error instanceof Error ? error.message : DELIVERY_COPY.failed,
+    ...(error instanceof StorageFullError ? { storageFull: true as const } : {}),
+  });
   const skip = (entry: BatchExportPlanEntry, reason: string) => {
     skipped.push({ id: entry.id, title: entry.title, reason });
   };
@@ -377,13 +381,13 @@ async function executeProjectExport(
         // A preparation rejected after revocation has no handoff outcome to report.
         if (!handoffStarted && !current()) { stopped = true; break; }
         const quota = error instanceof StorageFullError ? error : storageFullErrorFor(error, STORAGE_FULL_OPERATION.exportFile, fileBytes);
-        const detail = quota?.message ?? reason(error);
-        failed.push({ id: ref.id, title: ref.title, reason: detail });
+        const detail = failureDetail(quota ?? error);
+        failed.push({ id: ref.id, title: ref.title, ...detail });
         if (quota && deps.delivery?.kind === 'zip') {
-          for (const previous of written) failed.push({ id: previous.id, title: previous.title, reason: detail });
+          for (const previous of written) failed.push({ id: previous.id, title: previous.title, ...detail });
           written.length = 0;
           processed += 1;
-          for (const remaining of plan.slice(processed)) skip(remaining, detail);
+          for (const remaining of plan.slice(processed)) skip(remaining, detail.reason);
           publish(null);
           break;
         }
@@ -429,13 +433,13 @@ async function executeProjectExport(
           written.length = 0;
         }
       } catch (error) {
-        for (const entry of written) failed.push({ id: entry.id, title: entry.title, reason: reason(error) });
+        for (const entry of written) failed.push({ id: entry.id, title: entry.title, ...failureDetail(error) });
         written.length = 0;
       }
     }
   } catch (error) {
     if (!deps.delivery) throw error;
-    for (const entry of plan.slice(processed)) failed.push({ id: entry.id, title: entry.title, reason: reason(error) });
+    for (const entry of plan.slice(processed)) failed.push({ id: entry.id, title: entry.title, ...failureDetail(error) });
     processed = plan.length;
   } finally {
     // Keep the reservation until already-started reads settle, even when Stop discards them.

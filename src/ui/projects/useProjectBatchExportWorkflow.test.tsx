@@ -3,6 +3,7 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { STORAGE_FULL_OPERATION, storageFullMessage } from '@/lib/platform/storageFullCopy';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 
@@ -42,4 +43,25 @@ it.each([true, false])('checks native file identity when Library reloads a handl
   const outcome = await pending;
   expect(download).toHaveBeenCalledTimes(sameEntry ? 1 : 0);
   expect(outcome?.summary.failed).toEqual(sameEntry ? [] : [{ id: ref.id, title: ref.title, reason: COPY.sourceChanged }]);
+});
+
+it('shows the required space when a photo export hits the storage limit', async () => {
+  const ref: LibraryDocumentRef = {
+    id: 'photo', title: 'Photo', addedAt: 1, width: 1000, height: 1000, thumbnail: null, layerCount: 1,
+    source: { kind: 'snapshot', tileDocumentId: 'photo-snapshot', fidelity: 'editable' },
+  };
+  const project: LibraryProject = { id: 'catalogue', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: [ref] };
+  useEditorStore.setState({ hubOpen: true });
+  useLibraryStore.setState({ projects: [project], hubSection: 'projects', hubProjectId: project.id,
+    cullRequest: null, projectAutomationProjectId: null });
+  const { result } = renderHook(() => useProjectBatchExportWorkflow('detail', project.id));
+  const file = new File(['photo'], 'photo.png');
+  const download = vi.fn(() => { throw new DOMException('Native storage detail', 'QuotaExceededError'); });
+
+  await act(async () => {
+    await result.current.run(project, 'All photos', [ref], { resolveFile: async () => file, download }, { current: () => true });
+  });
+
+  expect(result.current.view?.firstFailure).toContain(storageFullMessage(STORAGE_FULL_OPERATION.exportFile, file.size));
+  expect(result.current.view?.requested).toBe(0);
 });

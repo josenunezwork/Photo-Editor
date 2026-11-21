@@ -181,7 +181,7 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
       const failure = result.summary.failed[0];
       attempt.view = { ...attempt.view, current: null, processed: result.processed, requested: result.summary.succeeded,
         failed: result.summary.failed.length, unrequested: result.unrequested, phase: result.termination,
-        ...(failure ? { firstFailure: failure.reason === COPY.sourceChanged ? COPY.failure(failure.title.slice(0, 256), COPY.sourceChanged) : batchExportFirstFailureDetail(failure.title, failure.reason) } : {}) };
+        ...(failure ? { firstFailure: failure.reason === COPY.sourceChanged ? COPY.failure(failure.title.slice(0, 256), COPY.sourceChanged) : batchExportFirstFailureDetail(failure.title, failure.reason, failure.storageFull) } : {}) };
       setView(attempt.view);
       return { ...result, current: attempt.current };
     } catch {
