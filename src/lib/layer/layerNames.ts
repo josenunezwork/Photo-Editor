@@ -3,13 +3,20 @@ export interface LayerNameCandidate {
   parentId: string | null;
 }
 
+const LAYER_COPY_SUFFIX = /\s+copy(?:\s+\d+)?$/i;
+
+export function splitLayerCopyName(name: string): { base: string; suffix: string } {
+  const start = name.search(LAYER_COPY_SUFFIX);
+  return start > 0 ? { base: name.slice(0, start), suffix: name.slice(start) } : { base: name, suffix: '' };
+}
+
 export function duplicateLayerNameDraft(layers: readonly LayerNameCandidate[], layer: LayerNameCandidate): string {
   const siblingNames = new Set(
     layers
       .filter((candidate) => candidate.parentId === layer.parentId)
       .map((candidate) => candidate.name),
   );
-  const base = layer.name.replace(/\s+copy(?:\s+\d+)?$/i, '').trim() || layer.name.trim() || 'Layer';
+  const base = layer.name.replace(LAYER_COPY_SUFFIX, '').trim() || layer.name.trim() || 'Layer';
   let name = base + ' copy';
   let index = 2;
 

@@ -1,7 +1,7 @@
 import { updateLayer, type Document } from '@/model/Document';
 import type { AdjustmentScope, Layer } from '@/model/Layer';
 import { canLayerClipToBelow, clippingBaseForLayer } from '@/model/LayerClipping';
-import { arrowText } from '@/lib/shell/copyFormat';
+import { arrowText, shortenName } from '@/lib/shell/copyFormat';
 import { LAYER_CLIPPING_REVIEW_COPY as COPY } from './layerClippingReviewCopy';
 
 export type ClippingChoice = 'clip' | 'release' | AdjustmentScope;
@@ -121,20 +121,21 @@ function project(document: Document, targetId: string, choice: ClippingChoice): 
 }
 
 function row(document: Document, after: Document, layer: Layer, byId: ReadonlyMap<string, Layer>, selectable: boolean): ClippingRow {
+  const name = shortenName(layer.name, 96);
   const parts: string[] = [];
   let shortened = false, inheritedHidden = false, inheritedCollapsed = false, locked = layer.locked;
   let cursor: Layer | undefined = layer;
   while (cursor) {
-    const name = cursor.name.length > 96 ? cursor.name.slice(0, 95) + '…' : cursor.name;
-    shortened ||= name !== cursor.name;
-    parts.unshift(name);
+    const part = cursor === layer ? name : shortenName(cursor.name, 96);
+    shortened ||= part !== cursor.name;
+    parts.unshift(part);
     cursor = cursor.parentId ? byId.get(cursor.parentId) : undefined;
     if (cursor) { inheritedHidden ||= !cursor.visible; inheritedCollapsed ||= cursor.collapsed; locked ||= cursor.locked; }
   }
   let path = parts.reduce((value, part) => value ? arrowText(value, part) : part, '');
   if (path.length > 320) { path = '…' + path.slice(-319); shortened = true; }
   return {
-    id: layer.id, name: layer.name.length > 96 ? layer.name.slice(0, 95) + '…' : layer.name,
+    id: layer.id, name,
     path, shortened, ordinal: document.layers.indexOf(layer) + 1, parentId: layer.parentId, type: layer.type,
     hidden: !layer.visible, collapsed: layer.type === 'group' && layer.collapsed,
     inheritedHidden, inheritedCollapsed, locked, selectable,

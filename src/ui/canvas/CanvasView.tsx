@@ -199,6 +199,7 @@ import {
 } from '@/lib/shell/hubOpenTransition';
 import { useEditorCommandRegistry } from '@/ui/automation/shared/EditorCommandRegistry';
 import { ConfirmDialog, Dialog, IconButton, Tooltip } from '@/ui/primitives';
+import { LayerName } from '@/ui/primitives/LayerName';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import type { ArchiveResultItem } from '@/ui/projects/projectArchiveResultModel';
 import { buildRulerTicks } from '@/lib/shell/rulers';
@@ -1336,13 +1337,15 @@ export function LayerPickerMenu({ layers, onClose, onSelectLayer, openerRef, pic
           </DropdownMenu.Label>
           {entries.map((layer) => (
             <DropdownMenu.Item
+              aria-label={layer.name + (layer.text ? ' Text' : ' Layer')}
               className={LAYER_PICKER_ITEM_CLASS}
               key={layer.id}
+              title={layer.name}
               onSelect={() => {
                 onSelectLayer(layer.id);
               }}
             >
-              <span className="truncate">{layer.name}</span>
+              <LayerName name={layer.name} />
               <span className="shrink-0 text-[9px] uppercase text-muted">{layer.text ? 'Text' : 'Layer'}</span>
             </DropdownMenu.Item>
           ))}

@@ -143,6 +143,7 @@ import {
 } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ConfirmDialog, DraftNumberInput, NumberInput, ScrubValue, SearchInput, Select, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
+import { LayerName } from '@/ui/primitives/LayerName';
 import { FontBrowser } from './FontBrowser';
 import { BlendIfWidget } from './properties/BlendIfWidget';
 import { ParamControl } from './properties/ParamControl';
@@ -982,7 +983,10 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
         <div className="flex items-center justify-between border-b border-border bg-panel-raised px-3 py-2">
           <div className="min-w-0">
             <div className="truncate text-[10px] uppercase tracking-normal text-secondary">Adjustments &amp; Filters</div>
-            <div className="truncate text-[12px] font-medium text-primary">{activeLayer.name} · {layerKindLabel}</div>
+            <div className="flex min-w-0 text-[12px] font-medium text-primary" title={activeLayer.name}>
+              <LayerName name={activeLayer.name} />
+              <span className="shrink-0 whitespace-pre">{' · ' + layerKindLabel}</span>
+            </div>
           </div>
           <div className="flex items-center gap-1">
             <TooltipIconButton

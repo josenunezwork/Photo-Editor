@@ -24,6 +24,7 @@ import {
 import { toolHintStatusMeta } from '@/lib/shell/toolHints';
 import { paintToolStatusLabel, paintToolStatusText, statusBarFieldClass } from '@/lib/shell/toolStatus';
 import { Dialog, Tooltip } from '@/ui/primitives';
+import { LayerName } from '@/ui/primitives/LayerName';
 import { AutosaveProtectionIndicator } from '@/ui/layout/AutosaveProtectionIndicator';
 import { useCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { dimensionText } from '@/lib/shell/copyFormat';
@@ -175,7 +176,7 @@ function StatusValue({ className, compactLabel, meta }: { className?: string; co
             <span className="inline-block whitespace-nowrap" ref={fullLabelRef}>{meta.label}</span>
           </span>
         ) : null}
-        <span aria-hidden="true">{compact && compactLabel ? compactLabel : meta.label}</span>
+        <span aria-hidden="true">{compact && compactLabel ? <LayerName name={compactLabel} /> : meta.label}</span>
         <span className="sr-only" id={descriptionId}>{meta.ariaLabel}</span>
       </span>
     </Tooltip>

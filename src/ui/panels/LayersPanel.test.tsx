@@ -475,6 +475,18 @@ describe('LayersPanel document and row presentation', () => {
     expect(screen.getByRole('slider', { name: 'Opacity for layer Hero Glow' }).getAttribute('aria-valuetext')).toBe('42%');
   });
 
+  it('reserves room for a numbered copy suffix and keeps the full layer name accessible', () => {
+    const { hero } = installStandardDocument();
+    const base = '02-recessed-mounted-horizontal-mailbox-6-door-high-unit';
+    const name = base + ' copy 2';
+    useEditorStore.getState().setLayerName(hero.id, name);
+    renderPanel();
+
+    const label = within(row(name)).getByRole('button', { name, exact: true });
+    expect(within(label).getByText(base).className).toContain('truncate');
+    expect(within(label).getByText('copy 2').className).toContain('shrink-0');
+  });
+
   it('spends the row meta line on what distinguishes a layer and keeps the full detail in its tooltip', async () => {
     installStandardDocument();
     renderPanel();
