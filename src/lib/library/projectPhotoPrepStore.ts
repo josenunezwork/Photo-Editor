@@ -1,6 +1,7 @@
 import { LOCAL_METHOD_IMPLEMENTATION_DIGEST } from '@/lib/automation/generalImage/methodLocalCatalog';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Bytes } from '@/lib/automation/core/digest';
+import { GENERAL_IMAGE_METHOD_PROOF_JSON_BUDGET } from '@/lib/automation/generalImage/methodJsonBudgets';
 import { parseMethodSampleWitness, type MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import type { LocalSubjectEvidence } from '@/lib/automation/generalImage/methodLocalSubject';
 import type { BrandMarkPhotoSummary } from '@/lib/marketplace/brandMarks';
@@ -285,7 +286,8 @@ export async function readVerifiedPhotoPrepClassical(
       if (!row || row.projectCreatedAt !== projectCreatedAt || row.implementationDigest !== LOCAL_METHOD_IMPLEMENTATION_DIGEST
         || mattes?.pixelDigest !== verified.pixelDigest) return undefined;
       const witness = parseMethodSampleWitness(row.witness);
-      return witness && canonicalStableJson(witness) === canonicalStableJson(verified) ? mattes.classical : undefined;
+      const budget = GENERAL_IMAGE_METHOD_PROOF_JSON_BUDGET;
+      return witness && canonicalStableJson(witness, budget) === canonicalStableJson(verified, budget) ? mattes.classical : undefined;
     });
   } catch { return undefined; }
 }
