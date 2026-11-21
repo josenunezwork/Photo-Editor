@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "7918e96c273469f552fea89a36277d68162882de",
-  "editorRevision": "7918e96c273469f552fea89a36277d68162882de",
+  "qualifiedBase": "9ba7cb22807ec6e9986c31a487e918ba747d1432",
+  "editorRevision": "9ba7cb22807ec6e9986c31a487e918ba747d1432",
   "files": [
     {
       "path": "index.html",
@@ -1881,8 +1881,8 @@
     },
     {
       "path": "scripts/generalImageWorker/service.ts",
-      "sha256": "d0dcd179ade9b685720821341bbfb262d6c4d9ca7d103d870cc79e0dbf79a375",
-      "bytes": 297894
+      "sha256": "96dcb93f79175f609bfe018f9aeb4bf2ac06cb81556d77a84c7732822b47ddb5",
+      "bytes": 297960
     },
     {
       "path": "scripts/generalImageWorker/serviceScheduler.ts",
@@ -2716,8 +2716,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageBestEffortDelivery.ts",
-      "sha256": "28de10131806e5e5bc6a86fe40ff71999c2ff1b7d007c91589a2b2ef77d58bf1",
-      "bytes": 30408
+      "sha256": "598241befe6638ce64ec4a473f833954705a6497af89a3bbaa4545809905cc32",
+      "bytes": 32495
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageChangeAtlas.ts",
@@ -2966,8 +2966,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageTaskController.ts",
-      "sha256": "b7206693053d6f23a222664335a36a8f0db081be6337568703a61b0ba71e94ae",
-      "bytes": 515312
+      "sha256": "434c6d6ffae9c3aa7dcb7f0b7deebe756f006598b5e50695f6dd6d8f4467e647",
+      "bytes": 516868
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageVariants.ts",
