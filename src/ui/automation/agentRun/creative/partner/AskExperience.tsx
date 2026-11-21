@@ -52,7 +52,7 @@ const AskBeforePreview = retryableSurface(async () => ({ default: (await import(
 /** The on-device version Ask sent for an engine-only request, and how far it has got. */
 type AskSubstitute = { sessionId: string; requestId: string; request: string; plan: ImageEngineFallbackPlan; index: number; sent: string; step: 'words' | 'then' | 'done'; revision: number };
 
-export type AskExperienceProps = BaseAskExperienceProps & Readonly<{ canReviewProject?: boolean; subjectBackgroundFailure?: string | null; subjectBackgroundDraft?: boolean; subjectBackgroundEligible?: boolean; engineConnected?: boolean; onOpenEngineStarter?: (text: string) => void; canAdmitProjectSet?: boolean; projectSetLabel?: string | null; projectScopeLabel?: string | null; setReviewOpen?: boolean; setReviewStatus?: string | null; onMakeConsistent?: () => void; hideEditorPanels?: boolean }>;
+export type AskExperienceProps = BaseAskExperienceProps & Readonly<{ canReviewProject?: boolean; subjectBackgroundFailure?: string | null; subjectBackgroundDraft?: boolean; subjectBackgroundEligible?: boolean; engineConnected?: boolean; engineSetupOpen?: boolean; onOpenEngineStarter?: (text: string) => void; canAdmitProjectSet?: boolean; projectSetLabel?: string | null; projectScopeLabel?: string | null; setReviewOpen?: boolean; setReviewStatus?: string | null; onMakeConsistent?: () => void; hideEditorPanels?: boolean }>;
 
 function assignRef<T>(ref: Ref<T> | undefined, value: T | null): void {
   if (typeof ref === 'function') ref(value);
@@ -580,6 +580,7 @@ export function AskExperience(props: AskExperienceProps) {
     ?? (toolOnlyReply ? null
     : enginePrompt.kind === 'full' ? enginePrompt.message
     : enginePrompt.kind === 'one-line' && !enginePrompt.forCompoundRemainder ? null
+    : props.engineSetupOpen && !currentRequestDrafted && onDeviceCannot && engineWords.trim().length > 0 ? ASK_COPY.enginePromptForRequest(engineWords)
     : latestMessage?.replyDrafted === false ? latestMessage.reply ?? null
     : askReplyLineV1(view)));
   const retainedReplyLine = replyLine ?? (!setReviewOpen && replySettled && toolOnlyReply ? ASK_COPY.editorTools : null);
@@ -741,7 +742,7 @@ export function AskExperience(props: AskExperienceProps) {
   // its task owns the body, or as the answer to a request the quick edits cannot serve when no engine is offered (its
   // one line says how to start one). With an engine offered or connected the answer is the engine reply instead.
   const engineEntryShown = taskWorkspaceActive || optionsOpen
-    || enginePrompt.kind === 'none' && onConnectEngine === undefined && !subjectBackgroundFailure && !engineReply && !hasTools && !currentRequestDrafted && (sentOnce || !simplifiedEmpty) && onDeviceCannot;
+    || !props.engineSetupOpen && enginePrompt.kind === 'none' && onConnectEngine === undefined && !subjectBackgroundFailure && !engineReply && !hasTools && !currentRequestDrafted && (sentOnce || !simplifiedEmpty) && onDeviceCannot;
   // A demonstration review is the pending decision, and Follow This Edit lives in More Options: keep that open for it.
   const demonstrationPending = !taskWorkspaceActive && view.decision?.kind === 'demonstration';
   useEffect(() => {
@@ -754,7 +755,7 @@ export function AskExperience(props: AskExperienceProps) {
   // (R27: an attempt announces the reason it actually has).
   const duplicateAreaStatus = needsAreaHint && currentFailure === ASK_REFUSAL_COPY['needs-target'] && (hasRequests || view.brief !== null);
   // A failed action on a kept result (Export) is not a request that went unserved; it speaks for itself.
-  const statusShown = keptActionFailure !== null || unservedReply === null && (subjectBackgroundFailure !== null || enginePrompt.kind === 'none' && !hasTools && !duplicateAreaStatus && (currentFailure !== null || engineReply));
+  const statusShown = keptActionFailure !== null || unservedReply === null && (subjectBackgroundFailure !== null || !props.engineSetupOpen && enginePrompt.kind === 'none' && !hasTools && !duplicateAreaStatus && (currentFailure !== null || engineReply));
   const announcedReply = useRef<{ key: string; text: string } | null>(null);
   const replyStatus = view.announcement === null || ['idle', 'working', 'draft-ready', 'partial'].includes(view.announcement.code);
   // A request owns one spoken reply; view revisions and strength ticks do not speak it again.
@@ -852,7 +853,7 @@ export function AskExperience(props: AskExperienceProps) {
         {/* The one live status source for this workspace (CP1 §12). Everything else that
             needs to state a reason references this region rather than repeating it. */}
         <div id={statusId} role="status" aria-live="polite" aria-atomic="true" className={statusShown ? 'text-[12px] leading-5 text-primary' : 'sr-only'}>
-          {subjectBackgroundFailure ? <span>{subjectBackgroundFailure}</span> : keptActionFailure ? <span>{keptActionFailure.message}</span> : unservedReply || currentFailure && hasTools ? <span key={`unserved-${replyRequestKey}`}>{unservedReply ?? engineFallbackReply ?? currentFailure}</span> : kept ? <span key={`kept-${replyRequestKey}`}>{ASK_ANNOUNCEMENT_COPY.committed}</span> : enginePrompt.kind === 'full' ? <span key={`engine-disconnected-${replyRequestKey}`}>{enginePrompt.message}</span> : enginePrompt.kind === 'one-line' && !enginePrompt.forCompoundRemainder ? <span key={`engine-disconnected-link-${replyRequestKey}`}>{enginePrompt.linkLabel}</span> : engineReply ? <span key={`engine-${view.viewRevision.toString()}`}>{ASK_COPY.engineReply}</span>
+          {subjectBackgroundFailure ? <span>{subjectBackgroundFailure}</span> : keptActionFailure ? <span>{keptActionFailure.message}</span> : unservedReply || currentFailure && hasTools ? <span key={`unserved-${replyRequestKey}`}>{unservedReply ?? engineFallbackReply ?? currentFailure}</span> : kept ? <span key={`kept-${replyRequestKey}`}>{ASK_ANNOUNCEMENT_COPY.committed}</span> : enginePrompt.kind === 'full' ? <span key={`engine-disconnected-${replyRequestKey}`}>{enginePrompt.message}</span> : enginePrompt.kind === 'one-line' && !enginePrompt.forCompoundRemainder ? <span key={`engine-disconnected-link-${replyRequestKey}`}>{enginePrompt.linkLabel}</span> : props.engineSetupOpen && !currentRequestDrafted && onDeviceCannot && engineWords.trim().length > 0 ? <span key={`engine-setup-${replyRequestKey}`}>{ASK_COPY.enginePromptForRequest(engineWords)}</span> : engineReply ? <span key={`engine-${view.viewRevision.toString()}`}>{ASK_COPY.engineReply}</span>
             : currentFailure ? <span key={currentLocalFailure ? `local-refusal-${currentLocalFailure.eventId.toString()}` : `refusal-${replyRequestKey}-${currentFailure}`}>{currentFailure}</span>
             : replacementNotice ? <span>{replacementNotice}</span>
             : requestReply ? <span key={`reply-${replyRequestKey}`}>{requestReply}</span>

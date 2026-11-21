@@ -1520,7 +1520,7 @@ describe('Ask production workspace host', () => {
     } finally { generalImageSessionSetup.clear(); }
   });
 
-  it('offers one disconnected-engine reply and probes on click while retaining the words', async () => {
+  it('offers one disconnected-engine reply and probes on click without re-stuffing the composer', async () => {
     const { dispatch } = sessionFixture(null, creativeAssignmentViewFixtureV1({ refusal: 'needs-clarification' }));
     useEditorStore.setState({ document: createBlankDocument(9, 5, 'Sample') });
     render(<CreativePartnerWorkspaceHost active presentation="column" />);
@@ -1535,10 +1535,16 @@ describe('Ask production workspace host', () => {
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.connectEngine }));
     await waitFor(() => expect(engineConnection.connect).toHaveBeenCalledOnce());
     expect(screen.queryByTestId('engine-task')).toBeNull();
-    expect((composer as HTMLTextAreaElement).value).toBe('Make the glass card navy');
+    expect((composer as HTMLTextAreaElement).value).toBe('');
     expect(dispatch).toHaveBeenCalledTimes(1);
     expect(screen.getByText(ENGINE_CONNECTION_COPY.setup)).toBeTruthy();
+    expect(screen.queryByText(ASK_REFUSAL_COPY['needs-clarification'])).toBeNull();
     expect(screen.queryByText(ASK_COPY.staleDraft)).toBeNull();
+    const dismiss = screen.getByRole('button', { name: ENGINE_CONNECTION_COPY.dismissAriaLabel });
+    expect(dismiss.textContent).toBe(ENGINE_CONNECTION_COPY.dismiss);
+    fireEvent.click(dismiss);
+    expect(screen.queryByText(ENGINE_CONNECTION_COPY.setup)).toBeNull();
+    expect(screen.getByRole('button', { name: ASK_COPY.connectEngine })).toBeTruthy();
   });
 
   it('retains image-service starting points while connected without changing the remembered sharing choice', async () => {
@@ -1630,25 +1636,136 @@ describe('Ask production workspace host', () => {
     expect(dispatch).not.toHaveBeenCalled();
   });
 
-  it('enters an instantly answered unsupported request into the coordinator once the photo is admitted', async () => {
-    // CP1 §5: the coordinator's brief is the clause ledger. An instant answer that never reached it
-    // left the next request starting from an empty brief, so the unmet clause was forgotten.
-    const { dispatch, admitSource } = sessionFixture();
-    let finish!: (value: Readonly<{ code: 'admitted' }>) => void;
-    admitSource.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
-    useEditorStore.setState({ document: createBlankDocument(4000, 3000, 'Portrait') });
+  it('keeps single-clause unserved refusals out of brief.clauses while preserving Still to Address for mixed turns', async () => {
+    const { createCreativeAssignmentCoordinatorV1 } = await import('@/automationRuntime/creativePartner/assignmentCoordinator');
+    const { interpretCreativeAssignmentLocallyV1 } = await import('@/lib/automation/agent/creativePartner/intentCompiler');
+    const { creativeAssignmentSourceFixtureV1 } = await import('@/lib/automation/agent/creativePartner/assignmentFixtures');
+    engineConnection.state = { phase: 'absent', worker: null };
+    const photo = createBlankDocument(1000, 1000, 'Mailbox');
+    const source = { ...creativeAssignmentSourceFixtureV1(), documentId: photo.id, width: photo.width, height: photo.height };
+    let branch = 0;
+    const controller = createCreativeAssignmentCoordinatorV1({
+      sessionId: 'calm-handoff',
+      assignmentId: 'calm-handoff-a1',
+      source: null,
+      graph: null,
+      coverage: {
+        getSnapshot: () => ({ allowanceId: null, status: 'none', requestsSpent: 0, requestsLimit: 0, modelAttemptsSpent: 0, modelAttemptsLimit: 0,
+          automaticRevisionsSpent: 0, automaticRevisionsLimit: 0, activeMillisecondsSpent: 0, activeMillisecondsLimit: 0, expiresAt: null }),
+        admit: () => ({ code: 'admitted' }),
+        revoke: () => {},
+        continue: () => ({ code: 'covered' }),
+      },
+      stages: {
+        observe: async request => ({ code: 'observed', source: request.attempt.source }),
+        interpret: async request => interpretCreativeAssignmentLocallyV1(request),
+        propose: async request => {
+          if (!request.brief.clauses.some(clause => clause.support === 'executable')) return { code: 'refused', reason: 'needs-clarification' };
+          const draft = await createCreativeAssignmentDraftV1({ assignmentId: request.attempt.assignmentId, branchId: `b-${++branch}`,
+            parentBranchId: request.attempt.parentBranchId, intentRevision: request.attempt.intentRevision, graph: request.graph });
+          return draft ? { code: 'proposed', drafts: [draft] } : { code: 'refused', reason: 'invalid-input' };
+        },
+        render: async request => {
+          const frame = { frameId: `f-${request.attempt.attemptId}`, branchId: request.draft.branchId, graphDigest: request.draft.graphDigest,
+            attempt: request.attempt, renderGeneration: request.attempt.source.rendererGeneration, quality: 'exact' as const };
+          const evidence = { evidenceId: `proof-${request.attempt.attemptId}`, binding: { attempt: request.attempt, branchId: frame.branchId,
+            graphDigest: frame.graphDigest, frameId: frame.frameId, renderGeneration: frame.renderGeneration, quality: 'exact' as const,
+            contextManifestDigest: null }, clauseIds: [], channel: 'mechanical' as const, kind: 'native-operations' as const,
+            status: 'proven' as const, proofDigest: 'd'.repeat(64), reason: null };
+          return { code: 'draft-ready', draft: request.draft, frame, evidence: [evidence] };
+        },
+        evaluate: async request => ({ code: 'evaluated', evaluation: {
+          disposition: request.currentDraft?.graphDigest === request.draft.graphDigest ? 'no-change' : 'present',
+          branchId: request.draft.branchId, clauseIds: [], evidence: request.evidence } }),
+        showRetained: async request => {
+          const frame = { frameId: `f-${request.attempt.attemptId}`, branchId: request.draft.branchId, graphDigest: request.draft.graphDigest,
+            attempt: request.attempt, renderGeneration: request.attempt.source.rendererGeneration, quality: 'exact' as const };
+          return { code: 'draft-ready', draft: request.draft, frame, evidence: [] };
+        },
+        dismissPreview: () => {},
+        release: () => {},
+      },
+    });
+    const prepareReviewIfReady = () => {
+      const current = controller.client.getView();
+      if (!current.currentDraft || !current.displayedFrame || !current.source || current.publicationReview || current.execution !== 'idle') return;
+      controller.host.notify({
+        type: 'publication-review-prepared',
+        review: {
+          reviewId: `review-${current.currentDraft.branchId}`,
+          branchId: current.currentDraft.branchId,
+          graphDigest: current.currentDraft.graphDigest,
+          source: current.source,
+          finalFrameId: current.displayedFrame.frameId,
+          proofDigests: ['d'.repeat(64)],
+          destination: 'active-document',
+          count: 1,
+        },
+      });
+    };
+    controller.client.subscribe(() => queueMicrotask(prepareReviewIfReady));
+    const base = sessionFixture();
+    const dispatchSpy = vi.fn(controller.client.dispatch.bind(controller.client));
+    const admitSource = vi.fn(async () => {
+      controller.host.notify({ type: 'source-changed', source });
+      const res = controller.client.dispatch({ type: 'reconcile-source', source });
+      return res.code === 'refused' ? res : { code: 'admitted' as const };
+    });
+    actions.createCreativePartnerSession.mockResolvedValue({
+      ...base.session,
+      admitSource,
+      client: { ...controller.client, dispatch: dispatchSpy },
+    });
+    useEditorStore.setState({ document: photo });
     render(<CreativePartnerWorkspaceHost active presentation="column" />);
     const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel }) as HTMLTextAreaElement;
-    fireEvent.change(composer, { target: { value: 'Add a hat' } });
+
+    // 1. Single-clause unserved refusal stays conversational and never commits to brief.clauses.
+    fireEvent.change(composer, { target: { value: 'remove the red promotional text' } });
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
-    await waitFor(() => expect(screen.getAllByText(ASK_COPY.enginePromptForRequest('Add a hat')).length).toBeGreaterThan(0));
-    expect(dispatch).not.toHaveBeenCalled();
-    await act(async () => { finish({ code: 'admitted' }); });
-    await waitFor(() => expect(dispatch).toHaveBeenCalledTimes(1));
-    expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'submit', text: 'Add a hat' }));
-    expect(admitSource).toHaveBeenCalledTimes(1);
-    expect(screen.getAllByRole('listitem', { name: askRequestLabel(1) })).toHaveLength(1);
-    expect(screen.queryByRole('listitem', { name: askRequestLabel(2) })).toBeNull();
+    await waitFor(() => expect(screen.getAllByText(ASK_COPY.enginePromptForRequest('remove the red promotional text')).length).toBeGreaterThan(0));
+    expect(dispatchSpy).not.toHaveBeenCalled();
+    expect(admitSource).not.toHaveBeenCalled();
+
+    // 2. Clicking Connect Image Engine… opens dismissible inline setup without re-stuffing the composer or showing duplicate refusal banner.
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.connectEngine }));
+    expect(composer.value).toBe('');
+    expect(screen.getByText(ENGINE_CONNECTION_COPY.setup)).toBeTruthy();
+    expect(screen.getByRole('button', { name: ENGINE_CONNECTION_COPY.dismissAriaLabel })).toBeTruthy();
+    expect(screen.queryByText(ASK_REFUSAL_COPY.unsupported)).toBeNull();
+    expect(screen.queryByRole('button', { name: GENERAL_IMAGE_SETUP_COPY.enterAddress })).toBeNull();
+
+    // 3. Moving on to a clean on-device request produces Keep (not Keep Supported Changes), closes the old setup card, and has no Still to Address.
+    fireEvent.change(composer, { target: { value: 'brighten it' } });
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+    await waitFor(() => expect(screen.getAllByRole('button', { name: ASK_COPY.keep }).length).toBeGreaterThan(0));
+    expect(screen.queryByRole('button', { name: ASK_COPY.keepPartial })).toBeNull();
+    expect(screen.queryByLabelText(ASK_COPY.remaining)).toBeNull();
+    expect(screen.queryByText(ENGINE_CONNECTION_COPY.setup)).toBeNull();
+
+    // 4. A mixed turn ("brighten it and remove the logo") still renders Still to Address.
+    fireEvent.change(composer, { target: { value: 'warmer and remove the logo' } });
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.steer }));
+    await waitFor(() => expect(screen.getByRole('region', { name: ASK_COPY.remaining })).toBeTruthy());
+    expect(within(screen.getByRole('region', { name: ASK_COPY.remaining })).getByText(/remove the logo/i)).toBeTruthy();
+  });
+
+  it('resets an offline engine setup card when switching to another photo tab', async () => {
+    engineConnection.state = { phase: 'absent', worker: null };
+    sessionFixture();
+    const first = createBlankDocument(1000, 1000, 'Photo 1');
+    const second = createBlankDocument(1000, 1000, 'Photo 2');
+    useEditorStore.setState({ document: first });
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
+    const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+    fireEvent.change(composer, { target: { value: 'remove the logo in the corner' } });
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+    fireEvent.click(await screen.findByRole('button', { name: ASK_COPY.connectEngine }));
+    expect(screen.getByText(ENGINE_CONNECTION_COPY.setup)).toBeTruthy();
+
+    act(() => useEditorStore.setState({ document: second }));
+    await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+    expect(screen.queryByText(ENGINE_CONNECTION_COPY.setup)).toBeNull();
   });
 
   it('shows a screen-resolution preview immediately for a cold global request and clears it on refused admission', async () => {
