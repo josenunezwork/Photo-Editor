@@ -183,10 +183,11 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   let cropAlternative: Readonly<{ key: string; frameInstanceId: string; crop: CropOperationValueV1 }> | null = null;
   const cropSourceKey = (source: CreativeAssignmentSourceV1) => `${source.documentId}:${source.revision}:${source.sourceDigest}`;
   const squareCropChoice = (source: CreativeAssignmentSourceV1, graph: CreativeAssignmentGraphV1): SquareCropChoiceV1 | null => {
+    if (graph.regions.length > 0 || graph.protection
+      || graph.operations.some(op => op.kind === 'straighten' || op.kind === 'denoise' || op.kind === 'floor-shadow')) return null;
     const key = cropSourceKey(source);
     const squareFrame = graph.operations.find(op => op.kind === 'frame-subject' && op.square === 1);
     if (squareFrame && cropAlternative?.key === key && squareFrame.instanceId === cropAlternative.frameInstanceId) return 'crop-instead';
-    if (graph.regions.length > 0 || graph.protection || graph.operations.some(op => op.kind === 'straighten' || op.kind === 'denoise')) return null;
     const crop = findWholePhotoCropV1(graph);
     return crop && cropBounds?.key === key && squareCropClipsSubjectV1(source, crop, cropBounds.bounds)
       ? 'fit-whole-product' : null;
@@ -1052,11 +1053,11 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             ? subjectBoundsFromRgbaAlphaV1(sample.sample, source) : null;
           const reliableBounds = reliableCutout && (reliableCutout.sourceAlphaCutout
             || sample && (cutoutBorderStatistics(sample.sample) || estimateStudioSweepField(sample.sample)))
-            ? subjectBoundsFromAlphaMaskV1(reliableCutout.alpha, reliableCutout.width, reliableCutout.height, source.width, source.height)
+            ? subjectBoundsFromAlphaMaskV1(reliableCutout.alpha, reliableCutout.width, reliableCutout.height,
+                source.width, source.height, reliableCutout.sourceAlphaCutout ? 0.01 : undefined)
             : null;
           const bounds = alphaBounds ?? reliableBounds;
           cropBounds = { key, bounds: bounds ?? (cropBounds?.key === key ? cropBounds.bounds : null) };
-          subjectBounds = cropBounds.bounds ?? subjectBounds;
         }
         interpreted = wholeFrame.includingBackground && !wholeFrame.text && region
           ? { ...unmasked, code: 'interpreted', submittedClauseIds: unmasked.brief.clauses.map(clause => clause.clauseId) }

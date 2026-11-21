@@ -65,7 +65,8 @@ export function subjectBoundsFromRgbaAlphaV1(
     if (alpha[i] === 0) transparent++;
   }
   if (transparent < Math.max(1, Math.floor(alpha.length * 0.01))) return null;
-  return subjectBoundsFromAlphaMaskV1(alpha, width, height, source.width, source.height);
+  // A closely trimmed product can cover nearly all the canvas and still have genuine source alpha.
+  return subjectBoundsFromAlphaMaskV1(alpha, width, height, source.width, source.height, 0.01);
 }
 
 export type CropIntentV1 =
@@ -121,6 +122,7 @@ export function subjectBoundsFromAlphaMaskV1(
   maskHeight: number,
   targetWidth: number,
   targetHeight: number,
+  minimumBackground = 0.04,
 ): CreativeAssignmentSubjectBoundsV1 | null {
   if (
     !alpha8
@@ -149,7 +151,7 @@ export function subjectBoundsFromAlphaMaskV1(
       }
     }
   }
-  if (count < Math.max(4, Math.floor(total * 0.002)) || count > Math.floor(total * 0.96) || maxX < minX || maxY < minY) {
+  if (count < Math.max(4, Math.floor(total * 0.002)) || count > Math.floor(total * (1 - minimumBackground)) || maxX < minX || maxY < minY) {
     return null;
   }
   const scaleX = targetWidth / maskWidth;

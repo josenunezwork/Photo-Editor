@@ -721,10 +721,11 @@ export function AskExperience(props: AskExperienceProps) {
   const followUps = unkeptDraft ? <>
     {squareChoice ? <AskSquareCropChoice choice={squareChoice} disabled={!wordsSendable || !photoQuiet} onChoose={sendWords} /> : null}
     <div role="group" aria-label={ASK_COPY.followUps} data-ask-follow-ups="true" className="flex flex-wrap gap-2 px-1">
-    {followUpChips.map(chip => <button type="button" key={chip.id}
-      className={`${ASK_CONTROL_CLASS} rounded-full`} data-ask-follow-up={chip.id} disabled={!wordsSendable}
-      onClick={() => sendWords(chip.text)}>{chip.label}</button>)}
-  </div></> : null;
+      {followUpChips.map(chip => <button type="button" key={chip.id}
+        className={`${ASK_CONTROL_CLASS} rounded-full`} data-ask-follow-up={chip.id} disabled={!wordsSendable}
+        onClick={() => sendWords(chip.text)}>{chip.label}</button>)}
+    </div>
+  </> : null;
   // R32: one render site for a reason sentence. When the composer's reason is the very
   // sentence the shared status region is already announcing, the composer points at that
   // region through `aria-describedby` instead of printing the same words a second time.

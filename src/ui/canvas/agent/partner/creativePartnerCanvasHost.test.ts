@@ -130,7 +130,7 @@ describe('source-bound subject proposals through the canvas host', () => {
     };
     const cropped = await send('crop to square');
     const originalCrop = findWholePhotoCropV1(cropped);
-    expect(originalCrop).toMatchObject({ kind: 'crop', aspectWidth: 1, aspectHeight: 1 });
+    expect(originalCrop).toMatchObject({ kind: 'crop', aspectWidth: 1, aspectHeight: 1, topPixels: 16 });
     if (kind === 'opaque') {
       expect(f.session.peekSquareCropChoice?.()).toBeNull();
       return;
