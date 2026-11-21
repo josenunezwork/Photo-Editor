@@ -347,10 +347,31 @@ test('samples → proof → saved method → run → review → Keep → Undo �
   await expect(footer.getByText(COPY.keptCount(1, 5))).toBeVisible();
   await expect(review.getByRole('heading', { name: COPY.readySection(4), exact: true })).toBeVisible();
 
-  // Stop after the first bulk commit. Only the in-flight photo can also settle.
-  await footer.getByRole('button', { name: COPY.keepPassing(4), exact: true }).click();
-  await expect(review.locator('[data-project-method-result-state="kept"]')).toHaveCount(2, { timeout: 120_000 });
-  await footer.getByRole('button', { name: COPY.keepStop, exact: true }).click();
+  // Bulk Keep settles the cards together. Hold the second publication so Stop can land after the first commit.
+  const publicationGate = await page.evaluateHandle(async () => {
+    const { automationJobsDatabase: database } = await import('/src/lib/automation/project/jobs/database.ts') as typeof import('@/lib/automation/project/jobs/database');
+    const write = database.writeMethodPublicationData;
+    let attempts = 0;
+    let resume!: () => void;
+    const paused = new Promise<void>(resolve => { resume = resolve; });
+    const gate = { waiting: false, release() { database.writeMethodPublicationData = write; resume(); } };
+    database.writeMethodPublicationData = async data => {
+      if (++attempts === 2) {
+        gate.waiting = true;
+        await paused;
+      }
+      return write.call(database, data);
+    };
+    return gate;
+  });
+  try {
+    await footer.getByRole('button', { name: COPY.keepPassing(4), exact: true }).click();
+    await page.waitForFunction(gate => gate.waiting, publicationGate, { timeout: 120_000 });
+    await expect(footer.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '1');
+    await footer.getByRole('button', { name: COPY.keepStop, exact: true }).press('Enter');
+  } finally {
+    await publicationGate.evaluate(gate => gate.release()).finally(() => publicationGate.dispose());
+  }
   await expect(dialog.locator('[data-project-method-activity="keep"]')).toHaveCount(0, { timeout: 120_000 });
   const stopped = await storedRefs(page, project.id);
   const published = stopped.filter(ref => ref.source.tileDocumentId !== before.find(prior => prior.id === ref.id)?.source.tileDocumentId);
