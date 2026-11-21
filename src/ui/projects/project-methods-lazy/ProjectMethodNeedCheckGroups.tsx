@@ -637,7 +637,7 @@ export function ProjectMethodNeedCheckGroups({
             key={group.groupKey}
             open
           >
-            <summary id={`${groupId}-${index}`} className="focus-ring scroll-mt-12 flex cursor-pointer list-none flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded select-none [&::-webkit-details-marker]:hidden">
+            <summary id={`${groupId}-${index}`} className="focus-ring scroll-mt-16 flex cursor-pointer list-none flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded select-none [&::-webkit-details-marker]:hidden">
               <span
                 className="flex items-center gap-1.5 text-[12px] font-semibold text-primary"
                 role={group.kind === 'peer-busy' ? 'status' : undefined}

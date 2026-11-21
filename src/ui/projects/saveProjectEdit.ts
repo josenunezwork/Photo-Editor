@@ -1,7 +1,8 @@
 import type { Document } from '@/model/Document';
 import type { LibraryDocumentRef, LibraryProject, SnapshotFidelity } from '@/lib/library/types';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { loadProjectStrict, MAX_DOCUMENT_VERSIONS, mutateProjectTileReferences } from '@/lib/library/libraryDb';
+import { loadProjectStrict, MAX_DOCUMENT_VERSIONS, mutateProjectTileReferences, projectMetadataBytes } from '@/lib/library/libraryDb';
+import { STORAGE_FULL_OPERATION, storageFullErrorFor, type StorageFullError } from '@/lib/platform/storageFullCopy';
 import { matchesProjectPhotoHead, projectPhotoHead, type ProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { recordProjectDocumentCommit, getProjectDocumentLink } from './projectDocumentLinkage';
 import { projectPhotoConflictOrigin } from './projectDocumentLinkState';
@@ -59,6 +60,8 @@ export async function saveProjectEdit(projectId: string, ref: LibraryDocumentRef
   const saved = await actions.captureLibrarySnapshot(fidelity, { ...request, ownedFresh: true });
   let committed = false;
   let stale = false;
+  let quota: StorageFullError | null = null;
+  let postimage: LibraryProject | null = null;
   const now = Date.now();
   let result: Awaited<ReturnType<typeof mutateProjectTileReferences>>;
   try {
@@ -72,21 +75,28 @@ export async function saveProjectEdit(projectId: string, ref: LibraryDocumentRef
       if (target.source.kind === 'handle') {
         const { handle } = target.source;
         const { sourceByteHash: _priorSourceByteHash, importedSnapshot: _priorImportedSnapshot, ...editedBase } = target;
-        return { ...fresh, updatedAt: Math.max(now, fresh.updatedAt + 1), documents: fresh.documents.map(item => item.id === ref.id ? {
+        postimage = { ...fresh, updatedAt: Math.max(now, fresh.updatedAt + 1), documents: fresh.documents.map(item => item.id === ref.id ? {
           ...editedBase, source: { kind: 'snapshot' as const, tileDocumentId: saved.tileDocumentId, fidelity: saved.fidelity },
           originalHandle: handle, thumbnail, storageBytes: saved.estimatedBytes,
           width: document.width, height: document.height, layerCount: document.layers.length, revisionAtAdd: document.revision,
         } : item) };
+        return postimage;
       }
       const next = { ...saved, thumbnail, width: document.width, height: document.height,
         layerCount: document.layers.length, revision: document.revision };
       const plan = planCapacitySafeProjectDocumentVersionV1(fresh, ref.id, next, createId('library-doc-version'), now, MAX_DOCUMENT_VERSIONS);
       if (plan.refusal === 'version-slots-full') throw new Error(COPY.full);
-      return plan.project;
+      postimage = plan.project;
+      return postimage;
     }, 'version-eviction', now);
     committed = result.status === 'changed';
+  } catch (error) {
+    quota = storageFullErrorFor(error, STORAGE_FULL_OPERATION.savePhoto, projectMetadataBytes(postimage ?? project));
+    throw quota ?? error;
   } finally {
-    if (!committed) await discardFreshProjectDocumentSnapshotV1(saved);
+    if (!committed) await discardFreshProjectDocumentSnapshotV1(saved).catch((error: unknown) => {
+      if (!quota) throw error;
+    });
   }
   if (result.status !== 'changed') {
     if (stale && result.status === 'no-op') {

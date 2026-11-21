@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { uint8ArrayToArrayBuffer, type PixelBuffer } from '@/lib/export/encode';
+import { OPEN_PROJECTS_FOR_STORAGE } from '@/lib/platform/storageFullCopy';
 
 import type { LibraryDocumentRef } from './types';
 import { LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE, MAX_LIBRARY_THUMBNAIL_BYTES } from './libraryDb';
@@ -607,20 +608,37 @@ describe('batched writes and full storage', () => {
         if (stored + refs.length > 30) throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
         stored += refs.length;
       }),
-      estimateStorage: async () => ({ quota: 100 * 1024 * 1024, usage: 97 * 1024 * 1024 }),
+      estimateStorage: async () => ({ quota: 1_024, usage: 1_023 }),
     };
 
     const summary = await ingestFilesToProject(rasters(200), 'p1', deps);
 
-    const full = 'Stopped. This browser has no room left to save more photos (about 3.0 MB free).';
+    const full = summary.storageFull!;
     expect(summary.added).toBe(30);
     expect(summary.stopped).toBe(true);
-    expect(summary.storageFull).toBe(full);
+    expect(full).toMatch(/Storage is full\. Adding this photo needs about [\d.]+ [KMG]?B .*1 B free.*Projects/u);
     // The second group failed at its sixth photo, so only the files already read are accounted for.
     expect(openImageFileMock).toHaveBeenCalledTimes(2 * INGEST_WRITE_BATCH);
     expect(summary.skipped).toHaveLength(2 * INGEST_WRITE_BATCH - 30);
     expect(summary.skipped.every((entry) => entry.reason === full)).toBe(true);
     expect(ingestSummaryToast(summary)).toBe(full + ' Added 30 of 200.');
+  });
+
+  it('discards a free-space estimate that conflicts with a refused photo write', async () => {
+    const deps: IngestDeps = {
+      addDocumentToProject: async () => { throw new DOMException('Write refused', 'QuotaExceededError'); },
+      estimateStorage: async () => ({ quota: 10 * 1024 ** 3, usage: 0 }),
+    };
+
+    const summary = await ingestFilesToProject(rasters(1), 'p1', deps);
+
+    expect(summary).toMatchObject({
+      added: 0,
+      stopped: true,
+      storageFull: expect.stringMatching(/^Stopped\. Storage is full\. Adding this photo needs about /u),
+    });
+    expect(summary.storageFull).toContain(OPEN_PROJECTS_FOR_STORAGE);
+    expect(summary.storageFull).not.toMatch(/GB free/u);
   });
 
   it('adds exactly up to the photo limit and then refuses plainly', async () => {
@@ -704,7 +722,7 @@ describe('photos already read when storage runs out', () => {
 
     const summary = await ingestFilesToProject([{ file: makeFile('a.psd') }, { file: makeFile('b.psd') }], 'p1', deps);
 
-    expect(summary).toMatchObject({ added: 0, stopped: true, storageFull: 'Stopped. This browser has no room left to save more photos.' });
+    expect(summary).toMatchObject({ added: 0, stopped: true, storageFull: expect.stringMatching(/Adding this photo needs about [\d.]+ [KMG]?B.*Projects/u) });
     expect(discardSnapshotMock.mock.calls.map(([receipt]) => receipt)).toEqual([receiptA, receiptB]);
   });
 

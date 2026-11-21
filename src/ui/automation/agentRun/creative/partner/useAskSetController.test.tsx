@@ -1078,6 +1078,63 @@ it('drafts a project set whose stored thumbnails cannot be read, leaving only th
   expect(result.current.view.tiles.every(tile => tile.status === 'ready')).toBe(true);
 });
 
+it.each(['Keep', 'Undo'] as const)('restores an open project photo and its exact prior History when Ask %s runs out of storage', async operation => {
+  const doc = createBlankDocument(20, 20, 'Photo 1');
+  useEditorStore.getState().setDocument(doc);
+  useEditorStore.setState(state => ({ history: { ...state.history, maxDepth: 1 }, hubOpen: false }));
+  useEditorStore.getState().commitDocumentChange('Existing edit', doc, { ...doc, name: 'Edited photo' });
+  const before = useEditorStore.getState();
+  rememberProjectDocumentLink(doc.id, { projectId: project.id, refId: 'photo-1' });
+  useDocumentTabsStore.setState({ tabs: [{ ...createEmptyDocumentTab('open-photo'), title: doc.name,
+    session: before.captureDocumentSession() }], activeTabId: 'open-photo' });
+  const saveMod = await import('@/ui/projects/saveProjectEdit');
+  const quota = new DOMException('Injected quota refusal.', 'QuotaExceededError');
+  const save = vi.spyOn(saveMod, 'saveProjectEdit');
+  if (operation === 'Keep') save.mockRejectedValueOnce(quota);
+  else save.mockImplementationOnce(async (_projectId, ref) => {
+    const kept: LibraryDocumentRef = {
+      ...ref, source: { kind: 'snapshot', tileDocumentId: 'kept-tile', fidelity: 'editable' },
+      versions: [{ id: 'original-version', savedAt: 1, tileDocumentId: 'tile-1', estimatedBytes: 1600, revisionAtSave: 0 }],
+    };
+    useLibraryStore.setState({ projects: [{ ...project, documents: project.documents.map(row => row.id === ref.id ? kept : row) }] });
+    return kept;
+  });
+  const apply: NonNullable<CanvasActions['applyAskSetFullSize']> = async request => {
+    const editor = useEditorStore.getState();
+    expect(editor.document).toBe(before.document);
+    const source = editor.document!;
+    editor.commitCompletedDocumentResourceCommand('Ask edit', source, { ...source, name: 'Would be kept' },
+      () => undefined, () => undefined, undefined, 0, request.mutation);
+    return useEditorStore.getState().document;
+  };
+  const actions = { switchDocumentTab: vi.fn(), applyAskSetFullSize: vi.fn(apply),
+    sampleAskSetDocument: vi.fn(async () => ({ width: 20, height: 20, data: new Uint8Array(1600).fill(150) })) } as unknown as CanvasActions;
+  const { result } = renderHook(() => useAskSetController({ actions }));
+  await act(() => result.current.startSetDraft(compile('make all photos warmer')));
+  await act(() => result.current.keepTile('photo-1'));
+  expect(save).toHaveBeenCalledOnce();
+  const stateAtRefusal = operation === 'Undo' ? useEditorStore.getState() : before;
+  const storedAtRefusal = operation === 'Undo' ? useLibraryStore.getState().projects[0] : project;
+  if (operation === 'Undo') {
+    expect(result.current.view.tiles.find(tile => tile.id === 'photo-1')).toMatchObject({ status: 'kept', canUndo: true });
+    const db = await import('@/lib/library/libraryDb');
+    vi.spyOn(db, 'mutateProjectTileReferences').mockImplementationOnce(async (_id, transform) => {
+      expect(transform(storedAtRefusal!)).toBeTruthy();
+      expect(useEditorStore.getState().document).toBe(before.document);
+      throw quota;
+    });
+    await act(() => result.current.undoTile('photo-1'));
+  }
+  expect(result.current.view.tiles.find(tile => tile.id === 'photo-1')).toMatchObject({
+    status: operation === 'Undo' ? 'kept' : 'ready',
+    note: expect.stringMatching(/(?:Keeping this photo|Saving Undo) needs about [\d.]+ [KMG]?B.*Projects/u),
+  });
+  expect(useLibraryStore.getState().projects[0]).toBe(storedAtRefusal);
+  expect(useEditorStore.getState().document).toBe(stateAtRefusal.document);
+  expect(useEditorStore.getState().history).toBe(stateAtRefusal.history);
+  expect(useEditorStore.getState().dirty).toBe(stateAtRefusal.dirty);
+});
+
 it('resolves editor-mode set requests to the whole project when only the open photo tile is selected', async () => {
   const openDoc = createBlankDocument(20, 20, 'Photo 1');
   rememberProjectDocumentLink(openDoc.id, { projectId: project.id, refId: 'photo-1' });

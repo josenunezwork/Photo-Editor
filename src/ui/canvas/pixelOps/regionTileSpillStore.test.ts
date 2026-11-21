@@ -11,8 +11,9 @@ import {
   writeRegionTileSpillRecord,
 } from './regionTileSpillStore';
 
-function createMemoryOpfsNavigator() {
+function createMemoryOpfsNavigator(quotaAtClose = false) {
   const files = new Map<string, Uint8Array>();
+  const abort = vi.fn(async () => undefined);
   const directory = {
     getDirectoryHandle: async () => directory,
     getFileHandle: async (name: string, options?: { create?: boolean }) => {
@@ -20,14 +21,17 @@ function createMemoryOpfsNavigator() {
         throw new Error(`Missing OPFS file ${name}`);
       }
       let pending = new Uint8Array(0);
+      if (quotaAtClose && options?.create) files.set(name, pending);
       return {
         createWritable: async () => ({
           write: async (data: Uint8Array) => {
             pending = data.slice();
           },
           close: async () => {
+            if (quotaAtClose) throw new DOMException('Injected quota refusal.', 'QuotaExceededError');
             files.set(name, pending);
           },
+          abort,
         }),
         getFile: async () => ({
           arrayBuffer: async () => {
@@ -44,6 +48,7 @@ function createMemoryOpfsNavigator() {
   };
   return {
     files,
+    abort,
     navigator: {
       storage: {
         getDirectory: async () => directory,
@@ -74,6 +79,15 @@ describe('regionTileSpillStore and spilled history replay', () => {
     resetRegionTileSpillStoreForTests();
     vi.stubGlobal('navigator', {});
     await expect(writeRegionTileSpillRecord('second-idb', new Uint8Array([5, 6, 7, 8]))).resolves.toBe('idb');
+  });
+
+  it('aborts an OPFS writer on quota refusal, removes its empty spill, and preserves the reason', async () => {
+    const opfs = createMemoryOpfsNavigator(true);
+    vi.stubGlobal('navigator', opfs.navigator);
+    vi.stubGlobal('indexedDB', undefined);
+    await expect(writeRegionTileSpillRecord('quota-opfs', new Uint8Array([1, 2, 3, 4]))).resolves.toBe('quota');
+    expect(opfs.abort).toHaveBeenCalledOnce();
+    expect(opfs.files.size).toBe(0);
   });
 
   it('spills float32 and compressed mask tile diffs to OPFS and hydrates them on store undo/redo/jump', async () => {

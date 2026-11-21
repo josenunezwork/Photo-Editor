@@ -3,9 +3,11 @@ import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { projectMethodPublicationId, projectMethodSource } from './projectMethodTypes';
 import type { Compositor } from '@/engine/Compositor';
-import { disposeHistoryCommands, type Command, type HistoryState } from '@/state/history';
+import type { Command, HistoryState } from '@/state/history';
+import { deferProjectPhotoKeepHistory } from '@/state/projectPhotoKeepHistory';
+import { STORAGE_FULL_OPERATION, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
-import { MAX_DOCUMENT_VERSIONS, libraryThumbnailDataUrl, mutateProjectTileReferences, type FreshTileAttachment } from '@/lib/library/libraryDb';
+import { MAX_DOCUMENT_VERSIONS, libraryThumbnailDataUrl, mutateProjectTileReferences, projectMetadataBytes, type FreshTileAttachment } from '@/lib/library/libraryDb';
 import { isValidImportedSnapshotProvenance, matchesProjectPhotoHead, photoReplacementEpoch } from '@/lib/library/projectPhotoHead';
 import { planCapacitySafeProjectDocumentVersionV1 } from '@/lib/library/libraryVersionActions';
 import { discardFreshProjectDocumentSnapshotV1, freshProjectSnapshotProvisioning, ProjectSnapshotCapacityError, savePreparedProjectDocumentSnapshot,
@@ -69,8 +71,11 @@ function uniqueRef(project: LibraryProject | null, id: string): LibraryDocumentR
   return matches.length === 1 ? matches[0] : undefined;
 }
 const rowJson = (ref: LibraryDocumentRef) => { const { originalHandle: _handle, ...row } = ref; return methodJobJson(JSON.parse(JSON.stringify(row))); };
-const isCapacityError = (error: unknown) => error instanceof ProjectSnapshotCapacityError
-  || error instanceof Error && error.name === 'QuotaExceededError';
+function keepNotPublished(error: unknown, markerWritten = false, requiredBytes?: number) {
+  const quota = storageFullErrorFor(error, STORAGE_FULL_OPERATION.keep, requiredBytes);
+  return new ProjectMethodNotPublishedError(quota?.message ?? (error instanceof Error ? error.message : COPY.keepRefused),
+    markerWritten, false, quota !== null || error instanceof ProjectSnapshotCapacityError, false, undefined, quota ?? undefined);
+}
 
 interface KeepPublicationState {
   markerWritten: boolean;
@@ -147,6 +152,9 @@ async function publishLibraryHead(
   state.markerWritten = true;
   const preimage = rowJson(ref);
   const now = Date.now();
+  const receipt: ProjectMethodPublicationReceipt = { operationId: request.operationId, commandId: request.operationId, versionId: request.operationId,
+    headTileDocumentId: saved.tileDocumentId, priorHeadTileDocumentId, documentRevision: after.revision, replacementEpoch: photoReplacementEpoch(ref),
+    ...(request.rasterPayloadDigest ? { rasterPayloadDigest: request.rasterPayloadDigest } : {}) };
   state.publicationAttempted = true;
   const changed = await measureProjectMethodTiming('keep.library-commit', () => mutateProjectTileReferences(request.projectId, fresh => {
     if (!isCurrent() || host.cloudBackupEnabled(request.projectId)
@@ -171,10 +179,11 @@ async function publishLibraryHead(
     MAX_DOCUMENT_VERSIONS, { mode: 'archive-head', expectedHeadTileDocumentId: priorHeadTileDocumentId,
       expectedHeadRevisionAtAdd: request.target.revisionAtAdd, expectedVersionCount: request.target.versionCount }).project;
     return planned && thumbnail ? { ...planned, documents: planned.documents.map(row => row.id === ref.id ? { ...row, thumbnail } : row) } : planned;
-  }, 'version-eviction', now, undefined, undefined, committed => { state.publicationAttempted = committed; }, freshAttachments));
+  }, 'version-eviction', now, undefined, undefined, committed => { state.publicationAttempted = committed; }, freshAttachments, {
+    jobId: source.jobId, ordinal: source.ordinal, projectCreatedAt: request.projectCreatedAt, documentRefId: ref.id,
+    journal: { operationId: request.operationId, state: 'kept', publication: receipt },
+  }));
   if (changed.status !== 'changed') { state.publicationAttempted = false; throw new Error(COPY.changedDuringKeep); }
-  const receipt: ProjectMethodPublicationReceipt = { operationId: request.operationId, commandId: request.operationId, versionId: request.operationId,
-    headTileDocumentId: saved.tileDocumentId, priorHeadTileDocumentId, documentRevision: after.revision, replacementEpoch: photoReplacementEpoch(ref) };
   return { project: changed.project, receipt };
 }
 
@@ -213,6 +222,7 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
   };
   return {
     database: host.database, readSource: host.readSource, getProject: host.getProject,
+    durableLibraryJournal: true as const,
     rekeepEditorState(projectId: string, documentRefId: string, operationId: string, ref: LibraryDocumentRef): ProjectMethodRekeepEditorState {
       const open = host.openPhotoHistory(projectId, documentRefId);
       return open ? repeatHistory(open, operationId, ref).state : null;
@@ -273,8 +283,7 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
         return changed.receipt;
       } catch (error) {
         if (state.publicationAttempted || error instanceof ProjectMethodNotPublishedError) throw error;
-        throw new ProjectMethodNotPublishedError(error instanceof Error ? error.message : COPY.keepRefused,
-          state.markerWritten, false, isCapacityError(error));
+        throw keepNotPublished(error, state.markerWritten, projectMetadataBytes(project));
       } finally {
         if (!state.publicationAttempted) {
           for (const snapshot of staged) await discardFreshProjectDocumentSnapshotV1(snapshot).catch(() => undefined);
@@ -329,6 +338,7 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
           isolation = context.isolationToken ?? editor.acquireDocumentIsolation(context.document.id);
         } catch { throw new ProjectMethodNotPublishedError(COPY.keepRefused, false, true); }
         let expectedDocument = context.document;
+        const tentative = deferProjectPhotoKeepHistory(isolation);
         try {
           if (!await start()) throw new Error(COPY.publicationStorage);
           if (!context.assertActive() || useEditorStore.getState().document !== context.document) throw changedSource();
@@ -342,9 +352,9 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
           applying = true;
           // Project Undo identifies this command; History verifies the exact documents it replays.
           const finishHistory = startProjectMethodTiming('keep.history');
-          if (live && !redone) editor.redo({ token: isolation, command: live.command });
+          if (live && !redone) editor.redo({ token: isolation, command: live.command, deferHistoryCleanup: tentative.options.deferHistoryCleanup });
           const applied = live ? { after: useEditorStore.getState().document!, command: live.command }
-            : applyProjectMethodCandidate(request.candidate.candidate, context.document, context.renderer, { isolationToken: isolation }, request.candidate.nativePixels ?? undefined);
+            : applyProjectMethodCandidate(request.candidate.candidate, context.document, context.renderer, tentative.options, request.candidate.nativePixels ?? undefined);
           finishHistory();
           if (!applied || applied.after === before || useEditorStore.getState().document !== applied.after
             || live && !matchesDocumentResourceRedo(live.command, before, applied.after)
@@ -383,27 +393,24 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
             // Compensate only a proven non-publication, and only our exact top command. Ambiguous writes require review.
             if (!publicationState.publicationAttempted && useEditorStore.getState().document === applied.after
               && useEditorStore.getState().history.undoStack.at(-1) === applied.command) {
-              if (redone) throw new ProjectMethodNotPublishedError(error instanceof Error ? error.message : COPY.keepRefused, publicationState.markerWritten, false, isCapacityError(error));
-              useEditorStore.getState().undo({ token: isolation, command: applied.command });
-              if (useEditorStore.getState().document !== context.document) throw error;
-              expectedDocument = context.document;
-              // Undo leaves the refused Keep redoable; the cursor returns to exactly where the person left it.
-              const history = useEditorStore.getState().history;
-              if (!live && history.redoStack.at(-1) === applied.command) {
-                useEditorStore.setState({ history: { ...history, redoStack: history.redoStack.slice(0, -1) } });
-                disposeHistoryCommands([applied.command]);
+              if (!redone) {
+                expectedDocument = context.document;
+                tentative.rollback(applied.command);
               }
-              throw new ProjectMethodNotPublishedError(error instanceof Error ? error.message : COPY.keepRefused, publicationState.markerWritten, false, isCapacityError(error));
+              throw keepNotPublished(error, publicationState.markerWritten, projectMetadataBytes(project!));
             }
             throw error;
           }
         } finally {
-          if (!context.isolationToken) useEditorStore.getState().releaseDocumentIsolation(isolation, () => useEditorStore.getState().document === expectedDocument);
+          try { tentative.finish(); }
+          finally {
+            if (!context.isolationToken) useEditorStore.getState().releaseDocumentIsolation(isolation, () => useEditorStore.getState().document === expectedDocument);
+          }
         }
       });
       } catch (error) {
         // Before the candidate is applied nothing can have changed: the photo could not be borrowed or was not current.
-        if (!applying && !(error instanceof ProjectMethodNotPublishedError)) throw new ProjectMethodNotPublishedError(error instanceof Error ? error.message : COPY.keepRefused, false, false, isCapacityError(error));
+        if (!applying && !(error instanceof ProjectMethodNotPublishedError)) throw keepNotPublished(error);
         throw error;
       } finally {
         if (!publicationState.publicationAttempted) {
@@ -434,6 +441,7 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
             isolation = editor.acquireDocumentIsolation(current.document.id);
           } catch { return 'editor-busy'; }
         } else if (current) return 'editor-busy';
+        const tentative = isolation ? deferProjectPhotoKeepHistory(isolation) : undefined;
         const release = () => {
           if (!isolation) return;
           const token = isolation;
@@ -493,21 +501,28 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
             committed = saved;
             if (!saved && undone && isolation && live) {
               // Keep the lock through the compensating Redo so it cannot consume a person's later edit.
-              useEditorStore.getState().redo({ token: isolation, command: live.command });
-              const restored = useEditorStore.getState();
-              if (restored.document?.id !== live.before.id || restored.document.revision !== request.receipt.documentRevision
-                || restored.history.undoStack.at(-1) !== live.command) throw new Error(COPY.uncertainPublication);
-              expectedDocument = restored.document;
+              tentative!.rollbackUndo(live.command);
+              expectedDocument = editor.document;
               undone = false;
             }
             release();
+          }, undefined, {
+            jobId: data.jobId, ordinal: data.ordinal, projectCreatedAt: request.projectCreatedAt, documentRefId: request.documentRefId,
+            journal: { operationId: request.receipt.operationId, state: 'undone', publication: request.receipt },
           });
           if (changed.status !== 'changed') return refusal;
           host.onProjectChanged(changed.project, undone ? expectedDocument ?? undefined : undefined, request.documentRefId, 'restore', undone ? undefined : queueProjectView);
         } catch (error) {
           if (undone && committed === false) return 'editor-check';
           if (committed === undefined) throw error;
-          if (!committed) return 'storage-refused';
+          if (!committed) {
+            const quota = storageFullErrorFor(error, STORAGE_FULL_OPERATION.undo, new Blob([rowJson(data.priorRef)]).size);
+            if (quota) {
+              request.reportStorageRefusal?.(quota.message);
+              return 'undo-storage';
+            }
+            return 'storage-refused';
+          }
         } finally {
           release();
         }

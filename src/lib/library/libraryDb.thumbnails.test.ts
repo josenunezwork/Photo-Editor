@@ -349,6 +349,22 @@ describe('project thumbnails in their own store', () => {
     expect((await thumbnailsOf(await loadProject('big')))[0]).toBe(photo(2).thumbnail);
   });
 
+  it.each(['documentThumbnails', 'projects'])('reports quota at the %s write and keeps the original thumbnail and row', async (storeName) => {
+    await saveProject({ ...emptyProject(), documents: [photo(2)] });
+    const beforeRow = await rawRead('projects', 'big');
+    const beforeThumbnails = await rawRead('documentThumbnails');
+    const put = FakeObjectStore.prototype.put;
+    vi.spyOn(FakeObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, value: unknown, key?: IDBValidKey) {
+      if (this.name === storeName) throw new DOMException('Injected quota refusal.', 'QuotaExceededError');
+      return put.call(this, value, key);
+    });
+
+    await expect(replaceProjectDocumentThumbnail('big', 'ref-2', () => true, realisticThumbnail(77, 700)))
+      .rejects.toThrow(/Saving the thumbnail needs about [\d.]+ [KMG]?B.*Projects/u);
+    expect(await rawRead('projects', 'big')).toEqual(beforeRow);
+    expect(await rawRead('documentThumbnails')).toEqual(beforeThumbnails);
+  });
+
   it('lets a project already above the photo limit be edited and reduced, but not grown', async () => {
     const over = { ...emptyProject('over'), documents: Array.from({ length: MAX_LIBRARY_PROJECT_DOCUMENTS + 2 }, (_, index) => photo(index, null)) };
     await putLegacyRow(over);

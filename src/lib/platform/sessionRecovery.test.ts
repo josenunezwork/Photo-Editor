@@ -1101,12 +1101,35 @@ describe('IndexedDB recovery persistence', () => {
     expect(quotaResult.status).toBe('quota');
     expect(autosaveProtectionSnapshot()).toEqual({ code: 'quota', tabCount: 1 });
     expect(autosaveUnprotectedTabsSnapshot()).toEqual([
-      { tabId: 'tab-quota-test', code: 'quota', documentName: 'Harbour Dawn' },
+      { tabId: 'tab-quota-test', code: 'quota', documentName: 'Harbour Dawn', requiredBytes: expect.any(Number) },
     ]);
 
     // Prior complete checkpoint (doc1 / pixels1) remains intact on disk.
     const surviving = await loadRecoverySession('tab-quota-test');
     expect(surviving && isTiledRecoverySession(surviving) ? surviving.document.revision : null).toBe(doc1.revision);
+
+    vi.stubGlobal('navigator', { storage: { estimate: async () => ({ usage: 0, quota: 100_000 }) } });
+    const beforeResources = await store.listResourceKeys();
+    const put = IDBObjectStore.prototype.put;
+    for (const storeName of ['resources', 'documents']) {
+      const quota = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, ...args) {
+        if (this.name === storeName) throw new DOMException('Injected quota refusal.', 'QuotaExceededError');
+        return put.apply(this, args);
+      });
+      try {
+        const refused = await saveTiledRecoverySession({
+          document: doc2,
+          readLayerPixels: () => ({ width, height, data: pixels2 }),
+          readMaskPixels: () => null,
+          tabId: 'tab-quota-test',
+          viewport: { zoom: 1, panX: 0, panY: 0 },
+        });
+        expect(refused).toMatchObject({ status: 'quota', requiredBytes: expect.any(Number), writtenBytes: 0 });
+      } finally { quota.mockRestore(); }
+    }
+    expect(await store.listResourceKeys()).toEqual(beforeResources);
+    const afterRefusal = await loadRecoverySession('tab-quota-test');
+    expect(afterRefusal && isTiledRecoverySession(afterRefusal) ? afterRefusal.document.revision : null).toBe(doc1.revision);
   });
 
   it('clears only the requested tiled tab and its tile document', async () => {
