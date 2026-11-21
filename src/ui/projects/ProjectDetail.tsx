@@ -632,6 +632,56 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
     rate: (ref, value) => gridMetadata.rate(ref.id, value),
     flag: (ref, value) => gridMetadata.flag(ref.id, value),
   });
+  const idlePhotoPrep = useRef<import('@/lib/library/projectPhotoPrepScheduler').ProjectIdlePrep | null>(null);
+  const latestPrepView = useRef({ project, visible: grid.window.items });
+  const methodJobActive = useAutomationJobsStore(state => Boolean(activeProjectMethodRun(state.jobs, project.id)));
+  const prepBlocked = working || dragActive || ingestPhase !== null || methodsOpen !== null
+    || editorActiveTabId !== null || methodJobActive;
+  const canStartPrep = !prepBlocked && project.documents.length > 0;
+  useLayoutEffect(() => {
+    latestPrepView.current = { project, visible: grid.window.items };
+    idlePhotoPrep.current?.setBlocked(!canStartPrep);
+  }, [project, grid.window.items, canStartPrep]);
+  useLayoutEffect(() => () => {
+    idlePhotoPrep.current?.stop();
+    idlePhotoPrep.current = null;
+  }, [project.id, project.createdAt]);
+  useEffect(() => {
+    if (!canStartPrep || idlePhotoPrep.current || typeof Worker !== 'function' || typeof OffscreenCanvas !== 'function') return;
+    let disposed = false;
+    const input = ['keydown', 'pointerdown', 'wheel', 'touchstart'] as const;
+    let timer: ReturnType<typeof setTimeout>;
+    const start = () => {
+      input.forEach(type => document.removeEventListener(type, waitForQuiet, true));
+      void import('@/lib/library/projectPhotoPrepScheduler').then(({ startProjectIdlePrep }) => {
+        if (disposed) return;
+        idlePhotoPrep.current = startProjectIdlePrep(latestPrepView.current.project, {
+          visiblePhotoIds: () => latestPrepView.current.visible.map(ref => ref.id),
+          viewPhoto: id => latestPrepView.current.project.documents.find(ref => ref.id === id),
+          objectModel: {
+            cached: async () => {
+              if (typeof caches === 'undefined') return false;
+              const [{ LOCAL_MODEL_CACHE }, { SALIENT_OBJECT_MODEL }] = await Promise.all([
+                import('@/ui/canvas/segmentation-lazy/objectSegmentationRuntime'),
+                import('@/lib/segmentation/salientObjectModel'),
+              ]);
+              return Boolean(await caches.match(SALIENT_OBJECT_MODEL.url, { cacheName: LOCAL_MODEL_CACHE }));
+            },
+            workerFactory: () => new Worker(new URL('@/ui/canvas/segmentation-lazy/projectPhotoPrepObject.worker.ts', import.meta.url), { type: 'module' }),
+          },
+        });
+      }).catch(() => undefined);
+    };
+    const waitForQuiet = () => { clearTimeout(timer); timer = setTimeout(start, 500); };
+    input.forEach(type => document.addEventListener(type, waitForQuiet, { capture: true, passive: true }));
+    waitForQuiet();
+    return () => {
+      disposed = true;
+      clearTimeout(timer);
+      input.forEach(type => document.removeEventListener(type, waitForQuiet, true));
+    };
+  }, [canStartPrep, project.id, project.createdAt]);
+
   const revealGridPhoto = grid.revealPhoto;
   const groupedOrderRef = useRef<readonly LibraryDocumentRef[] | null>(null);
   const openSessionBlocked = working || versionInspectionBlocked || restoreTarget !== null
