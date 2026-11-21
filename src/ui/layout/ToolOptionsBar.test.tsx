@@ -21,6 +21,7 @@ import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { getStarterBrushTips } from '@/tools/paint/brushTip';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
+import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
 
 const canvasActionsMock = vi.hoisted(() => ({ isCanvasEditActive: vi.fn(() => false), showToast: vi.fn(), startCropPreview: undefined as undefined | (() => boolean) }));
 
@@ -350,6 +351,20 @@ afterEach(() => {
   });
   vi.clearAllMocks();
   ResizeObserverMock.callbacks.clear();
+});
+
+it('labels starting text as a default and changes it without editing the document', () => {
+  renderReadyBar('text');
+  const before = useEditorStore.getState();
+
+  fireEvent.change(screen.getByRole('textbox', { name: textPlacementCopy.newTextDefaults }), {
+    target: { value: 'Starting caption' },
+  });
+
+  const after = useEditorStore.getState();
+  expect(after.toolOptions.textContent).toBe('Starting caption');
+  expect(after.document).toBe(before.document);
+  expect(after.history).toBe(before.history);
 });
 
 describe('ToolOptionsBar overflow into More', () => {
@@ -1435,7 +1450,7 @@ describe('preset and specialist controls', () => {
     const user = userEvent.setup();
     renderReadyBar('text');
 
-    const content = screen.getByRole('textbox', { name: 'Text' }) as HTMLInputElement;
+    const content = screen.getByRole('textbox', { name: textPlacementCopy.newTextDefaults }) as HTMLInputElement;
     fireEvent.change(content, { target: { value: 'A precise title' } });
     await clickEnabled(user, 'Turn bold text off');
     await clickEnabled(user, 'Center text');

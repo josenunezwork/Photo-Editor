@@ -18,6 +18,19 @@ export function textEditUpdatedMessage(layerName: string): string {
   return 'Updated “' + layerName + '”.';
 }
 
+export const textPlacementCopy = {
+  newTextDefaults: 'New text defaults',
+  placeOnCanvas: 'Place text on canvas',
+  editOnCanvas: 'Edit text on canvas',
+  editLayerOnCanvas: (layerName: string) => 'Edit text on canvas for ' + layerName,
+  layerContent: 'Text layer content',
+  boxInLayer: 'Text box in layer',
+  boxX: 'Box X',
+  boxY: 'Box Y',
+  canvasPosition: 'Canvas position & transform',
+  finishCurrentEdit: 'Finish the current edit before opening another text edit.',
+} as const;
+
 /**
  * What the inline editor's strip says about leaving it. The commit handler is
  * `Enter && (metaKey || ctrlKey)`, so Ctrl+Enter has always worked and the
