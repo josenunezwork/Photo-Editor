@@ -3400,45 +3400,63 @@ export function createGeneralImageTaskController(
       const paidAutoRetryRemaining = paidAutoRetryAvailable();
       if (paidImageDraft && !localRepairParent() && !paidAutoRetryRemaining) {
         // Default interactive mode stops after one paid draft; when auto-retry is enabled, cap strictly at 1 retry (2 calls max).
-        const reviewedPaid = view.candidates.find(entry => entry.id === revisioned.id) ?? revisioned;
-        const cleanerIncumbent = isCandidateStreakFlagged(reviewedPaid) ? cleanerOnDeviceIncumbentFor(reviewedPaid, revision) : null;
-        const chosen = cleanerIncumbent ?? reviewedPaid;
-        const settled = settledGate(chosen);
-        const chosenDisposition = deliveryGateDisposition(chosen, settled);
-        if (chosenDisposition === 'hold-people-unchecked') {
-          holdUncheckedPeople(chosen);
-          return 'ready';
-        }
-        if (chosenDisposition === 'fail') {
-          const fallback = bestGatePassingNow().pick;
+        // Never prefer a paid candidate for being paid: deliver the running best by the same ranking used on every terminal path.
+        const incumbent = currentIncumbent();
+        if (incumbent !== null) {
+          if (deliveryGateDisposition(incumbent, settledGate(incumbent)) === 'hold-people-unchecked') {
+            holdUncheckedPeople(incumbent);
+            return 'ready';
+          }
           running = false;
           set({
-            selectedCandidateId: fallback?.candidate.id ?? null,
+            selectedCandidateId: incumbent.id,
+            phase: 'ready',
+            terminalReason: 'planner-complete',
+            summary: incumbent.reviewSummary || verdict.summary,
+            question: null,
+            delivery: deliveryOf(incumbent, 'accepted', 'planner-complete'),
+          });
+          recordTask('ready');
+          return 'ready';
+        }
+        const effort = bestEffortNow();
+        if (effort?.pick) {
+          const picked = effort.pick;
+          if (deliveryGateDisposition(picked.candidate, picked.gate) === 'hold-people-unchecked') {
+            holdUncheckedPeople(picked.candidate);
+            return 'ready';
+          }
+          const isOtherCandidate = picked.candidate.id !== revisioned.id;
+          running = false;
+          if (view.taskId !== null) deadlineDelivery = { taskId: view.taskId, candidateId: picked.candidate.id };
+          set({
+            selectedCandidateId: picked.candidate.id,
             phase: 'partial',
             terminalReason: 'planner-complete',
-            summary: fallback ? (fallback.candidate.reviewSummary || verdict.summary) : GENERAL_IMAGE_NO_GATE_PASSING_CANDIDATE_COPY,
-            unmet: Object.freeze([...new Set([...view.unmet, ...verdict.issues.filter(Boolean), ...(fallback ? [] : [GENERAL_IMAGE_NO_GATE_PASSING_CANDIDATE_COPY])])]),
+            summary: isOtherCandidate ? (picked.candidate.reviewSummary || verdict.summary) : verdict.summary,
+            unmet: Object.freeze([...new Set([...view.unmet, ...verdict.issues.filter(Boolean)])]),
             question: null,
-            delivery: null,
+            delivery: deliveryOf(picked.candidate, 'best-effort', null, picked),
           });
           recordTask('partial');
+          followPendingGates(effort.pending, 'planner-complete', 'planner-complete');
+          return 'ready';
+        }
+        const fallback = bestGatePassingNow().pick;
+        if (fallback && deliveryGateDisposition(fallback.candidate, fallback.gate) === 'hold-people-unchecked') {
+          holdUncheckedPeople(fallback.candidate);
           return 'ready';
         }
         running = false;
+        if (fallback && view.taskId !== null) deadlineDelivery = { taskId: view.taskId, candidateId: fallback.candidate.id };
         set({
-          selectedCandidateId: chosen.id,
+          selectedCandidateId: fallback?.candidate.id ?? null,
           phase: 'partial',
           terminalReason: 'planner-complete',
-          summary: cleanerIncumbent ? cleanerIncumbent.reviewSummary : verdict.summary,
-          unmet: Object.freeze([...new Set([...view.unmet, ...verdict.issues.filter(Boolean)])]),
+          summary: fallback ? (fallback.candidate.id !== revisioned.id ? (fallback.candidate.reviewSummary || verdict.summary) : verdict.summary) : GENERAL_IMAGE_NO_GATE_PASSING_CANDIDATE_COPY,
+          unmet: Object.freeze([...new Set([...view.unmet, ...verdict.issues.filter(Boolean), ...(fallback ? [] : [GENERAL_IMAGE_NO_GATE_PASSING_CANDIDATE_COPY])])]),
           question: null,
-          delivery: deliveryOf(chosen, 'best-effort', null, {
-            gate: settled,
-            rank: generalImageDeliveryRank(chosen, view.intentRevision, settled, {
-              streakFlagged: isCandidateStreakFlagged(chosen),
-              allowLocalEdgeOrRimIntroduced: cleanerIncumbent !== null,
-            }) ?? [],
-          }),
+          delivery: null,
         });
         recordTask('partial');
         return 'ready';

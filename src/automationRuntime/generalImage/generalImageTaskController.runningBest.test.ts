@@ -345,4 +345,126 @@ describe('running best across the task (never worse than the best seen)', () => 
     expect(full.selectedCandidateId).toBe('candidate-10');
     expect(full.delivery).toMatchObject({ candidateId: 'candidate-10', basis: 'accepted', gate: { pass: true } });
   });
+
+  it('T2-composite paid-draft stop replay: delivers running-best cand-1 over worse paid cand-2 (never prefers a candidate for being paid)', async () => {
+    const runT2PaidStop = async (scenario: 'cand1-inherited-cand2-roof-slab' | 'cand1-local-rim-cand2-roof-slab' | 'cand2-paid-genuinely-better') => {
+      let plannerTurn = 0;
+      let criticTurn = 0;
+      let editStepNum = 0;
+      const worker: GeneralImageWorkerPort = {
+        status: vi.fn(async () => ({
+          version: GENERAL_IMAGE_PROTOCOL,
+          workerId: `t2-replay-${scenario}`,
+          runtime: 'ready' as const,
+          provider: 'openai',
+          model: 'planner',
+          providerReady: true,
+          modelRouting: { ...GENERAL_IMAGE_TEST_POLICY, maxRepairCallsPerTask: 10 },
+          imageService: { provider: 'gemini', model: 'gemini-nano-banana-2.1', maxCostMicrosPerCall: 1_500_000, executionRevision: 'gemini-image-jpeg-v4' },
+          generativeReview: { version: 'general-image-generative-review-v1' as const, executionRevision: 'direct-expert-generative-review-v1' as const, ready: true },
+          qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, ready: true },
+        })),
+        propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
+          if (request.role === 'planner') {
+            plannerTurn += 1;
+            if (plannerTurn === 1) return generalImageTestTurn(request, editStep(1));
+            return generalImageTestTurn(request, {
+              kind: 'image-edit',
+              sourceAssetId: 'source',
+              maskAssetId: null,
+              prompt: 'LOCAL EDIT: Clean up warm brown patches along the top locker roof edge and add a continuous floor contact shadow.',
+              explanation: 'Try paid image-edit repair.',
+              requirementIds: ['req-1'],
+            });
+          }
+          criticTurn += 1;
+          if (criticTurn === 1) {
+            // cand-1 (EX1): intact slanted locker roof; localized base/edge issues only.
+            const cand1Origin = scenario === 'cand1-local-rim-cand2-roof-slab' ? 'introduced' as const : 'inherited' as const;
+            return generalImageTestTurn(request, critiqueProposal(
+              request,
+              'revise',
+              'Shifted the lockers toward cooler warehouse tones and added faint floor shading, but left patchy warm brown remnants along the locker edges and base.',
+              [
+                { bbox: { x: 0.25, y: 0.72, width: 0.37, height: 0.28 }, category: 'matte-edge', severity: 'major', origin: cand1Origin, intervention: 'local-compositing', observation: 'Scalloped warm fringe along bottom metal edge.' },
+              ],
+            ));
+          }
+          if (scenario === 'cand2-paid-genuinely-better') {
+            return generalImageTestTurn(request, critiqueProposal(
+              request,
+              'revise',
+              'Matched warehouse lighting cleanly and grounded most of the lockers, leaving only one smaller contact shadow gap.',
+              [
+                { bbox: { x: 0.25, y: 0.72, width: 0.08, height: 0.06 }, category: 'contact', severity: 'major', origin: 'inherited', intervention: 'local-compositing', observation: 'Small contact shadow gap at right base corner.' },
+              ],
+            ));
+          }
+          // cand-2 (IE1): pasted a flat rectangular gray patch over the slanted locker roof (introduced major geometry artifact).
+          return generalImageTestTurn(request, critiqueProposal(
+            request,
+            'revise',
+            'Cooled the locker lighting and added a faint base shadow, but pasted a flat rectangular gray patch over the slanted locker roof and left blotchy dark remnants on the lower-right panel.',
+            [
+              { bbox: { x: 0.21, y: 0.04, width: 0.21, height: 0.14 }, category: 'geometry', severity: 'major', origin: 'introduced', intervention: 'regenerate', observation: 'Flat rectangular gray patch covers the slanted top of the lockers, erasing diagonal roof seams.' },
+              { bbox: { x: 0.25, y: 0.72, width: 0.37, height: 0.28 }, category: 'contact', severity: 'major', origin: 'inherited', intervention: 'bounded-image-repair', observation: 'Floor contact shadow is barely visible beyond a narrow seam line.' },
+            ],
+          ));
+        }),
+        experiment: vi.fn(async () => ({
+          kind: 'candidate' as const,
+          pixels: stepPixels(++editStepNum),
+          report: { summary: 'On-device grounding pass', measurements: {} },
+        })),
+        imageEdit: vi.fn(async () => ({
+          pixels: stepPixels(++editStepNum),
+          summary: 'External image-edit candidate received.',
+          measurements: {},
+          chargedMicros: 48_893,
+          costStatus: 'actual' as const,
+        })),
+        cancel: vi.fn(async () => undefined),
+      };
+
+      const controller = createGeneralImageTaskController(worker, { capture: vi.fn(), publish: vi.fn() }, {
+        now: () => 0,
+        createTaskId: () => `t2-paid-stop-${scenario}`,
+        deliveryPolicy: { gateVetoesAccept: true, gate: () => PASS_WITH_PEOPLE, relaxedAccept: true },
+      });
+      await controller.start({
+        goal: 'The lockers look pasted onto the floor. Make them sit in the room: shadow where they touch the floor, light that matches the warehouse.',
+        assets: [source],
+        binding: { documentId: 'doc-t2', revision: 1, generation: 1 },
+        sourceKey: null,
+        sharePreviews: true,
+        maxImageCostMicros: 3_000_000,
+        maxModelCostMicros: 10_000_000,
+      });
+      const view = controller.getSnapshot();
+      controller.dispose();
+      return view;
+    };
+
+    // Case A: cand-1 has inherited issue (statically eligible), paid cand-2 introduced a grey roof slab -> delivers cand-1 with best-effort rank.
+    const caseA = await runT2PaidStop('cand1-inherited-cand2-roof-slab');
+    expect(caseA.phase).toBe('partial');
+    expect(caseA.terminalReason).toBe('planner-complete');
+    expect(caseA.selectedCandidateId).toBe('candidate-1');
+    expect(caseA.delivery).toMatchObject({ candidateId: 'candidate-1', basis: 'best-effort', gate: { pass: true } });
+    expect(caseA.delivery!.rank.length).toBeGreaterThan(0);
+
+    // Case B: both candidates have introduced major findings, cand-1 is local matte-edge only while paid cand-2 is non-local geometry slab -> running best picks cand-1.
+    const caseB = await runT2PaidStop('cand1-local-rim-cand2-roof-slab');
+    expect(caseB.phase).toBe('partial');
+    expect(caseB.terminalReason).toBe('planner-complete');
+    expect(caseB.selectedCandidateId).toBe('candidate-1');
+    expect(caseB.delivery).toBeNull();
+
+    // Case C: when paid cand-2 is genuinely better by the ranking (minor inherited vs cand-1 major), delivers cand-2.
+    const caseC = await runT2PaidStop('cand2-paid-genuinely-better');
+    expect(caseC.phase).toBe('partial');
+    expect(caseC.terminalReason).toBe('planner-complete');
+    expect(caseC.selectedCandidateId).toBe('candidate-2');
+    expect(caseC.delivery).toMatchObject({ candidateId: 'candidate-2', basis: 'best-effort', gate: { pass: true } });
+  });
 });
