@@ -9,6 +9,7 @@ import { prepareProjectMethodItem } from './projectMethodPrepareItem';
 import { projectMethodSource } from './projectMethodTypes';
 import { undoProjectMethodResults } from './projectMethodUndoAll';
 import { applyProjectMethodItems } from './projectMethodApplyParallel';
+import { AutomationJobCoordinator } from './coordinator';
 import type { ProjectMethodWorkerRequest, ProjectMethodWorkerResponse } from './projectMethodBatchProtocol';
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
@@ -118,6 +119,49 @@ it('uses the CPU cap for shop photos and narrows the pool for camera files', () 
   expect(computeProjectBatchPoolLimits({ ...sizing, maxTargetPixels: 22_118_400 })).toMatchObject({ applyWorkers: 3 });
   expect(computeProjectBatchPoolLimits({ ...sizing, maxTargetPixels: 50_000_000 })).toMatchObject({ applyWorkers: 1 });
   expect(computeProjectBatchPoolLimits({ ...sizing, deviceMemoryGiB: null, maxTargetPixels: 22_118_400 })).toMatchObject({ applyWorkers: 1 });
+});
+
+it('coalesces Apply row progress for 150 ms and delivers the terminal change immediately', async () => {
+  const s = await methodJobTestSetup();
+  const notifications: boolean[] = [];
+  let releaseRest!: () => void;
+  const rest = new Promise<void>(resolve => { releaseRest = resolve; });
+  let firstCommitted!: () => void;
+  const committed = new Promise<void>(resolve => { firstCommitted = resolve; });
+  const skip = s.database.skipNextMethodItem.bind(s.database);
+  vi.spyOn(s.database, 'skipNextMethodItem').mockImplementation(async (...args) => {
+    const outcome = await skip(...args);
+    if (args[2] === 0) setImmediate(firstCommitted);
+    return outcome;
+  });
+  vi.stubGlobal('Worker', class {});
+  vi.stubGlobal('OffscreenCanvas', class {});
+  vi.spyOn(ProjectMethodBatchPool.prototype, 'prepare').mockImplementation(async ordinal => {
+    if (ordinal > 0) await rest;
+    return { kind: 'skip', reason: 'Needs a closer look' };
+  });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const run = new AutomationJobCoordinator({ database: s.database, ownerId: 'tab', getRuntime: () => null,
+    getProject: async () => s.project, projectMethod: { readSource: s.publication.readSource,
+      browserWorker: { ensureReadPermission: async () => false } },
+    onChanged: (_jobId, options) => notifications.push(options?.urgent ?? true),
+  }).runNext();
+  try {
+    await committed;
+    await vi.advanceTimersByTimeAsync(149);
+    expect(notifications.filter(urgent => !urgent)).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(notifications.filter(urgent => !urgent)).toHaveLength(1);
+    releaseRest();
+    await expect(run).resolves.toMatchObject({ status: 'ran' });
+    expect(notifications.at(-1)).toBe(true);
+    await vi.advanceTimersByTimeAsync(150);
+    expect(notifications.filter(urgent => !urgent)).toHaveLength(1);
+  } finally {
+    releaseRest();
+    await run;
+    vi.useRealTimers();
+  }
 });
 
 it.each(['pause', 'cancel'] as const)('drops outstanding preparation after durable %s without publishing a candidate', async (action) => {

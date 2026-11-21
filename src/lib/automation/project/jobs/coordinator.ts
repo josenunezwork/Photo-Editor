@@ -592,7 +592,7 @@ export class AutomationJobCoordinator {
             guard.assertActive();
             if (methodLeaseDeadline - this.now() <= this.heartbeatMs) await guard.checkpoint();
           } : guard.checkpoint,
-        }, methodPreparation ? { signal: methodPreparation.signal, onProgress: () => this.changed(job.id, 'coalesced', 50) } : undefined);
+        }, methodPreparation ? { signal: methodPreparation.signal, onProgress: () => this.changed(job.id, 'coalesced', 150) } : undefined);
         this.changed(job.id);
         return { status: 'ran', jobId: job.id };
       }
