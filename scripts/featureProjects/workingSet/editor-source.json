@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "5d273666e23887334f3d3b7a1a455cad29fb9cf5",
-  "editorRevision": "5d273666e23887334f3d3b7a1a455cad29fb9cf5",
+  "qualifiedBase": "df02ad84105dc7a03c071b411b89d917c686882b",
+  "editorRevision": "df02ad84105dc7a03c071b411b89d917c686882b",
   "files": [
     {
       "path": "index.html",
@@ -3791,8 +3791,8 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/assignmentValidation.ts",
-      "sha256": "82bf0a1f880a67302c41d1a09b6a2be15f57fcd969302a5135a9f6e31917c0db",
-      "bytes": 50118
+      "sha256": "5687dac529cd0b731ab602c350afa71867e41b210fd4699051e19b28bf132a88",
+      "bytes": 50281
     },
     {
       "path": "src/lib/automation/agent/creativePartner/assignmentView.ts",
@@ -11926,8 +11926,8 @@
     },
     {
       "path": "src/ui/canvas/agent/creativePartnerCandidateAdapter.ts",
-      "sha256": "4dde536e903bf1e72891855075408e3da862b05ac663aee6f6aa13e98e53f87d",
-      "bytes": 116147
+      "sha256": "3d345a0f7429ca31dc1c68d2c1d715bc63981025bb1e2d8b81adc6b29e76834a",
+      "bytes": 118109
     },
     {
       "path": "src/ui/canvas/agent/creativePartnerGeometryAndDenoise.ts",
