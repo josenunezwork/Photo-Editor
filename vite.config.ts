@@ -967,6 +967,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/localObjectEvidence.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/segmentation/salientObjectModel.ts' },
+  { chunk: 'local-upscale', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/localUpscaleRuntime.ts' },
+  { chunk: 'local-upscale', match: 'exact', path: 'src/lib/automation/generalImage/upscaleLiteRt.ts' },
   { chunk: 'pixel-provenance-inspector', match: 'exact', path: 'src/ui/canvas/overlay/PixelProvenanceInspector.tsx' },
   // AX29: GoalComposer reaches this provider-free planning and reversible
   // preview surface only through its settled-goal dynamic import. Exact pins

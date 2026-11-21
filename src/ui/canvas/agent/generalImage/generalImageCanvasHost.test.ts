@@ -1,3 +1,4 @@
+import { issueGeneralImageUpscaleKeep } from '@/lib/automation/generalImage/upscale';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
@@ -55,6 +56,45 @@ beforeEach(() => {
 });
 
 describe('general image canvas host', () => {
+  it('enlarges only the captured full photo with an issued receipt and undoes the canvas and original layers together', async () => {
+    const base = createRasterLayer({ id: 'base', name: 'Source', width: 5, height: 4 });
+    useEditorStore.getState().setDocument(createDocument({
+      id: 'upscale', name: 'Source', width: 5, height: 4, layers: [base], activeLayerId: base.id,
+    }));
+    const install = vi.fn(() => true);
+    const dispose = vi.fn();
+    useEditorStore.setState({ resourceBridge: { installLayerPixelsChecked: install, disposeLayer: dispose } as unknown as LayerResourceBridge });
+    const compositor = { ...compositorWithPixels(5, 4, new Uint8Array(80).fill(255)), caps: { maxTextureSize: 4096 } };
+    const port = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 1 });
+    const signal = new AbortController().signal;
+    const capture = (await port.capture(signal))!;
+    const pixels = Object.freeze(encodeGeneralImagePixels(10, 8, new Uint8Array(320).fill(255))!);
+    const upscaleKeep = issueGeneralImageUpscaleKeep(capture.binding, capture.asset, pixels);
+    const request = { binding: capture.binding, pixels, name: 'Upscaled Photo', form: 'replacement' as const, signal };
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    await expect(port.publish({ ...request, upscaleKeep: { ...upscaleKeep } })).resolves.toMatchObject({ status: 'invalid' });
+    const otherSource = encodeGeneralImagePixels(5, 4, new Uint8Array(80))!;
+    await expect(port.publish({ ...request, upscaleKeep: issueGeneralImageUpscaleKeep(capture.binding, otherSource, pixels) })).resolves.toMatchObject({ status: 'invalid' });
+    await expect(port.publish({ ...request, upscaleKeep, pixels: { ...pixels } })).resolves.toMatchObject({ status: 'invalid' });
+    await expect(port.publish({ ...request, upscaleKeep, areaEdit: true })).resolves.toMatchObject({ status: 'invalid' });
+    expect(install).not.toHaveBeenCalled();
+
+    const published = await port.publish({ ...request, upscaleKeep });
+    expect(published.status).toBe('published');
+    expect(useEditorStore.getState().document).toMatchObject({
+      width: 10, height: 8, layers: [{ id: 'base', visible: false }, { visible: true, sourceSize: { w: 10, h: 8 } }],
+    });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    await expect(port.publish({ ...request, upscaleKeep })).resolves.toMatchObject({ status: 'stale' });
+
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toMatchObject({ width: 5, height: 4, layers: [base] });
+    expect(dispose).toHaveBeenCalledOnce();
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().document).toMatchObject({ width: 10, height: 8 });
+    expect(install).toHaveBeenCalledTimes(2);
+  });
+
   it('captures the current selection as an immutable editable mask with the source witness', async () => {
     const source = setDocumentSelection(createDocument({
       id: 'selection-intake', name: 'Source', width: 2, height: 1,

@@ -52,9 +52,13 @@ async function registryFor(f: Frame) {
   const result: GeneralImageModelTurnResult = { proposal: { kind: 'critique', verdict: 'revise', summary: 'The rim remains', issues: ['Pale rim by the leg'], metRequirementIds: ['r2'], unmetRequirementIds: ['r1'] }, receipt: { taskId: task, intentEpoch: 0, policyId: policy.policyId, route: 'critic', model: policy.critic.model, reservedMicros: policy.critic.maxCostMicrosPerCall, usage: { inputTokens: 100, outputTokens: 10, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 30 } } };
   let revision = 0;
   async function revise(proof: GeneralImageWorkingOutputProof, pixels: GeneralImagePixels, local = false): Promise<GeneralImageRepairActivation> {
-    const request: GeneralImageModelRequest = { ...planner, role: 'critic', routing: { route: 'critic', reason: 'critic' }, requirements: planner.requirements.map(({ id, text }) => ({ id, text })), previews: [await createGeneralImagePreview(f.source, 'source', 'source'), await createGeneralImagePreview(pixels, 'candidate', 'candidate')], workingReview: { outputId: proof.outputId, scopeDigest: proof.scopeDigest, candidate: pixels } };
+    const chainedLocal = registry.outputLineage(proof)?.purpose === 'reviewed-local-integration';
+    const routing = chainedLocal ? { route: 'expert-critic', reason: 'generative-review' } as const : { route: 'critic', reason: 'critic' } as const;
+    const { width, height, rgbaBase64 } = f.source;
+    const request: GeneralImageModelRequest = { ...planner, role: 'critic', routing, requirements: planner.requirements.map(({ id, text }) => ({ id, text })), previews: [await createGeneralImagePreview(f.source, 'source', 'source'), await createGeneralImagePreview(pixels, 'candidate', 'candidate')], workingReview: { outputId: proof.outputId, scopeDigest: proof.scopeDigest, candidate: pixels }, ...(chainedLocal ? { continuationReview: { version: 'general-image-continuation-review-v1' as const, parentOutputId: 'source', parent: { width, height, rgbaBase64 } } } : {}) };
     const pending = (await registry.prepareReview(request, signal))!;
-    const review: GeneralImageRepairReviewReceipt = registry.settleReviewOutcome(pending.token, result, signal).workingRepairReview!;
+    expect(pending).not.toBeNull();
+    const review: GeneralImageRepairReviewReceipt = registry.settleReviewOutcome(pending.token, { ...result, receipt: { ...result.receipt, route: routing.route, model: policy[routing.route].model, reservedMicros: policy[routing.route].maxCostMicrosPerCall } }, signal).workingRepairReview!;
     expect(review).not.toBeNull();
     revision += 1;
     const body = { version: GENERAL_IMAGE_PROTOCOL, ...scope(proof), outputId: review.outputId, reviseReviewId: review.reviseReviewId, reviewSequence: review.reviewSequence, selectionRevision: revision, scopeDigest: review.scopeDigest, effectiveMaskSha256: review.effectiveMaskSha256 };
@@ -204,17 +208,59 @@ describe('finding-scoped REPAIR through the working-input registry', () => {
     expect(consumed.effectiveMask).toEqual({ width: 64, height: 40, rgbaBase64: derived.rgbaBase64 });
     // An edit that modifies pixels inside finding_mask while preserving REPAIR outside finding_mask registers cleanly.
     const refined = paste(generated, consumed.effectiveMask!, f.source, () => [120, 40, 200]);
-    const registered = await local.registry.registerOutput({ kind: 'python', pixels: refined, input: consumed.pixels, inputToken: consumed.token, effectiveMask: consumed.effectiveMask, findingScopedProposal: consumed.proposal }, signal);
+    const registered = await local.registry.registerOutput({ kind: 'python', pixels: refined, input: consumed.pixels, inputToken: consumed.token, effectiveMask: consumed.effectiveMask, localRepairBaseline: consumed.proposal }, signal);
     expect(registered).not.toBeNull();
     expect(registered!.effectiveMaskSha256).toBe(await digest(derived));
     // Tampering with pixels outside finding_mask (e.g. x=45 inside wider footprint) is refused.
     const escapedActivation = await local.revise(output, generated, true);
     const escapedConsumed = (await local.registry.consumeLocalRepair(request(escapedActivation, scoped([box], { kind: 'retained-mask', pixels: f.footprint! })), signal))!;
     const wideEdit = paste(generated, f.footprint!, f.source, () => [250, 250, 250]);
-    expect(await local.registry.registerOutput({ kind: 'python', pixels: wideEdit, input: escapedConsumed.pixels, inputToken: escapedConsumed.token, effectiveMask: escapedConsumed.effectiveMask, findingScopedProposal: escapedConsumed.proposal }, signal)).toBeNull();
+    expect(await local.registry.registerOutput({ kind: 'python', pixels: wideEdit, input: escapedConsumed.pixels, inputToken: escapedConsumed.token, effectiveMask: escapedConsumed.effectiveMask, localRepairBaseline: escapedConsumed.proposal }, signal)).toBeNull();
     // Plain retained-mask local repair still works when full-mask scope is requested.
     const plain = await local.revise(output, generated, true);
     expect(await local.registry.consumeLocalRepair(request(plain, { kind: 'retained-mask', pixels: f.footprint! }), signal)).not.toBeNull();
+  });
+
+  it('binds chained local repair to the reviewed REPAIR bytes when the request falls back to the last registered mask', async () => {
+    const f = frame(100, 80, { base: (x, y) => x >= 12 && x < 80 && y >= 20 && y < 70 });
+    const local = await registryFor(f);
+    const request = (activation: GeneralImageRepairActivation, pixels: GeneralImagePixels, footprint: Footprint) => ({
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task',
+      intentEpoch: 0,
+      program: 'def edit(images, context): return images["REPAIR"]',
+      assets: [f.source, f.mask!],
+      repairScope: 'finding-boxes' as const,
+      localRepairInput: { purpose: 'reviewed-local-integration' as const, activationId: activation.activationId, selectionRevision: activation.selectionRevision, scopeDigest: activation.scopeDigest, pixels, footprint, parent: { kind: 'original' as const } },
+    });
+    const firstBox = { x: 11, y: 24, width: 2, height: 2 };
+    const activate = await local.revise(local.parent, f.parent, true);
+    const first = (await local.registry.consumeLocalRepair(request(activate, f.parent, scoped([firstBox], { kind: 'retained-mask', pixels: f.footprint! })), signal))!;
+    expect(first).not.toBeNull();
+    const narrowMask = first.effectiveMask!;
+    const repaired = paste(f.parent, narrowMask, f.source, () => [90, 40, 10]);
+    const child = (await local.registry.registerOutput({ kind: 'python', pixels: repaired, input: first.pixels, inputToken: first.token, effectiveMask: narrowMask, localRepairBaseline: first.proposal }, signal))!;
+    expect(child).not.toBeNull();
+    const next = await local.revise(child, repaired, true);
+    const inherited = { kind: 'retained-mask' as const, pixels: narrowMask };
+    expect(await local.registry.consumeLocalRepair(request(next, repaired, { kind: 'retained-mask', pixels: f.footprint! }), signal)).toBeNull();
+    expect(await local.registry.consumeLocalRepair(request(next, f.parent, inherited), signal)).toBeNull();
+    const continued = (await local.registry.consumeLocalRepair(request(next, repaired, inherited), signal))!;
+    expect(continued).toMatchObject({ proposal: repaired, effectiveMask: narrowMask, preserveProposal: true, findingScoped: false });
+    const final = paste(repaired, narrowMask, f.source, () => [99, 40, 10]);
+    const registration = { kind: 'python' as const, input: continued.pixels, inputToken: continued.token, effectiveMask: narrowMask, localRepairBaseline: continued.proposal };
+    const erased = paste(f.source, narrowMask, f.source, () => [99, 40, 10]);
+    expect(await local.registry.registerOutput({ ...registration, pixels: erased }, signal)).toBeNull();
+    const grandchild = (await local.registry.registerOutput({ ...registration, pixels: final }, signal))!;
+    expect(local.registry.outputLineage(grandchild)).toMatchObject({ parentOutputId: null, integrationOutputId: child.outputId, effectiveMaskSha256: child.effectiveMaskSha256 });
+
+    const later = await local.revise(grandchild, final, true);
+    const farBox = { x: 64, y: 54, width: 3, height: 3 };
+    const far = await local.registry.consumeLocalRepair(request(later, final, scoped([farBox], { kind: 'retained-mask', pixels: f.footprint! })), signal);
+    expect(far).toMatchObject({ proposal: final, preserveProposal: true, findingScoped: true });
+    const offset = (farBox.y * f.width + farBox.x) * 4 + 3;
+    expect(bytes(narrowMask)[offset]).toBe(0);
+    expect(bytes(far!.effectiveMask!)[offset]).toBe(255);
   });
 
   it('subtracts dilated person masks (default 4 px margin) from finding-scoped and retained-mask repairs while registering the post-subtraction digest', async () => {

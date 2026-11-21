@@ -253,10 +253,7 @@ function normalizeFailureCause(raw: string): string {
 }
 
 function isIntendedOutcome(record: EvalTaskRunRecord): boolean {
-  if (record.finalPhase === 'ready' && record.resultFile !== null) return true;
-  // An upscale or unsupported refusal with an honest explanation when the task cannot grow canvas dimensions.
-  if (record.finalPhase === 'unsupported' && record.category === 'upscale') return true;
-  return false;
+  return record.finalPhase === 'ready' && record.resultFile !== null;
 }
 
 export function aggregateConfigMetrics(input: {

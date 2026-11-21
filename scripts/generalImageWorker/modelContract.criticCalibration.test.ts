@@ -289,6 +289,10 @@ describe('intent-calibrated critic instructions and per-crop checklists', () => 
     const preserveGlass = prepareGeneralImageModelContract(makeCriticRequest(glassGoal + ' Keep the glass unchanged.'));
     expect(preserveGlass.turnGuidance).toContain('Added haze, frost, sheen, or reflections are defects');
     expect(glass.turnGuidance).toContain('per-pane diagonal stripes');
+    expect(glass.turnGuidance).toContain('Check alignment through adjacent panes');
+    expect(glass.turnGuidance).toContain('reflections that follow item silhouettes');
+    const preserved = prepareGeneralImageModelContract(makeCriticRequest(glassGoal, { userDirections: ['Do not add a reflection.'] }));
+    expect(preserved.turnGuidance).toContain('Preserve the existing glass appearance');
     expect(glass.turnGuidance).toContain('Glass streak repetition');
     expect(glass.turnGuidance).toContain('Return verdict revise when an intended pane still looks pasted in');
 
@@ -367,7 +371,13 @@ describe('intent-calibrated critic instructions and per-crop checklists', () => 
     });
     bindGeneralImagePythonToolContext(request, toolkit, () => true);
     const { turnGuidance } = prepareGeneralImageModelContract(request);
-    const steps = ['unmix_overlay_text(src, mask, mode="auto")', 'refine_overlay_residue(unmixed["pixels"], src, mask)', 'base_rgba=refined["pixels"]', 'REPAIR image edit on those remaining strokes'];
+    const steps = [
+      'unmix_overlay_text(src, mask, mode="auto")',
+      'sourceDetailRecovered == 1, return those pixels for native-scale review',
+      'Otherwise, use refine_overlay_residue(unmixed["pixels"], src, mask)',
+      'base_rgba=refined["pixels"]',
+      'REPAIR image edit on those remaining strokes',
+    ];
     const order = steps.map(step => turnGuidance.indexOf(step));
     expect(order.every((index, i) => index >= 0 && (i === 0 || index > order[i - 1]!))).toBe(true);
     expect(turnGuidance).toContain('region-only chain (edit: null)');

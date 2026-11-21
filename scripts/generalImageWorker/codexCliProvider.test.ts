@@ -6,9 +6,11 @@ import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImag
 import { CODEX_CLI_INACTIVITY_TIMEOUT_MS, CODEX_CLI_USAGE_LIMIT, createCodexCliGeneralImageProviderBackend, createCodexCliRoutingPolicy, type CodexCliGeneralImageProviderOptions, type CodexCliTurnDiagnostic } from './codexCliProvider';
 import { admitCodexStream, projectCodexRequest } from './codexCliProtocol';
 import { CodexCliCleanupUncertainError, runCodexCliProcess, verifyCodexExecutable, type CodexProcessResult, type VerifiedClaudeExecutable } from './codexCliProcess';
+import { CODEX_APP_SERVER_PROFILE, CodexAppServerRunner, codexAppServerAuthFile } from './codexAppServerProcess';
 
 vi.mock('./codexCliProtocol', async importOriginal => { const actual = await importOriginal<typeof import('./codexCliProtocol')>(); return { ...actual, projectCodexRequest: vi.fn(actual.projectCodexRequest), admitCodexStream: vi.fn(actual.admitCodexStream) }; });
 vi.mock('./codexCliProcess', async importOriginal => ({ ...await importOriginal<typeof import('./codexCliProcess')>(), verifyCodexExecutable: vi.fn(), runCodexCliProcess: vi.fn() }));
+vi.mock('./codexAppServerProcess', async importOriginal => ({ ...await importOriginal<typeof import('./codexAppServerProcess')>(), codexAppServerAuthFile: vi.fn() }));
 
 const MODEL = 'gpt-6.2-sol';
 const policy = createCodexCliRoutingPolicy();
@@ -27,10 +29,35 @@ function deferred<T>() { let resolve!: (value: T) => void; const promise = new P
 const backend = (options: Partial<CodexCliGeneralImageProviderOptions> = {}) => createCodexCliGeneralImageProviderBackend({ executablePath: '/fixture/codex', workerId: 'worker', ...options });
 const turn = (role: 'planner' | 'critic', route: GeneralImageModelRoute, value: GeneralImageModelRequest = request) => ({ ...value, role, routing: { route, reason: route } }) as unknown as GeneralImageModelRequest;
 const signal = () => new AbortController().signal;
-beforeEach(() => { vi.mocked(verifyCodexExecutable).mockResolvedValue(identity); vi.mocked(runCodexCliProcess).mockResolvedValue(success()); });
+beforeEach(() => { vi.mocked(verifyCodexExecutable).mockResolvedValue(identity); vi.mocked(runCodexCliProcess).mockResolvedValue(success()); vi.mocked(codexAppServerAuthFile).mockResolvedValue(null); });
 afterEach(() => { vi.resetAllMocks(); });
 
 describe('Codex CLI routing policy', () => {
+  it('uses the verified app server for 0.169 with native file auth and keeps the same proposal and receipt', async () => {
+    vi.mocked(codexAppServerAuthFile).mockResolvedValue('/fixture/auth.json');
+    const baseline = success();
+    const runWarm = vi.spyOn(CodexAppServerRunner.prototype, 'run').mockResolvedValue({
+      ...baseline, receipt: {
+        ...baseline.receipt, transport: 'app-server', dispatched: true, cacheRouteReused: true,
+        groupAbsent: null, workspaceRemoved: null, exitCode: null,
+      },
+    });
+    const observe = vi.fn();
+    const provider = backend({ executableProfile: CODEX_APP_SERVER_PROFILE, onDiagnostic: observe });
+    try {
+      const answer = await provider.propose(request, signal());
+      expect(runWarm).toHaveBeenCalledOnce();
+      expect(runWarm).toHaveBeenCalledWith(expect.objectContaining({ executable: identity, role: 'planner', authFile: '/fixture/auth.json' }), expect.anything());
+      expect(runCodexCliProcess).not.toHaveBeenCalled();
+      expect(answer.proposal).toEqual(finish.proposal);
+      expect(answer.receipt.usage).toMatchObject({ cachedInputTokens: 300, estimatedCostMicros: 0 });
+      expect(observe).toHaveBeenCalledWith(expect.objectContaining({ process: expect.objectContaining({ transport: 'app-server', cacheRouteReused: true }) }));
+    } finally {
+      runWarm.mockRestore();
+      await provider.close?.();
+    }
+  });
+
   it('is admitted by the shared policy parser with Opus on every route and nominal ceilings', () => {
     expect(parseGeneralImageModelRoutingPolicy(policy)).toEqual(policy);
     expect(policy).toMatchObject({ plannerProvider: 'codex-cli', plannerAdapterRevision: 'codex-cli-exec-json-v1', maxInputTokens: 64_000, maxOutputTokens: 8192 });
@@ -114,6 +141,8 @@ describe('Codex CLI planner/critic backend with injected process results', () =>
     expect(runCodexCliProcess).toHaveBeenCalledTimes(2);
     const firstPrompt = vi.mocked(runCodexCliProcess).mock.calls[0]![0].prompt;
     const retryPrompt = vi.mocked(runCodexCliProcess).mock.calls[1]![0].prompt;
+    expect(vi.mocked(runCodexCliProcess).mock.calls[0]![0].baseInstructions).toContain('Do not run commands');
+    expect(vi.mocked(runCodexCliProcess).mock.calls[1]![0].baseInstructions).toBe(vi.mocked(runCodexCliProcess).mock.calls[0]![0].baseInstructions);
     expect(firstPrompt).not.toContain('finish proposal does not parse');
     expect(retryPrompt).toContain('finish proposal does not parse');
   });

@@ -349,6 +349,12 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     expect(emittedChunkFileName('canvas-extension')).toBe('canvas-extension-lazy/[name]-[hash].js');
   });
 
+  it('keeps local enlargement inference in the first-use model directory', () => {
+    expect(manualChunkForPinnedSource('/project/src/ui/canvas/segmentation-lazy/localUpscaleRuntime.ts')).toBe('local-upscale');
+    expect(manualChunkForPinnedSource('/project/src/lib/automation/generalImage/upscaleLiteRt.ts')).toBe('local-upscale');
+    expect(emittedChunkFileName('local-upscale')).toBe('segmentation-lazy/[name]-[hash].js');
+  });
+
   it('defers the Jobs target ledger reader separately from the review UI', () => {
     expect(manualChunkForPinnedSource('/project/src/lib/automation/project/jobs/targetResultsSnapshot.ts'))
       .toBe('target-results-snapshot');
@@ -1049,6 +1055,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/pixelStringCache.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/pixels.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/types.ts': ['agent-pixel-math', 'agent-image-task'],
+  'src/lib/automation/generalImage/upscaleLiteRt.ts': ['local-upscale', 'agent-image-task'],
   'src/lib/automation/generalImage/wholePhotoScale.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/guards.ts': ['worker-codec-core', 'AutomationRoot'],
   'src/lib/document/documentTabs.ts': ['worker-codec-core', 'editor-core'],

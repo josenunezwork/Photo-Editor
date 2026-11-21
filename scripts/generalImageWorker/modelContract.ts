@@ -187,6 +187,13 @@ function hasAttachedReferenceForImageEdit(request: GeneralImageModelRequest): bo
     && request.assets.some(asset => asset.role === 'reference' && asset.id !== 'collection-reference' && asset.id !== GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID);
 }
 
+function hasVisibleGlassReference(request: GeneralImageModelRequest): boolean {
+  return request.shareEvidence
+    && !request.collectionBinding
+    && request.previews.some(preview => preview.role === 'reference' && !preview.crop && dataUrl(preview.dataUrl) !== null
+      && request.assets.some(asset => asset.role === 'reference' && asset.id === preview.assetId));
+}
+
 /** Person-attached references supply visual appearance cues only; the image model must not copy their layout or logo (ADR 0164). */
 const ATTACHED_REFERENCE_IMAGE_EDIT_GUIDANCE = ' A person-attached reference photo is present. When writing an image-edit prompt, state specifically what to take from the reference (interior look, lighting, reflections, materials), and explicitly instruct the image service never to copy the reference photo’s layout or logo.';
 function imageEditPreference(request: GeneralImageModelRequest): '' | 'prefer' | 'best-of' {
@@ -729,6 +736,14 @@ export function evaluateGeneralImageFineDetailInspection(
 }
 
 // ── 4. Intent-Specific Guidance and Repairs ──────────────────────────────────
+function glassRelightMode(request: GeneralImageModelRequest, intent: string): 'contents' | 'through-glass' {
+  const glassProtected = /\b(?:keep|leave|preserve|retain|do not (?:alter|change|touch)|don['’]t (?:alter|change|touch))\b[^.!?;\n]{0,35}\b(?:glass|reflections?)\b/i;
+  const reflectionForbidden = /\b(?:do not|don['’]t|never|without|avoid|no)\s+(?:(?:add|create|introduce)(?:ing)?\s+)?(?:\w+\s+){0,2}(?:reflections?|sheen)\b/i;
+  const keepGlass = [intent, ...request.userDirections].some(text => preservesGlassAppearance(text) || glassProtected.test(text) || reflectionForbidden.test(text))
+    || (hasVisibleGlassReference(request) && !generalImageGlassEffectRequested(intent));
+  return keepGlass ? 'contents' : 'through-glass';
+}
+
 function criticIntentGuidance(request: GeneralImageModelRequest, quality: GeneralImageQualityReviewContext | null, overlayPlateReview: VerifiedOverlayPlateReview | null): string {
   if (request.role !== 'critic') return '';
   const intent = classifyGeneralImageTaskIntent(request.goal, request.userDirections);
@@ -768,13 +783,19 @@ function criticIntentGuidance(request: GeneralImageModelRequest, quality: Genera
       if (!isGeneralImageGlassContentsIntent(activeIntent)) {
         return ` Intent: composite realism.${floorNote}${missingCropNote}${overlayPlateNote}${barelyChangedNote} Compare lighting, edges, contact, and protected details at 100%.`;
       }
-      const glassCheck = preservesGlassAppearance(activeIntent)
-        ? ' Preserve the existing glass appearance. Added haze, frost, sheen, or reflections are defects.'
-        : ' Clear glass can carry one faint continuous reflection that varies smoothly across adjacent panes. Inspect any explicitly requested glass effect for plausibility. Treat unrequested haze or frost, repeated streaks, and per-pane diagonal stripes as defects.';
+      const mode = glassRelightMode(request, activeIntent);
+      const glassCheck = mode === 'contents'
+        ? ' Preserve the existing glass appearance. Added haze, frost, sheen, or reflections are defects. Check for repeated streaks and per-pane diagonal stripes.'
+        : generalImageGlassEffectRequested(activeIntent)
+          ? ' Judge any explicitly requested glass effect for plausibility and treat unrequested haze or streaks as defects.'
+          : ' The local relight can add one faint continuous reflection that varies smoothly across adjacent panes. Flag per-pane diagonal stripes. Check alignment through adjacent panes and clear detail beneath it. Flag added haze, frost, repeated stripes, and reflections that follow item silhouettes.';
       const report = request.batchReview
         ? 'Record the evidence in each candidate’s findings'
         : 'Report per crop in sourceComparison.requirements[].candidateObservation';
-      return ` Intent: composite and glass realism.${floorNote}${missingCropNote}${overlayPlateNote}${barelyChangedNote} Compare every attached 100% source and candidate pane crop side by side. ${report} and judge whether (1) items are lit by the cubby, with dim ambient colour, top-down falloff and readable material, (2) item edges blend into the back without hard cut-out outlines, bright rims or smeared texture, (3) items sit on the shelf, with contact shadow at their bases and soft occlusion on the back wall, and (4) frames, hardware, labels, people and the room remain exact. Account for every intended pane, including lower and edge panes.${glassCheck} When Glass streak repetition reports repeated or uniform-haze, inspect the cited panes at 100%. Return verdict revise when an intended pane still looks pasted in or when an added veil, streak, edge smudge or frame spill is visible. Cite the failing pane, location, and defect.`;
+      const referenceCheck = hasVisibleGlassReference(request)
+        ? ' Use the attached reference to check the recess colour and broad light falloff in each pane. Expect the source items and hardware to retain their identities and positions. Compare the tone of the empty parts of the recess, and check that the contents still have natural material contrast and shelf contact.'
+        : '';
+      return ` Intent: composite and glass realism.${floorNote}${missingCropNote}${overlayPlateNote}${barelyChangedNote} Compare every attached 100% source and candidate pane crop side by side. ${report} and judge whether (1) items are lit by the cubby, with dim ambient colour, top-down falloff and readable material, (2) item edges blend into the back without hard cut-out outlines, bright rims or smeared texture, (3) items sit on the shelf, with contact shadow at their bases and soft occlusion on the back wall, and (4) frames, hardware, labels, people and the room remain exact. Account for every intended pane, including lower and edge panes.${referenceCheck}${glassCheck} When Glass streak repetition reports repeated or uniform-haze, inspect the cited panes at 100%. Return verdict revise when an intended pane still looks pasted in or when an added veil, streak, edge smudge or frame spill is visible. Cite the failing pane, location, and defect.`;
     }
     case 'composite-grounding':
       return ` Intent: composite room grounding.${floorNote}${missingCropNote}${overlayPlateNote}${barelyChangedNote} Compare every attached 100% source and candidate target crop side by side alongside targetChangeSummary and answer these concrete questions per crop in sourceComparison.requirements[].candidateObservation rather than giving a general impression: (1) Does the object cast a contact shadow onto the floor matching the light direction — darkest right where the base meets the floor and fading smoothly across the floor texture — or is the shadow missing, barely visible, detached, or a hard black band/outline covering the object's own lower metal? (2) Does the subject's exterior lighting, contrast, and colour temperature visibly match the room compared side by side against the 100% source crop, or is it virtually unchanged / still flat and mismatched? (3) Do the outer edges sit naturally in the scene without harsh pasted-on cutout edges or obscured surface/interior detail? Check the Composite inspection crops when present: trace the base from end to end for gaps and sudden steps, compare any darker patch with the same source material beside it, and follow nearby people's silhouettes including hems and shoes for pale floor rims. If the contact shadow is missing, barely changed, detached, or a hard black band, the subject lighting shows no clear shift from source, or a crop confirms a panel blotch or pale person rim, you MUST return verdict revise and cite the affected location in issues.`;
@@ -875,7 +896,14 @@ function overlayLocalFirst(request: GeneralImageModelRequest, pythonTools: Gener
     && imageServicePrefersLocalOverlay(request.imageService);
 }
 
-const LOCAL_FIRST_OVERLAY_GUIDANCE = ' This image service can redraw doors, locks and original labels even in a local edit. Locate the text strokes with a standalone text region or a region-only chain (edit: null). Try the on-device route first: call unmix_overlay_text(src, mask, mode="auto"), then refine_overlay_residue(unmixed["pixels"], src, mask) for shadows and outlines, then unmix_overlay_text(src, mask, mode="plates", base_rgba=refined["pixels"], edit_mask=mask) for recoverable original lettering. Review that draft at native scale, especially where strokes cross seams and plates. Keep recovered detail when a shadow is present; if recovery is uncertain, leave those pixels for a focused refinement. Only if the reviewed draft leaves visible lettering, use an authorized REPAIR image edit on those remaining strokes. The worker intersects that finding with source-derived strokes and shadow and composites onto the reviewed draft.';
+const LOCAL_FIRST_OVERLAY_GUIDANCE = [
+  ' This image service can redraw doors, locks and original labels even in a local edit. Locate the text strokes with a standalone text region or a region-only chain (edit: null).',
+  ' Try the on-device route first: call unmix_overlay_text(src, mask, mode="auto").',
+  ' If measurements report sourceDetailRecovered == 1, return those pixels for native-scale review. Check the original lettering, locks, and seams before doing any further work. Refine only specific reviewed defects.',
+  ' Otherwise, use refine_overlay_residue(unmixed["pixels"], src, mask) for shadows and outlines. Use unmix_overlay_text(src, mask, mode="plates", base_rgba=refined["pixels"], edit_mask=mask) only for recoverable original lettering.',
+  ' Review that draft at native scale, especially where strokes cross seams and plates. Keep recovered detail when a shadow is present. If recovery is uncertain, leave those pixels for a focused refinement.',
+  ' Only if the reviewed draft leaves visible lettering, use an authorized REPAIR image edit on those remaining strokes. The worker intersects that finding with source-derived strokes and shadow and composites onto the reviewed draft.',
+].join('');
 const PAID_FIRST_OVERLAY_GUIDANCE = ' Run the bounded image-edit FIRST on the grown text mask when an approved image service is available. The worker narrows it to the strokes and measured shadow. Then restore the original plate lettering on device with unmix_overlay_text(src, mask, mode="plates", base_rgba=images["REPAIR"], clean_white_backdrop=True) when the original plate is recoverable. For this route, running mode="auto" before an image edit is reserved for a purely translucent overlay without drop shadow (hasDropShadow == 0 / unmixFirstAllowed == 1, with no companion within 16 px).';
 
 function plannerIntentGuidance(request: GeneralImageModelRequest, pythonTools: GeneralImageQualifiedPythonTools | null, multiPlan: MultiPlanPlanning | null): string {
@@ -902,11 +930,17 @@ function plannerIntentGuidance(request: GeneralImageModelRequest, pythonTools: G
         hasApprovedReference: hasAttachedReferenceForImageEdit(request),
         glassEffectRequested: generalImageGlassEffectRequested(activeIntent),
       });
-      const preserveGlass = preservesGlassAppearance(activeIntent);
+      const referenceFit = hasVisibleGlassReference(request)
+        ? ' Use the attached image in the first local experiment: choose a representative dim, empty pane visible in the reference preview. Pass reference_rgba=images[<the attached reference asset ID>] and reference_pane=(x, y, width, height), as fractions of the full reference width and height. Select a rectangle fully inside the aperture, covering most of its interior without frames, objects, keypads or logos. The helper fits its broad light falloff and ambient colour to the verified source panes independently. If there is no suitable patch, use the same treatment without a reference fit.'
+        : '';
+      const mode = glassRelightMode(request, activeIntent);
+      const reflection = mode === 'through-glass'
+        ? ' It applies one faint reflection field across the entire pane bank. Keep that field continuous when refining the mask.'
+        : ' It preserves the existing glass appearance.';
       const local = hasToolkit
-        ? ` Run glass_recess FIRST on device. Segment the full bank of window interiors as separate pane components in one union. Verify the overlay at native resolution. If it clips a stored item in a pane, refine the aperture mask within original permission. Keep the frame, keypad, nameplate and people outside the mask. Call glass_recess(src, images["mask"][..., 3], mode="contents", light_dir="top", reflection_strength=${preserveGlass ? '0' : '0.20'}) once on the union. It tightens the mask against the source rails and keypads, relights stored items with dim cubby colour and top-down falloff, softens hard item edges, removes bright matte rims, and places contact shadows beneath individual items at the shelf. ${preserveGlass ? 'Preserve the existing glass appearance.' : 'Use one faint continuous reflection across the bank, including adjacent panes, without adding haze or repeated streaks.'} Use any visible reference for the cubby’s dim lighting and colour. If the first attempt fails, make a second distinct on-device attempt from the original with the reviewed mask, edge or lighting correction.`
+        ? ` Run glass_recess FIRST on device. Segment the full bank of window interiors as separate pane components in one union. Verify the overlay at native resolution. Refine cropped items and subtract any steel, keypad, nameplate or person still in the mask within original permission. Keep the frame, keypad, nameplate and people outside the mask. Set targetRegionId to the verified pane union so images["mask"] is the effective pane support. Call glass_recess(src, images["mask"][..., 3], mode="${mode}", light_dir="top", reflection_strength=${mode === 'contents' ? '0' : '0.20'}) once on the union. Use that mode explicitly in every local branch. It relights the items, softens their hard edges and places contact shadows where their bases reach each shelf.${reflection}${referenceFit} If the first attempt fails, make a second distinct on-device attempt from the original with the reviewed mask, edge or lighting correction.`
         : ' If the qualified local helper is unavailable, use another admitted on-device experiment or finish with the limitation stated.';
-      return ` Intent: composite and glass realism. Relight and soften the edges of the items seen through the glass.${local} Use the paid image service only after two on-device attempts fail, and only when already authorized. ${glassImageEditGuidance}`;
+      return ` Intent: composite and glass realism. Relight and soften the edges of the items seen through the glass.${local} Use the paid image service only after two on-device attempts fail, and only when already authorized. Instructions for that paid fallback follow. ${glassImageEditGuidance}`;
     }
     case 'composite-grounding':
       if (hasToolkit && multiPlan) return COMPOSITE_MULTI_PLAN_GUIDANCE;

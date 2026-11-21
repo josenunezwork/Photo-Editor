@@ -1,3 +1,4 @@
+import { generalImageUpscaleRequestForSource } from '@/lib/automation/generalImage/upscale';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
@@ -930,11 +931,12 @@ async function runSingleTask(input: {
   const sourceRelFile = `runs/${runKey}/source.png`;
   await writePngRgba(join(outRoot, sourceRelFile), nativeSource);
 
+  const localUpscale = generalImageUpscaleRequestForSource(task.prompt, nativeSource) !== null;
   const hasApprovedBoxes = task.approvedArea !== 'engine-finds-it';
   const providerTarget = !dryRun && status.imageService
     ? { ...status.imageService, candidateCount: 1 as const }
     : { provider: 'python' as const, candidateCount: 1 as const };
-  const scalePlan = planWholePhotoScale(nativeSource.width, nativeSource.height, {
+  const scalePlan = localUpscale ? null : planWholePhotoScale(nativeSource.width, nativeSource.height, {
     providerTarget,
     hasSelectionMask: hasApprovedBoxes,
   });
@@ -1507,6 +1509,7 @@ async function runSingleTask(input: {
   const controller = createGeneralImageTaskController(wrappedWorker, canvasStub.port, {
     createTaskId: () => `eval-${runKey}-${Date.now()}`,
     taskTimeoutMs: controllerTaskTimeoutMs,
+    ...(localUpscale ? { upscale: (await import('./localUpscale')).upscaleGeneralImageForEval } : {}),
     ...(deliveryPolicy ? { deliveryPolicy } : {}),
   });
 
@@ -1539,10 +1542,10 @@ async function runSingleTask(input: {
     const availableForStart = isParallel
       ? Math.max(0, budget.capMicros - budget.settledMicros())
       : budget.remainingMicros();
-    const allowedImageMicros = dryRun
+    const allowedImageMicros = dryRun || localUpscale
       ? 0
       : Math.min(task.paidCallCap * input.imageCostMicros, availableForStart);
-    if (!dryRun && status.imageService && allowedImageMicros < input.imageCostMicros) {
+    if (!dryRun && !localUpscale && status.imageService && allowedImageMicros < input.imageCostMicros) {
       throw new EvalBudgetExceededError(budget.settledMicros(), budget.heldMicros(), input.imageCostMicros, budget.capMicros);
     }
     const taskAssets: GeneralImageAsset[] = [
@@ -1556,7 +1559,7 @@ async function runSingleTask(input: {
       ...(approvedImageReferences.length > 0 ? { approvedImageReferences } : {}),
       binding: { documentId: `eval-${runKey}`, revision: 1, generation: 1 },
       sourceKey: null,
-      sharePreviews: true,
+      sharePreviews: !localUpscale || input.deliveryGateReady,
       maxImageCostMicros: allowedImageMicros,
       maxModelCostMicros: DEFAULT_MAX_MODEL_COST_MICROS,
       ...(maskAsset ? { areaEdit: true, areaOrigin: 'person' as const } : {}),

@@ -137,13 +137,13 @@ describe('intent-split planner and critic guidance', () => {
 
     expect(glass.turnGuidance).toContain('Intent: composite and glass realism.');
     expect(glass.turnGuidance).toContain('glass_recess FIRST on device');
-    expect(glass.turnGuidance).toContain('mode="contents"');
+    expect(glass.turnGuidance).toContain('mode="through-glass"');
     expect(glass.turnGuidance).toContain('after two on-device attempts fail');
     expect(glass.turnGuidance).toContain('cropped single cubby');
     expect(glass.turnGuidance).toContain('remove bright matte fringes');
     expect(glass.turnGuidance).toContain('forbid added haze, frost, streaks, sheen, and reflections');
     expect(glass.turnGuidance).toContain('reflection_strength=0.20');
-    expect(glass.turnGuidance).toContain('one faint continuous reflection across the bank');
+    expect(glass.turnGuidance).toContain('one faint reflection field across the entire pane bank');
     expect(glass.turnGuidance).not.toContain('add_contact_shadow across all grounded subjects');
 
     const glassNoToolkit = prepareGeneralImageModelContract({
@@ -247,6 +247,43 @@ describe('intent-split planner and critic guidance', () => {
     const preserve = prepareGeneralImageModelContract(makePlannerRequest(BENCH_PROMPTS[0]!.prompt + ' Keep the clear glass unchanged.'));
     expect(preserve.turnGuidance).toContain('reflection_strength=0)');
     expect(preserve.turnGuidance).not.toContain('one faint continuous reflection');
+    expect(forbiddenEffect.turnGuidance).toContain('mode="contents"');
+    const protectedGlass = prepareGeneralImageModelContract(makePlannerRequest(BENCH_PROMPTS[0]!.prompt, {
+      userDirections: ['Leave the glass unchanged.'],
+    }));
+    expect(protectedGlass.turnGuidance).toContain('mode="contents"');
+  });
+
+  it('uses the visible attached reference in local glass experiments and pane review with image sharing off', () => {
+    const reference = { id: 'reference-1', name: 'lockers.png', role: 'reference' as const, width: 1000, height: 1000 };
+    const preview = { ...sourcePreview, assetId: reference.id, role: reference.role, height: 512 };
+    const request = makePlannerRequest(BENCH_PROMPTS[0]!.prompt, {
+      assets: [source, reference],
+      previews: [sourcePreview, preview],
+      imageServicesAllowed: false,
+    });
+
+    const planner = prepareGeneralImageModelContract(request);
+    expect(planner.turnGuidance).toContain('Use the attached image in the first local experiment');
+    expect(planner.turnGuidance).toContain('reference_pane=(x, y, width, height)');
+    expect(planner.turnGuidance).toContain('fractions of the full reference width and height');
+    expect(planner.turnGuidance).toContain('Keep the frame, keypad, nameplate and people outside the mask');
+    expect(JSON.parse(planner.turnMetadata).pythonInputs.defaultImagesKeys).toContain(reference.id);
+
+    const critic = { ...request, role: 'critic' as const, routing: { route: 'critic' as const, reason: 'critic' as const } };
+    expect(prepareGeneralImageModelContract(critic).turnGuidance)
+      .toContain('Use the attached reference to check the recess colour and broad light falloff in each pane');
+    expect(prepareGeneralImageModelContract({ ...critic, shareEvidence: false }).turnGuidance)
+      .not.toContain('Use the attached reference to check');
+    expect(prepareGeneralImageModelContract({ ...critic, previews: [sourcePreview] }).turnGuidance)
+      .not.toContain('Use the attached reference to check');
+
+    expect(planner.turnGuidance).toContain('mode="contents"');
+    const withReflection = prepareGeneralImageModelContract(makePlannerRequest(request.goal + ' Add a faint reflection.', {
+      assets: request.assets, previews: request.previews, imageServicesAllowed: false,
+    }));
+    expect(withReflection.turnGuidance).toContain('mode="through-glass"');
+    expect(withReflection.turnGuidance).toContain('reference_pane=(x, y, width, height)');
   });
 
   it('steers overlay-text residue repairs to refine the reviewed candidate with original as the map and states the general rule across intents', () => {

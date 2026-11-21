@@ -111,9 +111,10 @@ export function isMatchPhotoToOthersRequest(rawText: string): boolean {
 }
 
 function hasExplicitSetTarget(text: string): boolean {
-  return /\b(?:all of (?:these|them)|all (?:the )?(?:open )?(?:photos|images|pictures|shots|products|portraits|items)|every (?:photo|image|picture|shot|product|portrait|item|one)|each (?:photo|image|product|portrait|item|one)|(?:these|the) (?:photos|images|products|portraits|items)|(?:the )?whole (?:project|set|batch)|this (?:project|set)|selected (?:photos|images)|open photos|make (?:them|these)(?: all)?|put (?:them|these)(?: all)?|match (?:these|them|all)|bring (?:these|them|all)|across (?:the )?(?:set|project|photos))\b/iu.test(
-    text,
-  );
+  const namedTarget = /\b(?:all of (?:these|them)|all (?:the )?(?:open )?(?:photos|images|pictures|shots|products|portraits|items)|every (?:photo|image|picture|shot|product|portrait|item|one)|each (?:photo|image|product|portrait|item|one)|(?:these|the) (?:photos|images|products|portraits|items)|(?:the )?whole (?:project|set|batch)|this (?:project|set)|selected (?:photos|images)|open photos|(?:make|put|match|bring) (?:them|these) all|(?:match|bring) all|across (?:the )?(?:set|project|photos))\b/iu;
+  // Bare pronouns at the start can point to the photo set. Later they can refer to objects already named in the photo.
+  const openingTarget = /^(?:make|put|match|bring) (?:them|these)\b/iu;
+  return namedTarget.test(text) || openingTarget.test(text);
 }
 
 function detectScope(text: string): AskSetRequestedScope {

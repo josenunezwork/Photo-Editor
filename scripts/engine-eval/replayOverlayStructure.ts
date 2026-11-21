@@ -32,13 +32,23 @@ refine = tools["refine_overlay_residue"]
 src = np.asarray(Image.open(source).convert("RGBA"), dtype=np.uint8)
 mask = np.asarray(Image.open(footprint).convert("L")) > 0
 initial = unmix(src, mask, mode="auto")
-refined = refine(initial["pixels"], src, mask, edit_mask=mask)
-plates = unmix(src, mask, mode="plates", base_rgba=refined["pixels"], edit_mask=mask)
-measured = plates["measurements"]
-use_plates = bool(plates["plateRects"] and measured["isTranslucent"] and not measured["hasDropShadow"])
-pixels = plates["pixels"] if use_plates else refined["pixels"]
+pixels = initial["pixels"]
+refined, plates, use_plates = None, [], False
+if not initial["measurements"].get("sourceDetailRecovered"):
+    refinement = refine(pixels, src, mask, edit_mask=mask)
+    pixels, refined = refinement["pixels"], refinement["measurements"]
+    plate_result = unmix(src, mask, mode="plates", base_rgba=pixels, edit_mask=mask)
+    measured = plate_result["measurements"]
+    plates = plate_result["plateRects"]
+    use_plates = bool(plates and measured["isTranslucent"] and not measured["hasDropShadow"])
+    if use_plates:
+        pixels = plate_result["pixels"]
 Image.fromarray(pixels).save(output)
-print(json.dumps({"unmix": initial["measurements"], "refine": refined["measurements"], "plates": plates["plateRects"], "platesApplied": use_plates}))
+print(json.dumps({
+    "unmix": initial["measurements"], "refine": refined, "plates": plates, "platesApplied": use_plates,
+    "outsideMaskChanged": int(np.any(src[~mask] != pixels[~mask], axis=-1).sum()),
+    "alphaChanged": int((src[..., 3] != pixels[..., 3]).sum()),
+}))
 `;
 
 function crop(photo: PNG, box: typeof CASES.T3, zoom: 1 | 2): Buffer {
@@ -120,7 +130,7 @@ function replay(geminiRoot: string, openaiRoot: string, out: string): void {
         local = { pixels: raster(localPath), report: JSON.parse(stdout) };
         localByTask.set(task, local);
       }
-      displays.push({ label: 'Recorded reply clipped to paid strokes', image: clamped }, { label: 'Local unmix, refine and plate recovery', image: local.pixels });
+      displays.push({ label: 'Recorded reply clipped to paid strokes', image: clamped }, { label: 'Local source recovery', image: local.pixels });
       details = { clampedGate: check(clamped.data), localGate: check(local.pixels.data), editablePixels: tightMask.reduce((count, a) => count + Number(a > 0), 0), local: local.report };
     }
     const panelPath = relative(out, dir);
