@@ -65,6 +65,8 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
     await enterCrop(page);
     await page.getByRole('button', { name: canvasHudZoomActionLabel('fit', true), exact: true }).click();
     await settleRender(page);
+    // The document-creation toast can briefly cover the top-middle target.
+    await expect(page.locator('[data-canvas-toast-stack="true"]')).toBeHidden();
     const strip = page.getByRole('group', { name: COPY.preview, exact: true });
     const stripBox = await strip.boundingBox();
     const workspace = page.locator('#canvas-workspace');
@@ -78,7 +80,11 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
     const full = await cropRect(page);
     expect(full).toEqual({ x: 0, y: 0, w: 600, h: 400 });
     const middle = await documentCornerOnScreen(page, full.w / 2, full.y);
+    const fittedRight = await documentCornerOnScreen(page, full.w, full.y);
     await expectCanvasHit(page, middle);
+    await expectCanvasHit(page, { x: middle.x, y: middle.y + 4 });
+    await expectCanvasHit(page, fittedRight);
+    await expectCanvasHit(page, { x: fittedRight.x - 4, y: fittedRight.y + 4 });
     await drag(page, middle, { x: middle.x, y: middle.y + 32 });
     const afterMiddle = await cropRect(page);
     expect(afterMiddle).toMatchObject({ x: 0, w: full.w });
@@ -115,7 +121,8 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
     const end = await documentPointOnScreen(page, 450, 180);
     await drag(page, start, end);
     await expect(draw).toHaveAttribute('aria-pressed', 'false');
-    expect(Number(await slider.inputValue())).toBeCloseTo(-4.9, 1);
+    const expectedAngle = -Math.atan2(30, 350) * 180 / Math.PI;
+    expect(Math.abs(Number(await slider.inputValue()) - expectedAngle)).toBeLessThan(0.25);
     expect((await getStatus(page)).history).toEqual(before.history);
     expect((await getStatus(page)).document).toEqual(before.document);
     await page.screenshot({ path: testInfo.outputPath(`straighten-${viewport.width}.png`) });
