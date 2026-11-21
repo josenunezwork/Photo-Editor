@@ -8,6 +8,7 @@ import { readDenseDataArray, readExactDataRecord, type ExactDataRecord } from '@
 import { readProjectIncarnationV1, runImageMethodTransaction } from '@/lib/library/libraryDb';
 import { publishLibraryChange } from '@/lib/library/libraryNotifications';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
+import type { LibraryProject } from '@/lib/library/types';
 import { GENERAL_IMAGE_METHOD_LIMITS, type GeneralImageMethodVersion, type GeneralImageMethodEvidence, type GeneralImageSelectedMethodEvidence, type GeneralImageSelectedMethodLearning } from './methodTypes';
 import { digestGeneralImageMethodDefinition, parseGeneralImageMethodVersion, parseStoredGeneralImageMethodVersion } from './methodProtocol';
 import { GENERAL_IMAGE_METHOD_LEARNING_LIMITS, parseGeneralImageMethodLearningObservations, retainGeneralImageMethodLearningObservation, type GeneralImageMethodLearningObservation } from './methodLearning';
@@ -573,7 +574,7 @@ async function loadProjectMethods(projectId: string, initializeFence: boolean, p
 }
 
 /** Caller admits only a method with a host-owned successful trial. */
-export async function saveProjectMethod(projectId: string, fenceInput: GeneralImageMethodFence, value: GeneralImageMethodVersion, stillAuthorized: () => boolean, valueEvidence: GeneralImageMethodEvidence, preparedReferenceCapability?: unknown, supportSetCapability?: unknown, recipeContext?: MethodProofContext, recipeSaveOptions?: GeneralImageRecipeSaveOptions): Promise<GeneralImageMethodSave> {
+export async function saveProjectMethod(projectId: string, fenceInput: GeneralImageMethodFence, value: GeneralImageMethodVersion, stillAuthorized: (project: Readonly<LibraryProject>) => boolean, valueEvidence: GeneralImageMethodEvidence, preparedReferenceCapability?: unknown, supportSetCapability?: unknown, recipeContext?: MethodProofContext, recipeSaveOptions?: GeneralImageRecipeSaveOptions): Promise<GeneralImageMethodSave> {
   const fence = { ...fenceInput };
   const preparedReference = parseGeneralImageMethodPreparedReferenceCapability(preparedReferenceCapability);
   const supportSet = parseGeneralImageMethodSupportSetCapability(supportSetCapability);
@@ -651,9 +652,9 @@ export async function saveProjectMethod(projectId: string, fenceInput: GeneralIm
     const snapshotHashes = await Promise.all(snapshotEvidenceRows.map(async item => item.summary.sourceDigest || item.summary.sampleProof ? `${item.methodId}:${item.contentDigest}:${await evidenceDigest(snapshotVersions.find(method => method.methodId === item.methodId && method.contentDigest === item.contentDigest)!, item.summary)}` : `${item.methodId}:${item.contentDigest}:legacy`));
     const snapshotBytes = snapshotVersions.map(item => JSON.stringify(item)).sort().join('\n');
     const snapshotEvidence = snapshotEvidenceRows.map(item => JSON.stringify(item)).sort().join('\n');
-    const result = await runImageMethodTransaction(projectId, 'readwrite', (incarnation, rows, store): GeneralImageMethodSave => {
-      if (!incarnation) return { status: 'project-missing' };
-      if (incarnation !== fence.incarnation || epochOf(rows, projectId) !== fence.epoch || !stillAuthorized()) return { status: 'stale' };
+    const result = await runImageMethodTransaction(projectId, 'readwrite', (incarnation, rows, store, project): GeneralImageMethodSave => {
+      if (!incarnation || !project) return { status: 'project-missing' };
+      if (incarnation !== fence.incarnation || epochOf(rows, projectId) !== fence.epoch || !stillAuthorized(project)) return { status: 'stale' };
       if (recipeContext && canonicalStableJson(recipeContext, GENERAL_IMAGE_METHOD_PROOF_JSON_BUDGET) !== recipeContextBytes) return { status: 'stale' };
       const retained = methodRows(rows, projectId).map(row => readUnavailableMethodRow(row, projectId)).filter((row): row is GeneralImageUnavailableMethodRow => row !== null);
       if (retained.map(row => row.bytes).sort().join('\n') !== (unavailableSnapshots.get(snapshot) ?? []).map(row => row.bytes).sort().join('\n')) return { status: 'stale' };
@@ -735,7 +736,7 @@ export async function saveProjectMethod(projectId: string, fenceInput: GeneralIm
 }
 
 /** The selection is rechecked inside the storage transaction; acceptance alone never writes a method. */
-export async function saveProjectRecipeMethod(projectId: string, fence: GeneralImageMethodFence, context: MethodProofContext, proof: MethodSampleProof, stillAuthorized: () => boolean, options?: GeneralImageRecipeSaveOptions): Promise<GeneralImageMethodSave> {
+export async function saveProjectRecipeMethod(projectId: string, fence: GeneralImageMethodFence, context: MethodProofContext, proof: MethodSampleProof, stillAuthorized: (project: Readonly<LibraryProject>) => boolean, options?: GeneralImageRecipeSaveOptions): Promise<GeneralImageMethodSave> {
   return saveProjectMethod(projectId, fence, context.version, stillAuthorized, {
     basis: 'human',
     requirementCount: proof.trials.length,

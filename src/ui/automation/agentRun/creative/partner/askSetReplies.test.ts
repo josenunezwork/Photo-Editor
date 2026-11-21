@@ -26,4 +26,10 @@ describe('set conversation reply ownership', () => {
     ]);
     expect(retainAskSetRequestReply(undone, 'missing', 'Late reply', true)).toEqual(undone);
   });
+
+  it('removes a cleared pending action without changing another outcome', () => {
+    const kept = { id: 'keep', role: 'assistant', text: 'Kept 2' } as const;
+    const messages = retainAskSetActionReply([kept], 'pending', 'Needs the engine');
+    expect(retainAskSetActionReply(messages, 'pending', '')).toEqual([kept]);
+  });
 });
