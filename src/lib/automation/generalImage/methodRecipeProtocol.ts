@@ -389,7 +389,7 @@ function parseArtifact(value: unknown, parameters: readonly GeneralImageMethodPa
   const limits = readExactDataRecord(v.limits, { required: ['steps', 'pixels', 'bytes', 'memoryBytes', 'checks', 'milliseconds'] });
   if (!limits || !integer(limits.steps, LIMIT.steps) || !integer(limits.pixels, LIMIT.pixels) || !integer(limits.bytes, LIMIT.bytes) || !integer(limits.memoryBytes, LIMIT.memoryBytes) || !integer(limits.checks, LIMIT.checks) || !integer(limits.milliseconds, LIMIT.milliseconds)) return null;
   const target = readExactDataRecord(v.targetProfile, { required: ['width', 'height', 'background', 'tone', 'shadow'] });
-  if (!target || !integer(target.width, 16384) || !integer(target.height, 16384) || target.width * target.height > limits.pixels || typeof target.background !== 'string' || !/^#[a-fA-F0-9]{6}$/.test(target.background) || !oneOf(target.shadow, ['keep', 'remove'])) return null;
+  if (!target || !integer(target.width, 16384) || !integer(target.height, 16384) || target.width * target.height > limits.pixels || typeof target.background !== 'string' || !/^#[a-fA-F0-9]{6}$/.test(target.background) || !oneOf(target.shadow, ['keep', 'remove', 'add'])) return null;
   const preserve = readExactDataRecord(target.tone, { required: ['mode'] });
   const reference = readExactDataRecord(target.tone, { required: ['mode', 'evidence', 'linearRgb', 'luminance'] });
   const rgb = reference ? readDenseDataArray(reference.linearRgb, 3) : null;

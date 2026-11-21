@@ -5,7 +5,7 @@ import {
   CAPABILITY_RUNTIME_FILE_DIGESTS,
   CAPABILITY_RUNTIME_SOURCE_FILES,
 } from './capability/capabilityRuntimeManifest';
-import { localMethodCatalog } from './methodLocalCatalog';
+import { loadLegacyLocalMethodCatalog, localMethodCatalog, localMethodCatalogMatches, matchesLegacyLocalMethodCatalog } from './methodLocalCatalog';
 import { MAX_METHOD_CAPABILITIES } from './methodRecipeTypes';
 
 export const LOCAL_CAPABILITY_MISMATCH = 'local-capability-mismatch';
@@ -58,6 +58,7 @@ export function installedLocalMethodCatalog(): Promise<LocalMethodCatalog> {
   return installed ??= Promise.all([
     localMethodCatalog(),
     computeInstalledCapabilityRuntimeDigest(),
+    loadLegacyLocalMethodCatalog(),
   ]).then(([catalog, runtimeDigest]) => {
     cachedCapabilityRuntimeDigest = runtimeDigest;
     catalogCapabilityRuntimeDigests.set(catalog, runtimeDigest);
@@ -94,10 +95,6 @@ export function localMethodCapabilitiesMatch(
   catalog: LocalMethodCatalog,
   expectedCapabilityRuntimeDigest?: string,
 ): boolean {
-  return isRecord(artifact) && artifact.capabilityRevision === catalog.revision
-    && Array.isArray(artifact.helpers) && artifact.helpers.every(helper => isRecord(helper)
-      && catalog.helpers.some(current => current.op === helper.op && current.revision === helper.revision && current.digest === helper.digest))
-    && Array.isArray(artifact.checks) && artifact.checks.every(check => isRecord(check)
-      && catalog.checks.some(current => current.metric === check.metric && current.revision === check.revision && current.digest === check.digest))
+  return isRecord(artifact) && (localMethodCatalogMatches(artifact, catalog) || matchesLegacyLocalMethodCatalog(artifact))
     && capabilityBindingsMatch(artifact.capabilities, catalog, expectedCapabilityRuntimeDigest);
 }

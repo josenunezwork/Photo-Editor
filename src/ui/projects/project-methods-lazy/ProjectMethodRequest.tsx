@@ -320,7 +320,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
           {backgroundConflictsWithBrief ? <p className="text-[11px] text-secondary" id={backgroundBriefId}>{COPY.whiteBackgroundBrief}</p> : null}
         </fieldset>
         <fieldset className="flex flex-wrap items-center gap-3 text-[12px] text-primary"><legend className="mb-1">{COPY.shadow}</legend>
-          {([['keep', COPY.keepShadow], ['remove', COPY.removeShadow]] as const).map(([value, label]) => <label className="flex items-center gap-1" key={value}>
+          {([['keep', COPY.keepShadow], ['remove', COPY.removeShadow], ['add', COPY.addShadow]] as const).map(([value, label]) => <label className="flex items-center gap-1" key={value}>
             <input checked={settings.shadow === value} className="focus-ring accent-accent" name="project-method-shadow" onChange={() => onSettingsChange({ ...settings, shadow: value })} type="radio" />{label}
           </label>)}
         </fieldset>

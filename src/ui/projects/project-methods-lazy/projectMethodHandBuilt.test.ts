@@ -1,4 +1,8 @@
 import { expect, it } from 'vitest';
+import { loadLegacyLocalMethodCatalog } from '@/lib/automation/generalImage/methodLocalCatalog';
+import { resolveLocalMethodInvocation } from '@/lib/automation/generalImage/methodInvocation';
+import { sampleTestProof } from '@/lib/automation/generalImage/methodSampleTestFixtures';
+import { verifyMethodSampleProof } from '@/lib/automation/generalImage/methodSampleProof';
 import { buildApprovedMarginTextSetting, encodeApprovedMarginMarkPng } from '@/lib/automation/generalImage/methodBrandMarks';
 import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
 import { KEEP_SIZE_MIN_FILL } from '@/lib/automation/generalImage/methodRecipeTypes';
@@ -43,6 +47,36 @@ it('reads a saved version made without a size choice as 1200 × 1200', async () 
   expect(saved.definition.artifact).toMatchObject({ targetProfile: { width: 1200, height: 1200 } });
   expect(handBuiltSettingsOf(saved)?.size).toEqual(HAND_BUILT_DEFAULTS.size);
 });
+
+it.each(['keep', 'remove'] as const)('loads old %s looks with the same pixels and catalog-bound proofs', async shadow => {
+  const look = await handBuiltMethodVersion({ ...settings, shadow, size: { width: 120, height: 120 } });
+  if (look.definition.schema !== 'general-image-method-v6') throw new Error('Expected a project look');
+  const { artifact } = look.definition;
+  const legacy = await loadLegacyLocalMethodCatalog();
+  const legacyArtifact = {
+    ...artifact,
+    helpers: artifact.helpers.map(helper => ({ ...helper, digest: legacy.helpers.find(identity => identity.op === helper.op)!.digest })),
+    checks: artifact.checks.map(check => ({ ...check, digest: legacy.checks.find(identity => identity.metric === check.metric)!.digest })),
+  };
+  const definition = parseStoredGeneralImageMethodDefinition(JSON.parse(JSON.stringify({ ...look.definition, artifact: legacyArtifact })));
+  expect(definition).not.toBeNull();
+  expect(await resolveLocalMethodInvocation(definition)).toHaveProperty('method.artifact', legacyArtifact);
+  const source = product();
+  const currentResult = await runLocalMethod(look.definition, source);
+  const legacyResult = await runLocalMethod(definition, source);
+  expect(legacyResult.status).toBe('checks-passed');
+  expect(legacyResult.receipt.outputPixelDigest).toBe(currentResult.receipt.outputPixelDigest);
+  expect(legacyResult.receipt.checks).toEqual(currentResult.receipt.checks);
+  const { newProjectMethodVersion } = await import('./projectMethodHandBuilt');
+  const saved = await newProjectMethodVersion(definition!, 'on-device');
+  expect(handBuiltSettingsOf(saved)?.shadow).toBe(shadow);
+  const { proof, context } = await sampleTestProof(saved, 3, undefined, 3);
+  expect(proof.catalogDigest).toBe(legacyResult.receipt.catalogDigest);
+  expect(await verifyMethodSampleProof(saved, proof, context)).toBe(true);
+  expect(await resolveLocalMethodInvocation({
+    ...definition, artifact: { ...legacyArtifact, targetProfile: { ...legacyArtifact.targetProfile, shadow: 'add' } },
+  }).catch(() => null)).toBeNull();
+}, 20_000);
 
 it('checks a padded canvas against its exact custom colour and refuses product enlargement', async () => {
   const source = product();

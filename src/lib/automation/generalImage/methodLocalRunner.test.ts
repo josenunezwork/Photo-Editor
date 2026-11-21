@@ -6,10 +6,11 @@ import * as pngDecoder from '@/lib/image/pngDecoder';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { bytesToBase64 } from './pixels';
+import { srgbToLinearChannel } from '@/lib/color/color';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { describe, expect, it, vi } from 'vitest';
 import { buildLocalMethodMarkEvidence, encodeReplacementMarkPng, findBrandMark, learnBrandMarks } from './methodBrandMarks';
-import { runLocalMethod, type LocalMethodSource } from './methodLocalRunner';
+import { finishLocalMethodReview, runLocalMethod, type LocalMethodSource } from './methodLocalRunner';
 import {
   assessCapabilitySubjectMatte,
   CAPABILITY_SUBJECT_ROUTE,
@@ -154,6 +155,59 @@ describe('local frozen method execution', () => {
     const changed = await whiteMethod(); changed.artifact.helpers[0]!.digest = '0'.repeat(64);
     expect((await runLocalMethod(changed, product())).status).toBe('needs-check');
   });
+  it('adds a soft shadow below the contact area with zero changes on subject coverage', async () => {
+    const method = await whiteMethod();
+    const source = product();
+    // A feathered bottom edge must be preserved too.
+    for (let x = 60; x < 140; x++) source.rgba[(128 * source.width + x) * 4 + 3] = 80;
+    method.artifact.targetProfile.background = '#f2f2f2';
+    Object.assign(method.artifact.helpers.find(h => h.op === 'shadow')!, { preserve: false });
+    const removed = await runLocalMethod({ ...method, artifact: {
+      ...method.artifact, targetProfile: { ...method.artifact.targetProfile, shadow: 'remove' },
+    } }, source);
+    const added = await runLocalMethod({ ...method, artifact: {
+      ...method.artifact, targetProfile: { ...method.artifact.targetProfile, shadow: 'add' },
+    } }, source);
+    if (removed.status !== 'checks-passed' || added.status !== 'checks-passed') throw new Error(JSON.stringify(added.receipt.failures));
+    const { preview, shadowAlpha, transform } = added.candidate;
+    expect(shadowAlpha).toHaveLength(preview.width * preview.height);
+    let changed = 0;
+    for (let i = 0; i < preview.width * preview.height; i++) {
+      const p = i * 4, alpha = shadowAlpha![i]!;
+      const before = removed.candidate.preview.rgba.subarray(p, p + 4);
+      const after = preview.rgba.subarray(p, p + 4);
+      if (!alpha) {
+        expect(after).toEqual(before);
+        continue;
+      }
+      expect(before).toEqual(Uint8Array.of(242, 242, 242, 255));
+      expect(Math.floor(i / preview.width)).toBeGreaterThanOrEqual(Math.floor(transform.placedBox.bottom) - 3);
+      expect(srgbToLinearChannel(after[0]! / 255)).toBeCloseTo(srgbToLinearChannel(242 / 255) * (1 - alpha / 255), 2);
+      if (after[0] !== before[0]) changed++;
+    }
+    expect(changed).toBeGreaterThan(100);
+    expect(added.receipt.checks).toContainEqual(expect.objectContaining({ metric: 'background-evenness', value: 0, status: 'pass' }));
+    expect(added.candidate.source.rgba).toEqual(source.rgba);
+  });
+
+  it('regenerates the same output-space contact shadow when finishing a small review draft', async () => {
+    const method = await whiteMethod();
+    Object.assign(method.artifact.targetProfile, { width: 720, height: 720, shadow: 'add' });
+    Object.assign(method.artifact.helpers.find(h => h.op === 'shadow')!, { preserve: false });
+    const source = product(1000, 900);
+    const review = await runLocalMethod(method, source, {}, undefined, undefined, 'review');
+    const direct = await runLocalMethod(method, source);
+    if (review.status !== 'review-draft' || direct.status !== 'checks-passed') throw new Error(JSON.stringify(review.receipt.failures));
+    expect(review.candidate.shadowAlpha).toBeNull();
+    const checks = method.artifact.checks as Parameters<typeof finishLocalMethodReview>[2];
+    const full = await finishLocalMethodReview(review.candidate, review.receipt, checks, {});
+    expect(full.status).toBe('checks-passed');
+    if (full.status !== 'checks-passed') throw new Error(JSON.stringify(full.receipt.failures));
+    expect(full.candidate.shadowAlpha).not.toBeNull();
+    expect(full.candidate.shadowAlpha).toEqual(direct.candidate.shadowAlpha);
+    expect(full.receipt.outputPixelDigest).toBe(direct.receipt.outputPixelDigest);
+  });
+
   it('retains tone as effect nodes toward a frozen comparable reference', async () => {
     const method = await whiteMethod();
     const raw = method as unknown as Record<string, unknown>;

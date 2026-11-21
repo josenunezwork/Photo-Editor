@@ -194,7 +194,8 @@ export function validateAuthoredMethod(raw: unknown, admission: MethodAuthoringA
   if (artifact.helpers.some(h => h.op === 'frame-subject')) { requiredChecks.add('subject-position'); requiredChecks.add('subject-fill'); }
   if (artifact.helpers.some(h => h.op === 'background-fill')) { requiredChecks.add('background-evenness'); requiredChecks.add('background-residual'); }
   if (artifact.helpers.some(h => h.op === 'reference-tone')) requiredChecks.add('tone-clipping');
-  if ((artifact.targetProfile.tone.mode === 'reference' ? !catalog.referenceProfile || artifact.referenceProfileDigest !== catalog.referenceProfile.digest || canonical(artifact.targetProfile.tone) !== canonical(catalog.referenceProfile.tone) : artifact.referenceProfileDigest !== null)
+  if (artifact.targetProfile.shadow === 'add'
+    || (artifact.targetProfile.tone.mode === 'reference' ? !catalog.referenceProfile || artifact.referenceProfileDigest !== catalog.referenceProfile.digest || canonical(artifact.targetProfile.tone) !== canonical(catalog.referenceProfile.tone) : artifact.referenceProfileDigest !== null)
     || artifact.capabilityRevision !== catalog.revision
     || artifact.helpers.some(h => (h.op === 'frame-subject' && h.edgeClipped !== undefined)
       || !catalog.helpers.some(c => c.op === h.op && c.revision === h.revision && c.digest === h.digest))

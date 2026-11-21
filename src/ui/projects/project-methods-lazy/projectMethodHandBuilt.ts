@@ -6,6 +6,7 @@ import {
   type GeneralImageMethodCapabilityBinding,
   type GeneralImageMethodLogos,
   type GeneralImageMethodMarginText,
+  type GeneralImageMethodRecipeShadow,
   type GeneralImageMethodWhenTooSmall,
 } from '@/lib/automation/generalImage/methodRecipeTypes';
 import type { GeneralImageMethodDefinition, GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
@@ -17,7 +18,7 @@ export interface HandBuiltMethodSettings {
   readonly request: string;
   readonly margin: number;
   readonly background: string;
-  readonly shadow: 'keep' | 'remove';
+  readonly shadow: GeneralImageMethodRecipeShadow;
   readonly anchorClipped?: boolean;
   readonly size?: Size;
   readonly logos?: GeneralImageMethodLogos;
@@ -137,7 +138,7 @@ export function handBuiltSettingsOf(version: GeneralImageMethodVersion, fallback
   return { name: d.name, request: d.purpose, margin: typeof margin === 'number' && margin >= HAND_BUILT_MIN_MARGIN && margin <= HAND_BUILT_MAX_MARGIN ? margin : fallback.margin,
     ...(anchorClipped ? { anchorClipped: true } : {}),
     size: { width, height }, background: validHandBuiltBackground(background) ? background.toLowerCase() : fallback.background,
-    shadow: shadow === 'remove' || shadow === 'keep' ? shadow : fallback.shadow,
+    shadow,
     ...(d.artifact.logos !== undefined ? { logos: d.artifact.logos } : {}),
     ...(d.artifact.maxEnlargement !== undefined ? { maxEnlargement: d.artifact.maxEnlargement } : {}),
     ...(d.artifact.whenTooSmall !== undefined ? { whenTooSmall: d.artifact.whenTooSmall } : {}),

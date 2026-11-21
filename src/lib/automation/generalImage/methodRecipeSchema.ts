@@ -177,6 +177,10 @@ export const GENERAL_IMAGE_METHOD_RECIPE_ARTIFACT_SCHEMA = {
   ...METHOD_AUTHORING_RECIPE_ARTIFACT_SCHEMA,
   properties: {
     ...METHOD_AUTHORING_RECIPE_ARTIFACT_SCHEMA.properties,
+    targetProfile: {
+      ...REQUIRED_ARTIFACT_SCHEMA.properties.targetProfile,
+      properties: { ...REQUIRED_ARTIFACT_SCHEMA.properties.targetProfile.properties, shadow: enumeration('keep', 'remove', 'add') },
+    },
     helpers: {
       ...helperList,
       items: { anyOf: helperVariants.map(variant => variant === frame ? {

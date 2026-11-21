@@ -22,6 +22,7 @@ export type GeneralImageMethodRecipeCheck =
   | Check<'tone-clipping', 'output', 'fraction', { maximum: GeneralImageMethodNumberBinding }>
   | Check<'source-preservation', 'subject', 'fraction', { maximum: GeneralImageMethodNumberBinding }>
   | Check<'output-size', 'output', 'pixels'>;
+export type GeneralImageMethodRecipeShadow = 'keep' | 'remove' | 'add';
 export type GeneralImageMethodRecipeTone = Readonly<{ mode: 'preserve' }> | Readonly<{
   mode: 'reference'; evidence: 'same-product' | 'neutral-reference';
   linearRgb: readonly [number, number, number]; luminance: number;
@@ -173,7 +174,7 @@ export interface GeneralImageMethodRecipeArtifact {
   /** Required capability identity is data, never an execution grant. */
   readonly capabilityRevision: string;
   readonly referenceProfileDigest: string | null;
-  readonly targetProfile: Readonly<{ width: number; height: number; background: string; tone: GeneralImageMethodRecipeTone; shadow: 'keep' | 'remove' }>;
+  readonly targetProfile: Readonly<{ width: number; height: number; background: string; tone: GeneralImageMethodRecipeTone; shadow: GeneralImageMethodRecipeShadow }>;
   readonly limits: Readonly<{ steps: number; pixels: number; bytes: number; memoryBytes: number; checks: number; milliseconds: number }>;
   readonly helpers: readonly GeneralImageMethodRecipeHelper[];
   readonly recipe: AutomationRecipe;

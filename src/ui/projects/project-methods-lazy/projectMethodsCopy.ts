@@ -163,8 +163,8 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   handName: (background: string, margin: number, width: number, height: number) =>
     `${background}, ${margin}% margin, ${width === height ? `${width} px` : dimensionText(width, height)}`,
   engineNameFallback: 'Catalogue look',
-  handSummary: (background: string, margin: number, shadow: 'keep' | 'remove', anchorClipped: boolean, width: number, height: number, logoSummary?: string | null, marginTextSummary?: string | null) =>
-    `${background} background, product centred with ${margin}% margin, shadow ${shadow === 'keep' ? 'kept' : 'removed'}${logoSummary ? `, ${logoSummary}` : ''}${marginTextSummary ? `, ${marginTextSummary}` : ''}, ${dimensionText(width, height)}.${anchorClipped ? ' Cut edges stay flush on photos with transparent backgrounds.' : ''}`,
+  handSummary: (background: string, margin: number, shadow: 'keep' | 'remove' | 'add', anchorClipped: boolean, width: number, height: number, logoSummary?: string | null, marginTextSummary?: string | null) =>
+    `${background} background, product centred with ${margin}% margin, shadow ${shadow === 'keep' ? 'kept' : shadow === 'remove' ? 'removed' : 'added'}${logoSummary ? `, ${logoSummary}` : ''}${marginTextSummary ? `, ${marginTextSummary}` : ''}, ${dimensionText(width, height)}.${anchorClipped ? ' Cut edges stay flush on photos with transparent backgrounds.' : ''}`,
   logoSummaryRemoved: 'logo removed',
   logoSummaryReplaced: (corner: string) => `new logo, ${corner}`,
   marginTextSummaryApproved: (count: number) => `leaves out ${countNoun(count, 'approved mark')}`,
@@ -292,7 +292,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   backgroundHex: 'Hex colour',
   backgroundInvalid: 'Enter a six-digit hex colour, such as #F2F2F2.',
   shadow: 'Contact shadow',
-  keepShadow: 'Keep', removeShadow: 'Remove',
+  keepShadow: 'Keep', removeShadow: 'Remove', addShadow: 'Add soft shadow',
   tryOnSamples: 'Try on Samples',
   // Proof
   proofTitle: 'Check the Samples',

@@ -3,7 +3,7 @@ import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { GENERAL_IMAGE_METHOD_PROOF_JSON_BUDGET } from './methodJsonBudgets';
 import { digestGeneralImageMethodDefinition, parseStoredGeneralImageMethodVersion } from './methodProtocol';
-import { localMethodCatalog, LOCAL_METHOD_CHECK_DESCRIPTIONS } from './methodLocalCatalog';
+import { localMethodCatalogForArtifact, LOCAL_METHOD_CHECK_DESCRIPTIONS } from './methodLocalCatalog';
 import { localMethodPlanPayload, type LocalMethodResult, type LocalMethodRunOptions, type LocalMethodSource } from './methodLocalRunner';
 import { METHOD_MODEL_COPY, METHOD_CHECK_COPY } from './methodModelCopy';
 import type { GeneralImageMethodScalar, GeneralImageMethodVersion } from './methodTypes';
@@ -194,8 +194,9 @@ export async function verifyMethodSampleProof(version: GeneralImageMethodVersion
       }
     }
     if (context) {
-      if (json(context.version) !== json(method) || !validSamples(context.samples) || json(resolveParameters(method, context.parameters)) !== json(parameters)
-        || json(context.samples) !== json(proof.trials.map(t => t.sample)) || await sha256Text(json(await localMethodCatalog())) !== proof.catalogDigest) return false;
+      const catalog = await localMethodCatalogForArtifact(method.definition.artifact);
+      if (!catalog || json(context.version) !== json(method) || !validSamples(context.samples) || json(resolveParameters(method, context.parameters)) !== json(parameters)
+        || json(context.samples) !== json(proof.trials.map(t => t.sample)) || await sha256Text(json(catalog)) !== proof.catalogDigest) return false;
     }
     return true;
   } catch { return false; }
@@ -216,8 +217,10 @@ async function issueMethodSampleProof(context: MethodProofContext, trials: reado
     const snapshot = JSON.parse(contextBytes) as MethodProofContext;
     const version = parseStoredGeneralImageMethodVersion(snapshot.version);
     const parameters = version && resolveParameters(version, snapshot.parameters);
-    if (!version || !parameters || !validSamples(context.samples) || trials.length !== context.samples.length) return null;
-    const catalogDigest = await sha256Text(json(await localMethodCatalog()));
+    if (!version || version.definition.schema !== 'general-image-method-v6' || !parameters || !validSamples(context.samples) || trials.length !== context.samples.length) return null;
+    const catalog = await localMethodCatalogForArtifact(version.definition.artifact);
+    if (!catalog) return null;
+    const catalogDigest = await sha256Text(json(catalog));
     const invocationDigest = await sha256Text(json(parameters));
     const named = name !== undefined && name !== version.definition.name ? { ...version,
       definition: { ...version.definition, name } } : version;

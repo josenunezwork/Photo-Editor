@@ -46,7 +46,7 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
 const additionalPinnedSources = [
   ['scripts/catalogue/methodBatch.ts', '9dea274a0b916ca6ffc3e67a3abbaa8d7e78b2d7ad8ec0964440f470bf465e86'],
   ['src/lib/automation/project/jobs/projectMethodLibrary.ts', '33965b70164df2f18deb4ffdfc1e4e2ed395f33e6d15f9d9b293b964873d4c04'],
-  ['src/lib/automation/project/jobs/projectMethodResultResources.ts', '1b63a6f0f426ebfed64d5f8930d9ef5560a9b7659c5ad284afd68be681fd7c97'],
+  ['src/lib/automation/project/jobs/projectMethodResultResources.ts', '30842f04acaa1b2183e3044f0f2be7e38f986d592714808accddc77e0cd76850'],
   ['src/lib/automation/project/jobs/projectMethodUndoAll.ts', 'd2e34743a5eee127b01786a14b3a082a6aef34514fe71f28773ae70e8adb5c2a'],
   ['src/ui/projects/project-methods-lazy/projectMethodKeepHost.ts', '8451a0a62d2e37900d0c9139f97a7f15f75182d016bc85165b2f0b3bbfe8d32e'],
   ['src/ui/projects/project-methods-lazy/projectMethodKeepPool.ts', 'b955fe211e335a06d39e892ee0f388ac4d3554ab4d4ca7e34354105f2fbd286c'],
