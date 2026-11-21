@@ -8,6 +8,7 @@ import { AlignCenter, AlignLeft, AlignRight, ArrowRightLeft, Bold, ChevronDown, 
 import { clsx } from 'clsx';
 
 import { HEAL_AUTOMATIC_MAX_DIAMETER, HEAL_MAX_DIAMETER, healEffectiveDiameter } from '@/lib/shell/healReadout';
+import { cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
 import { CropSessionOptions } from './CropSessionOptions';
 import { CROP_PRESETS } from '@/tools/cropPresets';
 import { selectCropPreset } from '@/lib/command/cropPresetCommands';
@@ -544,6 +545,9 @@ export function ToolOptionsBar() {
               onToggle={() => updateToolOptions({ cloneSourceArmed: !options.cloneSourceArmed })}
               tool={activeTool}
             />
+          ) : null}
+          {activeTool === 'clone' && !quickMaskPausesTool ? (
+            <CloneSourceStatus armed={options.cloneSourceArmed} sampleMerged={options.cloneSampleMerged} />
           ) : null}
           {activeTool === 'heal' && !quickMaskPausesTool ? (
             <ToggleGroup
@@ -2265,12 +2269,8 @@ function PickerLayerSampleWarningPill({
 /**
  * The pointer route to a clone or healing source point.
  *
- * Alt-click on the canvas was the only assignment of `cloneSourceRef`, so on a
- * device with no Alt key the Clone Stamp accepted every drag and painted
- * nothing, and each refusal named a key the hardware cannot emit. Arming this
- * toggle makes the next canvas press set the source; that press clears it.
- * The shape is the one `pickerTarget` already ships for the colour picker's
- * Alt behaviour — an Alt gesture with a control beside it.
+ * Arming makes the next canvas press set the source, so a pointer without an
+ * Alt key can use the same sampling gesture. That press clears the toggle.
  *
  * `h-10` on a coarse pointer is this repository's shipped touch floor and the
  * tallest control `--optionsbar-h` (40 px) can hold without clipping.
@@ -2299,6 +2299,22 @@ function CloneSourceArmToggle({
       </button>
     </Tooltip>
   );
+}
+
+function CloneSourceStatus({ armed, sampleMerged }: { armed: boolean; sampleMerged: boolean }) {
+  const document = useEditorStore((state) => state.document);
+  const source = useEditorStore((state) => state.cloneSource);
+  const point = cloneSourcePoint(source, document?.id);
+  const layer = activeLayerOf(document);
+  let text: string = toolOptionsBarCopy.cloneSourceNeeded;
+  if (armed) {
+    text = toolOptionsBarCopy.cloneSourcePicking;
+  } else if (point && document) {
+    text = layer && cloneSourceBufferPoint(point, document, layer, sampleMerged)
+      ? toolOptionsBarCopy.cloneSourceReady
+      : toolOptionsBarCopy.cloneSourceInvalid;
+  }
+  return <span className="shrink-0 whitespace-nowrap text-[11px] text-secondary" role="status">{text}</span>;
 }
 
 function ToolGuidePill({ content, text }: { content: string; text: string }) {

@@ -65,7 +65,6 @@ export interface CanvasInteractionState {
   readonly convolveRef: MutableRefObject<ConvolveSession | null>;
   readonly smudgeRef: MutableRefObject<SmudgeSession | null>;
   readonly liquifyRef: MutableRefObject<LiquifySession | null>;
-  readonly cloneSourceRef: MutableRefObject<LocalPoint | null>;
   readonly cloneAlignedOffsetRef: MutableRefObject<LocalPoint | null>;
   readonly moveRef: MutableRefObject<MoveSession | null>;
   readonly guideDragRef: MutableRefObject<GuideDragSession | null>;
@@ -90,7 +89,6 @@ export function useCanvasInteractionState(): CanvasInteractionState {
   const convolveRef = useRef<ConvolveSession | null>(null);
   const smudgeRef = useRef<SmudgeSession | null>(null);
   const liquifyRef = useRef<LiquifySession | null>(null);
-  const cloneSourceRef = useRef<LocalPoint | null>(null);
   const cloneAlignedOffsetRef = useRef<LocalPoint | null>(null);
   const moveRef = useRef<MoveSession | null>(null);
   const guideDragRef = useRef<GuideDragSession | null>(null);
@@ -114,7 +112,6 @@ export function useCanvasInteractionState(): CanvasInteractionState {
     healStrokeRef,
     cloneRef,
     convolveRef,
-    cloneSourceRef,
     commitCropRef,
     cropHoverTarget,
     guideDraft,

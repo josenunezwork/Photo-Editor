@@ -468,10 +468,13 @@ describe('the clone source can be set without an Alt key', () => {
     // The same success the Alt gesture reports — the branch that assigns the
     // source point is the only place this sentence is spoken.
     expect(showToast).toHaveBeenCalledTimes(1);
-    expect(showToast).toHaveBeenLastCalledWith('Clone source set', 'success');
+    expect(showToast).toHaveBeenLastCalledWith(toolOptionsBarCopy.cloneSourceSet, 'success');
     expect(press.preventDefault).toHaveBeenCalled();
     // Armed state never survives the press that spends it: the next drag paints.
     expect(useEditorStore.getState().toolOptions.cloneSourceArmed).toBe(false);
+    const { history, cloneSource, document } = useEditorStore.getState();
+    expect(cloneSource).toEqual({ documentId: document?.id, point: { x: 12, y: 12 } });
+    expect(history.undoStack).toHaveLength(0);
 
     unmount();
   });
@@ -489,7 +492,7 @@ describe('the clone source can be set without an Alt key', () => {
     });
 
     act(() => result.current.onPointerDown(pointerDown(12, 12, true)));
-    expect(showToast).toHaveBeenLastCalledWith('Heal source set', 'success');
+    expect(showToast).toHaveBeenLastCalledWith(toolOptionsBarCopy.healSourceSet, 'success');
     expect(useEditorStore.getState().toolOptions.cloneSourceArmed).toBe(false);
 
     unmount();

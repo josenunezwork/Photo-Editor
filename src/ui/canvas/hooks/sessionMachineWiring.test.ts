@@ -308,7 +308,7 @@ describe('raster session-machine behavior wiring', () => {
   });
 
   it.each([
-    ['Clone', 'begin', '[applyBoundedSpotHeal, applyImage, applyImageRegion, cancelHealStroke, cloneAlignedOffsetRef, cloneRef, cloneSourceRef, compositorRef, copyTarget, getDrawableTarget, healStrokeRef, restoreTarget, showToast, toolOptions]'],
+    ['Clone', 'begin', '[applyBoundedSpotHeal, applyImage, applyImageRegion, cancelHealStroke, cloneAlignedOffsetRef, cloneRef, compositorRef, copyTarget, getDrawableTarget, healStrokeRef, restoreTarget, showToast, toolOptions]'],
     ['Clone', 'continue', '[applyImage, applyImageRegion, cloneRef, document, getDrawableTarget, restoreTarget, toolOptions]'],
     ['Clone', 'finish', '[applyImage, applyImageRegion, cloneRef, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, document, getDrawableTarget, planTileHistory, restoreTarget, toolOptions]'],
     ['Convolve', 'begin', '[applyImageReplaceScoped, brushOptionsForEffect, compositorRef, convolveRef, copyTarget, getDrawableTarget, toolOptions.blurSharpenMode, toolOptions.blurSharpenRate]'],
@@ -330,6 +330,8 @@ describe('raster session-machine behavior wiring', () => {
 
     for (const token of [
       "mode === 'heal'",
+      'cloneSourcePoint(cloneSource, currentDocument.id)',
+      'cloneSourceBufferPoint(sourcePoint, currentDocument, target.layer, sampleMerged)',
       'readCompositePixelsSrgb',
       'readLayerPixelsSrgb',
       "createId('clone-backup')",

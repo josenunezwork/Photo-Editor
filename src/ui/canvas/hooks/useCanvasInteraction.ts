@@ -121,6 +121,7 @@ import { convolveStroke } from '@/tools/paint/convolve';
 import { createGradientPixels, type GradientLine } from '@/tools/paint/gradient';
 import { HealStrokeSpacing, HealStrokeTiles } from '@/ui/canvas/pixelOps/healStroke';
 import { healEffectiveDiameter } from '@/lib/shell/healReadout';
+import { cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
 import { blendHealChannel, healRegion } from '@/tools/paint/heal';
 import { findSpotHealSource, spotHealAutomaticSearchPlan, spotHealSourceRegionIsOpaque } from '@/tools/paint/spotHeal';
 import { applyLiquifyDab, createLiquifyField, liquifyGridSize, type LiquifyField } from '@/tools/paint/liquify';
@@ -1063,7 +1064,6 @@ interface CloneBeginPorts {
   readonly applyImage: ApplyImagePort;
   readonly applyImageRegion: ApplyImageRegionPort;
   readonly cloneAlignedOffsetRef: MutableRefObject<LocalPoint | null>;
-  readonly cloneSourceRef: MutableRefObject<LocalPoint | null>;
   readonly compositorRef: MutableRefObject<Compositor | null>;
   readonly copyTarget: CopyTargetPort;
   readonly paintFrameFlushPortRef?: MutableRefObject<PaintFrameFlushPort>;
@@ -1159,11 +1159,11 @@ const cloneSessionMachine = createLayerSessionMachine<
   continueExtent: 'identity',
   prepareBegin: (ports, _sessionRef, getTarget, event, docPoint, mode = 'clone') => {
     const compositor = ports.compositorRef.current;
-    const currentDocument = useEditorStore.getState().document;
+    const { document: currentDocument, cloneSource } = useEditorStore.getState();
     const target = getTarget();
-    const sourcePoint = ports.cloneSourceRef.current;
 
     if (!compositor || !currentDocument || !target || target.kind !== 'layer') return null;
+    const sourcePoint = cloneSourcePoint(cloneSource, currentDocument.id);
     if (!sourcePoint) {
       ports.showToast(cloneSourceRefusalCopy, 'info');
       return null;
@@ -1172,10 +1172,9 @@ const cloneSessionMachine = createLayerSessionMachine<
     const layerPoint = documentToSourcePoint(target.layer, docPoint);
     if (layerPoint.x < 0 || layerPoint.y < 0 || layerPoint.x >= target.width || layerPoint.y >= target.height) return null;
     const sampleMerged = ports.toolOptions.cloneSampleMerged;
-    const sourceSize = sampleMerged ? { w: currentDocument.width, h: currentDocument.height } : { w: target.width, h: target.height };
-    const sourceBufferPoint = sampleMerged ? sourcePoint : documentToSourcePoint(target.layer, sourcePoint);
-    if (sourceBufferPoint.x < 0 || sourceBufferPoint.y < 0 || sourceBufferPoint.x >= sourceSize.w || sourceBufferPoint.y >= sourceSize.h) {
-      ports.showToast(sampleMerged ? 'Clone source is outside the document.' : 'Clone source is outside the active layer.', 'info');
+    const sourceBufferPoint = cloneSourceBufferPoint(sourcePoint, currentDocument, target.layer, sampleMerged);
+    if (!sourceBufferPoint) {
+      ports.showToast(toolOptionsBarCopy.cloneSourceOutside(sampleMerged), 'info');
       return null;
     }
     const gpuSource = mode === 'clone' ? tryPrepareGpuCloneSource(currentDocument, target, sampleMerged) : null;
@@ -1797,7 +1796,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     cloneAlignedOffsetRef,
     cloneRef,
     convolveRef,
-    cloneSourceRef,
     commitCropRef,
     cropHoverTarget,
     guideDraft,
@@ -3184,14 +3182,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         const current = useEditorStore.getState();
         const target = getDrawableTarget();
         if (!current.document || !current.resourceBridge || !target) return false;
+        const source = toolOptions.healAutomatic === false ? cloneSourcePoint(current.cloneSource, current.document.id) : null;
         healStrokeRef.current = {
           pointerId: event.pointerId, layerId: target.layer.id, document: current.document, target, bridge: current.resourceBridge,
           cancel: cancelHealStroke,
           spacing: new HealStrokeSpacing(docPoint, healEffectiveDiameter(toolOptions.brushSize, toolOptions.healAutomatic === true)),
-          tiles: new HealStrokeTiles(), origin: docPoint, source: toolOptions.healAutomatic !== false ? null : cloneSourceRef.current,
+          tiles: new HealStrokeTiles(), origin: docPoint, source,
           options: { ...toolOptions },
         };
-        if (toolOptions.healAutomatic === false && !cloneSourceRef.current) {
+        if (toolOptions.healAutomatic === false && !source) {
           healStrokeRef.current = null;
           showToast(toolOptionsBarCopy.healSourceRequired, 'info');
           return false;
@@ -3203,11 +3202,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
       return cloneSessionMachine.begin(
         cloneRef, getDrawableTarget,
-        { applyImage, applyImageRegion, cloneAlignedOffsetRef, cloneSourceRef, compositorRef, copyTarget, paintFrameFlushPortRef, restoreTarget, showToast, toolOptions },
+        { applyImage, applyImageRegion, cloneAlignedOffsetRef, compositorRef, copyTarget, paintFrameFlushPortRef, restoreTarget, showToast, toolOptions },
         event, docPoint, mode,
       );
     },
-    [applyBoundedSpotHeal, applyImage, applyImageRegion, cancelHealStroke, cloneAlignedOffsetRef, cloneRef, cloneSourceRef, compositorRef, copyTarget, getDrawableTarget, healStrokeRef, restoreTarget, showToast, toolOptions],
+    [applyBoundedSpotHeal, applyImage, applyImageRegion, cancelHealStroke, cloneAlignedOffsetRef, cloneRef, compositorRef, copyTarget, getDrawableTarget, healStrokeRef, restoreTarget, showToast, toolOptions],
   );
 
   const continueClone = useCallback(
@@ -5389,13 +5388,20 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           useEditorStore.getState().updateToolOptions({ cloneSourceArmed: false });
         }
         if (activeTool === 'heal') useEditorStore.getState().updateToolOptions({ healAutomatic: false });
-        cloneSourceRef.current = docPoint;
         cloneAlignedOffsetRef.current = null;
         const snapshotState = useEditorStore.getState();
+        snapshotState.setCloneSource({ documentId: document.id, point: docPoint });
         if (activeTool === 'clone' && snapshotState.document && snapshotState.toolOptions.cloneSampleMerged) {
           snapshotState.resourceBridge?.stageCloneMergedSource?.(snapshotState.document);
         }
-        showToast(activeTool === 'heal' ? 'Heal source set' : 'Clone source set', 'success');
+        const sampleMerged = snapshotState.toolOptions.cloneSampleMerged;
+        const target = getDrawableTarget();
+        if (activeTool === 'clone' && target?.kind === 'layer'
+          && !cloneSourceBufferPoint(docPoint, document, target.layer, sampleMerged)) {
+          showToast(toolOptionsBarCopy.cloneSourceOutside(sampleMerged), 'info');
+        } else {
+          showToast(activeTool === 'heal' ? toolOptionsBarCopy.healSourceSet : toolOptionsBarCopy.cloneSourceSet, 'success');
+        }
         event.preventDefault();
         return;
       }
@@ -6049,8 +6055,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       if (hoverTarget) {
         compositorRef.current.warmStrokeBackup(hoverTarget.layer.id, hoverTarget.kind);
       }
-      if (activeTool === 'clone' && document && toolOptions.cloneSampleMerged && cloneSourceRef.current !== null) {
-        useEditorStore.getState().resourceBridge?.stageCloneMergedSource?.(document);
+      if (activeTool === 'clone' && document && toolOptions.cloneSampleMerged) {
+        const live = useEditorStore.getState();
+        if (cloneSourcePoint(live.cloneSource, document.id)) live.resourceBridge?.stageCloneMergedSource?.(document);
       }
     }
 

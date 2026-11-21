@@ -85,6 +85,15 @@ export const toolOptionsBarCopy = {
   cloneSourceArm: 'Set source',
   cloneSourceArmTooltip: 'Set the clone source with the next canvas press',
   healSourceArmTooltip: 'Set the healing source with the next canvas press',
+  cloneSourceNeeded: 'Source needed',
+  cloneSourcePicking: 'Click the photo to sample',
+  cloneSourceReady: 'Source ready',
+  cloneSourceInvalid: 'Choose a new source',
+  cloneSourceSet: 'Clone source set',
+  healSourceSet: 'Heal source set',
+  cloneSourceOutside: (sampleMerged: boolean) => sampleMerged
+    ? 'Clone source is outside the document.'
+    : 'Clone source is outside the active layer.',
 
 
   gradientStopColor: (ordinal: number) => `Gradient stop ${ordinal} color`,
