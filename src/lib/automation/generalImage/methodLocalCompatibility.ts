@@ -69,6 +69,12 @@ export function installedLocalMethodCatalog(): Promise<LocalMethodCatalog> {
   });
 }
 
+export async function localMethodCatalogForArtifact(artifact: unknown) {
+  const [current, legacy] = await Promise.all([localMethodCatalog(), loadLegacyLocalMethodCatalog()]);
+  if (localMethodCatalogMatches(artifact, current)) return current;
+  return matchesLegacyLocalMethodCatalog(artifact) ? legacy : null;
+}
+
 function capabilityBindingsMatch(
   capabilities: unknown,
   catalog: LocalMethodCatalog,

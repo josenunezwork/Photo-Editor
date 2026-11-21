@@ -14,7 +14,7 @@ import { STUDIO_GLASS_MAX_BACKGROUND_RESIDUAL } from '@/lib/automation/agent/cre
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { parseStoredGeneralImageMethodDefinition, digestGeneralImageMethodDefinition } from './methodProtocol';
 import { verifyMethodCapabilityBindingDigests } from './methodRecipeProtocol';
-import { computeInstalledCapabilityRuntimeDigest, SUPPORTED_METHOD_CAPABILITY_STD_REVISIONS } from './methodLocalCompatibility';
+import { computeInstalledCapabilityRuntimeDigest, localMethodCatalogForArtifact, SUPPORTED_METHOD_CAPABILITY_STD_REVISIONS } from './methodLocalCompatibility';
 import { INTERNAL_METHOD_ERROR, reportBrowserMethodError } from './methodInvocation';
 import {
   GENERAL_IMAGE_METHOD_MARK_LIMITS,
@@ -28,7 +28,6 @@ import {
 } from './methodRecipeTypes';
 import type { CapabilityDefinition, CapabilitySelfTest, CapabilityValidatedResult } from './capability/capabilityProtocol';
 import type { CapabilitySandboxFactory, CapabilitySandboxSession } from './capability/capabilityProof';
-import { localMethodCatalogForArtifact } from './methodLocalCatalog';
 import { buildLocalMethodMarkEvidence, type BrandMarkSet } from './methodBrandMarks';
 import {
   admittedMatteConfidence,

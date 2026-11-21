@@ -141,7 +141,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/engine/ops/registry.ts',
   'src/engine/ops/presets.ts',
 ] as const;
-export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = 'd994702f8362f86f4f8087fb5e44e1b5fb259b14d52c5e57a2e025505cb44d1a';
+export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = 'bdc44c2c929451b8f9b97cbd824d8246281873decea1df5c096fb56233d08357';
 const LEGACY_IMPLEMENTATION_DIGEST = 'a67441a9fa44cdf9e23867eec8d1cf1ac85ffff0b5dbcdd0ee4fa5862f1cb679';
 const LEGACY_REFERENCE_TONE_DESCRIPTION = 'Frozen comparable-product or neutral-reference target, source-bound evidence, bounded EV and native effect nodes.';
 const LEGACY_SHADOW_DESCRIPTION = 'Retain grounded contact shadow or remove it; no invented shadow.';
@@ -222,12 +222,6 @@ export function matchesLegacyLocalMethodCatalog(artifact: unknown): boolean {
     && (artifact.targetProfile.shadow === 'keep' || artifact.targetProfile.shadow === 'remove')
     && (!isRecord(artifact.targetProfile.tone) || artifact.targetProfile.tone.evidence !== 'project-photo')
     && localMethodCatalogMatches(artifact, legacyCatalog);
-}
-
-export async function localMethodCatalogForArtifact(artifact: unknown) {
-  const [current, legacy] = await Promise.all([localMethodCatalog(), loadLegacyLocalMethodCatalog()]);
-  if (localMethodCatalogMatches(artifact, current)) return current;
-  return matchesLegacyLocalMethodCatalog(artifact) ? legacy : null;
 }
 
 export const LOCAL_METHOD_HELPER_DESCRIPTIONS = helpers;
