@@ -159,6 +159,7 @@ import { detachedProjectPhotos, useProjectDocumentLinkStore, getProjectDocumentL
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { SAVE_PROJECT_FILE_LABEL } from '@/ui/canvas/hooks/projectSaveCopy';
 import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
+import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { DOCUMENT_NAVIGATOR_COPY } from './documentNavigatorCopy';
@@ -4001,6 +4002,7 @@ export function MenuBar() {
       return NEW_GUIDE_ERROR_COPY.duplicate;
     }
 
+    const before = useEditorStore.getState();
     const guideId = addGuide(newGuideOrientation, newGuidePosition);
 
     if (!guideId) {
@@ -4009,7 +4011,7 @@ export function MenuBar() {
     }
 
     setNewGuideDialogOpen(false);
-    actions?.showToast('Added ' + newGuideOrientation + ' guide.', 'success');
+    showDocumentEditSuccess(actions?.showToast, 'Added ' + newGuideOrientation + ' guide.', before);
   };
 
   // Nine triggers need more label width than a 375 px row has, and the row's own

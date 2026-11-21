@@ -6,7 +6,7 @@ import { clippingBaseForLayer } from '@/model/LayerClipping';
 import { commandPublishedForDocument, useEditorStore, type ActiveEditTarget, type LayerResourceBridge } from '@/state/editorStore';
 import type { HistoryState } from '@/state/history';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR, RADIX_FOCUS_GUARD_SELECTOR } from '@/lib/shell/focusLayer';
-import type { ShowNotification } from '@/lib/platform/notifications';
+import { undoableNotificationPolicy, type ShowNotification } from '@/lib/platform/notifications';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { LAYER_MASK_REVIEW_COPY as COPY } from './layerMaskReviewCopy';
 
@@ -329,7 +329,7 @@ function executeSimpleLayerMaskOperation(
         live.undo();
       }
     },
-  });
+  }, undefined, undoableNotificationPolicy(source.id, newest));
 }
 
 export function requestLayerMaskReview(operation: Operation, layerId: string, origin?: MaskReviewOrigin, showToast?: ShowNotification): void {

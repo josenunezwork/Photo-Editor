@@ -18,6 +18,8 @@ import type { Document } from '@/model/Document';
 import { estimateDocumentRetainedBytes, formatBytes } from '@/lib/document/documentTabs';
 import { resolveDeviceHistoryMemoryBudgetBytes } from '@/state/history';
 import { useEditorStore, type DocumentCommitWitness } from '@/state/editorStore';
+import type { ShowNotification } from '@/lib/platform/notifications';
+import { showDocumentEditSuccess } from './documentEditNotifications';
 import {
   geometryEditCancelledMessage, geometryEditFailedMessage, geometryEditHistoryLabel, geometryEditProgressMessage,
   geometryEditRecoveryRequiredMessage, geometryEditSuccessMessage, geometryEditMemoryMessage, geometryEditAllocationMessage, geometryEditRestoringMessage,
@@ -35,7 +37,7 @@ export interface BoundedGeometryHost {
   readonly isEditing: () => boolean;
   readonly pauseRendering: (paused: boolean) => void;
   readonly busy: (label: string | null, cancel: (() => void) | null) => void;
-  readonly toast: (message: string, kind: 'success' | 'error' | 'info') => void;
+  readonly toast: ShowNotification;
 }
 
 /** History owns a quarter of device RAM; geometry may use the other two quarters while Undo lives on disk. */
@@ -198,7 +200,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
       host.runtime.finishBoundedDocumentGeometry(work.afterPlan);
       initial.releaseDocumentIsolation(token, () => useEditorStore.getState().document === committed && host.currentRuntime() === host.runtime && verifyInitial());
       released = true;
-      host.toast(geometryEditSuccessMessage(host.plan.operation), 'success');
+      showDocumentEditSuccess(host.toast, geometryEditSuccessMessage(host.plan.operation), witness);
       return witness;
     }
 
@@ -309,7 +311,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
     host.runtime.finishBoundedDocumentGeometry(work.afterPlan);
     initial.releaseDocumentIsolation(token, () => useEditorStore.getState().document === committed && host.currentRuntime() === host.runtime && verifyInitial());
     released = true;
-    host.toast(geometryEditSuccessMessage(host.plan.operation), 'success');
+    showDocumentEditSuccess(host.toast, geometryEditSuccessMessage(host.plan.operation), witness);
     return witness;
   } catch {
     stopProgress();

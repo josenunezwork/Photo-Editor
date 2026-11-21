@@ -1,13 +1,44 @@
 // @vitest-environment jsdom
 import { conditionNotificationPolicy, operationNotificationPolicy } from '@/lib/platform/notifications';
-import { renderHook, cleanup } from '@testing-library/react';
+import { act, renderHook, cleanup } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, expect, it } from 'vitest';
 
 import type { EditorNotification, NotificationLifetime } from '@/lib/platform/notifications';
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
 import { useNotificationLifetimes } from './useNotificationLifetimes';
 
 afterEach(cleanup);
+
+it('withdraws each edit notice on its exact Undo while keeping other edits and receipts', () => {
+  const store = useEditorStore.getState;
+  const document = createBlankDocument(16, 16, 'Photo');
+  store().setDocument(document);
+  try {
+    store().addGuide('vertical', 4);
+    store().addGuide('vertical', 8);
+    const [first, second] = store().history.undoStack;
+    const receipt: EditorNotification = { ...operationNotificationPolicy(document.id, 'success'), createdAt: 0, id: 1, message: 'Exported', tone: 'success' };
+    const firstEdit = { ...receipt, id: 2, message: 'Added a guide', undoCommand: new WeakRef(first!) };
+    const secondEdit = { ...firstEdit, id: 3, undoCommand: new WeakRef(second!) };
+    const history = [receipt, firstEdit, secondEdit];
+    const { result, unmount } = renderHook(() => {
+      const [toasts, setToasts] = useState<EditorNotification[]>(history);
+      useNotificationLifetimes({ documentId: document.id, inlineTextDraft: false, inlineTextDraftLocked: false, annotationPlacement: false, pixelProvenancePlacement: false }, setToasts, toasts);
+      return toasts;
+    });
+    expect(result.current).toEqual(history);
+    act(() => store().undo());
+    expect(result.current).toEqual([receipt, firstEdit]);
+    act(() => { store().undo(); store().redo(); });
+    expect(result.current).toEqual([receipt]);
+    expect(history).toEqual([receipt, firstEdit, secondEdit]);
+    unmount();
+  } finally {
+    store().setDocument(null);
+  }
+});
 
 it.each<NotificationLifetime>(['inline-text-draft', 'inline-text-locked-draft', 'annotation-placement', 'pixel-provenance-placement'])('retires %s when its state ends and preserves the history occurrence', (lifetime) => {
   const notice: EditorNotification = { ...operationNotificationPolicy(null, 'info'), createdAt: 1, id: 1, message: 'State notice', tone: 'error', ...conditionNotificationPolicy('a', lifetime) };

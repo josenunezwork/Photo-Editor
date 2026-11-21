@@ -113,7 +113,8 @@ import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { openProjectHub, type OpenProjectHubOptions } from '@/lib/shell/projectHub';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { runTransientDocumentIsolation } from '@/state/documentTabIsolationCoordinator';
-import { documentsSharePublishedLineage, editorDocumentSessionsEqual, useEditorStore } from '@/state/editorStore';
+import { documentsSharePublishedLineage, editorDocumentSessionsEqual, useEditorStore, type DocumentCommitWitness } from '@/state/editorStore';
+import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import type {
   DocumentIsolationToken,
   DocumentTransitionToken,
@@ -2860,7 +2861,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     };
 
     apply();
-    useEditorStore.getState().commitCompletedResourceCommand(
+    const witness = useEditorStore.getState().commitCompletedResourceCommand(
       'Commit Smart Object contents',
       apply,
       restore,
@@ -2877,7 +2878,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       activeDocumentTabIdRef.current,
     );
     await closeDocumentTab(childTabId);
-    showToast(`Committed the contents of "${link.layerName}"`, 'success');
+    showDocumentEditSuccess(showToast, `Committed the contents of "${link.layerName}"`, witness);
   }, [activeDocumentTabIdRef, closeDocumentTab, compositorRef, documentTabsRef, showToast, switchDocumentTab]);
 
   const replaceContentsFilePicker = useCallback(() => {
@@ -4284,11 +4285,12 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         }
       };
       let installed = false;
+      let witness: DocumentCommitWitness | null;
       try {
         compositor.restoreLayerResourceSnapshotChecked(afterSnapshot, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
         installed = true;
         assertOwner(false);
-        const witness = useEditorStore.getState().commitCompletedDocumentResourceCommand(
+        witness = useEditorStore.getState().commitCompletedDocumentResourceCommand(
           'Replace contents', currentDocument, after,
           () => { redoOwner = captureReplayOwner(); restore(afterSnapshot, target, redoOwner); },
           () => { undoOwner = captureReplayOwner(); restore(beforeSnapshot, afterLayer, undoOwner); },
@@ -4312,7 +4314,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         }
         throw error;
       }
-      showToast(target.smartObject?.originalSourceId ? smartObjectPreviewCopy.replacedOriginal : REPLACE_CONTENTS_COPY.success(target.name), 'success');
+      showDocumentEditSuccess(showToast, target.smartObject?.originalSourceId ? smartObjectPreviewCopy.replacedOriginal : REPLACE_CONTENTS_COPY.success(target.name), witness);
     } finally {
       if (typeof ImageBitmap !== 'undefined' && opened.bitmap instanceof ImageBitmap) opened.bitmap.close();
     }

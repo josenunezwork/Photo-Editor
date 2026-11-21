@@ -240,7 +240,7 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
                       ) : null}
                       <div className="mt-0.5 text-[10px] text-secondary">{notificationAgeLabel(notification.createdAt)}</div>
                     </div>
-                    {notification.action && (notification.ending.kind !== 'condition' || active.some((item) => item.id === notification.id))
+                    {notification.action && ((notification.ending.kind !== 'condition' && !notification.undoCommand) || active.some((item) => item.id === notification.id))
                       && (notification.subject.kind === 'application' || notification.subject.documentId === activeDocumentId) ? (
                       <button
                         className="focus-ring h-6 shrink-0 rounded border border-border bg-input px-2 text-[10px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"

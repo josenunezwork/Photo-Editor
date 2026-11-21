@@ -79,6 +79,8 @@ describe('layerMaskReviewStore simple vs consequence paths', () => {
       COPY.applied,
       'success',
       expect.objectContaining({ label: COPY.undoAction }),
+      undefined,
+      expect.objectContaining({ undoCommand: expect.any(WeakRef) }),
     );
 
     const action = showToast.mock.calls[0]?.[2] as NotificationAction;
@@ -105,6 +107,8 @@ describe('layerMaskReviewStore simple vs consequence paths', () => {
       COPY.deleted,
       'success',
       expect.objectContaining({ label: COPY.undoAction }),
+      undefined,
+      expect.objectContaining({ undoCommand: expect.any(WeakRef) }),
     );
 
     const action = showToast.mock.calls[0]?.[2] as NotificationAction;

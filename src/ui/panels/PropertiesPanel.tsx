@@ -2,6 +2,7 @@ import { layerTransformSize } from '@/lib/layer/layerQuad';
 import { layerHasVisibleAncestry } from '@/lib/layer/layerTransform';
 import { LayerTransformFields } from '@/ui/layout/LayerTransformFields';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
+import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
@@ -460,8 +461,10 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
       // optional picker surface, not part of opening/recovering/rendering an
       // existing LUT-bearing document.
       const { importLocalLutAsset } = await import('./properties/lutImport');
-      if (!addLutEffect(await importLocalLutAsset(file, createId('lut')), expected)) throw new Error('The document changed while the LUT was importing. Choose the file again.');
-      actions?.showToast?.('Imported 3D LUT.', 'success');
+      const asset = await importLocalLutAsset(file, createId('lut'));
+      const before = useEditorStore.getState();
+      if (!addLutEffect(asset, expected)) throw new Error('The document changed while the LUT was importing. Choose the file again.');
+      showDocumentEditSuccess(actions?.showToast, 'Imported 3D LUT.', before);
     } catch (error) {
       actions?.showToast?.(error instanceof Error ? error.message : 'Unable to import 3D LUT.', 'error');
     }
