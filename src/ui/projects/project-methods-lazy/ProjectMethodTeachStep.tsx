@@ -595,6 +595,8 @@ function ProjectMethodTeachStepBody({
         openCapabilitySandbox,
       });
       if (savedRes.status === 'saved') {
+        // Review replaces this view, so the saving effect cannot release the dialog after handoff.
+        onBusyChange?.(false);
         onSaved(savedRes);
       } else if (savedRes.status === 'quota') {
         setSaveError(COPY.saveQuotaFailed);
@@ -888,8 +890,14 @@ function ProjectMethodTeachStepBody({
           </ul>
           {saving ? <p className="text-[12px] text-primary" role="status">{COPY.savingStep}</p> : null}
           {saveError ? <p className="text-[12px] text-primary" role="status">{saveError}</p> : null}
+          {latestLook ? (
+            <p className="text-[12px] text-secondary" id="project-method-teach-save-effect">
+              {COPY.saveVersionEffect(latestLook.version.version + 1)}
+            </p>
+          ) : null}
           <div className="flex flex-wrap items-center gap-2">
             <button
+              aria-describedby={latestLook ? 'project-method-teach-save-effect' : undefined}
               className={PRIMARY}
               data-project-method-teach-step-save="true"
               disabled={saving}

@@ -30,6 +30,7 @@ import { projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethod
 import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import { readCachedProjectThumbnail } from '@/lib/library/projectThumbnailCache';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { ProjectEngineStatusLazy } from '@/ui/projects/ProjectEngineStatusLazy';
 import { useLibraryThumbnail } from '@/ui/projects/useLibraryThumbnailSource';
 import type { ProjectMethodResultRow, ProjectMethodSourceReader } from './projectMethodFlow';
 import { groupNeedCheckRows, needCheckCardDetail, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
@@ -40,7 +41,6 @@ import {
 } from './projectMethodReviewResolve';
 import { formatMethodResultCardMarks, PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { PROJECT_METHOD_TEACH_STEP_COPY as TEACH_COPY } from './projectMethodTeachStepCopy';
-import { ProjectEngineStatusLazy } from '@/ui/projects/ProjectEngineStatusLazy';
 import { BUTTON, marginMarkPreviewStyle, PRIMARY, TOGGLE } from './projectMethodsStyles';
 import { ProjectMethodMaskLegend } from './ProjectMethodMaskLegend';
 import { downscaleRgba, RgbaView, type RgbaPixels } from './RgbaView';
@@ -577,6 +577,7 @@ export function ProjectMethodNeedCheckGroups({
           && (enabledCapabilityIds === undefined || enabledCapabilityIds.has(heldCapability.capabilityId)),
         );
         const isTurningOffThisStep = Boolean(heldCapability && turningOffCapabilityId === heldCapability.capabilityId);
+        const turnOffEffectId = `project-method-step-effect-${group.groupKey}`;
         const canTeachStep = canOfferTeachStep && groupPhotoIds.length > 0 && group.kind !== 'peer-busy';
 
         return (
@@ -717,6 +718,7 @@ export function ProjectMethodNeedCheckGroups({
                 <div className="flex flex-wrap items-center gap-2">
                   {canTurnOffStep && heldCapability ? (
                     <button
+                      aria-describedby={turnOffEffectId}
                       className={BUTTON}
                       data-project-method-group-action="turn-off-step"
                       disabled={busy || Boolean(turningOffCapabilityId)}
@@ -787,6 +789,11 @@ export function ProjectMethodNeedCheckGroups({
                     <p className="text-[11px] text-secondary">{COPY.tryGroupTooFew}</p>
                   ) : null}
                 </div>
+              ) : null}
+              {canTurnOffStep && heldCapability ? (
+                <p className="text-[11px] text-secondary" id={turnOffEffectId}>
+                  {TEACH_COPY.turnOffStepVersionEffect}
+                </p>
               ) : null}
               <ul className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
                 {group.rows.map(row => renderCard(row, group))}

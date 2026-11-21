@@ -167,6 +167,10 @@ export const PROJECT_METHOD_TEACH_STEP_COPY = Object.freeze({
   verdictHeldBadge: 'Held',
   verdictPassBadge: 'Pass',
   teachStepSaveToLook: 'Save Step to Look',
+  saveVersionEffect: (version: number) =>
+    `Saving creates Version ${version}. Run the updated look again before keeping results from an earlier run.`,
+  changeStepVersionEffect: 'Changing or removing a step creates a new look version. Run the updated look again before keeping results from an earlier run.',
+  turnOffStepVersionEffect: 'Turning off this step creates a new look version. Run the updated look again before keeping results from an earlier run.',
   discard: 'Discard',
   savingStep: 'Checking the updated look on samples and saving…',
   saveFailed: 'Couldn’t save this step to the look. Try checking the look’s samples again.',

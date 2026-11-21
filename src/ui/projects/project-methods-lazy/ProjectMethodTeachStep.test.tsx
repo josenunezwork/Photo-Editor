@@ -34,6 +34,7 @@ import {
   saveProvenCapabilityToLook,
   type TeachStepClientPort,
 } from './projectMethodTeachStepFlow';
+import * as teachStepFlow from './projectMethodTeachStepFlow';
 
 let connectionState: EngineConnection = { phase: 'connected', worker: candidateFixtureStatus };
 const connectionListeners = new Set<() => void>();
@@ -818,6 +819,43 @@ describe('ProjectMethodTeachStep & Need-a-check entry', () => {
       expect(heldOutIds.has(thumb.photoId)).toBe(false);
       expect(thumb.width).toBeLessThanOrEqual(256);
       expect(thumb.height).toBeLessThanOrEqual(256);
+    }
+  });
+
+  it('explains the new version and releases the dialog before handing a proven save to Review', async () => {
+    const user = userEvent.setup();
+    const fixture = makeFixture();
+    const nextVersion = { ...fixture.savedMethod.versions[0]!.version, version: 2 };
+    const save = vi.spyOn(teachStepFlow, 'saveProvenCapabilityToLook').mockResolvedValue({
+      status: 'saved', name: fixture.savedMethod.name, version: 2, nextVersion,
+    });
+    try {
+      const handoff: (string | boolean)[] = [];
+      const onSaved = vi.fn(() => { handoff.push('review'); view.unmount(); });
+      const client: TeachStepClientPort = {
+        status: vi.fn(),
+        authorTurn: async () => ({
+          status: 'proposed', source: GOOD_VERDICT_SOURCE, model: 'mock-model',
+          spend: { calls: 1, actualMicros: 0, unsettledMicros: 0 },
+        }),
+      };
+      const view = render(<ProjectMethodTeachStep
+        {...fixture} clientOverride={client} onBusyChange={busy => handoff.push(busy)} onCancel={vi.fn()} onSaved={onSaved}
+        openCapabilitySandbox={createVmSandboxFactory()}
+        statusOverride={{ version: PROJECT_CAPABILITY_AUTHORING.version, ready: true, recipient: 'openai', model: 'mock-model' }}
+      />);
+      await waitFor(() => expect(document.querySelector('[data-teach-step-readiness="ready"]')).not.toBeNull());
+      await user.click(screen.getByRole('checkbox', { name: /^Allow sending/ }));
+      await user.click(screen.getByRole('button', { name: COPY.teachStepConfirm }));
+      const saveButton = await screen.findByRole('button', { name: COPY.teachStepSaveToLook });
+      expect(saveButton.getAttribute('aria-describedby')).toBe(screen.getByText(COPY.saveVersionEffect(2)).id);
+      handoff.length = 0;
+      await user.click(saveButton);
+      await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(handoff).toEqual([true, false, 'review']);
+    } finally {
+      save.mockRestore();
     }
   });
 

@@ -6,6 +6,7 @@
  * and never mutate a document or saved look directly. Only type-imports `SavedCapability` so
  * `project-method-capability` stays off the entry and top-level dialog chunks.
  */
+import { useId } from 'react';
 import type { SavedCapability } from '@/lib/automation/generalImage/capability/capabilityProof';
 import {
   isMethodCapabilityBindingEnabled,
@@ -13,6 +14,7 @@ import {
   type GeneralImageMethodCapabilityBinding,
 } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
+import { PROJECT_METHOD_TEACH_STEP_COPY as TEACH_COPY } from './projectMethodTeachStepCopy';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { BUTTON, marginMarkPreviewStyle } from './projectMethodsStyles';
 
@@ -52,9 +54,11 @@ export function ProjectMethodCapabilitySteps({
   onRemoveMarginMark,
   now,
 }: ProjectMethodCapabilityStepsProps) {
+  const versionEffectId = useId();
   if (capabilities.length === 0 && approvedMarginMarks.length === 0) return null;
 
   const isAnyBusy = Boolean(busyKey);
+  const editableSteps = !readOnly && Boolean(onToggleCapability || onRemoveCapability);
 
   return (
     <div
@@ -64,6 +68,7 @@ export function ProjectMethodCapabilitySteps({
       {capabilities.length > 0 ? (
         <div className="grid gap-1.5">
           <p className="font-medium text-primary">{COPY.stepsHeading}</p>
+          {editableSteps ? <p id={versionEffectId}>{TEACH_COPY.changeStepVersionEffect}</p> : null}
           <ul className="grid gap-1.5">
             {capabilities.map(binding => {
               const enabled = isMethodCapabilityBindingEnabled(binding);
@@ -109,11 +114,12 @@ export function ProjectMethodCapabilitySteps({
                         </span>
                       ) : null}
                     </div>
-                    {!readOnly && (onToggleCapability || onRemoveCapability) ? (
+                    {editableSteps ? (
                       <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                         {onToggleCapability ? (
                           <button
                             aria-checked={enabled}
+                            aria-describedby={versionEffectId}
                             aria-label={COPY.stepSwitchLabel(binding.name)}
                             className="focus-ring inline-flex min-h-7 items-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] font-medium text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50"
                             data-project-method-step-toggle={binding.capabilityId}
@@ -135,6 +141,7 @@ export function ProjectMethodCapabilitySteps({
                         ) : null}
                         {onRemoveCapability ? (
                           <button
+                            aria-describedby={versionEffectId}
                             aria-label={COPY.removeStepLabel(binding.name)}
                             className={BUTTON}
                             data-project-method-step-remove={binding.capabilityId}
