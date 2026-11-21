@@ -4,6 +4,7 @@ import { Bell, CheckCircle2, CircleAlert, Download, Info, Trash2, X } from 'luci
 
 import { serializeDiagnostics } from '@/lib/platform/errorLog';
 import { notificationAgeLabel, notificationsForDocument, type EditorNotification } from '@/lib/platform/notifications';
+import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNotice } from '@/ui/layout/EditorNoticeSeat';
 import { IconButton, Tooltip } from '@/ui/primitives';
 
 import { NOTIFICATION_TRIGGER_INSET_CLASS } from './canvasCornerSeats';
@@ -23,7 +24,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 // The toast arrives with the same 220ms motion as the Zen hint, the panel sheet
 // and the Continue strip. The global reduced-motion cap in `index.css` flattens
 // it, so no per-component guard is needed here.
-const TOAST_CARD_CLASS = 'pointer-events-auto flex animate-slide-up-fade items-start gap-2 rounded border px-3 py-2 text-[12px] text-primary shadow-xl shadow-black/30 backdrop-blur-sm';
+const TOAST_CARD_CLASS = EDITOR_NOTICE_CLASS + ' animate-slide-up-fade';
 const TOAST_TONE_CLASS: Record<EditorNotification['tone'], string> = {
   error: 'border-danger bg-danger-surface-strong font-medium',
   info: 'border-border bg-panel',
@@ -166,17 +167,15 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
   return (
     <>
       {live.shown.length > 0 ? (
-        <div
-          className="pointer-events-none absolute left-1/2 z-30 flex w-[min(560px,calc(100%-24px))] -translate-x-1/2 flex-col items-center gap-2"
-          data-canvas-toast-stack="true"
-          style={{ top: 'var(--canvas-toast-top, 12px)' }}
-        >
-          {live.shown.map((notification) => (
-            <div aria-live={notification.tone === 'error' ? 'assertive' : 'polite'} className="flex flex-col items-center" key={notification.id} role={notification.tone === 'error' ? 'alert' : 'status'}>
-              <NotificationToast notification={notification} onDismiss={onDismiss} />
-            </div>
-          ))}
-        </div>
+        <EditorNotice>
+          <div className="contents" data-canvas-toast-stack="true">
+            {live.shown.map((notification) => (
+              <div aria-live={notification.tone === 'error' ? 'assertive' : 'polite'} className="min-w-0 max-w-full sm:max-w-lg" key={notification.id} role={notification.tone === 'error' ? 'alert' : 'status'}>
+                <NotificationToast notification={notification} onDismiss={onDismiss} />
+              </div>
+            ))}
+          </div>
+        </EditorNotice>
       ) : null}
 
       {historyVisible && history.length > 0 ? (
@@ -281,11 +280,11 @@ function NotificationToast({ notification, onDismiss }: { notification: EditorNo
   return (
     <div className={TOAST_CARD_CLASS + ' ' + TOAST_TONE_CLASS[notification.tone]}>
       {toneIcon(notification.tone)}
-      <span className="min-w-0 flex-1 break-words text-left leading-4">{notification.message}</span>
+      <span className={EDITOR_NOTICE_MESSAGE_CLASS}>{notification.message}</span>
       {notification.count !== undefined && notification.count > 1 ? <span className="shrink-0 text-[11px]"><span aria-hidden="true">×{notification.count}</span><span className="sr-only">{NOTIFICATION_CENTER_COPY.repeated(notification.count)}</span></span> : null}
       {notification.action ? (
         <button
-          className="focus-ring h-6 shrink-0 rounded border border-current bg-black/10 px-2 text-[10px] font-semibold text-primary transition-colors duration-150 ease-pro hover:bg-black/20 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
+          className="focus-ring pointer-events-auto h-6 shrink-0 rounded border border-current bg-black/10 px-2 text-[10px] font-semibold text-primary transition-colors duration-150 ease-pro hover:bg-black/20 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
           onClick={() => {
             onDismiss(notification.id);
             notification.action?.run();
@@ -296,7 +295,7 @@ function NotificationToast({ notification, onDismiss }: { notification: EditorNo
         </button>
       ) : null}
       <IconButton
-        className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+        className="pointer-events-auto [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
         label={'Dismiss notification: ' + notification.message}
         onClick={() => onDismiss(notification.id)}
         size="sm"

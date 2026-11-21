@@ -34,7 +34,6 @@ export function useCanvasFitInsets(container: RefObject<HTMLElement | null>) {
         for (const element of observed) { resize.unobserve(element); }
         observed.clear();
         css('--canvas-draft-top', CANVAS_DRAFT_TOP);
-        css('--canvas-toast-top', 12);
         if (sameCanvasInsets(target, ZERO_INSETS)) return;
         target = ZERO_INSETS;
         cancelAnimationFrame(motionFrame);
@@ -69,7 +68,6 @@ export function useCanvasFitInsets(container: RefObject<HTMLElement | null>) {
         ? manualDraftTop(photoSeatRect(canvas, state.viewport, state.document.width, state.document.height), canvas, height, bottomInset, topInset)
         : CANVAS_DRAFT_TOP;
       css('--canvas-draft-top', top);
-      css('--canvas-toast-top', top + height + 8);
       const topSeats = [{ left: canvas.left, right: canvas.right, top: canvas.top + top, bottom: canvas.top + top + height }];
       const next = canvasFitInsets(canvas, topSeats, bottom);
       if (sameCanvasInsets(target, next)) return;

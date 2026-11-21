@@ -107,7 +107,7 @@ describe('engine error panel wiring', () => {
   it('paints the wait with the busy overlay spinner and a status region', () => {
     const start = CANVAS_VIEW.indexOf('{engineError && enginePanel ? (');
     expect(start).toBeGreaterThan(-1);
-    const panel = CANVAS_VIEW.slice(start, CANVAS_VIEW.indexOf('{zoomReadout !== null ? (', start));
+    const panel = CANVAS_VIEW.slice(start, CANVAS_VIEW.indexOf('<CanvasZoomReadout', start));
 
     expect(panel).toContain("role={enginePanel.tone === 'wait' ? 'status' : 'alert'}");
     expect(panel).toContain("enginePanel.tone === 'wait' ? 'border-border' : 'border-danger'");

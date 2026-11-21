@@ -1405,28 +1405,25 @@ describe('AppShell service-worker update notice', () => {
     });
   });
 
-  it('can be put away for the session and clears the status-bar row', async () => {
-    // D3-6 — the store had no dismissed state and nothing ever cleared
-    // `updateReady`, so a user who was not ready to reload (the one moment a
-    // photo editor has unsaved work) was left with a permanent banner whose
-    // lower half crossed the status bar.
+  it('keeps the update in a reserved chrome row and can be put away for the session', async () => {
     const user = userEvent.setup();
     setViewportWidth(1440);
     useEditorStore.setState({ hubOpen: false, zenMode: false });
     render(<AppShell />);
+    const seat = document.querySelector('[data-editor-notice-seat]');
+    expect(seat?.nextElementSibling?.tagName).toBe('MAIN');
 
     act(() => {
       markServiceWorkerUpdateReady(vi.fn());
     });
 
     const notice = await screen.findByText('A new version of GIMPshop Web is available.');
-    const banner = notice.closest('[role="status"]');
-    expect(banner?.className).toContain('bottom-[calc(var(--editor-bottom-gutter,0px)+0.75rem)]');
-    expect(banner?.className).not.toContain('bottom-3');
+    expect(notice.closest('[role="status"]')?.parentElement).toBe(seat);
     expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Later: dismiss update notice' }));
     expect(screen.queryByText('A new version of GIMPshop Web is available.')).toBeNull();
+    expect(document.querySelector('[data-editor-notice-seat]')).toBe(seat);
 
     act(() => {
       markServiceWorkerUpdateReady(vi.fn());

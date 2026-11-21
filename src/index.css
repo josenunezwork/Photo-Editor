@@ -94,6 +94,35 @@
 @layer components {
   .app-chrome {
     user-select: none;
+    --editor-notice-h: 3rem;
+  }
+
+  /* Keep notice overflow in chrome, including simultaneous or wrapped messages. */
+  .editor-notice-seat {
+    align-content: flex-start;
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    justify-content: center;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 0.25rem 0.5rem;
+    scrollbar-gutter: stable both-edges;
+  }
+
+  .editor-notice {
+    height: calc(var(--editor-notice-h, 3rem) - 0.5rem);
+  }
+
+  @media (pointer: coarse) {
+    .app-chrome {
+      --editor-notice-h: 3.5rem;
+    }
+  }
+
+  .app-chrome:has(#canvas-workspace > [data-ask-draft-bar]) [data-transient-document-preview-chip] {
+    display: none;
   }
 
   /*
