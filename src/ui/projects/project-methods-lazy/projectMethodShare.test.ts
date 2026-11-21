@@ -792,7 +792,7 @@ async function makeCapabilityLookFixture() {
   const { buildMethodCapabilityBindingFromSaved } = await import('@/lib/automation/generalImage/methodRecipeProtocol');
   const { digestGeneralImageMethodDefinition } = await import('@/lib/automation/generalImage/methodProtocol');
   const { sampleTestProof, sampleTestVersion } = await import('@/lib/automation/generalImage/methodSampleTestFixtures');
-  const { openNodeCapabilitySandbox } = await import('../../../../scripts/catalogue/capabilityNodeSandbox');
+  const { openNodeCapabilitySandbox } = await import('@/../scripts/catalogue/capabilityNodeSandbox');
 
   const verdictSource = 'function run(photo, std, summary) { const o = std.u8(2); o[0] = 1; o[1] = 0; return o; }';
   const limits = { maxCodeBytes: 4096, maxMemoryBytes: 8 * 1024 * 1024, maxFuel: 2_000_000, maxMilliseconds: 250 };
