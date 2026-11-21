@@ -35,9 +35,8 @@ const TARGET_LABEL: Readonly<Record<DraftScopeRegionTargetV1, string>> = Object.
 export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   scoped: (target: DraftScopeRegionTargetV1, description: string) => scopedSentence(target, description),
   backgroundWhitened: 'Cleaner and whiter',
-  backgroundReplaced: (label: string, percent?: number) => percent !== undefined && percent < 100
-    ? `Made the background ${label.toLowerCase()}, ${percent} %.`
-    : `Made the background ${label.toLowerCase()}.`,
+  backgroundReplaced: (label: string, percent?: number, area?: string) =>
+    `Made the background${area ? ` on ${area}` : ''} ${label.toLowerCase()}${percent !== undefined && percent < 100 ? `, ${percent} %` : ''}.`,
   framedEvenMargin: 'Centred with an even margin.',
   framedEvenMarginReply: 'Centred with an even margin.',
   extendedSquare: 'Extended to 1:1',
@@ -386,18 +385,26 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   if (target && changes.length === 1 && changes[0]!.field === 'saturationPermille' && changes[0]!.to === -1000) {
     return reply(CREATIVE_ASSIGNMENT_STEPS_V1.monochrome.label!);
   }
+  const requestedSide = readDraftScopeFollowUpV1(repairedInput.text, 'local');
+  const backdropSide = requestedSide === 'left' || requestedSide === 'right' || requestedSide === 'top' || requestedSide === 'bottom'
+    ? TARGET_LABEL[requestedSide] : undefined;
   const backgroundFillReplaced = (
     target === 'background'
+    || backdropSide !== undefined
     || (requests?.length === 1 && requests[0]!.target === 'background')
   )
     && changes.some(change => change.kind === 'color-fill' && change.scope.kind === 'region')
     && changes.every(change => change.scope.kind === 'region');
   if (backgroundFillReplaced) {
-    const fillOp = after.operations.find(op => op.kind === 'color-fill' && op.scope.kind === 'region');
+    const fillOp = after.operations.find(op => {
+      if (op.kind !== 'color-fill' || op.scope.kind !== 'region') return false;
+      const regionId = op.scope.regionId;
+      return changes.some(change => change.kind === 'color-fill' && change.scope.kind === 'region' && change.scope.regionId === regionId);
+    });
     if (fillOp && fillOp.kind === 'color-fill') {
       const label = describeColorFillLabelV1(fillOp.redByte, fillOp.greenByte, fillOp.blueByte, fillOp.transparentPermille);
       const pct = Math.round(fillOp.opacityPermille / 10);
-      return reply(copy.backgroundReplaced(label, pct), false);
+      return reply(copy.backgroundReplaced(label, pct, backdropSide), false);
     }
   }
   if (!follow && target === 'background' && requests?.length === 1
