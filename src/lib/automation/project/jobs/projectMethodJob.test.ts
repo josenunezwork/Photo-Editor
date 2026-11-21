@@ -223,6 +223,17 @@ it('parks an uncertain target after a lost lease and refuses resume and external
   expect(await s.coordinator.runNext()).toMatchObject({ status: 'idle' });
   expect(s.publication.readSource).not.toHaveBeenCalled();
 });
+
+it('refuses an expired preparation fence before claiming a pending photo', async () => {
+  let now = 1_000;
+  const s = await setup(() => now);
+  const claim = await s.database.claim('method-job', 'worker', 100);
+  if (claim.status !== 'claimed') throw new Error('Expected a job claim');
+  now = claim.job.lease!.expiresAt + 1;
+  expect(await s.database.beginItem('method-job', claim.fence, 0)).toEqual({ status: 'fenced' });
+  expect((await s.database.loadItemWithJob('method-job', 0)).item?.status).toBe('pending');
+});
+
 it('resumes only proven pending photos after a safe pause', async () => {
   const s = await setup();
   const read = s.publication.readSource.getMockImplementation()!;

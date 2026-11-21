@@ -185,6 +185,17 @@ it('publishes one editable version/command and restores the exact project ref an
   expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
 });
 
+it('does not publish a photo or write History when the Keep intent is refused', async () => {
+  const s = await setup();
+  const stored = await loadProject(s.project.id);
+  vi.spyOn(s.database, 'writeMethodKeepJournal').mockResolvedValueOnce({ status: 'invalid-transition' });
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['uncertain']);
+  expect(s.captureSnapshot).not.toHaveBeenCalled();
+  expect(await loadProject(s.project.id)).toEqual(stored);
+  expect(useEditorStore.getState().document).toBe(s.before);
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+});
+
 it.each([false, true])('defers only the committed transient project view (transient=%s)', async transient => {
   const s = await setup();
   if (transient) s.setTransient();
