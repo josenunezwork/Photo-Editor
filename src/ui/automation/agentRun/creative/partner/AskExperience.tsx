@@ -570,7 +570,7 @@ export function AskExperience(props: AskExperienceProps) {
   const unservedReason = subjectBackgroundFailure ?? (enginePrompt.kind === 'full' ? enginePrompt.message
     : view.reply?.kind === 'hint' ? null : currentFailure);
   const unservedReply = replySettled && view.retainedDraftAfterRefusal ? RETAINED_ASK_DRAFT_COPY
-    : replySettled && !currentRequestDrafted && view.currentDraft !== null && unservedReason
+    : replySettled && !currentRequestDrafted && view.actions.keep.enabled && unservedReason
       ? ASK_COPY.requestNotApplied(unservedReason) : null;
   const engineFallbackReply = !currentRequestDrafted && view.reply?.kind === 'hint' ? describeImageEngineFallback(latestWords) : null;
   const toolOnlyReply = !engineFallbackReply && !view.currentDraft && hasTools && !engineReply && !needsAreaHint && !noStraightenLineHint;

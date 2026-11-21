@@ -75,6 +75,8 @@ export interface CreativeAssignmentCoordinatorOptionsV1 {
   readonly source: CreativeAssignmentSourceV1 | null;
   readonly graph: CreativeAssignmentGraphV1 | null;
   readonly stages: CreativeAssignmentStagePortsV1;
+  /** Redisplays a previously checked local branch during a failed replacement on the same source. */
+  readonly restoreLocalDraft?: NonNullable<CreativeAssignmentStagePortsV1['showRetained']>;
   /**
    * CP2 §5: `coversRequest` reports whether the reviewed agreement already covers the material this
    * submission would send. It is optional so a host predating the signal keeps the earlier
@@ -513,9 +515,11 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     retained.set(candidate.draft.branchId, selected);
     return selected;
   }
-  async function showRetained(candidate: RetainedCandidate, signal: AbortSignal, workEpoch = candidate.attempt.workEpoch): Promise<RetainedCandidate | null> {
-    if (!options.stages.showRetained || !state.view.brief) return null;
-    const result = await options.stages.showRetained({ attempt: candidate.attempt, brief: state.view.brief,
+  async function showRetained(candidate: RetainedCandidate, signal: AbortSignal, replacement?: CreativeAssignmentAttemptV1): Promise<RetainedCandidate | null> {
+    const show = replacement ? options.restoreLocalDraft ?? options.stages.showRetained : options.stages.showRetained;
+    if (!show || !state.view.brief) return null;
+    const workEpoch = replacement?.workEpoch ?? candidate.attempt.workEpoch;
+    const result = await show({ attempt: candidate.attempt, brief: state.view.brief,
       graph: candidate.draft.graph, currentDraft: state.view.currentDraft, scope: state.view.scope, subjectBackgroundCapability: options.getSubjectBackgroundCapability?.(), contextMaterial: acceptedContext?.material ?? null,
       draft: candidate.draft, frame: candidate.frame }, signal);
     if (signal.aborted || state.disposed || state.workEpoch !== workEpoch
@@ -567,7 +571,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     const workAttempts: CreativeAssignmentAttemptV1[] = [attempt];
     let keptResources = false;
     const incumbent = incumbentView?.currentDraft && retained.get(incumbentView.currentDraft.branchId);
-    let restored: { shown: RetainedCandidate; reason: CreativeAssignmentRefusalV1 } | null = null;
+    const recovery: { restored: { shown: RetainedCandidate; reason: CreativeAssignmentRefusalV1 } | null } = { restored: null };
     async function refuseReplacement(reason: CreativeAssignmentRefusalV1): Promise<void> {
       if (!current(attempt)) return;
       if (!incumbentView || !incumbent || presentationDismissed
@@ -576,13 +580,13 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         stageRefused(reason); return;
       }
       let shown: RetainedCandidate | null = null;
-      try { shown = await showRetained(incumbent, signal, attempt.workEpoch); } catch { /* Restoration must prove the same draft again. */ }
+      try { shown = await showRetained(incumbent, signal, attempt); } catch { /* Restoration must prove the same draft again. */ }
       if (!await boundary(attempt) || presentationDismissed) return;
       if (!shown) { stageRefused(reason); return; }
       for (const candidate of retained.values()) {
         if (workAttempts.includes(candidate.attempt)) retained.delete(candidate.draft.branchId);
       }
-      restored = { shown, reason };
+      recovery.restored = { shown, reason };
     }
     try {
       if (!state.graph) return;
@@ -809,19 +813,26 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           terminalRefusal = evaluated.reason; break;
         }
         const evaluation = parseCreativeAssignmentEvaluationV1(evaluated.evaluation);
-        if (!evaluation) { stageRefused('invalid-input'); return; }
+        if (!evaluation) {
+          if (incumbent) await refuseReplacement('invalid-input'); else stageRefused('invalid-input');
+          return;
+        }
         if (evaluation.disposition === 'ask' && !assignmentAttemptsMatchV1(evaluation.decision.attempt, branchAttempt)) {
           stageRefused('stale-attempt'); return;
         }
         if (evaluation.disposition !== 'ask' && evaluation.branchId !== draft.branchId && evaluation.branchId !== null) {
-          stageRefused('stale-frame'); return;
+          if (incumbent) await refuseReplacement('stale-frame'); else stageRefused('stale-frame');
+          return;
         }
         // Provider advice cannot replace or mint the native mechanical proof channel.
         const mergedEvidence = Object.freeze([...checkedEvidence.filter((item) => item.channel === 'mechanical'),
           ...evaluation.evidence.filter((item) => item.channel === 'semantic')]);
         const projection = projectCreativeAssignmentEvidenceV1({ draft, frame, currentAttempt: attempt,
           contextManifestDigest: brief.context?.manifestDigest ?? null, evidence: mergedEvidence });
-        if (projection.status !== 'checked') { stageRefused('proof-unavailable'); return; }
+        if (projection.status !== 'checked') {
+          if (incumbent) await refuseReplacement('proof-unavailable'); else stageRefused('proof-unavailable');
+          return;
+        }
         const candidate = Object.freeze({ attempt: branchAttempt, draft, frame, evidence: mergedEvidence });
         candidates.push(candidate); retain(candidate); keptResources = true;
         const selection = selectCreativeAssignmentRetainedDraftV1({ brief, currentAttempt: attempt,
@@ -1050,8 +1061,8 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         if (presentationDismissed && !state.disposed && !state.publicationAttempt) discardUnkeptDraft(state.pendingInput);
         resumeStage = null;
         if (!state.disposed) {
-          if (restored && incumbentView && !presentationDismissed && !signal.aborted) {
-            const { shown, reason } = restored;
+          if (recovery.restored && incumbentView && !presentationDismissed && !signal.aborted) {
+            const { shown, reason } = recovery.restored;
             reviewBeforeWork = null;
             update({ currentDraft: shown.draft, displayedFrame: shown.frame, presentation: 'exact-draft',
               retainedDrafts: Object.freeze([...retained.values()].map(item => item.draft)),
@@ -1262,6 +1273,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     const signal = interruption.begin(attempt);
     if (!signal) return;
     const incumbentView = attempt.origin === 'local' && mode.kind === 'text' && state.view.actions.keep.enabled
+      && state.view.displayedFrame?.attempt.origin === 'local'
       ? state.view : null;
     presentationDismissed = false;
     lastDirectGraph = directGraph; lastDirectParent = directParent; pendingDemonstration = null;

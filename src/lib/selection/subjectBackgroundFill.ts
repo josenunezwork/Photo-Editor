@@ -314,7 +314,7 @@ function buildRebuiltShadowField(
     const soft = Math.max(4, Math.min(48, part.box.height * 0.016));
     const reachX = Math.ceil(soft * 3.2), reachY = Math.ceil(soft * 2.2);
     const y0 = Math.max(borderBand, Math.floor(slabTop - soft));
-    const y1 = Math.min(height - 1 - (allowNearBottom ? 1 : borderBand), bottom + reachY);
+    const y1 = Math.min(height - 1 - (allowNearBottom ? 0 : borderBand), bottom + reachY);
     const x0 = Math.max(borderBand, minCol - reachX), x1 = Math.min(width - 1 - borderBand, maxCol + reachX);
     const cx = (minCol + maxCol) / 2, halfSpan = Math.max(2, (maxCol - minCol) / 2);
     for (let y = y0; y <= y1; y += 1) {
@@ -552,6 +552,7 @@ function applyShadowToBackground(
   background: readonly [number, number, number],
   width: number,
   height: number,
+  allowNearBottom = false,
 ): Uint8Array {
   const n = width * height;
   const footprint = new Uint8Array(n);
@@ -559,7 +560,9 @@ function applyShadowToBackground(
   const borderFade = Math.max(8, Math.round(Math.min(width, height) * 0.045));
 
   for (let y = 0; y < height; y += 1) {
-    const fadeY = Math.min(smoothstep(borderFade * 0.6, borderFade * 1.5, y), smoothstep(borderFade * 0.6, borderFade * 1.5, height - 1 - y));
+    const topFade = smoothstep(borderFade * 0.6, borderFade * 1.5, y);
+    const fadeY = allowNearBottom ? topFade
+      : Math.min(topFade, smoothstep(borderFade * 0.6, borderFade * 1.5, height - 1 - y));
     for (let x = 0; x < width; x += 1) {
       const i = y * width + x;
       const rawDark = darkening[i]!;
@@ -628,7 +631,7 @@ export function replaceSubjectBackground(options: SubjectBackgroundFillOptions):
   let shadowStrokeDetected = false;
   if (shadow === 'rebuild') {
     const darkening = buildRebuiltShadowField(alpha, width, height, options.shadowStrength, options.allowNearBottomShadow === true);
-    footprint = applyShadowToBackground(out, alpha, foreground, darkening, background, width, height);
+    footprint = applyShadowToBackground(out, alpha, foreground, darkening, background, width, height, options.allowNearBottomShadow);
   } else if (shadow === 'keep' && sweep) {
     const filterStrokes = options.filterStudioShadowStrokes === true;
     const half = new Uint8Array(n);
@@ -865,7 +868,7 @@ export function frameSubjectOnBackground(input: FramedSubjectInput): FramedSubje
   let shadowStrokeDetected = false;
   if (shadow === 'rebuild') {
     const darkening = buildRebuiltShadowField(outAlpha, dw, dh, input.shadowStrength, input.allowNearBottomShadow === true);
-    shadowFootprint = applyShadowToBackground(outRgba, outAlpha, outFg, darkening, background, dw, dh);
+    shadowFootprint = applyShadowToBackground(outRgba, outAlpha, outFg, darkening, background, dw, dh, input.allowNearBottomShadow);
   } else if (shadow === 'keep' && sweep) {
     const filterStrokes = input.filterStudioShadowStrokes === true;
     const half = new Uint8Array(dn);

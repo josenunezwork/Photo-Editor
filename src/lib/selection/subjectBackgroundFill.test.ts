@@ -38,6 +38,19 @@ describe('subjectBackgroundFill', () => {
     expect(at(result, 40, 74)).toEqual(at(rgba, 40, 74));
     expect(at(result, 40, 76)[0]).toBeLessThan(at(rgba, 40, 76)[0]!);
   });
+
+  it('keeps an explicit shadow below product feet near the bottom of a replaced backdrop', () => {
+    const width = 120, height = 200;
+    const rgba = new Uint8Array(width * height * 4).fill(240);
+    const alpha = new Uint8Array(width * height);
+    for (let i = 0; i < alpha.length; i++) rgba[i * 4 + 3] = 255;
+    for (let y = 15; y < 194; y++) alpha.fill(255, y * width + 40, y * width + 80);
+    const result = replaceSubjectBackground({ width, height, rgba, subjectAlpha: alpha,
+      background: [255, 255, 255], shadow: 'rebuild', allowNearBottomShadow: true });
+    expect(result.rgba[(194 * width + 60) * 4]).toBeLessThan(240);
+    expect(result.rgba[(194 * width + 100) * 4]).toBe(255);
+    expect(result.shadowFootprint[194 * width + 60]).toBe(1);
+  });
   it('unmixes sweep transmission at a faint glass rim while preserving enclosed opaque detail', () => {
     const width = 200, height = 240;
     const rgba = new Uint8Array(width * height * 4), subjectAlpha = new Uint8Array(width * height);

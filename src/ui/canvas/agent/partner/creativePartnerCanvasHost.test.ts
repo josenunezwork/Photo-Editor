@@ -93,6 +93,21 @@ function fixture(width = 9, height = 5, deferPreparation = false) {
 }
 
 describe('source-bound subject proposals through the canvas host', () => {
+  it('restores a checked local draft through the native host after the next render is refused', async () => {
+    const f = fixture();
+    const firstReview = await f.ready();
+    const before = f.session.client.getView();
+    vi.mocked(f.adapter.native.prepare).mockResolvedValueOnce({ code: 'refused', reason: 'proof-unavailable' });
+    expect(f.session.client.dispatch({ type: 'submit', text: 'brighten it', context: before.inputContext }).code).toBe('accepted');
+    await vi.waitFor(() => expect(f.session.client.getView().retainedDraftAfterRefusal).toBe(true));
+    await vi.waitFor(() => expect(f.session.client.getView().actions.keep.enabled).toBe(true));
+    const restored = f.session.client.getView();
+    expect(restored.publicationReview).toMatchObject({ branchId: firstReview.branchId, graphDigest: firstReview.graphDigest });
+    expect(restored.reply).toEqual(before.reply);
+    expect(f.adapter.native.show).toHaveBeenCalledOnce();
+    expect(f.adapter.keep).not.toHaveBeenCalled();
+  });
+
   it.each(['cutout', 'opaque'] as const)('offers precise crop alternatives only from reliable %s bounds', async kind => {
     const width = 48, height = 80;
     const f = fixture(width, height);

@@ -1205,6 +1205,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
 
   const controller = createCreativeAssignmentCoordinatorV1({ sessionId, assignmentId, source: null, graph: null,
     stages: provider.composition.stages, coverage: provider.composition.coverage,
+    restoreLocalDraft: stages.showRetained,
     getOrigin: provider.composition.getOrigin,
     getSubjectBackgroundCapability: () => native?.getSubjectBackgroundCapability(),
     targetForSubjectBackgroundRegion: region => [...subjectBackgroundRegions].find(([, binding]) =>
