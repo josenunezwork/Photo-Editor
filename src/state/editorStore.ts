@@ -134,16 +134,19 @@ import {
   setDocumentActiveLayer,
   setDocumentSelection,
   updateLayer,
-  withLutAsset,
   type Document,
 } from '@/model/Document';
-import { lutAssetByteLength, lutAssetForDigest, type LutAsset } from '@/model/LutAsset';
+import { lutAssetByteLength, type LutAsset } from '@/model/LutAsset';
+import { buildLutEffect } from '@/lib/layer/lutEffect';
 import { activeLayerOf, createAdjustmentLayer, createGroupLayer, createId, createRasterLayer, createSmartObjectContent, createTextContent, findLayerById, isDefaultBlendIf, layerSourceSize, normalizeBlendIf, type AdjustmentScope, type BlendIf, type Layer, type LayerColorLabel, type TextContent } from '@/model/Layer';
 import { canLayerClipToBelow } from '@/model/LayerClipping';
 import { renderTextToPixels } from '@/lib/text/text';
 import { applyTextSplices, type TextSplice, type TextSpliceFailureReason } from '@/lib/text/textSplice';
 import { formatTextRuns, type TextFormatRange, type TextRunFormatChange, type TextRunFormatFailure } from '@/lib/text/textRunFormatting';
-import { srgbToLinearChannel } from '@/lib/color/color';
+import { hexToRgba, rgbaToLinearTuple, srgbToLinearChannel } from '@/lib/color/color';
+import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplacementCopy';
+import type { ContactShadow } from '@/lib/layer/contactShadow';
+import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import { decimatePolyline, flattenVectorPath, renderVectorToPixels } from '@/lib/vector/vector';
 import { reconcileAnchorRef, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
 import {
@@ -1280,6 +1283,7 @@ export interface EditorState extends AlphaSelectionSlice, AnnotationSlice, Brush
     options: { sides?: number; cornerRadius?: number; fill: VectorFill; stroke: VectorStroke },
   ) => void;
   addPathLayer: (path: VectorPath, style: { fill: VectorFill; stroke: VectorStroke }) => void;
+  addContactShadow: (source: Document, target: Layer, shadow: ContactShadow) => boolean;
   /**
    * The one anchor the Direct Selection (A) tool has selected on the ACTIVE
    * vector layer, or null. Indices are positional, so the owner of this field
@@ -1298,7 +1302,7 @@ export interface EditorState extends AlphaSelectionSlice, AnnotationSlice, Brush
   vectorLayerToSelection: (layerId?: string) => void;
   addAdjustmentLayer: (type: AdjustmentOpType) => void;
   /** Local-file-picker LUT import. Deliberately not exposed to automation. */
-  addLutEffect: (asset: LutAsset, expected: { documentId: string; revision: number; layerId: string }) => boolean;
+  addLutEffect: (asset: LutAsset, expected: { documentId: string; revision: number; layerId: string }, review?: { source: Document; opacity: number; label: string }) => boolean;
   toggleEffect: (layerId: string, nodeId: string) => void;
   duplicateEffect: (layerId: string, nodeId: string) => void;
   setEffectStackEnabled: (layerId: string, enabled: boolean) => void;
@@ -1320,6 +1324,7 @@ export interface EditorState extends AlphaSelectionSlice, AnnotationSlice, Brush
   toggleGroupCollapsed: (layerId: string) => void;
   setAllGroupsCollapsed: (collapsed: boolean) => void;
   addLayerMask: (fill: MaskFill) => void;
+  replaceLayerBackground: (source: Document, expectedBridge: LayerResourceBridge, subject: Selection | null, color: string | null) => boolean;
   deleteLayerMask: (layerId: string) => void;
   toggleLayerMaskEnabled: (layerId: string) => void;
   applyLayerMask: (layerId: string) => void;
@@ -3409,7 +3414,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
    * carrying a vector sidecar, rasterized once inside the same history
    * transaction (mirrors addTextLayer's two-stage allocation guard).
    */
-  const insertVectorLayer = (content: VectorContent, baseName: string, label: string) => {
+  const insertVectorLayer = (content: VectorContent, baseName: string, label: string,
+    placement?: { below: Layer; effects: AdjustmentNode[]; opacity: number }) => {
     const before = get().document;
 
     if (!before) {
@@ -3420,10 +3426,15 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       name: layerName(before, baseName),
       width: before.width,
       height: before.height,
-      parentId: parentForNewLayer(before),
+      parentId: placement ? placement.below.parentId : parentForNewLayer(before),
     });
     layer.vector = content;
-    const index = insertionIndexAboveActive(before, layer.parentId);
+    if (placement) {
+      layer.opacity = placement.opacity;
+      layer.effects = placement.effects;
+    }
+    const index = placement ? before.layers.indexOf(placement.below) : insertionIndexAboveActive(before, layer.parentId);
+    if (placement && !admitDocumentGrowthOrWarn(before, insertLayer(before, layer, index))) return false;
 
     runDocumentCommand(
       label,
@@ -3454,6 +3465,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       effectSoloTarget: null,
       selectedEffectId: null,
     });
+    return true;
   };
 
   const appendConfiguredNode = (node: AdjustmentNode, label: string) => {
@@ -6215,21 +6227,20 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       attachOperatorHistoryRecipeMintWitnessV1(command, before, after, operatorNodeRecipeMintV1(node, false));
       executeCommand(command);
     },
-    addLutEffect: (asset, expected) => {
+    addLutEffect: (asset, expected, review) => {
       const before = get().document;
       const layer = activeLayerOf(before);
       if (!before || before.id !== expected.documentId || before.revision !== expected.revision || !layer || layer.id !== expected.layerId || layer.type === 'group') return false;
-      const canonical = lutAssetForDigest(before.lutAssets, asset.digest) ?? asset;
-      const node = createAdjustmentNode('3d-lut');
-      node.params.assetId = canonical.id;
-      node.params.digest = canonical.digest;
-      const withAsset = withLutAsset(before, asset);
-      const after = updateLayer(withAsset, layer.id, (current) => ({ ...current, effects: [...current.effects, node] }));
+      if (review && (before !== review.source || layer.type !== 'raster' || layer.locked
+        || hasPendingRasterCommit() || !Number.isFinite(review.opacity) || review.opacity <= 0 || review.opacity > 1)) return false;
+      const draft = buildLutEffect(before, layer.id, asset, review?.opacity);
+      const { node, addedAsset } = draft;
+      const after = review ? { ...draft.after, revision: before.revision + 1 } : draft.after;
       executeCommand({
-        label: 'Import 3D LUT',
+        label: review?.label ?? 'Import 3D LUT',
         do: () => { setDocumentFromCommand(after); set({ selectedEffectId: node.id, effectSoloTarget: null }); },
         undo: () => { setDocumentFromCommand(before); set({ selectedEffectId: null, effectSoloTarget: null }); },
-        memoryBytes: canonical === asset ? lutAssetByteLength(asset) : 0,
+        memoryBytes: addedAsset ? lutAssetByteLength(asset) : 0,
       });
       return true;
     },
@@ -6798,6 +6809,25 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 
       insertVectorLayer(content, 'Path', 'Add path layer');
     },
+    addContactShadow: (source, target, shadow) => {
+      const state = get();
+      if (state.document !== source || activeLayerOf(source) !== target || !state.resourceBridge
+        || target.type !== 'raster' || target.locked || target.clipToBelow || hasPendingRasterCommit()) return false;
+      const content = validateVectorContent({
+        shapes: [{
+          id: createId('shape'),
+          path: shapePathFromRect('ellipse', shadow.rect),
+          fill: { color: '#000000', alpha: 1, enabled: true },
+          stroke: { color: '#000000', alpha: 1, enabled: false, width: 0 },
+        }],
+      });
+      if (!content || !Number.isFinite(shadow.blur) || shadow.blur <= 0 || shadow.blur > 300) return false;
+      const blur = createAdjustmentNode('gaussian-blur');
+      blur.params.stdDevX = shadow.blur;
+      blur.params.stdDevY = shadow.blur;
+      return insertVectorLayer(content, CONTACT_SHADOW_COPY.layer, CONTACT_SHADOW_COPY.history,
+        { below: target, effects: [blur], opacity: 0.35 }) ?? false;
+    },
     setVectorSelection: (ref) => {
       set((state) => (state.vectorSelection === ref ? {} : { vectorSelection: ref }));
     },
@@ -7357,6 +7387,66 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           set({ activeEditTarget: beforeTarget });
         },
       });
+    },
+    replaceLayerBackground: (source, expectedBridge, subject, color) => {
+      const state = get();
+      const layer = activeLayerOf(source);
+      if (state.document !== source || state.resourceBridge !== expectedBridge || hasPendingRasterCommit()
+        || !layer || layer.type !== 'raster' || layer.locked || layer.clipToBelow || (layer.hasMask && !layer.maskEnabled)
+        || (color !== null && !/^#[0-9a-f]{6}$/i.test(color))) return false;
+      if (!layer.hasMask && (!subject?.bounds || subject.width !== source.width || subject.height !== source.height)) return false;
+      if (layer.hasMask && color === null) return false;
+
+      const backdrop = color === null ? null : createRasterLayer({
+        name: layerName(source, BACKGROUND_REPLACEMENT_COPY.layer),
+        width: source.width, height: source.height, parentId: layer.parentId,
+      });
+      const fill = color === null ? undefined : rgbaToLinearTuple(hexToRgba(color));
+      const layers = source.layers.map(candidate => candidate !== layer || layer.hasMask ? candidate : {
+        ...candidate, hasMask: true, maskEnabled: true, maskLinked: true, maskProperties: undefined,
+      });
+      if (backdrop) layers.splice(source.layers.indexOf(layer), 0, backdrop);
+      const after = replaceLayers(source, layers, layer.id);
+      if (!admitDocumentGrowthOrWarn(source, after)) return false;
+      const coverage = !layer.hasMask && subject ? documentSelectionToSource(subject, layer) : null;
+      const afterTarget: ActiveEditTarget | null = coverage ? { kind: 'mask', layerId: layer.id } : state.activeEditTarget;
+      if (get().document !== source || get().resourceBridge !== expectedBridge) return false;
+
+      executeCommand({
+        label: BACKGROUND_REPLACEMENT_COPY.history,
+        memoryBytes: coverage?.data.byteLength ?? 0,
+        do: () => {
+          const bridge = get().resourceBridge;
+          if (!bridge) throw new Error('The backdrop source is unavailable.');
+          let maskAttempted = false;
+          try {
+            if (backdrop) bridge.createLayer(backdrop, fill);
+            if (coverage) {
+              maskAttempted = true;
+              bridge.createMask(layer, 1);
+              (bridge.uploadMaskTopDown ?? bridge.uploadMask)(layer.id, coverage.width, coverage.height, coverage.data);
+            }
+            if (get().resourceBridge !== bridge) throw new Error('The backdrop backing store changed.');
+          } catch (error) {
+            if (maskAttempted) {
+              try { bridge.deleteMask(layer.id); } catch { /* Preserve the install failure. */ }
+            }
+            if (backdrop) {
+              try { bridge.disposeLayer(backdrop.id); } catch { /* Preserve the install failure. */ }
+            }
+            throw error;
+          }
+          setDocumentFromCommand(after, undefined, state.selectedLayerIds, afterTarget);
+        },
+        undo: () => {
+          const bridge = get().resourceBridge;
+          if (!bridge) throw new Error('The backdrop backing store is unavailable.');
+          if (coverage) bridge.deleteMask(layer.id);
+          if (backdrop) bridge.disposeLayer(backdrop.id);
+          setDocumentFromCommand(source, undefined, state.selectedLayerIds, state.activeEditTarget);
+        },
+      });
+      return get().document === after;
     },
     deleteLayerMask: (layerId) => {
       const document = get().document;

@@ -65,6 +65,27 @@ afterEach(() => {
 });
 
 describe('ProjectBatchExportReviewDialog', () => {
+  it('names only the photos in the current export scope that have unsaved edits', async () => {
+    const user = userEvent.setup();
+    render(
+      <TooltipPrimitive.Provider>
+        <ProjectBatchExportReviewDialog
+          {...reviewScope}
+          documents={docs}
+          scopeOptions={[{ id: 'all', documents: docs }, { id: 'selected', documents: [docs[1]!] }]}
+          unsavedPhotoIds={new Set(['a'])}
+          onCancel={vi.fn()}
+          onConfirm={vi.fn()}
+          open
+          projectName="Autumn Catalogue"
+        />
+      </TooltipPrimitive.Provider>,
+    );
+
+    expect(screen.getByRole('listitem').textContent).toBe(docs[0]!.title);
+    await chooseSelectOption(user, COPY.scopeLabel, COPY.scopeOption(PROJECT_COPY.photoScopes.selected, 1));
+    expect(screen.queryByRole('listitem')).toBeNull();
+  });
   it('reviews format, long-edge size, quality, and naming pattern, and remembers confirmed choices', async () => {
     const user = userEvent.setup();
     const onConfirm = vi.fn();

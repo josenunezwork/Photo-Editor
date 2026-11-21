@@ -132,6 +132,18 @@ describe('GeneralImageActionBar', () => {
     expect(screen.queryByRole('button', { name: ACTION_COPY.replaceQueuedDirection })).toBeNull();
   });
 
+  it('shows a prospective send hold with a direction, and retains disclosure for an empty Resume', () => {
+    const hold = '1 image · up to $0.50 held';
+    const input = props({ selected: candidate, view: view('ready'), sendHoldSummary: hold });
+    const { container, rerender } = render(<GeneralImageActionBar {...input} refiningResult />);
+    const disclosure = () => container.querySelector('[data-general-image-paid-hold="send"]');
+    expect(disclosure()).toBeNull();
+    rerender(<GeneralImageActionBar {...input} refiningResult direction="Clean the edge" />);
+    expect(disclosure()?.textContent).toBe(COPY.possibleFollowupHold(hold));
+    rerender(<GeneralImageActionBar {...input} refiningResult view={view('held')} />);
+    expect(disclosure()?.textContent).toBe(hold);
+  });
+
   it('offers held review controls and resumes with the typed direction', () => {
     const onResume = vi.fn();
     const onKeep = vi.fn();

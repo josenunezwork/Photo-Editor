@@ -166,6 +166,14 @@ describe('canvas bottom-right corner seats', () => {
     expect(HUD_INSET.fine).toBe(3.5);
   });
 
+  it('uses the bottom seat for the Essentials selection HUD while an Ask draft occupies the top', () => {
+    const hud = CANVAS_VIEW.slice(CANVAS_VIEW.indexOf('{document && (selectionBounds || selectionIsEmpty)'));
+    const placement = hud.slice(0, hud.indexOf('data-selection-hud='));
+    expect(placement).toContain('CANVAS_BOTTOM_STACKED_INSET_CLASS');
+    expect(placement).toContain('[:not(:has(>[data-ask-draft-bar]))>&]:top-14');
+    expect(placement).toContain('[:not(:has(>[data-ask-draft-bar]))>&]:bottom-auto');
+  });
+
   it('UX10 F1: the strip keeps its own seat; Ask\'s manual card takes its place instead of pushing it', () => {
     /*
       Measured 1024x768 with the dock open: a strip pushed right by the card's

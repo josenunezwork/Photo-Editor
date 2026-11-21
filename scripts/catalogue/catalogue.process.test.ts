@@ -14,7 +14,7 @@ async function cli(root: string, args: string[] = [], spec = join(fixtures, 'sho
     '--spec', spec, '--out', root, '--local-only', '--on-error', 'report-and-continue', ...args], { timeout: 55_000, maxBuffer: 2 * 1024 ** 2 });
 }
 
-// The round trip starts a separate time-limited CLI process for each prepare and retry.
+// The round trip runs separate time-limited CLI processes for each prepare and retry.
 it('conducts six survey listings through actual shipped stages, with corruption, deterministic bytes and resumable selective retries', async () => {
   const base = await mkdtemp(join(tmpdir(), 'catalogue-process-')), first = join(base, 'first'), second = join(base, 'second');
   const dry = await cli(join(base, 'dry'), ['--dry-run']);

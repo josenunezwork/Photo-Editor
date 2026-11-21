@@ -189,7 +189,7 @@ describe('paid hold disclosure registry and rendering coverage', () => {
     const { container: followContainer } = render(
       <GeneralImageFollowups session={session} paidHoldSummary={oneImageHold} />,
     );
-    expect(followContainer.querySelector('[data-general-image-paid-hold="followup-chips"]')?.textContent).toBe(oneImageHold);
+    expect(followContainer.querySelector('[data-general-image-paid-hold="followup-chips"]')?.textContent).toBe(COPY.possibleFollowupHold(oneImageHold));
     // Remaining-balance copy in follow-ups uses the shared money formatter (floors fractional cents to 3 decimals).
     expect(followContainer.textContent).toContain(formatGeneralImageMoney(1_952_877, 'left'));
     fireEvent.click(screen.getByRole('button', { name: GENERAL_IMAGE_FOLLOWUP_COPY.retry }));

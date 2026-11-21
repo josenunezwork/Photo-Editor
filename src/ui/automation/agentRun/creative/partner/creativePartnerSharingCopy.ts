@@ -30,4 +30,5 @@ export const CREATIVE_PARTNER_OPERATION_COPY: Readonly<Record<CreativeAssignment
   crop: 'Crop', straighten: 'Straighten', denoise: 'Reduce Noise',
   'frame-subject': 'Frame Subject', 'floor-shadow': 'Floor Shadow',
   'color-fill': 'Background Fill',
+  'mark-removal': 'Mark Removal',
 });

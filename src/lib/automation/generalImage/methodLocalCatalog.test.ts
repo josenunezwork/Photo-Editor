@@ -116,6 +116,7 @@ describe('installed local helper and check identities', () => {
       'src/lib/library/projectDocuments.ts',
       'src/lib/library/projectPhotoHead.ts',
       'src/lib/marketplace/maskSanity.ts',
+      'src/lib/pixelOps/connectedComponents.ts',
       'src/tools/select/fuzzy.ts',
       'src/ui/projects/project-methods-lazy/projectMethodBrandMarks.ts',
       'src/ui/projects/project-methods-lazy/projectMethodBrowserSubject.ts',

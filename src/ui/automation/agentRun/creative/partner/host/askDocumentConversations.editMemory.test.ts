@@ -65,6 +65,13 @@ describe('Ask edit memory for a saved photo', () => {
     expect(readAskEarlierKeep(KEY, photo([]))).toBeNull();
   });
 
+  it('keeps the adjustment in memory without recording a source-bound mark repair', () => {
+    const memory = keep('visit-1', graph(480, [
+      { instanceId: 'mark', kind: 'mark-removal', scope: { kind: 'whole-photo' }, retouchPermille: 800 },
+    ]), photo([]), photo([node('ask-1', 0.24)]));
+    expect(memory?.operations).toEqual([{ kind: 'temperature', values: { temperaturePermille: 480, tintPermille: 0 } }]);
+  });
+
   it('reads a stored operation the planner cannot accept as nothing remembered', () => {
     recordAskPhotoKeep(KEY, { visit: 'v', wordings: [], effects: [{ id: 'ask-1', type: 'color-temperature', print: 'p' }],
       operations: [{ kind: 'temperature', values: { temperaturePermille: 99999, tintPermille: 0 } }] });

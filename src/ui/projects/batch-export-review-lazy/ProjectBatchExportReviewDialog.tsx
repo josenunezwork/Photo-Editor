@@ -70,6 +70,7 @@ export interface BatchExportReviewRequest {
   readonly documents: readonly LibraryDocumentRef[];
   readonly scope: string;
   readonly lookStates: ReadonlyMap<string, ProjectPhotoLookState>;
+  readonly unsavedPhotoIds?: ReadonlySet<string>;
   readonly scopeOptions?: readonly BatchExportScopeOption[];
   readonly initialSettings?: BatchExportSettings;
   readonly lookName?: string;
@@ -89,6 +90,7 @@ export function ProjectBatchExportReviewDialog({
   documents,
   scope,
   lookStates,
+  unsavedPhotoIds,
   scopeOptions,
   initialSettings,
   lookName,
@@ -119,7 +121,9 @@ export function ProjectBatchExportReviewDialog({
     let needsCheck = 0;
     let withoutOriginal = 0;
     let distinctOriginal = false;
+    const unsavedPhotos: LibraryDocumentRef[] = [];
     for (const photo of activeDocuments) {
+      if (unsavedPhotoIds?.has(photo.id)) unsavedPhotos.push(photo);
       const state = lookStates.get(photo.id);
       if (state === 'kept') kept += 1;
       if (state === 'needs-check') needsCheck += 1;
@@ -127,8 +131,8 @@ export function ProjectBatchExportReviewDialog({
       if (!original) withoutOriginal += 1;
       else if (photo.source.kind === 'snapshot') distinctOriginal = true;
     }
-    return { kept, needsCheck, withoutOriginal, distinctOriginal };
-  }, [activeDocuments, lookStates]);
+    return { kept, needsCheck, withoutOriginal, distinctOriginal, unsavedPhotos };
+  }, [activeDocuments, lookStates, unsavedPhotoIds]);
   const canChooseSource = !lookName && appearance.distinctOriginal;
 
   useEffect(() => {
@@ -303,6 +307,14 @@ export function ProjectBatchExportReviewDialog({
           : appearance.withoutOriginal > 0
             ? <p className="-mt-1 text-[11px] text-secondary">{COPY.originalFallback(appearance.withoutOriginal)}</p>
             : null}
+        {appearance.unsavedPhotos.length > 0 && (!canChooseSource || draft.sourceChoice === 'edited') && (
+          <div className="rounded border border-border bg-input px-2.5 py-2 text-[11px] text-secondary" aria-live="polite">
+            <p className="font-medium text-primary">{COPY.unsavedPhotos(appearance.unsavedPhotos.length)}</p>
+            <ul className="mt-1 list-disc space-y-0.5 pl-4" role="list">
+              {appearance.unsavedPhotos.map(photo => <li className="break-words" key={photo.id}>{photo.title}</li>)}
+            </ul>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="grid gap-1">

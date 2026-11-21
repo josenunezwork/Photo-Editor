@@ -1,9 +1,29 @@
-import type { LibraryDocumentRef } from '@/lib/library/types';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { Document } from '@/model/Document';
 import type { DocumentTabSession } from '@/lib/document/documentTabs';
 import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { getProjectDocumentLink } from './projectDocumentLinkage';
+import { documentTabHasUnsavedWork, readProjectCollectionSaveReceipt } from './projectCollectionSaveState';
+import { linkedProjectPhoto } from './projectDocumentLinkState';
+
+export function projectUnsavedPhotoIds(project: LibraryProject, tabs: readonly DocumentTabSession[], activeTabId: string | null, live: Document | null, liveDirty: boolean): ReadonlySet<string> {
+  const unsaved = new Set<string>();
+  for (const tab of tabs) {
+    const active = tab.id === activeTabId;
+    const document = active ? live : tab.session?.document;
+    if (!document) continue;
+    const link = getProjectDocumentLink(document.id);
+    if (link?.projectId !== project.id) continue;
+    const ref = linkedProjectPhoto(project, link);
+    if (!ref) continue;
+    const receipt = readProjectCollectionSaveReceipt(document, project.id, ref.id);
+    // A flattened copy can contain the saved appearance while its editable layers are still unsaved.
+    if (ref.source.kind === 'snapshot' && receipt?.tileDocumentId === ref.source.tileDocumentId) continue;
+    if (documentTabHasUnsavedWork({ dirty: active ? liveDirty : tab.dirty, session: { document } }, [project])) unsaved.add(link.refId);
+  }
+  return unsaved;
+}
 
 /** An original opened later never hides a live edit; closed tabs cannot supply an appearance. */
 export function projectEditorSession(projectId: string, refId: string, tabs: readonly DocumentTabSession[], activeTabId: string | null, live: Document | null) {

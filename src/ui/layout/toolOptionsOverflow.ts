@@ -18,6 +18,7 @@ export const TOOL_OPTIONS_OVERFLOW_ORDER = {
   /** Brush, Pencil, Eraser, Clone, Healing, Dodge/Burn, Sponge, Blur/Sharpen, Smudge. */
   paint: [
     'paint-guide',
+    'paint-pressure',
     'paint-source-guide',
     'paint-smoothing',
     'paint-spacing',

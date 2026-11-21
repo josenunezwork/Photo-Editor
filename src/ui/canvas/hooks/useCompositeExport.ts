@@ -1,6 +1,6 @@
 import { useMemo, type MutableRefObject } from 'react';
 import type { Compositor } from '@/engine/Compositor';
-import type { ClipboardImageScale } from '@/lib/clipboard/clipboardImage';
+import { CLIPBOARD_SELECTION_COPY, type ClipboardImageScale } from '@/lib/clipboard/clipboardImage';
 import { exportDeliveryReason, type ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
 import { useEditorStore } from '@/state/editorStore';
 import { ExportSourceChangedError } from '@/lib/export/exportSource';
@@ -60,7 +60,7 @@ export interface CompositeExportActions {
   readonly downloadPreparedExport: (handle: string, beforeDownload?: () => Promise<void>) => Promise<ReviewedExportDownloadResult>;
   readonly discardPreparedExport: (handle: string) => void;
   readonly quickExportPng: () => Promise<void>;
-  readonly copyCompositeToClipboard: (requestedScale?: ClipboardImageScale) => Promise<void>;
+  readonly copyCompositeToClipboard: (requestedScale?: ClipboardImageScale, scope?: 'document' | 'selection') => Promise<void>;
 }
 
 /** Export work loads on an export or clipboard action; capability checks and release stay synchronous. */
@@ -132,12 +132,19 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
       quickExportPng: async () => {
         try { await exportComposite({ format: 'png', quality: 1 }); } catch { /* The export action reports failure. */ }
       },
-      copyCompositeToClipboard: async scale => {
+      copyCompositeToClipboard: async (scale, scope = 'document') => {
         const { document, documentReplacementEpoch } = useEditorStore.getState();
-        const actions = await load();
+        const actions = await load().catch(() => null);
+        if (!actions) return;
         const current = useEditorStore.getState();
-        if (current.document !== document || current.documentReplacementEpoch !== documentReplacementEpoch) throw new ExportSourceChangedError();
-        return actions.copyCompositeToClipboard(scale);
+        if (current.document !== document || current.documentReplacementEpoch !== documentReplacementEpoch) {
+          if (scope === 'selection') {
+            showToast(CLIPBOARD_SELECTION_COPY.changed, 'info');
+            return;
+          }
+          throw new ExportSourceChangedError();
+        }
+        return actions.copyCompositeToClipboard(scale, scope);
       },
       deepColorExportAvailable: () => compositorRef.current?.deepColorReadbackSupported() ?? false,
       discardPreparedExport: handle => {

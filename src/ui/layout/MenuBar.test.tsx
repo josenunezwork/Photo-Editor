@@ -1,6 +1,10 @@
+// @vitest-environment jsdom
+import { MATCH_COLOR_COPY } from '@/ui/canvas/hooks/matchColorCopy';
+import { smartObjectPreviewCopy } from '@/ui/canvas/hooks/smartObjectPreviewCopy';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { createEmptyDocumentTab } from '@/lib/document/documentTabs';
 import { MASK_COMMAND_COPY } from '@/ui/dialogs/maskCommandCopy';
 import { createSelectionFromMask } from '@/model/Selection';
-// @vitest-environment jsdom
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { savedPaletteReceiptMessage } from '@/lib/shell/savedColors';
 import { useState } from 'react';
@@ -24,6 +28,7 @@ const canvasActionsMock = vi.hoisted(() => ({
   current: null as null | {
     copyCompositeToClipboard?: (scale?: number) => Promise<void>;
     cutPixelsToClipboard?: (scale?: number) => Promise<void>;
+    commitSmartObjectContents?: () => Promise<void>;
     previewSelectionOverlay?: (selection: unknown) => void;
     previewLookPreset?: (request: unknown) => boolean;
     saveProject?: () => Promise<boolean>;
@@ -386,6 +391,7 @@ describe('named tone adjustments', () => {
       useAgentWorkspaceStore.setState(previousAsk);
     }
   });
+
 });
 
 describe('Window panel commands under the Essentials focus dock', () => {
@@ -945,6 +951,61 @@ describe('menu information architecture', () => {
     expect([...new Set(commands.map((command) => command.group))]).toEqual(['Image']);
   });
 
+  it('offers replacement directly beside subject and background selection', () => {
+    renderMenusWithDocument();
+    const items = capturedMenu('Select');
+    const index = items.findIndex(item => item.commandId === 'editor.select.background');
+    expect(items[index + 1]).toMatchObject({
+      commandId: 'editor.select.replace-background',
+      disabled: false,
+      onSelect: expect.any(Function),
+    });
+  });
+
+  it('asks for an explicit flatten-and-commit before closing layered Smart Object contents', async () => {
+    const tabs = useDocumentTabsStore.getState();
+    const commitSmartObjectContents = vi.fn(async () => undefined);
+    canvasActionsMock.current = { commitSmartObjectContents };
+    const child = { ...createEmptyDocumentTab('child'), smartObjectEdit: {
+      parentTabId: 'parent', parentDocumentId: 'parent-photo', layerId: 'object', layerName: 'Product',
+    } };
+    useDocumentTabsStore.setState({ tabs: [child], activeTabId: child.id });
+    try {
+      renderMenusWithDocument();
+      const command = registeredCommands.current.find(candidate => candidate.id === 'editor.layer.commit-contents');
+      act(() => { void command?.run(); });
+      expect(commitSmartObjectContents).not.toHaveBeenCalled();
+      expect(screen.getByRole('alertdialog')).toBeTruthy();
+      const confirm = () => fireEvent.click(screen.getByRole('button', { name: smartObjectPreviewCopy.commitConfirm }));
+      act(() => useEditorStore.setState({ document: { ...useEditorStore.getState().document! } }));
+      confirm();
+      await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(smartObjectPreviewCopy.changed));
+      expect(commitSmartObjectContents).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      act(() => { void command?.run(); });
+      confirm();
+      await waitFor(() => expect(commitSmartObjectContents).toHaveBeenCalledTimes(1));
+    } finally { useDocumentTabsStore.setState(tabs); }
+  });
+
+  it('exposes the grounded contact shadow as a separate layer command', () => {
+    renderMenusWithDocument();
+    expect(capturedMenu('Layer').find(item => item.commandId === 'editor.layer.add-contact-shadow'))
+      .toMatchObject({ disabled: false, sideEffect: 'reversible-edit' });
+  });
+
+  it.each([
+    ['editor.layer.new-exposure-adjustment-layer', 'exposure'],
+    ['editor.layer.new-hue-saturation-adjustment-layer', 'hue-saturation'],
+    ['editor.layer.new-white-balance-adjustment-layer', 'color-temperature'],
+  ])('creates a dedicated adjustment layer for %s', (id, type) => {
+    renderMenusWithDocument();
+    const command = registeredCommands.current.find(candidate => candidate.id === id);
+    expect(command).toBeDefined();
+    act(() => { void command?.run(); });
+    expect(useEditorStore.getState().document?.layers.at(-1)).toMatchObject({ type: 'adjustment', effects: [{ type }] });
+  });
+
   it('folds Image into 23 rows: Auto, the op categories, geometry, then the grouped photo actions', () => {
     renderMenusWithDocument();
 
@@ -967,7 +1028,7 @@ describe('menu information architecture', () => {
       'Crop to Selection',
       'Flatten Image',
       '-',
-      'Repair & Detail ▸10',
+      'Repair & Detail ▸11',
       'Artistic ▸11',
       // A map is not a treatment, and two rows do not earn a submenu.
       'Canny Edges…',
@@ -975,7 +1036,7 @@ describe('menu information architecture', () => {
     ]);
   });
 
-  it('keeps all 23 whole-layer photo actions reachable after the regrouping', () => {
+  it('keeps all whole-layer photo actions and the reference picker reachable', () => {
     renderMenusWithDocument();
 
     const image = capturedMenu('Image');
@@ -985,6 +1046,7 @@ describe('menu information architecture', () => {
     expect(group('Repair & Detail')).toEqual([
       'Adaptive Equalize (CLAHE)…',
       'Dehaze…',
+      MATCH_COLOR_COPY.menu,
       'Match Color to Layer Below',
       'Surface Blur…',
       'Denoise (Non-Local Means)…',

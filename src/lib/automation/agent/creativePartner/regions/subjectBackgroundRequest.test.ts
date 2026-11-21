@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { prepareSubjectRecolor } from './subjectRecolor';
 import { readSubjectBackgroundRequest } from './subjectBackgroundRequest';
 
 describe('local subject and background words', () => {
@@ -33,6 +34,22 @@ describe('local subject and background words', () => {
     expect(result?.[0]?.operations[0]?.kind).toBe(kind);
     expect(result?.[0]).not.toHaveProperty('regionId');
     expect(readSubjectBackgroundRequest(words, 'model')).toBeNull();
+  });
+  it('drafts forest green as a muted paint color while excluding the silver hardware', () => {
+    const signal = new AbortController().signal;
+    const paint = [34, 88, 157, 255];
+    const silver = [177, 181, 184, 255];
+    const sample = { width: 4, height: 2, data: new Uint8Array([...paint, ...paint, ...paint, ...paint, ...paint, ...paint, ...silver, ...silver]) };
+    const matte = new Uint8Array(8).fill(255);
+    const finish = (color: string) => {
+      const request = readSubjectBackgroundRequest(`Recolor the blue locker ${color}, keeping the handles silver`, 'local')![0]!.recolor!;
+      return prepareSubjectRecolor(request, sample, matte, signal, true)!;
+    };
+    const forest = finish('forest green');
+    expect(forest.operation.bluesSaturationPermille).toBeLessThan(-400);
+    expect(forest.operation.bluesLightnessPermille).toBeLessThan(-300);
+    expect(forest.alpha8.slice(6)).toEqual(new Uint8Array(2));
+    expect(finish('#228b22').operation.bluesSaturationPermille).toBeGreaterThan(-100);
   });
   it('uses a visible blur, a stronger request, and a smaller request', () => {
     expect(readSubjectBackgroundRequest('blur the background', 'local')?.[0]?.operations).toEqual([{ kind: 'gaussian-blur', stdDevMilliPixels: 8000 }]);

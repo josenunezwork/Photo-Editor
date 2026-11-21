@@ -1721,6 +1721,48 @@ describe('Ask production workspace host', () => {
     } finally { generalImageSessionSetup.clear(); }
   });
 
+  it.each(['offered', 'kept'] as const)('opens sharing review for explicit paid-engine wording (%s engine)', async engine => {
+    const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
+    const request = 'Using the paid image service, turn this blue locker deep burgundy while keeping its silver handles and the existing background';
+    const { dispatch } = sessionFixture(null, creativeAssignmentViewFixtureV1({ refusal: 'needs-clarification' }));
+    useEditorStore.setState({ document: createBlankDocument(9, 5, 'Sample') });
+    try {
+      if (engine === 'offered') generalImageSessionSetup.offer('a'.repeat(64));
+      else generalImageSessionSetup.set({ pairingAddress: 'pair', sharePreviews: true, maxModelCostMicros: 900_000,
+        pace: 'until-accepted', allowImageServices: true, maxImageCostMicros: 500_000, imageServiceName: 'openai / test' });
+      render(<CreativePartnerWorkspaceHost active presentation="column" />);
+      const composer = await screen.findByRole('textbox', { name: ASK_COPY.correctionLabel });
+      fireEvent.change(composer, { target: { value: request } });
+      expect(screen.queryByTestId('engine-task')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: ASK_COPY.answer }));
+      const task = await screen.findByTestId('engine-task');
+      expect(task.textContent).toBe(request);
+      expect(task.dataset.express).toBe('false');
+      expect(task.dataset.reviewBeforeSend).toBe('true');
+      expect(dispatch).not.toHaveBeenCalled();
+    } finally { generalImageSessionSetup.clear(); }
+  });
+
+  it('opens sharing review for a glass edit and preserves the separate protection sentence', async () => {
+    const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
+    const request = 'Make what you see through the locker glass look real. Keep the hardware, people, and room as they are.';
+    const { dispatch } = sessionFixture(null, creativeAssignmentViewFixtureV1({ refusal: 'needs-clarification' }));
+    useEditorStore.setState({ document: createBlankDocument(9, 5, 'Sample') });
+    try {
+      generalImageSessionSetup.set({ pairingAddress: 'pair', sharePreviews: true, maxModelCostMicros: 900_000,
+        pace: 'until-accepted', allowImageServices: true, maxImageCostMicros: 500_000, imageServiceName: 'openai / test' });
+      render(<CreativePartnerWorkspaceHost active presentation="column" />);
+      const composer = await screen.findByRole('textbox', { name: ASK_COPY.correctionLabel });
+      fireEvent.change(composer, { target: { value: request } });
+      fireEvent.click(screen.getByRole('button', { name: ASK_COPY.answer }));
+      const task = await screen.findByTestId('engine-task');
+      expect(task.textContent).toBe(request);
+      expect(task.dataset.express).toBe('false');
+      expect(task.dataset.reviewBeforeSend).toBe('true');
+      expect(dispatch).not.toHaveBeenCalled();
+    } finally { generalImageSessionSetup.clear(); }
+  });
+
   it('offers one disconnected-engine reply and probes on click without re-stuffing the composer', async () => {
     const { dispatch } = sessionFixture(null, creativeAssignmentViewFixtureV1({ refusal: 'unsupported' }));
     useEditorStore.setState({ document: createBlankDocument(9, 5, 'Sample') });
@@ -1837,13 +1879,14 @@ describe('Ask production workspace host', () => {
     expect(dispatch).not.toHaveBeenCalled();
   });
 
-  it('keeps single-clause unserved refusals out of brief.clauses while preserving Still to Address for mixed turns', async () => {
+  it('keeps a declined local mark repair out of brief.clauses while preserving Still to Address for mixed turns', async () => {
     const { createCreativeAssignmentCoordinatorV1 } = await import('@/automationRuntime/creativePartner/assignmentCoordinator');
     const { interpretCreativeAssignmentLocallyV1 } = await import('@/lib/automation/agent/creativePartner/intentCompiler');
     const { creativeAssignmentSourceFixtureV1 } = await import('@/lib/automation/agent/creativePartner/assignmentFixtures');
     engineConnection.state = { phase: 'absent', worker: null };
     const photo = createBlankDocument(1000, 1000, 'Mailbox');
     const source = { ...creativeAssignmentSourceFixtureV1(), documentId: photo.id, width: photo.width, height: photo.height };
+    const markRequest = 'remove the red promotional text';
     let branch = 0;
     const controller = createCreativeAssignmentCoordinatorV1({
       sessionId: 'calm-handoff',
@@ -1859,7 +1902,8 @@ describe('Ask production workspace host', () => {
       },
       stages: {
         observe: async request => ({ code: 'observed', source: request.attempt.source }),
-        interpret: async request => interpretCreativeAssignmentLocallyV1(request),
+        interpret: async request => request.text === markRequest
+          ? { code: 'refused', reason: 'unsupported' } : interpretCreativeAssignmentLocallyV1(request),
         propose: async request => {
           if (!request.brief.clauses.some(clause => clause.support === 'executable')) return { code: 'refused', reason: 'needs-clarification' };
           const draft = await createCreativeAssignmentDraftV1({ assignmentId: request.attempt.assignmentId, branchId: `b-${++branch}`,
@@ -1922,11 +1966,11 @@ describe('Ask production workspace host', () => {
     const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel }) as HTMLTextAreaElement;
 
     // 1. Single-clause unserved refusal stays conversational and never commits to brief.clauses.
-    fireEvent.change(composer, { target: { value: 'remove the red promotional text' } });
+    fireEvent.change(composer, { target: { value: markRequest } });
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
-    await waitFor(() => expect(screen.getAllByText(ASK_COPY.enginePromptForRequest('remove the red promotional text')).length).toBeGreaterThan(0));
-    expect(dispatchSpy).not.toHaveBeenCalled();
-    expect(admitSource).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getAllByText(ASK_COPY.markRemovalDeclined('text')).length).toBeGreaterThan(0));
+    expect(dispatchSpy).toHaveBeenCalledWith(expect.objectContaining({ type: 'submit', text: markRequest }));
+    expect(admitSource).toHaveBeenCalledOnce();
 
     // 2. Clicking Connect Image Engine… opens dismissible inline setup without re-stuffing the composer or showing duplicate refusal banner.
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.connectEngine }));
@@ -1938,7 +1982,7 @@ describe('Ask production workspace host', () => {
 
     // 3. Moving on to a clean on-device request produces Keep (not Keep Supported Changes), closes the old setup card, and has no Still to Address.
     fireEvent.change(composer, { target: { value: 'brighten it' } });
-    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.steer }));
     await waitFor(() => expect(screen.getAllByRole('button', { name: ASK_COPY.keep }).length).toBeGreaterThan(0));
     expect(screen.queryByRole('button', { name: ASK_COPY.keepPartial })).toBeNull();
     expect(screen.queryByLabelText(ASK_COPY.remaining)).toBeNull();

@@ -1,6 +1,7 @@
 import { noirCurveEndpoints, subjectVignettePlacement } from './lookPhotoAnalysis';
 import { colourCastOperations, photoComplaintCorrectionWords, readColourCastRequest, readMeasuredWish } from './namedProblems';
 import { measuredEnhancement } from './measuredEnhancement';
+import { MARK_REMOVAL_INITIAL_PERMILLE, readMarkRemovalRequest } from './markRemovalRequest';
 import { isNoiseReductionRequest } from '@/lib/command/commandAliases';
 import { CONVERSATIONAL_EDGE_FILLER_V1, stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { consolidateCreativeAssignmentClausesV1, foldCompatibleCarriedOperationsV1, pruneNeutralCarriedOperationsV1 } from './clauseLedger';
@@ -141,6 +142,7 @@ type InterpretInput = CreativeAssignmentStageRequestV1 & Readonly<{
   hasMarkedTarget?: boolean;
   subjectBounds?: CreativeAssignmentSubjectBoundsV1 | null;
   straightenProposal?: CreativeAssignmentStraightenProposalV1 | null;
+  markRemovalReady?: boolean;
 }>;
 
 // ── 2. Property Steps and Vocabulary ─────────────────────────────────────────
@@ -722,7 +724,7 @@ function followUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, reques
   return items;
 }
 
-const EARLIER_KEEP_EXCLUDED_KINDS: ReadonlySet<OperationKind> = new Set<OperationKind>(['crop', 'straighten', 'denoise', 'invert']);
+const EARLIER_KEEP_EXCLUDED_KINDS: ReadonlySet<OperationKind> = new Set<OperationKind>(['crop', 'straighten', 'denoise', 'invert', 'mark-removal']);
 // A fresh scope each time: validation refuses one object shared by two operations.
 const wholePhoto = (): CreativeAssignmentScopeV1 => ({ kind: 'whole-photo' });
 
@@ -1316,6 +1318,10 @@ function parseClause(wording: string, request: InterpretInput, singleClause = tr
   const scope = explicitWhole ? { kind: 'whole-photo' as const } : inherited ?? request.scope;
   const failure = (support: CreativeAssignmentSupportV1): readonly ParsedItem[] => one({ operation: null, scope, support });
   if (isCompositeIntegrationRequestV1(wording)) return failure('unsupported');
+  if (request.attempt.origin === 'local' && singleClause && request.markRemovalReady && readMarkRemovalRequest(wording)?.supported) {
+    const operation = { kind: 'mark-removal', retouchPermille: MARK_REMOVAL_INITIAL_PERMILLE } as const;
+    return one({ operation, scope, support: supportAt(request, operation, scope) });
+  }
   const guardedLift = request.attempt.origin === 'local' ? SHADOW_LIFT_WITH_HIGHLIGHTS.exec(stripClauseEdges(wording))?.groups : undefined;
   if (guardedLift?.lift) {
     return parseClause(guardedLift.lift, request, singleClause, siblingAddsGrain).map(item => {

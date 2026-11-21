@@ -15,6 +15,7 @@ import { askProjectConversationKey, useAskProjectConversation } from './askProje
 import { askProjectExportRequest, askProjectExportPhotos } from '@/lib/command/askProjectExport';
 import { imageEngineFallbackKind } from '@/lib/command/imageEngineFallbackKind';
 import { readRetouchRemoveTarget } from '@/lib/command/spotHealRequest';
+import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 import { projectPhotoSelection, projectPhotoSelectionRevision, subscribeProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { mapProjectBriefRules } from '@/lib/automation/agent/creativePartner/projectBriefRules';
 import { ASK_PROJECT_COPY } from './askProjectCopy';
@@ -80,7 +81,7 @@ import { useAskOpenQuestionsNavigation } from '@/ui/automation/agentRun/creative
 import { projectAssignmentActivity } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
 import { AskCanvasStatus, askCanvasStatusNeedsPersonV1 } from '@/ui/automation/agentRun/creative/partner/AskCanvasStatus';
 import { ASK_CONTROL_CLASS, ASK_COPY, ASK_REFUSAL_COPY, askSourceRefusalCopy } from '@/ui/automation/agentRun/creative/partner/askCopy';
-import { isNonPhotoRequest } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
+import { isExplicitImageEngineRequest, isGlassRealismEdit, isNonPhotoRequest } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
 import { AskOptionAction } from '@/ui/automation/agentRun/creative/partner/askOptionsClose';
 import type { AskBodyView, AskDraft, AskDraftFocusHandoff, AskMessage, AskPhotoPorts, AskPresentation, AskProgressiveDisplay, AskRequestDraftRefusal, AskRequestDraftResult } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import { askOnDeviceGraphV1, askOnDeviceServesV1, type AskOnDevicePhotoV1 } from '@/ui/automation/agentRun/creative/partner/askOnDevice';
@@ -1434,11 +1435,18 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           void live.subjectBackground?.warmWorking?.();
         }
         void admitSource(request.text).then(admitted => {
-          if (!initialRequest.settle(request, sessionRef.current, admitted && useEditorStore.getState().document === requestedDocument)) {
+          const markRemoval = readMarkRemovalRequest(request.text);
+          if (!initialRequest.settle(request, sessionRef.current, (admitted || markRemoval !== null)
+            && useEditorStore.getState().document === requestedDocument)) {
             dropInitialPreview();
             return;
           }
           const rebound = { type: 'submit' as const, text: request.text, context: live.client.getView().inputContext };
+          if (!admitted) {
+            dropInitialPreview();
+            consumeSubmittedKeepUndoWords(rebound, request.draftGeneration);
+            return;
+          }
           const result = live.client.dispatch(rebound);
           if (result.code === 'refused') {
             dropInitialPreview();
@@ -1695,6 +1703,15 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           return { code: 'accepted' as const };
         }
       }
+      if (generalImageTasksAvailable && !generalImageOpen && currentDocumentId && (isExplicitImageEngineRequest(input.text) || isGlassRealismEdit(input.text))) {
+        retireInitialRequest();
+        setInstantUnserved(null);
+        setFailure(null);
+        recordMessage(input.text);
+        changeDraft({ text: '', context: null });
+        openEngine(input.text);
+        return { code: 'accepted' as const };
+      }
     }
     const upscaleSource = generalImageTasksAvailable && !generalImageOpen ? useEditorStore.getState().document : null;
     if (input.type === 'submit' && upscaleSource && upscaleSource.id === currentDocumentId
@@ -1706,7 +1723,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (generalImageTasksAvailable && input.type === 'submit' && view?.brief === null && !generalImageOpen && (generalImageSessionSetup.get() !== null || generalImageSessionSetup.getOffer() !== null)
       // The engine keeps the photo's size, so an extension would be paid for and then refused; Ask answers it on the device.
       && !onDeviceServes(input.text) && imageEngineFallbackKind(input.text) !== 'extension'
-      // Retouch starts with the editor tools. The optional engine gets its own explicit send review.
+      // Retouch starts on the device. The optional engine gets its own explicit send review.
       && !readRetouchRemoveTarget(input.text)) {
       if (generalImageSessionSetup.get()) setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: input.text }));
       else setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: input.text }));
@@ -1852,8 +1869,11 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       setEngineSetupRequest(value => value + 1);
       return;
     }
-    // A retouch handoff always opens send review, including when the workspace already remembers an engine setup.
-    if (generalImageSessionSetup.get() !== null && !readRetouchRemoveTarget(text)) { setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text })); return; }
+    // Retouch, glass reconstruction and explicit engine requests open sharing review even with remembered settings.
+    if (generalImageSessionSetup.get() !== null && !readRetouchRemoveTarget(text) && !isExplicitImageEngineRequest(text) && !isGlassRealismEdit(text)) {
+      setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text }));
+      return;
+    }
     setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text }));
   };
   const changeGeneralImageOpen = (open: boolean, localUpscale = false) => {
@@ -1870,8 +1890,12 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     : view?.refusal ? session?.subjectBackground?.getFailure?.() ?? null : null;
   const estimate = generalImageTasksAvailable ? engineEstimate(connection.worker) : emptyEngineEstimate;
   // Recompute on-device routing only when the draft words, photo or statistics change, never on unrelated renders.
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- `onDeviceServes` reads current store/session refs for `draft.text`.
-  const engineWordsPending = useMemo(() => generalImageTasksAvailable && draft.text.trim().length > 0 && !onDeviceServes(draft.text), [currentDocumentId, draft.text, measuredStatistics]);
+  const engineWordsPending = useMemo(
+    () => generalImageTasksAvailable && draft.text.trim().length > 0
+      && !readMarkRemovalRequest(draft.text) && !onDeviceServes(draft.text),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `onDeviceServes` reads current store/session refs for `draft.text`.
+    [currentDocumentId, draft.text, measuredStatistics],
+  );
   const engineOffered = generalImageTasksAvailable && !generalImageOpen && (engineSetup !== null || engineOffer !== null);
   const consumedContext = session?.context.getConsumed() ?? null;
   const taste = view?.decision?.kind === 'taste' ? session?.getTasteReview(view.decision.decisionId) : null;
