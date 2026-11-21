@@ -101,8 +101,8 @@ export const PROJECT_METHODS_COPY = Object.freeze({
     `Apply a look to the ${countNoun(count, 'photo')} at ${dimensionText(width, height, '')}…`,
   unmatchedSizeGroupHint: (donorName: string, width: number, height: number) =>
     `Starts with the same margin, background and shadow as “${donorName}” at ${dimensionText(width, height)}.`,
-  runSizeGroup: (count: number, width: number, height: number, limit = count) =>
-    `${count > limit ? `First ${limit} of` : 'The'} ${countNoun(count, 'photo')} at ${dimensionText(width, height)}`,
+  runSizeGroup: (count: number, width: number, height: number) =>
+    `The ${countNoun(count, 'photo')} at ${dimensionText(width, height)}`,
   // Request
   requestTitle: 'How should every photo look?',
   requestLabel: 'Describe the look',
@@ -346,17 +346,20 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   // Run
   runTitle: 'Apply the Saved Look',
   loadingSavedLook: 'Loading the saved look…',
-  runSelection: (count: number, limit = count) => `${count > limit ? `First ${limit} of` : 'The'} ${countNoun(count, 'selected photo')}`,
-  runProject: (count: number, limit = count) => `${count > limit ? `First ${limit} of` : 'All'} ${countNoun(count, 'photo')} in the project`,
-  runNew: (count: number, limit = count) => `${count > limit ? `First ${limit} of ` : ''}${countNoun(count, 'new photo')}`,
+  runSelection: (count: number) => `The ${countNoun(count, 'selected photo')}`,
+  runProject: (count: number) => `All ${countNoun(count, 'photo')} in the project`,
+  runNew: (count: number) => countNoun(count, 'new photo'),
   runProjectIncludingOutside: (count: number, extra: number) => `All ${countNoun(count, 'photo')} in the project, including the ${extra} outside this size choice`,
   runSizeChoice: (count: number) => `The ${countNoun(count, 'photo')} included in the size choice`,
   runWaiting: (count: number) => `${countNoun(count, 'photo')} waiting to try this look`,
   run: 'Apply Look',
-  runLimit: (limit: number) => `You can apply this look to up to ${countNoun(limit, 'photo')} at a time. Apply it to the remaining photos in another run.`,
   runHelp: 'Results are prepared on this device and wait for you. No photo changes until you keep it.',
   starting: 'Starting the run on this device…',
   preparing: (done: number, total: number) => `Preparing results… ${done} of ${total}`,
+  stopRun: 'Stop',
+  runStopping: 'Stopping…',
+  runIntakeStopped: 'Stopped before preparing results.',
+  runStopFailed: 'The run couldn’t be stopped. Try again.',
   runSkipped: (count: number) => `Skipped ${countNoun(count, 'photo')} that couldn’t be read. Open ${count === 1 ? 'it' : 'them'} in the editor to check the source.`,
   runStopped: (done: number, total: number) => `The run stopped after ${done} of ${countNoun(total, 'photo')}. You can review the results already prepared.`,
   runFailed: 'The editor couldn’t apply the look. Check the photos and try again.',
@@ -421,6 +424,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   smallerResultsSummary: (promoted: number, total: number) => promoted > 0
     ? `Prepared smaller drafts for ${promoted} of ${countNoun(total, 'photo')}. Review their sizes before keeping them.`
     : 'None of these photos passed the checks at a smaller size.',
+  showSmallerResults: (count: number) => count === 1 ? 'Show Smaller Result (1)' : `Show Smaller Results (${count})`,
   smallerResultSize: (width: number, height: number) => `Smaller result · ${dimensionText(width, height)}`,
   keptCount: (kept: number, total: number) => `${kept} of ${total} kept`,
   waiting: 'Waiting', processing: 'Preparing…', notProcessed: 'Not processed',
@@ -494,7 +498,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
     'editor-conflict-peer': projectPhotoConflictMessage('peer'),
     'rekeep-fresh': 'Close this photo in the editor, then apply the look again.',
     'redone-undo-first': 'This result is redone in the editor but not saved. Undo it in the editor.',
-    'keep-storage': 'This photo is too large to keep here. Free up space or open it in the editor.',
+    'keep-storage': 'This result is too large to save here. Try opening the photo in the editor.',
     'full-size-check-failed': PROJECT_METHOD_COPY.fullSizeCheckFailed,
     'keep-check-unavailable': 'The editor couldn’t check available space for this photo.',
     'versions-full': 'This photo has no room for another saved version. Open it in the editor to manage its versions.', ...PROJECT_PHOTO_TAB_COPY },
@@ -502,6 +506,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
     'close-editor': 'Close this photo in the editor, then try Undo again here.',
     'editor-busy': 'Nothing was changed. This photo is busy in the editor or in another tab. Try again in a moment.',
     'storage-refused': 'Undo could not be saved. The photo is still kept. You can try again.',
+    'undo-storage': 'Saving Undo needs more space. The photo is still kept. Open Projects to free space.',
     'editor-check': 'The project still has the kept photo. The editor is showing the original: press Redo there, or reopen the photo.',
     'journal-check': 'The project still has the kept photo. Reopen Review Results before trying Undo again.',
     uncertain: 'Undo was interrupted. Check this photo before continuing.', ...PROJECT_PHOTO_TAB_COPY },

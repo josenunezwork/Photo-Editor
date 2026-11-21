@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { Compositor } from '@/engine/Compositor';
 import { createBlankDocument } from '@/model/Document';
+import { createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { EXPORT_DELIVERY_COPY } from '@/lib/export/exportDeliveryOutcome';
 import { ExportSourceChangedError } from '@/lib/export/exportSource';
@@ -46,6 +47,45 @@ function preparedRecord(previewUrl: string | null): ReviewedExportRecord {
 }
 
 describe('useCompositeExport', () => {
+  it('copies the visible selection at native size with soft alpha and leaves the source intact', async () => {
+    const document = {
+      ...createBlankDocument(3, 2),
+      selection: createSelectionFromMask(3, 2, new Float32Array([0, 0.5, 1, 0, 0, 0])),
+    };
+    useEditorStore.setState({ document });
+    const history = useEditorStore.getState().history;
+    const source = new Uint8Array([
+      1, 2, 3, 255, 10, 20, 30, 200, 40, 50, 60, 128,
+      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    ]);
+    const compositor = {
+      readCompositePixelsSrgb: vi.fn(() => ({ width: 3, height: 2, data: source })),
+    } as unknown as Compositor;
+    const blob = new Blob(['selection'], { type: 'image/png' });
+    const encode = vi.spyOn(exportEncode, 'encodePixelsToBlob').mockResolvedValue(blob);
+    const copy = vi.spyOn(exportEncode, 'copyImageBlobToClipboard').mockResolvedValue(undefined);
+    const { result } = renderHook(() => useCompositeExport(ports({ compositorRef: { current: compositor } })));
+    try {
+      await result.current.copyCompositeToClipboard(undefined, 'selection');
+      expect(encode).toHaveBeenCalledExactlyOnceWith({
+        width: 2,
+        height: 1,
+        data: new Uint8Array([10, 20, 30, 100, 40, 50, 60, 128]),
+      }, { format: 'png', scale: 1 });
+      expect(copy).toHaveBeenCalledExactlyOnceWith(blob);
+      expect(useEditorStore.getState().document).toBe(document);
+      expect(useEditorStore.getState().history).toBe(history);
+
+      encode.mockClear();
+      await result.current.copyCompositeToClipboard(0.5);
+      expect(encode).toHaveBeenCalledExactlyOnceWith({ width: 3, height: 2, data: source }, { format: 'png', scale: 0.5 });
+    } finally {
+      encode.mockRestore();
+      copy.mockRestore();
+      useEditorStore.setState({ document: null });
+    }
+  });
+
   it('reads a bounded native region without encoding and discards canceled or stale readback', async () => {
     const document = createBlankDocument(6000, 4000);
     useEditorStore.setState({ document });
@@ -305,6 +345,27 @@ describe('native export handoff evidence and byte limits', () => {
       expect(downloadBlob).not.toHaveBeenCalled();
       expect(native.rememberRecentFile).not.toHaveBeenCalled();
       expect(native.showToast).toHaveBeenCalledWith(EXPORT_DELIVERY_COPY.failed, 'error');
+    } finally { encode.mockRestore(); }
+  });
+
+  it('reports the encoded size and skips download when a storage write refuses the export', async () => {
+    const native = nativePorts();
+    const encode = vi.spyOn(exportEncode, 'encodePixelsToBlob').mockResolvedValue(new Blob(['1234']));
+    const beforeDownload = vi.fn().mockRejectedValue(new DOMException('Injected quota refusal.', 'QuotaExceededError'));
+    downloadBlob.mockReset();
+    const before = useEditorStore.getState();
+    const { result } = renderHook(() => useCompositeExport(native.ports));
+    try {
+      const receipt = await result.current.exportCompositeWithMetadata({ format: 'png', fileName: 'final', quality: 0.82, beforeDownload });
+      expect(receipt).toMatchObject({
+        status: 'not-requested',
+        storageFull: true,
+        reason: expect.stringMatching(/Exporting this file needs about 4 B.*Projects/u),
+      });
+      expect(downloadBlob).not.toHaveBeenCalled();
+      expect(native.rememberRecentFile).not.toHaveBeenCalled();
+      expect(useEditorStore.getState().document).toBe(before.document);
+      expect(useEditorStore.getState().history).toBe(before.history);
     } finally { encode.mockRestore(); }
   });
 });

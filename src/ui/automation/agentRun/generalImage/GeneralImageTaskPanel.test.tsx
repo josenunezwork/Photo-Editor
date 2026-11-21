@@ -6,6 +6,7 @@ import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCandidate, type GeneralImagePreview, type GeneralImageTaskController, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { GeneralImageWorkerUpdateRequiredError } from '@/lib/automation/generalImage/errors';
+import { GENERAL_IMAGE_UPSCALE_COPY as UPSCALE_COPY } from '@/lib/automation/generalImage/upscale';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImageCollectionHandoff } from './generalImageCollectionHandoff';
 import type { OpenCollectionIndividualSourceResult } from '@/lib/automation/generalImage/collection/collectionIndividualEditTypes';
@@ -79,6 +80,20 @@ function liveStatus(): HTMLElement {
   if (!status) throw new Error('The panel live region is missing.');
   return status;
 }
+
+it('names the on-device upscaler in the panel heading as soon as Ask opens it', () => {
+  const photo = createBlankDocument(320, 240, 'Photo');
+  act(() => useEditorStore.setState({ document: photo }));
+  const pairWorker = vi.fn(async () => null);
+  try {
+    render(<GeneralImageTaskPanel initialGoal="Upscale this photo 2×" autoStartLocalUpscale
+      onClose={vi.fn()} pairWorker={pairWorker} readAsset={vi.fn(async () => null)}
+      captureCurrentPhoto={vi.fn(async () => null)} createLocalUpscaleController={() => controller()} />);
+    expect(screen.getByRole('heading', { name: UPSCALE_COPY.start })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: COPY.title })).toBeNull();
+    expect(pairWorker).not.toHaveBeenCalled();
+  } finally { act(() => useEditorStore.setState({ document: null })); }
+});
 
 describe('GeneralImageTaskPanel', () => {
   it('forwards only the advertised V5 support-set capability in its distinct library argument', async () => {

@@ -14,6 +14,7 @@
 // orientation case needs a stand-in for Radix's portalled Select, and that
 // stand-in must not reach the name-dialog focus pins.
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import type { ReactElement, ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -183,6 +184,20 @@ describe('selection radius and colour-range fields', () => {
 });
 
 describe('new guide position', () => {
+  it('submits the typed coordinate with one Enter', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    renderDialog(
+      <NewGuideDialog documentHeight={768} documentWidth={1024} onOpenChange={vi.fn()}
+        onOrientationChange={vi.fn()} onPositionChange={vi.fn()} onSubmit={onSubmit}
+        open orientation="vertical" position={100} />,
+    );
+
+    const input = field('X position');
+    await user.clear(input);
+    await user.type(input, '333{Enter}');
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith(333);
+  });
   function renderGuide(position: number) {
     const onPositionChange = vi.fn();
     const onOrientationChange = vi.fn();

@@ -1,10 +1,6 @@
-import {
-  decodeBlobToImageData,
-  encodePixelsToBlob,
-  exportMimeType,
-  type PixelBuffer,
-} from '@/lib/export/encode';
-import { probeImageDimensionsFast } from '@/lib/image/fastHeaderProbe';
+import { decodeBlobToImageData, encodePixelsToBlob, exportMimeType, type EncodeOptions, type PixelBuffer } from '@/lib/export/encode';
+import { PNG_SIGNATURE } from '@/lib/image/encodedDimensions';
+import type { ProjectExportFence } from '@/lib/library/batchExport';
 import {
   resolveBatchExportLongEdgePx,
   type BatchExportSettings,
@@ -16,21 +12,41 @@ import {
 } from '@/lib/library/projectDocuments';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { projectExportOriginalHandle, readProjectExportOriginal } from '@/ui/projects/projectEditExport';
+import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 
-async function decodeFileToPixelBuffer(file: File): Promise<PixelBuffer> {
-  if (file.type === 'image/png' || /\.png$/i.test(file.name)) {
+async function decodeFileToPixelBuffer(file: File, signature: Uint8Array, png: boolean): Promise<PixelBuffer> {
+  if (png) {
+    const { canDecodePngWithoutColorConversion, decodePngPixels } = await import('@/lib/image/pngDecoder');
     const bytes = new Uint8Array(await file.arrayBuffer());
-    // The PNG decoder lives in the first-use image-codecs chunk, never in install precache.
-    const { decodeRgba8Png } = await import('@/lib/image/pngDecoder');
-    const decoded = await decodeRgba8Png(bytes);
-    return { width: decoded.width, height: decoded.height, data: decoded.data };
+    if (canDecodePngWithoutColorConversion(bytes)) return decodePngPixels(bytes);
   }
-  const imageData = await decodeBlobToImageData(file);
-  return {
-    width: imageData.width,
-    height: imageData.height,
-    data: new Uint8Array(imageData.data.buffer, imageData.data.byteOffset, imageData.data.byteLength),
-  };
+  if (signature[0] === 0xff && signature[1] === 0xd8 && signature[2] === 0xff) {
+    // JPEG is opaque, so an sRGB canvas can normalize its profile without losing straight alpha.
+    const { width, height, data } = await decodeBlobToImageData(file, { colorSpaceConversion: 'default' });
+    return { width, height, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) };
+  }
+  // The browser handles profiles, higher sample depths and EXIF. Read the
+  // straight-alpha bitmap without putting it through premultiplied Canvas2D.
+  let bitmap: ImageBitmap;
+  try {
+    bitmap = await createImageBitmap(file, {
+      colorSpaceConversion: 'default',
+      imageOrientation: 'from-image',
+      premultiplyAlpha: 'none',
+    });
+  } catch (error) {
+    const { readLinkedLayeredFileComposite } = await import('@/lib/library/bulkIngest');
+    const pixels = await readLinkedLayeredFileComposite(file);
+    if (pixels === undefined) throw error;
+    if (pixels === null) throw new Error(COPY.linkedCompositeMissing);
+    return pixels;
+  }
+  try {
+    const { readExportBitmapPixels } = await import('@/engine/readExportBitmapPixels');
+    return readExportBitmapPixels(bitmap);
+  } finally {
+    bitmap.close();
+  }
 }
 
 export interface DetailedConfiguredExportPhoto {
@@ -50,9 +66,13 @@ export async function exportConfiguredProjectPhotoDetailed(
   fileName: string,
   settings: BatchExportSettings,
   resolveSavedFile: (ref: LibraryDocumentRef) => Promise<File | null>,
+  current: ProjectExportFence = () => true,
 ): Promise<DetailedConfiguredExportPhoto | null> {
+  if (!await current()) return null;
   const targetLongEdge = resolveBatchExportLongEdgePx(settings);
   const original = settings.sourceChoice === 'originals' ? projectExportOriginalHandle(ref) : undefined;
+  const matte: EncodeOptions['matte'] = settings.background === 'black' ? [0, 0, 0]
+    : settings.background === 'white' ? [255, 255, 255] : undefined;
 
   let pixels: PixelBuffer | null = null;
 
@@ -66,38 +86,40 @@ export async function exportConfiguredProjectPhotoDetailed(
     }
   } else {
     const sourceFile = original ? await readProjectExportOriginal(original) : await resolveSavedFile(ref);
-    if (!sourceFile) return null;
-    if (
-      targetLongEdge === null
-      && settings.format === 'png'
-      && (sourceFile.type === 'image/png' || /\.png$/i.test(sourceFile.name))
-    ) {
-      const measured = await probeImageDimensionsFast(sourceFile);
-      if (measured) {
-        return {
-          file: new File([sourceFile], fileName, { type: 'image/png' }),
-          width: measured.width,
-          height: measured.height,
-        };
-      }
+    if (!sourceFile || !await current()) return null;
+    const signature = new Uint8Array(await sourceFile.slice(0, PNG_SIGNATURE.length).arrayBuffer());
+    if (!await current()) return null;
+    const png = PNG_SIGNATURE.every((byte, index) => signature[index] === byte);
+    const decoded = await decodeFileToPixelBuffer(sourceFile, signature, png).catch((error: unknown) => {
+      const detail = error instanceof Error ? error.message : '';
+      throw new Error(COPY.couldNotDecode(detail), { cause: error });
+    });
+    if (!await current()) return null;
+    if (targetLongEdge === null && settings.format === 'png' && png && !matte) {
+      return {
+        file: new File([sourceFile], fileName, { type: 'image/png' }),
+        width: decoded.width,
+        height: decoded.height,
+      };
     }
-    const decoded = await decodeFileToPixelBuffer(sourceFile);
     pixels =
       targetLongEdge !== null && Math.max(decoded.width, decoded.height) > targetLongEdge
         ? downsamplePixelBuffer(decoded, targetLongEdge)
         : decoded;
   }
 
-  if (!pixels) return null;
+  if (!pixels || !await current()) return null;
 
   const encoded = await encodePixelsToBlob(
     pixels,
     {
       format: settings.format,
       ...(settings.format === 'png' ? {} : { quality: settings.quality / 100 }),
+      ...(matte ? { matte, flattenAlpha: true } : {}),
     },
     true,
   );
+  if (!await current()) return null;
   return {
     file: new File([encoded], fileName, { type: exportMimeType(settings.format) }),
     width: pixels.width,

@@ -44,6 +44,17 @@ function options(overrides: Partial<BrushOptions> = {}): BrushOptions {
 
 const at = (stroke: BrushStroke, x: number, y: number) => stroke.coverage[y * stroke.width + x] ?? 0;
 
+it.each([
+  ['size-and-flow', 2, 0.25],
+  ['size', 2, 1],
+  ['flow', 8, 0.25],
+  ['off', 8, 1],
+] as const)('routes quarter-pressure independently in %s mode', (pressureMode, radius, flow) => {
+  const brush = options({ size: 16, pressureMode, deferCpuRaster: true });
+  const stroke = beginBrushStroke(32, 32, { x: 0, y: 0 }, { x: 16, y: 16, pressure: 0.25 }, brush, null);
+  expect(allStrokeDabs([stroke])).toMatchObject([{ radiusX: radius, radiusY: radius, flow }]);
+});
+
 describe('coverageToTextureBytes', () => {
   it('maps coverage to grayscale RGBA bytes and clamps out-of-range values', () => {
     const bytes = coverageToTextureBytes(new Float32Array([0, 0.5, 1, 2, -1, 0.2]));

@@ -62,6 +62,8 @@ import { ingestFilesToProject } from '@/lib/library/bulkIngest';
 import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
 import { EMPTY_PROJECT_PHOTO_QUERY } from './projectPhotoQueryModel';
 import { PROJECT_PHOTO_QUERY_COPY } from './projectPhotoQueryCopy';
+import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
+import { BATCH_EXPORT_REVIEW_COPY } from './batch-export-review-lazy/batchExportReviewCopy';
 import { PROJECT_VERSION_REVIEW_COPY } from './projectVersionReviewCopy';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { PRODUCT_FAMILY_COPY } from './families-lazy/productFamilyCopy';
@@ -264,7 +266,7 @@ describe('Project Detail footer', () => {
     expect(footer.getByText(FOOTER_COPY.count(1, true), { exact: false })).toBeTruthy();
     expect(details.getAttribute('aria-expanded')).toBe('false');
     expect(footer.queryByText(FOOTER_COPY.layers)).toBeNull();
-    expect(footer.queryByText(FOOTER_COPY.deviceStorage)).toBeNull();
+    expect(footer.queryByText(FOOTER_COPY.browserStorage)).toBeNull();
 
     await user.click(details);
     expect(details.getAttribute('aria-expanded')).toBe('true');
@@ -272,6 +274,8 @@ describe('Project Detail footer', () => {
       expect(footer.getByText(label)).toBeTruthy();
     }
     expect(await footer.findByText(FOOTER_COPY.storageUsage(meter.usageLabel, meter.quotaLabel))).toBeTruthy();
+    expect(footer.getByText(FOOTER_COPY.browserStorage)).toBeTruthy();
+    expect(footer.getByText(FOOTER_COPY.projectStorageDetail)).toBeTruthy();
     expect(footer.queryByRole('group', { name: meter.ariaLabel })).toBeNull();
     view.unmount();
 
@@ -301,7 +305,7 @@ describe('Project Detail footer', () => {
     vi.mocked(browserStoragePersisted).mockResolvedValueOnce(false);
     renderDetail(project());
     expect(await screen.findByText(FOOTER_COPY.storageEviction)).toBeTruthy();
-    expect(screen.queryByText(FOOTER_COPY.deviceStorage)).toBeNull();
+    expect(screen.queryByText(FOOTER_COPY.browserStorage)).toBeNull();
   });
 });
 
@@ -330,7 +334,7 @@ describe('Project Detail import ownership', () => {
     try {
       renderDetail(project('project-1', []));
       if (route === 'picker') {
-        await chooseProjectOption(userEvent.setup(), PROJECT_DETAIL_COPY.addFolder);
+        await userEvent.setup().click(screen.getByRole('button', { name: PROJECT_DETAIL_COPY.addFolder }));
       } else {
         getHandle.mockResolvedValueOnce(directory);
         dropOnDetail('project-1');
@@ -674,6 +678,17 @@ describe('Project Detail fallback picker intent', () => {
 });
 
 describe('Project Detail title row and Options', () => {
+  it('offers Add Folder next to Add Photos on a populated project when folders can be picked', async () => {
+    vi.mocked(supportsDirectoryPicker).mockReturnValue(true);
+    const user = userEvent.setup();
+    renderDetail(project());
+    const addPhotos = screen.getByRole('button', { name: FIRST_RUN_EMPTY_COPY.addPhotos });
+    const addFolder = screen.getByRole('button', { name: PROJECT_DETAIL_COPY.addFolder });
+    expect(addFolder.previousElementSibling).toBe(addPhotos);
+    await user.click(screen.getByRole('button', { name: 'Project options' }));
+    expect(screen.queryByRole('menuitem', { name: PROJECT_DETAIL_COPY.addFolder })).toBeNull();
+  });
+
   it.each([0, 1, 2, 3])('offers the right title-row actions for %i photos', (count) => {
     const refs = Array.from({ length: count }, (_, index) => ({ ...versionedDocument(), id: `ref-${index + 1}` }));
     const { container } = renderDetail(project(`title-row-${count}`, refs));
@@ -1604,6 +1619,26 @@ it('opens the unified export dialog from Export Photos and Export Shown with pro
   await user.click(document.querySelector<HTMLButtonElement>('[data-doc-batch-export]')!);
   const shownDialog = await screen.findByRole('dialog', { name: 'Export Selected Photos' });
   expect(within(shownDialog).getByRole('button', { name: 'Export 1 Photo' })).toBeTruthy();
+});
+
+it('defaults the header export to the visible picks', async () => {
+  const user = userEvent.setup();
+  const docs = [
+    { ...versionedDocument(), id: 'picked', flag: 'pick' as const },
+    { ...versionedDocument(), id: 'unpicked' },
+  ];
+  const shown = project('export-picks', docs);
+  useLibraryStore.setState({ projects: [shown] });
+  renderDetail(shown, { showToast: vi.fn() } as unknown as CanvasActions);
+
+  await user.click(screen.getByRole('button', { name: PROJECT_PHOTO_QUERY_COPY.filters }));
+  await user.click(screen.getByRole('button', { name: PROJECT_PHOTO_QUERY_COPY.picks }));
+  await user.click(screen.getByRole('button', { name: PROJECT_DETAIL_COPY.exportPhotos }));
+  const dialog = within(await screen.findByRole('dialog', { name: BATCH_EXPORT_REVIEW_COPY.projectTitle }));
+  const scope = dialog.getByRole('combobox', { name: BATCH_EXPORT_REVIEW_COPY.scopeLabel });
+  expect(scope.textContent).toContain(BATCH_EXPORT_REVIEW_COPY.scopeOption(PROJECT_BATCH_EXPORT_COPY.shownPicks, 1));
+  expect(dialog.getByRole('button', { name: BATCH_EXPORT_REVIEW_COPY.confirm(1) })).toBeTruthy();
+  expect(dialog.queryByRole('button', { name: BATCH_EXPORT_REVIEW_COPY.confirm(2) })).toBeNull();
 });
 
 it('removes empty/unopened traps, hides storage jargon in tile details, and force-closes Make These Consistent tooltip when open', async () => {

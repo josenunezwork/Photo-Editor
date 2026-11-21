@@ -147,12 +147,13 @@ export function LocalSegmentationSelectionHost({
 interface SubjectPartsReviewProps {
   mode: SelectionCombineMode;
   choice: SubjectPartsChoice;
+  actionLabel?: string;
   choose(choice: SubjectPartsChoice): void;
   keep(): void;
   cancel(): void;
 }
 
-export function SubjectPartsReview({ mode, choice, choose, keep, cancel }: SubjectPartsReviewProps) {
+export function SubjectPartsReview({ mode, choice, actionLabel, choose, keep, cancel }: SubjectPartsReviewProps) {
   const panel = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
@@ -204,7 +205,7 @@ export function SubjectPartsReview({ mode, choice, choose, keep, cancel }: Subje
       </div>
       <div className="mt-3 flex flex-wrap justify-end gap-1.5">
         <button type="button" className="focus-ring min-h-8 rounded border border-border px-2 hover:bg-hover [@media(pointer:coarse)]:min-h-11" onClick={cancel}>{COPY.cancelReview}</button>
-        <button type="button" className="focus-ring min-h-8 rounded border border-action-border bg-action px-2 font-semibold text-white hover:bg-action-hover [@media(pointer:coarse)]:min-h-11" onClick={keep}>{COPY.keep[mode]}</button>
+        <button type="button" className="focus-ring min-h-8 rounded border border-action-border bg-action px-2 font-semibold text-white hover:bg-action-hover [@media(pointer:coarse)]:min-h-11" onClick={keep}>{actionLabel ?? COPY.keep[mode]}</button>
       </div>
     </section>
   );

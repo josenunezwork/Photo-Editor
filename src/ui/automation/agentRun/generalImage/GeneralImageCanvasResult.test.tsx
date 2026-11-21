@@ -28,6 +28,27 @@ beforeEach(() => {
 afterEach(() => { cleanup(); workspace.remove(); vi.unstubAllGlobals(); act(() => useEditorStore.setState({ document: null })); });
 
 describe('GeneralImageCanvasResult (ASK3)', () => {
+  it('keeps the current image painted until its replacement decodes, then swaps without a second wipe', async () => {
+    const { props, view } = show();
+    const previous = screen.getByAltText(COPY.resultAlt);
+    let finishDecode!: () => void;
+    const decode = vi.fn(() => new Promise<void>(resolve => { finishDecode = resolve; }));
+    Object.defineProperty(HTMLImageElement.prototype, 'decode', { configurable: true, value: decode });
+    vi.mocked(URL.createObjectURL).mockReturnValueOnce('blob:next');
+    try {
+      view.rerender(<GeneralImageCanvasResult {...props} candidateId="candidate-2" pixels={{ ...pixels }} />);
+      expect(screen.getByAltText(COPY.resultAlt)).toBe(previous);
+      expect(screen.queryByRole('button', { name: props.keepLabel! })).toBeNull();
+      expect(decode).toHaveBeenCalledOnce();
+      await act(async () => finishDecode());
+      expect(screen.getByAltText(COPY.resultAlt)).toHaveProperty('src', 'blob:next');
+      expect(workspace.querySelector('[data-general-image-reveal="settled"]')).not.toBeNull();
+      expect(screen.getByRole('button', { name: props.keepLabel! })).toHaveProperty('disabled', false);
+    } finally {
+      Reflect.deleteProperty(HTMLImageElement.prototype, 'decode');
+    }
+  });
+
   it('labels drafts at actual size and above without claiming native detail', () => {
     show();
     expect(screen.getByText(COPY.draftResolution)).toBeTruthy();

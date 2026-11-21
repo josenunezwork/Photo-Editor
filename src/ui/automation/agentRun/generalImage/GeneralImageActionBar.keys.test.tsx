@@ -18,7 +18,7 @@ function props(overrides: Partial<GeneralImageActionBarProps> = {}): GeneralImag
 }
 
 /** The panel Ask hosts the engine in, and the result layer over the photo with its option strip. */
-function mount(input: GeneralImageActionBarProps, extra: { onDiscard?: () => void; onSelectOption?: (step: 1 | -1) => void } = {}) {
+function mount(input: GeneralImageActionBarProps, extra: { resultSwapPending?: boolean; onDiscard?: () => void; onSelectOption?: (step: 1 | -1) => void } = {}) {
   const layer = document.createElement('section');
   layer.setAttribute('data-general-image-canvas-result', 'candidate-1');
   layer.innerHTML = '<div data-general-image-canvas-result-bar="true"><button type="button" aria-pressed="false" id="before">Before</button>'
@@ -133,6 +133,14 @@ describe('engine result review keys', () => {
     canvasReviewRef.current = { element: layer, before: false, holdBefore };
     fireEvent.keyDown(panelControl, { key: 'k' });
     expect(next.onKeep).toHaveBeenCalledExactlyOnceWith(undefined);
+  });
+
+  it('cannot keep from the panel while the photo still shows the previous candidate', () => {
+    const input = props();
+    const { panelControl } = mount(input, { resultSwapPending: true });
+    expect(screen.queryByRole('button', { name: COPY.keep })).toBeNull();
+    fireEvent.keyDown(panelControl, { key: 'k' });
+    expect(input.onKeep).not.toHaveBeenCalled();
   });
 
   it('names the keys on its own Keep and Discard', () => {

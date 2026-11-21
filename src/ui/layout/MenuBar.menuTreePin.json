@@ -762,6 +762,14 @@
                 "opensDialog": true
               },
               {
+                "label": "Match Color to Reference…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "commandId": "editor.image.match-color-to-reference",
+                "sideEffect": "reversible-edit",
+                "opensDialog": true
+              },
+              {
                 "label": "Match Color to Layer Below",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first"
@@ -917,6 +925,13 @@
             "opensDialog": true
           },
           {
+            "label": "Add Contact Shadow",
+            "disabled": true,
+            "disabledReason": "Select an unlocked, unclipped pixel layer",
+            "commandId": "editor.layer.add-contact-shadow",
+            "sideEffect": "reversible-edit"
+          },
+          {
             "label": "New Adjustment Layer",
             "children": [
               {
@@ -926,6 +941,21 @@
               },
               {
                 "label": "New Levels Adjustment Layer",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "New Exposure Adjustment Layer",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "New Hue-Saturation Adjustment Layer",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "New White Balance Adjustment Layer",
                 "disabled": true,
                 "disabledReason": "Open or create a document first"
               }
@@ -1467,10 +1497,12 @@
                     "sideEffect": "external"
                   },
                   {
-                    "label": "Commit Contents",
+                    "label": "Commit Contents…",
                     "disabled": true,
                     "disabledReason": "This tab is not editing Smart Object contents",
-                    "sideEffect": "reversible-edit"
+                    "commandId": "editor.layer.commit-contents",
+                    "sideEffect": "reversible-edit",
+                    "opensDialog": true
                   },
                   {
                     "label": "Rasterize Smart Object",
@@ -1864,6 +1896,14 @@
             "sideEffect": "reversible-edit"
           },
           {
+            "label": "Replace Background…",
+            "disabled": true,
+            "disabledReason": "Select an unlocked pixel layer",
+            "commandId": "editor.select.replace-background",
+            "sideEffect": "reversible-edit",
+            "opensDialog": true
+          },
+          {
             "label": "Sky",
             "disabled": true,
             "disabledReason": "Open or create a document before selecting a sky",
@@ -1881,6 +1921,14 @@
           },
           {
             "label": "-"
+          },
+          {
+            "label": "Refine Edge…",
+            "disabled": true,
+            "disabledReason": "Make a selection first",
+            "commandId": "editor.select.refine-edge",
+            "sideEffect": "reversible-edit",
+            "opensDialog": true
           },
           {
             "label": "Feather…",
@@ -3319,6 +3367,14 @@
                 "opensDialog": true
               },
               {
+                "label": "Match Color to Reference…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "commandId": "editor.image.match-color-to-reference",
+                "sideEffect": "reversible-edit",
+                "opensDialog": true
+              },
+              {
                 "label": "Match Color to Layer Below",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first"
@@ -3474,6 +3530,13 @@
             "opensDialog": true
           },
           {
+            "label": "Add Contact Shadow",
+            "disabled": true,
+            "disabledReason": "Select an unlocked, unclipped pixel layer",
+            "commandId": "editor.layer.add-contact-shadow",
+            "sideEffect": "reversible-edit"
+          },
+          {
             "label": "New Adjustment Layer",
             "children": [
               {
@@ -3483,6 +3546,21 @@
               },
               {
                 "label": "New Levels Adjustment Layer",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "New Exposure Adjustment Layer",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "New Hue-Saturation Adjustment Layer",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "New White Balance Adjustment Layer",
                 "disabled": true,
                 "disabledReason": "Open or create a document first"
               }
@@ -4024,10 +4102,12 @@
                     "sideEffect": "external"
                   },
                   {
-                    "label": "Commit Contents",
+                    "label": "Commit Contents…",
                     "disabled": true,
                     "disabledReason": "This tab is not editing Smart Object contents",
-                    "sideEffect": "reversible-edit"
+                    "commandId": "editor.layer.commit-contents",
+                    "sideEffect": "reversible-edit",
+                    "opensDialog": true
                   },
                   {
                     "label": "Rasterize Smart Object",
@@ -4421,6 +4501,14 @@
             "sideEffect": "reversible-edit"
           },
           {
+            "label": "Replace Background…",
+            "disabled": true,
+            "disabledReason": "Select an unlocked pixel layer",
+            "commandId": "editor.select.replace-background",
+            "sideEffect": "reversible-edit",
+            "opensDialog": true
+          },
+          {
             "label": "Sky",
             "disabled": true,
             "disabledReason": "Open or create a document before selecting a sky",
@@ -4438,6 +4526,14 @@
           },
           {
             "label": "-"
+          },
+          {
+            "label": "Refine Edge…",
+            "disabled": true,
+            "disabledReason": "Make a selection first",
+            "commandId": "editor.select.refine-edge",
+            "sideEffect": "reversible-edit",
+            "opensDialog": true
           },
           {
             "label": "Feather…",
@@ -5841,6 +5937,14 @@
                 "opensDialog": true
               },
               {
+                "label": "Match Color to Reference…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "commandId": "editor.image.match-color-to-reference",
+                "sideEffect": "reversible-edit",
+                "opensDialog": true
+              },
+              {
                 "label": "Match Color to Layer Below",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first"
@@ -5993,6 +6097,13 @@
             "opensDialog": true
           },
           {
+            "label": "Add Contact Shadow",
+            "disabled": true,
+            "disabledReason": "Select an unlocked, unclipped pixel layer",
+            "commandId": "editor.layer.add-contact-shadow",
+            "sideEffect": "reversible-edit"
+          },
+          {
             "label": "New Adjustment Layer",
             "children": [
               {
@@ -6001,6 +6112,18 @@
               },
               {
                 "label": "New Levels Adjustment Layer",
+                "disabled": false
+              },
+              {
+                "label": "New Exposure Adjustment Layer",
+                "disabled": false
+              },
+              {
+                "label": "New Hue-Saturation Adjustment Layer",
+                "disabled": false
+              },
+              {
+                "label": "New White Balance Adjustment Layer",
                 "disabled": false
               }
             ]
@@ -6540,10 +6663,12 @@
                     "sideEffect": "external"
                   },
                   {
-                    "label": "Commit Contents",
+                    "label": "Commit Contents…",
                     "disabled": true,
                     "disabledReason": "This tab is not editing Smart Object contents",
-                    "sideEffect": "reversible-edit"
+                    "commandId": "editor.layer.commit-contents",
+                    "sideEffect": "reversible-edit",
+                    "opensDialog": true
                   },
                   {
                     "label": "Rasterize Smart Object",
@@ -6934,6 +7059,14 @@
             "sideEffect": "reversible-edit"
           },
           {
+            "label": "Replace Background…",
+            "disabled": true,
+            "disabledReason": "Select an unlocked pixel layer",
+            "commandId": "editor.select.replace-background",
+            "sideEffect": "reversible-edit",
+            "opensDialog": true
+          },
+          {
             "label": "Sky",
             "disabled": false,
             "disabledReason": "Open or create a document before selecting a sky",
@@ -6951,6 +7084,14 @@
           },
           {
             "label": "-"
+          },
+          {
+            "label": "Refine Edge…",
+            "disabled": true,
+            "disabledReason": "Make a selection first",
+            "commandId": "editor.select.refine-edge",
+            "sideEffect": "reversible-edit",
+            "opensDialog": true
           },
           {
             "label": "Feather…",

@@ -42,6 +42,7 @@ export type CreativeAssignmentOperationValueV1 =
   | Readonly<{ kind: 'denoise'; denoisePermille: number }>
   | Readonly<{ kind: 'frame-subject'; marginPermille: number; square: 0 | 1 }>
   | Readonly<{ kind: 'floor-shadow'; strengthPermille: number }>
+  | Readonly<{ kind: 'mark-removal'; retouchPermille: number }>
   | Readonly<{ kind: 'color-fill'; redByte: number; greenByte: number; blueByte: number; opacityPermille: number; transparentPermille: number }>;
 /** Parameters are absolute per semantic instance. An absent node differs from explicit zero. */
 export type CreativeAssignmentOperationV1 = CreativeAssignmentOperationValueV1 & Readonly<{
@@ -74,6 +75,8 @@ export interface CreativeAssignmentGraphV1 {
   readonly version: typeof CREATIVE_ASSIGNMENT_GRAPH_VERSION_V1;
   readonly sourceDigest: string;
   readonly operations: readonly CreativeAssignmentOperationV1[];
+  /** Local compounds retain their step order, which is part of the draft's identity. */
+  readonly operationOrder?: 'request';
   readonly regions: readonly CreativeAssignmentRegionV1[];
   readonly protection: CreativeAssignmentProtectionV1 | null;
 }

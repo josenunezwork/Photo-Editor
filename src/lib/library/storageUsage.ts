@@ -138,7 +138,7 @@ export function storageMeterMeta(usageBytes: number, quotaBytes: number): Storag
     percentLabel,
     usageLabel,
     quotaLabel,
-    ariaLabel: `Device storage usage: ${usageLabel} of ${quotaLabel} (${percentLabel})`,
+    ariaLabel: `GIMPshop browser storage, ${usageLabel} of ${quotaLabel} (${percentLabel})`,
   };
 }
 

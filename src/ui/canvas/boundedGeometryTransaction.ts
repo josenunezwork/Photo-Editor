@@ -16,6 +16,9 @@ import {
 import { materializeDocumentGeometryPlan, type DocumentGeometryPlan } from '@/lib/document/documentGeometry';
 import type { Document } from '@/model/Document';
 import { estimateDocumentRetainedBytes, formatBytes } from '@/lib/document/documentTabs';
+import { isQuotaExceededError } from '@/lib/platform/errorLog';
+import { OPEN_PROJECTS_FOR_STORAGE, STORAGE_FULL_OPERATION, storageFullMessage } from '@/lib/platform/storageFullCopy';
+import { openProjectsForStorage } from '@/lib/shell/projectHub';
 import { resolveDeviceHistoryMemoryBudgetBytes } from '@/state/history';
 import { useEditorStore, type DocumentCommitWitness } from '@/state/editorStore';
 import type { ShowNotification } from '@/lib/platform/notifications';
@@ -296,7 +299,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
         fitViewportOnAspectChange: host.fitViewportOnAspectChange,
         fitViewportOnSizeChange: host.plan.operation.kind === 'scale-image',
         spillController: spill,
-        disposeRetainedSnapshots: () => { disposeGeometryCheckpoint(retainedBefore); },
+        disposeRetainedSnapshots: () => { void disposeGeometryCheckpoint(retainedBefore); },
         resourceReplayRecovery: {
           compensateRedo: compensateRedoLossy,
           compensateUndo: compensateUndoLossy,
@@ -313,7 +316,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
     released = true;
     showDocumentEditSuccess(host.toast, geometryEditSuccessMessage(host.plan.operation), witness);
     return witness;
-  } catch {
+  } catch (error) {
     stopProgress();
     if (published || useEditorStore.getState().document !== before || useEditorStore.getState().history !== initial.history) {
       initial.quarantineDocumentIsolation(token, 'restore-integrity-failed');
@@ -339,8 +342,16 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
       }
       initial.releaseDocumentIsolation(token, current);
       released = true;
-      if (beforeCheckpoint) disposeGeometryCheckpoint(beforeCheckpoint);
-      host.toast(controller.signal.aborted ? geometryEditCancelledMessage(host.plan.operation) : geometryEditFailedMessage(host.plan.operation), controller.signal.aborted ? 'info' : 'error');
+      if (beforeCheckpoint) await disposeGeometryCheckpoint(beforeCheckpoint);
+      if (!controller.signal.aborted && isQuotaExceededError(error)) {
+        const checkpointBytes = work.beforePlan.reduce((bytes, entry) => bytes + entry.width * entry.height *
+          (Number(entry.source) * (host.precision === 'float16' ? 8 : 4) + Number(entry.mask) * 4), 0);
+        host.toast(storageFullMessage(STORAGE_FULL_OPERATION.geometryUndo, checkpointBytes), 'error', {
+          label: OPEN_PROJECTS_FOR_STORAGE, run: openProjectsForStorage,
+        });
+      } else {
+        host.toast(controller.signal.aborted ? geometryEditCancelledMessage(host.plan.operation) : geometryEditFailedMessage(host.plan.operation), controller.signal.aborted ? 'info' : 'error');
+      }
     } catch {
       initial.quarantineDocumentIsolation(token, 'restore-integrity-failed');
       host.toast(geometryEditRecoveryRequiredMessage(host.plan.operation), 'error');
@@ -350,7 +361,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
     host.busy(null, null);
     host.pauseRendering(false);
     if (!released && !published) {
-      if (beforeCheckpoint) disposeGeometryCheckpoint(beforeCheckpoint);
+      if (beforeCheckpoint) await disposeGeometryCheckpoint(beforeCheckpoint);
     }
   }
 }

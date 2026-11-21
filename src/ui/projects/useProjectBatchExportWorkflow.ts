@@ -40,13 +40,23 @@ function librarySurface(destination: Destination, projectId: string, library: Re
   return library.cullRequest === null && library.projectAutomationProjectId === null
     && (destination === 'dock' || (library.hubSection === 'projects' && library.hubProjectId === projectId));
 }
-function sourceMatches(captured: LibraryDocumentRef, live: LibraryDocumentRef | undefined): boolean {
+async function sameLinkedFile(previous: FileSystemFileHandle, next: FileSystemFileHandle): Promise<boolean> {
+  try { return await previous.isSameEntry(next); }
+  catch { return false; }
+}
+
+function sourceMatches(captured: LibraryDocumentRef, live: LibraryDocumentRef | undefined): boolean | Promise<boolean> {
   if (!live || captured.addedAt !== live.addedAt || captured.revisionAtAdd !== live.revisionAtAdd) return false;
   const source = captured.source;
   const next = live.source;
+  if (source.kind === 'handle') {
+    if (next.kind !== 'handle') return false;
+    if (source.handle === next.handle) return true;
+    // IndexedDB can give the same file a new JavaScript wrapper after a project refresh.
+    return typeof source.handle.isSameEntry === 'function' && sameLinkedFile(source.handle, next.handle);
+  }
   return source.kind === 'snapshot' ? next.kind === 'snapshot' && source.tileDocumentId === next.tileDocumentId && source.fidelity === next.fidelity
-    : source.kind === 'handle' ? next.kind === 'handle' && source.handle === next.handle
-      : next.kind === 'placeholder' && source.reason === next.reason;
+    : next.kind === 'placeholder' && source.reason === next.reason;
 }
 
 /** Execution keeps its reservation through settlement; departure only revokes future requests. */
@@ -86,6 +96,7 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
     let captured = documents.map(ref => ({ id: ref.id, title: ref.title, width: ref.width, height: ref.height,
       layerCount: ref.layerCount, thumbnail: null, addedAt: ref.addedAt, revisionAtAdd: ref.revisionAtAdd, source: { ...ref.source } }));
     const unavailable = new Set<string>();
+    const sourceChecks = new Map<string, Promise<void>>();
     let workCurrent: (() => boolean) | null = reservation.current;
     let reportProgress = onProgress;
     const attempt: ExportOwner = {
@@ -107,7 +118,21 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
       if (captured.length === 0 || inspectedProject?.deref() === live) return;
       inspectedProject = new WeakRef(live);
       const byId = new Map(live.documents.map(ref => [ref.id, ref]));
-      for (const ref of captured) if (!sourceMatches(ref, byId.get(ref.id))) unavailable.add(ref.id);
+      for (const ref of captured) {
+        const { id } = ref;
+        if (unavailable.has(id)) continue;
+        const matches = sourceMatches(ref, byId.get(id));
+        if (typeof matches === 'boolean') {
+          if (!matches) unavailable.add(id);
+          continue;
+        }
+        // Every observed replacement can revoke the witness, including one that briefly appeared.
+        const check = Promise.all([sourceChecks.get(id), matches]).then(([, same]) => {
+          if (attempt.pending && !same) unavailable.add(id);
+          if (sourceChecks.get(id) === check) sourceChecks.delete(id);
+        });
+        sourceChecks.set(id, check);
+      }
     };
     const observer = sheet ? new MutationObserver(records => {
       if (records.some(record => record.oldValue !== 'open') || sheet.getAttribute('data-narrow-panel-sheet') !== 'open') retire();
@@ -143,6 +168,7 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
       const result = await runControlledProjectExport(documents.slice(), deps, {
         current: () => attempt.current() && !attempt.stopped,
         sourceCurrent: ref => !unavailable.has(ref.id),
+        pendingSourceCheck: ref => sourceChecks.get(ref.id),
         sourceChangedReason: COPY.sourceChanged,
         progress: progress => {
           if (!attempt.current()) return;
@@ -170,6 +196,7 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
       // Settlement drops captured sources and handles; only the scalar receipt remains.
       captured = [];
       unavailable.clear();
+      sourceChecks.clear();
       workCurrent = null;
       reportProgress = undefined;
     }

@@ -439,7 +439,7 @@ export function createCompatibleRegionTileDiffCommandParts(
             void deleteRegionTileSpillRecord(id);
             return false;
           }
-          if (backend === 'unavailable') {
+          if (backend !== 'opfs' && backend !== 'idb') {
             if (spillEpoch === epoch) {
               logicalSpilled = false;
             }

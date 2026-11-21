@@ -117,6 +117,23 @@ describe('Creative Partner W1 local lifecycle', () => {
     expect(f.controller.client).not.toHaveProperty('notify');
   });
 
+  it('rebases after a mark removal Keep and leaves Undo to the exact History command', async () => {
+    const f = fixture();
+    f.stages.interpret.mockImplementationOnce(async request => ({
+      code: 'interpreted', brief: request.brief, graph: { ...request.graph, operations: [
+        { instanceId: 'mark', scope: { kind: 'whole-photo' }, kind: 'mark-removal', retouchPermille: 800 },
+      ] },
+    }));
+    expect(f.send('Remove the logo').code).toBe('accepted');
+    await finished(f.controller);
+    const review = beginKeep(f.controller);
+    f.controller.host.notify({ type: 'publication-settled', outcome: committed(review) });
+    expect(f.controller.client.getView()).toMatchObject({ currentDraft: null, retainedDrafts: [], publication: 'committed',
+      source: { sourceDigest: 'b'.repeat(64) } });
+    expect(f.controller.host.peekRestorableKeep?.()).toBeNull();
+    expect(f.controller.host.refersToKeep?.('undo that')).toBe(true);
+  });
+
   it('rejects raw extra fields and getters before invoking any stage', () => {
     const f = fixture();
     expect(f.controller.client.dispatch({ type: 'submit', text: 'Brighter', context: null, keep: true } as unknown as CreativeAssignmentInputV1))

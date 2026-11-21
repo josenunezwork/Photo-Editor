@@ -83,7 +83,7 @@ import {
 import { pickerLastPickMeta } from '@/lib/shell/pickerLastPickMeta';
 import { SAVED_PALETTE_SAVE_UNCONFIRMED_COPY } from '@/lib/shell/savedColors';
 import { useEditorStore } from '@/state/editorStore';
-import type { CropAspectRatioPreset, BlurSharpenMode, DodgeBurnMode, DodgeBurnRange, LassoMode, MarqueeShape, MarqueeStyle, MoveAutoSelect, PickerSampleSize, PickerTarget, ShapeKind, SpongeMode, SymmetryMode, ToolOptionsState } from '@/model/EditorValueTypes';
+import type { CropAspectRatioPreset, BlurSharpenMode, BrushPressureMode, DodgeBurnMode, DodgeBurnRange, LassoMode, MarqueeShape, MarqueeStyle, MoveAutoSelect, PickerSampleSize, PickerTarget, ShapeKind, SpongeMode, SymmetryMode, ToolOptionsState } from '@/model/EditorValueTypes';
 import { VECTOR_POLYGON_DEFAULT_SIDES, VECTOR_POLYGON_MAX_SIDES, VECTOR_POLYGON_MIN_SIDES, VECTOR_SHAPE_MAX_CORNER_RADIUS } from '@/model/VectorContent';
 import { getStarterBrushTips, type BrushTip } from '@/tools/paint/brushTip';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -737,6 +737,14 @@ export function ToolOptionsBar() {
           )}
           {activeTool !== 'smudge' ? group('paint-opacity', <SliderField {...toolSliderMeta('brush-opacity')} value={options.brushOpacity} onChange={(brushOpacity) => updateToolOptions({ brushOpacity })} />) : null}
           {activeTool !== 'smudge' && activeTool !== 'heal' ? group('paint-flow', <SliderField {...toolSliderMeta('brush-flow')} value={options.brushFlow} onChange={(brushFlow) => updateToolOptions({ brushFlow })} />) : null}
+          {activeTool === 'brush' ? group('paint-pressure', (
+            <div className="flex items-center gap-1.5">
+              <span className="whitespace-nowrap text-[11px] text-muted [[data-options-more-content]_&]:hidden">{toolOptionsBarCopy.brushPressure}</span>
+              <Select label={toolOptionsBarCopy.brushPressure} options={[...toolOptionsBarCopy.brushPressureModes]}
+                value={options.brushPressure ?? 'size-and-flow'}
+                onChange={value => updateToolOptions({ brushPressure: value as BrushPressureMode })} />
+            </div>
+          )) : null}
           {activeTool !== 'heal' ? group('paint-spacing', <CompactNumber
             {...compactToolNumberMeta('paint-spacing')}
             max={200}

@@ -144,6 +144,7 @@ import {
   type LayerAnchor,
 } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import { ConfirmDialog, DraftNumberInput, NumberInput, ScrubValue, SearchInput, Select, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { LayerName } from '@/ui/primitives/LayerName';
 import { FontBrowser } from './FontBrowser';
@@ -3174,6 +3175,7 @@ function LayerStyleSliderControl({ accessibleLabel, spec, styleId, value, defaul
 }
 
 function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }) {
+  const actions = useCanvasActions();
   const documentId = useEditorStore((state) => state.document?.id ?? null);
   const addLayerStyle = useEditorStore((state) => state.addLayerStyle);
   const applyLayerStylePreset = useEditorStore((state) => state.applyLayerStylePreset);
@@ -3497,6 +3499,10 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
         </TooltipButton>
       </div>
 
+      {active && layer.type === 'raster' && layer.visible && !layer.locked && !layer.clipToBelow && layer.hasMask && layer.maskEnabled && (
+        <button className="focus-ring min-h-8 rounded border border-border bg-input px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+          onClick={() => void actions?.addContactShadow()} type="button">{CONTACT_SHADOW_COPY.menu}</button>
+      )}
       {styles.length === 0 ? (
         <div className="rounded border border-dashed border-border bg-input px-3 py-4 text-center">
           <Sparkles aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />

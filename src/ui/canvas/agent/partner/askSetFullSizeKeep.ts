@@ -15,7 +15,7 @@ import {
 } from '@/lib/selection/subjectMattePreparation';
 import type { Document } from '@/model/Document';
 import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
-import { useEditorStore } from '@/state/editorStore';
+import { useEditorStore, type DocumentMutationOptions } from '@/state/editorStore';
 import {
   applySetPreviewOperationsRgba,
   prepareAskFramedToneRegions,
@@ -43,6 +43,7 @@ export interface AskSetWorkingCutoutSeed {
 export interface AskSetFullSizeApplyRequest {
   readonly label: string;
   readonly expectedDocument?: Document;
+  readonly mutation?: DocumentMutationOptions;
   readonly operations: readonly CreativeAssignmentOperationValueV1[];
   readonly backgroundFill?: AskSetBackgroundFillIntent | null;
   readonly toneAdjustment?: ImageToneAdjustment | null;
@@ -165,7 +166,7 @@ async function computeFullSizeBackgroundFillRgba(
     : null;
 
   return renderLocalBackground({ width, height, rgba: fullRgba, subjectAlpha: fullAlpha,
-    fill: bgFill, hasFace: cutout.hasFace, sourceBorderContact: cutout.sourceBorderContact,
+    fill: bgFill, targetSize: bgFill.frameSize, hasFace: cutout.hasFace, sourceBorderContact: cutout.sourceBorderContact,
     matteConfidence: cutout.matteConfidence, sweep, toneLuts, sourceAlphaCutout: cutout.sourceAlphaCutout,
     backgroundSample: { width: workingSample.width, height: workingSample.height, rgba: workingSample.data } });
 }
@@ -208,6 +209,7 @@ function commitAskSetResources(
   install: () => void,
   dispose: () => void,
   bytes: number,
+  mutation?: DocumentMutationOptions,
 ): Document | null {
   const undo = () => {
     dispose();
@@ -225,7 +227,7 @@ function commitAskSetResources(
   redo();
   let committed = false;
   try {
-    committed = Boolean(useEditorStore.getState().commitCompletedDocumentResourceCommand(label, before, after, redo, undo, [], bytes));
+    committed = Boolean(useEditorStore.getState().commitCompletedDocumentResourceCommand(label, before, after, redo, undo, [], bytes, mutation));
     return committed ? useEditorStore.getState().document : null;
   } finally {
     if (!committed) undo();
@@ -266,7 +268,7 @@ export async function applyAskSetFullSizeToActiveDocument(
         const extra = buildAdjustmentLayerForDocument(before, label, request.operations);
         const layers = [...masked.layers, ...(extra ? [extra] : [])];
         const after = { ...before, activeLayerId: layers.at(-1)!.id, layers: [...before.layers, ...layers] };
-        return commitAskSetResources(renderer, label, before, after, masked.install, masked.dispose, masked.bytes);
+        return commitAskSetResources(renderer, label, before, after, masked.install, masked.dispose, masked.bytes, request.mutation);
       }
       if (!request.operations.length) return null;
     }
@@ -277,7 +279,10 @@ export async function applyAskSetFullSizeToActiveDocument(
       activeLayerId: adjustmentLayer.id,
       layers: [...before.layers, adjustmentLayer],
     };
-    const committed = useEditorStore.getState().commitDocumentChange(label, before, after);
+    if (request.mutation) {
+      return commitAskSetResources(renderer, label, before, after, () => undefined, () => undefined, 0, request.mutation);
+    }
+    const committed = useEditorStore.getState().commitDocumentChange(label, before, after, request.mutation);
     return committed ? useEditorStore.getState().document : null;
   }
 
@@ -327,6 +332,7 @@ export async function applyAskSetFullSizeToActiveDocument(
       masked.dispose();
     },
     filledRgba.byteLength + masked.bytes,
+    request.mutation,
   );
 }
 

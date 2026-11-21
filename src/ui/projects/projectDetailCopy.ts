@@ -1,5 +1,8 @@
 import type { LibraryDocumentVersion } from '@/lib/library/types';
+import { PROJECT_ARCHIVE_EXTENSION } from '@/lib/project/projectFileKinds';
 import { countNoun, sentenceFragment } from '@/lib/shell/copyFormat';
+
+const backUpProject = `Back Up Project (${PROJECT_ARCHIVE_EXTENSION})`;
 
 /** Copy owned by Project Detail for capture identity, opening, save feedback, and archive requests. */
 export const PROJECT_DETAIL_COPY = {
@@ -15,11 +18,13 @@ export const PROJECT_DETAIL_COPY = {
   addFilesName: 'Add Files',
   addFolder: 'Add Folder…',
   addFolderName: 'Add Folder',
+  addFolderIngestBusy: 'Finish adding files before adding a folder.',
+  addFolderUnavailable: 'Folder import needs a Chromium browser',
   addPhotosTooltip: (projectName: string): string => `Add photos from your device to “${projectName}”`,
   exportPhotos: 'Export Photos…',
-  backupProject: 'Back Up Project (.gimpshop)…',
+  backupProject: backUpProject + '…',
   backupProjectBusy: 'Backing Up…',
-  backupProjectName: 'Back Up Project (.gimpshop)',
+  backupProjectName: backUpProject,
   runRecipe: 'Apply Recipe…',
   recipeHistory: 'Recipe History…',
   runRecipeDetail: 'Apply a saved or built-in recipe to this project or selection',
@@ -84,14 +89,15 @@ export const PROJECT_FOOTER_COPY = {
   region: 'On this device',
   details: 'Details',
   count: (total: number, allPhotos: boolean) => countNoun(total, allPhotos ? 'photo' : 'document'),
-  size: (bytes: string) => `${bytes} on this device`,
+  size: (bytes: string) => `${bytes} of project storage`,
+  projectStorageDetail: 'Project storage includes saved copies and project details. Linked originals stay in their folders.',
   edited: (time: string) => `edited ${sentenceFragment(time)}`,
   layers: 'Layers',
   megapixels: 'Megapixels',
   created: 'Created',
   lastOpened: 'Last opened',
   timesOpened: 'Times opened',
-  deviceStorage: 'Device storage',
+  browserStorage: 'GIMPshop browser storage',
   storageUsage: (used: string, quota: string) => `${used} / ${quota}`,
   storageEviction: 'Your browser may clear saved projects when space runs low.',
 } as const;

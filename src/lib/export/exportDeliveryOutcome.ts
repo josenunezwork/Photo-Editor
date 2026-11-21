@@ -1,3 +1,4 @@
+import { StorageFullError } from '@/lib/platform/storageFullCopy';
 import { EXPORT_DELIVERY_COPY } from './exportDeliveryCopy';
 import { ExportSourceChangedError } from './exportSource';
 
@@ -10,6 +11,7 @@ export interface ExportDeliveryOutcome {
   readonly byteSize?: number;
   readonly reason?: string;
   readonly sourceChanged?: true;
+  readonly storageFull?: true;
 }
 
 /** Created by local export checks with authored recovery text. */
@@ -30,7 +32,7 @@ export function assertExportByteLimit(byteLength: number, maxBytes: number | und
 export function exportDeliveryReason(error: unknown, status?: ExportDeliveryOutcome['status']): string {
   if (status === 'download-requested') return EXPORT_DELIVERY_COPY.publicationWarning;
   if (status === 'request-unconfirmed') return EXPORT_DELIVERY_COPY.unconfirmed;
-  if (error instanceof ExportRefusal) return error.message;
+  if (error instanceof ExportRefusal || error instanceof StorageFullError) return error.message;
   if (error instanceof ExportSourceChangedError) return EXPORT_DELIVERY_COPY.sourceChanged;
   return status === 'not-requested' ? EXPORT_DELIVERY_COPY.beforeDownload : EXPORT_DELIVERY_COPY.failed;
 }

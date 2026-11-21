@@ -40,11 +40,13 @@ export interface MethodRunRow {
   readonly execution?: unknown;
   readonly thresholdDistance?: number | null;
 }
+
 export function assertMethodDestination(input: string, destination: string) {
   if (destination === input || destination.startsWith(input + sep) || input.startsWith(destination + sep)) throw new Error('Input and output must be separate.');
 }
 async function readOriginal(path: string, maximumBytes: number): Promise<Uint8Array> {
-  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  // Inspect the open descriptor without blocking on a named pipe in the input folder.
+  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const info = await file.stat();
     if (!info.isFile() || info.size > maximumBytes) throw new Error('Source must be a regular file within the method byte limit.');
@@ -142,6 +144,60 @@ async function deliver(destination: string, path: string, bytes: Uint8Array, dig
   }
   await writeVerified(join(destination, path), bytes, digest);
 }
+
+function photoOutputBase(source: string, number: number, review: boolean) {
+  return join(review ? 'needs-check' : '', dirname(source), `${String(number).padStart(4, '0')}-${basename(source)}`);
+}
+
+function resumeMismatch(reason: string, source?: string) {
+  const photo = source === undefined ? '' : ` for ${JSON.stringify(source)}`;
+  return new Error(`existing-output-hash-mismatch: ${reason}${photo}. Start a fresh run with a new --out directory and omit --resume.`);
+}
+
+async function readMethodJournal(
+  destination: string, journalPath: string, input: string, entries: ReadonlyMap<string, number>, maximumBytes: number,
+) {
+  const previous = new Map<string, MethodRunRow>();
+  const bytes = await exists(journalPath) ? await readOriginal(journalPath, Number.MAX_SAFE_INTEGER) : new Uint8Array();
+  const complete = bytes.lastIndexOf(10) + 1;
+  for (const line of Buffer.from(bytes.subarray(0, complete)).toString('utf8').split('\n').filter(Boolean)) {
+    let row: MethodRunRow;
+    try { row = JSON.parse(line); }
+    catch { throw resumeMismatch('Invalid journal row'); }
+    if (!row || typeof row.source !== 'string' || !['written', 'needs-check'].includes(row.status)
+      || (row.sourceSha256 !== null && (typeof row.sourceSha256 !== 'string' || !isDigest(row.sourceSha256)))
+      || !Array.isArray(row.failures) || row.failures.some(reason => typeof reason !== 'string') || !Array.isArray(row.outputs)) {
+      throw resumeMismatch('Invalid journal row');
+    }
+    if (!entries.has(row.source)) throw resumeMismatch('The input file list changed', row.source);
+    previous.set(row.source, row);
+  }
+  if (previous.size !== entries.size && (await exists(join(destination, 'exceptions.json'))
+    || await exists(join(destination, 'needs-check.html')) || await exists(join(destination, 'receipt.json')))) {
+    throw resumeMismatch('The input file list changed or the journal is incomplete');
+  }
+  for (const [source, row] of previous) {
+    const original = await readOriginal(join(input, source), maximumBytes).catch(() => null);
+    if ((original && hash(original)) !== row.sourceSha256) throw resumeMismatch('resume-source-hash-mismatch', source);
+    const number = entries.get(source)!;
+    const accepted = photoOutputBase(source, number, false);
+    const review = photoOutputBase(source, number, true);
+    const expected = (base: string) => [base + '-result.png', base + '-result.gimpshop'];
+    const allowed = row.status === 'written' ? expected(accepted) : [...expected(review), ...expected(accepted)];
+    if ((row.status === 'written' && (row.outputs.length !== 2 || row.originalUnchanged !== true || !original))
+      || (!original && row.outputs.length > 0)) throw resumeMismatch('Invalid journal output', source);
+    const seen = new Set<string>();
+    for (const output of row.outputs) {
+      if (!output || !allowed.includes(output.path) || seen.has(output.path) || output.verified !== true
+        || typeof output.sha256 !== 'string' || !isDigest(output.sha256)) throw resumeMismatch('Invalid journal output', source);
+      const outputBytes = await readOutput(destination, output.path).catch(() => null);
+      if (!outputBytes || hash(outputBytes) !== output.sha256) throw resumeMismatch('resume-output-hash-mismatch', source);
+      seen.add(output.path);
+    }
+  }
+  return { previous, truncateTo: complete === bytes.length ? undefined : complete };
+}
+
 function thresholdDistance(result: MethodWorkResult, invocation: Awaited<ReturnType<typeof resolveLocalMethodInvocation>>) {
   if (!('checks' in result.receipt)) return null;
   let distance = 0;
@@ -243,6 +299,62 @@ async function reduceRunCapabilitySet(
   }
   return summaries;
 }
+
+async function resolveMethodPaths(options: MethodRunOptions) {
+  if ((await lstat(options.input)).isSymbolicLink()) throw new Error('Input directory must not be a symlink.');
+  const input = await realpath(options.input);
+  if (!(await lstat(input)).isDirectory()) throw new Error('Input must be a directory.');
+  const destination = await canonicalDestination(resolve(options.out));
+  assertMethodDestination(input, destination);
+  return { input, destination, existing: await exists(destination) };
+}
+
+async function resolveMethodInputs(options: MethodRunOptions, input: string) {
+  const invocation = await resolveLocalMethodInvocation(options.method, options.parameters).catch(error => {
+    if (error instanceof Error && error.message === LOCAL_CAPABILITY_MISMATCH) throw new Error(STALE_METHOD_FILE);
+    throw error;
+  });
+  const entries = await sourceEntries(input);
+  const maximumBytes = invocation.method.artifact.limits.bytes;
+  const subjects = options.subjectMap
+    ? await readSubjectMap(options.subjectMap, input, options.input, entries, maximumBytes) : undefined;
+  if (options.brandMarks !== undefined && options.brandMarks !== 'auto' && options.brandMarks !== 'off') {
+    throw new Error('--brand-marks accepts only "auto" or "off". Brand marks are learned from the input set (at least three different photos).');
+  }
+  const matteDirectory = options.mattes ? await realpath(options.mattes) : undefined;
+  if (matteDirectory && !(await lstat(matteDirectory)).isDirectory()) throw new Error('--mattes must be a directory.');
+  return { invocation, entries, maximumBytes, subjects, matteDirectory };
+}
+
+export async function planMethodFiles(options: MethodRunOptions) {
+  methodWorkerCount(options.jobs);
+  const { input, existing } = await resolveMethodPaths(options);
+  if (existing) throw new Error('Dry run requires a new --out directory.');
+  const { invocation, entries, maximumBytes } = await resolveMethodInputs(options, input);
+  const photos = [];
+  for (const source of entries) {
+    let reason: string | null = null;
+    if (!isSupportedInput(source)) {
+      reason = 'unsupported-input-format';
+    } else {
+      const info = await exists(join(input, source));
+      if (!info?.isFile()) reason = 'source-not-a-regular-file';
+      else if (info.size > maximumBytes) reason = 'source-exceeds-byte-limit';
+    }
+    photos.push({ source, status: reason ? 'needs-check' : 'planned', reason, outputPath: null });
+  }
+  const needsCheck = photos.filter(photo => photo.status === 'needs-check').length;
+  return {
+    methodDigest: invocation.methodDigest,
+    parameters: invocation.parameters,
+    count: photos.length,
+    planned: photos.length - needsCheck,
+    written: 0,
+    needsCheck,
+    photos,
+  };
+}
+
 export async function runMethodFiles(options: MethodRunOptions) {
   const jobs = methodWorkerCount(options.jobs);
   const workers: readonly MethodWorkerSlot[] = Array.from({ length: jobs }, () =>
@@ -257,12 +369,7 @@ export async function runMethodFiles(options: MethodRunOptions) {
 
 /** The journal is synced before progress is published. Output files are immutable across interrupted runs. */
 async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: readonly MethodWorkerSlot[]) {
-  if ((await lstat(options.input)).isSymbolicLink()) throw new Error('Input directory must not be a symlink.');
-  const input = await realpath(options.input);
-  if (!(await lstat(input)).isDirectory()) throw new Error('Input must be a directory.');
-  const destination = await canonicalDestination(resolve(options.out));
-  assertMethodDestination(input, destination);
-  const existing = await exists(destination);
+  const { input, destination, existing } = await resolveMethodPaths(options);
   if (existing && !options.resume) throw new Error('Destination exists. Use --resume to verify and continue.');
   const bindingPath = join(destination, 'run.json');
   let savedBinding: Uint8Array | undefined;
@@ -280,22 +387,24 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
   await subject?.close();
   // An upgraded implementation can also invalidate the saved method. Explain the run mismatch first.
   if (savedAdmission) assertMethodSubjectAdmission(savedAdmission, subjectAdmission);
-  const invocation = await resolveLocalMethodInvocation(options.method, options.parameters).catch(error => {
-    if (error instanceof Error && error.message === LOCAL_CAPABILITY_MISMATCH) throw new Error(STALE_METHOD_FILE);
-    throw error;
-  });
-  const entries = await sourceEntries(input);
-  const subjects = options.subjectMap
-    ? await readSubjectMap(options.subjectMap, input, options.input, entries, invocation.method.artifact.limits.bytes) : undefined;
-  const subjectMapDigest = subjects && hash(new TextEncoder().encode(JSON.stringify([...subjects].sort(([a], [b]) => a.localeCompare(b)))));
-  if (options.brandMarks !== undefined && options.brandMarks !== 'auto' && options.brandMarks !== 'off') {
-    throw new Error('--brand-marks accepts only "auto" or "off". Brand marks are learned from the input set (at least three different photos).');
+  const { invocation, entries, maximumBytes, subjects, matteDirectory } = await resolveMethodInputs(options, input);
+  const folderCounts = new Map<string, number>();
+  const numbers = new Map<string, number>();
+  for (const source of entries) {
+    const folder = dirname(source);
+    const number = (folderCounts.get(folder) ?? 0) + 1;
+    folderCounts.set(folder, number);
+    numbers.set(source, number);
   }
+  const journalPath = join(destination, 'rows.ndjson');
+  const { previous, truncateTo } = existing && options.resume
+    ? await readMethodJournal(destination, journalPath, input, numbers, maximumBytes)
+    : { previous: new Map<string, MethodRunRow>(), truncateTo: undefined };
+  const subjectMapDigest = subjects && hash(new TextEncoder().encode(JSON.stringify([...subjects].sort(([a], [b]) => a.localeCompare(b)))));
   const learnBrandMarks = options.brandMarks !== 'off';
   const setCapabilities = (invocation.method.artifact.capabilities ?? []).filter(
     binding => binding.inputKind === 'photo-and-set-summary',
   );
-  const maximumBytes = invocation.method.artifact.limits.bytes;
   let preparedSet: Awaited<ReturnType<typeof prepareRunSet>>;
   try {
     preparedSet = await prepareRunSet(learnBrandMarks, setCapabilities.length > 0, maximumBytes, input, entries, workers);
@@ -349,7 +458,6 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
           .map(([id, bytes]) => [id, hash(bytes)]),
       )))
     : undefined;
-  const matteDirectory = options.mattes ? await realpath(options.mattes) : undefined;
   const binding = { schema: 'local-method-journal-v1', methodDigest: invocation.methodDigest,
     parameters: Object.fromEntries(Object.entries(invocation.parameters).sort(([a], [b]) => a.localeCompare(b))), input,
     ...(subjectMapDigest ? { subjectMapDigest } : {}),
@@ -359,27 +467,17 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
   const bindingBytes = new TextEncoder().encode(JSON.stringify(binding) + '\n');
   const bindingDigest = hash(bindingBytes);
   if (savedBinding) {
-    if (hash(savedBinding) !== bindingDigest) throw new Error('existing-output-hash-mismatch');
+    if (hash(savedBinding) !== bindingDigest) throw resumeMismatch('The look, settings or prepared inputs changed');
   } else {
     await directory(destination);
     await writeVerified(bindingPath, bindingBytes, bindingDigest);
   }
-  const journalPath = join(destination, 'rows.ndjson');
-  const previous = new Map<string, MethodRunRow>();
-  if (options.resume && await exists(journalPath)) {
-    const bytes = await readOriginal(journalPath, Number.MAX_SAFE_INTEGER);
-    const complete = bytes.lastIndexOf(10) + 1;
-    for (const line of Buffer.from(bytes.subarray(0, complete)).toString('utf8').split('\n').filter(Boolean)) {
-      const row = JSON.parse(line) as MethodRunRow;
-      if (!entries.includes(row.source) || !Array.isArray(row.outputs) || !['written', 'needs-check'].includes(row.status)) throw new Error('Invalid journal row.');
-      previous.set(row.source, row);
-    }
+  if (truncateTo !== undefined) {
     // A killed append can leave only an incomplete final record; committed rows remain intact.
-    if (complete !== bytes.length) { const file = await open(journalPath, constants.O_WRONLY | constants.O_NOFOLLOW); try { await file.truncate(complete); await file.sync(); } finally { await file.close(); } }
+    const file = await open(journalPath, constants.O_WRONLY | constants.O_NOFOLLOW);
+    try { await file.truncate(truncateTo); await file.sync(); } finally { await file.close(); }
   }
   const journal = await open(journalPath, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW);
-  const folderCounts = new Map<string, number>();
-  const numbers = entries.map(name => { const folder = dirname(name), number = (folderCounts.get(folder) ?? 0) + 1; folderCounts.set(folder, number); return number; });
   const rows: MethodRunRow[] = new Array(entries.length);
   const run = {
     method: invocation.method,
@@ -390,26 +488,18 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
   };
 
   type PreparedPhoto =
-    | { readonly kind: 'prior'; readonly sourceSha256: string; readonly row: MethodRunRow }
+    | { readonly kind: 'prior'; readonly row: MethodRunRow }
     | { readonly kind: 'new'; readonly sourceSha256: string; readonly result: MethodWorkResult; readonly distance: number | null }
     | { readonly kind: 'failed'; readonly sourceSha256: string | null; readonly error: unknown };
 
-  const preparePhoto = async (name: string, worker: MethodWorkerSlot, index: number): Promise<PreparedPhoto> => {
+  const preparePhoto = async (name: string, worker: MethodWorkerSlot): Promise<PreparedPhoto> => {
+    const prior = previous.get(name);
+    if (prior) return { kind: 'prior', row: prior };
     const path = join(input, name);
     let sourceSha256: string | null = null;
     try {
       const bytes = await readOriginal(path, maximumBytes);
       sourceSha256 = hash(bytes);
-      const prior = previous.get(name);
-      const outputBase = join(prior?.status === 'needs-check' ? 'needs-check' : '', dirname(name), `${String(numbers[index]).padStart(4, '0')}-${basename(name)}-result`);
-      if (prior && prior.sourceSha256 === sourceSha256 && prior.originalUnchanged === true && prior.outputs.length === 2
-        && ['.png', '.gimpshop'].every(extension => prior.outputs.some(output => output.path === outputBase + extension && output.verified === true && isDigest(output.sha256)))) {
-        return { kind: 'prior', sourceSha256, row: prior };
-      }
-      if (prior && prior.sourceSha256 !== sourceSha256) throw new Error('resume-source-hash-mismatch');
-      for (const output of prior?.outputs ?? []) {
-        if (hash(await readOutput(destination, output.path)) !== output.sha256) throw new Error('resume-output-hash-mismatch');
-      }
       if (!isSupportedInput(name)) throw new Error('unsupported-input-format');
       const subjectOverride = subjects?.get(sourceSha256) ?? subjects?.get(name);
       const photo = { bytes, ...(subjectOverride ? { subjectOverride } : {}) };
@@ -428,40 +518,40 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
   };
 
   const publishPhoto = async (photo: PreparedPhoto, source: string, index: number) => {
+    if (photo.kind === 'prior') {
+      const digest = photo.row.sourceSha256;
+      if (digest !== null) {
+        await verifyMethodOriginal(join(input, source), digest, maximumBytes).catch(() => {
+          throw resumeMismatch('resume-source-hash-mismatch', source);
+        });
+      }
+      rows[index] = photo.row;
+      await options.onProgress?.({ completed: index + 1, count: entries.length, skipped: true, row: photo.row });
+      return;
+    }
     const path = join(input, source);
     const { sourceSha256 } = photo;
     const outputs: MethodRunRow['outputs'][number][] = [];
     let originalUnchanged: boolean | null = null;
     let execution: unknown;
     let row: MethodRunRow;
-    let skipped = false;
     try {
       if (photo.kind === 'failed') throw photo.error;
-      if (photo.kind === 'prior') {
-        for (const output of photo.row.outputs) {
-          if (hash(await readOutput(destination, output.path)) !== output.sha256) throw new Error('resume-output-hash-mismatch');
-        }
+      const { result } = photo;
+      execution = result.receipt;
+      await verifyMethodOriginal(path, photo.sourceSha256, maximumBytes);
+      originalUnchanged = true;
+      // Numbering is per folder, so unrelated products do not move existing output paths.
+      const outputBase = photoOutputBase(source, numbers.get(source)!, result.status !== 'checks-passed');
+      for (const output of result.outputs) {
+        const outputPath = `${outputBase}-${output.name}`;
         await verifyMethodOriginal(path, photo.sourceSha256, maximumBytes);
-        row = photo.row;
-        skipped = true;
-      } else {
-        const { result } = photo;
-        execution = result.receipt;
-        await verifyMethodOriginal(path, photo.sourceSha256, maximumBytes);
-        originalUnchanged = true;
-        const prefix = result.status === 'checks-passed' ? '' : 'needs-check';
-        // Numbering is per folder, so unrelated products do not move existing output paths.
-        const number = numbers[index]!;
-        for (const output of result.outputs) {
-          const outputPath = join(prefix, dirname(source), `${String(number).padStart(4, '0')}-${basename(source)}-${output.name}`);
-          await verifyMethodOriginal(path, photo.sourceSha256, maximumBytes);
-          await deliver(destination, outputPath, output.bytes, output.sha256, !!options.resume);
-          outputs.push({ path: outputPath, sha256: output.sha256, verified: true });
-        }
-        await verifyMethodOriginal(path, photo.sourceSha256, maximumBytes);
-        row = { source, sourceSha256, originalUnchanged, status: result.status === 'checks-passed' ? 'written' : 'needs-check',
-          failures: [...result.receipt.failures], outputs, execution, thresholdDistance: photo.distance };
+        await deliver(destination, outputPath, output.bytes, output.sha256, !!options.resume);
+        outputs.push({ path: outputPath, sha256: output.sha256, verified: true });
       }
+      await verifyMethodOriginal(path, photo.sourceSha256, maximumBytes);
+      row = { source, sourceSha256, originalUnchanged, status: result.status === 'checks-passed' ? 'written' : 'needs-check',
+        failures: [...result.receipt.failures], outputs, execution, thresholdDistance: photo.distance };
     } catch (error) {
       if (sourceSha256) {
         try { await verifyMethodOriginal(path, sourceSha256, maximumBytes); originalUnchanged = true; }
@@ -472,11 +562,9 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
         ...(execution === undefined ? {} : { execution }) };
     }
     rows[index] = row;
-    if (!skipped) {
-      await journal.writeFile(JSON.stringify(row) + '\n');
-      await journal.sync();
-    }
-    await options.onProgress?.({ completed: index + 1, count: entries.length, skipped, row });
+    await journal.writeFile(JSON.stringify(row) + '\n');
+    await journal.sync();
+    await options.onProgress?.({ completed: index + 1, count: entries.length, skipped: false, row });
   };
 
   try {

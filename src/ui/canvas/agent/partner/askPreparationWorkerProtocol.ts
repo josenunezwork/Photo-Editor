@@ -11,6 +11,9 @@ import {
 import { createCreativePartnerRawSha256V1 } from '@/lib/automation/agent/creativePartner/resources/nativeSourceDigest';
 import type { SubjectRecolorOperation, SubjectRecolorRequest } from '@/lib/automation/agent/creativePartner/regions/subjectRecolor';
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
+import type { MarkRemovalPatch } from '@/lib/automation/agent/creativePartner/markRemovalPatch';
+import type { MarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
+import type { BrandMarkRaster } from '@/lib/marketplace/brandMarks';
 import type {
   AskSetTileAnalyzeInput,
   AskSetTileAnalyzeOutput,
@@ -85,7 +88,8 @@ export type AskPreparationWorkerRequest =
   | AskPrepDigestMaskRequest
   | AskPrepRecolorRequest
   | AskPrepSetTileAnalyzeRequest
-  | AskPrepSetTileRenderRequest;
+  | AskPrepSetTileRenderRequest
+  | Readonly<{ id: number; kind: 'mark-removal'; source: BrandMarkRaster; target: MarkRemovalRequest }>;
 
 export interface AskPrepPhotoStatisticsResponse {
   readonly id: number;
@@ -166,6 +170,7 @@ export type AskPreparationWorkerResponse =
   | AskPrepRecolorResponse
   | AskPrepSetTileAnalyzeResponse
   | AskPrepSetTileRenderResponse
+  | Readonly<{ id: number; ok: true; kind: 'mark-removal'; patch: MarkRemovalPatch | null }>
   | AskPrepErrorResponse;
 
 const ALPHA8_TO_UNIT_FLOAT = new Float32Array(256);
@@ -321,6 +326,12 @@ export async function executeAskPreparationRequest(
       const transfer: Transferable[] = [flippedFloatMask.buffer];
       if (alpha8.buffer instanceof ArrayBuffer) transfer.push(alpha8.buffer);
       return { response: { id: request.id, ok: true, kind: request.kind, result: { ...prepared, digest, flippedFloatMask } }, transfer };
+    }
+    if (request.kind === 'mark-removal') {
+      const { prepareMarkRemovalPatch } = await import('@/lib/automation/agent/creativePartner/markRemovalPatch');
+      const patch = prepareMarkRemovalPatch(request.source, request.target);
+      const transfer: Transferable[] = patch ? [patch.rgba.buffer, patch.core.buffer].filter(buffer => buffer instanceof ArrayBuffer) : [];
+      return { response: { id: request.id, ok: true, kind: request.kind, patch }, transfer };
     }
 
     if (request.kind === 'photo-statistics') {

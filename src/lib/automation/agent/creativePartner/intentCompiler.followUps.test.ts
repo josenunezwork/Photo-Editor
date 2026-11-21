@@ -21,7 +21,7 @@ const EMPTY: CreativeAssignmentGraphV1 = {
   protection: null,
 };
 
-type Input = CreativeAssignmentStageRequestV1 & { text: string; conversation?: CreativeAssignmentConversationV1 | null };
+type Input = CreativeAssignmentStageRequestV1 & { text: string; conversation?: CreativeAssignmentConversationV1 | null; markRemovalReady?: boolean };
 
 function request(
   text: string,
@@ -65,6 +65,25 @@ const temperature = (graph: CreativeAssignmentGraphV1) => {
 };
 
 describe('follow-up phrasing families in intentCompiler', () => {
+  it('requires a local repair before drafting mark removal and restores the first amount on Undo', () => {
+    const base = request('remove the logo');
+    expect(interpret(base).graph.operations).toHaveLength(0);
+    const first = interpret({ ...base, markRemovalReady: true });
+    const mark = first.graph.operations[0]!;
+    expect(mark).toMatchObject({ kind: 'mark-removal', retouchPermille: 800 });
+    const firstStep = { before: base.graph, after: first.graph };
+    const more = interpret(request('a bit more', first.graph, first.brief, 2, {
+      lastChange: { ...firstStep, wordings: [base.text] }, lastStep: firstStep,
+    }));
+    expect(more.graph.operations).toEqual([{ ...mark, retouchPermille: 1000 }]);
+    const step = { before: first.graph, after: more.graph };
+    const undone = interpret(request('undo that', more.graph, more.brief, 3, {
+      lastChange: { ...firstStep, wordings: [base.text] }, lastStep: step,
+    }));
+    expect(undone.graph).toEqual(first.graph);
+    expect(interpret({ ...base, attempt: { ...base.attempt, origin: 'model' }, markRemovalReady: true }).graph.operations).toHaveLength(0);
+  });
+
   it.each([
     ['a bit less', 400],
     ['more', 720],

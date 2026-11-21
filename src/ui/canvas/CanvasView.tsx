@@ -174,7 +174,6 @@ import {
   retireRecentCapture,
 } from './snapshot/recentCaptureTokens';
 import { assertDocumentFitsTextureLimit } from '@/lib/platform/gpuTextureLimits';
-import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
 import {
   checkedClipboardImageTargetDimensions,
   clipboardImageSuccessMessage,
@@ -195,7 +194,7 @@ import { HISTORY_THUMBNAIL_MAX_EDGE, historyThumbnailKey } from '@/lib/history/h
 import { activeTabSavepointMatches, useDocumentTabsStore } from '@/state/documentTabsStore';
 import { subscribeLibraryProjectRefresh, useLibraryStore } from '@/state/libraryStore';
 import { isCompositeChannelView } from '@/model/EditorValueTypes';
-import { openProjectHub } from '@/lib/shell/projectHub';
+import { openProjectHub, openProjectsForStorage } from '@/lib/shell/projectHub';
 import { documentTabHasUnsavedWork } from '@/ui/projects/projectCollectionSaveState';
 import { canSaveCurrentDocumentInHub, saveCurrentDocument, saveLinkedProjectDocument, type LinkedProjectSaveAction } from '@/ui/projects/saveLinkedProjectDocument';
 import {
@@ -214,7 +213,7 @@ import {
   DEFAULT_GUIDE_SNAP_THRESHOLD_PX,
   scaleGuides,
 } from '@/lib/shell/guides';
-import { selectionHudActionLabel, selectionHudActionTooltip, selectionHudEmptySummary, selectionHudSummary, selectionStatusCopyText } from '@/lib/selection/selectionHud';
+import { selectionHudActionLabel, selectionHudActionTooltip, selectionHudEmptySummary, selectionHudSummary } from '@/lib/selection/selectionHud';
 import { isAutomationWorkspaceTarget, SHORTCUTS, isLocalShortcutBoundary } from '@/lib/shell/keymap';
 import {
   appendActiveNotification,
@@ -231,6 +230,7 @@ import {
   type NotificationPolicy,
 } from '@/lib/platform/notifications';
 import { recordDiagnostic } from '@/lib/platform/errorLog';
+import { OPEN_PROJECTS_FOR_STORAGE } from '@/lib/platform/storageFullCopy';
 import { brushCursorMetrics } from '@/lib/shell/brushCursor';
 import { toolHasFamily } from '@/model/toolRegistry';
 import { strokeCoverageSource, strokeDirtyRect } from '@/tools/paint/brush';
@@ -350,6 +350,12 @@ import type { GeneralImageCanvasPort } from '@/lib/automation/generalImage/types
 // routed to the on-demand agent segment — the same install-precache eviction
 // `agent/agentSelectionCoverageCompute` and `agentColorDifference` already use.
 import { createCanvasActionOutcome, useCanvasActionsRegistry, useEditorCoachKeylessSessionV1, type AgentImageInspectionRequest, type AutomationTransientDocumentLease, type CanvasActionOutcome, type CanvasMutationOptions, type CompositeSnapshot, type CompositeSnapshotRequest, type HistoryScrubPreview, type LayerBlendModePreviewRequest, type LibrarySnapshotCaptureRequest, type LocalSelectionCandidatePreviewRequestV1, type LocalSelectionCandidatePreviewResultV1, type NewDocumentRequest, type PlaceDocumentCompositeCopyRequest, type PlaceDocumentCompositeCopyResult, type SizeRequest, type ToastAction, type ToastTone } from './CanvasActionsContext';
+import { MATCH_COLOR_COPY } from './hooks/matchColorCopy';
+import { matchColorReferences, type MatchColorReference, type MatchColorReview } from './hooks/matchColorReference';
+import type { LutAsset } from '@/model/LutAsset';
+import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplacementCopy';
+import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
+import { awaitPendingFullResolutionUpgrade, fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { createExactCompositeSnapshot, encodeBoundedCompositeSnapshot } from './snapshot/boundedCompositeSnapshot';
 import {
   commitSpatialContentAwareFillResourceTransaction,
@@ -610,6 +616,8 @@ const InlineTextEditorPlaneLazy = retryableSurface(async () => ({ default: (awai
 const ProjectArchiveResultDialogLazy = retryableSurface(async () => ({ default: (await import('@/ui/projects/ProjectArchiveResultDialog')).ProjectArchiveResultDialog }), 'Project Archive', 'inline');
 const AnnotationOverlayLazy = retryableSurface(async () => ({ default: (await import('./overlay/AnnotationOverlay')).AnnotationOverlay }), 'Annotations', 'inline');
 const RecoveryReviewDialog = retryableSurface(async () => ({ default: (await import('./overlay/RecoveryReviewDialog')).RecoveryReviewDialog }), 'Recovery Review');
+const MatchColorDialog = retryableSurface(async () => ({ default: (await import('./overlay/MatchColorDialog')).MatchColorDialog }), MATCH_COLOR_COPY.title);
+const BackgroundReplacementDialog = retryableSurface(async () => ({ default: (await import('./overlay/BackgroundReplacementDialog')).BackgroundReplacementDialog }), BACKGROUND_REPLACEMENT_COPY.title);
 const ProjectsSection = retryableSurface(async () => ({ default: (await import('@/ui/hub/ProjectsSection')).ProjectsSection }), 'Projects', 'inline');
 const CropActionStrip = retryableSurface(async () => ({ default: (await import('./overlay/CropActionStrip')).CropActionStrip }), 'Crop', 'inline');
 const SelectionRefinementMount = retryableSurface(async () => ({ default: (await import('./SelectionRefinementMount')).SelectionRefinementMount }), 'Selection Refinement', 'inline');
@@ -652,13 +660,13 @@ export function createLazyGeneralImageCanvasPort(
       if (signal.aborted || !isCurrent()) return null;
       return resolved.capture(signal, options);
     },
-    publish: async (input) => (await resolvePort()).publish(input),
+    publish: async (input, mutation) => (await resolvePort()).publish(input, mutation),
     registerCanonicalRegion: async (input) => (await resolvePort()).registerCanonicalRegion?.(input) ?? null,
     deferCanonicalRegion: async (binding, key) => (await resolvePort()).deferCanonicalRegion?.(binding, key) ?? null,
     stageNativeAdjustmentStep: async (input) => input.signal.aborted ? null : (await resolvePort()).stageNativeAdjustmentStep?.(input) ?? null,
     stageComposition: async (input) => (await resolvePort()).stageComposition?.(input) ?? null,
     deferComposition: async (stagedId, signal) => signal.aborted ? null : (await resolvePort()).deferComposition?.(stagedId, signal) ?? null,
-    publishComposition: async (input) => (await resolvePort()).publishComposition?.(input) ?? { status: 'unavailable' as const },
+    publishComposition: async (input, mutation) => (await resolvePort()).publishComposition?.(input, mutation) ?? { status: 'unavailable' as const },
     releaseComposition: async (stagedId) => { if (port) await (await port).releaseComposition?.(stagedId); },
   });
 }
@@ -4896,12 +4904,17 @@ export function CanvasView() {
 
       if (shown) retire(shown.documentId);
       toasted.set(entry.tabId, { code: entry.code, documentId });
-      showToast(autosaveDocumentProtectionMessage(entry.code, entry.documentName), 'error', {
+      const action = entry.code === 'quota' ? {
+        label: OPEN_PROJECTS_FOR_STORAGE,
+        run: openProjectsForStorage,
+      } : {
         label: AUTOSAVE_SAVE_PROJECT_ACTION_LABEL,
         run: () => {
           autosaveSaveProjectActionRef.current(entry.tabId);
         },
-      }, undefined, conditionNotificationPolicy(documentId, 'autosave-protection'));
+      };
+      showToast(autosaveDocumentProtectionMessage(entry.code, entry.documentName, entry.requiredBytes), 'error', action,
+        undefined, conditionNotificationPolicy(documentId, 'autosave-protection'));
     }
   }, [activeDocumentTabId, autosaveUnprotectedTabs, document?.id, documentTabsRef, showToast]);
 
@@ -5284,7 +5297,7 @@ export function CanvasView() {
   const autosaveRecovery = useCallback(async (): Promise<RecoveryCheckpointResult> => {
     const compositor = compositorRef.current;
 
-    if (tabTransitionRef.current || !compositor || compositor.isContextLost()) {
+    if (tabTransitionRef.current || useEditorStore.getState().automationDocumentIsolationActive || !compositor || compositor.isContextLost()) {
       return { ok: false, saved: 0, failed: documentTabsRef.current.filter((tab) => tab.session?.dirty).map((tab) => tab.title) };
     }
 
@@ -5565,6 +5578,7 @@ export function CanvasView() {
         canvasInteractionState.panRef.current !== null
         || pinchRef.current !== null
         || sourceDocumentEditIsActive()
+        || useEditorStore.getState().automationDocumentIsolationActive
         || Date.now() - lastViewportActivityAtRef.current < 1200
       ) {
         timer = window.setTimeout(runOrDefer, 1000);
@@ -6369,22 +6383,6 @@ export function CanvasView() {
     })();
   }, [putRecentAsset, snapshotComposite]);
   captureRecentAssetRef.current = captureRecentAsset;
-
-  const copySelectionStatusFromHud = useCallback(async () => {
-    const selection = document?.selection;
-
-    if (!selection?.bounds) {
-      showToast('Make a selection before copying selection status', 'error');
-      return;
-    }
-
-    try {
-      await copyTextToClipboard(selectionStatusCopyText(selection));
-      showToast('Copied selection status', 'success');
-    } catch (error) {
-      showToast(clipboardErrorMessage(error, 'Could not copy selection status.'), 'error');
-    }
-  }, [document?.selection, showToast]);
 
   const fitSelectionFromHud = useCallback(() => {
     const bounds = document?.selection?.bounds;
@@ -7709,6 +7707,75 @@ export function CanvasView() {
     [runWholeLayerPixelOp],
   );
 
+  const [matchColorReview, setMatchColorReview] = useState<MatchColorReview | null>(null);
+  const closeMatchColorReview = useCallback(() => setMatchColorReview(null), []);
+  const openMatchColorReference = useCallback(() => {
+    const { document } = useEditorStore.getState();
+    const target = activeRasterLayer(document);
+    const tabs = useDocumentTabsStore.getState();
+    if (!document || !target || tabs.busy || tabs.transitioning || sourceDocumentEditIsActive() || hasPendingRasterCommit()) return;
+    const references = matchColorReferences(document, tabs.tabs, tabs.activeTabId);
+    if (references.length) setMatchColorReview({ source: document, target, references });
+  }, [sourceDocumentEditIsActive]);
+
+  const matchColorSourceIsCurrent = useCallback((review: MatchColorReview, reference: MatchColorReference) => {
+    const state = useEditorStore.getState();
+    const tabs = useDocumentTabsStore.getState();
+    return state.document === review.source && activeRasterLayer(state.document) === review.target
+      && !tabs.busy && !tabs.transitioning && !tabs.automationIsolation && !tabs.automationLease
+      && !sourceDocumentEditIsActive() && !hasPendingRasterCommit()
+      && (reference.kind === 'layer' || tabs.tabs.some(tab =>
+        `tab:${tab.id}` === reference.key && tab.session?.document === reference.document));
+  }, [sourceDocumentEditIsActive]);
+
+  const sampleMatchColor = useCallback(async (review: MatchColorReview, reference: MatchColorReference, signal: AbortSignal) => {
+    const renderer = compositorRef.current;
+    if (!renderer) return null;
+    const current = () => !signal.aborted && compositorRef.current === renderer
+      && !renderer.isContextLost() && matchColorSourceIsCurrent(review, reference);
+    if (!current()) return null;
+    await awaitPendingFullResolutionUpgrade(review.source.id);
+    if (reference.kind === 'tab') await awaitPendingFullResolutionUpgrade(reference.document.id);
+    if (!current()) return null;
+    const target = renderer.captureLayerEffectInputSample(review.source, review.target, 512);
+    if (!target) return null;
+    let pixels: ReadbackPixels | null;
+    if (reference.kind === 'layer') {
+      pixels = renderer.captureLayerEffectInputSample(review.source, reference.layer, 512);
+    } else {
+      const { acquireDocumentResourceVisit, hydrateDocumentResources, pageInactiveDocument } = await import('./hooks/documentTabPaging');
+      const release = await acquireDocumentResourceVisit(renderer);
+      try {
+        if (!current()) return null;
+        await hydrateDocumentResources(renderer, reference.document);
+        try {
+          pixels = current() ? await renderer.captureCompositeSampleAsync(reference.document, 512, signal, current) : null;
+        } finally {
+          await pageInactiveDocument(renderer, reference.document);
+          await refreshPagedTabBytes();
+        }
+      } finally {
+        release();
+      }
+    }
+    if (!pixels || !current()) return null;
+    return {
+      target: { ...target, data: new Uint8ClampedArray(target.data) },
+      reference: { ...pixels, data: new Uint8ClampedArray(pixels.data) },
+    };
+  }, [matchColorSourceIsCurrent, refreshPagedTabBytes]);
+
+  const keepMatchColor = useCallback((review: MatchColorReview, reference: MatchColorReference, asset: LutAsset, opacity: number) => {
+    if (!matchColorSourceIsCurrent(review, reference)) return false;
+    try {
+      return useEditorStore.getState().addLutEffect(asset, {
+        documentId: review.source.id, revision: review.source.revision, layerId: review.target.id,
+      }, { source: review.source, opacity, label: MATCH_COLOR_COPY.history });
+    } catch {
+      return false;
+    }
+  }, [matchColorSourceIsCurrent]);
+
   const matchColorToBelow = useCallback(async (options?: CanvasMutationOptions): Promise<CanvasActionOutcome> => {
     const compositor = compositorRef.current;
     const { document: currentDocument, resourceBridge } = useEditorStore.getState();
@@ -8783,6 +8850,78 @@ export function CanvasView() {
       && Date.now() - lastViewportActivityAtRef.current >= 600 && !useEditorStore.getState().hubOpen,
     beginWandBusyOverlay, setSubjectSelectionPreview);
   const { select: selectSubject } = subjectSelection;
+  const [backdropReview, setBackdropReview] = useState<{
+    source: EditorDocument; bridge: LayerResourceBridge; selection: Selection | null; existingMask: boolean;
+  } | null>(null);
+  const closeBackdropReview = useCallback(() => {
+    setBackdropReview(null);
+    setSubjectSelectionPreview(null);
+  }, []);
+  useEffect(() => {
+    if (backdropReview && (document !== backdropReview.source || useEditorStore.getState().resourceBridge !== backdropReview.bridge)) closeBackdropReview();
+  }, [backdropReview, canvasGeneration, closeBackdropReview, document]);
+  const reviewBackdrop = useCallback((source: EditorDocument, selection: Selection | null) => {
+    const state = useEditorStore.getState();
+    const layer = activeRasterLayer(source);
+    if (state.document !== source || !state.resourceBridge || !layer || layer.clipToBelow
+      || (layer.hasMask ? !layer.maskEnabled : !selection?.bounds)) return false;
+    setBackdropReview({ source, bridge: state.resourceBridge, selection, existingMask: layer.hasMask });
+    setSubjectSelectionPreview(selection);
+    return true;
+  }, []);
+  const openBackgroundReplacement = useCallback(() => {
+    const { document } = useEditorStore.getState();
+    const layer = activeRasterLayer(document);
+    if (!document || !layer || layer.clipToBelow || (layer.hasMask && !layer.maskEnabled)
+      || guideWorkflowEditIsActive() || hasPendingRasterCommit()) return;
+    const pending = fullResolutionBlockReason(document.id);
+    if (pending) { showToast(pending, 'info'); return; }
+    if (layer.hasMask || document.selection?.bounds) {
+      if (!reviewBackdrop(document, layer.hasMask ? null : document.selection)) showToast(BACKGROUND_REPLACEMENT_COPY.unavailable, 'info');
+      return;
+    }
+    void selectSubject('subject', 'replace', true, {
+      accept: reviewBackdrop, label: BACKGROUND_REPLACEMENT_COPY.continue,
+    });
+  }, [guideWorkflowEditIsActive, reviewBackdrop, selectSubject, showToast]);
+  const keepBackdrop = useCallback((color: string | null) => {
+    if (!backdropReview || guideWorkflowEditIsActive()) return false;
+    try {
+      return useEditorStore.getState().replaceLayerBackground(backdropReview.source, backdropReview.bridge, backdropReview.selection, color);
+    } catch { return false; }
+  }, [backdropReview, guideWorkflowEditIsActive]);
+
+  const addContactShadow = useCallback(async () => {
+    const { document: source, resourceBridge } = useEditorStore.getState();
+    const target = activeRasterLayer(source);
+    const renderer = compositorRef.current;
+    if (!source || !target || target.clipToBelow || !target.visible || !renderer || !resourceBridge) return;
+    const current = () => {
+      const live = useEditorStore.getState();
+      const tabs = useDocumentTabsStore.getState();
+      return live.document === source && live.resourceBridge === resourceBridge && compositorRef.current === renderer
+        && !tabs.busy && !tabs.transitioning && !tabs.automationLease && !tabs.automationIsolation
+        && !guideWorkflowEditIsActive() && !hasPendingRasterCommit();
+    };
+    if (!current()) return;
+    try {
+      await awaitPendingFullResolutionUpgrade(source.id);
+      const { measureContactShadow } = await import('@/lib/layer/contactShadow');
+      if (!current()) return;
+      const footprint = renderer.captureLayerEffectInputSample(source, target, 384);
+      const masked = target.hasMask && target.maskEnabled;
+      const mask = masked ? renderer.captureEffectiveMaskSample(target, 384) : null;
+      const shadow = footprint && (!masked || mask) ? measureContactShadow(target, footprint, mask, source) : null;
+      if (!shadow) {
+        showToast(CONTACT_SHADOW_COPY.needsCutout, 'info');
+        return;
+      }
+      if (current() && !useEditorStore.getState().addContactShadow(source, target, shadow)) {
+        showToast(CONTACT_SHADOW_COPY.unavailable, 'error');
+      }
+    } catch { showToast(CONTACT_SHADOW_COPY.unavailable, 'error'); }
+  }, [guideWorkflowEditIsActive, showToast]);
+
   const openLocalSegmentationSelection = useCallback(async (initialKind: 'subject' | 'background' | 'sky-estimate' = 'subject', mode?: import('@/model/Selection').SelectionCombineMode, reviewDetachedParts = true) => {
     if (initialKind !== 'sky-estimate') return selectSubject(initialKind, mode, reviewDetachedParts);
     const currentDocument = useEditorStore.getState().document;
@@ -9544,7 +9683,7 @@ export function CanvasView() {
       placeFilePicker,
       replaceContentsFilePicker,
       editSmartObjectContents: () => void editSmartObjectContents(),
-      commitSmartObjectContents: () => void commitSmartObjectContents(),
+      commitSmartObjectContents,
       openImageFile: openImageInDocumentTab,
       withTransientImageDocument,
       withRevertedDocumentState,
@@ -9608,6 +9747,7 @@ export function CanvasView() {
         return isolateRecipeSubject(() => compositorRef.current, options, executionAuthority);
       },
       matchColorToBelow,
+      openMatchColorReference,
       extractImagePalette,
       captureImagePalette,
       previewLayerBlendMode,
@@ -9621,6 +9761,8 @@ export function CanvasView() {
       sampleActiveLayerPixels,
       computeColorRangeSelectionAsync,
       openLocalSegmentationSelection,
+      openBackgroundReplacement,
+      addContactShadow,
       openSamSelection,
       requestLocalSelectionCandidatePreview,
       previewSelectionOverlay,
@@ -10716,10 +10858,11 @@ export function CanvasView() {
       />
       {document && (selectionBounds || selectionIsEmpty) ? (
         <div
-          className={experienceMode === 'essentials'
-            ? 'absolute left-3 top-14 z-20 flex max-w-[calc(100%-24px)] flex-wrap items-center gap-1 rounded border border-border bg-panel p-1 shadow-xl shadow-black/20'
-            : 'absolute left-3 z-20 flex flex-wrap items-center gap-1 rounded border border-border bg-panel p-1 shadow-xl shadow-black/20 '
-              + CANVAS_BOTTOM_STACKED_INSET_CLASS + ' ' + SELECTION_HUD_JOBS_CLEARANCE_CLASS}
+          className={`absolute left-3 z-20 flex flex-wrap items-center gap-1 rounded border border-border bg-panel p-1 shadow-xl shadow-black/20
+            ${CANVAS_BOTTOM_STACKED_INSET_CLASS} ${SELECTION_HUD_JOBS_CLEARANCE_CLASS}
+            ${experienceMode === 'essentials'
+              ? '[:not(:has(>[data-ask-draft-bar]))>&]:top-14 [:not(:has(>[data-ask-draft-bar]))>&]:bottom-auto [:not(:has(>[data-ask-draft-bar]))>&]:max-w-[calc(100%-24px)]'
+              : ''}`}
           data-selection-hud={selectionIsEmpty ? 'empty' : 'active'}
           onPointerDown={(event) => event.stopPropagation()}
         >
@@ -10753,11 +10896,14 @@ export function CanvasView() {
               </IconButton>
             </Tooltip>
             {selectionBounds ? (
-              <Tooltip content={selectionHudActionTooltip('copy')} side="top">
-                <IconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" label={selectionHudActionLabel('copy')} onClick={() => void copySelectionStatusFromHud()} size="sm">
-                  <Copy aria-hidden="true" className="h-3.5 w-3.5" />
-                </IconButton>
-              </Tooltip>
+              <button
+                className="focus-ring inline-flex h-7 items-center gap-1 rounded border border-border bg-input px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11"
+                onClick={() => void copyCompositeToClipboard(undefined, 'selection')}
+                type="button"
+              >
+                <Copy aria-hidden="true" className="h-3.5 w-3.5" />
+                {selectionHudActionLabel('copy')}
+              </button>
             ) : null}
           </div>
         </div>
@@ -10890,6 +11036,16 @@ export function CanvasView() {
         </div>
       </Dialog>
       <CloseDocumentDialog request={closeDocumentRequest} />
+      {backdropReview && (
+        <Suspense fallback={null}>
+          <BackgroundReplacementDialog existingMask={backdropReview.existingMask} keep={keepBackdrop} close={closeBackdropReview} onLoadClose={closeBackdropReview} />
+        </Suspense>
+      )}
+      {matchColorReview && (
+        <Suspense fallback={null}>
+          <MatchColorDialog review={matchColorReview} sample={sampleMatchColor} preview={previewTransientDocument} keep={keepMatchColor} close={closeMatchColorReview} onLoadClose={closeMatchColorReview} />
+        </Suspense>
+      )}
       <OpenDocumentCloseReviewHost launcher={documentCloseReview} />
       <Dialog
         open={confirmDiscard !== null}

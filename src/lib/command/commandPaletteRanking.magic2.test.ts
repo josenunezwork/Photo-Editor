@@ -107,6 +107,7 @@ describe('MAGIC2 P2: ordinary command searches rank as before', () => {
         "hue": [
           "Image > Hue-Saturation",
           "Edit > Sort Saved Palette by Hue",
+          "Layer > New Hue-Saturation Adjustment Layer",
           "Select > Color Range",
         ],
         "invert": [
@@ -126,6 +127,9 @@ describe('MAGIC2 P2: ordinary command searches rank as before', () => {
         "new layer": [
           "Layer > New Layer",
           "Layer > New Curves Adjustment Layer",
+          "Layer > New Exposure Adjustment Layer",
+          "Layer > New Hue-Saturation Adjustment Layer",
+          "Layer > New White Balance Adjustment Layer",
           "Layer > Stamp Visible",
         ],
         "resize": [

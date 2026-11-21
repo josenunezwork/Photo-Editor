@@ -144,7 +144,8 @@ describe('decideAskEnginePrompt', () => {
   });
 });
 
-it.each(['Add a column to my spreadsheet', 'Schedule a meeting', 'What is 34 times 17?', 'Tell me a joke'])(
+it.each(['Add a column to my spreadsheet', 'Use the image engine to export my customer list as a spreadsheet',
+  'Schedule a meeting', 'What is 34 times 17?', 'Tell me a joke'])(
   'does not treat a request for other work as generation: %s', requestText => {
     expect(isNonPhotoRequest(requestText)).toBe(true);
     expect(isGenerationOnlyRequest(requestText)).toBe(false);
@@ -178,7 +179,7 @@ it.each([
   }
 });
 
-it('offers the engine beside retouch tools for promotional text and leaves a corner logo with the tools', () => {
+it('offers explicit engine review after text or corner logo removal declines on the device', () => {
   const first = decideAskEnginePrompt({
     canConnect: true,
     requestText: 'remove the red promotional text',
@@ -201,5 +202,9 @@ it('offers the engine beside retouch tools for promotional text and leaves a cor
     onDeviceCannot: true,
     alreadyPrompted: true,
   });
-  expect(second).toEqual({ kind: 'none' });
+  expect(second).toMatchObject({ kind: 'one-line', words: 'remove the logo in the corner' });
+  expect(decideAskEnginePrompt({
+    canConnect: true, requestText: 'remove the logo in the corner', hasDraft: true, hasTools: false,
+    onDeviceCannot: false, alreadyPrompted: false,
+  })).toEqual({ kind: 'none' });
 });

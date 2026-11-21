@@ -4,7 +4,7 @@ import type { AskSetFullSizeApplyRequest } from '@/ui/canvas/agent/partner/askSe
 import type { CollectionRevisionSourceRequest, OpenCollectionRevisionSourceResult } from '@/lib/automation/generalImage/collection/collectionRevisionSourceTypes';
 import type { CollectionIndividualSourceRequest, OpenCollectionIndividualSourceResult } from '@/lib/automation/generalImage/collection/collectionIndividualEditTypes';
 import type { CollectionLearningSourceRequest, OpenCollectionLearningSourceResult } from '@/lib/automation/generalImage/collection/collectionLearningTypes';
-import type { SelectionAdjustKind } from '@/lib/selection/selectionAdjust';
+import type { RefinementKind } from '@/lib/selection/refinementMask';
 import type { LayeredExportAction } from '@/lib/project/layeredExportWorkflow';
 import type { ProjectSaveOutcomeObserver } from '@/lib/project/projectSaveOutcome';
 import type { ProjectSaveAttempt, ProjectSaveDestination } from '@/lib/project/projectSavePresentation';
@@ -286,7 +286,7 @@ export interface CanvasActions extends AutomationCanvasActions {
   /** Open a Smart Object's pixels as their own document tab. */
   editSmartObjectContents: () => void;
   /** Flatten a contents tab back into the Smart Object it came from, then close it. */
-  commitSmartObjectContents: () => void;
+  commitSmartObjectContents: () => Promise<void>;
   openImageFile: (file: File, mode?: 'open' | 'place', options?: OpenImageFileOptions) => Promise<boolean | void>;
   /**
    * Opens one image into an automation-owned transient tab and guarantees that
@@ -306,7 +306,7 @@ export interface CanvasActions extends AutomationCanvasActions {
   /** Route any dropped/picked file (image, .gimpshop, .ora, .psd/.psb) to the correct opener, placing images as layers in 'place' mode. */
   openFileByMode: (file: File, mode: 'open' | 'place', options?: OpenImageFileOptions, handle?: FileSystemFileHandle) => Promise<OpenFileResult>;
   /** Open every supported file in the list into its own document tab, stopping at the residency cap. */
-  openFileList: (files: File[], options?: OpenFileListOptions) => Promise<void>;
+  openFileList: (files: File[], options?: OpenFileListOptions, handles?: readonly (FileSystemFileHandle | null)[]) => Promise<void>;
   /** Import a folder of supported images (File System Access), falling back to the multi-file picker. */
   openFolderPicker: () => Promise<void>;
   /** Hydrate an already-constructed document (resources uploaded by the caller) into a new tab. */
@@ -346,7 +346,7 @@ export interface CanvasActions extends AutomationCanvasActions {
   createNewDocument: (request: NewDocumentRequest) => Promise<void>;
   createSample: (options?: { awaitFullHydration?: boolean }) => Promise<boolean>;
   /** Opens human selection review only; absent from the automation action interface. */
-  openSelectionRefinement: (kind: SelectionAdjustKind) => void;
+  openSelectionRefinement: (kind: RefinementKind) => void;
   /**
    * `onRefusal` receives the sentence the save already computed for its toast.
    * A modal can show that reason above the toast stack. `onOutcome` observes
@@ -448,6 +448,7 @@ export interface CanvasActions extends AutomationCanvasActions {
   pixelArtImage: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
   equalizeImage: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
   matchColorToBelow: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
+  openMatchColorReference: () => void;
   extractImagePalette: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
   previewLayerBlendMode: (request: LayerBlendModePreviewRequest) => boolean;
   previewLookPreset: (request: LookPresetPreviewRequest) => boolean;
@@ -528,6 +529,8 @@ export interface CanvasActions extends AutomationCanvasActions {
   ) => Promise<Selection | null>;
   /** Selects the cached subject/background directly; Sky opens local review. */
   openLocalSegmentationSelection: (kind?: 'subject' | 'background' | 'sky-estimate', mode?: import('@/model/Selection').SelectionCombineMode, reviewDetachedParts?: boolean) => unknown | Promise<unknown>;
+  openBackgroundReplacement: () => void;
+  addContactShadow: () => Promise<void>;
   /** Opens the paired, human-reviewed SAM 3.1 selection workflow. */
   openSamSelection: () => void;
   /*

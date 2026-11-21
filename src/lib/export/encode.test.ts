@@ -494,6 +494,19 @@ describe('saveTextFile', () => {
     const blob = createObjectURL.mock.calls[0]![0] as Blob;
     expect(blob.type).toBe('text/plain;charset=utf-8');
   });
+
+  it('releases the temporary anchor and URL if the browser refuses download handoff', () => {
+    const quota = new DOMException('Injected quota refusal.', 'QuotaExceededError');
+    const revokeObjectURL = vi.fn();
+    const anchor = { click: vi.fn(() => { throw quota; }), remove: vi.fn() };
+    vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:refused'), revokeObjectURL });
+    vi.stubGlobal('document', { createElement: () => anchor, body: { append: vi.fn() } });
+    vi.stubGlobal('window', { setTimeout: vi.fn(), addEventListener: vi.fn() });
+
+    expect(() => saveTextFile('notes.txt', 'body')).toThrow(quota);
+    expect(anchor.remove).toHaveBeenCalledOnce();
+    expect(revokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:refused');
+  });
 });
 
 describe('maskDataToPixels', () => {

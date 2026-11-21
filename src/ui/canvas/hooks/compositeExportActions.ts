@@ -3,6 +3,7 @@ import type { CompositeExportPorts, CompositeExportActions } from './useComposit
 import { sha256Blob } from '@/lib/automation/core/digest';
 import {
   checkedClipboardImageTargetDimensions,
+  CLIPBOARD_SELECTION_COPY,
   clipboardImageSuccessMessage,
   type ClipboardImageScale,
 } from '@/lib/clipboard/clipboardImage';
@@ -10,6 +11,9 @@ import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { blobMatchesExportFormat, canonicalExportFileName, copyImageBlobToClipboard, downloadBlob, encodeDeepPixelsToBlob, encodePixelsToBlob, type PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
 import { ExportSourceChangedError, exportSourceMatches } from '@/lib/export/exportSource';
 import { assertExportByteLimit, EXPORT_DELIVERY_COPY, exportDeliveryReason, ExportRefusal, validateExportMaxBytes, type ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
+import { isQuotaExceededError } from '@/lib/platform/errorLog';
+import { OPEN_PROJECTS_FOR_STORAGE, STORAGE_FULL_OPERATION, StorageFullError } from '@/lib/platform/storageFullCopy';
+import { openProjectsForStorage } from '@/lib/shell/projectHub';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import { sanitizeFileName } from '@/lib/project/projectFileKinds';
 import { createId, findLayerById } from '@/model/Layer';
@@ -117,6 +121,8 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
       await awaitPendingFullResolutionUpgrade(currentDocument.id);
 
       let captureStarted = false;
+      let encodedBytes: number | undefined;
+      let handoffCompleted = false;
       try {
         if (signal?.aborted) throw new ExportRefusal(EXPORT_DELIVERY_COPY.canceled);
         validateExportMaxBytes(maxBytes);
@@ -147,6 +153,7 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
             ...(metadata ? { metadata } : {}),
             resolution: currentDocument.dpi,
           }, signal);
+          encodedBytes = deepBlob.size;
           if (signal?.aborted) throw new ExportRefusal(EXPORT_DELIVERY_COPY.canceled);
           assertExportByteLimit(deepBlob.size, maxBytes);
           const deepFileName = requestedFileName
@@ -156,6 +163,7 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
           if (signal?.aborted) throw new ExportRefusal(EXPORT_DELIVERY_COPY.canceled);
           if (delivery) delivery.current = { status: 'request-unconfirmed', fileName: deepFileName };
           downloadBlob(deepBlob, deepFileName);
+          handoffCompleted = true;
           if (delivery) delivery.current = { status: 'download-requested', fileName: deepFileName, byteSize: deepBlob.size };
           rememberRecentFile(deepFileName, 'export');
           showToast(`Exported ${deepFileName}`, 'success');
@@ -178,6 +186,7 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
         // The document's authoring density reaches the flat writers here: PDF
         // page geometry, TIFF 282/283/296, BMP pels-per-meter, PNG pHYs, JFIF.
         const blob = await encodePixelsToBlob(pixels, { format, metadata, metadataPolicy, preset, resize, squareSize, quality, matte, resolution: currentDocument.dpi, scale, flattenAlpha }, true, signal);
+        encodedBytes = blob.size;
         if (signal?.aborted) throw new ExportRefusal(EXPORT_DELIVERY_COPY.canceled);
         assertExportByteLimit(blob.size, maxBytes);
         const fileName = requestedFileName
@@ -189,6 +198,7 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
         if (signal?.aborted) throw new ExportRefusal(EXPORT_DELIVERY_COPY.canceled);
         if (delivery) delivery.current = { status: 'request-unconfirmed', fileName };
         downloadBlob(blob, fileName);
+        handoffCompleted = true;
         if (delivery) delivery.current = { status: 'download-requested', fileName, byteSize: blob.size };
         rememberRecentFile(fileName, 'export');
         if (typeof URL.createObjectURL === 'function') {
@@ -197,11 +207,15 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
           showToast(`Exported ${fileName}`, 'success', { label: 'Show', run: () => { window.open(previewUrl, '_blank', 'noopener'); } });
         } else showToast(`Exported ${fileName}`, 'success');
       } catch (error) {
+        const quota = !signal?.aborted && !handoffCompleted && isQuotaExceededError(error);
+        const refusal = quota ? new StorageFullError(STORAGE_FULL_OPERATION.exportFile, encodedBytes) : error;
         // The human adapter publishes its classified receipt in the dialog.
-        if (delivery) throw signal?.aborted ? new ExportRefusal(EXPORT_DELIVERY_COPY.canceled) : error;
+        if (delivery) throw signal?.aborted ? new ExportRefusal(EXPORT_DELIVERY_COPY.canceled) : refusal;
         if (sourceExpectation && !captureStarted && error instanceof ExportSourceChangedError) throw error;
-        const failure = error instanceof Error && !(error instanceof ExportSourceChangedError) ? error : new Error('Export failed.');
-        showToast(exportDeliveryReason(failure), 'error');
+        const failure = refusal instanceof Error && !(refusal instanceof ExportSourceChangedError) ? refusal : new Error(EXPORT_DELIVERY_COPY.failed);
+        const message = exportDeliveryReason(failure);
+        if (quota) showToast(message, 'error', { label: OPEN_PROJECTS_FOR_STORAGE, run: openProjectsForStorage });
+        else showToast(message, 'error');
         throw failure;
       }
     };
@@ -220,6 +234,7 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
         return {
           ...delivery.current,
           reason: exportDeliveryReason(error, delivery.current.status),
+          ...(error instanceof StorageFullError ? { storageFull: true as const } : {}),
           ...(delivery.current.status === 'not-requested' && error instanceof ExportSourceChangedError ? { sourceChanged: true as const } : {}),
         };
       }
@@ -340,7 +355,7 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
     }
   };
 
-  const copyCompositeToClipboard = async (requestedScale?: ClipboardImageScale) => {
+  const copyCompositeToClipboard = async (requestedScale?: ClipboardImageScale, scope: 'document' | 'selection' = 'document') => {
     const compositor = compositorRef.current;
     const currentDocument = useEditorStore.getState().document;
 
@@ -349,19 +364,27 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
     }
 
     try {
+      const selectionBounds = currentDocument.selection?.bounds;
+      if (scope === 'selection' && !selectionBounds) {
+        showToast(CLIPBOARD_SELECTION_COPY.empty, 'info');
+        return;
+      }
+      const selected = scope === 'selection' ? selectionBounds : null;
       const { scale } = checkedClipboardImageTargetDimensions(
-        currentDocument.width,
-        currentDocument.height,
-        requestedScale,
+        selected?.w ?? currentDocument.width,
+        selected?.h ?? currentDocument.height,
+        selected ? undefined : requestedScale,
       );
-      const pixels = readPixelOnlyDocumentOutput(
-        'clipboard-copy',
-        currentDocument,
-        (target) => compositor.readCompositePixelsSrgb(target),
-      );
+      const pixels = selected
+        ? scopedExportPixels(compositor, currentDocument, 'selection')
+        : readPixelOnlyDocumentOutput(
+          'clipboard-copy',
+          currentDocument,
+          (target) => compositor.readCompositePixelsSrgb(target),
+        );
       const blob = await encodePixelsToBlob(pixels, { format: 'png', scale });
       await copyImageBlobToClipboard(blob);
-      showToast(clipboardImageSuccessMessage('copy-image', scale), 'success');
+      showToast(selected ? CLIPBOARD_SELECTION_COPY.copied : clipboardImageSuccessMessage('copy-image', scale), 'success');
     } catch {
       showToast(EXPORT_DELIVERY_COPY.copyFailed, 'error');
     }

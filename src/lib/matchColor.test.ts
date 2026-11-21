@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { labStats, matchColor, meanRgb, type ColorImage } from './matchColor';
+import { labStats, matchColor, meanRgb, createMatchColorCube, type ColorImage } from './matchColor';
+import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
+import { sampleLut3d } from '@/lib/pixelOps/lut3d';
+import { createLutAsset } from '@/model/LutAsset';
 
 function makeImage(width: number, height: number, fill: (x: number, y: number) => [number, number, number, number]): ColorImage {
   const data = new Uint8ClampedArray(width * height * 4);
@@ -33,6 +36,18 @@ function lumaStd(img: ColorImage): number {
 }
 
 describe('matchColor', () => {
+  it('uses the chosen reference in the editable linear-domain color transfer', async () => {
+    const target = makeImage(8, 8, (x, y) => [85 + x * 9, 92 + y * 8, 105 + x * 7, 255]);
+    const warm = makeImage(8, 8, (x, y) => [130 + x * 9, 94 + y * 8, 65 + x * 7, 255]);
+    const cool = makeImage(8, 8, (x, y) => [72 + x * 9, 94 + y * 8, 145 + x * 7, 255]);
+    const input = [target.data[0], target.data[1], target.data[2]].map(value => srgbToLinearChannel(value / 255)) as [number, number, number];
+    for (const [name, reference] of [['Warm', warm], ['Cool', cool]] as const) {
+      const asset = await createLutAsset(name, createMatchColorCube(target, reference, name));
+      const output = sampleLut3d(asset, input).map(value => Math.round(linearToSrgbChannel(value) * 255));
+      const expected = matchColor(target, reference).data;
+      output.forEach((value, channel) => expect(Math.abs(value - expected[channel])).toBeLessThanOrEqual(2));
+    }
+  });
   it('is approximately identity when the reference is the target itself', () => {
     const img = makeImage(24, 24, (x, y) => [(x * 9 + 40) % 256, (y * 7 + 30) % 256, ((x + y) * 5 + 20) % 256, 255]);
     const out = matchColor(img, img);

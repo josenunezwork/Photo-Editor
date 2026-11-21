@@ -171,6 +171,19 @@ describe('bounded geometry transaction publication and recovery', () => {
     });
   });
 
+  it('leaves the photo and History untouched when local storage refuses the Undo checkpoint', async () => {
+    const { host, adapter, state, before } = harness();
+    const history = state.history;
+    adapter.capture.mockRejectedValueOnce(new DOMException('Injected quota refusal.', 'QuotaExceededError'));
+    await expect(executeBoundedGeometry(host)).resolves.toBeUndefined();
+    expect(host.toast).toHaveBeenCalledWith(expect.stringMatching(/Undo needs about [\d.]+ MB.*Projects/u), 'error', expect.objectContaining({ label: 'Open Projects' }));
+    expect(adapter.transform).not.toHaveBeenCalled();
+    expect(state.document).toBe(before);
+    expect(state.history).toBe(history);
+    expect(state.commitCompletedDocumentResourceCommand).not.toHaveBeenCalled();
+    expect(state.releaseDocumentIsolation).toHaveBeenCalledOnce();
+  });
+
   it('rolls back before publication when the transformed targets cannot be verified', async () => {
     const { host, adapter, state, before } = harness();
     adapter.matchesPlan.mockReturnValueOnce(false).mockReturnValueOnce(true);

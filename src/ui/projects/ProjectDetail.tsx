@@ -15,11 +15,12 @@ import { clearProjectTriage } from './projectTriageActions';
 import { useProjectTriageStore } from '@/state/projectTriageStore';
 import { ProjectTriageResults } from './ProjectTriageResults';
 import { ProjectEditSaveDialog, useProjectExportChoice } from './ProjectEditDialogs';
-import { projectEditorSession, projectSessionHasUnsavedEdit, projectUnsavedSessionPreview } from './projectEditorSession';
+import { projectEditorSession, projectSessionHasUnsavedEdit, projectUnsavedPhotoIds, projectUnsavedSessionPreview } from './projectEditorSession';
 import { projectDocumentHasEdits, projectEditExportFile } from './projectEditExport';
 import { useProjectBatchExportReview } from './useProjectBatchExportReview';
-import type { BatchExportReviewRequest } from './batch-export-review-lazy/ProjectBatchExportReviewDialog';
-import type { BatchExportDestination, BatchExportSettings } from '@/lib/library/batchExportSettings';
+import type { BatchExportReviewRequest, ConfirmedBatchExportReview } from './batch-export-review-lazy/ProjectBatchExportReviewDialog';
+import type { BatchExportSettings } from '@/lib/library/batchExportSettings';
+import { isRetryableProjectDocumentOutcome } from './projectDocumentBatch';
 import { PROJECT_LINKED_COPY } from './projectLinkedCopy';
 import { hasProjectContinueHistory, projectContinueTarget, projectContinueSources, reopenProjectSources } from './projectContinueModel';
 import { useProjectEditingSession } from './useProjectEditingSession';
@@ -32,7 +33,7 @@ import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { PROJECT_BUSY_REFUSAL, PROJECT_PLACEHOLDER_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
 
 import * as Popover from '@radix-ui/react-popover';
-import { ArrowLeft, ChevronDown, ChevronRight, Copy, Download, ExternalLink, Eye, Flag, HardDrive, History, Pin, RotateCcw, Star, Trash2, Upload, X } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronRight, Copy, Download, ExternalLink, Eye, Flag, FolderOpen, HardDrive, History, Pin, RotateCcw, Star, Trash2, Upload, X } from 'lucide-react';
 
 import { downloadBlob } from '@/lib/export/encode';
 import type { Document as EditorDocument } from '@/model/Document';
@@ -502,7 +503,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   }, [triageResult, photoQuery.visibleDocuments]);
   const batchExport = useProjectBatchExportWorkflow('detail', project.id);
   const batchExportReview = useProjectBatchExportReview(project.id, project.name);
-  const lastBatchExportSettingsRef = useRef<BatchExportSettings | null>(null);
   const selection = useProjectDocumentSelection(project.id, project.documents, {
     claim: () => {
       if (documentWorkRef.current) return false;
@@ -1352,9 +1352,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     return selection.capture(ordered);
   };
   const runSelectedExportWithSettings = (
-    settings: BatchExportSettings,
-    destination: BatchExportDestination,
-    scope: string,
+    { settings, destination, scope, names }: ConfirmedBatchExportReview,
   ): ProjectSelectionExport => async (refs, request, progress) => {
     if (!actions || !request.current()) return null;
     // Export settings, naming and conversion load with the first export, not with Projects (ADR 0148).
@@ -1363,6 +1361,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       project,
       scope,
       refs,
+      names,
       settings,
       destination,
       resolveDocumentFile,
@@ -1373,11 +1372,16 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   };
   const reviewExport = (request: BatchExportReviewRequest) => {
     if (!actions || documentWorkRef.current || request.documents.length === 0) return;
-    void batchExportReview.review(request).then(review => {
+    const tabs = useDocumentTabsStore.getState();
+    const editor = useEditorStore.getState();
+    const unsavedPhotoIds = projectUnsavedPhotoIds(project, tabs.tabs, tabs.activeTabId, editor.document, editor.dirty);
+    void batchExportReview.review({ ...request, unsavedPhotoIds }).then(review => {
       if (!review || !selection.isCurrentView()) return;
-      lastBatchExportSettingsRef.current = review.settings;
-      selection.run({ kind: 'export', scope: review.scope }, review.documents,
-        runSelectedExportWithSettings(review.settings, review.destination, review.scope));
+      selection.run({
+        kind: 'export',
+        scope: review.scope,
+        resume: { settings: review.settings, names: review.names, destination: review.destination.kind },
+      }, review.documents, runSelectedExportWithSettings(review));
     });
   };
   const reviewSelectedExport = (
@@ -1400,6 +1404,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     );
     const selectedExportable = captureSelectedDocuments().filter(ref => ref.source.kind !== 'placeholder');
     const scopeOptions = [
+      ...(photoQuery.active ? [{
+        id: 'shown' as const,
+        documents: visibleDocuments.filter(ref => ref.source.kind !== 'placeholder'),
+        label: photoQuery.query.flag === 'pick' ? PROJECT_BATCH_EXPORT_COPY.shownPicks : PROJECT_BATCH_EXPORT_COPY.photoScopes.shown,
+      }] : []),
       { id: 'all' as const, documents: exportableProjectDocuments },
       { id: 'edited-kept' as const, documents: editedKept },
       ...(selectedExportable.length > 0
@@ -1413,10 +1422,13 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       scopeOptions,
     });
   };
-  const retrySelectedAvailable = !selection.result?.outcomes.some(outcome => outcome.target.removalGuard)
-    && (selection.result?.operation.kind !== 'export' || actions !== null)
-    && (selection.result?.outcomes.some(outcome => outcome.status === 'unconfirmed'
-      && project.documents.some(ref => ref.id === outcome.target.id)) ?? false);
+  const retryResult = selection.result;
+  const retrySelectedAvailable = retryResult !== null
+    && !retryResult.outcomes.some(outcome => outcome.target.removalGuard)
+    && (retryResult.operation.kind !== 'export' || actions !== null)
+    && retryResult.outcomes.some(outcome => isRetryableProjectDocumentOutcome(retryResult.operation, outcome)
+      && project.documents.some(ref => ref.id === outcome.target.id
+        && (retryResult.operation.kind !== 'export' || ref.source.kind !== 'placeholder')));
 
   // --- IMP9 pillar 1: CPU-only bulk ingest (no tabs, one aggregate toast) ---
   const isCurrentIngest = useCallback((owner: DetailIngestOwner) => (
@@ -1775,11 +1787,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       detail: ingestBusy ? 'Finish adding files before adding more.' : PROJECT_DETAIL_COPY.addPhotosTooltip(project.name),
       refused: ingestBusy, dataAttribute: 'data-project-ingest-add-files', onSelect: () => void handleAddFiles(),
     },
-    {
-      key: 'add-folder', label: PROJECT_DETAIL_COPY.addFolder, ariaLabel: ingestBusy || !canPickFolder ? PROJECT_DETAIL_COPY.addFolderName : undefined,
-      detail: ingestBusy ? 'Finish adding files before adding a folder.' : canPickFolder ? addFolderTooltip() : 'Folder import needs a Chromium browser',
-      refused: ingestBusy || !canPickFolder, dataAttribute: 'data-project-ingest-add-folder', onSelect: () => void handleAddFolder(),
-    },
+    ...(!canPickFolder ? [{
+      key: 'add-folder', label: PROJECT_DETAIL_COPY.addFolder, ariaLabel: PROJECT_DETAIL_COPY.addFolderName,
+      detail: PROJECT_DETAIL_COPY.addFolderUnavailable, refused: true,
+      dataAttribute: 'data-project-ingest-add-folder-unavailable', onSelect: () => {},
+    }] : []),
     {
       key: 'export', label: exportBusy ? PROJECT_DETAIL_COPY.backupProjectBusy : PROJECT_DETAIL_COPY.backupProject,
       ariaLabel: refusedProjectControlName(PROJECT_DETAIL_COPY.backupProjectName, exportRefusal),
@@ -2019,6 +2031,21 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               <span className="whitespace-nowrap">{FIRST_RUN_EMPTY_COPY.addPhotos}</span>
             </button>
           </Tooltip>
+          {canPickFolder ? (
+            <Tooltip content={ingestBusy ? PROJECT_DETAIL_COPY.addFolderIngestBusy : addFolderTooltip()} side="bottom">
+              <button
+                aria-disabled={ingestBusy || undefined}
+                aria-label={refusedProjectControlName(PROJECT_DETAIL_COPY.addFolder, ingestBusy ? PROJECT_DETAIL_COPY.addFolderIngestBusy : null)}
+                className="focus-ring inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-border bg-panel-raised px-2 text-[12px] font-medium text-primary hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+                data-project-ingest-add-folder="true"
+                onClick={() => { if (!ingestBusy) void handleAddFolder(); }}
+                type="button"
+              >
+                <FolderOpen aria-hidden="true" className="h-3.5 w-3.5" />
+                {PROJECT_DETAIL_COPY.addFolder}
+              </button>
+            </Tooltip>
+          ) : null}
           {canContinueProject ? <button type="button" data-project-continue={continueInOptions ? undefined : 'true'}
             aria-disabled={openSessionBlocked}
             className={`focus-ring inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded border border-border bg-panel-raised px-3 text-[12px] font-medium text-primary hover:bg-hover aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11${continueInOptions ? ' invisible pointer-events-none absolute' : ''}`}
@@ -2158,11 +2185,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                   onClick={() => {
                     if (visibleDocuments.length === 0) return;
                     setCullTooltipOpen(false);
-                    if (grid.scope.groupByProduct && groupedOrderRef.current?.length === visibleDocuments.length) {
-                      openCull(project.id, 0, groupedOrderRef.current.map((ref) => ref.id));
-                      return;
-                    }
-                    openCull(project.id, 0, visibleDocuments.map((ref) => ref.id));
+                    const ordered = grid.scope.groupByProduct && groupedOrderRef.current?.length === visibleDocuments.length
+                      ? groupedOrderRef.current : visibleDocuments;
+                    openCull(project.id, 0, ordered.map(ref => ref.id), true);
                   }}
                   type="button"
                 >
@@ -2353,10 +2378,14 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         ? <Suspense fallback={null}><ProjectDocumentSelectionResults result={selection.result} removal={selection.removal} projectName={project.name} progress={selection.progress}
           busy={working} retryAvailable={retrySelectedAvailable} triggerRef={selectionTriggerRef} isCurrentView={selection.isCurrentView}
           onRetry={() => {
-            if (selection.result?.operation.kind === 'export') {
-              if (!actions) return;
-              selection.retry(refs => reviewSelectedExport(refs, lastBatchExportSettingsRef.current ?? undefined,
-                undefined, PROJECT_BATCH_EXPORT_COPY.retryScope));
+            const operation = selection.result?.operation;
+            if (operation?.kind === 'export') {
+              selection.retry(refs => reviewExport({
+                documents: refs,
+                lookStates: photoLookStates,
+                scope: PROJECT_BATCH_EXPORT_COPY.retryScope,
+                resume: operation.resume,
+              }));
             } else selection.retry();
           }}
           onDismiss={() => { selection.dismiss(); batchExport.dismiss(); }} onConfirm={selection.confirmRemoval} onClose={selection.closeRemoval}
@@ -2812,11 +2841,12 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               ))}
               {meter && !showStorageMeter ? (
                 <div className="flex basis-full flex-wrap items-baseline gap-x-2 text-[11px]">
-                  <dt className="text-muted">{PROJECT_FOOTER_COPY.deviceStorage}</dt>
+                  <dt className="text-muted">{PROJECT_FOOTER_COPY.browserStorage}</dt>
                   <dd className="numeric text-secondary">{PROJECT_FOOTER_COPY.storageUsage(meter.usageLabel, meter.quotaLabel)}</dd>
                 </div>
               ) : null}
             </dl>
+            {footerSummary.size ? <p className="mt-2 text-[11px] text-secondary">{PROJECT_FOOTER_COPY.projectStorageDetail}</p> : null}
             </>
           ) : null}
         </div>
@@ -2832,7 +2862,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             tabIndex={0}
           >
             <HardDrive aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
-            <span className="shrink-0 text-[11px] text-muted">{PROJECT_FOOTER_COPY.deviceStorage}</span>
+            <span className="shrink-0 text-[11px] text-muted">{PROJECT_FOOTER_COPY.browserStorage}</span>
             <div className="h-1 flex-1 overflow-hidden rounded-full bg-border">
               <div
                 className="h-full rounded-full bg-accent"

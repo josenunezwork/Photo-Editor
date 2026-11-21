@@ -22,8 +22,9 @@ describe('tool options overflow order', () => {
   });
 
   it('lets the rarely changed paint settings leave first and keeps size in the bar', () => {
-    expect(TOOL_OPTIONS_OVERFLOW_ORDER.paint.slice(0, 5)).toEqual([
+    expect(TOOL_OPTIONS_OVERFLOW_ORDER.paint.slice(0, 6)).toEqual([
       'paint-guide',
+      'paint-pressure',
       'paint-source-guide',
       'paint-smoothing',
       'paint-spacing',

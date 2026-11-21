@@ -246,6 +246,7 @@ export type TiledRecoverySaveStatus =
 
 export interface TiledRecoverySaveResult {
   estimatedBytes: number;
+  requiredBytes?: number;
   status: TiledRecoverySaveStatus;
   unchangedTiles: number;
   writtenTiles: number;
@@ -509,7 +510,7 @@ export async function saveTiledRecoverySession(
   options: SaveTiledRecoverySessionOptions,
 ): Promise<TiledRecoverySaveResult> {
   const result = await runTiledRecoverySave(options);
-  reportAutosaveOutcome(options.tabId, result.status, options.document.name);
+  reportAutosaveOutcome(options.tabId, result.status, options.document.name, result.requiredBytes);
   return result;
 }
 
@@ -558,6 +559,7 @@ async function runTiledRecoverySave({
     return { ...emptySaveResult('unavailable'), elapsedMs: elapsedMilliseconds(startedAt) };
   }
 
+  let requiredBytes: number | undefined;
   try {
     return await enqueueRecoveryMutation(async () => {
       const tileDocumentId = recoveryTileDocumentId(tabId);
@@ -670,6 +672,7 @@ async function runTiledRecoverySave({
         0,
       );
       const requiredNewBytes = newResourceBytes + metadataRecordBytes;
+      requiredBytes = requiredNewBytes;
 
       let collectedResources = 0;
       const initialHeadroom = await readOriginStorageHeadroomBytes();
@@ -681,6 +684,7 @@ async function runTiledRecoverySave({
           return {
             ...emptySaveResult('quota'),
             estimatedBytes,
+            requiredBytes,
             collectedResources,
             elapsedMs: elapsedMilliseconds(startedAt),
           };
@@ -776,8 +780,10 @@ async function runTiledRecoverySave({
   } catch (error) {
     // Storage exhaustion is the one failure a user can act on, so it must not
     // collapse into the generic code alongside genuinely unknown faults.
+    const quota = isQuotaExceededError(error);
     return {
-      ...emptySaveResult(isQuotaExceededError(error) ? 'quota' : 'failed'),
+      ...emptySaveResult(quota ? 'quota' : 'failed'),
+      ...(quota && requiredBytes !== undefined ? { requiredBytes } : {}),
       elapsedMs: elapsedMilliseconds(startedAt),
     };
   }

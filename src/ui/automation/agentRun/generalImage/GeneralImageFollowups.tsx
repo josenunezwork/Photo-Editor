@@ -2,6 +2,7 @@ import { generalImageModelMoney } from './generalImageSetupCopy';
 import type { GeneralImageFollowups as Followups } from '@/automationRuntime/generalImage/generalImageFollowupController';
 import { GENERAL_IMAGE_FOLLOWUP_COPY as COPY } from '@/automationRuntime/generalImage/generalImageFollowupCopy';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { GENERAL_IMAGE_COPY as ENGINE_COPY } from './generalImageCopy';
 import { GeneralImagePaidHoldDisclosure } from './generalImagePaidDisclosure';
 
 export function GeneralImageFollowups({
@@ -26,7 +27,7 @@ export function GeneralImageFollowups({
     <label className="grid gap-1 text-[12px] text-primary">{COPY.strength}
       <input type="range" min={0} max={100} step={1} value={Math.round(state.strength * 100)} disabled={state.busy || state.selected === 0} onChange={event => session.strength(Number(event.target.value) / 100)} />
     </label>
-    <GeneralImagePaidHoldDisclosure entry="followup-chips" summary={paidHoldSummary} />
+    <GeneralImagePaidHoldDisclosure entry="followup-chips" summary={paidHoldSummary ? ENGINE_COPY.possibleFollowupHold(paidHoldSummary) : null} />
     <div className="grid grid-cols-2 gap-1">
       {chips.map(text => <button key={text} type="button" className={`${ASK_CONTROL_CLASS} min-h-9 px-2 py-1`} disabled={state.busy} onClick={() => void session.send(text)}>{text}</button>)}
     </div>

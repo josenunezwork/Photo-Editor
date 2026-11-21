@@ -216,7 +216,7 @@ import {
   type TileCaptureRect,
 } from '@/ui/canvas/pixelOps/regionTileHistory';
 import {
-  brushTipStampOptions,
+  brushStampOptions,
   cloneFramePixels,
   clonePixelsFromStroke,
   coverageEffectForTool,
@@ -2450,7 +2450,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         flow: toolOptions.brushFlow,
         spacing: toolOptions.brushSpacing,
         kind: activeTool === 'eraser' ? 'eraser' : activeTool === 'pencil' ? 'pencil' : 'brush',
-        ...brushTipStampOptions(activeTool, toolOptions),
+        ...brushStampOptions(activeTool, toolOptions),
       };
       const gpuStrokeKey = (
         !paintOptions.tip
@@ -2539,7 +2539,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         flow: toolOptions.brushFlow,
         spacing: toolOptions.brushSpacing,
         kind: activeTool === 'eraser' ? 'eraser' : activeTool === 'pencil' ? 'pencil' : 'brush',
-        ...brushTipStampOptions(activeTool, toolOptions),
+        ...brushStampOptions(activeTool, toolOptions),
         deferCpuRaster: Boolean(session.gpuStrokeKey),
       };
       const selection = document?.selection ?? null;
@@ -2654,7 +2654,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           flow: toolOptions.brushFlow,
           spacing: toolOptions.brushSpacing,
           kind: activeTool === 'eraser' ? 'eraser' : activeTool === 'pencil' ? 'pencil' : 'brush',
-          ...brushTipStampOptions(activeTool, toolOptions),
+          ...brushStampOptions(activeTool, toolOptions),
           deferCpuRaster: Boolean(session.gpuStrokeKey),
         };
         const selection = document?.selection ?? null;
@@ -2940,7 +2940,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       flow: toolOptions.brushFlow,
       spacing: toolOptions.brushSpacing,
       kind,
-      ...brushTipStampOptions(activeTool, toolOptions),
+      ...brushStampOptions(activeTool, toolOptions),
     }),
     [activeTool, toolOptions],
   );

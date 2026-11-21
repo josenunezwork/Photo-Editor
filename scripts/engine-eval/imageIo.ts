@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import jpeg from 'jpeg-js';
@@ -39,8 +40,11 @@ function decodePngBytes(bytes: Uint8Array): RgbaImage {
 }
 
 /** Decodes PNG, JPEG, or WebP from disk into straight RGBA8 pixels. */
-export async function readImageRgba(filePath: string): Promise<RgbaImage> {
+export async function readImageRgba(filePath: string, expectedSha256?: string): Promise<RgbaImage> {
   const raw = new Uint8Array(await readFile(filePath));
+  if (expectedSha256 && createHash('sha256').update(raw).digest('hex') !== expectedSha256) {
+    throw new Error(`Saved draft checksum mismatch: ${filePath}`);
+  }
   if (isPng(raw)) return decodePngBytes(raw);
   if (isJpeg(raw)) {
     const decoded = jpeg.decode(raw, { useTArray: true, formatAsRGBA: true });

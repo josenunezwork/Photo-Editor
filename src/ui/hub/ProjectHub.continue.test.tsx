@@ -114,7 +114,7 @@ describe('Project Hub Continue ownership', () => {
     }
   });
 
-  it('hides Hub-wide Search while inside a project detail and scopes Continue editing to that project', () => {
+  it('keeps Hub-wide Search available while scoping Continue editing to the open project', () => {
     const catalogueDoc = createBlankDocument(1000, 1000, 'Catalogue Item');
     const mailboxDoc = createBlankDocument(1000, 1000, 'Mailbox Item');
     rememberProjectDocumentLink(catalogueDoc.id, { projectId: 'catalogue', refId: 'cat-1' });
@@ -152,7 +152,7 @@ describe('Project Hub Continue ownership', () => {
     expect(view.container.querySelectorAll('[data-hub-tab-card]')).toHaveLength(3);
 
     act(() => useLibraryStore.setState({ hubProjectId: 'catalogue' }));
-    expect(view.queryByRole('combobox', { name: PROJECT_HUB_SEARCH_COPY.ariaLabel })).toBeNull();
+    expect(view.getByRole('combobox', { name: PROJECT_HUB_SEARCH_COPY.ariaLabel })).toBeTruthy();
     expect([...view.container.querySelectorAll('[data-hub-tab-card]')].map((el) => el.getAttribute('data-hub-tab-card'))).toEqual(['tab-cat']);
 
     act(() => useLibraryStore.setState({ hubProjectId: 'mailboxes' }));

@@ -32,6 +32,7 @@ export const PROJECT_LINKED_COPY = {
   reloadFailed: 'The latest photo could not be opened. Your editor tab is still available.',
   changed: 'The photo or project changed. Review it and try again.', full: 'This photo has no free version slots. Existing versions were kept.',
   exportTitle: 'Export edited versions or originals?', exportEdited: 'Export Edited Versions', exportOriginals: 'Export Originals',
+  exportReadDenied: 'Permission to read the linked original was denied.',
   exportMeaning: 'Edited versions use the current editor appearance, including edits not yet saved to the project. Originals use the linked files where available.',
   cancel: 'Cancel', close: 'Close',
 };

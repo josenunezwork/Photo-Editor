@@ -35,7 +35,8 @@
 
 import { sha256Blob, sha256Bytes } from '@/lib/automation/core/digest';
 import { countNoun } from '@/lib/shell/copyFormat';
-import { formatBytes } from '@/lib/document/documentStats';
+import { isQuotaExceededError } from '@/lib/platform/errorLog';
+import { STORAGE_FULL_OPERATION, StorageFullError, storageFullMessage } from '@/lib/platform/storageFullCopy';
 import { createDocument, type Document } from '@/model/Document';
 import { createId, createRasterLayer, type Layer } from '@/model/Layer';
 import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/encode';
@@ -150,8 +151,8 @@ export async function discardIngestedSnapshots(receipts: readonly AuthoritativeS
  * Why saving imported photos failed, as a sentence for the person, when storage or a project limit
  * refused it; `null` for any other failure.
  */
-export async function ingestSaveFailureSentence(error: unknown): Promise<string | null> {
-  const sentence = await storageFullSentence(error, {});
+export async function ingestSaveFailureSentence(error: unknown, requiredBytes?: number): Promise<string | null> {
+  const sentence = await storageFullSentence(error, {}, requiredBytes);
   return sentence === null ? null : sentence.replace(/^Stopped\. /u, '');
 }
 
@@ -592,7 +593,7 @@ export async function ingestFilesToProject(
         added += 1;
         written([entry]);
       } catch (error) {
-        const full = await storageFullSentence(error, deps);
+        const full = await storageFullSentence(error, deps, new TextEncoder().encode(JSON.stringify(entry.ref)).byteLength);
         if (full) {
           storageFull ??= full;
           await notAdded(group.slice(index), full);
@@ -622,7 +623,7 @@ export async function ingestFilesToProject(
         pending.push({ name: source.file.name, ...outcome });
       }
     } catch (error) {
-      const full = await storageFullSentence(error, deps);
+      const full = await storageFullSentence(error, deps, source.file.size);
       if (full) {
         storageFull = full;
         skipped.push({ name: source.file.name, reason: full });
@@ -653,10 +654,10 @@ export async function ingestFilesToProject(
 
 /**
  * The sentence a person sees when an import ends because storage is full, or
- * `null` when `error` is an ordinary per-file failure. Browser quota errors
- * report how much room the browser says is left, when it says.
+ * `null` when `error` is an ordinary per-file failure. Include an estimate of
+ * free space only when it agrees with the refused write.
  */
-async function storageFullSentence(error: unknown, deps: Pick<IngestDeps, 'estimateStorage'>): Promise<string | null> {
+async function storageFullSentence(error: unknown, deps: Pick<IngestDeps, 'estimateStorage'>, requiredBytes?: number): Promise<string | null> {
   const message = error instanceof Error ? error.message : '';
   const name = error && typeof error === 'object' ? (error as { name?: unknown }).name : undefined;
   if (name === LIBRARY_PROJECT_MISSING_ERROR) return PROJECT_REMOVED_SENTENCE;
@@ -664,30 +665,25 @@ async function storageFullSentence(error: unknown, deps: Pick<IngestDeps, 'estim
   if (message === LIBRARY_PROJECT_BYTES_MESSAGE) return 'Stopped. This project has no room for more photo details.';
   // The snapshot writer's sentence already says how much room is needed and free.
   if (name === 'ProjectSnapshotCapacityError' && message) return 'Stopped. ' + message;
-  if (!isQuotaExceeded(error)) return null;
-  let left: number | null = null;
+  if (!isQuotaExceededError(error)) return null;
+  const writeBytes = error instanceof StorageFullError ? error.requiredBytes ?? requiredBytes : requiredBytes;
+  let left: number | undefined;
   try {
     const estimate = await (deps.estimateStorage ?? defaultStorageEstimate)();
     if (estimate && typeof estimate.quota === 'number' && typeof estimate.usage === 'number') {
-      left = Math.max(0, estimate.quota - estimate.usage);
+      const free = Math.max(0, estimate.quota - estimate.usage);
+      if (Number.isFinite(free) && writeBytes !== undefined && free < writeBytes) left = free;
     }
   } catch {
     // Without an estimate the sentence still says storage is full.
   }
-  return left === null
-    ? 'Stopped. This browser has no room left to save more photos.'
-    : `Stopped. This browser has no room left to save more photos (about ${formatBytes(left)} free).`;
+  return 'Stopped. ' + storageFullMessage(STORAGE_FULL_OPERATION.importPhoto, writeBytes, left);
 }
 
 function defaultStorageEstimate(): Promise<{ quota?: number; usage?: number } | undefined> {
   return typeof navigator !== 'undefined' && navigator.storage?.estimate
     ? navigator.storage.estimate()
     : Promise.resolve(undefined);
-}
-
-function isQuotaExceeded(error: unknown): boolean {
-  const name = error && typeof error === 'object' ? (error as { name?: unknown }).name : undefined;
-  return name === 'QuotaExceededError';
 }
 
 /**
@@ -1008,12 +1004,17 @@ export async function saveIngestFileSnapshot(file: File): Promise<SavedIngestFil
 
 /** Reuses each layered format's stored composite for local grid previews, without opening an editor tab. */
 export async function localProjectFilePreview(file: File): Promise<File | null> {
-  const kind = classifyFileName(file.name);
-  if (!kind || kind === 'raster') return null;
-  const meta = await readHandleMeta(file, kind);
-  if (!meta.thumbnailSource) return null;
-  const blob = await encodePixelsToBlob(meta.thumbnailSource, { format: 'png' });
+  const pixels = await readLinkedLayeredFileComposite(file);
+  if (!pixels) return null;
+  const blob = await encodePixelsToBlob(pixels, { format: 'png' });
   return new File([blob], 'preview.png', { type: 'image/png' });
+}
+
+/** Reads a linked layered file's full-size stored composite. Undefined means the format is not layered. */
+export async function readLinkedLayeredFileComposite(file: File): Promise<PixelBuffer | null | undefined> {
+  const kind = classifyFileName(file.name);
+  if (!kind || kind === 'raster') return undefined;
+  return (await readHandleMeta(file, kind)).thumbnailSource;
 }
 
 /** Everything the snapshot save needs: a document, a composite, and pixel readers. */

@@ -6,8 +6,12 @@ export const PROJECTS_SECTION_COPY = Object.freeze({
   emptyTitle: 'No projects yet',
   newProject: 'New Project',
   createFirst: 'Create your first project',
-  importFolder: 'Import Folder',
-  importFolderLabel: 'Import folder',
+  importFolder: 'Import Folder as Project…',
+  importingFolder: 'Reading Folder…',
+  importFolderHint: (maximum: number) => `Create a project from up to ${countNoun(maximum, 'supported file')} in a folder`,
+  importFolderUnavailable: 'This browser cannot pick a folder. Create a project and choose Add Photos to import files.',
+  importFolderEmpty: 'No supported photos or documents were found in that folder.',
+  importFolderFailed: 'Could not read the selected folder. Try again.',
   showAll: 'Show All Projects',
   filteredEmpty: (tags: readonly string[]) => {
     const clause = tags.length === 1

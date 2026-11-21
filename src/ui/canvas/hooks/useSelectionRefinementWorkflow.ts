@@ -4,7 +4,6 @@ import type { Document } from '@/model/Document';
 import type { Selection, SelectionBounds } from '@/model/Selection';
 import type { Compositor } from '@/engine/Compositor';
 import type { RefinementKind, RefinementViewMode } from '@/lib/selection/refinementMask';
-import type { SelectionAdjustKind } from '@/lib/selection/selectionAdjust';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -44,6 +43,7 @@ export interface SelectionRefinementView {
   width: number | null;
   height: number | null;
   bounds: SelectionBounds | null;
+  area?: SelectionBounds | null;
   feather: number;
   hasSelection: boolean;
   ready: boolean;
@@ -222,7 +222,7 @@ export function useSelectionRefinementWorkflow(compositor?: RefObject<Compositor
     };
   }, [retire]);
 
-  const open = useCallback((kind: SelectionAdjustKind) => {
+  const open = useCallback((kind: RefinementKind) => {
     if (!mountedRef.current) return;
     const canvas = globalThis.document.getElementById('canvas-workspace');
     if (!canvas || !visible(canvas, true)) return;
@@ -283,6 +283,11 @@ export function useSelectionRefinementWorkflow(compositor?: RefObject<Compositor
       radii: { ...visit.view.radii, [kind]: Math.min(1024, Math.max(0, Math.round(Number.isFinite(radius) ? radius : 0))) },
     }) });
   }, [publish]);
+  const setArea = useCallback((token: object, area: SelectionBounds | null) => {
+    const visit = visitRef.current;
+    if (!visit || visit.view.token !== token || !visit.view.ready || visit.view.kind !== 'edge' || visit.dispatch) return;
+    publish(visit, { ...visit.view, area, decision: {}, preview: null, previewBusy: true });
+  }, [publish]);
   const review = useCallback((token: object) => {
     const visit = visitRef.current, state = useEditorStore.getState();
     if (!visit || visit.view.token !== token || visit.dispatch) return;
@@ -291,7 +296,7 @@ export function useSelectionRefinementWorkflow(compositor?: RefObject<Compositor
     visit.claim = canvas && visible(canvas) && committedPresentation(canvas) ? capture(state) : null;
     visit.departed = false;
     watch(visit);
-    publish(visit, { ...visit.view, decision: {}, preview: null, previewBusy: true, ...facts(state), ready: !!visit.claim, message: visit.claim ? null : COPY.refused });
+    publish(visit, { ...visit.view, area: null, decision: {}, preview: null, previewBusy: true, ...facts(state), ready: !!visit.claim, message: visit.claim ? null : COPY.refused });
   }, [publish, watch]);
 
   const apply = useCallback((token: object, decision: object) => {
@@ -383,7 +388,7 @@ export function useSelectionRefinementWorkflow(compositor?: RefObject<Compositor
     const visit = visitRef.current;
     if (visit?.view.token === token) publish(visit, { ...visit.view, mode });
   }, [publish]);
-  const refineEdge = useCallback(async (source: Selection, radius: number, softened: Selection) => {
+  const refineEdge = useCallback(async (source: Selection, radius: number, softened: Selection, area?: SelectionBounds | null) => {
     const document = useEditorStore.getState().document;
     if (!document || document.selection !== source || !compositor?.current) return null;
     const { edgeRefinementSeed, edgeRefinementMask } = await import('@/lib/selection/refinementMask');
@@ -394,7 +399,7 @@ export function useSelectionRefinementWorkflow(compositor?: RefObject<Compositor
       width: Math.max(1, Math.ceil(source.width / spacing)),
       height: Math.max(1, Math.ceil(source.height / spacing)),
     });
-    return alpha ? edgeRefinementMask(source, alpha) : null;
+    return alpha ? edgeRefinementMask(source, alpha, area) : null;
   }, [compositor]);
   const applyCompact = useCallback(async (token: object, decision: object) => {
     const visit = visitRef.current;
@@ -408,7 +413,7 @@ export function useSelectionRefinementWorkflow(compositor?: RefObject<Compositor
       apply(token, decision);
     } catch { preview(token, decision, null); }
   }, [preview, apply]);
-  return { view, open, close, focus, change, review, apply, applyCompact, save, preview, mode, refineEdge };
+  return { view, open, close, focus, change, setArea, review, apply, applyCompact, save, preview, mode, refineEdge };
 }
 
 export type SelectionRefinementWorkflow = ReturnType<typeof useSelectionRefinementWorkflow>;

@@ -4,7 +4,7 @@
  * (module scope only; SHAPE2 lane B, 2026-09-16).
  *
  * Nothing here reads React state or the gesture closure: every function takes
- * the stroke, the buffers and the tool options it needs. `brushTipStampOptions`
+ * the stroke, the buffers and the tool options it needs. `brushStampOptions`
  * is the one store reader, and it reads the decoded-tip cache the same way the
  * coordinator did. This module must never import `useCanvasInteraction.ts` —
  * a leaf that imports its coordinator is a boot-time cycle.
@@ -62,13 +62,14 @@ export function coverageFlushFingerprint(
     channelTarget,
   });
 }
-export function brushTipStampOptions(tool: EditorState['activeTool'], options: EditorState['toolOptions']): Pick<BrushOptions, 'tip' | 'tipAngle' | 'tipFollowDirection'> {
+export function brushStampOptions(tool: EditorState['activeTool'], options: EditorState['toolOptions']): Pick<BrushOptions, 'tip' | 'tipAngle' | 'tipFollowDirection' | 'pressureMode'> {
   if (tool !== 'brush' && tool !== 'eraser') return { tip: null, tipAngle: 0, tipFollowDirection: false };
   const id = tool === 'eraser' ? options.eraserTipId : options.brushTipId;
   const decoded = id ? useEditorStore.getState().decodedBrushTips[id] : undefined;
   const tip = id ? getStarterBrushTips().find((entry) => entry.id === id) ?? decoded ?? null : null;
   return {
     tip,
+    pressureMode: tool === 'brush' ? options.brushPressure : undefined,
     tipAngle: tool === 'eraser' ? options.eraserTipAngle : options.brushTipAngle,
     tipFollowDirection: tool === 'eraser' ? options.eraserTipFollowDirection : options.brushTipFollowDirection,
   };

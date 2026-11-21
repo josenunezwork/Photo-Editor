@@ -5,6 +5,7 @@ import { NumberInput, type NumberInputProps } from './NumberInput';
 
 export interface DraftNumberInputProps extends Omit<NumberInputProps, 'onChange' | 'value'> {
   onCommit: (value: number) => void;
+  onEnterCommit?: (value: number) => void;
   value: number;
 }
 
@@ -45,7 +46,7 @@ function clampToFieldBounds(value: number, min: NumberInputProps['min'], max: Nu
  * dialog knows to give that first Escape to the draft rather than dismissing
  * itself and discarding every other field the operator configured.
  */
-export function DraftNumberInput({ onCommit, value, ...rest }: DraftNumberInputProps) {
+export function DraftNumberInput({ onCommit, onEnterCommit, value, ...rest }: DraftNumberInputProps) {
   const [draft, setDraft] = useState<string | null>(null);
   const cancelledRef = useRef(false);
 
@@ -83,8 +84,11 @@ export function DraftNumberInput({ onCommit, value, ...rest }: DraftNumberInputP
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Enter') {
+      if (event.nativeEvent.isComposing) return;
       event.preventDefault();
+      const entered = event.currentTarget.valueAsNumber;
       event.currentTarget.blur();
+      if (Number.isFinite(entered)) onEnterCommit?.(clampToFieldBounds(entered, rest.min, rest.max));
     } else if (event.key === 'Escape') {
       event.preventDefault();
       cancelledRef.current = true;

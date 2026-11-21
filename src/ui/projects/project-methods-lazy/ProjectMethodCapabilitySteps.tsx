@@ -32,6 +32,7 @@ export interface ProjectMethodCapabilityStepsProps {
   /** Preserves legacy `data-project-method-saved-margin-marks` vs `data-project-method-approved-margin-marks` attributes. */
   readonly marginMarksScope?: 'saved' | 'request' | 'run';
   readonly onToggleCapability?: (capabilityId: string, enabled: boolean) => void;
+  readonly onEditCapability?: (capabilityId: string, opener: HTMLButtonElement) => void;
   readonly onRemoveCapability?: (capabilityId: string) => void;
   readonly onRemoveMarginMark?: (sha256: string) => void;
   readonly now?: number;
@@ -50,6 +51,7 @@ export function ProjectMethodCapabilitySteps({
   methodId,
   marginMarksScope = 'saved',
   onToggleCapability,
+  onEditCapability,
   onRemoveCapability,
   onRemoveMarginMark,
   now,
@@ -58,7 +60,7 @@ export function ProjectMethodCapabilitySteps({
   if (capabilities.length === 0 && approvedMarginMarks.length === 0) return null;
 
   const isAnyBusy = Boolean(busyKey);
-  const editableSteps = !readOnly && Boolean(onToggleCapability || onRemoveCapability);
+  const editableSteps = !readOnly && Boolean(onEditCapability || onToggleCapability || onRemoveCapability);
 
   return (
     <div
@@ -116,6 +118,19 @@ export function ProjectMethodCapabilitySteps({
                     </div>
                     {editableSteps ? (
                       <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                        {onEditCapability && binding.outputKind !== 'measurement' ? (
+                          <button
+                            aria-describedby={versionEffectId}
+                            aria-label={TEACH_COPY.editStepLabel(binding.name)}
+                            className={BUTTON}
+                            data-project-method-step-edit={binding.capabilityId}
+                            disabled={isAnyBusy}
+                            onClick={event => onEditCapability(binding.capabilityId, event.currentTarget)}
+                            type="button"
+                          >
+                            {TEACH_COPY.editStepAction}
+                          </button>
+                        ) : null}
                         {onToggleCapability ? (
                           <button
                             aria-checked={enabled}

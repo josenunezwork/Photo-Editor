@@ -153,6 +153,12 @@ import { MENU_BAR_SELECTION_COPY } from '@/ui/layout/menuBarSelectionCopy';
 import { useHorizontalOverflow } from '@/ui/layout/useHorizontalOverflow';
 import { commandPublishedForDocument, normalizeLayerOperationIds, useEditorStore, type LayerAlignKind, type LayerAlignTarget, type LayerAnchor, type PanelId } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { MATCH_COLOR_COPY } from '@/ui/canvas/hooks/matchColorCopy';
+import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplacementCopy';
+import { SELECTION_REFINEMENT_COPY } from '@/ui/canvas/selectionRefinementCopy';
+import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
+import { smartObjectPreviewCopy } from '@/ui/canvas/hooks/smartObjectPreviewCopy';
+import type { SmartObjectContentsEdit } from '@/lib/document/documentTabs';
 import type { CanvasAnchor, LayerFill, MaskFill, NewDocumentFill, ToolId } from '@/model/EditorValueTypes';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { detachedProjectPhotos, useProjectDocumentLinkStore, getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
@@ -552,6 +558,9 @@ export function MenuBar() {
   const editingSmartObjectContents = useDocumentTabsStore(
     (state) => Boolean(state.tabs.find((tab) => tab.id === state.activeTabId)?.smartObjectEdit),
   );
+  const hasOtherPhotoTab = useDocumentTabsStore((state) => state.tabs.some(
+    tab => tab.id !== state.activeTabId && tab.session?.document,
+  ));
   const vectorLayerToSelection = useEditorStore((state) => state.vectorLayerToSelection);
   const centerTextLayer = useEditorStore((state) => state.centerTextLayer);
   const fitTextLayerToWidth = useEditorStore((state) => state.fitTextLayerToWidth);
@@ -645,6 +654,17 @@ export function MenuBar() {
   const [canvasDialogOpen, setCanvasDialogOpen] = useState(false);
   const [scaleDialogOpen, setScaleDialogOpen] = useState(false);
   const [newGuideDialogOpen, setNewGuideDialogOpen] = useState(false);
+  const [smartObjectCommitReview, setSmartObjectCommitReview] = useState<{
+    document: NonNullable<ReturnType<typeof useEditorStore.getState>['document']>;
+    tabId: string;
+    link: SmartObjectContentsEdit;
+  } | null>(null);
+  const openSmartObjectCommitReview = useCallback(() => {
+    const { document } = useEditorStore.getState();
+    const tabs = useDocumentTabsStore.getState();
+    const tab = tabs.tabs.find(candidate => candidate.id === tabs.activeTabId);
+    if (document && tab?.smartObjectEdit) setSmartObjectCommitReview({ document, tabId: tab.id, link: tab.smartObjectEdit });
+  }, []);
   const [newGuideOrientation, setNewGuideOrientation] = useState<GuideOrientation>('vertical');
   const [newGuidePosition, setNewGuidePosition] = useState(0);
   const [aboutDialogOpen, setAboutDialogOpen] = useState(false);
@@ -885,6 +905,9 @@ export function MenuBar() {
           .some((layer) => layer.parentId === activeLayer.parentId && layer.type === 'raster')
       : false;
   const canMatchColor = canCutPixels && hasRasterBelow;
+  const hasMatchColorReference = hasOtherPhotoTab || Boolean(document?.layers.some(
+    layer => layer.type === 'raster' && layer.id !== activeLayer?.id,
+  ));
   const canApplyMask = activeLayer !== null && activeLayer.hasMask && activeLayer.type === 'raster';
   const hasSelection = Boolean(document?.selection?.bounds);
   const canAlignLayer = activeLayer?.type === 'raster' && activeLayer.locked !== true;
@@ -2683,6 +2706,10 @@ export function MenuBar() {
             children: [
               { label: 'Adaptive Equalize (CLAHE)…', opensDialog: true, disabled: !canCutPixels, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'adaptiveEqualize', 'Adaptive Equalize (CLAHE)') },
               { label: 'Dehaze…', opensDialog: true, disabled: !canCutPixels, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'dehazeImage', 'Dehaze') },
+              { label: MATCH_COLOR_COPY.menu, commandId: 'editor.image.match-color-to-reference', sideEffect: 'reversible-edit', opensDialog: true,
+                disabled: !canCutPixels || !hasMatchColorReference,
+                disabledReason: !canCutPixels ? paletteDisabledReason('Image', 'Match Color to Layer Below') : !hasMatchColorReference ? MATCH_COLOR_COPY.needsReference : undefined,
+                onSelect: () => actions?.openMatchColorReference() },
               { label: 'Match Color to Layer Below', disabled: !canMatchColor, onSelect: () => actions?.matchColorToBelow() },
               { label: 'Surface Blur…', opensDialog: true, disabled: !canCutPixels, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'surfaceBlur', 'Surface Blur') },
               denoiseItem,
@@ -2719,11 +2746,17 @@ export function MenuBar() {
           { label: 'New Layer…', opensDialog: true, shortcut: SHORTCUTS.newLayer, disabled: !hasDocument, onSelect: openNewLayerDialog },
           { label: 'New Group…', opensDialog: true, disabled: !hasDocument, onSelect: openNewGroupDialog },
           { label: 'Add Text Layer…', opensDialog: true, disabled: !hasDocument, onSelect: openTextLayerDialog },
+          { label: CONTACT_SHADOW_COPY.menu, commandId: 'editor.layer.add-contact-shadow', sideEffect: 'reversible-edit',
+            disabled: !canCutPixels || activeLayer.clipToBelow || !activeLayer.visible, disabledReason: CONTACT_SHADOW_COPY.needsLayer,
+            onSelect: () => actions?.addContactShadow() },
           {
             label: 'New Adjustment Layer',
             children: [
               addAdjustmentLayerItem('New Curves Adjustment Layer', 'curves'),
               addAdjustmentLayerItem('New Levels Adjustment Layer', 'levels'),
+              addAdjustmentLayerItem('New Exposure Adjustment Layer', 'exposure'),
+              addAdjustmentLayerItem('New Hue-Saturation Adjustment Layer', 'hue-saturation'),
+              addAdjustmentLayerItem('New White Balance Adjustment Layer', 'color-temperature'),
             ],
           },
           { label: '-' },
@@ -3068,13 +3101,15 @@ export function MenuBar() {
                     onSelect: () => actions?.editSmartObjectContents(),
                   },
                   {
-                    label: 'Commit Contents',
+                    label: smartObjectPreviewCopy.commitMenu,
+                    commandId: 'editor.layer.commit-contents',
+                    opensDialog: true,
                     sideEffect: 'reversible-edit',
                     disabled: !editingSmartObjectContents,
                     disabledReason: editingSmartObjectContents
                       ? undefined
                       : 'This tab is not editing Smart Object contents',
-                    onSelect: () => actions?.commitSmartObjectContents(),
+                    onSelect: openSmartObjectCommitReview,
                   },
                   {
                     // Undo restores the marker and the pixels never changed, so this is reversible.
@@ -3317,6 +3352,17 @@ export function MenuBar() {
             onSelect: () => actions?.openLocalSegmentationSelection('background'),
           },
           {
+            commandId: 'editor.select.replace-background',
+            label: BACKGROUND_REPLACEMENT_COPY.menu,
+            sideEffect: 'reversible-edit',
+            opensDialog: true,
+            disabled: !canCutPixels || activeLayer.clipToBelow || (activeLayer.hasMask && !activeLayer.maskEnabled),
+            disabledReason: !canCutPixels ? BACKGROUND_REPLACEMENT_COPY.needsLayer
+              : activeLayer.clipToBelow ? BACKGROUND_REPLACEMENT_COPY.clipped
+              : activeLayer.hasMask && !activeLayer.maskEnabled ? BACKGROUND_REPLACEMENT_COPY.disabledMask : undefined,
+            onSelect: () => actions?.openBackgroundReplacement(),
+          },
+          {
             commandId: 'editor.select.sky',
             label: 'Sky',
             sideEffect: 'reversible-edit',
@@ -3336,6 +3382,9 @@ export function MenuBar() {
             onSelect: () => actions?.openSamSelection(),
           }] : []),
           { label: '-' },
+          { label: SELECTION_REFINEMENT_COPY.edgeMenu, commandId: 'editor.select.refine-edge', sideEffect: 'reversible-edit',
+            opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, disabledReason: MASK_COMMAND_COPY.noSelection,
+            onSelect: () => actions?.openSelectionRefinement('edge') },
           { label: 'Feather…', opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, onSelect: () => openSelectionAdjustDialog('feather') },
           { label: 'Grow…', opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, onSelect: () => openSelectionAdjustDialog('grow') },
           { label: 'Shrink…', opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, onSelect: () => openSelectionAdjustDialog('shrink') },
@@ -3651,7 +3700,7 @@ export function MenuBar() {
     canAlignLayer, canAlignLayerToSelection, canApplyMask, canCenterText,
     canCombineLayerBoundsWithSelection, canCombineTextWithSelection, canCopyText, canCutPixels,
     canFitPixelLayer, canFitPixelLayerToSelection, canFitText, canFitTextToSelection, canFitViewToActiveLayer,
-    canFitViewToSelection, canLayerBoundsToSelection, canMatchColor, canMergeDown, canRasterizeText,
+    canFitViewToSelection, canLayerBoundsToSelection, canMatchColor, canMergeDown, canRasterizeText, hasMatchColorReference,
     canRasterizeVector, canResetWorkspace, canSetGroupNormal, canSetGroupPassThrough, canStampVisible,
     canRedo, canTextToSelection, canUndo, canVectorPathToSelection, centerLayer, centerTextLayer, changeExperienceMode,
     clearGuides, clearRecentColorsFromMenu, collapseAllGroupsMeta, collapsedPanels, compareEffectsEnabled,
@@ -3669,7 +3718,7 @@ export function MenuBar() {
     colorRangeCommand, openAgentRunWorkspace, openApplyLayerMaskDialog, openAutomationPanel, openCropToSelectionDialog,
     openDeleteLayerDialog, openDeleteLayerMaskDialog, openDeleteSelectedLayersDialog, openDuplicateLayerDialog, openDuplicateLayerOptionsDialog,
     openExportDialog, quickExportLast, openLayeredExport, openFlattenImageDialog, openMergeDownDialog, openNewDialog, openNewGroupDialog, openPhotoAction,
-    openNewGuideDialog, openNewLayerDialog, openRenameLayerDialog, openResetWorkspaceDialog,
+    openNewGuideDialog, openNewLayerDialog, openRenameLayerDialog, openResetWorkspaceDialog, openSmartObjectCommitReview,
     openSampleTourCommand, openSaveAsDialog, openSelectionAdjustDialog, openTextLayerDialog, pasteSavedPalette, detachedProjectName, projectLinked, hasOpenedProjectFile,
     openDocumentNavigator,
     maskClipboard, quickMaskActive,
@@ -3992,14 +4041,14 @@ export function MenuBar() {
     setCasDialogOpen(false);
   };
 
-  const submitNewGuide = (): string | undefined => {
-    if (!document || !guidePositionInBounds(newGuideOrientation, newGuidePosition, document)) {
+  const submitNewGuide = (position: number): string | undefined => {
+    if (!document || !guidePositionInBounds(newGuideOrientation, position, document)) {
       actions?.showToast(NEW_GUIDE_ERROR_COPY.invalidPosition, 'error');
       return NEW_GUIDE_ERROR_COPY.invalidPosition;
     }
 
     const duplicate = document.guides.some((guide) => (
-      guide.orientation === newGuideOrientation && Math.abs(guide.position - newGuidePosition) < 1e-6
+      guide.orientation === newGuideOrientation && Math.abs(guide.position - position) < 1e-6
     ));
 
     if (duplicate) {
@@ -4008,7 +4057,7 @@ export function MenuBar() {
     }
 
     const before = useEditorStore.getState();
-    const guideId = addGuide(newGuideOrientation, newGuidePosition);
+    const guideId = addGuide(newGuideOrientation, position);
 
     if (!guideId) {
       actions?.showToast(NEW_GUIDE_ERROR_COPY.addFailed, 'error');
@@ -4551,6 +4600,22 @@ export function MenuBar() {
           title={pendingFlattenImage.title}
         />
       ) : null}
+      {smartObjectCommitReview && (
+        <ConfirmDialog
+          open
+          title={smartObjectPreviewCopy.commitTitle}
+          body={smartObjectPreviewCopy.commitBody}
+          confirmLabel={smartObjectPreviewCopy.commitConfirm}
+          onOpenChange={open => { if (!open) setSmartObjectCommitReview(null); }}
+          onConfirm={() => {
+            const tabs = useDocumentTabsStore.getState();
+            const tab = tabs.tabs.find(candidate => candidate.id === smartObjectCommitReview.tabId);
+            if (!actions || tabs.activeTabId !== smartObjectCommitReview.tabId || tab?.smartObjectEdit !== smartObjectCommitReview.link
+              || useEditorStore.getState().document !== smartObjectCommitReview.document) throw new Error(smartObjectPreviewCopy.changed);
+            return actions.commitSmartObjectContents();
+          }}
+        />
+      )}
       {layeredExportMounted ? (
         <Suspense fallback={null}>
           <LayeredExportDialog request={layeredExportRequest} onClose={closeLayeredExport} />

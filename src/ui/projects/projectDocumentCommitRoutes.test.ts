@@ -6,7 +6,7 @@ it.each([
   ['photo details', 'ui/projects/ProjectEditDialogs.tsx', /await saveProjectEdit\(/],
   ['conflict Save as New Version', 'ui/projects/ProjectPhotoConflictNotice.tsx', /await saveProjectEdit\(.*expectedHead: head/],
   ['Ask Save to Project', 'ui/automation/agentRun/creative/partner/host/AskProjectSave.tsx', /await saveProjectEdit\(/],
-  ['Ask set Keep', 'ui/automation/agentRun/creative/partner/useAskSetController.ts', /savedRef = await saveProjectEdit\(/],
+  ['Ask set Keep', 'ui/automation/agentRun/creative/partner/useAskSetController.ts', /await saveProjectEdit\([^\n]*\{ assertMaySave: current \}\)/],
   ['Ask set Undo', 'ui/automation/agentRun/creative/partner/useAskSetController.ts', /recordProjectDocumentCommit\(restoredDocument, result\.project, ref, 'restore'\)/],
   ['Ask set sheet', 'ui/automation/agentRun/creative/partner/AskSetSheet.tsx', /await saveProjectEdit\(/],
   ['batch result retention', 'ui/projects/retainProjectBatchResult.ts', /await saveProjectEdit\(/],
