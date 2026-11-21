@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "02ad34365989a04b36168c53ff71d7c3b8f37d09",
-  "editorRevision": "02ad34365989a04b36168c53ff71d7c3b8f37d09",
+  "qualifiedBase": "ba0541d178a5862cd800c38c7f19fc0eed7a6194",
+  "editorRevision": "ba0541d178a5862cd800c38c7f19fc0eed7a6194",
   "files": [
     {
       "path": "index.html",
@@ -9871,8 +9871,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskCanvasStatus.tsx",
-      "sha256": "185a900f811662a5ffa3f1d8f52c368c0d4b31199e47c00707a4f5929fc1abeb",
-      "bytes": 3203
+      "sha256": "b48bf7649ee7f1095f77f92268f977b395b27a70f28858faee73776d62fc728c",
+      "bytes": 3282
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskComposer.tsx",
@@ -9901,8 +9901,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskExperience.tsx",
-      "sha256": "e3885fcb66f472cb4240b3090fa3fa8207a9545d5a820f10e20e519041610779",
-      "bytes": 99532
+      "sha256": "ec6f1b009eaa7eea8eb0af41141fa49df27334de51b570275372c2de3fa8192c",
+      "bytes": 99664
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskHeader.tsx",
@@ -10041,8 +10041,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askCopy.ts",
-      "sha256": "39802a11cf3ca0a4206a04e32b685f35169a3e487e9df89f09c88fea850e432b",
-      "bytes": 28720
+      "sha256": "eee0d622e71303ea91c50db7d97264a5efa8c1496c00bc61e373379c929147e3",
+      "bytes": 29223
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askCropDraftCopy.ts",
@@ -13676,8 +13676,8 @@
     },
     {
       "path": "src/ui/layout/ToolOptionsBar.tsx",
-      "sha256": "54757dadc3b34e720f6c93508cbeeb0c36f88b46c916b085709acb2949c3a949",
-      "bytes": 114441
+      "sha256": "769df50bf3ad22140b95c947eb0b0016a2359eb07e03dee5bf60fed7d97304ff",
+      "bytes": 114474
     },
     {
       "path": "src/ui/layout/Toolbar.tsx",
@@ -16366,8 +16366,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "fa03924abf8b3d90120d72276f78fb275b11e278d336695a51c5ab880ef8ecc6",
-      "bytes": 127832
+      "sha256": "f2553f340ca26d191aee883809fbf143eacf04aec77f87d40bee512047845280",
+      "bytes": 127952
     }
   ]
 }
