@@ -81,10 +81,16 @@ export function collapseAskPhotoRequests(requests: readonly string[]): readonly 
   return effective;
 }
 
+export interface AskReusablePhotoLook {
+  readonly requests: readonly string[];
+  readonly operations: readonly CreativeAssignmentOperationValueV1[];
+}
+
 /** Only words and control values survive paging. Native frames, reviews and provider grants belong to the active photo. */
 export class AskDocumentConversations {
   private readonly documents = new Map<string, AskDocumentConversation>();
   private readonly restoredKeys = new Map<string, string>();
+  private readonly operations = new Map<string, readonly CreativeAssignmentOperationValueV1[]>();
   private active: string | null = null;
   private previous: string | null = null;
 
@@ -93,6 +99,11 @@ export class AskDocumentConversations {
       const unbound = this.documents.get('');
       if (unbound) this.documents.set(id, unbound);
       this.documents.delete('');
+      const unboundOps = this.operations.get('');
+      if (unboundOps) {
+        this.operations.set(id, unboundOps);
+        this.operations.delete('');
+      }
     }
     if (id !== this.active) { this.previous = this.active; this.active = id; }
     let conversation = this.documents.get(id);
@@ -107,8 +118,37 @@ export class AskDocumentConversations {
     return conversation;
   }
 
+  recordOperations(id: string, operations: readonly CreativeAssignmentOperationValueV1[]): void {
+    if (!id) return;
+    if (operations.length === 0) {
+      this.operations.delete(id);
+      return;
+    }
+    this.operations.set(id, Object.freeze(structuredClone(operations)));
+  }
+
+  operationsFor(id: string | null): readonly CreativeAssignmentOperationValueV1[] {
+    return id ? this.operations.get(id) ?? [] : [];
+  }
+
   previousSequence(): readonly string[] {
     return this.previous ? collapseAskPhotoRequests(this.documents.get(this.previous)?.sequence ?? []) : [];
+  }
+
+  previousOperations(): readonly CreativeAssignmentOperationValueV1[] {
+    return this.previous ? this.operations.get(this.previous) ?? [] : [];
+  }
+
+  reusableLook(id: string | null = this.active): AskReusablePhotoLook | null {
+    const readFor = (docId: string | null): AskReusablePhotoLook | null => {
+      if (!docId) return null;
+      const entry = this.documents.get(docId);
+      const rawRequests = entry ? (entry.sequence.length ? entry.sequence : entry.pending) : [];
+      const requests = collapseAskPhotoRequests(rawRequests);
+      const ops = this.operations.get(docId) ?? [];
+      return requests.length > 0 || ops.length > 0 ? Object.freeze({ requests, operations: ops }) : null;
+    };
+    return readFor(id) ?? (id !== this.previous ? readFor(this.previous) : null);
   }
 
   closeExcept(ids: ReadonlySet<string>): void {
@@ -116,15 +156,174 @@ export class AskDocumentConversations {
       conversation.keptUndo.offer = null;
       this.documents.delete(id);
       this.restoredKeys.delete(id);
+      this.operations.delete(id);
     }
     if (this.previous && !ids.has(this.previous)) this.previous = null;
   }
 }
 
-export function askPhotoReuseRequest(text: string): 'previous' | 'all' | null {
+let activeAskDocumentConversations: AskDocumentConversations | null = null;
+
+/** Binds the mounted workspace conversation store so whole-set requests can read the active photo's reusable look. */
+export function bindActiveAskDocumentConversations(store: AskDocumentConversations | null): void {
+  activeAskDocumentConversations = store;
+}
+
+/** Reads the last reusable request wording and concrete operations for `documentId` (or the prior/stored photo). */
+export function peekReusablePhotoLook(
+  documentId: string | null,
+  storageKey: string | null = null,
+  document: Document | null = null,
+): AskReusablePhotoLook | null {
+  const live = activeAskDocumentConversations?.reusableLook(documentId) ?? null;
+  if (live) return live;
+  const earlier = readAskEarlierKeep(storageKey, document);
+  if (earlier && (earlier.wordings.length > 0 || earlier.operations.length > 0)) {
+    return Object.freeze({
+      requests: collapseAskPhotoRequests(earlier.wordings),
+      operations: earlier.operations,
+    });
+  }
+  return null;
+}
+
+export function askPhotoReuseRequest(text: string): 'previous' | 'all' | 'next' | null {
   const words = text.toLowerCase().trim().replace(/[.!?]+$/u, '').replace(/\s+/gu, ' ');
   if (/^apply (?:this|that|the same(?: edit)?) to all (?:the )?open photos$/u.test(words)) return 'all';
+  if (
+    /^(?:do|apply|try|use|repeat|copy) (?:this|that|it|the same(?: (?:edit|look|changes?|adjustments?|treatment))?) (?:to|on|for) the next (?:photo|image|picture|shot|tab|one)$/u.test(words)
+    || /^next (?:photo|image|tab|one)[,:]?\s*(?:do |apply |try |use )?(?:this|that|it|the same(?: (?:edit|look|changes?))?|same(?: (?:edit|look))?)$/u.test(words)
+    || /^(?:same(?: (?:edit|look))?|do the same) (?:on|for|to) the next (?:photo|image|tab|one)$/u.test(words)
+  ) {
+    return 'next';
+  }
   return /^(?:same for (?:the other photo|this one)|do the same here|apply that to this one|same edit|same as before|copy the look from the last photo)$/u.test(words) ? 'previous' : null;
+}
+
+function formatSafeMilliDecimal(milli: number): string | null {
+  const rounded = Math.round(milli);
+  if (rounded === 0) return null;
+  const sign = rounded > 0 ? '+' : '-';
+  const abs = Math.abs(rounded);
+  for (const delta of [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 10, -10]) {
+    const candidate = abs + delta;
+    if (candidate <= 0) continue;
+    const text = (candidate / 1000).toFixed(3).replace(/0+$/u, '').replace(/\.$/u, '');
+    const parsed = Number(`${sign}${text}`) * 1000;
+    if (Number.isSafeInteger(parsed) && parsed !== 0) return `${sign}${text}`;
+  }
+  const step = Math.round(abs / 25) * 25;
+  if (step > 0) {
+    const text = (step / 1000).toFixed(3).replace(/0+$/u, '').replace(/\.$/u, '');
+    if (Number.isSafeInteger(Number(`${sign}${text}`) * 1000)) return `${sign}${text}`;
+  }
+  return null;
+}
+
+function formatSignedPercent(permille: number): string | null {
+  const pct = Math.round(permille / 10);
+  if (pct === 0) return null;
+  return `${pct > 0 ? '+' : ''}${pct}%`;
+}
+
+/**
+ * Formats concrete whole-photo operations as explicit numeric Ask clauses accepted by the local
+ * compiler, bypassing relative "already bright enough" guards when the person explicitly replays an edit.
+ * Two-field operations (temperature/tint, brightness/contrast, vibrance/saturation, shadows/highlights)
+ * emit their second field in a follow-up step because numeric clauses on the same operation kind do not
+ * merge inside one submission.
+ */
+export function formatAskOperationsAsWords(operations: readonly CreativeAssignmentOperationValueV1[]): readonly string[] {
+  const primary: string[] = [];
+  const secondary: string[] = [];
+  const pushPair = (first: string | null, second: string | null) => {
+    if (first && second) {
+      primary.push(first);
+      secondary.push(second);
+    } else if (first) {
+      primary.push(first);
+    } else if (second) {
+      primary.push(second);
+    }
+  };
+  for (const op of operations) {
+    switch (op.kind) {
+      case 'exposure': {
+        const val = formatSafeMilliDecimal(op.exposureMilliEv);
+        if (val) primary.push(`exposure ${val} ev`);
+        break;
+      }
+      case 'brightness-contrast': {
+        const br = formatSignedPercent(op.brightnessPermille);
+        const co = formatSignedPercent(op.contrastPermille);
+        pushPair(br ? `brightness ${br}` : null, co ? `contrast ${co}` : null);
+        break;
+      }
+      case 'temperature': {
+        const temp = formatSignedPercent(op.temperaturePermille);
+        const tint = formatSignedPercent(op.tintPermille);
+        // The local grammar names the tint axis via `magenta` (+1) rather than the bare noun `tint`.
+        pushPair(temp ? `temperature ${temp}` : null, tint ? `magenta ${tint}` : null);
+        break;
+      }
+      case 'vibrance': {
+        const vib = formatSignedPercent(op.vibrancePermille);
+        const sat = formatSignedPercent(op.saturationPermille);
+        pushPair(vib ? `vibrance ${vib}` : null, sat ? `saturation ${sat}` : null);
+        break;
+      }
+      case 'clarity': {
+        const amt = formatSignedPercent(op.amountPermille);
+        if (amt) primary.push(`clarity ${amt}`);
+        break;
+      }
+      case 'sharpen': {
+        const amt = formatSignedPercent(op.scalePermille);
+        if (amt) primary.push(`sharpen ${amt}`);
+        break;
+      }
+      case 'shadows-highlights': {
+        const sh = formatSignedPercent(op.shadowsPermille);
+        const hi = formatSignedPercent(op.highlightsPermille);
+        pushPair(sh ? `shadows ${sh}` : null, hi ? `highlights ${hi}` : null);
+        break;
+      }
+      case 'vignette': {
+        const vig = formatSignedPercent(op.vignettePermille);
+        if (vig) primary.push(`vignette ${vig}`);
+        break;
+      }
+      case 'film-grain': {
+        const grain = formatSignedPercent(op.grainPermille);
+        if (grain) primary.push(`grain ${grain}`);
+        break;
+      }
+      case 'sepia': {
+        const sep = formatSignedPercent(op.sepiaPermille);
+        if (sep) primary.push(`sepia ${sep}`);
+        break;
+      }
+      case 'glow': {
+        const gl = formatSignedPercent(op.glowPermille);
+        if (gl) primary.push(`glow ${gl}`);
+        break;
+      }
+      case 'gaussian-blur': {
+        const px = formatSafeMilliDecimal(op.stdDevMilliPixels);
+        if (px) primary.push(`blur ${px.replace(/^\+/u, '')} px`);
+        break;
+      }
+      default:
+        break;
+    }
+  }
+  const chunks: string[] = [];
+  for (const list of [primary, secondary]) {
+    for (let i = 0; i < list.length; i += 6) {
+      chunks.push(list.slice(i, i + 6).join(' and '));
+    }
+  }
+  return chunks;
 }
 
 function waitForAskPhotoDraft(session: CreativePartnerCanvasSessionV1, signal: AbortSignal, current: () => boolean): Promise<boolean> {
@@ -146,17 +345,14 @@ function waitForAskPhotoDraft(session: CreativePartnerCanvasSessionV1, signal: A
   });
 }
 
-/** Every step enters the ordinary planner again; no graph or photo measurements transfer. */
-export async function replayAskPhotoRequests(
+async function dispatchAskReplaySteps(
   session: CreativePartnerCanvasSessionV1,
-  requests: readonly string[],
+  steps: readonly string[],
   signal: AbortSignal,
-  isCurrent: () => boolean,
+  current: () => boolean,
   onRequest?: (text: string) => void,
-  strength: number | null = null,
 ): Promise<boolean> {
-  const current = () => !signal.aborted && isCurrent();
-  for (const text of requests) {
+  for (const text of steps) {
     if (!current()) return false;
     const view = session.client.getView();
     if (!view.source || view.sourceStatus !== 'current') return false;
@@ -167,6 +363,45 @@ export async function replayAskPhotoRequests(
     const settled = await waitForAskPhotoDraft(session, signal, current);
     if (!settled) return false;
   }
+  return current();
+}
+
+/**
+ * Every step enters the ordinary planner again so normal replays adapt to the target photo's
+ * measurements. When explicit `fallbackOperations` are supplied and relative wording hits an
+ * "already satisfied" no-op on a bright-backdrop photo (or when no words are given), concrete
+ * numeric deltas replay through the same planner so Keep stays unchanged.
+ */
+export async function replayAskPhotoRequests(
+  session: CreativePartnerCanvasSessionV1,
+  requests: readonly string[],
+  signal: AbortSignal,
+  isCurrent: () => boolean,
+  onRequest?: (text: string) => void,
+  strength: number | null = null,
+  fallbackOperations?: readonly CreativeAssignmentOperationValueV1[],
+): Promise<boolean> {
+  const current = () => !signal.aborted && isCurrent();
+  let succeeded = false;
+  if (requests.length > 0) {
+    succeeded = await dispatchAskReplaySteps(session, requests, signal, current, onRequest);
+  }
+  if (!succeeded && fallbackOperations && fallbackOperations.length > 0 && current()) {
+    const view = session.client.getView();
+    const canFallback = Boolean(
+      view.source
+      && view.sourceStatus === 'current'
+      && view.currentDraft === null
+      && (requests.length === 0 || !view.refusal),
+    );
+    if (canFallback) {
+      const explicitSteps = formatAskOperationsAsWords(fallbackOperations);
+      if (explicitSteps.length > 0) {
+        succeeded = await dispatchAskReplaySteps(session, explicitSteps, signal, current, onRequest);
+      }
+    }
+  }
+  if (!succeeded) return false;
   if (strength !== null && current()) {
     const view = session.client.getView();
     if (!view.inputContext) return false;
