@@ -114,6 +114,26 @@ describe('EvalBudgetTracker', () => {
     ).toThrow(EvalTaskCallCapError);
   });
 
+  it('counts each reserved image in a variant batch after reloading the ledger', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'engine-eval-variant-cap-'));
+    try {
+      const path = join(dir, 'budget-ledger.json');
+      const first = await EvalBudgetTracker.open(path);
+      const variants = { taskRunId: 'run-a/T1', kind: 'image-variants' as const, holdMicros: 1_500_000, taskImageCap: 3, callWeight: 3 };
+      const unsent = await first.reserveAtomic(variants);
+      await first.releaseUnsentAtomic(unsent);
+      const sent = await first.reserveAtomic(variants);
+      await first.settleAtomic(sent, 150_000);
+      const second = await EvalBudgetTracker.open(path);
+      expect(second.taskImageCalls('run-a/T1')).toBe(3);
+      await expect(second.reserveAtomic({
+        taskRunId: 'run-a/T1', kind: 'image-edit', holdMicros: 500_000, taskImageCap: 3,
+      })).rejects.toThrow(EvalTaskCallCapError);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it('persists and reloads settled spend across resumable runs', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'engine-eval-budget-'));
     try {
@@ -1360,7 +1380,7 @@ describe('eval runner flags and planner matrix comparison', () => {
     const active = await quota.reserve(tracker, reservation, false);
     quota.observeModel('critic-task', 'codex-cli', new GeneralImageModelTurnError('provider-refused', null, null, 'provider-rate-limited'));
     quota.observeJudge('judge-task', 'codex-cli', null);
-    await expect(quota.reserve(tracker, reservation, true)).rejects.toThrow('codex-cli reported a model usage or rate limit on critic-task');
+    await expect(quota.reserve(tracker, reservation, true)).rejects.toThrow('codex-cli reported a model usage, billing or rate limit on critic-task');
     expect(quota.block()).toMatchObject({ runKey: 'critic-task', status: null });
     await tracker.settleAtomic(active, 50_000);
     expect(tracker.heldMicros()).toBe(0);
@@ -1388,6 +1408,22 @@ describe('eval runner flags and planner matrix comparison', () => {
       await tracker.settleFailClosedAtomic(dispatched);
       expect(tracker.settledMicros()).toBe(500_000);
     }
+  });
+
+  it('stops scoring on an individual variant overcharge even if the batch settles below its hold', async () => {
+    const quota = createEvalQuotaStop(true);
+    const tracker = new EvalBudgetTracker({ budgetMicros: 6_000_000 });
+    const batch = { taskRunId: 'batch', kind: 'image-variants' as const, holdMicros: 1_500_000, callWeight: 3 };
+    const active = await quota.reserve(tracker, batch, false);
+    quota.observeVariantCharge('batch', { retainedMicros: 500_000 }, 500_000);
+    expect(quota.block()).toBeNull();
+    quota.observeVariantCharge('batch', {
+      retainedMicros: 500_000,
+      actual: { chargedMicros: 500_001, costStatus: 'actual', reservedMicros: 500_000 },
+    }, 500_000);
+    await expect(quota.reserve(tracker, batch, true)).rejects.toThrow('charge above its reservation');
+    await tracker.settleAtomic(active, 600_001);
+    expect(tracker.settledMicros()).toBe(600_001);
   });
 });
 

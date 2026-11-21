@@ -184,8 +184,8 @@ export interface ReserveBudgetInput {
 }
 
 /**
- * Enforces a hard cumulative spend ceiling across all tasks, parallel workers, and judge calls.
- * Reservations are checked fail-closed before dispatch so settled + held never exceeds budgetMicros.
+ * Enforces a cumulative admission ceiling across tasks, parallel workers, and judge calls.
+ * Reservations check settled plus held spend before dispatch. Settlement records provider charges even above the hold.
  * Cross-process mutations serialize under an exclusive lock file and atomic temp-file rename.
  */
 export class EvalBudgetTracker {
@@ -265,16 +265,17 @@ export class EvalBudgetTracker {
       entry => entry.taskRunId === taskRunId
         && (entry.kind === 'image-edit' || entry.kind === 'image-variants')
         && entry.status !== 'released',
-    ).length;
+    ).reduce((count, entry) => count + (entry.callWeight ?? 1), 0);
   }
 
   reserve(input: ReserveBudgetInput): string {
     if (!Number.isSafeInteger(input.holdMicros) || input.holdMicros < 0) {
       throw new Error('Reservation holdMicros must be a non-negative integer.');
     }
+    const weight = input.callWeight ?? 1;
+    if (!Number.isSafeInteger(weight) || weight < 1) throw new Error('Reservation call weight must be a positive integer.');
     if ((input.kind === 'image-edit' || input.kind === 'image-variants') && input.taskImageCap !== undefined) {
       const used = this.taskImageCalls(input.taskRunId);
-      const weight = input.callWeight ?? 1;
       if (used + weight > input.taskImageCap) {
         throw new EvalTaskCallCapError(input.taskRunId, used, input.taskImageCap);
       }
@@ -290,6 +291,7 @@ export class EvalBudgetTracker {
       taskRunId: input.taskRunId,
       kind: input.kind,
       holdMicros: input.holdMicros,
+      ...(weight > 1 ? { callWeight: weight } : {}),
       settledMicros: null,
       status: 'held',
       startedAt: new Date().toISOString(),

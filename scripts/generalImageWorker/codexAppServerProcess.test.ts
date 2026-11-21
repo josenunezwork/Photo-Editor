@@ -3,11 +3,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CodexAppServerRunner } from './codexAppServerProcess';
+import { CodexAppServerRunner, codexAppServerRefusalCause } from './codexAppServerProcess';
 
 const runners: CodexAppServerRunner[] = [], roots: string[] = [];
 type Fault = 'wrong-account' | 'durable-fork' | 'tool-call' | 'wrong-turn' | 'tool-approval' | 'hang'
-  | 'rpc-error-once' | 'upstream-retry' | 'usage-limit' | 'unauthorized-rpc' | 'unauthorized-stream';
+  | 'rpc-error-once' | 'upstream-retry' | 'upstream-retry-exhausted' | 'usage-limit' | 'billing' | 'unauthorized-rpc' | 'unauthorized-stream';
 async function fixture(fault?: Fault) {
   const root = await mkdtemp(join(await realpath(tmpdir()), 'gia-codex-app-test-'));
   roots.push(root);
@@ -63,6 +63,12 @@ async function fixture(fault?: Fault) {
       if (fault === 'tool-call') return notify('item/started', { item: { type: 'commandExecution', id: 'tool' } });
       if (fault === 'tool-approval') return send({ id: 999, method: 'item/commandExecution/requestApproval', params: identity });
       if (fault === 'usage-limit') return notify('error', { willRetry: true, error: { codexErrorInfo: 'usageLimitExceeded' } });
+      if (fault === 'billing') return notify('error', { willRetry: true, error: { codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 402 } } } });
+      if (fault === 'upstream-retry-exhausted') {
+        const error = { codexErrorInfo: { responseStreamDisconnected: { httpStatusCode: 403 } } };
+        notify('error', { willRetry: true, error });
+        return notify('error', { willRetry: false, error });
+      }
       if (fault === 'upstream-retry' || fault === 'unauthorized-stream') {
         const terminal = fault === 'unauthorized-stream';
         notify('error', { willRetry: !terminal, error: { codexErrorInfo: { responseStreamDisconnected: { httpStatusCode: terminal ? 401 : 403 } } } });
@@ -193,6 +199,25 @@ describe('Codex app-server lifecycle', () => {
     expect((await events()).filter(event => event.startup)).toHaveLength(1);
   });
 
+  it('classifies checkout or billing HTTP 402 as terminal even when the event says it will retry', async () => {
+    const { run, events } = await fixture('billing');
+    const result = await run();
+    expect(result.receipt.protocolFailure).toMatchObject({ httpStatus: 402, serverWillRetry: true });
+    expect(codexAppServerRefusalCause(result)).toBe('provider-rate-limited');
+    expect(result.restartAfter).toBeUndefined();
+    expect((await events()).filter(event => event.startup)).toHaveLength(1);
+  });
+
+  it('keeps exhausted stream reconnects distinct from terminal authorization', async () => {
+    const { run } = await fixture('upstream-retry-exhausted');
+    const result = await run();
+    expect(result.receipt).toMatchObject({
+      failure: 'protocol-error', upstreamRetries: { responseStreamDisconnected: 1 },
+      protocolFailure: { serverError: 'responseStreamDisconnected', httpStatus: 403, serverWillRetry: false },
+    });
+    expect(codexAppServerRefusalCause(result)).toBe('provider-unavailable');
+  });
+
   it('does not restart after a structured authorization refusal', async () => {
     const { run, events } = await fixture('unauthorized-rpc');
     const result = await run();
@@ -211,6 +236,7 @@ describe('Codex app-server lifecycle', () => {
       dispatched: true, failure: 'protocol-error',
       protocolFailure: { category: 'error', serverError: 'responseStreamDisconnected', httpStatus: 401, serverWillRetry: false },
     });
+    expect(codexAppServerRefusalCause(result)).toBe('provider-auth');
     expect(result.restartAfter).toBeUndefined();
     expect((await events()).filter(event => event.startup)).toHaveLength(1);
   });
