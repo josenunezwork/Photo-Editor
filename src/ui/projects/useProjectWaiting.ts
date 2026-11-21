@@ -129,12 +129,13 @@ export function useProjectWaiting(project: LibraryProject, { jobs = NO_JOBS, loo
           ...(look.contentDigest ? { contentDigest: look.contentDigest } : {}),
         })),
         {
-        list: async () => ({ jobs: [...jobs], corruptCount: 0 }),
-        listItems: id => {
-          const cached = reviewReady ? review?.ledgers.get(id) : undefined;
-          return cached ? Promise.resolve(cached) : automationJobsDatabase.listItems(id);
+          list: async () => ({ jobs: [...jobs], corruptCount: 0 }),
+          listItems: id => {
+            const cached = reviewReady ? review?.ledgers.get(id) : undefined;
+            return cached ? Promise.resolve(cached) : automationJobsDatabase.listItems(id);
+          },
         },
-      });
+      );
       const { look, photoIds: rawPhotoIds } = projectNewLookPhotos(looks, coverage);
       const refsById = new Map(project.documents.map(ref => [ref.id, ref] as const));
       const photoIds = replacedOnlyMode
@@ -142,6 +143,15 @@ export function useProjectWaiting(project: LibraryProject, { jobs = NO_JOBS, loo
         : rawPhotoIds;
       if (!current) return;
       if (!photoIds.length) { setNewPhotos(undefined); return; }
+      const firstRunAt = jobs.reduce((earliest, job) => Math.min(earliest, job.createdAt), Infinity);
+      const arrivals = photoIds.every(id => {
+        const ref = refsById.get(id);
+        const replacement = readPhotoReplacement(ref);
+        const replacedAt = photoReplacementEpoch(ref) > 0
+          ? ref?.versions?.find(version => version.id === replacement?.archivedVersionId)?.savedAt ?? 0
+          : 0;
+        return Math.max(ref?.addedAt ?? 0, replacedAt) > firstRunAt;
+      });
       const heads = new Map(project.documents.map(ref => [ref.id, [
         ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : null,
         ref.revisionAtAdd ?? null,
@@ -150,8 +160,10 @@ export function useProjectWaiting(project: LibraryProject, { jobs = NO_JOBS, loo
         photoReplacementEpoch(ref),
       ]]));
       const signature = await sha256Text(JSON.stringify([project.createdAt, [...photoIds].sort().map(id => [id, heads.get(id) ?? null])]));
-      if (current) setNewPhotos({ project, looks, replacedOnly: replacedOnlyMode, waiting: { label: COPY.newPhotos(photoIds.length, look?.name),
-        destination: { kind: 'new-photos', methodId: look?.methodId, photoIds, signature } } });
+      if (current) setNewPhotos({ project, looks, replacedOnly: replacedOnlyMode, waiting: {
+        label: (arrivals ? COPY.newPhotos : COPY.photosToTry)(photoIds.length, look?.name),
+        destination: { kind: 'new-photos', methodId: look?.methodId, photoIds, signature, arrivals },
+      } });
     })().catch(() => { if (current) setNewPhotos(undefined); });
     return () => { current = false; };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by jobsKey so inline [job] arrays do not re-trigger coverage reads.

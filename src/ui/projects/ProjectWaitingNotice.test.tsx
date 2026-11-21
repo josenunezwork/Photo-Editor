@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { webcrypto } from 'node:crypto';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { LibraryProject } from '@/lib/library/types';
@@ -13,7 +14,7 @@ const listItems = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/automation/project/jobs/database', () => ({ automationJobsDatabase: { listItems } }));
 
 const project: LibraryProject = { id: 'catalogue', name: 'Catalogue', createdAt: 1, updatedAt: 1,
-  documents: ['old', 'fresh', 'fresh-2'].map((id) => ({ id, title: id, width: 10, height: 10, thumbnail: null, addedAt: 1,
+  documents: ['old', 'fresh', 'fresh-2'].map((id) => ({ id, title: id, width: 10, height: 10, thumbnail: null, addedAt: id === 'old' ? 1 : 3,
     layerCount: 1, source: { kind: 'snapshot', tileDocumentId: id } })) };
 const looks = [{ methodId: 'white', name: 'White Catalogue', stale: false }];
 const lookApplication = { id: 'first', status: 'succeeded', createdAt: 2, updatedAt: 2, plan: { kind: 'project-method-v1',
@@ -78,7 +79,7 @@ it('surfaces newly dropped photos beside lingering checks and falls back cleanly
   const catalogue: LibraryProject = {
     id: 'catalogue-live', name: 'Catalogue', createdAt: 1, updatedAt: 1,
     documents: [...checkedIds, ...freshIds].map(id => ({
-      id, title: `${id}.jpg`, width: 1000, height: 1000, thumbnail: null, addedAt: 1,
+      id, title: `${id}.jpg`, width: 1000, height: 1000, thumbnail: null, addedAt: id.startsWith('fresh-') ? 3 : 1,
       layerCount: 1, source: { kind: 'snapshot', tileDocumentId: id },
     })),
   };
@@ -141,6 +142,46 @@ it('opens a confirmation for exactly the uncovered photos and remembers when the
   unmount();
   const after = render(show());
   expect(after.container.querySelector('[data-project-waiting]')).toBeNull();
+});
+
+it('offers to try a saved look on first-run photos without calling them new', async () => {
+  const onOpen = vi.fn();
+  render(<Notice inputs={{ looks }} onOpen={onOpen} />);
+  const notice = await screen.findByRole('group', { name: COPY.photosToTry(3, looks[0].name) });
+  await userEvent.setup().click(within(notice).getByRole('button', { name: COPY.applyToPhotos(3) }));
+  expect(onOpen).toHaveBeenCalledExactlyOnceWith({ reviewJobId: null, newPhotos: {
+    methodId: 'white', photoIds: ['old', 'fresh', 'fresh-2'],
+  } });
+  expect(within(notice).getByRole('button', { name: COPY.dismissPhotosToTry })).toBeTruthy();
+  expect(listItems).not.toHaveBeenCalled();
+});
+
+it('opens the original and follow-up check sections from one Review menu', async () => {
+  const later: AutomationJobRecord = {
+    ...lookApplication, id: 'later', createdAt: 4, updatedAt: 4,
+    plan: { ...lookApplication.plan, projectMethod: { ...lookApplication.plan.projectMethod!, targets: [
+      { documentRefId: 'fresh', headTileDocumentId: 'fresh', revisionAtAdd: null, versionCount: 0, sourceJson: '{}' },
+      { documentRefId: 'fresh-2', headTileDocumentId: 'fresh-2', revisionAtAdd: null, versionCount: 0, sourceJson: '{}' },
+    ] } },
+  };
+  listItems.mockImplementation(async (id: string) => ({
+    items: (id === later.id ? ['fresh', 'fresh-2'] : ['old']).map((documentRefId, ordinal) => ({
+      documentRefId, ordinal, startedAt: 2, status: 'skipped',
+    })),
+    corruptCount: 0,
+  }));
+  const onOpen = vi.fn();
+  const user = userEvent.setup();
+  render(<Notice inputs={{ jobs: [later, lookApplication], looks }} onOpen={onOpen} />);
+  const notice = await screen.findByRole('group', { name: COPY.checks(3) });
+  const review = within(notice).getByRole('button', { name: COPY.reviewWaiting, description: COPY.checks(3) });
+  await user.click(review);
+  await user.click(screen.getByRole('menuitem', { name: COPY.reviewBatch(looks[0].name, 1, 1) }));
+  expect(onOpen).toHaveBeenLastCalledWith({ reviewJobId: lookApplication.id, reviewSection: 'checks' });
+  review.focus();
+  await user.keyboard('{Enter}');
+  await user.keyboard('{Enter}');
+  expect(onOpen).toHaveBeenLastCalledWith({ reviewJobId: later.id, reviewSection: 'checks' });
 });
 
 it('labels an in-flight run with View and opens its progress region', async () => {
@@ -240,7 +281,7 @@ it('offers the saved look again when a previously kept photo gets a replaced hea
   expect(onOpen).toHaveBeenCalledWith({ reviewJobId: null, newPhotos: { methodId: 'white', photoIds: ['sku-1'] } });
 });
 
-it('drops a ready waiting prompt and re-offers the saved look as new when an unkept photo is edited', async () => {
+it('drops a ready waiting prompt and re-offers the saved look when an unkept photo is edited', async () => {
   const singleProject: LibraryProject = {
     id: 'catalogue', name: 'Catalogue', createdAt: 1, updatedAt: 1,
     documents: [{ id: 'sku-1', title: 'sku-1', width: 320, height: 320, thumbnail: null, addedAt: 1,
@@ -281,7 +322,7 @@ it('drops a ready waiting prompt and re-offers the saved look as new when an unk
     }],
   };
   rerender(<DynamicNotice current={edited} onOpen={onOpen} />);
-  const notice = await screen.findByRole('group', { name: COPY.newPhotos(1, looks[0].name) });
+  const notice = await screen.findByRole('group', { name: COPY.photosToTry(1, looks[0].name) });
   expect(screen.queryByRole('group', { name: COPY.ready(1) })).toBeNull();
   fireEvent.click(within(notice).getByRole('button', { name: COPY.applyToPhotos(1) }));
   expect(onOpen).toHaveBeenCalledWith({ reviewJobId: null, newPhotos: { methodId: 'white', photoIds: ['sku-1'] } });

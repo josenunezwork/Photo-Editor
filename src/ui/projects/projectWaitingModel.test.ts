@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { STALE_PROJECT_LOOK_MESSAGE } from '@/lib/automation/project/jobs/projectMethodStaleResult';
 import type { AutomationJobItem, AutomationJobRecord, AutomationJobStatus } from '@/lib/automation/project/jobs/types';
+import type { LibraryDocumentRef } from '@/lib/library/types';
 import { PROJECT_CARD_COPY as COPY } from './projectCardCopy';
 import {
   projectCullWaiting,
@@ -213,6 +214,97 @@ it('R7 selects the newest run that still has unkept Ready results ahead of newer
   expect(loaded).toEqual(['run-40', 'run-30', 'run-20']);
 });
 
+function reviewPhoto(id: string, head = `tile-${id}`): LibraryDocumentRef {
+  return { id, title: id, width: 1000, height: 1000, thumbnail: null, addedAt: 1, layerCount: 1,
+    revisionAtAdd: 1, source: { kind: 'snapshot', tileDocumentId: head } };
+}
+
+function finishedRun(id: string, createdAt: number, documents: readonly LibraryDocumentRef[], version = '1', digest = `look-${version}`): AutomationJobRecord {
+  const base = application('succeeded', createdAt);
+  return { ...base, id, plan: { ...base.plan, recipeId: 'white', recipeVersion: version,
+    recipeSnapshot: { ...base.plan.recipeSnapshot, name: 'White Catalogue' }, projectMethod: { projectCreatedAt: 1,
+      versionJson: JSON.stringify({ contentDigest: digest }), proofJson: '{}', targets: documents.map(ref => ({
+        documentRefId: ref.id, headTileDocumentId: ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : null,
+        revisionAtAdd: ref.revisionAtAdd ?? null, versionCount: 0, sourceJson: '{}',
+      })),
+    } } };
+}
+
+function reviewItems(documents: readonly LibraryDocumentRef[], checkCount: number): AutomationJobItem[] {
+  return documents.map((ref, ordinal) => ({
+    ...rows(ordinal < checkCount ? 'skipped' : 'kept')[0]!, ordinal, documentRefId: ref.id, startedAt: 2,
+  }));
+}
+
+it.each([1, 2])('keeps 16 earlier checks and %i later checks reachable by their batch', async laterChecks => {
+  const documents = Array.from({ length: 47 }, (_, index) => reviewPhoto(`sku-${index}`));
+  const original = documents.slice(0, 42);
+  const added = documents.slice(42);
+  const older = finishedRun('older', 2, original);
+  const later = finishedRun('later', 3, added);
+  const ledgers = new Map([[older.id, reviewItems(original, 16)], [later.id, reviewItems(added, laterChecks)]]);
+  const result = await resolveProjectWaitingReview([older, later], async id => ({ items: ledgers.get(id)!, corruptCount: 0 }), undefined, { documents });
+  expect(result.waiting?.label).toBe(COPY.checks(16 + laterChecks));
+  expect(result.waiting?.reviewBatches).toEqual([
+    { label: COPY.reviewBatch('White Catalogue', laterChecks, 5), destination: { kind: 'review', jobId: later.id, section: 'checks' } },
+    { label: COPY.reviewBatch('White Catalogue', 16, 42), destination: { kind: 'review', jobId: older.id, section: 'checks' } },
+  ]);
+});
+
+it('uses the newest applicable result for a retry on the same head and compatible look', () => {
+  const documents = [reviewPhoto('retried'), reviewPhoto('other')];
+  const retried = documents.slice(0, 1);
+  const older = finishedRun('older', 2, documents);
+  const latest = finishedRun('retry', 3, retried);
+  const olderItems = reviewItems(documents, 2);
+  const waiting = (job: AutomationJobRecord, items: AutomationJobItem[]) => selectProjectWaitingReview(
+    [older, job], new Map([[older.id, olderItems], [job.id, items]]), undefined, { documents },
+  ).waiting;
+  expect(waiting(latest, reviewItems(retried, 1))).toMatchObject({
+    label: COPY.checks(2), reviewBatches: [
+      { label: COPY.reviewBatch('White Catalogue', 1, 1), destination: { jobId: 'retry' } },
+      { label: COPY.reviewBatch('White Catalogue', 1, 2), destination: { jobId: 'older' } },
+    ],
+  });
+  expect(waiting(latest, reviewItems(retried, 0))).toEqual({ label: COPY.checks(1), destination: { kind: 'review', jobId: 'older', section: 'checks' } });
+
+  const obsolete = finishedRun('retry', 3, [reviewPhoto('retried', 'previous-head')]);
+  expect(waiting(obsolete, reviewItems(retried, 0))?.label).toBe(COPY.checks(2));
+  const incompatibleVersion = finishedRun('retry', 3, retried, '2');
+  expect(waiting(incompatibleVersion, reviewItems(retried, 0))?.label).toBe(COPY.checks(2));
+  const incompatibleDigest = finishedRun('retry', 3, retried, '1', 'different-proof');
+  expect(waiting(incompatibleDigest, reviewItems(retried, 0))?.label).toBe(COPY.checks(2));
+});
+
+it('keeps checks whose failure receipt names the live head and ignores a later stale failure receipt', () => {
+  const documents = [reviewPhoto('retried', 'live-head')];
+  const original = [reviewPhoto('retried', 'before-edit')];
+  const older = finishedRun('older', 2, original);
+  const later = finishedRun('later', 3, documents);
+  const failure = (headTileDocumentId: string) => [{ ...reviewItems(documents, 1)[0]!,
+    methodFailureSourceHead: { headTileDocumentId, revisionAtAdd: 1, versionCount: 0 },
+  }];
+  expect(selectProjectWaitingReview([older, later], new Map([
+    [older.id, failure('live-head')], [later.id, failure('before-edit')],
+  ]), undefined, { documents }).waiting).toEqual({
+    label: COPY.checks(1), destination: { kind: 'review', jobId: older.id, section: 'checks' },
+  });
+});
+
+it('keeps active and stopped recovery ahead of an earlier batch of checks', async () => {
+  const documents = [reviewPhoto('older'), reviewPhoto('queued')];
+  const older = finishedRun('older', 2, documents.slice(0, 1));
+  const newer = finishedRun('newer', 3, documents.slice(1));
+  const listItems = async (id: string) => ({
+    items: id === older.id ? reviewItems(documents.slice(0, 1), 1) : [], corruptCount: 0,
+  });
+  const active = await resolveProjectWaitingReview([older, { ...newer, status: 'running' }], listItems, undefined, { documents });
+  expect(active.waiting?.destination).toEqual({ kind: 'review', jobId: newer.id, section: 'progress' });
+  expect([...active.ledgers.keys()]).toEqual([newer.id]);
+  const stopped = await resolveProjectWaitingReview([older, { ...newer, status: 'interrupted' }], listItems, undefined, { documents });
+  expect(stopped.waiting?.destination).toEqual({ kind: 'review', jobId: newer.id, section: 'stopped' });
+});
+
 it('surfaces new photos ahead of lingering checks with checks as secondary while keeping live, ready, stopped, and stale first', () => {
   const progress: ProjectWaiting = { label: COPY.preparing(2, 5), destination: { kind: 'review', jobId: 'j', section: 'progress' } };
   const ready: ProjectWaiting = { label: COPY.ready(2), destination: { kind: 'review', jobId: 'j', section: 'ready' } };
@@ -221,7 +313,7 @@ it('surfaces new photos ahead of lingering checks with checks as secondary while
   const stale: ProjectWaiting = { label: COPY.staleLook('White'), destination: { kind: 'stale-look', methodId: 'white' } };
   const newPhotos: ProjectWaiting = {
     label: COPY.newPhotos(5, 'White'),
-    destination: { kind: 'new-photos', methodId: 'white', photoIds: ['n1', 'n2', 'n3', 'n4', 'n5'], signature: 'sig-5' },
+    destination: { kind: 'new-photos', methodId: 'white', photoIds: ['n1', 'n2', 'n3', 'n4', 'n5'], signature: 'sig-5', arrivals: true },
   };
 
   expect(resolveProjectWaitingPair({ reviewWaiting: progress, staleWaiting: stale, visibleNewWaiting: newPhotos }))

@@ -13,15 +13,22 @@ export const PROJECT_CARD_COPY = {
   ready: (count: number) => `${count} ready to keep`,
   stopped: (done: number, total: number) => `Stopped at ${done} of ${total}`,
   checks: (count: number) => `${count} ${count === 1 ? 'needs' : 'need'} a check`,
+  reviewBatch: (name: string | undefined, count: number, total: number) => {
+    const scope = `${count} of ${countNoun(total, 'photo')} ${count === 1 ? 'needs' : 'need'} a check`;
+    return name ? `“${name}” · ${scope}` : scope;
+  },
   staleLook: (name: string) => `“${name}” was made with an earlier version of the editor`,
   retryStaleLook: RETRY_STALE_PROJECT_LOOK_LABEL,
   newPhotos: (count: number, name?: string) => name
     ? `${countNoun(count, 'new photo')} ${count === 1 ? 'doesn’t' : 'don’t'} have “${name}” yet`
     : `${countNoun(count, 'new photo')} without a saved look`,
+  photosToTry: (count: number, name?: string) =>
+    `${countNoun(count, 'photo')} to try${name ? ` with “${name}”` : ' a look on'}`,
   reviewWaiting: 'Review',
   viewWaiting: 'View',
   applyToPhotos: (count: number) => `Apply to ${countNoun(count, 'Photo')}`,
   dismissNewPhotos: 'Dismiss new photos reminder',
+  dismissPhotosToTry: 'Dismiss photos to try reminder',
   colorLabel: 'Color Label',
   noColorLabel: 'No Color Label',
   importPreparing: 'Preparing dropped files…',
