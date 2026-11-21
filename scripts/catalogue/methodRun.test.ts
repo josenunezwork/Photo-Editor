@@ -1,7 +1,10 @@
-import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { constants } from 'node:fs';
+import { mkdtemp, mkdir, open, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
+import { promisify } from 'node:util';
 import { unzipSync } from 'fflate';
 import { afterEach, expect, it, vi } from 'vitest';
 import { localMethodFixture, localMethodPixels } from '@/test/localMethodFixture';
@@ -79,6 +82,29 @@ it('continues after corrupt, unsupported and symlink inputs without touching the
   expect(result.rows.filter(row => row.status === 'needs-check').every(row => row.outputs.length === 0)).toBe(true);
   expect(await readFile(join(fixture.input, 'notes.txt'), 'utf8')).toBe('private');
 });
+
+it.skipIf(process.platform === 'win32')('reports a named pipe and continues without waiting for a writer', async () => {
+  const fixture = await setup();
+  const pipe = join(fixture.input, 'a-pipe.png');
+  await promisify(execFile)('mkfifo', [pipe]);
+
+  // Rescue a blocked open so a regression can fail without leaving the test worker hung.
+  let rescue: ReturnType<typeof open> | undefined;
+  const deadline = setTimeout(() => { rescue = open(pipe, constants.O_RDWR | constants.O_NONBLOCK); }, 5_000);
+  try {
+    const receipt = await runMethodFiles({ ...fixture, brandMarks: 'off' });
+    expect(rescue).toBeUndefined();
+    expect(receipt).toMatchObject({ count: 2, written: 1, needsCheck: 1 });
+    expect(receipt.rows).toMatchObject([
+      { source: 'a-pipe.png', status: 'needs-check', failures: [expect.stringMatching(/regular file/)], outputs: [] },
+      { source: 'product.png', status: 'written' },
+    ]);
+  } finally {
+    clearTimeout(deadline);
+    await (await rescue)?.close();
+  }
+});
+
 it('journals a corrupt photo separately from an internal method error and writes the next photo', async () => {
   const fixture = await setup();
   const broken = fixture.bytes.slice();
@@ -148,6 +174,63 @@ it('resumes a completed destination only after verifying source, method, paramet
   await expect(runMethodFiles({ ...fixture, resume: true, execute })).rejects.toThrow('existing-output-hash-mismatch');
   expect(execute).not.toHaveBeenCalled();
   expect(await readFile(output, 'utf8')).toBe('corrupt');
+});
+
+it('keeps journaled needs-check rows when continuing an interrupted run', async () => {
+  const fixture = await setup();
+  await writeFile(join(fixture.input, 'a-broken.png'), 'corrupt');
+  await expect(runMethodFiles({ ...fixture, brandMarks: 'off', onProgress: () => { throw new Error('interrupted'); } }))
+    .rejects.toThrow('interrupted');
+  const execute = vi.fn(executeMethodWork), progress = vi.fn();
+  const resumed = await runMethodFiles({ ...fixture, brandMarks: 'off', resume: true, execute, onProgress: progress });
+  expect(resumed).toMatchObject({ count: 2, written: 1, needsCheck: 1 });
+  expect(execute).toHaveBeenCalledTimes(1);
+  expect(progress).toHaveBeenNthCalledWith(1, expect.objectContaining({
+    skipped: true, row: expect.objectContaining({ source: 'a-broken.png', status: 'needs-check' }),
+  }));
+  const journal = (await readFile(join(fixture.out, 'rows.ndjson'), 'utf8')).trimEnd().split('\n');
+  expect(journal.map(line => JSON.parse(line).source)).toEqual(['a-broken.png', 'product.png']);
+});
+
+it('checks journaled inputs and outputs before dispatching unfinished work on resume', async () => {
+  const fixture = await setup();
+  await writeFile(join(fixture.input, 'z-unfinished.png'), fixture.bytes);
+  const options = { ...fixture, brandMarks: 'off' as const };
+  await expect(runMethodFiles({ ...options, onProgress: () => { throw new Error('interrupted'); } }))
+    .rejects.toThrow('interrupted');
+  const journalPath = join(fixture.out, 'rows.ndjson');
+  const journal = await readFile(journalPath, 'utf8');
+  const output = join(fixture.out, '0001-product.png-result.png');
+  const originalOutput = await readFile(output);
+  await writeFile(output, 'changed externally');
+  const execute = vi.fn(executeMethodWork);
+  await expect(runMethodFiles({ ...options, resume: true, execute }))
+    .rejects.toThrow(/resume-output-hash-mismatch.*product\.png.*new --out/i);
+  await writeFile(output, originalOutput);
+  await writeFile(join(fixture.input, 'product.png'), 'changed externally');
+  await expect(runMethodFiles({ ...options, resume: true, execute }))
+    .rejects.toThrow(/resume-source-hash-mismatch.*product\.png.*new --out/i);
+  expect(execute).not.toHaveBeenCalled();
+  expect(await readFile(journalPath, 'utf8')).toBe(journal);
+  const files = await readdir(fixture.out);
+  expect(files).not.toContain('0002-z-unfinished.png-result.png');
+  expect(files).not.toContain('receipt.json');
+  await writeFile(join(fixture.input, 'product.png'), fixture.bytes);
+  expect((await runMethodFiles({ ...options, resume: true, execute })).written).toBe(2);
+  expect(execute).toHaveBeenCalledTimes(1);
+});
+
+it('refuses added inputs when resuming a finalized run before doing more work', async () => {
+  const fixture = await setup();
+  const options = { ...fixture, brandMarks: 'off' as const };
+  await runMethodFiles(options);
+  const before = await readdir(fixture.out);
+  await writeFile(join(fixture.input, 'z-new.png'), fixture.bytes);
+  const execute = vi.fn(executeMethodWork);
+  await expect(runMethodFiles({ ...options, resume: true, execute }))
+    .rejects.toThrow(/input file list changed.*new --out/i);
+  expect(execute).not.toHaveBeenCalled();
+  expect(await readdir(fixture.out)).toEqual(before);
 });
 it.each([1, 2])('syncs each photo before progress and resumes after a torn journal tail with %i jobs', async jobs => {
   const concurrency = vi.spyOn(methodWorker, 'methodWorkerCount').mockReturnValue(jobs);
@@ -505,8 +588,6 @@ it('round-trips a look with logos, maxEnlargement and whenTooSmall and supports 
   })).rejects.toThrow(/--brand-marks.*auto.*off/i);
 
   // CLI help documents auto|off only and notes that marks are learned from the input set (at least three different photos).
-  const { execFile } = await import('node:child_process');
-  const { promisify } = await import('node:util');
   const execFileAsync = promisify(execFile);
   const helpResult = await execFileAsync(process.execPath, [
     './node_modules/vite-node/vite-node.mjs',
