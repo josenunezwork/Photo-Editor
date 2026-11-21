@@ -8,7 +8,7 @@ using them to choose an implementation.
 ## Reproduction
 
 The Playwright entry points were removed with the main browser suites. The commands below
-are from the pre-removal tree at `6685b3a8812c3ced098f7f7bee2f25f210e595`. Use that revision
+are from the pre-removal tree at `6685b3a8812c3ced098f7f7f7bee2f25f210e595`. Use that revision
 to inspect the harness and the reports' recorded revisions for matched measurements.
 
 ```sh

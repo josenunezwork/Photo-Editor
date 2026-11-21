@@ -10,7 +10,7 @@ hosted readiness where applicable, the build, bundle and chunk evaluation. CI ke
 database checks. Run the cold startup benchmark manually with
 `npx vite-node scripts/check-startup-timing.ts`.
 
-The last tree with the suites is `6685b3a8812c3ced098f7f7bee2f25f210e595`.
+The last tree with the suites is `6685b3a8812c3ced098f7f7f7bee2f25f210e595`.
 Use `git show 6685b3a88:<path>` to inspect or recover a file from that tree.
 
 ## Original scheduling decision
