@@ -2,6 +2,8 @@ import type { BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMark
 import type { CapabilitySandboxSession } from '@/lib/automation/generalImage/capability/capabilityProof';
 import type { MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import type { MethodSamRequest, MethodSamResponse } from '@/lib/automation/generalImage/methodSamProtocol';
+import type { ProjectPhotoPrepLocator } from '@/lib/library/projectPhotoPrepStore';
+import type { BrandMarkPhotoSummary } from '@/lib/marketplace/brandMarks';
 import type { ProjectMethodMarkError, ProjectMethodSkip } from './projectMethodPrepareItem';
 import type { ProjectMethodSourceInput } from './projectMethodSourceReader';
 import type { ProjectMethodCandidateRecord } from './projectMethodTypes';
@@ -20,9 +22,12 @@ export type ProjectMethodWorkerOutcome = ProjectMethodSkip | ProjectMethodMarkEr
 
 export type ProjectMethodWorkerTask =
   | { readonly kind: 'witness'; readonly source: ProjectMethodSourceInput; readonly cacheBytes: number }
-  | { readonly kind: 'prepare'; readonly source: ProjectMethodSourceInput; readonly ordinal: number; readonly usePairedSam: boolean };
+  | { readonly kind: 'brand-summary'; readonly source: Extract<ProjectMethodSourceInput, { kind: 'snapshot' }> }
+  | { readonly kind: 'prepare'; readonly source: ProjectMethodSourceInput; readonly ordinal: number; readonly usePairedSam: boolean;
+      readonly preparedPhoto?: ProjectPhotoPrepLocator };
 
 export type ProjectMethodWorkerResult = ProjectMethodWorkerOutcome
+  | { readonly kind: 'brand-summary'; readonly summary: BrandMarkPhotoSummary | null }
   | { readonly kind: 'witness'; readonly witness: MethodSampleWitness | null };
 
 type CapabilityPhoto = Parameters<CapabilitySandboxSession['executePhoto']>[0];

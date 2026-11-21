@@ -15,16 +15,10 @@ function unpack(mask: PreparedClassicalSubject['alpha'], expected: number): Uint
   return alpha;
 }
 
-/** Jobs supply the witness computed from the pixels they just read. */
-export async function readPreparedProjectClassical(
-  project: Pick<LibraryProject, 'id' | 'createdAt' | 'documents'>, refId: string, source: Source, witness: MethodSampleWitness,
-  anchorClipped: boolean, signal?: AbortSignal,
-): Promise<ClassicalSubject | undefined> {
-  const prep = await readValidPhotoPrep(project, refId, { mattes: true, signal });
-  const cached = prep?.mattes?.classical;
-  if (!cached || prep?.witness.pixelDigest !== witness.pixelDigest
-    || prep.witness.width !== source.width || prep.witness.height !== source.height
-    || signal?.aborted || (anchorClipped && cached.hasAlpha && cached.evidence.reason === 'cropped-at-source-frame')) return undefined;
+export function unpackPreparedProjectClassical(
+  cached: PreparedClassicalSubject | undefined, source: Source, anchorClipped: boolean,
+): ClassicalSubject | undefined {
+  if (!cached || (anchorClipped && cached.hasAlpha && cached.evidence.reason === 'cropped-at-source-frame')) return undefined;
   try {
     const working = localMethodWorkingSource(source);
     return {
@@ -35,4 +29,16 @@ export async function readPreparedProjectClassical(
       evidence: { ...cached.evidence, alpha: unpack(cached.alpha, source.width * source.height) },
     };
   } catch { return undefined; }
+}
+
+/** Jobs supply the witness computed from the pixels they just read. */
+export async function readPreparedProjectClassical(
+  project: Pick<LibraryProject, 'id' | 'createdAt' | 'documents'>, refId: string, source: Source, witness: MethodSampleWitness,
+  anchorClipped: boolean, signal?: AbortSignal,
+): Promise<ClassicalSubject | undefined> {
+  const prep = await readValidPhotoPrep(project, refId, { mattes: true, signal });
+  if (!prep || prep.witness.pixelDigest !== witness.pixelDigest
+    || prep.witness.width !== source.width || prep.witness.height !== source.height
+    || signal?.aborted) return undefined;
+  return unpackPreparedProjectClassical(prep.mattes?.classical, source, anchorClipped);
 }

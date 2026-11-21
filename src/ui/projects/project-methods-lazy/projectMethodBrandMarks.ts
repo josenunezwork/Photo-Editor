@@ -90,6 +90,7 @@ export async function learnProjectBrandMarks(
   readSource?: ProjectMethodSourceReader,
   signal?: AbortSignal,
   photoSetDigest?: string,
+  options?: { readonly useWorkers?: boolean },
 ): Promise<BrandMarkSet> {
   signal?.throwIfAborted();
   const docs = project.documents.slice(0, MAX_PROJECT_METHOD_TARGETS);
@@ -105,17 +106,26 @@ export async function learnProjectBrandMarks(
   }
 
   const prepared = await readValidPhotoPreps(project, docs.map(ref => ref.id), { brandSummary: true, signal });
+  let workerSummaries: ReadonlyMap<LibraryDocumentRef, BrandMarkPhotoSummary | null> | undefined;
+  if (options?.useWorkers && typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined') {
+    const missing = docs.filter(ref => ref.source.kind === 'snapshot' && !prepared.get(ref.id)?.brandSummary);
+    if (missing.length) {
+      const { computeSnapshotBrandSummaries } = await import('@/lib/automation/project/jobs/projectMethodBatchPool');
+      workerSummaries = await computeSnapshotBrandSummaries(project.id, missing, signal).catch(() => undefined);
+      signal?.throwIfAborted();
+    }
+  }
   const summaries: BrandMarkPhotoSummary[] = [];
   let unreadablePhotos = 0;
   for (let i = 0; i < docs.length; i++) {
     signal?.throwIfAborted();
     const ref = docs[i]!;
-    const summary = prepared.get(ref.id)?.brandSummary;
+    const summary = prepared.get(ref.id)?.brandSummary ?? workerSummaries?.get(ref);
     if (summary) {
       summaries.push(summary);
       continue;
     }
-    const fitted = await decodeProjectPhotoForBrandMarks(ref);
+    const fitted = workerSummaries?.has(ref) ? null : await decodeProjectPhotoForBrandMarks(ref);
     signal?.throwIfAborted();
     if (fitted) {
       summaries.push(summarizePhotoForBrandMarks(fitted));

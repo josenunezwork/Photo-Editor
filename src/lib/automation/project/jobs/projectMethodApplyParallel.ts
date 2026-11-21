@@ -1,6 +1,7 @@
 import type { BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import type { LocalMethodCapabilitySessionHandle } from '@/lib/automation/generalImage/methodLocalRunner';
 import type { LibraryProject } from '@/lib/library/types';
+import { projectPhotoPrepKey } from '@/lib/library/projectPhotoPrepStore';
 import type { AutomationRunGuard } from '@/lib/automation/recipe/runtime';
 import type { AutomationJobsDatabase, AutomationJobMutationResult } from './database';
 import { browserProjectBatchPoolLimits, runOrderedProjectMethodWindow, takeProjectMethodBatchPool } from './projectMethodBatchPool';
@@ -81,6 +82,7 @@ export async function applyProjectMethodItems(input: {
     signal?.throwIfAborted();
     if (pool) {
       const sourceProject = await measureProjectMethodTiming('prepare.head-read', () => readProject(projectId));
+      const refs = new Map(sourceProject?.documents.map(ref => [ref.id, ref]));
       signal?.throwIfAborted();
       pool.configure({ jobId: job.id, plan: job.plan, markSet: effectiveMarkSet, useBrowserSubject: !scope.offlineOnly,
         capabilitySummaries: [...capabilitySessions].map(([id, { setSummary }]) => ({ id, setSummary })) }, start);
@@ -93,9 +95,11 @@ export async function applyProjectMethodItems(input: {
           if (!projectMethodTargetCurrent(sourceProject, scope, target)) return { kind: 'skip', reason: COPY.staleSource };
           const source = await projectMethodSourceInput(sourceProject!, target.documentRefId, browserWorker.ensureReadPermission).catch(() => null);
           if (!source) return { kind: 'skip', reason: COPY.unavailableSource };
+          const prepKey = projectPhotoPrepKey(projectId, refs.get(target.documentRefId)!);
+          const preparedPhoto = prepKey ? { prepKey, projectCreatedAt: sourceProject!.createdAt } : undefined;
           const sam = !scope.browserOnly && !scope.offlineOnly ? await browserWorker.getPairedSam?.() : undefined;
           signal?.throwIfAborted();
-          return measureProjectMethodTiming('prepare.worker', () => pool.prepare(ordinal, source, sam, capabilitySessions));
+          return measureProjectMethodTiming('prepare.worker', () => pool.prepare(ordinal, source, sam, capabilitySessions, preparedPhoto));
         },
         async commit(ordinal, prepared) {
           signal?.throwIfAborted();

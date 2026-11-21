@@ -1,7 +1,9 @@
 import type { MethodSamPort } from '@/lib/automation/generalImage/methodLocalSam';
 import type { LocalMethodCapabilitySessionHandle } from '@/lib/automation/generalImage/methodLocalRunner';
 import type { MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
-import type { LibraryProject } from '@/lib/library/types';
+import type { ProjectPhotoPrepLocator } from '@/lib/library/projectPhotoPrepStore';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import type { BrandMarkPhotoSummary } from '@/lib/marketplace/brandMarks';
 import type {
   ProjectMethodWorkerCall, ProjectMethodWorkerConfig, ProjectMethodWorkerOutcome, ProjectMethodWorkerRequest,
   ProjectMethodWorkerCallValue, ProjectMethodWorkerResponse, ProjectMethodWorkerResult, ProjectMethodWorkerTask,
@@ -26,7 +28,7 @@ export function computeProjectBatchPoolLimits(input: BatchPoolSizingInput) {
     : input.jsHeapLimitBytes !== null ? input.jsHeapLimitBytes * 0.45 : 768 * MIB;
   // Dedicated workers have separate heaps but share the renderer process with LiteRT and the editor.
   const poolBudgetBytes = Math.min(2.5 * GIB, deviceBudget);
-  const cpuCap = Math.min(6, Math.max(1, Math.floor(input.hardwareConcurrency / 2)));
+  const cpuCap = Math.min(9, Math.max(1, Math.floor(input.hardwareConcurrency / 2)));
   const memCap = Math.max(1, Math.floor(poolBudgetBytes / perWorkerPeakBytes));
   const applyWorkers = Math.min(input.targetCount, cpuCap, memCap);
   return { applyWorkers, keepWorkers: Math.min(4, applyWorkers), perWorkerPeakBytes,
@@ -243,13 +245,19 @@ export class ProjectMethodBatchPool {
     return result.witness;
   }
 
+  async brandSummary(source: Extract<ProjectMethodSourceInput, { kind: 'snapshot' }>): Promise<BrandMarkPhotoSummary | null> {
+    const result = await this.send({ kind: 'brand-summary', source });
+    if (result.kind !== 'brand-summary') throw new Error('The method worker returned the wrong response.');
+    return result.summary;
+  }
+
   async prepare(ordinal: number, source: ProjectMethodSourceInput, sam: MethodSamPort | undefined,
-    sessions: ReadonlyMap<string, LocalMethodCapabilitySessionHandle>): Promise<ProjectMethodWorkerOutcome> {
+    sessions: ReadonlyMap<string, LocalMethodCapabilitySessionHandle>, preparedPhoto?: ProjectPhotoPrepLocator): Promise<ProjectMethodWorkerOutcome> {
     if (!this.turns) throw new Error('The method pool has no active job.');
     const turns = this.turns;
     const lifetime = this.aborter.signal;
     let connection: ReturnType<typeof import('@/ui/canvas/segmentation-lazy/objectSegmentationClient')['connectObjectSegmentation']> | undefined;
-    const result = await this.send({ kind: 'prepare', source, ordinal, usePairedSam: sam !== undefined }, {
+    const result = await this.send({ kind: 'prepare', source, ordinal, usePairedSam: sam !== undefined, preparedPhoto }, {
       async service(call, post, id, callerSignal) {
         const signal = AbortSignal.any([lifetime, callerSignal]);
         await turns.wait(ordinal);
@@ -273,7 +281,7 @@ export class ProjectMethodBatchPool {
         connection = undefined;
       },
     });
-    if (result.kind === 'witness') throw new Error('The method worker returned the wrong response.');
+    if (result.kind === 'witness' || result.kind === 'brand-summary') throw new Error('The method worker returned the wrong response.');
     return result;
   }
 
@@ -293,7 +301,7 @@ export class ProjectMethodBatchPool {
 
 let parked: { projectId: string; pool: ProjectMethodBatchPool; timeout: ReturnType<typeof setTimeout> } | null = null;
 
-function parkWitnessPool(projectId: string, pool: ProjectMethodBatchPool): void {
+function parkProjectMethodBatchPool(projectId: string, pool: ProjectMethodBatchPool): void {
   if (parked) {
     clearTimeout(parked.timeout);
     parked.pool.dispose();
@@ -309,6 +317,42 @@ export function takeProjectMethodBatchPool(projectId: string, width: number): Pr
   if (pool.width === width) return pool;
   pool.dispose();
   return new ProjectMethodBatchPool(width);
+}
+
+export async function computeSnapshotBrandSummaries(
+  projectId: string,
+  docs: readonly LibraryDocumentRef[],
+  signal?: AbortSignal,
+): Promise<ReadonlyMap<LibraryDocumentRef, BrandMarkPhotoSummary | null>> {
+  const snapshots = docs.flatMap(doc => doc.source.kind === 'snapshot' ? [{ doc, source: doc.source }] : []);
+  const summaries = new Map<LibraryDocumentRef, BrandMarkPhotoSummary | null>();
+  if (!snapshots.length) return summaries;
+  const maxPixels = snapshots.reduce((max, { doc }) => Math.max(max, doc.width * doc.height), 0);
+  const limits = browserProjectBatchPoolLimits(maxPixels, snapshots.length);
+  const pool = takeProjectMethodBatchPool(projectId, limits.applyWorkers);
+  try {
+    await runOrderedProjectMethodWindow({
+      from: 0, end: snapshots.length, workers: limits.applyWorkers, byteLimit: limits.maxInFlightCandidateBytes,
+      estimateBytes: ordinal => {
+        const { doc } = snapshots[ordinal]!;
+        return doc.width * doc.height * 4;
+      },
+      prepare(ordinal) {
+        const { doc, source } = snapshots[ordinal]!;
+        return pool.brandSummary({ kind: 'snapshot', id: doc.id, tileDocumentId: source.tileDocumentId });
+      },
+      commit(ordinal, summary) {
+        summaries.set(snapshots[ordinal]!.doc, summary);
+        return true;
+      },
+      signal,
+    });
+    parkProjectMethodBatchPool(projectId, pool);
+    return summaries;
+  } catch (error) {
+    pool.dispose(error);
+    throw error;
+  }
 }
 
 export async function computeTargetWitnessesParallel(project: LibraryProject, refIds: readonly string[],
@@ -337,7 +381,7 @@ export async function computeTargetWitnessesParallel(project: LibraryProject, re
       },
       signal,
     });
-    parkWitnessPool(project.id, pool);
+    parkProjectMethodBatchPool(project.id, pool);
     return witnesses;
   } catch (error) {
     pool.dispose(error);

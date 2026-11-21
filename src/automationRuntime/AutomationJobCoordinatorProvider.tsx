@@ -576,6 +576,7 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
             (proj, docId) => readProjectMethodSource(proj, docId, { ensureReadPermission: queryOnlyReadPermission }),
             signal,
             photoSetDigest,
+            { useWorkers: true },
           );
         },
       },

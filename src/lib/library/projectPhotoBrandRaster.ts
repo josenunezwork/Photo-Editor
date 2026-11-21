@@ -48,7 +48,7 @@ async function decodeHandleBitmapToRgba(file: Blob, maxEdge: number): Promise<Br
  * Decodes one project photo up to `BRAND_MARK_LEARN_MAX_EDGE` from its fitted snapshot composite or an
  * already-granted file handle. Never uses 256 px thumbnails or data-URL network fetches (blocked by CSP).
  */
-export async function decodeProjectPhotoForBrandMarks(ref: LibraryDocumentRef, verifiedFile?: File): Promise<BrandMarkRaster | null> {
+export async function decodeProjectPhotoForBrandMarks(ref: Pick<LibraryDocumentRef, 'source'>, verifiedFile?: File): Promise<BrandMarkRaster | null> {
   if (ref.source.kind === 'snapshot') {
     const fitted = await loadProjectDocumentFittedComposite(ref.source.tileDocumentId, BRAND_MARK_LEARN_MAX_EDGE);
     if (fitted && fitted.pixels.width >= 32 && fitted.pixels.height >= 32) {

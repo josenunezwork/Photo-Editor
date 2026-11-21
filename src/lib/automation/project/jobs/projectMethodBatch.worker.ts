@@ -1,8 +1,12 @@
 import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
-import { methodRequiresSubject } from '@/lib/automation/generalImage/methodLocalSubject';
+import { methodRequiresSubject, type PreparedClassicalReader } from '@/lib/automation/generalImage/methodLocalSubject';
 import { resolveMethodSubject, type MethodSamPort } from '@/lib/automation/generalImage/methodLocalSam';
 import type { LocalMethodCapabilitySessionHandle } from '@/lib/automation/generalImage/methodLocalRunner';
 import type { ProjectSnapshotResourceCache } from '@/lib/library/projectDocuments';
+import { unpackPreparedProjectClassical } from '@/lib/library/projectPhotoPrepClassical';
+import { readVerifiedPhotoPrepClassical } from '@/lib/library/projectPhotoPrepStore';
+import { decodeProjectPhotoForBrandMarks } from '@/lib/library/projectPhotoBrandRaster';
+import { summarizePhotoForBrandMarks } from '@/lib/marketplace/brandMarks';
 import type { PixelBuffer } from '@/lib/export/encode';
 import { ObjectSegmentationPort } from '@/ui/canvas/segmentation-lazy/objectSegmentationPort';
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
@@ -15,7 +19,7 @@ import { projectMethodTargetHead, readProjectMethodPlan } from './projectMethodP
 import { prepareProjectMethodItem } from './projectMethodPrepareItem';
 import { ProjectMethodSourceError, readProjectMethodPixels } from './projectMethodSourceReader';
 import { projectMethodSource } from './projectMethodTypes';
-import { measureProjectMethodTiming } from './projectMethodTiming';
+import { markProjectMethodTiming, measureProjectMethodTiming } from './projectMethodTiming';
 
 function reply(message: ProjectMethodWorkerResponse, transfer: Transferable[] = []): void {
   self.postMessage(message, { transfer });
@@ -106,9 +110,20 @@ async function prepare(task: Extract<ProjectMethodWorkerTask, { kind: 'prepare' 
   } : undefined;
   const definition = version.definition;
   const artifact = definition.schema === 'general-image-method-v6' ? definition.artifact : null;
+  const locator = task.preparedPhoto;
+  const readClassical: PreparedClassicalReader | undefined = locator ? async (pixelDigest, anchorClipped) => {
+    // prepareProjectMethodItem proves the full live witness before either subject path can ask for a matte.
+    if (pixelDigest !== expected.pixelDigest) return undefined;
+    return measureProjectMethodTiming('prepare.cached-classical', async () => {
+      const cached = await readVerifiedPhotoPrepClassical(locator, expected);
+      const result = unpackPreparedProjectClassical(cached, source, anchorClipped);
+      if (result) markProjectMethodTiming('prepare.cached-classical-hit');
+      return result;
+    });
+  } : undefined;
   const subjectEvidence = config.useBrowserSubject && artifact && methodRequiresSubject(artifact)
     ? async (photo: typeof source) => (await resolveMethodSubject(artifact, photo, {
-      capabilitySessions, segmenter,
+      capabilitySessions, segmenter, readClassical,
       getObjectModel: async () => {
         const port = await request<MessagePort>({ service: 'model' });
         model = new ObjectSegmentationPort(port);
@@ -118,7 +133,7 @@ async function prepare(task: Extract<ProjectMethodWorkerTask, { kind: 'prepare' 
     })).evidence : undefined;
   const prepared = await prepareProjectMethodItem({ source, expected, definition, parameters: proof.parameters,
     markSet: config.markSet, subjectEvidence,
-    assertActive: () => undefined, runOptions: { capabilitySessions } });
+    assertActive: () => undefined, runOptions: { capabilitySessions, readClassical } });
   reply({ kind: 'ports-done', id: activeId });
   if (prepared.kind !== 'passed') return prepared;
   try {
@@ -145,6 +160,9 @@ async function runTask(id: number, task: ProjectMethodWorkerTask): Promise<void>
         witness = await methodSampleWitness(task.source.id, source);
       } catch { /* The intake loop reports unreadable photos using the same witness contract. */ }
       result = { kind: 'witness', witness };
+    } else if (task.kind === 'brand-summary') {
+      const raster = await decodeProjectPhotoForBrandMarks({ source: task.source });
+      result = { kind: 'brand-summary', summary: raster ? summarizePhotoForBrandMarks(raster) : null };
     } else {
       result = await prepare(task);
     }
