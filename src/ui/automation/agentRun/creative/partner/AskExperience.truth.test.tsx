@@ -181,11 +181,14 @@ it('describes a failed render as retained only when the previous exact draft sti
   const canvas = document.createElement('div'); canvas.id = 'canvas-workspace'; document.body.append(canvas);
   const checked = await creativeAssignmentCheckedViewFixtureV1();
   const view = { ...checked, reply: null, refusal: 'proof-unavailable' as const, retainedDraftAfterRefusal: true as const };
-  const props = input(view);
+  const onReply = vi.fn();
+  const props = { ...input(view), onReply };
   const mounted = render(<AskExperience {...props} view={{ ...view, publicationReview: null }} />);
   expect(screen.queryByText(ASK_COPY.previousDraftStillReady)).toBeNull();
+  expect(onReply).not.toHaveBeenCalled();
   mounted.rerender(<AskExperience {...props} />);
   expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(ASK_COPY.previousDraftStillReady);
+  expect(onReply).toHaveBeenCalledExactlyOnceWith(ASK_COPY.previousDraftStillReady, false);
   mounted.rerender(<AskExperience {...props} view={{ ...view, displayedFrame: null, publicationReview: null, presentation: 'live-document' }} />);
   expect(screen.getByRole('status').textContent).toBe(ASK_REFUSAL_COPY['proof-unavailable']);
   expect(screen.queryByText(ASK_COPY.previousDraftStillReady)).toBeNull();

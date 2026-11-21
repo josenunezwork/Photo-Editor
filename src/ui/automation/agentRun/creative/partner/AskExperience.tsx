@@ -589,18 +589,22 @@ export function AskExperience(props: AskExperienceProps) {
     : null;
   const engineFallbackReply = !currentRequestDrafted && view.reply?.kind === 'hint' ? describeImageEngineFallback(latestWords) : null;
   const toolOnlyReply = !engineFallbackReply && !view.currentDraft && hasTools && !engineReply && !needsAreaHint && !noStraightenLineHint;
-  // Source admission can fail before a conversation exists; the visible status owns that refusal.
+  // A standalone refusal can answer the request before Ask admits its source to the renderer.
+  const unboundRefusal = view.source === null && view.brief?.clauses.length === 1 && view.refusal ? currentFailure : null;
   const setReplyLine = !setReviewOpen ? null
     : (props.setReviewPreparing ? props.setReviewStatus : latestMessage?.reply) ?? props.setReviewStatus ?? null;
   const replyLine = setReviewOpen ? setReplyLine : extendedLine ?? props.projectReplyOverride ?? projectReply ?? (view.brief === null ? latestMessage?.reply ?? null : null) ?? (subjectBackgroundFailure !== null && !unservedReply ? null : undone ? ASK_COPY.replyUndone : kept ? ASK_COPY.keptReceipt
-    : !replySettled ? null : retouchReply ?? substituteReply ?? fallbackLine ?? unservedReply ?? (currentFailure && hasTools && !noStraightenLineHint ? engineFallbackReply ?? currentFailure : null)
+    : !replySettled ? null : retouchReply ?? substituteReply ?? fallbackLine ?? unservedReply ?? (view.retainedDraftAfterRefusal ? currentFailure : null)
+    ?? (currentFailure && hasTools && !noStraightenLineHint ? engineFallbackReply ?? currentFailure : null)
     ?? (toolOnlyReply ? null
     : enginePrompt.kind === 'full' ? enginePrompt.message
     : enginePrompt.kind === 'one-line' && !enginePrompt.forCompoundRemainder ? null
     : props.engineSetupOpen && !currentRequestDrafted && onDeviceCannot && engineWords.trim().length > 0 ? ASK_COPY.enginePromptForRequest(engineWords)
-    : latestMessage?.replyDrafted === false ? latestMessage.reply ?? null
+    : latestMessage?.replyDrafted === false ? (latestMessage.reply === unboundRefusal ? null : latestMessage.reply ?? null)
     : askReplyLineV1(view)));
-  const retainedReplyLine = replyLine ?? (!setReviewOpen && replySettled && toolOnlyReply ? ASK_COPY.editorTools : null);
+  // Recording the answer before the recovered frame is reviewed would freeze a provisional reply in the transcript.
+  const retainedReplyLine = view.retainedDraftAfterRefusal && !unservedReply ? null
+    : replyLine ?? (!setReviewOpen && replySettled && toolOnlyReply ? ASK_COPY.editorTools : unboundRefusal);
   const requestDrafted = !setReviewOpen && replySettled && !kept && !undone && currentRequestDrafted && view.reply?.kind === 'draft';
   useEffect(() => { if (!setReviewOpen && replySettled && retainedReplyLine && !kept && !undone && (view.reply || currentFailure)) onReply?.(retainedReplyLine, requestDrafted); }, [setReviewOpen, onReply, retainedReplyLine, requestDrafted, latestMessage?.id, kept, undone, view.reply, currentFailure, replySettled]);
   // Declared after the reply is recorded, so the request's answer is stored on the request before the words Ask sends
