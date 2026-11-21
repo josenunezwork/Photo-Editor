@@ -41,6 +41,7 @@ import {
   classifyExperimentStart,
   classifyImagePricingBasis,
   createLoopbackPortRouter,
+  createOpenAIImageQuotaStop,
   detectAgyQuotaBlock,
   extractImageEditUpstreamFailure,
   formatModelTurnError,
@@ -654,6 +655,18 @@ describe('buildComparisonSheetsAndMetrics', () => {
 });
 
 describe('eval runner flags and planner matrix comparison', () => {
+  it('forwards an explicit Docker image to managed workers and rejects an unbound image flag', () => {
+    const image = 'gimpshop/general-image-worker:experimental-toolkit-v2';
+    const args = ['--out', '/tmp/toolkit-review'];
+    const parsed = parseCliArgs([...args, '--docker-image', image]);
+    expect(parsed.dockerImage).toBe(image);
+    const workerArgs = buildManagedEngineArgs({ ...parsed, computeSlots: undefined });
+    expect(workerArgs[workerArgs.indexOf('--docker-image') + 1]).toBe(image);
+    expect(() => parseCliArgs([...args, '--docker-image'])).toThrow('Invalid --docker-image');
+    expect(() => parseCliArgs([...args, '--docker-image', '-invalid'])).toThrow('Invalid --docker-image');
+    expect(() => parseCliArgs([...args, '--attach', 'pair-uri', '--docker-image', image])).toThrow('--docker-image requires a managed engine');
+  });
+
   it('defaults the image service and judge to Gemini and routes OpenAI independently of a Codex planner', () => {
     const defaults = parseCliArgs(['--out', '/tmp/default-review']);
     expect(defaults).toMatchObject({ imageProvider: 'gemini', judgeProvider: 'gemini' });
@@ -1337,9 +1350,59 @@ describe('eval runner flags and planner matrix comparison', () => {
     expect(extractImageEditUpstreamFailure(new GeneralImageImageServiceError('unknown', 'sent'))).toBeNull();
     expect(extractImageEditUpstreamFailure(new Error('plain'))).toBeNull();
   });
+
+  it('stops new OpenAI sends on sent HTTP 402 or 429 and releases reservations caught before dispatch', async () => {
+    for (const [kind, status] of [['billing', 402], ['rate', 429]] as const) {
+      const quota = createOpenAIImageQuotaStop();
+      const tracker = new EvalBudgetTracker({ budgetMicros: 6_000_000 });
+      const reservation = { taskRunId: 'T1-glass', kind: 'image-edit' as const, holdMicros: 500_000, taskImageCap: 3 };
+      quota.observe('unsent', new GeneralImageImageServiceError(kind, 'notSent'));
+      quota.observe('unknown', new GeneralImageImageServiceError(kind, 'unknown'));
+      quota.observe('server-error', new GeneralImageImageServiceError('unknown', 'sent', undefined, 'upstream-temporary'));
+      expect(quota.block()).toBeNull();
+
+      const dispatched = await quota.reserve(tracker, reservation, false);
+      const racing = quota.reserve(tracker, { ...reservation, taskRunId: 'T2-composite' }, true);
+      quota.observe('T1-glass', new GeneralImageImageServiceError(kind, 'sent'));
+      quota.observe('later', new GeneralImageImageServiceError(kind, 'sent'));
+      await expect(racing).rejects.toThrow(`HTTP ${status}`);
+      await expect(quota.reserve(tracker, reservation, false)).rejects.toThrow(`HTTP ${status}`);
+      expect(quota.block()).toMatchObject({ runKey: 'T1-glass', status });
+      expect(tracker.heldMicros()).toBe(500_000);
+      await tracker.settleFailClosedAtomic(dispatched);
+      expect(tracker.settledMicros()).toBe(500_000);
+    }
+  });
 });
 
 describe('parallel bench execution, atomic budget cap, failure recovery, and report determinism', () => {
+  it.each([false, true])('qualifies every worker before task dispatch (startup fails: %s)', async fails => {
+    const events: string[] = [];
+    const startWorker = async (slot: number) => {
+      events.push(`start:${slot}`);
+      if (fails && slot === 1) throw new Error('SAM unavailable');
+      events.push(`ready:${slot}`);
+      return { slot };
+    };
+    const queue = runTaskQueue({
+      items: ['T1', 'T2'],
+      concurrency: 2,
+      requireAllWorkers: parseCliArgs(['--out', '/tmp/eval', '--require-ready-workers']).requireReadyWorkers,
+      startWorker,
+      closeWorker: async worker => { events.push(`close:${worker.slot}`); },
+      runItem: async (_, item) => { events.push(`run:${item}`); return item; },
+    });
+    if (fails) {
+      await expect(queue).rejects.toThrow('failed readiness before task dispatch: Error: SAM unavailable');
+      expect(events).toEqual(['start:0', 'ready:0', 'start:1', 'close:0']);
+    } else {
+      const result = await queue;
+      expect(result.results).toEqual(['T1', 'T2']);
+      expect(events.slice(0, 6)).toEqual(['start:0', 'ready:0', 'start:1', 'ready:1', 'run:T1', 'run:T2']);
+      expect(events.slice(6).sort()).toEqual(['close:0', 'close:1']);
+    }
+  });
+
   it('enforces one shared hard budget cap atomically across racing trackers and OS processes without overspending', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'engine-eval-budget-race-'));
     try {
