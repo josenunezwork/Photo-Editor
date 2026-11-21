@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "3c70895b85f6c090a1acc58847bad905fc4b3efe",
-  "editorRevision": "3c70895b85f6c090a1acc58847bad905fc4b3efe",
+  "qualifiedBase": "1960c9cb5262f766a67d05b4d8d7e69212837b36",
+  "editorRevision": "1960c9cb5262f766a67d05b4d8d7e69212837b36",
   "files": [
     {
       "path": "index.html",
@@ -5646,8 +5646,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/multiPlanPolicy.ts",
-      "sha256": "473327c58f9ef379f88e3fa5e3ac6f9374585cd5da9367cb90a81b4eff45a8c3",
-      "bytes": 35268
+      "sha256": "039727591a8e96a6c189fb7bcdefca8638c0a188921db8ab3e0c7e3d35a01d7e",
+      "bytes": 35207
     },
     {
       "path": "src/lib/automation/generalImage/multiPlanTypes.ts",
