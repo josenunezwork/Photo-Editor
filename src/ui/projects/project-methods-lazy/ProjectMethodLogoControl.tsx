@@ -265,13 +265,6 @@ export function ProjectMethodLogoControl({
   return (
     <fieldset className="grid gap-2 rounded border border-border bg-panel-raised p-2.5 text-[12px] text-primary" data-project-method-logo-control="true">
       <legend className="px-1 font-medium text-primary">{COPY.logoSectionTitle}</legend>
-      {markSet?.templates.length ? (
-        <ProjectMethodDetectedMarks
-          markSet={markSet}
-          scopeLabel={markScopeLabel}
-          willRemove={effectivePolicy === 'remove' || effectivePolicy === 'replace'}
-        />
-      ) : null}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
         <label className="flex items-center gap-1.5">
           <input
@@ -457,6 +450,13 @@ export function ProjectMethodLogoControl({
             <p className="text-[11px] text-secondary" id={errorId} role="status">{COPY.logoMissingError}</p>
           ) : null}
         </div>
+      ) : null}
+      {markSet?.templates.length ? (
+        <ProjectMethodDetectedMarks
+          markSet={markSet}
+          scopeLabel={markScopeLabel}
+          willRemove={effectivePolicy === 'remove' || effectivePolicy === 'replace'}
+        />
       ) : null}
     </fieldset>
   );

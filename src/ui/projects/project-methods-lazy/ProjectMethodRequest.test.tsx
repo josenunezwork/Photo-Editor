@@ -161,6 +161,10 @@ it('shows the logo question when a mark was found and builds exact recipe fields
   expect(document.querySelector('[data-project-method-logo-swatches="true"]')).not.toBeNull();
   const previewFigure = document.querySelector('[data-project-method-logo-preview="true"]');
   expect(previewFigure).not.toBeNull();
+  const tryButton = view.getByRole('button', { name: COPY.tryOnSamples });
+  const sizePicker = view.getByRole('combobox', { name: COPY.resultSizeLabel });
+  expect(tryButton.compareDocumentPosition(previewFigure!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(previewFigure!.compareDocumentPosition(sizePicker) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(previewFigure?.textContent).toContain('01-61362GY-A_f1');
   expect(previewFigure?.textContent).not.toContain('Corner preview (100%)');
   expect(view.getByRole('button', { name: COPY.tryOnSamples })).toHaveProperty('disabled', false);
