@@ -245,9 +245,13 @@ describe('GeneralImageTaskController approved reference photo consent & digest r
   it('releases the hold without sending an approved photo when Stop lands at dispatch', async () => {
     const { controller, worker, source, mask } = makeHarness();
     const reference = solidAsset('ref-locker', 'lockers.png', 'reference', 4, 4, [20, 40, 80, 255]);
+    let stopped: ReturnType<typeof controller.getSnapshot> | undefined;
     const unsubscribe = controller.subscribe(() => {
       const view = controller.getSnapshot();
-      if (view.phase === 'experimenting' && view.sentApprovedReferenceDigests?.length) controller.stop();
+      if (view.phase === 'experimenting' && view.sentApprovedReferenceDigests?.length) {
+        controller.stop();
+        stopped = controller.getSnapshot();
+      }
     });
     try {
       await controller.start({
@@ -262,6 +266,10 @@ describe('GeneralImageTaskController approved reference photo consent & digest r
         approvedImageReferences: [{ assetId: reference.id, purpose: GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE, disclosed: true }],
       });
       expect(worker.imageEdit).not.toHaveBeenCalled();
+      expect(stopped?.phase).toBe('stopped');
+      expect(controller.getSnapshot().journal.slice(stopped?.journal.length)).toMatchObject([
+        { summary: expect.stringContaining('Nothing was sent') },
+      ]);
       expect(controller.getSnapshot()).toMatchObject({
         phase: 'stopped', imageCostMicros: 0, imageHeldMicros: 0, attempts: [],
         stopSettlement: { status: 'released-not-sent' },

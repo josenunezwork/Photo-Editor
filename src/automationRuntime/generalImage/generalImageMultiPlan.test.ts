@@ -1054,6 +1054,40 @@ describe('generalImage multi-plan hard-task controller flow', () => {
     }
   });
 
+  it('does not write hold activity when a subscriber stops on the batch hold notification', async () => {
+    const source: GeneralImageAsset = { id: 'source', name: 'Source', role: 'source', ...makeRgba(8, 8, [30, 30, 30, 255]) };
+    const mask = makeLeftHalfMask(8, 8);
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => makeStatus(false)),
+      propose: vi.fn(async req => generalImageTestTurn(req, twoPlans())),
+      experiment: vi.fn(async () => ({
+        kind: 'candidate' as const,
+        pixels: makeMaskedEditPixels(8, 8, [30, 30, 30, 255], [90, 110, 140, 255]),
+        report: { summary: 'Draft.', measurements: {} },
+      })),
+      imageEdit: vi.fn(),
+      cancel: vi.fn(async () => undefined),
+    };
+    const controller = makeController(worker, makeCanvas(source, mask));
+    controller.setPace('each-candidate');
+    let stopped: ReturnType<typeof controller.getSnapshot> | undefined;
+    const unsubscribe = controller.subscribe(() => {
+      const snapshot = controller.getSnapshot();
+      if (snapshot.phase !== 'held' || snapshot.holdPoint !== 'before-critic') return;
+      controller.stop();
+      stopped = controller.getSnapshot();
+    });
+    try {
+      await controller.start(makeTaskInput('Make what you see through the locker glass look real.', source, mask));
+      expect(stopped?.phase).toBe('stopped');
+      expect(controller.getSnapshot().journal).toEqual(stopped?.journal);
+      expect(vi.mocked(worker.propose).mock.calls.map(([req]) => req.role)).toEqual(['planner']);
+    } finally {
+      unsubscribe();
+      controller.dispose();
+    }
+  });
+
   it.each(['stops', 'changes direction'])('ignores a failed batch review after the person %s', async action => {
     const source: GeneralImageAsset = { id: 'source', name: 'Source', role: 'source', ...makeRgba(8, 8, [30, 30, 30, 255]) };
     const mask = makeLeftHalfMask(8, 8);
