@@ -248,6 +248,12 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     expect(manualChunkForPinnedSource('/project/node_modules/react/index.js')).toBeUndefined();
   });
 
+  it('keeps the synchronous tone shortcut with its editor store', () => {
+    for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
+      expect(manualChunkForPinnedSource('/project/src/lib/shell/toneAdjustmentEntry.ts', mode)).toBe('editor-core');
+    }
+  });
+
   it('loads the renderer closure with the document without delaying a stroke or Undo', () => {
     expect(RENDERER_FIRST_USE_SOURCE_PATHS).toHaveLength(31);
     for (const path of RENDERER_FIRST_USE_SOURCE_PATHS) {
