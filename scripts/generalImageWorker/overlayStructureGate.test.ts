@@ -85,6 +85,9 @@ describe('overlay structure delivery check', () => {
     expect(Math.min(...lumaOf(crop(result, 478, 374, 54, 1)))).toBeGreaterThan(100);
     expect(Math.min(...lumaOf(crop(result, 518, 447, 47, 1)))).toBeGreaterThan(120);
     expect(crop(result, 510, 457, 55, 16)).toEqual(crop(source, 510, 457, 55, 16));
+    // These samples cover pale letter rims below the slot and false dark dashes below the lower seam.
+    expect(lumaOf(crop(result, 425, 374, 200, 73)).filter(tone => tone > 250).length).toBeLessThan(210);
+    expect(lumaOf(crop(result, 540, 567, 13, 5)).filter(tone => tone < 205).length).toBeLessThan(7);
     const structure = checkOverlayStructure(source, result, width, height, { colour: 'red' }, null);
     expect(structure.pass).toBe(true);
     expect(structure.damagedEdges).toBeLessThan(50);

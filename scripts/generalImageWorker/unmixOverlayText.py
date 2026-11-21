@@ -615,6 +615,7 @@ def _uot_lift_shadow(rgb, luma, gain):
 
 
 _UOT_JPEG_LUMA = np.array([0.299, 0.587, 0.114], dtype=np.float32)
+_UOT_RIM_RAYS = ((0, 1), (1, 0), (1, 1), (1, -1), (1, 3), (1, -3), (3, 1), (3, -1))
 
 
 def _uot_rim_endpoint(y, x, dy, dx, rim, recovered):
@@ -692,19 +693,25 @@ def _uot_fit_dark_shadow(luma, glyph, distance):
     return ndimage.shift(blur(sigma), (dy, dx), order=1, prefilter=False) * np.float32(opacity), np.float32(shade)
 
 
-def _uot_source_edge_guard(source, editable):
-    """Mark edges that remain visible through the tint via a mostly achromatic gradient."""
-    guard = np.zeros(editable.shape, dtype=bool)
-    y, x = np.nonzero(editable)
-    h, w = editable.shape
+def _uot_visible_source_edges(source, y, x):
+    """Read strong, mostly achromatic gradients that remain visible through the tint."""
+    h, w = source.shape[:2]
     points = source[y, x].astype(np.float32)
     for dy, dx in ((0, -2), (0, 2), (-2, 0), (2, 0)):
         yy, xx = y + dy, x + dx
-        valid = (yy >= 0) & (yy < h) & (xx >= 0) & (xx < w)
-        delta = points[valid] - source[yy[valid], xx[valid]]
-        contrast = np.abs(delta @ _UOT_JPEG_LUMA)
-        stable = (contrast >= 20) & (np.ptp(delta, axis=1) <= 12)
-        guard[y[valid][stable], x[valid][stable]] = True
+        inside = np.flatnonzero((yy >= 0) & (yy < h) & (xx >= 0) & (xx < w))
+        delta = points[inside] - source[yy[inside], xx[inside]]
+        gradient = delta @ _UOT_JPEG_LUMA
+        stable = (np.abs(gradient) >= 20) & (np.ptp(delta, axis=1) <= 12)
+        indices = inside[stable]
+        yield indices, yy[indices], xx[indices], gradient[stable]
+
+
+def _uot_source_edge_guard(source, editable):
+    guard = np.zeros(editable.shape, dtype=bool)
+    y, x = np.nonzero(editable)
+    for indices, _, _, _ in _uot_visible_source_edges(source, y, x):
+        guard[y[indices], x[indices]] = True
     return guard
 
 
@@ -796,6 +803,45 @@ def _uot_clean_recovered_traces(rgb, source, allowed, protected):
     return deltas_before, deltas_after
 
 
+def _uot_repair_shadow_rim_extremes(recovered, source, uncertain, direct, dark):
+    """Correct overbright inversion rims and dark spill using compatible light-metal donors."""
+    tone = recovered @ _UOT_JPEG_LUMA
+    bright = uncertain & (direct > 247) & (tone > 245)
+    repair = bright | (dark & ~_uot_source_edge_guard(source, dark))
+    y, x = np.nonzero(repair)
+    if not y.size:
+        return
+    current = tone[y, x]
+    lighten = ~bright[y, x]
+    best = np.full(y.size, 17, dtype=np.float32)
+    replacement = recovered[y, x].copy()
+    for dy, dx in _UOT_RIM_RAYS:
+        before_dist, before = _uot_rim_endpoint(y, x, -dy, -dx, repair, recovered)
+        after_dist, after = _uot_rim_endpoint(y, x, dy, dx, repair, recovered)
+        span = before_dist + after_dist
+        middle = (before + after) @ (_UOT_JPEG_LUMA * 0.5)
+        error = np.max(np.abs(before - after), axis=1) + 0.6 * span * math.hypot(dy, dx)
+        # Light donors must agree across the trace. The lower bound excludes the adjacent slot and seam cavities.
+        compatible = np.where(lighten, (middle > current + 12) & (middle < 246), middle < current - 5)
+        take = (before_dist > 0) & (after_dist > 0) & (error < best) & compatible & (middle > 199)
+        best[take] = error[take]
+        weight = (before_dist[take] / span[take]).astype(np.float32)
+        replacement[take] = before[take] + (after[take] - before[take]) * weight[:, None]
+
+    # Retain the original signed contrast when a genuine highlight crosses the tint.
+    # The cap at the existing tone keeps this pass from creating a brighter highlight.
+    darken = ~lighten
+    floor = np.full(int(darken.sum()), -np.inf, dtype=np.float32)
+    for indices, yy, xx, gradient in _uot_visible_source_edges(source, y[darken], x[darken]):
+        higher = gradient > 0
+        selected = indices[higher]
+        bound = tone[yy[higher], xx[higher]] + 0.90 * gradient[higher]
+        floor[selected] = np.maximum(floor[selected], bound)
+    proposed = replacement[darken] @ _UOT_JPEG_LUMA
+    replacement[darken] += np.maximum(0, np.minimum(current[darken], floor) - proposed)[:, None]
+    recovered[y, x] = replacement
+
+
 def _uot_recover_shadowed_detail(rgb, seed, fringe, est, studio_white):
     """Undo the tint and a fitted dark companion using the photo's luminance."""
     luma = np.einsum("...c,c->...", rgb, _UOT_JPEG_LUMA)
@@ -850,7 +896,7 @@ def _uot_recover_shadowed_detail(rgb, seed, fringe, est, studio_white):
     min_luma = transmitted[y, x] - 8
     values = recovered[y, x]
     best = np.full(y.size, 21, dtype=np.float32)
-    for dy, dx in ((0, 1), (1, 0), (1, 1), (1, -1), (1, 3), (1, -3), (3, 1), (3, -1)):
+    for dy, dx in _UOT_RIM_RAYS:
         before_dist, before = _uot_rim_endpoint(y, x, -dy, -dx, uncertain, recovered)
         after_dist, after = _uot_rim_endpoint(y, x, dy, dx, uncertain, recovered)
         span = before_dist + after_dist
@@ -878,6 +924,9 @@ def _uot_recover_shadowed_detail(rgb, seed, fringe, est, studio_white):
         values[cap] -= np.maximum(0, observed[cap] - tone[y[cap], x[cap]] - 5)[:, None]
         best[cap] = 20.9
     recovered[y, x] = values
+    dark_spill = np.zeros_like(uncertain)
+    dark_spill[y, x] = (observed > 210) & (observed - (values @ _UOT_JPEG_LUMA) > 45) & (best < 21)
+    _uot_repair_shadow_rim_extremes(recovered, rgb, uncertain, direct, dark_spill)
     # Spare untinted dark ink and cavities at writeback. They remain excluded from
     # the ray endpoints while their surface is uncertain, so we never extend them.
     supported = (near | (cover > 0.01)) & ~dark_hardware
@@ -950,7 +999,7 @@ def _uot_recover_source_detail(rgb, seed, fringe, est, studio_white):
     best = np.full(y.size, 19, dtype=np.float32)
     # Compare axial, diagonal and shallow rays so a rail or hinge in perspective can win over
     # samples from the panels on either side.
-    for dy, dx in ((0, 1), (1, 0), (1, 1), (1, -1), (1, 3), (1, -3), (3, 1), (3, -1)):
+    for dy, dx in _UOT_RIM_RAYS:
         before_dist, before = _uot_rim_endpoint(y, x, -dy, -dx, rim, recovered)
         after_dist, after = _uot_rim_endpoint(y, x, dy, dx, rim, recovered)
         span = before_dist + after_dist
