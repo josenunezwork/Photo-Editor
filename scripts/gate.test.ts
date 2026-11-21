@@ -95,7 +95,8 @@ describe('test inventory', () => {
     }
   });
   it('assigns each existing unit test once, preserving the full union', () => {
-    const files = [...listFiles().filter(file => file.endsWith('.test.ts')), ...listFiles(undefined, 'src').filter(file => /\.test\.tsx?$/.test(file)), ...listFiles(undefined, 'tests/unit')];
+    const files = [...listFiles(), ...listFiles(undefined, 'src'), ...listFiles(undefined, 'tests/unit')]
+      .filter(file => /\.test\.tsx?$/.test(file));
     const groups = TEST_GROUPS.map(group => group.id);
     const partitions = groups.map(id => files.filter(file => classifyUnitTest(file) === id));
     expect(new Set(partitions.flat()).size).toBe(files.length);
