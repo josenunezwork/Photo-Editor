@@ -41,8 +41,7 @@ export async function readProjectMethodSource(project: Pick<LibraryProject, 'doc
   return readProjectMethodFileSource(file, ref.id, options.maxPixels);
 }
 
-/** Verifies the same immutable File the detached Keep renderer is about to open. */
-export async function readProjectMethodFileSource(file: File, documentRefId: string, maxPixels?: number): Promise<LocalMethodSource> {
+async function readProjectMethodFileSource(file: File, documentRefId: string, maxPixels?: number): Promise<LocalMethodSource> {
   if (maxPixels !== undefined) {
     // A linked file can change since import, so the stored dimensions cannot bound its decode.
     const size = await probeImageDimensionsFast(file);

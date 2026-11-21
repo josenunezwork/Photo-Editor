@@ -5,7 +5,7 @@ import { projectMethodPublicationId, projectMethodSource } from './projectMethod
 import type { Compositor } from '@/engine/Compositor';
 import { disposeHistoryCommands, type Command, type HistoryState } from '@/state/history';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
-import { MAX_DOCUMENT_VERSIONS, libraryThumbnailDataUrl, mutateProjectTileReferences } from '@/lib/library/libraryDb';
+import { MAX_DOCUMENT_VERSIONS, libraryThumbnailDataUrl, mutateProjectTileReferences, type FreshTileAttachment } from '@/lib/library/libraryDb';
 import { isValidImportedSnapshotProvenance, matchesProjectPhotoHead, photoReplacementEpoch } from '@/lib/library/projectPhotoHead';
 import { planCapacitySafeProjectDocumentVersionV1 } from '@/lib/library/libraryVersionActions';
 import { discardFreshProjectDocumentSnapshotV1, freshProjectSnapshotProvisioning, ProjectSnapshotCapacityError, savePreparedProjectDocumentSnapshot,
@@ -79,12 +79,28 @@ interface KeepPublicationState {
 
 /** Staged tiles have a repairable reservation until the photo publisher takes ownership. */
 export function stageProjectMethodSnapshot(snapshot: PreparedProjectDocumentSnapshot,
-  checkCapacity: () => Promise<ProjectMethodKeepRefusal | null>, signal?: AbortSignal): ProjectMethodStagedSnapshot {
+  checkCapacity: () => Promise<ProjectMethodKeepRefusal | null>, signal?: AbortSignal,
+  originalSnapshot?: PreparedProjectDocumentSnapshot): ProjectMethodStagedSnapshot {
   const capacity = measureProjectMethodTiming('keep.capacity', checkCapacity);
   let taken = false;
   let discarded = false;
-  const saved = capacity.then(refusal => refusal || discarded || signal?.aborted ? null
-    : measureProjectMethodTiming('keep.editable-snapshot', () => savePreparedProjectDocumentSnapshot(snapshot)));
+  const discardSnapshot = (receipt: AuthoritativeSavedProjectDocumentSnapshot) =>
+    discardFreshProjectDocumentSnapshotV1(receipt).catch(() => undefined);
+  const save = (input: PreparedProjectDocumentSnapshot) =>
+    measureProjectMethodTiming('keep.editable-snapshot', () => savePreparedProjectDocumentSnapshot(input));
+  const saved = capacity.then(async refusal => {
+    if (refusal || discarded || signal?.aborted) return null;
+    // The result can reuse CAS resources written by its original.
+    const original = originalSnapshot ? await save(originalSnapshot) : null;
+    try {
+      if (!discarded && !signal?.aborted) return { result: await save(snapshot), original };
+    } catch (error) {
+      if (original) await discardSnapshot(original);
+      throw error;
+    }
+    if (original) await discardSnapshot(original);
+    return null;
+  });
   // The publisher can arrive after a rejected write. Its normal error path still receives the rejection.
   void saved.catch(() => undefined);
   return {
@@ -98,7 +114,10 @@ export function stageProjectMethodSnapshot(snapshot: PreparedProjectDocumentSnap
       if (taken || discarded) return;
       discarded = true;
       const receipt = await saved.catch(() => null);
-      if (receipt) await discardFreshProjectDocumentSnapshotV1(receipt).catch(() => undefined);
+      if (receipt) {
+        await discardSnapshot(receipt.result);
+        if (receipt.original) await discardSnapshot(receipt.original);
+      }
     },
   };
 }
@@ -114,7 +133,7 @@ async function publishLibraryHead(
   priorThumbnail: string | null,
   isCurrent: () => boolean,
   state: KeepPublicationState,
-  freshAttachment?: NonNullable<ReturnType<typeof freshProjectSnapshotProvisioning>>,
+  freshAttachments?: readonly FreshTileAttachment[],
 ) {
   const { ref } = source;
   const priorHeadTileDocumentId = ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : originalSnapshot?.tileDocumentId;
@@ -152,7 +171,7 @@ async function publishLibraryHead(
     MAX_DOCUMENT_VERSIONS, { mode: 'archive-head', expectedHeadTileDocumentId: priorHeadTileDocumentId,
       expectedHeadRevisionAtAdd: request.target.revisionAtAdd, expectedVersionCount: request.target.versionCount }).project;
     return planned && thumbnail ? { ...planned, documents: planned.documents.map(row => row.id === ref.id ? { ...row, thumbnail } : row) } : planned;
-  }, 'version-eviction', now, undefined, undefined, committed => { state.publicationAttempted = committed; }, freshAttachment));
+  }, 'version-eviction', now, undefined, undefined, committed => { state.publicationAttempted = committed; }, freshAttachments));
   if (changed.status !== 'changed') { state.publicationAttempted = false; throw new Error(COPY.changedDuringKeep); }
   const receipt: ProjectMethodPublicationReceipt = { operationId: request.operationId, commandId: request.operationId, versionId: request.operationId,
     headTileDocumentId: saved.tileDocumentId, priorHeadTileDocumentId, documentRevision: after.revision, replacementEpoch: photoReplacementEpoch(ref) };
@@ -226,16 +245,19 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
           if (saved.fidelity !== 'editable' || !isClosed()) throw new Error(COPY.captureRefused);
           return saved;
         };
-        const original = linked && prepared.originalSnapshot ? await capture(prepared.originalSnapshot) : null;
-        let freshAttachment: ReturnType<typeof freshProjectSnapshotProvisioning> = null;
-        const saved = await measureProjectMethodTiming('keep.snapshot-wait', async () => {
-          const prefetched = linked ? null : await prepared.staged?.take();
-          if (!prefetched) return capture(prepared.snapshot);
-          staged.push(prefetched);
-          freshAttachment = freshProjectSnapshotProvisioning(prefetched);
-          if (!freshAttachment || prefetched.fidelity !== 'editable' || !isClosed()) throw new Error(COPY.captureRefused);
-          return prefetched;
+        const { result: saved, original } = await measureProjectMethodTiming('keep.snapshot-wait', async () => {
+          const prefetched = await prepared.staged?.take();
+          if (prefetched) {
+            staged.push(prefetched.result);
+            if (prefetched.original) staged.push(prefetched.original);
+            return prefetched;
+          }
+          const original = linked && prepared.originalSnapshot ? await capture(prepared.originalSnapshot) : null;
+          return { original, result: await capture(prepared.snapshot) };
         });
+        const freshAttachments = staged.map(freshProjectSnapshotProvisioning);
+        if (!!original !== !!linked || !isClosed() || staged.some(snapshot => snapshot.fidelity !== 'editable')
+          || !freshAttachments.every(attachment => attachment !== null)) throw new Error(COPY.captureRefused);
         if (linked) {
           // The original file is mutable even while the Library's photo lock is held.
           // Recheck its bytes before the head can advance, without decoding it a second time.
@@ -246,7 +268,7 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
         }
         const revision = prepared.originalSnapshot?.document.revision ?? request.target.revisionAtAdd ?? 0;
         const changed = await publishLibraryHead(host, request, { jobId: prepared.jobId, ordinal: prepared.ordinal, ref, revision },
-          prepared.snapshot.document, saved, original, thumbnail, priorThumbnail, isClosed, state, freshAttachment ?? undefined);
+          prepared.snapshot.document, saved, original, thumbnail, priorThumbnail, isClosed, state, freshAttachments);
         host.onProjectChanged(changed.project, undefined, ref.id, 'capture', queueProjectView);
         return changed.receipt;
       } catch (error) {

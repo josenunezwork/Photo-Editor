@@ -1417,6 +1417,11 @@ export async function removeProjectDocument(
   }));
 }
 
+export interface FreshTileAttachment {
+  readonly tileDocumentId: string;
+  readonly fence: number;
+}
+
 /** Fresh-preimage ref-set mutation for version push and other specialized paths. */
 export async function mutateProjectTileReferences(
   projectId: string,
@@ -1426,7 +1431,7 @@ export async function mutateProjectTileReferences(
   context?: { ticket: import('./creativeContinuityDb').ProjectContextTicketV1; incarnation: string; manifestDigest: string; refused: () => void },
   lifecycle?: { expectedIncarnation: string; refused: () => void },
   settle?: (committed: boolean) => void,
-  freshAttachment?: { readonly tileDocumentId: string; readonly fence: number },
+  freshAttachments?: readonly FreshTileAttachment[],
 ): Promise<ProjectMutationResult> {
   const check = context ? (await import('./creativeContinuityDb')).projectContextTicketMatchesStorageV1 : null;
   const write = () => transactProjectRows((rows, store, tx) => {
@@ -1447,7 +1452,7 @@ export async function mutateProjectTileReferences(
     const afterIds = collectProjectTileIds(next);
     const added = new Set([...afterIds].filter((id) => !beforeIds.has(id)));
     const dropped = new Set([...beforeIds].filter((id) => !afterIds.has(id)));
-    if (freshAttachment) {
+    for (const freshAttachment of freshAttachments ?? []) {
       const reservation = rows.maintenance.get(freshAttachment.tileDocumentId);
       if (!added.has(freshAttachment.tileDocumentId) || reservation?.phase !== 'provisioning'
         || reservation.reason !== 'snapshot-provision' || reservation.fence !== freshAttachment.fence) {

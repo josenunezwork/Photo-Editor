@@ -46,7 +46,10 @@ export interface PreparedProjectMethodKeep {
 
 export interface ProjectMethodStagedSnapshot {
   readonly capacity: Promise<ProjectMethodKeepRefusal | null>;
-  take(): Promise<AuthoritativeSavedProjectDocumentSnapshot | null>;
+  take(): Promise<{
+    readonly result: AuthoritativeSavedProjectDocumentSnapshot;
+    readonly original: AuthoritativeSavedProjectDocumentSnapshot | null;
+  } | null>;
   discard(): Promise<void>;
 }
 

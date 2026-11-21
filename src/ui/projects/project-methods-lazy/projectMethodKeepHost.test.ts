@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
+import { ProjectMethodNotPublishedError } from '@/lib/automation/project/jobs/projectMethodTypes';
 import type { ProjectMethodLibraryHost } from '@/lib/automation/project/jobs/projectMethodLibrary';
 import { readProjectCollectionSave, documentTabHasUnsavedWork } from '@/ui/projects/projectCollectionSaveState';
 import { clearProjectDocumentLinks, projectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
@@ -30,10 +31,6 @@ const project = { id: 'project', name: 'Photos', documents: [], createdAt: 1, up
 const actions = { projectMethodRenderer: () => ({ maxTextureSize: 16384 }) } as unknown as CanvasActions;
 const handleTarget = { documentRefId: 'photo', headTileDocumentId: null, revisionAtAdd: null, versionCount: 0,
   sourceJson: JSON.stringify({ width: 8495, height: 5663 }) };
-const observeHost = vi.spyOn(methodLibrary, 'createProjectMethodLibraryPorts');
-projectMethodKeepPorts(actions);
-const host = observeHost.mock.calls[0]![0];
-observeHost.mockRestore();
 
 async function profile() {
   const { definition } = await sampleTestVersion();
@@ -83,39 +80,20 @@ it('records a committed look Keep for the open photo and recognizes an exact res
   }
 });
 
-it('keeps the project review mounted between linked photos in Keep All', async () => {
-  const photos = Array.from({ length: 12 }, (_, i) => {
-    const name = `shop-photo-${i}.jpg`;
-    const file = new File(['photo'], name, { type: 'image/jpeg' });
-    const handle = { kind: 'file', name, queryPermission: async () => 'granted', getFile: async () => file } as FileSystemFileHandle;
-    return { id: name, title: name, width: 32, height: 32, layerCount: 1, addedAt: 1, thumbnail: null,
-      source: { kind: 'handle' as const, handle } };
-  });
-  vi.spyOn(libraryDb, 'loadProjectStrict').mockResolvedValue({ ...project, documents: photos });
-  const priorEditor = useEditorStore.getState();
-  useEditorStore.setState({ hubOpen: true, document: createDocument({ name: 'Shop photo', width: 32, height: 32, layers: [] }) });
-  let reviewClosed = false;
-  const unsubscribe = useEditorStore.subscribe(state => { if (!state.hubOpen) reviewClosed = true; });
-  const borrowed: string[] = [];
-  const withTransientImageDocument = async (file: File, run: (lease: unknown) => Promise<void>, options: { preserveHubOnOpen?: boolean }) => {
-    if (!options.preserveHubOnOpen) useEditorStore.getState().setHubOpen(false);
-    try {
-      await run({ assertActive: () => undefined, mutationAuthority: { isolationToken: {} } });
-      borrowed.push(file.name);
-    } finally { useEditorStore.getState().setHubOpen(true); }
-  };
-  try {
-    const host = keepHost({ ...actions, withTransientImageDocument } as unknown as CanvasActions);
-    for (const photo of photos) {
-      if (reviewClosed) break;
-      await host.withPhoto(project.id, photo.id, async () => undefined);
-    }
-    expect(borrowed).toEqual(photos.map(photo => photo.id));
-    expect(reviewClosed).toBe(false);
-  } finally {
-    unsubscribe();
-    useEditorStore.setState(priorEditor, true);
-  }
+it('leaves a closed linked photo off the editor when detached preparation is unavailable', async () => {
+  const file = new File(['photo'], 'shop-photo.jpg', { type: 'image/jpeg' });
+  const getFile = vi.fn(async () => file);
+  const handle = { kind: 'file', name: file.name, getFile } as unknown as FileSystemFileHandle;
+  const photo = { id: 'ref', title: file.name, width: 32, height: 32, layerCount: 1, addedAt: 1, thumbnail: null,
+    source: { kind: 'handle' as const, handle } };
+  vi.spyOn(libraryDb, 'loadProjectStrict').mockResolvedValue({ ...project, documents: [photo] });
+  const withTransientImageDocument = vi.fn();
+  const host = keepHost({ ...actions, withTransientImageDocument });
+  const run = vi.fn();
+  await expect(host.withPhoto(project.id, photo.id, run)).rejects.toBeInstanceOf(ProjectMethodNotPublishedError);
+  expect(getFile).not.toHaveBeenCalled();
+  expect(withTransientImageDocument).not.toHaveBeenCalled();
+  expect(run).not.toHaveBeenCalled();
 });
 
 it('flushes only the latest committed project view after a bulk Keep exits early', async () => {
