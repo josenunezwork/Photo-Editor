@@ -1088,7 +1088,7 @@ describe('generalImage multi-plan hard-task controller flow', () => {
     }
   });
 
-  it.each(['stops', 'changes direction'])('ignores a failed batch review after the person %s', async action => {
+  it.each(['stops', 'changes direction'])('refunds an unsent batch review after the person %s', async action => {
     const source: GeneralImageAsset = { id: 'source', name: 'Source', role: 'source', ...makeRgba(8, 8, [30, 30, 30, 255]) };
     const mask = makeLeftHalfMask(8, 8);
     const reviewing = deferred<void>();
@@ -1109,7 +1109,10 @@ describe('generalImage multi-plan hard-task controller flow', () => {
       cancel: vi.fn(async () => undefined),
     };
     const controller = makeController(worker, makeCanvas(source, mask));
-    const run = controller.start(makeTaskInput('Make what you see through the locker glass look real.', source, mask));
+    const criticCeiling = GENERAL_IMAGE_TEST_POLICY.critic.maxCostMicrosPerCall;
+    const run = controller.start(makeTaskInput('Make what you see through the locker glass look real.', source, mask, {
+      maxModelCostMicros: 1000 + criticCeiling,
+    }));
     await reviewing.promise;
     if (action === 'stops') {
       controller.stop();
@@ -1117,19 +1120,18 @@ describe('generalImage multi-plan hard-task controller flow', () => {
     }
     else await controller.steer('Use a subtler effect.');
     const afterAction = controller.getSnapshot();
-    const onChange = vi.fn(() => controller.getSnapshot());
-    const unsubscribe = controller.subscribe(onChange);
+    expect(afterAction).toMatchObject({ modelCalls: 2, modelCostMicros: 1000 + criticCeiling });
     reply.reject(new GeneralImageUnsentModelRequestError());
     await run;
     if (action === 'stops') {
-      expect(controller.getSnapshot()).toEqual(afterAction);
-      expect(onChange).not.toHaveBeenCalled();
+      expect(controller.getSnapshot()).toMatchObject({
+        phase: 'stopped', journal: afterAction.journal, modelCalls: 1, modelCostMicros: 1000,
+        tasks: [expect.objectContaining({ outcome: 'stopped', modelCalls: 1 })],
+      });
     } else {
-      expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', intentRevision: 1 });
-      expect(onChange.mock.results.every(({ value }) => value!.modelCalls >= afterAction.modelCalls)).toBe(true);
+      expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', intentRevision: 1, modelCalls: 2, modelCostMicros: 2000 });
       expect(vi.mocked(worker.propose).mock.calls.some(([req]) => req.role === 'planner' && req.intentEpoch === 1)).toBe(true);
     }
-    unsubscribe();
     controller.dispose();
   });
 

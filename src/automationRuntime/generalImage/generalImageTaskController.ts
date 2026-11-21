@@ -2069,10 +2069,25 @@ export function createGeneralImageTaskController(
     if (request.routing.route === 'repair' && repairModelCalls >= policy.maxRepairCallsPerTask) throw new ModelAdmissionError(MODEL_COPY.repairLimit, 'repair-limit');
     const ceiling = policy[request.routing.route].maxCostMicrosPerCall;
     if (modelReserved + held.heldModelMicros + ceiling > modelAllowance || taskModelReserved + held.heldModelMicros + ceiling > input.maxModelCostMicros) throw new ModelAdmissionError(MODEL_COPY.allowance, 'model-allowance');
+    const assignmentId = view.assignmentId;
     modelReserved += ceiling; taskModelReserved += ceiling;
     if (request.routing.route === 'repair') repairModelCalls += 1;
     set({ modelCalls: view.modelCalls + 1, modelCostMicros: modelReserved });
-    return { ceiling, assignmentId: view.assignmentId };
+    return { ceiling, assignmentId };
+  };
+
+  const refundModelCall = (request: GeneralImageModelRequest, reservation: ReturnType<typeof reserveModelCall>): void => {
+    if (disposed || view.assignmentId !== reservation.assignmentId) return;
+    modelReserved -= reservation.ceiling;
+    const sameTask = view.taskId === request.taskId;
+    if (sameTask) {
+      taskModelReserved -= reservation.ceiling;
+      if (request.routing.route === 'repair') repairModelCalls -= 1;
+    }
+    const tasks = view.tasks.some(task => task.taskId === request.taskId)
+      ? Object.freeze(view.tasks.map(task => task.taskId === request.taskId ? Object.freeze({ ...task, modelCalls: task.modelCalls - 1 }) : task))
+      : view.tasks;
+    set({ modelCostMicros: modelReserved, ...(sameTask ? { modelCalls: view.modelCalls - 1 } : {}), tasks });
   };
 
   const reconcileModelReceipt = (value: unknown, request: GeneralImageModelRequest, reservation: Readonly<{ ceiling: number; assignmentId: string | null }>, run: number): void => {
@@ -2107,9 +2122,11 @@ export function createGeneralImageTaskController(
       if (batchCurrent?.() === false || current.intentEpoch !== view.intentRevision || variantsRevoked()) return null;
       if (repairs === 0 && direction !== null && pendingDirection?.revision !== direction.revision) return null;
       const reservation = reserveModelCall(current);
+      if (batchCurrent?.() === false) { refundModelCall(current, reservation); return null; }
       if (!live(run) || current.intentEpoch !== view.intentRevision) return null;
       const active = beginRequest(current.role === 'planner' ? 'planner' : 'critic', { reservedMicros: reservation.ceiling });
       try {
+        if (batchCurrent?.() === false) { refundModelCall(current, reservation); return null; }
         if (repairs === 0 && direction !== null) deliverDirection(run, direction.revision, direction.role);
         if (!live(run) || current.intentEpoch !== view.intentRevision) return null;
         if (current.role === 'planner') acknowledgePlannerDirections();
@@ -2118,7 +2135,7 @@ export function createGeneralImageTaskController(
           const selected = repairCandidate();
           if (selected && (current.workingReview?.candidate === selected.pixels || current.batchWorkingReviews?.some(binding => binding.candidateId === selected.id))) selectRepairCandidate(null);
         }
-        if (batchCurrent?.() === false) return null;
+        if (batchCurrent?.() === false) { refundModelCall(current, reservation); return null; }
         const result = await worker.propose(current, abort!.signal);
         if (batchCurrent?.() === false) return null;
         reconcileModelReceipt(result.receipt, current, reservation, run);
@@ -2130,20 +2147,20 @@ export function createGeneralImageTaskController(
         return result.proposal;
       }
       catch (error) {
+        // A confirmed unsent request still owns its reservation when its verdict is stale.
+        if (error instanceof GeneralImageUnsentModelRequestError
+          && (batchCurrent !== undefined || live(run) && view.assignmentId === reservation.assignmentId && view.taskId === current.taskId)) {
+          refundModelCall(current, reservation);
+          if (batchCurrent?.() === false) return null;
+          throw error;
+        }
         if (batchCurrent?.() === false) return null;
         if (error instanceof GeneralImageAllowanceMismatchError && live(run) && view.assignmentId === reservation.assignmentId && view.taskId === current.taskId) {
-          modelReserved -= reservation.ceiling; taskModelReserved -= reservation.ceiling;
-          if (current.routing.route === 'repair') repairModelCalls -= 1;
-          set({ modelCalls: view.modelCalls - 1, modelCostMicros: modelReserved });
+          refundModelCall(current, reservation);
+          if (batchCurrent?.() === false) return null;
           if (error.assignment) applyWorkerLedger(error.assignment);
           fail(run, 'internal', error.message, 'failed', null, batchCurrent);
           return null;
-        }
-        if (error instanceof GeneralImageUnsentModelRequestError && live(run) && view.assignmentId === reservation.assignmentId && view.taskId === current.taskId) {
-          modelReserved -= reservation.ceiling; taskModelReserved -= reservation.ceiling;
-          if (current.routing.route === 'repair') repairModelCalls -= 1;
-          set({ modelCalls: view.modelCalls - 1, modelCostMicros: modelReserved });
-          throw error;
         }
         if (error instanceof GeneralImageModelTurnError && error.reason === 'invalid-model-receipt') {
           if (!live(run) || view.assignmentId !== reservation.assignmentId || view.taskId !== current.taskId || view.intentRevision !== current.intentEpoch) return null;
