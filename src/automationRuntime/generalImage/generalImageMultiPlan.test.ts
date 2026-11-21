@@ -1158,6 +1158,8 @@ describe('generalImage multi-plan hard-task controller flow', () => {
       await vi.waitFor(() => expect(ask.getSnapshot()).toMatchObject({ phase: 'stopped', activeRequest: null }));
       expect(worker.cancel).toHaveBeenCalledTimes(1);
       expect(followups.snapshot().count).toBe(1);
+      const stoppedAttempts = ask.getSnapshot().attempts;
+      expect(stoppedAttempts.length).toBeGreaterThan(0);
       onChange.mockClear();
       gateResult.resolve(failure);
       await running;
@@ -1165,7 +1167,8 @@ describe('generalImage multi-plan hard-task controller flow', () => {
       expect(followups.snapshot()).toMatchObject({ count: 0, selected: 0 });
       expect(followups.preview()).toMatchObject(source);
       expect(followups.pixels()).toBe(source);
-      expect(ask.getSnapshot().selectedCandidateId).toBeNull();
+      expect(ask.getSnapshot()).toMatchObject({ selectedCandidateId: null, candidates: [] });
+      expect(ask.getSnapshot().attempts).toEqual(stoppedAttempts);
       expect(await ask.keep('human')).toEqual({ status: 'invalid' });
       expect(canvas.publish).not.toHaveBeenCalled();
     } finally {
