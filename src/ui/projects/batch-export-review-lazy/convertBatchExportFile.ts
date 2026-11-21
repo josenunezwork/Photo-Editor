@@ -67,6 +67,7 @@ export async function exportConfiguredProjectPhotoDetailed(
 ): Promise<DetailedConfiguredExportPhoto | null> {
   if (!await current()) return null;
   const targetLongEdge = resolveBatchExportLongEdgePx(settings);
+  const squareEdge = settings.longEdgePreset === 'square' ? targetLongEdge : null;
   const original = settings.sourceChoice === 'originals' ? projectExportOriginalHandle(ref) : undefined;
   const matte: EncodeOptions['matte'] = settings.background === 'black' ? [0, 0, 0]
     : settings.background === 'white' ? [255, 255, 255] : undefined;
@@ -104,12 +105,14 @@ export async function exportConfiguredProjectPhotoDetailed(
     targetLongEdge !== null && Math.max(pixels.width, pixels.height) > targetLongEdge
       ? { mode: 'long-edge', value: targetLongEdge }
       : undefined;
-  const { width, height } = resize ? exportResizeDimensions(pixels.width, pixels.height, resize) : pixels;
+  const { width, height } = squareEdge !== null ? { width: squareEdge, height: squareEdge }
+    : resize ? exportResizeDimensions(pixels.width, pixels.height, resize) : pixels;
   const encoded = await encodePixelsToBlob(
     pixels,
     {
       format: settings.format,
       ...(resize ? { resize } : {}),
+      ...(squareEdge !== null ? { padToSquare: squareEdge } : {}),
       ...(settings.format === 'png' ? {} : { quality: settings.quality / 100 }),
       ...(matte ? { matte, flattenAlpha: true } : {}),
     },

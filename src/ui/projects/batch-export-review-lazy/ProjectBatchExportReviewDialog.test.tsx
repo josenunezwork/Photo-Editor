@@ -88,6 +88,25 @@ describe('ProjectBatchExportReviewDialog', () => {
       names: docs.map(doc => expect.objectContaining({ fileName: doc.title })),
     }));
   });
+
+  it('remembers the chosen square size and passes it to delivery', async () => {
+    const user = userEvent.setup();
+    const onConfirm = vi.fn();
+    render(
+      <TooltipPrimitive.Provider>
+        <ProjectBatchExportReviewDialog {...reviewScope} documents={docs} onCancel={vi.fn()}
+          onConfirm={onConfirm} open projectName="Autumn Catalogue" />
+      </TooltipPrimitive.Provider>,
+    );
+
+    await chooseSelectOption(user, COPY.longEdgeLabel, COPY.longEdgePresets.square);
+    fireEvent.change(screen.getByLabelText(COPY.squareEdgeLabel), { target: { value: '640' } });
+    expect(screen.getByText(COPY.squareHelp)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: COPY.confirm(2) }));
+    const size = { longEdgePreset: 'square', customLongEdgePx: 640 };
+    expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ settings: expect.objectContaining(size) }));
+    expect(readRememberedBatchExportSettings()).toMatchObject(size);
+  });
   it('names only the photos in the current export scope that have unsaved edits', async () => {
     const user = userEvent.setup();
     render(

@@ -1,4 +1,5 @@
 import { exportExtension } from '@/lib/export/encode';
+import { MAX_RGBA8_BUFFER_BYTES } from '@/lib/dimensions';
 
 import {
   batchExportBaseName,
@@ -9,7 +10,7 @@ import {
 } from './batchExport';
 
 export type BatchExportFormat = 'jpeg' | 'png' | 'webp';
-export type BatchExportLongEdgePreset = 'full' | '4096' | '2048' | '1600' | '1080' | 'custom';
+export type BatchExportLongEdgePreset = 'full' | '4096' | '2048' | '1600' | '1080' | 'custom' | 'square';
 export type BatchExportNamingPattern =
   | 'title'
   | 'sku'
@@ -43,6 +44,7 @@ export interface BatchExportSettings {
 export const BATCH_EXPORT_SETTINGS_STORAGE_KEY = 'gimpshop.batchExportSettings.v1';
 export const MIN_BATCH_EXPORT_LONG_EDGE_PX = 64;
 export const MAX_BATCH_EXPORT_LONG_EDGE_PX = 16_384;
+export const MAX_BATCH_EXPORT_SQUARE_EDGE_PX = Math.floor(Math.sqrt(MAX_RGBA8_BUFFER_BYTES / 4));
 export const MIN_BATCH_EXPORT_QUALITY = 10;
 export const MAX_BATCH_EXPORT_QUALITY = 100;
 
@@ -64,6 +66,7 @@ const ADMITTED_LONG_EDGE_PRESETS: readonly BatchExportLongEdgePreset[] = [
   '1600',
   '1080',
   'custom',
+  'square',
 ];
 const ADMITTED_NAMING_PATTERNS: readonly BatchExportNamingPattern[] = [
   'title',
@@ -75,10 +78,10 @@ const ADMITTED_NAMING_PATTERNS: readonly BatchExportNamingPattern[] = [
 ];
 const ADMITTED_SOURCE_CHOICES: readonly BatchExportSourceChoice[] = ['edited', 'originals'];
 
-export function clampBatchExportLongEdgePx(value: number): number {
+export function clampBatchExportLongEdgePx(value: number, square = false): number {
   if (!Number.isFinite(value)) return DEFAULT_BATCH_EXPORT_SETTINGS.customLongEdgePx;
   return Math.min(
-    MAX_BATCH_EXPORT_LONG_EDGE_PX,
+    square ? MAX_BATCH_EXPORT_SQUARE_EDGE_PX : MAX_BATCH_EXPORT_LONG_EDGE_PX,
     Math.max(MIN_BATCH_EXPORT_LONG_EDGE_PX, Math.round(value)),
   );
 }
@@ -99,7 +102,7 @@ export function normalizeBatchExportSettings(candidate: unknown): BatchExportSet
     ?? DEFAULT_BATCH_EXPORT_SETTINGS.longEdgePreset;
   const customLongEdgePx =
     typeof raw.customLongEdgePx === 'number'
-      ? clampBatchExportLongEdgePx(raw.customLongEdgePx)
+      ? clampBatchExportLongEdgePx(raw.customLongEdgePx, longEdgePreset === 'square')
       : DEFAULT_BATCH_EXPORT_SETTINGS.customLongEdgePx;
   const quality =
     typeof raw.quality === 'number'
@@ -170,7 +173,9 @@ export function writeRememberedBatchExportSettings(
 
 export function resolveBatchExportLongEdgePx(settings: BatchExportSettings): number | null {
   if (settings.longEdgePreset === 'full') return null;
-  if (settings.longEdgePreset === 'custom') return clampBatchExportLongEdgePx(settings.customLongEdgePx);
+  if (settings.longEdgePreset === 'custom' || settings.longEdgePreset === 'square') {
+    return clampBatchExportLongEdgePx(settings.customLongEdgePx, settings.longEdgePreset === 'square');
+  }
   return Number(settings.longEdgePreset);
 }
 

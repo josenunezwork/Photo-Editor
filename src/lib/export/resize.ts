@@ -57,14 +57,32 @@ export function resizeExportPixels(source: PixelBuffer, width: number, height: n
 
 /** Letterbox rather than crop a product whose edges may matter to a listing. */
 export function squareExportPixels(source: PixelBuffer, edge: number, matte: readonly [number, number, number]): PixelBuffer {
-  if (!Number.isSafeInteger(edge) || edge < 1 || edge > 32768) throw new Error('Choose a positive square size in pixels.');
+  assertSquareEdge(edge);
   const scale = edge / Math.max(source.width, source.height);
   const fitted = resizeExportPixels(source, Math.max(1, Math.round(source.width * scale)), Math.max(1, Math.round(source.height * scale)));
+  return padExportPixelsToSquare(fitted, edge, matte);
+}
+
+function assertSquareEdge(edge: number): void {
+  if (!Number.isSafeInteger(edge) || edge < 1 || edge > 32768) throw new Error('Choose a positive square size in pixels.');
+}
+
+export function padExportPixelsToSquare(
+  source: PixelBuffer, edge: number, matte?: readonly [number, number, number],
+): PixelBuffer {
+  assertSquareEdge(edge);
+  if (source.width > edge || source.height > edge) throw new Error('The image does not fit the square export size.');
+  if (source.width === edge && source.height === edge) return source;
   const data = new Uint8Array(checkedRgba8BufferByteLength(edge, edge, 'Export image'));
-  for (let p = 0; p < data.length; p += 4) {
-    data[p] = matte[0]; data[p + 1] = matte[1]; data[p + 2] = matte[2]; data[p + 3] = 255;
+  if (matte) {
+    for (let p = 0; p < data.length; p += 4) {
+      data[p] = matte[0]; data[p + 1] = matte[1]; data[p + 2] = matte[2]; data[p + 3] = 255;
+    }
   }
-  const left = Math.floor((edge - fitted.width) / 2), top = Math.floor((edge - fitted.height) / 2);
-  for (let y = 0; y < fitted.height; y++) data.set(fitted.data.subarray(y * fitted.width * 4, (y + 1) * fitted.width * 4), ((top + y) * edge + left) * 4);
+  const left = Math.floor((edge - source.width) / 2), top = Math.floor((edge - source.height) / 2);
+  const stride = source.width * 4;
+  for (let y = 0; y < source.height; y++) {
+    data.set(source.data.subarray(y * stride, (y + 1) * stride), ((top + y) * edge + left) * 4);
+  }
   return { width: edge, height: edge, data };
 }

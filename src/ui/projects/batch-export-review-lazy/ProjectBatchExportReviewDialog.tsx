@@ -9,6 +9,7 @@ import {
   clampBatchExportQuality,
   MAX_BATCH_EXPORT_LONG_EDGE_PX,
   MAX_BATCH_EXPORT_QUALITY,
+  MAX_BATCH_EXPORT_SQUARE_EDGE_PX,
   MIN_BATCH_EXPORT_LONG_EDGE_PX,
   MIN_BATCH_EXPORT_QUALITY,
   normalizeBatchExportSettings,
@@ -165,6 +166,7 @@ export function ProjectBatchExportReviewDialog({
   }, [activeDocuments, draft.namingPattern, previewNames]);
 
   const supportsQuality = batchExportFormatSupportsQuality(draft.format);
+  const square = draft.longEdgePreset === 'square';
   const offerExactWhite = supportsQuality && (draft.background === 'white'
     || draft.format === 'jpeg' && (draft.background ?? 'auto') === 'auto');
   const usesPrefix = batchExportUsesPrefix(draft.namingPattern);
@@ -357,23 +359,23 @@ export function ProjectBatchExportReviewDialog({
           </div>
         </div>
 
-        {draft.longEdgePreset === 'custom' ? (
+        {draft.longEdgePreset === 'custom' || square ? (
           <div className="grid gap-1">
             <label
               className="text-[11px] font-medium text-secondary"
               htmlFor={`${formId}-custom-size`}
             >
-              {COPY.customLongEdgeLabel}
+              {square ? COPY.squareEdgeLabel : COPY.customLongEdgeLabel}
             </label>
             <input
               className={`${FIELD_CLASS} numeric`}
               id={`${formId}-custom-size`}
-              max={MAX_BATCH_EXPORT_LONG_EDGE_PX}
+              max={square ? MAX_BATCH_EXPORT_SQUARE_EDGE_PX : MAX_BATCH_EXPORT_LONG_EDGE_PX}
               min={MIN_BATCH_EXPORT_LONG_EDGE_PX}
               onBlur={(event) =>
                 setDraft((current) => ({
                   ...current,
-                  customLongEdgePx: clampBatchExportLongEdgePx(Number(event.currentTarget.value)),
+                  customLongEdgePx: clampBatchExportLongEdgePx(Number(event.currentTarget.value), square),
                 }))
               }
               onChange={(event) => {
@@ -388,7 +390,7 @@ export function ProjectBatchExportReviewDialog({
           </div>
         ) : null}
         {draft.longEdgePreset !== 'full' ? (
-          <p className="-mt-1 text-[11px] text-secondary">{COPY.longEdgeHelp}</p>
+          <p className="-mt-1 text-[11px] text-secondary">{square ? COPY.squareHelp : COPY.longEdgeHelp}</p>
         ) : null}
 
         <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
