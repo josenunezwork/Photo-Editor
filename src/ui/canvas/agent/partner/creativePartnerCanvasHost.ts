@@ -625,9 +625,12 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       const liveDoc = bound?.document ?? read()?.document ?? null;
       const activeAskArea = request.attempt.origin === 'local' ? resolveActiveAskArea(liveDoc) : null;
       const hasMarkedAskArea = activeAskArea !== null && activeAskArea.source === 'ask' && activeAskArea.featheredMask !== null;
-      // A face request keeps its own route with a marked area: the drag becomes the face mask.
       let targets = readSubjectBackgroundRequest(request.text, request.attempt.origin, request.attempt.source);
-      if (hasMarkedAskArea && !targets?.some(target => target.recolor) && !/\b(?:subject|background|faces?)\b/iu.test(request.text)) targets = null;
+      // A named subject can use the confirmed mask. “Them” can refer to the current marked-area draft.
+      const namesMaskedTarget = targets?.some(target => target.recolor
+        || target.target === 'subject' && target.operations.some(operation => operation.kind === 'exposure')
+          && !/\bthem\b/iu.test(request.text));
+      if (hasMarkedAskArea && !namesMaskedTarget && !/\b(?:subject|background|faces?)\b/iu.test(request.text)) targets = null;
       let interpreted: ReturnType<typeof interpretCreativeAssignmentLocallyV1> | null = null;
       const markRemoval = request.attempt.origin === 'local' ? readMarkRemovalRequest(request.text) : null;
       if (markRemoval) {

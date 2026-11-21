@@ -207,7 +207,7 @@ describe('source-bound subject proposals through the canvas host', () => {
     expect(useEditorStore.getState().history).toBe(before.history);
   });
 
-  it('keeps the matching square size and drafts a white background and gentle subject brightening together', async () => {
+  it.each([false, true])('keeps the matching square and drafts both listing edits with a confirmed subject = %s', async confirmed => {
     const side = 40;
     const f = fixture(side, side);
     const inside = (index: number) => index % side >= 10 && index % side < 30 && index >= 5 * side && index < 35 * side;
@@ -230,6 +230,10 @@ describe('source-bound subject proposals through the canvas host', () => {
     });
     f.adapter.getSubjectBackgroundCapability = () => capability;
     await f.session.admitSource(f.document);
+    if (confirmed) {
+      setAskMarkedArea({ documentId: f.document.id, revision: f.document.revision, width: side, height: side },
+        Float32Array.from(alpha, value => value / 255));
+    }
     const before = useEditorStore.getState();
     const text = 'Make it a 40 × 40 square, turn the background white, and brighten the locker a little.';
     expect(f.session.client.dispatch({ type: 'submit', text, context: f.session.client.getView().inputContext }).code).toBe('accepted');
