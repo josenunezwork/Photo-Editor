@@ -16,7 +16,7 @@ export function projectPhotoProductLabel(ref: Pick<LibraryDocumentRef, 'product'
 const MEGAPIXEL_DISPLAY_FLOOR = 12_000_000;
 
 /**
- * Compact one-line photo metadata for a project grid card (`1000 × 1000` for web and catalogue
+ * Compact one-line photo metadata for a project grid card (`1000 × 1000 px` for web and catalogue
  * assets under 12 MP, `24 MP` for camera originals at or above 12 MP, plus `V<n>` when the photo
  * has an earlier version and is not already labelled as look-kept) so cards stay photo-first.
  */
@@ -31,7 +31,7 @@ export function projectPhotoCardMetaLine(
     ? null
     : pixels >= MEGAPIXEL_DISPLAY_FLOOR
       ? formatMegapixels(pixels)
-      : dimensionText(Math.round(ref.width), Math.round(ref.height), '');
+      : dimensionText(Math.round(ref.width), Math.round(ref.height));
   const earlierVersions = options?.hideVersion ? 0 : earlierVersionCount(ref);
   const versionTag = earlierVersions > 0 ? `V${(earlierVersions + 1).toString()}` : null;
   if (sizeLabel && versionTag) return `${sizeLabel} · ${versionTag}`;

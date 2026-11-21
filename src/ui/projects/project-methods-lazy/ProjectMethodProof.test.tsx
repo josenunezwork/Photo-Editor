@@ -46,7 +46,7 @@ it('fits the whole large original and the whole result in the same sized frames 
   };
 
   expectWholePhoto();
-  fireEvent.click(screen.getByRole('button', { name: COPY.actual }));
+  fireEvent.click(screen.getByRole('button', { name: COPY.draftDetail }));
   for (const side of [COPY.before, COPY.after]) {
     const image = canvas(side, ` ${COPY.actual}`);
     expect([image.width, image.height]).toEqual([240, 240]);

@@ -67,15 +67,24 @@ const CONTAINED_IMAGE = 'absolute inset-0 m-auto h-full w-full object-contain';
 const FITTED_IMAGE = `${CONTAINED_IMAGE} max-w-[142px]`;
 const DETAIL_IMAGE = 'absolute left-1/2 top-1/2 max-h-none max-w-none -translate-x-1/2 -translate-y-1/2';
 
-export function ProjectMethodComparison({ title, comparison, thumbnail, afterFallback }: {
+export interface ProjectMethodSectionComparisonView {
+  readonly view: 'whole' | 'logo';
+}
+
+export function ProjectMethodComparison({ title, comparison, thumbnail, afterFallback, sectionView }: {
   readonly title: string;
   readonly comparison: ComparisonPixels | null;
   readonly thumbnail?: LibraryDocumentRef['thumbnail'];
   readonly afterFallback?: string;
+  readonly sectionView?: ProjectMethodSectionComparisonView;
 }) {
-  const [view, setView] = useState<'whole' | 'detail' | 'logo'>('whole');
+  const [override, setOverride] = useState<{ sectionView?: ProjectMethodSectionComparisonView; view: 'whole' | 'detail' | 'logo' }>();
+  // A section choice clears earlier card overrides, even when the card's preview is offscreen.
+  const view = override && override.sectionView === sectionView ? override.view : sectionView?.view ?? 'whole';
+  const setView = (view: 'whole' | 'detail' | 'logo') => setOverride({ sectionView, view });
   const active = comparison?.[view] ? view : 'whole';
   const actual = active === 'detail';
+  const detailHelp = comparison?.detailLabel === COPY.actual ? COPY.actualDetailHelp : COPY.draftDetailHelp;
   const pair = comparison?.[active];
   const imageClass = actual ? DETAIL_IMAGE : active === 'logo' ? CONTAINED_IMAGE : FITTED_IMAGE;
   const suffix = actual ? ` ${comparison?.detailLabel}` : active === 'logo' ? ` ${COPY.logoDetail}` : '';
@@ -85,10 +94,11 @@ export function ProjectMethodComparison({ title, comparison, thumbnail, afterFal
       <h4 className={`min-w-0 truncate text-[12px] font-medium text-primary ${comparison?.logo ? 'basis-full' : 'flex-1'}`} title={title}>{title}</h4>
       {comparison?.detail ? <div aria-label={COPY.viewLabel(title)} className="flex flex-wrap gap-1" role="group">
         <button aria-pressed={active === 'whole'} className={TOGGLE} onClick={() => setView('whole')} type="button">{COPY.whole}</button>
-        <button aria-pressed={actual} className={TOGGLE} onClick={() => setView('detail')} type="button">{comparison.detailLabel}</button>
+        <button aria-pressed={actual} className={TOGGLE} onClick={() => setView('detail')} title={detailHelp} type="button">{COPY.draftDetail}</button>
         {comparison.logo ? <button aria-pressed={active === 'logo'} className={TOGGLE} onClick={() => setView('logo')} type="button">{COPY.logoDetail}</button> : null}
       </div> : null}
     </div>
+    {actual ? <p className="text-[11px] text-secondary">{detailHelp}</p> : null}
     <div className="grid min-w-0 grid-cols-2 gap-2">
       <figure className="grid min-w-0 grid-cols-1 gap-1">
         <figcaption className="text-[11px] text-secondary">{COPY.before}</figcaption>

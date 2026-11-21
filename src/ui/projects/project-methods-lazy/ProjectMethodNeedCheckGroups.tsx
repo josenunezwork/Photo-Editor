@@ -31,10 +31,9 @@ import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMe
 import { saveTextFile } from '@/lib/export/encode';
 import { readCachedProjectThumbnail } from '@/lib/library/projectThumbnailCache';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
-import { ProjectEngineStatusLazy } from '@/ui/projects/ProjectEngineStatusLazy';
 import { useLibraryThumbnail } from '@/ui/projects/useLibraryThumbnailSource';
 import type { ProjectMethodResultRow, ProjectMethodSourceReader } from './projectMethodFlow';
-import { canRetryNeedCheckCutout, formatNeedCheckCsv, groupNeedCheckRows, needCheckCardDetail, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
+import { canRetryNeedCheckCutout, canvasEnlargement, formatNeedCheckCsv, groupNeedCheckRows, needCheckCardDetail, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 import {
   eligibleMarginTextOrdinals,
   preparePointCutoutInReview,
@@ -348,9 +347,6 @@ export function ProjectMethodNeedCheckGroups({
   };
   const teachStepHasEnoughPhotos = eligiblePhotoIds.size >= 6;
   const canOfferTeachStep = __AGENTIC_PROVIDERS__ && terminal && Boolean(onTeachStep);
-  const showTeachEngine = canOfferTeachStep && teachStepHasEnoughPhotos && groups.some(group => (
-    group.kind !== 'peer-busy' && group.rows.some(row => eligiblePhotoIds.has(row.documentRefId))
-  ));
 
   const hasLeaveOutMarginText = Boolean(onLeaveOutMarginText);
   const marginTextGroupRows = useMemo(() => {
@@ -583,7 +579,7 @@ export function ProjectMethodNeedCheckGroups({
     return () => { active = false; };
   }, [activeCapabilities, boundCapabilities, capabilitySessionKey, drafts, ensureCapabilitySessions, jobId, lookDefinition, openCapabilitySandbox, parameters, project, readCandidate, readDraftSource, rows, terminal]);
 
-  const renderCard = (row: ProjectMethodResultRow, group: ProjectMethodNeedCheckGroup) => {
+  const renderCard = (row: ProjectMethodResultRow, group: ProjectMethodNeedCheckGroup, marginMarksHeld: boolean) => {
     const ref = refs.get(row.documentRefId);
     const title = ref?.title ?? row.documentRefId;
     const draft = drafts.get(row.ordinal) ?? null;
@@ -591,6 +587,10 @@ export function ProjectMethodNeedCheckGroups({
     const canPointCutout = terminal && lookDefinition?.schema === 'general-image-method-v6'
       && eligiblePhotoIds.has(row.documentRefId) && canRetryNeedCheckCutout(row);
     const pointCutoutOpen = canPointCutout && pointCutoutOrdinal === row.ordinal;
+    const originalSize = (row.state === 'needs-check' ? row.failure?.sourceSize : undefined) ?? photoSizes.get(row.documentRefId);
+    const target = lookDefinition?.schema === 'general-image-method-v6' ? lookDefinition.artifact.targetProfile : undefined;
+    const scale = group.kind === 'would-enlarge' ? canvasEnlargement(originalSize, target) : null;
+    const originalLabel = originalSize ? COPY.checkOriginalSize(originalSize.width, originalSize.height) : COPY.original;
     const inspectableMask = terminal ? inspectableMaskForRow(row) : null;
     const activeView = inspectableMask && cardViewMode.get(row.ordinal) === 'mask' ? 'mask' : 'original';
     const maskCacheKey = inspectableMask ? `${row.ordinal}:${inspectableMask.binding.capabilityId}` : '';
@@ -643,7 +643,7 @@ export function ProjectMethodNeedCheckGroups({
             </div>
           ) : (
             <figcaption className="text-[11px] text-secondary">
-              {draft && !pointCutoutOpen ? COPY.resultDraft : COPY.original}
+              {draft && !pointCutoutOpen ? COPY.resultDraft : originalLabel}
             </figcaption>
           )}
           {canPointCutout ? <button
@@ -686,6 +686,10 @@ export function ProjectMethodNeedCheckGroups({
             />
           ) : null}
         </figure>
+        {(draft || inspectableMask) && originalSize ? <p className="text-[11px] text-secondary">{originalLabel}</p> : null}
+        {scale !== null && target ? <p className="text-[11px] text-secondary">
+          {COPY.checkCanvasEnlargement(target.width, target.height, COPY.enlargementValue(scale))}
+        </p> : null}
         {cardNotes ? (
           <p className="text-[11px] text-secondary" data-project-method-card-notes="true">{cardNotes}</p>
         ) : null}
@@ -700,6 +704,7 @@ export function ProjectMethodNeedCheckGroups({
         {detail ? (
           <p className="text-[12px] text-secondary" role={row.peerBusy ? 'status' : undefined}>{detail}</p>
         ) : null}
+        {marginMarksHeld ? <p className="text-[12px] text-secondary">{COPY.marginMarksUnavailable}</p> : null}
         {terminal ? (
           <div className="flex flex-wrap gap-2">
             <button
@@ -765,12 +770,6 @@ export function ProjectMethodNeedCheckGroups({
           summary?.scrollIntoView?.({ block: 'start' });
         }} type="button">{REVIEW_COPY.reason(COPY.needCheckGroupHeading(group.title, group.rows.length))}</button>)}
       </nav> : null}
-      {showTeachEngine ? (
-        <div className="grid gap-1.5 rounded border border-border bg-panel p-3" data-project-method-teach-entry-engine="true">
-          <p className="text-[12px] text-primary">{TEACH_COPY.engineRequired}</p>
-          <ProjectEngineStatusLazy />
-        </div>
-      ) : null}
       {groups.map((group, index) => {
         const groupPhotoIds = [...new Set(
           group.rows.map(row => row.documentRefId).filter(id => eligiblePhotoIds.has(id)),
@@ -779,6 +778,9 @@ export function ProjectMethodNeedCheckGroups({
         const isMarginTextGroup = group.kind === 'margin-text' && terminal && Boolean(onLeaveOutMarginText) && marginTextGroupOrdinals.length > 0;
         const currentMarginScan = isMarginTextGroup && marginScan.key === marginScanKey ? marginScan : null;
         const scannedMarginMarks = currentMarginScan?.result ?? null;
+        const heldMarginOrdinals = scannedMarginMarks?.marks.length
+          ? new Set([...scannedMarginMarks.markIdsByOrdinal].filter(([, ids]) => !ids?.length).map(([ordinal]) => ordinal))
+          : null;
         const eligibleMarginOrdinals = scannedMarginMarks
           ? eligibleMarginTextOrdinals(scannedMarginMarks, tickedMarginMarks)
           : [];
@@ -881,6 +883,7 @@ export function ProjectMethodNeedCheckGroups({
                           </div>
                         ) : null}
                       </div>
+                      {heldMarginOrdinals?.size ? <p className="text-[12px] text-secondary">{COPY.marginMarksHeld(heldMarginOrdinals.size)}</p> : null}
                       <ul className="flex flex-wrap gap-2" data-project-method-margin-marks-list="true">
                         {scannedMarginMarks.marks.map((option, index) => {
                           if (option.ambiguous) {
@@ -976,15 +979,16 @@ export function ProjectMethodNeedCheckGroups({
                       {isTurningOffThisStep ? COPY.turningOffStep : COPY.turnOffStepForLook(heldCapability.name)}
                     </button>
                   ) : null}
-                  {canFindLargerOriginals ? (
+                  {smallerResultOrdinals.length > 0 ? (
                     <button
                       className={PRIMARY}
-                      data-project-method-group-action="find-larger-originals"
+                      data-project-method-group-action="try-smaller-results"
                       disabled={busy}
-                      onClick={() => onFindLargerOriginals?.(group.rows)}
+                      onClick={() => onTrySmallerResults?.(smallerResultOrdinals)}
+                      title={COPY.trySmallerResultsHelp}
                       type="button"
                     >
-                      {COPY.findLargerOriginals}
+                      {COPY.trySmallerResults(smallerResultOrdinals.length)}
                     </button>
                   ) : null}
                   {canKeepOwnSize ? (
@@ -998,16 +1002,15 @@ export function ProjectMethodNeedCheckGroups({
                       {COPY.keepOwnSize(keepSizeEligibleOrdinals.length)}
                     </button>
                   ) : null}
-                  {smallerResultOrdinals.length > 0 ? (
+                  {canFindLargerOriginals ? (
                     <button
-                      className={BUTTON}
-                      data-project-method-group-action="try-smaller-results"
+                      className={smallerResultOrdinals.length > 0 ? BUTTON : PRIMARY}
+                      data-project-method-group-action="find-larger-originals"
                       disabled={busy}
-                      onClick={() => onTrySmallerResults?.(smallerResultOrdinals)}
-                      title={COPY.trySmallerResultsHelp}
+                      onClick={() => onFindLargerOriginals?.(group.rows)}
                       type="button"
                     >
-                      {COPY.trySmallerResults(smallerResultOrdinals.length)}
+                      {COPY.findLargerOriginals}
                     </button>
                   ) : null}
                   {canTrySettings ? (
@@ -1056,7 +1059,7 @@ export function ProjectMethodNeedCheckGroups({
                 </p>
               ) : null}
               <ul className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-                {group.rows.map(row => renderCard(row, group))}
+                {group.rows.map(row => renderCard(row, group, heldMarginOrdinals?.has(row.ordinal) ?? false))}
               </ul>
             </div>
           </details>

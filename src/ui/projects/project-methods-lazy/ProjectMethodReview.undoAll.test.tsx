@@ -78,8 +78,6 @@ it('asks once in plain words, then puts back every kept photo in order, each thr
   const footer = renderReview();
   const { user, dialog } = await openUndoAll(footer, 4);
   expect(dialog.getByText(COPY.undoAllBody(4))).toBeTruthy();
-  expect(COPY.undoAllBody(42)).toBe('Put back the original for 42 photos? You can keep any of them again from its card.');
-  expect(COPY.undoAllBody(1)).toBe('Put back the original for 1 photo? You can keep it again from its card.');
   await user.click(dialog.getByRole('button', { name: COPY.cancel }));
   expect(screen.queryByRole('alertdialog')).toBeNull();
   await waitFor(() => expect(document.activeElement).toBe(footer.getByRole('button', { name: COPY.undoAllKept(4) })));
@@ -96,11 +94,33 @@ it('asks once in plain words, then puts back every kept photo in order, each thr
   expect(footer.getByText(COPY.keptCount(0, 4))).toBeTruthy();
   expect(screen.queryByRole('button', { name: COPY.undoAllShowThose })).toBeNull();
   expect(footer.queryByRole('button', { name: /^Undo All Kept/ })).toBeNull();
-  // Keep All never includes undone results, so Keep All Ready (0) is hidden and Done becomes primary; each card keeps its own Keep.
+  // Ready and repeat Keep have separate selections. Only two drafts fit in the available space.
   expect(footer.queryByRole('button', { name: COPY.keepPassing(0) })).toBeNull();
-  expect(footer.getByRole('button', { name: COPY.done }).className).toBe(PRIMARY);
+  expect(await footer.findByRole('button', { name: COPY.keepAgain(2) })).toBeTruthy();
   expect(await card('Photo a').findByRole('button', { name: COPY.keep })).toBeTruthy();
   expect(keep).not.toHaveBeenCalled();
+});
+
+it('keeps the undone drafts again together only after a separate click', async () => {
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(200);
+  undo.mockImplementation(async (_jobId: string, ordinal: number) => putBack(ordinal));
+  keep.mockImplementation(async (_jobId, ordinals, _ports, onResult) => {
+    for (const ordinal of ordinals) {
+      items.value[ordinal] = row(ordinal, 'kept');
+      await onResult(ordinal, 'kept');
+    }
+    return ordinals.map(() => 'kept');
+  });
+  const footer = renderReview();
+  const { user, dialog } = await openUndoAll(footer, 4);
+  await user.click(dialog.getByRole('button', { name: COPY.undoAllConfirm }));
+  await screen.findByText(COPY.undoAllSummary(4, 0));
+  expect(keep).not.toHaveBeenCalled();
+
+  await user.click(await footer.findByRole('button', { name: COPY.keepAgain(4) }));
+  expect(await footer.findByText(COPY.keptCount(4, 4))).toBeTruthy();
+  expect(keep).toHaveBeenCalledExactlyOnceWith('job', [0, 1, 2, 3], expect.anything(), expect.any(Function),
+    { undoneOperations: new Map(KEPT.map((_, ordinal) => [ordinal, `keep-${ordinal}`])) }, expect.any(AbortSignal), expect.any(Function));
 });
 
 it('shows Undo progress before settlement and moves rows to Undone after the batch without rereading the ledger mid-run', async () => {

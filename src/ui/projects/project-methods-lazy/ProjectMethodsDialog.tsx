@@ -466,6 +466,25 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     return projectPhotoIds;
   }, [scopedRunIds, effectiveRunScope, runNewPhotoIds, runWaitingIds, runSizeChoiceIds, runMatchingGroupIds, selectedRunIds, projectPhotoIds]);
   const runProgress = start?.state === 'reading' ? start : null;
+  const runScopeOptions: { scope: RunScope; label: string }[] = [];
+  if (view === 'run' && runTarget && !runProgress && !scopedRunIds) {
+    if (runNewPhotoIds?.length) runScopeOptions.push({ scope: 'new', label: COPY.runNew(runNewPhotoIds.length) });
+    if (runWaitingIds.length && !runSizeChoiceIds) runScopeOptions.push({ scope: 'waiting', label: COPY.runWaiting(runWaitingIds.length) });
+    if (runSizeChoice && runSizeChoiceIds) {
+      const label = runSizeChoice.choice.kind === 'group'
+        ? COPY.runSizeGroup(runSizeChoiceIds.length, runSizeChoice.choice.group.displaySize.width, runSizeChoice.choice.group.displaySize.height)
+        : COPY.runSizeChoice(runSizeChoiceIds.length);
+      runScopeOptions.push({ scope: 'size-choice', label });
+    }
+    if (runMatchingGroup && runMatchingGroupIds?.length) {
+      runScopeOptions.push({ scope: 'group', label: COPY.runSizeGroup(runMatchingGroupIds.length, runMatchingGroup.displaySize.width, runMatchingGroup.displaySize.height) });
+    }
+    if (selectedRunIds.length) runScopeOptions.push({ scope: 'selection', label: COPY.runSelection(selectedRunIds.length) });
+    if (!runSizeChoiceIds || runOutsideSizeChoice > 0) {
+      const label = runSizeChoiceIds ? COPY.runProjectIncludingOutside(projectPhotoIds.length, runOutsideSizeChoice) : COPY.runProject(projectPhotoIds.length);
+      runScopeOptions.push({ scope: 'project', label });
+    }
+  }
   const [jobId, setJobId] = useState<string | null>(reviewJobId);
   const methodJobsKey = methodJobs.map(job => `${job.id}:${job.status}:${job.updatedAt}`).join('|');
   const projectHeadsKey = useMemo(() => project.documents.map(ref => `${ref.id}:${ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : 'h'}:${ref.revisionAtAdd ?? ''}:${ref.versions?.length ?? 0}`).join('|'), [project.documents]);
@@ -903,7 +922,11 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     && suggested.every(id => samples.includes(id))
     ? usableOptions.find(option => !samples.includes(option.sample.id))?.sample.id : undefined;
   const visibleOptions = assessedOptions ?? readingOptions;
-  const sampleTabStop = visibleOptions.find(option => option.sample.id === focusedSampleId)?.sample.id ?? visibleOptions[0]?.sample.id;
+  const suggestedIds = new Set([...suggested, alternative]);
+  const orderedSampleOptions = view === 'samples'
+    ? [...visibleOptions].sort((a, b) => Number(suggestedIds.has(b.sample.id)) - Number(suggestedIds.has(a.sample.id)))
+    : visibleOptions;
+  const sampleTabStop = orderedSampleOptions.find(option => option.sample.id === focusedSampleId)?.sample.id ?? orderedSampleOptions[0]?.sample.id;
   const selection = visibleOptions.length ? methodSampleSelectionView(visibleOptions, samples) : null;
   const definitelyRefused = brandMarksReady
     ? (assessedOptions?.filter(option => option.subjectRefusal || exactSubjects?.get(option.sample.id) === null).length ?? 0)
@@ -1803,8 +1826,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
           {sampleSizeMix ? <p className="text-[11px] text-secondary">{sampleSizeMix}</p> : null}
           {markSet?.templates.length ? (
             <ProjectMethodDetectedMarks
+              forecast="match"
               markSet={markSet}
-              removalForecast={settings.logos?.policy === 'remove' || settings.logos?.policy === 'replace'}
               scopeLabel={markScopeLabel}
             />
           ) : markSet && markSet.photos > 0 && (markSet.distinctPhotos ?? markSet.photos) < BRAND_MARK_RULES.minimumWitnesses ? (
@@ -1833,7 +1856,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
               const next = key === 'Home' ? 0 : key === 'End' ? buttons.length - 1 : gridArrowIndex(index, key, columns, buttons.length);
               buttons[next]?.focus();
             }}>
-              {visibleOptions.map(option => {
+              {orderedSampleOptions.map(option => {
                 const id = option.sample.id, chosen = samples.includes(id), ref = documentById.get(id);
                 const { hasPreview, subjectRefusal } = option;
                 const exact = exactSubjects?.get(id);
@@ -1843,7 +1866,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                   : subjectRefusal ? COPY.sampleNeedsCheck(projectMethodReasonText([subjectRefusal.reason], subjectRefusal.route))
                     : exact === null ? COPY.sampleCheckUnavailable : null;
                 const noteId = `project-method-sample-note-${id}`;
-                const details = [hasPreview ? option.group : COPY.samplePreviewUnavailable, suggested.includes(id) || id === alternative ? COPY.suggested : null].filter(Boolean).join(' · ');
+                const details = [hasPreview ? option.group : COPY.samplePreviewUnavailable, suggestedIds.has(id) ? COPY.suggested : null].filter(Boolean).join(' · ');
                 return <li key={id}><button aria-describedby={note ? noteId : undefined} aria-label={COPY.chooseSample(ref?.title ?? id)} aria-pressed={chosen}
                   className={`focus-ring grid h-full w-full content-start gap-1 rounded border p-1.5 text-left ${chosen ? 'border-accent bg-accent-surface' : 'border-border bg-panel-raised hover:bg-hover'}`}
                   data-project-method-sample-option={id}
@@ -2000,24 +2023,15 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
           <p className="text-[12px] text-secondary">{COPY.staleLook}</p>
           {!fixedScope && !runTarget.offlineOnly && runMethod && runEntry ? <button className={`${PRIMARY} w-fit`} onClick={() => void retryStale(runMethod, runEntry)} type="button">{COPY.retryStaleLook}</button> : null}
         </> : <>
-          {runTarget && !runProgress && !scopedRunIds ? <fieldset className="grid gap-1 text-[12px] text-primary">
-            {runNewPhotoIds?.length ? <label className="flex items-center gap-1.5"><input checked={effectiveRunScope === 'new'} className="focus-ring accent-accent" name="project-method-scope" onChange={() => { pendingAutoNewScope.current = false; setRunScope('new'); }} type="radio" />{COPY.runNew(runNewPhotoIds.length)}</label> : null}
-            {runWaitingIds.length > 0 && !runSizeChoiceIds ? <label className="flex items-center gap-1.5">
-              <input checked={effectiveRunScope === 'waiting'} className="focus-ring accent-accent" name="project-method-scope" onChange={() => { pendingAutoNewScope.current = false; setRunScope('waiting'); }} type="radio" />{COPY.runWaiting(runWaitingIds.length)}
-            </label> : null}
-            {runSizeChoice && runSizeChoiceIds ? <label className="flex items-center gap-1.5">
-              <input checked={effectiveRunScope === 'size-choice'} className="focus-ring accent-accent" name="project-method-scope" onChange={() => { pendingAutoNewScope.current = false; setRunScope('size-choice'); }} type="radio" />
-              {runSizeChoice.choice.kind === 'group'
-                ? COPY.runSizeGroup(runSizeChoiceIds.length, runSizeChoice.choice.group.displaySize.width, runSizeChoice.choice.group.displaySize.height)
-                : COPY.runSizeChoice(runSizeChoiceIds.length)}
-            </label> : null}
-            {runMatchingGroup && runMatchingGroupIds?.length ? <label className="flex items-center gap-1.5"><input checked={effectiveRunScope === 'group'} className="focus-ring accent-accent" name="project-method-scope" onChange={() => { pendingAutoNewScope.current = false; setRunScope('group'); }} type="radio" />{COPY.runSizeGroup(runMatchingGroupIds.length, runMatchingGroup.displaySize.width, runMatchingGroup.displaySize.height)}</label> : null}
-            {selectedRunIds.length ? <label className="flex items-center gap-1.5"><input checked={effectiveRunScope === 'selection'} className="focus-ring accent-accent" name="project-method-scope" onChange={() => { pendingAutoNewScope.current = false; setRunScope('selection'); }} type="radio" />{COPY.runSelection(selectedRunIds.length)}</label> : null}
-            {!runSizeChoiceIds || runOutsideSizeChoice > 0 ? <label className="flex items-center gap-1.5">
-              <input checked={effectiveRunScope === 'project'} className="focus-ring accent-accent" name="project-method-scope" onChange={() => { pendingAutoNewScope.current = false; setRunScope('project'); }} type="radio" />
-              {runSizeChoiceIds ? COPY.runProjectIncludingOutside(projectPhotoIds.length, runOutsideSizeChoice) : COPY.runProject(projectPhotoIds.length)}
-            </label> : null}
-          </fieldset> : null}
+          {runScopeOptions.length === 1
+            ? <p className="text-[12px] text-primary">{runScopeOptions[0]!.label}</p>
+            : runScopeOptions.length > 1 ? <fieldset className="grid gap-1 text-[12px] text-primary">
+              {runScopeOptions.map(({ scope, label }) => <label className="flex items-center gap-1.5" key={scope}>
+                <input checked={effectiveRunScope === scope} className="focus-ring accent-accent" name="project-method-scope"
+                  onChange={() => { pendingAutoNewScope.current = false; setRunScope(scope); }} type="radio" />
+                {label}
+              </label>)}
+            </fieldset> : null}
           {scopedRunIds ? <p className="text-[12px] text-primary">{scopedRunIds.length
             ? runTarget?.retryPhotoId
               ? COPY.runAgainPhoto(documentById.get(runTarget.retryPhotoId)?.title ?? runTarget.retryPhotoId)
