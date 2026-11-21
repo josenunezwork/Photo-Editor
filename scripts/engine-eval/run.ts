@@ -165,6 +165,24 @@ export function classifyImagePricingBasis(
   return 'fail-closed';
 }
 
+/** Classifies whether an experiment attempt started from source, REPAIR parent, or a previous candidate. */
+export function classifyExperimentStart(request: {
+  readonly program: string;
+  readonly localRepairInput?: { readonly parent: { readonly kind: string } } | null;
+  readonly assets?: readonly { readonly id: string }[];
+}): 'source' | 'REPAIR' | 'previous-candidate' {
+  if (request.localRepairInput && /\bREPAIR\b/.test(request.program)) {
+    return 'REPAIR';
+  }
+  if (
+    request.assets?.some(asset => asset.id === 'previous-candidate')
+    || /\bprevious[_-]candidate\b/i.test(request.program)
+  ) {
+    return 'previous-candidate';
+  }
+  return 'source';
+}
+
 export interface CliOptions {
   readonly tasksPath: string;
   readonly outRoot: string;
@@ -1091,6 +1109,11 @@ async function runSingleTask(input: {
           const [request] = callArgs;
           const callIndex = experiments.length + 1;
           const t0 = relMs();
+          const startFrom = classifyExperimentStart(request);
+          const hasLocalRepairInput = request.localRepairInput !== undefined;
+          const localRepairParentKind = request.localRepairInput?.parent.kind ?? null;
+          const repairScope = request.repairScope ?? null;
+          const openFindingBoxesCount = request.openFindingBoxes?.length ?? 0;
           try {
             const outcome = await target.experiment(...callArgs);
             experiments.push({
@@ -1100,6 +1123,11 @@ async function runSingleTask(input: {
               targetRegionId: request.targetRegionId ?? null,
               maskRegionIds: request.maskRegionIds ? [...request.maskRegionIds] : [],
               program: request.program,
+              startFrom,
+              hasLocalRepairInput,
+              localRepairParentKind,
+              repairScope,
+              openFindingBoxesCount,
               outcomeKind: outcome.kind,
               summary: outcome.kind === 'refused'
                 ? `${outcome.diagnostic.stage}:${outcome.diagnostic.code}${outcome.diagnostic.exceptionClass ? `(${outcome.diagnostic.exceptionClass})` : ''}`
@@ -1116,6 +1144,11 @@ async function runSingleTask(input: {
               targetRegionId: request.targetRegionId ?? null,
               maskRegionIds: request.maskRegionIds ? [...request.maskRegionIds] : [],
               program: request.program,
+              startFrom,
+              hasLocalRepairInput,
+              localRepairParentKind,
+              repairScope,
+              openFindingBoxesCount,
               outcomeKind: null,
               summary: null,
               measurements: null,
@@ -1132,14 +1165,20 @@ async function runSingleTask(input: {
           const callIndex = imageEdits.length + 1;
           const t0 = relMs();
           let budgetCallId: string | null = null;
+          let budgetWaitMs = 0;
           try {
-            budgetCallId = await budget.reserveAtomic({
+            const reserveInput = {
               taskRunId: budgetTaskKey,
-              kind: 'image-edit',
+              kind: 'image-edit' as const,
               holdMicros: request.maxCostMicros,
               taskImageCap: task.paidCallCap,
               note: `${budgetTaskKey} call #${callIndex}`,
-            });
+            };
+            const reserveStart = relMs();
+            budgetCallId = (input.concurrency ?? 1) > 1
+              ? await budget.reserveAtomicWaiting(reserveInput, { maxWaitMs: 120_000, signal: input.signal })
+              : await budget.reserveAtomic(reserveInput);
+            budgetWaitMs = relMs() - reserveStart;
           } catch (error) {
             const reason = error instanceof EvalBudgetExceededError
               ? `budget-exceeded: ${error.message}`
@@ -1193,6 +1232,7 @@ async function runSingleTask(input: {
               kind: 'image-edit',
               startedAtMs: t0,
               durationMs: relMs() - t0,
+              ...(budgetWaitMs > 250 ? { budgetWaitMs } : {}),
               prompt: request.prompt,
               hasMask: request.mask !== null,
               maskOrigin: request.maskOrigin ?? null,
@@ -1276,14 +1316,17 @@ async function runSingleTask(input: {
           const hold = request.maxCostMicrosPerCall * count;
           let budgetCallId: string | null = null;
           try {
-            budgetCallId = await budget.reserveAtomic({
+            const reserveInput = {
               taskRunId: budgetTaskKey,
-              kind: 'image-variants',
+              kind: 'image-variants' as const,
               holdMicros: hold,
               taskImageCap: task.paidCallCap,
               callWeight: count,
               note: `${budgetTaskKey} variants #${callIndex}`,
-            });
+            };
+            budgetCallId = (input.concurrency ?? 1) > 1
+              ? await budget.reserveAtomicWaiting(reserveInput, { maxWaitMs: 120_000, signal: input.signal })
+              : await budget.reserveAtomic(reserveInput);
           } catch (error) {
             const reason = error instanceof Error ? error.message : String(error);
             cappedReason = reason;
@@ -1592,6 +1635,8 @@ async function runSingleTask(input: {
           result: resultImage,
           budget,
           apiKey,
+          waitForCapacityMs: (input.concurrency ?? 1) > 1 ? 120_000 : 0,
+          signal: input.signal,
         });
       } catch (error) {
         if (error instanceof EvalBudgetExceededError) {

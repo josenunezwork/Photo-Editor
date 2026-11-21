@@ -38,6 +38,7 @@ import {
   buildDisclosedEvalReferences,
   buildManagedEngineArgs,
   canonicalPairUri,
+  classifyExperimentStart,
   classifyImagePricingBasis,
   createLoopbackPortRouter,
   detectAgyQuotaBlock,
@@ -1819,5 +1820,79 @@ describe('parallel bench execution, atomic budget cap, failure recovery, and rep
     expect(queueRes.stoppedEarly).toBe(true);
     expect(queueRes.completedCount).toBeLessThan(6);
     expect(closed.sort()).toEqual(started.sort());
+  });
+
+  it('queues concurrent holds safely under reserveAtomicWaiting without exceeding cap, and fails closed when settled spend or stale holds exceed cap', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'engine-eval-wait-budget-'));
+    try {
+      const ledgerPath = join(dir, 'ledger.json');
+      const tracker = await EvalBudgetTracker.open(ledgerPath, 5_000_000);
+
+      // Fill $4.50 of temporary holds across 3 concurrent image edits against the $5.00 cap.
+      const h1 = await tracker.reserveAtomic({ taskRunId: 'T1', kind: 'image-edit', holdMicros: 1_500_000 });
+      const h2 = await tracker.reserveAtomic({ taskRunId: 'T2', kind: 'image-edit', holdMicros: 1_500_000 });
+      const h3 = await tracker.reserveAtomic({ taskRunId: 'T3', kind: 'image-edit', holdMicros: 1_500_000 });
+      expect(tracker.accountedMicros()).toBe(4_500_000);
+
+      // A 4th concurrent $1.50 hold waits until h1 settles down to $0.05, never exceeding $5.00.
+      let peakAccounted = tracker.accountedMicros();
+      const waitPromise = tracker.reserveAtomicWaiting(
+        { taskRunId: 'T4', kind: 'image-edit', holdMicros: 1_500_000 },
+        { maxWaitMs: 5_000, pollIntervalMs: 15 },
+      );
+      await new Promise(resolveWait => setTimeout(resolveWait, 40));
+      await tracker.settleAtomic(h1, 50_000);
+      const h4 = await waitPromise;
+      peakAccounted = Math.max(peakAccounted, tracker.accountedMicros());
+      expect(peakAccounted).toBeLessThanOrEqual(5_000_000);
+      await tracker.settleAtomic(h2, 50_000);
+      await tracker.settleAtomic(h3, 50_000);
+      await tracker.settleAtomic(h4, 50_000);
+      expect(tracker.settledMicros()).toBe(200_000);
+      expect(tracker.heldMicros()).toBe(0);
+
+      // Stale hold that never settles fails closed after maxWaitMs.
+      const stale = await tracker.reserveAtomic({ taskRunId: 'T5', kind: 'image-edit', holdMicros: 4_000_000 });
+      await expect(
+        tracker.reserveAtomicWaiting(
+          { taskRunId: 'T6', kind: 'image-edit', holdMicros: 1_500_000 },
+          { maxWaitMs: 60, pollIntervalMs: 15 },
+        ),
+      ).rejects.toBeInstanceOf(EvalBudgetExceededError);
+      await tracker.settleAtomic(stale, 4_000_000);
+
+      // When settled spend alone leaves less than requestedHold, fail closed immediately without waiting.
+      const t0 = Date.now();
+      await expect(
+        tracker.reserveAtomicWaiting(
+          { taskRunId: 'T7', kind: 'image-edit', holdMicros: 1_500_000 },
+          { maxWaitMs: 5_000, pollIntervalMs: 50 },
+        ),
+      ).rejects.toBeInstanceOf(EvalBudgetExceededError);
+      expect(Date.now() - t0).toBeLessThan(1_000);
+
+      // Experiment start-from classification distinguishes source, REPAIR parent, and previous-candidate.
+      expect(classifyExperimentStart({ program: 'out = SOURCE.copy()' })).toBe('source');
+      expect(
+        classifyExperimentStart({
+          program: 'out = refine_overlay_residue(REPAIR, SOURCE, MASK)',
+          localRepairInput: { parent: { kind: 'registered-parent' } },
+        }),
+      ).toBe('REPAIR');
+      expect(
+        classifyExperimentStart({
+          program: 'out = SOURCE.copy()',
+          localRepairInput: { parent: { kind: 'registered-parent' } },
+        }),
+      ).toBe('source');
+      expect(
+        classifyExperimentStart({
+          program: 'out = previous_candidate.copy()',
+          assets: [{ id: 'previous-candidate' }],
+        }),
+      ).toBe('previous-candidate');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

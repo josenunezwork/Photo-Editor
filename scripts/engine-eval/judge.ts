@@ -62,6 +62,8 @@ export async function runMultimodalJudge(input: {
   readonly apiKey: string;
   readonly model?: string;
   readonly fetcher?: typeof fetch;
+  readonly waitForCapacityMs?: number;
+  readonly signal?: AbortSignal;
 }): Promise<JudgeResult> {
   const model = input.model ?? GEMINI_LATEST_MODEL;
   const fetcher = input.fetcher ?? fetch;
@@ -82,12 +84,18 @@ export async function runMultimodalJudge(input: {
   }
 
   const holdMicros = judgeHoldMicros(model);
-  const callId = await input.budget.reserveAtomic({
+  const reserveInput = {
     taskRunId: input.budgetTaskRunId ?? input.runKey,
-    kind: 'judge',
+    kind: 'judge' as const,
     holdMicros,
     note: `judge ${model}`,
-  });
+  };
+  const callId = (input.waitForCapacityMs ?? 0) > 0
+    ? await input.budget.reserveAtomicWaiting(reserveInput, {
+        maxWaitMs: input.waitForCapacityMs,
+        signal: input.signal,
+      })
+    : await input.budget.reserveAtomic(reserveInput);
 
   const sourceB64 = prepareJudgeImage(input.source);
   const resultB64 = prepareJudgeImage(input.result);

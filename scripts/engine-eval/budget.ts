@@ -392,6 +392,47 @@ export class EvalBudgetTracker {
     });
   }
 
+  /**
+   * Reserves atomically under the exact same hard cap as `reserveAtomic`, but when parallel workers
+   * temporarily fill the ceiling with in-flight upper-bound holds (while settled + nextHold <= cap),
+   * waits up to `maxWaitMs` for sibling holds to settle instead of aborting early.
+   * Fails closed immediately whenever settled + nextHold exceeds the cap or no holds are in flight.
+   */
+  async reserveAtomicWaiting(
+    input: ReserveBudgetInput,
+    options: { readonly maxWaitMs?: number; readonly pollIntervalMs?: number; readonly signal?: AbortSignal } = {},
+  ): Promise<string> {
+    const maxWaitMs = options.maxWaitMs ?? 120_000;
+    const pollIntervalMs = options.pollIntervalMs ?? 200;
+    const deadline = Date.now() + maxWaitMs;
+    for (;;) {
+      if (options.signal?.aborted) {
+        throw options.signal.reason ?? new Error('Aborted while waiting for budget hold capacity.');
+      }
+      try {
+        return await this.reserveAtomic(input);
+      } catch (error) {
+        if (!(error instanceof EvalBudgetExceededError)) throw error;
+        if (error.heldMicros <= 0 || error.settledMicros + error.requestedHoldMicros > error.budgetMicros) {
+          throw error;
+        }
+        const remainingMs = deadline - Date.now();
+        if (remainingMs <= 0) throw error;
+        await new Promise<void>((resolveWait, rejectWait) => {
+          const onAbort = () => {
+            clearTimeout(timer);
+            rejectWait(options.signal?.reason ?? new Error('Aborted while waiting for budget hold capacity.'));
+          };
+          const timer = setTimeout(() => {
+            options.signal?.removeEventListener('abort', onAbort);
+            resolveWait();
+          }, Math.min(pollIntervalMs, remainingMs));
+          options.signal?.addEventListener('abort', onAbort, { once: true });
+        });
+      }
+    }
+  }
+
   /** Atomically settles a held reservation across processes and persists the updated ledger. */
   async settleAtomic(callId: string, actualMicros: number, note?: string): Promise<void> {
     await this.runLocked(async () => {
