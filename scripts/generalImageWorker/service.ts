@@ -117,7 +117,7 @@ import { sam31ToSamSelection, samSelectionStatus, samSelectionToSam31 } from './
 import { buildGeneralImageVerifiedCleanMask, deriveGeneralImageFindingScopedMask, GENERAL_IMAGE_FINDING_SCOPE_LIMITS, GENERAL_IMAGE_REPAIR_PERSON_MARGIN_PX, trimRectsOutsidePersonMasks } from '@/lib/automation/generalImage/findingScopedFootprint';
 import { cleanSam31ResponseMasks, erodePaneMaskClearOfFrames, isRegionPersonByGeometry, refineRecolorProductMask, samMaskSubtract } from './samMaskCleanup';
 import { classifyGeneralImageTaskIntent } from './modelContract';
-import { blendCompositeRepairNearPeople, compositeQualitySummary, requestsAddedContactShadow } from './compositeQuality';
+import { blendCompositeRepairNearPeople, compositeContactSubject, compositeQualitySummary, requestsAddedContactShadow } from './compositeQuality';
 import { protectedCornerMarkProduct, subtractProtectedCornerMarkProduct } from './protectedCornerMark';
 import { filterRepeatedPaneBank, SAM_BANK_MIN_INSTANCES } from './samBankRegularity';
 import { isUnreliableSamMask, samDetectionUnion, samMaskIou, samNameCheck } from './samRegionCheck';
@@ -592,13 +592,23 @@ function requestsSupportSet(value:unknown):boolean {
 }
 
 /** Restrict the measurements to a substantial source region the experiment actually used. */
-function selectCompositeSubject(registry: GeneralImageTaskRegionRegistry, ids: readonly string[]): string | null {
+function selectCompositeSubject(
+  registry: GeneralImageTaskRegionRegistry, ids: readonly string[],
+  people: readonly Uint8Array[], expectAddedContactShadow: boolean,
+): string | null {
   const { width, height } = registry.sourceAsset();
   const candidates = ids.map(id => registry.reference(id)).filter(region => region !== null).filter(region =>
     region.coverage >= 0.02 && region.coverage < 0.9
     && region.bounds.width >= width * 0.18 && region.bounds.height >= height * 0.2
     && (region.provenance !== 'model' || !region.unreliable));
   candidates.sort((a, b) => b.coverage - a.coverage);
+  if (expectAddedContactShadow && candidates.length > 1) {
+    const bySeam = compositeContactSubject(registry.sourceAsset(), candidates.flatMap(({ id }) => {
+      const mask = registry.getRawMask(id);
+      return mask ? [{ id, mask }] : [];
+    }), people);
+    if (bySeam) return bySeam;
+  }
   return candidates[0]?.id ?? null;
 }
 
@@ -3268,12 +3278,13 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         if (!child && !parsed.method && enforced?.kind === 'candidate' && grant.workingContext
           && classifyGeneralImageTaskIntent(grant.workingContext.goal, grant.workingContext.userDirections) === 'composite-grounding') {
           const original = registry.sourceAsset();
-          const chosenSubject = selectCompositeSubject(registry, parsed.maskRegionIds ?? (parsed.targetRegionId ? [parsed.targetRegionId] : []));
+          const people = grant.personMasksBySource?.get(sourceDigest(original) ?? '') ?? [];
+          const expectAddedContactShadow = requestsAddedContactShadow(grant.workingContext.goal, grant.workingContext.userDirections);
+          const usedRegions = parsed.maskRegionIds ?? (parsed.targetRegionId ? [parsed.targetRegionId] : []);
+          const chosenSubject = await runWorkerRaster(controller.signal, () => selectCompositeSubject(registry, usedRegions, people, expectAddedContactShadow));
           const subjectId = chosenSubject ?? (grant.compositeSubject?.intentEpoch === parsed.intentEpoch ? grant.compositeSubject.id : null);
           const subject = subjectId ? registry.getRawMask(subjectId) : null;
-          const people = grant.personMasksBySource?.get(sourceDigest(original) ?? '') ?? [];
           const candidate = enforced;
-          const expectAddedContactShadow = requestsAddedContactShadow(grant.workingContext.goal, grant.workingContext.userDirections);
           const summary = await runWorkerRaster(controller.signal, () => compositeQualitySummary(
             candidate.report.summary, original, candidate.pixels, subject, people, { expectAddedContactShadow },
           ));

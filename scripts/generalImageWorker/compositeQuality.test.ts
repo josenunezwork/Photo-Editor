@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseGeneralImageCollateralBoxes } from '@/lib/automation/generalImage/collateralFacts';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { blendCompositeRepairNearPeople, compositeQualitySummary, inspectCompositeQuality, requestsAddedContactShadow } from './compositeQuality';
+import { blendCompositeRepairNearPeople, compositeContactSubject, compositeQualitySummary, inspectCompositeQuality, requestsAddedContactShadow } from './compositeQuality';
 
 const width = 220, height = 180;
 const base = (x: number) => 130 - Math.floor(x / 9);
@@ -52,6 +52,15 @@ describe('composite inspection', () => {
     const summary = compositeQualitySummary('Relit the lockers.', srcPixels, candidatePixels, subject, [person], { expectAddedContactShadow: true });
     expect(summary).toContain('no visible added contact shadow');
     expect(parseGeneralImageCollateralBoxes(summary, 'composite')).toHaveLength(1);
+  });
+
+  it('finds the cabinet seam even when the comparison target also covers the floor', () => {
+    const { frame, subject, person } = scene();
+    const source = encodeGeneralImagePixels(width, height, frame.source)!;
+    const union = subject.slice();
+    union.fill(255, 110 * width);
+    expect(compositeContactSubject(source, [{ id: 'combined', mask: union }, { id: 'cabinet', mask: subject }], [person]))
+      .toBe('cabinet');
   });
 
   it('finds a gap in an otherwise continuous diagonal contact shadow', () => {

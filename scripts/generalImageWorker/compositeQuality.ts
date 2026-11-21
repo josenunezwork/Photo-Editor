@@ -94,6 +94,29 @@ function floorSamples(frame: CompositeFrame, mask: Uint8Array, box: GeneralImage
   return samples;
 }
 
+/** A union that covers the floor can hide all seam evidence even when the subject mask is available. */
+export function compositeContactSubject(
+  sourcePixels: GeneralImagePixels,
+  candidates: readonly Readonly<{ id: string; mask: Uint8Array }>[],
+  people: readonly Uint8Array[],
+): string | null {
+  const source = decodeGeneralImagePixels(sourcePixels);
+  if (!source) return null;
+  const { width, height } = sourcePixels;
+  const frame = { width, height, source, candidate: source };
+  let best: string | null = null;
+  let bestSamples = 11;
+  for (const { id, mask } of candidates) {
+    const bounds = maskBounds(mask, width, height);
+    if (!bounds) continue;
+    const samples = floorSamples(frame, mask, bounds, people).length;
+    if (samples <= bestSamples) continue;
+    bestSamples = samples;
+    best = id;
+  }
+  return best;
+}
+
 function seamFinding(frame: CompositeFrame, mask: Uint8Array, box: GeneralImageInspectionRect, people: readonly Uint8Array[], expectAddedContactShadow: boolean): CompositeQualityFinding | null {
   const samples = floorSamples(frame, mask, box, people);
   if (samples.length < 12) return null;
