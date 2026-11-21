@@ -2127,7 +2127,9 @@ function BrushTipPicker({
         </>
       ) : null}
       {pendingDeleteId !== null ? (
-        <ConfirmDialog body={pendingDelete ? 'Delete the custom brush tip “' + pendingDelete.name + '”? This removes its locally stored image.' : 'Delete this custom brush tip?'} confirmLabel="Delete Tip" onConfirm={confirmDelete} onOpenChange={(open) => { if (!open) setPendingDeleteId(null); }} open title="Delete Custom Brush Tip" />
+        <ConfirmDialog body={pendingDelete ? 'Delete the custom brush tip “' + pendingDelete.name + '”? This removes its locally stored image.' : 'Delete this custom brush tip?'}
+          confirmLabel="Delete Tip" failureMessage={toolOptionsBarCopy.brushTipDeleteFailed} onConfirm={confirmDelete}
+          onOpenChange={(open) => { if (!open) setPendingDeleteId(null); }} open title="Delete Custom Brush Tip" />
       ) : null}
     </>
   );

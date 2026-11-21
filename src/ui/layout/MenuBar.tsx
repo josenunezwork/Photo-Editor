@@ -4582,6 +4582,7 @@ export function MenuBar() {
         <ConfirmDialog
           body={pendingClearRecent.body}
           confirmLabel={pendingClearRecent.confirmLabel}
+          failureMessage={RECENT_FILES_COPY.clearFailure}
           onConfirm={confirmClearRecent}
           onOpenChange={(open) => {
             if (!open) {

@@ -1,5 +1,5 @@
 export const DOCUMENT_IO_ERROR_COPY = {
-  openTab: 'The editor could not open a new tab. Your files are unchanged. Try again or choose another file.',
+  openTab: 'The editor could not open a new tab. Your files are unchanged. Try again.',
   switchTab: 'The editor could not switch tabs. Your current work is still open. Try switching again.',
   closeTab: 'The editor could not confirm the tab closed. Check which tabs are open and save your work before trying again.',
   closedCleanup: 'The tab closed, but the editor could not finish freeing its memory. If the editor slows down, save your other work and reload.',

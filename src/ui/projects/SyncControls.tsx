@@ -270,11 +270,7 @@ function HostedRemoteProjectActions({
   const confirmDelete = async () => {
     if (!backend) throw new Error(CLOUD_BACKUP_UNAVAILABLE);
     setActionError(null);
-    try {
-      await backend.deleteRemoteProject(remoteId);
-    } catch {
-      throw new Error(CLOUD_PROJECT_DELETE_FAILED);
-    }
+    await backend.deleteRemoteProject(remoteId);
   };
 
   return (
@@ -333,6 +329,7 @@ function HostedRemoteProjectActions({
             '”? This removes the stored copy and its files from your account. Copies already on other devices are untouched.'
           }
           confirmLabel="Delete from cloud"
+          failureMessage={CLOUD_PROJECT_DELETE_FAILED}
           onConfirm={confirmDelete}
           onOpenChange={setDialog}
           open
