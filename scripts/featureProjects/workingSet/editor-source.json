@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "892082861e5e827a24ee7bb95b285036e9314935",
-  "editorRevision": "892082861e5e827a24ee7bb95b285036e9314935",
+  "qualifiedBase": "2e5a8d548a91eb8cf53a91ee4112164034d87a77",
+  "editorRevision": "2e5a8d548a91eb8cf53a91ee4112164034d87a77",
   "files": [
     {
       "path": "index.html",
@@ -1441,13 +1441,13 @@
     },
     {
       "path": "scripts/generalImageWorker/contactShadow.py",
-      "sha256": "3d10dae02b577bf6accf457c3c60174bdda5e26d833eb5363af6ffa560a1e6a8",
-      "bytes": 20182
+      "sha256": "f15c2467fff3103a7fff2fc0ace0d561298d974fc8e5383eb7ddca2887f029ed",
+      "bytes": 28598
     },
     {
       "path": "scripts/generalImageWorker/contactShadow_test.py",
-      "sha256": "9d4110b8ce5f3a2bc18472304b16e85d59c3f60795c630802c86556e667226a1",
-      "bytes": 25177
+      "sha256": "22fb8fe85fed59ab88db7dae55be5e59758aa8ee2a9f50b6f97604fe22dea8e4",
+      "bytes": 31033
     },
     {
       "path": "scripts/generalImageWorker/criteriaRevisionModelContract.ts",
@@ -1581,13 +1581,13 @@
     },
     {
       "path": "scripts/generalImageWorker/harmonizeSubject.py",
-      "sha256": "a813a8a077ccf2757ecbf0842b804f3490c14a6ea81485df65134e0bea2e8d01",
-      "bytes": 11744
+      "sha256": "549ea6e9a1cf2a14fac34aa94129804f64fed7f813adcdd5ee442c19f0649c38",
+      "bytes": 13643
     },
     {
       "path": "scripts/generalImageWorker/harmonizeSubject_test.py",
-      "sha256": "f6b1a5edf36413a5604f1a8bfda05831102d507f9658e50a79bb691d3024f5b1",
-      "bytes": 9321
+      "sha256": "1ceb52e43baba9a3d49f214dccf45d7cdafeaf80493d3f28618bebc691b9449c",
+      "bytes": 10804
     },
     {
       "path": "scripts/generalImageWorker/identityGate.ts",
@@ -1701,8 +1701,8 @@
     },
     {
       "path": "scripts/generalImageWorker/modelContract.ts",
-      "sha256": "a69e914d4f9e2e59c8123c1ead8c645e1be8c3ef27aa1f04de2cf5457d056106",
-      "bytes": 254058
+      "sha256": "34ad68ac1d7fa699c2e004d35d1645666ca42cb14dd310366a5671424eddd881",
+      "bytes": 254447
     },
     {
       "path": "scripts/generalImageWorker/modelContractTestView.ts",
@@ -1776,13 +1776,13 @@
     },
     {
       "path": "scripts/generalImageWorker/pythonPreludes.ts",
-      "sha256": "97685b716d43b663e83debb0a87727b50143f5f22236145a63535cae9a99f9dd",
-      "bytes": 17241
+      "sha256": "5734ccdabef5e8e3a267a5b84ea46eba9f681839235bf2c6803d189d718545b8",
+      "bytes": 18136
     },
     {
       "path": "scripts/generalImageWorker/pythonToolCatalog.ts",
-      "sha256": "ee9fa50bcd2793a94d0c7a401d1922bce7cf2ca721203551fcbe47a4cfd3c0fc",
-      "bytes": 66356
+      "sha256": "78cedf7fd79ce4a63e7947b5d4788eda37fe26b4ef494a14374cfb9ff920aadd",
+      "bytes": 67276
     },
     {
       "path": "scripts/generalImageWorker/pythonToolContext.ts",
