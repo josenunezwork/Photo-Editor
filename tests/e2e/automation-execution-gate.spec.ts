@@ -155,6 +155,10 @@ test('refuses editor, direct, DOM and recipe edits until a large photo reaches f
     await page.getByRole('menuitem', { name: /^All\b/ }).click();
     await expectNotice();
 
+    await page.getByRole('button', { name: 'Image', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Equalize', exact: true }).click();
+    await expectNotice();
+
     const failures = await page.evaluate(async () => {
       const api = window.gimpshopAutomation!;
       const direct = await api.runEditorCommand({ id: 'editor.layer.duplicate-layer' }).then(() => null, (error: Error) => error.message);
