@@ -2,6 +2,7 @@ import { downloadBlob } from '@/lib/export/encode';
 import { batchExportBaseName, type BatchExportPlanEntry, type ProjectExportDeps, type ProjectExportWriter } from '@/lib/library/batchExport';
 import {
   BATCH_EXPORT_LIST_FILE_NAME,
+  resolveBatchExportLongEdgePx,
   serializeBatchExportListCsv,
   type BatchExportDestination,
   type BatchExportListRow,
@@ -275,6 +276,7 @@ export async function runConfiguredBatchExport(input: {
   readonly progress?: (done: number) => void;
 }): Promise<ProjectBatchExportOutcome | null> {
   const { project, scope, refs, names: plan, settings, destination, resolveDocumentFile, runBatch, request, progress } = input;
+  const longEdge = resolveBatchExportLongEdgePx(settings);
   const plannedById = new Map(plan.map(entry => [entry.id, entry.fileName]));
   const resolvedByFile = new WeakMap<File, { sku: string; width: number; height: number }>();
   const resolvedByPlannedName = new Map<string, { sku: string; width: number; height: number }>();
@@ -315,6 +317,7 @@ export async function runConfiguredBatchExport(input: {
     refs,
     {
       planFileNames: () => [...plan],
+      prepareAhead: destination.kind !== 'downloads' && longEdge !== null && longEdge <= 2048,
       resolveFile: async ref => {
         const plannedName = plannedById.get(ref.id) ?? ref.title;
         const detailed = await exportConfiguredProjectPhotoDetailed(

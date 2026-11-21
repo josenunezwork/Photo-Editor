@@ -193,6 +193,8 @@ export function projectExportTone(summary: BatchExportSummary): 'success' | 'err
 interface ProjectExportPreparation {
   /** A converted batch uses one explicit output suffix, independent of its source containers. */
   extension?: string;
+  /** Let independent photo preparation overlap the ordered writes. */
+  prepareAhead?: boolean;
   /** Optional custom filename planner (e.g. sequence/prefix patterns with format extension). */
   planFileNames?: (documents: readonly LibraryDocumentRef[]) => BatchExportPlanEntry[];
   /**
@@ -267,6 +269,9 @@ export function runControlledProjectExport(
   return executeProjectExport(documents, deps, control);
 }
 
+const PREPARED_EXPORT_WINDOW = 3;
+type PreparedExport = { file: File | null } | { error: unknown };
+
 async function executeProjectExport(
   documents: readonly LibraryDocumentRef[],
   deps: ProjectExportDeps,
@@ -282,6 +287,25 @@ async function executeProjectExport(
   let stopped = false;
   let manifestFailed = false;
   const current = () => !control || control.current();
+  const sourceCurrent = (ref: LibraryDocumentRef) => {
+    if (!current()) return false;
+    if (control && !control.sourceCurrent(ref)) throw new Error(control.sourceChangedReason);
+    return true;
+  };
+  const prepare = async (ref: LibraryDocumentRef): Promise<PreparedExport> => {
+    try {
+      return { file: sourceCurrent(ref) ? await deps.resolveFile(ref) : null };
+    } catch (error) {
+      return { error };
+    }
+  };
+  const prepared = new Map<BatchExportPlanEntry, Promise<PreparedExport>>();
+  const fillWindow = (start: number) => {
+    for (const entry of plan.slice(start, start + PREPARED_EXPORT_WINDOW)) {
+      const ref = byId.get(entry.id);
+      if (ref && !prepared.has(entry)) prepared.set(entry, prepare(ref));
+    }
+  };
   const publish = (entry: BatchExportPlanEntry | null) => control?.progress({
     total: documents.length, processed, requested: succeeded, failed: failed.length,
     current: entry ? { id: entry.id, title: entry.title } : null,
@@ -297,23 +321,28 @@ async function executeProjectExport(
 
   try {
     if (deps.delivery && current()) writer = await deps.delivery.open();
-    for (const entry of plan) {
+    for (const [index, entry] of plan.entries()) {
       if (!current()) { stopped = true; break; }
       publish(entry);
       if (!current()) { stopped = true; break; }
       const ref = byId.get(entry.id);
       if (!ref) continue;
-      const sourceCurrent = () => {
-        if (!current()) return false;
-        if (control && !control.sourceCurrent(ref)) throw new Error(control.sourceChangedReason);
-        return true;
-      };
+      const canHandoff = () => sourceCurrent(ref);
 
       let handoffStarted = false;
       try {
-        if (!sourceCurrent()) { stopped = true; break; }
-        const file = await deps.resolveFile(ref);
-        if (!sourceCurrent()) { stopped = true; break; }
+        let file: File | null;
+        if (deps.prepareAhead) {
+          fillWindow(index);
+          const ready = await prepared.get(entry)!;
+          prepared.delete(entry);
+          if ('error' in ready) throw ready.error;
+          file = ready.file;
+        } else {
+          if (!canHandoff()) { stopped = true; break; }
+          file = await deps.resolveFile(ref);
+        }
+        if (!canHandoff()) { stopped = true; break; }
         if (!file) {
           if (writer) skip(entry, DELIVERY_COPY.unreadable);
           else failed.push({ id: ref.id, title: ref.title, reason: DELIVERY_COPY.unreadable });
@@ -323,10 +352,10 @@ async function executeProjectExport(
           const fileName = !deps.extension && !deps.planFileNames && hasLinkedOriginal
             ? entry.fileName.slice(0, -PNG_EXTENSION.length) + linkedFileExportExtension(file.name)
             : entry.fileName;
-          if (!sourceCurrent()) { stopped = true; break; }
+          if (!canHandoff()) { stopped = true; break; }
           handoffStarted = true;
           if (writer) {
-            if (!await writer.write(file, fileName, sourceCurrent)) { stopped = true; break; }
+            if (!await writer.write(file, fileName, canHandoff)) { stopped = true; break; }
             written.push(entry);
           } else {
             deps.download?.(file, fileName);
@@ -374,7 +403,8 @@ async function executeProjectExport(
     for (const entry of plan.slice(processed)) failed.push({ id: entry.id, title: entry.title, reason: reason(error) });
     processed = plan.length;
   } finally {
-    await writer?.dispose?.();
+    // Keep the reservation until already-started reads settle, even when Stop discards them.
+    await Promise.all([writer?.dispose?.(), ...prepared.values()]);
   }
 
   if (deps.delivery && stopped) {
