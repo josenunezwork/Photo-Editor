@@ -2179,20 +2179,42 @@ export function createGeneralImageTaskController(
     return live(run) && revision === view.intentRevision ? Object.freeze(result) : null;
   };
 
-  const experimentAssets = (): readonly GeneralImageAsset[] => {
+  const canFitComplementaryMerge = (assets: readonly GeneralImageAsset[]): boolean => {
+    const src = sourceAsset(assets);
+    if (!src) return false;
+    const basePixels = assets.reduce((sum, asset) => sum + asset.width * asset.height, 0);
+    return assets.length + 2 <= GENERAL_IMAGE_LIMITS.maxAssets
+      && basePixels + 2 * src.width * src.height <= GENERAL_IMAGE_LIMITS.maxTotalPixels;
+  };
+  const programRequestsDonorCandidate = (program: string | undefined): boolean =>
+    typeof program === 'string'
+    && (program.includes(GENERAL_IMAGE_DONOR_CANDIDATE_ASSET_ID) || /\bmerge_candidate_regions\b/.test(program));
+
+  const experimentAssets = (program?: string): readonly GeneralImageAsset[] => {
     const reference = referenceCandidate();
     if (input === null) return [];
     const extras: GeneralImageAsset[] = [];
-    const primaryCandidate = complementaryPair
+    let totalPixels = input.assets.reduce((sum, asset) => sum + asset.width * asset.height, 0);
+    let totalAssets = input.assets.length;
+    const wantsDonor = complementaryPair !== null && programRequestsDonorCandidate(program);
+    const primaryCandidate = wantsDonor
       ? view.candidates.find(candidate => candidate.id === complementaryPair!.primaryCandidateId) ?? reference
       : reference;
     if (primaryCandidate !== null) {
-      extras.push(Object.freeze({ id: PREVIOUS_CANDIDATE_ID, name: 'Previous candidate', role: 'reference' as const, ...primaryCandidate.pixels }));
+      const primaryPixels = primaryCandidate.pixels.width * primaryCandidate.pixels.height;
+      if (totalAssets + 1 <= GENERAL_IMAGE_LIMITS.maxAssets && totalPixels + primaryPixels <= GENERAL_IMAGE_LIMITS.maxTotalPixels) {
+        extras.push(Object.freeze({ id: PREVIOUS_CANDIDATE_ID, name: 'Previous candidate', role: 'reference' as const, ...primaryCandidate.pixels }));
+        totalPixels += primaryPixels;
+        totalAssets += 1;
+      }
     }
-    if (complementaryPair) {
+    if (wantsDonor) {
       const donorCandidate = view.candidates.find(candidate => candidate.id === complementaryPair!.donorCandidateId) ?? null;
       if (donorCandidate && donorCandidate.id !== primaryCandidate?.id) {
-        extras.push(Object.freeze({ id: GENERAL_IMAGE_DONOR_CANDIDATE_ASSET_ID, name: 'Donor candidate', role: 'reference' as const, ...donorCandidate.pixels }));
+        const donorPixels = donorCandidate.pixels.width * donorCandidate.pixels.height;
+        if (totalAssets + 1 <= GENERAL_IMAGE_LIMITS.maxAssets && totalPixels + donorPixels <= GENERAL_IMAGE_LIMITS.maxTotalPixels) {
+          extras.push(Object.freeze({ id: GENERAL_IMAGE_DONOR_CANDIDATE_ASSET_ID, name: 'Donor candidate', role: 'reference' as const, ...donorCandidate.pixels }));
+        }
       }
     }
     return extras.length > 0 ? Object.freeze([...input.assets, ...extras]) : input.assets;
@@ -2353,7 +2375,7 @@ export function createGeneralImageTaskController(
               && pairedStatus?.imageService !== undefined
             ) ? 1 as const : 0 as const,
             maxConcurrentOnDevice: GENERAL_IMAGE_MULTI_PLAN_LIMITS.maxConcurrentOnDevice,
-            ...(complementaryPair ? { complementaryMerge: complementaryPair } : {}),
+            ...(complementaryPair && canFitComplementaryMerge(input.assets) ? { complementaryMerge: complementaryPair } : {}),
           })
         : undefined;
     const request: GeneralImageModelRequest = {
@@ -3648,13 +3670,15 @@ export function createGeneralImageTaskController(
       firstReviewedSnapshot = Object.freeze({ candidate: revisioned, gate: deliveryGate ? settledGate(revisioned) : null });
     }
     if (verdict.verdict === 'revise') {
-      complementaryPair = detectComplementaryCandidates({
-        candidates: view.candidates,
-        requirements: view.requirements,
-        intentRevision: view.intentRevision,
-        gatePassed: entry => !deliveryGate || deliveryGateDisposition(entry, settledGate(entry)) === 'pass',
-        preferredPrimaryId: bestCandidate()?.id ?? revisioned.id,
-      });
+      complementaryPair = input !== null && canFitComplementaryMerge(input.assets)
+        ? detectComplementaryCandidates({
+            candidates: view.candidates,
+            requirements: view.requirements,
+            intentRevision: view.intentRevision,
+            gatePassed: entry => !deliveryGate || deliveryGateDisposition(entry, settledGate(entry)) === 'pass',
+            preferredPrimaryId: bestCandidate()?.id ?? revisioned.id,
+          })
+        : null;
     } else if (verdict.verdict === 'accept') {
       complementaryPair = null;
     }
@@ -5457,7 +5481,7 @@ export function createGeneralImageTaskController(
             taskId: view.taskId!,
             intentEpoch: requestRevision,
             program: action.program,
-            assets: branchLocalSelection || branchRegionSelection ? input!.assets : experimentAssets(),
+            assets: branchLocalSelection || branchRegionSelection ? input!.assets : experimentAssets(action.program),
             ...(mask !== null ? { maskOrigin: resolveGeneralImageAreaOrigin(input!.areaOrigin) } : {}),
             ...(branchLocalSelection ? { localRepairInput: branchLocalSelection.input, ...(action.repairScope ? { repairScope: action.repairScope } : {}) } : {}),
             ...(branchRegionSelection ? { currentRegionInput: branchRegionSelection.input } : {}),
@@ -6059,13 +6083,15 @@ export function createGeneralImageTaskController(
         }
 
         // Combine-and-refine: check whether two gate-passing candidates satisfy different requirements.
-        const detectedMerge = detectComplementaryCandidates({
-          candidates: view.candidates,
-          requirements: view.requirements,
-          intentRevision: view.intentRevision,
-          gatePassed: cand => !deliveryGate || deliveryGateDisposition(cand, settledGate(cand)) === 'pass',
-          preferredPrimaryId: winner.id,
-        });
+        const detectedMerge = input !== null && canFitComplementaryMerge(input.assets)
+          ? detectComplementaryCandidates({
+              candidates: view.candidates,
+              requirements: view.requirements,
+              intentRevision: view.intentRevision,
+              gatePassed: cand => !deliveryGate || deliveryGateDisposition(cand, settledGate(cand)) === 'pass',
+              preferredPrimaryId: winner.id,
+            })
+          : null;
         complementaryPair = detectedMerge;
         const context = workingContext();
         const repairTargetId = detectedMerge ? detectedMerge.primaryCandidateId : winner.id;
@@ -6184,7 +6210,7 @@ export function createGeneralImageTaskController(
               };
             })()
           : {};
-        const experiment = { version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: requestRevision, program: proposal.program, assets: localSelection || regionSelection ? input!.assets : pendingMethod ? methodAssets(pendingMethod.execution) : experimentAssets(), ...(mask !== null ? { maskOrigin: resolveGeneralImageAreaOrigin(input!.areaOrigin) } : {}), ...(localSelection ? { localRepairInput: localSelection.input, ...(proposal.repairScope ? { repairScope: proposal.repairScope } : {}) } : {}), ...(regionSelection ? { currentRegionInput: regionSelection.input } : {}), ...(pendingMethod ? { method: pendingMethod.execution } : {}), ...(proposal.targetRegionId === undefined ? {} : { targetRegionId: proposal.targetRegionId }), ...(experimentMaskIds ? { maskRegionIds: experimentMaskIds } : {}), ...findingScopeFields };
+        const experiment = { version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: requestRevision, program: proposal.program, assets: localSelection || regionSelection ? input!.assets : pendingMethod ? methodAssets(pendingMethod.execution) : experimentAssets(proposal.program), ...(mask !== null ? { maskOrigin: resolveGeneralImageAreaOrigin(input!.areaOrigin) } : {}), ...(localSelection ? { localRepairInput: localSelection.input, ...(proposal.repairScope ? { repairScope: proposal.repairScope } : {}) } : {}), ...(regionSelection ? { currentRegionInput: regionSelection.input } : {}), ...(pendingMethod ? { method: pendingMethod.execution } : {}), ...(proposal.targetRegionId === undefined ? {} : { targetRegionId: proposal.targetRegionId }), ...(experimentMaskIds ? { maskRegionIds: experimentMaskIds } : {}), ...findingScopeFields };
         if ((localSelection || regionSelection) && (!parseGeneralImageExperimentRequest(experiment) || localSelection && !localSelection.isCurrent() || regionSelection && !regionSelection.isCurrent())) { feedback = CONTINUATION_COPY.capacity; continue; }
         if (deliveryDue()) { deliverWithinDeadlineReserve(runEpoch); return; }
         candidateProgram = proposal.program.slice(0, GENERAL_IMAGE_LIMITS.maxProgramCharacters);

@@ -14,18 +14,8 @@ import { digestGeneralImageWorkingScope } from '@/lib/automation/generalImage/wo
 import { digestGeneralImageImageServiceContext } from '@/lib/automation/generalImage/imageServiceContext';
 import { generalImageWorkingPixelDigest } from './generalImageWorkingScope';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
-import {
-  GENERAL_IMAGE_PROTOCOL,
-  type GeneralImageAsset,
-  type GeneralImageCanvasPort,
-  type GeneralImageExperimentOutcome,
-  type GeneralImageModelRequest,
-  type GeneralImagePixels,
-  type GeneralImageServiceResult,
-  type GeneralImageTaskInput,
-  type GeneralImageWorkerPort,
-  type GeneralImageWorkerStatus,
-} from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_PROTOCOL, GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageCanvasPort, type GeneralImageExperimentOutcome, type GeneralImageModelRequest, type GeneralImagePixels, type GeneralImageServiceResult, type GeneralImageTaskInput, type GeneralImageWorkerPort, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import { parseGeneralImageAssets } from '@/lib/automation/generalImage/protocol';
 
 function makeRgba(width: number, height: number, fill: readonly [number, number, number, number]): GeneralImagePixels {
   const bytes = new Uint8Array(width * height * 4);
@@ -1591,6 +1581,179 @@ describe('generalImage multi-plan hard-task controller flow', () => {
     const plannerAfterBatchB = seenRequestsB.filter(r => r.role === 'planner')[2]!;
     expect(plannerAfterBatchB.repairInput?.summary).toBe('A still has haze.');
     expect(plannerAfterBatchB.localRepairInput?.summary).toBe('A still has haze.');
+    controllerB.dispose();
+  });
+
+  it('attaches donor-candidate only to merge experiments and suppresses complementaryMerge when it would exceed maxTotalPixels', async () => {
+    // Part A: With complementaryPair active, unrelated experiments MUST NOT receive donor-candidate; merge experiments DO.
+    const source: GeneralImageAsset = { id: 'source', name: 'Source', role: 'source', ...makeRgba(8, 8, [30, 30, 30, 255]) };
+    const mask = makeLeftHalfMask(8, 8);
+    const seenExperiments: Array<{ program: string; assetIds: readonly string[] }> = [];
+    let plannerTurnA = 0;
+
+    const workerA: GeneralImageWorkerPort = {
+      status: vi.fn(async () => makeStatus(false)),
+      propose: vi.fn(async (req: GeneralImageModelRequest) => {
+        if (req.role === 'planner') {
+          plannerTurnA += 1;
+          if (plannerTurnA === 1) {
+            return generalImageTestTurn(req, {
+              kind: 'plan',
+              requirements: ['Match cool warehouse lighting.', 'Add realistic floor contact shadow.'],
+              summary: 'Ground composite.',
+              difficulty: 'hard',
+            });
+          }
+          if (plannerTurnA === 2) {
+            return generalImageTestTurn(req, {
+              kind: 'multi-plan',
+              explanation: 'Run two complementary branches.',
+              plans: [
+                { id: 'a', strategy: 'lighting', base: 'source', helpers: ['harmonize_subject_to_scene'], action: { kind: 'experiment', program: '# A\ndef edit(images, context):\n    return harmonize_subject_to_scene(images["source"], images["mask"][..., 3] > 0)', explanation: 'Lighting.' } },
+                { id: 'b', strategy: 'shadow', base: 'source', helpers: ['add_contact_shadow'], action: { kind: 'experiment', program: '# B\ndef edit(images, context):\n    return add_contact_shadow(images["source"], images["mask"][..., 3] > 0)', explanation: 'Shadow.' } },
+              ],
+            });
+          }
+          // Turn 3: multi-plan with one UNRELATED source-only branch and one MERGE branch.
+          return generalImageTestTurn(req, {
+            kind: 'multi-plan',
+            explanation: 'Compare fresh recolor against complementary merge.',
+            plans: [
+              { id: 'unrelated', strategy: 'fresh-recolor', base: 'source', helpers: ['recolor_to_target'], action: { kind: 'experiment', program: '# UNRELATED\ndef edit(images, context):\n    return recolor_to_target(images["source"], images["mask"][..., 3] > 0)', explanation: 'Fresh.' } },
+              { id: 'merge', strategy: 'combine-a-b', base: 'source', helpers: ['merge_candidate_regions'], action: { kind: 'experiment', program: '# MERGE\ndef edit(images, context):\n    return merge_candidate_regions(images["previous-candidate"], images["donor-candidate"], images["mask"][..., 3] > 0)', explanation: 'Merge.' } },
+            ],
+          });
+        }
+        if (req.batchReview && plannerTurnA === 2) {
+          return generalImageTestTurn(req, {
+            kind: 'batch-critique',
+            ranking: ['A', 'B'],
+            winnerLabel: 'A',
+            summary: 'A solved lighting, B solved shadow.',
+            candidates: [
+              { label: 'A', verdict: 'revise', summary: 'Good lighting.', issues: ['Missing shadow'], metRequirementIds: ['req-1'], unmetRequirementIds: ['req-2'], findings: [] },
+              { label: 'B', verdict: 'revise', summary: 'Good shadow.', issues: ['Warm lighting'], metRequirementIds: ['req-2'], unmetRequirementIds: ['req-1'], findings: [] },
+            ],
+          });
+        }
+        return generalImageTestTurn(req, {
+          kind: 'batch-critique',
+          ranking: ['B', 'A'],
+          winnerLabel: 'B',
+          summary: 'Merged candidate satisfies both.',
+          candidates: [
+            { label: 'B', verdict: 'accept', summary: 'Complete.', issues: [], metRequirementIds: ['req-1', 'req-2'], unmetRequirementIds: [], findings: [] },
+            { label: 'A', verdict: 'revise', summary: 'Incomplete.', issues: ['No shadow'], metRequirementIds: ['req-1'], unmetRequirementIds: ['req-2'], findings: [] },
+          ],
+        });
+      }),
+      experiment: vi.fn(async req => {
+        seenExperiments.push({ program: req.program, assetIds: req.assets.map((a: GeneralImageAsset) => a.id) });
+        const color: readonly [number, number, number, number] = req.program.includes('# A')
+          ? [70, 90, 120, 255]
+          : req.program.includes('# B')
+            ? [120, 90, 70, 255]
+            : req.program.includes('# MERGE')
+              ? [150, 170, 190, 255]
+              : [95, 105, 115, 255];
+        return { kind: 'candidate' as const, pixels: makeMaskedEditPixels(8, 8, [30, 30, 30, 255], color), report: { summary: 'Done.', measurements: {} } };
+      }),
+      imageEdit: vi.fn(),
+      cancel: vi.fn(async () => undefined),
+    };
+
+    const controllerA = makeController(workerA, makeCanvas(source, mask));
+    await controllerA.start(makeTaskInput('Make the lockers sit in the room naturally with realistic floor contact shadows.', source, mask));
+    const unrelatedExp = seenExperiments.find(e => e.program.includes('# UNRELATED'))!;
+    const mergeExp = seenExperiments.find(e => e.program.includes('# MERGE'))!;
+    expect(unrelatedExp).toBeDefined();
+    expect(mergeExp).toBeDefined();
+    expect(unrelatedExp.assetIds).not.toContain(GENERAL_IMAGE_DONOR_CANDIDATE_ASSET_ID);
+    expect(mergeExp.assetIds).toContain('previous-candidate');
+    expect(mergeExp.assetIds).toContain(GENERAL_IMAGE_DONOR_CANDIDATE_ASSET_ID);
+    controllerA.dispose();
+
+    // Part B: On a masked 1536x1536 task (4 rasters = 9,437,184 > maxTotalPixels 8,388,608),
+    // complementaryMerge MUST NOT be offered and every dispatched Python experiment MUST stay <= maxTotalPixels.
+    const largeSource: GeneralImageAsset = { id: 'source', name: 'Source', role: 'source', ...makeRgba(1536, 1536, [30, 30, 30, 255]) };
+    const largeMask = makeLeftHalfMask(1536, 1536);
+    const largeCandA = makeMaskedEditPixels(1536, 1536, [30, 30, 30, 255], [70, 90, 120, 255]);
+    const largeCandB = makeMaskedEditPixels(1536, 1536, [30, 30, 30, 255], [120, 90, 70, 255]);
+    const largeCandC = makeMaskedEditPixels(1536, 1536, [30, 30, 30, 255], [140, 160, 180, 255]);
+    let plannerTurnB = 0;
+    const seenPlannerReqsB: GeneralImageModelRequest[] = [];
+    const seenLargeAssets: Array<readonly GeneralImageAsset[]> = [];
+
+    const workerB: GeneralImageWorkerPort = {
+      status: vi.fn(async () => makeStatus(false)),
+      propose: vi.fn(async (req: GeneralImageModelRequest) => {
+        if (req.role === 'planner') {
+          plannerTurnB += 1;
+          seenPlannerReqsB.push(req);
+          if (plannerTurnB === 1) {
+            return generalImageTestTurn(req, {
+              kind: 'plan',
+              requirements: ['Match cool warehouse lighting.', 'Add realistic floor contact shadow.'],
+              summary: 'Ground composite.',
+              difficulty: 'hard',
+            });
+          }
+          if (plannerTurnB === 2) {
+            return generalImageTestTurn(req, {
+              kind: 'multi-plan',
+              explanation: 'Run two complementary branches.',
+              plans: [
+                { id: 'a', strategy: 'lighting', base: 'source', helpers: ['harmonize_subject_to_scene'], action: { kind: 'experiment', program: '# A\ndef edit(images, context):\n    return harmonize_subject_to_scene(images["source"], images["mask"][..., 3] > 0)', explanation: 'Lighting.' } },
+                { id: 'b', strategy: 'shadow', base: 'source', helpers: ['add_contact_shadow'], action: { kind: 'experiment', program: '# B\ndef edit(images, context):\n    return add_contact_shadow(images["source"], images["mask"][..., 3] > 0)', explanation: 'Shadow.' } },
+              ],
+            });
+          }
+          return generalImageTestTurn(req, {
+            kind: 'experiment',
+            program: '# REFINE\ndef edit(images, context):\n    return add_contact_shadow(images["previous-candidate"], images["mask"][..., 3] > 0)',
+            explanation: 'Refine previous candidate within pixel budget.',
+          });
+        }
+        if (req.batchReview) {
+          return generalImageTestTurn(req, {
+            kind: 'batch-critique',
+            ranking: ['A', 'B'],
+            winnerLabel: 'A',
+            summary: 'A solved lighting, B solved shadow.',
+            candidates: [
+              { label: 'A', verdict: 'revise', summary: 'Good lighting.', issues: ['Missing shadow'], metRequirementIds: ['req-1'], unmetRequirementIds: ['req-2'], findings: [] },
+              { label: 'B', verdict: 'revise', summary: 'Good shadow.', issues: ['Warm lighting'], metRequirementIds: ['req-2'], unmetRequirementIds: ['req-1'], findings: [] },
+            ],
+          });
+        }
+        return generalImageTestTurn(req, {
+          kind: 'critique',
+          verdict: 'accept',
+          summary: 'Refined candidate accepted.',
+          issues: [],
+          metRequirementIds: ['req-1', 'req-2'],
+          unmetRequirementIds: [],
+        });
+      }),
+      experiment: vi.fn(async req => {
+        seenLargeAssets.push(req.assets);
+        const pixels = req.program.includes('# A') ? largeCandA : req.program.includes('# B') ? largeCandB : largeCandC;
+        return { kind: 'candidate' as const, pixels, report: { summary: 'Done.', measurements: {} } };
+      }),
+      imageEdit: vi.fn(),
+      cancel: vi.fn(async () => undefined),
+    };
+
+    const controllerB = makeController(workerB, makeCanvas(largeSource, largeMask));
+    await controllerB.start(makeTaskInput('Make the lockers sit in the room naturally with realistic floor contact shadows.', largeSource, largeMask));
+    const plannerTurn3 = seenPlannerReqsB[2]!;
+    expect(plannerTurn3.multiPlan?.complementaryMerge).toBeUndefined();
+    expect(seenLargeAssets.length).toBe(3);
+    for (const assets of seenLargeAssets) {
+      const totalPixels = assets.reduce((sum, asset) => sum + asset.width * asset.height, 0);
+      expect(totalPixels).toBeLessThanOrEqual(GENERAL_IMAGE_LIMITS.maxTotalPixels);
+      expect(parseGeneralImageAssets(assets)).not.toBeNull();
+    }
     controllerB.dispose();
   });
 });
