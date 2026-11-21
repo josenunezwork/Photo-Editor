@@ -9,6 +9,8 @@ const CONTEXT = 16;
 const CORE_SIZE = UPSCALE_TILE_SIZE - 2 * CONTEXT;
 const SCALE = UPSCALE_MODEL_SCALE;
 const PREDICTION_TILE_SIZE = SCALE * UPSCALE_TILE_SIZE;
+const DETAIL_FLOOR = 2 / 255;
+const DETAIL_STRENGTH = 0.8;
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 const luma = (r: number, g: number, b: number) => 0.299 * r + 0.587 * g + 0.114 * b;
 
@@ -62,7 +64,16 @@ export async function renderGeneralImageUpscale(
       const copiedHeight = Math.min(CORE_SIZE, height - y) * SCALE;
       for (let row = 0; row < copiedHeight; row += 1) {
         const start = (row + CONTEXT * SCALE) * PREDICTION_TILE_SIZE + CONTEXT * SCALE;
-        prediction.set(result.subarray(start, start + copiedWidth), (y * SCALE + row) * nativeWidth + x * SCALE);
+        const dstRow = (y * SCALE + row) * nativeWidth + x * SCALE;
+        for (let col = 0; col < copiedWidth; col += 1) {
+          const p = start + col;
+          const center = result[p]!;
+          // Compare one source pixel away to tighten existing edges. Ignore low-amplitude texture and JPEG noise.
+          const near = (result[p - SCALE]! + result[p + SCALE]!
+            + result[p - SCALE * PREDICTION_TILE_SIZE]! + result[p + SCALE * PREDICTION_TILE_SIZE]!) / 4;
+          const detail = center - near;
+          prediction[dstRow + col] = center + Math.sign(detail) * Math.max(0, Math.abs(detail) - DETAIL_FLOOR) * DETAIL_STRENGTH;
+        }
       }
       await yieldPixelSlice();
     }
@@ -103,7 +114,7 @@ export async function renderGeneralImageUpscale(
       const r = output[p]!, g = output[p + 1]!, bl = output[p + 2]!;
       const existing = luma(r, g, bl);
       // Bound the learned luminance to local source tones and keep channel differences when approaching gamut edges.
-      const detail = clamp((clamp(255 * (top * (1 - fy) + bottom * fy), low, high) - existing) * 0.85, -36, 36);
+      const detail = clamp(clamp(255 * (top * (1 - fy) + bottom * fy), low, high) - existing, -36, 36);
       const delta = clamp(detail, -Math.min(r, g, bl), 255 - Math.max(r, g, bl));
       output[p] = r + delta; output[p + 1] = g + delta; output[p + 2] = bl + delta;
     }

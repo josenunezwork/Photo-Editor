@@ -945,8 +945,14 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       const publication = await state.controller.keep(review);
       // MAGIC1 E4: Undo is offered only for the one command this Keep added, while it is the newest in History.
       if (mounted.current && publication?.status === 'published') {
-        keptUndo.admit(historyBefore, publication.layerId);
-        if (onComplete && !activeCollectionHandoff) onComplete({ outcome: 'kept', before: historyBefore, layerId: publication.layerId });
+        const admitted = keptUndo.admit(historyBefore, publication.layerId);
+        if (admitted && selected.upscale) {
+          const editor = useEditorStore.getState();
+          if (editor.viewportFollowsCanvas) editor.fitToWindow();
+        }
+        if (onComplete && !activeCollectionHandoff) onComplete({
+          outcome: 'kept', before: historyBefore, layerId: publication.layerId, ...(selected.upscale ? { upscale: true } : {}),
+        });
       }
     }
   }
