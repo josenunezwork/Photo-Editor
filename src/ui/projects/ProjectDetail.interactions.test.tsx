@@ -243,7 +243,7 @@ describe('Project Detail footer', () => {
     expect(footer.getByText(FOOTER_COPY.count(1, true), { exact: false })).toBeTruthy();
     expect(details.getAttribute('aria-expanded')).toBe('false');
     expect(footer.queryByText(FOOTER_COPY.layers)).toBeNull();
-    expect(footer.queryByText(FOOTER_COPY.deviceStorage)).toBeNull();
+    expect(footer.queryByText(FOOTER_COPY.browserStorage)).toBeNull();
 
     await user.click(details);
     expect(details.getAttribute('aria-expanded')).toBe('true');
@@ -251,6 +251,8 @@ describe('Project Detail footer', () => {
       expect(footer.getByText(label)).toBeTruthy();
     }
     expect(await footer.findByText(FOOTER_COPY.storageUsage(meter.usageLabel, meter.quotaLabel))).toBeTruthy();
+    expect(footer.getByText(FOOTER_COPY.browserStorage)).toBeTruthy();
+    expect(footer.getByText(FOOTER_COPY.projectStorageDetail)).toBeTruthy();
     expect(footer.queryByRole('group', { name: meter.ariaLabel })).toBeNull();
     view.unmount();
 
@@ -280,7 +282,7 @@ describe('Project Detail footer', () => {
     vi.mocked(browserStoragePersisted).mockResolvedValueOnce(false);
     renderDetail(project());
     expect(await screen.findByText(FOOTER_COPY.storageEviction)).toBeTruthy();
-    expect(screen.queryByText(FOOTER_COPY.deviceStorage)).toBeNull();
+    expect(screen.queryByText(FOOTER_COPY.browserStorage)).toBeNull();
   });
 });
 

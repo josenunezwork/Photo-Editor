@@ -118,7 +118,7 @@ describe('storageMeterMeta', () => {
     expect(meta.percentLabel).toBe('50%');
     expect(meta.usageLabel).toBe('500 B');
     expect(meta.quotaLabel).toBe('1000 B');
-    expect(meta.ariaLabel).toBe('Device storage usage: 500 B of 1000 B (50%)');
+    expect(meta.ariaLabel).toBe('GIMPshop browser storage, 500 B of 1000 B (50%)');
   });
 
   it('guards against a zero quota rather than dividing by zero', () => {
