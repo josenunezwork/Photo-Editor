@@ -504,7 +504,10 @@ export function renderGeneralImagePreviewCropFromBytes(
     width: outWidth,
     height: outHeight,
     dataUrl: `data:image/png;base64,${bytesToBase64(png)}`,
-    crop: { ...rect, sourceWidth, sourceHeight, ...(factor === 2 ? { zoom: 2 as const } : {}) },
+    crop: {
+      x: rect.x, y: rect.y, width: rect.width, height: rect.height, sourceWidth, sourceHeight,
+      ...(factor === 2 ? { zoom: 2 as const } : {}),
+    },
   };
 }
 

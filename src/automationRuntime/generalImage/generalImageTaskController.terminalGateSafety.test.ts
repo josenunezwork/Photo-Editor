@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, type GeneralImageQualityFinding } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import {
   GENERAL_IMAGE_LIMITS,
@@ -178,6 +179,7 @@ describe('preservation review settlement', () => {
       const critic = vi.mocked(worker.propose).mock.calls.find(([request]) => request.role === 'critic')?.[0];
       expect(critic?.previews.filter(preview => preview.crop)).toHaveLength(10);
       expect(critic?.feedback).toContain('Detail 5: x 0, y 1, 1 × 1 px.');
+      expect(parseGeneralImageModelRequest(critic)).not.toBeNull();
       expect(planner.mock.calls[1]?.[0].roundForecast?.openFindingIds).toContain('check-floor-shadow');
       expect(worker.imageEdit).not.toHaveBeenCalled();
       expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', selectedCandidateId: 'candidate-1', delivery: { basis: 'best-effort' } });
