@@ -458,9 +458,9 @@ def _glr_clear_rail_pair(img, inside, m, y0, y1, x0, x1):
     if rim < 8 or w < 18:
         return m
 
-    # The middle of the edge gives a straight aperture seam even where a
-    # keypad or nameplate breaks up the strip at one end.
-    middle = slice(x0 + w // 4, x1 - w // 4)
+    # Use enough of the edge to reject an item outline halfway down the pane.
+    # Leave out the corners, where a keypad or nameplate can break the seam.
+    middle = slice(x0 + w // 6, x1 - w // 6)
     patch = img[y0:y1, middle, :3].astype(_glr_np.float32)
     result = m.copy()
     for reverse, sample in (
