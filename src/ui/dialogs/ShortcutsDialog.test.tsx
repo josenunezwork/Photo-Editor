@@ -28,6 +28,7 @@ import { KEYBOARD_SHORTCUT_SECTIONS, SHORTCUTS, TOOL_SHORTCUTS } from '@/lib/she
 import { TooltipProvider } from '@/ui/primitives';
 
 import { ShortcutsDialog } from './ShortcutsDialog';
+import { TRANSFORM_SHORTCUT_HELP } from './ShortcutsDialog.copy';
 
 // Radix's focus scope measures its surface; jsdom ships no ResizeObserver.
 
@@ -102,6 +103,18 @@ describe('ShortcutsDialog shows its own sentences', () => {
  * unchanged and is the receipt for it.
  */
 describe('ShortcutsDialog search row', () => {
+  it('finds the release-to-apply gesture and describes keyboard actions during an active drag', async () => {
+    const user = userEvent.setup();
+    renderShortcuts();
+
+    await user.type(screen.getByRole('searchbox', { name: 'Search keyboard shortcuts' }), 'transform');
+
+    const action = screen.getByText(TRANSFORM_SHORTCUT_HELP.finishDrag.action);
+    expect(action.nextElementSibling?.textContent).toBe(TRANSFORM_SHORTCUT_HELP.finishDrag.shortcut);
+    expect(screen.getByText(TRANSFORM_SHORTCUT_HELP.enter).nextElementSibling?.textContent).toBe('Enter');
+    expect(screen.getByText(TRANSFORM_SHORTCUT_HELP.escape).nextElementSibling?.textContent).toBe('Esc');
+  });
+
   it('filters the sheet and puts every row back when the search is cleared', async () => {
     const user = userEvent.setup();
     const dialog = renderShortcuts();
@@ -137,7 +150,7 @@ describe('ShortcutsDialog stays synced with the keymap table', () => {
     const renderedKbds = [...dialog.querySelectorAll('kbd')].map((node) => node.textContent);
     const sectionShortcuts = KEYBOARD_SHORTCUT_SECTIONS.flatMap((section) => section.rows.map((row) => row.shortcut));
 
-    expect(renderedKbds).toEqual(sectionShortcuts);
+    expect(renderedKbds.filter(chord => chord !== TRANSFORM_SHORTCUT_HELP.finishDrag.shortcut)).toEqual(sectionShortcuts);
 
     for (const shortcut of [...Object.values(SHORTCUTS), ...Object.values(TOOL_SHORTCUTS)]) {
       expect(renderedKbds, shortcut).toContain(shortcut);

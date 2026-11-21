@@ -10,6 +10,23 @@ import {
 } from '@/lib/shell/keymap';
 import { Dialog, SearchInput } from '@/ui/primitives';
 
+import { TRANSFORM_SHORTCUT_HELP } from './ShortcutsDialog.copy';
+
+const SHORTCUT_SHEET_SECTIONS = KEYBOARD_SHORTCUT_SECTIONS.map(section => section.title === 'Canvas and Pointer'
+  ? {
+    ...section,
+    rows: section.rows.flatMap(row => {
+      if (row.shortcut === 'Enter') {
+        return [TRANSFORM_SHORTCUT_HELP.finishDrag, { ...row, action: TRANSFORM_SHORTCUT_HELP.enter }];
+      }
+      if (row.shortcut === 'Esc' && row.action.startsWith('Cancel a crop')) {
+        return [{ ...row, action: TRANSFORM_SHORTCUT_HELP.escape }];
+      }
+      return [row];
+    }),
+  }
+  : section);
+
 export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const [shortcutSearch, setShortcutSearch] = useState('');
   // The sheet's own search field, not the header's close button: Radix's
@@ -17,11 +34,11 @@ export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenC
   // first Enter after opening the shortcut map dismissed it.
   const searchRef = useRef<HTMLInputElement>(null);
   const filteredSections = useMemo(
-    () => filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, shortcutSearch),
+    () => filterShortcutSections(SHORTCUT_SHEET_SECTIONS, shortcutSearch),
     [shortcutSearch],
   );
   const visibleShortcutCount = countShortcutRows(filteredSections);
-  const totalShortcutCount = countShortcutRows(KEYBOARD_SHORTCUT_SECTIONS);
+  const totalShortcutCount = countShortcutRows(SHORTCUT_SHEET_SECTIONS);
   const emptyState = filteredSections.length === 0 ? shortcutSearchEmptyState(shortcutSearch) : null;
 
   useEffect(() => {
