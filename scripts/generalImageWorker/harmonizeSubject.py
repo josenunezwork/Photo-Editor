@@ -198,7 +198,11 @@ def harmonize_subject_to_scene(image_rgba, subject_mask, *, strength=1.0, band_p
     core = inside & (depth_in > _hrm_RIM) & visible
     if core.sum() < 64:
         core = inside & visible
-    ring = (~inside) & (depth_out > _hrm_RIM) & (depth_out <= band + _hrm_RIM) & visible & ~scene
+    visible_ring = (~inside) & (depth_out > _hrm_RIM) & (depth_out <= band + _hrm_RIM) & visible
+    ring = visible_ring & ~scene
+    if ring.sum() < 16:
+        # Floor samples are the only scene reference when the floor surrounds the subject.
+        ring = visible_ring
     if core.sum() < 16 or ring.sum() < 16:
         raise ValueError("subject interior or scene ring has too few visible pixels")
     rgb = img[..., :3]
