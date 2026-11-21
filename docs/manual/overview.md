@@ -345,9 +345,9 @@ whose status bar read Not protected has none. A restored tab uses 8-bit pixels a
 undo history. Copy the diagnostic details for a bug report, then reload."
 It offers **Copy diagnostic details** and **Reload**. The diagnostics are local; nothing is sent.
 
-**The previous session ended with unsaved tabs.** On the next boot a one-line notice at the top of
-the Hub says "Unsaved work from an earlier session" with the number of documents (or the one
-document's name and age), and offers **Restore** and **Dismiss**; nothing opens over the app.
+**Recovery copies are available.** On the next boot a notice at the top of the Hub names the
+document and age, or gives the number of documents. The notice offers **Restore** and **Dismiss**.
+A browser download request can leave a recovery copy available for the same document.
 **Restore** opens **Review Recovery Checkpoints** — or, for a single checkpoint, restores it directly.
 **Dismiss** hides the notice for this session and keeps the checkpoints; the Hub's **Review Recovery
 Checkpoints** button still offers them. A checkpoint list that could not be read is stated in the same
@@ -391,7 +391,7 @@ scale, and place flows reject or warn rather than fail silently.
 
 **Browser storage is cleared.** The project library, recents, recovery checkpoints, and version
 history live in browser storage on this device. If the browser clears site data or storage is
-disabled, that content is gone; survival is explicitly not promised. Use **Save Project**,
+disabled, that content is gone; survival is explicitly not promised. Use **Save Project File**,
 **Export project…**, or a `.gimpshoproj` archive for anything you need to keep.
 
 ## Where to go next

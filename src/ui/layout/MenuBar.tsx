@@ -157,6 +157,7 @@ import type { CanvasAnchor, LayerFill, MaskFill, NewDocumentFill, ToolId } from 
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { detachedProjectPhotos, useProjectDocumentLinkStore, getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
+import { SAVE_PROJECT_FILE_LABEL } from '@/ui/canvas/hooks/projectSaveCopy';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { DOCUMENT_NAVIGATOR_COPY } from './documentNavigatorCopy';
@@ -2424,7 +2425,7 @@ export function MenuBar() {
             onSelect: () => actions?.closeDocumentTab(actions.activeDocumentTabId),
           },
           { label: '-' },
-          { label: projectLinked || detachedProjectName ? PROJECT_LINKED_COPY.saveMenu : 'Save Project', commandId: 'editor.file.save-project', sideEffect: 'external',
+          { label: projectLinked || detachedProjectName ? PROJECT_LINKED_COPY.saveMenu : SAVE_PROJECT_FILE_LABEL, commandId: 'editor.file.save-project', commandAliasTitle: 'Save Project', sideEffect: 'external',
             shortcut: SHORTCUTS.save, disabled: !hasDocument, onSelect: () => (actions?.saveCurrentDocument ?? actions?.saveProject)?.() },
           { label: projectLinked || detachedProjectName ? PROJECT_LINKED_COPY.saveCopy : 'Save Project As…', commandId: 'editor.file.save-project-as',
             sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: openSaveAsDialog },
