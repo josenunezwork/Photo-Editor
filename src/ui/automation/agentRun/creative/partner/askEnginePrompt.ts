@@ -35,7 +35,7 @@ const DOCUMENT_OR_DATA = /\b(?:spreadsheet|workbook|csv|database|customer list|m
 const PHOTO_CONTENT = /\b(?:in|on|onto|into|over|from|off) (?:the |this |that |my )?(?:photos?|images?|pictures?|canvas|frames?|background|foreground|scene|desk|table|wall|door|sign)\b/u;
 const NON_PHOTO_ACTION = /^(?:export|import|download|save|write|draft|compose|email|send|book|schedule|calculate|summari[sz]e|translate|list|update|sort|organize|add|delete|remove|replace|find|look up|show me|tell me|open|create|make|give me|generate)\b/u;
 const PHOTO_QUESTION = /\b(?:photos?|images?|pictures?|draft|edit|changed?|colour|color|contrast|exposure|lighting|background|foreground|crop|layer|selection|mask|canvas|undo)\b/u;
-const INFORMATION_REQUEST = /^(?:(?:what|who|where|when|why|how|is|are|do|does)\b|tell me (?:about|the)\b|explain\b|calculate\b)/u;
+const INFORMATION_REQUEST = /^(?:(?:what|who|where|when|why|how|is|are)\b|(?:do|does) (?:i|you|we|they|it)\b|tell me (?:about|the)\b|explain\b|calculate\b)/u;
 
 /** Requests for other kinds of work should never open the image engine. */
 export function isNonPhotoRequest(text: string): boolean {
