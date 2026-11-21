@@ -2416,6 +2416,7 @@ export function createGeneralImageTaskController(
       && parallelAvailable
       && worker.experimentBatch
       && (maskAsset(input.assets) !== null || [...regionState.resources.values()].some(region => region.sourceAssetId === batchSource.id))
+      && !uncertainPaidOnDeviceRepairActive
       && !polish
       && !(planRequired && !planAdmitted)
       && !criteriaRevision

@@ -108,6 +108,7 @@ describe('paid-draft uncertain recovery (T3 and T5 traces)', () => {
   async function runMailboxTrace(config: Readonly<{
     planner: (request: GeneralImageModelRequest, index: number) => GeneralImageProposal;
     critic: (request: GeneralImageModelRequest, index: number) => GeneralImageProposal;
+    batchEnabled?: boolean;
   }>) {
     const planners: GeneralImageModelRequest[] = [];
     const critics: GeneralImageModelRequest[] = [];
@@ -137,6 +138,7 @@ describe('paid-draft uncertain recovery (T3 and T5 traces)', () => {
         editIndex += 1;
         return { kind: 'candidate' as const, pixels: wideResult(editIndex * 10), report: { summary: 'Refined overlay residue on device.', measurements: {} } };
       }),
+      ...(config.batchEnabled ? { experimentBatch: vi.fn<NonNullable<GeneralImageWorkerPort['experimentBatch']>>() } : {}),
       imageEdit: vi.fn(async () => {
         editIndex += 1;
         return { pixels: wideResult(editIndex * 10), summary: 'Removed red promotional text.', measurements: {}, chargedMicros: 10, costStatus: 'reported' as const };
@@ -148,8 +150,8 @@ describe('paid-draft uncertain recovery (T3 and T5 traces)', () => {
       createTaskId: () => 'task-mailbox-uncertain',
     });
     await controller.start({
-      goal: 'Remove the red promotional text. Keep the mailbox exactly as it is.',
-      assets: [wideSource],
+      goal: config.batchEnabled ? 'Make it look natural after cleaning up the promotional text.' : 'Remove the red promotional text. Keep the mailbox exactly as it is.',
+      assets: config.batchEnabled ? [wideSource, { ...wideSource, id: 'mask', name: 'Editable area', role: 'mask' }] : [wideSource],
       binding: { documentId: 'doc-mb', revision: 1, generation: 1 },
       sourceKey: null,
       sharePreviews: true,
@@ -241,9 +243,10 @@ describe('paid-draft uncertain recovery (T3 and T5 traces)', () => {
     expect(view.inspections).toBe(2);
   });
 
-  it('T5 trace: after a paid draft receives uncertain without missing coverage, allows ONE zero-cost on-device repair turn (refine_overlay_residue) and accepts when verified', async () => {
+  it.each([{ batchEnabled: false }, { batchEnabled: true }])('keeps paid-draft uncertain recovery to one on-device repair (batch enabled: $batchEnabled)', async ({ batchEnabled }) => {
     const f = await runMailboxTrace({
-      planner: (_request, index) => index === 1 ? paidEdit : refineLocal,
+      batchEnabled,
+      planner: (_request, index) => index === 1 ? { ...paidEdit, maskAssetId: batchEnabled ? 'mask' : null } : refineLocal,
       critic: (request, index) => {
         if (index === 1) return inspectBox(0);
         if (index === 2) return inspectBox(100);
@@ -287,8 +290,10 @@ describe('paid-draft uncertain recovery (T3 and T5 traces)', () => {
     expect(f.worker.imageEdit).toHaveBeenCalledTimes(1);
     expect(f.worker.experiment).toHaveBeenCalledTimes(1);
     expect(f.planners).toHaveLength(2);
+    if (batchEnabled) expect(f.planners[0]!.multiPlan?.trigger).toBe('hard-intent');
+    expect(f.planners[1]!.multiPlan).toBeUndefined();
     expect(f.planners[1]!.imageServicesAllowed).toBe(false);
-    expect(f.planners[1]!.feedback).toContain('refine_overlay_residue');
+    expect(f.planners[1]!.feedback).toContain(batchEnabled ? 'one bounded on-device repair' : 'refine_overlay_residue');
     expect(view).toMatchObject({ phase: 'ready', terminalReason: 'accepted', selectedCandidateId: 'candidate-2' });
   });
 });
