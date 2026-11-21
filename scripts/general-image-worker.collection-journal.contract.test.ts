@@ -44,7 +44,7 @@ describe('General Image launcher collection journal lifecycle', () => {
   });
 
   it('closes the collection journal after worker settlement and catches cleanup failures', () => {
-    expect(source).toContain('const serviceResults = await Promise.allSettled([Promise.resolve().then(() => service.close())]);');
+    expect(source).toContain('const serviceResults = await Promise.allSettled([Promise.resolve().then(() => service.close()), workerStartup.dockerReadiness]);');
     expect(source).toContain('const journalResults = await Promise.allSettled([Promise.resolve().then(() => collectionJournal?.close())]);');
     expect(source.indexOf('const serviceResults =')).toBeLessThan(source.indexOf('const journalResults ='));
     expect(source).toContain("[...serviceResults, ...journalResults].some(result => result.status === 'rejected')");

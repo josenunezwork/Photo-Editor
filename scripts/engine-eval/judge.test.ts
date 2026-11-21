@@ -232,11 +232,12 @@ it('reports a Codex subscription limit and a Gemini HTTP rate refusal to the sha
 it('retries a scoring judge on HTTP 503 and stops on HTTP 402 without leaking provider text', async () => {
   const answer = JSON.stringify({ overallPass: false, checks: [] });
   const scoreModelFailure = vi.fn();
-  const quota = { signal: new AbortController().signal, onRefusal: vi.fn() };
+  const quota = { signal: new AbortController().signal, onRefusal: vi.fn(), onProcessFailure: vi.fn() };
   await fakeCodex(answer, 503);
   expect(await runCodexCliJudge({ ...input, quota, scoreModelFailure })).toMatchObject({ error: null });
   expect(scoreModelFailure).toHaveBeenCalledExactlyOnceWith('transient', true);
   expect(quota.onRefusal).not.toHaveBeenCalled();
+  expect(quota.onProcessFailure).not.toHaveBeenCalled();
 
   await fakeCodex(answer, 402);
   const failed = await runCodexCliJudge({ ...input, quota, scoreModelFailure });
@@ -244,4 +245,11 @@ it('retries a scoring judge on HTTP 503 and stops on HTTP 402 without leaking pr
   expect(quota.onRefusal).toHaveBeenCalledExactlyOnceWith(402);
   expect(scoreModelFailure).toHaveBeenCalledTimes(1);
   expect(JSON.stringify(failed)).not.toContain('private upstream fixture');
+  expect(quota.onProcessFailure).not.toHaveBeenCalled();
+
+  await fakeCodex(answer, 503);
+  const terminal = await runCodexCliJudge({ ...input, quota });
+  expect(terminal.error).toMatch(/^Codex CLI judge failed/);
+  expect(quota.onProcessFailure).toHaveBeenCalledExactlyOnceWith(expect.any(String));
+  expect(quota.onRefusal).toHaveBeenCalledTimes(1);
 });
