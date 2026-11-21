@@ -11,7 +11,7 @@ const VALID_CATEGORIES = new Set<EvalTaskDefinition['category']>([
   'upscale',
   'color-variant',
 ]);
-// Ten close-ups and two whole photos leave room for the rubric in the judge's input reservation.
+// Gemini estimates 1,120 tokens per image. Five pairs and two whole photos leave room for the rubric in judge.ts.
 const MAX_PRESERVATION_CROPS = 5;
 
 function parseBox(value: unknown, label: string): EvalBox {

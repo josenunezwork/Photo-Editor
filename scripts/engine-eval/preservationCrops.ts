@@ -1,11 +1,5 @@
 import { cropRgba, type RgbaImage } from './imageIo';
-import type { EvalBox, EvalTaskDefinition } from './types';
-
-export interface PreservationCropLocation {
-  readonly label: string;
-  readonly source: EvalBox;
-  readonly result: EvalBox;
-}
+import type { EvalTaskDefinition, PreservationCropLocation } from './types';
 
 export function selectPreservationCrops(task: EvalTaskDefinition, source: RgbaImage, result: RgbaImage) {
   return (task.preservationCrops ?? []).map(({ label, x, y, width, height }) => {

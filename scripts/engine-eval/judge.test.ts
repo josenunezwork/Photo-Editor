@@ -1,10 +1,11 @@
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { PNG } from 'pngjs';
 import { afterEach, expect, it, vi } from 'vitest';
 import tasks from './tasks.json';
 import { EvalBudgetTracker } from './budget';
-import { CODEX_JUDGE_MODEL, runCodexCliJudge, runMultimodalJudge } from './judge';
+import { CODEX_JUDGE_MODEL, judgeHoldMicros, runCodexCliJudge, runMultimodalJudge } from './judge';
 import { encodePngBytes } from './imageIo';
 import type { EvalTaskDefinition } from './types';
 
@@ -16,11 +17,19 @@ vi.mock('../generalImageWorker/codexCliProcess', async importOriginal => ({
 
 const task: EvalTaskDefinition = {
   ...tasks.tasks[0] as EvalTaskDefinition,
+  preservationCrops: [
+    { label: 'Pane edge', x: 1, y: 0, width: 2, height: 1 },
+    { label: 'Keypad', x: 0, y: 1, width: 1, height: 1 },
+  ],
   rubric: [{ id: 'one', check: 'Respect the edit mask.' }, { id: 'two', check: 'Preserve the original framing.' }],
 };
-const source = { width: 1, height: 1, data: Uint8Array.of(10, 20, 30, 255) };
-const result = { width: 1, height: 1, data: Uint8Array.of(15, 30, 45, 255) };
+const source = { width: 3, height: 2, data: Uint8Array.from({ length: 24 }, (_, index) => index) };
+const result = { width: 3, height: 2, data: Uint8Array.from({ length: 24 }, (_, index) => index + 30) };
 const input = { task, runKey: task.id, source, result };
+const expectedCrops = [
+  { label: 'Pane edge', source: { x: 1, y: 0, width: 2, height: 1 }, result: { x: 1, y: 0, width: 2, height: 1 } },
+  { label: 'Keypad', source: { x: 0, y: 1, width: 1, height: 1 }, result: { x: 0, y: 1, width: 1, height: 1 } },
+];
 const tempDirs: string[] = [];
 
 afterEach(async () => {
@@ -53,35 +62,119 @@ if (args[0] === '--version') {
   return log;
 }
 
-it('uses fresh read-only subscription sessions, identical attachments and rubric, and the Gemini parser', async () => {
+it('uses fresh subscription sessions and sends the same ordered, labelled native crops and rubric to both judges', async () => {
   const text = JSON.stringify({ overallPass: true, checks: [{ id: 'one', pass: true, reason: '  Within mask. ' }] });
   const log = await fakeCodex(text);
   vi.stubEnv('OPENAI_API_KEY', 'fixture-key');
-  const fetcher = vi.fn<typeof fetch>(async () => Response.json({ candidates: [{ content: { parts: [{ text }] } }] }));
-  const gemini = await runMultimodalJudge({ ...input, apiKey: 'fixture-key', budget: new EvalBudgetTracker(), fetcher });
+  const budget = new EvalBudgetTracker();
+  const fetcher = vi.fn<typeof fetch>(async () => {
+    expect(budget.heldMicros()).toBe(judgeHoldMicros());
+    return Response.json({ candidates: [{ content: { parts: [{ text }] } }] });
+  });
+  const gemini = await runMultimodalJudge({ ...input, apiKey: 'fixture-key', budget, fetcher });
   const first = await runCodexCliJudge(input);
-  expect(first).toMatchObject({ provider: 'codex-cli', model: CODEX_JUDGE_MODEL, usageStatus: 'subscription', settledMicros: 0, error: null, overallPass: false });
+  expect(first).toMatchObject({ provider: 'codex-cli', model: CODEX_JUDGE_MODEL, usageStatus: 'subscription', settledMicros: 0, error: null, overallPass: false, sentPreservationCrops: expectedCrops });
   const second = await runCodexCliJudge(input);
   expect(second).toMatchObject({ overallPass: gemini.overallPass, checks: gemini.checks, summary: gemini.summary });
+  expect(gemini).toMatchObject({ error: null, sentPreservationCrops: expectedCrops });
   const calls = (await readFile(log, 'utf8')).trim().split('\n').map(line => JSON.parse(line) as { cwd: string; args: string[]; images: string[]; schema: unknown; prompt: string; hasApiKey: boolean });
   expect(calls).toHaveLength(2);
   expect(calls[0]!.cwd).not.toBe(calls[1]!.cwd);
   const geminiBody = JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body));
+  const expectedImages = [
+    source,
+    result,
+    { width: 2, height: 1, data: source.data.slice(4, 12) },
+    { width: 2, height: 1, data: result.data.slice(4, 12) },
+    { width: 1, height: 1, data: source.data.slice(12, 16) },
+    { width: 1, height: 1, data: result.data.slice(12, 16) },
+  ].map(encodePngBytes).map(bytes => Buffer.from(bytes).toString('base64'));
+  const captions = [
+    'Image 1 (image-01.png): Whole SOURCE photo',
+    'Image 2 (image-02.png): Whole RESULT photo',
+    'Image 3 (image-03.png): SOURCE crop — Pane edge',
+    'Image 4 (image-04.png): RESULT crop — Pane edge',
+    'Image 5 (image-05.png): SOURCE crop — Keypad',
+    'Image 6 (image-06.png): RESULT crop — Keypad',
+  ];
+  const parts = geminiBody.contents[0].parts;
+  const prompt = parts.at(-1).text;
+  expect(parts.slice(0, -1)).toEqual(captions.flatMap((caption, index) => [
+    { text: caption },
+    { inlineData: { mimeType: 'image/png', data: expectedImages[index] } },
+  ]));
+  for (const caption of captions.slice(2)) expect(prompt).toContain(caption);
+  expect(prompt).toContain('Fail any rubric check contradicted by a crop');
+  for (const check of task.rubric) expect(prompt).toContain(`- ${check.id}: ${check.check}`);
   for (const call of calls) {
     expect(call.args).toEqual(expect.arrayContaining(['exec', '--ephemeral', '--sandbox', 'read-only', '-m', CODEX_JUDGE_MODEL, 'service_tier="ultrafast"', 'model_reasoning_effort="high"', 'forced_login_method="chatgpt"']));
     expect(call.args).not.toContain('resume');
     expect(call.hasApiKey).toBe(false);
-    expect(call.images).toEqual([source, result].map(image => Buffer.from(encodePngBytes(image)).toString('base64')));
-    expect(call.prompt).toBe([geminiBody.systemInstruction.parts[0].text, geminiBody.contents[0].parts[4].text].join('\n\n'));
+    expect(call.images).toEqual(expectedImages);
+    expect(call.args.filter((_, index) => call.args[index - 1] === '--image').map(path => path.split('/').at(-1))).toEqual([
+      'image-01.png', 'image-02.png', 'image-03.png', 'image-04.png', 'image-05.png', 'image-06.png',
+    ]);
+    expect(call.prompt).toBe([geminiBody.systemInstruction.parts[0].text, prompt].join('\n\n'));
     expect(call.schema).toMatchObject({ type: 'object', additionalProperties: false, required: ['overallPass', 'summary', 'checks'] });
     expect(JSON.parse(JSON.stringify(call.schema, (key, value: unknown) => key === 'additionalProperties' ? undefined : key === 'type' && typeof value === 'string' ? value.toUpperCase() : value))).toEqual(geminiBody.generationConfig.responseFormat.text.schema);
     await expect(stat(call.cwd)).rejects.toMatchObject({ code: 'ENOENT' });
   }
 }, 15_000);
 
-it('reports malformed structured output as a failed, unmetered judgement', async () => {
+it('records the sent crops even when the Codex verdict is malformed', async () => {
   await fakeCodex('{malformed');
   await expect(runCodexCliJudge(input)).resolves.toMatchObject({
-    settledMicros: 0, usageStatus: 'subscription', overallPass: false, error: 'Judge returned invalid JSON.',
+    settledMicros: 0, usageStatus: 'subscription', overallPass: false, error: 'Judge returned invalid JSON.', sentPreservationCrops: expectedCrops,
   });
+});
+
+it('keeps native crop dimensions when whole images are resized', async () => {
+  const large = { width: 1030, height: 4, data: Uint8Array.from({ length: 1030 * 4 * 4 }, (_, index) => index % 251) };
+  const largeTask = { ...task, preservationCrops: [{ label: 'Long seam', x: 2, y: 1, width: 1027, height: 1 }] };
+  const fetcher = vi.fn<typeof fetch>(async () => new Response(null, { status: 503 }));
+  const judgment = await runMultimodalJudge({
+    ...input, task: largeTask, source: large, result: large, apiKey: 'fixture-key', budget: new EvalBudgetTracker(), fetcher,
+  });
+  const payload = JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body));
+  const images = payload.contents[0].parts.flatMap((part: { inlineData?: { data: string } }) =>
+    part.inlineData ? [PNG.sync.read(Buffer.from(part.inlineData.data, 'base64'))] : [],
+  ) as PNG[];
+  expect(images.map(image => [image.width, image.height])).toEqual([[1024, 4], [1024, 4], [1027, 1], [1027, 1]]);
+  expect(images[2]!.data).toEqual(Buffer.from(large.data.slice(1032 * 4, 2059 * 4)));
+  expect(judgment).toMatchObject({
+    error: 'http-503',
+    sentPreservationCrops: [{ label: 'Long seam', source: { x: 2, y: 1, width: 1027, height: 1 }, result: { x: 2, y: 1, width: 1027, height: 1 } }],
+  });
+});
+
+it('returns a failed judgement without dispatch or a Gemini hold for an invalid crop', async () => {
+  const log = await fakeCodex('{}');
+  const bad = { ...input, task: { ...task, preservationCrops: [{ label: 'Off canvas', x: 3, y: 0, width: 1, height: 1 }] } };
+  const budget = new EvalBudgetTracker();
+  const fetcher = vi.fn<typeof fetch>(async () => Response.json({}));
+  for (const verdict of [
+    await runCodexCliJudge(bad),
+    await runMultimodalJudge({ ...bad, apiKey: 'fixture-key', budget, fetcher }),
+  ]) {
+    expect(verdict).toMatchObject({
+      overallPass: false, settledMicros: 0, error: expect.stringContaining('"Off canvas" is outside'), sentPreservationCrops: [],
+    });
+  }
+  await expect(stat(log)).rejects.toMatchObject({ code: 'ENOENT' });
+  expect(fetcher).not.toHaveBeenCalled();
+  expect(budget.snapshot().entries).toEqual([]);
+});
+
+it('rejects evidence over the inline request limit before reserving Gemini spend', async () => {
+  const longLabel = 'x'.repeat(5_000_000);
+  const largeTask = { ...task, preservationCrops: [{ label: longLabel, x: 0, y: 0, width: 1, height: 1 }] };
+  const budget = new EvalBudgetTracker();
+  const fetcher = vi.fn<typeof fetch>(async () => Response.json({}));
+  const judgment = await runMultimodalJudge({ ...input, task: largeTask, apiKey: 'fixture-key', budget, fetcher });
+  expect(fetcher.mock.calls.length).toBe(0);
+  expect(judgment.error).toBe('Judge evidence exceeds the Gemini inline request limit.');
+  expect(judgment.overallPass).toBe(false);
+  expect(judgment.settledMicros).toBe(0);
+  expect(judgment.sentPreservationCrops?.length).toBe(0);
+  expect(budget.snapshot().entries).toEqual([]);
 });

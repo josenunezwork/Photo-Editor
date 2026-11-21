@@ -11,6 +11,12 @@ export interface EvalCropBox extends EvalBox {
   readonly label: string;
 }
 
+export interface PreservationCropLocation {
+  readonly label: string;
+  readonly source: EvalBox;
+  readonly result: EvalBox;
+}
+
 export type EvalApprovedArea =
   | 'engine-finds-it'
   | Readonly<{
@@ -227,6 +233,8 @@ export interface JudgeCheckVerdict {
 export interface JudgeResult {
   readonly provider?: 'codex-cli';
   readonly usageStatus?: 'subscription';
+  /** Native rectangles passed to the judge transport, in attachment-pair order. */
+  readonly sentPreservationCrops?: readonly PreservationCropLocation[];
   readonly model: string;
   readonly overallPass: boolean;
   readonly checks: readonly JudgeCheckVerdict[];
