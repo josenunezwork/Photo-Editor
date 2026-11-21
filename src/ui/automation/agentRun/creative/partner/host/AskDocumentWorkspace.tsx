@@ -132,8 +132,10 @@ export function AskDocumentWorkspace({ children }: Readonly<{ children: (binding
         const ticket = tickets.current.get(target);
         const authorized = !keep || source === ticket?.source.deref() && entry?.generation === ticket?.generation;
         const retainSourceDraft = reusable?.kind === 'draft' && target === origin;
-        if (live && authorized && (keep ? live.canKeep() && await live.keep()
-          : (retainSourceDraft || await live.prepare(reusable!.requests, requestText, { reuseLook: reusable! })) && live.canKeep())) {
+        if (!live || !authorized) continue;
+        const prepared = keep || retainSourceDraft || !!reusable
+          && await live.prepare(reusable.requests, requestText, { reuseLook: reusable });
+        if (prepared && live.canKeep() && (!keep || await live.keep())) {
           completed.push(target);
           if (!keep && source && entry) tickets.current.set(target, { source: new WeakRef(source), generation: entry.generation });
         }
