@@ -6,9 +6,13 @@ import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
 import { digestCanonicalJson } from '@/lib/automation/core/digest';
 import { localMethodCatalog, localMethodIdentity, LOCAL_METHOD_IMPLEMENTATION_DIGEST, LOCAL_METHOD_IMPLEMENTATION_FILES } from './methodLocalCatalog';
 
-// The CLI and detached Keep pools share the qualified pixel operations and evidence checks.
 // Only these exact source revisions retain the hashes used by existing looks and journals.
 const equivalentSourceRevisions = new Map<string, { qualified: string; equivalent: string }>([
+  // Request-ordered Ask graphs are opt-in. Existing Look operations and canonical graphs use the same validation.
+  ['src/lib/automation/agent/creativePartner/assignmentValidation.ts', {
+    qualified: 'c044a701ae5c130d55b9f8578a90b8c2d39e5cf400877856252a5cea9fc82c10',
+    equivalent: '5687dac529cd0b731ab602c350afa71867e41b210fd4699051e19b28bf132a88',
+  }],
   ['scripts/catalogue/methodRun.ts', {
     qualified: 'bc748a3f3d70f49b49a60349b87b8dc7869691761ec0b0526bc53b1ed11b7418',
     equivalent: 'e020c98261f26134885cded643f642144a36f0a1961d71670be52631950eaebf',
