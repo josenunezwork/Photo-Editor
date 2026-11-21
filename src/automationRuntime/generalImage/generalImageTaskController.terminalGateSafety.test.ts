@@ -366,5 +366,76 @@ describe('terminal delivery gate safety by construction', () => {
       expect(view.delivery).toBeNull();
       expect(view.unmet).toContain(GENERAL_IMAGE_NO_GATE_PASSING_CANDIDATE_COPY);
     }
+    // 6. Repeated sandbox refusals (all candidates failed gate)
+    {
+      let expCalls = 0;
+      const f = buildFixture({
+        planner: (_req, idx) => editProposal(idx),
+        gate: () => FAIL_PERSON,
+      });
+      vi.mocked(f.worker.experiment).mockImplementation(async () => {
+        expCalls += 1;
+        if (expCalls === 1) return { kind: 'candidate' as const, pixels: stepPixels(1), report: { summary: 'Edit 1', measurements: {} } };
+        return { kind: 'refused' as const, diagnostic: { stage: 'compile' as const, code: 'resource-limit' as const, exceptionClass: null, programLine: null } };
+      });
+      await f.start();
+      const view = f.controller.getSnapshot();
+      f.controller.dispose();
+      expect(view.phase).toBe('partial');
+      expect(view.terminalReason).toBe('stalled-no-progress');
+      expect(view.selectedCandidateId).toBeNull();
+      expect(view.delivery).toBeNull();
+      expect(view.unmet).toContain(GENERAL_IMAGE_NO_GATE_PASSING_CANDIDATE_COPY);
+    }
+    // 7. Post-candidate repair-turn deadlines (all candidates failed gate)
+    {
+      const f = buildFixture({
+        planner: (_req, idx) => {
+          if (idx === 1 || idx === 3) return editProposal(idx);
+          throw new GeneralImageModelTurnError('provider-refused', null, 'agy-cli:process:deadline', 'turn-deadline');
+        },
+        gate: () => FAIL_PERSON,
+      });
+      await f.start();
+      const view = f.controller.getSnapshot();
+      f.controller.dispose();
+      expect(view.phase).toBe('partial');
+      expect(view.terminalReason).toBe('stalled-no-progress');
+      expect(view.selectedCandidateId).toBeNull();
+      expect(view.delivery).toBeNull();
+      expect(view.unmet).toContain(GENERAL_IMAGE_NO_GATE_PASSING_CANDIDATE_COPY);
+    }
+  });
+
+  it('uses the single running best for previous-candidate, attempt ledger rank, and repeated sandbox refusal settlement', async () => {
+    const plannerRequests: GeneralImageModelRequest[] = [];
+    const seenPreviousPixels: Array<string | undefined> = [];
+    let expCalls = 0;
+    const f = buildFixture({
+      planner: (req, idx) => {
+        plannerRequests.push(req);
+        return editProposal(idx);
+      },
+      gate: candidate => candidate.id === 'candidate-2' ? FAIL_PERSON : PASS,
+    });
+    vi.mocked(f.worker.experiment).mockImplementation(async req => {
+      expCalls += 1;
+      seenPreviousPixels.push(req.assets.find(asset => asset.id === 'previous-candidate')?.rgbaBase64);
+      if (expCalls <= 2) return { kind: 'candidate' as const, pixels: stepPixels(expCalls), report: { summary: `Edit ${expCalls}`, measurements: {} } };
+      return { kind: 'refused' as const, diagnostic: { stage: 'compile' as const, code: 'resource-limit' as const, exceptionClass: null, programLine: null } };
+    });
+    await f.start();
+    const view = f.controller.getSnapshot();
+    f.controller.dispose();
+
+    // After candidate-1 (gate PASS) and candidate-2 (gate FAIL), turn 3's ledger AND experiment previous-candidate both point to candidate-1.
+    expect(plannerRequests[2]?.feedback).toContain('Attempt ledger (best=candidate-1;');
+    expect(plannerRequests[2]?.feedback).toContain('candidate-1 [BEST #1]');
+    expect(plannerRequests[2]?.feedback).toContain('candidate-2 [GATE-FAIL]');
+    expect(plannerRequests[2]?.journal.some(entry => entry.candidateId === 'candidate-1' && entry.summary.includes('[BEST #1]'))).toBe(true);
+    expect(seenPreviousPixels[2]).toBe(stepPixels(1).rgbaBase64);
+    expect(view.phase).toBe('partial');
+    expect(view.terminalReason).toBe('stalled-no-progress');
+    expect(view.selectedCandidateId).toBe('candidate-1');
   });
 });

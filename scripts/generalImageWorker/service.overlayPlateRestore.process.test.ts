@@ -8,7 +8,8 @@ import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from '@/lib/automation/generalI
 import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, type GeneralImageRepairReviewReceipt } from '@/lib/automation/generalImage/repairInputTypes';
 import type { GeneralImageWorkingOutputProof } from '@/lib/automation/generalImage/workingInputTypes';
 import { createGeneralImageHostQualityReview } from '@/automationRuntime/generalImage/generalImageQualityReview';
-import { createGeneralImageWorkerService, GENERAL_IMAGE_POST_CANDIDATE_TURN_TIMEOUT_MS, type GeneralImageComputeRunner, type GeneralImageWorkerBackend, type GeneralImageWorkerService } from './service';
+import { createGeneralImageWorkerService, GENERAL_IMAGE_POST_CANDIDATE_TURN_TIMEOUT_MS, type GeneralImageComputeRunner, type GeneralImageWorkerBackend, type GeneralImageWorkerService, type Sam31WorkerRunner } from './service';
+import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID, SAM31_VERSION } from '@/lib/segmentation/sam31Protocol';
 import { getVerifiedOverlayPlateReview } from './workingInputReview';
 import { ImageServiceFailure } from './imageServiceFailure';
 import { attachAdapterSettlementEvidence } from './paidImageCall';
@@ -488,7 +489,37 @@ describe('worker post-edit deterministic overlay-text plate restoration', () => 
       }),
       cancel: async () => {},
     };
-    service = createGeneralImageWorkerService({ backend, runner, origin, token, port });
+    const samAlpha = new Uint8Array(FW * FH);
+    for (let y = 6; y < 54; y += 1) for (let x = 6; x < 54; x += 1) samAlpha[y * FW + x] = 255;
+    const sam31: Sam31WorkerRunner = {
+      status: vi.fn<Sam31WorkerRunner['status']>(async () => ({
+        version: SAM31_VERSION,
+        state: 'ready',
+        modelId: SAM31_MODEL_ID,
+        checkpointSha256: SAM31_CHECKPOINT_SHA256,
+        backend: 'mps',
+        capabilities: ['interactive', 'text'],
+      })),
+      segment: vi.fn<Sam31WorkerRunner['segment']>(async req => ({
+        version: SAM31_VERSION,
+        requestId: req.requestId,
+        sourceSha256: req.source.sha256,
+        width: FW,
+        height: FH,
+        modelId: SAM31_MODEL_ID,
+        checkpointSha256: SAM31_CHECKPOINT_SHA256,
+        backend: 'mps',
+        mode: req.mode,
+        masks: req.mode === 'text' && req.text === 'person'
+          ? []
+          : [{ alpha8Base64: Buffer.from(samAlpha).toString('base64'), score: 0.95, scoreKind: 'predicted-iou' }],
+        detectedCount: req.mode === 'text' && req.text === 'person' ? 0 : 1,
+        hasMore: false,
+        elapsedMs: { encode: 1, decode: 1 },
+      })),
+      close: vi.fn(async () => {}),
+    };
+    service = createGeneralImageWorkerService({ backend, runner, sam31, origin, token, port });
     await service.listen();
     const call = (path: string, body: unknown = null) => fetch(`http://127.0.0.1:${port}/v1/${path}`, {
       method: body === null ? 'GET' : 'POST',
@@ -537,12 +568,22 @@ describe('worker post-edit deterministic overlay-text plate restoration', () => 
     expect(activateResp.status).toBe(200);
     const activation = await activateResp.json() as { activationId: string; selectionRevision: number; scopeDigest: string };
 
+    const regionResp = await call('region', {
+      version: GENERAL_IMAGE_PROTOCOL, taskId: 'scoped-local-task', intentEpoch: 0,
+      assets: [fSource, fMask],
+      operation: { kind: 'segment', sourceAssetId: 'source', modelId: SAM31_MODEL_ID, prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } },
+    });
+    expect(regionResp.status).toBe(200);
+    const samRegionId = ((await regionResp.json()) as { regions: Array<{ id: string }> }).regions[0]!.id;
+
     const defectBox = { x: 10, y: 10, width: 6, height: 6 };
     const cleanBox = { x: 38, y: 38, width: 14, height: 14 };
     const expResp = await call('experiment', {
       version: GENERAL_IMAGE_PROTOCOL, taskId: 'scoped-local-task', intentEpoch: 0,
       program: 'def edit(images, context): return images["REPAIR"].copy()',
       assets: [fSource, fMask],
+      maskRegionIds: [samRegionId],
+      repairScope: 'finding-boxes',
       openFindingBoxes: [{ ...defectBox, severity: 'major', category: 'other', origin: 'inherited' }],
       verifiedCleanBoxes: [cleanBox],
       localRepairInput: {
@@ -558,9 +599,10 @@ describe('worker post-edit deterministic overlay-text plate restoration', () => 
     expect(expBody.kind).toBe('candidate');
     expect(expBody.workingOutput).toBeTruthy();
 
-    // Runner received finding_mask, verified_clean_mask, and openFindingBoxes.
+    // Runner received the read-only SAM region mask alongside finding_mask, verified_clean_mask, and openFindingBoxes.
     expect(observedRepairRequest).not.toBeNull();
-    expect(observedRepairRequest!.assets.map(asset => asset.id)).toEqual(expect.arrayContaining(['source', 'mask', 'REPAIR', 'finding_mask', 'verified_clean_mask']));
+    expect(observedRepairRequest!.assets.map(asset => asset.id)).toEqual(expect.arrayContaining(['source', 'mask', 'REPAIR', samRegionId, 'finding_mask', 'verified_clean_mask']));
+    expect(observedRepairRequest!.assets.find(asset => asset.id === samRegionId)?.role).toBe('reference');
     expect(observedRepairRequest!.openFindingBoxes).toHaveLength(1);
 
     const out = decodeGeneralImagePixels(expBody.pixels)!;

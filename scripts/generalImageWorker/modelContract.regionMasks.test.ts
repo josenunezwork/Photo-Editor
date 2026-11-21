@@ -73,6 +73,16 @@ describe('experiments that name region masks', () => {
       input: 'repair-integration',
       maskRegionIds: ['product', 'floor'],
     });
+    for (const repairScope of ['finding-boxes', 'full-mask'] as const) {
+      const scopedWithMasks = proposal({ input: 'repair-integration', repairScope, maskRegionIds: ['product', 'floor'] });
+      expect(new Ajv().validate(contract.schema, scopedWithMasks)).toBe(true);
+      expect(validateGeneralImageModelProposal(scopedWithMasks, request)).toMatchObject({
+        kind: 'experiment',
+        input: 'repair-integration',
+        repairScope,
+        maskRegionIds: ['product', 'floor'],
+      });
+    }
     expect(() => validateGeneralImageModelProposal(proposal({ input: 'repair-integration', maskRegionIds: ['unknown'] }), request)).toThrow();
   });
 });
