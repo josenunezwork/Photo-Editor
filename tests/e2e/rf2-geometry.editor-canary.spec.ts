@@ -4,6 +4,7 @@ import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { writePsdUint8Array, type Psd } from 'ag-psd';
 import { strFromU8, unzipSync } from 'fflate';
 import { PNG } from 'pngjs';
+import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
 
 import {
   type CanvasArtifact,
@@ -478,7 +479,7 @@ test('RF2 rotated editable text and vector layers retain a perspective quad and 
   const inspectorPanel = page.getByRole('button', { name: /^(?:Expand|Collapse) Inspector panel/ });
   await expect(inspectorPanel).toBeVisible();
   if ((await inspectorPanel.getAttribute('aria-expanded')) !== 'true') await inspectorPanel.click();
-  const positionSection = page.getByRole('button', { name: /^Position & transform/ });
+  const positionSection = page.getByRole('button', { name: new RegExp('^' + textPlacementCopy.canvasPosition) });
   if ((await positionSection.getAttribute('aria-expanded')) !== 'true') await positionSection.click();
 
   // Ctrl/Cmd-drag explicitly distorts one corner. Editable raster layers retain

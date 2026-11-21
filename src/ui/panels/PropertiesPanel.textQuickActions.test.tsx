@@ -14,6 +14,8 @@ import { PropertiesPanel } from './PropertiesPanel';
 import { TooltipProvider } from '@/ui/primitives';
 import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
+import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
+import { transformGeometryCopy } from '@/lib/shell/transformGeometryCopy';
 import { SELECTED_TEXT_FORMAT_COPY } from '@/ui/panels/properties/selectedTextFormattingCopy';
 import { TEXT_METRIC_ENTRY_COPY } from '@/ui/panels/properties/textMetricEntryCopy';
 import { createDocument } from '@/model/Document';
@@ -107,6 +109,20 @@ afterEach(() => {
 });
 
 describe('Inspector text quick actions', () => {
+  it('places the text box coordinates and layer placement under different labels', () => {
+    renderInspectorWithTextLayer();
+    const state = useEditorStore.getState();
+    const layerId = state.activeLayerId!;
+    act(() => state.setLayerOffset(layerId, { x: 53, y: 27 }));
+    const text = useEditorStore.getState().document!.layers.find(layer => layer.id === layerId)!.text!;
+    expect(screen.getByText(textPlacementCopy.boxInLayer)).not.toBeNull();
+    expect((screen.getByRole('spinbutton', { name: textPlacementCopy.boxX }) as HTMLInputElement).value).toBe(String(text.x));
+    expect((screen.getByRole('spinbutton', { name: textPlacementCopy.boxY }) as HTMLInputElement).value).toBe(String(text.y));
+    fireEvent.click(screen.getByRole('button', { name: new RegExp('^' + textPlacementCopy.canvasPosition) }));
+    expect((screen.getByRole('spinbutton', { name: transformGeometryCopy.x }) as HTMLInputElement).value).toBe('53');
+    expect((screen.getByRole('spinbutton', { name: transformGeometryCopy.y }) as HTMLInputElement).value).toBe('27');
+  });
+
   it('keeps text first, source before effects, and the existing roomy empty state', () => {
     renderInspectorWithTextLayer();
     const text = document.querySelector('[data-inspector-primary="text"]')!;

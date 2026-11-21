@@ -87,6 +87,7 @@ import type { CropAspectRatioPreset, BlurSharpenMode, DodgeBurnMode, DodgeBurnRa
 import { VECTOR_POLYGON_DEFAULT_SIDES, VECTOR_POLYGON_MAX_SIDES, VECTOR_POLYGON_MIN_SIDES, VECTOR_SHAPE_MAX_CORNER_RADIUS } from '@/model/VectorContent';
 import { getStarterBrushTips, type BrushTip } from '@/tools/paint/brushTip';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
 import { ConfirmDialog, DraftNumberInput, NumberInput, ScrubValue, Select, Separator, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 
@@ -1639,7 +1640,7 @@ function textToolControls({
         </div>,
       )}
       <label className="flex w-[220px] items-center gap-2 text-[11px] text-secondary">
-        <span className="text-secondary">Text</span>
+        <span className="shrink-0 text-secondary">{textPlacementCopy.newTextDefaults}</span>
         <input
           className="focus-ring h-7 min-w-0 flex-1 rounded border border-border bg-input px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover"
           onChange={(event) => onContentChange(event.currentTarget.value)}

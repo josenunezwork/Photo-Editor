@@ -148,7 +148,9 @@ import { selectionRetainedBytes } from '@/model/Selection';
 import {
   documentToSourcePoint,
   layerContainsDocumentPoint,
+  layerHasVisibleAncestry,
   sourceToDocumentPoint,
+  trySourceToDocumentPoint,
 } from '@/lib/layer/layerTransform';
 import { textToSelection } from '@/lib/text/textSelection';
 import { layoutFrameColumns } from '@/model/LayoutFrame';
@@ -4979,9 +4981,8 @@ export function CanvasView() {
       h: Math.min(sourceSize.h, Math.max(48, layer.text.fontSize * layer.text.lineHeight * 2)),
     };
     useEditorStore.getState().setActiveLayer(layer.id);
-    // `setActiveLayer` publishes a fresh document object even when this layer
-    // was already active. Capture the post-publication identity that the text
-    // transaction must fence, never the pre-call object.
+    // Selecting another layer can publish a new document object. Fence the
+    // text draft against the document after selection settles.
     const editDocument = useEditorStore.getState().document;
     const editLayer = findLayerById(editDocument?.layers, layer.id);
     if (!editDocument || !editLayer?.text || editLayer.locked) return false;
@@ -5023,6 +5024,30 @@ export function CanvasView() {
     if (edit?.creationCommand) useEditorStore.getState().cancelTextLayerCreation(edit.layerId, edit.creationCommand);
     setInlineTextEdit(null);
   }, [setInlineTextEdit]);
+
+  const editActiveTextOnCanvas = useCallback((documentId: string, layerId: string): boolean => {
+    const state = useEditorStore.getState();
+    const tabs = useDocumentTabsStore.getState();
+    const document = state.document;
+    if (!document || document.id !== documentId || state.activeLayerId !== layerId
+      || tabs.busy || tabs.transitioning || state.automationDocumentIsolationActive
+      || state.automationIsolationQuarantine || state.studioPublicationTransitionQuarantine
+      || renderHaltedRef.current || guideWorkflowEditIsActive()) return false;
+
+    const layer = findLayerById(document.layers, layerId);
+    if (!layer?.text || layer.locked || !layerHasVisibleAncestry(document, layer)) return false;
+    const origin = trySourceToDocumentPoint(layer, layer.text);
+    const workspace = containerRef.current;
+    if (!origin || !workspace || !beginInlineTextEdit(layer)) return false;
+
+    const { panX, panY, zoom } = state.viewport;
+    const screenX = panX + origin.x * zoom;
+    const screenY = panY + origin.y * zoom;
+    if (screenX < 0 || screenX >= workspace.clientWidth || screenY < 0 || screenY >= workspace.clientHeight) {
+      state.setViewport({ panX: workspace.clientWidth / 2 - origin.x * zoom, panY: workspace.clientHeight / 2 - origin.y * zoom, zoom });
+    }
+    return true;
+  }, [beginInlineTextEdit, guideWorkflowEditIsActive]);
 
   const commitInlineTextEdit = useCallback((): InlineTextEditSettlement => {
     if (inlineTextComposingRef.current) {
@@ -9517,6 +9542,7 @@ export function CanvasView() {
       closeDocumentTab,
       reviewRecoveryCheckpoints: recoveryReview.review,
       startCropPreview: cropPreviewEntry.start,
+      editActiveTextOnCanvas,
       openSelectionRefinement: selectionRefinement.open,
       openFilePicker,
       openNewDocumentSetup,
@@ -10120,7 +10146,6 @@ export function CanvasView() {
           <Suspense fallback={null}>
             <InlineTextEditorPlaneLazy
               onLoadClose={cancelInlineTextEdit}
-              ariaLabel={'Edit text on canvas for ' + inlineTextLayer.name}
               containerRef={containerRef}
               controlsHost={inlineTextActionsRef}
               fallbackHeight={inlineTextEdit.bounds.h}
@@ -10134,6 +10159,7 @@ export function CanvasView() {
               onInputRejected={rejectInlineTextInput}
               onHistoryIntent={handleInlineTextHistoryIntent}
               onLayoutChange={inlineTextBox.changeLayout}
+              placing={inlineTextEdit.newLayer !== undefined}
               text={inlineTextEdit.currentText}
               value={inlineTextEdit.draft}
               viewport={viewport}

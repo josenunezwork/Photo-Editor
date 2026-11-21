@@ -1,4 +1,4 @@
-import { inlineTextBoxCopy } from '@/ui/canvas/textEditCopy';
+import { inlineTextBoxCopy, textPlacementCopy } from '@/ui/canvas/textEditCopy';
 import { transformGeometryCopy } from '@/lib/shell/transformGeometryCopy';
 import {
   type ProjectManifest,
@@ -743,7 +743,7 @@ test('a masked Screen warp preserves the isolated backdrop across Reset and Undo
   });
   await settleRender(page);
 
-  const positionSection = page.getByRole('button', { name: /^Position & transform/ });
+  const positionSection = page.getByRole('button', { name: new RegExp('^' + textPlacementCopy.canvasPosition) });
   if ((await positionSection.getAttribute('aria-expanded')) !== 'true')
     await positionSection.click();
 

@@ -5,6 +5,7 @@ import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
 import { expect, test, type Page } from '@playwright/test';
 import { LAYER_OPACITY_DRAFT_COPY } from '@/lib/layer/layerOpacityDraftCopy';
 import type { LayerOpacityToken } from '@/state/layerOpacityDraft';
+import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
 
 import { clickStartMoreOption, collectBrowserErrors, getStatus, libraryApi, mainCanvas, openFreshEditor } from './helpers';
 
@@ -572,7 +573,7 @@ test('keeps a queued ordinary open from discarding an inline text edit started w
         y: canvasBox.height * 0.5,
       },
     });
-    const inlineEditor = page.getByRole('textbox', { name: /Edit text on canvas for/ });
+    const inlineEditor = page.getByRole('textbox', { name: textPlacementCopy.placeOnCanvas, exact: true });
     await expect(inlineEditor).toBeVisible();
     await inlineEditor.fill('Keep this queued text draft');
 
