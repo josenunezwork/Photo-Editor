@@ -1394,6 +1394,11 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
     );
     const selectedExportable = captureSelectedDocuments().filter(ref => ref.source.kind !== 'placeholder');
     const scopeOptions = [
+      ...(photoQuery.active ? [{
+        id: 'shown' as const,
+        documents: visibleDocuments.filter(ref => ref.source.kind !== 'placeholder'),
+        label: photoQuery.query.flag === 'pick' ? PROJECT_BATCH_EXPORT_COPY.shownPicks : PROJECT_BATCH_EXPORT_COPY.photoScopes.shown,
+      }] : []),
       { id: 'all' as const, documents: exportableProjectDocuments },
       { id: 'edited-kept' as const, documents: editedKept },
       ...(selectedExportable.length > 0

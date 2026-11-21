@@ -62,6 +62,8 @@ import { ingestFilesToProject } from '@/lib/library/bulkIngest';
 import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
 import { EMPTY_PROJECT_PHOTO_QUERY } from './projectPhotoQueryModel';
 import { PROJECT_PHOTO_QUERY_COPY } from './projectPhotoQueryCopy';
+import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
+import { BATCH_EXPORT_REVIEW_COPY } from './batch-export-review-lazy/batchExportReviewCopy';
 import { PROJECT_VERSION_REVIEW_COPY } from './projectVersionReviewCopy';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { PRODUCT_FAMILY_COPY } from './families-lazy/productFamilyCopy';
@@ -1540,6 +1542,26 @@ it('opens the unified export dialog from Export Photos and Export Shown with pro
   await user.click(document.querySelector<HTMLButtonElement>('[data-doc-batch-export]')!);
   const shownDialog = await screen.findByRole('dialog', { name: 'Export Selected Photos' });
   expect(within(shownDialog).getByRole('button', { name: 'Export 1 Photo' })).toBeTruthy();
+});
+
+it('defaults the header export to the visible picks', async () => {
+  const user = userEvent.setup();
+  const docs = [
+    { ...versionedDocument(), id: 'picked', flag: 'pick' as const },
+    { ...versionedDocument(), id: 'unpicked' },
+  ];
+  const shown = project('export-picks', docs);
+  useLibraryStore.setState({ projects: [shown] });
+  renderDetail(shown, { showToast: vi.fn() } as unknown as CanvasActions);
+
+  await user.click(screen.getByRole('button', { name: PROJECT_PHOTO_QUERY_COPY.filters }));
+  await user.click(screen.getByRole('button', { name: PROJECT_PHOTO_QUERY_COPY.picks }));
+  await user.click(screen.getByRole('button', { name: PROJECT_DETAIL_COPY.exportPhotos }));
+  const dialog = within(await screen.findByRole('dialog', { name: BATCH_EXPORT_REVIEW_COPY.projectTitle }));
+  const scope = dialog.getByRole('combobox', { name: BATCH_EXPORT_REVIEW_COPY.scopeLabel });
+  expect(scope.textContent).toContain(BATCH_EXPORT_REVIEW_COPY.scopeOption(PROJECT_BATCH_EXPORT_COPY.shownPicks, 1));
+  expect(dialog.getByRole('button', { name: BATCH_EXPORT_REVIEW_COPY.confirm(1) })).toBeTruthy();
+  expect(dialog.queryByRole('button', { name: BATCH_EXPORT_REVIEW_COPY.confirm(2) })).toBeNull();
 });
 
 it('removes empty/unopened traps, hides storage jargon in tile details, and force-closes Make These Consistent tooltip when open', async () => {
