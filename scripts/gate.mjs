@@ -9,6 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const NPM = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 const NPX = process.platform === 'win32' ? 'npx.cmd' : 'npx';
+const REAL_CATALOGUE_TEST = 'src/lib/automation/generalImage/methodLocalMarginText.catalogue.test.ts';
 const offlineDirectories = [
   'automationAgentKit', 'cameraIntake', 'campaignEditions', 'campaignLocations', 'campaignReviewChanges',
   'catalogCards', 'catalogue', 'catalogueTone', 'featureAnnotate', 'featureProjects', 'graphicsIntake', 'graphicsPack',
@@ -452,6 +453,7 @@ export const UNIT_GUARDS = [
   ['src/lib/automation/provider/agentBrowserProviderTurn.test.ts', 'Protect browser provider admission.'],
   ['src/engine/shaders/ops/composite.parity.browser.test.ts', 'Smoke-test real GPU parity.'],
   ['scripts/featureProjects/workingSet/entry.process.test.ts', 'Keep native-entry refusal tests in every landing.'],
+  [REAL_CATALOGUE_TEST, 'Protect exact local method parity on the real catalogue when fixtures are present.'],
 ];
 
 // Broad patches use the complete corpus before paying dependency-discovery cost.
@@ -764,6 +766,7 @@ export async function main(argv = process.argv.slice(2)) {
   const discoveryStart = Date.now();
   try {
     if (unitGroupsSelected.length) { const discovered = discoverUnitInventory(unitGroupsSelected); if (!discovered.length) throw new Error('Empty unit discovery for selected groups.'); inventory = discovered; allUnits = [...new Set(inventory.map(row => row.file))].sort(); }
+    if (unitGroupsSelected.includes('editor-unit') && !allUnits.includes(REAL_CATALOGUE_TEST)) throw new Error(`Missing real-catalogue suite: ${REAL_CATALOGUE_TEST}`);
     const nonEditor = allUnits.filter(file => classifyUnitTest(file) !== 'editor-unit');
     selectedUnits = related ? selectUnitFiles([...(changed?.length ? discoverUnitFiles(['editor-unit'], process.env.GATE_BASE || 'origin/main') : []), ...nonEditor], allUnits) : allUnits;
   } catch (error) {
@@ -785,20 +788,30 @@ export async function main(argv = process.argv.slice(2)) {
   const reportRoot = mkdtempSync(resolve(artifactRoot, 'run-'));
   const qualification = JSON.parse(readFileSync(resolve(ROOT, 'tests/runner/dependency-qualification.json'), 'utf8'));
   const capacity = shardCapacity(availableParallelism(), totalmem(), qualification.qualifiedSourceWorkers);
-  const shards = unitGroupsSelected.length ? planUnitShards(inventory, selectedUnits, capacity, file => readFileSync(resolve(ROOT, file), 'utf8'), loadUnitDurations(ROOT)) : [];
+  const shardedUnits = selectedUnits.filter(file => file !== REAL_CATALOGUE_TEST);
+  const shards = shardedUnits.length ? planUnitShards(inventory, shardedUnits, capacity, file => readFileSync(resolve(ROOT, file), 'utf8'), loadUnitDurations(ROOT)) : [];
   const parallelUnits = capacity.parallel && shards.some(shard => shard.id !== 'all');
   console.log(`UNIT_SHARDS source=${capacity.source} process=${capacity.process} reports=${reportRoot}`);
   const checks = options.only ? [] : staticSteps({ full: options.full, selected, parallel: parallelUnits });
   // Hosted journeys share the editor browser command, so the step may be named for one or both groups.
   const editorBrowser = testSteps(selected).find(step => step.args[1] === 'test:e2e')?.name;
+  const unitEnvironment = { GATE_UNIT_GROUPS: unitGroupsSelected.join(','), GATE_SCOPE: options.full ? 'full' : 'scoped' };
+  const unitReportArgs = (/** @type {string} */ report) => ['--no-cache', '--reporter=default', '--reporter=json', `--outputFile=${report}`];
   const unitSteps = shards.map(shard => ({
     name: `unit:${shard.id}`, command: NPM,
-    args: ['run', 'test:parallel', '--', '--no-cache', '--reporter=default', '--reporter=json', `--outputFile=${resolve(reportRoot, `${shard.id}.json`)}`],
-    env: { GATE_UNIT_GROUPS: unitGroupsSelected.join(','), GATE_UNIT_FILES: JSON.stringify(shard.files), GATE_SCOPE: options.full ? 'full' : 'scoped' },
+    args: ['run', 'test:parallel', '--', ...unitReportArgs(resolve(reportRoot, `${shard.id}.json`))],
+    env: { ...unitEnvironment, GATE_UNIT_FILES: JSON.stringify(shard.files) },
     unitFiles: shard.files, unitReport: resolve(reportRoot, `${shard.id}.json`),
     after: !parallelUnits && !options.only ? [checks.at(-1).name] : parallelUnits && shard.browser ? [...(editorBrowser ? [editorBrowser] : []), ...(!options.only ? ['chunk-evaluation'] : []), ...shards.filter(row => !row.browser).map(row => `unit:${row.id}`)] : [],
     browser: shard.browser && parallelUnits,
   }));
+  const catalogueReport = resolve(reportRoot, 'real-catalogue.json');
+  const catalogueSteps = selectedUnits.includes(REAL_CATALOGUE_TEST) ? [{
+    name: 'unit:real-catalogue', command: NPM,
+    args: ['run', 'test', '--', '--no-file-parallelism', REAL_CATALOGUE_TEST, ...unitReportArgs(catalogueReport)],
+    env: { ...unitEnvironment, GATE_UNIT_FILES: JSON.stringify([REAL_CATALOGUE_TEST]) },
+    unitFiles: [REAL_CATALOGUE_TEST], unitReport: catalogueReport,
+  }] : [];
   const browserSteps = testSteps(selected).filter(step => step.env.GATE_UNIT_GROUPS === undefined).map(step => ({
     ...step,
     after: step.name === editorBrowser ? [...(checks.some(check => check.name === 'build') ? ['build'] : []), ...(!parallelUnits ? unitSteps.map(row => row.name) : [])]
@@ -819,12 +832,14 @@ export async function main(argv = process.argv.slice(2)) {
     ...(!options.only ? [{ name: 'ui-census', command: NPM, args: ['run', 'ui:census', '--', '--port', process.env.E2E_PORT_BASE ? String(Number(process.env.E2E_PORT_BASE) + 18) : '10900', ...(!options.full ? ['--desktop-only'] : [])], env: {},
       after: [...(editorBrowser ? [editorBrowser] : []), ...unitSteps.filter(row => !row.browser).map(row => row.name)] }] : []),
   ].map(step => ({ ...step, overlapGroup: 'landing' }));
-  const rest = options.failFast && discoveryFailures.length ? { results: [], skipped: [] } : await runSteps(steps, options.failFast);
-  const shardResults = rest.results.filter(result => unitSteps.some(step => step.name === result.name));
-  if (unitSteps.length && shardResults.length) {
-    const complete = shardResults.length === unitSteps.length;
-    if (complete && shardResults.every(result => result.code === 0)) retainUnitDurations(ROOT, unitSteps.map(step => step.unitReport));
-    rest.results = rest.results.filter(result => !unitSteps.some(step => step.name === result.name));
+  // The catalogue gets a standalone step after the entire overlap group, including any isolated retries.
+  const rest = options.failFast && discoveryFailures.length ? { results: [], skipped: [] } : await runSteps([...steps, ...catalogueSteps], options.failFast);
+  const allUnitSteps = [...unitSteps, ...catalogueSteps];
+  const shardResults = rest.results.filter(result => allUnitSteps.some(step => step.name === result.name));
+  if (allUnitSteps.length && shardResults.length) {
+    const complete = shardResults.length === allUnitSteps.length;
+    if (complete && shardResults.every(result => result.code === 0)) retainUnitDurations(ROOT, allUnitSteps.map(step => step.unitReport));
+    rest.results = rest.results.filter(result => !allUnitSteps.some(step => step.name === result.name));
     rest.results.push({ name: unitGroupsSelected.join('+'), code: complete && shardResults.every(result => result.code === 0) ? 0 : 1,
       reasons: [...shardResults.flatMap(result => result.reasons.map(reason => `${result.name}: ${reason}`)), ...(!complete ? ['Not every unit shard ran.'] : [])],
       seconds: shardResults.reduce((sum, result) => sum + result.seconds, 0) });
