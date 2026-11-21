@@ -109,10 +109,11 @@ const service = createGeneralImageWorkerService({ backend, runner, sam31, port, 
   methodAuthoringDirectory: join(stateDirectory, 'method-authoring'),
   capabilityAuthoringDirectory: join(stateDirectory, 'capability-authoring'),
   reservationLedgerPath: join(stateDirectory, 'image-reservations.json') });
-let dockerReadiness: Promise<boolean> | undefined;
+// Set once the runner exists; closing may happen before that, so it starts empty.
+const workerStartup: { dockerReadiness?: Promise<boolean> } = {};
 async function closeWorkerResources(): Promise<void> {
   // Service settlement drains journal producers even on failure; only then may journal leases be released.
-  const serviceResults = await Promise.allSettled([Promise.resolve().then(() => service.close()), dockerReadiness]);
+  const serviceResults = await Promise.allSettled([Promise.resolve().then(() => service.close()), workerStartup.dockerReadiness]);
   const journalResults = await Promise.allSettled([Promise.resolve().then(() => collectionJournal?.close())]);
   computePool.close();
   if ([...serviceResults, ...journalResults].some(result => result.status === 'rejected')) throw new Error('Worker cleanup is uncertain.');
@@ -123,7 +124,7 @@ catch {
   catch { throw new Error('Worker startup cleanup is uncertain; restart to reconcile containers and journals.'); }
   throw new Error('Worker startup failed.');
 }
-dockerReadiness = runner.available();
+workerStartup.dockerReadiness = runner.available();
 process.stdout.write('General Image worker paired at ' + service.pairUri + '\n');
 // ADR 0097: the same one-run token as a link, so the editor can be opened already pointed at this worker.
 process.stdout.write('Open the editor connected to it: ' + origin + '/#engine=' + service.token + '\n');
