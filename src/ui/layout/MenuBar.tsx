@@ -156,6 +156,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { MATCH_COLOR_COPY } from '@/ui/canvas/hooks/matchColorCopy';
 import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplacementCopy';
 import { SELECTION_REFINEMENT_COPY } from '@/ui/canvas/selectionRefinementCopy';
+import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import type { CanvasAnchor, LayerFill, MaskFill, NewDocumentFill, ToolId } from '@/model/EditorValueTypes';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { detachedProjectPhotos, useProjectDocumentLinkStore, getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
@@ -2701,6 +2702,9 @@ export function MenuBar() {
           { label: 'New Layer…', opensDialog: true, shortcut: SHORTCUTS.newLayer, disabled: !hasDocument, onSelect: openNewLayerDialog },
           { label: 'New Group…', opensDialog: true, disabled: !hasDocument, onSelect: openNewGroupDialog },
           { label: 'Add Text Layer…', opensDialog: true, disabled: !hasDocument, onSelect: openTextLayerDialog },
+          { label: CONTACT_SHADOW_COPY.menu, commandId: 'editor.layer.add-contact-shadow', sideEffect: 'reversible-edit',
+            disabled: !canCutPixels || activeLayer.clipToBelow || !activeLayer.visible, disabledReason: CONTACT_SHADOW_COPY.needsLayer,
+            onSelect: () => actions?.addContactShadow() },
           {
             label: 'New Adjustment Layer',
             children: [

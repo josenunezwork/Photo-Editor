@@ -351,6 +351,7 @@ import { MATCH_COLOR_COPY } from './hooks/matchColorCopy';
 import { matchColorReferences, type MatchColorReference, type MatchColorReview } from './hooks/matchColorReference';
 import type { LutAsset } from '@/model/LutAsset';
 import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplacementCopy';
+import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import { createExactCompositeSnapshot, encodeBoundedCompositeSnapshot } from './snapshot/boundedCompositeSnapshot';
 import {
   commitSpatialContentAwareFillResourceTransaction,
@@ -8873,6 +8874,36 @@ export function CanvasView() {
     } catch { return false; }
   }, [backdropReview, guideWorkflowEditIsActive]);
 
+  const addContactShadow = useCallback(async () => {
+    const { document: source, resourceBridge } = useEditorStore.getState();
+    const target = activeRasterLayer(source);
+    const renderer = compositorRef.current;
+    if (!source || !target || target.clipToBelow || !target.visible || !renderer || !resourceBridge) return;
+    const current = () => {
+      const live = useEditorStore.getState();
+      const tabs = useDocumentTabsStore.getState();
+      return live.document === source && live.resourceBridge === resourceBridge && compositorRef.current === renderer
+        && !tabs.busy && !tabs.transitioning && !tabs.automationLease && !tabs.automationIsolation
+        && !guideWorkflowEditIsActive() && !hasPendingRasterCommit();
+    };
+    if (!current()) return;
+    try {
+      const { measureContactShadow } = await import('@/lib/layer/contactShadow');
+      if (!current()) return;
+      const footprint = renderer.captureLayerEffectInputSample(source, target, 384);
+      const masked = target.hasMask && target.maskEnabled;
+      const mask = masked ? renderer.captureEffectiveMaskSample(target, 384) : null;
+      const shadow = footprint && (!masked || mask) ? measureContactShadow(target, footprint, mask, source) : null;
+      if (!shadow) {
+        showToast(CONTACT_SHADOW_COPY.needsCutout, 'info');
+        return;
+      }
+      if (current() && !useEditorStore.getState().addContactShadow(source, target, shadow)) {
+        showToast(CONTACT_SHADOW_COPY.unavailable, 'error');
+      }
+    } catch { showToast(CONTACT_SHADOW_COPY.unavailable, 'error'); }
+  }, [guideWorkflowEditIsActive, showToast]);
+
   const openLocalSegmentationSelection = useCallback(async (initialKind: 'subject' | 'background' | 'sky-estimate' = 'subject', mode?: import('@/model/Selection').SelectionCombineMode, reviewDetachedParts = true) => {
     if (initialKind !== 'sky-estimate') return selectSubject(initialKind, mode, reviewDetachedParts);
     const currentDocument = useEditorStore.getState().document;
@@ -9712,6 +9743,7 @@ export function CanvasView() {
       computeColorRangeSelectionAsync,
       openLocalSegmentationSelection,
       openBackgroundReplacement,
+      addContactShadow,
       openSamSelection,
       requestLocalSelectionCandidatePreview,
       previewSelectionOverlay,

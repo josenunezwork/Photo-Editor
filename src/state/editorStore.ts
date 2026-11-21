@@ -145,6 +145,8 @@ import { applyTextSplices, type TextSplice, type TextSpliceFailureReason } from 
 import { formatTextRuns, type TextFormatRange, type TextRunFormatChange, type TextRunFormatFailure } from '@/lib/text/textRunFormatting';
 import { hexToRgba, rgbaToLinearTuple, srgbToLinearChannel } from '@/lib/color/color';
 import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplacementCopy';
+import type { ContactShadow } from '@/lib/layer/contactShadow';
+import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import { decimatePolyline, flattenVectorPath, renderVectorToPixels } from '@/lib/vector/vector';
 import { reconcileAnchorRef, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
 import {
@@ -1279,6 +1281,7 @@ export interface EditorState extends AlphaSelectionSlice, AnnotationSlice, Brush
     options: { sides?: number; cornerRadius?: number; fill: VectorFill; stroke: VectorStroke },
   ) => void;
   addPathLayer: (path: VectorPath, style: { fill: VectorFill; stroke: VectorStroke }) => void;
+  addContactShadow: (source: Document, target: Layer, shadow: ContactShadow) => boolean;
   /**
    * The one anchor the Direct Selection (A) tool has selected on the ACTIVE
    * vector layer, or null. Indices are positional, so the owner of this field
@@ -3393,7 +3396,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
    * carrying a vector sidecar, rasterized once inside the same history
    * transaction (mirrors addTextLayer's two-stage allocation guard).
    */
-  const insertVectorLayer = (content: VectorContent, baseName: string, label: string) => {
+  const insertVectorLayer = (content: VectorContent, baseName: string, label: string,
+    placement?: { below: Layer; effects: AdjustmentNode[]; opacity: number }) => {
     const before = get().document;
 
     if (!before) {
@@ -3404,10 +3408,15 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       name: layerName(before, baseName),
       width: before.width,
       height: before.height,
-      parentId: parentForNewLayer(before),
+      parentId: placement ? placement.below.parentId : parentForNewLayer(before),
     });
     layer.vector = content;
-    const index = insertionIndexAboveActive(before, layer.parentId);
+    if (placement) {
+      layer.opacity = placement.opacity;
+      layer.effects = placement.effects;
+    }
+    const index = placement ? before.layers.indexOf(placement.below) : insertionIndexAboveActive(before, layer.parentId);
+    if (placement && !admitDocumentGrowthOrWarn(before, insertLayer(before, layer, index))) return false;
 
     runDocumentCommand(
       label,
@@ -3438,6 +3447,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       effectSoloTarget: null,
       selectedEffectId: null,
     });
+    return true;
   };
 
   const appendConfiguredNode = (node: AdjustmentNode, label: string) => {
@@ -6786,6 +6796,25 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }
 
       insertVectorLayer(content, 'Path', 'Add path layer');
+    },
+    addContactShadow: (source, target, shadow) => {
+      const state = get();
+      if (state.document !== source || activeLayerOf(source) !== target || !state.resourceBridge
+        || target.type !== 'raster' || target.locked || target.clipToBelow || hasPendingRasterCommit()) return false;
+      const content = validateVectorContent({
+        shapes: [{
+          id: createId('shape'),
+          path: shapePathFromRect('ellipse', shadow.rect),
+          fill: { color: '#000000', alpha: 1, enabled: true },
+          stroke: { color: '#000000', alpha: 1, enabled: false, width: 0 },
+        }],
+      });
+      if (!content || !Number.isFinite(shadow.blur) || shadow.blur <= 0 || shadow.blur > 300) return false;
+      const blur = createAdjustmentNode('gaussian-blur');
+      blur.params.stdDevX = shadow.blur;
+      blur.params.stdDevY = shadow.blur;
+      return insertVectorLayer(content, CONTACT_SHADOW_COPY.layer, CONTACT_SHADOW_COPY.history,
+        { below: target, effects: [blur], opacity: 0.35 }) ?? false;
     },
     setVectorSelection: (ref) => {
       set((state) => (state.vectorSelection === ref ? {} : { vectorSelection: ref }));

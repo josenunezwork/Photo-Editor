@@ -957,6 +957,12 @@ describe('menu information architecture', () => {
     });
   });
 
+  it('exposes the grounded contact shadow as a separate layer command', () => {
+    renderMenusWithDocument();
+    expect(capturedMenu('Layer').find(item => item.commandId === 'editor.layer.add-contact-shadow'))
+      .toMatchObject({ disabled: false, sideEffect: 'reversible-edit' });
+  });
+
   it('folds Image into 23 rows: Auto, the op categories, geometry, then the grouped photo actions', () => {
     renderMenusWithDocument();
 

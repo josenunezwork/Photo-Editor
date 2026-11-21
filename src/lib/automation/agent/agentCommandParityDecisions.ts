@@ -536,6 +536,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   'editor.image.tritone': { tier: 'agent-run', rationale: 'Scalar effect op tritone, reachable through manage_effect.' },
   'editor.image.vibrance': { tier: 'agent-run', rationale: 'Scalar effect op vibrance, reachable through manage_effect.' },
   'editor.layer.add-black-layer-mask': { tier: 'agent-run', rationale: 'manage_layer_mask add-black-mask creates an undoable uniform mask.' },
+  'editor.layer.add-contact-shadow': { tier: 'reviewed-local', rationale: 'The person chooses a cutout and adds a locally measured, editable contact shadow below it.' },
   'editor.layer.add-layer-bounds-to-selection': { tier: 'agent-run', rationale: 'manage_selection derives the observed active layer bounds and combines them with add.' },
   'editor.layer.add-mask-from-selection': { tier: 'agent-run', rationale: 'manage_layer_mask consumes only the existing local selection and creates an undoable mask.' },
   'editor.layer.add-mask-hide-selection': { tier: 'reviewed-local', rationale: 'Stack authoring with no typed verb; manage_layer_mask has no inverted-selection operation, so a person adds this undoable mask.' },
