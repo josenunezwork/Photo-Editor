@@ -11,9 +11,9 @@ import { ImageServiceFailure } from './imageServiceFailure';
 import { createPlannerRoutingPolicy, matchesProviderRoutingPolicy } from './policyIdentity';
 import { admitCodexStream, CODEX_CLI_DEFAULT_MODEL, projectCodexRequest, type CodexCliStreamDiagnostic } from './codexCliProtocol';
 import { PlannerExecutableProfileError } from './claudeCliProcess';
-import { CODEX_APP_SERVER_PROFILE, CodexAppServerRunner, codexAppServerAuthFile, type CodexAppServerReceipt, type CodexAppServerResult } from './codexAppServerProcess';
+import { CODEX_APP_SERVER_PROFILE, CodexAppServerRunner, codexAppServerAuthFile, codexAppServerCanFallBack, type CodexAppServerReceipt, type CodexAppServerResult } from './codexAppServerProcess';
 import {
-  CodexCliCleanupUncertainError, CODEX_CLI_DEFAULT_EXECUTABLE, CODEX_CLI_DEFAULT_SERVICE_TIER, CODEX_CLI_EFFORTS, CODEX_CLI_INACTIVITY_TIMEOUT_MS, CODEX_CLI_PROFILE, CODEX_CLI_SERVICE_TIERS, runCodexCliProcess, verifyCodexExecutable,
+  CodexCliCleanupUncertainError, CODEX_CLI_DEFAULT_EXECUTABLE, CODEX_CLI_DEFAULT_SERVICE_TIER, CODEX_CLI_EFFORTS, CODEX_CLI_INACTIVITY_TIMEOUT_MS, CODEX_CLI_MIN_RETRY_WINDOW_MS, CODEX_CLI_PROFILE, CODEX_CLI_SERVICE_TIERS, runCodexCliProcess, verifyCodexExecutable,
   type CodexCliEffort, type CodexCliExecutableProfile, type CodexCliServiceTier, type CodexProcessReceipt, type VerifiedClaudeExecutable,
 } from './codexCliProcess';
 export { CODEX_CLI_INACTIVITY_TIMEOUT_MS } from './codexCliProcess';
@@ -43,6 +43,7 @@ export interface CodexCliTurnDiagnostic {
   readonly effort: CodexCliEffort;
   readonly stage: 'configuration' | 'process' | 'admission' | 'validated';
   readonly process: CodexProcessReceipt | CodexAppServerReceipt | null;
+  readonly appServerFailures: readonly Pick<CodexAppServerReceipt, 'failure' | 'protocolFailure' | 'dispatched'>[];
   readonly stream: CodexCliStreamDiagnostic | null;
   readonly usage: GeneralImageModelUsage | null;
   readonly chargedMicros: 0;
@@ -108,6 +109,9 @@ export function createCodexCliGeneralImageProviderBackend(options: CodexCliGener
   const inactivityTimeoutMs = bounded(options.inactivityTimeoutMs, CODEX_CLI_INACTIVITY_TIMEOUT_MS, 50, 900_000);
   const { onDiagnostic: observer, onProcessStart: onStart, beforeDispatch } = options;
   const warm = new CodexAppServerRunner(policy.maxConcurrentModelCalls);
+  const closing = new AbortController();
+  const activeExec = new Set<ReturnType<typeof runCodexCliProcess>>();
+  let execCleanupUncertain = false;
   let inFlight = 0, halted = false;
   let reported = '';
   const reportUnavailable = (error: unknown) => { if (error instanceof PlannerExecutableProfileError && error.message !== reported) { reported = error.message; options.onUnavailable?.(error.message); } };
@@ -140,6 +144,7 @@ export function createCodexCliGeneralImageProviderBackend(options: CodexCliGener
     async propose(request, signal, deadlineAt) {
       if (signal.aborted || (deadlineAt !== undefined && Date.now() >= deadlineAt)) throw aborted();
       if (halted) throw new GeneralImageModelTurnError('model-provider-unavailable');
+      signal = AbortSignal.any([signal, closing.signal]);
       const route = request.routing.route;
       if (!matchesProviderRoutingPolicy(request, policy.policyId) || (request.role === 'critic' ? !['critic', 'expert-critic'].includes(route) : request.role !== 'planner' || !['routine', 'repair'].includes(route))) throw new GeneralImageModelTurnError('provider-refused');
       const selected = policy[route], { model, effort } = routes[route];
@@ -149,6 +154,11 @@ export function createCodexCliGeneralImageProviderBackend(options: CodexCliGener
       const deadline = performance.now() + Math.min(turnTimeoutMs, deadlineAt === undefined ? turnTimeoutMs : deadlineAt - Date.now());
       const hold: GeneralImageModelReceipt = { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route, model, reservedMicros, usage: null };
       let process: CodexCliTurnDiagnostic['process'] = null, stream: CodexCliStreamDiagnostic | null = null;
+      const appServerFailures: CodexCliTurnDiagnostic['appServerFailures'][number][] = [];
+      const trackAppServerFailure = ({ failure, protocolFailure, dispatched }: CodexAppServerReceipt) => {
+        if (failure !== null) appServerFailures.push({ failure, protocolFailure, dispatched });
+      };
+      let dispatched = false;
       let usage: GeneralImageModelUsage | null = null;
       let stage: CodexCliTurnDiagnostic['stage'] = 'configuration', delivered = false;
       inFlight += 1;
@@ -168,35 +178,70 @@ export function createCodexCliGeneralImageProviderBackend(options: CodexCliGener
         let currentPrompt = projected.prompt;
         let invalidProposalRetries = 0;
         let inactivityRetries = 0;
+        let useExec = false;
+        let restartAllowed = true;
+        const authFile = admitted.appServer ? await codexAppServerAuthFile().catch(() => {
+          if (signal.aborted) throw aborted();
+          throw new GeneralImageModelTurnError('provider-refused', null, 'codex-cli:process:setup');
+        }) : null;
         for (;;) {
           stage = 'process';
           let result: Awaited<ReturnType<typeof runCodexCliProcess>> | CodexAppServerResult;
-          // Setup refusals before any spawn (deadline, argv bound, workspace) are this turn's refusal with no hold, never a plain Error.
+          // Setup can fail during recovery, so preserve the hold if an earlier attempt dispatched.
           try {
             const input = { executable: admitted.identity, model, effort, serviceTier, ...projected, prompt: currentPrompt, deadline, inactivityTimeoutMs, onStart, beforeDispatch };
-            const authFile = admitted.appServer ? await codexAppServerAuthFile() : null;
-            result = authFile
-              ? await warm.run({ ...input, role: request.role, authFile }, signal)
-              : await runCodexCliProcess(input, signal);
+            if (authFile && !useExec) {
+              const warmResult = await warm.run({ ...input, role: request.role, authFile, restartAllowed }, signal);
+              if (warmResult.restartAfter) {
+                restartAllowed = false;
+                trackAppServerFailure(warmResult.restartAfter);
+                dispatched ||= warmResult.restartAfter.dispatched;
+              }
+              trackAppServerFailure(warmResult.receipt);
+              dispatched ||= warmResult.receipt.dispatched;
+              if (!restartAllowed && codexAppServerCanFallBack(warmResult) && warm.available && !halted && !signal.aborted
+                && performance.now() < deadline - CODEX_CLI_MIN_RETRY_WINDOW_MS) {
+                useExec = true;
+                process = warmResult.receipt;
+                continue;
+              }
+              result = warmResult;
+            } else {
+              const execInput = useExec && authFile ? {
+                ...input, authFile,
+                beforeDispatch: () => {
+                  if (halted || !warm.available) throw new Error('The Codex transport is unavailable.');
+                  beforeDispatch?.();
+                },
+              } : input;
+              const exec = runCodexCliProcess(execInput, signal).then(result => {
+                if (!result.receipt.groupAbsent || !result.receipt.workspaceRemoved) execCleanupUncertain = true;
+                return result;
+              });
+              activeExec.add(exec);
+              try { result = await exec; }
+              finally { activeExec.delete(exec); }
+            }
           }
-          catch (error) { if (signal.aborted) throw aborted(); if (error instanceof GeneralImageModelTurnError) throw error; throw new GeneralImageModelTurnError('provider-refused', null, 'codex-cli:process:setup'); }
+          catch (error) { if (signal.aborted) throw aborted(); if (error instanceof GeneralImageModelTurnError) throw error; throw new GeneralImageModelTurnError('provider-refused', dispatched ? hold : null, 'codex-cli:process:setup'); }
           process = result.receipt;
+          dispatched ||= 'transport' in process ? process.dispatched : process.pid !== null;
           if (process.groupAbsent === false || process.workspaceRemoved === false) halted = true;
           if (process.failure === 'spawn-error' && process.pid === null) verified = null;
           if (signal.aborted) throw aborted();
           if (process.failure !== null || (!('transport' in process) && process.exitCode !== 0)) {
             // A silent CLI hang detected by the inactivity watchdog retries once while time remains, distinct from slow streaming.
-            if (process.failure === 'inactivity' && inactivityRetries < 1 && !halted && !signal.aborted && performance.now() < deadline - 5000) {
+            if (process.failure === 'inactivity' && !('restartAfter' in result) && inactivityRetries < 1 && !halted && !signal.aborted
+              && performance.now() < deadline - CODEX_CLI_MIN_RETRY_WINDOW_MS) {
               inactivityRetries += 1;
               continue;
             }
             // The runner keeps one fact from a failed stream: whether the CLI said its usage limit was reached.
             if (result.usageLimited && reported !== CODEX_CLI_USAGE_LIMIT) { reported = CODEX_CLI_USAGE_LIMIT; options.onUnavailable?.(CODEX_CLI_USAGE_LIMIT); }
-            const dispatched = 'transport' in process ? process.dispatched : process.pid !== null;
             throw new GeneralImageModelTurnError('provider-refused', dispatched ? hold : null, `codex-cli:process:${process.failure ?? 'exit'}`, result.usageLimited ? 'provider-rate-limited' : process.failure === 'deadline' ? 'turn-deadline' : null);
           }
           stage = 'admission';
-          const admission = admitCodexStream(result.stdout, result.lastMessage, request);
+          const admission = admitCodexStream(result.stdout, result.lastMessage, request, { execReconnectNotices: useExec });
           stream = admission.diagnostic; usage = admission.usage;
           const receipt: GeneralImageModelReceipt = { ...hold, usage };
           if (admission.error || admission.proposal === null) {
@@ -219,14 +264,20 @@ export function createCodexCliGeneralImageProviderBackend(options: CodexCliGener
         }
       } finally {
         inFlight -= 1;
-        const diagnostic: CodexCliTurnDiagnostic = Object.freeze({ version: 1, taskId: request.taskId, route, model, effort, stage, process, stream, usage, chargedMicros: 0, delivery: delivered ? 'pending' : 'refused' });
+        const diagnostic: CodexCliTurnDiagnostic = Object.freeze({ version: 1, taskId: request.taskId, route, model, effort, stage, process, appServerFailures: Object.freeze(appServerFailures), stream, usage, chargedMicros: 0, delivery: delivered ? 'pending' : 'refused' });
         try { void Promise.resolve(observer?.(diagnostic)).catch(() => undefined); } catch { /* Observation cannot grant a call or alter a proposal. */ }
       }
       // A Stop observed while the diagnostic was published still wins over delivery.
       if (signal.aborted) throw aborted();
       return turnResult;
     },
-    async close() { halted = true; await warm.close(); },
+    async close() {
+      halted = true;
+      closing.abort();
+      const [warmClose] = await Promise.allSettled([warm.close(), ...activeExec]);
+      if (warmClose.status === 'rejected') throw warmClose.reason;
+      if (execCleanupUncertain) throw new Error('The Codex CLI process could not be collected.');
+    },
     async imageEdit() { throw new ImageServiceFailure('auth', 'notSent', 'The optional image service is unavailable.'); },
   };
 }

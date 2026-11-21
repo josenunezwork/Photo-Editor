@@ -1,16 +1,16 @@
 /** Owns private Codex app-server processes and one-turn ephemeral forks. */
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { mkdir, mkdtemp, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { isRecord } from '@/lib/guards';
 import { recheckClaudeExecutable } from './claudeCliProcess';
 import {
-  CODEX_CLI_DEFAULT_SERVICE_TIER, CODEX_CLI_INACTIVITY_TIMEOUT_MS, CODEX_CLI_MAX_IMAGES,
-  codexCliEnvironment, codexCliFeatureArguments, codexCliServiceTierValue,
+  CODEX_CLI_DEFAULT_SERVICE_TIER, CODEX_CLI_INACTIVITY_TIMEOUT_MS, CODEX_CLI_MAX_IMAGES, CODEX_CLI_MIN_RETRY_WINDOW_MS,
+  codexCliEnvironment, codexCliFeatureArguments, codexCliServiceTierValue, createCodexSubscriptionHome,
   type CodexCliExecutableProfile, type CodexCliServiceTier, type CodexProcessInput, type CodexProcessReceipt,
 } from './codexCliProcess';
-import { CodexAppServerTurn, codexObject, codexWireId } from './codexAppServerTurn';
+import { CodexAppServerTurn, CodexAppServerTurnViolation, codexObject, codexWireId } from './codexAppServerTurn';
 
 export const CODEX_APP_SERVER_PROFILE: CodexCliExecutableProfile = Object.freeze({
   version: '0.169.0', versionLine: 'codex-cli 0.169.0', bytes: 280_704_736,
@@ -29,11 +29,44 @@ const CONTROL_NOTICES = new Set([
 ]);
 type Role = 'planner' | 'critic';
 type Failure = NonNullable<CodexProcessReceipt['failure']> | 'protocol-error';
+type RpcMethod = 'initialize' | 'account/read' | 'thread/start' | 'thread/fork' | 'turn/start' | 'thread/unsubscribe';
+const TURN_NOTICES = [
+  'error', 'turn/started', 'turn/completed', 'turn/moderationMetadata', 'item/started', 'item/completed',
+  'item/agentMessage/delta', 'item/reasoning/summaryTextDelta', 'item/reasoning/summaryPartAdded',
+  'item/reasoning/textDelta', 'thread/tokenUsage/updated', 'thread/readState/changed', 'app/list/updated',
+  'model/rerouted', 'model/verification', 'model/safetyBuffering/updated',
+  'modelProvider/authRecoveryStarted', 'modelProvider/authRecoveryCompleted',
+] as const;
+type ProtocolCategory = 'process-close' | 'malformed-frame' | 'rpc-error' | 'rpc-response' | 'server-request'
+  | 'account-type' | 'thread-isolation' | 'fork-settings' | 'turn-identity' | 'turn-output' | 'tool-item'
+  | 'unsubscribe-status' | 'dispatch-guard' | 'local-setup' | 'unknown-event' | typeof TURN_NOTICES[number];
+const RETRYABLE_SERVER_ERRORS = [
+  'serverOverloaded', 'internalServerError', 'httpConnectionFailed', 'responseStreamConnectionFailed',
+  'responseStreamDisconnected', 'responseTooManyFailedAttempts',
+] as const;
+const SERVER_ERRORS = [
+  ...RETRYABLE_SERVER_ERRORS, 'usageLimitExceeded', 'rateLimitExceeded', 'unauthorized', 'cyberPolicy',
+  'misalignmentPolicyViolation', 'inferenceHookDenied', 'sessionBudgetExceeded',
+] as const;
+type RetryNotices = Partial<Record<typeof SERVER_ERRORS[number] | 'unclassified', number>>;
+type ProtocolFailure = Readonly<{
+  category: ProtocolCategory;
+  rpc?: RpcMethod;
+  rpcCode?: number;
+  serverError?: typeof SERVER_ERRORS[number];
+  httpStatus?: number;
+  serverWillRetry?: boolean;
+}>;
+
+function turnNotice(method: unknown): ProtocolCategory {
+  return TURN_NOTICES.find(notice => notice === method) ?? 'unknown-event';
+}
 
 interface CodexAppServerInput extends CodexProcessInput {
   readonly role: Role;
   readonly baseInstructions: string;
   readonly authFile: string;
+  readonly restartAllowed?: boolean;
 }
 
 export interface CodexAppServerReceipt extends Omit<CodexProcessReceipt, 'groupAbsent' | 'workspaceRemoved' | 'failure'> {
@@ -43,13 +76,54 @@ export interface CodexAppServerReceipt extends Omit<CodexProcessReceipt, 'groupA
   readonly groupAbsent: boolean | null;
   readonly workspaceRemoved: boolean | null;
   readonly failure: Failure | null;
+  readonly protocolFailure: ProtocolFailure | null;
+  readonly upstreamRetries: Readonly<RetryNotices>;
 }
 
 export interface CodexAppServerResult {
   readonly stdout: Uint8Array;
   readonly lastMessage: Uint8Array;
   readonly receipt: CodexAppServerReceipt;
+  readonly restartAfter?: CodexAppServerReceipt;
   readonly usageLimited?: true;
+}
+
+function recoverableProtocolFailure(result: CodexAppServerResult): boolean {
+  const { receipt, usageLimited } = result;
+  if (usageLimited || receipt.groupAbsent !== true || receipt.workspaceRemoved !== true) return false;
+  if (receipt.failure === 'stdin-error') return true;
+  if (receipt.failure !== 'protocol-error') return false;
+  const detail = receipt.protocolFailure;
+  if (detail?.serverError && !isRetryableServerError(detail.serverError)) return false;
+  if (isAuthOrRateLimit(detail?.httpStatus)) return false;
+  switch (detail?.category) {
+    case 'process-close':
+    case 'malformed-frame':
+    case 'rpc-error':
+    case 'rpc-response':
+    case 'turn-output':
+    case 'turn/started':
+    case 'item/started':
+    case 'item/completed':
+    case 'item/agentMessage/delta':
+    case 'thread/tokenUsage/updated':
+    case 'unsubscribe-status':
+    case 'unknown-event':
+      return true;
+    case 'error':
+    case 'turn/completed':
+      return detail.serverWillRetry === true || detail.serverError !== undefined;
+    default:
+      return false;
+  }
+}
+
+export function codexAppServerCanFallBack(result: CodexAppServerResult): boolean {
+  if (result.usageLimited) return false;
+  const { receipt } = result;
+  return recoverableProtocolFailure(result) || (result.restartAfter !== undefined
+    && receipt.groupAbsent === true && receipt.workspaceRemoved === true
+    && (receipt.failure === 'deadline' || receipt.failure === 'inactivity'));
 }
 
 /** Resolve the native file-store path using metadata only. The CLI owns auth loading and refresh. */
@@ -85,16 +159,39 @@ function deferred<T>() {
 }
 
 class AppServerFailure extends Error {
-  constructor(readonly reason: Failure) { super('The Codex app-server turn was refused.'); }
+  constructor(readonly reason: Failure, readonly protocolFailure: ProtocolFailure | null = null) {
+    super('The Codex app-server turn was refused.');
+  }
+}
+
+function protocolFailure(category: ProtocolCategory, rpc?: RpcMethod, extra?: Omit<ProtocolFailure, 'category' | 'rpc'>): AppServerFailure {
+  return new AppServerFailure('protocol-error', { category, ...(rpc ? { rpc } : {}), ...extra });
+}
+
+function isRetryableServerError(error: typeof SERVER_ERRORS[number]): boolean {
+  return RETRYABLE_SERVER_ERRORS.some(category => category === error);
+}
+
+function isAuthOrRateLimit(status: number | undefined): boolean {
+  return status === 401 || status === 403 || status === 429;
+}
+
+function serverErrorDetails(error: unknown): Pick<ProtocolFailure, 'serverError' | 'httpStatus'> {
+  const info = isRecord(error) ? error.codexErrorInfo ?? (isRecord(error.data) ? error.data.codexErrorInfo : null) : null;
+  const serverError = SERVER_ERRORS.find(category => category === info || (isRecord(info) && Object.hasOwn(info, category)));
+  const value = serverError && isRecord(info) ? info[serverError] : null;
+  const status = isRecord(value) ? value.httpStatusCode : null;
+  const httpStatus = typeof status === 'number' && Number.isInteger(status) && status >= 100 && status < 600 ? status : undefined;
+  return { serverError, httpStatus };
 }
 
 class AppServer {
   private closed = false;
-  private damaged: Failure | null = null;
+  private damaged: AppServerFailure | null = null;
   private cleanup: Promise<{ groupAbsent: boolean; workspaceRemoved: boolean; signalFailures: number }> | null = null;
   private buffered = Buffer.alloc(0);
   private requestId = 0;
-  private pending: { id: number; reply: ReturnType<typeof deferred<unknown>> } | null = null;
+  private pending: { id: number; method: RpcMethod; reply: ReturnType<typeof deferred<unknown>> } | null = null;
   private running: { stream: CodexAppServerTurn; done: ReturnType<typeof deferred<void>> } | null = null;
   private readonly parents = new Map<Role, string>();
   private readonly dispatchedRoles = new Set<Role>();
@@ -102,6 +199,7 @@ class AppServer {
   stderrBytes = 0;
   onProgress: (() => void) | undefined;
   usageLimited = false;
+  upstreamRetries: RetryNotices = {};
 
   constructor(
     readonly child: ChildProcessWithoutNullStreams,
@@ -110,7 +208,7 @@ class AppServer {
     readonly executableIdentity: string,
   ) {
     child.once('error', () => this.fail('spawn-error'));
-    child.once('close', () => { this.closed = true; this.fail('protocol-error'); });
+    child.once('close', () => { this.closed = true; this.fail('protocol-error', { category: 'process-close', rpc: this.pending?.method }); });
     child.stdin.on('error', () => this.fail('stdin-error'));
     child.stdout.on('data', (chunk: Buffer) => {
       if (this.damaged) return;
@@ -122,7 +220,11 @@ class AppServer {
         const line = this.buffered.subarray(0, end);
         this.buffered = this.buffered.subarray(end + 1);
         try { this.receive(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(line))); }
-        catch { this.fail('protocol-error'); }
+        catch (error) {
+          this.fail('protocol-error', error instanceof AppServerFailure && error.protocolFailure
+            ? error.protocolFailure
+            : { category: 'malformed-frame', rpc: this.pending?.method });
+        }
       }
     });
     child.stderr.on('data', (chunk: Buffer) => {
@@ -131,16 +233,15 @@ class AppServer {
     });
   }
 
-  get failedReason(): Failure | null { return this.damaged; }
+  get failedReason(): Failure | null { return this.damaged?.reason ?? null; }
 
   hasCacheRoute(role: Role): boolean {
     return this.damaged === null && this.dispatchedRoles.has(role);
   }
 
-  fail(reason: Failure): void {
+  fail(reason: Failure, detail: ProtocolFailure | null = null): void {
     if (this.damaged !== null) return;
-    this.damaged = reason;
-    const failure = new AppServerFailure(reason);
+    const failure = this.damaged = new AppServerFailure(reason, detail);
     this.pending?.reply.reject(failure);
     this.pending = null;
     this.running?.done.reject(failure);
@@ -149,12 +250,17 @@ class AppServer {
   private receive(value: unknown): void {
     const event = codexObject(value);
     if ('id' in event) {
-      if (event.method !== undefined || !this.pending || event.id !== this.pending.id) throw new Error('Unexpected Codex app-server RPC.');
+      if (event.method !== undefined) throw protocolFailure('server-request', this.pending?.method);
+      if (!this.pending || event.id !== this.pending.id) throw protocolFailure('rpc-response', this.pending?.method);
       const pending = this.pending;
       this.pending = null;
       if ('error' in event || !('result' in event)) {
         this.checkUsageLimit(event.error);
-        pending.reply.reject(new AppServerFailure('protocol-error'));
+        const code = isRecord(event.error) ? event.error.code : null;
+        const rpcCode = typeof code === 'number' && Number.isInteger(code) && code >= -32768 && code < 0 ? code : undefined;
+        pending.reply.reject(protocolFailure('error' in event ? 'rpc-error' : 'rpc-response', pending.method, {
+          rpcCode, ...serverErrorDetails(event.error),
+        }));
       } else {
         pending.reply.resolve(event.result);
       }
@@ -162,34 +268,54 @@ class AppServer {
     }
     if (typeof event.method !== 'string') throw new Error('Invalid Codex app-server notification.');
     if (CONTROL_NOTICES.has(event.method)) return;
-    const params = codexObject(event.params);
-    if (event.method === 'error') {
-      this.checkUsageLimit(params.error);
-      throw new Error('Codex app-server error.');
+    try {
+      const params = codexObject(event.params);
+      if (event.method === 'error') {
+        const { serverError } = serverErrorDetails(params.error);
+        this.checkUsageLimit(params.error);
+        // A WebSocket handshake rejection can be recoverable within the same Codex turn.
+        if (params.willRetry === true && this.running && !this.usageLimited
+          && (serverError === undefined || isRetryableServerError(serverError))) {
+          this.running.stream.receive('error', params);
+          const category = serverError ?? 'unclassified';
+          this.upstreamRetries[category] = (this.upstreamRetries[category] ?? 0) + 1;
+          return;
+        }
+        throw new Error('Codex app-server error.');
+      }
+      if (event.method === 'turn/completed' && isRecord(params.turn)) this.checkUsageLimit(params.turn.error);
+      if (!this.running) throw new Error('Unexpected Codex app-server event.');
+      if (this.running.stream.receive(event.method, params)) this.running.done.resolve();
+    } catch (failure) {
+      if (failure instanceof CodexAppServerTurnViolation) throw protocolFailure(failure.category, this.pending?.method);
+      const params = isRecord(event.params) ? event.params : null;
+      const error = event.method === 'error' ? params?.error : isRecord(params?.turn) ? params.turn.error : null;
+      const serverWillRetry = event.method === 'error' && typeof params?.willRetry === 'boolean' ? params.willRetry : undefined;
+      throw protocolFailure(turnNotice(event.method), this.pending?.method, { ...serverErrorDetails(error), serverWillRetry });
     }
-    if (event.method === 'turn/completed' && isRecord(params.turn)) this.checkUsageLimit(params.turn.error);
-    if (!this.running) throw new Error('Unexpected Codex app-server event.');
-    if (this.running.stream.receive(event.method, params)) this.running.done.resolve();
   }
 
   private checkUsageLimit(value: unknown): void {
-    if (isRecord(value) && typeof value.message === 'string' && /hit your usage limit/i.test(value.message)) this.usageLimited = true;
+    const { serverError, httpStatus } = serverErrorDetails(value);
+    if (serverError === 'usageLimitExceeded' || serverError === 'rateLimitExceeded' || httpStatus === 429
+      || (isRecord(value) && typeof value.message === 'string' && /hit your usage limit/i.test(value.message))) this.usageLimited = true;
   }
 
   private send(value: unknown): void {
-    if (this.damaged) throw new AppServerFailure(this.damaged);
+    if (this.damaged) throw this.damaged;
     this.child.stdin.write(JSON.stringify(value) + '\n');
   }
 
-  private async rpc(method: string, params: unknown): Promise<Record<string, unknown>> {
-    if (this.damaged) throw new AppServerFailure(this.damaged);
+  private async rpc(method: RpcMethod, params: unknown): Promise<Record<string, unknown>> {
+    if (this.damaged) throw this.damaged;
     const reply = deferred<unknown>(), id = ++this.requestId;
-    this.pending = { id, reply };
+    this.pending = { id, method, reply };
     try { this.send({ id, method, params }); }
     catch (error) { this.pending = null; throw error; }
     const result = await reply.promise;
-    if (this.damaged) throw new AppServerFailure(this.damaged);
-    return codexObject(result);
+    if (this.damaged) throw this.damaged;
+    if (!isRecord(result)) throw protocolFailure('rpc-response', method);
+    return result;
   }
 
   async initialize(): Promise<void> {
@@ -199,7 +325,7 @@ class AppServer {
     });
     this.send({ method: 'initialized' });
     const account = await this.rpc('account/read', { refreshToken: false });
-    if (!isRecord(account.account) || account.account.type !== 'chatgpt') throw new AppServerFailure('protocol-error');
+    if (!isRecord(account.account) || account.account.type !== 'chatgpt') throw protocolFailure('account-type', 'account/read');
   }
 
   async run(input: CodexAppServerInput, signal: AbortSignal, beforeSend: (reused: boolean) => void) {
@@ -218,7 +344,7 @@ class AppServer {
     const threadId = this.checkThread(reply, true, parent);
     if (threadId === parent || reply.model !== input.model || reply.modelProvider !== 'openai'
       || reply.serviceTier !== tier || reply.cwd !== this.workspace || reply.approvalPolicy !== 'never'
-      || !isRecord(reply.sandbox) || reply.sandbox.type !== 'readOnly') throw new AppServerFailure('protocol-error');
+      || !isRecord(reply.sandbox) || reply.sandbox.type !== 'readOnly') throw protocolFailure('fork-settings', 'thread/fork');
 
     const outputSchema: unknown = JSON.parse(input.schemaText);
     const attachments = await mkdtemp(join(this.workspace, 'turn-'));
@@ -233,34 +359,38 @@ class AppServer {
     // The server can refuse the turn before acknowledging turn/start.
     void done.promise.catch(() => undefined);
     this.running = { stream, done };
-    input.beforeDispatch?.();
+    try { input.beforeDispatch?.(); }
+    catch { throw protocolFailure('dispatch-guard'); }
     if (signal.aborted) throw new AppServerFailure('aborted');
     if (performance.now() >= input.deadline - CLEANUP_MS) throw new AppServerFailure('deadline');
-    if (this.damaged) throw new AppServerFailure(this.damaged);
+    if (this.damaged) throw this.damaged;
     beforeSend(this.dispatchedRoles.has(input.role));
     this.dispatchedRoles.add(input.role);
     const turn = await this.rpc('turn/start', {
       threadId, input: [...images, { type: 'text', text: input.prompt, textElements: [] }],
       effort: input.effort, outputSchema, environments: [],
     });
-    stream.bindTurn(codexObject(turn.turn).id);
+    try { stream.bindTurn(codexObject(turn.turn).id); }
+    catch { throw protocolFailure('turn-identity', 'turn/start'); }
     await done.promise;
-    const output = stream.output();
+    let output: ReturnType<CodexAppServerTurn['output']>;
+    try { output = stream.output(); }
+    catch { throw protocolFailure('turn-output'); }
     const unsubscribed = await this.rpc('thread/unsubscribe', { threadId });
-    if (unsubscribed.status !== 'unsubscribed') throw new AppServerFailure('protocol-error');
+    if (unsubscribed.status !== 'unsubscribed') throw protocolFailure('unsubscribe-status', 'thread/unsubscribe');
     this.running = null;
     await rm(attachments, { recursive: true });
-    if (this.damaged) throw new AppServerFailure(this.damaged);
+    if (this.damaged) throw this.damaged;
     return output;
   }
 
   private checkThread(reply: Record<string, unknown>, ephemeral: boolean, parent?: string): string {
-    const thread = codexObject(reply.thread);
-    if (!codexWireId(thread.id) || thread.ephemeral !== ephemeral || thread.path !== null
+    const thread = reply.thread;
+    if (!isRecord(thread) || !codexWireId(thread.id) || thread.ephemeral !== ephemeral || thread.path !== null
       || (parent !== undefined && thread.forkedFromId !== parent)
       || !Array.isArray(thread.turns) || thread.turns.length !== 0
       || !Array.isArray(reply.instructionSources) || reply.instructionSources.length !== 0) {
-      throw new AppServerFailure('protocol-error');
+      throw protocolFailure('thread-isolation', ephemeral ? 'thread/fork' : 'thread/start');
     }
     return thread.id;
   }
@@ -308,8 +438,10 @@ export class CodexAppServerRunner {
 
   constructor(private readonly capacity: number) {}
 
+  get available(): boolean { return !this.closed && !this.quarantined; }
+
   run(input: CodexAppServerInput, signal: AbortSignal): Promise<CodexAppServerResult> {
-    if (this.closed || this.quarantined) throw new AppServerFailure('protocol-error');
+    if (!this.available) throw new AppServerFailure('protocol-error');
     let slot = this.slots.find(candidate => !candidate.busy && candidate.server?.hasCacheRoute(input.role))
       ?? this.slots.find(candidate => !candidate.busy);
     if (!slot) {
@@ -320,7 +452,7 @@ export class CodexAppServerRunner {
     const selected = slot;
     selected.busy = true;
     clearTimeout(selected.expiry);
-    const work = this.runInSlot(selected, input, signal).finally(() => {
+    const work = this.runWithRestart(selected, input, signal).finally(() => {
       selected.busy = false;
       this.active.delete(work);
       if (selected.server && !this.closed) {
@@ -339,10 +471,22 @@ export class CodexAppServerRunner {
     return cleanup;
   }
 
+  private async runWithRestart(slot: Slot, input: CodexAppServerInput, signal: AbortSignal): Promise<CodexAppServerResult> {
+    const first = await this.runInSlot(slot, input, signal);
+    const now = performance.now(), remaining = input.deadline - now;
+    if (input.restartAllowed === false || !recoverableProtocolFailure(first) || !this.available || signal.aborted
+      || remaining <= CODEX_CLI_MIN_RETRY_WINDOW_MS) return first;
+    // The failed process is collected. Leave part of the same turn deadline for the one-shot transport.
+    const deadline = now + Math.max(CODEX_CLI_MIN_RETRY_WINDOW_MS, remaining / 2);
+    const restarted = await this.runInSlot(slot, { ...input, deadline }, signal);
+    return { ...restarted, restartAfter: first.receipt };
+  }
+
   private async runInSlot(slot: Slot, input: CodexAppServerInput, signal: AbortSignal): Promise<CodexAppServerResult> {
     const start = performance.now(), workEnd = input.deadline - CLEANUP_MS;
     if (input.images.length > CODEX_CLI_MAX_IMAGES) throw new AppServerFailure('protocol-error');
     let reason: Failure | null = null;
+    let detail: ProtocolFailure | null = null;
     let server: AppServer | null = null;
     let workspace: string | null = null;
     let inactivity: ReturnType<typeof setTimeout> | undefined;
@@ -377,10 +521,7 @@ export class CodexAppServerRunner {
       server = slot.server;
       if (!server) {
         workspace = await mkdtemp(join(await realpath(tmpdir()), 'gia-codex-app-'));
-        const home = join(workspace, 'home');
-        await mkdir(home, { mode: 0o700 });
-        // Use Codex's native file store through its supported symlink resolution. Its commit lock follows the same target.
-        await symlink(input.authFile, join(home, 'auth.json'));
+        const home = await createCodexSubscriptionHome(workspace, input.authFile);
         ensureActive();
         await recheckClaudeExecutable(input.executable, signal, workEnd);
         ensureActive();
@@ -399,14 +540,20 @@ export class CodexAppServerRunner {
       } else {
         server.stdoutBytes = 0;
         server.stderrBytes = 0;
+        server.upstreamRetries = {};
         server.onProgress = resetInactivity;
         resetInactivity();
       }
       ensureActive();
-      output = await server.run(input, signal, reused => { dispatched = true; cacheRouteReused = reused; });
+      output = await server.run(input, signal, reused => {
+        ensureActive();
+        dispatched = true;
+        cacheRouteReused = reused;
+      });
       ensureActive();
     } catch (error) {
       reason ??= error instanceof AppServerFailure ? error.reason : 'protocol-error';
+      if (reason === 'protocol-error') detail = (error instanceof AppServerFailure ? error.protocolFailure : null) ?? { category: 'local-setup' };
     } finally {
       clearTimeout(deadline);
       clearTimeout(inactivity);
@@ -428,7 +575,8 @@ export class CodexAppServerRunner {
       transport: 'app-server', dispatched, cacheRouteReused, pid: server?.child.pid ?? null,
       exitCode: server?.child.exitCode ?? null, seconds: (performance.now() - start) / 1000,
       stdoutBytes: server?.stdoutBytes ?? 0, stderrBytes: server?.stderrBytes ?? 0, lastMessageBytes: reason === null ? output.lastMessage.length : 0,
-      ...cleanup, retainedWorkspace: cleanup.workspaceRemoved === false ? server?.workspace ?? workspace : null, failure: reason,
+      ...cleanup, retainedWorkspace: cleanup.workspaceRemoved === false ? server?.workspace ?? workspace : null,
+      failure: reason, protocolFailure: detail, upstreamRetries: Object.freeze({ ...server?.upstreamRetries }),
     };
     return { ...(reason === null ? output : { stdout: new Uint8Array(), lastMessage: new Uint8Array() }), receipt, ...(server?.usageLimited ? { usageLimited: true as const } : {}) };
   }

@@ -6,7 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CodexAppServerRunner } from './codexAppServerProcess';
 
 const runners: CodexAppServerRunner[] = [], roots: string[] = [];
-type Fault = 'wrong-account' | 'durable-fork' | 'tool-call' | 'wrong-turn' | 'tool-approval' | 'hang';
+type Fault = 'wrong-account' | 'durable-fork' | 'tool-call' | 'wrong-turn' | 'tool-approval' | 'hang'
+  | 'rpc-error-once' | 'upstream-retry' | 'usage-limit' | 'unauthorized-rpc' | 'unauthorized-stream';
 async function fixture(fault?: Fault) {
   const root = await mkdtemp(join(await realpath(tmpdir()), 'gia-codex-app-test-'));
   roots.push(root);
@@ -20,6 +21,7 @@ async function fixture(fault?: Fault) {
     const log = ${JSON.stringify(log)};
     const home = process.env.CODEX_HOME;
     const record = event => appendFileSync(log, JSON.stringify(event) + '\\n');
+    const firstProcess = !existsSync(log);
     record({ startup: true, pid: process.pid, cwd: process.cwd(), home,
       envKeys: ['OPENAI_API_KEY','CODEX_API_KEY','OPENAI_BASE_URL','GEMINI_API_KEY','NODE_OPTIONS'].filter(key => process.env[key]),
       codexConfigExists: existsSync(join(home, 'config.toml')),
@@ -35,6 +37,12 @@ async function fixture(fault?: Fault) {
       if (method === 'account/read') return reply({ account: { type: fault === 'wrong-account' ? 'apiKey' : 'chatgpt' } });
       if (method === 'thread/start' || method === 'thread/fork') {
         const fork = method === 'thread/fork';
+        if (fork && fault === 'rpc-error-once' && firstProcess) {
+          return send({ id, error: { code: -32603, message: 'private fixture detail', data: 'private fixture payload' } });
+        }
+        if (fork && fault === 'unauthorized-rpc') {
+          return send({ id, error: { code: -32603, data: { codexErrorInfo: 'unauthorized' } } });
+        }
         const threadId = (fork ? 'fork-' : 'anchor-') + ++sequence;
         if (fork) forks.add(threadId);
         return reply({
@@ -54,6 +62,11 @@ async function fixture(fault?: Fault) {
       if (fault === 'hang' && params.input.at(-1).text === 'Hang') return;
       if (fault === 'tool-call') return notify('item/started', { item: { type: 'commandExecution', id: 'tool' } });
       if (fault === 'tool-approval') return send({ id: 999, method: 'item/commandExecution/requestApproval', params: identity });
+      if (fault === 'usage-limit') return notify('error', { willRetry: true, error: { codexErrorInfo: 'usageLimitExceeded' } });
+      if (fault === 'upstream-retry' || fault === 'unauthorized-stream') {
+        const terminal = fault === 'unauthorized-stream';
+        notify('error', { willRetry: !terminal, error: { codexErrorInfo: { responseStreamDisconnected: { httpStatusCode: terminal ? 401 : 403 } } } });
+      }
       const text = '{"proposal":{"kind":"finish","summary":"Vision ✓"}}';
       notify('item/started', { item: { type: 'agentMessage', id: 'msg_answer' } });
       notify('item/agentMessage/delta', { itemId: 'msg_answer', delta: text });
@@ -78,7 +91,7 @@ async function fixture(fault?: Fault) {
       executable: identity, authFile, model: 'gpt-6.2-sol', effort: 'low', serviceTier: 'fast',
       role: options.role ?? 'planner', baseInstructions: 'Image engine instructions', prompt: options.prompt ?? 'Task evidence',
       schemaText: '{"type":"object"}', images: [{ name: 'image-01.png', bytes: Buffer.from([1, 2, 3]) }],
-      deadline: performance.now() + 8000, beforeDispatch: options.beforeDispatch, inactivityTimeoutMs: options.inactivityTimeoutMs,
+      deadline: performance.now() + 12000, beforeDispatch: options.beforeDispatch, inactivityTimeoutMs: options.inactivityTimeoutMs,
     }, options.signal ?? new AbortController().signal);
   return { authFile, run, runner, events };
 }
@@ -139,8 +152,67 @@ describe('Codex app-server lifecycle', () => {
     const { run, events } = await fixture();
     expect((await run()).receipt.failure).toBeNull();
     const result = await run({ beforeDispatch: () => { throw new Error('Consent changed'); } });
-    expect(result.receipt).toMatchObject({ dispatched: false, failure: 'protocol-error', groupAbsent: true, workspaceRemoved: true });
+    expect(result.receipt).toMatchObject({ dispatched: false, failure: 'protocol-error', groupAbsent: true, workspaceRemoved: true, protocolFailure: { category: 'dispatch-guard' } });
+    expect(result.restartAfter).toBeUndefined();
     expect((await events()).filter(event => event.method === 'turn/start')).toHaveLength(1);
+  });
+
+  it('keeps the server and its cache route when Codex is retrying the bound turn', async () => {
+    const { run, events } = await fixture('upstream-retry');
+    const first = await run();
+    const followUp = await run();
+    expect(first.receipt).toMatchObject({ failure: null, upstreamRetries: { responseStreamDisconnected: 1 } });
+    expect(followUp.receipt).toMatchObject({ failure: null, pid: first.receipt.pid, cacheRouteReused: true, upstreamRetries: { responseStreamDisconnected: 1 } });
+    expect(followUp.lastMessage).toEqual(first.lastMessage);
+    expect((await events()).filter(event => event.startup)).toHaveLength(1);
+  });
+
+  it('collects and restarts the failed process once, retaining only the sanitized RPC category', async () => {
+    const { run, events } = await fixture('rpc-error-once');
+    const beforeDispatch = vi.fn();
+    const result = await run({ beforeDispatch });
+    const launches = (await events()).filter(event => event.startup);
+    expect(launches).toHaveLength(2);
+    expect(result.receipt).toMatchObject({ pid: launches[1].pid, failure: null, cacheRouteReused: false });
+    expect(result.restartAfter).toMatchObject({
+      pid: launches[0].pid, failure: 'protocol-error', dispatched: false, groupAbsent: true, workspaceRemoved: true,
+      protocolFailure: { category: 'rpc-error', rpc: 'thread/fork', rpcCode: -32603 },
+    });
+    expect(JSON.stringify(result.restartAfter)).not.toContain('private fixture');
+    await expect(stat(launches[0].cwd)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(beforeDispatch).toHaveBeenCalledOnce();
+    expect((await run()).receipt).toMatchObject({ failure: null, pid: launches[1].pid, cacheRouteReused: true });
+  });
+
+  it('refuses a terminal subscription usage limit without restarting', async () => {
+    const { run, events } = await fixture('usage-limit');
+    const result = await run();
+    expect(result.usageLimited).toBe(true);
+    expect(result.receipt).toMatchObject({ failure: 'protocol-error', protocolFailure: { category: 'error', serverError: 'usageLimitExceeded', serverWillRetry: true } });
+    expect(result.restartAfter).toBeUndefined();
+    expect((await events()).filter(event => event.startup)).toHaveLength(1);
+  });
+
+  it('does not restart after a structured authorization refusal', async () => {
+    const { run, events } = await fixture('unauthorized-rpc');
+    const result = await run();
+    expect(result.receipt).toMatchObject({
+      dispatched: false, failure: 'protocol-error',
+      protocolFailure: { category: 'rpc-error', rpc: 'thread/fork', rpcCode: -32603, serverError: 'unauthorized' },
+    });
+    expect(result.restartAfter).toBeUndefined();
+    expect((await events()).filter(event => event.startup)).toHaveLength(1);
+  });
+
+  it('refuses a terminal stream authorization error', async () => {
+    const { run, events } = await fixture('unauthorized-stream');
+    const result = await run();
+    expect(result.receipt).toMatchObject({
+      dispatched: true, failure: 'protocol-error',
+      protocolFailure: { category: 'error', serverError: 'responseStreamDisconnected', httpStatus: 401, serverWillRetry: false },
+    });
+    expect(result.restartAfter).toBeUndefined();
+    expect((await events()).filter(event => event.startup)).toHaveLength(1);
   });
 
   it.each(['tool-call', 'tool-approval', 'wrong-turn'] as const)('discards a turn with %s and collects its app server', async fault => {

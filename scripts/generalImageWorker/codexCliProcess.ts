@@ -1,6 +1,6 @@
 /** Owns one pinned Codex CLI process group and removes its private workspace before returning. */
 import { spawn } from 'node:child_process';
-import { chmod, mkdtemp, open, realpath, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, open, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
@@ -12,6 +12,7 @@ export interface CodexCliExecutableProfile { readonly version: string; readonly 
 export const CODEX_CLI_MAX_IMAGES = GENERAL_IMAGE_LIMITS.maxAssets + 1 + GENERAL_IMAGE_LIMITS.maxInspections * GENERAL_IMAGE_LIMITS.maxInspectionViews;
 /** Abort a silent Codex CLI turn after this many ms with zero output bytes on stdout; distinct from the overall turn timeout so slow streaming models are never cut short. */
 export const CODEX_CLI_INACTIVITY_TIMEOUT_MS = 120_000;
+export const CODEX_CLI_MIN_RETRY_WINDOW_MS = 5000;
 export const CODEX_CLI_PROFILE: CodexCliExecutableProfile = Object.freeze({ version: '0.162.1', versionLine: 'codex-cli 0.162.1', bytes: 246_642_624, sha256: '74c6a6d263f40d65f99c27a815275f5b4ed0bcc2baecc396b4cf3255498bdfc0' });
 export const CODEX_CLI_DEFAULT_EXECUTABLE = '/opt/homebrew/lib/node_modules/@openai/codex/node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex';
 export const CODEX_CLI_EFFORTS = Object.freeze(['low', 'medium', 'high'] as const);
@@ -36,6 +37,13 @@ export function codexCliEnvironment(): NodeJS.ProcessEnv {
   const value: NodeJS.ProcessEnv = {};
   for (const key of ['HOME', 'PATH', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'TMPDIR', 'SSL_CERT_FILE', 'NODE_EXTRA_CA_CERTS', 'CODEX_HOME']) if (process.env[key] !== undefined) value[key] = process.env[key];
   return { ...value, NO_COLOR: '1' };
+}
+export async function createCodexSubscriptionHome(workspace: string, authFile: string): Promise<string> {
+  const home = join(workspace, 'home');
+  await mkdir(home, { mode: 0o700 });
+  // Codex resolves the link to use the native store and its refresh lock without copying credentials.
+  await symlink(authFile, join(home, 'auth.json'));
+  return home;
 }
 export class CodexCliCleanupUncertainError extends Error {
   constructor() { super('The planner version process could not be collected.'); this.name = 'CodexCliCleanupUncertainError'; }
@@ -72,7 +80,7 @@ export function codexCliFeatureArguments(tier: CodexCliServiceTier): string[] {
     .filter(feature => tier !== 'fast' || !CODEX_CLI_SPEED_FEATURES.has(feature))
     .flatMap(feature => ['--disable', feature]);
 }
-export function codexCliArguments(input: { model: string; effort: CodexCliEffort; serviceTier?: CodexCliServiceTier; workspace: string; schemaPath: string; lastMessagePath: string; imagePaths: readonly string[]; subscriptionOnly?: boolean; engineInstructions?: boolean }): string[] {
+export function codexCliArguments(input: { model: string; effort: CodexCliEffort; serviceTier?: CodexCliServiceTier; workspace: string; schemaPath: string; lastMessagePath: string; imagePaths: readonly string[]; subscriptionOnly?: boolean; nativeFileAuth?: boolean; engineInstructions?: boolean }): string[] {
   const serviceTier = input.serviceTier ?? CODEX_CLI_DEFAULT_SERVICE_TIER;
   if (!/^gpt-[a-z0-9.-]{1,80}$/.test(input.model) || !CODEX_CLI_EFFORTS.includes(input.effort) || !CODEX_CLI_SERVICE_TIERS.includes(serviceTier) || input.imagePaths.length > CODEX_CLI_MAX_IMAGES || !isAbsolute(input.workspace) || resolve(input.workspace) !== input.workspace) throw new Error('Invalid planner process configuration.');
   for (const path of [input.schemaPath, input.lastMessagePath, ...input.imagePaths]) {
@@ -90,14 +98,34 @@ export function codexCliArguments(input: { model: string; effort: CodexCliEffort
     const isDisabledSpeedFlag = fixed[index - 1] === '--disable' && CODEX_CLI_SPEED_FEATURES.has(fixed[index]!);
     if (/fast|flex|priority/i.test(fixed[index]!) && !isAllowedFastTier && !isDisabledSpeedFlag) throw new Error('Invalid planner speed.');
   }
-  if (input.subscriptionOnly) fixed.push('-c', 'forced_login_method="chatgpt"');
+  if (input.subscriptionOnly || input.nativeFileAuth) fixed.push('-c', 'forced_login_method="chatgpt"');
+  if (input.nativeFileAuth) {
+    fixed.push('-c', 'model_provider="openai"', '-c', 'cli_auth_credentials_store="file"', '-c', 'analytics.enabled=false',
+      '-c', 'skills.bundled.enabled=false', '-c', 'suppress_unstable_features_warning=true', '--enable', 'skip_host_skill_discovery');
+  }
   // The disposable cwd and clock add no photo evidence and break the shared prefix.
   if (input.engineInstructions) fixed.push('-c', `model_instructions_file="${ENGINE_INSTRUCTIONS_FILE}"`, '-c', 'include_environment_context=false');
   return [...fixed, '--output-schema', input.schemaPath, '-o', input.lastMessagePath, ...input.imagePaths.flatMap(path => ['--image', path])];
 }
 export interface CodexProcessReceipt { readonly pid: number | null; readonly exitCode: number | null; readonly seconds: number; readonly stdoutBytes: number; readonly stderrBytes: number; readonly lastMessageBytes: number; readonly signalFailures: number; readonly groupAbsent: boolean; readonly workspaceRemoved: boolean; readonly retainedWorkspace: string | null; readonly failure: 'spawn-error' | 'stdin-error' | 'output-limit' | 'last-message-limit' | 'aborted' | 'deadline' | 'inactivity' | 'cleanup-uncertain' | null }
 export interface CodexProcessResult { readonly stdout: Uint8Array; readonly lastMessage: Uint8Array; readonly receipt: CodexProcessReceipt; /** Set when a failed run's stream said the account's usage limit was reached; the stream itself is not returned. */ readonly usageLimited?: true }
-export interface CodexProcessInput { readonly executable: VerifiedClaudeExecutable; readonly model: string; readonly effort: CodexCliEffort; readonly serviceTier?: CodexCliServiceTier; readonly subscriptionOnly?: boolean; readonly baseInstructions?: string; readonly prompt: string; readonly schemaText: string; readonly images: readonly { name: string; bytes: Uint8Array }[]; readonly deadline: number; /** Maximum silence on stdout before treating the CLI as hung (default CODEX_CLI_INACTIVITY_TIMEOUT_MS). */ readonly inactivityTimeoutMs?: number; readonly onStart?: (pid: number) => unknown; readonly beforeDispatch?: () => void }
+export interface CodexProcessInput {
+  readonly executable: VerifiedClaudeExecutable;
+  readonly model: string;
+  readonly effort: CodexCliEffort;
+  readonly serviceTier?: CodexCliServiceTier;
+  readonly subscriptionOnly?: boolean;
+  readonly authFile?: string;
+  readonly baseInstructions?: string;
+  readonly prompt: string;
+  readonly schemaText: string;
+  readonly images: readonly { name: string; bytes: Uint8Array }[];
+  readonly deadline: number;
+  /** Maximum silence on stdout before treating the CLI as hung (default CODEX_CLI_INACTIVITY_TIMEOUT_MS). */
+  readonly inactivityTimeoutMs?: number;
+  readonly onStart?: (pid: number) => unknown;
+  readonly beforeDispatch?: () => void;
+}
 export async function runCodexCliProcess(input: CodexProcessInput, signal: AbortSignal): Promise<CodexProcessResult> {
   active(signal, input.deadline);
   const inactivityTimeoutMs = input.inactivityTimeoutMs ?? CODEX_CLI_INACTIVITY_TIMEOUT_MS;
@@ -137,11 +165,16 @@ export async function runCodexCliProcess(input: CodexProcessInput, signal: Abort
       await writeFile(imagePath, image.bytes, { mode: 0o600, flag: 'wx' });
       imagePaths.push(imagePath);
     }
-    const args = codexCliArguments({ model: input.model, effort: input.effort, serviceTier: input.serviceTier, workspace, schemaPath, lastMessagePath, imagePaths, subscriptionOnly: input.subscriptionOnly, engineInstructions: input.baseInstructions !== undefined });
+    const env = codexCliEnvironment();
+    if (input.authFile !== undefined) env.CODEX_HOME = await createCodexSubscriptionHome(workspace, input.authFile);
+    const args = codexCliArguments({
+      model: input.model, effort: input.effort, serviceTier: input.serviceTier, workspace, schemaPath, lastMessagePath, imagePaths,
+      subscriptionOnly: input.subscriptionOnly, nativeFileAuth: input.authFile !== undefined, engineInstructions: input.baseInstructions !== undefined,
+    });
     await recheckClaudeExecutable(input.executable, signal, workEnd);
     input.beforeDispatch?.();
     active(signal, workEnd);
-    child = spawn(input.executable.path, args, { cwd: workspace, env: codexCliEnvironment(), detached: true, stdio: 'pipe' });
+    child = spawn(input.executable.path, args, { cwd: workspace, env, detached: true, stdio: 'pipe' });
     pid = child.pid ?? null; absent = false;
     if (pid !== null) try { void Promise.resolve(input.onStart?.(pid)).catch(() => undefined); } catch { /* Observers do not control the child. */ }
     child.once('close', code => { exitCode = code; closed = true; if (inactivityTimer) { clearTimeout(inactivityTimer); inactivityTimer = null; } });

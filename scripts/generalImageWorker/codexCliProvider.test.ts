@@ -6,7 +6,7 @@ import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImag
 import { CODEX_CLI_INACTIVITY_TIMEOUT_MS, CODEX_CLI_USAGE_LIMIT, createCodexCliGeneralImageProviderBackend, createCodexCliRoutingPolicy, type CodexCliGeneralImageProviderOptions, type CodexCliTurnDiagnostic } from './codexCliProvider';
 import { admitCodexStream, projectCodexRequest } from './codexCliProtocol';
 import { CodexCliCleanupUncertainError, runCodexCliProcess, verifyCodexExecutable, type CodexProcessResult, type VerifiedClaudeExecutable } from './codexCliProcess';
-import { CODEX_APP_SERVER_PROFILE, CodexAppServerRunner, codexAppServerAuthFile } from './codexAppServerProcess';
+import { CODEX_APP_SERVER_PROFILE, CodexAppServerRunner, codexAppServerAuthFile, type CodexAppServerReceipt, type CodexAppServerResult } from './codexAppServerProcess';
 
 vi.mock('./codexCliProtocol', async importOriginal => { const actual = await importOriginal<typeof import('./codexCliProtocol')>(); return { ...actual, projectCodexRequest: vi.fn(actual.projectCodexRequest), admitCodexStream: vi.fn(actual.admitCodexStream) }; });
 vi.mock('./codexCliProcess', async importOriginal => ({ ...await importOriginal<typeof import('./codexCliProcess')>(), verifyCodexExecutable: vi.fn(), runCodexCliProcess: vi.fn() }));
@@ -25,23 +25,28 @@ function stream(answer: unknown = finish, _model = MODEL, usage: Record<string, 
 }
 const processReceipt = { pid: 7, exitCode: 0, seconds: 1, stdoutBytes: 1, stderrBytes: 0, lastMessageBytes: 1, signalFailures: 0, groupAbsent: true, workspaceRemoved: true, retainedWorkspace: null, failure: null } as const;
 const success = (stdout: Uint8Array = stream()): CodexProcessResult => ({ stdout, lastMessage: Buffer.from(JSON.parse(Buffer.from(stdout).toString().split('\n')[2]).item.text) , receipt: processReceipt });
+const warmReceipt: CodexAppServerReceipt = {
+  ...processReceipt, transport: 'app-server', dispatched: true, cacheRouteReused: true, protocolFailure: null, upstreamRetries: {},
+  groupAbsent: null, workspaceRemoved: null, exitCode: null,
+};
+function warmFailure(overrides: Partial<CodexAppServerReceipt> = {}): CodexAppServerResult {
+  const receipt: CodexAppServerReceipt = {
+    ...warmReceipt, dispatched: false, cacheRouteReused: false, groupAbsent: true, workspaceRemoved: true,
+    failure: 'protocol-error', protocolFailure: { category: 'rpc-error', rpc: 'thread/fork' }, ...overrides,
+  };
+  return { receipt, stdout: new Uint8Array(), lastMessage: new Uint8Array() };
+}
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(done => { resolve = done; }); return { promise, resolve }; }
 const backend = (options: Partial<CodexCliGeneralImageProviderOptions> = {}) => createCodexCliGeneralImageProviderBackend({ executablePath: '/fixture/codex', workerId: 'worker', ...options });
 const turn = (role: 'planner' | 'critic', route: GeneralImageModelRoute, value: GeneralImageModelRequest = request) => ({ ...value, role, routing: { route, reason: route } }) as unknown as GeneralImageModelRequest;
 const signal = () => new AbortController().signal;
 beforeEach(() => { vi.mocked(verifyCodexExecutable).mockResolvedValue(identity); vi.mocked(runCodexCliProcess).mockResolvedValue(success()); vi.mocked(codexAppServerAuthFile).mockResolvedValue(null); });
-afterEach(() => { vi.resetAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); vi.resetAllMocks(); });
 
 describe('Codex CLI routing policy', () => {
   it('uses the verified app server for 0.169 with native file auth and keeps the same proposal and receipt', async () => {
     vi.mocked(codexAppServerAuthFile).mockResolvedValue('/fixture/auth.json');
-    const baseline = success();
-    const runWarm = vi.spyOn(CodexAppServerRunner.prototype, 'run').mockResolvedValue({
-      ...baseline, receipt: {
-        ...baseline.receipt, transport: 'app-server', dispatched: true, cacheRouteReused: true,
-        groupAbsent: null, workspaceRemoved: null, exitCode: null,
-      },
-    });
+    const runWarm = vi.spyOn(CodexAppServerRunner.prototype, 'run').mockResolvedValue({ ...success(), receipt: warmReceipt });
     const observe = vi.fn();
     const provider = backend({ executableProfile: CODEX_APP_SERVER_PROFILE, onDiagnostic: observe });
     try {
@@ -56,6 +61,95 @@ describe('Codex CLI routing policy', () => {
       runWarm.mockRestore();
       await provider.close?.();
     }
+  });
+
+  it('falls back to the same verified subscription after the warm restart fails, then tries warm on the next turn', async () => {
+    const authFile = '/fixture/auth.json';
+    vi.mocked(codexAppServerAuthFile).mockResolvedValue(authFile);
+    const first = warmFailure({ dispatched: true, protocolFailure: { category: 'process-close' } });
+    const second = { ...warmFailure(), restartAfter: first.receipt };
+    const runWarm = vi.spyOn(CodexAppServerRunner.prototype, 'run').mockResolvedValueOnce(second)
+      .mockResolvedValueOnce({ ...success(), receipt: warmReceipt });
+    vi.mocked(runCodexCliProcess).mockImplementationOnce(async input => {
+      input.beforeDispatch?.();
+      return success();
+    });
+    const observe = vi.fn();
+    const beforeDispatch = vi.fn();
+    const provider = backend({ onDiagnostic: observe, beforeDispatch });
+    try {
+      await expect(provider.propose(request, signal())).resolves.toMatchObject({ proposal: finish.proposal, receipt: { usage: { estimatedCostMicros: 0 } } });
+      expect(runWarm).toHaveBeenCalledOnce();
+      expect(runCodexCliProcess).toHaveBeenCalledOnce();
+      expect(runCodexCliProcess).toHaveBeenCalledWith(expect.objectContaining({
+        executable: identity, authFile, beforeDispatch: expect.any(Function), model: MODEL, effort: 'low', serviceTier: 'fast',
+        prompt: runWarm.mock.calls[0]![0].prompt, deadline: runWarm.mock.calls[0]![0].deadline,
+      }), expect.anything());
+      expect(beforeDispatch).toHaveBeenCalledOnce();
+      expect(observe).toHaveBeenCalledWith(expect.objectContaining({
+        stage: 'validated', process: processReceipt,
+        appServerFailures: [
+          { failure: 'protocol-error', dispatched: true, protocolFailure: { category: 'process-close' } },
+          { failure: 'protocol-error', dispatched: false, protocolFailure: { category: 'rpc-error', rpc: 'thread/fork' } },
+        ],
+      }));
+      await expect(provider.propose(request, signal())).resolves.toMatchObject({ proposal: finish.proposal });
+      expect(runWarm).toHaveBeenCalledTimes(2);
+      expect(runCodexCliProcess).toHaveBeenCalledOnce();
+    } finally { await provider.close?.(); }
+  });
+
+  it.each([
+    { label: 'dispatch guard refusal', overrides: { protocolFailure: { category: 'dispatch-guard' } } },
+    { label: 'uncertain cleanup', overrides: { failure: 'cleanup-uncertain', workspaceRemoved: false } },
+  ] as const)('keeps the reservation and refuses fallback after $label', async ({ overrides }) => {
+    vi.mocked(codexAppServerAuthFile).mockResolvedValue('/fixture/auth.json');
+    vi.spyOn(CodexAppServerRunner.prototype, 'run').mockResolvedValue({
+      ...warmFailure(overrides), restartAfter: warmFailure({ dispatched: true }).receipt,
+    });
+    const provider = backend();
+    try {
+      await expect(provider.propose(request, signal())).rejects.toMatchObject({ reason: 'provider-refused', receipt: { reservedMicros: 1000, usage: null } });
+      expect(runCodexCliProcess).not.toHaveBeenCalled();
+    } finally { await provider.close?.(); }
+  });
+
+  it('keeps Stop ahead of an otherwise eligible fallback', async () => {
+    const controller = new AbortController();
+    vi.mocked(codexAppServerAuthFile).mockResolvedValue('/fixture/auth.json');
+    const result = warmFailure();
+    vi.spyOn(CodexAppServerRunner.prototype, 'run').mockImplementation(async () => {
+      controller.abort();
+      return { ...result, restartAfter: result.receipt };
+    });
+    const provider = backend();
+    try {
+      await expect(provider.propose(request, controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
+      expect(runCodexCliProcess).not.toHaveBeenCalled();
+    } finally { await provider.close?.(); }
+  });
+
+  it.each([true, false])('aborts and waits for an active exec fallback on close (cleanup confirmed: %s)', async groupAbsent => {
+    vi.mocked(codexAppServerAuthFile).mockResolvedValue('/fixture/auth.json');
+    const result = warmFailure(), started = deferred<void>(), collected = deferred<CodexProcessResult>();
+    const onAbort = vi.fn();
+    vi.spyOn(CodexAppServerRunner.prototype, 'run').mockResolvedValue({ ...result, restartAfter: result.receipt });
+    vi.mocked(runCodexCliProcess).mockImplementationOnce(async (_, activeSignal) => {
+      activeSignal.addEventListener('abort', onAbort, { once: true });
+      started.resolve();
+      return collected.promise;
+    });
+    const provider = backend();
+    const proposal = expect(provider.propose(request, signal())).rejects.toMatchObject({ name: 'AbortError' });
+    await started.promise;
+    const closed = vi.fn();
+    const closing = provider.close!().then(() => closed(null), (error: unknown) => closed(error));
+    await Promise.resolve();
+    expect(onAbort).toHaveBeenCalledOnce();
+    expect(closed).not.toHaveBeenCalled();
+    collected.resolve({ ...success(), receipt: { ...processReceipt, groupAbsent } });
+    await Promise.all([proposal, closing]);
+    expect(closed).toHaveBeenCalledExactlyOnceWith(groupAbsent ? null : expect.objectContaining({ message: 'The Codex CLI process could not be collected.' }));
   });
 
   it('is admitted by the shared policy parser with Opus on every route and nominal ceilings', () => {

@@ -11,6 +11,12 @@ export function codexObject(value: unknown): Record<string, unknown> {
   return value;
 }
 
+export class CodexAppServerTurnViolation extends Error {
+  constructor(readonly category: 'turn-identity' | 'tool-item') {
+    super('The Codex app-server turn violated its wire contract.');
+  }
+}
+
 /** Binds one ephemeral fork's events before passing them to the shared Codex proposal admission. */
 export class CodexAppServerTurn {
   private turnId: string | null = null;
@@ -26,19 +32,21 @@ export class CodexAppServerTurn {
 
   bindTurn(id: unknown): void {
     if (!codexWireId(id) || (this.turnId !== null && this.turnId !== id)) {
-      throw new Error('Invalid Codex app-server turn identity.');
+      throw new CodexAppServerTurnViolation('turn-identity');
     }
     this.turnId = id;
   }
 
   receive(method: string, params: Record<string, unknown>): boolean {
-    if (this.completed || params.threadId !== this.threadId) throw new Error('Unexpected Codex app-server turn event.');
+    if (params.threadId !== this.threadId) throw new CodexAppServerTurnViolation('turn-identity');
+    if (this.completed) throw new Error('Unexpected Codex app-server turn event.');
     const lifecycle = method === 'turn/started' || method === 'turn/completed';
     const turn = lifecycle ? codexObject(params.turn) : null;
     this.bindTurn(turn ? turn.id : params.turnId);
     switch (method) {
       case 'turn/started':
       case 'turn/moderationMetadata':
+      case 'error':
       case 'item/reasoning/summaryTextDelta':
       case 'item/reasoning/summaryPartAdded':
       case 'item/reasoning/textDelta':
@@ -51,7 +59,8 @@ export class CodexAppServerTurn {
           if (method === 'item/completed') this.reasoningItems += 1;
           return false;
         }
-        if (item.type !== 'agentMessage' || !codexWireId(item.id)) throw new Error('Unexpected Codex app-server item.');
+        if (item.type !== 'agentMessage') throw new CodexAppServerTurnViolation('tool-item');
+        if (!codexWireId(item.id)) throw new Error('Invalid Codex app-server item identity.');
         if (method === 'item/started') {
           if (this.agentId !== null) throw new Error('Multiple Codex app-server messages.');
           this.agentId = item.id;

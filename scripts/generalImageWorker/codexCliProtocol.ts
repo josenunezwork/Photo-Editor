@@ -46,7 +46,7 @@ export function codexCliModelUsage(turnCompleted: unknown, inputLimit: number, o
   if ((cached as number) > (input as number) || (reasoning as number) > (output as number) || (input as number) > inputLimit || (output as number) > outputLimit) return null;
   return { inputTokens: input as number, outputTokens: output as number, cachedInputTokens: cached as number, cacheWriteTokens: 0, estimatedCostMicros: 0 };
 }
-export function admitCodexStream(stdout: Uint8Array, lastMessage: Uint8Array, request: GeneralImageModelRequest): { proposal: GeneralImageProposal | null; error: GeneralImageModelTurnError | null; diagnostic: CodexCliStreamDiagnostic; usage: GeneralImageModelUsage | null } {
+export function admitCodexStream(stdout: Uint8Array, lastMessage: Uint8Array, request: GeneralImageModelRequest, options?: { readonly execReconnectNotices?: boolean }): { proposal: GeneralImageProposal | null; error: GeneralImageModelTurnError | null; diagnostic: CodexCliStreamDiagnostic; usage: GeneralImageModelUsage | null } {
   const diagnostic: CodexCliStreamDiagnostic = { version: 1, admission: 'stream-invalid', events: 0, malformedEvents: 0, eventTypes: {}, itemTypes: {}, agentMessages: 0, reasoningItems: 0, toolItems: 0, reasoningOutputTokens: null };
   let usage: GeneralImageModelUsage | null = null;
   const refuse = (admission: CodexCliStreamDiagnostic['admission'], reason: 'provider-refused' | 'invalid-json' | 'invalid-proposal' = 'provider-refused') => { diagnostic.admission = admission; return { proposal: null, error: new GeneralImageModelTurnError(reason, null, `codex-cli:${admission}`), diagnostic, usage }; };
@@ -54,6 +54,7 @@ export function admitCodexStream(stdout: Uint8Array, lastMessage: Uint8Array, re
   try { const decoder = new TextDecoder('utf-8', { fatal: true }); text = decoder.decode(stdout); last = decoder.decode(lastMessage); } catch { return refuse('invalid-utf8', 'invalid-json'); }
   const allowed = new Set(['thread.started', 'turn.started', 'item.started', 'item.updated', 'item.completed', 'turn.completed', 'turn.failed', 'error']);
   let completed: Record<string, unknown> | null = null, message: string | null = null;
+  let turnStarted = false;
   const lines = text.split('\n'); if (lines.at(-1) === '') lines.pop();
   if (lines.length > 4096 || stdout.length > 4 * 1024 * 1024 || lastMessage.length > 262_144) return refuse('stream-invalid');
   // Retain reported usage for a structurally complete refused turn without trusting malformed streams.
@@ -71,10 +72,23 @@ export function admitCodexStream(stdout: Uint8Array, lastMessage: Uint8Array, re
     if (!isRecord(event) || typeof event.type !== 'string' || !allowed.has(event.type)) { diagnostic.malformedEvents += 1; diagnostic.eventTypes.unknown = (diagnostic.eventTypes.unknown ?? 0) + 1; return refuse('stream-invalid'); }
     diagnostic.events += 1; diagnostic.eventTypes[event.type] = (diagnostic.eventTypes[event.type] ?? 0) + 1;
     if (completed) return refuse('stream-invalid');
-    if (event.type === 'turn.failed' || event.type === 'error') return refuse('turn-failed');
+    if (event.type === 'turn.started') turnStarted = true;
+    const allowReconnect = options?.execReconnectNotices === true && turnStarted;
+    if (event.type === 'turn.failed') return refuse('turn-failed');
+    if (event.type === 'error') {
+      // Codex exec flattens the retry flag into its local reconnect message. Still require a completed, bound output.
+      if (!allowReconnect || typeof event.message !== 'string'
+        || !/^Reconnecting\.\.\. (?:[1-9]\d*\/[1-9]\d*|waiting for network)(?=$| \()/u.test(event.message)) return refuse('turn-failed');
+      continue;
+    }
     if (event.type.startsWith('item.')) {
       if (!isRecord(event.item) || typeof event.item.type !== 'string') { diagnostic.malformedEvents += 1; return refuse('stream-invalid'); }
       const kind = event.item.type;
+      if (allowReconnect && event.type === 'item.completed' && kind === 'error' && typeof event.item.message === 'string'
+        && event.item.message.startsWith('Falling back from WebSockets to HTTPS transport. ')) {
+        diagnostic.itemTypes['transport-warning'] = (diagnostic.itemTypes['transport-warning'] ?? 0) + 1;
+        continue;
+      }
       const label = kind === 'agent_message' || kind === 'reasoning' ? kind : 'unknown';
       diagnostic.itemTypes[label] = (diagnostic.itemTypes[label] ?? 0) + 1;
       if (kind !== 'agent_message' && kind !== 'reasoning') { diagnostic.toolItems += 1; return refuse('tool-refused'); }

@@ -262,6 +262,11 @@ function createSingleModelBackend(options: Readonly<{
   if (options.provider === 'codex-cli') {
     return createCodexCliGeneralImageProviderBackend({
       ...cli,
+      onDiagnostic: ({ appServerFailures }) => {
+        for (const { failure, protocolFailure, dispatched } of appServerFailures) {
+          process.stderr.write(`Codex app-server attempt failed ${JSON.stringify({ failure, protocolFailure, dispatched })}\n`);
+        }
+      },
       ...(options.modelServiceTier ? { serviceTier: options.modelServiceTier } : {}),
       ...(options.executable ? { executablePath: options.executable } : {}),
       ...(approved ? { executableProfile: { version: 'approved at launch', versionLine: approved.versionLine ?? '', bytes: approved.bytes, sha256: approved.sha256 } } : {}),

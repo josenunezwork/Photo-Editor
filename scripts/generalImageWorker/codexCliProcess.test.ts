@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { chmod, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CODEX_CLI_DISABLED_FEATURES, CODEX_CLI_INACTIVITY_TIMEOUT_MS, codexCliArguments, runCodexCliProcess, verifyCodexExecutable, type VerifiedClaudeExecutable } from './codexCliProcess';
 const observed = vi.hoisted(() => ({ children: [] as { closed: boolean }[], delayClose: 0 }));
@@ -84,6 +84,33 @@ describe('Codex process owner', () => {
     expect(value.argv).not.toContain('Engine role rules');
     expect(result.receipt).toMatchObject({ groupAbsent: true, workspaceRemoved: true });
     await expect(stat(value.cwd)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+  it('binds fallback to the same native ChatGPT file store in a disposable home', async () => {
+    vi.stubEnv('OPENAI_API_KEY', 'fixture-key');
+    vi.stubEnv('OPENAI_BASE_URL', 'https://fixture.invalid');
+    const executable = await fixture(`
+      const fs = require('node:fs'), { join } = require('node:path'), argv = process.argv.slice(2);
+      const home = process.env.CODEX_HOME;
+      fs.writeFileSync(argv[argv.indexOf('-o') + 1], '{}');
+      console.log(JSON.stringify({ argv, home, mode: fs.statSync(home).mode & 511,
+        target: fs.readlinkSync(join(home, 'auth.json')),
+        overrides: ['OPENAI_API_KEY', 'OPENAI_BASE_URL'].filter(key => key in process.env) }));
+    `);
+    const authFile = join(dirname(executable.path), 'auth.json');
+    await writeFile(authFile, '{}', { mode: 0o600 });
+    const result = await runCodexCliProcess({
+      executable, model: args.model, effort: args.effort, authFile,
+      prompt: 'Task data', schemaText: '{}', images: [], deadline: performance.now() + 6000,
+    }, new AbortController().signal);
+    const value = JSON.parse(Buffer.from(result.stdout).toString());
+    expect(value).toMatchObject({ mode: 0o700, target: authFile, overrides: [] });
+    expect(value.argv).toEqual(expect.arrayContaining([
+      'model_provider="openai"', 'cli_auth_credentials_store="file"', 'forced_login_method="chatgpt"', '--ignore-user-config', '--ephemeral',
+      'analytics.enabled=false', 'skills.bundled.enabled=false', 'suppress_unstable_features_warning=true', '--enable', 'skip_host_skill_discovery',
+    ]));
+    expect(result.receipt).toMatchObject({ groupAbsent: true, workspaceRemoved: true });
+    await expect(stat(value.home)).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(stat(authFile)).resolves.toMatchObject({ size: 2 });
   });
   it('verifies digest and exact version', async () => {
     const executable = await fixture("console.log('fixture 1')"), bytes = await readFile(executable.path);
