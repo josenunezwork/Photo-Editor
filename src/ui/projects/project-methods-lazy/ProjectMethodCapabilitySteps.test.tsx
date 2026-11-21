@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SavedCapability } from '@/lib/automation/generalImage/capability/capabilityProof';
 import type { GeneralImageMethodCapabilityBinding } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { ProjectMethodCapabilitySteps } from './ProjectMethodCapabilitySteps';
+import { PROJECT_METHOD_TEACH_STEP_COPY } from './projectMethodTeachStepCopy';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 
 afterEach(() => {
@@ -96,6 +97,8 @@ describe('ProjectMethodCapabilitySteps', () => {
     const cleanSwitch = screen.getByRole('switch', { name: COPY.stepSwitchLabel(cleanMargin.name) });
     expect(holdSwitch.getAttribute('aria-checked')).toBe('true');
     expect(cleanSwitch.getAttribute('aria-checked')).toBe('false');
+    const consequence = screen.getByText(PROJECT_METHOD_TEACH_STEP_COPY.changeStepVersionEffect);
+    expect(holdSwitch.getAttribute('aria-describedby')).toBe(consequence.id);
 
     // Keyboard activation of switch and click of Remove
     holdSwitch.focus();
@@ -106,6 +109,7 @@ describe('ProjectMethodCapabilitySteps', () => {
     expect(onToggle).toHaveBeenCalledWith('clear-top-heading', true);
 
     const removeBtn = screen.getByRole('button', { name: COPY.removeStepLabel(cleanMargin.name) });
+    expect(removeBtn.getAttribute('aria-describedby')).toBe(consequence.id);
     await user.click(removeBtn);
     expect(onRemove).toHaveBeenCalledWith('clear-top-heading');
   });
@@ -122,6 +126,7 @@ describe('ProjectMethodCapabilitySteps', () => {
     );
 
     expect(screen.queryByRole('switch')).toBeNull();
+    expect(screen.queryByText(PROJECT_METHOD_TEACH_STEP_COPY.changeStepVersionEffect)).toBeNull();
     expect(screen.queryByRole('button', { name: COPY.removeStepLabel(holdCheck.name) })).toBeNull();
     expect(document.querySelector('[data-project-method-step-meta="hold-sheets-and-kits"]')?.textContent).toBe(
       `${COPY.stepProvenInProject(3)} · ${COPY.stepAddedInVersion(1)}`,

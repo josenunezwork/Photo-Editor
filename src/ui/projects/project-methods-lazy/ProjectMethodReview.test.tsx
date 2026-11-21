@@ -1100,6 +1100,33 @@ it('blocks Keep and shows the stale-look message when a finished job was compute
   expect(screen.queryByRole('button', { name: COPY.keep })).toBeNull();
   expect(footer2.queryByRole('button', { name: COPY.keepPassing(2) })).toBeNull();
   expect(keep).not.toHaveBeenCalled();
+
+  cleanup();
+  document.querySelector('footer')?.remove();
+
+  // The old held results remain visible after the last step is removed.
+  items.value[1] = item(1, 'skipped', { methodFailureJson: JSON.stringify({
+    failures: ['capability-verdict:Check photo'],
+    failedCapability: {
+      capabilityId: v1Binding.capabilityId, name: v1Binding.name, outputKind: 'verdict',
+      code: 'capability-verdict', reasonCode: 2,
+    },
+  }) });
+  const withoutStep = { ...base, version: 2, parentDigest: v1Version.contentDigest };
+  renderReview({
+    onTurnOffStep: vi.fn(),
+    savedMethod: {
+      methodId: v1Version.methodId,
+      name: withoutStep.definition.name,
+      versions: [
+        { version: v1Version, proof: {} as never, stale: false },
+        { version: withoutStep, proof: {} as never, stale: false },
+      ],
+    },
+  });
+  expect(await screen.findByText(COPY.heldByStepHeading(v1Binding.name, 1))).toBeTruthy();
+  expect(screen.getByText(COPY.staleLookSteps)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: COPY.turnOffStepForLook(v1Binding.name) })).toBeNull();
 });
 
 it('summarizes step activity across ready and held rows in Review Results', async () => {

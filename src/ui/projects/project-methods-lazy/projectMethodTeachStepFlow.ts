@@ -56,7 +56,7 @@ import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/me
 import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
 import type { ProjectMethodExecutionPorts } from '@/lib/automation/project/jobs/projectMethodExecutor';
 import { projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethodCoverage';
-import type { LibraryProject } from '@/lib/library/types';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import {
   acceptProjectSample,
   proveProjectMethod,
@@ -83,6 +83,7 @@ export interface TeachStepPhotoExample {
   readonly box: CapabilityMaskBox | null;
   readonly width: number;
   readonly height: number;
+  readonly photoDigest: string;
   /** Deterministic 96x96 grayscale fingerprint used locally for near-duplicate screening ($0). */
   readonly gray96: Float64Array;
 }
@@ -98,6 +99,8 @@ export interface TeachStepSplitDiagnostics {
   readonly heldOutNegatives: number;
   readonly missingBoxes: readonly string[];
   readonly missingVerdictReasons: readonly string[];
+  readonly heldOutLookAlikes: ReadonlySet<string>;
+  readonly duplicatePhotoIds: ReadonlySet<string>;
   readonly cornerLogoNudge: boolean;
   readonly blocker:
     | 'too-few-photos'
@@ -105,9 +108,67 @@ export interface TeachStepSplitDiagnostics {
     | 'missing-sample-polarity'
     | 'missing-held-out-positive'
     | 'missing-held-out-negative'
+    | 'duplicate-photos'
     | 'missing-boxes'
     | 'missing-verdict-reasons'
     | null;
+}
+
+interface TeachStepExampleLabels {
+  readonly heldPhotoIds: ReadonlySet<string>;
+  readonly defaultVerdictReasonCode: number | null;
+  readonly groupKind?: ProjectMethodNeedCheckGroupKind;
+  readonly recordedVerdictReasonsByPhotoId?: ReadonlyMap<string, number>;
+}
+
+async function readTeachStepPhoto(
+  project: LibraryProject,
+  ref: LibraryDocumentRef,
+  readSource: ProjectMethodSourceReader,
+  labels: TeachStepExampleLabels,
+  signal?: AbortSignal,
+) {
+  signal?.throwIfAborted();
+  const [source, scoring, proof] = await Promise.all([
+    readSource(project, ref.id),
+    import('@/lib/automation/generalImage/capability/capabilityScoring'),
+    import('@/lib/automation/generalImage/capability/capabilityProof'),
+  ]);
+  signal?.throwIfAborted();
+  const photo: CapabilityNamedPhoto = { id: ref.id, width: source.width, height: source.height, rgba: source.rgba };
+  return {
+    source,
+    photo,
+    example: {
+      documentRefId: ref.id,
+      title: ref.title,
+      positive: labels.heldPhotoIds.has(ref.id),
+      verdictReasonCode: defaultVerdictReasonCodeForPhoto(
+        labels.groupKind,
+        ref.title,
+        labels.defaultVerdictReasonCode,
+        labels.recordedVerdictReasonsByPhotoId?.get(ref.id),
+      ),
+      box: null,
+      width: source.width,
+      height: source.height,
+      photoDigest: proof.computeCapabilityPhotoDigest(photo),
+      gray96: scoring.computePhotoGrayscaleThumbnail96(photo),
+    },
+  };
+}
+
+export async function readTeachStepReplacement(input: {
+  readonly project: LibraryProject;
+  readonly ref: LibraryDocumentRef;
+  readonly readSource: ProjectMethodSourceReader;
+  readonly labels: TeachStepExampleLabels;
+  readonly split: TeachStepPhotoExample['split'];
+  readonly signal: AbortSignal;
+}): Promise<{ readonly example: TeachStepPhotoExample; readonly source: LocalMethodSource }> {
+  const { project, ref, readSource, labels, split, signal } = input;
+  const { example, source } = await readTeachStepPhoto(project, ref, readSource, labels, signal);
+  return { example: { ...example, split }, source };
 }
 
 export type TeachStepProgress =
@@ -277,11 +338,8 @@ export function slugifyCapabilityId(name: string): string {
  */
 export async function prepareTeachStepExamples(input: {
   readonly project: LibraryProject;
-  readonly heldPhotoIds: readonly string[];
   readonly readyPhotoIds: readonly string[];
-  readonly defaultVerdictReasonCode: number | null;
-  readonly groupKind?: ProjectMethodNeedCheckGroupKind;
-  readonly recordedVerdictReasonsByPhotoId?: ReadonlyMap<string, number>;
+  readonly labels: TeachStepExampleLabels;
   readonly readSource: ProjectMethodSourceReader;
   readonly signal?: AbortSignal;
 }): Promise<{
@@ -290,21 +348,17 @@ export async function prepareTeachStepExamples(input: {
 }> {
   const {
     project,
-    heldPhotoIds,
+    labels,
     readyPhotoIds,
-    defaultVerdictReasonCode,
-    groupKind,
-    recordedVerdictReasonsByPhotoId,
     readSource,
     signal,
   } = input;
   const scoring = await import('@/lib/automation/generalImage/capability/capabilityScoring');
-  const proofMod = await import('@/lib/automation/generalImage/capability/capabilityProof');
 
   const readable = projectMethodPhotos(project);
   const readableById = new Map(readable.map(doc => [doc.id, doc]));
-  const heldSet = new Set(heldPhotoIds.filter(id => readableById.has(id)));
-  const readyList = readyPhotoIds.filter(id => readableById.has(id) && !heldSet.has(id));
+  const heldSet = new Set([...labels.heldPhotoIds].filter(id => readableById.has(id)));
+  const readyList = [...new Set(readyPhotoIds.filter(id => readableById.has(id) && !heldSet.has(id)))];
   const fallbackNegatives = readable
     .map(doc => doc.id)
     .filter(id => !heldSet.has(id) && !readyList.includes(id));
@@ -322,35 +376,19 @@ export async function prepareTeachStepExamples(input: {
 
   const sourcesById = new Map<string, LocalMethodSource>();
   const entries: Array<{
-    readonly documentRefId: string;
-    readonly title: string;
-    readonly positive: boolean;
+    readonly example: Omit<TeachStepPhotoExample, 'split'>;
     readonly photo: CapabilityNamedPhoto;
     readonly photoDigest: string;
-    readonly gray96: Float64Array;
   }> = [];
 
   for (const id of selectedIds) {
     signal?.throwIfAborted();
     try {
-      const source = await readSource(project, id);
-      signal?.throwIfAborted();
+      const { example, source, photo } = await readTeachStepPhoto(project, readableById.get(id)!, readSource, labels, signal);
       sourcesById.set(id, source);
-      const photo: CapabilityNamedPhoto = {
-        id,
-        width: source.width,
-        height: source.height,
-        rgba: source.rgba,
-      };
-      entries.push({
-        documentRefId: id,
-        title: readableById.get(id)?.title ?? id,
-        positive: heldSet.has(id),
-        photo,
-        photoDigest: proofMod.computeCapabilityPhotoDigest(photo),
-        gray96: scoring.computePhotoGrayscaleThumbnail96(photo),
-      });
+      entries.push({ example, photo, photoDigest: example.photoDigest });
     } catch {
+      signal?.throwIfAborted();
       // Skip unreadable photos cleanly; readiness check reports if fewer than 6 remain.
     }
   }
@@ -360,41 +398,13 @@ export async function prepareTeachStepExamples(input: {
     ? scoring.splitItemsByFamily(entries, {
         targetSampleCount,
         minHeldOut: Math.min(scoring.CAPABILITY_MIN_HELD_OUT_PHOTOS, entries.length - 1),
-        classifyPolarity: item => (item.positive ? 'positive' : 'negative'),
+        classifyPolarity: item => (item.example.positive ? 'positive' : 'negative'),
       })
     : { samples: entries, heldOut: [] };
 
-  const resolveReason = (item: { readonly documentRefId: string; readonly title: string }) =>
-    defaultVerdictReasonCodeForPhoto(
-      groupKind,
-      item.title,
-      defaultVerdictReasonCode,
-      recordedVerdictReasonsByPhotoId?.get(item.documentRefId),
-    );
-
   const examples: TeachStepPhotoExample[] = [
-    ...split.samples.map(item => ({
-      documentRefId: item.documentRefId,
-      title: item.title,
-      split: 'sample' as const,
-      positive: item.positive,
-      verdictReasonCode: resolveReason(item),
-      box: null,
-      width: item.photo.width,
-      height: item.photo.height,
-      gray96: item.gray96,
-    })),
-    ...split.heldOut.map(item => ({
-      documentRefId: item.documentRefId,
-      title: item.title,
-      split: 'heldOut' as const,
-      positive: item.positive,
-      verdictReasonCode: resolveReason(item),
-      box: null,
-      width: item.photo.width,
-      height: item.photo.height,
-      gray96: item.gray96,
-    })),
+    ...split.samples.map(item => ({ ...item.example, split: 'sample' as const })),
+    ...split.heldOut.map(item => ({ ...item.example, split: 'heldOut' as const })),
   ];
 
   return { examples, sourcesById };
@@ -406,6 +416,7 @@ export async function prepareTeachStepExamples(input: {
 export async function evaluateTeachStepSplit(
   examples: readonly TeachStepPhotoExample[],
   kind: TeachStepKind,
+  sourcesById: ReadonlyMap<string, LocalMethodSource>,
 ): Promise<TeachStepSplitDiagnostics> {
   const scoring = await import('@/lib/automation/generalImage/capability/capabilityScoring');
   const samples = examples.filter(item => item.split === 'sample');
@@ -415,16 +426,30 @@ export async function evaluateTeachStepSplit(
   const heldOutPositives = heldOut.filter(item => item.positive).length;
   const heldOutNegatives = heldOut.length - heldOutPositives;
 
-  // Count distinct held-out families that are neither look-alikes of any sample nor of an earlier held-out photo.
-  const distinctHeldOutReps: Float64Array[] = [];
-  for (const item of heldOut) {
-    const looksLikeSample = samples.some(sample => scoring.isNearDuplicatePhoto96(item.gray96, sample.gray96));
-    if (looksLikeSample) continue;
-    const looksLikeEarlier = distinctHeldOutReps.some(rep => scoring.isNearDuplicatePhoto96(item.gray96, rep));
-    if (looksLikeEarlier) continue;
-    distinctHeldOutReps.push(item.gray96);
+  const heldOutLookAlikes = new Set<string>();
+  const duplicatePhotoIds = new Set<string>();
+  const seenDigests = new Map<string, string>();
+  for (const item of [...samples, ...heldOut]) {
+    const previousId = seenDigests.get(item.photoDigest);
+    if (previousId !== undefined) duplicatePhotoIds.add(item.documentRefId);
+    else seenDigests.set(item.photoDigest, item.documentRefId);
   }
-  const distinctHeldOut = distinctHeldOutReps.length;
+
+  // The proof excludes a whole unseen family when any member looks like a sample.
+  const families = scoring.clusterPhotosIntoFamilies(heldOut.flatMap(item => {
+    const source = sourcesById.get(item.documentRefId);
+    return source ? [{ item, photo: { ...source, id: item.documentRefId }, photoDigest: item.photoDigest }] : [];
+  }));
+  let distinctHeldOut = 0;
+  let hasDistinctHeldOutPositive = false;
+  for (const family of families) {
+    const overlapsSample = family.some(({ item }) => samples.some(sample => scoring.isNearDuplicatePhoto96(item.gray96, sample.gray96)));
+    if (!overlapsSample) {
+      distinctHeldOut += 1;
+      if (family.some(({ item }) => item.positive)) hasDistinctHeldOutPositive = true;
+    }
+    for (const { item } of overlapsSample ? family : family.slice(1)) heldOutLookAlikes.add(item.documentRefId);
+  }
 
   const missingBoxes = kind === 'verdict'
     ? []
@@ -440,9 +465,11 @@ export async function evaluateTeachStepSplit(
     blocker = 'too-few-photos';
   } else if (distinctHeldOut < scoring.CAPABILITY_MIN_HELD_OUT_PHOTOS) {
     blocker = 'too-few-distinct-held-out';
+  } else if (duplicatePhotoIds.size > 0) {
+    blocker = 'duplicate-photos';
   } else if (samplePositives < 1 || sampleNegatives < 1) {
     blocker = 'missing-sample-polarity';
-  } else if (heldOutPositives < 1) {
+  } else if (!hasDistinctHeldOutPositive) {
     blocker = 'missing-held-out-positive';
   } else if (heldOutNegatives < 1) {
     blocker = 'missing-held-out-negative';
@@ -463,6 +490,8 @@ export async function evaluateTeachStepSplit(
     heldOutNegatives,
     missingBoxes,
     missingVerdictReasons,
+    heldOutLookAlikes,
+    duplicatePhotoIds,
     cornerLogoNudge,
     blocker,
   };

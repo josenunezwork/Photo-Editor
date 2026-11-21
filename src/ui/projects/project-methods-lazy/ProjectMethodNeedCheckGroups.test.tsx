@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectMethodResultRow } from './projectMethodFlow';
 import { ProjectMethodNeedCheckGroups } from './ProjectMethodNeedCheckGroups';
+import { PROJECT_METHOD_TEACH_STEP_COPY } from './projectMethodTeachStepCopy';
 import { BUTTON, PRIMARY } from './projectMethodsStyles';
 import {
   PROJECT_METHODS_COPY as COPY,
@@ -933,6 +934,8 @@ describe('ProjectMethodNeedCheckGroups', () => {
 
     // Turn Off button on the verdict group invokes callback with capabilityId and step name
     const turnOffVerdict = screen.getByRole('button', { name: COPY.turnOffStepForLook('Hold number sheets and hardware kits') });
+    expect(document.getElementById(turnOffVerdict.getAttribute('aria-describedby')!)?.textContent?.trim())
+      .toBe(PROJECT_METHOD_TEACH_STEP_COPY.turnOffStepVersionEffect);
     fireEvent.click(turnOffVerdict);
     expect(onTurnOffStep).toHaveBeenCalledWith('hold-sheets-and-kits', 'Hold number sheets and hardware kits');
 
