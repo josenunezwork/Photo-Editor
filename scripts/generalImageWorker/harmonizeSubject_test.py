@@ -4,6 +4,7 @@ Run with host python3 (NumPy/SciPy): python3 -I scripts/generalImageWorker/harmo
 """
 import os
 import unittest
+from pathlib import Path
 
 import numpy as np
 
@@ -218,6 +219,57 @@ class HarmonizeTest(unittest.TestCase):
         result = harmonize(img, mask, scene_mask=~panel, close_px=2)
         self.assertFalse(result["subjectMask"][82, 101])
         np.testing.assert_array_equal(result["pixels"][82, 101], img[82, 101])
+
+    def test_sloped_plinth_relights_its_matte_and_matches_the_floor_contact(self):
+        # A serrated segmentation stops above the sloped base and misses a pale strip of floor.
+        y, x = np.ogrid[:120, :176]
+        edge = 91.7 - 0.23 * x
+        footprint = (x >= 12) & (x < 164)
+        alpha = np.clip((edge - y + 1.25) / 2.5, 0.0, 1.0) * (y >= 20) * footprint
+        linear = lambda s: ((np.asarray(s) / 255 + 0.055) / 1.055) ** 2.4
+        fg = linear([63, 59, 54])
+        bg = linear([148, 158, 168])
+        pale = (x >= 74) & (x < 102) & (y > edge + 1) & (y < edge + 5)
+        local_floor = np.where(pale[..., None], linear([172, 182, 192]), bg)
+        pixels = alpha[..., None] * fg + (1.0 - alpha[..., None]) * local_floor
+        img = np.full((120, 176, 4), 255, np.uint8)
+        img[..., :3] = np.rint(255 * (1.055 * pixels ** (1 / 2.4) - 0.055))
+        coarse = (alpha >= 0.5) & (y <= edge - (x % 15 + 2))
+        floor = (y >= edge + 2) & (~pale | (x % 5 == 0))
+        allowed = np.broadcast_to((x >= 8) & (x < 149), alpha.shape)
+        protected = (x >= 114) & (x < 121) & (abs(edge - y) < 9)
+        lit = harmonize(img, coarse, edit_mask=allowed, protect_mask=protected,
+                        scene_mask=floor, strength=0.8, close_px=8)
+        solid_base = (x >= 25) & (x < 140) & (edge - y >= 4) & (edge - y <= 8) & ~protected
+        self.assertTrue(lit["subjectMask"][solid_base].all(), "recolour must reach the visible plinth")
+        matte = lit["subjectMatte"]
+        self.assertIsNotNone(matte)
+        mixed = (alpha > 0.15) & (alpha < 0.85) & footprint & (y > 30) & allowed & ~protected
+        self.assertGreater(np.mean((matte[mixed] > 0) & (matte[mixed] < 1)), 0.9)
+        shift = lit["pixels"][solid_base, 0].astype(int) - img[solid_base, 0]
+        self.assertGreater(np.percentile(shift, 5), 8)
+
+        shadow_helper = Path(HELPER).with_name("contactShadow.py")
+        namespace = {}
+        exec(compile(shadow_helper.read_text(), str(shadow_helper), "exec"), namespace)
+        shadow = namespace["add_contact_shadow"]
+        args = dict(ground_mask=floor, edit_mask=allowed, protect_mask=protected,
+                    cast_strength=0, contact_strength=0.5, bridge_gap_px=12)
+        grounded = shadow(lit["pixels"], lit["subjectMask"], subject_matte=matte, **args)["pixels"]
+        np.testing.assert_array_equal(grounded[..., 3], img[..., 3])
+        np.testing.assert_array_equal(grounded[~allowed | protected], img[~allowed | protected])
+        np.testing.assert_array_equal(grounded[solid_base], lit["pixels"][solid_base])
+        self.assertTrue((grounded[..., :3] <= lit["pixels"][..., :3]).all())
+        inner_rim = mixed & (matte > 0.5) & (matte < 0.85) & (x >= 25) & (x < 108)
+        self.assertGreater(np.mean(grounded[inner_rim, 1] < lit["pixels"][inner_rim, 1]), 0.85)
+        plain = shadow(lit["pixels"], lit["subjectMask"], **args)["pixels"]
+        wet_floor = pale & (alpha == 0) & (x >= 80) & (x < 95)
+        nearby_floor = (x >= 45) & (x < 64) & (y > edge + 1.25) & (y < edge + 5)
+        level = np.median(grounded[nearby_floor, 1])
+        before = np.median(plain[wet_floor, 1]) - level
+        after = np.median(grounded[wet_floor, 1]) - level
+        self.assertGreater(before, 10)
+        self.assertLess(after, 0.65 * before)
 
 
 if __name__ == "__main__":

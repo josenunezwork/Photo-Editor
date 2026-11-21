@@ -5,7 +5,7 @@
 import numpy as _hrm_np
 from scipy import ndimage as _hrm_ndi
 
-HARMONIZE_REVISION = "harmonize-subject-to-scene-v3"
+HARMONIZE_REVISION = "harmonize-subject-to-scene-v4"
 _hrm_RIM = 2  # subject rim excluded from its statistics, px
 _hrm_L_SHIFT = 12.0  # max L mean shift, Lab units
 _hrm_L_GAIN = (0.8, 1.25)  # L std gain clamp
@@ -117,13 +117,74 @@ def _hrm_extend_scene_edges(rgb, inside, scene, blocked, reach):
     return grown
 
 
+def _hrm_ground_edge(rgb, inside, scene, blocked, reach):
+    # Floor segmentation can cut into a dark plinth. Locate the material transition
+    # in the source before using the segmentation to decide where the relight ends.
+    h = inside.shape[0]
+    body = _hrm_ndi.binary_opening(inside, structure=_hrm_np.ones((7, 1), bool))
+    cols = _hrm_np.flatnonzero(body.any(0))
+    if cols.size < 0.8 * body.any(1).sum():
+        return None
+    base = h - 1 - body[::-1, cols].argmax(0)
+    use = (base >= 10) & (base + 3 < h)
+    cols, base = cols[use], base[use]
+    offsets = _hrm_np.arange(-4, reach + 7)
+    rows = base + offsets[:, None]
+    valid = (rows < h) & ~blocked[_hrm_np.minimum(rows, h - 1), cols]
+    rows = _hrm_np.minimum(rows, h - 1)
+    samples = rgb[rows, cols].astype(_hrm_np.int16)
+    anchor_rows = base - _hrm_np.arange(5, 10)[:, None]
+    anchor = _hrm_np.median(rgb[anchor_rows, cols], axis=0)
+    anchored = (inside[anchor_rows, cols].sum(0) >= 3) & ~blocked[anchor_rows, cols].any(0)
+    delta = samples - anchor
+    different = (abs(delta).max(2) >= 36) & valid
+    transition = different[:-2] & different[1:-1] & different[2:]
+    # The floor can start late in the segmentation, but must be visible within the same material run.
+    floor_witness = (scene[rows, cols] & different)
+    supported = _hrm_ndi.maximum_filter1d(floor_witness, size=15, axis=0, origin=-7, mode="constant")
+    first = transition.argmax(0)
+    index = _hrm_np.arange(cols.size)
+    evidence = (anchored & transition.any(0) & supported[first, index]
+                & (first >= 2) & (first <= reach + 4))
+    # A protected pixel interrupts the profile even when the floor resumes immediately below it.
+    connected = _hrm_np.logical_and.accumulate(valid, axis=0)
+    evidence &= connected[first + 2, index]
+    # Require the gap in the mask to still look like the adjacent subject.
+    # Dark rails and door seams belong to the same plinth when their tint agrees.
+    lighter_floor = (delta[first, index].mean(1) > 0)[None, :]
+    dark_detail = lighter_floor & (delta.max(2) < 12) & (_hrm_np.ptp(delta, axis=2) < 24)
+    continuous = (abs(delta).max(2) < 26) | dark_detail | (offsets[:, None] >= offsets[first] - 2)
+    evidence &= continuous.all(0)
+    cols, base, edge = cols[evidence], base[evidence], (base + offsets[first])[evidence]
+    if not cols.size:
+        return None
+
+    srgb = _hrm_np.arange(256) / 255.0
+    lut = _hrm_np.where(srgb <= 0.04045, srgb / 12.92, ((srgb + 0.055) / 1.055) ** 2.4)
+    front = _hrm_np.median(lut[rgb[edge - _hrm_np.arange(3, 6)[:, None], cols]], axis=0)
+    floor_rows = _hrm_np.minimum(edge + _hrm_np.arange(1, 4)[:, None], h - 1)
+    back = _hrm_np.median(lut[rgb[floor_rows, cols]], axis=0)
+    axis = front - back
+    separation = (axis * axis).sum(1)
+    use = separation > 0.008
+    if not use.any():
+        return None
+    cols, base, edge, front, back, axis, separation = (
+        data[use] for data in (cols, base, edge, front, back, axis, separation)
+    )
+    band = edge + _hrm_np.arange(-2, 2)[:, None]
+    alpha = ((lut[rgb[band, cols]] - back) * axis).sum(2) / separation
+    alpha = _hrm_np.minimum.accumulate(_hrm_np.clip((alpha - 0.05) / 0.90, 0.0, 1.0), axis=0)
+    return cols, base, band, alpha.astype(_hrm_np.float32), front, lut
+
+
 def harmonize_subject_to_scene(image_rgba, subject_mask, *, strength=1.0, band_px=24, edit_mask=None,
                                match=("tone", "color", "contrast"), protect_skin=True, fill_holes=True,
                                hole_px=4096, hole_fraction=0.08, feather_px=2.0,
                                close_px=None, protect_mask=None, scene_mask=None):
     """Pull the subject's tone, contrast and color cast toward the surrounding scene.
 
-    Returns dict: revision, pixels, subjectMask, gains, skinProtectedPixels, filledHolePixels, filledHoleCount and measurements (flat
+    Returns dict: revision, pixels, subjectMask, subjectMatte, gains, skinProtectedPixels, filledHolePixels, filledHoleCount and measurements (flat
     numbers, <= 20 keys). All alpha bytes are unchanged.
     """
     # image_rgba: uint8 straight-alpha sRGB HxWx4; subject_mask: HxW bool or float in [0,1] (>=0.5 is subject).
@@ -184,6 +245,8 @@ def harmonize_subject_to_scene(image_rgba, subject_mask, *, strength=1.0, band_p
     if scene.shape != (h, w):
         raise ValueError("scene_mask must be HxW on the image grid")
     filled_hole_px = filled_hole_count = 0
+    ground_edge = None
+    subject_matte = None
     soft = mask.dtype != _hrm_np.bool_ and bool(((cover > 0.02) & (cover < 0.98)).any())
     cap = min(int(hole_px), int(int(inside.sum()) * float(hole_fraction)))
     if fill_holes and (close_px or cap):
@@ -193,9 +256,30 @@ def harmonize_subject_to_scene(image_rgba, subject_mask, *, strength=1.0, band_p
     if scene_mask is not None:
         inside &= ~scene
         if fill_holes and close_px:
-            refined = _hrm_extend_scene_edges(img[..., :3], inside, scene, protected | ~allowed | (img[..., 3] == 0), int(close_px) * 2)
+            blocked = protected | ~allowed | (img[..., 3] == 0)
+            refined = _hrm_extend_scene_edges(img[..., :3], inside, scene, blocked, int(close_px) * 2)
             cover[refined & ~inside] = 1.0
             inside = refined
+            ground_edge = _hrm_ground_edge(img[..., :3], inside, scene, blocked, int(close_px) * 4)
+            if ground_edge is not None:
+                cols, base, band_rows, alpha, _, _ = ground_edge
+                rows = _hrm_np.arange(img.shape[0])[:, None]
+                span = (rows >= _hrm_np.minimum(base, band_rows[0])) & (rows <= _hrm_np.maximum(base, band_rows[-1]))
+                span_y, span_x = _hrm_np.nonzero(span)
+                subject_matte = inside.astype(_hrm_np.float32)
+                subject_matte[span_y, cols[span_x]] = (span_y < band_rows[0, span_x])
+                subject_matte[band_rows, cols] = alpha
+                inside = subject_matte >= 0.5
+                if filled_hole_px < cap:
+                    # Once the verified base closes a notch, repair its newly enclosed panel dropout.
+                    mixed = (subject_matte > 0.0) & (subject_matte < 1.0)
+                    repaired, new_pixels, new_holes = _hrm_repair_support(
+                        inside, scene | blocked | mixed, 0, cap - filled_hole_px)
+                    cover[repaired & ~inside] = 1.0
+                    subject_matte[repaired & ~inside] = 1.0
+                    inside = repaired
+                    filled_hole_px += new_pixels
+                    filled_hole_count += new_holes
     visible = (img[..., 3] > 0) & ~protected
     depth_in = _hrm_ndi.distance_transform_edt(inside)
     depth_out = _hrm_ndi.distance_transform_edt(~inside)
@@ -265,6 +349,17 @@ def harmonize_subject_to_scene(image_rgba, subject_mask, *, strength=1.0, band_p
     else:
         ramp = inside
     target = inside & allowed & visible & (ramp > 0)
+    if ground_edge is not None:
+        full = (subject_matte == 1.0) & allowed & visible
+        anchor = band_rows[0] - 1
+        # Reach the source edge at full strength; an inward fade here leaves
+        # unrelit metal next to the floor even when the silhouette is correct.
+        rows = _hrm_np.maximum(0, anchor - _hrm_np.arange(max(2, int(_hrm_np.ceil(feather)) + 1))[:, None])
+        ramp = ramp.astype(_hrm_np.float32, copy=False)
+        ramp[rows, cols] = 1.0
+        ramp[span_y, cols[span_x]] = 1.0
+        target[rows, cols] = full[rows, cols]
+        target[span_y, cols[span_x]] = full[span_y, cols[span_x]]
     result = img.copy()
     skin_px = 0
     if target.any():
@@ -281,6 +376,18 @@ def harmonize_subject_to_scene(image_rgba, subject_mask, *, strength=1.0, band_p
         new = _hrm_rgb8(apply(sl, sw))
         wgt = ramp[target][:, None]
         result[..., :3][target] = _hrm_np.clip(_hrm_np.rint(src * (1.0 - wgt) + new * wgt), 0, 255).astype(_hrm_np.uint8)
+    if ground_edge is not None and strength > 0:
+        cols, _, band_rows, alpha, front, lut = ground_edge
+        mixed_y, mixed_x = _hrm_np.nonzero((alpha > 0) & (alpha < 1) & (allowed & visible)[band_rows, cols])
+        if mixed_y.size:
+            y, x = band_rows[mixed_y, mixed_x], cols[mixed_x]
+            fg = _hrm_np.searchsorted(lut, front[mixed_x]).astype(_hrm_np.uint8)
+            fg_lab = _hrm_lab(fg)
+            skin = _hrm_skin(fg, fg_lab) if protect_skin else None
+            foreground_change = lut[_hrm_rgb8(apply(fg_lab, skin))] - lut[fg]
+            linear = _hrm_np.clip(lut[rgb[y, x]] + alpha[mixed_y, mixed_x, None] * foreground_change, 0, 1)
+            srgb = _hrm_np.where(linear <= 0.0031308, linear * 12.92, 1.055 * linear ** (1 / 2.4) - 0.055)
+            result[y, x, :3] = _hrm_np.rint(255 * srgb).astype(_hrm_np.uint8)
     result[..., 3] = img[..., 3]
     delta = _hrm_np.abs(result[..., :3].astype(_hrm_np.int16) - rgb).max(-1)
     after_core = core & target
@@ -301,6 +408,8 @@ def harmonize_subject_to_scene(image_rgba, subject_mask, *, strength=1.0, band_p
             "ringL": round(float(mu_r[0]), 2), "subjectLBefore": round(float(mu_s[0]), 2),
             "subjectLAfter": round(float(mu_after[0]), 2),
             "changedPixels": int((delta > 0).sum()), "maxChannelDelta": int(delta.max())}
-    return {"revision": HARMONIZE_REVISION, "pixels": result, "subjectMask": inside & ~protected, "gains": gains,
+    if subject_matte is not None:
+        subject_matte[protected] = 0.0
+    return {"revision": HARMONIZE_REVISION, "pixels": result, "subjectMask": inside & ~protected, "subjectMatte": subject_matte, "gains": gains,
             "skinProtectedPixels": skin_px, "filledHolePixels": filled_hole_px, "filledHoleCount": filled_hole_count,
             "measurements": flat}

@@ -159,8 +159,8 @@ describe('host-shipped Python helper preludes', () => {
     const shadow = generalImagePythonHelperSource(GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME);
     expect(shadow).toContain(`CONTACT_SHADOW_REVISION = "${GENERAL_IMAGE_CONTACT_SHADOW_HELPER_REVISION}"`);
     expect(shadow).toContain('def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_strength=0.5, cast_strength=None,');
-    expect(GENERAL_IMAGE_CONTACT_SHADOW_HELPER_REVISION).toBe('add-contact-shadow-v9');
-    expect(shadow).toContain('ground_mask=None, edit_mask=None, components="all",\n                       bridge_gap_px=0, protect_mask=None, fill_floor_holes_px=None):');
+    expect(GENERAL_IMAGE_CONTACT_SHADOW_HELPER_REVISION).toBe('add-contact-shadow-v10');
+    expect(shadow).toContain('ground_mask=None, edit_mask=None, components="all",\n                       bridge_gap_px=0, protect_mask=None, fill_floor_holes_px=None, subject_matte=None):');
     expect(shadow).toContain('measurements (<= 18 keys');
     const refine = generalImagePythonHelperSource(GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_NAME);
     expect(refine).toContain(`REFINE_MASK_EDGES_REVISION = "${GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_REVISION}"`);
@@ -221,14 +221,15 @@ describe('host-shipped Python helper preludes', () => {
   });
 
   it('checks the combined length of every shipped prelude, not each one alone', () => {
-    const both = `${uses}_ = ${GENERAL_IMAGE_HARMONIZE_HELPER_NAME}\n`;
+    const refineOnly = `def edit(images, context):\n    return ${GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_NAME}(images["source"], images["mask"][..., 3] > 0)\n`;
+    const both = `${refineOnly}_ = ${GENERAL_IMAGE_HARMONIZE_HELPER_NAME}\n`;
     const preludes = prepareGeneralImageProgram(both)!.program.length - both.length;
-    const defringeOnly = prepareGeneralImageProgram(uses)!.program.length - uses.length;
-    expect(preludes).toBeGreaterThan(defringeOnly);
+    const singlePrelude = prepareGeneralImageProgram(refineOnly)!.program.length - refineOnly.length;
+    expect(preludes).toBeGreaterThan(singlePrelude);
     const padded = both + '#'.repeat(GENERAL_IMAGE_LIMITS.maxProgramCharacters - preludes - both.length);
     expect(prepareGeneralImageProgram(padded)?.program.length).toBe(GENERAL_IMAGE_LIMITS.maxProgramCharacters);
     expect(prepareGeneralImageProgram(padded + '#')).toBeNull();
-    // The same caller program fits with the defringe prelude alone.
+    // The same caller program fits with the mask-refinement prelude alone.
     expect(prepareGeneralImageProgram(padded.replace(`_ = ${GENERAL_IMAGE_HARMONIZE_HELPER_NAME}`, '_ = 1'))).not.toBeNull();
   });
 
@@ -261,7 +262,9 @@ describe('host-shipped Python helper preludes', () => {
       GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME,
       GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_NAME,
     ]);
-    expect(prepareGeneralImageProgram(t2Ex3Style)).not.toBeNull();
+    const preparedT2 = prepareGeneralImageProgram(t2Ex3Style);
+    expect(preparedT2).not.toBeNull();
+    expect(preparedT2?.program.split('\n')[0]).toContain(".to_bytes(2,'big')");
 
     // F-string executable expressions are still scanned so a real call inside f"{...}" gets its prelude.
     const fStringCall = 'def edit(images, context):\n    s = f"{glass_recess}"\n    return s\n';
