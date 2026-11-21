@@ -5276,6 +5276,7 @@ export function createGeneralImageTaskController(
                 intentEpoch: requestRevision,
                 program: action.program,
                 assets: sharedExpAssets,
+                ...(mask !== null ? { maskOrigin: resolveGeneralImageAreaOrigin(input!.areaOrigin) } : {}),
                 ...(action.targetRegionId !== undefined ? { targetRegionId: action.targetRegionId } : {}),
                 ...(action.maskRegionIds ? { maskRegionIds: action.maskRegionIds } : {}),
               } satisfies import('@/lib/automation/generalImage/types').GeneralImageExperimentRequest,
@@ -5824,7 +5825,7 @@ export function createGeneralImageTaskController(
               };
             })()
           : {};
-        const experiment = { version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: requestRevision, program: proposal.program, assets: localSelection || regionSelection ? input!.assets : pendingMethod ? methodAssets(pendingMethod.execution) : experimentAssets(), ...(localSelection ? { localRepairInput: localSelection.input, ...(proposal.repairScope ? { repairScope: proposal.repairScope } : {}) } : {}), ...(regionSelection ? { currentRegionInput: regionSelection.input } : {}), ...(pendingMethod ? { method: pendingMethod.execution } : {}), ...(proposal.targetRegionId === undefined ? {} : { targetRegionId: proposal.targetRegionId }), ...(experimentMaskIds ? { maskRegionIds: experimentMaskIds } : {}), ...findingScopeFields };
+        const experiment = { version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: requestRevision, program: proposal.program, assets: localSelection || regionSelection ? input!.assets : pendingMethod ? methodAssets(pendingMethod.execution) : experimentAssets(), ...(mask !== null ? { maskOrigin: resolveGeneralImageAreaOrigin(input!.areaOrigin) } : {}), ...(localSelection ? { localRepairInput: localSelection.input, ...(proposal.repairScope ? { repairScope: proposal.repairScope } : {}) } : {}), ...(regionSelection ? { currentRegionInput: regionSelection.input } : {}), ...(pendingMethod ? { method: pendingMethod.execution } : {}), ...(proposal.targetRegionId === undefined ? {} : { targetRegionId: proposal.targetRegionId }), ...(experimentMaskIds ? { maskRegionIds: experimentMaskIds } : {}), ...findingScopeFields };
         if ((localSelection || regionSelection) && (!parseGeneralImageExperimentRequest(experiment) || localSelection && !localSelection.isCurrent() || regionSelection && !regionSelection.isCurrent())) { feedback = CONTINUATION_COPY.capacity; continue; }
         if (deliveryDue()) { deliverWithinDeadlineReserve(runEpoch); return; }
         candidateProgram = proposal.program.slice(0, GENERAL_IMAGE_LIMITS.maxProgramCharacters);

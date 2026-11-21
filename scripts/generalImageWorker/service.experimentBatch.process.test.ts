@@ -1,10 +1,12 @@
 import { createServer } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createGeneralImageWorkerService, type GeneralImageWorkerService } from './service';
+import { createGeneralImageWorkerService, type GeneralImageWorkerService, type Sam31WorkerRunner } from './service';
 import { WorkingInputRegistry } from './workingInputRegistry';
 import { createPlannerRoutingPolicy } from './policyIdentity';
-import { encodeGeneralImagePixels, decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { GENERAL_IMAGE_PROTOCOL, type GeneralImageExperimentBatchResult, type GeneralImageExperimentRequest, type GeneralImageModelRequest, type GeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/types';
+import { encodeGeneralImagePixels, decodeGeneralImagePixels, createGeneralImagePreview } from '@/lib/automation/generalImage/pixels';
+import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID, SAM31_VERSION } from '@/lib/segmentation/sam31Protocol';
+import { GENERAL_IMAGE_CURRENT_REGION_INPUT_PURPOSE } from '@/lib/automation/generalImage/currentRegionInputTypes';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageExperimentBatchResult, type GeneralImageExperimentRequest, type GeneralImageModelRequest, type GeneralImageModelRoutingPolicy, type GeneralImageWorkingAcceptedReview, type GeneralImageWorkingOutputProof } from '@/lib/automation/generalImage/types';
 
 function makePixels(width: number, height: number, fill: readonly [number, number, number, number]) {
   const bytes = new Uint8Array(width * height * 4);
@@ -168,9 +170,9 @@ describe('worker /v1/experiment-batch parallel execution and per-branch pixel lo
       taskId: 'task-batch-1',
       intentEpoch: 0,
       experiments: [
-        { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-batch-1', intentEpoch: 0, program: '# branch_a\ndef edit(images, context): pass', assets: [source, mask] },
-        { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-batch-1', intentEpoch: 0, program: '# branch_b\ndef edit(images, context): pass', assets: [source, mask] },
-        { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-batch-1', intentEpoch: 0, program: '# branch_c\ndef edit(images, context): pass', assets: [source, mask] },
+        { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-batch-1', intentEpoch: 0, program: '# branch_a\ndef edit(images, context): pass', assets: [source, mask], maskOrigin: 'person' },
+        { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-batch-1', intentEpoch: 0, program: '# branch_b\ndef edit(images, context): pass', assets: [source, mask], maskOrigin: 'person' },
+        { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-batch-1', intentEpoch: 0, program: '# branch_c\ndef edit(images, context): pass', assets: [source, mask], maskOrigin: 'person' },
       ],
     });
     expect(batchRes.status).toBe(200);
@@ -307,9 +309,9 @@ describe('worker /v1/experiment-batch parallel execution and per-branch pixel lo
       taskId: 'task-batch-race',
       intentEpoch: 0,
       experiments: [
-        { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-batch-race', intentEpoch: 0, program: '# branch_a\ndef edit(images, context): pass', assets: [source, mask] },
-        { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-batch-race', intentEpoch: 0, program: '# branch_b\ndef edit(images, context): pass', assets: [source, mask] },
-        { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-batch-race', intentEpoch: 0, program: '# branch_c\ndef edit(images, context): pass', assets: [source, mask] },
+        { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-batch-race', intentEpoch: 0, program: '# branch_a\ndef edit(images, context): pass', assets: [source, mask], maskOrigin: 'person' },
+        { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-batch-race', intentEpoch: 0, program: '# branch_b\ndef edit(images, context): pass', assets: [source, mask], maskOrigin: 'person' },
+        { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-batch-race', intentEpoch: 0, program: '# branch_c\ndef edit(images, context): pass', assets: [source, mask], maskOrigin: 'person' },
       ],
     });
     expect(batchRes.status).toBe(200);
@@ -428,9 +430,9 @@ describe('worker /v1/experiment-batch parallel execution and per-branch pixel lo
       taskId: 'task-fail-teardown',
       intentEpoch: 0,
       experiments: [
-        { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-fail-teardown', intentEpoch: 0, program: '# branch_a\ndef edit(images, context): pass', assets: [source, mask] },
-        { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-fail-teardown', intentEpoch: 0, program: '# branch_b\ndef edit(images, context): pass', assets: [source, mask] },
-        { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-fail-teardown', intentEpoch: 0, program: '# branch_c\ndef edit(images, context): pass', assets: [source, mask] },
+        { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-fail-teardown', intentEpoch: 0, program: '# branch_a\ndef edit(images, context): pass', assets: [source, mask], maskOrigin: 'person' },
+        { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-fail-teardown', intentEpoch: 0, program: '# branch_b\ndef edit(images, context): pass', assets: [source, mask], maskOrigin: 'person' },
+        { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-fail-teardown', intentEpoch: 0, program: '# branch_c\ndef edit(images, context): pass', assets: [source, mask], maskOrigin: 'person' },
       ],
     });
     expect(failRes.status).toBe(502);
@@ -481,9 +483,9 @@ describe('worker /v1/experiment-batch parallel execution and per-branch pixel lo
       taskId: 'task-cancel-wait',
       intentEpoch: 0,
       experiments: [
-        { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-cancel-wait', intentEpoch: 0, program: '# branch_a\ndef edit(images, context): pass', assets: [source, mask] },
-        { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-cancel-wait', intentEpoch: 0, program: '# branch_b\ndef edit(images, context): pass', assets: [source, mask] },
-        { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-cancel-wait', intentEpoch: 0, program: '# branch_c\ndef edit(images, context): pass', assets: [source, mask] },
+        { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-cancel-wait', intentEpoch: 0, program: '# branch_a\ndef edit(images, context): pass', assets: [source, mask], maskOrigin: 'person' },
+        { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-cancel-wait', intentEpoch: 0, program: '# branch_b\ndef edit(images, context): pass', assets: [source, mask], maskOrigin: 'person' },
+        { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-cancel-wait', intentEpoch: 0, program: '# branch_c\ndef edit(images, context): pass', assets: [source, mask], maskOrigin: 'person' },
       ],
     });
     await allCancelEnteredPromise;
@@ -494,5 +496,444 @@ describe('worker /v1/experiment-batch parallel execution and per-branch pixel lo
     expect(runnerCancel.cancel).toHaveBeenCalledWith('task-cancel-wait');
     const batchResp = await batchInFlight;
     expect(batchResp.status).toBe(409);
+  });
+
+  it('resolves CURRENT target mask with working-input witness and clamps writes strictly to the CURRENT region', async () => {
+    const source = { id: 'source', name: 'Source', role: 'source' as const, ...makePixels(4, 4, [20, 40, 60, 255]) };
+    const mask = { id: 'mask', name: 'Mask', role: 'mask' as const, ...makeLeftHalfMask(4, 4) };
+    const imageService = { provider: 'openai', model: 'gpt-image-1.5', maxCostMicrosPerCall: 50_000, executionRevision: 'openai-v1' };
+
+    // Left-half edited CURRENT pixels: [80, 90, 100, 255] for x < 2, source [20, 40, 60, 255] for x >= 2.
+    const currentBytes = new Uint8Array(4 * 4 * 4);
+    for (let y = 0; y < 4; y += 1) {
+      for (let x = 0; x < 4; x += 1) {
+        const off = (y * 4 + x) * 4;
+        const c = x < 2 ? [80, 90, 100, 255] : [20, 40, 60, 255];
+        currentBytes.set(c, off);
+      }
+    }
+    const currentPixels = encodeGeneralImagePixels(4, 4, currentBytes)!;
+
+    // Top-left quadrant region mask (x < 2 && y < 2) segmented on CURRENT.
+    const topLeftAlpha = new Uint8Array(4 * 4);
+    for (let y = 0; y < 2; y += 1) {
+      for (let x = 0; x < 2; x += 1) {
+        topLeftAlpha[y * 4 + x] = 255;
+      }
+    }
+    const sam31: Sam31WorkerRunner = {
+      status: vi.fn(async () => ({
+        version: SAM31_VERSION,
+        state: 'ready' as const,
+        modelId: SAM31_MODEL_ID,
+        checkpointSha256: SAM31_CHECKPOINT_SHA256,
+        backend: 'mps' as const,
+        capabilities: ['text' as const, 'interactive' as const],
+      })),
+      segment: vi.fn(async req => {
+        if (req.mode === 'text' && req.text === 'person') {
+          return {
+            version: SAM31_VERSION,
+            requestId: req.requestId,
+            sourceSha256: req.source.sha256,
+            width: 4,
+            height: 4,
+            modelId: SAM31_MODEL_ID,
+            checkpointSha256: SAM31_CHECKPOINT_SHA256,
+            backend: 'mps' as const,
+            mode: 'text' as const,
+            masks: [],
+            detectedCount: 0,
+            hasMore: false,
+            elapsedMs: { encode: 1, decode: 1 },
+          };
+        }
+        return {
+          version: SAM31_VERSION,
+          requestId: req.requestId,
+          sourceSha256: req.source.sha256,
+          width: 4,
+          height: 4,
+          modelId: SAM31_MODEL_ID,
+          checkpointSha256: SAM31_CHECKPOINT_SHA256,
+          backend: 'mps' as const,
+          mode: req.mode,
+          masks: [{ alpha8Base64: Buffer.from(topLeftAlpha).toString('base64'), score: 0.95, scoreKind: 'predicted-iou' as const }],
+          detectedCount: 1,
+          hasMore: false,
+          elapsedMs: { encode: 1, decode: 1 },
+        };
+      }),
+      close: vi.fn(async () => undefined),
+    };
+
+    const runnerInputs: GeneralImageExperimentRequest[] = [];
+    const runner = {
+      available: vi.fn(async () => true),
+      experiment: vi.fn(async (req: GeneralImageExperimentRequest) => {
+        runnerInputs.push(req);
+        if (req.program.includes('seed_current')) {
+          return { kind: 'candidate' as const, pixels: currentPixels, report: { summary: 'Seeded CURRENT.', measurements: {} } };
+        }
+        // Malicious/broad branch tries to overwrite the ENTIRE 4x4 frame (including bottom-left y>=2 outside the CURRENT region!).
+        return { kind: 'candidate' as const, pixels: makePixels(4, 4, [220, 10, 10, 255]), report: { summary: 'Broad write.', measurements: {} } };
+      }),
+      cancel: vi.fn(async () => undefined),
+      drain: vi.fn(async () => undefined),
+    };
+
+    const backend = {
+      status: vi.fn(async () => ({
+        version: GENERAL_IMAGE_PROTOCOL,
+        workerId: 'worker-batch-current',
+        runtime: 'ready' as const,
+        provider: 'openai',
+        model: 'gpt-5',
+        providerReady: true,
+        modelRouting: ROUTING_POLICY,
+        imageService,
+      })),
+      propose: vi.fn(async (req: GeneralImageModelRequest) => ({
+        proposal: req.role === 'critic'
+          ? { kind: 'critique' as const, verdict: 'accept' as const, summary: 'Accepted CURRENT.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: [] }
+          : { kind: 'finish' as const, outcome: 'partial' as const, summary: 'Planned.', unmet: [] },
+        receipt: {
+          taskId: req.taskId,
+          intentEpoch: req.intentEpoch,
+          policyId: ROUTING_POLICY.policyId,
+          route: req.routing.route,
+          model: 'gpt-5',
+          reservedMicros: 1000,
+          usage: { inputTokens: 100, outputTokens: 20, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 100 },
+        },
+      })),
+      imageEdit: vi.fn(),
+    };
+
+    const port = await freePort();
+    service = createGeneralImageWorkerService({ port, origin: ORIGIN, token: TOKEN, runner, backend, sam31 });
+    await service.listen();
+    const post = (path: string, body: unknown) => fetch(`http://127.0.0.1:${port}/v1/${path}`, {
+      method: 'POST',
+      headers: { Origin: ORIGIN, Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+    const plannerReq: GeneralImageModelRequest = {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-batch-current',
+      intentEpoch: 0,
+      role: 'planner',
+      routingPolicyId: ROUTING_POLICY.policyId,
+      routing: { route: 'routine', reason: 'routine' },
+      maxModelCostMicros: 100_000,
+      planAllowed: true,
+      goal: 'Refine top-left on CURRENT.',
+      assets: [
+        { id: 'source', name: 'Source', role: 'source', width: 4, height: 4 },
+        { id: 'mask', name: 'Mask', role: 'mask', width: 4, height: 4 },
+      ],
+      journal: [],
+      previews: [],
+      feedback: '',
+      previousProgram: null,
+      shareEvidence: true,
+      remainingExperiments: 10,
+      remainingInspections: 4,
+      observations: [],
+      userDirections: [],
+      imageServicesAllowed: true,
+      imageService,
+      maxImageCostMicros: 100_000,
+      requirements: [{ id: 'req-1', text: 'Refine top-left.', status: 'open' }],
+      step: 1,
+    };
+    expect((await post('turn', plannerReq)).status).toBe(200);
+
+    // 1. Produce an output via /v1/experiment and accept it as CURRENT.
+    const seedExpRes = await post('experiment', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-batch-current',
+      intentEpoch: 0,
+      program: '# seed_current\ndef edit(images, context): pass',
+      assets: [source, mask],
+    });
+    expect(seedExpRes.status).toBe(200);
+    const seedOut = await seedExpRes.json() as { workingOutput: GeneralImageWorkingOutputProof };
+    expect(seedOut.workingOutput).toBeDefined();
+
+    const criticRes = await post('turn', {
+      ...plannerReq,
+      role: 'critic',
+      routing: { route: 'critic', reason: 'critic' },
+      planAllowed: false,
+      previews: [
+        await createGeneralImagePreview(source, 'source', 'source'),
+        await createGeneralImagePreview(currentPixels, 'candidate-1', 'candidate'),
+      ],
+      requirements: [{ id: 'req-1', text: 'Refine top-left.' }],
+      workingReview: { outputId: seedOut.workingOutput.outputId, scopeDigest: seedOut.workingOutput.scopeDigest, candidate: currentPixels },
+    });
+    expect(criticRes.status).toBe(200);
+    const criticBody = await criticRes.json() as { workingAcceptedReview: GeneralImageWorkingAcceptedReview };
+    expect(criticBody.workingAcceptedReview).toBeDefined();
+
+    const currentRegionInput = {
+      purpose: GENERAL_IMAGE_CURRENT_REGION_INPUT_PURPOSE,
+      outputId: seedOut.workingOutput.outputId,
+      acceptedReviewId: criticBody.workingAcceptedReview.acceptedReviewId,
+      selectionRevision: 1,
+      scopeDigest: seedOut.workingOutput.scopeDigest,
+      pixels: currentPixels,
+    };
+
+    // 2. Segment top-left region on CURRENT.
+    const regRes = await post('region', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-batch-current',
+      intentEpoch: 0,
+      assets: [source, mask],
+      currentRegionInput,
+      operation: {
+        kind: 'segment',
+        sourceAssetId: 'CURRENT',
+        modelId: SAM31_MODEL_ID,
+        prompt: { kind: 'geometric', foreground: [[0.1, 0.1]], background: [], box: null },
+      },
+    });
+    expect(regRes.status).toBe(200);
+    const regBody = await regRes.json() as { regions: Array<{ id: string }> };
+    const currentTargetRegionId = regBody.regions[0]!.id;
+
+    // 3. Dispatch /v1/experiment-batch with CURRENT target region!
+    const batchRes = await post('experiment-batch', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-batch-current',
+      intentEpoch: 0,
+      experiments: [{
+        version: GENERAL_IMAGE_PROTOCOL,
+        taskId: 'task-batch-current',
+        intentEpoch: 0,
+        program: '# current_branch\ndef edit(images, context): pass',
+        assets: [source, mask],
+        targetRegionId: currentTargetRegionId,
+        currentRegionInput,
+      }],
+    });
+    expect(batchRes.status).toBe(200);
+    const batchOut = await batchRes.json() as GeneralImageExperimentBatchResult;
+    const outcome = batchOut.outcomes[0]!;
+    expect(outcome.kind).toBe('candidate');
+    if (outcome.kind !== 'candidate') return;
+    // Runner MUST have received CURRENT pixels (not original source!) as source asset.
+    const batchRunnerSource = runnerInputs[1]!.assets.find(a => a.role === 'source')!;
+    expect(batchRunnerSource.rgbaBase64).toBe(currentPixels.rgbaBase64);
+    const outBytes = decodeGeneralImagePixels(outcome.pixels)!;
+    // Inside CURRENT region (0, 0): edited to [220, 10, 10, 255].
+    expect(Array.from(outBytes.subarray(0, 4))).toEqual([220, 10, 10, 255]);
+    // Outside CURRENT region but INSIDE broader task mask (x=0, y=3): MUST stay bit-exact to CURRENT [80, 90, 100, 255]!
+    const bottomLeftOff = (3 * 4 + 0) * 4;
+    expect(Array.from(outBytes.subarray(bottomLeftOff, bottomLeftOff + 4))).toEqual([80, 90, 100, 255]);
+    // Outside task mask (x=3, y=3): MUST stay bit-exact to original source [20, 40, 60, 255]!
+    const bottomRightOff = (3 * 4 + 3) * 4;
+    expect(Array.from(outBytes.subarray(bottomRightOff, bottomRightOff + 4))).toEqual([20, 40, 60, 255]);
+    expect(outcome.workingOutput).toBeDefined();
+  });
+
+  it('subtracts detected people from an engine-origin task mask without targetRegionId in /v1/experiment-batch and fails closed when person check fails', async () => {
+    const source = { id: 'source', name: 'Source', role: 'source' as const, ...makePixels(8, 8, [20, 40, 60, 255]) };
+    const mask = { id: 'mask', name: 'Mask', role: 'mask' as const, ...makeLeftHalfMask(8, 8) };
+    // Person occupies (x=0, y=0) inside the left-half engine-origin mask (< 80% geometry -> must be subtracted!).
+    const personAlpha = new Uint8Array(8 * 8);
+    personAlpha[0] = 255;
+
+    const sam31: Sam31WorkerRunner = {
+      status: vi.fn(async () => ({
+        version: SAM31_VERSION,
+        state: 'ready' as const,
+        modelId: SAM31_MODEL_ID,
+        checkpointSha256: SAM31_CHECKPOINT_SHA256,
+        backend: 'mps' as const,
+        capabilities: ['text' as const, 'interactive' as const],
+      })),
+      segment: vi.fn(async req => ({
+        version: SAM31_VERSION,
+        requestId: req.requestId,
+        sourceSha256: req.source.sha256,
+        width: 8,
+        height: 8,
+        modelId: SAM31_MODEL_ID,
+        checkpointSha256: SAM31_CHECKPOINT_SHA256,
+        backend: 'mps' as const,
+        mode: req.mode,
+        masks: req.mode === 'text' && req.text === 'person'
+          ? [{ alpha8Base64: Buffer.from(personAlpha).toString('base64'), score: 0.96, scoreKind: 'detector-confidence' as const }]
+          : [],
+        detectedCount: req.mode === 'text' && req.text === 'person' ? 1 : 0,
+        hasMore: false,
+        elapsedMs: { encode: 1, decode: 1 },
+      })),
+      close: vi.fn(async () => undefined),
+    };
+
+    const runner = {
+      available: vi.fn(async () => true),
+      experiment: vi.fn(async () => ({
+        kind: 'candidate' as const,
+        pixels: makePixels(8, 8, [220, 30, 30, 255]),
+        report: { summary: 'Painted whole frame.', measurements: {} },
+      })),
+      cancel: vi.fn(async () => undefined),
+      drain: vi.fn(async () => undefined),
+    };
+    const backend = {
+      status: vi.fn(async () => ({
+        version: GENERAL_IMAGE_PROTOCOL,
+        workerId: 'worker-batch-people',
+        runtime: 'ready' as const,
+        provider: 'openai',
+        model: 'gpt-5',
+        providerReady: true,
+        modelRouting: ROUTING_POLICY,
+        imageService: null,
+      })),
+      propose: vi.fn(async (req: GeneralImageModelRequest) => ({
+        proposal: { kind: 'finish' as const, outcome: 'partial' as const, summary: 'Done.', unmet: [] },
+        receipt: {
+          taskId: req.taskId,
+          intentEpoch: req.intentEpoch,
+          policyId: ROUTING_POLICY.policyId,
+          route: 'routine' as const,
+          model: 'gpt-5',
+          reservedMicros: 1000,
+          usage: { inputTokens: 100, outputTokens: 20, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 100 },
+        },
+      })),
+      imageEdit: vi.fn(),
+    };
+
+    const port = await freePort();
+    service = createGeneralImageWorkerService({ port, origin: ORIGIN, token: TOKEN, runner, backend, sam31 });
+    await service.listen();
+    const post = (path: string, body: unknown) => fetch(`http://127.0.0.1:${port}/v1/${path}`, {
+      method: 'POST',
+      headers: { Origin: ORIGIN, Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+    const seedTurn = (taskId: string) => post('turn', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId,
+      intentEpoch: 0,
+      role: 'planner',
+      routingPolicyId: ROUTING_POLICY.policyId,
+      routing: { route: 'routine', reason: 'routine' },
+      maxModelCostMicros: 100_000,
+      planAllowed: true,
+      goal: 'Edit background area.',
+      assets: [
+        { id: 'source', name: 'Source', role: 'source', width: 8, height: 8 },
+        { id: 'mask', name: 'Mask', role: 'mask', width: 8, height: 8 },
+      ],
+      journal: [],
+      previews: [],
+      feedback: '',
+      previousProgram: null,
+      shareEvidence: true,
+      remainingExperiments: 10,
+      remainingInspections: 4,
+      observations: [],
+      userDirections: [],
+      imageServicesAllowed: false,
+      maxImageCostMicros: 0,
+      requirements: [{ id: 'req-1', text: 'Edit background.', status: 'open' }],
+      step: 1,
+    });
+    expect((await seedTurn('task-batch-people')).status).toBe(200);
+
+    // Engine-origin task mask without targetRegionId (default maskOrigin is 'engine'):
+    const batchRes = await post('experiment-batch', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-batch-people',
+      intentEpoch: 0,
+      experiments: [{
+        version: GENERAL_IMAGE_PROTOCOL,
+        taskId: 'task-batch-people',
+        intentEpoch: 0,
+        program: '# engine_mask_branch\ndef edit(images, context): pass',
+        assets: [source, mask],
+      }],
+    });
+    expect(batchRes.status).toBe(200);
+    const batchOut = await batchRes.json() as GeneralImageExperimentBatchResult;
+    const outcome = batchOut.outcomes[0]!;
+    expect(outcome.kind).toBe('candidate');
+    if (outcome.kind !== 'candidate') return;
+    const outBytes = decodeGeneralImagePixels(outcome.pixels)!;
+    // Person pixel (0, 0) MUST stay bit-exact to source [20, 40, 60, 255]!
+    expect(Array.from(outBytes.subarray(0, 4))).toEqual([20, 40, 60, 255]);
+    // Non-person editable pixel (0, 7) IS edited!
+    const editableOff = (7 * 8 + 0) * 4;
+    expect(Array.from(outBytes.subarray(editableOff, editableOff + 4))).toEqual([220, 30, 30, 255]);
+    // Outside mask pixel (7, 7) stays bit-exact to source!
+    const outsideOff = (7 * 8 + 7) * 4;
+    expect(Array.from(outBytes.subarray(outsideOff, outsideOff + 4))).toEqual([20, 40, 60, 255]);
+
+    await service.close();
+    service = null;
+
+    // Without SAM available, an engine-origin mask without targetRegionId MUST fail closed with 422 people-check-failed!
+    const runnerNoSam = { ...runner, experiment: vi.fn(runner.experiment) };
+    const port2 = await freePort();
+    service = createGeneralImageWorkerService({ port: port2, origin: ORIGIN, token: TOKEN, runner: runnerNoSam, backend });
+    await service.listen();
+    const post2 = (path: string, body: unknown) => fetch(`http://127.0.0.1:${port2}/v1/${path}`, {
+      method: 'POST',
+      headers: { Origin: ORIGIN, Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    expect((await post2('turn', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-batch-nosam',
+      intentEpoch: 0,
+      role: 'planner',
+      routingPolicyId: ROUTING_POLICY.policyId,
+      routing: { route: 'routine', reason: 'routine' },
+      maxModelCostMicros: 100_000,
+      planAllowed: true,
+      goal: 'Edit background area.',
+      assets: [
+        { id: 'source', name: 'Source', role: 'source', width: 8, height: 8 },
+        { id: 'mask', name: 'Mask', role: 'mask', width: 8, height: 8 },
+      ],
+      journal: [],
+      previews: [],
+      feedback: '',
+      previousProgram: null,
+      shareEvidence: true,
+      remainingExperiments: 10,
+      remainingInspections: 4,
+      observations: [],
+      userDirections: [],
+      imageServicesAllowed: false,
+      maxImageCostMicros: 0,
+      requirements: [{ id: 'req-1', text: 'Edit background.', status: 'open' }],
+      step: 1,
+    })).status).toBe(200);
+    const failClosedRes = await post2('experiment-batch', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-batch-nosam',
+      intentEpoch: 0,
+      experiments: [{
+        version: GENERAL_IMAGE_PROTOCOL,
+        taskId: 'task-batch-nosam',
+        intentEpoch: 0,
+        program: '# engine_mask_nosam\ndef edit(images, context): pass',
+        assets: [source, mask],
+      }],
+    });
+    expect(failClosedRes.status).toBe(422);
+    expect(await failClosedRes.json()).toMatchObject({ code: 'people-check-failed' });
+    expect(runnerNoSam.experiment).not.toHaveBeenCalled();
   });
 });
