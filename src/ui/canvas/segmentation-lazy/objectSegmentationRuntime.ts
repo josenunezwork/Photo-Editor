@@ -116,14 +116,22 @@ export class ObjectSegmentationRuntime {
       // compiles it and then answers wrongly but plausibly (measured in headless Chromium), so on any disagreement
       // the CPU path is used from then on.
       const gpu = await this.infer(state.module, state.model, input).catch(() => null);
-      const cpuModel = await state.module.loadAndCompile(state.bytes, { accelerator: 'wasm' }) as unknown as CompiledModel;
-      let cpu: SalientObjectProbability;
-      try { cpu = await this.infer(state.module, cpuModel, input); } catch (error) { cpuModel.delete(); throw error; }
-      let agree = !!gpu;
-      if (gpu) for (let i = 0; i < cpu.alpha.length && agree; i++) agree = Math.abs(cpu.alpha[i]! - gpu.alpha[i]!) <= 2;
-      if (agree) { cpuModel.delete(); this.compiled = Promise.resolve({ ...state, bytes: null }); }
-      else { state.model.delete(); this.compiled = Promise.resolve({ ...state, model: cpuModel, bytes: null }); }
-      return cpu;
+      let cpuModel: CompiledModel | undefined;
+      try {
+        cpuModel = await state.module.loadAndCompile(state.bytes, { accelerator: 'wasm' }) as unknown as CompiledModel;
+        const cpu = await this.infer(state.module, cpuModel, input);
+        let agree = !!gpu;
+        if (gpu) for (let i = 0; i < cpu.alpha.length && agree; i++) agree = Math.abs(cpu.alpha[i]! - gpu.alpha[i]!) <= 2;
+        if (agree) { cpuModel.delete(); this.compiled = Promise.resolve({ ...state, bytes: null }); }
+        else { state.model.delete(); this.compiled = Promise.resolve({ ...state, model: cpuModel, bytes: null }); }
+        return cpu;
+      } catch (error) {
+        // A failed parity check leaves no verified backend to reuse on the next call.
+        this.compiled = null;
+        cpuModel?.delete();
+        state.model.delete();
+        throw error;
+      }
     };
     const next = this.queue.then(work, work);
     this.queue = next.catch(() => undefined);
