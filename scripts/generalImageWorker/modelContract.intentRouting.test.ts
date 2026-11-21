@@ -200,6 +200,7 @@ describe('intent-split planner and critic guidance', () => {
     expect(grounding.turnGuidance).toContain('add_contact_shadow');
     expect(grounding.turnGuidance).toContain('bridge_gap_px=12');
     expect(grounding.turnGuidance).toContain('full subject-to-floor seam');
+    expect(grounding.turnGuidance).toContain('Protect visible contents behind glass during the exterior lighting match');
     expect(grounding.turnGuidance).toContain('feathered blend');
     expect(grounding.turnGuidance).toContain('call the image service only if the deterministic pass fails the gate');
   });
