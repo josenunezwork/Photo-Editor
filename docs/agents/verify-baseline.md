@@ -112,9 +112,9 @@ counts and successful bundle checks. It says `browser=retired` by default and re
 browser suites with `--browser`. The released source assertion runs in
 full/nightly proof; all other native-entry admission tests remain mandatory in scoped proof.
 
-Historical observations from the owner, before browser retirement: static 80 s; units 520–550 s; default browser 250 s;
-Ask/engine 115–200 s; census 103 s; bundle 1 s. These are contextual observations, not a matched
-benchmark. Do not claim a measured improvement without fresh complete-command evidence.
+Before browser retirement, the owner reported about 80 s for static checks, 520–550 s for units,
+250 s for the default browser suite, 115–200 s for Ask and image-engine journeys, 103 s for the
+census and 1 s for the bundle check. These observations provide context for the historical runs.
 
 
 Collection measurements on Darwin arm64, Node 24.20.0 (1,977 total / 1,778 editor files):

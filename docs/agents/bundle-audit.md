@@ -63,7 +63,7 @@ guards ([ADR 0162](../adr/0162-experience-tied-bundle-guards.md)):
   reasons (`n/a`, `todo`, `wip`), and requests exceeding the remaining distance to the hard ceiling
   fail closed. Once `origin/main` advances past `baseCommit`, the entry grants `0 B` and
   `npm run pins` prunes it.
-- **Manual timed browser check:** With a standalone build, run
+- **Manual browser timing.** With a standalone build, run
   `npx vite-node scripts/check-startup-timing.ts` for 5 cold loads under Profile (b).
   The median usable Hub thresholds are `<= 950 ms` locally and `<= 1,400 ms` with `--ci`.
 - **Structural guards (unchanged, never waivable):** entry/boot/shipped source-shape prefixes,

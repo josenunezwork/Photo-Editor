@@ -7,7 +7,7 @@ baseline.
 - Script: `scripts/ui-census.mjs` (plain ESM, `node`, Playwright from `node_modules`).
 - Baseline: `scripts/ui-census.baseline.<platform>.json` — `darwin` is committed; Linux is not yet.
 - Output: `.artifacts/ui-census/report.json` and `.artifacts/ui-census/shots/*.png` (git-ignored).
-- Manual runs: `npm run ui:census`, or `npm run gate -- --only ui-census` for all viewports.
+- Run manually with `npm run ui:census` or `npm run gate -- --only ui-census` for all viewports.
 
 ## Why it exists
 
