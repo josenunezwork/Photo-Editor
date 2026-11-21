@@ -999,14 +999,11 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
   const referenceCapability=():GeneralImageCollectionReferenceCapability=>({version:GENERAL_IMAGE_COLLECTION_REFERENCE_SCHEMA,executionRevision:GENERAL_IMAGE_COLLECTION_REFERENCE_REVISION,ready:!!collection&&collection.ready&&typeof collection.beginReferenceRegistration==='function'&&typeof collection.registerReference==='function'&&typeof collection.childAssets==='function'});
   const collectionExecutionCapability=(runtimeReady:boolean):GeneralImageCollectionExecutionCapability=>({version:GENERAL_IMAGE_COLLECTION_EXECUTION_SCHEMA,executionRevision:GENERAL_IMAGE_COLLECTION_EXECUTION_REVISION,ready:runtimeReady&&!!collection&&collection.ready&&typeof collection.deriveExperiment==='function',supportedSchemas:collection?.compactExecutionSchemas??['general-image-method-v1']});
   const imageCache = new ImagePacketCache();
-  const experimentStreams = new WeakMap<TaskGrant, Readonly<{
-    id: string;
-    intentEpoch: number;
-    stop: () => void;
-    settled: Promise<void>;
-    active: () => boolean;
-    drained: () => boolean;
-  }>>();
+  type ExperimentStream = Readonly<{ id: string; intentEpoch: number }> & (
+    | Readonly<{ kind: 'active'; stop: () => void; settled: Promise<boolean> }>
+    | Readonly<{ kind: 'settled'; drained: boolean }>
+  );
+  const experimentStreams = new WeakMap<TaskGrant, ExperimentStream>();
   const retireGrant = (grant: TaskGrant): void => { grant.revoked = true;clearWholePhotoGrantForGrant(grant);grant.variants?.revoke();grant.variants=undefined;for(const record of grant.variantRequests?.values()??[])record.controller.abort();grant.diagnosticCandidateEnded=true;grant.diagnosticCandidate?.retire();grant.diagnosticBudget?.retire();grant.diagnosticRasters?.retire();grant.diagnosticRetired=true; grant.regions = null; grant.preparations.revoke(); grant.working?.revoke(); grant.working=null; grant.workingContext=null; };
   /** The fixed-size grant map is swept even while its task is idle, so expired pixel pins cannot linger. */
   const sweepExpired = (): void => { const now = Date.now(); imageCache.prune(now); for (const [id, entry] of wholePhotoGrants) if (entry.expiresAt <= now || entry.taskGrant.revoked) wholePhotoGrants.delete(id); for (const [id, grant] of grants) if (!grant.revoked && grant.expires <= now) { retireGrant(grant); const child = finiteChild(id); if (child) child.finish(); for (const operation of operations) if (operation.taskId === id) operation.controller.abort(); idleRetirements.add(id);trackRetirement(id); } };
@@ -1863,9 +1860,9 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           send(response, 409, { code: 'task-unavailable' }, origin);
           return;
         }
-        stream.stop();
-        await stream.settled;
-        if (beforeDeadline()) send(response, stream.drained() ? 200 : 409, stream.drained() ? { drained: true } : { code: 'worker-failed' }, origin);
+        if (stream.kind === 'active') stream.stop();
+        const drained = stream.kind === 'active' ? await stream.settled : stream.drained;
+        if (beforeDeadline()) send(response, drained ? 200 : 409, drained ? { drained: true } : { code: 'worker-failed' }, origin);
         return;
       }
       if (path === '/v1/sam/subject') {
@@ -2247,7 +2244,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         if (variantRecord?.revoked) { send(response, 409, { code: 'image-variants-unavailable' }, origin); return; }
         if (!beforeDeadline(existing)) throw new Error('cancelled');
         const stream = existing && experimentStreams.get(existing);
-        if (stream?.active() && !(path === '/v1/turn' && value.role === 'critic' && value.intentEpoch === stream.intentEpoch)) {
+        if (stream?.kind === 'active' && !(path === '/v1/turn' && value.role === 'critic' && value.intentEpoch === stream.intentEpoch)) {
           send(response, 429, { code: 'busy' }, origin);
           return;
         }
@@ -3019,8 +3016,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         let firstBatchError: unknown = null;
         let stopRequested = false;
         let drained = false;
-        let streamActive = false;
-        let streamSettled = () => {};
+        let settleStream: ((drained: boolean) => void) | undefined;
         try {
           const sha = sourceDigest(source);
           if (!sha || !batchCurrent()) return;
@@ -3041,14 +3037,11 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           const working = await outputRegistry(grant, batch.taskId, source, permissionMask);
           if (!batchCurrent()) return;
           if (experimentStreamId) {
-            streamActive = true;
-            const settled = new Promise<void>(resolve => { streamSettled = resolve; });
+            const settled = new Promise<boolean>(resolve => { settleStream = resolve; });
             experimentStreams.set(grant, {
-              id: experimentStreamId, intentEpoch: batch.intentEpoch, settled,
-              active: () => streamActive,
-              drained: () => drained,
+              id: experimentStreamId, intentEpoch: batch.intentEpoch, kind: 'active', settled,
               stop: () => {
-                if (!streamActive || stopRequested) return;
+                if (stopRequested) return;
                 stopRequested = true;
                 abortBatch();
               },
@@ -3152,8 +3145,10 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
             await sendPacketOrJson(request, response, 200, { outcomes, subjectExclusions: subjectExclusions ?? null }, origin, batchCurrent);
           }
         } finally {
-          streamActive = false;
-          streamSettled();
+          if (experimentStreamId && settleStream) {
+            experimentStreams.set(grant, { id: experimentStreamId, intentEpoch: batch.intentEpoch, kind: 'settled', drained });
+            settleStream(drained);
+          }
           controller.signal.removeEventListener('abort', abortBatch);
           if (experimentStreamId && response.headersSent && !response.writableEnded) response.destroy();
         }
