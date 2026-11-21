@@ -609,6 +609,11 @@ export function useAskSetController(options: {
   const replyHandlerRef = useRef(options.getReplyHandler);
   replyHandlerRef.current = options.getReplyHandler;
   const captureReply = useCallback(() => replyHandlerRef.current?.() ?? onReplyRef.current, []);
+  const pendingEngineReplyRef = useRef<AskSetReplyHandler | null>(null);
+  const clearPendingEngineReply = useCallback(() => {
+    pendingEngineReplyRef.current?.('', false);
+    pendingEngineReplyRef.current = null;
+  }, []);
 
   const [open, setOpen] = useState(false);
   const [intent, setIntent] = useState<AskSetCompiledIntent | null>(null);
@@ -1186,6 +1191,7 @@ export function useAskSetController(options: {
       const actionReply = captureReply();
       const actionId = createId('ask-set');
       const reply: AskSetReplyHandler = requestReply ?? ((text, drafted) => actionReply?.(text, drafted, actionId));
+      clearPendingEngineReply();
       const openDoc = useEditorStore.getState().document;
       const library = useLibraryStore.getState();
       const projectScopeId = readEffectiveAskProjectScopeId();
@@ -1327,7 +1333,6 @@ export function useAskSetController(options: {
       setScope(chosenScope);
       setProjectId(project?.id ?? null);
       setIntent(compiled);
-      setOpen(true);
       referenceProfileRef.current = null;
       frozenToneSamplesRef.current = [];
 
@@ -1413,11 +1418,15 @@ export function useAskSetController(options: {
       setPreparedCount(rawTargets.length - unkeptTargetCount);
       setFirstPreviewMs(null);
       setAllPreviewsMs(null);
-        commitTiles(initialViews);
+      commitTiles(initialViews);
+      setOpen(true);
 
       if (rawTargets.length === 0 || unkeptTargetCount === 0 || engineOnly) {
         markPreparing(false);
-        if (engineOnly) reply(COPY.noDraft, false);
+        if (engineOnly && unkeptTargetCount > 0) {
+          pendingEngineReplyRef.current = reply;
+          reply(COPY.replyNeedsEngine, false);
+        }
         return;
       }
 
@@ -1793,7 +1802,7 @@ export function useAskSetController(options: {
       replyPending = false;
       reply?.(COPY.replyPreparedSet(outcomes, toneSummary), outcomes.drafts > 0);
     },
-    [captureReply, commitTiles, isTileFrozen, makePngUrl, markPreparing, readWorkingPixelsForTarget, revokeAllUrls],
+    [captureReply, clearPendingEngineReply, commitTiles, isTileFrozen, makePngUrl, markPreparing, readWorkingPixelsForTarget, revokeAllUrls],
   );
 
   const commitTileDraftChange = useCallback(
@@ -2311,10 +2320,11 @@ export function useAskSetController(options: {
         && reviewRevisionRef.current === capturedReviewRevision
       ) {
         followUpStateRef.current = { ...followUpStateRef.current, lastChangedOrdinals: [tile.ordinal] };
+        if (tile.engineDraft) clearPendingEngineReply();
         actionReply?.(COPY.replyKeptSet(1, 1), false, createId('ask-set'), savedPhotosForTiles([tileId]));
       }
     },
-    [captureReply, fidelity, intent, keepSingleTileInternal, keepingAll, savedPhotosForTiles, withEngineSourceGate],
+    [captureReply, clearPendingEngineReply, fidelity, intent, keepSingleTileInternal, keepingAll, savedPhotosForTiles, withEngineSourceGate],
   );
 
   const keepAll = useCallback(async () => {
@@ -2376,7 +2386,10 @@ export function useAskSetController(options: {
           internal: snap.internal,
           tileRevision: snap.tileRevision,
         }));
-        if (kept) keptOrdinals.push(snap.tile.ordinal);
+        if (kept) {
+          keptOrdinals.push(snap.tile.ordinal);
+          if (snap.tile.engineDraft && reviewRevisionRef.current === batchReviewRevision) clearPendingEngineReply();
+        }
         if (controller.signal.aborted || reviewRevisionRef.current !== batchReviewRevision) break;
         setKeepProgress({ done: i + 1, total: batchSnapshots.length });
         reply(COPY.keepingAll(i + 1, batchSnapshots.length), false);
@@ -2398,7 +2411,7 @@ export function useAskSetController(options: {
         setKeepProgress(null);
       }
     }
-  }, [captureReply, currentTargetProjectId, fidelity, intent, keepSingleTileInternal, keepingAll, retire, savedPhotosForTiles, withEngineSourceGate]);
+  }, [captureReply, clearPendingEngineReply, currentTargetProjectId, fidelity, intent, keepSingleTileInternal, keepingAll, retire, savedPhotosForTiles, withEngineSourceGate]);
 
   const undoTile = useCallback(
     async (tileId: string) => {

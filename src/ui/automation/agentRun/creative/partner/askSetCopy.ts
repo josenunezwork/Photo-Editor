@@ -161,6 +161,8 @@ export const ASK_SET_REVIEW_COPY = {
   engineSendAnswer: 'Send Answer',
   engineAllowanceExhausted: 'The remaining allowance cannot cover the next photo.',
   engineBatchUnavailable: 'The image engine is unavailable for this set. Check its connection and try again.',
+  replyNeedsEngine: 'These photos need the image engine. Review the options in the set.',
+  enginePreparingDrafts: 'Preparing drafts with the image engine…',
   noDraft: 'No draft was made.',
   noReusableEdit: ASK_DOCUMENT_COPY.noEditToRepeat,
   legacyUndoHint: ' Undo is beside each kept photo.',

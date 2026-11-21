@@ -119,7 +119,7 @@ describe('whole-set controller', () => {
     await act(() => result.current.startSetDraft(compile('replace the background with a beach')));
     expect(result.current.view.tiles.map(tile => [tile.status, tile.afterUrl, tile.checked, tile.note]))
       .toEqual(Array.from({ length: 3 }, () => ['needs-engine', null, false, '']));
-    expect(reply).toHaveBeenCalledExactlyOnceWith(COPY.noDraft, false, expect.any(String));
+    expect(reply).toHaveBeenCalledExactlyOnceWith(COPY.replyNeedsEngine, false, expect.any(String));
     await act(() => result.current.keepTile(result.current.view.tiles[0]!.id));
     expect(apply).not.toHaveBeenCalled();
     let handled: boolean | undefined;

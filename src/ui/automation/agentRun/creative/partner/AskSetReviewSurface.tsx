@@ -557,6 +557,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   if (!view.open || !view.intent) return null;
 
   const counts = countAskSetOutcomes(view.tiles);
+  const waitingForTiles = view.preparing && counts.total === 0;
   const keepAllCount = counts.eligible;
   const target = view.scope === 'tabs' ? ASK_SET_COPY.tabs
     : view.scope === 'selection' ? COPY.selectionTarget(view.projectName) : COPY.projectTarget(view.projectName);
@@ -613,7 +614,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
             <h2 id={headingId} className="text-[13px] font-semibold text-primary">{COPY.title}</h2>
             <p className="min-w-0 break-words text-[12px] text-secondary" data-ask-set-target="true">{target}</p>
-            <span data-ask-set-photo-count="true" className="text-[12px] text-secondary">{COPY.photoCount(counts.total)}</span>
+            {!waitingForTiles ? <span data-ask-set-photo-count="true" className="text-[12px] text-secondary">{COPY.photoCount(counts.total)}</span> : null}
           </div>
           <p role="status" className="mt-0.5 text-[11px] leading-4 text-secondary">{askSetProgress(view)}</p>
           {view.toneReviewLine ? <p className="text-[11px] leading-4 text-secondary">{view.toneReviewLine}</p> : null}
@@ -771,7 +772,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
         data-ask-set-grid="true"
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3"
       >
-        {view.tiles.length === 0 ? (
+        {waitingForTiles ? null : view.tiles.length === 0 ? (
           <p className="p-4 text-[12px] text-secondary">{ASK_SET_COPY.empty}</p>
         ) : mode === 'compare' && !awaitingEngineDrafts && !view.tiles.some(tile => tile.engineDraft) ? (
           <Suspense fallback={<p role="status" className="p-4 text-[12px] text-secondary">{ASK_SET_COMPARE_COPY.loading}</p>}>

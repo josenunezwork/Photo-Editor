@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import { countAskSetOutcomes } from './askSetProgress';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
@@ -98,6 +97,13 @@ function makeView(overrides: Partial<AskSetSessionView> = {}): AskSetSessionView
 }
 
 describe('AskSetReviewSurface', () => {
+  it('shows preparation while the first tiles are still being committed', () => {
+    render(<AskSetReviewSurface {...surfaceProps(makeView({ preparing: true, preparedCount: 0, tiles: [] }))} />);
+    expect(screen.getByRole('status').textContent).toBe(ASK_SET_COPY.preparing);
+    expect(screen.queryByText(ASK_SET_COPY.empty)).toBeNull();
+    expect(screen.queryByText(ASK_SET_REVIEW_COPY.photoCount(0))).toBeNull();
+  });
+
   it('numbers visible tiles in order, excludes low-confidence mattes from Keep All until ticked, and routes per-tile actions', () => {
     const workspace = document.createElement('div');
     workspace.id = 'canvas-workspace';
@@ -233,7 +239,7 @@ describe('AskSetReviewSurface', () => {
     });
     const { container } = render(<AskSetReviewSurface {...surfaceProps(view)} />);
     expect(screen.getAllByText(ASK_SET_REVIEW_COPY.engineUnavailableInBuild)).toHaveLength(1);
-    expect(screen.getByText(ASK_SET_REVIEW_COPY.outcomeCounts(countAskSetOutcomes(view.tiles)))).toBeTruthy();
+    expect(screen.getByText(ASK_SET_REVIEW_COPY.replyNeedsEngine)).toBeTruthy();
     const keepButtons = [...container.querySelectorAll<HTMLButtonElement>('[data-ask-set-keep], [data-ask-set-keep-all]')];
     expect(keepButtons).toHaveLength(2);
     expect(keepButtons.every(button => button.disabled)).toBe(true);
