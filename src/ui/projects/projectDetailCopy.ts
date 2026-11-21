@@ -1,5 +1,8 @@
 import type { LibraryDocumentVersion } from '@/lib/library/types';
+import { PROJECT_ARCHIVE_EXTENSION } from '@/lib/project/projectFileKinds';
 import { countNoun, sentenceFragment } from '@/lib/shell/copyFormat';
+
+const backUpProject = `Back Up Project (${PROJECT_ARCHIVE_EXTENSION})`;
 
 /** Copy owned by Project Detail for capture identity, opening, save feedback, and archive requests. */
 export const PROJECT_DETAIL_COPY = {
@@ -19,9 +22,9 @@ export const PROJECT_DETAIL_COPY = {
   addFolderUnavailable: 'Folder import needs a Chromium browser',
   addPhotosTooltip: (projectName: string): string => `Add photos from your device to “${projectName}”`,
   exportPhotos: 'Export Photos…',
-  backupProject: 'Back Up Project (.gimpshop)…',
+  backupProject: backUpProject + '…',
   backupProjectBusy: 'Backing Up…',
-  backupProjectName: 'Back Up Project (.gimpshop)',
+  backupProjectName: backUpProject,
   runRecipe: 'Apply Recipe…',
   recipeHistory: 'Recipe History…',
   runRecipeDetail: 'Apply a saved or built-in recipe to this project or selection',
