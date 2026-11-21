@@ -28,7 +28,7 @@ export const GENERAL_IMAGE_RECOVERY_COPY = {
     transitionPending: 'The current action is still settling. Wait for its outcome before choosing another action.',
     held: 'This request is paused between steps. Choose Resume to carry on, or add a direction if the request has changed.',
     holdRequested: 'A pause is requested. The current step may still be running; the request pauses after it.',
-    proceed: 'Choose Keep Going to work on the remaining requirements from the accepted result. The submitted request is retained.',
+    proceed: 'Choose Keep Going to work on the parts of your request that are still open.',
     expired: 'The time limit was reached. Look over any result it kept, then narrow the request and choose New Request.',
     publicationUncertain: 'Publication is uncertain. Inspect the document and History before making another change; repeating the action could apply it twice.',
     workerChanged: 'The engine or its model changed. Pair again, then start the request again.',
