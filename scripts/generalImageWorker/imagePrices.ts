@@ -78,7 +78,7 @@ export function openAIImageUsage(value: unknown, request?: Readonly<{ width: num
   if (request) {
     // An unknown model takes the lower 2.5 floor, so the floor never rejects real usage it cannot judge.
     const model = openAIImageModel(request.model ?? 'gpt-image-2.5-sunburst') ?? 'gpt-image-2.5-sunburst';
-    const minimum = openAIImageOutputTokens(model, request.width, request.height, 'low') * request.count;
+    const minimum = Math.floor(openAIImageOutputTokens(model, request.width, request.height, 'low')) * request.count;
     if (Number(details.image_tokens) < 1 || imageOutputTokens < minimum) return null;
     const partialTokens = request.partialImages * IMAGE_PRICES[model].partialTokens * request.count;
     const output = value.output_tokens_details;
@@ -105,10 +105,17 @@ export function openAIImageActualCost(model: string, usage: GeneralImageImageUsa
   return Number.isSafeInteger(cost) && cost >= 0 ? cost : null;
 }
 
+export function openAIImagePricingBasis(model: string): string | null {
+  const known = openAIImageModel(model);
+  if (known === null) return null;
+  const price = IMAGE_PRICES[known];
+  return `OpenAI Images v1 ${known} Standard USD per million tokens: $${price.textInput} text input, $${price.input} image input, $${price.imageOutput} image output`;
+}
+
 function openAIImageOutputTokens(model: OpenAIImageModel, width: number, height: number, quality: Exclude<ImageQuality, 'auto'>): number {
   const edge = IMAGE_PRICES[model].qualityEdges[quality];
   const short = Math.ceil(edge * Math.min(width, height) / Math.max(width, height));
-  return Math.ceil(Math.ceil(edge * short * (2_000_000 + width * height) / 4_000_000) * outputScale(model, quality));
+  return Math.ceil(edge * short * (2_000_000 + width * height) / 4_000_000) * outputScale(model, quality);
 }
 
 /** The output calculator rounded upwards, plus a caller-supplied input bound; only a pre-check when input tokens are estimated. */
@@ -125,7 +132,7 @@ export function openAIImageCostBound(request: Readonly<{ model: string; width: n
     : openAIImageOutputTokens(model, request.width, request.height, quality);
   // Charge the caller's combined input bound at the higher image rate to cover both modalities.
   // n images conservatively repeats the full input charge for each output; partials add their published token fee.
-  const bound = Math.ceil(request.count * (request.inputTokens * price.input + (request.textInputTokens ?? 0) * price.textInput + (outputTokens + request.partialImages * price.partialTokens) * price.imageOutput));
+  const bound = Math.ceil(request.count * (request.inputTokens * price.input + (request.textInputTokens ?? 0) * price.textInput + (Math.ceil(outputTokens) + request.partialImages * price.partialTokens) * price.imageOutput));
   return Number.isSafeInteger(bound) ? bound : null;
 }
 

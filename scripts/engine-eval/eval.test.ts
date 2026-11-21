@@ -642,6 +642,31 @@ describe('buildComparisonSheetsAndMetrics', () => {
 });
 
 describe('eval runner flags and planner matrix comparison', () => {
+  it('defaults the image service and judge to Gemini and routes OpenAI independently of a Codex planner', () => {
+    const defaults = parseCliArgs(['--out', '/tmp/default-review']);
+    expect(defaults).toMatchObject({ imageProvider: 'gemini', judgeProvider: 'gemini' });
+    const selected = parseCliArgs(['--out', '/tmp/codex-review', '--planner-provider', 'codex-cli', '--image-provider', 'openai', '--judge-provider', 'codex-cli']);
+    expect(selected).toMatchObject({ imageProvider: 'openai', judgeProvider: 'codex-cli' });
+    expect(buildManagedEngineArgs({ ...selected, computeSlots: undefined })).toEqual(expect.arrayContaining(['--planner-provider', 'codex-cli', '--image-provider', 'openai']));
+    for (const flag of ['--judge-provider', '--image-provider']) {
+      expect(() => parseCliArgs(['--out', '/tmp/bad-review', flag])).toThrow(`Invalid ${flag}`);
+      expect(() => parseCliArgs(['--out', '/tmp/bad-review', flag, 'unknown'])).toThrow(`Invalid ${flag}`);
+    }
+  });
+
+  it('passes a standalone in-flight limit and host slot limit to a managed offline worker', () => {
+    const parsed = parseCliArgs(['--out', '/tmp/eval-shared', '--in-flight', '20', '--compute-slots', '12', '--dry-run']);
+    expect(parsed).toMatchObject({ concurrency: 1, inFlight: 20, computeSlots: 12, dryRun: true });
+    const args = buildManagedEngineArgs({
+      ...parsed, maxActiveTasks: parsed.inFlight!, computeSlots: parsed.computeSlots!,
+    });
+    expect(args).toEqual(expect.arrayContaining(['--max-active-tasks', '20', '--compute-slots', '12', '--bench-dry-run']));
+    expect(args).not.toContain('--image-provider');
+    expect(() => parseCliArgs(['--out', '/tmp/x', '--in-flight', '20', '--concurrency', '8'])).toThrow('Choose --in-flight or --concurrency');
+    expect(() => parseCliArgs(['--out', '/tmp/x', '--compute-slots'])).toThrow('Invalid --compute-slots');
+    expect(() => parseCliArgs(['--out', '/tmp/x', '--attach', 'pair-uri', '--dry-run'])).toThrow('require a managed engine');
+  });
+
   it('parses --planner-provider, --planner-model, --model-service-tier and forwards them to the managed engine', () => {
     const parsed = parseCliArgs([
       '--out', '/tmp/eval-out',

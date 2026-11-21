@@ -11,7 +11,7 @@ const MUGGLED_SAM_TREE_SHA256 = 'd3e32dddf3a621756a3eae268da87e1d1a20d99923b7360
 const MUGGLED_SAM31_BPE_SHA256 = '0a2832453002b600dbf349ffed3ac7ed43b404da059b9229f2138313f473839b';
 const SCRIPT = resolve(import.meta.dirname, 'sam31Native.py');
 export type Sam31Spawn = (command: string, args: readonly string[], options: Readonly<{ env: NodeJS.ProcessEnv }>) => ChildProcessWithoutNullStreams;
-export interface Sam31RunnerOptions { readonly python: string; readonly checkpoint: string; readonly codeRoot: string; readonly spawn?: Sam31Spawn; readonly verifyRuntime?: () => Promise<void> }
+export interface Sam31RunnerOptions { readonly python: string; readonly checkpoint: string; readonly codeRoot: string; readonly spawn?: Sam31Spawn; readonly verifyRuntime?: () => Promise<void>; readonly onChildStarted?: (pid: number) => void }
 interface Pending { readonly request: Sam31Request; resolve(value: Sam31Response): void; reject(error: Error): void }
 interface Ready { resolve(): void; reject(error: Error): void }
 
@@ -44,6 +44,8 @@ export class Sam31Runner {
 
   async status(_signal?: AbortSignal): Promise<Sam31Status> { return this.snapshot(); }
 
+  childProcessId(): number | undefined { return this.child?.pid; }
+
   /** Called only by the worker lifecycle while it holds the shared native permit. */
   async warmup(signal: AbortSignal): Promise<void> { await this.available(signal); }
 
@@ -54,6 +56,14 @@ export class Sam31Runner {
     if (!parseSam31Request(request) || createHash('sha256').update(Buffer.from(source.rgbaBase64, 'base64')).digest('hex') !== source.sha256) throw new Error('sam31-invalid-source');
     if (this.snapshot().state === 'ready' && this.encodedSourceKey === `${source.sha256}:${source.width}x${source.height}`) return;
     await this.segment(request, shutdownSignal);
+  }
+
+  /** A cancelled task discards its answer after the shared child finishes; only worker shutdown can interrupt the child. */
+  async segmentShared(value: Sam31Request, signal: AbortSignal, shutdownSignal: AbortSignal): Promise<Sam31Response> {
+    signal.throwIfAborted();
+    const result = await this.segment(value, shutdownSignal);
+    signal.throwIfAborted();
+    return result;
   }
 
   async segment(value: Sam31Request, signal: AbortSignal): Promise<Sam31Response> {
@@ -96,6 +106,7 @@ export class Sam31Runner {
       child.stderr.on('data', (chunk: Buffer) => { this.stderrBytes += chunk.byteLength; if (this.stderrBytes > 64 * 1024) this.fail(new Error('sam31-diagnostics-too-large')); });
       child.once('error', () => this.fail(new Error('sam31-child-failed')));
       child.stdin.on('error', () => this.fail(new Error('sam31-input-failed')));
+      if (child.pid !== undefined) this.options.onChildStarted?.(child.pid);
       await new Promise<void>((resolveReady, rejectReady) => {
         const timer = setTimeout(() => this.fail(new Error('sam31-startup-timeout')), 90_000);
         this.ready = { resolve: () => { clearTimeout(timer); resolveReady(); }, reject: error => { clearTimeout(timer); rejectReady(error); } };

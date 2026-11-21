@@ -1,3 +1,4 @@
+import { runWorkerRaster } from './computePool';
 import { Buffer } from 'node:buffer';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { isRecord } from '@/lib/guards';
@@ -217,12 +218,15 @@ export function createGeminiVariantRanker(options: GeminiVariantRankerOptions): 
       const refuse = (reason: string) => new GeminiVariantRankerError(reason, 'notSent', 0);
       if (!key || !geminiPlannerPricingReady()) throw refuse('pricing-or-key-unavailable');
       if (input.candidates.length < 2 || input.candidates.length > 3 || input.candidates.some(candidate => candidate.width !== input.source.width || candidate.height !== input.source.height)) throw refuse('candidates-invalid');
-      const crop = rankerViewCrop(input.source.width, input.source.height, input.mask);
-      // Tiles add detail only when the crop view is downscaled; a native crop already shows every pixel.
-      const native = Math.max(crop.width, crop.height) <= PREVIEW_EDGE;
-      const edgeTiles = native ? [] : rankerEdgeTiles(input.candidates, input.mask);
-      // With requested targets, each candidate's largest change cluster (away from them when it has one) gets a tile too.
-      const tiles = native ? [] : [...edgeTiles, ...input.targets?.length ? rankerChangeTiles(input.source, input.candidates, input.mask, input.targets, edgeTiles) : []];
+      const { crop, edgeTiles, tiles } = await runWorkerRaster(signal, () => {
+        const crop = rankerViewCrop(input.source.width, input.source.height, input.mask);
+        // Tiles add detail only when the crop view is downscaled; a native crop already shows every pixel.
+        const native = Math.max(crop.width, crop.height) <= PREVIEW_EDGE;
+        const edgeTiles = native ? [] : rankerEdgeTiles(input.candidates, input.mask);
+        // With requested targets, each candidate's largest change cluster (away from them when it has one) gets a tile too.
+        const tiles = native ? [] : [...edgeTiles, ...input.targets?.length ? rankerChangeTiles(input.source, input.candidates, input.mask, input.targets, edgeTiles) : []];
+        return { crop, edgeTiles, tiles };
+      });
       const build = (withTiles: readonly Crop[]) => {
         const parts: Record<string, unknown>[] = [{ text: JSON.stringify({ request: input.prompt.slice(0, 2000), candidates: input.candidates.length, view: crop.width === input.source.width && crop.height === input.source.height ? 'whole frame' : 'edit area crop', crop, ...(input.targets?.length ? { targets: input.targets.slice(0, 8) } : {}), ...(withTiles.length ? { tiles: withTiles } : {}) }) }];
         parts.push({ text: 'SOURCE' }, { inlineData: { mimeType: 'image/png', data: rankerPreviewPng(input.source, crop) } });
@@ -252,11 +256,11 @@ export function createGeminiVariantRanker(options: GeminiVariantRankerOptions): 
       };
       // Fall back in steps so change tiles never cost the edge tiles: all tiles, then edge tiles only, then none.
       const steps = [tiles, edgeTiles, []].filter((step, index, all) => index === 0 || step.length < all[index - 1]!.length);
-      let body = build(steps[0]!), serialized = JSON.stringify(body), tokens = Number.POSITIVE_INFINITY;
+      let body = await runWorkerRaster(signal, () => build(steps[0]!)), serialized = JSON.stringify(body), tokens = Number.POSITIVE_INFINITY;
       for (const [index, step] of steps.entries()) {
         if (index > 0) {
           if (signal.aborted || Date.now() >= deadlineAt) throw refuse('deadline');
-          body = build(step); serialized = JSON.stringify(body);
+          body = await runWorkerRaster(signal, () => build(step)); serialized = JSON.stringify(body);
         }
         const last = index === steps.length - 1;
         if (Buffer.byteLength(serialized) > MAX_REQUEST_BYTES) { if (last) throw refuse('request-too-large'); continue; }

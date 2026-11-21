@@ -1,3 +1,4 @@
+import { WorkerComputePool, withWorkerComputePool } from './computePool';
 import * as jpegDecode from './geminiJpegDecode';
 import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION as diagnosticRevision } from '@/lib/automation/generalImage/errors';
 import { describe, expect, it, vi } from 'vitest';
@@ -43,6 +44,36 @@ const driftSkipped = (code: number) => ({ driftDeltaEOutsideBefore: 0, driftDelt
 function service(fetcher: typeof fetch) { return createGeminiImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher }); }
 
 describe('Gemini image service', () => {
+  it('releases the full hold when Stop cancels queued preparation before dispatch', async () => {
+    const pool = new WorkerComputePool({ slots: 1 });
+    let release!: () => void;
+    const work = pool.run('docker', signal(), () => new Promise<void>(resolve => { release = resolve; }));
+    const ledger = createInMemoryImageReservationLedger();
+    const assignmentId = 'asg-queued-stop';
+    await ledger.checkOrCreateAssignment(assignmentId, cap);
+    const runner = createPaidImageCallRunner(() => ledger);
+    const reservationId = (await runner.reserveSingle({ assignmentId, taskId: request.taskId, reservedMicros: cap }))!;
+    const fetcher = vi.fn<typeof fetch>();
+    const adapter = service(fetcher);
+    const abort = new AbortController();
+    const pending = withWorkerComputePool(pool, () => runner.dispatchReserved({
+      reservationId, assignmentId, reservedMicros: cap, signal: abort.signal,
+      dispatch: adapterSignal => adapter.imageEdit(request, adapterSignal),
+    }));
+    try {
+      await expect.poll(() => pool.status().queued).toBe(1);
+      abort.abort();
+      await expect(pending).resolves.toMatchObject({ kind: 'notSent' });
+      expect(fetcher).not.toHaveBeenCalled();
+      expect(ledger.assignmentSnapshot(assignmentId)).toMatchObject({ unconfirmedMicros: 0, heldMicros: 0, settledMicros: 0 });
+    } finally {
+      abort.abort();
+      release();
+      await Promise.allSettled([pending, work]);
+      pool.close();
+    }
+  });
+
   it('resolves the catalog once, binds the selected model, and preserves protected pixels and alpha', async () => {
     let body: Record<string, unknown> | null = null;
     let headers: HeadersInit | undefined;

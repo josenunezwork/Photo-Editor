@@ -104,12 +104,13 @@ Readiness stops when a model or price is unknown or the reviewed schedule expire
 A failed call never changes recipients.
 
 To select Gemini for both roles, add `--planner-provider gemini --image-provider
-gemini --image-cost-micros 1500000` to the worker command. Without an image-cost
-flag, optional image services remain disabled. Gemini planning with OpenAI image
-editing is currently rejected explicitly; OpenAI planning with Gemini images
-remains supported. The editor discloses model and image recipients and their
-separate task allowances. Changing planner recipient requires a fresh pairing and
-Start; old policies and saved history cannot authorize the new recipient.
+gemini --image-cost-micros 1500000` to the worker command. To use OpenAI image
+edits with any planner, select `--image-provider openai` and provide an image
+cost ceiling in micro-dollars with `--image-cost-micros`. The OpenAI Images
+API uses `OPENAI_API_KEY`. Without an image-cost flag, optional image services
+stay off. The editor shows the model and image recipients and their separate
+task allowances. After changing the planner recipient, pair again and start
+a new task.
 
 `--planner-provider` is the one switch between a metered API and a signed-in
 local CLI for planner and critic turns:
@@ -131,8 +132,7 @@ what it found; to approve that build for one worker run, pass
 for example `codex-cli 0.163.0`). The check itself is unchanged; only the expected
 value moves to launch time. The adapters were written against Claude CLI 2.1.314
 and Codex CLI 0.162.1, so a newer build's output format is not guaranteed to be
-accepted. A CLI planner pairs with the Gemini image
-service only; the OpenAI image service needs the OpenAI planner.
+accepted.
 
 The implementation-first branch has not yet qualified the Gemini planner adapter against
 a live generation response. Its deferred verification state is tracked in

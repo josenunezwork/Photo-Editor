@@ -1,3 +1,4 @@
+import { WorkerComputePool, withWorkerComputePool } from './computePool';
 import { createHash } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 
@@ -101,6 +102,29 @@ describe('general image provider backend', () => {
       { type: 'input_text', text: contract.turnMetadata },
       { type: 'input_text', text: contract.turnGuidance },
     ]);
+  });
+
+  it('releases preview compute before a model response is available', async () => {
+    const pool = new WorkerComputePool({ slots: 1 });
+    let entered!: () => void;
+    let respond!: () => void;
+    const dispatched = new Promise<void>(resolve => { entered = resolve; });
+    const pending = new Promise<void>(resolve => { respond = resolve; });
+    const fetcher = vi.fn<typeof fetch>(async () => {
+      entered();
+      await pending;
+      return proposalResponse({ kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] });
+    });
+    const turn = withWorkerComputePool(pool, () => provider(fetcher).propose(request, signal));
+    try {
+      await Promise.race([dispatched, turn]);
+      expect(pool.status()).toMatchObject({ inUse: 0, queued: 0 });
+      await expect(pool.run('docker', AbortSignal.timeout(1000), () => 'ran')).resolves.toBe('ran');
+    } finally {
+      respond();
+      await expect(turn).resolves.toMatchObject({ proposal: { kind: 'finish' } });
+      pool.close();
+    }
   });
 
   it('does not send pixels when preview sharing is omitted', async () => {

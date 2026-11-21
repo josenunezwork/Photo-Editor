@@ -1,0 +1,200 @@
+import { createHash } from 'node:crypto';
+import { describe, expect, it, vi } from 'vitest';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { decodePngPixels } from '@/lib/image/pngDecoder';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
+import { parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
+import { imageServiceSupportsApprovedReferences } from '@/lib/automation/generalImage/approvedReferences';
+import { createInMemoryImageReservationLedger } from './imageReservationLedger';
+import { cropGeminiFocusWindow, prepareGeminiFullFrame } from './geminiFrameMapping';
+import { createOpenAIImageService, planOpenAIFocusWindow } from './openAIImageService';
+import { createPaidImageCallRunner } from './paidImageCall';
+import recorded from './__fixtures__/openai-images/edits.json';
+
+const hold = 500_000;
+const pricingBasis = 'OpenAI Images v1 gpt-image-2.6-sunburst Standard USD per million tokens: $5 text input, $8 image input, $30 image output';
+const signal = new AbortController().signal;
+
+function asset(id: string, role: GeneralImageAsset['role'], bytes: number[]): GeneralImageAsset {
+  return { id, role, name: id, ...encodeGeneralImagePixels(2, 1, Uint8Array.from(bytes))! };
+}
+
+const source = asset('source', 'source', [12, 21, 43, 255, 48, 49, 50, 255]);
+const mask = asset('mask', 'mask', [0, 0, 0, 255, 0, 0, 0, 0]);
+const request: GeneralImageServiceRequest = {
+  version: GENERAL_IMAGE_PROTOCOL,
+  taskId: 'openai-edit',
+  intentEpoch: 0,
+  source,
+  mask,
+  prompt: 'Change the color of the first pixel.',
+  maxCostMicros: hold,
+};
+const references = [
+  { asset: asset('color', 'reference', [50, 70, 150, 255, 50, 70, 150, 255]), purpose: 'Match the target color.', disclosed: true as const },
+  { asset: asset('texture', 'reference', [23, 25, 73, 255, 23, 25, 73, 255]), purpose: 'Match the surface finish.', disclosed: true as const },
+];
+const digests = references.map(({ asset }) => createHash('sha256').update(decodeGeneralImagePixels(asset)!).digest('hex'));
+
+function setup(fetcher: typeof fetch) {
+  return createOpenAIImageService({ apiKey: 'fixture-key', allowApprovedReferences: true, maxCostMicrosPerCall: hold, fetcher });
+}
+
+async function fixtureResponse(form: FormData, editCarrier = false) {
+  const upload = form.getAll('image[]')[0] as File;
+  const uploaded = await decodePngPixels(new Uint8Array(await upload.arrayBuffer()));
+  const candidate = uploaded.data.slice();
+  if (editCarrier) {
+    const center = (511 * uploaded.width + 511) * 4;
+    candidate.set([150, 60, 25, 255, 201, 202, 203, 255], center);
+  }
+  const b64 = Buffer.from(encodeRgba8Png({ ...uploaded, data: candidate })).toString('base64');
+  return { uploaded, response: Response.json({ data: [{ b64_json: b64 }], usage: recorded.usage }) };
+}
+
+describe('standalone OpenAI Images v1 service', () => {
+  it('sends the source first, the transparent edit mask separately, and the approved references in disclosed order', async () => {
+    const fetcher = vi.fn<typeof fetch>(async (url, init) => {
+      expect(url).toBe('https://api.openai.com/v1/images/edits');
+      expect(init).toMatchObject({ method: 'POST', redirect: 'error' });
+      expect(init?.headers).toEqual({ Authorization: 'Bearer fixture-key' });
+      expect(init?.body).toBeInstanceOf(FormData);
+      const form = init?.body as FormData;
+      const { imageNames, maskName, ...fields } = recorded.request;
+      for (const [name, value] of Object.entries(fields)) expect(form.get(name)).toBe(value);
+      const images = form.getAll('image[]') as File[];
+      expect(images.map(image => image.name)).toEqual(imageNames);
+      for (const [index, reference] of references.entries()) {
+        const png = await decodePngPixels(new Uint8Array(await images[index + 1]!.arrayBuffer()));
+        expect(png.data).toEqual(decodeGeneralImagePixels(reference.asset));
+        expect(String(form.get('prompt'))).toContain(`Image ${index + 2} is a read-only reference for this purpose only: ${reference.purpose}`);
+      }
+      const maskFile = form.get('mask') as File;
+      expect(maskFile.name).toBe(maskName);
+      const uploadedMask = await decodePngPixels(new Uint8Array(await maskFile.arrayBuffer()));
+      const { uploaded, response } = await fixtureResponse(form, true);
+      const center = (511 * uploaded.width + 511) * 4;
+      expect(uploaded.data.subarray(center, center + 8)).toEqual(decodeGeneralImagePixels(source));
+      expect(uploadedMask.data[center + 3]).toBe(0);
+      expect(uploadedMask.data[center + 7]).toBe(255);
+      return response;
+    });
+    const service = setup(fetcher);
+    expect(imageServiceSupportsApprovedReferences(await service.status(signal))).toBe(true);
+    const result = await service.imageEdit({ ...request, approvedReferences: references, approvedReferenceDigests: digests }, signal);
+    expect(result.pixels).toMatchObject({ width: 2, height: 1 });
+    expect(decodeGeneralImagePixels(result.pixels)).toEqual(Uint8Array.from([150, 60, 25, 255, 48, 49, 50, 255]));
+    expect(parseGeneralImageServiceResult(result)?.pricingBasis).toBe(pricingBasis);
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
+
+  it('rejects undisclosed references and mismatched digests before any send', async () => {
+    const fetcher = vi.fn<typeof fetch>();
+    const service = setup(fetcher);
+    await expect(service.imageEdit({ ...request, approvedReferences: [{ ...references[0]!, disclosed: false }] } as unknown as GeneralImageServiceRequest, signal)).rejects.toMatchObject({ dispatch: 'notSent' });
+    await expect(service.imageEdit({ ...request, approvedReference: references[0], approvedReferenceDigests: ['0'.repeat(64)] }, signal)).rejects.toMatchObject({ dispatch: 'notSent' });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('refuses a single-cubby edit before dispatch if its mask cannot be registered as a crop', async () => {
+    const fetcher = vi.fn<typeof fetch>();
+    await expect(setup(fetcher).imageEdit({ ...request, singlePaneCrop: true }, signal)).rejects.toMatchObject({
+      kind: 'input', dispatch: 'notSent', message: 'A registered single-cubby crop is unavailable.',
+    });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('sends only the registered cubby crop and restores all pixels outside the pane', async () => {
+    const width = 450, height = 320;
+    const rgba = new Uint8Array(width * height * 4);
+    const pane = new Uint8Array(rgba.length);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const offset = (y * width + x) * 4;
+        rgba.set([Math.floor(x / 2), Math.floor(y / 2), 100, 255], offset);
+        if (x >= 191 && x < 259 && y >= 137 && y < 183) pane[offset + 3] = 255;
+      }
+    }
+    const focus = planOpenAIFocusWindow(pane, width, height, { width: 1024, height: 1024 })!;
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      const form = init?.body as FormData;
+      expect(form.get('prompt')).toContain('magnified crop of a larger photo');
+      const upload = form.getAll('image[]')[0] as File;
+      const uploaded = await decodePngPixels(new Uint8Array(await upload.arrayBuffer()));
+      expect(Buffer.from(uploaded.data).equals(prepareGeminiFullFrame(cropGeminiFocusWindow(rgba, focus), focus.mapping))).toBe(true);
+      // Change the entire carrier so any failure to enforce the local mask changes source pixels.
+      for (let offset = 0; offset < uploaded.data.length; offset += 4) uploaded.data[offset + 2] = 135;
+      const b64 = Buffer.from(encodeRgba8Png(uploaded)).toString('base64');
+      return Response.json({ data: [{ b64_json: b64 }], usage: recorded.usage });
+    });
+    const result = await setup(fetcher).imageEdit({
+      ...request,
+      source: { ...source, ...encodeGeneralImagePixels(width, height, rgba)! },
+      mask: { ...mask, ...encodeGeneralImagePixels(width, height, pane)! },
+      singlePaneCrop: true,
+    }, signal);
+    expect(result.pixels).toMatchObject({ width, height });
+    const resultPixels = decodeGeneralImagePixels(result.pixels)!;
+    const center = (160 * width + 225) * 4;
+    expect(resultPixels[center + 2]).toBeGreaterThan(rgba[center + 2]!);
+    const outside = resultPixels.slice();
+    for (let y = 137; y < 183; y += 1) {
+      const start = (y * width + 191) * 4;
+      outside.set(rgba.subarray(start, start + 68 * 4), start);
+    }
+    expect(Buffer.from(outside).equals(rgba)).toBe(true);
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
+
+  it('uses reported usage and published rates to settle the shared reservation', async () => {
+    const ledger = createInMemoryImageReservationLedger();
+    const assignmentId = 'settlement';
+    await ledger.checkOrCreateAssignment(assignmentId, hold);
+    const runner = createPaidImageCallRunner(() => ledger);
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      expect(ledger.assignmentSnapshot(assignmentId).heldMicros).toBe(hold);
+      return (await fixtureResponse(init?.body as FormData)).response;
+    });
+    const reservationId = await runner.reserveSingle({ assignmentId, taskId: request.taskId, reservedMicros: hold });
+    const outcome = await runner.dispatchReserved({
+      reservationId: reservationId!,
+      assignmentId,
+      reservedMicros: hold,
+      signal,
+      dispatch: adapterSignal => setup(fetcher).imageEdit(request, adapterSignal),
+    });
+    expect(outcome).toMatchObject({
+      kind: 'ok',
+      receipt: { chargedMicros: 100 * 5 + 1600 * 8 + 2500 * 30, costStatus: 'actual', reservedMicros: hold, pricingBasis,
+        usage: { textInputTokens: 100, imageInputTokens: 1600, imageOutputTokens: 2500 } },
+    });
+    expect(ledger.assignmentSnapshot(assignmentId)).toMatchObject({ settledMicros: 88_300, heldMicros: 0 });
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
+
+  it('cannot invoke the transport without a live spending reservation', async () => {
+    const ledger = createInMemoryImageReservationLedger();
+    await ledger.checkOrCreateAssignment('limited', hold - 1);
+    const runner = createPaidImageCallRunner(() => ledger);
+    expect(await runner.reserveSingle({ assignmentId: 'limited', taskId: request.taskId, reservedMicros: hold })).toBeNull();
+    const fetcher = vi.fn<typeof fetch>(async () => Response.json({}, { status: 503 }));
+    const outcome = await runner.dispatchReserved({
+      reservationId: 'never-admitted',
+      assignmentId: 'limited',
+      reservedMicros: hold,
+      signal,
+      dispatch: adapterSignal => setup(fetcher).imageEdit(request, adapterSignal),
+    });
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(outcome).toMatchObject({ kind: 'notSent', failure: { reason: 'allowance-insufficient' } });
+  });
+
+  it.each(recorded.failures)('makes one request and classifies $status as $kind', async ({ status, body, kind, reason }) => {
+    const fetcher = vi.fn<typeof fetch>(async () => Response.json(body, { status }));
+    await expect(setup(fetcher).imageEdit(request, signal)).rejects.toMatchObject({
+      kind, reason, dispatch: 'sent', receipt: { chargedMicros: hold, costStatus: 'upper-bound' },
+    });
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
+});
