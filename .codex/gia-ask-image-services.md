@@ -42,8 +42,7 @@ box in the app.
   service, express stops, clears the choice and shows the form with a notice.
 - **Decision 3.** `ASK_IMAGE_STARTERS` (**Place in a Scene…**, **Remove…**) follow `onSendToEngine` and
   `engineImageServiceAllowed`, threaded from the host's subscription to the session setup.
-- **Decision 4.** `GeneralImageSpendLine` ("Reserved so far, as upper bounds: … on the model and … on the image
-  service. Your provider determines the final charge.") sits under the progress line while a task runs and under the
-  result headline once activity ends; the entry's bounds line names both limits.
+- **Decision 4.** The running row shows the current stage, elapsed time, and **Stop**. Open **Details** for
+  exact reservations, allowances, and receipts. The entry's bounds line names both limits.
 - **Decision 5.** `liveTask.ts` takes `--max-image-cost-micros` and records spend, limits, per-step seconds and
   `firstCandidateSeconds`; `engineDoctor` adds an **Image service** line.
