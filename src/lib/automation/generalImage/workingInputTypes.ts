@@ -2,6 +2,7 @@ import type { GeneralImagePixels, GeneralImageRequirementInfo, GENERAL_IMAGE_PRO
 
 export const GENERAL_IMAGE_WORKING_INPUT_SCHEMA = 'general-image-working-input-v1' as const;
 export const GENERAL_IMAGE_CURRENT_ASSET_ID = 'CURRENT' as const;
+export const GENERAL_IMAGE_WORKING_REVIEW_MAX_PREVIEWS = 10;
 export interface GeneralImageWorkingInputCapability { readonly version: typeof GENERAL_IMAGE_WORKING_INPUT_SCHEMA; readonly ready: boolean }
 export interface GeneralImageWorkingScopeContext {
   readonly goal: string;

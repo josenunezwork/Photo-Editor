@@ -95,7 +95,7 @@ import { canAffordGeneralImageGenerativeReview, GENERAL_IMAGE_GENERATIVE_REVIEW_
 import { GeneralImageWorkingInputs, preservesGeneralImageWorkingInput, type GeneralImageWorkingContext } from './generalImageWorkingInput';
 import { GENERAL_IMAGE_WORKING_INPUT_COPY as WORKING_COPY } from './generalImageWorkingInputCopy';
 import { parseGeneralImageWorkingInputCapability, parseGeneralImageWorkingOutputProof } from '@/lib/automation/generalImage/workingInputProtocol';
-import { GENERAL_IMAGE_CURRENT_ASSET_ID, type GeneralImageWorkingOutputProof } from '@/lib/automation/generalImage/workingInputTypes';
+import { GENERAL_IMAGE_CURRENT_ASSET_ID, GENERAL_IMAGE_WORKING_REVIEW_MAX_PREVIEWS, type GeneralImageWorkingOutputProof } from '@/lib/automation/generalImage/workingInputTypes';
 import { ordinaryGeneralImageSupportSetCapability, ordinaryGeneralImageSelectedSupportSetCapability, ordinaryGeneralImageMethodPreparation, ordinaryGeneralImageSelectedReferenceCapability, ordinaryGeneralImageReferenceCapability, generalImagePreparedReferenceReviewIsComplete, GENERAL_IMAGE_PREPARED_REFERENCE_COPY } from './generalImagePreparedReference';
 import { generalImageMethodPreparationOverlay, prepareGeneralImageMethodRegion, type VerifiedGeneralImageMethodPreparation } from './generalImageMethodPreparation';
 import { generalImageServiceAvailability, generalImageServiceAvailabilityFeedback } from './generalImageServiceAvailability';
@@ -2128,7 +2128,10 @@ export function createGeneralImageTaskController(
 
   class ModelAdmissionError extends Error { constructor(message: string, readonly reason: GeneralImageTaskTerminalReason, readonly refusalCause: GeneralImageModelRefusalCause | null = null) { super(message); } }
 
-  const criticCropCapacity = () => {
+  const workingReviewCropCapacity = GENERAL_IMAGE_WORKING_REVIEW_MAX_PREVIEWS - 2;
+  const criticCropCapacity = (preservationReview: boolean, workingReview: boolean) => {
+    if (workingReview) return workingReviewCropCapacity;
+    if (!preservationReview) return undefined;
     const fullViews = 2 + (input?.assets.filter(asset => asset.role === 'reference').length ?? 0);
     const maxPreviews = maxSharedBasePreviews() + GENERAL_IMAGE_LIMITS.maxInspections * GENERAL_IMAGE_LIMITS.maxInspectionViews;
     return Math.min((GENERAL_IMAGE_MAX_PRESERVATION_RECTS + GENERAL_IMAGE_CRITIC_REVIEW_INSPECTIONS) * 2, maxPreviews - fullViews);
@@ -2137,7 +2140,13 @@ export function createGeneralImageTaskController(
     const variants = variantReviews.snapshot();
     const ownVariant = expert && variantReviews.matches({ taskId: view.taskId ?? '', intentEpoch: view.intentRevision, role: 'critic', routing: evidence?.routing ?? { route: 'critic', reason: 'critic' }, shareEvidence: true, workingReview: evidence?.workingReview, qualityEvidence: evidence?.qualityEvidence }, status?.modelRouting['expert-critic'].maxCostMicrosPerCall ?? 0);
     const heldCalls = variants.heldModelCalls - Number(ownVariant), heldMicros = variants.heldModelMicros - (ownVariant ? status!.modelRouting['expert-critic'].maxCostMicrosPerCall : 0);
-    return generalImageCriticInspectionCapacity({ correctionAvailable, evidenceCapacity: evidence ? generalImageCriticEvidenceCapacity(evidence.previews.filter(preview => preview.crop), evidence.previews.find(preview => preview.role === 'candidate' && !preview.crop)?.assetId ?? '', evidence.continuationReview !== undefined, evidence.preservationReview ? criticCropCapacity() : undefined) : undefined, inspections: view.inspections, modelCalls: view.modelCalls + heldCalls, maxModelCalls: modelCallCap, inspectionLimit: generalImageTaskInspectionLimit(view), ceiling: status?.modelRouting[expert ? 'expert-critic' : 'critic'].maxCostMicrosPerCall ?? 0, assignmentReserved: modelReserved + heldMicros, assignmentAllowance: modelAllowance, taskReserved: taskModelReserved + heldMicros, taskAllowance: input?.maxModelCostMicros ?? 0 });
+    const evidenceCapacity = evidence ? generalImageCriticEvidenceCapacity(
+      evidence.previews.filter(preview => preview.crop),
+      evidence.previews.find(preview => preview.role === 'candidate' && !preview.crop)?.assetId ?? '',
+      evidence.continuationReview !== undefined,
+      criticCropCapacity(evidence.preservationReview === true, evidence.workingReview !== undefined),
+    ) : undefined;
+    return generalImageCriticInspectionCapacity({ correctionAvailable, evidenceCapacity, inspections: view.inspections, modelCalls: view.modelCalls + heldCalls, maxModelCalls: modelCallCap, inspectionLimit: generalImageTaskInspectionLimit(view), ceiling: status?.modelRouting[expert ? 'expert-critic' : 'critic'].maxCostMicrosPerCall ?? 0, assignmentReserved: modelReserved + heldMicros, assignmentAllowance: modelAllowance, taskReserved: taskModelReserved + heldMicros, taskAllowance: input?.maxModelCostMicros ?? 0 });
   };
   const reserveModelCall = (request: GeneralImageModelRequest): Readonly<{ ceiling: number; assignmentId: string | null }> => {
     const policy = status?.modelRouting;
@@ -2733,7 +2742,9 @@ export function createGeneralImageTaskController(
     set({ phase: 'reviewing' });
     if (batchCurrent?.() === false) return 'stale';
     const rubric = status?.preservationReview ? generalImagePreservationRubric(view.goal, directionsFor('critic')) : null;
-    const evidence = new GeneralImageCriticEvidence(rubric ? criticCropCapacity() : undefined);
+    const context = workingContext();
+    const hasWorkingReview = context !== null && workingInputs.reviewBinding(candidate, context) !== undefined;
+    const evidence = new GeneralImageCriticEvidence(criticCropCapacity(rubric !== null, hasWorkingReview));
     let autoEvidenceAttached = false;
     // Repeated or unadmissible close-ups earn one inspection-free verdict call before the candidate is left unreviewed.
     let finalVerdict = false;
@@ -2813,11 +2824,15 @@ export function createGeneralImageTaskController(
           const autoRects = labelled.length > 0 ? labelled
             : rubric ? generalImageAutoEvidenceRects(coverageRects.slice(0, 2), familyRects, Math.min(3, maxAutoRects))
               : coverageRects;
-          if (autoRects.length > 0) {
+          // A working review has two overviews. Keep one close-up pair available for the preservation critic.
+          const reviewRects = hasWorkingReview
+            ? autoRects.slice(0, workingReviewCropCapacity / 2 - (rubric ? 1 : 0))
+            : autoRects;
+          if (reviewRects.length > 0) {
             const autoCrops = await createGeneralImageTargetCropPairs(
               { id: evidenceBinding.source.id, pixels: evidenceBinding.source },
               { id: candidate.id, pixels: candidate.pixels },
-              autoRects,
+              reviewRects,
             ).catch(() => null);
             if (batchCurrent?.() === false) return 'stale';
             if (autoCrops && live(run) && reviewRevision === view.intentRevision) {
