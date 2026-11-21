@@ -642,7 +642,9 @@ it('offers a single Ask handoff only with a live engine in a provider build', as
   const onOpenInAsk = vi.fn();
   renderReview({ onOpenInAsk, onOpenInEditor: vi.fn() });
   const check = await screen.findByRole('region', { name: COPY.checksSection(1) });
-  expect(within(check).getAllByRole('button').map(button => button.textContent)).toEqual([COPY.openInEditor]);
+  const photoActions = within(within(check).getByRole('listitem'));
+  expect(photoActions.getAllByRole('button').map(button => button.textContent)).toEqual([COPY.openInEditor]);
+  expect(within(check).queryByRole('button', { name: COPY.openInAsk })).toBeNull();
 
   vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
   setConnection('found');
@@ -650,7 +652,7 @@ it('offers a single Ask handoff only with a live engine in a provider build', as
   setConnection('connected');
   const ask = within(check).getByRole('button', { name: COPY.openInAsk });
   expect(screen.getAllByRole('button', { name: COPY.openInAsk })).toEqual([ask]);
-  expect(within(check).getAllByRole('button').map(button => button.textContent)).toEqual([COPY.openInEditor, COPY.openInAsk]);
+  expect(photoActions.getAllByRole('button').map(button => button.textContent)).toEqual([COPY.openInEditor, COPY.openInAsk]);
   fireEvent.click(ask);
   expect(onOpenInAsk).toHaveBeenCalledExactlyOnceWith('b');
   expect(fetchSpy).not.toHaveBeenCalled();
