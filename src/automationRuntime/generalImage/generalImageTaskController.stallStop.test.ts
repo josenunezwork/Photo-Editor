@@ -623,13 +623,14 @@ describe('early stop on stalled revise loops (Attempt A replay fixture)', () => 
     expect(view.candidates).toHaveLength(4);
   });
 
-  it('stops immediately on the first post-candidate repair-turn deadline when a gate-passing candidate is already in hand', async () => {
+  it('retries once on the first repair-turn deadline when no repair has completed yet, and stops immediately once a repair has completed with a gate-passing candidate', async () => {
+    // Case A: candidate-1 passes the gate, critic revises, 0 repairs completed -> Turn 2 hits turn-deadline, retries once on Turn 3, and stops on 2nd deadline.
     let plannerTurn = 0;
     let expIndex = 0;
-    const worker: GeneralImageWorkerPort = {
+    const makeWorker = (mode: 'no-completed-repair' | 'after-completed-repair'): GeneralImageWorkerPort => ({
       status: vi.fn(async () => ({
         version: GENERAL_IMAGE_PROTOCOL,
-        workerId: 'replay-repair-deadlines',
+        workerId: `replay-repair-deadlines-${mode}`,
         runtime: 'ready' as const,
         provider: 'agy-cli',
         model: 'gemini-4-carbon-low',
@@ -646,7 +647,6 @@ describe('early stop on stalled revise loops (Attempt A replay fixture)', () => 
       propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
         if (request.role === 'planner') {
           plannerTurn += 1;
-          // Turn 1 (routine): produces candidate-1 (gate PASS).
           if (plannerTurn === 1) {
             return generalImageTestTurn(request, {
               kind: 'experiment',
@@ -655,8 +655,19 @@ describe('early stop on stalled revise loops (Attempt A replay fixture)', () => 
               requirementIds: ['req-1'],
             });
           }
-          // Turn 2 (repair #1): hits turn-deadline -> stops immediately with candidate-1 in hand.
-          if (plannerTurn === 2) {
+          if (mode === 'after-completed-repair' && plannerTurn === 2) {
+            expect(request.routing.route).toBe('repair');
+            return generalImageTestTurn(request, {
+              kind: 'experiment',
+              program: 'def edit(images, context):\n    return images  # repair 1',
+              explanation: 'Completed first repair attempt.',
+              requirementIds: ['req-1'],
+            });
+          }
+          if (
+            (mode === 'no-completed-repair' && (plannerTurn === 2 || plannerTurn === 3))
+            || (mode === 'after-completed-repair' && plannerTurn === 3)
+          ) {
             expect(request.routing.route).toBe('repair');
             throw new GeneralImageModelTurnError('provider-refused', null, 'agy-cli:process:deadline', 'turn-deadline');
           }
@@ -674,16 +685,17 @@ describe('early stop on stalled revise loops (Attempt A replay fixture)', () => 
       })),
       imageEdit: vi.fn(async () => { throw new Error('Image service is off.'); }),
       cancel: vi.fn(async () => undefined),
-    };
-    const gate = vi.fn(async () => ({ pass: true, failures: [], measured: ['de_p95'] }));
-    const canvas: GeneralImageCanvasPort = { capture: vi.fn(), publish: vi.fn() };
-    const controller = createGeneralImageTaskController(worker, canvas, {
-      now: () => 0,
-      createTaskId: () => 'repair-deadlines-stop',
-      deliveryPolicy: { gate },
     });
 
-    await controller.start({
+    const gate = vi.fn(async () => ({ pass: true, failures: [], measured: ['de_p95'] }));
+    const canvas: GeneralImageCanvasPort = { capture: vi.fn(), publish: vi.fn() };
+
+    const controllerA = createGeneralImageTaskController(makeWorker('no-completed-repair'), canvas, {
+      now: () => 0,
+      createTaskId: () => 'repair-deadlines-first-retry',
+      deliveryPolicy: { gate },
+    });
+    await controllerA.start({
       goal: 'Make the edited photo look realistic.',
       assets: [source],
       binding: { documentId: 'doc-1', revision: 1, generation: 1 },
@@ -692,15 +704,43 @@ describe('early stop on stalled revise loops (Attempt A replay fixture)', () => 
       maxImageCostMicros: 0,
       maxModelCostMicros: 1_500_000,
     });
-
-    const view = controller.getSnapshot();
-    controller.dispose();
-    expect(plannerTurn).toBe(2);
-    expect(view.phase).toBe('partial');
-    expect(view.terminalReason).toBe('stalled-no-progress');
-    expect(view.selectedCandidateId).toBe('candidate-1');
-    expect(view.delivery).toMatchObject({
+    const viewA = controllerA.getSnapshot();
+    controllerA.dispose();
+    // Retried once after Turn 2 deadline before stopping on Turn 3 (2nd deadline).
+    expect(plannerTurn).toBe(3);
+    expect(viewA.phase).toBe('partial');
+    expect(viewA.terminalReason).toBe('stalled-no-progress');
+    expect(viewA.selectedCandidateId).toBe('candidate-1');
+    expect(viewA.delivery).toMatchObject({
       candidateId: 'candidate-1',
+      basis: 'best-effort',
+      stopReason: 'stalled-no-progress',
+      gate: { pass: true },
+    });
+
+    // Case B: once repair #1 completes (candidate-2), the first subsequent deadline (Turn 3) stops immediately.
+    plannerTurn = 0;
+    expIndex = 0;
+    const controllerB = createGeneralImageTaskController(makeWorker('after-completed-repair'), canvas, {
+      now: () => 0,
+      createTaskId: () => 'repair-deadlines-stop-after-repair',
+      deliveryPolicy: { gate },
+    });
+    await controllerB.start({
+      goal: 'Make the edited photo look realistic.',
+      assets: [source],
+      binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+      sourceKey: null,
+      sharePreviews: true,
+      maxImageCostMicros: 0,
+      maxModelCostMicros: 1_500_000,
+    });
+    const viewB = controllerB.getSnapshot();
+    controllerB.dispose();
+    expect(plannerTurn).toBe(3);
+    expect(viewB.phase).toBe('partial');
+    expect(viewB.terminalReason).toBe('stalled-no-progress');
+    expect(viewB.delivery).toMatchObject({
       basis: 'best-effort',
       stopReason: 'stalled-no-progress',
       gate: { pass: true },

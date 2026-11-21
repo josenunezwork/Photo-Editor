@@ -611,7 +611,8 @@ describe('worker post-edit deterministic overlay-text plate restoration', () => 
     // Pixel (44, 44) outside finding_mask (inside the wider edit mask) was clamped bit-exact to REPAIR ([120,118,116,255]), not [255,255,255,255].
     expect(Array.from(out.subarray((44 * FW + 44) * 4, (44 * FW + 44) * 4 + 4))).toEqual([120, 118, 116, 255]);
 
-    // A subsequent post-candidate planner repair turn is capped at GENERAL_IMAGE_POST_CANDIDATE_TURN_TIMEOUT_MS (90 s).
+    // A subsequent post-candidate planner repair turn is capped at GENERAL_IMAGE_POST_CANDIDATE_TURN_TIMEOUT_MS (150 s).
+    expect(GENERAL_IMAGE_POST_CANDIDATE_TURN_TIMEOUT_MS).toBe(150_000);
     let observedDeadlineAt: number | undefined;
     const beforeCall = Date.now();
     vi.mocked(backend.propose).mockImplementationOnce(async (request, _signal, deadlineAt) => {

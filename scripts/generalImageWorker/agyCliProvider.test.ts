@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer';
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { isModelUsageWithinPolicy, parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/modelRouting';
@@ -549,5 +550,73 @@ describe('Agy CLI planner/critic backend with injected process results', () => {
     expect(cCall3.expectedSessionId).toBeUndefined();
     expect(cCall3.continuationPromptBlocks).toBeUndefined();
     expect(resolveAgySessionKey(cand1Turn1, MODEL, 'low', 'sys')).not.toBe(resolveAgySessionKey(cand2Turn1, MODEL, 'low', 'sys'));
+  });
+
+  it('retries once inside the same warm session on invalid-json (binding-refused) with a short format correction before dropping the session', async () => {
+    const readFixture = (name: string) => readFileSync(new URL(`./__fixtures__/agy-cli/${name}.jsonl`, import.meta.url));
+    const sourcePreview = { assetId: 'source', role: 'source' as const, width: 1, height: 1, dataUrl: 'data:image/png;base64,YWJj' };
+    const inspectAnswer = { proposal: { kind: 'inspect', views: [{ assetId: 'source', rect: { x: 0, y: 0, width: 1, height: 1 } }] } };
+    const bindingRefusedFixture = readFixture('warm-binding-refused');
+    const warmExpectedIds = { initializeId: 1, sessionNewId: 2, setModelId: 3, setEffortId: null, promptId: 7 };
+    const warmOkStream = Buffer.from([
+      { jsonrpc: '2.0', id: 1, result: { protocolVersion: 1 } },
+      { jsonrpc: '2.0', id: 2, result: { sessionId: 'fixture-warm-session-1' } },
+      { jsonrpc: '2.0', id: 3, result: {} },
+      { jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'fixture-warm-session-1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: JSON.stringify(inspectAnswer) } } } },
+      { jsonrpc: '2.0', id: 7, result: { stopReason: 'end_turn', usage: { inputTokens: 1200, outputTokens: 45, cachedReadTokens: 47_500, cachedWriteTokens: 0, totalTokens: 48_745 } } },
+    ].map(frame => JSON.stringify(frame)).join('\n') + '\n');
+
+    const provider = backend();
+    const req1: GeneralImageModelRequest = { ...request, shareEvidence: true, planAllowed: false, previews: [sourcePreview], step: 1 };
+    const req2: GeneralImageModelRequest = { ...req1, step: 2, feedback: 'Segment silver number plates.' };
+    const req3: GeneralImageModelRequest = { ...req1, step: 3, feedback: 'Finish now.' };
+
+    // Turn 1 establishes warm session; Turn 2 hits recorded binding-refused fixture -> retries once inside the SAME warm session -> succeeds -> Turn 3 stays warm!
+    vi.mocked(runAgyCliProcess)
+      .mockResolvedValueOnce({ ...success(stream(inspectAnswer, { inputTokens: 42_500, outputTokens: 40, cachedReadTokens: 0, cachedWriteTokens: 0, totalTokens: 42_540 })), sessionId: 'fixture-warm-session-1' })
+      .mockResolvedValueOnce({ ...success(bindingRefusedFixture), sessionId: 'fixture-warm-session-1', sessionReused: true, expectedIds: warmExpectedIds })
+      .mockResolvedValueOnce({ ...success(warmOkStream), sessionId: 'fixture-warm-session-1', sessionReused: true, expectedIds: warmExpectedIds })
+      .mockResolvedValueOnce({ ...success(stream(finish, { inputTokens: 900, outputTokens: 40, cachedReadTokens: 48_700, cachedWriteTokens: 0, totalTokens: 49_640 })), sessionId: 'fixture-warm-session-1', sessionReused: true });
+
+    const r1 = await provider.propose(req1, signal());
+    expect(r1.proposal.kind).toBe('inspect');
+    const r2 = await provider.propose(req2, signal());
+    expect(r2.proposal.kind).toBe('inspect');
+    expect(r2.receipt.usage?.cachedInputTokens).toBe(47_500);
+    // Warm session was NOT dropped during the invalid-json retry!
+    expect(warmCloseSessionSpy).not.toHaveBeenCalled();
+
+    const turn2Call = vi.mocked(runAgyCliProcess).mock.calls[1]![0];
+    const turn2RetryCall = vi.mocked(runAgyCliProcess).mock.calls[2]![0];
+    expect(turn2RetryCall.sessionKey).toBe(turn2Call.sessionKey);
+    expect(turn2RetryCall.expectedSessionId).toBe('fixture-warm-session-1');
+    expect(turn2RetryCall.continuationPromptBlocks).toHaveLength(1);
+    expect(turn2RetryCall.continuationPromptBlocks![0]!.type).toBe('text');
+    expect((turn2RetryCall.continuationPromptBlocks![0] as { text: string }).text).toContain('could not be parsed as one raw JSON object');
+    expect((turn2RetryCall.continuationPromptBlocks![0] as { text: string }).text).toContain('Allowed proposal shapes:');
+
+    // Turn 3 still reuses the same warm session (and closes on finish).
+    const r3 = await provider.propose(req3, signal());
+    expect(r3.proposal.kind).toBe('finish');
+    expect(vi.mocked(runAgyCliProcess).mock.calls[3]![0].expectedSessionId).toBe('fixture-warm-session-1');
+    expect(warmCloseSessionSpy).toHaveBeenCalledWith(turn2Call.sessionKey);
+
+    // Two consecutive invalid-json (binding-refused) replies retry once inside the session, then drop it and throw invalid-json.
+    vi.mocked(runAgyCliProcess).mockClear();
+    warmCloseSessionSpy.mockClear();
+    vi.mocked(runAgyCliProcess)
+      .mockResolvedValueOnce({ ...success(bindingRefusedFixture), sessionId: 'fixture-warm-session-1', expectedIds: warmExpectedIds })
+      .mockResolvedValueOnce({ ...success(bindingRefusedFixture), sessionId: 'fixture-warm-session-1', sessionReused: true, expectedIds: warmExpectedIds });
+    await expect(provider.propose(req2, signal())).rejects.toMatchObject({ reason: 'invalid-json', detail: 'agy-cli:binding-refused' });
+    expect(runAgyCliProcess).toHaveBeenCalledTimes(2);
+    expect(warmCloseSessionSpy).toHaveBeenCalledTimes(1);
+
+    // Non-binding invalid-json (invalid UTF-8) fails closed immediately without retrying.
+    vi.mocked(runAgyCliProcess).mockClear();
+    warmCloseSessionSpy.mockClear();
+    vi.mocked(runAgyCliProcess).mockResolvedValueOnce({ ...success(Uint8Array.of(255)), sessionId: 'sess-utf8' });
+    await expect(provider.propose(req2, signal())).rejects.toMatchObject({ reason: 'invalid-json', detail: 'agy-cli:invalid-utf8' });
+    expect(runAgyCliProcess).toHaveBeenCalledTimes(1);
+    expect(warmCloseSessionSpy).toHaveBeenCalledTimes(1);
   });
 });

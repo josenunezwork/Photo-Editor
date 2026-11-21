@@ -1224,6 +1224,8 @@ export function createGeneralImageTaskController(
   const MAX_REPAIR_TURN_DEADLINES_PER_TASK = 2;
   // Repair turns initiated after a revise verdict in the current intent; prevents relaxed-accept from stopping on candidate-1.
   let reviseRepairAttempts = 0;
+  // Repair candidates that actually completed review after a revise/uncertain verdict; prevents first-deadline abort before any repair completes.
+  let completedRepairAttempts = 0;
   // Planner close-ups since the latest critique; null before any critique of this task.
   let plannerCritiqueInspections: number | null = null;
   // An autonomous task may turn one uncertain verdict into a repair turn; a second uncertain verdict ends it.
@@ -1647,7 +1649,7 @@ export function createGeneralImageTaskController(
     if (disposed || epoch !== intentEpoch) return null;
     const reopened = Object.freeze(view.requirements.map(requirement => ['met', 'kept'].includes(requirement.status)
       ? Object.freeze({ ...requirement, status: 'open' as const, step: null, basis: null }) : requirement));
-    repairBrief = null; transientNote = null; routingReason = 'routine'; reviseRepairAttempts = 0; runningBest = null;
+    repairBrief = null; transientNote = null; routingReason = 'routine'; reviseRepairAttempts = 0; completedRepairAttempts = 0; runningBest = null;
     releaseStagedCompositions();
     if (disposed || epoch !== intentEpoch) return null;
     candidateRegions.clear();
@@ -3216,7 +3218,7 @@ export function createGeneralImageTaskController(
    * The opt-in relaxed accept for a just-reviewed candidate. The cited area is the previous review's open finding boxes (against that
    * candidate's pixels); for a first candidate the edit's target boxes, else its permission region, else the frame (against the source).
    */
-  const relaxedAcceptable = (candidate: GeneralImageCandidate, revision: number): boolean => {
+  const relaxedAcceptable = (candidate: GeneralImageCandidate, revision: number, criticIssues?: readonly string[]): boolean => {
     if (!relaxedAcceptOn || revision !== view.intentRevision || pendingDirection !== null || currentIncumbent() !== null || variantBatch.active || input === null) return false;
     const source = sourceAsset(input.assets);
     if (!source) return false;
@@ -3244,6 +3246,7 @@ export function createGeneralImageTaskController(
         repairBudgetExhausted: repairTurnBudgetExhausted(candidate),
         streakFlagged,
         hasCleanerOnDeviceIncumbent,
+        criticIssues,
       },
     );
   };
@@ -3346,6 +3349,7 @@ export function createGeneralImageTaskController(
     pendingMethod = null; syncMethods();
     set({ candidates: Object.freeze(view.candidates.map(entry => entry.id === candidate.id ? revisioned : entry)) });
     recordRunningBest(revisioned);
+    if (reviseRepairAttempts > 0 || uncertainRepairUsed) completedRepairAttempts += 1;
     // Never offer a generated JPEG back to a paid image-service retry (blocked by repairAvailable),
     // while still selecting a reviewed proposal when zero-cost on-device local repair integration is ready.
     if (verdict.verdict === 'revise' && !native && !gateFailed) {
@@ -3379,7 +3383,7 @@ export function createGeneralImageTaskController(
       holdUncheckedPeople(revisioned);
       return 'ready';
     }
-    if (verdict.verdict !== 'accept' && relaxedAcceptable(revisioned, revision)) {
+    if (verdict.verdict !== 'accept' && relaxedAcceptable(revisioned, revision, verdict.issues)) {
       // The review stays 'revise' (or 'rejected'): only the task ends, so worker review-bound accept accounting stays honest.
       const relaxed = view.candidates.find(entry => entry.id === revisioned.id) ?? revisioned;
       const relaxedGate = settledGate(relaxed);
@@ -3396,45 +3400,63 @@ export function createGeneralImageTaskController(
       const paidAutoRetryRemaining = paidAutoRetryAvailable();
       if (paidImageDraft && !localRepairParent() && !paidAutoRetryRemaining) {
         // Default interactive mode stops after one paid draft; when auto-retry is enabled, cap strictly at 1 retry (2 calls max).
-        const reviewedPaid = view.candidates.find(entry => entry.id === revisioned.id) ?? revisioned;
-        const cleanerIncumbent = isCandidateStreakFlagged(reviewedPaid) ? cleanerOnDeviceIncumbentFor(reviewedPaid, revision) : null;
-        const chosen = cleanerIncumbent ?? reviewedPaid;
-        const settled = settledGate(chosen);
-        const chosenDisposition = deliveryGateDisposition(chosen, settled);
-        if (chosenDisposition === 'hold-people-unchecked') {
-          holdUncheckedPeople(chosen);
-          return 'ready';
-        }
-        if (chosenDisposition === 'fail') {
-          const fallback = bestGatePassingNow().pick;
+        // Never prefer a paid candidate for being paid: deliver the running best by the same ranking used on every terminal path.
+        const incumbent = currentIncumbent();
+        if (incumbent !== null) {
+          if (deliveryGateDisposition(incumbent, settledGate(incumbent)) === 'hold-people-unchecked') {
+            holdUncheckedPeople(incumbent);
+            return 'ready';
+          }
           running = false;
           set({
-            selectedCandidateId: fallback?.candidate.id ?? null,
+            selectedCandidateId: incumbent.id,
+            phase: 'ready',
+            terminalReason: 'planner-complete',
+            summary: incumbent.reviewSummary || verdict.summary,
+            question: null,
+            delivery: deliveryOf(incumbent, 'accepted', 'planner-complete'),
+          });
+          recordTask('ready');
+          return 'ready';
+        }
+        const effort = bestEffortNow();
+        if (effort?.pick) {
+          const picked = effort.pick;
+          if (deliveryGateDisposition(picked.candidate, picked.gate) === 'hold-people-unchecked') {
+            holdUncheckedPeople(picked.candidate);
+            return 'ready';
+          }
+          const isOtherCandidate = picked.candidate.id !== revisioned.id;
+          running = false;
+          if (view.taskId !== null) deadlineDelivery = { taskId: view.taskId, candidateId: picked.candidate.id };
+          set({
+            selectedCandidateId: picked.candidate.id,
             phase: 'partial',
             terminalReason: 'planner-complete',
-            summary: fallback ? (fallback.candidate.reviewSummary || verdict.summary) : GENERAL_IMAGE_NO_GATE_PASSING_CANDIDATE_COPY,
-            unmet: Object.freeze([...new Set([...view.unmet, ...verdict.issues.filter(Boolean), ...(fallback ? [] : [GENERAL_IMAGE_NO_GATE_PASSING_CANDIDATE_COPY])])]),
+            summary: isOtherCandidate ? (picked.candidate.reviewSummary || verdict.summary) : verdict.summary,
+            unmet: Object.freeze([...new Set([...view.unmet, ...verdict.issues.filter(Boolean)])]),
             question: null,
-            delivery: null,
+            delivery: deliveryOf(picked.candidate, 'best-effort', null, picked),
           });
           recordTask('partial');
+          followPendingGates(effort.pending, 'planner-complete', 'planner-complete');
+          return 'ready';
+        }
+        const fallback = bestGatePassingNow().pick;
+        if (fallback && deliveryGateDisposition(fallback.candidate, fallback.gate) === 'hold-people-unchecked') {
+          holdUncheckedPeople(fallback.candidate);
           return 'ready';
         }
         running = false;
+        if (fallback && view.taskId !== null) deadlineDelivery = { taskId: view.taskId, candidateId: fallback.candidate.id };
         set({
-          selectedCandidateId: chosen.id,
+          selectedCandidateId: fallback?.candidate.id ?? null,
           phase: 'partial',
           terminalReason: 'planner-complete',
-          summary: cleanerIncumbent ? cleanerIncumbent.reviewSummary : verdict.summary,
-          unmet: Object.freeze([...new Set([...view.unmet, ...verdict.issues.filter(Boolean)])]),
+          summary: fallback ? (fallback.candidate.id !== revisioned.id ? (fallback.candidate.reviewSummary || verdict.summary) : verdict.summary) : GENERAL_IMAGE_NO_GATE_PASSING_CANDIDATE_COPY,
+          unmet: Object.freeze([...new Set([...view.unmet, ...verdict.issues.filter(Boolean), ...(fallback ? [] : [GENERAL_IMAGE_NO_GATE_PASSING_CANDIDATE_COPY])])]),
           question: null,
-          delivery: deliveryOf(chosen, 'best-effort', null, {
-            gate: settled,
-            rank: generalImageDeliveryRank(chosen, view.intentRevision, settled, {
-              streakFlagged: isCandidateStreakFlagged(chosen),
-              allowLocalEdgeOrRimIntroduced: cleanerIncumbent !== null,
-            }) ?? [],
-          }),
+          delivery: null,
         });
         recordTask('partial');
         return 'ready';
@@ -3916,7 +3938,8 @@ export function createGeneralImageTaskController(
             repairTurnDeadlines += 1;
             const hasPassingCandidate = await hasGatePassingDeliverable(runEpoch);
             if (!live(runEpoch)) return;
-            if (!hasPassingCandidate && repairTurnDeadlines < MAX_REPAIR_TURN_DEADLINES_PER_TASK) {
+            // Never stop on the first repair-turn deadline before at least one repair has completed, even with a gate-passing candidate in hand.
+            if ((!hasPassingCandidate || completedRepairAttempts === 0) && repairTurnDeadlines < MAX_REPAIR_TURN_DEADLINES_PER_TASK) {
               const note = 'A planner repair turn reached its time limit before returning a reply; trying one more repair turn.';
               journal('failure', note);
               feedback = 'Your previous repair turn timed out before replying. Return one concise, bounded repair action or finish now.';
@@ -5734,7 +5757,7 @@ export function createGeneralImageTaskController(
           if (!retainedIds.has(key)) map.delete(key);
         }
       };
-      humanRetry = null; wholePhotoFlag = null; pausedScopeReplay = null; variantReviews.clear(); variantBatch.pins.clear(); variantBatch.state = null; candidateSequence = retainPriorOptions ? Math.max(candidateSequence, retainedCandidates.length) : 0; lastCandidate = null; repairBrief = null; transientNote = null; workingInputs.reset(); refusalGuard.reset(); continuationReviews.reset(); plannerEvidence.reset(); selectRepairCandidate(null); pruneMap(candidatePrograms); pruneMap(candidateOrigins); pruneMap(candidateLedgerShapes); modelRejectedCandidates.clear(); releaseStagedCompositions(); pruneMap(candidateRegions); personRegionIds.clear(); pruneMap(candidateEffectiveMasks); pruneMap(candidateDeliveryTargets); pruneMap(candidateTargetRects); regionState = releaseGeneralImageTaskRegions(); regionPreviews = []; lastQuestion = ''; autonomousQuestions = 0; planAdmitted = view.requirements.some(requirement => requirement.proof !== undefined); planRequired = false; pendingDirection = null; plannerDeliveredRevision = 0; plannerFeedbackDirections = []; routingReason = 'routine'; taskModelReserved = 0; repairModelCalls = 0; repairTurnDeadlines = 0; reviseRepairAttempts = 0; plannerCritiqueInspections = null; uncertainRepairUsed = false; cycleSamples = []; cycleStartedAt = null; taskImageCeilings = 0; taskImageCalls = 0; turnPaidImageCalls = 0; turnPaidImageCallLimit = requestedCount === 3 ? 3 : singleTurnPaidImageLimit; paidImageCandidateIds.clear(); status = null; stoppedTaskId = null; stoppedBatchPriorReservationIds = null; deadline = now() + taskTimeoutMs;
+      humanRetry = null; wholePhotoFlag = null; pausedScopeReplay = null; variantReviews.clear(); variantBatch.pins.clear(); variantBatch.state = null; candidateSequence = retainPriorOptions ? Math.max(candidateSequence, retainedCandidates.length) : 0; lastCandidate = null; repairBrief = null; transientNote = null; workingInputs.reset(); refusalGuard.reset(); continuationReviews.reset(); plannerEvidence.reset(); selectRepairCandidate(null); pruneMap(candidatePrograms); pruneMap(candidateOrigins); pruneMap(candidateLedgerShapes); modelRejectedCandidates.clear(); releaseStagedCompositions(); pruneMap(candidateRegions); personRegionIds.clear(); pruneMap(candidateEffectiveMasks); pruneMap(candidateDeliveryTargets); pruneMap(candidateTargetRects); regionState = releaseGeneralImageTaskRegions(); regionPreviews = []; lastQuestion = ''; autonomousQuestions = 0; planAdmitted = view.requirements.some(requirement => requirement.proof !== undefined); planRequired = false; pendingDirection = null; plannerDeliveredRevision = 0; plannerFeedbackDirections = []; routingReason = 'routine'; taskModelReserved = 0; repairModelCalls = 0; repairTurnDeadlines = 0; reviseRepairAttempts = 0; completedRepairAttempts = 0; plannerCritiqueInspections = null; uncertainRepairUsed = false; cycleSamples = []; cycleStartedAt = null; taskImageCeilings = 0; taskImageCalls = 0; turnPaidImageCalls = 0; turnPaidImageCallLimit = requestedCount === 3 ? 3 : singleTurnPaidImageLimit; paidImageCandidateIds.clear(); status = null; stoppedTaskId = null; stoppedBatchPriorReservationIds = null; deadline = now() + taskTimeoutMs;
       const reopen = Object.freeze(view.requirements.map(requirement => (requirement.proof !== undefined && requirement.proof.kind !== 'visual') || requirement.status === 'declined' || (continuityChanged && ['met', 'kept'].includes(requirement.status)) ? Object.freeze({ ...requirement, status: 'open' as const, step: null, basis: null }) : requirement));
       candidateDiagnostics.reset();
       transition = null;
@@ -5883,7 +5906,7 @@ export function createGeneralImageTaskController(
       } else {
         assignmentSettled = 0; imageUnconfirmedMicros = 0; unconfirmedHolds = Object.freeze([]); spendSnapshot = null; clearedReservationIds.clear(); clearOpenImageCalls(true); modelReserved = 0; assignmentTasks = 1;
       }
-      stoppedTaskId = null; stoppedBatchPriorReservationIds = null; imageServiceBlocked = null; modelAllowance = input.maxModelCostMicros; taskModelReserved = 0; repairModelCalls = 0; repairTurnDeadlines = 0; reviseRepairAttempts = 0; runningBest = null; routingReason = 'routine'; pairedRoutingFingerprint = null; modelReceiptInvalid = false; taskImageCeilings = 0; taskImageCalls = 0; turnPaidImageCalls = 0; turnPaidImageCallLimit = input.candidateCount === 3 ? 3 : singleTurnPaidImageLimit; paidImageCandidateIds.clear(); publicationUncertain = false; currentSourceKey = input.sourceKey; transition = null;
+      stoppedTaskId = null; stoppedBatchPriorReservationIds = null; imageServiceBlocked = null; modelAllowance = input.maxModelCostMicros; taskModelReserved = 0; repairModelCalls = 0; repairTurnDeadlines = 0; reviseRepairAttempts = 0; completedRepairAttempts = 0; runningBest = null; routingReason = 'routine'; pairedRoutingFingerprint = null; modelReceiptInvalid = false; taskImageCeilings = 0; taskImageCalls = 0; turnPaidImageCalls = 0; turnPaidImageCallLimit = input.candidateCount === 3 ? 3 : singleTurnPaidImageLimit; paidImageCandidateIds.clear(); publicationUncertain = false; currentSourceKey = input.sourceKey; transition = null;
       recomputeAssignmentReserved();
       view = { ...createInitialView(), inspectionLimit: GENERAL_IMAGE_ORDINARY_TASK_INSPECTION_LIMIT, methods: methods.views(), pace: view.pace, taskId: nextTaskId, assignmentId: nextAssignmentId, step: assignmentTasks, source: input.assets.find(asset => asset.role === 'source') ?? null, goal: input.goal, requirements: Object.freeze([defaultRequirement(input.goal)]), spendSnapshot, ledgerState, ledgerMessage, priorSpendUnknown, imageCostMicros: assignmentReserved, imageHeldMicros, imageUnconfirmedMicros, unconfirmedHolds, ...(priorImageReceipts ? { imageReceipts: priorImageReceipts } : {}), stopSettlement: null, pendingPaidTurn: Object.freeze({ remainingImages: turnPaidImageCallLimit, pausedProposalImages: null }), modelCostMicros: modelReserved, modelAllowanceMicros: modelAllowance, modelReceipts: priorModelReceipts }; emit();
       if (worker.spendLedger) {

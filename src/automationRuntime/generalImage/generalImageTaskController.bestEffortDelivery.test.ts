@@ -148,15 +148,17 @@ describe('best-effort delivery at failure stops', () => {
 });
 
 describe('opt-in relaxed accept', () => {
-  // Each edit differs enough in ΔE76 so a repair candidate visibly changes the cited area against candidate-1.
-  const bright = (index: number) => index === 1 ? [190, 20, 30] as const : [20, 200, 30 + index * 10] as const;
-  it('attempts at least one free on-device repair turn on revise before relaxed-accepted, and leaves the review as revise', async () => {
+  // Each edit differs enough in ΔE76 so every repair candidate visibly changes the cited area against its predecessor.
+  const bright = (index: number) => (
+    index === 1 ? [190, 20, 30] as const : index === 2 ? [20, 200, 30] as const : [30, 30, 210] as const
+  );
+  it('attempts at least two free on-device repair turns on revise before relaxed-accepted, and leaves the review as revise', async () => {
     const f = await run({ pixel: bright, critic: request => review(request, 'revise', ['minor']), options: { deliveryPolicy: { relaxedAccept: true } } });
     const view = f.controller.getSnapshot();
-    expect(f.planners.map(request => request.routing.route)).toEqual(['routine', 'repair']);
-    expect(f.critics).toHaveLength(2);
-    expect(view).toMatchObject({ phase: 'ready', terminalReason: 'relaxed-accepted', selectedCandidateId: 'candidate-2', delivery: { candidateId: 'candidate-2', basis: 'relaxed-accept', stopReason: null } });
-    expect(reviewOf(view.candidates, 'candidate-2')).toBe('revise');
+    expect(f.planners.map(request => request.routing.route)).toEqual(['routine', 'repair', 'repair']);
+    expect(f.critics).toHaveLength(3);
+    expect(view).toMatchObject({ phase: 'ready', terminalReason: 'relaxed-accepted', selectedCandidateId: 'candidate-3', delivery: { candidateId: 'candidate-3', basis: 'relaxed-accept', stopReason: null } });
+    expect(reviewOf(view.candidates, 'candidate-3')).toBe('revise');
     f.controller.dispose();
   });
   it('does not end on candidate-1 after a revise verdict with no structured findings, allowing the repair turn to achieve accept', async () => {
@@ -292,19 +294,116 @@ describe('opt-in relaxed accept', () => {
     controller.dispose();
   });
   it('on a repair, tests the change inside the previous finding\'s box in source pixels', async () => {
-    // Edit 2 repaints only the left pixel. A finding on the right half was therefore not addressed; one on the left half was.
-    const pixel = (index: number) => index === 1 ? [190, 20, 30] as const : [20, 200, 30 + index] as const;
+    // Each repair repaints only the left pixel. A finding on the right half was therefore not addressed; one on the left half was.
+    const pixel = (index: number) => (
+      index === 1 ? [190, 20, 30] as const : index === 2 ? [20, 200, 30] as const : [30, 30, 210] as const
+    );
     const half = (x: number) => (request: GeneralImageModelRequest, index: number): GeneralImageProposal => {
       const proposal = review(request, 'revise', [index === 1 ? 'major' : 'minor']) as Extract<GeneralImageProposal, { kind: 'critique' }>;
       return { ...proposal, qualityEvidence: { ...proposal.qualityEvidence!, findings: proposal.qualityEvidence!.findings.map(item => ({ ...item, bbox: { x, y: 0, width: 0.5, height: 1 } })) } };
     };
     const addressed = await run({ pixel, critic: half(0), options: { deliveryPolicy: { relaxedAccept: true } } });
-    expect(addressed.critics).toHaveLength(2);
-    expect(addressed.controller.getSnapshot()).toMatchObject({ terminalReason: 'relaxed-accepted', selectedCandidateId: 'candidate-2' });
+    expect(addressed.critics).toHaveLength(3);
+    expect(addressed.controller.getSnapshot()).toMatchObject({ terminalReason: 'relaxed-accepted', selectedCandidateId: 'candidate-3' });
     addressed.controller.dispose();
     const untouched = await run({ pixel, critic: half(0.5), options: { deliveryPolicy: { relaxedAccept: true } } });
     expect(untouched.controller.getSnapshot().terminalReason).not.toBe('relaxed-accepted');
     untouched.controller.dispose();
+  });
+  it('replays T3-mailbox-text-02 and T4-mailbox-text-04 traces: never relaxed-accepts after 1 repair or when the critic cites a visible artifact finding', async () => {
+    const makeArtifactRevise = (
+      request: GeneralImageModelRequest,
+      summary: string,
+      issues: readonly string[],
+      observations: readonly { readonly bbox: { x: number; y: number; width: number; height: number }; readonly text: string }[],
+    ): GeneralImageProposal => {
+      const views = request.qualityEvidence!.views.filter(v => v.kind === 'individual-full').map(v => v.viewId).slice(0, 2);
+      return {
+        kind: 'critique',
+        verdict: 'revise',
+        summary,
+        issues: [...issues],
+        metRequirementIds: [],
+        unmetRequirementIds: ['req-1'],
+        qualityEvidence: {
+          version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA,
+          viewSetDigest: request.qualityEvidence!.viewSetDigest,
+          findings: observations.map(item => ({
+            requirementId: 'req-1',
+            viewIds: views,
+            bbox: item.bbox,
+            category: 'other',
+            sourceObservation: 'Clean mailbox surface.',
+            candidateObservation: item.text,
+            origin: 'introduced',
+            disposition: 'defect',
+            severity: 'minor',
+            confidence: 'high',
+            suggestedIntervention: 'local-compositing',
+          })),
+        },
+      };
+    };
+
+    // T3 trace: cand-1 revised (erased label 1), cand-2 (after 1 repair) revised with introduced minor smudge + blurring -> must NOT relaxed-accept; repair #2 achieves accept.
+    const t3 = await run({
+      pixel: bright,
+      critic: (request, index) => {
+        if (index === 1) return review(request, 'revise', ['major']);
+        if (index === 2) {
+          return makeArtifactRevise(
+            request,
+            'Removed the red promotional text across the mailbox, though a grey smudge artifact remains on the lower-left corner of the number 1 plate.',
+            [
+              "A grey smudge and broken border artifact appears on the lower-left corner of the number 1 label plate where the 't' of 'Custom' was erased [x 0.5050, y 0.2380, w 0.0500, h 0.0400].",
+              'Fine subtext on the U.S. MAIL plaque shows minor blurring compared to the crisp original lettering.',
+            ],
+            [
+              { bbox: { x: 0.505, y: 0.238, width: 0.05, height: 0.04 }, text: 'Grey smudge and broken border artifact on number 1 plate.' },
+              { bbox: { x: 0.45, y: 0.65, width: 0.08, height: 0.04 }, text: 'Minor blurring on U.S. MAIL plaque.' },
+            ],
+          );
+        }
+        return review(request, 'accept', []);
+      },
+      options: { deliveryPolicy: { relaxedAccept: true, gate: () => PASS } },
+    });
+    expect(t3.planners.map(request => request.routing.route)).toEqual(['routine', 'repair', 'repair']);
+    expect(t3.critics).toHaveLength(3);
+    expect(t3.controller.getSnapshot()).toMatchObject({
+      phase: 'ready',
+      terminalReason: 'accepted',
+      selectedCandidateId: 'candidate-3',
+      delivery: { candidateId: 'candidate-3', basis: 'accepted' },
+    });
+    t3.controller.dispose();
+
+    // T4 trace: cand-1 revised (ghosts), cand-2 (after 1 repair) and cand-3 (after 2 repairs) still cite visible smudge/patching artifacts -> NEVER promoted to ready/relaxed-accepted even after >=2 repairs or exhausted budget.
+    const t4 = await run({
+      pixel: bright,
+      repairCalls: 2,
+      critic: (request, index) => {
+        if (index === 1) return review(request, 'revise', ['major']);
+        return makeArtifactRevise(
+          request,
+          'Removed the red diagonal CUSTOM text, but left dark smudges extending onto the white background and smeared vertical frame edges.',
+          [
+            'Grey-brown smudge artifacts protrude from the right mailbox edge onto the white background.',
+            'Smeared brown patching disrupts the vertical frame trim and panel seams.',
+          ],
+          [
+            { bbox: { x: 0.568, y: 0.308, width: 0.096, height: 0.116 }, text: 'Grey-brown smudge artifacts protrude onto white background.' },
+            { bbox: { x: 0.35, y: 0.38, width: 0.25, height: 0.28 }, text: 'Smeared brown patching disrupts vertical frame trim.' },
+          ],
+        );
+      },
+      options: { deliveryPolicy: { relaxedAccept: true, gate: () => PASS } },
+    });
+    expect(t4.planners.map(request => request.routing.route)).toEqual(['routine', 'repair', 'repair']);
+    expect(t4.critics).toHaveLength(3);
+    expect(t4.controller.getSnapshot().terminalReason).not.toBe('relaxed-accepted');
+    expect(t4.controller.getSnapshot().phase).toBe('partial');
+    t4.controller.dispose();
   });
   it('does not relax a major finding, an unchanged cited area, or a gate fail', async () => {
     const major = await run({ pixel: bright, repairCalls: 1, critic: request => review(request, 'revise', ['major']), options: { deliveryPolicy: { relaxedAccept: true } } });

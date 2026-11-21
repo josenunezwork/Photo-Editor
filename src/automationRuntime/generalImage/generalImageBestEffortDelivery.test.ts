@@ -4,6 +4,7 @@ import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, type GeneralImageQualityFinding,
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { formatGeneralImageCollateralFact } from '@/lib/automation/generalImage/collateralFacts';
 import {
+  GENERAL_IMAGE_RELAXED_MIN_REPAIR_ATTEMPTS,
   generalImageBestEffortDelivery,
   generalImageBestEffortPick,
   generalImageBestGatePassingPick,
@@ -16,8 +17,10 @@ import {
   generalImageRelaxedAccept,
   generalImageUpdateRunningBest,
   hasOnlyLocalEdgeOrRimFindings,
+  hasOpenVisibleArtifactFinding,
   isGlobalScopeFinding,
   isLocalEdgeOrRimFinding,
+  isVisibleArtifactFinding,
 } from './generalImageBestEffortDelivery';
 import { generalImageMinorFindingDelivery } from './generalImageDeadlineReserve';
 
@@ -153,11 +156,38 @@ describe('relaxed accept', () => {
     expect(generalImageRelaxedAccept(candidate(2, { pixels: changedInBox, review: 'unreviewed', findings: [], uncertainContext: 1 }), BASE, [box], 1)).toBe(false);
     expect(generalImageRelaxedAccept(candidate(2, { pixels: changedInBox, findings: [] }), BASE, [box], 1, FAIL)).toBe(false);
   });
-  it('requires at least one repair attempt on revise unless time or repair budget is exhausted', () => {
+  it('requires at least two repair attempts on revise unless time or repair budget is exhausted, and never overrides visible artifact findings', () => {
+    expect(GENERAL_IMAGE_RELAXED_MIN_REPAIR_ATTEMPTS).toBe(2);
     expect(generalImageRelaxedAccept(candidate(1, { pixels: changedInBox, findings: [] }), BASE, [box], 1, pass, { repairAttempts: 0 })).toBe(false);
     expect(generalImageRelaxedAccept(candidate(1, { pixels: changedInBox, findings: [finding('minor')] }), BASE, [box], 1, pass, { repairAttempts: 0, repairBudgetExhausted: false })).toBe(false);
+    expect(generalImageRelaxedAccept(candidate(2, { pixels: changedInBox, findings: [] }), BASE, [box], 1, pass, { repairAttempts: 1, repairBudgetExhausted: false })).toBe(false);
     expect(generalImageRelaxedAccept(candidate(1, { pixels: changedInBox, findings: [] }), BASE, [box], 1, pass, { repairAttempts: 0, repairBudgetExhausted: true })).toBe(true);
-    expect(generalImageRelaxedAccept(candidate(2, { pixels: changedInBox, findings: [] }), BASE, [box], 1, pass, { repairAttempts: 1, repairBudgetExhausted: false })).toBe(true);
+    expect(generalImageRelaxedAccept(candidate(3, { pixels: changedInBox, findings: [] }), BASE, [box], 1, pass, { repairAttempts: 2, repairBudgetExhausted: false })).toBe(true);
+
+    // An introduced minor artifact (T3 smudge on plate 1, T4 brown edge whiskers) is NEVER relaxed-accepted even after >=2 repairs or exhausted budget.
+    const t3Smudge = {
+      ...finding('minor', 'introduced', { x: 0.505, y: 0.238, width: 0.05, height: 0.04 }),
+      candidateObservation: 'A grey smudge and broken border artifact appears on the lower-left corner of the number 1 label plate.',
+    };
+    const t4Whisker = {
+      ...finding('minor', 'inherited', { x: 0.568, y: 0.308, width: 0.096, height: 0.116 }),
+      candidateObservation: 'Grey-brown smudge artifacts protrude from the right mailbox edge onto the white background.',
+    };
+    expect(isVisibleArtifactFinding(t3Smudge)).toBe(true);
+    expect(isVisibleArtifactFinding(t4Whisker)).toBe(true);
+    expect(isVisibleArtifactFinding(finding('minor', 'inherited'))).toBe(false);
+    const t3Cand = candidate(3, { pixels: changedInBox, findings: [t3Smudge] });
+    const t4Cand = candidate(3, { pixels: changedInBox, findings: [t4Whisker] });
+    expect(hasOpenVisibleArtifactFinding(t3Cand)).toBe(true);
+    expect(hasOpenVisibleArtifactFinding(t4Cand)).toBe(true);
+    expect(generalImageRelaxedAccept(t3Cand, BASE, [box], 1, pass, { repairAttempts: 2, repairBudgetExhausted: true })).toBe(false);
+    expect(generalImageRelaxedAccept(t4Cand, BASE, [box], 1, pass, { repairAttempts: 2, repairBudgetExhausted: true })).toBe(false);
+    // Even with empty structured findings, an explicit critic revise issue citing a smudge/patching artifact blocks relaxed-accept.
+    expect(generalImageRelaxedAccept(candidate(3, { pixels: changedInBox, findings: [] }), BASE, [box], 1, pass, {
+      repairAttempts: 2,
+      repairBudgetExhausted: true,
+      criticIssues: ['Smeared brown patching disrupts the vertical frame trim.'],
+    })).toBe(false);
   });
   it('uses ΔE76: a small shift stays below both thresholds', () => {
     const nudged = raster((x, y) => x < 4 && y < 4 ? [101, 120, 140, 255] : [100, 120, 140, 255]);
@@ -172,13 +202,13 @@ describe('relaxed accept', () => {
     const clean = candidate(1, { pixels: changedInBox, findings: [finding('minor')] });
     const streaky = candidate(2, { pixels: changedInBox, findings: [finding('minor')] });
     expect(generalImageRelaxedAccept(streaky, BASE, [box], 1, pass, {
-      repairAttempts: 1,
+      repairAttempts: 2,
       streakFlagged: true,
       hasCleanerOnDeviceIncumbent: true,
     })).toBe(false);
     // Without a cleaner on-device incumbent, or when not streak-flagged, normal relaxed-accept still applies.
     expect(generalImageRelaxedAccept(streaky, BASE, [box], 1, pass, {
-      repairAttempts: 1,
+      repairAttempts: 2,
       streakFlagged: false,
       hasCleanerOnDeviceIncumbent: true,
     })).toBe(true);

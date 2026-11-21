@@ -288,6 +288,20 @@ describe('Agy ACP protocol projection and admission', () => {
       diagnostic: { admission: 'turn-failed' },
       error: { reason: 'provider-refused', detail: 'agy-cli:turn-failed' },
     });
+
+    const warmBindingRefused = admitAgyStream(readFixture('warm-binding-refused'), request, 1_048_576, 65_536, {
+      initializeId: 1,
+      sessionNewId: 2,
+      setModelId: 3,
+      setEffortId: null,
+      promptId: 7,
+    });
+    expect(warmBindingRefused).toMatchObject({
+      proposal: null,
+      diagnostic: { admission: 'binding-refused', toolCalls: 0, permissionRequests: 0 },
+      error: { reason: 'invalid-json', detail: 'agy-cli:binding-refused' },
+      usage: { inputTokens: 47_447, outputTokens: 22, cachedInputTokens: 42_583, cacheWriteTokens: 0, estimatedCostMicros: 0 },
+    });
   });
 
   it('pins byte-identical leading prefix across multi-turn planner and critic sequences of one task', () => {
@@ -433,6 +447,9 @@ describe('Agy ACP protocol projection and admission', () => {
     expect(cont2Text).toContain('Task-stable metadata');
     expect(cont2Text).not.toContain('defringe_subject_edges');
     expect(cont2Text).toContain('exact same JSON Schema from the previous turn');
+    expect(cont2Text).toContain('Allowed proposal shapes:');
+    expect(cont2Text).toContain('- experiment:');
+    expect(cont2Text).toContain('- finish:');
     expect(cont2Text).toContain('Continue from previous candidate.');
     const fullBytes = turn2.promptBlocks.reduce((sum, b) => sum + (b.type === 'text' ? b.text.length : b.data.length), 0);
     const deltaBytes = cont2.promptBlocks.reduce((sum, b) => sum + (b.type === 'text' ? b.text.length : b.data.length), 0);
