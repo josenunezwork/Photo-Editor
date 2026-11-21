@@ -3311,8 +3311,24 @@ export function CanvasView() {
                 : null;
               if (presenting) {
                 resetInteractiveEffectPreview();
-                if (presenting.presentation.previewAtViewport) compositor.renderDraftPreview(renderDocument, latest.viewport, latest.canvasSize);
-                else compositor.render(renderDocument, latest.viewport, latest.canvasSize);
+                const previewDimsChanged = renderDocument.width !== latest.document.width || renderDocument.height !== latest.document.height;
+                const previewViewport = previewDimsChanged
+                  ? (() => {
+                      const fitZoom = Math.min(
+                        latest.viewport.zoom,
+                        Math.max(0.05, (latest.canvasSize.width - 48) / Math.max(1, renderDocument.width)),
+                        Math.max(0.05, (latest.canvasSize.height - 48) / Math.max(1, renderDocument.height)),
+                      );
+                      return {
+                        ...latest.viewport,
+                        zoom: fitZoom,
+                        panX: latest.viewport.panX + (latest.document.width * latest.viewport.zoom - renderDocument.width * fitZoom) / 2,
+                        panY: latest.viewport.panY + (latest.document.height * latest.viewport.zoom - renderDocument.height * fitZoom) / 2,
+                      };
+                    })()
+                  : latest.viewport;
+                if (presenting.presentation.previewAtViewport) compositor.renderDraftPreview(renderDocument, previewViewport, latest.canvasSize);
+                else compositor.render(renderDocument, previewViewport, latest.canvasSize);
               } else if (usesAdjustmentDragPreview(latest.effectDraft, latest.document, renderDocument)) {
                 // A slider drag already owns the isolated display-pixel renderer; native textures stay full size for release and Undo.
                 resetInteractiveEffectPreview();
@@ -10115,9 +10131,18 @@ export function CanvasView() {
         openerRef={containerRef}
         picker={document ? layerPicker : null}
       />
-      {transientDocumentPreviewState && document ? <div aria-hidden="true" data-ask-draft-outline="true"
-        className="pointer-events-none absolute z-[9] hidden border border-graph-neutral [:has(>[data-ask-draft-bar])>&]:block"
-        style={{ left: viewport.panX, top: viewport.panY, width: document.width * viewport.zoom, height: document.height * viewport.zoom }} /> : null}
+      {transientDocumentPreviewState && document ? (() => {
+        const previewDoc = transientDocumentPreviewRef.current?.previewDocument ?? document;
+        const dimsChanged = previewDoc.width !== document.width || previewDoc.height !== document.height;
+        const outlineZoom = dimsChanged
+          ? Math.min(viewport.zoom, Math.max(0.05, (canvasSize.width - 48) / Math.max(1, previewDoc.width)), Math.max(0.05, (canvasSize.height - 48) / Math.max(1, previewDoc.height)))
+          : viewport.zoom;
+        const outlineLeft = dimsChanged ? viewport.panX + (document.width * viewport.zoom - previewDoc.width * outlineZoom) / 2 : viewport.panX;
+        const outlineTop = dimsChanged ? viewport.panY + (document.height * viewport.zoom - previewDoc.height * outlineZoom) / 2 : viewport.panY;
+        return <div aria-hidden="true" data-ask-draft-outline="true"
+          className="pointer-events-none absolute z-[9] hidden border border-graph-neutral [:has(>[data-ask-draft-bar])>&]:block"
+          style={{ left: outlineLeft, top: outlineTop, width: previewDoc.width * outlineZoom, height: previewDoc.height * outlineZoom }} />;
+      })() : null}
       {transientDocumentPreviewState ? (
         <div
           aria-hidden="true"

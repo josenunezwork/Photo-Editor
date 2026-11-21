@@ -21,6 +21,8 @@ export interface SubjectBackgroundFillOptions {
   readonly background?: readonly [number, number, number];
   /** Contact-shadow handling; defaults to `'keep'`. */
   readonly shadow?: ContactShadowPolicy;
+  /** Optional multiplier for rebuilt contact-shadow darkening (`1` = default `0.26` peak). */
+  readonly shadowStrength?: number;
   /** Optional smooth studio-sweep illumination model (working or source resolution). */
   readonly sweep?: StudioSweepField | null;
   /** Enables boundary transmission for a separately verified studio-glass contour. */
@@ -269,7 +271,8 @@ export function decontaminateSubjectForeground(input: {
   return { foreground, alpha, glassModified };
 }
 
-function buildRebuiltShadowField(alpha: Float32Array, width: number, height: number): Float32Array {
+function buildRebuiltShadowField(alpha: Float32Array, width: number, height: number, shadowStrength = 1): Float32Array {
+  const peak = Math.max(0.05, Math.min(0.65, 0.26 * (Number.isFinite(shadowStrength) ? shadowStrength : 1)));
   const n = width * height;
   const half = new Uint8Array(n);
   for (let i = 0; i < n; i += 1) if (alpha[i]! >= 0.5) half[i] = 1;
@@ -308,7 +311,7 @@ function buildRebuiltShadowField(alpha: Float32Array, width: number, height: num
         if (alpha[i]! >= 0.5) continue;
         const dx = Math.max(0, Math.abs(x - cx) - halfSpan * 0.85) / (soft * 1.6);
         const d2 = dx * dx + dy * dy;
-        const val = 0.26 * Math.exp(-0.5 * d2) * climb * (1 - alpha[i]!);
+        const val = peak * Math.exp(-0.5 * d2) * climb * (1 - alpha[i]!);
         if (val > darkening[i]!) darkening[i] = val;
       }
     }
@@ -592,7 +595,7 @@ export function replaceSubjectBackground(options: SubjectBackgroundFillOptions):
   let footprint: Uint8Array = new Uint8Array(n);
   let shadowStrokeDetected = false;
   if (shadow === 'rebuild') {
-    const darkening = buildRebuiltShadowField(alpha, width, height);
+    const darkening = buildRebuiltShadowField(alpha, width, height, options.shadowStrength);
     footprint = applyShadowToBackground(out, alpha, foreground, darkening, background, width, height);
   } else if (shadow === 'keep' && sweep) {
     const filterStrokes = options.filterStudioShadowStrokes === true;
@@ -828,7 +831,7 @@ export function frameSubjectOnBackground(input: FramedSubjectInput): FramedSubje
   let shadowFootprint: Uint8Array = new Uint8Array(dn);
   let shadowStrokeDetected = false;
   if (shadow === 'rebuild') {
-    const darkening = buildRebuiltShadowField(outAlpha, dw, dh);
+    const darkening = buildRebuiltShadowField(outAlpha, dw, dh, input.shadowStrength);
     shadowFootprint = applyShadowToBackground(outRgba, outAlpha, outFg, darkening, background, dw, dh);
   } else if (shadow === 'keep' && sweep) {
     const filterStrokes = input.filterStudioShadowStrokes === true;

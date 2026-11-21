@@ -45,11 +45,14 @@ import {
   applyStraightenPreviewTransformV1,
   buildGeometryKeepOperationV1,
   commitFullSizeDenoiseKeepV1,
+  commitFullSizeSubjectFrameOrShadowKeepV1,
   createSessionDenoiseRunnerV1,
   prepareDenoisePreviewDocumentV1,
+  prepareSubjectFrameOrShadowPreviewDocumentV1,
   splitCreativeAssignmentGraphV1,
   type DenoiseKernelRunnerV1,
   type SplitCreativeAssignmentGraphV1,
+  type SubjectFrameRenderContextV1,
 } from './creativePartnerGeometryAndDenoise';
 
 /** Host-only closure over the actual accepted project context ticket; never a serializable grant. */
@@ -79,6 +82,7 @@ export interface CreativePartnerCandidateAdapterDependenciesV1 {
   readonly awaitDisplayedTransientFrame: CanvasActions['awaitDisplayedTransientFrame'];
   readonly commitDocumentGeometry?: (operation: DocumentGeometryOperation, afterTransform?: (after: Document) => Document) => Promise<DocumentCommitWitness | undefined>;
   readonly runDenoiseKernel?: DenoiseKernelRunnerV1;
+  readonly resolveSubjectFrameContext?: () => SubjectFrameRenderContextV1 | null;
   readonly liveFrame: () => DisplayedTransientFrameV1 | null;
   readonly markDirty: () => void;
   readonly onRecovery: () => void;
@@ -517,11 +521,36 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         if (!visitCurrent()) { releasePreviewOwners(c); return refused('cancelled'); }
         previewDocument = denoisedPreview.document;
       }
+      if (c.split.frameSubject !== null || c.split.floorShadow !== null) {
+        const frameContext = ports.resolveSubjectFrameContext?.() ?? null;
+        if (!frameContext) return refused('unsupported');
+        const framedPreview = await prepareSubjectFrameOrShadowPreviewDocumentV1({
+          compiledDocument: previewDocument,
+          sourceDocument,
+          renderer,
+          frameSubject: c.split.frameSubject,
+          floorShadow: c.split.floorShadow,
+          context: frameContext,
+          signal,
+        });
+        if (!framedPreview) return refused(signal.aborted ? 'cancelled' : 'proof-unavailable');
+        c.previewOwners.push({
+          id: framedPreview.previewLayerId,
+          owner: {
+            prepare: () => true, redo: () => {}, undo: () => {}, isBlocked: () => false,
+            verifyInstalled: () => true, rollbackUnpublished: () => true,
+            disposeRetainedData: () => {}, retainedMemoryBytes: 0,
+          },
+        });
+        if (!visitCurrent()) { releasePreviewOwners(c); return refused('cancelled'); }
+        previewDocument = framedPreview.document;
+      }
       if (c.split.straighten) {
         previewDocument = applyStraightenPreviewTransformV1(previewDocument, c.split.straighten, c.split.crop !== null);
       }
+      const allowDimensionChange = previewDocument.width !== anchor.document.width || previewDocument.height !== anchor.document.height;
       const shown = ports.previewTransientDocument({ kind: 'show', ownerToken: ports.ownerToken, sourceDocument: anchor.document,
-        previewDocument, affectedEffectNodeIds: c.compiled.affectedEffectIds, presentation: { ...ports.presentation, previewAtViewport: c.attempt.origin === 'local' },
+        previewDocument, affectedEffectNodeIds: c.compiled.affectedEffectIds, presentation: { ...ports.presentation, previewAtViewport: c.attempt.origin === 'local', ...(allowDimensionChange ? { allowDimensionChange: true } : {}) },
         onCleared() { if (active === c && c.lease === ownLease) { active = null; c.lease = null; c.displayed = null; if (!releasePreviewOwners(c) || !absent(c)) block(); } } });
       if (shown.code !== 'shown') { releasePreviewOwners(c); return refused('stale-frame'); }
       c.lease = shown.leaseToken; ownLease = shown.leaseToken; active = c;
@@ -763,9 +792,11 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         const accepted = draft.graph.regions.map(r => masks.get(r.acceptanceId));
         if (accepted.some((m, i) => !m || !same(m.region, draft.graph.regions[i]))) return refused('stale-region');
         const split = splitCreativeAssignmentGraphV1(draft.graph);
+        const hasSubjectFrame = split.frameSubject !== null || split.floorShadow !== null;
         if (split.hasGeometryOrDenoise && (attempt.origin !== 'local' || tier === 'S4' || draft.graph.protection !== null
-          || ((split.crop !== null || split.straighten !== null) && draft.graph.regions.length > 0)
-          || (split.denoise !== null && (split.crop !== null || split.straighten !== null)))) {
+          || ((split.crop !== null || split.straighten !== null || hasSubjectFrame) && draft.graph.regions.length > 0)
+          || (split.denoise !== null && (split.crop !== null || split.straighten !== null || hasSubjectFrame))
+          || (hasSubjectFrame && (split.crop !== null || split.straighten !== null)))) {
           return refused('unsupported');
         }
         const nativeIds = ids(split.mappedGraph, false);
@@ -958,9 +989,11 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       if (!same(draft.graph.protection, frozenProtection?.binding ?? null)) return refused('proof-unavailable');
       if (draft.graph.regions.some(region => !same(masks.get(region.acceptanceId)?.region, region))) return refused('stale-region');
       const split = splitCreativeAssignmentGraphV1(draft.graph);
+      const hasSubjectFrame = split.frameSubject !== null || split.floorShadow !== null;
       if (split.hasGeometryOrDenoise && (attempt.origin !== 'local' || tier === 'S4' || draft.graph.protection !== null
-        || ((split.crop !== null || split.straighten !== null) && draft.graph.regions.length > 0)
-        || (split.denoise !== null && (split.crop !== null || split.straighten !== null)))) {
+        || ((split.crop !== null || split.straighten !== null || hasSubjectFrame) && draft.graph.regions.length > 0)
+        || (split.denoise !== null && (split.crop !== null || split.straighten !== null || hasSubjectFrame))
+        || (hasSubjectFrame && (split.crop !== null || split.straighten !== null)))) {
         return refused('unsupported');
       }
       const result = compiler.compile({ sourceDocument, anchorDocument: anchor.document, graph: split.mappedGraph,
@@ -1139,6 +1172,25 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
                 return { code: 'refused' as const, reason: 'publication-refused' as const };
               }
               historyCommand = commandPublishedForWitness(witness);
+            } else if (c.split.frameSubject !== null || c.split.floorShadow !== null) {
+              const frameContext = ports.resolveSubjectFrameContext?.() ?? null;
+              if (!frameContext) return { code: 'refused' as const, reason: 'unsupported' as const };
+              const frameOutcome = await commitFullSizeSubjectFrameOrShadowKeepV1({
+                beforeDocument: claimed.anchor.document,
+                afterModelDocument: built.document,
+                graph: c.draft.graph,
+                initialHistory: claimed.anchor.history,
+                renderer,
+                bridge: initialBridge,
+                frameSubject: c.split.frameSubject,
+                floorShadow: c.split.floorShadow,
+                context: frameContext,
+                hasModelAdjustments,
+                signal: claimed.signal,
+              });
+              if (frameOutcome.code === 'refused') return frameOutcome;
+              if (frameOutcome.code === 'uncertain') return { code: 'uncertain' as const };
+              historyCommand = frameOutcome.historyCommand;
             } else if (c.split.denoise !== null) {
               const denoiseOutcome = await commitFullSizeDenoiseKeepV1({
                 beforeDocument: claimed.anchor.document,

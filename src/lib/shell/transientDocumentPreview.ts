@@ -26,6 +26,8 @@ export type TransientDocumentPreviewClearReason =
 export interface TransientDocumentPreviewPresentation {
   /** Native operations may render on a viewport grid without changing document units. */
   readonly previewAtViewport?: boolean;
+  /** Opt-in for canvas-extension drafts (such as Extend to 1:1) whose preview changes canvas dimensions. */
+  readonly allowDimensionChange?: boolean;
   /** Announced once when the lease ends. */
   readonly announceCleared: string;
   /** Announced once when the lease is admitted. */
@@ -95,12 +97,14 @@ function uniqueStrings(values: readonly string[] | unknown): readonly string[] |
   }
 }
 
-function comparableDocuments(source: Document, preview: Document): boolean {
+function comparableDocuments(source: Document, preview: Document, allowDimensionChange: boolean): boolean {
+  const dimensionsOk = allowDimensionChange
+    ? Number.isSafeInteger(preview.width) && Number.isSafeInteger(preview.height) && preview.width > 0 && preview.height > 0
+    : source.width === preview.width && source.height === preview.height;
   return source !== preview
     && source.id === preview.id
     && source.revision === preview.revision
-    && source.width === preview.width
-    && source.height === preview.height
+    && dimensionsOk
     && source.dpi === preview.dpi;
 }
 
@@ -130,7 +134,8 @@ export function createTransientDocumentPreview(
     // Object identity, not id/revision equality: an ABA document carrying the
     // old id and revision describes pixels the operator has already replaced.
     if (currentDocument !== source) return null;
-    if (!comparableDocuments(source, preview)) return null;
+    const allowDimensionChange = request.presentation?.allowDimensionChange === true;
+    if (!comparableDocuments(source, preview, allowDimensionChange)) return null;
     const affectedEffectNodeIds = uniqueStrings(request.affectedEffectNodeIds);
     if (!affectedEffectNodeIds) return null;
     const presentation = request.presentation;
@@ -153,6 +158,7 @@ export function createTransientDocumentPreview(
       affectedEffectNodeIds,
       presentation: Object.freeze({
         previewAtViewport: presentation.previewAtViewport,
+        ...(allowDimensionChange ? { allowDimensionChange: true } : {}),
         announceCleared: presentation.announceCleared,
         announceShown: presentation.announceShown,
         visualLabel: presentation.visualLabel,
