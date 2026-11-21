@@ -1,6 +1,7 @@
 import { useLibraryStore } from '@/state/libraryStore';
 import { issueSubjectBackgroundCapabilityV1, type SubjectBackgroundCapabilityV1 } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundCapability';
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
+import { findWholePhotoCropV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from './creativePartnerSubjectBackgroundCopy';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Compositor } from '@/engine/Compositor';
@@ -104,6 +105,60 @@ it('readmits the exact same photo over a restored draft and retires that draftâ€
 });
 
 describe('source-bound subject proposals through the canvas host', () => {
+  it('restores a checked local draft through the native host after the next render is refused', async () => {
+    const f = fixture();
+    const firstReview = await f.ready();
+    const before = f.session.client.getView();
+    vi.mocked(f.adapter.native.prepare).mockResolvedValueOnce({ code: 'refused', reason: 'proof-unavailable' });
+    expect(f.session.client.dispatch({ type: 'submit', text: 'brighten it', context: before.inputContext }).code).toBe('accepted');
+    await vi.waitFor(() => expect(f.session.client.getView().retainedDraftAfterRefusal).toBe(true));
+    await vi.waitFor(() => expect(f.session.client.getView().actions.keep.enabled).toBe(true));
+    const restored = f.session.client.getView();
+    expect(restored.publicationReview).toMatchObject({ branchId: firstReview.branchId, graphDigest: firstReview.graphDigest });
+    expect(restored.reply).toEqual(before.reply);
+    expect(f.adapter.native.show).toHaveBeenCalledOnce();
+    expect(f.adapter.keep).not.toHaveBeenCalled();
+  });
+
+  it.each(['cutout', 'opaque'] as const)('offers precise crop alternatives only from reliable %s bounds', async kind => {
+    const width = 48, height = 80;
+    const f = fixture(width, height);
+    const data = new Uint8Array(width * height * 4);
+    for (let i = 0; i < width * height; i++) {
+      const x = i % width, y = Math.floor(i / width);
+      const product = x >= 7 && x < 41 && y >= 3 && y < 77;
+      data.set([45, 80, 125, kind === 'opaque' || product ? 255 : 0], i * 4);
+    }
+    f.environment.renderer = {
+      captureCompositeSample: () => ({ width, height, data }),
+      deepColorReadbackSupported: () => false,
+    } as unknown as Compositor;
+    await f.session.admitSource(f.document);
+    const send = async (words: string) => {
+      expect(f.session.client.dispatch({ type: 'submit', text: words, context: f.session.client.getView().inputContext }).code).toBe('accepted');
+      await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+      expect(f.environment.history.undoStack).toHaveLength(0);
+      return f.session.client.getView().currentDraft!.graph;
+    };
+    const cropped = await send('crop to square');
+    const originalCrop = findWholePhotoCropV1(cropped);
+    expect(originalCrop).toMatchObject({ kind: 'crop', aspectWidth: 1, aspectHeight: 1, topPixels: 16 });
+    if (kind === 'opaque') {
+      expect(f.session.peekSquareCropChoice?.()).toBeNull();
+      return;
+    }
+    expect(f.session.peekSquareCropChoice?.()).toBe('fit-whole-product');
+    expect(f.session.repositionCrop?.({ x: 0, y: 7 })).toBe(true);
+    await vi.waitFor(() => expect(findWholePhotoCropV1(f.session.client.getView().currentDraft!.graph)?.topPixels).toBe(7));
+    const chosenCrop = findWholePhotoCropV1(f.session.client.getView().currentDraft!.graph);
+    const framed = await send('Fit Whole Product');
+    expect(framed.operations).toEqual([expect.objectContaining({ kind: 'frame-subject', square: 1 })]);
+    expect(f.session.peekSquareCropChoice?.()).toBe('crop-instead');
+    const restored = await send('Crop Instead');
+    expect(findWholePhotoCropV1(restored)).toEqual(chosenCrop);
+    expect(f.session.peekSquareCropChoice?.()).toBe('fit-whole-product');
+  });
+
   it('adopts the first typed mask and shows its draft together without a prior draft or History', async () => {
     const f = fixture(30, 20);
     const alpha = Uint8Array.from({ length: 600 }, (_, i) => i % 30 >= 10 && i % 30 < 20 && i >= 150 && i < 450 ? 255 : 0);

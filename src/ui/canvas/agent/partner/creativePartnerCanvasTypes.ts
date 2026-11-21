@@ -1,5 +1,6 @@
 import type { PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import type { CreativeAssignmentClientV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
+import type { SquareCropChoiceV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import type {
   CreativeAssignmentGraphV1,
   CreativeAssignmentPublicationOutcomeV1,
@@ -282,6 +283,8 @@ export interface CreativePartnerCanvasSessionV1 {
   readKeptLookEffects?(): readonly import('@/model/AdjustmentNode').AdjustmentNode[] | null;
   /** Repositions the active whole-photo crop draft while keeping its dimensions and aspect ratio. */
   repositionCrop?(position: Readonly<{ x: number; y: number }>): boolean;
+  /** The available alternative for the current checked square draft, using source-bound product bounds. */
+  peekSquareCropChoice?(): SquareCropChoiceV1 | null;
   /** See the assignment controller's `refersToKeep`, `peekRestorableKeep` and `restoreUndoneKeep`. */
   refersToKeep?(text: string): boolean;
   peekRestorableKeep?(): import('@/lib/automation/agent/creativePartner/assignmentPorts').CreativeAssignmentRestorableKeepV1 | null;

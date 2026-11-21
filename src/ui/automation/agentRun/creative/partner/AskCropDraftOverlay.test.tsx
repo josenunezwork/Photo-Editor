@@ -9,6 +9,7 @@ import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { AskExperience } from './AskExperience';
 import { ASK_COPY, ASK_CROP_FOLLOW_UPS } from './askCopy';
+import { ASK_CROP_DRAFT_COPY } from './askCropDraftCopy';
 import type { AskBeforeImage, AskExperienceProps, AskMessage, AskPhotoPorts } from './askPresentationTypes';
 
 let workspace: HTMLDivElement;
@@ -103,6 +104,20 @@ async function cropDraftView(): Promise<CreativeAssignmentViewV1> {
 }
 
 describe('AskCropDraftOverlay and straighten draft controls', () => {
+  it('offers Fit Whole Product beside a checked clipping crop and sends a preview request', async () => {
+    const original = useEditorStore.getState().document;
+    const history = useEditorStore.getState().history;
+    const onInput = vi.fn(() => ({ code: 'accepted' as const }));
+    render(<AskExperience {...props(await cropDraftView(), {
+      onInput, photo: ports({ peekSquareCropChoice: () => 'fit-whole-product' }),
+    })} />);
+    expect(screen.getByText(ASK_CROP_DRAFT_COPY.clipsProduct)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: ASK_CROP_DRAFT_COPY['fit-whole-product'] }));
+    expect(onInput).toHaveBeenCalledWith(expect.objectContaining({ text: ASK_CROP_DRAFT_COPY['fit-whole-product'] }));
+    expect(useEditorStore.getState().document).toBe(original);
+    expect(useEditorStore.getState().history).toBe(history);
+  });
+
   it('draws the dimmed outside shield and interactive crop frame over the photo,repositions on drag and Arrow keys, and hides while holding Before', async () => {
     const view = await cropDraftView();
     const onRepositionCrop = vi.fn(() => true);

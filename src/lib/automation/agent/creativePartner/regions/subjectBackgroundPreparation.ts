@@ -399,16 +399,18 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       }
       return false;
     },
-    peekWorking(): WorkingSubjectCutout | null {
+    peekWorking(reliableProductOnly = false): WorkingSubjectCutout | null {
       if (disposed) return null;
       const current = ports.read();
       if (!current) { invalidate(); return null; }
       if (matches(source, current) && status === 'ready' && working) {
+        if (reliableProductOnly && (lowConfidence || faceGrid !== null)) return null;
         return { width: working.width, height: working.height, alpha: working.alpha, guidedByRegion: working.guidedByRegion, sourceAlphaCutout: working.sourceAlphaCutout, backgroundFeatureless };
       }
       if (current.versionKey !== undefined) {
         const cached = readVersionCache(current.cacheScope ?? instanceScope, current.versionKey);
         if (cached?.kind === 'ready' && cached.width === current.width && cached.height === current.height) {
+          if (reliableProductOnly && (cached.lowConfidence || cached.faceGrid !== null)) return null;
           return { width: cached.workingWidth, height: cached.workingHeight, alpha: cached.workingAlpha, guidedByRegion: cached.guidedByRegion, sourceAlphaCutout: cached.sourceAlphaCutout, backgroundFeatureless: cached.backgroundFeatureless };
         }
       }

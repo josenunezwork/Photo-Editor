@@ -33,6 +33,8 @@ export type CreativeAssignmentReplyV1 =
     | 'needs-area' | 'unclear' | 'at-limit' | 'already-there'; text: string }>;
 export type CreativeAssignmentActionAvailabilityV1 = Readonly<{ enabled: true }> | Readonly<{ enabled: false; reason: CreativeAssignmentRefusalV1 }>;
 export interface CreativeAssignmentViewV1 {
+  /** A failed local follow-up returned to the earlier checked, unkept draft. */
+  readonly retainedDraftAfterRefusal?: true;
   readonly sessionId: string;
   readonly assignmentId: string;
   readonly viewRevision: number;

@@ -85,7 +85,7 @@ export function readSubjectBackgroundRequest(
   }
   const replacement = readBackgroundReplacementRequestV1(text);
   if (replacement) {
-    if (replacement.isWhiteStudio && options?.nearWhiteBackground === true) {
+    if (replacement.isWhiteStudio && options?.nearWhiteBackground === true && !/\bpure white\b/u.test(text)) {
       return Object.freeze([at('background', [
         { kind: 'exposure', exposureMilliEv: 350 },
         { kind: 'vibrance', vibrancePermille: 0, saturationPermille: -600 },

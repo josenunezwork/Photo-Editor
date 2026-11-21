@@ -1,0 +1,74 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Compositor } from '@/engine/Compositor';
+import { creativeAssignmentRegionFixtureV1, creativeAssignmentSourceFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { createDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
+import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
+import { commitFullSizeSubjectFrameOrShadowKeepV1, splitCreativeAssignmentGraphV1 } from './creativePartnerGeometryAndDenoise';
+
+describe('Ask subject composition', () => {
+  afterEach(() => useEditorStore.getState().setDocument(null));
+
+  it('renders the solid backdrop and contact shadow together while leaving exposure editable', () => {
+    const source = creativeAssignmentSourceFixtureV1();
+    const region = creativeAssignmentRegionFixtureV1();
+    const graph: CreativeAssignmentGraphV1 = {
+      version: 'creative-assignment-graph-v1', sourceDigest: source.sourceDigest, regions: [region], protection: null,
+      operations: [
+        { kind: 'exposure', exposureMilliEv: 350, scope: { kind: 'whole-photo' }, instanceId: 'exposure' },
+        { kind: 'floor-shadow', strengthPermille: 500, scope: { kind: 'whole-photo' }, instanceId: 'shadow' },
+        { kind: 'color-fill', redByte: 255, greenByte: 255, blueByte: 255, opacityPermille: 1000, transparentPermille: 0,
+          scope: { kind: 'region', regionId: region.regionId }, instanceId: 'backdrop' },
+      ],
+    };
+    const split = splitCreativeAssignmentGraphV1(graph);
+    expect(split.backdropRgb).toEqual([255, 255, 255]);
+    expect(split.floorShadow?.strengthPermille).toBe(500);
+    expect(split.mappedGraph.operations).toEqual([graph.operations[0]]);
+    expect(split.mappedGraph.regions).toEqual([]);
+    expect(graph.operations).toHaveLength(3);
+  });
+
+  it('keeps the exact old document and History when installing a full-size framed raster fails', async () => {
+    const width = 32, height = 64;
+    const layer = createRasterLayer({ name: 'Cutout', width, height });
+    const document = createDocument({ name: 'Cutout photo', width, height, layers: [layer], activeLayerId: layer.id });
+    useEditorStore.getState().setDocument(document);
+    const before = useEditorStore.getState().document!;
+    const history = useEditorStore.getState().history;
+    const data = new Uint8Array(width * height * 4);
+    const alpha = new Uint8Array(width * height);
+    for (let y = 4; y < 60; y++) {
+      for (let x = 4; x < 28; x++) {
+        const index = y * width + x;
+        alpha[index] = 255;
+        data.set([20, 50, 110, 255], index * 4);
+      }
+    }
+    const bridge = { disposeLayer: vi.fn() } as unknown as LayerResourceBridge;
+    useEditorStore.setState({ resourceBridge: bridge });
+    const installLayerPixelsChecked = vi.fn(() => false);
+    const renderer = {
+      isContextLost: () => false, readLayerPixelsSrgb: () => ({ width, height, data }),
+      installLayerPixelsChecked, invalidate: vi.fn(),
+    } as unknown as Compositor;
+    const frameSubject = { kind: 'frame-subject', square: 1, marginPermille: 75 } as const;
+    try {
+      const outcome = await commitFullSizeSubjectFrameOrShadowKeepV1({
+        beforeDocument: before, afterModelDocument: before, initialHistory: history, renderer, bridge,
+        frameSubject, floorShadow: null, backdropRgb: null, hasModelAdjustments: false,
+        context: { getWorking: async () => ({ width, height, alpha, sourceAlphaCutout: true }), getFullAlpha: async () => alpha },
+        graph: { version: 'creative-assignment-graph-v1', sourceDigest: 'a'.repeat(64), regions: [], protection: null,
+          operations: [{ ...frameSubject, instanceId: 'frame', scope: { kind: 'whole-photo' } }] },
+        signal: new AbortController().signal,
+      });
+      expect(installLayerPixelsChecked).toHaveBeenCalledOnce();
+      expect(outcome).toEqual({ code: 'refused', reason: 'publication-refused' });
+      expect(useEditorStore.getState().document).toBe(before);
+      expect(useEditorStore.getState().history).toBe(history);
+    } finally {
+      useEditorStore.setState({ resourceBridge: null });
+    }
+  });
+});

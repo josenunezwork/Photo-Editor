@@ -37,7 +37,8 @@ import { AskOptionAction, AskOptionsCloseContext } from './askOptionsClose';
 import { AskWorkspaceFrame, ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_CROP_FOLLOW_UPS, ASK_PRIMARY_CLASS, ASK_COPY, ASK_ENGINE_STARTERS, ASK_FOLLOW_UPS, ASK_IMAGE_STARTERS, ASK_MORE_MOODS, ASK_SET_STARTERS, ASK_SHOP_SET_STARTERS, ASK_STARTERS, ASK_SUBJECT_STARTERS, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, askStageCopy } from './askCopy';
 import { decideAskEnginePrompt, isGenerationOnlyRequest } from './askEnginePrompt';
-import { AskCropDraftOverlay, AskStraightenNudgeControl } from './AskCropDraftOverlay';
+import { AskCropDraftOverlay, AskSquareCropChoice, AskStraightenNudgeControl } from './AskCropDraftOverlay';
+import { RETAINED_ASK_DRAFT_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
 import { findWholePhotoCropV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import type { AskBodyView, AskExperienceProps as BaseAskExperienceProps } from './askPresentationTypes';
 import type { AskStarter } from './askCopy';
@@ -568,9 +569,9 @@ export function AskExperience(props: AskExperienceProps) {
   // was not applied; a refusal or failure with no hint, or one the engine offer answers instead, is wrapped.
   const unservedReason = subjectBackgroundFailure ?? (enginePrompt.kind === 'full' ? enginePrompt.message
     : view.reply?.kind === 'hint' ? null : currentFailure);
-  const unservedReply = replySettled && !currentRequestDrafted
-    && view.currentDraft !== null && unservedReason
-    ? ASK_COPY.requestNotApplied(unservedReason) : null;
+  const unservedReply = replySettled && view.retainedDraftAfterRefusal ? RETAINED_ASK_DRAFT_COPY
+    : replySettled && !currentRequestDrafted && view.actions.keep.enabled && unservedReason
+      ? ASK_COPY.requestNotApplied(unservedReason) : null;
   const engineFallbackReply = !currentRequestDrafted && view.reply?.kind === 'hint' ? describeImageEngineFallback(latestWords) : null;
   const toolOnlyReply = !engineFallbackReply && !view.currentDraft && hasTools && !engineReply && !needsAreaHint && !noStraightenLineHint;
   // Source admission can fail before a conversation exists; the visible status owns that refusal.
@@ -716,11 +717,15 @@ export function AskExperience(props: AskExperienceProps) {
   const followUpChips = activeCropDraft
     ? ASK_CROP_FOLLOW_UPS
     : ASK_FOLLOW_UPS.filter(chip => chip.id !== 'undo' || view.strength !== null);
-  const followUps = unkeptDraft ? <div role="group" aria-label={ASK_COPY.followUps} data-ask-follow-ups="true" className="flex flex-wrap gap-2 px-1">
-    {followUpChips.map(chip => <button type="button" key={chip.id}
-      className={`${ASK_CONTROL_CLASS} rounded-full`} data-ask-follow-up={chip.id} disabled={!wordsSendable}
-      onClick={() => sendWords(chip.text)}>{chip.label}</button>)}
-  </div> : null;
+  const squareChoice = unkeptDraft && !showProgressive && !holding ? photo?.peekSquareCropChoice?.() : null;
+  const followUps = unkeptDraft ? <>
+    {squareChoice ? <AskSquareCropChoice choice={squareChoice} disabled={!wordsSendable || !photoQuiet} onChoose={sendWords} /> : null}
+    <div role="group" aria-label={ASK_COPY.followUps} data-ask-follow-ups="true" className="flex flex-wrap gap-2 px-1">
+      {followUpChips.map(chip => <button type="button" key={chip.id}
+        className={`${ASK_CONTROL_CLASS} rounded-full`} data-ask-follow-up={chip.id} disabled={!wordsSendable}
+        onClick={() => sendWords(chip.text)}>{chip.label}</button>)}
+    </div>
+  </> : null;
   // R32: one render site for a reason sentence. When the composer's reason is the very
   // sentence the shared status region is already announcing, the composer points at that
   // region through `aria-describedby` instead of printing the same words a second time.

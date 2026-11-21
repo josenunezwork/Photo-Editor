@@ -10,7 +10,9 @@ import {
   CREATIVE_ASSIGNMENT_STRAIGHTEN_STEP_MILLIDEGREES_V1,
   cropRectFromOperationV1,
   findWholePhotoCropV1,
+  squareCropClipsSubjectV1,
   subjectBoundsFromAlphaMaskV1,
+  subjectBoundsFromRgbaAlphaV1,
   type CreativeAssignmentStraightenProposalV1,
   type CreativeAssignmentSubjectBoundsV1,
 } from './geometryAndNoise';
@@ -38,6 +40,17 @@ function makeSource(width: number, height: number): CreativeAssignmentSourceV1 {
     sourceDigest: DIGEST,
   };
 }
+
+it('uses meaningful source alpha for a closely trimmed product that nearly fills the canvas', () => {
+  const source = makeSource(20, 60);
+  const data = new Uint8Array(20 * 60 * 4).fill(255);
+  for (let y = 1; y < 25; y++) data[(y * 20) * 4 + 3] = 0;
+  const bounds = subjectBoundsFromRgbaAlphaV1({ width: 20, height: 60, data }, source);
+  expect(bounds).toEqual({ x: 0, y: 0, width: 20, height: 60 });
+  expect(squareCropClipsSubjectV1(source, {
+    kind: 'crop', leftPixels: 0, rightPixels: 0, topPixels: 20, bottomPixels: 20, aspectWidth: 1, aspectHeight: 1,
+  }, bounds)).toBe(true);
+});
 
 function interpret(
   text: string,

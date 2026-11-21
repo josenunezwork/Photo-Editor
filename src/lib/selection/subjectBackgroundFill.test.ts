@@ -11,6 +11,7 @@ import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import { estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 import { nearestBackgroundColourLabel, resolveBackgroundColourName } from './subjectBackgroundColours';
 import {
+  addSubjectContactShadow,
   extractGroundedContactShadowAlpha8,
   tightenSubjectEdgeSpill,
   upsampleAlpha8Bilinear,
@@ -21,6 +22,35 @@ import {
 } from './subjectBackgroundFill';
 
 describe('subjectBackgroundFill', () => {
+  it('adds contact to an existing floor without replacing a corner mark or the subject', () => {
+    const width = 80, height = 100;
+    const alpha = new Uint8Array(width * height);
+    const rgba = new Uint8Array(width * height * 4);
+    for (let i = 0; i < alpha.length; i++) {
+      const x = i % width, y = Math.floor(i / width);
+      const product = x >= 25 && x < 55 && y >= 20 && y < 75;
+      alpha[i] = product ? 255 : 0;
+      rgba.set(product ? [50, 60, 65, 255] : x < 15 && y < 15 ? [40, 30, 90, 255] : [232, 230, 230, 255], i * 4);
+    }
+    const result = addSubjectContactShadow(width, height, rgba, alpha, 1);
+    const at = (data: Uint8Array, x: number, y: number) => data.subarray((y * width + x) * 4, (y * width + x) * 4 + 4);
+    expect(at(result, 10, 10)).toEqual(at(rgba, 10, 10));
+    expect(at(result, 40, 74)).toEqual(at(rgba, 40, 74));
+    expect(at(result, 40, 76)[0]).toBeLessThan(at(rgba, 40, 76)[0]!);
+  });
+
+  it('keeps an explicit shadow below product feet near the bottom of a replaced backdrop', () => {
+    const width = 120, height = 200;
+    const rgba = new Uint8Array(width * height * 4).fill(240);
+    const alpha = new Uint8Array(width * height);
+    for (let i = 0; i < alpha.length; i++) rgba[i * 4 + 3] = 255;
+    for (let y = 15; y < 194; y++) alpha.fill(255, y * width + 40, y * width + 80);
+    const result = replaceSubjectBackground({ width, height, rgba, subjectAlpha: alpha,
+      background: [255, 255, 255], shadow: 'rebuild', allowNearBottomShadow: true });
+    expect(result.rgba[(194 * width + 60) * 4]).toBeLessThan(240);
+    expect(result.rgba[(194 * width + 100) * 4]).toBe(255);
+    expect(result.shadowFootprint[194 * width + 60]).toBe(1);
+  });
   it('unmixes sweep transmission at a faint glass rim while preserving enclosed opaque detail', () => {
     const width = 200, height = 240;
     const rgba = new Uint8Array(width * height * 4), subjectAlpha = new Uint8Array(width * height);

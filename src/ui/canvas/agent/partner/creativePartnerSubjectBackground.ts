@@ -159,8 +159,13 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
       if (!mask && !cache.isSubjectLowConfidence()) recordMissingMaskFailure(source.sourceTier);
       return mask;
     },
-    peekWorking: () => (!disposed && ports.isLocal() ? cache.peekWorking() : null),
+    peekWorking: (reliableProductOnly = false) => (!disposed && ports.isLocal() ? cache.peekWorking(reliableProductOnly) : null),
     prepareWorking: (signal: AbortSignal) => (!disposed && ports.isLocal() ? cache.getWorking(signal) : Promise.resolve(null)),
+    async prepareProductMatte(signal: AbortSignal) {
+      if (disposed || !ports.isLocal() || !admitted()) return null;
+      const working = await cache.getWorking(signal);
+      return working && !cache.isSubjectLowConfidence() ? working : null;
+    },
     getStatus: () => cache.getStatus(),
     getRefusalReason: () => cache.getRefusalReason(),
     hasFace: () => cache.hasFace(),

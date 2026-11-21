@@ -17,6 +17,8 @@ export interface SubjectBackgroundFillOptions {
   readonly rgba: Uint8Array;
   /** Subject matte on the source grid (`0..255`, `width * height`). */
   readonly subjectAlpha: Uint8Array;
+  /** The source RGB at translucent edges is already straight foreground colour. */
+  readonly sourceHasStraightAlpha?: boolean;
   /** Target sRGB8 background colour; defaults to pure white `[255, 255, 255]`. */
   readonly background?: readonly [number, number, number];
   /** Contact-shadow handling; defaults to `'keep'`. */
@@ -114,6 +116,7 @@ export function decontaminateSubjectForeground(input: {
   readonly sweep?: StudioSweepField | null;
   readonly refractiveTrimap?: boolean;
   readonly toneLuts?: readonly [Uint8Array, Uint8Array, Uint8Array] | null;
+  readonly sourceHasStraightAlpha?: boolean;
 }): { foreground: Uint8Array; alpha: Float32Array; glassModified?: Uint8Array | null } {
   const { width, height, rgba, subjectAlpha, sweep = null, toneLuts = null, refractiveTrimap = false } = input;
   const bg = input.background ?? [255, 255, 255];
@@ -203,6 +206,7 @@ export function decontaminateSubjectForeground(input: {
       const i = y * width + x;
       const saCenter = subjectAlpha[i]!;
       if (saCenter === 0 || saCenter === 255) continue;
+      if (input.sourceHasStraightAlpha && rgba[i * 4 + 3]! < 255) continue;
       if (refractiveTrimap && glassFactor?.[i] === 1) continue;
       const a = alpha[i]!;
       if (a <= 0 || a >= 1) continue;
@@ -310,7 +314,7 @@ function buildRebuiltShadowField(
     const soft = Math.max(4, Math.min(48, part.box.height * 0.016));
     const reachX = Math.ceil(soft * 3.2), reachY = Math.ceil(soft * 2.2);
     const y0 = Math.max(borderBand, Math.floor(slabTop - soft));
-    const y1 = Math.min(height - 1 - (allowNearBottom ? 1 : borderBand), bottom + reachY);
+    const y1 = Math.min(height - 1 - (allowNearBottom ? 0 : borderBand), bottom + reachY);
     const x0 = Math.max(borderBand, minCol - reachX), x1 = Math.min(width - 1 - borderBand, maxCol + reachX);
     const cx = (minCol + maxCol) / 2, halfSpan = Math.max(2, (maxCol - minCol) / 2);
     for (let y = y0; y <= y1; y += 1) {
@@ -548,6 +552,7 @@ function applyShadowToBackground(
   background: readonly [number, number, number],
   width: number,
   height: number,
+  allowNearBottom = false,
 ): Uint8Array {
   const n = width * height;
   const footprint = new Uint8Array(n);
@@ -555,7 +560,9 @@ function applyShadowToBackground(
   const borderFade = Math.max(8, Math.round(Math.min(width, height) * 0.045));
 
   for (let y = 0; y < height; y += 1) {
-    const fadeY = Math.min(smoothstep(borderFade * 0.6, borderFade * 1.5, y), smoothstep(borderFade * 0.6, borderFade * 1.5, height - 1 - y));
+    const topFade = smoothstep(borderFade * 0.6, borderFade * 1.5, y);
+    const fadeY = allowNearBottom ? topFade
+      : Math.min(topFade, smoothstep(borderFade * 0.6, borderFade * 1.5, height - 1 - y));
     for (let x = 0; x < width; x += 1) {
       const i = y * width + x;
       const rawDark = darkening[i]!;
@@ -575,6 +582,24 @@ function applyShadowToBackground(
   return footprint;
 }
 
+/** Darkens the existing floor where it meets the subject, leaving the rest of the source intact. */
+export function addSubjectContactShadow(
+  width: number, height: number, rgba: Uint8Array, subjectAlpha: Uint8Array, strength: number,
+): Uint8Array {
+  const alpha = Float32Array.from(subjectAlpha, value => value / 255);
+  const darkening = buildRebuiltShadowField(alpha, width, height, strength, true);
+  const output = rgba.slice();
+  for (let i = 0; i < darkening.length; i += 1) {
+    const dark = darkening[i]!;
+    if (dark <= SHADOW_FOOTPRINT_MIN) continue;
+    const offset = i * 4;
+    for (let channel = 0; channel < 3; channel += 1) {
+      output[offset + channel] = encodeLinear(SRGB8_TO_LINEAR[rgba[offset + channel]!]! * (1 - dark));
+    }
+  }
+  return output;
+}
+
 /**
  * Replaces the background behind a subject matte at 1:1 resolution with edge decontamination
  * and configurable contact-shadow preservation or synthesis. Shared by Ask and batch stages.
@@ -584,7 +609,7 @@ export function replaceSubjectBackground(options: SubjectBackgroundFillOptions):
   const background = options.background ?? [255, 255, 255];
   const n = width * height;
   const { foreground, alpha } = decontaminateSubjectForeground({ width, height, rgba, subjectAlpha, background, sweep, toneLuts,
-    refractiveTrimap: options.refractiveTrimap });
+    refractiveTrimap: options.refractiveTrimap, sourceHasStraightAlpha: options.sourceHasStraightAlpha });
   const bgLin = [SRGB8_TO_LINEAR[background[0]]!, SRGB8_TO_LINEAR[background[1]]!, SRGB8_TO_LINEAR[background[2]]!] as const;
   const out = new Uint8Array(n * 4);
 
@@ -606,7 +631,7 @@ export function replaceSubjectBackground(options: SubjectBackgroundFillOptions):
   let shadowStrokeDetected = false;
   if (shadow === 'rebuild') {
     const darkening = buildRebuiltShadowField(alpha, width, height, options.shadowStrength, options.allowNearBottomShadow === true);
-    footprint = applyShadowToBackground(out, alpha, foreground, darkening, background, width, height);
+    footprint = applyShadowToBackground(out, alpha, foreground, darkening, background, width, height, options.allowNearBottomShadow);
   } else if (shadow === 'keep' && sweep) {
     const filterStrokes = options.filterStudioShadowStrokes === true;
     const half = new Uint8Array(n);
@@ -758,6 +783,7 @@ export function frameSubjectOnBackground(input: FramedSubjectInput): FramedSubje
 
   const { foreground: sourceFg, alpha: sourceAlpha, glassModified } = decontaminateSubjectForeground({
     width: sw, height: sh, rgba, subjectAlpha, background, sweep, toneLuts: input.toneLuts ?? null,
+    sourceHasStraightAlpha: input.sourceHasStraightAlpha,
     refractiveTrimap: input.refractiveTrimap,
   });
 
@@ -842,7 +868,7 @@ export function frameSubjectOnBackground(input: FramedSubjectInput): FramedSubje
   let shadowStrokeDetected = false;
   if (shadow === 'rebuild') {
     const darkening = buildRebuiltShadowField(outAlpha, dw, dh, input.shadowStrength, input.allowNearBottomShadow === true);
-    shadowFootprint = applyShadowToBackground(outRgba, outAlpha, outFg, darkening, background, dw, dh);
+    shadowFootprint = applyShadowToBackground(outRgba, outAlpha, outFg, darkening, background, dw, dh, input.allowNearBottomShadow);
   } else if (shadow === 'keep' && sweep) {
     const filterStrokes = input.filterStudioShadowStrokes === true;
     const half = new Uint8Array(dn);

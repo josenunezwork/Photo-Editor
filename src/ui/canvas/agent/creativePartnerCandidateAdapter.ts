@@ -82,7 +82,7 @@ export interface CreativePartnerCandidateAdapterDependenciesV1 {
   readonly awaitDisplayedTransientFrame: CanvasActions['awaitDisplayedTransientFrame'];
   readonly commitDocumentGeometry?: (operation: DocumentGeometryOperation, afterTransform?: (after: Document) => Document) => Promise<DocumentCommitWitness | undefined>;
   readonly runDenoiseKernel?: DenoiseKernelRunnerV1;
-  readonly resolveSubjectFrameContext?: () => SubjectFrameRenderContextV1 | null;
+  readonly resolveSubjectFrameContext?: (graph: CreativeAssignmentGraphV1) => SubjectFrameRenderContextV1 | null;
   readonly liveFrame: () => DisplayedTransientFrameV1 | null;
   readonly markDirty: () => void;
   readonly onRecovery: () => void;
@@ -178,6 +178,7 @@ interface Candidate {
   readonly attempt: CreativeAssignmentAttemptV1;
   readonly draft: CreativeAssignmentDraftV1;
   readonly split: SplitCreativeAssignmentGraphV1;
+  readonly subjectFrameContext: SubjectFrameRenderContextV1 | null;
   readonly ids: CreativeAssignmentNativeIdsV1;
   readonly compiled: CreativeAssignmentCompiledV1;
   readonly documentUnitInstanceIds: readonly string[];
@@ -493,10 +494,10 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       return refused('proof-unavailable');
     }
     if (!visitCurrent()) { signal.removeEventListener('abort', abortVisit); return refused('cancelled'); }
-    if (active && !clear(active)) { signal.removeEventListener('abort', abortVisit); return refused('recovery-required'); }
-    if (!absent(c)) { signal.removeEventListener('abort', abortVisit); return refused('ownership-changed'); }
+    if (active === c && !clear(c)) { signal.removeEventListener('abort', abortVisit); return refused('recovery-required'); }
     c.frame = null; c.proof = null; c.releasedForKeep = false; c.suspended = false;
     if (restore === null) { auditionLease(); audition = null; }
+    let preparedLayerId: string | null = null;
     try {
       let previewDocument = c.compiled.document;
       if (c.split.denoise) {
@@ -509,50 +510,49 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
           runDenoise: denoiseRunner.run,
         });
         if (!denoisedPreview) return refused(signal.aborted ? 'cancelled' : 'proof-unavailable');
-        c.previewOwners.push({
-          id: denoisedPreview.previewLayerId,
-          owner: {
-            prepare: () => true, redo: () => {}, undo: () => {}, isBlocked: () => false,
-            verifyInstalled: () => true, rollbackUnpublished: () => true,
-            disposeRetainedData: () => {}, retainedMemoryBytes: 0,
-          },
-        });
-        if (!visitCurrent()) { releasePreviewOwners(c); return refused('cancelled'); }
+        preparedLayerId = denoisedPreview.previewLayerId;
         previewDocument = denoisedPreview.document;
       }
       if (c.split.frameSubject !== null || c.split.floorShadow !== null) {
-        const frameContext = ports.resolveSubjectFrameContext?.() ?? null;
-        if (!frameContext) return refused('unsupported');
+        if (!c.subjectFrameContext) return refused('unsupported');
         const framedPreview = await prepareSubjectFrameOrShadowPreviewDocumentV1({
           compiledDocument: previewDocument,
           sourceDocument,
           renderer,
           frameSubject: c.split.frameSubject,
           floorShadow: c.split.floorShadow,
-          context: frameContext,
+          backdropRgb: c.split.backdropRgb,
+          context: c.subjectFrameContext,
           signal,
         });
         if (!framedPreview) return refused(signal.aborted ? 'cancelled' : 'proof-unavailable');
-        c.previewOwners.push({
-          id: framedPreview.previewLayerId,
-          owner: {
-            prepare: () => true, redo: () => {}, undo: () => {}, isBlocked: () => false,
-            verifyInstalled: () => true, rollbackUnpublished: () => true,
-            disposeRetainedData: () => {}, retainedMemoryBytes: 0,
-          },
-        });
-        if (!visitCurrent()) { releasePreviewOwners(c); return refused('cancelled'); }
+        preparedLayerId = framedPreview.previewLayerId;
         previewDocument = framedPreview.document;
       }
       if (c.split.straighten) {
         previewDocument = applyStraightenPreviewTransformV1(previewDocument, c.split.straighten, c.split.crop !== null);
       }
+      // Prepare the replacement document while the checked preview still owns the canvas.
+      if (!visitCurrent()) return refused('cancelled');
+      if (active && !clear(active)) return refused('recovery-required');
+      if (!absent(c)) return refused('ownership-changed');
       const allowDimensionChange = previewDocument.width !== anchor.document.width || previewDocument.height !== anchor.document.height;
       const shown = ports.previewTransientDocument({ kind: 'show', ownerToken: ports.ownerToken, sourceDocument: anchor.document,
         previewDocument, affectedEffectNodeIds: c.compiled.affectedEffectIds, presentation: { ...ports.presentation, previewAtViewport: c.attempt.origin === 'local', ...(allowDimensionChange ? { allowDimensionChange: true } : {}) },
         onCleared() { if (active === c && c.lease === ownLease) { active = null; c.lease = null; c.displayed = null; if (!releasePreviewOwners(c) || !absent(c)) block(); } } });
       if (shown.code !== 'shown') { releasePreviewOwners(c); return refused('stale-frame'); }
       c.lease = shown.leaseToken; ownLease = shown.leaseToken; active = c;
+      if (preparedLayerId) {
+        c.previewOwners.push({
+          id: preparedLayerId,
+          owner: {
+            prepare: () => true, redo: () => {}, undo: () => {}, isBlocked: () => false,
+            verifyInstalled: () => true, rollbackUnpublished: () => true,
+            disposeRetainedData: () => {}, retainedMemoryBytes: 0,
+          },
+        });
+        preparedLayerId = null;
+      }
       const resourceRequests = c.compiled.resourcePlan.flatMap(r => {
         if (r.kind === 'frozen-reference') return [];
         if (r.kind !== 'mask-only') throw new Error('cp-resource-strategy-unavailable');
@@ -613,7 +613,14 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       });
       return output(c);
     } catch { clearVisit(); return refused(recovery ? 'recovery-required' : 'proof-unavailable'); }
-    finally { signal.removeEventListener('abort', abortVisit); ports.markDirty(); }
+    finally {
+      if (preparedLayerId !== null) {
+        try { renderer.disposeLayerResource(preparedLayerId); } catch { /* Exact absence below decides cleanup. */ }
+        if (!renderer.layerResourceAbsent(preparedLayerId)) block();
+      }
+      signal.removeEventListener('abort', abortVisit);
+      ports.markDirty();
+    }
   }
   const executeKeep = createCreativePartnerNativeKeepV1({ compiler, documentModel: creativePartnerDocumentModelV1,
     withPublication(p, action) {
@@ -806,8 +813,10 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         if (accepted.some((m, i) => !m || !same(m.region, draft.graph.regions[i]))) return refused('stale-region');
         const split = splitCreativeAssignmentGraphV1(draft.graph);
         const hasSubjectFrame = split.frameSubject !== null || split.floorShadow !== null;
+        const subjectFrameContext = hasSubjectFrame ? ports.resolveSubjectFrameContext?.(draft.graph) ?? null : null;
         if (split.hasGeometryOrDenoise && (attempt.origin !== 'local' || tier === 'S4' || draft.graph.protection !== null
-          || ((split.crop !== null || split.straighten !== null || hasSubjectFrame) && draft.graph.regions.length > 0)
+          || ((split.crop !== null || split.straighten !== null || hasSubjectFrame) && split.mappedGraph.regions.length > 0)
+          || (hasSubjectFrame && !subjectFrameContext)
           || (split.denoise !== null && (split.crop !== null || split.straighten !== null || hasSubjectFrame))
           || (hasSubjectFrame && (split.crop !== null || split.straighten !== null)))) {
           return refused('unsupported');
@@ -827,16 +836,22 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
             if (!publicationContext.isCurrent() || !anchorCurrent() || signal.aborted) return refused('stale-context');
           } catch { return refused('stale-context'); }
         }
-        // Admission failures retain the previous checked draft. Only a valid replacement revokes its frame.
         if (!sameWorkScope(attempt)) {
-          epoch++;
-          for (const retained of candidates.values()) release(retained);
-          candidates.clear(); retainedScope = attempt;
+          // A local follow-up can put its checked parent back if preparing or proving the replacement fails.
+          const parent = attempt.parentBranchId ? candidates.get(attempt.parentBranchId) : undefined;
+          const fallback = attempt.origin === 'local' && parent?.attempt.origin === 'local' && parent.proof
+            && same(parent.attempt.source, attempt.source) && current(parent) ? parent : null;
+          if (!fallback) epoch++;
+          for (const [id, retained] of candidates) {
+            if (retained === fallback) continue;
+            release(retained); candidates.delete(id);
+          }
+          retainedScope = attempt;
         } else if (!candidates.has(draft.branchId) && candidates.size >= 3) return refused('unsupported');
         const replaced = candidates.get(draft.branchId);
         if (replaced) release(replaced);
         const controller = new AbortController();
-        const c: Candidate = { inputAttempt, publicationContext, protection: frozenProtection, previewOwners: [], attempt, draft, split, ids: nativeIds, compiled, documentUnitInstanceIds, anchor, masks: accepted as Mask[], keepMasks: null, controller,
+        const c: Candidate = { inputAttempt, publicationContext, protection: frozenProtection, previewOwners: [], attempt, draft, split, subjectFrameContext, ids: nativeIds, compiled, documentUnitInstanceIds, anchor, masks: accepted as Mask[], keepMasks: null, controller,
           detach: () => signal.removeEventListener('abort', abort), epoch, model: creativePartnerDocumentModelV1(compiled.document),
           lease: null, displayed: null, frame: null, proof: null, releasedForKeep: false, suspended: false, visit: 0, resourceWitnesses: [] };
         const abort = () => { controller.abort(); clear(c); if (candidates.get(c.draft.branchId) === c) candidates.delete(c.draft.branchId); };
@@ -846,7 +861,12 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         return show(c, signal);
       },
       dismissPreview() { dropAudition(); return !active || clear(active); },
-      async show(attempt, branchId, signal) { const c = candidates.get(branchId); if (!c || c.inputAttempt !== attempt || signal.aborted) return refused('stale-attempt'); return show(c, signal); },
+      async show(attempt, branchId, signal) {
+        const c = candidates.get(branchId);
+        if (!c || c.inputAttempt !== attempt || signal.aborted) return refused('stale-attempt');
+        if (!sameWorkScope(c.attempt) && c.proof && displayedCurrent(c)) return output(c);
+        return show(c, signal);
+      },
       release(attempt) { for (const [id, c] of candidates) if (c.inputAttempt === attempt) { release(c); candidates.delete(id); } },
       isCurrent(attempt) { return [...candidates.values()].some(c => c.inputAttempt === attempt && current(c)); },
     },
@@ -1004,7 +1024,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       const split = splitCreativeAssignmentGraphV1(draft.graph);
       const hasSubjectFrame = split.frameSubject !== null || split.floorShadow !== null;
       if (split.hasGeometryOrDenoise && (attempt.origin !== 'local' || tier === 'S4' || draft.graph.protection !== null
-        || ((split.crop !== null || split.straighten !== null || hasSubjectFrame) && draft.graph.regions.length > 0)
+        || ((split.crop !== null || split.straighten !== null || hasSubjectFrame) && split.mappedGraph.regions.length > 0)
+        || (hasSubjectFrame && !ports.resolveSubjectFrameContext?.(draft.graph))
         || (split.denoise !== null && (split.crop !== null || split.straighten !== null || hasSubjectFrame))
         || (hasSubjectFrame && (split.crop !== null || split.straighten !== null)))) {
         return refused('unsupported');
@@ -1186,8 +1207,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
               }
               historyCommand = commandPublishedForWitness(witness);
             } else if (c.split.frameSubject !== null || c.split.floorShadow !== null) {
-              const frameContext = ports.resolveSubjectFrameContext?.() ?? null;
-              if (!frameContext) return { code: 'refused' as const, reason: 'unsupported' as const };
+              if (!c.subjectFrameContext) return { code: 'refused' as const, reason: 'unsupported' as const };
               const frameOutcome = await commitFullSizeSubjectFrameOrShadowKeepV1({
                 beforeDocument: claimed.anchor.document,
                 afterModelDocument: built.document,
@@ -1197,7 +1217,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
                 bridge: initialBridge,
                 frameSubject: c.split.frameSubject,
                 floorShadow: c.split.floorShadow,
-                context: frameContext,
+                backdropRgb: c.split.backdropRgb,
+                context: c.subjectFrameContext,
                 hasModelAdjustments,
                 signal: claimed.signal,
               });
