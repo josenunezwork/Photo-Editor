@@ -1094,20 +1094,21 @@ def unmix_overlay_text(
         "platesRecovered": len(plate_boxes),
         "platePixels": int((det_plates & ov_perm).sum()),
         "whiteBackdropCleanedPx": int(white_cleaned_px),
+        "shadowPixelsCorrected": int(shadow_write.sum()),
         "changedPixels": changed_px,
         "residualChromaP95": round(res_p95, 2),
     }
     if source_detail_recovered:
         measurements["sourceDetailRecovered"] = source_detail_recovered
-    else:
-        measurements["shadowPixelsCorrected"] = int(shadow_write.sum())
     plates_out = []
     plate_rects = []
     for idx_b, box in enumerate(plate_boxes, 1):
         plate_rects.append([box[0], box[1], box[2], box[3]])
         if idx_b <= 2:
             plates_out.append({"bbox": [box[0], box[1], box[2], box[3]], "pixels": box[4]})
-        if idx_b == 1:
+        # Directly recovered drafts have no plate follow-up. Keep the boxes in
+        # plateRects without duplicating their coordinates in the bounded report.
+        if idx_b == 1 and not source_detail_recovered:
             measurements["plate1X0"] = box[0]
             measurements["plate1Y0"] = box[1]
             measurements["plate1X1"] = box[2]

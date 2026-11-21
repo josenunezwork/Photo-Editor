@@ -112,6 +112,8 @@ class UnmixOverlayTextTests(unittest.TestCase):
         self.assertLess(error[allowed & ~cabinet].mean(), 3.0)
         np.testing.assert_array_equal(restored[white_ringing], clean[white_ringing])
         self.assertEqual(result["measurements"].get("sourceDetailRecovered", 0), 1)
+        self.assertEqual(result["measurements"]["shadowPixelsCorrected"], 0)
+        self.assertLessEqual(len(result["measurements"]), 20)
         np.testing.assert_array_equal(restored[~allowed], source[~allowed])
         np.testing.assert_array_equal(restored[..., 3], source[..., 3])
 
