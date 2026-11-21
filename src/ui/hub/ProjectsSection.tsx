@@ -1088,6 +1088,7 @@ export function ProjectsSection() {
                       onCardDragOver={(event) => handleCardDragOver(project.id, event)}
                       onCardDrop={(event) => handleCardDrop(project.id, event)}
                       onOpen={openProject}
+                      onOpenIntent={ProjectDetailLazy.preload}
                       onDuplicate={duplicate.begin}
                       onStopIngest={
                         ingestState[project.id]

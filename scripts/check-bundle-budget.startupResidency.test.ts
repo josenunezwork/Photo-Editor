@@ -195,10 +195,9 @@ describe('evaluateStartupResidency', () => {
 });
 
 describe('STARTUP_RESIDENT_DYNAMIC_ROOTS', () => {
-  it('declares both unconditional roots with the mount site that makes each one true', () => {
+  it('declares the unconditional root with its mount site', () => {
     expect(STARTUP_RESIDENT_DYNAMIC_ROOTS.map((root) => root.chunkPathPrefix)).toEqual([
       'assets/AutomationRoot-',
-      'assets/EditorChrome-',
     ]);
     for (const root of STARTUP_RESIDENT_DYNAMIC_ROOTS) {
       expect(root.reason).toMatch(/AppShell\.tsx:\d+/);
