@@ -1,4 +1,5 @@
 import type { CreativeAssignmentCompileInputV1, CreativeAssignmentCompilerPortV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
+import { bytesToBase64 } from '@/lib/automation/generalImage/pixels';
 import type { Document } from '@/model/Document';
 import type { Selection } from '@/model/Selection';
 
@@ -15,7 +16,8 @@ import type { Selection } from '@/model/Selection';
  *   carry exactly the selection that was live — never a copy, never a cleared one;
  * - the document's identity model elides the selection's pixel plane (a full-resolution
  *   `Float32Array`, ~18 MB of JSON at 1.6 MP) in favour of its identity, so currentness checks stay
- *   cheap. With no selection the model is byte-identical to `JSON.stringify(document)`.
+ *   cheap. The embedded profile travels as lossless base64 because expanding each byte to a JSON
+ *   property makes repeat currentness checks stall on camera profiles.
  *
  * Rendering is the editor's own: the compositor clips layer effects to the live selection (unless a
  * layer says `adjustmentSelection: 'ignore'`), exactly as it does for the Inspector's adjustments.
@@ -39,12 +41,17 @@ export function creativePartnerSelectionIdentityV1(selection: Selection | null):
 }
 
 /**
- * The document model every Ask currentness check compares. Identical to `JSON.stringify(document)`
- * when there is no selection; otherwise the selection is replaced by its identity record.
+ * The document model every Ask currentness check compares. Binary profile bytes stay exact and
+ * the selection is compared by identity.
  */
 export function creativePartnerDocumentModelV1(document: Document): string {
-  if (document.selection === null) return JSON.stringify(document);
-  return JSON.stringify({ ...document, selection: { creativePartnerSelectionIdentityV1: creativePartnerSelectionIdentityV1(document.selection) } });
+  const profile = document.embeddedColorProfile;
+  if (document.selection === null && profile == null) return JSON.stringify(document);
+  return JSON.stringify({
+    ...document,
+    embeddedColorProfile: profile == null ? profile : bytesToBase64(profile),
+    selection: document.selection === null ? null : { creativePartnerSelectionIdentityV1: creativePartnerSelectionIdentityV1(document.selection) },
+  });
 }
 
 const stripped = new WeakMap<Document, Document>();

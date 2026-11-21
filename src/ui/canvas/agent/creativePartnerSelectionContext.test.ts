@@ -18,11 +18,20 @@ const ids: CreativeAssignmentNativeIdsV1 = { strategy: 'masked-adjustment-v1', b
   globalEffects: [{ instanceId: 'warm', effectId: 'cp-global-1' }], regionAdjustments: [], protectionLayerId: null };
 
 describe('MAGIC1 T selection-neutral document model', () => {
-  it('is byte-identical to JSON.stringify without a selection', () => {
+  it('is byte-identical to JSON.stringify without a selection or embedded profile', () => {
     const document = photo(false);
     expect(creativePartnerDocumentModelV1(document)).toBe(JSON.stringify(document));
   });
 
+  it('compares every embedded profile byte without expanding a camera profile into numeric keys', () => {
+    const profile = new Uint8Array(557_168);
+    const document = { ...photo(false), embeddedColorProfile: profile };
+    const model = creativePartnerDocumentModelV1(document);
+    expect(model.length).toBeLessThan(profile.length * 2);
+    expect(creativePartnerDocumentModelV1({ ...document, embeddedColorProfile: profile.slice() })).toBe(model);
+    profile[profile.length - 1] = 1;
+    expect(creativePartnerDocumentModelV1(document)).not.toBe(model);
+  });
   it('elides the selection plane but changes with the selection object, its plane or its fields', () => {
     const document = photo(true);
     const model = creativePartnerDocumentModelV1(document);
