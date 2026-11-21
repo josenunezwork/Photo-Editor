@@ -1496,8 +1496,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     } });
   // ASK2: once this person has set up one engine task in this page session, a first request from Ask's own box
   // goes to the engine with that same setup. Everything else is the ordinary Ask input.
-  // MAGIC1 addition A: quick edits stay on the device. The on-device planner reads the words first; only a request it
-  // cannot serve whole (any part unsupported, needing an area or an answer) goes to the engine.
+  // Ask reads a compound request locally whenever it can serve a step or needs a person's answer.
   const onDeviceServes = (text: string): boolean => {
     if (askPhotoReuseRequest(text) !== null || isMatchPhotoToOthersRequest(text)) return true;
     const set = detectAvailableAskSetContext();
@@ -2085,6 +2084,12 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           setEngineSetupRequest(value => value + 1);
           if (connection.phase === 'found') void generalImageConnection.connect().then(() => { if (generalImageConnection.get().phase === 'connected') { setEngineSetupRequest(0); openEngine(text); } });
           else void generalImageConnection.discover();
+        } : undefined}
+        onReviewCompoundEngine={generalImageTasksAvailable && !generalImageOpen ? text => {
+          setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text }));
+        } : undefined}
+        onOpenCompoundUpscale={generalImageTasksAvailable && !generalImageOpen ? text => {
+          setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text, localUpscale: true }));
         } : undefined}
         onOpenEngine={engineOffered && (!subjectFailure || engineSetup !== null) ? text => openEngine(readRetouchRemoveTarget(text) ? text : connectionGoal ?? text) : undefined}
         onSendToEngine={generalImageTasksAvailable && engineSetup !== null && !generalImageOpen ? text => { setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text })); changeDraft({ text: '', context: null }); } : undefined}

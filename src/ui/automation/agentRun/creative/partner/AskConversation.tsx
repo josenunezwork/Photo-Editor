@@ -109,6 +109,12 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
   // Unmet clauses belong to the live unkept draft only and clear on Keep, Discard, and photo switch.
   const latestMessage = [...messages].reverse().find(message => message.role === 'user');
   const unmet = showDraftDetails && latestMessage?.replyDrafted !== false && view.reply?.kind !== 'hint' && view.currentDraft !== null && view.publication !== 'committed' ? askUnmetClauses(view, messages) : [];
+  const draftGraph = showDraftDetails && view.publication !== 'committed' ? view.currentDraft?.graph : null;
+  const draftSteps = draftGraph ? [...new Set(draftGraph.operations.flatMap(operation =>
+    view.brief?.clauses.filter(clause => clause.support === 'executable' && clause.operation?.kind === operation.kind
+      && (clause.scope.kind === 'whole-photo' ? operation.scope.kind === 'whole-photo'
+        : operation.scope.kind === 'region' && clause.scope.regionId === operation.scope.regionId)).map(clause => clause.wording) ?? []
+  ))] : [];
   const context = view.inputContext;
   const withdrawable = onWithdrawClause !== undefined && context !== null;
   let latestRequestId: string | null = null;
@@ -144,6 +150,11 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
         : (message.id !== latestRequestId || hasLaterOutcome) && message.reply ? <p title={formatAskReplySentence(message.reply) ?? message.reply} className="truncate text-[11px] text-muted">{formatAskReplySentence(message.reply)}</p> : null}
     </li>; })}</ol> : view.brief ? <p className="ml-6 whitespace-pre-wrap break-words rounded border border-border bg-input p-3">{view.brief.originalText}</p> : null}
     {messages.length || view.brief ? <AskReply line={hasLaterOutcome || messages.find(message => message.id === latestRequestId)?.discarded ? null : reply} kind={replyKind} detail={replyDetail} action={replyAction} /> : null}
+    {draftSteps.length > 1 || (draftSteps.length > 0 && unmet.length > 0) ? <section aria-label={ASK_COPY.draftSteps}
+      data-ask-draft-steps="true" className="grid gap-1 rounded border border-border p-3">
+      <h3 className="font-medium">{ASK_COPY.draftSteps}</h3>
+      <ol className="list-decimal space-y-0.5 pl-5">{draftSteps.map(step => <li key={step} className="break-words">{step}</li>)}</ol>
+    </section> : null}
     {followUps}
     {unmet.length > 0 ? <section className="rounded border border-warn-border bg-warn-surface p-3" aria-label={ASK_COPY.remaining}>
       {/* CP1 §8 / R70: "Partial Draft" is the disposition of this result, not a count of the

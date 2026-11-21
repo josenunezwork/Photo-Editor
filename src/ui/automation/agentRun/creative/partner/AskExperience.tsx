@@ -37,10 +37,10 @@ import { AskHeader, AskHeaderOptions } from './AskHeader';
 import { AskOptionAction, AskOptionsCloseContext } from './askOptionsClose';
 import { AskWorkspaceFrame, ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_CROP_FOLLOW_UPS, ASK_PRIMARY_CLASS, ASK_COPY, ASK_ENGINE_STARTERS, ASK_FOLLOW_UPS, ASK_IMAGE_STARTERS, ASK_MORE_MOODS, ASK_SET_STARTERS, ASK_SHOP_SET_STARTERS, ASK_STARTERS, ASK_SUBJECT_STARTERS, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, askStageCopy, askUnavailableFollowUpHint } from './askCopy';
-import { decideAskEnginePrompt, isGenerationOnlyRequest, isNonPhotoRequest } from './askEnginePrompt';
+import { askCompoundHandoffs, decideAskEnginePrompt, isGenerationOnlyRequest, isNonPhotoRequest } from './askEnginePrompt';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { AskCropDraftOverlay, AskSquareCropChoice, AskStraightenNudgeControl } from './AskCropDraftOverlay';
-import { findWholePhotoCropV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
+import { findWholePhotoCropV1, orderedCreativeAssignmentFrameV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import type { AskBodyView, AskExperienceProps as BaseAskExperienceProps } from './askPresentationTypes';
 import type { AskStarter } from './askCopy';
 import { ASK_DRAFT_REPLACEMENT_COPY as REPLACEMENT_COPY } from '@/ui/automation/agentRun/creative/partner/host/askDraftReplacementCopy';
@@ -54,7 +54,10 @@ const AskBeforePreview = retryableSurface(async () => ({ default: (await import(
 /** The on-device version Ask sent for an engine-only request, and how far it has got. */
 type AskSubstitute = { sessionId: string; requestId: string; request: string; plan: ImageEngineFallbackPlan; index: number; sent: string; step: 'words' | 'then' | 'done'; revision: number };
 
-export type AskExperienceProps = BaseAskExperienceProps & Readonly<{ canReviewProject?: boolean; subjectBackgroundFailure?: string | null; subjectBackgroundDraft?: boolean; subjectBackgroundEligible?: boolean; engineConnected?: boolean; engineSetupOpen?: boolean; onOpenEngineStarter?: (text: string) => void; canAdmitProjectSet?: boolean; projectSetLabel?: string | null; projectScopeLabel?: string | null; setReviewOpen?: boolean; setReviewStatus?: string | null; setReviewPreparing?: boolean; onMakeConsistent?: () => void; hideEditorPanels?: boolean }>;
+export type AskExperienceProps = BaseAskExperienceProps & Readonly<{
+  onReviewCompoundEngine?: (words: string) => void;
+  onOpenCompoundUpscale?: (words: string) => void;
+  canReviewProject?: boolean; subjectBackgroundFailure?: string | null; subjectBackgroundDraft?: boolean; subjectBackgroundEligible?: boolean; engineConnected?: boolean; engineSetupOpen?: boolean; onOpenEngineStarter?: (text: string) => void; canAdmitProjectSet?: boolean; projectSetLabel?: string | null; projectScopeLabel?: string | null; setReviewOpen?: boolean; setReviewStatus?: string | null; setReviewPreparing?: boolean; onMakeConsistent?: () => void; hideEditorPanels?: boolean }>;
 
 function assignRef<T>(ref: Ref<T> | undefined, value: T | null): void {
   if (typeof ref === 'function') ref(value);
@@ -294,8 +297,9 @@ export function AskExperience(props: AskExperienceProps) {
   const retouchTarget = latestMessage?.replyDrafted || latestMessage?.discarded ? null : readRetouchRemoveTarget(latestWords);
   const retouchRequest = retouchTarget !== null;
   const engineWords = !retouchTarget && draft.text.trim().length > 0 ? draft.text : latestWords;
-  const needsAreaHint = view.reply?.kind === 'hint' && view.reply.reason === 'needs-area';
   const needsAreaClauses = view.brief?.clauses.filter(clause => clause.support === 'needs-target') ?? [];
+  const needsAreaHint = view.reply?.kind === 'hint' && view.reply.reason === 'needs-area'
+    || view.decision?.kind === 'partial' && needsAreaClauses.some(clause => view.decision?.clauseIds.includes(clause.clauseId));
   const regionDraftWords = needsAreaClauses.length > 0
     ? needsAreaClauses.map(clause => clause.wording)
     : (latestWords.trim().length > 0 ? [latestWords] : []);
@@ -345,8 +349,14 @@ export function AskExperience(props: AskExperienceProps) {
   const projectReply = latestMessage && props.projectRequest?.matches(latestMessage.text) ? latestMessage.reply ?? null : null;
   const canOfferEngine = !offTopic && !needsAnswer && !setReviewOpen && projectReply === null && !nativeSpotRequest && subjectBackgroundFailure === null && !taskWorkspaceActive
     && !(retouchTarget?.toolsOnly && hasRetouchTools);
+  const compoundHandoff = (props.onReviewCompoundEngine || props.onOpenCompoundUpscale) && canOfferEngine && view.sourceStatus === 'current' && view.execution === 'idle'
+    ? messages.filter(message => message.role === 'user' && !message.discarded).map(message =>
+      askCompoundHandoffs(message.text, view.brief?.clauses ?? [])).reverse().find(handoff => handoff?.engineWords || handoff?.upscaleWords) ?? null
+    : null;
+  const protectionQuestion = view.refusal === 'needs-clarification'
+    ? view.brief?.clauses.find(clause => clause.clauseId.endsWith('-protection'))?.wording : null;
   const enginePromptInput = {
-    canConnect: canOfferEngine && onConnectEngine !== undefined,
+    canConnect: compoundHandoff === null && canOfferEngine && onConnectEngine !== undefined,
     requestText: engineWords,
     hasDraft: currentRequestDrafted,
     hasTools,
@@ -356,7 +366,7 @@ export function AskExperience(props: AskExperienceProps) {
   };
   const enginePrompt = decideAskEnginePrompt(enginePromptInput);
   const needsEngineCheck = latestMessage !== undefined && decideAskEnginePrompt({ ...enginePromptInput, requestText: latestMessage.text,
-    canConnect: canOfferEngine && onCheckEngine !== undefined }).kind !== 'none';
+    canConnect: compoundHandoff === null && canOfferEngine && onCheckEngine !== undefined }).kind !== 'none';
   const checkedEngineFor = useRef(0);
   const replySettledForPrompt = view.successor === null && !['observing', 'interpreting', 'proposing', 'rendering', 'evaluating'].includes(view.execution);
   useEffect(() => {
@@ -367,7 +377,7 @@ export function AskExperience(props: AskExperienceProps) {
   if (replySettledForPrompt && enginePrompt.kind === 'full' && latestMessage && firstEnginePromptRef.current.messageId === null) {
     firstEnginePromptRef.current.messageId = latestMessage.id;
   }
-  const engineReply = !offTopic && !needsAnswer && !setReviewOpen && projectReply === null && !nativeSpotRequest && !taskWorkspaceActive && !noStraightenLineHint && onOpenEngine !== undefined && !currentRequestDrafted && (!liveDraftActive || isGenerationOnlyRequest(engineWords)) && (onDeviceCannot || hasTools) && engineWords.trim().length > 0
+  const engineReply = compoundHandoff === null && !offTopic && !needsAnswer && !setReviewOpen && projectReply === null && !nativeSpotRequest && !taskWorkspaceActive && !noStraightenLineHint && onOpenEngine !== undefined && !currentRequestDrafted && (!liveDraftActive || isGenerationOnlyRequest(engineWords)) && (onDeviceCannot || hasTools) && engineWords.trim().length > 0
     && !(retouchTarget?.toolsOnly && hasRetouchTools)
     && creativeAssignmentFollowUpV1(engineWords)?.kind !== 'undo'
     // The engine keeps the photo's size, so an extension is answered on the device only.
@@ -617,7 +627,7 @@ export function AskExperience(props: AskExperienceProps) {
       ? { question: ASK_COPY.temperatureQuestion, answers: [ASK_COPY.warmerAnswer, ASK_COPY.coolerAnswer] }
       : /^(?:brighter (?:and|or|but) darker|darker (?:and|or|but) brighter)$/u.test(direction)
         ? { question: ASK_COPY.brightnessQuestion, answers: [ASK_COPY.brighterAnswer, ASK_COPY.darkerAnswer] } : null;
-  const question = needsAnswer && replySettled ? options?.question ?? (view.decision?.kind === 'constraint'
+  const question = needsAnswer && replySettled ? (protectionQuestion ? ASK_COPY.protectBeforeDraft(protectionQuestion) : options?.question) ?? (view.decision?.kind === 'constraint'
     ? ASK_COPY.constraintQuestion(questionClauses.map(clause => clause.wording))
     : view.reply?.kind === 'hint' && view.reply.reason === 'which-quality' ? view.reply.text : ASK_COPY.clarification(affectedWords)) : null;
   const replyLine = setReviewOpen ? setReplyLine : offTopic ? ASK_COPY.photoEditsOnly : needsAnswer ? null : questionSetAside ? ASK_COPY.requestSetAside
@@ -707,6 +717,17 @@ export function AskExperience(props: AskExperienceProps) {
       {enginePrompt.linkLabel}
     </button>
   ) : null;
+  const compoundEngineAction = compoundHandoff?.engineWords && props.onReviewCompoundEngine ? <div className="grid gap-1 px-1" data-ask-engine-remainder="true">
+    <p className="text-secondary">{ASK_COPY.compoundEngineReason}</p>
+    {liveDraftActive ? <p className="text-secondary">{ASK_COPY.compoundKeepFirst}</p> : null}
+    <button type="button" className={ASK_CONTROL_CLASS}
+      onClick={() => props.onReviewCompoundEngine?.(compoundHandoff.engineWords)}>{ASK_COPY.engineOneLineLink(compoundHandoff.engineWords)}</button>
+  </div> : null;
+  const compoundUpscaleAction = compoundHandoff?.upscaleWords && props.onOpenCompoundUpscale ? <div className="grid gap-1 px-1">
+    <p className="text-secondary">{ASK_COPY.compoundUpscaleReason}</p>
+    <button type="button" className={ASK_CONTROL_CLASS}
+      onClick={() => { if (compoundHandoff.upscaleWords) props.onOpenCompoundUpscale?.(compoundHandoff.upscaleWords); }}>{ASK_COPY.compoundUpscale}</button>
+  </div> : null;
   const retouchEngineAction = !retouchReply || props.engineSetupOpen ? null : enginePrompt.kind === 'full'
     ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => onConnectEngine?.(enginePrompt.words)}>{ASK_COPY.connectEngine}</button>
     : engineOneLineLink ?? (engineReply ? <button type="button" className={ASK_CONTROL_CLASS}
@@ -788,7 +809,8 @@ export function AskExperience(props: AskExperienceProps) {
     const overflow = bottom - container.getBoundingClientRect().bottom;
     if (overflow > 0) container.scrollTop += overflow + 12;
   }, [replyLine, messages.length, enginePrompt.kind]);
-  const draftCrop = draftOnPhoto && view.currentDraft ? findWholePhotoCropV1(view.currentDraft.graph) : null;
+  const draftCrop = draftOnPhoto && view.currentDraft && !orderedCreativeAssignmentFrameV1(view.currentDraft.graph)
+    ? findWholePhotoCropV1(view.currentDraft.graph) : null;
   const draftStraightenOp = view.currentDraft?.graph.operations.find(op => op.kind === 'straighten' && op.scope.kind === 'whole-photo');
   const draftStraightenAngle = draftStraightenOp?.kind === 'straighten' ? draftStraightenOp.angleMillidegrees : 0;
   const pureStraightenDraft = draftStraightenOp?.kind === 'straighten' && draftStraightenAngle !== 0 && view.currentDraft?.graph.operations.length === 1;
@@ -992,11 +1014,11 @@ export function AskExperience(props: AskExperienceProps) {
           renderBackgroundStarter={backgroundStarterButton} /> : null}
         {!taskWorkspaceActive ? <AskConversation onReviewSavedPhoto={props.onReviewSavedPhoto} view={view} messages={messages} onWithdrawClause={emit} latestRequestRef={latestRequestRef}
           reply={replyLine} replyKind={replyKind} replyDetail={!setReviewOpen && kept && !undone ? (keptSummary.current ?? draftName.current) : null} replyAction={replyAction}
-          showDraftDetails={!setReviewOpen} followUps={setReviewOpen ? null : <>{teachFollowUps ? <p data-ask-follow-up-hint="true" className="px-1 text-[12px] leading-5 text-secondary">{ASK_COPY.followUpHint}</p> : null}{followUps}{enginePrompt.kind === 'one-line' && enginePrompt.forCompoundRemainder ? <div className="px-1" data-ask-engine-remainder="true">{engineOneLineLink}</div> : null}{replySettled && needsAreaHint && hasOpenPhoto && (!canDraftInRegion || activeAskArea.toolMode === 'idle') ? <div className="flex flex-wrap gap-2 px-1" data-ask-needs-area-actions="true"><button type="button" className={ASK_CONTROL_CLASS} onClick={() => {
+          showDraftDetails={!setReviewOpen} followUps={setReviewOpen ? null : <>{teachFollowUps ? <p data-ask-follow-up-hint="true" className="px-1 text-[12px] leading-5 text-secondary">{ASK_COPY.followUpHint}</p> : null}{followUps}{compoundEngineAction}{compoundUpscaleAction}{enginePrompt.kind === 'one-line' && enginePrompt.forCompoundRemainder ? <div className="px-1" data-ask-engine-remainder="true">{engineOneLineLink}</div> : null}{replySettled && needsAreaHint && hasOpenPhoto && (!canDraftInRegion || activeAskArea.toolMode === 'idle') ? <div className="flex flex-wrap gap-2 px-1" data-ask-needs-area-actions="true"><button type="button" className={ASK_CONTROL_CLASS} onClick={() => {
             if (canDraftInRegion && latestWords.trim().length > 0) {
               beginAskAreaPendingRequest({
                 key: replyRequestKey,
-                text: latestWords,
+                text: liveDraftActive && needsAreaClauses.length > 0 ? regionDraftWords.join(' and ') : latestWords,
                 prompt: lightingAreaPrompt ?? replyLine ?? CREATIVE_ASSIGNMENT_REPLY_COPY_V1.needsArea,
                 mode: areaMode,
                 ...(needsLightingPoint ? { pointTarget: 'area' as const } : {}),

@@ -1,3 +1,6 @@
+import { parseGeneralImageUpscaleRequest } from '@/lib/automation/generalImage/upscale';
+import { splitCreativeAssignmentSubmissionV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import type { CreativeAssignmentClauseV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { ASK_COPY } from './askCopy';
 import { isCompositeIntegrationRequestV1 } from '@/lib/automation/agent/creativePartner/compositeRequest';
 import { isCreativeAssignmentInspectionQuestionV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
@@ -112,4 +115,22 @@ export function decideAskEnginePrompt(input: AskEnginePromptInput): AskEnginePro
     words: requestText,
     message: ASK_COPY.enginePromptForRequest(requestText),
   };
+}
+
+/** Split handoffs use the planner's actual unmet clauses. Local steps and area questions stay in Ask. */
+export function askCompoundHandoffs(
+  text: string,
+  clauses: readonly CreativeAssignmentClauseV1[],
+): Readonly<{ engineWords: string; upscaleWords: string | null }> | null {
+  const steps = splitCreativeAssignmentSubmissionV1(text);
+  if (steps.length < 2) return null;
+  const sameText = (left: string, right: string) => stripConversationalEdgesV1(left) === stripConversationalEdgesV1(right);
+  const pending = steps.filter(step => clauses.some(clause =>
+    (clause.support === 'unsupported' || clause.support === 'guided') && sameText(step, clause.wording)));
+  const upscaleWords = pending.find(wording => parseGeneralImageUpscaleRequest(wording) !== null) ?? null;
+  const engineWords = pending.filter(wording => isGenerationOnlyRequest(wording)
+    && imageEngineFallbackKind(wording) !== 'extension' && !readRetouchRemoveTarget(wording)?.toolsOnly
+    && parseGeneralImageUpscaleRequest(wording) === null).join('. ');
+  if ((pending.length === steps.length && !upscaleWords) || (!engineWords && !upscaleWords)) return null;
+  return { engineWords, upscaleWords };
 }
