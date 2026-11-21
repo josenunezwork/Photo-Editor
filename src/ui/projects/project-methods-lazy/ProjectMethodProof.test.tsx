@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { METHOD_CHECK_COPY } from '@/lib/automation/generalImage/methodModelCopy';
 import { sampleTestProof, sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
+import { prepareMethodComparison, ProjectMethodComparison } from './ProjectMethodComparison';
 import { ProjectMethodSampleCard } from './ProjectMethodProof';
 import type { ProjectSampleTrial } from './projectMethodFlow';
 import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText, projectMethodSampleCheckText } from './projectMethodsCopy';
@@ -54,6 +55,23 @@ it('fits the whole large original and the whole result in the same sized frames 
   fireEvent.click(screen.getByRole('button', { name: COPY.whole }));
   expectWholePhoto();
 });
+
+it('centres review details on the transformed subject in the smaller draft grid', async () => {
+  const { result } = await passedSample();
+  const rgba = new Uint8Array(640 * 640 * 4);
+  rgba[(160 * 640 + 480) * 4] = 241;
+  const candidate = { ...result.candidate, width: 1200, height: 1200, preview: { width: 640, height: 640, rgba },
+    transform: { ...result.candidate.transform, scale: 1, translateX: 860, translateY: 260 },
+    deferredRaster: { margin: 0.1, requiresSubject: true, maxMainPieces: 1 } };
+  const comparison = prepareMethodComparison(candidate, 160, { x: 30, y: 30, width: 20, height: 20 });
+  const after = comparison.detail?.after;
+  expect(after?.rgba[(120 * 240 + 120) * 4]).toBe(241);
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  vi.stubGlobal('ImageData', class {});
+  render(<ProjectMethodComparison title="Shoe" comparison={comparison} />);
+  fireEvent.click(screen.getByRole('button', { name: COPY.draftDetail }));
+  expect(screen.getByRole('img', { name: `Shoe ${COPY.after} ${COPY.draftDetail}` })).toBeTruthy();
+}, 10_000);
 
 it('collapses passed checks to a single disclosure and shows actionable feedback for the failures alone', async () => {
   const { trial, result } = await passedSample();

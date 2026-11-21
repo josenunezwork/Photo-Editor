@@ -380,7 +380,7 @@ export async function startProjectMethodRun(projectId: string, total: number,
  */
 export async function projectMethodRunSubmission(project: LibraryProject, version: GeneralImageMethodVersion, proof: MethodSampleProof,
   refIds: readonly string[], readSource: ProjectMethodSourceReader, onProgress?: (done: number) => void,
-  subjectPolicy?: Pick<ProjectMethodEnqueueRequest, 'browserOnly' | 'offlineOnly' | 'markLearningDocumentIds' | 'provedWithLearnedMarks'>,
+  runPolicy?: Pick<ProjectMethodEnqueueRequest, 'browserOnly' | 'offlineOnly' | 'reviewDrafts' | 'markLearningDocumentIds' | 'provedWithLearnedMarks'>,
   signal?: AbortSignal, readPrepared?: typeof import('@/lib/library/projectPhotoPrepStore').readValidPhotoPreps,
   workerReadPermission?: ProjectMethodReadPermission,
 ): Promise<{ submission: AutomationJobSubmission; unreadable: readonly string[] }> {
@@ -418,7 +418,7 @@ export async function projectMethodRunSubmission(project: LibraryProject, versio
   signal?.throwIfAborted();
   if (!targets.length) throw new Error(PROJECT_METHOD_COPY.noReadablePhotos);
   const submission = await createProjectMethodSubmission({ dedupeKey: `project-method:${project.id}:${version.methodId}:${version.version}:${crypto.randomUUID()}`,
-    project, version, proof, targets, ...subjectPolicy });
+    project, version, proof, targets, ...runPolicy });
   return { submission, unreadable };
 }
 

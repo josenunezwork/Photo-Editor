@@ -94,7 +94,7 @@ export async function validateMethodCandidate(plan: AutomationJobPlan, record: P
     const previewSize = deferred ? localMethodReviewSize(c) : c;
     const native = record.nativePixels;
     if (deferred) {
-      if (native !== null || record.reviewOverride !== undefined || Math.max(c.width, c.height) <= LOCAL_METHOD_REVIEW_EDGE
+      if (!scope.reviewDrafts || native !== null || record.reviewOverride !== undefined || Math.max(c.width, c.height) <= LOCAL_METHOD_REVIEW_EDGE
         || c.background === null || c.shadowAlpha !== null || typeof deferred.requiresSubject !== 'boolean'
         || !Number.isFinite(deferred.margin) || !Number.isSafeInteger(deferred.maxMainPieces) || deferred.maxMainPieces < 1
         || deferred.cleanedRgba !== undefined && (!(deferred.cleanedRgba instanceof Uint8Array)

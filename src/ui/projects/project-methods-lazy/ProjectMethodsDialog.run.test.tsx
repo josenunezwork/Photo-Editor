@@ -120,7 +120,7 @@ it('opens directly at Apply, uses exactly the notice photos even with an unrelat
   fireEvent.click(screen.getByRole('button', { name: COPY.run }));
   await waitFor(() => expect(container.ownerDocument.querySelector('[data-review-job="scoped-review"]')).not.toBeNull());
   const submission: AutomationJobSubmission = ports.submit.mock.calls[0]![0];
-  expect(submission.plan.projectMethod).toMatchObject({ browserOnly: true, targets: photoIds.map(documentRefId => ({ documentRefId })) });
+  expect(submission.plan.projectMethod).toMatchObject({ browserOnly: true, reviewDrafts: true, targets: photoIds.map(documentRefId => ({ documentRefId })) });
   expect(ports.readSource.mock.calls.map(([, id]) => id)).toEqual(photoIds);
 });
 

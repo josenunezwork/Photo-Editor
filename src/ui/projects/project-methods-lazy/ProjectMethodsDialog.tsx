@@ -1252,6 +1252,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         {
           browserOnly,
           offlineOnly,
+          reviewDrafts: true,
           ...(runTarget.markLearningDocumentIds?.length ? { markLearningDocumentIds: runTarget.markLearningDocumentIds } : {}),
           ...(runTarget.provedWithLearnedMarks ? { provedWithLearnedMarks: true } : {}),
         }, undefined, readValidPhotoPreps, ensureReadPermission);

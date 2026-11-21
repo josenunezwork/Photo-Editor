@@ -338,6 +338,10 @@ test('samples → proof → saved method → run → review → Keep → Undo �
   // The first ready result compares both sides and has an individual Keep.
   await expect(firstResult.getByRole('img', { name: new RegExp(` ${COPY.before}$`) })).toBeVisible();
   await expect(firstResult.getByRole('img', { name: new RegExp(` ${COPY.after}$`) })).toBeVisible();
+  await firstResult.getByRole('button', { name: COPY.draftDetail, exact: true }).press('Enter');
+  await expect(firstResult.getByRole('img', { name: new RegExp(` ${COPY.after} ${COPY.draftDetail}$`) })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('review-detail-1440.png') });
+  await firstResult.getByRole('button', { name: COPY.whole, exact: true }).click();
   await firstResult.getByRole('button', { name: COPY.keep, exact: true }).click();
   await expect(firstResult).toHaveAttribute('data-project-method-result-state', 'kept', { timeout: 120_000 });
   await expect(footer.getByText(COPY.keptCount(1, 5))).toBeVisible();

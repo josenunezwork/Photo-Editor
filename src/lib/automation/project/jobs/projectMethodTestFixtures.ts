@@ -19,6 +19,7 @@ export async function methodJobTestSetup(now?: () => number, handleSource = fals
   if (handleSource) project.documents[0]!.source = { kind: 'handle', handle: { kind: 'file', name: 'photo.png' } as FileSystemFileHandle };
   const witnesses = await Promise.all(sources.map(source => methodSampleWitness(source.identity, source)));
   const submission = await createProjectMethodSubmission({ id: 'method-job', dedupeKey: 'run-1', project, version, proof,
+    ...(dimensions ? { reviewDrafts: true } : {}),
     targets: witnesses.map((source, index) => ({ documentRefId: sources[index]!.identity, source: source! })) });
   const indexedDb = new IDBFactory(), databaseName = `method-${crypto.randomUUID()}`;
   const database = new AutomationJobsDatabase({ indexedDb, databaseName, now, readProject: async () => project });

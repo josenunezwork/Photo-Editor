@@ -293,7 +293,7 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
           const item = decodeAutomationJobItem(await requestResult(items.get([jobId, ordinal])));
           const target = job?.plan.projectMethod?.targets[ordinal];
           const summary = job?.batchSummary;
-          if (!job || job.lease || canonicalJson(job.plan) !== planJson || !summary || !target || item?.status !== 'succeeded'
+          if (!job || job.lease || !job.plan.projectMethod?.reviewDrafts || canonicalJson(job.plan) !== planJson || !summary || !target || item?.status !== 'succeeded'
             || item.methodKeep || !item.methodResult || item.methodResult.payloadDigest !== payloadDigest
             || !receipt.failures.length || receipt.pixelDigest !== projectMethodSource(target).pixelDigest
             || !await requestResult(candidates.getKey(item.methodResult.candidateId))) return { status: 'invalid-transition' };

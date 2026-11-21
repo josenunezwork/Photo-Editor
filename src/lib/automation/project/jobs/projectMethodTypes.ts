@@ -80,6 +80,8 @@ export interface ProjectMethodScope {
   readonly targets: readonly ProjectMethodTarget[];
   readonly browserOnly?: true;
   readonly offlineOnly?: true;
+  /** Interactive Apply may defer full-frame raster checks until the person chooses Keep. */
+  readonly reviewDrafts?: true;
   /** Exact document-ref IDs the proof learned corner logos from when proved on a scoped subset. */
   readonly markLearningDocumentIds?: readonly string[];
   /** Present when at least one shared corner logo was learned while proving this look. */
@@ -159,12 +161,13 @@ export const MAX_PROJECT_METHOD_TARGETS = 256;
 export function decodeProjectMethodScope(value: unknown): ProjectMethodScope | null {
   const v = readExactDataRecord(value, {
     required: ['versionJson', 'proofJson', 'projectCreatedAt', 'targets'],
-    optional: ['browserOnly', 'offlineOnly', 'markLearningDocumentIds', 'provedWithLearnedMarks'],
+    optional: ['browserOnly', 'offlineOnly', 'reviewDrafts', 'markLearningDocumentIds', 'provedWithLearnedMarks'],
   });
   const targets = v && readDenseDataArray(v.targets, MAX_PROJECT_METHOD_TARGETS);
   if (!v || !jsonText(v.versionJson, 200_000) || !jsonText(v.proofJson, 65536) || !integer(v.projectCreatedAt) || !targets?.length
     || (v.browserOnly !== undefined && v.browserOnly !== true)
     || (v.offlineOnly !== undefined && (v.offlineOnly !== true || v.browserOnly !== true))
+    || (v.reviewDrafts !== undefined && v.reviewDrafts !== true)
     || (v.provedWithLearnedMarks !== undefined && v.provedWithLearnedMarks !== true)) return null;
   let markLearningDocumentIds: string[] | undefined;
   if (v.markLearningDocumentIds !== undefined) {
@@ -197,6 +200,7 @@ export function decodeProjectMethodScope(value: unknown): ProjectMethodScope | n
   if (new Set(parsed.map(t => t.documentRefId)).size !== parsed.length) return null;
   return { versionJson: v.versionJson, proofJson: v.proofJson, projectCreatedAt: v.projectCreatedAt, targets: parsed,
     ...(v.browserOnly ? { browserOnly: true } : {}), ...(v.offlineOnly ? { offlineOnly: true } : {}),
+    ...(v.reviewDrafts ? { reviewDrafts: true } : {}),
     ...(markLearningDocumentIds ? { markLearningDocumentIds } : {}),
     ...(v.provedWithLearnedMarks ? { provedWithLearnedMarks: true } : {}) };
 }
