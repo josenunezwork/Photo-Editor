@@ -486,11 +486,14 @@ function assessFidelityCapacity(
   };
 }
 
+/** Committed reads are advisory for an overlapping save, which checks space again before writing. */
+export type ProjectSnapshotReadMode = 'include-pending' | 'committed-only';
+
 /** Reads writable headroom without deleting or evicting a saved version. */
-export async function projectSnapshotStorageHeadroom(): Promise<number | null> {
+export async function projectSnapshotStorageHeadroom(mode: ProjectSnapshotReadMode = 'include-pending'): Promise<number | null> {
   if (!idbAvailable()) return null;
   try {
-    await snapshotMutationQueue;
+    if (mode === 'include-pending') await snapshotMutationQueue;
     const origin = await estimateBrowserStorage();
     if (origin && origin.quotaBytes > 0) {
       return Math.max(0, origin.quotaBytes - originHeadroomBytes(origin.quotaBytes) - origin.usageBytes);
@@ -1023,9 +1026,10 @@ export async function loadProjectDocumentSnapshotResource(
  */
 export async function loadProjectDocumentSnapshotHeader(
   tileDocumentId: string,
+  mode: ProjectSnapshotReadMode = 'include-pending',
 ): Promise<ProjectDocumentSnapshotHeader | null> {
   if (!idbAvailable()) return null;
-  await snapshotMutationQueue;
+  if (mode === 'include-pending') await snapshotMutationQueue;
   const record = await snapshotStore.loadDocument<ProjectDocumentSnapshotPayload>(tileDocumentId);
   const payload = record?.payload;
   if (!record || !payload || payload.version !== 1 || !payload.document || !Array.isArray(record.resourceIds)) {

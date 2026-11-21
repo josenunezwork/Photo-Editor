@@ -1301,6 +1301,41 @@ describe('preallocated fresh project snapshots', () => {
     }
   });
 
+  it('reads committed headers and headroom while an unrelated snapshot write is queued', async () => {
+    const source = input();
+    await saveProjectDocumentSnapshotAtIdV1(source, 'existing-head');
+    let resume!: () => void;
+    let writing!: () => void;
+    const started = new Promise<void>(resolve => { writing = resolve; });
+    const wait = new Promise<void>(resolve => { resume = resolve; });
+    const save = IndexedDbTileStore.prototype.saveCasDocument;
+    const blocked = vi.spyOn(IndexedDbTileStore.prototype, 'saveCasDocument').mockImplementationOnce(async function (this: IndexedDbTileStore, ...args) {
+      writing();
+      await wait;
+      return save.apply(this, args);
+    });
+    const pending = saveProjectDocumentSnapshotAtIdV1(source, 'pending-head');
+    await started;
+    let finished = false;
+    const reading = Promise.all([
+      loadProjectDocumentSnapshotHeader('existing-head', 'committed-only'),
+      loadProjectDocumentSnapshotHeader('pending-head', 'committed-only'),
+      projectSnapshotStorageHeadroom('committed-only'),
+    ]).then(results => { finished = true; return results; });
+    try {
+      await vi.waitFor(() => expect(finished).toBe(true));
+      const [existing, unwritten, headroom] = await reading;
+      expect(existing?.document).toEqual(source.document);
+      expect(unwritten).toBeNull();
+      expect(headroom).toBeGreaterThan(0);
+    } finally {
+      resume();
+      await pending;
+      blocked.mockRestore();
+    }
+    expect(await loadProjectDocumentSnapshotHeader('pending-head')).not.toBeNull();
+  });
+
   it('round-trips editable resources under exactly the preallocated ID', async () => {
     const source = input();
     const saved = await saveProjectDocumentSnapshotAtIdV1(source, 'journal-output');
