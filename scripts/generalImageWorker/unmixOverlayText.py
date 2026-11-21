@@ -2,7 +2,7 @@ import math
 import numpy as np
 from scipy import ndimage
 
-UNMIX_OVERLAY_TEXT_REVISION = "unmix-overlay-text-v3"
+UNMIX_OVERLAY_TEXT_REVISION = "unmix-overlay-text-v4"
 _UOT_MAX_PIXELS = 4194304
 _UOT_SRGB_LUT = np.where(
     np.arange(256, dtype=np.float32) / 255.0 <= 0.04045,
@@ -160,6 +160,7 @@ def _uot_estimate_overlay(rgb, stroke_seed, stroke_fringe, full_min_dim):
     pu_arr = np.asarray(pu, dtype=np.float64)
     pc_arr = np.asarray(pc, dtype=np.float64)
     u_span = float((pu_arr.max(axis=0) - pu_arr.min(axis=0)).max())
+    has_opacity_anchor = u_span >= 25.0
     if u_span >= 25.0:
         # Two-pass outlier-trimmed joint linear fit so mismatched surface pairs across boundaries do not bias alpha or O.
         inliers = np.ones(len(pu_arr), dtype=bool)
@@ -189,6 +190,9 @@ def _uot_estimate_overlay(rgb, stroke_seed, stroke_fringe, full_min_dim):
         valid_u = u_plain > 60.0
         if np.any(valid_u) and float(np.max(c_plain - c_dark)) > 20.0:
             slope = float(np.clip(np.median((c_plain[valid_u] - c_dark[valid_u]) / np.maximum(u_plain[valid_u] - 12.0, 1.0)), 0.12, 0.88))
+            # A few dark glyphs can suggest a slope but cannot corroborate a second surface.
+            dark_midpoint = (_uot_luma(c_plain) + _uot_luma(c_dark)) * 0.5
+            has_opacity_anchor = float((_uot_luma(core_vals) < dark_midpoint).mean()) >= 0.10
         else:
             slope = 0.4
         alpha_core = 1.0 - slope
@@ -202,6 +206,7 @@ def _uot_estimate_overlay(rgb, stroke_seed, stroke_fringe, full_min_dim):
         "overlay": overlay_o.astype(np.float32),
         "fitMae": fit_mae,
         "pairs": len(pu_arr),
+        "hasOpacityAnchor": has_opacity_anchor,
         "isTranslucent": is_translucent,
     }
 
@@ -436,6 +441,123 @@ def _uot_has_studio_white_border(src_c, ov_c):
     return int(white_px.sum()) >= 16 and float(white_px.mean()) >= 0.2
 
 
+_UOT_JPEG_LUMA = np.array([0.299, 0.587, 0.114], dtype=np.float32)
+
+
+def _uot_rim_endpoint(y, x, dy, dx, rim, recovered):
+    """Find the first reliable pixel along a ray without wrapping at the crop edge."""
+    h, w = rim.shape
+    distance = np.zeros(y.size, dtype=np.intp)
+    color = np.zeros((y.size, 3), dtype=np.float32)
+    pending = np.arange(y.size)
+    max_steps = min(15, int(24 / math.hypot(dy, dx)))
+    for step in range(1, max_steps + 1):
+        yy, xx = y[pending] + dy * step, x[pending] + dx * step
+        inside = (yy >= 0) & (yy < h) & (xx >= 0) & (xx < w)
+        pending, yy, xx = pending[inside], yy[inside], xx[inside]
+        if not pending.size:
+            break
+        hit = ~rim[yy, xx]
+        distance[pending[hit]] = step
+        color[pending[hit]] = recovered[yy[hit], xx[hit]]
+        pending = pending[~hit]
+    return distance, color
+
+
+def _uot_recover_source_detail(rgb, seed, fringe, est, studio_white):
+    """Invert the tint in the core and recover the antialiased rim from the same photo."""
+    opacity = np.float32(est["alpha"])
+    ink = est["overlay"]
+    ink_luma = ink @ _UOT_JPEG_LUMA
+    luma = np.einsum("...c,c->...", rgb, _UOT_JPEG_LUMA)
+    # Sample beyond the chroma fringe. JPEG blurs chroma farther than the original luminance edge.
+    nearby = ndimage.binary_dilation(fringe, iterations=7)
+    if np.all(nearby):
+        return None
+    nearest = ndimage.distance_transform_edt(nearby, return_distances=False, return_indices=True)
+    y, x = np.nonzero(nearby)
+    yy, xx = nearest[:, y, x]
+    reference = rgb[yy, xx] - luma[yy, xx, None]
+    delta = ink - ink_luma - reference
+    chroma = rgb[y, x] - luma[y, x, None] - reference
+    matte = np.zeros(fringe.shape, dtype=np.float32)
+    matte[y, x] = np.clip(
+        np.einsum("ij,ij->i", chroma, delta) / np.maximum(1, np.einsum("ij,ij->i", delta, delta)), 0, opacity,
+    )
+    del chroma, delta, reference, yy, xx, y, x
+    seed_interior = ndimage.binary_erosion(seed, iterations=4)
+    matte[seed_interior] = opacity
+    y, x = np.nonzero(nearby & ~seed_interior & (matte > 0.01))
+    # A locally constant exposed surface gives luminance a sharper contour than the chroma estimate.
+    ref_luma = luma[tuple(nearest)]
+    ref_span = ndimage.maximum_filter(ref_luma, size=3) - ndimage.minimum_filter(ref_luma, size=3)
+    contrast = ink_luma - ref_luma[y, x]
+    luma_tint = (luma[y, x] - ref_luma[y, x]) / np.where(np.abs(contrast) > 20, contrast, 1)
+    agrees = (ref_span[y, x] < 10) & (np.abs(contrast) > 20) & (np.abs(luma_tint - matte[y, x]) < 0.18)
+    matte[y[agrees], x[agrees]] = np.clip(luma_tint[agrees], 0, opacity)
+    del seed_interior, ref_luma, ref_span, contrast, luma_tint, agrees, y, x
+    core = ndimage.binary_erosion(matte >= opacity * 0.90, iterations=4)
+    outer = ndimage.binary_dilation(matte > opacity * 0.18, iterations=4) & nearby
+    rim = outer & ~core
+    recovered = rgb.copy()
+    # Undo the constant tint using the original high-resolution luminance. Filter only chroma so fine print
+    # and brushed grain do not inherit the blur used to remove amplified JPEG color noise.
+    core_luma = (luma - opacity * ink_luma) / (1 - opacity)
+    for channel in range(3):
+        core_chroma = (rgb[..., channel] - opacity * ink[channel]) / (1 - opacity) - core_luma
+        smooth_chroma = ndimage.median_filter(core_chroma, size=5)
+        recovered[core, channel] = np.clip(core_luma[core] + smooth_chroma[core], 0, 255)
+    del core_luma, core_chroma, smooth_chroma
+
+    y, x = np.nonzero(rim)
+    yy, xx = nearest[:, y, x]
+    reference = rgb[yy, xx] - luma[yy, xx, None]
+    del nearest
+    # A small unsharp correction compensates for subsampling where no same-surface samples span the rim.
+    blurred = ndimage.gaussian_filter(matte, sigma=1.25)
+    tint = np.clip(matte[y, x] + 0.85 * (matte[y, x] - blurred[y, x]), 0, opacity)
+    del blurred
+    direct_luma = (luma[y, x] - tint * ink_luma) / (1 - tint)
+    values = np.clip(direct_luma[:, None] + reference, 0, 255)
+    best = np.full(y.size, 19, dtype=np.float32)
+    # Compare axial, diagonal and shallow rays so a rail or hinge in perspective can win over
+    # samples from the panels on either side.
+    for dy, dx in ((0, 1), (1, 0), (1, 1), (1, -1), (1, 3), (1, -3), (3, 1), (3, -1)):
+        before_dist, before = _uot_rim_endpoint(y, x, -dy, -dx, rim, recovered)
+        after_dist, after = _uot_rim_endpoint(y, x, dy, dx, rim, recovered)
+        span = before_dist + after_dist
+        difference = np.max(np.abs(before - after), axis=1)
+        middle_luma = (before + after) @ (_UOT_JPEG_LUMA * 0.5)
+        error = difference + 0.13 * span * math.hypot(dy, dx)
+        error += 0.3 * np.maximum(0, np.abs(middle_luma - direct_luma) - 6)
+        take = (before_dist > 0) & (after_dist > 0) & (error < best)
+        best[take] = error[take]
+        weight = (before_dist[take] / span[take]).astype(np.float32)
+        values[take] = before[take] + (after[take] - before[take]) * weight[:, None]
+    recovered[y, x] = values
+    del best, values, reference, yy, xx, y, x
+
+    white = np.zeros(fringe.shape, dtype=bool)
+    if studio_white:
+        # Snap only when exposed white is closer than any exposed product and the original could be tinted white.
+        darkest = rgb.min(axis=-1)
+        exposed_white = ~nearby & (darkest >= 250)
+        if np.any(exposed_white):
+            white_distance = ndimage.distance_transform_edt(~exposed_white)
+            exposed_product = ~nearby & (darkest < 245)
+            if np.any(exposed_product):
+                white_distance += 5
+                white = white_distance < ndimage.distance_transform_edt(~exposed_product)
+            else:
+                white.fill(True)
+            for channel in range(3):
+                expected = 255 + matte * (ink[channel] - 255)
+                white &= np.abs(expected - rgb[..., channel]) < 24
+            white &= outer
+            recovered[white] = 255
+    return recovered, outer | core, white
+
+
 def unmix_overlay_text(
     image_rgba,
     overlay_mask,
@@ -571,7 +693,15 @@ def unmix_overlay_text(
             plate_boxes.insert(0, (int(xs_u.min() + cx0), int(ys_u.min() + cy0), int(xs_u.max() + 1 + cx0), int(ys_u.max() + 1 + cy0), int(user_pm.sum())))
 
     white_cleaned_px = 0
+    source_detail_recovered = 0
     out_c = base[cy0:cy1, cx0:cx1, :3].astype(np.float32, copy=True)
+    # Keep the existing cleanup for uncertain opacity fits and shadowed text, which requires a second
+    # layer to explain the source pixels.
+    source_detail = (
+        _uot_recover_source_detail(rgb, stroke_seed, stroke_fringe, est, clean_white_backdrop and _uot_has_studio_white_border(src_c, ov_c))
+        if mode == "auto" and unmix_first_allowed and est["hasOpacityAnchor"] and est["pairs"] >= 12 and est["fitMae"] <= 3.0
+        else None
+    )
     if mode == "plates":
         pm_active = det_plates & ov_perm
         if np.any(pm_active):
@@ -609,6 +739,13 @@ def unmix_overlay_text(
             bg_clean = active & ndimage.binary_erosion(ext_bg, iterations=1)
             white_cleaned_px = int(np.any(np.round(out_c[bg_clean]) < 255, axis=-1).sum())
             out_c[bg_clean] = np.float32(255.0)
+    elif source_detail is not None:
+        recovered, supported, white = source_detail
+        write = supported & ov_perm
+        out_c[write] = recovered[write]
+        white_cleaned_px = int((white & write & np.any(src_c < 255, axis=-1)).sum())
+        source_detail_recovered = 1
+        del recovered, supported, white, source_detail
     else:
         # Full on-device recovery: harmonic collar fill + bounded 1-2 px rim clean-up strictly inside ov_perm,
         # preserving crisp alpha-unmix on plates and real structural edges (seams, locks, rivets).
@@ -737,6 +874,8 @@ def unmix_overlay_text(
         "changedPixels": changed_px,
         "residualChromaP95": round(res_p95, 2),
     }
+    if source_detail_recovered:
+        measurements["sourceDetailRecovered"] = source_detail_recovered
     plates_out = []
     plate_rects = []
     for idx_b, box in enumerate(plate_boxes, 1):

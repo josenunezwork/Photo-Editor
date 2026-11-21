@@ -354,7 +354,13 @@ describe('intent-calibrated critic instructions and per-crop checklists', () => 
     });
     bindGeneralImagePythonToolContext(request, toolkit, () => true);
     const { turnGuidance } = prepareGeneralImageModelContract(request);
-    const steps = ['unmix_overlay_text(src, mask, mode="auto")', 'refine_overlay_residue(unmixed["pixels"], src, mask)', 'base_rgba=refined["pixels"]', 'REPAIR image edit on those remaining strokes'];
+    const steps = [
+      'unmix_overlay_text(src, mask, mode="auto")',
+      'sourceDetailRecovered == 1, return those pixels for native-scale review',
+      'Otherwise, use refine_overlay_residue(unmixed["pixels"], src, mask)',
+      'base_rgba=refined["pixels"]',
+      'REPAIR image edit on those remaining strokes',
+    ];
     const order = steps.map(step => turnGuidance.indexOf(step));
     expect(order.every((index, i) => index >= 0 && (i === 0 || index > order[i - 1]!))).toBe(true);
     expect(turnGuidance).toContain('region-only chain (edit: null)');

@@ -63,11 +63,56 @@ def make_scene_with_translucent_red(
 
 
 class UnmixOverlayTextTests(unittest.TestCase):
+    def test_recovers_original_metal_and_hardware_where_a_soft_stroke_crosses_them(self):
+        unmix = load_helper()
+        h, w = 424, 600
+        y, x = np.indices((h, w))
+        clean = np.full((h, w, 4), 255, dtype=np.uint8)
+        grain = np.rint(2 * np.sin(x / 4) + 1.5 * np.cos(y * 1.3)).astype(np.int16)
+        cabinet = (x >= 162) & (x < 440) & (y >= 24) & (y < 400)
+        clean[cabinet, :3] = np.array([76, 58, 49]) + grain[cabinet, None]
+        recess = cabinet & (x >= 292) & (x <= 365)
+        clean[recess, :3] = np.array([47, 46, 43]) + grain[recess, None]
+        shelf = recess & (y >= 199) & (y < 203)
+        clean[shelf, :3] = (184, 185, 185)
+        clean[197:224, 236:264, :3] = 222
+        clean[204:217, 240:244, :3] = 22
+        clean[204:217, 248:252, :3] = 22
+        clean[((x - 389) ** 2 + (y - 198) ** 2) <= 36, :3] = 186
+        clean[((x - 390) ** 2 + (y - 198) ** 2) <= 4, :3] = 24
+        clean[150:153, 363:435, :3] = 21
+        clean[..., 3] = 213
+        amount = np.clip((24 - np.abs(y + 0.30 * x - 289)) / 1.8, 0, 1) * 0.64
+        rgb = clean[..., :3].astype(np.float32)
+        observed = (1 - amount[..., None]) * rgb + amount[..., None] * np.array([205, 68, 48])
+        luma_weights = np.array([0.299, 0.587, 0.114])
+        light = observed @ luma_weights
+        # Reproduce the watermark's color spreading a little farther than its luminance in a JPEG.
+        luma_added = light - rgb @ luma_weights
+        chroma_added = observed - rgb - luma_added[..., None]
+        source = clean.copy()
+        source[..., :3] = np.rint(np.clip(rgb + luma_added[..., None] + ndimage.gaussian_filter(
+            chroma_added, sigma=(0.8, 0.8, 0),
+        ), 0, 255)).astype(np.uint8)
+        footprint = ndimage.binary_dilation(amount > 0, iterations=10)
+        allowed = footprint & (x != 309)
+
+        result = unmix(source, footprint, edit_mask=allowed)
+        restored = result["pixels"]
+        error = np.abs(restored[..., :3].astype(float) - rgb)
+        self.assertLess(error[allowed & cabinet].mean(), 5.0)
+        self.assertLess(error[allowed & shelf].mean(), 9.0)
+        self.assertLess(error[204:217, 240:252].mean(), 8.0)
+        self.assertLess(error[allowed & ~cabinet].mean(), 3.0)
+        self.assertEqual(result["measurements"].get("sourceDetailRecovered", 0), 1)
+        np.testing.assert_array_equal(restored[~allowed], source[~allowed])
+        np.testing.assert_array_equal(restored[..., 3], source[..., 3])
+
     def test_estimates_overlay_color_and_opacity_and_recovers_plate_on_device(self):
         unmix = load_helper()
         clean, composited, stroke = make_scene_with_translucent_red()
         res = unmix(composited, stroke)
-        self.assertEqual(res["revision"], "unmix-overlay-text-v3")
+        self.assertEqual(res["revision"], "unmix-overlay-text-v4")
         m = res["measurements"]
         self.assertLessEqual(len(m), 20)
         for k, v in m.items():
