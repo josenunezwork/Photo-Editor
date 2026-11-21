@@ -103,6 +103,65 @@ describe('structural edit scope for image-model edits', () => {
     });
   });
 
+  it('asks for edit scope before deferring an unmasked glass fallback on a relight-capable worker', async () => {
+    const { controller, worker, source } = fixture();
+    const status = await worker.status(new AbortController().signal);
+    vi.mocked(worker.status).mockResolvedValue({ ...status, glassRelight: true });
+    vi.mocked(worker.propose).mockImplementationOnce(async request => {
+      expect(request.glassFallbackPending).toBe(true);
+      return generalImageTestTurn(request, {
+        kind: 'image-edit',
+        prompt: 'Edit the glass contents.',
+        sourceAssetId: 'source',
+        maskAssetId: null,
+        explanation: 'Attempted unmasked image-model edit.',
+      });
+    });
+    const authorizeScope = vi.fn<NonNullable<GeneralImageWorkerPort['authorizeWholePhoto']>>(async request => ({
+      ...request, grantedBy: 'user-click', expiresAt: Date.now() + 60_000,
+    }));
+    worker.authorizeWholePhoto = authorizeScope;
+    vi.mocked(worker.imageEdit).mockResolvedValue({
+      pixels: pixels([
+        55, 55, 50, 255, 85, 85, 80, 255,
+        115, 115, 110, 255, 145, 145, 140, 255,
+      ]),
+      summary: 'Relit the photo.',
+      measurements: {},
+      chargedMicros: 50_000,
+      costStatus: 'actual',
+    });
+    vi.mocked(worker.propose).mockImplementation(async request =>
+      generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Relit the photo.', issues: [] }));
+    try {
+      await controller.start({
+        goal: 'Make what you see through the locker glass look real.',
+        assets: [source],
+        binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+        sourceKey: null,
+        sharePreviews: true,
+        maxImageCostMicros: 2_000_000,
+        maxModelCostMicros: 5_000_000,
+      });
+      expect(worker.imageEdit).not.toHaveBeenCalled();
+      expect(controller.getSnapshot()).toMatchObject({
+        phase: 'needs-input',
+        imageCostMicros: 0,
+        imageHeldMicros: 0,
+        question: { text: PIXEL_LOCK_COPY.showAreaHeadline, needsArea: true, canAuthorizeWholePhoto: true },
+      });
+      await controller.authorizeWholePhoto!();
+      expect(authorizeScope).toHaveBeenCalledOnce();
+      expect(worker.experiment).not.toHaveBeenCalled();
+      expect(worker.imageEdit).toHaveBeenCalledOnce();
+      const sent = vi.mocked(worker.imageEdit).mock.calls[0]![0];
+      expect(sent.mask).toBeNull();
+      expect(sent.singlePaneCrop).toBeUndefined();
+    } finally {
+      controller.dispose();
+    }
+  });
+
   it('never grants whole-photo scope from free text in the goal or in answer()', async () => {
     const { controller, worker, source } = fixture();
     vi.mocked(worker.propose).mockImplementation(async request =>

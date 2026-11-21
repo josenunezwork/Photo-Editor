@@ -404,6 +404,11 @@ describe('createImageEditBestOfService', () => {
     expect(r.rank).not.toHaveBeenCalled();
     expect(singleRes.pixels.rgbaBase64).toBe(solid(180).rgbaBase64);
 
+    armEdit.mockClear();
+    await service.imageEdit({ ...request, maxCostMicros: status.maxCostMicrosPerCall, imageService: status, singlePaneCrop: true }, signal);
+    expect(armEdit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ singlePaneCrop: true, maxCostMicros: arm.maxCostMicrosPerCall }), signal);
+    expect(r.rank).not.toHaveBeenCalled();
+
     // 3. Insufficient allowance (< 1 * cap): fails closed notSent without dispatching.
     armEdit.mockClear();
     await expect(service.imageEdit({ ...request, maxCostMicros: arm.maxCostMicrosPerCall - 1, imageService: status }, signal)).rejects.toMatchObject({ kind: 'billing', dispatch: 'notSent' });

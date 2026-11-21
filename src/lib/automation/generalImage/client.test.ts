@@ -10,6 +10,7 @@ import { GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA } from './continuationReviewTy
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from './qualityEvidenceTypes';
 import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA } from './repairInputTypes';
 import { GENERAL_IMAGE_LOCAL_CRITIC_FEATURE } from './localCriticTypes';
+import { GENERAL_IMAGE_GLASS_RELIGHT_FEATURE, GENERAL_IMAGE_GLASS_RELIGHT_HEADER } from './glassContentsIntent';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE, createGeneralImageWorkerClient, createProjectMethodAuthoringClient, parseGeneralImagePairing } from './client';
 import { GENERAL_IMAGE_MODEL_REFUSAL_CAUSES, GeneralImageModelTurnError, GeneralImageWorkerUpdateRequiredError } from './errors';
@@ -67,6 +68,21 @@ describe('paired image worker transport', () => {
     vi.stubGlobal('fetch', fetcher);
     await expect(createGeneralImageWorkerClient(uri).status(new AbortController().signal)).rejects.toBeInstanceOf(GeneralImageWorkerUpdateRequiredError);
     expect(fetcher).toHaveBeenCalledTimes(3);
+  });
+  it.each([GENERAL_IMAGE_GLASS_RELIGHT_FEATURE, 'unknown-revision', null])('admits glass relighting only for the supported status header %s', async revision => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    const status = {
+      version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'gemini',
+      model: policy.routine.model, providerReady: true, modelRouting: policy, imageService: null,
+      localCritic: { version: GENERAL_IMAGE_LOCAL_CRITIC_FEATURE, ready: true },
+      modelCallCapacity: { version: GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, ready: true },
+    };
+    const headers = revision === null ? undefined : { [GENERAL_IMAGE_GLASS_RELIGHT_HEADER]: revision };
+    const fetcher = vi.fn(async () => new Response(JSON.stringify(status), { headers }));
+    vi.stubGlobal('fetch', fetcher);
+    expect((await createGeneralImageWorkerClient(uri).status(new AbortController().signal)).glassRelight)
+      .toBe(revision === GENERAL_IMAGE_GLASS_RELIGHT_FEATURE ? true : undefined);
+    expect(fetcher).toHaveBeenCalledOnce();
   });
   it('rejects malformed wire responses before returning to the controller', async () => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', true);

@@ -45,7 +45,7 @@ function makeContext(taskId: string, assignmentId: string, maxImageCostMicros = 
     routing: { route: 'routine', reason: 'routine' },
     maxModelCostMicros: 1000,
     planAllowed: true,
-    goal: 'Make locker contents look real.',
+    goal: 'Warm the overall lighting in the room.',
     assets: [{ id: source.id, name: source.name, role: source.role, width: source.width, height: source.height }],
     journal: [],
     previews: [],
@@ -59,7 +59,7 @@ function makeContext(taskId: string, assignmentId: string, maxImageCostMicros = 
     imageServicesAllowed: true,
     imageService: descriptor,
     maxImageCostMicros,
-    requirements: [{ id: 'req-1', text: 'Make locker contents look real.', status: 'open' }],
+    requirements: [{ id: 'req-1', text: 'Warm the overall lighting in the room.', status: 'open' }],
     step: 1,
   };
 }
@@ -69,7 +69,7 @@ function makeEdit(taskId: string) {
     version: GENERAL_IMAGE_PROTOCOL,
     taskId,
     intentEpoch: 0,
-    prompt: 'Make locker contents look real.',
+    prompt: 'Warm the overall lighting in the room.',
     source,
     mask: null,
     imageService: descriptor,

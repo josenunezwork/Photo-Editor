@@ -205,6 +205,26 @@ describe('worker last-door edit-scope guard across every caller path', () => {
     expect(f.backend.imageEdit).toHaveBeenCalledTimes(1);
   });
 
+  it('admits a whole-photo glass edit only after the task-bound explicit grant, even while a crop is deferred', async () => {
+    const f = await startFixture();
+    const taskId = 'task-glass-scope';
+    const context = { ...baseContext(taskId, false, 100), goal: 'Make what you see through the locker glass look real.', glassFallbackPending: true };
+    expect((await f.call('turn', context)).status).toBe(200);
+    const edit = {
+      version: GENERAL_IMAGE_PROTOCOL, taskId, intentEpoch: 0, prompt: 'Relight the locker contents.',
+      source, mask: null, imageService: descriptor, maxCostMicros: 100,
+    } satisfies GeneralImageServiceRequest;
+
+    const refused = await f.call('image-edit', edit);
+    expect(refused.status).toBe(422);
+    expect(await refused.json()).toMatchObject({ dispatch: 'notSent', reason: 'local-mask-required' });
+    expect(f.backend.imageEdit).not.toHaveBeenCalled();
+
+    expect((await f.call('edit-scope/whole-photo', { version: GENERAL_IMAGE_PROTOCOL, taskId, turnId: 0 })).status).toBe(200);
+    expect((await f.call('image-edit', edit)).status).toBe(200);
+    expect(f.backend.imageEdit).toHaveBeenCalledOnce();
+  });
+
   it('2. variants caller (three options + Try Three More + 2-variant batch): refuses unmasked /v1/image-variants with 422, 0 provider calls, and 0 reservations', async () => {
     const f = await startFixture();
     expect((await f.call('turn', baseContext('task-var', false, 300))).status).toBe(200);

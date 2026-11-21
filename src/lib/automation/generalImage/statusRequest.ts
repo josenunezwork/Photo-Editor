@@ -1,6 +1,7 @@
 import { isRecord } from '@/lib/guards';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { GENERAL_IMAGE_MAX_WIRE_BYTES } from './protocol';
+import { GENERAL_IMAGE_GLASS_RELIGHT_FEATURE, GENERAL_IMAGE_GLASS_RELIGHT_HEADER } from './glassContentsIntent';
 import { GeneralImageModelTurnError, GeneralImageWorkerUpdateRequiredError } from './errors';
 
 import { GENERAL_IMAGE_WORKER_ORIGIN as ORIGIN } from '@/lib/security/imageWorkerOrigin';
@@ -70,7 +71,7 @@ function retryAfter(response: Response): number {
 
 /** Feature fallbacks share one 90-second deadline and two extra transport attempts; only paired status GETs enter this session. */
 export function createGeneralImageStatusRequest(pairing: Readonly<{ origin: string; token: string }>, callerSignal: AbortSignal, onTransportFailure?: () => void, onHeaders?: (response: Response) => void): Readonly<{
-  read: (features: string) => Promise<unknown>;
+  read: (features: string) => Promise<Readonly<{ value: unknown; glassRelight: boolean }>>;
   assertActive: () => void;
   close: () => void;
 }> {
@@ -93,7 +94,7 @@ export function createGeneralImageStatusRequest(pairing: Readonly<{ origin: stri
   return Object.freeze({
     assertActive,
     close: () => { closed = true; clearTimeout(timer); callerSignal.removeEventListener('abort', abort); },
-    async read(features: string): Promise<unknown> {
+    async read(features: string) {
       if (features.length > 2000 || !/^[a-z0-9-]+(?:,[a-z0-9-]+)*$/.test(features)) throw new TypeError('Invalid status features.');
       for (;;) {
         assertActive();
@@ -106,7 +107,10 @@ export function createGeneralImageStatusRequest(pairing: Readonly<{ origin: stri
           reading = true;
           const value = await readJson(response, signal);
           assertActive();
-          if (response.ok) { onHeaders?.(response); return value; }
+          if (response.ok) {
+            onHeaders?.(response);
+            return { value, glassRelight: response.headers.get(GENERAL_IMAGE_GLASS_RELIGHT_HEADER) === GENERAL_IMAGE_GLASS_RELIGHT_FEATURE };
+          }
           const refusal = readExactDataRecord(value, { required: ['code'] });
           if (response.status === 429 && refusal?.code === 'busy') { busy = true; delay = retryAfter(response); }
           else if (refusal?.code === 'worker-update-required') throw new GeneralImageWorkerUpdateRequiredError();
