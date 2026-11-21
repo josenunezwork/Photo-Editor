@@ -3,7 +3,7 @@ import { sampleTestSources } from '@/lib/automation/generalImage/methodSampleTes
 import { methodJobTestSetup } from './projectMethodTestFixtures';
 import { computeProjectBatchPoolLimits, ProjectMethodBatchPool, runOrderedProjectMethodWindow } from './projectMethodBatchPool';
 import { keepProjectMethodResults, undoProjectMethodResult } from './projectMethodKeep';
-import { createMethodCandidateRecord, materializeProjectMethodCandidate, validateMethodCandidate } from './projectMethodCandidate';
+import { createMethodCandidateRecord, materializeProjectMethodCandidate, methodCandidatePayloadDigest, validateMethodCandidate } from './projectMethodCandidate';
 import { AUTOMATION_JOB_ITEMS_STORE } from './database';
 import { LOCAL_METHOD_REVIEW_EDGE } from '@/lib/automation/generalImage/methodLocalRunner';
 import { projectMethodTargetHead, readProjectMethodPlan } from './projectMethodPlan';
@@ -138,6 +138,19 @@ it('renders the review grid first and publishes exactly the serial candidate aft
     .toMatchObject({ state: 'kept', publication: { rasterPayloadDigest: expected.payloadDigest } });
   expect(await undoProjectMethodResult(draft.jobId, draft.ordinal, ports)).toBe('undone');
   expect(setup.project.documents[0]).toEqual(original);
+}, 20_000);
+
+it('binds a kept logo even when its placement also supplies framing clearance', async () => {
+  const { draft } = await stageReviewDraft();
+  if (!draft.candidate.deferredRaster) throw new Error('Expected a deferred candidate.');
+  const box = { x: 12, y: 12, width: 8, height: 6 };
+  const logo = { width: box.width, height: box.height, rgba: new Uint8Array(box.width * box.height * 4), box };
+  const deferredRaster = { ...draft.candidate.deferredRaster,
+    framingOptions: { reservedMark: box, maxEnlargement: 1.25, whenTooSmall: 'needs-check' as const } };
+  const candidate = { ...draft.candidate, logo, deferredRaster };
+  const distinctBoxes = { ...candidate, logo: { ...logo, box: { ...box } } };
+  expect(await methodCandidatePayloadDigest(candidate, draft.receipt, null))
+    .toBe(await methodCandidatePayloadDigest(distinctBoxes, draft.receipt, null));
 }, 20_000);
 
 it('moves a full-size raster refusal to Needs a Check without an intent or publication', async () => {

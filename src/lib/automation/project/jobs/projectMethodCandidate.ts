@@ -57,11 +57,13 @@ export async function methodCandidatePayloadDigest(
   const { rgba: _rgba, evidence: _evidence, toneEvidence: _tone, markEvidence: _mark, ...source } = candidate.source;
   const deferred = candidate.deferredRaster;
   const { cleanedRgba, ...raster } = deferred ?? {};
+  // The logo box can also be the framing clearance. Give the canonical payload its own copy.
+  const logoBox = candidate.logo ? { ...candidate.logo.box } : undefined;
   return sha256Text(methodJobJson({ receiptJson: methodJobJson(receipt), source, width: candidate.width, height: candidate.height, transform: candidate.transform,
     background: candidate.background, effects: candidate.effects, shadow: candidate.shadow,
     ...(sourceHead ? { sourceHead } : {}),
     ...(reviewOverride ? { reviewOverride } : {}),
-    ...(candidate.logo ? { logo: { width: candidate.logo.width, height: candidate.logo.height, box: candidate.logo.box, rgbaDigest: await sha256Bytes(candidate.logo.rgba) } } : {}),
+    ...(candidate.logo ? { logo: { width: candidate.logo.width, height: candidate.logo.height, box: logoBox, rgbaDigest: await sha256Bytes(candidate.logo.rgba) } } : {}),
     ...(deferred ? { deferredRaster: { ...raster, cleanedDigest: cleanedRgba ? await sha256Bytes(cleanedRgba) : null } } : {}),
     foregroundDigest: nativePixels ? await sha256Bytes(nativePixels.foreground) : null,
     nativeAlphaDigest: nativePixels ? await sha256Bytes(new Uint8Array(nativePixels.alpha.buffer, nativePixels.alpha.byteOffset, nativePixels.alpha.byteLength)) : null,
