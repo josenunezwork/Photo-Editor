@@ -4,7 +4,7 @@ Iterate on dev receipts and native crops. Freeze the candidate before the benchm
 
 ## Accept rule
 
-A change qualifies when the relevant fresh-photo family’s visual pass gain over main exceeds the absolute A-to-B change on main. Use the same rule for the mean rubric to check that the pass gain reflects improved results across repeats. Check the full held-out cohort for quality regressions beyond the main-to-main differences, and check measured preservation, coverage, draft latency and spend alongside the visual scores. A change that only improves dev, or improves older held-out tasks on previously used photos, remains unproven. An incomplete or provider-refused run cannot qualify a candidate. Review visual quality on the intended evidence before making product claims.
+A change qualifies when the relevant fresh-photo family’s visual pass gain over main exceeds the absolute A-to-B change on main. Use the same rule for the mean rubric to check that the pass gain reflects improved results across repeats. Check the full held-out cohort for quality regressions beyond the main-to-main differences, and check measured preservation, coverage, draft latency and spend alongside the visual scores. A change that improves only dev or the older tasks on previously used photos remains unproven. Qualifying a family without a fresh case requires adding one before the candidate is scored. An incomplete or provider-refused run cannot qualify a candidate. Review visual quality on the intended evidence before making product claims.
 
 ## Split
 

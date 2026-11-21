@@ -2682,6 +2682,7 @@ async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof pre
   if (roots.heldout && workerErrors.length) {
     await writeFile(join(roots.heldout, 'worker-errors.json'), JSON.stringify(workerErrors, null, 2) + '\n', { mode: 0o600 });
   }
+  if (process.exitCode && !stopReason) stopReason = 'The command did not complete cleanly.';
   const snapshot = await budget.refresh();
   let completeScore: EvalScore | null = null;
   if (roots.heldout) {
@@ -2692,7 +2693,7 @@ async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof pre
       trials.push({ item, record });
     }
     const families = summarizeFamilyScores(options.score ? trials : trials.filter(row => evalTaskSplit(row.item.task) === 'heldout'));
-    if (scoreIdentity && !stopReason && process.exitCode === undefined) {
+    if (scoreIdentity && !stopReason) {
       if (snapshot.heldMicros !== 0 || trials.some(({ record }) => !record || record.error
         || (record.resultFile && (!record.judge || record.judge.error)))) {
         stopReason = 'A receipt, settlement or judge verdict is missing. The score is incomplete.';
@@ -2701,7 +2702,11 @@ async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof pre
         completeScore = { ...scoreIdentity, families };
       }
     }
-    const summary = (stopReason ? `Run incomplete. ${stopReason}\n\n` : '') + formatFamilyScores(families, stopReason ? undefined : baseline);
+    const summary = [
+      ...(options.dryRun ? ['Offline fixture worker. Quality scores and timings are for harness verification.', ''] : []),
+      ...(stopReason ? [`Run incomplete. ${stopReason}`, ''] : []),
+      formatFamilyScores(families, completeScore ? baseline : undefined),
+    ].join('\n');
     await writeFile(join(options.split === 'heldout' ? roots.heldout : roots.dev, 'family-summary.md'), summary);
     process.stdout.write(summary);
   }
