@@ -48,6 +48,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Dropping a photo over the app header or Ask now uses the same import path as the canvas, with a window-wide drop hint that clears after dropping or cancelling.
 
 ### Changed
+- **Pending integration — Image engine** can finish a parallel round after one locally prepared draft passes its checks, and offers **Keep Going** when it stops because another approach is needed.
 - **Pending integration — Project looks** carry the chosen samples and size group into Proof and Apply. Review links jump to the matching result group, and older checks remain available by batch.
 - **Pending integration — Teach a Step** asks again before sharing when the examples or engine recipient change. **Export Photos** uses the confirmed photo scope and saved appearance, and retries confirm only the files that failed.
 - The **image engine** can compare several local approaches for difficult glass and composite edits. It retains the best checked draft through a stalled repair and limits suitable local repairs to the area where the reviewer found a problem.

@@ -182,3 +182,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0173 | [Branch Local Plans and Retain the Best Checked Draft](0173-branch-local-plans-and-retain-the-best-checked-draft.md) |
 | 0174 | [Local Finishing Preserves Photo Details](0174-local-finishing-preserves-photo-details.md) |
 | 0175 | [Project Look Choices Carry Through Review and Export](0175-project-look-choices-carry-through-review-and-export.md) |
+| 0176 | [Stop Local Branches When the Result Is Ready](0176-stop-local-branches-when-the-result-is-ready.md) |
