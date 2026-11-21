@@ -893,14 +893,14 @@ function overlayLocalFirst(request: GeneralImageModelRequest, pythonTools: Gener
     && pythonTools?.toolkitRevision === GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION
     && request.remainingExperiments > 0
     && isOverlayTextRemovalTask([activeIntentText(request.goal, request.userDirections)])
-    && imageServicePrefersLocalOverlay(request.imageService);
+    && (!request.imageServicesAllowed || imageServicePrefersLocalOverlay(request.imageService));
 }
 
 const LOCAL_FIRST_OVERLAY_GUIDANCE = [
-  ' This image service can redraw doors, locks and original labels even in a local edit. Locate the text strokes with a standalone text region or a region-only chain (edit: null).',
+  ' Preserve doors, locks and original labels with the local overlay helpers. Locate the text strokes with a standalone text region or a region-only chain (edit: null).',
   ' Try the on-device route first: call unmix_overlay_text(src, mask, mode="auto").',
   ' If measurements report sourceDetailRecovered == 1, return those pixels for native-scale review. Check the original lettering, locks, and seams before doing any further work. Refine only specific reviewed defects.',
-  ' Otherwise, use refine_overlay_residue(unmixed["pixels"], src, mask) for shadows and outlines. Use unmix_overlay_text(src, mask, mode="plates", base_rgba=refined["pixels"], edit_mask=mask) only for recoverable original lettering.',
+  ' Otherwise, use refine_overlay_residue(unmixed["pixels"], src, mask, edit_mask=mask) in the same experiment for shadows and outlines. Return the refined pixels for the first review so the intermediate with visible ghosts never spends its own review turn. Restore plates later only from a specific review finding.',
   ' Review that draft at native scale, especially where strokes cross seams and plates. Keep recovered detail when a shadow is present. If recovery is uncertain, leave those pixels for a focused refinement.',
   ' Only if the reviewed draft leaves visible lettering, use an authorized REPAIR image edit on those remaining strokes. The worker intersects that finding with source-derived strokes and shadow and composites onto the reviewed draft.',
 ].join('');
