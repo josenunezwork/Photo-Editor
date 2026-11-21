@@ -91,6 +91,24 @@ export function lightBackgroundSubjectMask(sample: LightBackgroundSample, refere
   return { width: w, height: h, alpha };
 }
 
+/** A loose lettering stroke can cover the same flat studio tone as the border. Protect the glyphs and their tinted edges. */
+export function excludeFlatBackdropFromLettering(sample: LightBackgroundSample, lettering: Uint8Array): Uint8Array {
+  if (lettering.length !== sample.width * sample.height) return lettering;
+  const reference = analyseLightBackground(sample);
+  if (!reference) return lettering;
+  const foreground = lightBackgroundSubjectMask(sample, reference).alpha;
+  const [red, green, blue] = reference.rgb;
+  const refined = lettering.map((coverage, index) => {
+    if (!coverage || foreground[index] !== 0) return coverage;
+    const offset = index * 4;
+    const sameTone = Math.abs(sample.data[offset]! - red) <= 2
+      && Math.abs(sample.data[offset + 1]! - green) <= 2
+      && Math.abs(sample.data[offset + 2]! - blue) <= 2;
+    return sameTone ? 0 : coverage;
+  });
+  return refined.some(coverage => coverage > 0) ? refined : lettering;
+}
+
 /** A private mask is expanded once for native resource admission; no inference is started. */
 export function expandLightBackgroundMask(mask: LightBackgroundMask, width: number, height: number, selection?: Readonly<{ width: number; height: number; data: Float32Array }> | null): Uint8Array {
   if (!selection && mask.width === width && mask.height === height) return mask.alpha.slice();

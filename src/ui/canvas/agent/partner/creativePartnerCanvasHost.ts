@@ -2,7 +2,7 @@ import { readCreativeAssignmentCompoundStepsV1 } from '@/lib/automation/agent/cr
 import { mapProjectBriefRules, projectBriefGraphBlock } from '@/lib/automation/agent/creativePartner/projectBriefRules';
 import { currentAskProject } from '@/ui/automation/agentRun/creative/partner/host/askProjectContext';
 import { analyseLookPhoto } from '@/lib/automation/agent/creativePartner/lookPhotoAnalysis';
-import { analyseLightBackground, expandLightBackgroundMask, lightBackgroundSubjectMask, readWholeFrameLook, lookRequestsMood, scopeLightBackgroundLook, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
+import { analyseLightBackground, excludeFlatBackdropFromLettering, expandLightBackgroundMask, lightBackgroundSubjectMask, readWholeFrameLook, lookRequestsMood, scopeLightBackgroundLook, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
 import { consolidateCreativeAssignmentClausesV1 } from '@/lib/automation/agent/creativePartner/clauseLedger';
 import {
   buildHalfPlaneMaskAlpha8V1, buildSkyMaskAlpha8V1, hasUnkeptDraftOperationsV1,
@@ -929,9 +929,26 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       }
       if (!interpreted && targets && native) {
         const protectsLettering = targets.some(target => target.protectMarkedLettering);
-        const lettering = protectsLettering && hasMarkedAskArea
+        let lettering = protectsLettering && hasMarkedAskArea
           ? readDraggedAreaAlpha8(request.attempt.source.width, request.attempt.source.height) : null;
         if (protectsLettering && !lettering) return needsAreaInterpretation();
+        const letteringSource = bound;
+        if (lettering && letteringSource) {
+          const { width, height } = request.attempt.source;
+          const maxEdge = Math.max(width, height);
+          if (maxEdge <= 1536) {
+            try {
+              const { renderer, document } = letteringSource;
+              const photo = creativePartnerDocumentWithoutSelectionV1(document);
+              const pixels = typeof renderer.captureCompositeSampleAsync === 'function'
+                ? await renderer.captureCompositeSampleAsync(photo, maxEdge, signal)
+                : renderer.captureCompositeSample(photo, maxEdge);
+              if (pixels?.width === width && pixels.height === height) lettering = excludeFlatBackdropFromLettering(pixels, lettering);
+            } catch { /* The person's original brush remains available if a clean backdrop cannot be confirmed. */ }
+            ports.markDirty();
+            if (signal.aborted || !environmentCurrent()) return refused(signal.aborted ? 'cancelled' : 'stale-source');
+          }
+        }
         const excludeLettering = (background: Uint8Array | null): Uint8Array | null => {
           if (!background || !lettering || background.length !== lettering.length) return null;
           const alpha = background.slice();

@@ -162,6 +162,7 @@ describe('source-bound subject proposals through the canvas host', () => {
     for (let y = 5; y < 25; y++) alpha.fill(255, y * width + 10, y * width + 30);
     const data = new Uint8Array(width * height * 4);
     for (let i = 0; i < alpha.length; i++) data.set(alpha[i] ? [90, 110, 130, 255] : [235, 235, 235, 255], i * 4);
+    data.set([151, 36, 24, 255], (4 * width + 4) * 4);
     f.environment.renderer = { captureCompositeSample: () => ({ width, height, data }),
       deepColorReadbackSupported: () => false } as unknown as Compositor;
     subjectCutout.compute.mockResolvedValue({ alpha, method: 'portrait' });
@@ -199,6 +200,7 @@ describe('source-bound subject proposals through the canvas host', () => {
       for (const mask of [admitted.alpha8, await admitted.forKeep?.(new AbortController().signal)]) {
         expect(mask?.[15 * width + 18]).toBe(0);
         expect(mask?.[4 * width + 4]).toBe(0);
+        expect(mask?.[4 * width + 5]).toBe(255);
         expect(mask?.[1 * width + 38]).toBe(255);
       }
     }
