@@ -10,7 +10,7 @@ import { ProjectMethodComparison, prepareMethodComparison } from '@/ui/projects/
 import { learnProjectBrandMarks } from '@/ui/projects/project-methods-lazy/projectMethodBrandMarks';
 import { browserProjectMethodSubjectEvidence } from '@/ui/projects/project-methods-lazy/projectMethodBrowserSubject';
 import {
-  acceptProjectSample, proveProjectMethod, tryProjectMethodOnSamples, type ProjectSampleTrial,
+  acceptProjectSample, proveProjectMethod, tryProjectMethodOnSamples, type ProjectMethodSourceReader, type ProjectSampleTrial,
 } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
 import { rgbaPreviewDataUrl } from '@/ui/projects/project-methods-lazy/projectMethodPreviewThumb';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
@@ -22,6 +22,7 @@ interface PreparedLook {
   readonly version: GeneralImageMethodVersion;
   readonly trials: readonly ProjectSampleTrial[];
   readonly learnedMarks: boolean;
+  readonly markLearningDocumentIds?: readonly string[];
 }
 
 function LookSample({ sample, title }: { readonly sample: ProjectSampleTrial; readonly title: string }) {
@@ -64,17 +65,18 @@ export default function AskSetProjectLookSave({ offer, onClose, onSaved }: {
       if (list.fence.incarnation !== incarnation) throw new Error(COPY.changed);
       const ids = samples.map(({ photo }) => photo.id);
       const heads = new Map(project.documents.map(photo => [photo.id, photo]));
-      const markProject = { ...project, documents: ids.flatMap(id => heads.get(id) ?? []) };
-      // Apply will learn marks from the live project. The trials need the stored sources from before Keep.
-      const marks = await learnProjectBrandMarks(markProject,
-        (source, id) => readProjectMethodSource(source, id, { ensureReadPermission }), abort.signal);
       const originalProject = { ...project, documents: samples.map(({ photo }) => photo) };
-      const trials = await tryProjectMethodOnSamples(originalProject, version, {}, ids,
-        (source, id) => readProjectMethodSource(source, id, { ensureReadPermission, file: samples.find(sample => sample.photo.id === id)?.file }),
+      const readSource: ProjectMethodSourceReader = (source, id) => readProjectMethodSource(source, id, {
+        ensureReadPermission, file: samples.find(sample => sample.photo.id === id)?.file,
+      });
+      const marks = await learnProjectBrandMarks(originalProject, readSource, abort.signal);
+      const trials = await tryProjectMethodOnSamples(originalProject, version, {}, ids, readSource,
         undefined, abort.signal, browserProjectMethodSubjectEvidence, marks);
       if (abort.signal.aborted) return;
       if (!isCurrent()) throw new Error(COPY.changed);
-      setPrepared({ fence: list.fence, version, trials, learnedMarks: marks.templates.length > 0 });
+      // Kept heads can lose the corner marks the old samples still have. Apply must learn from the live project.
+      const markLearningDocumentIds = samples.every(({ photo }) => heads.get(photo.id) === photo) ? ids : undefined;
+      setPrepared({ fence: list.fence, version, trials, learnedMarks: marks.templates.length > 0, markLearningDocumentIds });
     };
     void prepare().catch(error => {
       if (!abort.signal.aborted) setMessage(error instanceof Error && error.message === COPY.changed ? COPY.changed : COPY.readFailed);
@@ -102,7 +104,7 @@ export default function AskSetProjectLookSave({ offer, onClose, onSaved }: {
       const previewUrl = result?.status === 'checks-passed' ? rgbaPreviewDataUrl(result.candidate.preview) : null;
       const saved = await saveProjectRecipeMethod(project.id, prepared.fence, proof.context, proof.proof, authorized, {
         ...(previewUrl ? { samplePreviewDataUrl: previewUrl } : {}),
-        markLearningDocumentIds: samples.map(({ photo }) => photo.id),
+        ...(prepared.markLearningDocumentIds ? { markLearningDocumentIds: prepared.markLearningDocumentIds } : {}),
         ...(prepared.learnedMarks ? { provedWithLearnedMarks: true } : {}),
         savedAt: Date.now(),
       });

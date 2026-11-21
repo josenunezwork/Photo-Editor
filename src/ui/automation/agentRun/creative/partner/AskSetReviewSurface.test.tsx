@@ -399,13 +399,15 @@ it.each(['current', 'changed in storage'] as const)('reviews three sources and g
         layerCount: 1, width: source.width, height: source.height,
         source: { kind: 'snapshot', tileDocumentId: source.identity } })) });
     const before = await loadProjectStrict(project.id);
-    const view = makeView({ projectLook: { project, samples: project.documents.map(photo => ({ photo })), isCurrent: () => true,
+    const originals = project.documents.map(photo => ({ ...photo, source: { kind: 'snapshot' as const, tileDocumentId: `before-${photo.id}` } }));
+    const view = makeView({ projectLook: { project, samples: originals.map(photo => ({ photo })), isCurrent: () => true,
       settings: { name: 'White studio', request: 'Frame on white', margin: 0.1, background: '#ffffff', shadow: 'keep', size: { width: 32, height: 32 } } } });
     render(<TooltipProvider><AskSetReviewSurface {...surfaceProps(view)} /></TooltipProvider>);
     expect(read).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: LOOK_COPY.action }));
     const accept = await screen.findByRole<HTMLButtonElement>('button', { name: LOOK_COPY.acceptAndSave });
     await waitFor(() => expect(accept.disabled).toBe(false));
+    expect(learn.mock.calls[0]?.[0].documents).toEqual(originals);
     expect(read.mock.calls.map(([, id]) => id)).toEqual(sources.map(source => source.identity));
     expect(await readSavedProjectMethods(project.id)).toEqual({ methods: [] });
     fireEvent.change(screen.getByRole('textbox', { name: LOOK_COPY.name }), { target: { value: 'Shop white' } });
@@ -419,9 +421,11 @@ it.each(['current', 'changed in storage'] as const)('reviews three sources and g
       return;
     }
     expect(await screen.findByText(LOOK_COPY.saved('Shop white'))).toBeTruthy();
-    expect((await readSavedProjectMethods(project.id))?.methods).toMatchObject([{ name: 'Shop white',
+    const saved = await readSavedProjectMethods(project.id);
+    expect(saved?.methods).toMatchObject([{ name: 'Shop white',
       versions: [{ version: { version: 1 }, proof: { trials: expect.arrayContaining(sources.map(source =>
         expect.objectContaining({ sample: expect.objectContaining({ sourceIdentity: source.identity }) }))) } }] }]);
+    expect(saved?.methods[0]?.versions[0]?.markLearningDocumentIds).toBeUndefined();
     expect(await loadProjectStrict(project.id)).toEqual(before);
   } finally {
     cleanup();
