@@ -74,11 +74,11 @@ describe('ProjectMethodNeedCheckGroups', () => {
     );
 
     const firstCard = within(screen.getByRole('heading', { name: 'Photo with-thumb' }).closest('li')!);
-    expect(firstCard.getByText(COPY.original)).toBeTruthy();
+    expect(firstCard.getByText(COPY.checkOriginalSize(320, 320))).toBeTruthy();
     expect(firstCard.getByRole('img', { name: 'Photo with-thumb' }).getAttribute('src')).toBe(THUMB);
 
     const secondCard = within(screen.getByRole('heading', { name: 'Photo without-thumb' }).closest('li')!);
-    expect(secondCard.getByText(COPY.original)).toBeTruthy();
+    expect(secondCard.getByText(COPY.checkOriginalSize(320, 320))).toBeTruthy();
     expect(secondCard.queryByRole('img')).toBeNull();
     expect(secondCard.getByText(COPY.samplePreviewUnavailable)).toBeTruthy();
   });
@@ -297,6 +297,23 @@ describe('ProjectMethodNeedCheckGroups', () => {
     expect(within(smallGroupEl!).getByText(COPY.needCheckGroupHeading('Too small for this size', 1))).toBeTruthy();
   });
 
+  it('shows the original dimensions and canvas scale with the smaller draft action first', async () => {
+    const project = makeProject(['small']);
+    const { definition } = await handBuiltMethodVersion({
+      ...HAND_BUILT_DEFAULTS, name: 'Test look', request: 'Match the photos', size: { width: 1000, height: 1000 },
+    });
+    const { container } = render(<ProjectMethodNeedCheckGroups busy={false} connected={false} jobId="job-sized"
+      lookDefinition={definition} onFindLargerOriginals={vi.fn()} onTrySmallerResults={vi.fn()} project={project} terminal
+      rows={[row(0, 'small', { failure: { failures: ['source-enlargement-required'], sourceSize: { width: 320, height: 320 } } })]} />);
+    const group = within(container.querySelector<HTMLDetailsElement>('[data-project-method-check-group="would-enlarge"]')!);
+    expect(group.getByText(COPY.checkOriginalSize(320, 320))).toBeTruthy();
+    expect(group.getByText(COPY.checkCanvasEnlargement(1000, 1000, '3.13×'))).toBeTruthy();
+    const actions = container.querySelectorAll('[data-project-method-group-action]');
+    expect(actions[0]?.textContent).toBe(COPY.trySmallerResults(1));
+    expect(actions[0]?.className).toBe(PRIMARY);
+    expect(actions[1]?.className).toBe(BUTTON);
+  });
+
   it('offers grouped mark approval on margin-text, Find Larger Originals… on would-enlarge, and Keep at Their Own Size only when eligible', async () => {
     const project = makeProject(['m1', 'm2', 'tiny1', 'tiny2', 'mb1', 'mb2', 'm3']);
     const rows: ProjectMethodResultRow[] = [
@@ -388,7 +405,7 @@ describe('ProjectMethodNeedCheckGroups', () => {
 
     const smallGroup = within(container.querySelector<HTMLDetailsElement>('[data-project-method-check-group="would-enlarge"]')!);
     const findLargerBtn = smallGroup.getByRole('button', { name: COPY.findLargerOriginals });
-    expect(findLargerBtn.className).toBe(PRIMARY);
+    expect(findLargerBtn.className).toBe(BUTTON);
     fireEvent.click(findLargerBtn);
     expect(onFindLargerOriginals).toHaveBeenCalledTimes(1);
 

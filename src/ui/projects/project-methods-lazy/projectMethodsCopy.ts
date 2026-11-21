@@ -383,6 +383,9 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   preparedSection: (count: number) => `Prepared results (${count})`,
   checksSection: (count: number) => `Need a check (${count})`,
   original: 'Original',
+  checkOriginalSize: (width: number, height: number) => `Original · ${dimensionText(width, height)}`,
+  checkCanvasEnlargement: (width: number, height: number, scale: string) =>
+    `Canvas scaling · up to ${scale} for ${dimensionText(width, height)}`,
   resultDraft: 'Draft',
   needCheckGroupHeading: (title: string, count: number) => `${title} (${count})`,
   tryGroupAgain: (count: number) => `Try These ${count} Again with Other Settings…`,

@@ -33,7 +33,7 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { ProjectEngineStatusLazy } from '@/ui/projects/ProjectEngineStatusLazy';
 import { useLibraryThumbnail } from '@/ui/projects/useLibraryThumbnailSource';
 import type { ProjectMethodResultRow, ProjectMethodSourceReader } from './projectMethodFlow';
-import { groupNeedCheckRows, needCheckCardDetail, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
+import { canvasEnlargement, groupNeedCheckRows, needCheckCardDetail, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 import {
   eligibleMarginTextOrdinals,
   scanMarginTextGroupMarks,
@@ -445,6 +445,10 @@ export function ProjectMethodNeedCheckGroups({
     const title = ref?.title ?? row.documentRefId;
     const draft = drafts.get(row.ordinal) ?? null;
     const detail = needCheckCardDetail(row, group, terminal);
+    const originalSize = (row.state === 'needs-check' ? row.failure?.sourceSize : undefined) ?? photoSizes.get(row.documentRefId);
+    const target = lookDefinition?.schema === 'general-image-method-v6' ? lookDefinition.artifact.targetProfile : undefined;
+    const scale = group.kind === 'would-enlarge' ? canvasEnlargement(originalSize, target) : null;
+    const originalLabel = originalSize ? COPY.checkOriginalSize(originalSize.width, originalSize.height) : COPY.original;
     const inspectableMask = terminal ? inspectableMaskForRow(row) : null;
     const activeView = inspectableMask && cardViewMode.get(row.ordinal) === 'mask' ? 'mask' : 'original';
     const maskCacheKey = inspectableMask ? `${row.ordinal}:${inspectableMask.binding.capabilityId}` : '';
@@ -494,7 +498,7 @@ export function ProjectMethodNeedCheckGroups({
             </div>
           ) : (
             <figcaption className="text-[11px] text-secondary">
-              {draft ? COPY.resultDraft : COPY.original}
+              {draft ? COPY.resultDraft : originalLabel}
             </figcaption>
           )}
           {activeView === 'mask' && inspectableMask ? (
@@ -525,6 +529,10 @@ export function ProjectMethodNeedCheckGroups({
             />
           ) : null}
         </figure>
+        {(draft || inspectableMask) && originalSize ? <p className="text-[11px] text-secondary">{originalLabel}</p> : null}
+        {scale !== null && target ? <p className="text-[11px] text-secondary">
+          {COPY.checkCanvasEnlargement(target.width, target.height, COPY.enlargementValue(scale))}
+        </p> : null}
         {cardNotes ? (
           <p className="text-[11px] text-secondary" data-project-method-card-notes="true">{cardNotes}</p>
         ) : null}
@@ -783,15 +791,16 @@ export function ProjectMethodNeedCheckGroups({
                       {isTurningOffThisStep ? COPY.turningOffStep : COPY.turnOffStepForLook(heldCapability.name)}
                     </button>
                   ) : null}
-                  {canFindLargerOriginals ? (
+                  {smallerResultOrdinals.length > 0 ? (
                     <button
                       className={PRIMARY}
-                      data-project-method-group-action="find-larger-originals"
+                      data-project-method-group-action="try-smaller-results"
                       disabled={busy}
-                      onClick={() => onFindLargerOriginals?.(group.rows)}
+                      onClick={() => onTrySmallerResults?.(smallerResultOrdinals)}
+                      title={COPY.trySmallerResultsHelp}
                       type="button"
                     >
-                      {COPY.findLargerOriginals}
+                      {COPY.trySmallerResults(smallerResultOrdinals.length)}
                     </button>
                   ) : null}
                   {canKeepOwnSize ? (
@@ -805,16 +814,15 @@ export function ProjectMethodNeedCheckGroups({
                       {COPY.keepOwnSize(keepSizeEligibleOrdinals.length)}
                     </button>
                   ) : null}
-                  {smallerResultOrdinals.length > 0 ? (
+                  {canFindLargerOriginals ? (
                     <button
-                      className={BUTTON}
-                      data-project-method-group-action="try-smaller-results"
+                      className={smallerResultOrdinals.length > 0 ? BUTTON : PRIMARY}
+                      data-project-method-group-action="find-larger-originals"
                       disabled={busy}
-                      onClick={() => onTrySmallerResults?.(smallerResultOrdinals)}
-                      title={COPY.trySmallerResultsHelp}
+                      onClick={() => onFindLargerOriginals?.(group.rows)}
                       type="button"
                     >
-                      {COPY.trySmallerResults(smallerResultOrdinals.length)}
+                      {COPY.findLargerOriginals}
                     </button>
                   ) : null}
                   {canTrySettings ? (

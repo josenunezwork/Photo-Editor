@@ -348,6 +348,12 @@ function resolveNumberBinding(
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
+export function canvasEnlargement(source: Size | undefined, target: Size | undefined): number | null {
+  if (!source || !target || source.width <= 0 || source.height <= 0) return null;
+  const scale = Math.max(target.width / source.width, target.height / source.height);
+  return Number.isFinite(scale) && scale > 1 ? scale : null;
+}
+
 /** Normalized distance from passing where a measurement exists; smaller means a nearer miss. */
 export function needCheckRowDistance(
   row: ProjectMethodResultRow,
@@ -386,12 +392,8 @@ export function needCheckRowDistance(
   }
 
   if (failure.failures.some(item => item.includes('source-enlargement-required'))) {
-    const source = failure.sourceSize ?? options.photoSize;
-    const target = definition?.artifact.targetProfile;
-    if (source && target && source.width > 0 && source.height > 0
-      && (source.width < target.width || source.height < target.height)) {
-      return Math.max(target.width / source.width, target.height / source.height) - 1;
-    }
+    const scale = canvasEnlargement(failure.sourceSize ?? options.photoSize, definition?.artifact.targetProfile);
+    if (scale !== null) return scale - 1;
   }
 
   if (failure.failures.some(item => item.includes('cropped-at-source-frame'))
