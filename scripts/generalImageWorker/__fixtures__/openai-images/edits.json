@@ -1,0 +1,28 @@
+{
+  "request": {
+    "model": "gpt-image-2.6-sunburst",
+    "n": "1",
+    "output_format": "png",
+    "size": "1024x1024",
+    "imageNames": ["source.png", "reference-1.png", "reference-2.png"],
+    "maskName": "mask.png"
+  },
+  "usage": {
+    "input_tokens": 1700,
+    "input_tokens_details": {"text_tokens": 100, "image_tokens": 1600},
+    "output_tokens": 2500,
+    "output_tokens_details": {"image_tokens": 2500, "text_tokens": 0},
+    "total_tokens": 4200
+  },
+  "failures": [
+    {"status": 400, "body": {"error": {"code": "invalid_image"}}, "kind": "input"},
+    {"status": 400, "body": {"error": {"code": "moderation_blocked"}}, "kind": "content"},
+    {"status": 401, "body": {"error": {"code": "invalid_api_key"}}, "kind": "auth"},
+    {"status": 402, "body": {"error": {"code": "billing_hard_limit_reached"}}, "kind": "billing"},
+    {"status": 403, "body": {"error": {"code": "access_denied"}}, "kind": "auth"},
+    {"status": 404, "body": {"error": {"code": "model_not_found"}}, "kind": "model-unavailable"},
+    {"status": 413, "body": {"error": {"code": "request_too_large"}}, "kind": "input"},
+    {"status": 429, "body": {"error": {"code": "rate_limit_exceeded"}}, "kind": "rate", "reason": "upstream-temporary"},
+    {"status": 503, "body": {"error": {"code": "server_error"}}, "kind": "unknown", "reason": "upstream-temporary"}
+  ]
+}

@@ -331,6 +331,10 @@ describe('image service line', () => {
     const openai = await imageService(['--image-cost-micros', '250000'], { environment: { OPENAI_API_KEY: 'sk-fake-openai-env-key' } });
     expect(openai?.detail).toContain('On: openai, up to $0.25 per image request.');
     expect(openai?.detail).toContain('Actual charges are typically lower than the reservation and are taken from the provider’s own report.');
+    expect(await imageService(
+      ['--planner-provider', 'codex-cli', '--image-provider', 'openai', '--image-cost-micros', '250000'],
+      { environment: { OPENAI_API_KEY: 'sk-fake-openai-env-key' } },
+    )).toMatchObject({ ok: true, detail: expect.stringContaining('On: openai, up to $0.25 per image request.') });
 
     expect((await imageService(
       ['--planner-provider', 'gemini', '--credential-source', 'photo-editor-session', '--image-provider', 'gemini', '--image-cost-micros', '1500000'],
@@ -443,7 +447,7 @@ describe('image service line', () => {
 
   it('names each combination the launcher refuses as a problem with a fix', async () => {
     for (const [args, detail] of [
-      [['--planner-provider', 'codex-cli', '--image-cost-micros', '250000'], 'needs the OpenAI planner'],
+      [['--planner-provider', 'codex-cli', '--image-cost-micros', '250000'], 'Select an image provider explicitly'],
       [['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '1000'], 'not a per-request ceiling'],
       [['--image-cost-micros', '0'], 'not a per-request ceiling'],
       [['--image-cost-micros', 'lots'], 'not a per-request ceiling'],
@@ -458,6 +462,14 @@ describe('image service line', () => {
       expect(check?.detail, args.join(' ')).toContain(detail);
       expect(check?.fix).toBeTruthy();
     }
+  });
+
+  it('omits a saved Gemini best-of setting when explicitly selecting OpenAI', () => {
+    const saved = { 'image-provider': 'gemini', 'image-best-of': '2', 'image-cost-micros': '1500000' } as const;
+    expect(mergeEngineSettings(['--image-provider', 'openai'], saved)).toEqual([
+      '--image-provider', 'openai', '--image-cost-micros', '1500000',
+    ]);
+    expect(mergeEngineSettings([], saved)).toContain('--image-best-of');
   });
 
   it('persists and checks optional --image-best-of 2 for Gemini while keeping it off by default', async () => {

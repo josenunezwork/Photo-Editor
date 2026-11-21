@@ -88,9 +88,11 @@ export function mergeEngineSettings(args: readonly string[], settings: EngineSet
   const cliPlanner = provider === 'codex-cli' || provider === 'claude-cli' || provider === 'agy-cli';
   const cliCritic = effectiveCriticProvider === 'codex-cli' || effectiveCriticProvider === 'claude-cli' || effectiveCriticProvider === 'agy-cli';
   const cliSpecifiedModel = args.includes('--planner-model') || args.includes('--routine-model');
+  const openAIImageSelected = flag(args, 'image-provider') === 'openai';
   for (const flag of ENGINE_SETTINGS_FLAGS) {
     const value = settings[flag];
     if (value === undefined || args.includes('--' + flag)) continue;
+    if (openAIImageSelected && flag === 'image-best-of') continue;
     if (!cliPlanner && (flag === 'planner-executable' || flag === 'planner-executable-profile')) continue;
     if (!cliCritic && (flag === 'critic-executable' || flag === 'critic-executable-profile')) continue;
     if (!cliPlanner && !cliCritic && flag === 'planner-turn-timeout-sec') continue;
@@ -229,8 +231,8 @@ function parseImageServiceConfig(args: readonly string[], planner: string): Imag
   if (!Number.isSafeInteger(ceiling) || ceiling < minimum || ceiling > 100_000_000) {
     return { kind: 'invalid', check: { name, ok: false, detail: `image-cost-micros ${raw} is not a per-request ceiling the ${provider} image service accepts.`, fix: `Set image-cost-micros to a whole number of micro-dollars from ${String(minimum)} to 100000000.` } };
   }
-  if (provider === 'openai' && planner !== 'openai') {
-    return { kind: 'invalid', check: { name, ok: false, detail: `The OpenAI image service needs the OpenAI planner; this run uses ${planner}.`, fix: 'Set image-provider to gemini, set planner-provider to openai, or remove image-cost-micros.' } };
+  if (provider === 'openai' && planner !== 'openai' && flag(args, 'image-provider') === null) {
+    return { kind: 'invalid', check: { name, ok: false, detail: 'Select an image provider explicitly when enabling image edits with this planner.', fix: 'Set image-provider to openai or gemini, or remove image-cost-micros.' } };
   }
   if (bestOf !== null && bestOf >= 2 && provider !== 'gemini') {
     return { kind: 'invalid', check: { name, ok: false, detail: 'image-best-of requires the Gemini image service.', fix: 'Set image-provider to gemini, or remove image-best-of.' } };

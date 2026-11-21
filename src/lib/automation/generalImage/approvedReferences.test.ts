@@ -119,6 +119,8 @@ describe('approvedReferences', () => {
   it('identifies image services that admit approved references', () => {
     expect(imageServiceSupportsApprovedReferences({ provider: 'gemini' })).toBe(true);
     expect(imageServiceSupportsApprovedReferences({ provider: 'openai' })).toBe(false);
+    expect(imageServiceSupportsApprovedReferences({ provider: 'openai', executionRevision: 'openai-image-png-v5' })).toBe(false);
+    expect(imageServiceSupportsApprovedReferences({ provider: 'openai', executionRevision: 'openai-image-png-v6' })).toBe(true);
     expect(imageServiceSupportsApprovedReferences(null)).toBe(false);
   });
 });

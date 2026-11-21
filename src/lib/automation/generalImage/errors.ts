@@ -125,6 +125,7 @@ export const GENERAL_IMAGE_SERVICE_FAILURE_COPY = Object.freeze({
   'token-count-unavailable': 'The image request could not be priced because token counting is unavailable. Check the engine’s provider connection before starting another request.',
   'token-count-rejected': 'The provider refused the image pricing preflight. Update the engine’s image-provider setup before starting another request.',
   'price-unavailable': 'This image model has no verified price bound. Update the engine’s image-provider setup before starting another request.',
+  'upstream-temporary': 'The image service is temporarily unavailable. Continue with another method or try again later.',
   'allowance-insufficient': 'The image request exceeds its per-image allowance. Choose New Request and review the image spending limit.',
   'local-mask-required': 'Show me the area to edit before sending this local request to the image service.',
   'boundary-spill-rejected': 'This draft spilled across the area edge and left a visible cut when locked to the area. Try again or adjust the area.',
