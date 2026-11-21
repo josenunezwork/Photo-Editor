@@ -100,7 +100,7 @@ class UnmixOverlayTextTests(unittest.TestCase):
         result = unmix(source, footprint, edit_mask=allowed)
         restored = result["pixels"]
         error = np.abs(restored[..., :3].astype(float) - rgb)
-        self.assertLess(error[allowed & cabinet].mean(), 5.0)
+        self.assertLess(error[allowed & cabinet].mean(), 2.0)
         self.assertLess(error[allowed & shelf].mean(), 9.0)
         self.assertLess(error[204:217, 240:252].mean(), 8.0)
         self.assertLess(error[allowed & ~cabinet].mean(), 3.0)
