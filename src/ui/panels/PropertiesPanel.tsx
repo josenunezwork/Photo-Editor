@@ -1,7 +1,8 @@
 import { layerTransformSize } from '@/lib/layer/layerQuad';
+import { layerHasVisibleAncestry } from '@/lib/layer/layerTransform';
 import { LayerTransformFields } from '@/ui/layout/LayerTransformFields';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
 import { clsx } from 'clsx';
@@ -129,7 +130,7 @@ import { textAlignToggleItems, textStyleToggleMeta } from '@/lib/shell/toolStatu
 import { applyTextDraftMutation, beginTextDraftComposition, createTextDraftSession, finishTextDraftComposition, redoTextDraft, setTextDraftSelection, undoTextDraft, type TextDraftSession } from '@/lib/text/textDraft';
 import type { TextInputMutation } from '@/lib/text/textInputSplice';
 import { useTextInputSplices, type TextInputCompositionChange, type TextInputRejected } from '@/ui/hooks/useTextInputSplices';
-import { textCommitRefusalMessage, textInputRefusalMessage } from '@/ui/canvas/textEditCopy';
+import { textCommitRefusalMessage, textInputRefusalMessage, textPlacementCopy } from '@/ui/canvas/textEditCopy';
 import type { HistogramData } from '@/model/Histogram';
 import { createId, findLayerById, layerSourceSize, layerStyleDefaultParams, MAX_TEXT_BASELINE_SHIFT_PX, MAX_TEXT_PARAGRAPH_METRIC_PX, type Layer, type LayerStyleType } from '@/model/Layer';
 import type { Document } from '@/model/Document';
@@ -1489,7 +1490,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
           + '×'
           + Math.round(layerTransformSize(activeLayer).h).toString()
         }
-        title="Position & transform"
+        title={activeLayer.text ? textPlacementCopy.canvasPosition : 'Position & transform'}
       >
         <LayerPositionSection
           handoffOpen={inspectorDisclosures['layer-handoff']}
@@ -2097,11 +2098,13 @@ function TextEditorSection({
   const contentBlurPendingRef = useRef(false);
   const contentDraftRef = useRef<typeof contentDraft>(null);
   const contentTextAreaRef = useRef<HTMLTextAreaElement | null>(null);
+  const contentId = useId();
   const formatCancelRef = useRef<HTMLButtonElement>(null);
+  const textContentIsSettled = () => !contentComposingRef.current && !contentBlurPendingRef.current
+    && !contentDraftRef.current?.retainAfterRefusal && (contentDraftRef.current?.session.current.spliceCount ?? 0) === 0;
   const selectedTextFormatting = useSelectedTextFormatting({
     active, documentId: currentDocument?.id ?? null, layerId: layer.id, textarea: contentTextAreaRef,
-    settled: () => !contentComposingRef.current && !contentBlurPendingRef.current
-      && !contentDraftRef.current?.retainAfterRefusal && (contentDraftRef.current?.session.current.spliceCount ?? 0) === 0,
+    settled: textContentIsSettled,
   });
   const SelectedTextFormatEditor = selectedTextFormatting.review?.Editor;
   const [handoffFormat, setHandoffFormat] = useState<TextLayerClipboardFormat>('html-css');
@@ -2253,8 +2256,7 @@ function TextEditorSection({
 
   const metricEntry = useTextMetricEntry({
     active, documentId: currentDocument?.id ?? null, layerId: layer.id,
-    settled: () => !contentComposingRef.current && !contentBlurPendingRef.current
-      && !contentDraftRef.current?.retainAfterRefusal && (contentDraftRef.current?.session.current.spliceCount ?? 0) === 0,
+    settled: textContentIsSettled,
   });
 
   if (!text) {
@@ -2269,6 +2271,8 @@ function TextEditorSection({
   const underlineMeta = textStyleToggleMeta('underline', text.underline ?? false);
   const strikethroughMeta = textStyleToggleMeta('strikethrough', text.strikethrough ?? false);
   const locked = layer.locked;
+  const canEditOnCanvas = active && !locked && !!actions?.editActiveTextOnCanvas
+    && !!currentDocument && layerHasVisibleAncestry(currentDocument, layer);
   const handoffPayload = textLayerClipboardPayload(handoffFormat, text, layer.name, layer.size.w, layer.size.h);
   const handoffDetail = textLayerHandoffDetail(handoffFormat, layer.name);
   const copyTextFormat = async (format: TextLayerClipboardFormat) => {
@@ -2285,27 +2289,23 @@ function TextEditorSection({
     <>
       <div ref={textSectionRef} className="space-y-2 rounded border border-border bg-input p-3" data-inspector-primary="text">
         <div className="flex items-center justify-between">
-          <span className="text-[10px] uppercase tracking-normal text-muted">Text</span>
-          <div className="flex items-center gap-1">
-            <span className="numeric text-[10px] text-muted">
-              {Math.round(text.x)}, {Math.round(text.y)}
-            </span>
-            <Tooltip content="Copy this text layer's content" side="bottom">
-              <button
-                aria-label="Copy text layer content"
-                className="focus-ring grid h-6 w-6 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-                onClick={() => void copyTextFormat('text')}
-                type="button"
-              >
-                <FileText aria-hidden="true" className="h-3.5 w-3.5" />
-              </button>
-            </Tooltip>
-          </div>
+          <label className="text-[10px] uppercase tracking-normal text-muted" htmlFor={contentId}>{textPlacementCopy.layerContent}</label>
+          <Tooltip content="Copy this text layer's content" side="bottom">
+            <button
+              aria-label="Copy text layer content"
+              className="focus-ring grid h-6 w-6 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              onClick={() => void copyTextFormat('text')}
+              type="button"
+            >
+              <FileText aria-hidden="true" className="h-3.5 w-3.5" />
+            </button>
+          </Tooltip>
         </div>
       <textarea
-        aria-label="Text layer content"
+        aria-label={textPlacementCopy.layerContent}
         className="focus-ring h-16 w-full resize-none rounded border border-border bg-input px-2 py-1.5 text-[12px] text-primary [@media(pointer:coarse)]:h-14 [@media(max-height:600px)]:h-10"
         disabled={locked}
+        id={contentId}
         readOnly={locked}
         onBlur={() => {
           if (contentComposingRef.current) contentBlurPendingRef.current = true;
@@ -2333,6 +2333,18 @@ function TextEditorSection({
         spellCheck={false}
         value={contentDraft?.session.current.currentText.content ?? text.content}
       />
+      <button
+        className="focus-ring min-h-8 w-full rounded border border-control px-2 py-1 text-[11px] font-medium text-primary hover:bg-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-[44px]"
+        disabled={!canEditOnCanvas}
+        onClick={() => {
+          if (!canEditOnCanvas || !currentDocument) return;
+          if (textContentIsSettled() && actions?.editActiveTextOnCanvas?.(currentDocument.id, layer.id)) return;
+          actions?.showToast(textPlacementCopy.finishCurrentEdit, 'info');
+        }}
+        type="button"
+      >
+        {textPlacementCopy.editOnCanvas}
+      </button>
       <Tooltip content={SELECTED_TEXT_FORMAT_COPY.hint} side="bottom">
       <button aria-disabled={locked} className="focus-ring min-h-8 w-full rounded border border-control px-2 py-1 text-[11px] text-primary hover:bg-hover aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-[44px]"
         onPointerDown={event => event.preventDefault()}
@@ -2398,8 +2410,28 @@ function TextEditorSection({
         <FontBrowser onChange={(fontFamily) => update({ fontFamily })} value={text.fontFamily} />
       </div>
       <div className="border-t border-border pt-2">
-        <p className="mb-1.5 text-[10px] uppercase tracking-normal text-muted">Text box</p>
+        <p className="mb-1.5 text-[10px] uppercase tracking-normal text-muted">{textPlacementCopy.boxInLayer}</p>
         <div className="grid grid-cols-2 gap-2">
+          <TextMetricField
+            disabled={locked}
+            entry={metricEntry}
+            field="x"
+            label={textPlacementCopy.boxX}
+            max={maxTextX}
+            min={0}
+            step={1}
+            value={Math.round(text.x)}
+          />
+          <TextMetricField
+            disabled={locked}
+            entry={metricEntry}
+            field="y"
+            label={textPlacementCopy.boxY}
+            max={maxTextY}
+            min={0}
+            step={1}
+            value={Math.round(text.y)}
+          />
           <TextMetricField
             disabled={locked}
             entry={metricEntry}
@@ -2436,28 +2468,6 @@ function TextEditorSection({
           />
         </div>
         {(text.boxWidth || text.boxHeight) ? <button className="focus-ring mt-2 h-6 rounded border border-border px-2 text-[10px] text-secondary hover:bg-hover hover:text-primary" onClick={() => update({ boxWidth: undefined, boxHeight: undefined, overflow: 'visible' })} type="button">Return to point text</button> : null}
-      </div>
-      <div className="grid grid-cols-2 gap-2">
-        <TextMetricField
-          disabled={locked}
-          entry={metricEntry}
-          field="x"
-          label="X"
-          max={maxTextX}
-          min={0}
-          step={1}
-          value={Math.round(text.x)}
-        />
-        <TextMetricField
-          disabled={locked}
-          entry={metricEntry}
-          field="y"
-          label="Y"
-          max={maxTextY}
-          min={0}
-          step={1}
-          value={Math.round(text.y)}
-        />
       </div>
       <div className="grid grid-cols-2 gap-2">
         <TextMetricField

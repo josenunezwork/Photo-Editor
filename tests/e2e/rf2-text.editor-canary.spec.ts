@@ -14,16 +14,21 @@ import {
 } from './helpers';
 
 import type { TextParagraph, TextRun } from '@/model/Layer';
+import { transformGeometryCopy } from '@/lib/shell/transformGeometryCopy';
+import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
 
 interface TextContentSnapshot {
   readonly content: string;
   readonly paragraphs?: readonly TextParagraph[];
   readonly runs?: readonly TextRun[];
+  readonly x: number;
+  readonly y: number;
 }
 
 interface TextStateSnapshot {
   readonly documentId: string;
   readonly history: { readonly redoCount: number; readonly undoCount: number };
+  readonly offset: { readonly x: number; readonly y: number };
   readonly revision: number;
   readonly text: TextContentSnapshot;
 }
@@ -171,6 +176,7 @@ async function textState(page: Page): Promise<TextStateSnapshot> {
     return {
       documentId: state.document.id,
       history: { redoCount: state.history.redoStack.length, undoCount: state.history.undoStack.length },
+      offset: layer.offset,
       revision: state.document.revision,
       text: layer.text,
     };
@@ -229,6 +235,103 @@ async function seedAndEnterInline(page: Page, content: string, paragraphs?: read
   return enterInlineText(page);
 }
 
+for (const [width, height] of [[1440, 900], [1280, 720]] as const) {
+  test(`RF2 text creation and reopening preserve placement and exact Undo at ${width} × ${height}`, async ({ page }) => {
+    const browserErrors = collectBrowserErrors(page);
+    await page.setViewportSize({ width, height });
+    await openFreshEditor(page);
+    await page.evaluate(async () => {
+      await window.gimpshopAutomation!.createBlankDocument({ width: 640, height: 320 });
+      const { useEditorStore } = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('@/state/editorStore');
+      useEditorStore.getState().setHubOpen(false);
+    });
+    await page.getByRole('tab', { name: /^Inspector panel/ }).click();
+    await page.getByRole('button', { name: /^Text tool/ }).click();
+    const defaults = page.getByRole('textbox', { name: textPlacementCopy.newTextDefaults });
+    await defaults.fill('Starting caption');
+    await fitWholeDocument(page);
+    const before = await getStatus(page);
+    const target = { x: 100, y: 80 };
+    const point = await documentCornerOnScreen(page, target.x, target.y);
+    expect(Math.abs(before.viewport.panX) + Math.abs(before.viewport.panY)).toBeGreaterThan(0);
+    await page.mouse.click(point.x, point.y);
+    const placement = page.getByRole('textbox', { name: textPlacementCopy.placeOnCanvas });
+    await expect(placement).toBeFocused();
+    await expect(placement).toHaveValue('Starting caption');
+    await page.keyboard.type('Country Club');
+    await expect(placement).toHaveValue('Country Club');
+    expect((await getStatus(page)).history).toEqual(before.history);
+    expect((await getStatus(page)).structure.layerCount).toBe(before.structure.layerCount);
+
+    await page.getByRole('button', { name: 'Commit', exact: true }).click();
+    await expect(placement).toBeHidden();
+    await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(before.history.undoCount + 1);
+    const created = await textState(page);
+    const createdRaster = await readTextLayerRasterWitness(page);
+    expect(created.text.content).toBe('Country Club');
+    expect(Math.abs(created.offset.x + created.text.x - target.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(created.offset.y + created.text.y - target.y)).toBeLessThanOrEqual(1);
+    expect(created.offset).not.toEqual({ x: created.text.x, y: created.text.y });
+    await expect(defaults).toHaveValue('Starting caption');
+    const inspector = page.locator('[data-inspector-primary="text"]');
+    await expect(inspector.getByText(textPlacementCopy.layerContent, { exact: true })).toBeVisible();
+    await expect(inspector.getByRole('textbox', { name: textPlacementCopy.layerContent })).toHaveValue('Country Club');
+    await expect(inspector.getByRole('spinbutton', { name: textPlacementCopy.boxX })).toHaveValue(String(created.text.x));
+    await expect(inspector.getByRole('spinbutton', { name: textPlacementCopy.boxY })).toHaveValue(String(created.text.y));
+    const canvasPosition = page.getByRole('button', { name: new RegExp('^' + textPlacementCopy.canvasPosition) });
+    await canvasPosition.click();
+    await expect(page.getByRole('spinbutton', { name: transformGeometryCopy.x, exact: true })).toHaveValue(String(created.offset.x));
+    await expect(page.getByRole('spinbutton', { name: transformGeometryCopy.y, exact: true })).toHaveValue(String(created.offset.y));
+    await canvasPosition.click();
+
+    const editOnCanvas = inspector.getByRole('button', { name: textPlacementCopy.editOnCanvas });
+    const editor = page.getByRole('textbox', { name: /^Edit text on canvas for / });
+    await editOnCanvas.click();
+    await expect(editor).toBeFocused();
+    await expect(editor).toHaveValue('Country Club');
+    const reopenedPoint = await documentCornerOnScreen(page, created.offset.x + created.text.x, created.offset.y + created.text.y);
+    const editorBox = await editor.boundingBox();
+    expect(editorBox).not.toBeNull();
+    expect(Math.abs(editorBox!.x - reopenedPoint.x)).toBeLessThan(1);
+    expect(Math.abs(editorBox!.y - reopenedPoint.y)).toBeLessThan(1);
+    await page.keyboard.type('Discard me');
+    await expect(editor).toHaveValue('Discard me');
+    await editOnCanvas.click();
+    await expect(editor).toHaveValue('Discard me');
+    expect(await textState(page)).toEqual(created);
+    await editor.press('Escape');
+    await expect(editor).toBeHidden();
+    expect(await textState(page)).toEqual(created);
+    expect(await readTextLayerRasterWitness(page)).toEqual(createdRaster);
+
+    const zoom = (await getStatus(page)).viewport.zoom;
+    await page.evaluate(async () => {
+      const { useEditorStore } = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('@/state/editorStore');
+      useEditorStore.getState().setViewport({ panX: -2000, panY: -2000 });
+    });
+    await editOnCanvas.press('Enter');
+    await expect(editor).toBeFocused();
+    await expect(editor).toHaveValue('Country Club');
+    const workspace = (await page.locator('#canvas-workspace').boundingBox())!;
+    const centeredEditor = (await editor.boundingBox())!;
+    expect(Math.abs(centeredEditor.x - (workspace.x + workspace.width / 2))).toBeLessThan(1);
+    expect(Math.abs(centeredEditor.y - (workspace.y + workspace.height / 2))).toBeLessThan(1);
+    expect((await getStatus(page)).viewport.zoom).toBe(zoom);
+    await page.keyboard.type('Clubhouse');
+    await editor.press('ControlOrMeta+Enter');
+    await expect(editor).toBeHidden();
+    await expect.poll(async () => (await textState(page)).history.undoCount).toBe(created.history.undoCount + 1);
+    expect((await textState(page)).text.content).toBe('Clubhouse');
+    expect((await readTextLayerRasterWitness(page)).hash).not.toBe(createdRaster.hash);
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(async () => (await textState(page)).text).toEqual(created.text);
+    expect((await textState(page)).offset).toEqual(created.offset);
+    expect((await textState(page)).history.undoCount).toBe(created.history.undoCount);
+    expect(await readTextLayerRasterWitness(page)).toEqual(createdRaster);
+    browserErrors.assertClean();
+  });
+}
+
 test('RF2 inline styled text uses native input deltas, inherits repeated character styles, and commits one undoable edit', async ({ page }) => {
   const browserErrors = collectBrowserErrors(page);
   const editor = await seedAndEnterInline(page, 'aaaa');
@@ -253,7 +356,7 @@ test('RF2 inline styled text uses native input deltas, inherits repeated charact
   expect(events.some((event) => event.type === 'beforeinput' && event.inputType === 'insertText')).toBe(true);
   expect(events.some((event) => event.type === 'input' && event.inputType === 'insertText')).toBe(true);
   expect(events.some((event) => event.type === 'beforeinput' && event.inputType === 'deleteContentForward')).toBe(true);
-  expect(events.every((event) => event.target.includes('Edit text on canvas'))).toBe(true);
+  expect(events.every((event) => event.target === textPlacementCopy.editLayerOnCanvas('RF2 styled headline'))).toBe(true);
 
   await page.getByRole('button', { name: 'Commit', exact: true }).click();
   await expect.poll(async () => (await textState(page)).history.undoCount).toBe(historyBefore.undoCount + 1);
@@ -280,7 +383,7 @@ test('RF2 inspector buffered text uses native keyboard input and preserves parag
     { index: 1, style: { align: 'right', spaceAfter: 9 } },
   ]);
   await page.getByRole('tab', { name: /^Inspector panel/ }).click();
-  const inspector = page.locator('[data-inspector-primary="text"] textarea[aria-label="Text layer content"]');
+  const inspector = page.locator('[data-inspector-primary="text"]').getByRole('textbox', { name: textPlacementCopy.layerContent });
   await expect(inspector).toBeVisible();
   await installNativeInputTrace(page);
   const before = await textState(page);
@@ -305,7 +408,7 @@ test('RF2 inspector buffered text uses native keyboard input and preserves parag
   expect(events.some((event) => event.type === 'beforeinput' && event.inputType === 'insertLineBreak')).toBe(true);
   expect(events.some((event) => event.type === 'input' && event.inputType === 'insertLineBreak')).toBe(true);
   expect(events.some((event) => event.type === 'beforeinput' && event.inputType === 'deleteContentBackward')).toBe(true);
-  expect(events.every((event) => event.target === 'Text layer content')).toBe(true);
+  expect(events.every((event) => event.target === textPlacementCopy.layerContent)).toBe(true);
 
   // The inspector is buffered until its visible field blurs. The document and
   // history therefore remain at the fixture while the draft is active.
@@ -361,7 +464,7 @@ test('RF2 saved styled text keeps runs and paragraphs, then visible editing rera
   const reopenedDocument = await fullDocumentCanvasArtifact(page, testInfo, 'rf2-styled-text-reopened-full-canvas');
   const reopenedLayer = await readTextLayerRasterWitness(page);
 
-  const inspector = page.locator('[data-inspector-primary="text"] textarea[aria-label="Text layer content"]');
+  const inspector = page.locator('[data-inspector-primary="text"]').getByRole('textbox', { name: textPlacementCopy.layerContent });
   await page.getByRole('tab', { name: /^Inspector panel/ }).click();
   await expect(inspector).toBeVisible();
   await inspector.focus();
