@@ -1435,13 +1435,16 @@ export class AutomationJobsDatabase {
     if (!Number.isSafeInteger(ordinal) || !Number.isSafeInteger(endOrdinal) || ordinal < 0 || ordinal >= endOrdinal || endOrdinal - ordinal > 10_000) {
       return { items: [], corruptCount: 0 };
     }
-    return this.transact(AUTOMATION_JOB_ITEMS_STORE, 'readonly', async ({ store }) => {
+    const { items, job, corruptCount } = await this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE], 'readonly', async ({ store }) => {
       const storeItems = store(AUTOMATION_JOB_ITEMS_STORE);
       const raw = await Promise.all(Array.from({ length: endOrdinal - ordinal },
         (_, index) => requestResult(storeItems.get([jobId, ordinal + index]))));
       const items = raw.map(decodeAutomationJobItem).filter((item): item is AutomationJobItem => item !== null);
-      return { items, corruptCount: raw.length - items.length };
+      const job = items.some(hasPendingMethodJournal)
+        ? decodeAutomationJobRecord(await requestResult(store(AUTOMATION_JOBS_STORE).get(jobId))) : null;
+      return { items, job, corruptCount: raw.length - items.length };
     });
+    return { items: await this.projectMethodJournalView(job, items), corruptCount };
   }
 
   /** Keep needs one current journal row and the job's lease status from the same snapshot. */
@@ -1487,6 +1490,7 @@ export class AutomationJobsDatabase {
     return this.methodStorage ??= createProjectMethodStorage({
       transact: this.transact.bind(this),
       load: this.load.bind(this),
+      listItems: this.listItems.bind(this),
       now: () => this.now,
       requestResult,
       canonicalJson,

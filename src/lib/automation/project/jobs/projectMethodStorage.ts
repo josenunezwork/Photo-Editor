@@ -47,6 +47,7 @@ function withinDetachedMarkSetCap(json: string): boolean {
 interface ProjectMethodStoragePorts {
   transact<T>(stores: string | string[], mode: IDBTransactionMode, work: (context: { store: (name: string) => IDBObjectStore }) => Promise<T>): Promise<T>;
   load(jobId: string): Promise<AutomationJobLoadResult>;
+  listItems(jobId: string): Promise<{ items: readonly AutomationJobItem[] }>;
   requestResult<T>(request: IDBRequest<T>): Promise<T>;
   canonicalJson(value: unknown): string;
   now(): number;
@@ -118,6 +119,14 @@ function nextMarginTextRevealedFailureValid(nextFailureJson: string, expectedPix
 
 /** Detached result storage opens only on a method operation, before any IndexedDB transaction starts. */
 export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
+  const settledUndoRows = async (jobId: string) => new Map((await ports.listItems(jobId)).items.flatMap(item =>
+    item.methodKeep?.state === 'undone' ? [[item.ordinal, ports.canonicalJson(item.methodKeep)] as const] : []));
+  const hasActiveKeep = (item: AutomationJobItem, undone: ReadonlyMap<number, string>): boolean => {
+    const keep = item.methodKeep;
+    if (!keep || keep.state === 'undone') return false;
+    // Compare the exact Jobs preimage before dropping a draft from a committed Library Undo.
+    return keep.state !== 'undo-intent' || ports.canonicalJson({ ...keep, state: 'undone' }) !== undone.get(item.ordinal);
+  };
   const { requestResult, canonicalJson, bumpedTime, isLeaseCurrent, validateRecord } = ports;
   const readProject = ports.readProject ?? loadProjectStrict;
   return {
@@ -493,6 +502,7 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
           return { status: 'invalid-transition' };
         }
       }
+      const undone = discardStaged ? await settledUndoRows(jobId) : new Map<number, string>();
       return ports.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE], 'readwrite', async ({ store }) => {
         const jobs = store(AUTOMATION_JOBS_STORE);
         const items = store(AUTOMATION_JOB_ITEMS_STORE);
@@ -518,13 +528,11 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
           // Find the last ordinal that has an active keep/publication journal; items after it reset to pending.
           let lastKeptOrdinal = -1;
           for (let i = 0; i < summary.nextOrdinal; i += 1) {
-            const keep = allItems[i]!.methodKeep;
-            if (keep && keep.state !== 'undone') lastKeptOrdinal = i;
+            if (hasActiveKeep(allItems[i]!, undone)) lastKeptOrdinal = i;
           }
           for (let i = 0; i < summary.nextOrdinal; i += 1) {
             const item = allItems[i]!;
-            const keep = item.methodKeep;
-            if (keep && keep.state !== 'undone') continue;
+            if (hasActiveKeep(item, undone)) continue;
             if (item.methodResult) {
               removedBytes += item.methodResult.storageBytes;
               await requestResult(candidates.delete(item.methodResult.candidateId));
@@ -634,6 +642,7 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
     ): Promise<AutomationJobMutationResult> {
       const outcome = decodeProjectMethodMarkLearningOutcome({ status: 'failed', photoSetDigest, error });
       if (!outcome || outcome.status !== 'failed') return { status: 'invalid-transition' };
+      const undone = await settledUndoRows(jobId);
       return ports.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE], 'readwrite', async ({ store }) => {
         const jobs = store(AUTOMATION_JOBS_STORE);
         const items = store(AUTOMATION_JOB_ITEMS_STORE);
@@ -659,10 +668,9 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
         let processed = 0, skipped = 0, needsCheck = 0, removedBytes = 0;
         let nextOrdinal = summary.activeOrdinal !== null ? summary.activeOrdinal + 1 : summary.nextOrdinal;
         for (const [i, item] of allItems.entries()) {
-          const keep = item.methodKeep;
           const targetForItem = record.plan.projectMethod?.targets[i];
           const failureHead = targetForItem ? projectMethodTargetHead(targetForItem) : undefined;
-          if (item.status === 'succeeded' && (!keep || keep.state === 'undone')) {
+          if (item.status === 'succeeded' && !hasActiveKeep(item, undone)) {
             if (item.methodResult) {
               removedBytes += item.methodResult.storageBytes;
               await requestResult(candidates.delete(item.methodResult.candidateId));

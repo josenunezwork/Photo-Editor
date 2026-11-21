@@ -920,6 +920,28 @@ it('recovers a committed Undo without a Jobs acknowledgement after the photo cha
   expect(useEditorStore.getState().document).toBe(s.before);
 });
 
+it.each(['new marks', 'failed marks'] as const)('withdraws a previously undone draft on Resume with %s', async marks => {
+  const s = await setup(false, false, true);
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
+  expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('undone');
+  expect(await s.database.requestControl('method-job', 'resume', 'person')).toMatchObject({ status: 'updated' });
+  const claim = await s.database.claim('method-job', 'next worker', 12_000);
+  if (claim.status !== 'claimed') throw new Error('Could not resume the paused Look.');
+  expect((await s.database.listItemsSince('method-job', 0, 1)).items[0]?.methodKeep?.state).toBe('undone');
+  const changed = marks === 'new marks'
+    ? await s.database.recordProjectMethodMarkLearning('method-job', claim.fence, {
+      status: 'ok', photoSetDigest: 'a'.repeat(64), markSetDigest: 'b'.repeat(64),
+    }, true)
+    : await s.database.failProjectMethodMarkLearning('method-job', claim.fence, 'a'.repeat(64), 'Mark scan failed',
+      COPY.markCheckFailed, JSON.stringify({ failures: ['mark-check-failed'] }));
+  expect(changed.status).toBe('updated');
+  expect(await s.database.readMethodCandidate('method-job', 0)).toBeNull();
+  const item = (await s.database.listItems('method-job')).items[0];
+  expect(item).toMatchObject({ status: marks === 'new marks' ? 'pending' : 'skipped' });
+  expect(item?.methodKeep).toBeUndefined();
+  expect((await loadProject(s.project.id))?.documents[0]).toEqual(s.project.documents[0]);
+});
+
 it('withdraws the live Keep and its intent after a confirmed Library write failure', async () => {
   const s = await setup();
   const abort = abortProjectWrite();
