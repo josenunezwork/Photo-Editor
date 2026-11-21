@@ -2,6 +2,9 @@ import { createHash } from 'node:crypto';
 import { PNG } from 'pngjs';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_STARTERS, ASK_SUBJECT_STARTERS, ASK_REFUSAL_COPY, askWithdrawLabel } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_CROP_DRAFT_COPY } from '@/ui/automation/agentRun/creative/partner/askCropDraftCopy';
+import { ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
+import { ASK_DOCUMENT_COPY } from '@/ui/automation/agentRun/creative/partner/host/askDocumentCopy';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { REGION_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/regions/regionCopy';
 import { drawCcRegion, expectCcHitTarget, importCcFixture, readCcDocument } from './cc-fixtures';
@@ -1023,4 +1026,357 @@ test('closing Ask retains the labelled unkept draft and reopens the same review'
   await openPublicAsk(page);
   await expect(host.getByRole('button', { name: ASK_COPY.keep, exact: true })).toBeEnabled();
   expect(await readCcDocument(page)).toEqual(original);
+});
+
+const askReviewViewports = [{ width: 1440, height: 900 }, { width: 1280, height: 720 }] as const;
+
+async function openAskTestPhoto(page: Page, name: string, image: PNG) {
+  const prior = (await readCcDocument(page))?.id;
+  await page.locator('input[type="file"][accept^=".gimpshoproj"][accept*="image/png"]').setInputFiles({
+    name: name + '.png', mimeType: 'image/png', buffer: PNG.sync.write(image),
+  });
+  await expect.poll(async () => {
+    const photo = await readCcDocument(page);
+    return photo && photo.id !== prior ? [photo.width, photo.height, photo.undo, photo.layers.length] : null;
+  }).toEqual([image.width, image.height, 0, 1]);
+  return (await readCcDocument(page))!;
+}
+
+function productCutout() {
+  const image = new PNG({ width: 192, height: 320 });
+  for (let y = 12; y < 308; y++) {
+    for (let x = 23; x < 169; x++) {
+      const edge = x === 23 || x === 168 || y === 12 || y === 307;
+      const panel = x < 100 ? [58, 103, 127] : [72, 121, 145];
+      image.data.set([...panel, edge ? 96 : 255], (y * image.width + x) * 4);
+    }
+  }
+  return image;
+}
+
+async function askWords(page: Page, words: string) {
+  const composer = page.locator('[data-ask-composer="true"]');
+  await composer.fill(words);
+  await composer.press('Enter');
+  await expect(composer).toHaveValue('');
+}
+
+async function menuUndoAsk(page: Page) {
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Undo / }).click();
+}
+
+async function expectExactAskUndo(page: Page, source: NonNullable<Awaited<ReturnType<typeof readCcDocument>>>) {
+  await expect.poll(async () => {
+    const photo = await readCcDocument(page);
+    return photo ? { undo: photo.undo, content: cpDocumentContent(photo) } : null;
+  }).toEqual({ undo: source.undo, content: cpDocumentContent(source) });
+}
+
+async function selectAskPhoto(page: Page, name: string) {
+  const tab = page.getByRole('tab').filter({ has: page.getByText(name, { exact: true }) });
+  await tab.click();
+  await expect(tab).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('nav[data-document-tabs-busy]')).toHaveAttribute('data-document-tabs-busy', 'false');
+}
+
+for (const viewport of askReviewViewports) {
+  test(`Ask switches between fit and crop and resumes after exact Undo at ${viewport.width} × ${viewport.height}`, async ({ page }, testInfo) => {
+    await page.setViewportSize(viewport);
+    await openFreshEditor(page);
+    const source = await openAskTestPhoto(page, 'Tall product', productCutout());
+    const host = await openPublicAsk(page);
+    const crop = page.locator('[data-ask-crop-frame="true"]');
+
+    await submitPublicAsk(page, 'crop to square');
+    await expect(host.getByText(ASK_CROP_DRAFT_COPY.clipsProduct, { exact: true })).toBeVisible();
+    const previousY = await crop.getAttribute('data-ask-crop-y');
+    await crop.press('ArrowDown');
+    await expect(crop).not.toHaveAttribute('data-ask-crop-y', previousY!);
+    const nudgedY = await crop.getAttribute('data-ask-crop-y');
+    await host.getByRole('button', { name: ASK_CROP_DRAFT_COPY['fit-whole-product'], exact: true }).click();
+    await expect(crop).toHaveCount(0);
+    await host.getByRole('button', { name: ASK_CROP_DRAFT_COPY['crop-instead'], exact: true }).click();
+    await expect(crop).toHaveAttribute('data-ask-crop-y', nudgedY!);
+    await host.getByRole('button', { name: ASK_CROP_DRAFT_COPY['fit-whole-product'], exact: true }).click();
+    const keep = host.getByRole('button', { name: ASK_COPY.keep, exact: true });
+    await expect(keep).toBeEnabled();
+    expect(await readCcDocument(page)).toEqual(source);
+    await attachCpEvidence(testInfo, 'fit-whole-product.png', await page.screenshot(), 'image/png');
+    const fitted = await keepPublicAsk(page, 1);
+    expect([fitted.width, fitted.height]).toEqual([320, 320]);
+
+    await host.getByRole('heading', { name: ASK_COPY.title, exact: true }).click();
+    await page.keyboard.press('ControlOrMeta+z');
+    await expectExactAskUndo(page, source);
+    await expect(host.getByRole('button', { name: ASK_COPY.reconcile, exact: true })).toHaveCount(0);
+    await submitPublicAsk(page, 'crop to square');
+    expect((await readCcDocument(page))?.undo).toBe(0);
+    const cropped = await keepPublicAsk(page, 1);
+    expect([cropped.width, cropped.height]).toEqual([192, 192]);
+    await menuUndoAsk(page);
+    await expectExactAskUndo(page, source);
+
+    await submitPublicAsk(page, 'extend to square');
+    expect((await readCcDocument(page))?.undo).toBe(0);
+    await keepPublicAsk(page, 1);
+    await page.locator('[data-ask-kept-undo="true"]').click();
+    await expectExactAskUndo(page, source);
+    await submitPublicAsk(page, 'make the background pure white');
+    await expectExactAskUndo(page, source);
+  });
+
+  test(`Ask parks a photo draft behind set review and keeps only the focused tile at ${viewport.width} × ${viewport.height}`, async ({ page }, testInfo) => {
+    await page.setViewportSize(viewport);
+    await openFreshEditor(page);
+    await openAskTestPhoto(page, 'Locker A', productCutout());
+    const source = await openAskTestPhoto(page, 'Locker B', productCutout());
+    const host = await openPublicAsk(page);
+    await submitPublicAsk(page, 'extend to square');
+    const draft = page.locator('[data-ask-full-draft-name]');
+    const priorName = await draft.textContent();
+
+    await askWords(page, 'make all open photos consistent on a pure white background');
+    const review = page.locator('[data-ask-set-review="true"]');
+    const all = review.getByRole('button', { name: ASK_SET_REVIEW_COPY.keepAll(2), exact: true });
+    const outcome = { total: 2, drafts: 2, eligible: 2, edgeChecks: 0, subjectChoices: 0, scenes: 0,
+      skipped: 0, kept: 0, unchanged: 0, unavailable: 0 };
+    await expect(all).toBeEnabled();
+    await expect(review.getByRole('heading', { name: ASK_SET_REVIEW_COPY.title, exact: true })).toBeVisible();
+    await expect(review.locator('[data-ask-set-photo-count]')).toHaveText(ASK_SET_REVIEW_COPY.photoCount(2));
+    await expect(review.locator('header').getByRole('status')).toHaveText(ASK_SET_REVIEW_COPY.outcomeCounts(outcome));
+    await expect(host.locator('[data-ask-reply]')).toHaveText(
+      ASK_SET_REVIEW_COPY.replyPreparedSet(outcome, ASK_SET_REVIEW_COPY.toneKeptNoPeersCount(2)),
+    );
+    await expect(page.locator('[data-ask-keep]')).toHaveCount(0);
+    expect(await readCcDocument(page)).toEqual(source);
+    const toolbarLayout = await review.locator('[data-ask-set-toolbar]').evaluate(toolbar => {
+      const tops = Array.from(toolbar.children, child => child.getBoundingClientRect().top);
+      return { overflow: toolbar.scrollWidth - toolbar.clientWidth,
+        rows: new Set(tops.map(top => tops.find(candidate => Math.abs(top - candidate) < 4))).size };
+    });
+    expect(toolbarLayout.overflow).toBe(0);
+    expect(toolbarLayout.rows).toBeLessThanOrEqual(2);
+    await attachCpEvidence(testInfo, 'set-review.png', await page.screenshot(), 'image/png');
+    await review.getByRole('button', { name: ASK_SET_REVIEW_COPY.closeSurface, exact: true }).click();
+    await expect(draft).toHaveText(priorName!);
+    await expect(host.getByRole('button', { name: ASK_COPY.keep, exact: true })).toBeEnabled();
+    expect(await readCcDocument(page)).toEqual(source);
+
+    await askWords(page, 'make all open photos consistent on a pure white background');
+    await expect(all).toBeEnabled();
+    const sourceTile = review.locator('article[data-ask-set-tile="2"]');
+    const firstTile = review.locator('article[data-ask-set-tile="1"]');
+    await sourceTile.locator('[data-ask-set-keep]').press('k');
+    await expect.poll(async () => (await readCcDocument(page))?.undo).toBe(1);
+    await expect(sourceTile.locator('[data-ask-set-undo]')).toBeEnabled();
+    await expect(firstTile.locator('[data-ask-set-undo]')).toHaveCount(0);
+    await sourceTile.locator('[data-ask-set-undo]').click();
+    await expectExactAskUndo(page, source);
+  });
+}
+
+test('Ask binds reuse to the visible source and Keep All gives each tab its own exact Undo', async ({ page }) => {
+  await page.setViewportSize(askReviewViewports[0]);
+  await openFreshEditor(page);
+  const first = await openCpFixtureAsDocument(page, 'Source photo');
+  const second = await openCpFixtureAsDocument(page, 'Target photo');
+  const third = await openCpFixtureAsDocument(page, 'Third photo');
+  const host = await openPublicAsk(page);
+  const batch = host.locator('[data-ask-open-photo-drafts]');
+  await selectAskPhoto(page, 'Source photo');
+  await submitPublicAsk(page, 'make it sharper');
+  await page.locator('[data-ask-draft-bar]').getByRole('button', { name: ASK_COPY.discard, exact: true }).click();
+  await askWords(page, 'do the same to the next photo');
+  await expect(host.getByRole('status').getByText(ASK_DOCUMENT_COPY.noEditToRepeat, { exact: true })).toBeVisible();
+  expect(await readCcDocument(page)).toEqual(first);
+
+  await submitPublicAsk(page, 'make it warmer');
+  await keepPublicAsk(page, 1);
+  await askWords(page, 'do the same to the next photo');
+  await expect(batch).toContainText(ASK_DOCUMENT_COPY.nextPhotoDrafted('Target photo', 'Source photo'));
+  await expect(host.getByRole('button', { name: ASK_COPY.keep, exact: true })).toBeEnabled();
+  expect(await readCcDocument(page)).toEqual(second);
+
+  await selectAskPhoto(page, 'Source photo');
+  await menuUndoAsk(page);
+  await expectExactAskUndo(page, first);
+  await selectAskPhoto(page, 'Target photo');
+  await page.locator('[data-ask-draft-bar]').getByRole('button', { name: ASK_COPY.discard, exact: true }).click();
+  await askWords(page, 'do the same here');
+  await expect(host.getByText(ASK_DOCUMENT_COPY.noEditToRepeat, { exact: true })).toBeVisible();
+  expect(await readCcDocument(page)).toEqual(second);
+
+  await submitPublicAsk(page, 'make it cooler');
+  await askWords(page, 'apply this to all open photos');
+  const keepAll = batch.getByRole('button', { name: ASK_DOCUMENT_COPY.keepAll, exact: true });
+  await expect(batch).toContainText(ASK_DOCUMENT_COPY.batchReady(3, 'Target photo'));
+  await expect(keepAll).toBeEnabled();
+  const previewHistory = await page.evaluate(async () => {
+    const { useDocumentTabsStore } = await import('/src/state/documentTabsStore.ts');
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    const { tabs, activeTabId } = useDocumentTabsStore.getState();
+    return tabs.filter(tab => tab.kind === 'document').map(tab => tab.id === activeTabId
+      ? useEditorStore.getState().history.undoStack.length : tab.session?.history.undoStack.length);
+  });
+  expect(previewHistory).toEqual([0, 0, 0]);
+  await keepAll.click();
+  await expect(batch).toContainText(ASK_DOCUMENT_COPY.batchKept(3));
+  for (const [name, before] of [['Source photo', first], ['Target photo', second], ['Third photo', third]] as const) {
+    await selectAskPhoto(page, name);
+    const kept = (await readCcDocument(page))!;
+    expect(kept.undo).toBe(1);
+    expect(kept.layers.flatMap(layer => layer.effects).map(effect => effect.type)).toEqual(['color-temperature']);
+    await menuUndoAsk(page);
+    await expectExactAskUndo(page, before);
+  }
+});
+
+test('Ask recovers the verified shadow draft when the next candidate cannot render', async ({ page }, testInfo) => {
+  await page.setViewportSize(askReviewViewports[0]);
+  await openFreshEditor(page);
+  const source = await openAskTestPhoto(page, 'Shadow product', productCutout());
+  const host = await openPublicAsk(page);
+  await submitPublicAsk(page, 'add a soft floor shadow');
+  const draft = page.locator('[data-ask-full-draft-name]');
+  const summary = await draft.textContent();
+  const before = await canvasArtifact(page, testInfo, 'before-replacement');
+  const injectFailure = () => page.evaluate(async () => {
+    const { Compositor } = await import('/src/engine/Compositor.ts');
+    const original = Compositor.prototype.installLayerPixelsChecked;
+    const probe = window as typeof window & { rejectedCandidate?: boolean; restoreCandidateProbe?: () => void };
+    probe.restoreCandidateProbe = () => { Compositor.prototype.installLayerPixelsChecked = original; };
+    Compositor.prototype.installLayerPixelsChecked = function (layer, ...args) {
+      if (layer.id.startsWith('cp-subject-frame-preview-') && !probe.rejectedCandidate) {
+        probe.rejectedCandidate = true;
+        return false;
+      }
+      return original.call(this, layer, ...args);
+    };
+  });
+  await injectFailure();
+  try {
+    await askWords(page, 'make the background pure white');
+    await expect(host.locator('[data-ask-reply]')).toHaveText(ASK_COPY.previousDraftStillReady);
+    expect(await page.evaluate(() => (window as typeof window & { rejectedCandidate?: boolean }).rejectedCandidate)).toBe(true);
+  } finally {
+    await page.evaluate(() => (window as typeof window & { restoreCandidateProbe?: () => void }).restoreCandidateProbe?.());
+  }
+  await expect(draft).toHaveText(summary!);
+  expect((await canvasArtifact(page, testInfo, 'retained-shadow')).hash).toBe(before.hash);
+  expect(await readCcDocument(page)).toEqual(source);
+  await keepPublicAsk(page, 1);
+  await page.locator('[data-ask-kept-undo="true"]').click();
+  await expectExactAskUndo(page, source);
+});
+
+test('Ask explains the retouch target, selects each tool and preserves a separate draft', async ({ page }, testInfo) => {
+  await page.setViewportSize(askReviewViewports[1]);
+  await page.route('http://127.0.0.1:48732/**', route => route.abort());
+  await openFreshEditor(page);
+  const source = await importCcFixture(page, 'Retouch surface');
+  const host = await openPublicAsk(page);
+  const tools = host.locator('[data-ask-editor-tools]');
+  const tool = (name: string) => tools.getByRole('button', { name, exact: true });
+  const activeTool = () => page.evaluate(() => window.gimpshopAutomation!.getStatus().activeTool);
+
+  await askWords(page, 'remove the red promotional text');
+  await expect(host.locator('[data-ask-reply]')).toHaveText(ASK_COPY.retouchTools('text', false));
+  await expect(tool('Healing Brush')).toBeEnabled();
+  await expect(tool('Clone')).toBeEnabled();
+  await tool('Healing Brush').click();
+  await expect.poll(activeTool).toBe('heal');
+  await expect(host.locator('[data-engine-setup]')).toHaveCount(0);
+  await expect(host.locator('[data-ask-composer]')).toHaveValue('');
+  expect(await readCcDocument(page)).toEqual(source);
+
+  await askWords(page, 'remove the logo in the corner');
+  await expect(host.locator('[data-ask-reply]')).toHaveText(ASK_COPY.retouchTools('logo', false));
+  await expect(tool('Healing Brush')).toBeEnabled();
+  await tool('Clone').click();
+  await expect.poll(activeTool).toBe('clone');
+  expect(await readCcDocument(page)).toEqual(source);
+
+  await submitPublicAsk(page, 'make it sharper');
+  const draft = page.locator('[data-ask-full-draft-name]');
+  const summary = await draft.textContent();
+  await askWords(page, 'remove the logo in the corner');
+  await expect(host.locator('[data-ask-reply]')).toHaveText(ASK_COPY.retouchTools('logo', false));
+  await expect(tool('Healing Brush')).toBeEnabled();
+  await expect(tool('Clone')).toBeEnabled();
+  await expect(draft).toHaveText(summary!);
+  expect(await readCcDocument(page)).toEqual(source);
+  await attachCpEvidence(testInfo, 'retouch-with-sharpen-draft.png', await page.screenshot(), 'image/png');
+  await keepPublicAsk(page, 1);
+  await page.locator('[data-ask-kept-undo="true"]').click();
+  await expectExactAskUndo(page, source);
+});
+
+function colourTestPhoto(colourAt: (x: number) => readonly number[]) {
+  const image = new PNG({ width: 480, height: 320 });
+  for (let y = 0; y < image.height; y++) {
+    for (let x = 0; x < image.width; x++) image.data.set([...colourAt(x), 255], (y * image.width + x) * 4);
+  }
+  return image;
+}
+
+test('Ask offers the same Point diagnosis for both colour requests and limits the correction to that light', async ({ page }, testInfo) => {
+  await page.setViewportSize(askReviewViewports[0]);
+  await openFreshEditor(page);
+  await openAskTestPhoto(page, 'Neutral card', colourTestPhoto(() => [140, 140, 140]));
+  const source = await openAskTestPhoto(page, 'Two lighting areas',
+    colourTestPhoto(x => x < 240 ? [132, 140, 150] : [150, 140, 132]));
+  const host = await openPublicAsk(page);
+  const reply = host.locator('[data-ask-reply]');
+  const point = page.locator('[data-ask-area-surface="point"]');
+  const mixed = CREATIVE_ASSIGNMENT_REPLY_COPY_V1.pointForColourCast;
+
+  await askWords(page, 'fix the colour cast');
+  await expect(reply).toHaveText(mixed);
+  await expect(point).toBeVisible();
+  expect(await readCcDocument(page)).toEqual(source);
+  await page.keyboard.press('Escape');
+  await askWords(page, 'remove the colour cast');
+  await expect(reply).toHaveText(mixed);
+  await expect(point).toBeVisible();
+  const position = await page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    const state = useEditorStore.getState();
+    const rect = document.querySelector('#canvas-workspace')!.getBoundingClientRect();
+    const { panX, panY, zoom } = state.viewport;
+    return { x: rect.x + panX + state.document!.width * zoom * 0.22,
+      y: rect.y + panY + state.document!.height * zoom * 0.5 };
+  });
+  await page.mouse.click(position.x, position.y);
+  await expect(host.getByRole('button', { name: ASK_COPY.keep, exact: true })).toBeEnabled();
+  await expect(host.getByRole('region', { name: ASK_COPY.remaining })).toHaveCount(0);
+  expect(await readCcDocument(page)).toEqual(source);
+  await attachCpEvidence(testInfo, 'point-colour-draft.png', await page.screenshot(), 'image/png');
+  const kept = await keepPublicAsk(page, 1);
+  expect(kept.layers.some(layer => layer.hasMask && layer.effects.some(effect => effect.type === 'color-temperature'))).toBe(true);
+  const swatches = await page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    const sample = useEditorStore.getState().resourceBridge!.captureCompositeSample(256)!;
+    return [0.22, 0.78].map(x => {
+      const index = 4 * (Math.floor(sample.height / 2) * sample.width + Math.floor(x * sample.width));
+      return Array.from(sample.data.slice(index, index + 3));
+    });
+  });
+  expect(swatches[0]).not.toEqual([132, 140, 150]);
+  expect(swatches[1]).toEqual([150, 140, 132]);
+  await page.locator('[data-ask-kept-undo="true"]').click();
+  await expectExactAskUndo(page, source);
+  await askWords(page, 'match this photo to the others');
+  await expect(reply).toHaveText(ASK_COPY.matchNoPeers(null));
+  await expectExactAskUndo(page, source);
+
+  await selectAskPhoto(page, 'Neutral card');
+  const neutral = (await readCcDocument(page))!;
+  await askWords(page, 'remove the colour cast');
+  await expect(reply).toHaveText(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.balancedColour);
+  await expect(point).toHaveCount(0);
+  expect(await readCcDocument(page)).toEqual(neutral);
+  const cast = await openAskTestPhoto(page, 'Single cool cast', colourTestPhoto(() => [132, 140, 150]));
+  await submitPublicAsk(page, 'fix the colour cast');
+  expect(await readCcDocument(page)).toEqual(cast);
 });
