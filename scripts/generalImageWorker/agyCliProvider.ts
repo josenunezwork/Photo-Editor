@@ -17,7 +17,7 @@ import type { GeneralImageProviderBackend } from './provider';
 import { ImageServiceFailure } from './imageServiceFailure';
 import { createPlannerRoutingPolicy, matchesProviderRoutingPolicy } from './policyIdentity';
 import { PlannerExecutableProfileError } from './claudeCliProcess';
-import { formatInvalidProposalRetryMessage } from './cliPlannerRetry';
+import { formatInvalidJsonRetryMessage, formatInvalidProposalRetryMessage } from './cliPlannerRetry';
 import {
   AGY_CLI_DEFAULT_MODEL,
   admitAgyStream,
@@ -347,6 +347,7 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
         }
         let currentPromptBlocks: readonly AgyPromptBlock[] = projected.promptBlocks;
         let retryContinuationMessage: string | null = null;
+        let invalidJsonRetries = 0;
         let invalidProposalRetries = 0;
         let inactivityRetries = 0;
         for (;;) {
@@ -431,6 +432,33 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
             : 1;
           if (admission.error || admission.proposal === null) {
             const error = admission.error ?? new GeneralImageModelTurnError('invalid-proposal');
+            // On a clean binding-refused (prose/malformed JSON) turn, retry once inside the same warm session with a short format correction before dropping the session and its KV cache.
+            const cleanBindingRefusalForRetry = error.reason === 'invalid-json'
+              && admission.diagnostic.admission === 'binding-refused'
+              && admission.diagnostic.toolCalls === 0
+              && admission.diagnostic.permissionRequests === 0;
+            if (cleanBindingRefusalForRetry && invalidJsonRetries < 1 && !halted && !signal.aborted && performance.now() < deadline - 5000) {
+              if (sessionKey !== null) {
+                if (result.sessionId !== undefined) {
+                  sessionStates.set(sessionKey, {
+                    sessionId: result.sessionId,
+                    turns: nextTurnCount,
+                    lastInputTokens: usage?.inputTokens ?? 0,
+                    promptState: committedState,
+                  });
+                } else {
+                  await dropSession(sessionKey);
+                }
+              }
+              invalidJsonRetries += 1;
+              const retryMessage = formatInvalidJsonRetryMessage(request.role, projected.compactSchemaReminder);
+              retryContinuationMessage = retryMessage;
+              currentPromptBlocks = Object.freeze([
+                ...projected.promptBlocks,
+                Object.freeze({ type: 'text' as const, text: retryMessage }),
+              ]);
+              continue;
+            }
             // Feed the validator's exact structural or capability refusal back once on invalid-proposal so a repairable mismatch can recover in this turn.
             const cleanStreamForRetry = admission.diagnostic.admission === 'proposal-refused'
               && admission.diagnostic.toolCalls === 0

@@ -44,6 +44,7 @@ export interface AgyProjectedPreview {
 export interface AgyCliProjectedRequest {
   readonly systemAppend: string;
   readonly schemaText: string;
+  readonly compactSchemaReminder: string;
   readonly stableMetadata: string;
   readonly previews: readonly AgyProjectedPreview[];
   readonly turnMetadata: string;
@@ -62,6 +63,48 @@ export interface AgySessionPromptState {
 
 function previewDigest(metadata: string, mimeType: string, data: string): string {
   return createHash('sha256').update(metadata).update('\0').update(mimeType).update('\0').update(data).digest('hex');
+}
+
+const COMPACT_ENUM_FIELDS = new Set(['kind', 'input', 'repairScope', 'outcome', 'verdict', 'sourceAssetId']);
+
+/**
+ * Derives a compact but complete JSON Schema reminder for warm ACP continuation turns directly from the turn's schema.
+ * Keeps every allowed proposal kind, required field list, and key discriminator enum visible without resending the full schema.
+ */
+export function buildCompactAgySchemaReminder(schema: Record<string, unknown>): string {
+  const header = 'Return ONLY one raw JSON object {"proposal": ...} conforming strictly to the exact same JSON Schema from the previous turn in this session. Do not wrap it in prose, do not use markdown fences, and do not call any tool.';
+  const props = isRecord(schema.properties) ? schema.properties : null;
+  const proposal = props && isRecord(props.proposal) ? props.proposal : null;
+  const branches = proposal && Array.isArray(proposal.anyOf) ? proposal.anyOf : null;
+  if (!branches || branches.length === 0) return header;
+
+  const byKind = new Map<string, string[]>();
+  for (const branch of branches) {
+    if (!isRecord(branch) || !isRecord(branch.properties)) continue;
+    const branchProps = branch.properties;
+    const kindProp = isRecord(branchProps.kind) ? branchProps.kind : null;
+    const kindEnum = kindProp && Array.isArray(kindProp.enum) && typeof kindProp.enum[0] === 'string'
+      ? kindProp.enum[0]
+      : 'proposal';
+    const required = Array.isArray(branch.required)
+      ? branch.required.filter((item): item is string => typeof item === 'string')
+      : Object.keys(branchProps);
+    const fields = required.map(field => {
+      const propSchema = isRecord(branchProps[field]) ? branchProps[field] : null;
+      if (COMPACT_ENUM_FIELDS.has(field) && propSchema && Array.isArray(propSchema.enum) && propSchema.enum.length > 0 && propSchema.enum.length <= 4) {
+        const values = propSchema.enum.map(value => JSON.stringify(value)).join('|');
+        return `${field}:${values}`;
+      }
+      return field;
+    });
+    const signature = `{${fields.join(', ')}}`;
+    const list = byKind.get(kindEnum) ?? [];
+    if (!list.includes(signature)) list.push(signature);
+    byKind.set(kindEnum, list);
+  }
+  if (byKind.size === 0) return header;
+  const lines = [...byKind.entries()].map(([kind, signatures]) => `- ${kind}: ${signatures.join(' | ')}`);
+  return `${header}\nAllowed proposal shapes:\n${lines.join('\n')}`;
 }
 
 /**
@@ -121,6 +164,7 @@ export function projectAgyRequest(request: GeneralImageModelRequest): AgyCliProj
   return Object.freeze({
     systemAppend,
     schemaText,
+    compactSchemaReminder: buildCompactAgySchemaReminder(contract.schema),
     stableMetadata: contract.metadata,
     previews: Object.freeze(previews),
     turnMetadata: contract.turnMetadata,
@@ -197,7 +241,7 @@ export function projectAgySessionContinuation(
   if (projected.schemaText === prior.lastSchemaText) {
     blocks.push(Object.freeze({
       type: 'text' as const,
-      text: 'Return ONLY one raw JSON object conforming strictly to the exact same JSON Schema from the previous turn in this session. Do not wrap it in prose and do not call any tool.',
+      text: projected.compactSchemaReminder,
     }));
   } else {
     blocks.push(Object.freeze({ type: 'text' as const, text: projected.schemaLead }));
