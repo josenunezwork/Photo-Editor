@@ -47,6 +47,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Dropping a photo over the app header or Ask now uses the same import path as the canvas, with a window-wide drop hint that clears after dropping or cancelling.
 
 ### Changed
+- **Pending integration — Image engine** tries local relighting for items behind glass. An automatic paid fallback on a worker that supports local relighting waits for two failed local attempts and sends a single masked cubby crop under the approved allowance.
 - **Pending integration — Apply Look** prepares photos in parallel on this device. Existing Jobs are retained through the local database upgrade. Reload an older editor tab to use Jobs after the upgrade.
 - In **Ask**, “pure white” requests a solid white backdrop. If a square crop would clip the product, Ask can warn and offer a full-product framing draft alongside the requested crop.
 - On-device looks send photos with overlay text, clipped captions at the frame edge, or stray fragments to **Need a check**, and older saved looks are retried on samples before applying.
