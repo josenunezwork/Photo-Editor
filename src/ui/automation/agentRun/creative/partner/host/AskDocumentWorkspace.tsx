@@ -12,15 +12,15 @@ import { openNextAskPhoto, planMatchPhotoToOthers } from '@/ui/automation/agentR
 import {
   AskDocumentConversations,
   bindActiveAskDocumentConversations,
-  collapseAskPhotoRequests,
-  readAskEarlierKeep,
   type AskDocumentConversation,
+  type AskReusablePhotoLook,
 } from './askDocumentConversations';
 import { ASK_DOCUMENT_COPY as COPY } from './askDocumentCopy';
 
 export interface AskDocumentPrepareOptions {
   readonly fallbackOperations?: readonly CreativeAssignmentOperationValueV1[];
   readonly replyOverride?: string | null;
+  readonly reuseLook?: AskReusablePhotoLook;
 }
 
 export interface AskDocumentPort {
@@ -36,9 +36,8 @@ export interface AskDocumentMatchOutcome {
 export interface AskDocumentWorkspaceBinding {
   readonly conversation: AskDocumentConversation;
   readonly storageKey: string | null;
-  readonly previousRequests: () => readonly string[];
-  readonly previousOperations: () => readonly CreativeAssignmentOperationValueV1[];
-  readonly recordOperations: (operations: readonly CreativeAssignmentOperationValueV1[]) => void;
+  readonly currentLook: () => AskReusablePhotoLook | null;
+  readonly previousLook: () => AskReusablePhotoLook | null;
   readonly onAllPhotos: (requestText?: string) => void;
   readonly onNextPhoto: (requestText?: string) => void;
   readonly onMatchToOthers: (requestText: string) => Promise<AskDocumentMatchOutcome>;
@@ -55,7 +54,8 @@ export function AskDocumentWorkspace({ children }: Readonly<{ children: (binding
   const conversations = useRef(new AskDocumentConversations()).current;
   const projects = useLibraryStore(state => state.projects);
   const storageKey = id ? projectAskPhotoStorageKey(id, projects) : null;
-  const conversation = conversations.visit(id, storageKey);
+  const batchVisiting = useRef(false);
+  const conversation = conversations.visit(id, storageKey, !batchVisiting.current);
   const port = useRef<{ id: string; value: AskDocumentPort } | null>(null);
   const tickets = useRef(new Map<string, { source: WeakRef<Document>; generation: number }>());
   const running = useRef(false);
@@ -99,26 +99,26 @@ export function AskDocumentWorkspace({ children }: Readonly<{ children: (binding
     return waitForPort(documentId);
   };
   const currentReusableLook = () => {
-    const live = conversations.reusableLook(id);
-    if (live) return live;
-    const earlier = readAskEarlierKeep(storageKey, useEditorStore.getState().document);
-    if (earlier && (earlier.wordings.length > 0 || earlier.operations.length > 0)) {
-      return { requests: collapseAskPhotoRequests(earlier.wordings), operations: earlier.operations };
-    }
-    return null;
+    const editor = useEditorStore.getState();
+    return editor.document?.id === id
+      ? conversations.reusableLook(editor.document, editor.history.undoStack, storageKey) : null;
+  };
+  const previousReusableLook = () => {
+    const previous = conversations.previousPhotoId();
+    const session = useDocumentTabsStore.getState().tabs.find(tab => tab.session?.document?.id === previous)?.session;
+    if (!session?.document) return null;
+    return conversations.reusableLook(session.document, session.history.undoStack, projectAskPhotoStorageKey(session.document.id, projects));
   };
   const run = async (keep: boolean, requestText?: string) => {
     if (running.current || !actions) return;
     const reusable = currentReusableLook();
-    const requests = reusable?.requests ?? [];
-    const fallbackOperations = reusable?.operations ?? [];
-    if (!keep && !requests.length && !fallbackOperations.length) {
-      setBatch({ ids: [], message: COPY.noPrevious, ready: false });
+    if (!keep && !reusable) {
+      setBatch({ ids: [], message: COPY.noEditToRepeat, ready: false });
       return;
     }
     const targets = keep ? [...(batch?.ids ?? [])] : useDocumentTabsStore.getState().tabs.filter(tab => tab.session?.document).map(tab => tab.id);
     const origin = useDocumentTabsStore.getState().activeTabId;
-    running.current = true; setWorking(true);
+    running.current = true; batchVisiting.current = true; setWorking(true);
     setNotice(null);
     if (!keep) tickets.current.clear();
     setBatch({ ids: targets, message: keep ? COPY.keeping : COPY.batchWorking, ready: false });
@@ -128,27 +128,27 @@ export function AskDocumentWorkspace({ children }: Readonly<{ children: (binding
         const live = await visit(target);
         if (!lifetime.current) return;
         const source = useEditorStore.getState().document;
-        const entry = source ? conversations.visit(source.id) : null;
+        const entry = source ? conversations.visit(source.id, null, false) : null;
         const ticket = tickets.current.get(target);
         const authorized = !keep || source === ticket?.source.deref() && entry?.generation === ticket?.generation;
-        const prepareOptions = fallbackOperations.length > 0 ? { fallbackOperations } : undefined;
+        const retainSourceDraft = reusable?.kind === 'draft' && target === origin;
         if (live && authorized && (keep ? live.canKeep() && await live.keep()
-          : await live.prepare(requests, target !== origin ? requestText : undefined, prepareOptions) && live.canKeep())) {
+          : (retainSourceDraft || await live.prepare(reusable!.requests, requestText, { reuseLook: reusable! })) && live.canKeep())) {
           completed.push(target);
           if (!keep && source && entry) tickets.current.set(target, { source: new WeakRef(source), generation: entry.generation });
         }
       }
       if (origin && lifetime.current) await visit(origin);
       if (lifetime.current) setBatch({ ids: completed, message: completed.length !== targets.length ? COPY.batchFailed
-        : keep ? COPY.batchKept(completed.length) : COPY.batchReady(completed.length), ready: !keep && completed.length > 0 });
+        : keep ? COPY.batchKept(completed.length) : COPY.batchReady(completed.length, reusable?.sourceName), ready: !keep && completed.length > 0 });
     } catch {
       if (lifetime.current) setBatch({ ids: completed, message: COPY.batchFailed, ready: !keep && completed.length > 0 });
-    } finally { running.current = false; if (lifetime.current) setWorking(false); }
+    } finally { running.current = false; batchVisiting.current = false; if (lifetime.current) setWorking(false); }
   };
   const runNextPhoto = async (requestText?: string) => {
     if (running.current || !actions) return;
     const reusable = currentReusableLook();
-    if (!reusable || (reusable.requests.length === 0 && reusable.operations.length === 0)) {
+    if (!reusable) {
       setBatch(null);
       setNotice({ documentId: id || null, message: COPY.noEditToRepeat });
       return;
@@ -176,12 +176,12 @@ export function AskDocumentWorkspace({ children }: Readonly<{ children: (binding
       const prepared = await live.prepare(
         reusable.requests,
         requestText,
-        reusable.operations.length > 0 ? { fallbackOperations: reusable.operations } : undefined,
+        { reuseLook: reusable },
       );
       if (!lifetime.current) return;
       setNotice({
         documentId: opened.documentId,
-        message: prepared ? COPY.nextPhotoDrafted(opened.title) : COPY.restoreFailed,
+        message: prepared ? COPY.nextPhotoDrafted(opened.title, reusable.sourceName) : COPY.restoreFailed,
       });
     } catch {
       if (lifetime.current) setNotice({ documentId: useEditorStore.getState().document?.id ?? null, message: COPY.restoreFailed });
@@ -250,9 +250,8 @@ export function AskDocumentWorkspace({ children }: Readonly<{ children: (binding
   return <>{children({
     conversation,
     storageKey,
-    previousRequests: () => conversations.previousSequence(),
-    previousOperations: () => conversations.previousOperations(),
-    recordOperations: ops => { conversations.recordOperations(id, ops); },
+    currentLook: currentReusableLook,
+    previousLook: previousReusableLook,
     onAllPhotos: text => { void run(false, text); },
     onNextPhoto: text => { void runNextPhoto(text); },
     onMatchToOthers: text => runMatchToOthers(text),

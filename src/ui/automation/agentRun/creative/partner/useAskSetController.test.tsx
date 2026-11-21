@@ -16,7 +16,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ASK_SET_COPY, ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
-import { AskDocumentConversations, bindActiveAskDocumentConversations } from './host/askDocumentConversations';
+import { AskDocumentConversations, bindActiveAskDocumentConversations, bindAskPhotoLook } from './host/askDocumentConversations';
 import { replanSetToneAdjustments, useAskSetController, type AskSetReplanTileData } from './useAskSetController';
 import type { FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
 
@@ -1088,14 +1088,19 @@ it('applies the current photo’s reusable look across the whole project on "do 
 
     // With a drafted/kept edit on the current photo, "do this to all of them" drafts across all 3 project photos.
     const conv = conversations.visit(openDoc.id);
-    conv.sequence = ['brighten it'];
-    conversations.recordOperations(openDoc.id, [{ kind: 'exposure', exposureMilliEv: 350 }]);
+    conv.draftLook = bindAskPhotoLook(openDoc, 'draft', ['brighten it'], [{ kind: 'exposure', exposureMilliEv: 350 }], true);
     await act(() => result.current.startSetDraft(reuseIntent));
     expect(result.current.view.open).toBe(true);
     expect(result.current.view.scope).toBe('project');
     expect(result.current.view.intent?.engineStepWords).toBeNull();
+    expect(result.current.view.intent?.directAdjustmentWords).toBeNull();
+    expect(result.current.view.intent?.reusedOperations).toEqual([{ kind: 'exposure', exposureMilliEv: 350 }]);
+    expect(result.current.view.intent?.summaryLabel).toContain(openDoc.name);
     expect(result.current.view.tiles).toHaveLength(3);
     expect(result.current.view.tiles.every(tile => tile.status === 'ready' && tile.checked)).toBe(true);
+    conv.draftLook = null;
+    await act(() => result.current.startSetDraft(reuseIntent));
+    expect(result.current.view.tiles).toHaveLength(3);
   } finally {
     bindActiveAskDocumentConversations(null);
   }

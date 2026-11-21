@@ -12,6 +12,7 @@ import type { GeneralImageKeptUndoMemory } from '@/ui/automation/agentRun/genera
 import type { AskMessage } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import type { Command } from '@/state/history';
+import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore';
 import { projectAskPhotoBakeScopes } from '@/ui/projects/projectAskPhotoMemory';
 
 /** Bound to the Keep's own Undo offer so paging retains it and offer retirement or tab close releases it. */
@@ -52,6 +53,8 @@ export interface AskDocumentConversation {
   sequence: readonly string[];
   candidate: readonly string[];
   pending: readonly string[];
+  draftLook: AskBoundPhotoLook | null;
+  readonly keptLooks: WeakMap<Command, AskBoundPhotoLook>;
 }
 
 /** Drops steps later undone, reset, or completely covered by an opaque background replacement. */
@@ -86,33 +89,62 @@ export function collapseAskPhotoRequests(requests: readonly string[]): readonly 
 }
 
 export interface AskReusablePhotoLook {
+  readonly sourceDocumentId: string;
+  readonly sourceName: string;
+  readonly kind: 'draft' | 'kept';
   readonly requests: readonly string[];
   readonly operations: readonly CreativeAssignmentOperationValueV1[];
+  readonly portable: boolean;
+}
+
+interface AskBoundPhotoLook {
+  readonly document: WeakRef<Document>;
+  readonly look: AskReusablePhotoLook;
+}
+
+export function askWholePhotoOperations(graph: CreativeAssignmentGraphV1): readonly CreativeAssignmentOperationValueV1[] {
+  return graph.operations.flatMap(({ scope, instanceId: _id, ...operation }) => scope.kind === 'whole-photo' ? [operation] : []);
+}
+
+export function bindAskPhotoLook(
+  document: Document,
+  kind: AskReusablePhotoLook['kind'],
+  requests: readonly string[],
+  operations: readonly CreativeAssignmentOperationValueV1[],
+  allWholePhoto: boolean,
+): AskBoundPhotoLook | null {
+  const words = collapseAskPhotoRequests(requests);
+  if (!words.length && !operations.length) return null;
+  return {
+    document: new WeakRef(document),
+    look: Object.freeze({ sourceDocumentId: document.id, sourceName: document.name, kind,
+      requests: Object.freeze([...words]), operations: Object.freeze(structuredClone(operations)),
+      portable: allWholePhoto && operations.length > 0 && new Set(operations.map(operation => operation.kind)).size === operations.length
+        && operations.every(operation => formatAskOperationsAsWords([operation]).length > 0) }),
+  };
 }
 
 /** Only words and control values survive paging. Native frames, reviews and provider grants belong to the active photo. */
 export class AskDocumentConversations {
   private readonly documents = new Map<string, AskDocumentConversation>();
   private readonly restoredKeys = new Map<string, string>();
-  private readonly operations = new Map<string, readonly CreativeAssignmentOperationValueV1[]>();
   private active: string | null = null;
   private previous: string | null = null;
 
-  visit(id: string, storageKey: string | null = null): AskDocumentConversation {
+  visit(id: string, storageKey: string | null = null, trackPrevious = true): AskDocumentConversation {
     if (this.active === '' && id && !this.documents.has(id)) {
       const unbound = this.documents.get('');
       if (unbound) this.documents.set(id, unbound);
       this.documents.delete('');
-      const unboundOps = this.operations.get('');
-      if (unboundOps) {
-        this.operations.set(id, unboundOps);
-        this.operations.delete('');
-      }
     }
-    if (id !== this.active) { this.previous = this.active; this.active = id; }
+    if (id !== this.active) {
+      if (trackPrevious) this.previous = this.active;
+      this.active = id;
+    }
     let conversation = this.documents.get(id);
     if (!conversation) {
-      conversation = { strength: null, generation: 0, keptUndo: { offer: null }, text: '', messages: [], sequence: [], candidate: [], pending: [] };
+      conversation = { strength: null, generation: 0, keptUndo: { offer: null }, text: '', messages: [], sequence: [], candidate: [], pending: [],
+        draftLook: null, keptLooks: new WeakMap() };
       this.documents.set(id, conversation);
     }
     if (storageKey && this.restoredKeys.get(id) !== storageKey) {
@@ -122,45 +154,28 @@ export class AskDocumentConversations {
     return conversation;
   }
 
-  recordOperations(id: string, operations: readonly CreativeAssignmentOperationValueV1[]): void {
-    if (!id) return;
-    if (operations.length === 0) {
-      this.operations.delete(id);
-      return;
+  previousPhotoId(): string | null {
+    return this.previous;
+  }
+
+  reusableLook(document: Document, undo: readonly Command[], storageKey: string | null): AskReusablePhotoLook | null {
+    const entry = this.documents.get(document.id);
+    if (entry?.draftLook?.document.deref() === document) return entry.draftLook.look;
+    for (let index = undo.length - 1; index >= 0; index--) {
+      const command = undo[index]!;
+      const kept = entry?.keptLooks.get(command);
+      if (kept && (kept.document.deref() === document || commandPublishedForDocument(document) === command)) return kept.look;
     }
-    this.operations.set(id, Object.freeze(structuredClone(operations)));
-  }
-
-  operationsFor(id: string | null): readonly CreativeAssignmentOperationValueV1[] {
-    return id ? this.operations.get(id) ?? [] : [];
-  }
-
-  previousSequence(): readonly string[] {
-    return this.previous ? collapseAskPhotoRequests(this.documents.get(this.previous)?.sequence ?? []) : [];
-  }
-
-  previousOperations(): readonly CreativeAssignmentOperationValueV1[] {
-    return this.previous ? this.operations.get(this.previous) ?? [] : [];
-  }
-
-  reusableLook(id: string | null = this.active): AskReusablePhotoLook | null {
-    const readFor = (docId: string | null): AskReusablePhotoLook | null => {
-      if (!docId) return null;
-      const entry = this.documents.get(docId);
-      const rawRequests = entry ? (entry.sequence.length ? entry.sequence : entry.pending) : [];
-      const requests = collapseAskPhotoRequests(rawRequests);
-      const ops = this.operations.get(docId) ?? [];
-      return requests.length > 0 || ops.length > 0 ? Object.freeze({ requests, operations: ops }) : null;
-    };
-    return readFor(id) ?? (id !== this.previous ? readFor(this.previous) : null);
+    const earlier = readAskEarlierKeep(storageKey, document);
+    return earlier?.onPhoto ? bindAskPhotoLook(document, 'kept', earlier.wordings, earlier.operations, true)?.look ?? null : null;
   }
 
   closeExcept(ids: ReadonlySet<string>): void {
     for (const [id, conversation] of this.documents) if (!ids.has(id)) {
       conversation.keptUndo.offer = null;
+      conversation.draftLook = null;
       this.documents.delete(id);
       this.restoredKeys.delete(id);
-      this.operations.delete(id);
     }
     if (this.previous && !ids.has(this.previous)) this.previous = null;
   }
@@ -173,22 +188,19 @@ export function bindActiveAskDocumentConversations(store: AskDocumentConversatio
   activeAskDocumentConversations = store;
 }
 
-/** Reads the last reusable request wording and concrete operations for `documentId` (or the prior/stored photo). */
+/** The set planner can reuse only the explicit current photo's look. */
 export function peekReusablePhotoLook(
   documentId: string | null,
   storageKey: string | null = null,
   document: Document | null = null,
 ): AskReusablePhotoLook | null {
-  const live = activeAskDocumentConversations?.reusableLook(documentId) ?? null;
-  if (live) return live;
-  const earlier = readAskEarlierKeep(storageKey, document);
-  if (earlier && (earlier.wordings.length > 0 || earlier.operations.length > 0)) {
-    return Object.freeze({
-      requests: collapseAskPhotoRequests(earlier.wordings),
-      operations: earlier.operations,
-    });
+  const editor = useEditorStore.getState();
+  if (!document || document.id !== documentId || editor.document !== document) return null;
+  if (activeAskDocumentConversations) {
+    return activeAskDocumentConversations.reusableLook(document, editor.history.undoStack, storageKey);
   }
-  return null;
+  const earlier = readAskEarlierKeep(storageKey, document);
+  return earlier?.onPhoto ? bindAskPhotoLook(document, 'kept', earlier.wordings, earlier.operations, true)?.look ?? null : null;
 }
 
 export function askPhotoReuseRequest(text: string): 'previous' | 'all' | 'next' | null {
@@ -225,8 +237,9 @@ function formatSafeMilliDecimal(milli: number): string | null {
 }
 
 function formatSignedPercent(permille: number): string | null {
-  const pct = Math.round(permille / 10);
-  if (pct === 0) return null;
+  if (permille === 0) return null;
+  const pct = permille / 10;
+  if (pct * 10 !== permille) return formatSafeMilliDecimal(permille);
   return `${pct > 0 ? '+' : ''}${pct}%`;
 }
 

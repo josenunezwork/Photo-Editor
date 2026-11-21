@@ -11,6 +11,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { clearProjectDocumentLinks, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { AskDocumentWorkspace, type AskDocumentPrepareOptions, type AskDocumentWorkspaceBinding } from './AskDocumentWorkspace';
 import { ASK_DOCUMENT_COPY as COPY } from './askDocumentCopy';
+import { bindAskPhotoLook } from './askDocumentConversations';
 
 const actions = vi.hoisted(() => ({
   switchDocumentTab: vi.fn(),
@@ -57,15 +58,16 @@ function fixture() {
     return <>{value.batchControls}</>;
   }
   render(<AskDocumentWorkspace>{value => <CurrentPhoto key={useEditorStore.getState().document?.id} value={value} />}</AskDocumentWorkspace>);
-  binding!.conversation.sequence = ['fix the lighting', 'make it warmer'];
+  binding!.conversation.draftLook = bindAskPhotoLook(documents[0]!, 'draft', ['fix the lighting', 'make it warmer'],
+    [{ kind: 'temperature', temperaturePermille: 260, tintPermille: 0 }], true);
   return { prepared, canKeep, keep, documents, current: () => binding! };
 }
 
 it('drafts all open photos and waits for the explicit Keep All gesture before any publication', async () => {
   const f = fixture();
   act(() => f.current().onAllPhotos());
-  await screen.findByText(COPY.batchReady(3));
-  expect(f.prepared).toHaveBeenCalledTimes(3);
+  await screen.findByText(COPY.batchReady(3, 'A'));
+  expect(f.prepared).toHaveBeenCalledTimes(2);
   expect(f.keep).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: COPY.reviewEach }));
   await waitFor(() => expect(actions.switchDocumentTab).toHaveBeenLastCalledWith('tab-0'));
@@ -100,7 +102,7 @@ it('keeps a photo’s Keep Undo receipt through Strict Mode’s effect replay an
 it('refuses to Keep All a photo whose draft was changed after the set was prepared', async () => {
   const f = fixture();
   act(() => f.current().onAllPhotos());
-  await screen.findByText(COPY.batchReady(3));
+  await screen.findByText(COPY.batchReady(3, 'A'));
   f.current().conversation.generation++;
   fireEvent.click(screen.getByRole('button', { name: COPY.keepAll }));
   await screen.findByText(COPY.batchFailed);
@@ -121,7 +123,7 @@ it('excludes drafts without a keepable exact review and rechecks the review at p
 it('refuses to Keep All a document edited after its draft was prepared', async () => {
   const f = fixture();
   act(() => f.current().onAllPhotos());
-  await screen.findByText(COPY.batchReady(3));
+  await screen.findByText(COPY.batchReady(3, 'A'));
   const tabs = useDocumentTabsStore.getState().tabs.map((tab, index) => index === 1 ? { ...tab, session: { ...tab.session!, document: { ...tab.session!.document!, revision: 1 } } } : tab);
   act(() => useDocumentTabsStore.setState({ tabs }));
   fireEvent.click(screen.getByRole('button', { name: COPY.keepAll }));
@@ -170,19 +172,33 @@ it('opens the next project photo on onNextPhoto and drafts the reusable edit wit
     return <>{value.batchControls}</>;
   }
   render(<AskDocumentWorkspace>{value => <Photo key={useEditorStore.getState().document?.id} value={value} />}</AskDocumentWorkspace>);
-  binding.conversation.sequence = ['brighten it'];
-  binding.recordOperations([{ kind: 'exposure', exposureMilliEv: 350 }]);
+  const look = bindAskPhotoLook(doc1, 'draft', ['brighten it'], [{ kind: 'exposure', exposureMilliEv: 350 }], true)!;
+  binding.conversation.draftLook = look;
 
   act(() => binding.onNextPhoto('do the same to the next photo'));
-  await screen.findByText(COPY.nextPhotoDrafted('Photo 2'));
+  await screen.findByText(COPY.nextPhotoDrafted('Photo 2', 'Photo 1'));
   expect(useEditorStore.getState().document).toBe(doc2);
   expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   expect(prepared).toHaveBeenCalledWith(
     ['brighten it'],
     'do the same to the next photo',
-    { fallbackOperations: [{ kind: 'exposure', exposureMilliEv: 350 }] },
+    { reuseLook: look.look },
   );
   expect(keep).not.toHaveBeenCalled();
+});
+
+it('leaves Next and all open photos in place when the current photo has only a discarded edit', async () => {
+  const f = fixture();
+  act(() => { void actions.switchDocumentTab('tab-1'); });
+  expect(f.current().previousLook()?.sourceName).toBe('A');
+  f.current().conversation.sequence = ['make it sharper'];
+  f.current().conversation.draftLook = null;
+  act(() => f.current().onNextPhoto('do the same to the next photo'));
+  await screen.findByText(COPY.noEditToRepeat);
+  act(() => f.current().onAllPhotos('apply this to all open photos'));
+  expect(actions.switchDocumentTab).toHaveBeenCalledTimes(1);
+  expect(useEditorStore.getState().document).toBe(f.documents[1]);
+  expect(f.prepared).not.toHaveBeenCalled();
 });
 
 it('matches this photo to the other project photos on-device and prepares an unkept draft with the project reply', async () => {

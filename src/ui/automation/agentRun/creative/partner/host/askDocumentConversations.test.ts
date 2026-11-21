@@ -5,10 +5,13 @@ import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, c
 import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
 import {
   AskDocumentConversations,
   askPhotoReuseRequest,
   bindActiveAskDocumentConversations,
+  bindAskPhotoLook,
   collapseAskPhotoRequests,
   formatAskOperationsAsWords,
   peekReusablePhotoLook,
@@ -23,13 +26,12 @@ describe('Ask photo conversations', () => {
     a.messages = [{ id: 'a-1', role: 'user', text: a.pending[0]! }];
     const b = store.visit('b');
     expect(b).toMatchObject({ text: '', pending: [], messages: [] });
-    expect(store.previousSequence()).toEqual(['make it warmer']);
+    expect(store.previousPhotoId()).toBe('a');
     b.sequence = ['fix the lighting'];
     expect(store.visit('a')).toBe(a);
     expect(a.text).toBe('a little less');
     expect(a.pending).toEqual(['make it warmer']);
-    expect(store.previousSequence()).toEqual(['fix the lighting']);
-    expect(Object.keys(a).sort()).toEqual(['candidate', 'generation', 'keptUndo', 'messages', 'pending', 'sequence', 'strength', 'text']);
+    expect(store.previousPhotoId()).toBe('b');
   });
 
   it('forgets a closed photo even when recovery later restores its document id', () => {
@@ -39,7 +41,7 @@ describe('Ask photo conversations', () => {
     opened.keptUndo.offer = { documentId: 'a', layerId: 'layer-1', command: new WeakRef({ label: 'Keep', do: () => {}, undo: () => {} }) };
     store.visit('b'); store.closeExcept(new Set(['b']));
     expect(opened.keptUndo.offer).toBeNull();
-    expect(store.previousSequence()).toEqual([]);
+    expect(store.previousPhotoId()).toBeNull();
     expect(store.visit('a')).toMatchObject({ messages: [], pending: [], sequence: [], keptUndo: { offer: null } });
     expect(new AskDocumentConversations().visit('b').pending).toEqual([]);
   });
@@ -73,26 +75,35 @@ describe('Ask photo conversations', () => {
     expect(askPhotoReuseRequest(` ${words.toUpperCase()}! `)).toBe('next');
   });
 
-  it('exposes reusable words and concrete operations via peekReusablePhotoLook and clears them on close', () => {
+  it('exposes only the source-bound visible draft or the live command still in that photo’s Undo stack', () => {
     const store = new AskDocumentConversations();
+    const a = createBlankDocument(4, 4, 'Catalogue A');
+    const b = createBlankDocument(4, 4, 'Catalogue B');
+    const operations = [{ kind: 'exposure', exposureMilliEv: 350 }] as const;
     bindActiveAskDocumentConversations(store);
     try {
-      const a = store.visit('doc-a');
-      a.sequence = ['brighten it'];
-      store.recordOperations('doc-a', [{ kind: 'exposure', exposureMilliEv: 350 }]);
-      expect(peekReusablePhotoLook('doc-a')).toEqual({
-        requests: ['brighten it'],
-        operations: [{ kind: 'exposure', exposureMilliEv: 350 }],
-      });
-      store.visit('doc-b');
-      expect(peekReusablePhotoLook('doc-b')).toEqual({
-        requests: ['brighten it'],
-        operations: [{ kind: 'exposure', exposureMilliEv: 350 }],
-      });
-      store.closeExcept(new Set(['doc-b']));
-      expect(peekReusablePhotoLook('doc-b')).toBeNull();
+      useEditorStore.getState().setDocument(a);
+      const conversation = store.visit(a.id);
+      conversation.draftLook = bindAskPhotoLook(a, 'draft', ['brighten it'], operations, true);
+      expect(peekReusablePhotoLook(a.id, null, a)).toMatchObject({ sourceDocumentId: a.id, sourceName: a.name, requests: ['brighten it'], operations, portable: true });
+      conversation.draftLook = null;
+      conversation.sequence = ['brighten it'];
+      expect(peekReusablePhotoLook(a.id, null, a)).toBeNull();
+      useEditorStore.getState().commitCompletedDocumentResourceCommand('Keep', a, { ...a, width: 3 }, () => {}, () => {});
+      const kept = useEditorStore.getState().document!;
+      const command = useEditorStore.getState().history.undoStack.at(-1)!;
+      conversation.keptLooks.set(command, bindAskPhotoLook(kept, 'kept', ['brighten it'], operations, true)!);
+      expect(peekReusablePhotoLook(a.id, null, kept)?.kind).toBe('kept');
+      store.visit(b.id);
+      expect(store.reusableLook(b, [], null)).toBeNull();
+      expect(store.reusableLook(kept, [command], null)?.sourceName).toBe(a.name);
+      useEditorStore.getState().undo();
+      expect(peekReusablePhotoLook(a.id, null, a)).toBeNull();
+      store.closeExcept(new Set([b.id]));
+      expect(store.reusableLook(kept, [command], null)).toBeNull();
     } finally {
       bindActiveAskDocumentConversations(null);
+      useEditorStore.getState().setDocument(null);
     }
   });
 
@@ -109,10 +120,7 @@ describe('Ask photo conversations', () => {
       'it looks flat',
       'make the background white',
     ]);
-    const store = new AskDocumentConversations();
-    store.visit('portrait').sequence = ['make it warmer', 'remove the blue cast', 'undo that'];
-    store.visit('product');
-    expect(store.previousSequence()).toEqual(['make it warmer']);
+    expect(collapseAskPhotoRequests(['make it warmer', 'remove the blue cast', 'undo that'])).toEqual(['make it warmer']);
   });
 });
 

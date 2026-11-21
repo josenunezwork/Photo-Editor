@@ -2531,6 +2531,7 @@ it.each([
             presentation: 'exact-draft',
             currentDraft: draft,
             displayedFrame: { ...checked.displayedFrame!, branchId: draft.branchId, graphDigest: draft.graphDigest },
+            publicationReview: { ...checked.publicationReview!, branchId: draft.branchId, graphDigest: draft.graphDigest },
             inputContext: { ...checked.inputContext!, intentRevision: nextRev, sourceDigest: source.sourceDigest },
             reply: {
               kind: 'draft',
@@ -2608,7 +2609,7 @@ it.each([
     await submitWords(words);
     expect(await screen.findByText(words)).toBeTruthy();
     await waitFor(() => expect(productSession.client.dispatch).toHaveBeenCalledWith(expect.objectContaining({
-      type: 'submit', text: copyPrevious ? 'make it brighter and warmer' : words,
+      type: 'submit', text: copyPrevious ? 'brightness +16% and temperature +20%' : words,
     })));
     if (copyPrevious) {
       await waitFor(() => expect(workspace.querySelector('[data-ask-draft-name="true"]')?.textContent).toMatch(/Brighter, warmer/i));
