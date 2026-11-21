@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
-import { lstat, mkdir, open, readdir, realpath } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, open, readdir, realpath, rename, rm } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { isProductSubjectPrompt } from '@/lib/automation/generalImage/methodRecipeProtocol';
 import type { GeneralImageMethodCapabilityBinding } from '@/lib/automation/generalImage/methodRecipeTypes';
@@ -9,20 +9,20 @@ import { packCapabilitySetRasters } from '@/lib/automation/generalImage/methodCa
 import { buildCapabilityDefinitionFromBinding } from '@/lib/automation/generalImage/methodLocalRunner';
 import { INTERNAL_METHOD_ERROR, resolveLocalMethodInvocation, type LocalMethodParameters } from '@/lib/automation/generalImage/methodInvocation';
 import { LOCAL_CAPABILITY_MISMATCH } from '@/lib/automation/generalImage/methodLocalCompatibility';
-import { methodExceptionFromReceipt, type MethodException } from '@/lib/automation/generalImage/methodEscalation';
 import { startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
 import { openNodeCapabilitySandbox } from './capabilityNodeSandbox';
 import { openCatalogueSubjectSupport, reportMethodExecutionError } from './localMethod';
 import { assertMethodSubjectAdmission, methodSubjectAdmission, MethodSubjectAdmissionError, readMethodSubjectAdmission, STALE_METHOD_FILE } from './methodSubjectAdmission';
 import { createMethodWorker, methodWorkerCount, prepareMethodSetPhoto, type MethodWork, type MethodWorkResult } from './methodWorker';
 import { runOrderedMethodBatch } from './methodBatch';
+import { legacyMethodExceptionReport, methodExceptionReport } from './report';
 
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const isDigest = (key: string) => /^[a-f0-9]{64}$/.test(key);
 const isSupportedInput = (name: string) => ['.png', '.jpg', '.jpeg', '.webp'].includes(extname(name).toLowerCase());
 export interface MethodRunOptions {
   readonly method: unknown; readonly input: string; readonly out: string; readonly parameters?: LocalMethodParameters;
-  readonly resume?: boolean; readonly jobs?: number;
+  readonly resume?: boolean; readonly jobs?: number; readonly allowSmaller?: boolean;
   /** A directory of agent-supplied mattes named by the original file's sha256 (`--mattes`). */
   readonly mattes?: string;
   /** JSON file mapping an original SHA-256 or an input path to a product noun. */
@@ -39,7 +39,25 @@ export interface MethodRunRow {
   readonly outputs: readonly { readonly path: string; readonly sha256: string; readonly verified: true }[];
   readonly execution?: unknown;
   readonly thresholdDistance?: number | null;
+  readonly fallback?: 'smaller-frame';
+  readonly outputWidth?: number;
+  readonly outputHeight?: number;
 }
+
+const RETRYABLE_METHOD_FAILURES = new Set([
+  INTERNAL_METHOD_ERROR, 'execution-time-limit', 'local-segmenter-unavailable', 'local-object-model-unavailable',
+]);
+
+function retryMethodHold(row: MethodRunRow, hasMattes: boolean) {
+  return row.status === 'needs-check' && (row.outputs.length === 1
+    || row.failures.some(failure => failure.startsWith('capability-')
+      || failure.split('; ').some(reason => RETRYABLE_METHOD_FAILURES.has(reason)))
+    || (hasMattes && row.outputs.length === 0 && row.execution !== undefined));
+}
+
+const METHOD_REPORT_NAMES = ['exceptions.json', 'needs-check.html', 'receipt.json'] as const;
+type MethodReportName = typeof METHOD_REPORT_NAMES[number];
+const jsonBytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value, null, 2) + '\n');
 
 export function assertMethodDestination(input: string, destination: string) {
   if (destination === input || destination.startsWith(input + sep) || input.startsWith(destination + sep)) throw new Error('Input and output must be separate.');
@@ -158,6 +176,26 @@ async function readMethodJournal(
   destination: string, journalPath: string, input: string, entries: ReadonlyMap<string, number>, maximumBytes: number,
 ) {
   const previous = new Map<string, MethodRunRow>();
+  const reports = new Map<MethodReportName, Uint8Array>();
+  for (const name of METHOD_REPORT_NAMES) {
+    if (await exists(join(destination, name))) reports.set(name, await readOutput(destination, name));
+  }
+  const receiptBytes = reports.get('receipt.json');
+  let receiptRows: readonly MethodRunRow[] | undefined;
+  if (receiptBytes) {
+    try {
+      const receipt = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(receiptBytes));
+      const ordered = [...entries.keys()];
+      if (Array.isArray(receipt?.rows) && receipt.rows.length === ordered.length
+        && receipt.rows.every((row: MethodRunRow | null, index: number) => row?.source === ordered[index])) {
+        receiptRows = receipt.rows;
+      }
+    } catch { /* An unparseable receipt cannot witness a journal state. */ }
+    if (!receiptRows) throw resumeMismatch('The input file list changed or the receipt is invalid');
+  }
+  const receiptRowJson = new Map(receiptRows?.map(row => [row.source, JSON.stringify(row)]));
+  const matching = new Set<string>();
+  let receiptWitnessed = receiptRowJson.size === 0;
   const bytes = await exists(journalPath) ? await readOriginal(journalPath, Number.MAX_SAFE_INTEGER) : new Uint8Array();
   const complete = bytes.lastIndexOf(10) + 1;
   for (const line of Buffer.from(bytes.subarray(0, complete)).toString('utf8').split('\n').filter(Boolean)) {
@@ -170,13 +208,22 @@ async function readMethodJournal(
       throw resumeMismatch('Invalid journal row');
     }
     if (!entries.has(row.source)) throw resumeMismatch('The input file list changed', row.source);
+    if (previous.get(row.source)?.status === 'written') throw resumeMismatch('A published row was replaced in the journal', row.source);
     previous.set(row.source, row);
+    if (!receiptWitnessed) {
+      if (JSON.stringify(row) === receiptRowJson.get(row.source)) matching.add(row.source);
+      else matching.delete(row.source);
+      receiptWitnessed = matching.size === entries.size;
+    }
   }
-  if (previous.size !== entries.size && (await exists(join(destination, 'exceptions.json'))
-    || await exists(join(destination, 'needs-check.html')) || await exists(join(destination, 'receipt.json')))) {
+  if (reports.size && previous.size !== entries.size) {
     throw resumeMismatch('The input file list changed or the journal is incomplete');
   }
-  for (const [source, row] of previous) {
+  if (!receiptWitnessed) throw resumeMismatch('The receipt does not match a complete journal state');
+  const retainedRows = [...previous.values(), ...(receiptRows ?? []).filter(row =>
+    JSON.stringify(previous.get(row.source)) !== receiptRowJson.get(row.source))];
+  for (const row of retainedRows) {
+    const { source } = row;
     const original = await readOriginal(join(input, source), maximumBytes).catch(() => null);
     if ((original && hash(original)) !== row.sourceSha256) throw resumeMismatch('resume-source-hash-mismatch', source);
     const number = entries.get(source)!;
@@ -195,7 +242,7 @@ async function readMethodJournal(
       seen.add(output.path);
     }
   }
-  return { previous, truncateTo: complete === bytes.length ? undefined : complete };
+  return { previous, reports, receiptRows, truncateTo: complete === bytes.length ? undefined : complete };
 }
 
 function thresholdDistance(result: MethodWorkResult, invocation: Awaited<ReturnType<typeof resolveLocalMethodInvocation>>) {
@@ -210,22 +257,50 @@ function thresholdDistance(result: MethodWorkResult, invocation: Awaited<ReturnT
   }
   return distance;
 }
-const escapeHtml = (value: string) => value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
-export function methodContactSheet(rows: readonly MethodRunRow[]) {
-  const drafts = rows.filter(row => row.status === 'needs-check' && row.outputs.some(output => output.path.endsWith('.png')))
-    .sort((a, b) => (a.thresholdDistance ?? Infinity) - (b.thresholdDistance ?? Infinity) || a.source.localeCompare(b.source));
-  return '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Photos to check</title>'
-    + '<style>body{font:16px system-ui;margin:32px;background:#eee;color:#222}main{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:20px}figure{margin:0;padding:16px;background:white}img{width:100%;height:220px;object-fit:contain}figcaption{overflow-wrap:anywhere}p{margin:8px 0}</style>'
-    + '<h1>Photos to check</h1><p>Drafts, closest to the method’s threshold first. Originals are preserved. These drafts are separate from the accepted output.</p><main>'
-    + drafts.map(row => { const png = row.outputs.find(output => output.path.endsWith('.png'))!;
-      const href = png.path.split(sep).map(encodeURIComponent).join('/');
-      return `<figure><a href="${href}"><img src="${href}" alt="Draft for ${escapeHtml(row.source)}"></a><figcaption>${escapeHtml(row.source)}<p>${escapeHtml(row.failures.join('; '))}</p><p>Threshold distance: ${row.thresholdDistance ?? 'unavailable'}</p></figcaption></figure>`;
-    }).join('') + '</main>';
+async function methodReportArtifacts(input: string, destination: string, receipt: { readonly methodDigest: string; readonly rows: readonly MethodRunRow[] }) {
+  const { legacyMethodContactSheet, methodContactSheet } = await import('./proofSheet');
+  const { methodDigest, rows } = receipt;
+  const report = methodExceptionReport(methodDigest, rows);
+  return {
+    'exceptions.json': [jsonBytes(report), jsonBytes(legacyMethodExceptionReport(methodDigest, rows))],
+    'needs-check.html': [methodContactSheet(rows, report, input, destination), legacyMethodContactSheet(rows)]
+      .map(html => new TextEncoder().encode(html)),
+    'receipt.json': [jsonBytes(receipt)],
+  };
 }
-/** Every photo that did not pass, in input order, with the first failed check and its measured value. */
-export function methodRunExceptions(rows: readonly MethodRunRow[]): MethodException[] {
-  return rows.filter(row => row.status === 'needs-check').map(row => methodExceptionFromReceipt(row.source, row.execution, row.failures));
+
+type MethodReportArtifacts = Awaited<ReturnType<typeof methodReportArtifacts>>;
+
+function matchesMethodReport(bytes: Uint8Array, accepted: readonly Uint8Array[]) {
+  const digest = hash(bytes);
+  return accepted.some(candidate => digest === hash(candidate));
 }
+
+async function publishMethodReports(destination: string, artifacts: MethodReportArtifacts, verified: ReadonlyMap<MethodReportName, Uint8Array>) {
+  // The receipt publishes last so it always names the previous complete state until both review aids land.
+  for (const name of METHOD_REPORT_NAMES) {
+    const before = verified.get(name);
+    const next = artifacts[name][0]!;
+    if (!before) {
+      await writeVerified(join(destination, name), next, hash(next));
+      continue;
+    }
+    if (hash(await readOutput(destination, name)) !== hash(before)) throw resumeMismatch('A report changed during the run', name);
+    if (matchesMethodReport(before, artifacts[name])) continue;
+    const staging = await mkdtemp(join(destination, '.method-report-'));
+    try {
+      const temporary = join(staging, name);
+      await writeVerified(temporary, next, hash(next));
+      if (hash(await readOutput(destination, name)) !== hash(before)) throw resumeMismatch('A report changed during the run', name);
+      await rename(temporary, join(destination, name));
+      const parent = await open(destination, constants.O_RDONLY);
+      try { await parent.sync(); } finally { await parent.close(); }
+    } finally {
+      await rm(staging, { recursive: true, force: true });
+    }
+  }
+}
+
 function formatPreparationError(error: unknown): string {
   const raw = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
   const cleaned = raw
@@ -381,6 +456,9 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
     }
   }
   const savedAdmission = savedBinding && readMethodSubjectAdmission(savedBinding);
+  if (savedBinding && (JSON.parse(new TextDecoder().decode(savedBinding)).allowSmaller ?? false) !== (options.allowSmaller ?? false)) {
+    throw resumeMismatch('The smaller-frame setting changed');
+  }
   // Opening support only constructs lazy ports, so checking the binding does not start a model or download one.
   const subject = options.execute ? undefined : await openCatalogueSubjectSupport(options);
   const subjectAdmission = methodSubjectAdmission(subject?.support);
@@ -397,9 +475,9 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
     numbers.set(source, number);
   }
   const journalPath = join(destination, 'rows.ndjson');
-  const { previous, truncateTo } = existing && options.resume
+  const { previous, reports, receiptRows, truncateTo } = existing && options.resume
     ? await readMethodJournal(destination, journalPath, input, numbers, maximumBytes)
-    : { previous: new Map<string, MethodRunRow>(), truncateTo: undefined };
+    : { previous: new Map<string, MethodRunRow>(), reports: new Map<MethodReportName, Uint8Array>(), receiptRows: undefined, truncateTo: undefined };
   const subjectMapDigest = subjects && hash(new TextEncoder().encode(JSON.stringify([...subjects].sort(([a], [b]) => a.localeCompare(b)))));
   const learnBrandMarks = options.brandMarks !== 'off';
   const setCapabilities = (invocation.method.artifact.capabilities ?? []).filter(
@@ -433,19 +511,10 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
       needsCheck: failedRows.length,
       rows: failedRows,
     };
-    const exceptions = {
-      schema: 'local-method-exceptions-v1',
-      methodDigest: invocation.methodDigest,
-      count: failedRows.length,
-      exceptions: methodRunExceptions(failedRows),
-    };
     await directory(destination);
-    const exceptionBytes = new TextEncoder().encode(JSON.stringify(exceptions, null, 2) + '\n');
-    await deliver(destination, 'exceptions.json', exceptionBytes, hash(exceptionBytes), !!options.resume);
-    const sheet = new TextEncoder().encode(methodContactSheet(failedRows));
-    await deliver(destination, 'needs-check.html', sheet, hash(sheet), !!options.resume);
-    const receiptBytes = new TextEncoder().encode(JSON.stringify(failedReceipt, null, 2) + '\n');
-    await deliver(destination, 'receipt.json', receiptBytes, hash(receiptBytes), !!options.resume);
+    const artifacts = await methodReportArtifacts(input, destination, failedReceipt);
+    if (reports.size) throw resumeMismatch('Brand-mark preparation failed while resuming a completed run');
+    await publishMethodReports(destination, artifacts, reports);
     throw new Error(`Brand-mark preparation failed: ${preparationError}`);
   }
   const { markSet, setRasters } = preparedSet;
@@ -460,6 +529,7 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
     : undefined;
   const binding = { schema: 'local-method-journal-v1', methodDigest: invocation.methodDigest,
     parameters: Object.fromEntries(Object.entries(invocation.parameters).sort(([a], [b]) => a.localeCompare(b))), input,
+    ...(options.allowSmaller ? { allowSmaller: true } : {}),
     ...(subjectMapDigest ? { subjectMapDigest } : {}),
     ...(options.brandMarks === 'off' ? { brandMarks: 'off' as const } : brandMarksDigest ? { brandMarksDigest } : {}),
     ...(capabilitySummariesDigest ? { capabilitySummariesDigest } : {}),
@@ -472,6 +542,39 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
     await directory(destination);
     await writeVerified(bindingPath, bindingBytes, bindingDigest);
   }
+  const markDistinctPhotos = markSet ? (markSet.distinctPhotos ?? markSet.photos) : 0;
+  const markUnreadablePhotos = markSet?.unreadablePhotos ?? 0;
+  const marksNotChecked = !!markSet && markSet.templates.length === 0 && markDistinctPhotos < BRAND_MARK_RULES.minimumWitnesses;
+  const brandMarksReceipt = options.brandMarks === 'off'
+    ? 'off' as const
+    : {
+        mode: 'auto' as const,
+        photos: markSet!.photos,
+        ...(markUnreadablePhotos > 0 || marksNotChecked ? { distinctPhotos: markDistinctPhotos } : {}),
+        ...(markUnreadablePhotos > 0 ? { unreadablePhotos: markUnreadablePhotos } : {}),
+        templates: markSet!.templates.length,
+        ...(marksNotChecked ? { checked: false as const, notCheckedReason: 'too-few-photos' as const } : {}),
+      };
+  const makeReceipt = (rows: readonly MethodRunRow[]) => ({
+    schema: 'local-method-files-v1', methodDigest: invocation.methodDigest, parameters: invocation.parameters,
+    brandMarks: brandMarksReceipt, localOnly: true, providerRequests: 0, providerSpend: 0, count: rows.length,
+    written: rows.filter(row => row.status === 'written').length,
+    needsCheck: rows.filter(row => row.status === 'needs-check').length, rows,
+  });
+
+  if (reports.size) {
+    const latest = await methodReportArtifacts(input, destination, makeReceipt(entries.map(name => previous.get(name)!)));
+    const committed = receiptRows && await methodReportArtifacts(input, destination, makeReceipt(receiptRows));
+    for (const [name, bytes] of reports) {
+      const accepted = name === 'receipt.json' ? committed?.[name] ?? [] : [...latest[name], ...(committed?.[name] ?? [])];
+      if (!matchesMethodReport(bytes, accepted)) throw resumeMismatch('A report does not match the journal', name);
+    }
+    // Complete an interrupted report update before a new attempt can append anything else.
+    if (reports.size !== METHOD_REPORT_NAMES.length || [...reports].some(([name, bytes]) => !matchesMethodReport(bytes, latest[name]))) {
+      await publishMethodReports(destination, latest, reports);
+      for (const name of METHOD_REPORT_NAMES) reports.set(name, await readOutput(destination, name));
+    }
+  }
   if (truncateTo !== undefined) {
     // A killed append can leave only an incomplete final record; committed rows remain intact.
     const file = await open(journalPath, constants.O_WRONLY | constants.O_NOFOLLOW);
@@ -482,6 +585,7 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
   const run = {
     method: invocation.method,
     parameters: invocation.parameters,
+    ...(options.allowSmaller ? { allowSmaller: true } : {}),
     ...(matteDirectory ? { matteDirectory } : {}),
     ...(markSet ? { markSet } : {}),
     ...(capabilitySetSummaries ? { capabilitySetSummaries } : {}),
@@ -494,7 +598,7 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
 
   const preparePhoto = async (name: string, worker: MethodWorkerSlot): Promise<PreparedPhoto> => {
     const prior = previous.get(name);
-    if (prior) return { kind: 'prior', row: prior };
+    if (prior && !retryMethodHold(prior, matteDirectory !== undefined)) return { kind: 'prior', row: prior };
     const path = join(input, name);
     let sourceSha256: string | null = null;
     try {
@@ -551,7 +655,9 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
       }
       await verifyMethodOriginal(path, photo.sourceSha256, maximumBytes);
       row = { source, sourceSha256, originalUnchanged, status: result.status === 'checks-passed' ? 'written' : 'needs-check',
-        failures: [...result.receipt.failures], outputs, execution, thresholdDistance: photo.distance };
+        failures: [...result.receipt.failures], outputs, execution, thresholdDistance: photo.distance,
+        ...(result.fallback && outputs.length === 2 ? { fallback: result.fallback, outputWidth: result.outputWidth, outputHeight: result.outputHeight } : {}),
+      };
     } catch (error) {
       if (sourceSha256) {
         try { await verifyMethodOriginal(path, sourceSha256, maximumBytes); originalUnchanged = true; }
@@ -562,9 +668,13 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
         ...(execution === undefined ? {} : { execution }) };
     }
     rows[index] = row;
-    await journal.writeFile(JSON.stringify(row) + '\n');
-    await journal.sync();
-    await options.onProgress?.({ completed: index + 1, count: entries.length, skipped: false, row });
+    const line = JSON.stringify(row);
+    const skipped = line === JSON.stringify(previous.get(source));
+    if (!skipped) {
+      await journal.writeFile(line + '\n');
+      await journal.sync();
+    }
+    await options.onProgress?.({ completed: index + 1, count: entries.length, skipped, row });
   };
 
   try {
@@ -572,30 +682,7 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
   } finally {
     await journal.close();
   }
-  const markDistinctPhotos = markSet ? (markSet.distinctPhotos ?? markSet.photos) : 0;
-  const markUnreadablePhotos = markSet?.unreadablePhotos ?? 0;
-  const marksNotChecked = !!markSet && markSet.templates.length === 0 && markDistinctPhotos < BRAND_MARK_RULES.minimumWitnesses;
-  const brandMarksReceipt = options.brandMarks === 'off'
-    ? 'off' as const
-    : {
-        mode: 'auto' as const,
-        photos: markSet!.photos,
-        ...(markUnreadablePhotos > 0 || marksNotChecked ? { distinctPhotos: markDistinctPhotos } : {}),
-        ...(markUnreadablePhotos > 0 ? { unreadablePhotos: markUnreadablePhotos } : {}),
-        templates: markSet!.templates.length,
-        ...(marksNotChecked ? { checked: false as const, notCheckedReason: 'too-few-photos' as const } : {}),
-      };
-  const receipt = { schema: 'local-method-files-v1', methodDigest: invocation.methodDigest, parameters: invocation.parameters,
-    brandMarks: brandMarksReceipt, localOnly: true, providerRequests: 0, providerSpend: 0, count: rows.length,
-    written: rows.filter(row => row.status === 'written').length,
-    needsCheck: rows.filter(row => row.status === 'needs-check').length, rows };
-  // The exceptions list is what an escalation reads; it is written before the receipt so a receipt implies it exists.
-  const exceptions = { schema: 'local-method-exceptions-v1', methodDigest: invocation.methodDigest, count: receipt.needsCheck, exceptions: methodRunExceptions(rows) };
-  const exceptionBytes = new TextEncoder().encode(JSON.stringify(exceptions, null, 2) + '\n');
-  await deliver(destination, 'exceptions.json', exceptionBytes, hash(exceptionBytes), !!options.resume);
-  const sheet = new TextEncoder().encode(methodContactSheet(rows));
-  await deliver(destination, 'needs-check.html', sheet, hash(sheet), !!options.resume);
-  const receiptBytes = new TextEncoder().encode(JSON.stringify(receipt, null, 2) + '\n');
-  await deliver(destination, 'receipt.json', receiptBytes, hash(receiptBytes), !!options.resume);
+  const receipt = makeReceipt(rows);
+  await publishMethodReports(destination, await methodReportArtifacts(input, destination, receipt), reports);
   return receipt;
 }

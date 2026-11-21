@@ -18,6 +18,7 @@ const usage = [
   '  --json                 Write one summary JSON object to stdout. Progress goes to stderr.',
   '  --dry-run              List inputs and validate settings without decoding photos or writing files. Prints JSON.',
   '  --resume               Verify journaled sources and outputs, then continue unfinished photos.',
+  '  [--allow-smaller]      Try a smaller frame after an enlargement-only hold.',
   '  --parameters JSON      Override the look’s bounded scalar parameters.',
   '  --jobs N               Limit worker slots (1–32). Defaults to the available CPU and memory capacity.',
   '  --mattes DIR           Use local mattes named <sha256 of source bytes>.png.',
@@ -25,13 +26,13 @@ const usage = [
   '  [--brand-marks auto|off] Learn shared corner marks from at least three different photos (default auto).',
   '  --proof-sheet FILE     Write a before/after sheet as PDF, PNG or JPEG.',
   '  --escalate --image-cost-micros N [--yes]',
-  '                         Plan one engine request per exception at the given per-photo cap in micro-dollars.',
+  '                         Plan engine requests for eligible text overlays at the given per-photo cap in micro-dollars.',
   '                         --yes writes engine-queue.json. These options send nothing.',
   '  -h, --help             Show this help.',
   '',
   'Dry run requires a fresh output path and cannot be combined with resume, proof-sheet output or escalation.',
   'The run writes PNGs, editable .gimpshop files, rows.ndjson, receipt.json and exceptions.json.',
-  'Use --resume with the same inputs and settings. Existing outputs are never overwritten.',
+  'Use --resume with the same inputs and settings. Delivered photos stay write-once.',
   'Without --json, stdout streams JSON lines for photo progress and totals.',
   'Exit 0 for all written or planned, 2 for photos that need a check, and 1 for invalid or fatal runs.',
 ].join('\n');
@@ -92,6 +93,7 @@ function photoSummary(row: MethodRunRow) {
     status: row.status,
     reason: row.failures[0] ?? null,
     outputPath: hasPair ? png.path : null,
+    ...(row.fallback ? { fallback: row.fallback, outputWidth: row.outputWidth, outputHeight: row.outputHeight } : {}),
   };
 }
 
@@ -124,7 +126,7 @@ async function main() {
   const flags = parseFlags(args, [
     '--method', '--in', '--out', '--parameters', '--jobs', '--mattes', '--subject-map', '--brand-marks',
     '--proof-sheet', '--image-cost-micros',
-  ], ['--resume', '--dry-run', '--json', '--escalate', '--yes']);
+  ], ['--resume', '--dry-run', '--json', '--allow-smaller', '--escalate', '--yes']);
   const input = requiredFlag(flags, '--in');
   const out = requiredFlag(flags, '--out');
   const methodPath = requiredFlag(flags, '--method');
@@ -144,7 +146,7 @@ async function main() {
   }
 
   const options: MethodRunOptions = {
-    method, input, out, parameters, resume: flags.has('--resume'),
+    method, input, out, parameters, resume: flags.has('--resume'), allowSmaller: flags.has('--allow-smaller'),
     ...(flags.has('--jobs') ? { jobs: Number(flags.get('--jobs')) } : {}),
     ...(flags.has('--mattes') ? { mattes: flags.get('--mattes')! } : {}),
     ...(flags.has('--subject-map') ? { subjectMap: flags.get('--subject-map')! } : {}),
@@ -190,9 +192,9 @@ async function main() {
   if (flags.has('--escalate')) {
     const { escalateMethodRun } = await import('./catalogue/methodEscalate');
     const name = method && typeof method === 'object' && 'name' in method && typeof method.name === 'string' ? method.name : 'Apply the project method';
-    const { plan, queue } = await escalateMethodRun({ input, out, receipt, goal: name, perPhotoCapMicros: cap!, yes: flags.has('--yes') });
+    const { plan, groups, queue } = await escalateMethodRun({ input, out, receipt, goal: name, perPhotoCapMicros: cap!, yes: flags.has('--yes') });
     escalationPlan = { type: 'escalation-plan', recipient: 'engine', photos: plan?.requests.length ?? 0,
-      perPhotoCapMicros: cap, totalCapMicros: plan?.totalCapMicros ?? 0, requests: plan?.requests ?? [], sent: 0, queue,
+      perPhotoCapMicros: cap, totalCapMicros: plan?.totalCapMicros ?? 0, requests: plan?.requests ?? [], groups, sent: 0, queue,
       ...(plan && !queue ? { next: 'Add --yes to write engine-queue.json.' } : {}) };
     if (!json) console.log(JSON.stringify(escalationPlan));
   }

@@ -952,7 +952,7 @@ export async function readProjectLookLabels(projectIds: readonly string[]): Prom
 }
 
 /** Project identity, forget fence and method writes share a transaction with project deletion. */
-export async function runImageMethodTransaction<T>(projectId: string, mode: IDBTransactionMode, work: (incarnation: string | null, rows: readonly unknown[], store: IDBObjectStore) => T): Promise<T> {
+export async function runImageMethodTransaction<T>(projectId: string, mode: IDBTransactionMode, work: (incarnation: string | null, rows: readonly unknown[], store: IDBObjectStore, project: Readonly<LibraryProject> | null) => T): Promise<T> {
   requireIdb('access project image methods');
   return libraryDb.transact([PROJECTS_STORE, IMAGE_METHODS_STORE], mode, async tx => {
     const store = tx.objectStore(IMAGE_METHODS_STORE);
@@ -962,8 +962,9 @@ export async function runImageMethodTransaction<T>(projectId: string, mode: IDBT
       idbRequestResult(projects.get(projectIncarnationKey(projectId)), 'Failed to read the image method project identity.'),
       idbRequestResult(store.getAll(), 'Failed to read project image methods.'),
     ]);
-    const incarnation = isLibraryProject(project) && isRecord(identity) && typeof identity.incarnation === 'string' && UUID_V1.test(identity.incarnation) ? identity.incarnation : null;
-    return work(incarnation, (rows as unknown[]).filter(row => isRecord(row) && imageMethodProjectId(row.id as IDBValidKey) === projectId), store);
+    const durableProject = isLibraryProject(project) ? project : null;
+    const incarnation = durableProject && isRecord(identity) && typeof identity.incarnation === 'string' && UUID_V1.test(identity.incarnation) ? identity.incarnation : null;
+    return work(incarnation, (rows as unknown[]).filter(row => isRecord(row) && imageMethodProjectId(row.id as IDBValidKey) === projectId), store, durableProject);
   });
 }
 

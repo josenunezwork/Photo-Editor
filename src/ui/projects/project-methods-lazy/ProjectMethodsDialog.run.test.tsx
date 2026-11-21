@@ -485,10 +485,12 @@ it('counts smaller photos only inside a fixed group and keeps the look-wide expo
   } finally { unsubscribe(); }
 });
 
-it('offers the remaining smaller size group in Saved Looks and pre-fills the donor margin, background and shadow at their size', async () => {
+it('pre-fills the smaller size group with the donor margin, background, shadow and lighting reference', async () => {
   const donorVersion = await handBuiltMethodVersion({
     name: 'Mailbox look', request: COPY.requestDefault, margin: 0.14,
     background: '#f2f2f2', shadow: 'remove', size: { width: 1000, height: 1000 },
+    referenceTone: { profileDigest: 'b'.repeat(64),
+      tone: { mode: 'reference', evidence: 'project-photo', photoId: 'm-1', linearRgb: null, luminance: 0.3 } },
   });
   const proof = { trials: ['m-0', 'm-1', 'm-2'].map(id => ({ sample: { id } })) } as unknown as Awaited<ReturnType<typeof sampleTestProof>>['proof'];
   const documents = [
@@ -521,6 +523,7 @@ it('offers the remaining smaller size group in Saved Looks and pre-fills the don
   expect(screen.getByRole('slider', { name: COPY.margin })).toHaveProperty('value', '14');
   expect(screen.getByRole<HTMLInputElement>('radio', { name: COPY.lightGrey }).checked).toBe(true);
   expect(screen.getByRole<HTMLInputElement>('radio', { name: COPY.removeShadow }).checked).toBe(true);
+  expect(screen.getByRole('combobox', { name: COPY.referenceToneLabel })).toHaveProperty('value', 'm-1');
 });
 
 it('places secondary look actions in the row More menu in order, omits inapplicable items, and exports kept photos', async () => {

@@ -4,8 +4,10 @@ import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { materializeProjectMethodCandidate, validateMethodCandidate } from '@/lib/automation/project/jobs/projectMethodCandidate';
 import { methodJobJson, projectMethodTargetHead, sameProjectMethodSourceHead } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { buildProjectMethodResources, sameVisibleProjectMethodPixels } from '@/lib/automation/project/jobs/projectMethodResultResources';
+import { measureProjectMethodTiming, startProjectMethodTiming } from '@/lib/automation/project/jobs/projectMethodTiming';
 import { projectMethodSource, type MaterializedProjectMethodCandidate, type ProjectMethodTarget } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { PROJECT_METHOD_FILE_DECODER, PROJECT_METHOD_SNAPSHOT_DECODER } from '@/lib/automation/project/jobs/projectMethodSourceReader';
+import type { AutomationJobPlan } from '@/lib/automation/project/jobs/types';
 import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/encode';
 import { decodeImageSurface } from '@/lib/image/decodeImageSurface';
 import { unpackDecodedImageSurface } from '@/lib/image/decodeWorkerClient';
@@ -27,7 +29,7 @@ export interface ProjectMethodKeepWork {
   readonly title: string;
   readonly workingBytes: number;
   readonly sourceHandle?: FileSystemFileHandle;
-  readonly reviewRaster?: { readonly draftDigest: string; readonly record: MaterializedProjectMethodCandidate };
+  readonly reviewRaster?: { readonly draftDigest: string; readonly plan: AutomationJobPlan; readonly record: MaterializedProjectMethodCandidate };
 }
 
 export interface ProjectMethodKeepWorkResult {
@@ -39,6 +41,7 @@ export interface ProjectMethodKeepWorkResult {
   readonly snapshot: PreparedProjectDocumentSnapshot;
   readonly originalSnapshot?: PreparedProjectDocumentSnapshot;
   readonly thumbnail: string | null;
+  readonly timings?: readonly { name: string; start: number; duration: number }[];
 }
 
 let compositor: Compositor | undefined;
@@ -114,28 +117,31 @@ async function loadLinkedSource(renderer: Compositor, handle: FileSystemFileHand
 async function prepare({ jobId, ordinal, target, title, sourceHandle, reviewRaster }: ProjectMethodKeepWork): Promise<ProjectMethodKeepWorkResult | null> {
   const tileId = target.headTileDocumentId;
   if (!tileId && !sourceHandle) return null;
-  const candidate = await automationJobsDatabase.readMethodCandidate(jobId, ordinal);
+  const candidate = await measureProjectMethodTiming('keep.worker-candidate', () => automationJobsDatabase.readMethodCandidate(jobId, ordinal));
   if (!candidate || candidate.sourceHead && !sameProjectMethodSourceHead(candidate.sourceHead, projectMethodTargetHead(target))) return null;
   let full = candidate;
   if (candidate.candidate.deferredRaster) {
-    const { job, item } = await automationJobsDatabase.loadItemWithJob(jobId, ordinal);
-    if (!job || item?.methodResult?.payloadDigest !== candidate.payloadDigest) return null;
+    const finishRaster = startProjectMethodTiming('keep.worker-raster');
     if (reviewRaster && reviewRaster.draftDigest === candidate.payloadDigest
       && reviewRaster.record.id === candidate.id && reviewRaster.record.jobId === jobId && reviewRaster.record.ordinal === ordinal
       && reviewRaster.record.receipt.planDigest === candidate.receipt.planDigest && !reviewRaster.record.candidate.deferredRaster
-      && await validateMethodCandidate(job.plan, reviewRaster.record)) {
+      && await validateMethodCandidate(reviewRaster.plan, reviewRaster.record)) {
       full = reviewRaster.record;
     } else {
+      const { job, item } = await automationJobsDatabase.loadItemWithJob(jobId, ordinal);
+      if (!job || item?.methodResult?.payloadDigest !== candidate.payloadDigest) return null;
       const materialized = await materializeProjectMethodCandidate(job.plan, candidate);
       if (materialized.kind !== 'full') return null;
       full = materialized.record;
     }
+    finishRaster();
   }
   if (!full.nativePixels) return null;
   const renderer = compositor ??= new Compositor(new OffscreenCanvas(1, 1));
   const ownedIds: string[] = [];
   let documentId = '';
   try {
+    const finishSource = startProjectMethodTiming('keep.worker-source');
     const snapshotSource = tileId ? await loadSnapshotSource(renderer, tileId, target, title, ownedIds) : null;
     const before = tileId ? snapshotSource?.before : await loadLinkedSource(renderer, sourceHandle!, target, ownedIds);
     if (!before) return null;
@@ -144,27 +150,34 @@ async function prepare({ jobId, ordinal, target, title, sourceHandle, reviewRast
     const reopened = renderer.readCompositePixelsSrgb(before);
     if (reopened.width !== pixels.width || reopened.height !== pixels.height
       || !sameVisibleProjectMethodPixels(reopened.data, pixels.data)
-      || !tileId && await sha256Bytes(pixels.data) !== projectMethodSource(target).pixelDigest) return null;
+      // readMethodCandidate already checked the source pixels against the receipt digest.
+      || !tileId && candidate.receipt.pixelDigest !== projectMethodSource(target).pixelDigest) return null;
+    finishSource();
 
     const resources = buildProjectMethodResources(full.candidate, before, full.nativePixels);
     const after = bumpRevision(resources.after);
     assertDocumentFitsTextureLimit(after, renderer.caps.maxTextureSize);
     if (estimateProjectSnapshotBytes(after, 'editable') > MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES) return null;
-    const knownHashes = await listProjectSnapshotCasHashes();
+    const knownHashes = await measureProjectMethodTiming('keep.worker-cas-keys', listProjectSnapshotCasHashes);
     const linkedRasters = new Map<string, PixelBuffer | null>();
     const readOriginalRaster = (layer: Document['layers'][number]) => {
       const pixels = renderer.readLayerPixelsSrgb(layer);
       linkedRasters.set(layer.id, pixels);
       return pixels;
     };
+    const finishOriginal = startProjectMethodTiming('keep.worker-original-encode');
     const originalSnapshot = tileId ? undefined : prepareProjectDocumentSnapshot({ document: before, fidelity: 'editable',
       composite: reopened, readLayerPixels: readOriginalRaster,
       readMaskPixels: layer => renderer.readMaskPixelsSrgb(layer) }, knownHashes);
+    if (originalSnapshot) finishOriginal();
     for (const entry of originalSnapshot?.casWrites ?? []) knownHashes.add(entry.contentHash);
     const newRasters = new Map(resources.rasters.map(raster => [raster.id, raster]));
     ownedIds.push(...newRasters.keys());
+    const finishRender = startProjectMethodTiming('keep.worker-render');
     resources.upload(renderer);
     const composite = renderer.readCompositePixelsSrgb(after);
+    finishRender();
+    const finishEncode = startProjectMethodTiming('keep.worker-editable-encode');
     const snapshot = prepareProjectDocumentSnapshot({
       document: after,
       fidelity: 'editable',
@@ -172,10 +185,12 @@ async function prepare({ jobId, ordinal, target, title, sourceHandle, reviewRast
       readLayerPixels: layer => newRasters.get(layer.id) ?? linkedRasters.get(layer.id) ?? renderer.readLayerPixelsSrgb(layer),
       readMaskPixels: layer => renderer.readMaskPixelsSrgb(layer),
     }, knownHashes);
+    finishEncode();
     let thumbnail: string | null = null;
     try {
       const sample = Math.max(after.width, after.height) > 192 ? renderer.captureCompositeSample(after, 192) : composite;
-      thumbnail = await blobToDataUrl(await encodePixelsToBlob(sample, { format: 'png', resolution: after.dpi }));
+      thumbnail = await measureProjectMethodTiming('keep.worker-thumbnail', async () =>
+        blobToDataUrl(await encodePixelsToBlob(sample, { format: 'png', resolution: after.dpi })));
     } catch { /* The existing thumbnail can remain when a new preview cannot be encoded. */ }
     if (renderer.isContextLost()) return null;
     return { jobId, ordinal, candidateId: candidate.id, payloadDigest: candidate.payloadDigest,
@@ -201,6 +216,17 @@ globalThis.addEventListener('message', async (event: MessageEvent<ProjectMethodK
         : new Uint8Array(entry.data)]) : entry.data,
     })),
   });
-  globalThis.postMessage(prepared && { ...prepared, snapshot: asBlobs(prepared.snapshot),
-    originalSnapshot: prepared.originalSnapshot && asBlobs(prepared.originalSnapshot) });
+  if (!prepared) {
+    if (import.meta.env.DEV) performance.clearMeasures();
+    globalThis.postMessage(null);
+    return;
+  }
+  const finishTransfer = startProjectMethodTiming('keep.worker-blobs');
+  const snapshot = asBlobs(prepared.snapshot);
+  const originalSnapshot = prepared.originalSnapshot && asBlobs(prepared.originalSnapshot);
+  finishTransfer();
+  const timings = import.meta.env.DEV ? performance.getEntriesByType('measure').map(({ name, startTime, duration }) =>
+    ({ name, start: performance.timeOrigin + startTime, duration })) : undefined;
+  if (import.meta.env.DEV) performance.clearMeasures();
+  globalThis.postMessage({ ...prepared, snapshot, originalSnapshot, ...(timings ? { timings } : {}) });
 });

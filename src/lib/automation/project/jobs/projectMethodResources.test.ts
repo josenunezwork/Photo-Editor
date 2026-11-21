@@ -46,6 +46,22 @@ it('keeps full source/mask/transform/nodes in one History command and exactly re
   expect(useEditorStore.getState().document?.layers).toEqual(after.layers);
   expect(pixels.get(subject.id)).toEqual(uploaded);
 });
+it('keeps an output-grid contact shadow below the subject and removes it with one Undo', async () => {
+  const { before, c, renderer, pixels, masks } = await setup();
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  const shadowAlpha = new Uint8Array(c.width * c.height);
+  shadowAlpha[shadowAlpha.length - 10] = 64;
+  const kept = applyProjectMethodCandidate({ ...c, shadow: 'add', shadowAlpha }, before, renderer)!;
+  const shadow = kept.after.layers.at(-2)!;
+  expect(shadow).toMatchObject({ name: COPY.shadow, hasMask: true, sourceSize: { w: c.width, h: c.height }, offset: { x: 0, y: 0 } });
+  expect(masks.get(shadow.id)).toEqual(Float32Array.from(shadowAlpha, value => value / 255));
+  expect(pixels.get(shadow.id)?.slice(0, 4)).toEqual(Uint8Array.of(0, 0, 0, 255));
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+  useEditorStore.getState().undo();
+  expect(useEditorStore.getState().document).toBe(before);
+  expect(pixels.size).toBe(0);
+});
+
 it('disposes every newly uploaded resource when publication is refused or upload fails', async () => {
   const { before, c, renderer, pixels } = await setup();
   const reject = vi.spyOn(useEditorStore.getState(), 'commitCompletedDocumentResourceCommand').mockReturnValueOnce(null);

@@ -1,3 +1,4 @@
+import { PRODUCT_FRAME_MAX_SIDE_V1 } from './productFramingIntent';
 import { COLOR_FIELDS } from './colorTreatments';
 import { isExactDataRecord } from '@/lib/automation/guards';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
@@ -126,7 +127,12 @@ const OP_ORDER = Object.keys(OP_PARAMS);
 function operation(value: unknown, scoped: boolean, ranges: FieldRanges = OP_PARAMS): boolean {
   if (!isExactDataRecord(value) || typeof value.kind !== 'string' || !Object.prototype.hasOwnProperty.call(ranges, value.kind)) return false;
   const params = ranges[value.kind]!;
-  return fields(value, ['kind', ...params.map(([key]) => key), ...(scoped ? ['instanceId', 'scope'] : [])].join(' '), value.kind === 'invert' ? 'enabled' : value.kind === 'vignette' && ranges === OP_PARAMS ? 'centerXPermille centerYPermille radiusXPermille radiusYPermille' : '')
+  const optional = value.kind === 'invert' ? 'enabled' : ranges !== OP_PARAMS ? ''
+    : value.kind === 'vignette' ? 'centerXPermille centerYPermille radiusXPermille radiusYPermille'
+      : value.kind === 'frame-subject' ? 'squarePixels' : value.kind === 'floor-shadow' ? 'softnessPermille' : '';
+  return fields(value, ['kind', ...params.map(([key]) => key), ...(scoped ? ['instanceId', 'scope'] : [])].join(' '), optional)
+    && (!Object.hasOwn(value, 'squarePixels') || value.square === 1 && integer(value.squarePixels, 1, PRODUCT_FRAME_MAX_SIDE_V1))
+    && (!Object.hasOwn(value, 'softnessPermille') || integer(value.softnessPermille, 500, 2200))
     && (value.kind !== 'invert' || value.enabled === undefined || typeof value.enabled === 'boolean')
     && (value.kind !== 'vignette' || !Object.hasOwn(value, 'centerXPermille') && !Object.hasOwn(value, 'centerYPermille') && !Object.hasOwn(value, 'radiusXPermille') && !Object.hasOwn(value, 'radiusYPermille')
       || integer(value.centerXPermille, 0, 1000) && integer(value.centerYPermille, 0, 1000) && integer(value.radiusXPermille, 1, 2000) && integer(value.radiusYPermille, 1, 2000))

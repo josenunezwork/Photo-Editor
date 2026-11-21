@@ -39,6 +39,12 @@ complete pair was delivered. Only use `written` rows as batch output.
 project where the method produced a candidate. The full `receipt.json` has all
 output hashes and reasons. `exceptions.json` lists the failed checks.
 
+Use `--allow-smaller` to try one smaller frame at the same aspect ratio when enlargement is the
+only failed check. Successful fallback rows record the actual dimensions and `smaller-frame`.
+`exceptions.json` groups holds by reason and suggests the next action. Open `needs-check.html`
+to inspect each held photo. `--escalate --image-cost-micros N` plans requests for possible or
+confirmed on-product text overlays. Adding `--yes` writes `engine-queue.json` locally.
+
 | Exit | Meaning |
 | --- | --- |
 | 0 | All photos were written, or all files passed dry-run prechecks. |
@@ -46,9 +52,11 @@ output hashes and reasons. `exceptions.json` lists the failed checks.
 | 1 | Invocation failed validation or the run could not finish. Read stderr and inspect the output directory before retrying. |
 
 To continue an interrupted run, use the same command, input and output with
-`--resume`. Keep the look, parameters, auxiliary inputs and runtime settings
+`--resume`. Keep the look, parameters, auxiliary inputs, `--allow-smaller` setting, and runtime settings
 the same. The CLI verifies already journaled sources and outputs, retains their
-verdicts and continues unfinished photos. `resumed` counts the journaled
+completed verdicts and continues unfinished photos. A temporary failure, such as
+a local model being unavailable, can be retried. The receipt and review reports
+reflect the latest verified journal state. `resumed` counts the journaled
 photos reused. A file written before its journal row is reused if its bytes
 match the regenerated output. If bytes conflict, start a new `--out` without
 `--resume`. Use a new directory when changing inputs or settings, too. Run one

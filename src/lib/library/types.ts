@@ -133,6 +133,8 @@ export interface LibraryImportedSnapshotProvenance {
   readonly byteLength: number;
   /** Lowercase hex SHA-256 of the initial import snapshot's flattened RGBA composite. */
   readonly compositeHash: string;
+  /** Exact local filename at import, when recorded. */
+  readonly sourceFilename?: string;
 }
 
 export interface LibraryPhotoReplacementLineage {

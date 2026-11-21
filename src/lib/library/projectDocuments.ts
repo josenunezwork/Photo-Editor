@@ -22,6 +22,7 @@ import { createId, createRasterLayer, layerSourceSize, normalizeLayerTextStyles,
 import { normalizeLayoutFrames } from '@/model/LayoutFrame';
 import { formatBytes } from '@/lib/document/documentStats';
 import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/encode';
+import { MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES } from './projectSnapshotLimits';
 
 import {
   decodeRecoveryPixelResource,
@@ -75,13 +76,7 @@ export const PROJECT_SNAPSHOT_TILE_DATABASE = 'gimpshop-library-tiles';
 /** Per-snapshot logical ceiling (supports 50–100+ MP editable captures) and fallback aggregate ceiling. */
 export const MAX_PROJECT_SNAPSHOT_RECORD_BYTES = 1024 * 1024 * 1024;
 export const MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES = 4 * 1024 * 1024 * 1024;
-/**
- * Editable-capture logical budget before offering a flattened snapshot.
- * Streaming content-addressed encoding processes one layer readback at a time,
- * allowing 24–50+ MP camera photos with adjustment layers and masks to save
- * as editable while still gating multi-layer stacks that exceed 640 MiB.
- */
-export const MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES = 640 * 1024 * 1024;
+export { MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES } from './projectSnapshotLimits';
 
 /** Reserved resource id for the flattened full-document raster. */
 export const PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID = '__composite__';

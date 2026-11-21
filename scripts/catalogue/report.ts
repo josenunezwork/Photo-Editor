@@ -1,8 +1,85 @@
 import type { MarketplaceReportOutput } from '@/lib/marketplace';
 import { summarizeSet } from '@/lib/marketplace';
+import { methodExceptionFromReceipt, type MethodException } from '@/lib/automation/generalImage/methodEscalation';
 import type { PlannedImage } from './identity';
 import { canonical, hash } from './identity';
+import type { MethodRunRow } from './methodRun';
 import type { PresentationSpec } from './spec';
+
+export type MethodExceptionNextStep = 'smaller-frame' | 'engine-overlay-text' | 'manual-crop' | 'multi-product' | 'unseparable-scene';
+
+export interface MethodRunException extends MethodException {
+  readonly reason: string;
+  readonly failures: readonly string[];
+  readonly recommendedNextStep: MethodExceptionNextStep | null;
+}
+
+export interface MethodExceptionGroup {
+  readonly reason: string;
+  readonly recommendedNextStep: MethodExceptionNextStep | null;
+  readonly count: number;
+  readonly photos: readonly string[];
+}
+
+export const METHOD_EXCEPTION_ACTION_TEXT: Readonly<Record<MethodExceptionNextStep, string>> = {
+  'smaller-frame': 'Try a smaller frame or use a larger original.',
+  'engine-overlay-text': 'Review the overlay. Use the image engine to remove it if needed.',
+  'manual-crop': 'Review the framing and crop by hand if needed.',
+  'multi-product': 'Choose the intended product or use a photo of it on its own.',
+  'unseparable-scene': 'Review the product outline or use a clearer photo.',
+};
+
+const STEPS_BY_REASON = new Map<string, MethodExceptionNextStep>([
+  ['source-enlargement-required', 'smaller-frame'],
+  ['overlay-text', 'engine-overlay-text'], ['possible-overlay-text', 'engine-overlay-text'],
+  ['margin-text', 'manual-crop'], ['adjacent-text-or-marks', 'manual-crop'], ['edge-text-or-marks', 'manual-crop'],
+  ['cropped-at-source-frame', 'manual-crop'], ['mark-overlap', 'manual-crop'],
+  ['subject-fill', 'manual-crop'], ['subject-position', 'manual-crop'],
+  ['more-than-one-product', 'multi-product'], ['incomplete-pair', 'multi-product'],
+  ['not-separated', 'unseparable-scene'], ['split-subject', 'unseparable-scene'],
+  ['empty-subject', 'unseparable-scene'], ['no-subject', 'unseparable-scene'], ['person-or-animal', 'unseparable-scene'],
+  ['admitted-matte-required', 'unseparable-scene'], ['subject-evidence-unavailable', 'unseparable-scene'],
+  ['subject-prompt-not-found', 'unseparable-scene'], ['matte-confidence-too-low', 'unseparable-scene'],
+  ['matte-confidence-unavailable', 'unseparable-scene'], ['implausible-subject-size', 'unseparable-scene'],
+  ['edge-disagreement', 'unseparable-scene'], ['contradicts-classical-mask', 'unseparable-scene'],
+  ['model-unsure', 'unseparable-scene'], ['background-residual', 'unseparable-scene'],
+]);
+
+function methodFailureReasons(failures: readonly string[]): string[] {
+  return failures.flatMap(failure => {
+    const [head, ...detail] = failure.split(': ');
+    if (head === 'supplied-matte') return detail.join(': ').split('; ');
+    // Capability diagnostics and decoder errors may include arbitrary human-readable text.
+    if (failure.startsWith('capability-')) return [failure.split(':')[0]!];
+    return head!.split('; ').map(token => token.split(':')[0]!);
+  });
+}
+
+export function methodExceptionReport(methodDigest: string, rows: readonly MethodRunRow[]) {
+  const exceptions: MethodRunException[] = [];
+  const buckets = new Map<string, { recommendedNextStep: MethodExceptionNextStep | null; photos: string[] }>();
+  for (const row of rows) {
+    if (row.status !== 'needs-check') continue;
+    const failed = methodExceptionFromReceipt(row.source, row.execution, row.failures);
+    const reasons = methodFailureReasons(row.failures);
+    const reason = reasons.find(token => token && token !== 'source-enlargement-required') ?? reasons[0] ?? failed.check;
+    const recommendedNextStep = STEPS_BY_REASON.get(reason) ?? null;
+    // Early refusals leave every required check unavailable. Show the refusal as the check in that case.
+    exceptions.push({ ...failed, check: failed.value === null ? reason : failed.check, reason, failures: row.failures, recommendedNextStep });
+    const bucket = buckets.get(reason) ?? { recommendedNextStep, photos: [] };
+    bucket.photos.push(row.source);
+    buckets.set(reason, bucket);
+  }
+  const groups: MethodExceptionGroup[] = [...buckets].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
+    .map(([reason, bucket]) => ({ reason, recommendedNextStep: bucket.recommendedNextStep, count: bucket.photos.length, photos: bucket.photos }));
+  return { schema: 'local-method-exceptions-v1', methodDigest, count: exceptions.length, exceptions, groups };
+}
+
+export function legacyMethodExceptionReport(methodDigest: string, rows: readonly MethodRunRow[]) {
+  const exceptions = rows.filter(row => row.status === 'needs-check')
+    .map(row => methodExceptionFromReceipt(row.source, row.execution, row.failures));
+  return { schema: 'local-method-exceptions-v1', methodDigest, count: exceptions.length, exceptions };
+}
 
 export interface ExceptionRow {
   imageId: string;

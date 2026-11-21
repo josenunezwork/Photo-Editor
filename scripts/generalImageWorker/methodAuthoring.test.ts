@@ -52,6 +52,13 @@ describe('sample-only method authoring', () => {
     };
     walk(contract.schema);
   });
+  it('refuses the device-only shadow choice in the provider schema and proposal validator', () => {
+    const savedLook = method();
+    savedLook.artifact.targetProfile.shadow = 'add';
+    const validate = new Ajv().compile(prepareMethodAuthoringContract(input(), samples, 'generation').schema);
+    expect(validate(savedLook)).toBe(false);
+    expect(() => validateAuthoredMethod(savedLook, input())).toThrow(/local capability catalog/);
+  });
   it('refuses a reservation above the remaining cap before dispatch', async () => {
     const author = { recipient: 'openai' as const, model: 'test', reserveMicros: 700000, dispatch: vi.fn(async () => ({ method: method(), actualMicros: 1 })) };
     const admitted = input(); const run = createMethodAuthoringRun(admitted, { persist: async () => undefined });

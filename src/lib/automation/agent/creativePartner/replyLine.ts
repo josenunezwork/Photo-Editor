@@ -1,3 +1,4 @@
+import { dimensionText } from '@/lib/shell/copyFormat';
 import { CAST_SMALL_TEMPERATURE, CAST_SMALL_TINT, readColourCastRequest, type ColourCast } from './namedProblems';
 import { readWholeFrameLook } from './lightBackground';
 import { repairAskSpellingV1, type AskSpellingRepairV1 } from './spellingRepair';
@@ -109,6 +110,12 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   cropQuality: 'framing',
   extendedSquareBackdrop: 'Extended to 1:1 from the backdrop.',
   addedFloorShadow: 'Added a soft floor shadow.',
+  squareProductFrame: (side: number, margin: number) => `Centred on white at ${dimensionText(side, side)} with a ${margin}% margin.`,
+  contactShadowAdded: 'Added a soft contact shadow.',
+  contactShadowSofter: 'Softened the contact shadow.',
+  contactShadowSharper: 'Sharpened the contact shadow.',
+  contactShadowDarker: 'Darkened the contact shadow.',
+  contactShadowLighter: 'Lightened the contact shadow.',
   alreadySoftBackground: (amountText: string) => `Blurred the background (${amountText}); it was already soft.`,
   corrected: (details: string) => `Balanced the light and colour: ${details}`,
   correctedLight: (details: string) => `Balanced the light: ${details}`,
@@ -450,10 +457,21 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   }
   const frameOp = after.operations.find(op => op.kind === 'frame-subject');
   if (frameOp && frameOp.kind === 'frame-subject' && changes.some(change => change.kind === 'frame-subject')) {
+    if (frameOp.squarePixels !== undefined) return reply(copy.squareProductFrame(frameOp.squarePixels, frameOp.marginPermille / 10), false);
     return reply(frameOp.square === 1 ? copy.extendedSquareBackdrop : copy.framedEvenMargin, false);
   }
   const shadowOp = after.operations.find(op => op.kind === 'floor-shadow');
   if (shadowOp && shadowOp.kind === 'floor-shadow' && changes.some(change => change.kind === 'floor-shadow')) {
+    if (shadowOp.softnessPermille !== undefined) {
+      const previous = before.operations.find(op => op.kind === 'floor-shadow');
+      if (previous?.softnessPermille !== undefined) {
+        if (shadowOp.softnessPermille !== previous.softnessPermille) {
+          return reply(shadowOp.softnessPermille > previous.softnessPermille ? copy.contactShadowSofter : copy.contactShadowSharper, false);
+        }
+        return reply(shadowOp.strengthPermille > previous.strengthPermille ? copy.contactShadowDarker : copy.contactShadowLighter, false);
+      }
+      return reply(copy.contactShadowAdded, false);
+    }
     return reply(copy.addedFloorShadow, false);
   }
   const cropChanges = changes.filter(change => change.kind === 'crop');

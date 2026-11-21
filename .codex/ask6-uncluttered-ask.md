@@ -101,8 +101,8 @@ computed maps). Do not rename identifiers, protocol fields, persisted keys, test
 
 ### 6. The result lives on the photo (C)
 
-- While a request runs the panel shows one line (the step in plain words, time left, spend), **Stop**, and one
-  closed **Details** disclosure.
+- While a request runs, the panel shows the current stage in plain language, elapsed time, and **Stop**.
+  The closed **Details** disclosure holds exact spending, allowances, and receipts.
 - When a result is ready and the layer over the photo is mounted, the panel does not repeat the before/after
   compare: it shows the plain headline and **Details**. **Keep**, **Try Again** and **Discard** stay reachable by
   keyboard and by assistive technology exactly as now. Where the layer over the photo cannot mount, the panel keeps

@@ -58,7 +58,7 @@ import {
   type AuthoritativeSavedProjectDocumentSnapshot,
   type LoadedProjectDocumentSnapshot,
 } from './projectDocuments';
-import { isValidImportedSnapshotProvenance } from './projectPhotoHead';
+import { isValidImportedSnapshotProvenance, isValidImportedSourceFilename } from './projectPhotoHead';
 import { decodeInterchangePngToPixels, decodePngToPixels } from './syncArchive';
 import { LIBRARY_THUMBNAIL_MAX_EDGE, pixelsToLibraryThumbnail } from './thumbnailSizing';
 import type { LibraryCaptureMetadata, LibraryDocumentRef, LibraryImportedSnapshotProvenance } from './types';
@@ -861,6 +861,7 @@ async function ingestAsSnapshot(
           sourceByteHash,
           byteLength: file.size,
           compositeHash,
+          ...(isValidImportedSourceFilename(file.name) ? { sourceFilename: file.name } : {}),
         }
       : undefined;
 

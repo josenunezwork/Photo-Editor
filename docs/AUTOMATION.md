@@ -97,6 +97,12 @@ preservation checks, local execution and verified output hashes. `rows.ndjson` r
 progress for `--resume`. Exit 0 means all rows were written, 2 means one or more rows need a check,
 and 1 means invalid invocation or fatal delivery failure.
 
+`--allow-smaller` lets an enlargement-only hold try one smaller frame at the same aspect ratio.
+The output must pass the look's checks at the smaller size. Use the same setting on resume.
+`exceptions.json` groups holds by reason and lists suggested actions. `needs-check.html` shows
+each held photo. Escalation proposes requests for possible or confirmed on-product text overlays.
+Adding `--yes` writes the plan to a local queue file.
+
 The closed `run-local-method` command / `window.gimpshopAutomation.runLocalMethod(request)` accepts
 `{ methodJson, parameters?, source: { width, height, rgbaBase64, identity, revision, decoder,
 orientation, profile: "srgb" } }`. Source pixels are caller-normalized, upright, straight-alpha sRGB

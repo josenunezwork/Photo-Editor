@@ -486,6 +486,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetProgress.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetStorage.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetProjectRevert.ts' },
+  // The set can offer a Look without loading its sample-review dialog or recipe builder.
+  { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetToProjectLook.ts' },
+  { chunk: 'project-methods', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskSetProjectLookSave.tsx' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/lib/automation/agent/creativePartner/setPhotoOperations.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/lib/automation/agent/creativePartner/referenceLookDerivation.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/lib/automation/agent/creativePartner/setFollowUpResolver.ts' },
@@ -493,6 +496,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   ...AUTOMATION_RUNTIME_SOURCE_PATHS.map(path => ({ chunk: 'AutomationRoot' as const, match: 'exact' as const, path })),
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/platform/swPreload.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/platform/recoveryResourceHash.ts' },
+  { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/library/projectSnapshotLimits.ts' },
   { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/PhotoActionDialog.tsx' },
   { chunk: 'native-selection', match: 'exact', path: 'src/lib/automation/agent/selection/agentColorRangeSelection.ts' },
   { chunk: 'native-selection', match: 'exact', path: 'src/ui/dialogs/ColorRangeDialogHost.tsx' },
@@ -1139,6 +1143,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/ui/automation/agentRun/generalImage/generalImageSetupCopy.ts',
     'src/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo.ts',
     'src/lib/automation/generalImage/candidateOptions.ts',
+    'src/lib/automation/generalImage/discovery.ts',
     'src/lib/automation/generalImage/money.ts',
     'src/lib/automation/generalImage/upscale.ts',
   ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'agent-run', match: 'exact', path })),
@@ -1182,6 +1187,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-method-catalog', match: 'exact', path: 'src/lib/automation/generalImage/capability/capabilityRuntimeManifest.ts' },
   // Carries runtime limits the pixel workers read (logo size bounds, keep-size fill): worker-safe, never beside the recipe parser.
   { chunk: 'project-method-catalog', match: 'exact', path: 'src/lib/automation/generalImage/methodRecipeTypes.ts' },
+  { chunk: 'project-method-catalog', match: 'exact', path: 'src/lib/automation/generalImage/methodHandBuiltLimits.ts' },
   { chunk: 'project-method-catalog', match: 'exact', path: 'src/lib/automation/generalImage/methodJsonBudgets.ts' },
   // Sandboxed capability compiler, stdlib, proof parser, and browser iframe/worker host: reached only via `await import()`
   // when a saved look actually binds a capability, keeping `agent-image-task` and ordinary looks free of sandbox bytes.
@@ -1249,6 +1255,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // cycle without adding an editor boot dependency or a new on-demand root.
   { chunk: 'agent-run-contracts', match: 'exact', path: 'src/lib/automation/agent/run/agentRunLimits.ts' },
   { chunk: 'agent-run-contracts', match: 'exact', path: 'src/lib/automation/agent/capability/agentToolNames.ts' },
+  { chunk: 'agent-run-contracts', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetProjectLookCopy.ts' },
   // cr-bytes B4: with the automation runtime and the minted-step replayer
   // reaching it through `await import()`, every remaining static importer of
   // the exact-store command graph is an `agent-lazy/` chunk — but Rollup, left

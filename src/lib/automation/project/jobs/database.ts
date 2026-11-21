@@ -1567,9 +1567,11 @@ export class AutomationJobsDatabase {
   }
 
   async writeMethodKeepJournal(jobId: string, ordinal: number, expected: ProjectMethodKeepJournal | null,
-    journal: ProjectMethodKeepJournal, undoTarget?: PrefetchedMethodUndoTarget, expectedCandidateDigest?: string): Promise<AutomationJobMutationResult> {
+    journal: ProjectMethodKeepJournal, undoTarget?: PrefetchedMethodUndoTarget, expectedCandidateDigest?: string,
+    publication?: ProjectMethodPublicationData): Promise<AutomationJobMutationResult> {
     const write = captureMethodJournalWrite({ ordinal, expected, journal, undoTarget, expectedCandidateDigest });
     if (!write) return { status: 'invalid-transition' };
+    const marker = publication && structuredClone(publication);
     let guarded = write;
     if (expected?.state === 'kept' || expected?.state === 'undone') {
       const { job, item } = await this.loadRawMethodItem(jobId, ordinal);
@@ -1579,7 +1581,7 @@ export class AutomationJobsDatabase {
         guarded = { ...write, expectedJson: canonicalJson(item.methodKeep), committedPreimage: projected };
       }
     }
-    return (await (await this.loadMethodStorage()).writeMethodKeepJournals(jobId, [guarded]))[0]!;
+    return (await (await this.loadMethodStorage()).writeMethodKeepJournals(jobId, [guarded], marker))[0]!;
   }
 
   /** Settles finished photo actions together; an update that loses its compare-and-set leaves its row alone. */

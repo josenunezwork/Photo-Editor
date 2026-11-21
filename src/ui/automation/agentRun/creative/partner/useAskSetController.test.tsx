@@ -12,6 +12,7 @@ import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setReq
 import { rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
+import type { Command } from '@/state/history';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -119,7 +120,7 @@ describe('whole-set controller', () => {
     await act(() => result.current.startSetDraft(compile('replace the background with a beach')));
     expect(result.current.view.tiles.map(tile => [tile.status, tile.afterUrl, tile.checked, tile.note]))
       .toEqual(Array.from({ length: 3 }, () => ['needs-engine', null, false, '']));
-    expect(reply).toHaveBeenCalledExactlyOnceWith(COPY.noDraft, false, expect.any(String));
+    expect(reply).toHaveBeenCalledExactlyOnceWith(COPY.replyNeedsEngine, false, expect.any(String));
     await act(() => result.current.keepTile(result.current.view.tiles[0]!.id));
     expect(apply).not.toHaveBeenCalled();
     let handled: boolean | undefined;
@@ -205,6 +206,47 @@ it('retains the kept open-tab state when another tile is changed', async () => {
   expect(result.current.view.tiles[0]?.status).toBe('kept');
   act(() => result.current.toggleChecked('tab-2', false));
   expect(result.current.view.tiles[0]?.status).toBe('kept');
+});
+
+it('waits for the exact kept History command to hydrate before reporting Undo', async () => {
+  useLibraryStore.setState({ projects: [], hubProjectId: null });
+  const original = createBlankDocument(20, 20, 'Open photo');
+  const editor = useEditorStore.getState();
+  editor.setDocument(original);
+  const session = editor.captureDocumentSession();
+  useDocumentTabsStore.setState({ activeTabId: 'tab-1', tabs: [1, 2].map(i => ({ ...createEmptyDocumentTab(`tab-${i}`),
+    kind: 'document' as const, title: `Photo ${i}`, session })) });
+  const actions = { switchDocumentTab: vi.fn(), applyAskSetFullSize: vi.fn(async () => {
+    const active = useEditorStore.getState();
+    active.commitDocumentChange('Keep', original, { ...original, name: 'Kept photo' });
+    return useEditorStore.getState().document;
+  }), sampleAskSetDocument: vi.fn(async () => ({ width: 20, height: 20, data: new Uint8Array(1600).fill(160) })) } as unknown as CanvasActions;
+  let release: () => void = () => {};
+  const hydration = new Promise<void>(resolve => { release = resolve; });
+  const undoExpectedCommand = vi.fn((command: Command) => ({ code: 'hydrating' as const, settled: hydration.then(async () => {
+    const outcome = editor.undoExpectedCommand(command);
+    return outcome.code === 'hydrating' ? outcome.settled : outcome;
+  }) }));
+  useEditorStore.setState({ undoExpectedCommand });
+  try {
+    const { result } = renderHook(() => useAskSetController({ actions }));
+    await act(() => result.current.startSetDraft(compile('make all open photos warmer')));
+    await act(() => result.current.keepTile('tab-1'));
+    const command = useEditorStore.getState().history.undoStack.at(-1);
+    expect(command).toBeDefined();
+    let undo: Promise<void> = Promise.resolve();
+    await act(async () => { undo = result.current.undoTile('tab-1'); });
+    expect(undoExpectedCommand).toHaveBeenCalledExactlyOnceWith(command, { refusePendingEdits: true });
+    expect(result.current.view.tiles[0]).toMatchObject({ status: 'kept', busyAction: 'undoing' });
+    expect(useEditorStore.getState().history.undoStack).toEqual([command]);
+    await act(async () => { release(); await undo; });
+    expect(result.current.view.tiles[0]?.note).toBe(COPY.noteUndone);
+    expect(useEditorStore.getState().document).toBe(original);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  } finally {
+    release();
+    useEditorStore.setState({ undoExpectedCommand: editor.undoExpectedCommand });
+  }
 });
 
 
@@ -432,6 +474,31 @@ function snapshotKeepActions() {
   const visit = vi.fn(async (_source: unknown, callback: () => Promise<unknown>) => callback());
   return { apply, actions: { applyAskSetFullSize: apply, withTransientLibrarySnapshotDocument: visit } as unknown as CanvasActions };
 }
+
+it('offers a project look only from compatible kept settings and retires the offer with the review', async () => {
+  storage.available = Infinity;
+  storage.composite = () => {
+    const pixels = new Uint8Array(20 * 20 * 4);
+    for (let y = 4; y < 16; y++) for (let x = 5; x < 14; x++) pixels.set([70, 80, 90, 255], (y * 20 + x) * 4);
+    return pixels;
+  };
+  const { actions } = snapshotKeepActions();
+  const save = await import('@/ui/projects/saveProjectEdit');
+  vi.spyOn(save, 'saveProjectEdit').mockImplementation(async (_id, ref) => ({ ...ref, width: 20, height: 20 }));
+  const { result } = renderHook(() => useAskSetController({ actions }));
+  await act(() => result.current.startSetDraft(compile('put all products on white, fill 88% of the frame, 20 × 20')));
+  expect(result.current.view.projectLook).toBeUndefined();
+  await act(() => result.current.keepTile('photo-1'));
+  expect(result.current.view.tiles[0]?.status).toBe('kept');
+  const offer = result.current.view.projectLook;
+  expect(offer?.settings).toMatchObject({ size: { width: 20, height: 20 }, background: '#ffffff', shadow: 'keep' });
+  expect(offer?.settings.margin).toBeCloseTo(0.06);
+  expect(offer?.samples.map(({ photo }) => photo.id)).toEqual(['photo-1', 'photo-2', 'photo-3']);
+  expect(offer?.isCurrent()).toBe(true);
+  await act(() => result.current.startSetDraft(compile('make all photos warmer')));
+  expect(offer?.isCurrent()).toBe(false);
+  expect(result.current.view.projectLook).toBeUndefined();
+});
 
 it('refuses Keep until the set’s tone target is frozen, then keeps exactly the settled draft', async () => {
   storage.available = Infinity;
@@ -1120,6 +1187,11 @@ it.each(['Keep', 'Undo'] as const)('restores an open project photo and its exact
   const storedAtRefusal = operation === 'Undo' ? useLibraryStore.getState().projects[0] : project;
   if (operation === 'Undo') {
     expect(result.current.view.tiles.find(tile => tile.id === 'photo-1')).toMatchObject({ status: 'kept', canUndo: true });
+    const command = stateAtRefusal.history.undoStack.at(-1)!;
+    let resident = false;
+    const hydrate = vi.fn(async () => { resident = true; return true; });
+    command.spill = { canSpill: () => false, residentMemoryBytes: () => 0, needsHydration: () => !resident,
+      beginSpill: async () => false, hydrate };
     const db = await import('@/lib/library/libraryDb');
     vi.spyOn(db, 'mutateProjectTileReferences').mockImplementationOnce(async (_id, transform) => {
       expect(transform(storedAtRefusal!)).toBeTruthy();
@@ -1127,6 +1199,7 @@ it.each(['Keep', 'Undo'] as const)('restores an open project photo and its exact
       throw quota;
     });
     await act(() => result.current.undoTile('photo-1'));
+    expect(hydrate).toHaveBeenCalledOnce();
   }
   expect(result.current.view.tiles.find(tile => tile.id === 'photo-1')).toMatchObject({
     status: operation === 'Undo' ? 'kept' : 'ready',

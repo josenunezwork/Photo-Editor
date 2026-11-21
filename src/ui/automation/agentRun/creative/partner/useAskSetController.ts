@@ -29,6 +29,7 @@ import { projectPhotoSelection, projectPhotoSelectionRevision, subscribeProjectP
 import type { LibraryDocumentRef, LibraryProject, SnapshotFidelity } from '@/lib/library/types';
 import { TONE_KEPT_NO_PEERS, type ImageToneAdjustment, type ProductToneSample } from '@/lib/marketplace/toneMatch';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
+import { METHOD_CLIPPED_CONTACT } from '@/lib/automation/generalImage/methodLocalFraming';
 import { TextureLimitError } from '@/lib/platform/gpuTextureLimits';
 import { OPEN_PROJECTS_FOR_STORAGE, StorageFullError, STORAGE_FULL_OPERATION, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
 import { openProjectsForStorage } from '@/lib/shell/projectHub';
@@ -36,6 +37,7 @@ import type { Document } from '@/model/Document';
 import { createId } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { commandPublishedForDocument, documentCommandHasUndoPreimage, hasPendingRasterCommit, useEditorStore, type DocumentMutationOptions } from '@/state/editorStore';
+import type { Command } from '@/state/history';
 import { deferProjectPhotoKeepHistory } from '@/state/projectPhotoKeepHistory';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -56,6 +58,10 @@ import type { GeneralImageCanvasPort, GeneralImagePublication, GeneralImageSourc
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { askSetEngineConsentKey } from './askSetEngineConsent';
+import {
+  askSetProjectLookSamples, askSetProjectLookSettings, sameAskSetProjectLookSettings,
+  type AskSetProjectLookOffer, type AskSetProjectLookSample, type AskSetProjectLookSettings,
+} from './askSetToProjectLook';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Types and Pure Helpers       — Tile/session views, working-pixel decode and tile notes.
@@ -77,7 +83,7 @@ interface AskSetUndoReceipt {
   readonly tabUndo?: {
     readonly tabId: string;
     /** The History command the Keep added; Undo refuses once another command sits above it. */
-    readonly command: unknown;
+    readonly command: Command | null;
   };
   readonly projectRestore?: AskSetProjectRevertReceipt;
 }
@@ -160,6 +166,7 @@ export interface AskSetSessionView {
   readonly engineSpend?: GeneralImageSpendLedgerSnapshot | null;
   readonly engineSpendUnavailable?: boolean;
   readonly engineStarted?: boolean;
+  readonly projectLook?: AskSetProjectLookOffer;
 }
 
 interface InternalTileData {
@@ -185,6 +192,8 @@ interface InternalTileData {
   /** Follow-up words in the order the person gave them; replayed whenever the base draft is recompiled. */
   steerWords: string[];
   undoReceipt: AskSetUndoReceipt | null;
+  originalProjectPhoto?: AskSetProjectLookSample;
+  keptProjectLook?: AskSetProjectLookSettings;
   engineController?: GeneralImageTaskController;
   refreshEngineTile?: () => void;
   engineDispatchCurrent?: () => Promise<boolean>;
@@ -619,6 +628,11 @@ export function useAskSetController(options: {
   const replyHandlerRef = useRef(options.getReplyHandler);
   replyHandlerRef.current = options.getReplyHandler;
   const captureReply = useCallback(() => replyHandlerRef.current?.() ?? onReplyRef.current, []);
+  const pendingEngineReplyRef = useRef<AskSetReplyHandler | null>(null);
+  const clearPendingEngineReply = useCallback(() => {
+    pendingEngineReplyRef.current?.('', false);
+    pendingEngineReplyRef.current = null;
+  }, []);
 
   const [open, setOpen] = useState(false);
   const [intent, setIntent] = useState<AskSetCompiledIntent | null>(null);
@@ -1215,6 +1229,7 @@ export function useAskSetController(options: {
       const actionReply = captureReply();
       const actionId = createId('ask-set');
       const reply: AskSetReplyHandler = requestReply ?? ((text, drafted) => actionReply?.(text, drafted, actionId));
+      clearPendingEngineReply();
       const openDoc = useEditorStore.getState().document;
       const library = useLibraryStore.getState();
       const projectScopeId = readEffectiveAskProjectScopeId();
@@ -1356,7 +1371,6 @@ export function useAskSetController(options: {
       setScope(chosenScope);
       setProjectId(project?.id ?? null);
       setIntent(compiled);
-      setOpen(true);
       referenceProfileRef.current = null;
       frozenToneSamplesRef.current = [];
 
@@ -1442,11 +1456,15 @@ export function useAskSetController(options: {
       setPreparedCount(rawTargets.length - unkeptTargetCount);
       setFirstPreviewMs(null);
       setAllPreviewsMs(null);
-        commitTiles(initialViews);
+      commitTiles(initialViews);
+      setOpen(true);
 
       if (rawTargets.length === 0 || unkeptTargetCount === 0 || engineOnly) {
         markPreparing(false);
-        if (engineOnly) reply(COPY.noDraft, false);
+        if (engineOnly && unkeptTargetCount > 0) {
+          pendingEngineReplyRef.current = reply;
+          reply(COPY.replyNeedsEngine, false);
+        }
         return;
       }
 
@@ -1822,7 +1840,7 @@ export function useAskSetController(options: {
       replyPending = false;
       reply?.(COPY.replyPreparedSet(outcomes, toneSummary), outcomes.drafts > 0);
     },
-    [captureReply, commitTiles, isTileFrozen, makePngUrl, markPreparing, readWorkingPixelsForTarget, revokeAllUrls],
+    [captureReply, clearPendingEngineReply, commitTiles, isTileFrozen, makePngUrl, markPreparing, readWorkingPixelsForTarget, revokeAllUrls],
   );
 
   const commitTileDraftChange = useCallback(
@@ -1957,7 +1975,7 @@ export function useAskSetController(options: {
         toneAdjustment: internal.toneAdjustment?.regional || (activeIntent.backgroundFill && internal.cutout) ? internal.toneAdjustment : null,
         cutout: internal.cutout,
       };
-      let engineUndoCommand: unknown = null;
+      let engineUndoCommand: Command | null = null;
       let snapshotEstimate: number | undefined;
       const applyDraft = async (expectedDocument = useEditorStore.getState().document,
         expectedDocumentId = expectedDocument?.id ?? null, mutation?: DocumentMutationOptions,
@@ -2146,6 +2164,8 @@ export function useAskSetController(options: {
               refId: beforeRef.id,
               keptTileDocumentId: savedRef.source.tileDocumentId,
               archivedVersionId: archived.id,
+              beforeThumbnail,
+              beforeImportedSnapshot: beforeRef.importedSnapshot,
             };
           }
         } else if (beforeRef.source.kind === 'handle' && savedRef.source.kind === 'snapshot') {
@@ -2173,6 +2193,13 @@ export function useAskSetController(options: {
         };
 
         if (isStillCurrent()) {
+          internal.originalProjectPhoto = { photo: beforeRef, ...(boundSource.kind === 'handle' ? { file: boundSource.file } : {}) };
+          const mask = applyRequest.cutout;
+          const lookSettings = mask?.matteConfidence === 'high' && !mask.hasFace && mask.sourceBorderContact <= METHOD_CLIPPED_CONTACT
+            && !tileView.productChosen && !tileView.smallerVersionAvailable && !internal.engineController
+            && !applyRequest.operations.length && !internal.steerWords.length && !hasRegionalTone(applyRequest.toneAdjustment)
+            ? askSetProjectLookSettings(activeIntent, savedRef) : null;
+          internal.keptProjectLook = lookSettings ?? undefined;
           const nextTiles = commitTiles(current =>
             current.map(item =>
               item.id === tileId
@@ -2264,10 +2291,18 @@ export function useAskSetController(options: {
         const tabUndo = receipt.tabUndo;
         if (!actions || !useDocumentTabsStore.getState().tabs.some(t => t.id === tabUndo.tabId)) throw new Error(COPY.noteUndoRefused);
         await actions.switchDocumentTab(tabUndo.tabId);
+        const command = tabUndo.command;
         const state = useEditorStore.getState();
-        const command = state.history.undoStack.at(-1);
-        if (!command || command !== tabUndo.command || !state.document || hasPendingRasterCommit()) throw new Error(COPY.noteUndoRefused);
+        if (!command || !state.document || state.history.undoStack.at(-1) !== command
+          || commandPublishedForDocument(state.document) !== command || hasPendingRasterCommit()
+          || state.opacityDraft || state.effectDraft) throw new Error(COPY.noteUndoRefused);
         if (receipt.projectRestore) {
+          // Load the exact replay before the project transaction, whose callback must run synchronously.
+          if (command.spill?.needsHydration() && !await command.spill.hydrate()) throw new Error(COPY.noteUndoFailed);
+          const current = useEditorStore.getState();
+          if (current.document !== state.document || current.history !== state.history
+            || current.documentReplacementEpoch !== state.documentReplacementEpoch || hasPendingRasterCommit()
+            || current.opacityDraft || current.effectDraft) throw new Error(COPY.noteUndoRefused);
           const token = state.acquireDocumentIsolation(state.document.id);
           const transaction = deferProjectPhotoKeepHistory(token);
           liveUndo = {
@@ -2281,7 +2316,7 @@ export function useAskSetController(options: {
             },
             release(commit) {
               try {
-                if (!commit && restoredDocument) transaction.rollbackUndo(command);
+                if (!commit && useEditorStore.getState().history.redoStack.at(-1) === command) transaction.rollbackUndo(command);
               } finally {
                 state.releaseDocumentIsolation(token, () => commit
                   ? restoredDocument !== null && useEditorStore.getState().document === restoredDocument
@@ -2290,8 +2325,9 @@ export function useAskSetController(options: {
             },
           };
         } else {
-          state.undo();
-          restoredDocument = useEditorStore.getState().document;
+          const replay = state.undoExpectedCommand(command, { refusePendingEdits: true });
+          const settled = replay.code === 'hydrating' ? await replay.settled : replay;
+          if (settled.code !== 'undone') throw new Error(COPY.noteUndoRefused);
         }
       }
 
@@ -2328,6 +2364,8 @@ export function useAskSetController(options: {
       }
 
       internal.undoReceipt = null;
+      internal.originalProjectPhoto = undefined;
+      internal.keptProjectLook = undefined;
       if (internal.engineController) {
         internal.engineController.dispose();
         engineControllersRef.current.delete(internal.engineController);
@@ -2363,7 +2401,9 @@ export function useAskSetController(options: {
       }
       return true;
     } catch (error) {
-      const note = error instanceof StorageFullError ? error.message : COPY.noteUndoFailed;
+      const note = error instanceof StorageFullError ? error.message
+        : error instanceof Error && (error.message === COPY.noteUndoRefused || error.message === COPY.noteUndoNoSlot)
+          ? error.message : COPY.noteUndoFailed;
       if (internalMapRef.current.get(tileId) === internal) {
         if (error instanceof StorageFullError) actions?.showToast?.(note, 'error', {
           label: OPEN_PROJECTS_FOR_STORAGE, run: openProjectsForStorage,
@@ -2415,10 +2455,11 @@ export function useAskSetController(options: {
         && reviewRevisionRef.current === capturedReviewRevision
       ) {
         followUpStateRef.current = { ...followUpStateRef.current, lastChangedOrdinals: [tile.ordinal] };
+        if (tile.engineDraft) clearPendingEngineReply();
         actionReply?.(COPY.replyKeptSet(1, 1), false, createId('ask-set'), savedPhotosForTiles([tileId]));
       }
     },
-    [captureReply, fidelity, intent, keepSingleTileInternal, keepingAll, savedPhotosForTiles, withEngineSourceGate],
+    [captureReply, clearPendingEngineReply, fidelity, intent, keepSingleTileInternal, keepingAll, savedPhotosForTiles, withEngineSourceGate],
   );
 
   const keepAll = useCallback(async () => {
@@ -2480,7 +2521,10 @@ export function useAskSetController(options: {
           internal: snap.internal,
           tileRevision: snap.tileRevision,
         }));
-        if (kept) keptOrdinals.push(snap.tile.ordinal);
+        if (kept) {
+          keptOrdinals.push(snap.tile.ordinal);
+          if (snap.tile.engineDraft && reviewRevisionRef.current === batchReviewRevision) clearPendingEngineReply();
+        }
         if (controller.signal.aborted || reviewRevisionRef.current !== batchReviewRevision) break;
         setKeepProgress({ done: i + 1, total: batchSnapshots.length });
         reply(COPY.keepingAll(i + 1, batchSnapshots.length), false);
@@ -2502,7 +2546,7 @@ export function useAskSetController(options: {
         setKeepProgress(null);
       }
     }
-  }, [captureReply, currentTargetProjectId, fidelity, intent, keepSingleTileInternal, keepingAll, retire, savedPhotosForTiles, withEngineSourceGate]);
+  }, [captureReply, clearPendingEngineReply, currentTargetProjectId, fidelity, intent, keepSingleTileInternal, keepingAll, retire, savedPhotosForTiles, withEngineSourceGate]);
 
   const undoTile = useCallback(
     async (tileId: string) => {
@@ -3206,6 +3250,35 @@ export function useAskSetController(options: {
   useSyncExternalStore(subscribeProjectPhotoSelection, projectPhotoSelectionRevision, projectPhotoSelectionRevision);
   const hasSelection = Boolean(projectObj && projectPhotoSelection(projectObj.id).length > 0);
 
+  let projectLook: AskSetProjectLookOffer | undefined;
+  if (open && projectObj && scope !== 'tabs' && !preparing && !keepingAll && !tiles.some(tile => tile.busyAction !== null)) {
+    const kept = tiles.filter(tile => tile.status === 'kept');
+    const records = kept.map(tile => internalMapRef.current.get(tile.id));
+    const settings = records[0]?.keptProjectLook;
+    if (settings && records.every(record => record?.keptProjectLook && sameAskSetProjectLookSettings(settings, record.keptProjectLook))) {
+      const originals = new Map<string, AskSetProjectLookSample>();
+      for (const { internal } of keptRecordsRef.current.values()) {
+        if (internal.projectId === projectObj.id && internal.originalProjectPhoto) {
+          originals.set(internal.originalProjectPhoto.photo.id, internal.originalProjectPhoto);
+        }
+      }
+      const samples = askSetProjectLookSamples(projectObj, originals);
+      const revision = reviewRevisionRef.current;
+      const preparation = prepAbortRef.current;
+      if (samples.length === 3) projectLook = {
+        project: projectObj, settings, samples,
+        isCurrent: () => {
+          const liveProject = useLibraryStore.getState().projects.find(project => project.id === projectObj.id);
+          return liveProject?.createdAt === projectObj.createdAt && liveProject.updatedAt === projectObj.updatedAt
+            && liveProject.deletedAt === undefined && currentTargetProjectId() === projectObj.id
+            && revision === reviewRevisionRef.current && preparation === prepAbortRef.current
+            && kept.every((tile, i) => internalMapRef.current.get(tile.id) === records[i] && Boolean(records[i]?.keptProjectLook))
+            && !tilesRef.current.some(tile => tile.busyAction !== null);
+        },
+      };
+    }
+  }
+
   const view: AskSetSessionView = {
     open,
     intent,
@@ -3228,6 +3301,7 @@ export function useAskSetController(options: {
     inspection,
     engineRunning: engineRunning || engineRepliesRunning > 0,
     engineStarted,
+    ...(projectLook ? { projectLook } : {}),
     engineSpend,
     engineSpendUnavailable,
   };

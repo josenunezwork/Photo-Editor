@@ -1,4 +1,5 @@
 import type { GeneralImagePace } from '@/lib/automation/generalImage/types';
+import { parseGeneralImagePairing } from '@/lib/automation/generalImage/discovery';
 import { ENGINE_OFFER_STORAGE_KEY } from '@/lib/shell/engineOffer';
 
 /** The choices a person made for their last hand-started engine task, kept for this browser tab only. */
@@ -92,6 +93,13 @@ export const generalImageSessionSetup = Object.freeze({
   offer: (token: string): void => {
     if (!TOKEN.test(token)) return;
     offer = token; write(OFFER_KEY, token); notify();
+  },
+  /** Reconnect can recheck a live token, while a fresh Send must supply the sharing choices. */
+  offerForReview: (): void => {
+    if (!current) return;
+    offer = parseGeneralImagePairing(current.pairingAddress)?.token ?? null;
+    current = null;
+    write(SETUP_KEY, null); write(OFFER_KEY, offer); notify();
   },
   /** Takes an `#engine=` token out of the address bar. Returns whether one was taken. */
   consumeOfferFromLocation: (): boolean => {
