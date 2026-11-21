@@ -1,3 +1,4 @@
+import { readCreativeAssignmentCompoundStepsV1 } from '@/lib/automation/agent/creativePartner/compoundSteps';
 import { readWholeFrameLook } from '@/lib/automation/agent/creativePartner/lightBackground';
 import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
@@ -74,6 +75,11 @@ export function inspectInitialLocalSubmissionV1(input: Readonly<{
     return { kind: 'admit-first' };
   }
   const { document, photoStatistics } = input;
+  const compound = readCreativeAssignmentCompoundStepsV1(words, document);
+  if (compound.unboundProtection) return { kind: 'admit-first' };
+  if (compound.steps.length > 1 && compound.steps.some(step => readSubjectBackgroundRequest(step, 'local', document) !== null)) {
+    return { kind: 'admit-first' };
+  }
   if (readSubjectBackgroundRequest(words, 'local', { width: document.width, height: document.height }) !== null) {
     return { kind: 'subject-background' };
   }

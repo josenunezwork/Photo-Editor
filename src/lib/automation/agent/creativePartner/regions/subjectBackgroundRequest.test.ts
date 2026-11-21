@@ -78,6 +78,25 @@ import { interpretSubjectBackgroundRequestV1 } from './subjectBackgroundRequest'
 import { creativeAssignmentGraphSupportV1 } from '@/lib/automation/agent/creativePartner/capabilityRelease';
 
 describe('private local subject capability', () => {
+  it('retires the matching area question once the native region resolves that step', () => {
+    const attempt = creativeAssignmentAttemptFixtureV1();
+    const region = creativeAssignmentRegionFixtureV1();
+    const brief = creativeAssignmentBriefFixtureV1();
+    const pending = { ...brief.clauses[0]!, wording: 'Darken the background', operation: null,
+      support: 'needs-target' as const, assessment: 'unserved' as const };
+    const result = interpretSubjectBackgroundRequestV1({
+      attempt, graph: { ...creativeAssignmentGraphFixtureV1(), regions: [], operations: [] },
+      brief: { ...brief, clauses: [pending, { ...pending, clauseId: 'clause-2', wording: 'brighten the face' }] },
+      currentDraft: null, scope: { kind: 'whole-photo' }, text: 'darken the background', stepOffset: 8,
+      subjectBackgroundCapability: issueSubjectBackgroundCapabilityV1(attempt, [region])!,
+    }, [{ target: 'background', region }]);
+    expect(result.code).toBe('interpreted');
+    if (result.code !== 'interpreted') return;
+    expect(result.brief.clauses.map(clause => [clause.wording, clause.support])).toEqual([
+      ['brighten the face', 'needs-target'], ['darken the background', 'executable'],
+    ]);
+  });
+
   it('admits the exact local region and rejects copies of authority, changed regions and model origin', () => {
     const attempt = creativeAssignmentAttemptFixtureV1(), region = creativeAssignmentRegionFixtureV1();
     const capability = issueSubjectBackgroundCapabilityV1(attempt, [region]);

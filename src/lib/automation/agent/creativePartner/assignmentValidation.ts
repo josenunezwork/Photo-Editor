@@ -144,7 +144,8 @@ function region(value: unknown): boolean {
     && [match[4], match[5]].every(part => part !== undefined && String(Number(part)) === part && integer(Number(part), 0, 0xffffffff));
 }
 function graph(value: unknown): boolean {
-  if (!fields(value, 'version sourceDigest operations regions protection') || value.version !== 'creative-assignment-graph-v1' || !digest(value.sourceDigest)
+  if (!fields(value, 'version sourceDigest operations regions protection', 'operationOrder') || value.version !== 'creative-assignment-graph-v1' || !digest(value.sourceDigest)
+    || (value.operationOrder !== undefined && value.operationOrder !== 'request')
     || !list(value.operations, 8, item => operation(item, true)) || !list(value.regions, 3, region)) return false;
   const regions = value.regions as Data[];
   const operations = value.operations as Data[];
@@ -160,11 +161,12 @@ function graph(value: unknown): boolean {
     const scopeIndex = target.kind === 'whole-photo' ? -1 : regions.findIndex(item => item.regionId === target.regionId);
     if (target.kind === 'region' && (scopeIndex < 0 || regions[scopeIndex]!.polarity !== 'edit-inside')) return false;
     const rank = OP_ORDER.indexOf(op.kind as string);
-    if (scopeIndex < previousScope || scopeIndex === previousScope && rank <= previousKind) return false;
+    if (value.operationOrder !== 'request' && (scopeIndex < previousScope || scopeIndex === previousScope && rank <= previousKind)) return false;
     if (scopeIndex !== previousScope) previousKind = -1;
     previousScope = scopeIndex; previousKind = rank;
     const key = `${scopeIndex}:${String(op.kind)}`;
-    if (used.has(key) || op.kind === 'sharpen' && used.has(`${scopeIndex}:gaussian-blur`)) return false;
+    if (used.has(key) || op.kind === 'sharpen' && used.has(`${scopeIndex}:gaussian-blur`)
+      || op.kind === 'gaussian-blur' && used.has(`${scopeIndex}:sharpen`)) return false;
     used.add(key);
   }
   if (value.protection === null) return regions.every(item => item.polarity === 'edit-inside');
@@ -529,6 +531,7 @@ export const parseCreativeAssignmentCp2OperationValueV1 = parser<CreativeAssignm
  * stays as it was. Both graphs must already be admitted by `parseCreativeAssignmentGraphV1`.
  */
 export function creativeAssignmentGraphWithinCp2BoundsV1(graph: CreativeAssignmentGraphV1, base: CreativeAssignmentGraphV1): boolean {
+  if (graph.operationOrder === 'request' || base.operationOrder === 'request') return false;
   const canon = (v: unknown) => canonicalStableJson(v, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1);
   const newKinds = base.operations.filter(item => !Object.hasOwn(MODEL_PARAMS, item.kind));
   if (newKinds.some(item => {

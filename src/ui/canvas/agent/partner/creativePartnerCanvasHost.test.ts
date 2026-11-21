@@ -121,7 +121,7 @@ it('prepares a mark removal on the device when the model route is selected', asy
 });
 
 describe('source-bound subject proposals through the canvas host', () => {
-  it('recolors only the requested finish of the subject and carries the exclusion into Keep', async () => {
+  it.each(['single', 'compound'] as const)('preserves the finish exclusion and admits each %s step in order', async kind => {
     const width = 40, height = 30;
     const f = fixture(width, height);
     const blue = [55, 97, 164, 255], silver = [150, 154, 159, 255];
@@ -137,18 +137,22 @@ describe('source-bound subject proposals through the canvas host', () => {
       deepColorReadbackSupported: () => false } as unknown as Compositor;
     subjectCutout.compute.mockResolvedValue({ alpha, method: 'portrait' });
     let capability: SubjectBackgroundCapabilityV1 | undefined;
-    vi.mocked(f.adapter.adoptLocalSubjectBackground).mockImplementation(async ({ attempt, alpha8 }) => {
-      const region = { regionId: 'recolor-region', acceptanceId: 'recolor-acceptance', source: attempt.source,
+    const admittedRegions: CreativeAssignmentRegionV1[] = [];
+    vi.mocked(f.adapter.adoptLocalSubjectBackground).mockImplementation(async ({ attempt, alpha8, target }) => {
+      const area = target === 'subject' ? 'recolor' : target;
+      const region = { regionId: `${area}-region`, acceptanceId: `${area}-acceptance`, source: attempt.source,
         referenceBranchId: 'recolor-source', referenceFrameId: 'recolor-frame', width, height,
         mapping: 'identity-v1' as const, maskGeneration: 0, maskDigest: reviewedSelectionAlpha8DigestV1(width, height, alpha8)!,
         provenance: 'local-match' as const, polarity: 'edit-inside' as const };
-      capability = issueSubjectBackgroundCapabilityV1(attempt, [region]) ?? undefined;
+      admittedRegions.push(region);
+      capability = issueSubjectBackgroundCapabilityV1(attempt, admittedRegions) ?? undefined;
       return { code: 'accepted', region, capability: capability! };
     });
     f.adapter.getSubjectBackgroundCapability = () => capability;
     await f.session.admitSource(f.document);
     const before = useEditorStore.getState();
-    const text = 'Recolor the blue locker forest green, keeping the handles silver';
+    const text = kind === 'single' ? 'Recolor the blue locker forest green, keeping the handles silver'
+      : 'Recolor the blue locker forest green and darken the background, but keep the handles silver';
     expect(f.session.client.dispatch({ type: 'submit', text, context: f.session.client.getView().inputContext }).code).toBe('accepted');
     await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
     const admitted = vi.mocked(f.adapter.adoptLocalSubjectBackground).mock.calls[0]![0];
@@ -160,10 +164,34 @@ describe('source-bound subject proposals through the canvas host', () => {
     const view = f.session.client.getView();
     expect(view.currentDraft?.graph.operations).toEqual([
       expect.objectContaining({ kind: 'color-range', scope: { kind: 'region', regionId: 'recolor-region' } }),
+      ...(kind === 'compound' ? [
+        expect.objectContaining({ kind: 'exposure', exposureMilliEv: -350, scope: { kind: 'region', regionId: 'background-region' } }),
+      ] : []),
     ]);
-    expect(view.brief?.clauses.map(clause => clause.wording)).toEqual([text]);
-    expect(view.reply).toMatchObject({ kind: 'draft', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.surfaceRecolored('forest green') });
+    if (kind === 'compound') {
+      const background = vi.mocked(f.adapter.adoptLocalSubjectBackground).mock.calls[1]![0];
+      expect(background.alpha8[15 * width + 24]).toBe(0);
+      expect(view.brief?.clauses.map(clause => clause.wording)).toEqual([
+        'Recolor the blue locker forest green but keep the handles silver', 'darken the background',
+      ]);
+    } else {
+      expect(view.brief?.clauses.map(clause => clause.wording)).toEqual([text]);
+      expect(view.reply).toMatchObject({ kind: 'draft', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.surfaceRecolored('forest green') });
+    }
     expect(f.adapter.keep).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document).toBe(before.document);
+    expect(useEditorStore.getState().history).toBe(before.history);
+  });
+
+  it('holds an edit whose requested protection needs a target before presenting a draft', async () => {
+    const { session, document, adapter } = fixture();
+    await session.admitSource(document);
+    const before = useEditorStore.getState();
+    const text = 'Warm it, but keep the labels unchanged';
+    session.client.dispatch({ type: 'submit', text, context: session.client.getView().inputContext });
+    await vi.waitFor(() => expect(session.client.getView()).toMatchObject({ refusal: 'needs-clarification', currentDraft: null }));
+    expect(session.client.getView().brief?.clauses).toMatchObject([{ wording: 'keep the labels unchanged', support: 'needs-clarification' }]);
+    expect(adapter.native.prepare).not.toHaveBeenCalled();
     expect(useEditorStore.getState().document).toBe(before.document);
     expect(useEditorStore.getState().history).toBe(before.history);
   });
