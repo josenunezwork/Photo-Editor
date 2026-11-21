@@ -4,7 +4,7 @@ import math as _glr_math
 import numpy as _glr_np
 from scipy import ndimage as _glr_ndi
 
-GLASS_RECESS_REVISION = "glass-recess-v3"
+GLASS_RECESS_REVISION = "glass-recess-v4"
 _glr_LUMA = _glr_np.array([0.2126, 0.7152, 0.0722], dtype=_glr_np.float32)
 _glr_NAMED_DIRS = {
     "top": (0.0, -1.0),
@@ -398,30 +398,84 @@ def _glr_contents_support(m, dist, indent, narrow):
     return protected
 
 
-def _glr_clear_metal_bands(img, m, y0, y1, x0, x1):
-    # An oversized pane mask can include the entire upper or lower rail. Use
-    # the nearby frame as a colour sample and look for the aperture edge across
-    # the middle of the pane. The middle keeps the keypad out of the samples.
+def _glr_separate_joined_panes(img, inside, labels, slices, min_px):
+    # Some masks join whole cubbies along the door metal. A match to the
+    # surrounding source frame can split those joins before measuring depth.
+    support = inside.copy()
+    areas = _glr_np.bincount(labels.ravel())
+    pane_areas = [areas[label] for label, (ys, xs) in enumerate(slices, 1)
+                  if min(ys.stop - ys.start, xs.stop - xs.start) >= 24 and areas[label] >= min_px]
+    typical_area = float(_glr_np.median(pane_areas)) if len(pane_areas) >= 4 else None
+    for label, (ys, xs) in enumerate(slices, 1):
+        y0, y1, x0, x1 = ys.start, ys.stop, xs.start, xs.stop
+        h, w = y1 - y0, x1 - x0
+        if min(h, w) < 24 or (typical_area is not None and areas[label] < 1.65 * typical_area):
+            continue
+        m = labels[ys, xs] == label
+        py0, py1 = max(0, y0 - 6), min(img.shape[0], y1 + 6)
+        px0, px1 = max(0, x0 - 6), min(img.shape[1], x1 + 6)
+        crop = _glr_np.s_[py0:py1, px0:px1]
+        in_crop = _glr_np.s_[y0 - py0:y1 - py0, x0 - px0:x1 - px0]
+        outer = _glr_np.zeros(inside[crop].shape, dtype=bool)
+        outer[in_crop] = m
+        ring = _glr_ndi.binary_dilation(outer, iterations=5) & ~inside[crop]
+        if ring.sum() < 24:
+            continue
+        frame = _glr_np.median(img[crop][ring, :3], axis=0)
+        rgb = img[ys, xs, :3].astype(_glr_np.float32)
+        delta = rgb - frame
+        delta_luma = delta @ _glr_LUMA
+        hue_delta = _glr_np.max(_glr_np.abs(delta - delta_luma[..., None]), axis=-1)
+        matches_frame = m & (_glr_np.abs(delta_luma) < 25) & (hue_delta < 8)
+        edge = m & ~_glr_ndi.binary_erosion(m)
+        connected = _glr_ndi.binary_propagation(matches_frame & edge, mask=matches_frame)
+        nonmetal = m & ~connected
+        # Require substantial glass on both sides. A tiny highlight, item edge
+        # or a notch for a keypad is insufficient evidence of another pane.
+        radius = max(2, min(5, round(min(h, w) * 0.08)))
+        core = _glr_ndi.binary_erosion(nonmetal, iterations=radius)
+        core_ids, _ = _glr_ndi.label(core)
+        minimum_core = max(min_px, round(0.14 * (typical_area or areas[label])))
+        sizes = _glr_np.bincount(core_ids.ravel())
+        large = sizes >= minimum_core
+        large[0] = False
+        if large.sum() < 2:
+            continue
+        near_core = _glr_ndi.binary_dilation(large[core_ids], iterations=radius + 1)
+        usable = nonmetal & near_core
+        groups, _ = _glr_ndi.label(usable)
+        group_sizes = _glr_np.bincount(groups.ravel())
+        keep = group_sizes >= minimum_core
+        keep[0] = False
+        if keep.sum() >= 2:
+            support[ys, xs][m] = keep[groups][m]
+    return support
+
+
+def _glr_clear_rail_pair(img, inside, m, y0, y1, x0, x1):
     h, w = m.shape
     rim = min(36, round(0.30 * h))
     if rim < 8 or w < 18:
         return m
-    middle = slice(x0 + w // 3, x1 - w // 4)
+
+    # Use enough of the edge to reject an item outline halfway down the pane.
+    # Leave out the corners, where a keypad or nameplate can break the seam.
+    middle = slice(x0 + w // 6, x1 - w // 6)
     patch = img[y0:y1, middle, :3].astype(_glr_np.float32)
     result = m.copy()
-    for edge, external, reverse in (
-        (patch[:rim], img[max(0, y0 - 9):max(0, y0 - 2), middle, :3], False),
-        (patch[-rim:][::-1], img[y1 + 2:y1 + 9, middle, :3], True),
+    for reverse, sample in (
+        (False, slice(max(0, y0 - 9), max(0, y0 - 2))),
+        (True, slice(y1 + 2, y1 + 9)),
     ):
-        if external.shape[0] < 3:
+        external = img[sample, middle, :3][~inside[sample, middle]]
+        if len(external) < max(12, patch.shape[1] * 2):
             continue
-        metal = _glr_np.median(external.reshape(-1, 3), axis=0)
-        if metal.max() - metal.min() > 28:
-            continue
-        edge_luma = edge @ _glr_LUMA
-        metal_luma = float(metal @ _glr_LUMA)
-        chroma = edge.max(axis=-1) - edge.min(axis=-1)
-        outer_metal = ((_glr_np.abs(edge_luma - metal_luma) < 19) & (chroma < 20)).mean(axis=1)
+        metal = _glr_np.median(external, axis=0)
+        edge = patch[-rim:][::-1] if reverse else patch[:rim]
+        diff = edge - metal
+        delta_luma = diff @ _glr_LUMA
+        delta_chroma = _glr_np.max(_glr_np.abs(diff - delta_luma[..., None]), axis=-1)
+        outer_metal = ((_glr_np.abs(delta_luma) < 19) & (delta_chroma < 13)).mean(axis=1)
         rail_depth = min(rim - 2, 9)
         rail = _glr_np.flatnonzero(
             (outer_metal[:rail_depth] > 0.65)
@@ -430,15 +484,16 @@ def _glr_clear_metal_bands(img, m, y0, y1, x0, x1):
         )
         if rail.size == 0:
             continue
-        interior = (edge_luma < metal_luma - 16) | (chroma > max(19, metal.max() - metal.min() + 10))
+        interior = (delta_luma < -16) | (delta_luma > 23) | (delta_chroma > 13)
         share = interior.mean(axis=1)
         transition = _glr_np.flatnonzero((share[:-2] > 0.58) & (share[1:-1] > 0.58) & (share[2:] > 0.58))
         transition = transition[transition >= max(5, rail[0] + 3)]
         if not transition.size:
             continue
         cutoff = int(transition[0])
-        # Estimate slant across the aperture without following a single item
-        # edge or cutting a diagonal from a high-contrast lock or nameplate.
+
+        # Follow a slanted seam using a sustained step through the original
+        # image. A broad rail can also contain a bright lock or dark screws.
         start, stop = max(0, cutoff - 5), min(rim - 2, cutoff + 6)
         stable = interior[:-2] & interior[1:-1] & interior[2:]
         near = stable[start:stop]
@@ -453,6 +508,14 @@ def _glr_clear_metal_bands(img, m, y0, y1, x0, x1):
             side_distance = side_distance[::-1]
         result &= side_distance >= cuts[None, :]
     return result
+
+
+def _glr_clear_metal_bands(img, inside, m, y0, y1, x0, x1):
+    # A loose mask can swallow a whole side stile as well as a top or bottom
+    # rail. Use the same source-image seam test in both directions.
+    across = _glr_clear_rail_pair(img, inside, m, y0, y1, x0, x1)
+    down = _glr_clear_rail_pair(img.swapaxes(0, 1), inside.T, m.T, x0, x1, y0, y1)
+    return across & down.T
 
 
 def _glr_cubby_back(rgb, luma, m):
@@ -525,6 +588,86 @@ def _glr_confirm_item_contours(rgb, colour_contrast, item, distance, pane_pixels
     return _glr_ndi.binary_fill_holes(keep[labels])
 
 
+def _glr_detach_shelf(item, luma, chroma):
+    # Local contrast can join a bright neutral shelf to the object it holds.
+    # Separate that strip at the foot only when it extends on both sides.
+    labels, _ = _glr_ndi.label(item)
+    for label, (ys, xs) in enumerate(_glr_ndi.find_objects(labels), 1):
+        component = labels[ys, xs] == label
+        hue = chroma[ys, xs]
+        coloured = component & (hue > 18)
+        if coloured.sum() < max(12, 0.25 * component.sum()):
+            continue
+        h, w = component.shape
+        last_colour = _glr_np.flatnonzero(coloured.any(axis=1))[-1]
+        floor_y = last_colour + 1
+        if floor_y < h * 0.62 or not 2 <= h - floor_y <= max(4, round(h * 0.25)):
+            continue
+        feet = _glr_np.flatnonzero(coloured[max(0, floor_y - 3):floor_y].any(axis=0))
+        left, right = feet[0], feet[-1] + 1
+        if left < 3 or w - right < 3:
+            continue
+        strip = component[floor_y:floor_y + 2] & (hue[floor_y:floor_y + 2] < 11)
+        if not (strip[:, :left].mean() >= 0.65 and strip[:, right:].mean() >= 0.65 and strip[:, left:right].mean() >= 0.65):
+            continue
+        lum = luma[ys, xs]
+        step = lum[floor_y:floor_y + 2].mean(axis=0) - lum[max(0, floor_y - 3):floor_y].mean(axis=0)
+        if min(_glr_np.median(step[:left]), _glr_np.median(step[right:])) < 9:
+            continue
+        pane_item = item[ys, xs]
+        pane_item[floor_y:] &= ~component[floor_y:]
+    return item
+
+
+def _glr_shelf_contact(item, luma, m):
+    h, w = m.shape
+    labels, _ = _glr_ndi.label(item)
+    shelf = _glr_np.zeros((h, w), dtype=_glr_np.float32)
+    for label, (ys, xs) in enumerate(_glr_ndi.find_objects(labels), 1):
+        component = labels[ys, xs] == label
+        height, width = component.shape
+        occupied = component.any(axis=0)
+        bottom = ys.stop - 1 - _glr_np.argmax(component[::-1], axis=0)
+        base = int(_glr_np.percentile(bottom[occupied], 80))
+        tolerance = max(2, round(min(height * 0.16, w * 0.13)))
+        if base < 0.50 * h:
+            continue
+
+        # A shelf edge spans several columns outside the item's silhouette.
+        # Look only near the base so a remote shelf or a wall seam casts no shadow.
+        spread = max(3, round(width * 0.32))
+        left, right = max(0, xs.start - spread), min(w, xs.stop + spread)
+        top, stop = max(2, base - 1), min(h - 2, base + tolerance + 2)
+        shelf_y = base + 1
+        if top < stop:
+            flank = m[:, left:right] & ~item[:, left:right]
+            valid = flank[top - 2:stop - 2] & flank[top + 1:stop + 1]
+            step = luma[top + 1:stop + 1, left:right] - luma[top - 2:stop - 2, left:right]
+            lights = ((step >= 9) & valid).sum(axis=1)
+            darks = ((step <= -9) & valid).sum(axis=1)
+            matches = _glr_np.maximum(lights, darks)
+            supported = matches >= _glr_np.maximum(4, 0.58 * valid.sum(axis=1))
+            if supported.any():
+                score = _glr_np.where(supported, matches / (1.0 + 0.32 * _glr_np.abs(_glr_np.arange(top, stop) - shelf_y)), 0.0)
+                shelf_y = int(top + _glr_np.argmax(score))
+            elif base < 0.70 * h:
+                continue
+        # Project the weight-bearing part of this item onto one shelf line.
+        # Tall side contours and higher item edges do not make contact.
+        feet = occupied & (bottom >= base - tolerance)
+        footprint = _glr_np.zeros(right - left, dtype=_glr_np.float32)
+        footprint[xs.start - left:xs.stop - left] = feet
+        footprint = _glr_ndi.gaussian_filter1d(footprint, max(0.9, 0.09 * width), mode="constant")
+        sigma = max(1.25, min(0.04 * h, 0.08 * width))
+        y_start, y_stop = max(0, shelf_y - round(2 * sigma)), min(h, shelf_y + round(4 * sigma) + 1)
+        dy = _glr_np.arange(y_start, y_stop, dtype=_glr_np.float32) - shelf_y
+        fade = _glr_np.exp(-0.5 * (dy / _glr_np.where(dy < 0, 0.55 * sigma, sigma)) ** 2)
+        shadow = fade[:, None] * footprint
+        area = shelf[y_start:y_stop, left:right]
+        _glr_np.maximum(area, shadow, out=area)
+    return shelf * m
+
+
 def _glr_relight_contents(srgb, m, distance, lx, ly, depth, contact, attenuation, feather, frame_rgb):
     """Relight, remove matte fringes and seat each detected object into the cubby."""
     h, w = m.shape
@@ -545,6 +688,7 @@ def _glr_relight_contents(srgb, m, distance, lx, ly, depth, contact, attenuation
     item[[0, -1], :] = (score[[0, -1], :] > 14) & m[[0, -1], :]
     item[:, [0, -1]] = (score[:, [0, -1]] > 14) & m[:, [0, -1]]
     item = _glr_confirm_item_contours(rgb, chroma, item, distance, int(m.sum()), frame_rgb) & m
+    item = _glr_detach_shelf(item, luma, chroma)
     lin = _glr_linear(srgb)
     if not item.any():
         return lin, 0
@@ -566,7 +710,7 @@ def _glr_relight_contents(srgb, m, distance, lx, ly, depth, contact, attenuation
     top_down = 0.6 + 0.4 * max(0.0, -ly)
     away_from_light = (1 - u) if lx >= 0 else u
     edge_wrap = _glr_np.exp(-edge_distance / max(1.5, 0.07 * min(w, h)))
-    shade = 0.29 + 0.53 * top_down * v + 0.20 * abs(lx) * away_from_light + 0.12 * edge_wrap
+    shade = 0.29 + 0.59 * top_down * v + 0.20 * abs(lx) * away_from_light + 0.12 * edge_wrap
     # Local ambient hue is bounded so a painted interior does not recolour an item.
     tint = _glr_np.clip((ambient - ambient @ _glr_LUMA) / 100.0, -0.12, 0.12)
     item_y = lin_item @ _glr_LUMA
@@ -574,12 +718,7 @@ def _glr_relight_contents(srgb, m, distance, lx, ly, depth, contact, attenuation
     lin_item *= (_glr_np.exp(-1.45 * depth * shade) * (1.0 - 0.28 * attenuation * item_y / (item_y + 0.1)))[..., None]
     lin_item *= 1.0 + depth * tint
 
-    # Shadow follows the detected item instead of painting a band across every pane.
-    column_bottom = h - 1 - _glr_np.argmax(item[::-1], axis=0)
-    supported = item.any(axis=0) & (column_bottom >= 0.54 * h)
-    dy = _glr_np.arange(h, dtype=_glr_np.float32)[:, None] - column_bottom[None, :]
-    shelf = _glr_np.exp(-0.5 * (dy / max(1.5, h * 0.05)) ** 2) * supported
-    shelf = _glr_ndi.gaussian_filter1d(shelf, max(1.0, w * 0.06), axis=1)
+    shelf = _glr_shelf_contact(item, luma, m) if contact > 0.0 else 0.0
     wall = _glr_ndi.gaussian_filter(item.astype(_glr_np.float32), max(2.0, 0.10 * w))
     back = lin * _glr_np.exp(-depth * (0.20 * wall) - contact * (1.3 * shelf + 0.6 * wall))[..., None]
     lin_item *= _glr_np.exp(-0.50 * contact * shelf)[..., None]
@@ -595,7 +734,7 @@ def _glr_relight_contents(srgb, m, distance, lx, ly, depth, contact, attenuation
     alpha = _glr_np.clip(1.0 - softness * (2.15 - edge_distance), 0.0, 1.0)
     alpha = _glr_np.where((distance <= 2) | (nearby_back <= 0.06), 1.0, alpha)
     work = _glr_np.where(item[..., None], bg + alpha[..., None] * (lin_item - bg), back)
-    return work, int((shelf[m] > 0.08).sum())
+    return work, int((shelf > 0.08).sum()) if contact > 0.0 else 0
 
 
 def _glr_relight_legacy(srgb, m, dist_orig, dist_edge, dist_indent, lx, ly, depth_strength, contact_strength, glass_attenuation, reflection):
@@ -667,7 +806,7 @@ def glass_recess(
     depth_strength=0.78,
     contact_strength=0.72,
     glass_attenuation=0.42,
-    reflection_strength=0.20,
+    reflection_strength=None,
     seed=0,
     min_pane_px=48,
     erode_px=0,
@@ -675,7 +814,10 @@ def glass_recess(
     edit_mask=None,
     mode="legacy",
 ):
-    """Use mode="contents" to relight items and soften their silhouettes without adding glass effects.
+    """Use mode="contents" to relight items and soften their silhouettes.
+
+    Pass reflection_strength to add a faint reflection over the entire pane bank.
+    The default is zero in contents mode and 0.20 in legacy mode.
 
     Returns dict: revision, pixels (uint8 HxWx4, source alpha unchanged, pixels outside
     pane_mask & edit_mask bit-exact), panes (per-pane bbox and luma stats), and
@@ -699,6 +841,8 @@ def glass_recess(
     else:
         allow_cov = _glr_np.ones((h, w), dtype=_glr_np.float32)
     lx, ly = _glr_parse_light_dir(light_dir)
+    if reflection_strength is None:
+        reflection_strength = 0.0 if contents else 0.20
     for name, val in (
         ("depth_strength", depth_strength),
         ("contact_strength", contact_strength),
@@ -711,7 +855,7 @@ def glass_recess(
     depth_strength = float(depth_strength)
     contact_strength = float(contact_strength)
     glass_attenuation = float(glass_attenuation)
-    reflection_strength = 0.0 if contents else float(reflection_strength)
+    reflection_strength = float(reflection_strength)
     seed_i = int(seed)
     min_px = max(1, int(min_pane_px))
     erode_i = int(erode_px)
@@ -723,6 +867,10 @@ def glass_recess(
 
     lbl, _ = _glr_ndi.label(inside)
     slices = _glr_ndi.find_objects(lbl)
+    if contents:
+        inside = _glr_separate_joined_panes(img, inside, lbl, slices, min_px)
+        lbl, _ = _glr_ndi.label(inside)
+        slices = _glr_ndi.find_objects(lbl)
     # Sort pane components deterministically top-to-bottom, left-to-right.
     components = []
     for comp_id, sl in enumerate(slices, 1):
@@ -766,7 +914,7 @@ def glass_recess(
         # Erode outer 1-3 px spillover onto adjacent door frames or keypads before shading, and flag concave keypad notches.
         m, indent_edge, frame_rgb = _glr_erode_frame_keypad_fringe(img, inside, m_orig, y0, y1, x0, x1, h, w, contents)
         if contents:
-            m = _glr_clear_metal_bands(img, m, y0, y1, x0, x1)
+            m = _glr_clear_metal_bands(img, inside, m, y0, y1, x0, x1)
             dist_clean = _glr_border_aware_dist(m, y0, y1, x0, x1, h, w)
             m = _glr_contents_support(m, dist_clean, indent_edge, min(ph, pw))
         # Optional inward erosion when a caller passes erode_px > 0 for loose masks; default is 0 so bright items near inner bezels leave no unshaded rim halo.
@@ -802,8 +950,13 @@ def glass_recess(
 
         src_patch = img[sl][..., :3].astype(_glr_np.float32) / 255.0
         dist_indent = None
+        reflection = (x0, x1, y0, y1, bank_x0, bank_y0, bank_w, bank_h, lx, seed_i, reflection_strength)
         if contents:
             work, contact_px = _glr_relight_contents(src_patch, m, dist_edge, lx, ly, depth_strength, contact_strength, glass_attenuation, feather_f, frame_rgb)
+            if reflection_strength > 0.0:
+                # The same bank plane crosses every pane. Add its faint light
+                # after the cubby shading so the shelf shadow never dims the glass.
+                work += 0.36 * _glr_bank_reflection(*reflection) * (1.0 - work)
             contact_panes += int(contact_px > 0 and contact_strength > 0)
             contact_px_total += contact_px if contact_strength > 0 else 0
         else:
@@ -812,7 +965,7 @@ def glass_recess(
             work, occ_cols, contact_px = _glr_relight_legacy(
                 src_patch, m, dist_orig, dist_edge, dist_indent, lx, ly,
                 depth_strength, contact_strength, glass_attenuation,
-                (x0, x1, y0, y1, bank_x0, bank_y0, bank_w, bank_h, lx, seed_i, reflection_strength),
+                reflection,
             )
             contact_panes += int(occ_cols > 0)
             contact_px_total += contact_px

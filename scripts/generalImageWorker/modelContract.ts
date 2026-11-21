@@ -159,6 +159,13 @@ const helperFirstContract = generalImageHelperFirstContract;
 /** s03 (wave 17) chased contact shading while a white matte remnant stayed in place. */
 const SHADOW_TARGET_GUIDANCE = ' Before routing a defect to contact or cast shadow, confirm that no visible matte remnant or white rim remains at that location; a remnant there is an edge defect.';
 const IMAGE_EDIT_BEST_OF_GUIDANCE = ' This image service renders each image-edit several independent ways and returns only the best-ranked rendering as the one candidate for review, so one image-edit costs one review, not one per rendering. Prefer image-edit over image-edit-variants.';
+function preservesGlassAppearance(text: string): boolean {
+  return text.split(/[.!?;\n]/).some(sentence =>
+    /\b(?:preserve|keep|leave)\b.{0,35}\b(?:glass|glazing)\b.{0,25}\b(?:unchanged|untouched|exactly|as[- ]is)\b/i.test(sentence)
+    || /\b(?:do not|don['’]t|never)\s+(?:change|alter|touch)\b.{0,30}\b(?:glass|glazing)\b/i.test(sentence)
+    || /\b(?:do not|don['’]t|never|avoid|without|no)\b.{0,32}\b(?:added?\s+)?(?:reflections?|sheen|glare)\b/i.test(sentence));
+}
+
 /** Guidance for a fallback edit of one cubby at a time. */
 export function buildSeeThroughGlassImageEditPromptGuidance(
   options: Readonly<{ hasApprovedReference: boolean; glassEffectRequested?: boolean }> = { hasApprovedReference: false },
@@ -760,9 +767,9 @@ function criticIntentGuidance(request: GeneralImageModelRequest, quality: Genera
       if (!isGeneralImageGlassContentsIntent(activeIntent)) {
         return ` Intent: composite realism.${floorNote}${missingCropNote}${overlayPlateNote}${barelyChangedNote} Compare lighting, edges, contact, and protected details at 100%.`;
       }
-      const glassCheck = generalImageGlassEffectRequested(activeIntent)
-        ? ' Judge any explicitly requested glass effect for plausibility and treat unrequested haze or streaks as defects.'
-        : ' Preserve the existing glass appearance. Added haze, frost, sheen, or reflections, including repeated streaks and per-pane diagonal stripes, are defects.';
+      const glassCheck = preservesGlassAppearance(activeIntent)
+        ? ' Preserve the existing glass appearance. Added haze, frost, sheen, or reflections are defects.'
+        : ' Clear glass can carry one faint continuous reflection that varies smoothly across adjacent panes. Inspect any explicitly requested glass effect for plausibility. Treat unrequested haze or frost, repeated streaks, and per-pane diagonal stripes as defects.';
       const report = request.batchReview
         ? 'Record the evidence in each candidate’s findings'
         : 'Report per crop in sourceComparison.requirements[].candidateObservation';
@@ -894,8 +901,9 @@ function plannerIntentGuidance(request: GeneralImageModelRequest, pythonTools: G
         hasApprovedReference: hasAttachedReferenceForImageEdit(request),
         glassEffectRequested: generalImageGlassEffectRequested(activeIntent),
       });
+      const preserveGlass = preservesGlassAppearance(activeIntent);
       const local = hasToolkit
-        ? ' Run glass_recess FIRST on device. Segment the full bank of window interiors as separate pane components in one union. Verify the overlay at native resolution. If it clips a stored item in a pane, refine the aperture mask within original permission. Keep the frame, keypad, nameplate and people outside the mask. Call glass_recess(src, images["mask"][..., 3], mode="contents", light_dir="top") once on the union. It relights the stored items with dim cubby colour and top-down falloff, softens hard item edges, removes bright matte rims and places shelf and back-wall shadows. It adds no effect to the glass. Use any visible reference for the cubby’s dim lighting and colour. If the first attempt fails, make a second distinct on-device attempt from the original with the reviewed mask, edge or lighting correction.'
+        ? ` Run glass_recess FIRST on device. Segment the full bank of window interiors as separate pane components in one union. Verify the overlay at native resolution. If it clips a stored item in a pane, refine the aperture mask within original permission. Keep the frame, keypad, nameplate and people outside the mask. Call glass_recess(src, images["mask"][..., 3], mode="contents", light_dir="top", reflection_strength=${preserveGlass ? "0" : "0.20"}) once on the union. It tightens the mask against the source rails and keypads, relights stored items with dim cubby colour and top-down falloff, softens hard item edges, removes bright matte rims, and places contact shadows beneath individual items at the shelf. ${preserveGlass ? "Preserve the existing glass appearance." : "Use one faint continuous reflection across the bank, including adjacent panes, without adding haze or repeated streaks."} Use any visible reference for the cubby’s dim lighting and colour. If the first attempt fails, make a second distinct on-device attempt from the original with the reviewed mask, edge or lighting correction.`
         : ' If the qualified local helper is unavailable, use another admitted on-device experiment or finish with the limitation stated.';
       return ` Intent: composite and glass realism. Relight and soften the edges of the items seen through the glass.${local} Use the paid image service only after two on-device attempts fail, and only when already authorized. ${glassImageEditGuidance}`;
     }

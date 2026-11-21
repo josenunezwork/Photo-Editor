@@ -285,7 +285,9 @@ describe('intent-calibrated critic instructions and per-crop checklists', () => 
     expect(glass.turnGuidance).toContain('hard cut-out outlines, bright rims or smeared texture');
     expect(glass.turnGuidance).toContain('items sit on the shelf');
     expect(glass.turnGuidance).toContain('soft occlusion on the back wall');
-    expect(glass.turnGuidance).toContain('Added haze, frost, sheen, or reflections');
+    expect(glass.turnGuidance).toContain('one faint continuous reflection that varies smoothly across adjacent panes');
+    const preserveGlass = prepareGeneralImageModelContract(makeCriticRequest(glassGoal + ' Keep the glass unchanged.'));
+    expect(preserveGlass.turnGuidance).toContain('Added haze, frost, sheen, or reflections are defects');
     expect(glass.turnGuidance).toContain('per-pane diagonal stripes');
     expect(glass.turnGuidance).toContain('Glass streak repetition');
     expect(glass.turnGuidance).toContain('Return verdict revise when an intended pane still looks pasted in');
