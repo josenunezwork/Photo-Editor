@@ -24,6 +24,7 @@ export const PROJECT_CARD_COPY = {
     : `${countNoun(count, 'new photo')} without a saved look`,
   photosToTry: (count: number, name?: string) =>
     `${countNoun(count, 'photo')} to try${name ? ` with “${name}”` : ' a look on'}`,
+  tryPhotoScope: (count: number) => `${countNoun(count, 'photo')} to try`,
   reviewWaiting: 'Review',
   viewWaiting: 'View',
   applyToPhotos: (count: number) => `Apply to ${countNoun(count, 'Photo')}`,

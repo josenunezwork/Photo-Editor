@@ -28,6 +28,7 @@ import { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCo
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog } from '@/ui/primitives/Dialog';
+import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import type { ProjectMethodNewPhotoScope, ProjectMethodReviewSection } from '@/ui/projects/projectMethodsRequest';
 import { resolveProjectWaitingReview } from '@/ui/projects/projectWaitingModel';
 import { useProjectMethodCoverage } from '@/ui/projects/useProjectMethodCoverage';
@@ -387,6 +388,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     return [...documentById.keys()];
   }, [scopedRunIds, effectiveRunScope, runNewPhotoIds, runMatchingGroupIds, selectedRunIds, documentById]);
   const runProgress = start?.state === 'reading' ? start : null;
+  const runWaitingScope = newPhotos?.waitingToTry ? PROJECT_CARD_COPY.tryPhotoScope : COPY.runNew;
   const [jobId, setJobId] = useState<string | null>(reviewJobId);
   const allJobs = useAutomationJobsStore(state => state.jobs);
   const methodJobs = useMemo(() => projectMethodJobs(allJobs, project), [allJobs, project]);
@@ -1797,7 +1799,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
             <label className="flex items-center gap-1.5"><input checked={effectiveRunScope === 'project'} className="focus-ring accent-accent" name="project-method-scope" onChange={() => { pendingAutoNewScope.current = false; setRunScope('project'); }} type="radio" />{COPY.runProject(project.documents.length)}</label>
           </fieldset> : null}
           {scopedRunIds ? <p className="text-[12px] text-primary">{scopedRunIds.length
-            ? runTarget?.retryPhotoId ? COPY.runAgainPhoto(documentById.get(runTarget.retryPhotoId)?.title ?? runTarget.retryPhotoId) : fixedScope ? COPY.runSelection(scopedRunIds.length) : COPY.runNew(scopedRunIds.length)
+            ? runTarget?.retryPhotoId ? COPY.runAgainPhoto(documentById.get(runTarget.retryPhotoId)?.title ?? runTarget.retryPhotoId) : fixedScope ? COPY.runSelection(scopedRunIds.length) : runWaitingScope(scopedRunIds.length)
             : COPY.newScopeUnavailable}</p> : null}
           {runTarget && !runProgress ? <SmallerPhotosNotice onSelect={selectSmaller} photos={runSmaller} size={runSize} /> : null}
           {runTarget && !runProgress ? <MuchSmallerResultNotice onSelect={selectSmaller} photos={runShrunk} size={runSize} /> : null}

@@ -150,7 +150,7 @@ it('offers to try a saved look on first-run photos without calling them new', as
   const notice = await screen.findByRole('group', { name: COPY.photosToTry(3, looks[0].name) });
   await userEvent.setup().click(within(notice).getByRole('button', { name: COPY.applyToPhotos(3) }));
   expect(onOpen).toHaveBeenCalledExactlyOnceWith({ reviewJobId: null, newPhotos: {
-    methodId: 'white', photoIds: ['old', 'fresh', 'fresh-2'],
+    methodId: 'white', photoIds: ['old', 'fresh', 'fresh-2'], waitingToTry: true,
   } });
   expect(within(notice).getByRole('button', { name: COPY.dismissPhotosToTry })).toBeTruthy();
   expect(listItems).not.toHaveBeenCalled();
@@ -325,7 +325,7 @@ it('drops a ready waiting prompt and re-offers the saved look when an unkept pho
   const notice = await screen.findByRole('group', { name: COPY.photosToTry(1, looks[0].name) });
   expect(screen.queryByRole('group', { name: COPY.ready(1) })).toBeNull();
   fireEvent.click(within(notice).getByRole('button', { name: COPY.applyToPhotos(1) }));
-  expect(onOpen).toHaveBeenCalledWith({ reviewJobId: null, newPhotos: { methodId: 'white', photoIds: ['sku-1'] } });
+  expect(onOpen).toHaveBeenCalledWith({ reviewJobId: null, newPhotos: { methodId: 'white', photoIds: ['sku-1'], waitingToTry: true } });
 });
 
 it('offers Apply to N new photos for replaced originals even while an earlier finished review is still waiting', async () => {

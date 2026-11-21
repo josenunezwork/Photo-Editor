@@ -80,8 +80,8 @@ export function projectWaitingMethodsFlow(destination: ProjectWaitingDestination
   if (destination.kind === 'review') return { reviewJobId: destination.jobId, reviewSection: destination.section };
   if (destination.kind === 'stale-look') return { reviewJobId: null, staleLookId: destination.methodId };
   if (destination.kind === 'new-photos') {
-    const { methodId, photoIds } = destination;
-    return { reviewJobId: null, newPhotos: { ...(methodId ? { methodId } : {}), photoIds } };
+    const { methodId, photoIds, arrivals } = destination;
+    return { reviewJobId: null, newPhotos: { ...(methodId ? { methodId } : {}), photoIds, ...(!arrivals && { waitingToTry: true }) } };
   }
   return null;
 }
