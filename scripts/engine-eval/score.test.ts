@@ -37,6 +37,11 @@ it('keeps held-out writes and shared ledgers in private real directories', async
     await expect(assertPrivateEvalLedger(join(dir, 'ledger.json'))).rejects.toThrow('private heldout');
     await expect(prepareEvalArtifactRoots(join(dir, 'good'), 'all')).rejects.toMatchObject({ code: 'EEXIST' });
 
+    const staleOutput = join(dir, 'stale-score');
+    await mkdir(staleOutput);
+    await expect(prepareEvalArtifactRoots(staleOutput, 'all', true)).rejects.toMatchObject({ code: 'EEXIST' });
+    await prepareEvalArtifactRoots(join(dir, 'new-score'), 'all', true);
+
     const unsafe = join(dir, 'unsafe');
     await mkdir(unsafe);
     await symlink(dir, join(unsafe, 'heldout'));

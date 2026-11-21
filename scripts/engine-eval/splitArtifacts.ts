@@ -7,13 +7,20 @@ export interface EvalArtifactRoots {
   readonly heldout: string | null;
 }
 
-export async function prepareEvalArtifactRoots(outRoot: string, split: EvalSplitSelection): Promise<EvalArtifactRoots> {
+export async function prepareEvalArtifactRoots(
+  outRoot: string, split: EvalSplitSelection, freshOutput = false,
+): Promise<EvalArtifactRoots> {
   if (split === 'heldout' && basename(outRoot) !== 'heldout') {
     throw new Error('--split heldout requires a fresh --out directory named heldout.');
   }
   if (split === 'dev') return { dev: outRoot, heldout: null };
   const parent = split === 'heldout' ? dirname(outRoot) : outRoot;
-  await mkdir(parent, { recursive: true });
+  if (freshOutput) {
+    await mkdir(dirname(parent), { recursive: true });
+    await mkdir(parent, { mode: 0o700 });
+  } else {
+    await mkdir(parent, { recursive: true });
+  }
   const resolvedParent = await realpath(parent);
   const heldout = join(resolvedParent, 'heldout');
   // Exclusive creation keeps old runs and symlinked destinations out of the private write path.

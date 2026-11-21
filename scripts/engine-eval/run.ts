@@ -2722,7 +2722,7 @@ async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof pre
 
 async function main(): Promise<void> {
   const options = parseCliArgs(process.argv.slice(2));
-  const roots = await prepareEvalArtifactRoots(options.outRoot, options.split);
+  const roots = await prepareEvalArtifactRoots(options.outRoot, options.split, options.score);
   const previousTmpDir = process.env.TMPDIR;
   try {
     if (roots.heldout) {
