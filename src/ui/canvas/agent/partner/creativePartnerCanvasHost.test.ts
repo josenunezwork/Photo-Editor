@@ -155,6 +155,58 @@ it('keeps a compound native draft available when a logo step requires a separate
 });
 
 describe('source-bound subject proposals through the canvas host', () => {
+  it.each([false, true])('darkens the background around separately protected lettering, marked = %s', async marked => {
+    const width = 40, height = 30;
+    const f = fixture(width, height);
+    const alpha = new Uint8Array(width * height);
+    for (let y = 5; y < 25; y++) alpha.fill(255, y * width + 10, y * width + 30);
+    const data = new Uint8Array(width * height * 4);
+    for (let i = 0; i < alpha.length; i++) data.set(alpha[i] ? [90, 110, 130, 255] : [235, 235, 235, 255], i * 4);
+    f.environment.renderer = { captureCompositeSample: () => ({ width, height, data }),
+      deepColorReadbackSupported: () => false } as unknown as Compositor;
+    subjectCutout.compute.mockResolvedValue({ alpha, method: 'portrait' });
+    let capability: SubjectBackgroundCapabilityV1 | undefined;
+    vi.mocked(f.adapter.adoptLocalSubjectBackground).mockImplementation(async ({ attempt, alpha8 }) => {
+      const region = { regionId: 'lettering-bg', acceptanceId: 'lettering-bg-acceptance', source: attempt.source,
+        referenceBranchId: 'lettering-source', referenceFrameId: 'lettering-frame', width, height,
+        mapping: 'identity-v1' as const, maskGeneration: 0, maskDigest: reviewedSelectionAlpha8DigestV1(width, height, alpha8)!,
+        provenance: 'local-match' as const, polarity: 'edit-inside' as const };
+      capability = issueSubjectBackgroundCapabilityV1(attempt, [region]) ?? undefined;
+      return { code: 'accepted', region, capability: capability! };
+    });
+    f.adapter.getSubjectBackgroundCapability = () => capability;
+    await f.session.admitSource(f.document);
+    if (marked) {
+      const lettering = new Float32Array(width * height);
+      for (let y = 2; y < 8; y++) lettering.fill(1, y * width + 2, y * width + 8);
+      setAskMarkedArea({ documentId: f.document.id, revision: f.document.revision, width, height }, lettering);
+    }
+    const text = 'Darken the background without changing the mailbox or the lettering';
+    const before = useEditorStore.getState();
+    f.session.client.dispatch({ type: 'submit', text, context: f.session.client.getView().inputContext });
+    if (!marked) {
+      await vi.waitFor(() => expect(f.session.client.getView().reply).toMatchObject({
+        kind: 'hint', reason: 'needs-area', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.protectLettering,
+      }));
+      expect(f.session.client.getView().currentDraft).toBeNull();
+      expect(f.adapter.adoptLocalSubjectBackground).not.toHaveBeenCalled();
+    } else {
+      await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+      expect(f.session.client.getView().currentDraft?.graph.operations).toMatchObject([
+        { kind: 'exposure', exposureMilliEv: -350, scope: { kind: 'region', regionId: 'lettering-bg' } },
+      ]);
+      const admitted = vi.mocked(f.adapter.adoptLocalSubjectBackground).mock.calls[0]![0];
+      for (const mask of [admitted.alpha8, await admitted.forKeep?.(new AbortController().signal)]) {
+        expect(mask?.[15 * width + 18]).toBe(0);
+        expect(mask?.[4 * width + 4]).toBe(0);
+        expect(mask?.[1 * width + 38]).toBe(255);
+      }
+    }
+    expect(f.adapter.captureProviderImage).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document).toBe(before.document);
+    expect(useEditorStore.getState().history).toBe(before.history);
+  });
+
   it('keeps the matching square size and drafts a white background and gentle subject brightening together', async () => {
     const side = 40;
     const f = fixture(side, side);

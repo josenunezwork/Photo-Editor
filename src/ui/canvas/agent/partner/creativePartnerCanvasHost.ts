@@ -655,7 +655,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         }
         return hasEditable && hasProtected ? out : null;
       };
-      const faceNeedsAreaInterpretation = () => {
+      const needsAreaInterpretation = () => {
         const clauseId = `intent-${request.attempt.intentRevision}-${stepOffset ?? 0}`;
         const consolidated = consolidateCreativeAssignmentClausesV1({
           clauses: [...request.brief.clauses, {
@@ -756,7 +756,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
               const rawFace = draggedFace ?? await preparation.resolve('face', signal);
               if (!rawFace) {
                 if (signal.aborted) return refused('cancelled');
-                return preparation.getFailure() ? refused('unsupported') : faceNeedsAreaInterpretation();
+                return preparation.getFailure() ? refused('unsupported') : needsAreaInterpretation();
               }
               const alpha8 = withinProtection(rawFace, request.attempt.source.width, request.attempt.source.height);
               if (!alpha8) return refused('unsupported');
@@ -902,7 +902,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           if (signal.aborted) return refused('cancelled');
           if (!working) {
             if ((preparation.isSubjectLowConfidence() && !preparation.getFailure()) || preparation.getRefusalReason() === 'more-than-one-product') {
-              return faceNeedsAreaInterpretation();
+              return needsAreaInterpretation();
             }
             return refused('unsupported');
           }
@@ -925,6 +925,18 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         }
       }
       if (!interpreted && targets && native) {
+        const protectsLettering = targets.some(target => target.protectMarkedLettering);
+        const lettering = protectsLettering && hasMarkedAskArea
+          ? readDraggedAreaAlpha8(request.attempt.source.width, request.attempt.source.height) : null;
+        if (protectsLettering && !lettering) return needsAreaInterpretation();
+        const excludeLettering = (background: Uint8Array | null): Uint8Array | null => {
+          if (!background || !lettering || background.length !== lettering.length) return null;
+          const alpha = background.slice();
+          for (let index = 0; index < alpha.length; index++) {
+            alpha[index] = Math.round(alpha[index]! * (255 - lettering[index]!) / 255);
+          }
+          return alpha;
+        };
         let studioLightBackground = false;
         let nearWhiteBackground = false;
         const replacementIntent = request.attempt.origin === 'local' ? readBackgroundReplacementRequestV1(request.text) : null;
@@ -951,7 +963,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         const priorBackgroundRegion = subjectBackgroundRegions.get('background');
         for (const target of targets) {
           const isColorFillReplacement = target.target === 'background' && target.operations.some(op => op.kind === 'color-fill');
-          const markedSubject = (target.target === 'subject' || target.target === 'background') && hasMarkedAskArea
+          const markedSubject = (target.target === 'subject' || target.target === 'background') && hasMarkedAskArea && !target.protectMarkedLettering
             ? readDraggedAreaAlpha8(request.attempt.source.width, request.attempt.source.height)
             : null;
           const confirmedTargetAlpha = markedSubject
@@ -960,7 +972,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           if (target.recolor) {
             const subject = confirmedTargetAlpha ?? (await preparation.resolvePrepared('subject', signal))?.alpha8;
             if (signal.aborted) return refused('cancelled');
-            if (!subject) return preparation.isSubjectLowConfidence() ? faceNeedsAreaInterpretation() : refused('unsupported');
+            if (!subject) return preparation.isSubjectLowConfidence() ? needsAreaInterpretation() : refused('unsupported');
             const env = bound;
             if (!env || native !== adapter || !environmentCurrent()) return refused('stale-source');
             const { width, height } = request.attempt.source;
@@ -991,11 +1003,14 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           if (isColorFillReplacement && !confirmedTargetAlpha && !replacementBg) {
             if (signal.aborted) return refused('cancelled');
             if ((preparation.isSubjectLowConfidence() && !preparation.getFailure()) || preparation.getRefusalReason() === 'more-than-one-product') {
-              return faceNeedsAreaInterpretation();
+              return needsAreaInterpretation();
             }
             return refused('unsupported');
           }
-          const customAlpha = confirmedTargetAlpha ?? draggedFace ?? replacementBg;
+          const letteringSafeBackground = target.protectMarkedLettering
+            ? excludeLettering((await preparation.resolvePrepared('background', signal))?.alpha8 ?? null) : null;
+          if (target.protectMarkedLettering && !letteringSafeBackground) return refused(signal.aborted ? 'cancelled' : 'unsupported');
+          const customAlpha = confirmedTargetAlpha ?? draggedFace ?? replacementBg ?? letteringSafeBackground;
           const customDigest = customAlpha ? reviewedSelectionAlpha8DigestV1(request.attempt.source.width, request.attempt.source.height, customAlpha) : null;
           let region = subjectBackgroundRegions.get(target.target);
           if (customDigest && region?.maskDigest !== customDigest) region = undefined;
@@ -1009,7 +1024,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
                 ((target.target === 'face' || preparation.isSubjectLowConfidence()) && !preparation.getFailure())
                 || preparation.getRefusalReason() === 'more-than-one-product'
               ) {
-                return faceNeedsAreaInterpretation();
+                return needsAreaInterpretation();
               }
               return refused('unsupported');
             }
@@ -1018,9 +1033,9 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
               attempt: request.attempt,
               target: target.target,
               alpha8: resolved.alpha8,
-              forKeep: customAlpha
-                ? async () => customAlpha
-                : keepSignal => preparation.forKeep(target.target, keepSignal),
+              forKeep: target.protectMarkedLettering
+                ? async keepSignal => excludeLettering(await preparation.forKeep('background', keepSignal))
+                : customAlpha ? async () => customAlpha : keepSignal => preparation.forKeep(target.target, keepSignal),
               ...(resolved.precomputed ? { precomputed: resolved.precomputed } : {}),
             }, signal);
             if (admitted.code !== 'accepted') return admitted;
