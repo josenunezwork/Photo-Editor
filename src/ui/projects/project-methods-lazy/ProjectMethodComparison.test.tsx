@@ -47,7 +47,8 @@ it.each([false, true])('lets a reviewer inspect both corner logos without losing
   expect(comparison.logo?.after.rgba).toContain(234);
 
   const detailLabel = draft ? COPY.draftDetail : COPY.actual;
-  fireEvent.click(screen.getByRole('button', { name: detailLabel }));
+  fireEvent.click(screen.getByRole('button', { name: COPY.draftDetail, exact: true }));
+  expect(screen.getByText(draft ? COPY.draftDetailHelp : COPY.actualDetailHelp)).toBeTruthy();
   expect(screen.getByRole('img', { name: `Locker ${COPY.before} ${detailLabel}` })).toBeTruthy();
   expect(logo.getAttribute('aria-pressed')).toBe('false');
 });

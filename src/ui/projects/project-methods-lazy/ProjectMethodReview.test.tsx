@@ -693,12 +693,35 @@ it('compares before and after in the same card without keeping a result', async 
   const before = card.getByRole('img', { name: `Photo a ${COPY.before}` });
   expect(before).not.toBe(after);
   expect(before.className).toBe(after.className);
-  fireEvent.click(card.getByRole('button', { name: COPY.actual }));
+  fireEvent.click(card.getByRole('button', { name: COPY.draftDetail }));
   expect(card.getByRole('img', { name: `Photo a ${COPY.before} ${COPY.actual}` })).toBe(before);
   expect(card.getByRole('img', { name: `Photo a ${COPY.after} ${COPY.actual}` })).toBe(after);
   fireEvent.click(card.getByRole('button', { name: COPY.whole }));
   expect(card.getByRole('img', { name: `Photo a ${COPY.after}` })).toBe(after);
   expect(keep).not.toHaveBeenCalled();
+});
+
+it('switches an entire section to Logo Detail, including cards that load after the click', async () => {
+  const pixels = { width: 8, height: 8, rgba: new Uint8Array(8 * 8 * 4) };
+  const record = { receipt: {}, candidate: { width: 8, height: 8, preview: pixels, source: pixels,
+    transform: { scale: 1, translateX: 0, translateY: 0 }, logo: { box: { x: 1, y: 1, width: 2, height: 2 } } } };
+  let finish!: (value: typeof record) => void;
+  candidate.mockImplementation((_id, ordinal) => ordinal === 0 ? Promise.resolve(record)
+    : new Promise<typeof record>(resolve => { finish = resolve; }));
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  renderReview();
+  const first = within((await screen.findByRole('img', { name: `Photo a ${COPY.after}` })).closest('li')!);
+  const section = within(screen.getByRole('region', { name: COPY.readySection(2) }));
+  const toggle = section.getByRole('button', { name: COPY.sectionLogoDetail });
+  fireEvent.click(toggle);
+  expect(first.getByRole('button', { name: COPY.logoDetail }).getAttribute('aria-pressed')).toBe('true');
+  await waitFor(() => expect(finish).toBeDefined());
+  await act(async () => finish(record));
+  const second = within((await screen.findByRole('img', { name: `Photo c ${COPY.after} ${COPY.logoDetail}` })).closest('li')!);
+  fireEvent.click(first.getByRole('button', { name: COPY.whole }));
+  expect(second.getByRole('button', { name: COPY.logoDetail }).getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(toggle);
+  expect(second.getByRole('button', { name: COPY.whole }).getAttribute('aria-pressed')).toBe('true');
 });
 
 it('never presents the original thumbnail as a prepared result while its preview loads', async () => {

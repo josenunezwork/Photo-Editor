@@ -34,7 +34,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { browserProjectMethodSubjectEvidence } from './projectMethodBrowserSubject';
 import { FindLargerOriginalsDialog, type LargerOriginalFileItem } from './FindLargerOriginalsDialog';
-import { prepareMethodComparison, ProjectMethodComparison } from './ProjectMethodComparison';
+import { prepareMethodComparison, ProjectMethodComparison, type ProjectMethodSectionComparisonView } from './ProjectMethodComparison';
 import { deriveProjectMethodRowFreshness, passingOrdinals, projectMethodResultRows, projectMethodRowsFromItems, type ProjectMethodResultRow, type SavedProjectMethod } from './projectMethodFlow';
 import { projectMethodKeepPorts, projectMethodRekeepCardState, withBulkProjectMethodKeepPorts, type ProjectMethodKeepEstimate, type ProjectMethodRekeepRefusal } from './projectMethodKeepHost';
 import { warmProjectMethodKeepWorker } from './projectMethodKeepPool';
@@ -48,7 +48,7 @@ import { OPEN_PROJECTS_FOR_STORAGE, STORAGE_FULL_OPERATION, storageFullMessage }
 import { openProjectsForStorage } from '@/lib/shell/projectHub';
 import { ProjectMethodProofSheetDialog } from './ProjectMethodProofSheetDialog';
 import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMethodProofSheetCopy';
-import { BUTTON, PRIMARY } from './projectMethodsStyles';
+import { BUTTON, PRIMARY, TOGGLE } from './projectMethodsStyles';
 import { undoProjectMethodResults } from '@/lib/automation/project/jobs/projectMethodUndoAll';
 import { ProjectMethodNeedCheckGroups } from './ProjectMethodNeedCheckGroups';
 import type { ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
@@ -128,6 +128,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   const job = useAutomationJobsStore(state => state.jobs.find(item => item.id === jobId) ?? null);
   const [rawRows, setRows] = useState<readonly ProjectMethodResultRow[]>([]);
   const [previews, setPreviews] = useState<ReadonlyMap<number, ReturnType<typeof prepareMethodComparison> | null>>(new Map());
+  const [sectionComparisonViews, setSectionComparisonViews] = useState<Partial<Record<ProjectMethodResultRow['state'], ProjectMethodSectionComparisonView>>>({});
   const visibleOrdinals = useRef(new Set<number>());
   const [visibilityRevision, setVisibilityRevision] = useState(0);
   const onVisible = useCallback((ordinal: number, visible: boolean) => {
@@ -1007,10 +1008,20 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     {sections.map(section => {
       const sectionRows = shownPrepared.filter(row => row.state === section.state);
       if (!sectionRows.length) return null;
+      const sectionView = sectionComparisonViews[section.state];
+      const showLogoChoice = sectionRows.some(row => row.markAction === 'replaced' || previews.get(row.ordinal)?.logo);
       return <section aria-labelledby={section.id} className="grid gap-2" key={section.state}>
-      <h4 className="scroll-mt-16 text-[13px] font-semibold text-primary" id={section.id} ref={initialSection === 'ready' && section === firstResultSection ? setSectionTarget : undefined} tabIndex={-1}>
-        {section.heading(sectionRows.length)}
-      </h4>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h4 className="scroll-mt-16 text-[13px] font-semibold text-primary" id={section.id} ref={initialSection === 'ready' && section === firstResultSection ? setSectionTarget : undefined} tabIndex={-1}>
+          {section.heading(sectionRows.length)}
+        </h4>
+        {showLogoChoice ? <button aria-pressed={sectionView?.view === 'logo'} className={TOGGLE}
+          onClick={() => setSectionComparisonViews(current => ({
+            ...current,
+            [section.state]: { view: current[section.state]?.view === 'logo' ? 'whole' : 'logo' },
+          }))}
+          type="button">{COPY.sectionLogoDetail}</button> : null}
+      </div>
       <ul className="grid items-start gap-3 md:grid-cols-2 lg:grid-cols-3">
         {sectionRows.map(row => {
           const title = refs.get(row.documentRefId)?.title ?? row.documentRefId;
@@ -1039,7 +1050,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
           return <PreparedResultCard className={CARD} data-project-method-result={row.documentRefId} data-project-method-result-state={row.state}
             ordinal={row.ordinal} onVisible={onVisible}
             data-project-method-keep-refusal={refusal ?? undefined} data-project-method-keep-checking={checking || undefined} key={row.ordinal}>
-            <ProjectMethodComparison afterFallback={comparison === null ? COPY.previewUnavailable : COPY.loadingPreview} comparison={comparison ?? null} title={title} />
+            <ProjectMethodComparison afterFallback={comparison === null ? COPY.previewUnavailable : COPY.loadingPreview}
+              comparison={comparison ?? null} sectionView={sectionView} title={title} />
             {cardNotes ? <p className="text-[11px] text-secondary" data-project-method-card-notes="true">{cardNotes}</p> : null}
             {extraCardDetails.length ? <details className="text-[11px] text-secondary" data-project-method-card-details="true">
               <summary className="focus-ring w-fit cursor-pointer">{COPY.cardDetails}</summary>
