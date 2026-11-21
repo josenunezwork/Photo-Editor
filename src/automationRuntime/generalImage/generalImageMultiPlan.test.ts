@@ -192,11 +192,13 @@ describe('generalImage multi-plan hard-task controller flow', () => {
     const controller = makeController(worker, makeCanvas(source, mask));
     await controller.start(makeTaskInput('Recolor the metal locker to navy blue.', source, mask));
 
-    // Easy task: exact same 2 model turns (1 planner + 1 critic), zero multiPlan or batchReview fields.
+    // Easy task: exact same 2 model turns (1 planner + 1 critic), wire-identical to single-plan (zero multiPlan, batchReview, or planDifficultyAllowed).
     expect(seenRequests).toHaveLength(2);
     expect(plannerTurn).toBe(1);
     expect(seenRequests[0]!.role).toBe('planner');
     expect(seenRequests[0]!.multiPlan).toBeUndefined();
+    expect(seenRequests[0]!.planDifficultyAllowed).toBeUndefined();
+    expect('planDifficultyAllowed' in seenRequests[0]!).toBe(false);
     expect(seenRequests[1]!.role).toBe('critic');
     expect(seenRequests[1]!.batchReview).toBeUndefined();
     expect(controller.getSnapshot().phase).toBe('ready');
