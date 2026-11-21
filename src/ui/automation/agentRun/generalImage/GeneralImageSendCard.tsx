@@ -333,10 +333,19 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
         ? ASK_AREA_COPY.brushHint
         : null;
   const areaButtonClass = (active: boolean) => `${ASK_CONTROL_CLASS} min-h-11 ${active ? 'border-ask bg-ask-muted font-medium text-primary' : ''}`;
+  const footerRef = useRef<HTMLElement>(null);
   // The card's body scrolls inside the panel while the footer stays sticky flush with the scrollport bottom
   // (`-bottom-3` offsets the panel body's `p-3` bottom padding so scrolled content never peeks underneath).
   return <section tabIndex={-1} aria-label={COPY.region} data-general-image-send-card="true" className="grid min-w-0 grid-cols-1 rounded border border-border bg-panel-raised animate-pop-in">
-    <div data-general-image-send-body="true" className="grid min-w-0 grid-cols-1 gap-2.5 p-2.5">
+    <div data-general-image-send-body="true" className="grid min-w-0 grid-cols-1 gap-2.5 p-2.5" onFocusCapture={event => {
+      const scrollport = event.currentTarget.closest<HTMLElement>('[data-general-image-body]');
+      const footer = footerRef.current;
+      if (!scrollport || !footer) return;
+      // Native focus scrolling can leave a row inside the scrollport but under the sticky recipient and Send controls.
+      const visibleBottom = Math.min(footer.getBoundingClientRect().top, scrollport.getBoundingClientRect().bottom);
+      const overlap = event.target.getBoundingClientRect().bottom + 4 - visibleBottom;
+      if (overlap > 0) scrollport.scrollTop += overlap;
+    }}>
       <div className="grid grid-cols-[5rem_minmax(0,1fr)] items-center gap-2.5">
         <div
           data-general-image-send-photo-container="true"
@@ -577,7 +586,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
         <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={sending} onClick={onMoreOptions}>{COPY.moreOptions}</button>
       </div>
     </div>
-    <footer
+    <footer ref={footerRef}
       data-general-image-send-footer="true"
       className="sticky -bottom-3 z-10 grid min-w-0 grid-cols-1 gap-1.5 rounded-b border-t border-border bg-panel-raised px-3 py-2 shadow-[0_-6px_14px_-6px_var(--shadow-raised)]"
     >

@@ -51,6 +51,22 @@ function cardFaceText(container: HTMLElement): string {
   return clone.textContent ?? '';
 }
 
+it('scrolls a focused What Is Shared row above the sticky Send footer', () => {
+  const { container } = render(<div data-general-image-body="true"><GeneralImageSendCard
+    goal="Remove the corner logo" worker={readyWorker()} photoUrl={null} maxModelCostMicros={1_500_000}
+    sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={vi.fn()} /></div>);
+  const scroller = container.querySelector<HTMLElement>('[data-general-image-body]')!;
+  const footer = container.querySelector<HTMLElement>('[data-general-image-send-footer]')!;
+  const summary = screen.getByText(GENERAL_IMAGE_SETUP_COPY.whatIsShared);
+  vi.spyOn(footer, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 350, 320, 150));
+  vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 100, 320, 400));
+  vi.spyOn(summary, 'getBoundingClientRect').mockReturnValue(new DOMRect(12, 330, 160, 44));
+  fireEvent.focus(summary);
+  expect(scroller.scrollTop).toBe(28);
+  fireEvent.focus(screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.sendWithPhoto }));
+  expect(scroller.scrollTop).toBe(28);
+});
+
 it.each([false, true])('discloses possible whole-photo sharing with an image service (marked area: %s)', hasMarkedArea => {
   const worker = {
     ...codexGeminiWorker(),
