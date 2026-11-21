@@ -256,6 +256,7 @@ export interface CliOptions {
   readonly criticExecutable: string | null;
   readonly modelServiceTier: 'default' | 'fast' | null;
   readonly dockerImage: string | null;
+  readonly requireReadyWorkers: boolean;
 }
 
 export function parseCliArgs(args: readonly string[]): CliOptions {
@@ -266,7 +267,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   const outRoot = val('--out');
   if (!outRoot) {
     throw new Error(
-      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--tasks <tasks.json>] [--only id1,id2] [--run-tag r2 | --run-tags r1,r2,r3 | --repeats 3] [--repeat-only id1,id2] [--repeat-tag r2] [--concurrency 1 | --in-flight 20] [--compute-slots 12] [--dry-run] [--force] [--skip-judge] [--judge-provider gemini|codex-cli] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--budget-ledger <path>] [--budget-scope <id>] [--image-cost-micros 1500000] [--image-provider gemini|openai] [--task-timeout-sec 300] [--planner-turn-timeout-sec 300] [--planner-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--planner-model <model>] [--planner-executable <abs-path>] [--critic-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--critic-model <model>] [--critic-executable <abs-path>] [--model-service-tier default|fast] [--docker-image <tag-or-id>]',
+      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--tasks <tasks.json>] [--only id1,id2] [--run-tag r2 | --run-tags r1,r2,r3 | --repeats 3] [--repeat-only id1,id2] [--repeat-tag r2] [--concurrency 1 | --in-flight 20] [--compute-slots 12] [--dry-run] [--force] [--skip-judge] [--judge-provider gemini|codex-cli] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--budget-ledger <path>] [--budget-scope <id>] [--image-cost-micros 1500000] [--image-provider gemini|openai] [--task-timeout-sec 300] [--planner-turn-timeout-sec 300] [--planner-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--planner-model <model>] [--planner-executable <abs-path>] [--critic-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--critic-model <model>] [--critic-executable <abs-path>] [--model-service-tier default|fast] [--docker-image <tag-or-id>] [--require-ready-workers]',
     );
   }
   const resolvedOutRoot = resolve(outRoot);
@@ -350,6 +351,10 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     throw new Error('Invalid --docker-image value; non-empty image tag or id expected.');
   }
   if (dockerImage !== null && attachUri !== null) throw new Error('--docker-image requires a managed engine.');
+  const requireReadyWorkers = args.includes('--require-ready-workers');
+  if (requireReadyWorkers && (dryRun || attachUri !== null || inFlight !== null)) {
+    throw new Error('--require-ready-workers requires a live managed worker pool.');
+  }
   allocateWorkerPorts(port, concurrency);
   if (inFlight !== null && args.includes('--concurrency')) throw new Error('Choose --in-flight or --concurrency.');
   if (attachUri !== null && (inFlight !== null || computeSlots !== null || dryRun)) {
@@ -405,6 +410,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     criticExecutable,
     modelServiceTier: rawServiceTier,
     dockerImage,
+    requireReadyWorkers,
   });
 }
 
@@ -883,7 +889,12 @@ export function canonicalPairUri(pairUri: string): { readonly canonical: string;
   return { canonical: `http://127.0.0.1:${DEFAULT_WORKER_PORT}#${token}`, port, token };
 }
 
-async function waitForEngineReady(worker: GeneralImageWorkerPort, dryRun: boolean, signal?: AbortSignal): Promise<GeneralImageWorkerStatus> {
+async function waitForEngineReady(
+  worker: GeneralImageWorkerPort,
+  dryRun: boolean,
+  requireReady: boolean,
+  signal?: AbortSignal,
+): Promise<GeneralImageWorkerStatus> {
   const deadline = Date.now() + 180_000;
   let lastStatus: GeneralImageWorkerStatus | null = null;
   while (Date.now() < deadline) {
@@ -895,7 +906,8 @@ async function waitForEngineReady(worker: GeneralImageWorkerPort, dryRun: boolea
     const samReady = (status.regionCapabilities?.length ?? 0) > 0;
     const gateSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000);
     const gate = await worker.deliveryGateStatus?.(gateSignal).catch(() => null);
-    if (status.runtime === 'ready' && samReady && (!gate || gate.ready)) {
+    const gateReady = requireReady ? status.providerReady && gate?.ready === true : !gate || gate.ready;
+    if (status.runtime === 'ready' && samReady && gateReady) {
       return status;
     }
     await new Promise<void>((resolveWait, rejectWait) => {
@@ -910,8 +922,10 @@ async function waitForEngineReady(worker: GeneralImageWorkerPort, dryRun: boolea
       signal?.addEventListener('abort', onAbort, { once: true });
     });
   }
-  if (lastStatus && lastStatus.runtime === 'ready') return lastStatus;
-  throw new Error('Timed out waiting for image engine runtime and SAM 3.1 readiness.');
+  if (!requireReady && lastStatus?.runtime === 'ready') return lastStatus;
+  throw new Error(requireReady
+    ? 'Timed out waiting for the image engine, planner, SAM 3.1, and delivery gate.'
+    : 'Timed out waiting for image engine runtime and SAM 3.1 readiness.');
 }
 
 // ── 3. Single Task Run and Queue Pool ────────────────────────────────────────
@@ -1947,6 +1961,7 @@ export async function runTaskQueue<TItem, TWorker, TResult>(options: {
   readonly onItemComplete?: (result: TResult, item: TItem, index: number, slot: number) => Promise<'continue' | 'stop' | void> | 'continue' | 'stop' | void;
   readonly onWorkerFailure?: (failure: TaskQueueWorkerFailure) => void;
   readonly maxRetriesOnWorkerFailure?: number;
+  readonly requireAllWorkers?: boolean;
   readonly signal?: AbortSignal;
 }): Promise<TaskQueueResult<TResult>> {
   const results: Array<TResult | undefined> = new Array(options.items.length).fill(undefined);
@@ -1989,20 +2004,27 @@ export async function runTaskQueue<TItem, TWorker, TResult>(options: {
     signal.addEventListener('abort', onAbort, { once: true });
   }
 
+  const startSlot = async (slot: number): Promise<TWorker | null> => {
+    try {
+      return await options.startWorker(slot, signal);
+    } catch (error) {
+      if (!signal.aborted) {
+        const failure: TaskQueueWorkerFailure = Object.freeze({ slot, stage: 'startup', error });
+        workerFailures.push(failure);
+        options.onWorkerFailure?.(failure);
+      }
+      return null;
+    }
+  };
+  const readyWorkers = new Map<number, TWorker>();
+
   const runSlot = async (slot: number): Promise<void> => {
     let worker: TWorker | null = null;
     try {
       if (stoppedEarly || signal.aborted) return;
-      try {
-        worker = await options.startWorker(slot, signal);
-      } catch (error) {
-        if (!signal.aborted) {
-          const failure: TaskQueueWorkerFailure = Object.freeze({ slot, stage: 'startup', error });
-          workerFailures.push(failure);
-          options.onWorkerFailure?.(failure);
-        }
-        return;
-      }
+      worker = readyWorkers.get(slot) ?? await startSlot(slot);
+      readyWorkers.delete(slot);
+      if (worker === null) return;
 
       while (!stoppedEarly && !signal.aborted) {
         const next = queue.shift();
@@ -2081,9 +2103,22 @@ export async function runTaskQueue<TItem, TWorker, TResult>(options: {
   };
 
   try {
+    if (options.requireAllWorkers) {
+      // Warm the native models one at a time to limit memory pressure during worker startup.
+      for (let slot = 0; slot < workerCount && !signal.aborted; slot += 1) {
+        const worker = await startSlot(slot);
+        if (worker === null) {
+          if (signal.aborted) break;
+          const failure = workerFailures.at(-1)?.error;
+          throw new Error(`Worker slot ${String(slot)} failed readiness before task dispatch: ${String(failure)}`, { cause: failure });
+        }
+        readyWorkers.set(slot, worker);
+      }
+    }
     await Promise.all(Array.from({ length: workerCount }, (_, slot) => runSlot(slot)));
   } finally {
     signal.removeEventListener('abort', onAbort);
+    await Promise.allSettled([...readyWorkers].map(([slot, worker]) => options.closeWorker(worker, slot)));
   }
 
   if (!stoppedEarly && !signal.aborted && queue.length > 0) {
@@ -2258,7 +2293,7 @@ async function main(): Promise<void> {
         try {
           const baseWorker = createGeneralImageWorkerClient(canonical);
           process.stdout.write(`[eval] ${slotTag(slot)}Waiting for image engine (port ${String(port)})${options.dryRun ? '' : ' and SAM 3.1'} readiness...\n`);
-          const status = await waitForEngineReady(baseWorker, options.dryRun, signal);
+          const status = await waitForEngineReady(baseWorker, options.dryRun, options.requireReadyWorkers, signal);
           if (!options.dryRun && managed && status.imageService?.provider !== options.imageProvider) {
             throw new Error(`Managed engine did not advertise the requested ${options.imageProvider} image service.`);
           }
@@ -2301,6 +2336,7 @@ async function main(): Promise<void> {
       const queueResult = await runTaskQueue<EvalQueueItem, PoolWorkerHandle, EvalTaskRunRecord>({
         items: pendingTasks,
         concurrency: workerCount,
+        requireAllWorkers: options.requireReadyWorkers,
         signal: runAbort.signal,
         startWorker: shared ? async () => shared : startWorker,
         closeWorker: shared ? async () => {} : closeWorker,

@@ -1376,6 +1376,33 @@ describe('eval runner flags and planner matrix comparison', () => {
 });
 
 describe('parallel bench execution, atomic budget cap, failure recovery, and report determinism', () => {
+  it.each([false, true])('qualifies every worker before task dispatch (startup fails: %s)', async fails => {
+    const events: string[] = [];
+    const startWorker = async (slot: number) => {
+      events.push(`start:${slot}`);
+      if (fails && slot === 1) throw new Error('SAM unavailable');
+      events.push(`ready:${slot}`);
+      return { slot };
+    };
+    const queue = runTaskQueue({
+      items: ['T1', 'T2'],
+      concurrency: 2,
+      requireAllWorkers: parseCliArgs(['--out', '/tmp/eval', '--require-ready-workers']).requireReadyWorkers,
+      startWorker,
+      closeWorker: async worker => { events.push(`close:${worker.slot}`); },
+      runItem: async (_, item) => { events.push(`run:${item}`); return item; },
+    });
+    if (fails) {
+      await expect(queue).rejects.toThrow('failed readiness before task dispatch: Error: SAM unavailable');
+      expect(events).toEqual(['start:0', 'ready:0', 'start:1', 'close:0']);
+    } else {
+      const result = await queue;
+      expect(result.results).toEqual(['T1', 'T2']);
+      expect(events.slice(0, 6)).toEqual(['start:0', 'ready:0', 'start:1', 'ready:1', 'run:T1', 'run:T2']);
+      expect(events.slice(6).sort()).toEqual(['close:0', 'close:1']);
+    }
+  });
+
   it('enforces one shared hard budget cap atomically across racing trackers and OS processes without overspending', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'engine-eval-budget-race-'));
     try {
