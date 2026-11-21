@@ -1,6 +1,6 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
-import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { preparePixelsInWorker } from '@/lib/automation/generalImage/pixelPreparationClient';
 import { assertCollectionSourceCurrent, COLLECTION_DECODE_REVISION, CollectionSourceError, decodeCollectionSource, type CollectionSourceCurrentness, type CollectionSourceFailure } from './collectionSourceDecode';
 
 export interface CollectionSourceIdentity {
@@ -37,6 +37,7 @@ function sameIdentity(left: CollectionSourceIdentity, right: CollectionSourceIde
 export class CollectionSourceRegistry {
   readonly #sources = new Map<string, CollectionSelectedSource>();
   #busy = false;
+  readonly #staging = new Set<string>();
   #generation = 0;
   #stagedPixels = 0;
   #stagedCount = 0;
@@ -52,7 +53,7 @@ export class CollectionSourceRegistry {
   remove(memberId: string): void { this.#sources.delete(memberId); }
 
   async #exclusive<T>(options: CollectionSourceCurrentness, operation: (current: CollectionSourceCurrentness) => Promise<T>): Promise<T> {
-    if (this.#busy) throw new Error('source-registry-busy');
+    if (this.#busy || this.#staging.size > 0) throw new Error('source-registry-busy');
     this.#busy = true;
     const generation = this.#generation;
     const current = { signal: options.signal, isCurrent: () => generation === this.#generation && options.isCurrent() };
@@ -190,25 +191,39 @@ export class CollectionSourceRegistry {
 
   async stage(memberId: string, expected: CollectionSourceDescriptor, options: CollectionSourceCurrentness): Promise<CollectionStagedSource> {
     expected = Object.freeze({ ...expected, sourceIdentity: Object.freeze({ ...expected.sourceIdentity }) });
-    return this.#exclusive(options, async current => {
-      const source = this.#sources.get(memberId);
-      if (!source || memberId !== expected.memberId || source.ordinal !== expected.ordinal) throw new CollectionSourceRequiredError(memberId);
-      const count = expected.sourceIdentity.width * expected.sourceIdentity.height;
-      if (!Number.isSafeInteger(count) || count < 1 || count > 2_000_000 || this.#stagedCount >= 12 || this.#stagedPixels + count > 12_000_000) throw new Error('collection-staging-limit');
-      try {
-        const { identity, pixels } = await this.#inspect(source, current);
-        assertCollectionSourceCurrent(current);
-        if (!sameIdentity(identity, expected.sourceIdentity)) throw new CollectionSourceRequiredError(memberId);
-        let held: Blob | null = new Blob([uint8ArrayToArrayBuffer(encodeRgba8Png(pixels))], { type: 'image/png' });
-        assertCollectionSourceCurrent(current);
-        this.#stagedPixels += count; this.#stagedCount += 1;
-        return Object.freeze({ descriptor: expected, get pngBlob() { if (!held) throw new Error('source-stage-released'); return held; }, release: () => { if (held) { held = null; this.#stagedPixels -= count; this.#stagedCount -= 1; } } });
-      } catch (error) {
-        assertCollectionSourceCurrent(current);
-        this.#sources.delete(memberId);
-        if (error instanceof CollectionSourceRequiredError) throw error;
-        throw new CollectionSourceRequiredError(memberId);
-      }
-    });
+    if (this.#busy || this.#staging.has(memberId)) throw new Error('source-registry-busy');
+    const source = this.#sources.get(memberId);
+    if (!source || memberId !== expected.memberId || source.ordinal !== expected.ordinal) throw new CollectionSourceRequiredError(memberId);
+    const count = expected.sourceIdentity.width * expected.sourceIdentity.height;
+    if (!Number.isSafeInteger(count) || count < 1 || count > 2_000_000 || this.#stagedCount >= 12 || this.#stagedPixels + count > 12_000_000) throw new Error('collection-staging-limit');
+    const generation = this.#generation;
+    const current = { signal: options.signal, isCurrent: () => generation === this.#generation && this.#sources.get(memberId) === source && options.isCurrent() };
+    this.#staging.add(memberId);
+    this.#stagedPixels += count;
+    this.#stagedCount += 1;
+    let retained = false;
+    try {
+      assertCollectionSourceCurrent(current);
+      const { identity, pixels } = await this.#inspect(source, current);
+      assertCollectionSourceCurrent(current);
+      if (!sameIdentity(identity, expected.sourceIdentity)) throw new CollectionSourceRequiredError(memberId);
+      let png: Uint8Array;
+      try { png = await preparePixelsInWorker({ kind: 'collectionEncodePng', width: pixels.width, height: pixels.height, rgba: pixels.data }); }
+      finally { pixels.data.fill(0); }
+      assertCollectionSourceCurrent(current);
+      let held: Blob | null = new Blob([uint8ArrayToArrayBuffer(png)], { type: 'image/png' });
+      retained = true;
+      return Object.freeze({ descriptor: expected, get pngBlob() { if (!held) throw new Error('source-stage-released'); return held; }, release: () => {
+        if (held) { held = null; this.#stagedPixels -= count; this.#stagedCount -= 1; }
+      } });
+    } catch (error) {
+      assertCollectionSourceCurrent(current);
+      this.#sources.delete(memberId);
+      if (error instanceof CollectionSourceRequiredError) throw error;
+      throw new CollectionSourceRequiredError(memberId);
+    } finally {
+      this.#staging.delete(memberId);
+      if (!retained) { this.#stagedPixels -= count; this.#stagedCount -= 1; }
+    }
   }
 }

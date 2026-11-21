@@ -1,4 +1,6 @@
-const maximumActive = 2;
+import { GENERAL_IMAGE_COLLECTION_LIMITS } from '@/lib/automation/generalImage/collection/collectionTypes';
+
+const maximumActive = GENERAL_IMAGE_COLLECTION_LIMITS.activeItems;
 let active = 0;
 const waiting: Array<() => void> = [];
 

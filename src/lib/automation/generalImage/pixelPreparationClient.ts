@@ -9,6 +9,7 @@ interface WorkerLane {
 }
 
 const primaryLane: WorkerLane = { worker: null, verified: false, idle: undefined, pending: new Map() };
+const collectionLanes: WorkerLane[] = Array.from({ length: 2 }, () => ({ worker: null, verified: false, idle: undefined, pending: new Map() }));
 const scaledLane: WorkerLane = { worker: null, verified: false, idle: undefined, pending: new Map() };
 let unavailable = false;
 let sequence = 0;
@@ -38,12 +39,14 @@ export function preparePixelsInWorker<T extends PixelPreparation>(
   transfer?: Transferable[],
 ): Promise<PixelPreparationResults[T['kind']]> {
   if (unavailable) return fallback(input);
-  const lane = (input.kind === 'scaled' || input.kind === 'nativeScaled') ? scaledLane : primaryLane;
+  const lane = input.kind === 'collectionEncodePng' || input.kind === 'collectionDecodePng'
+    ? collectionLanes.reduce((least, candidate) => candidate.pending.size < least.pending.size ? candidate : least)
+    : (input.kind === 'scaled' || input.kind === 'nativeScaled') ? scaledLane : primaryLane;
   clearTimeout(lane.idle);
   if (!lane.worker) {
     try { lane.worker = new Worker(new URL('./pixelPreparation.worker.ts', import.meta.url), { type: 'module' }); }
     catch { unavailable = true; return fallback(input); }
-    lane.worker.onerror = () => { unavailable = true; retireLane(primaryLane); retireLane(scaledLane); };
+    lane.worker.onerror = () => { unavailable = true; retireLane(primaryLane); retireLane(scaledLane); collectionLanes.forEach(retireLane); };
     lane.worker.onmessage = (event: MessageEvent<{ id: number; result: Result; error?: boolean }>) => {
       lane.verified = true;
       const job = lane.pending.get(event.data.id);

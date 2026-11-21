@@ -30,7 +30,7 @@ import { TONE_KEPT_NO_PEERS, type ImageToneAdjustment, type ProductToneSample } 
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { createId } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
-import { useEditorStore } from '@/state/editorStore';
+import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { AskSetWorkingCutoutSeed } from '@/ui/canvas/agent/partner/askSetFullSizeKeep';
@@ -46,6 +46,10 @@ import { askSetStorageFit } from './askSetStorage';
 import type { AskSetReplyHandler } from './askSetReplies';
 import { askSetToneSummary, canKeepSetTile, canKeepSetTileInBatch, countAskSetOutcomes, needsSetProductChoice } from './askSetProgress';
 import { ASK_SET_COPY, ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
+import type { GeneralImageTaskController, GeneralImageSpendLedgerSnapshot } from '@/lib/automation/generalImage/types';
+import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
+import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
+import { askSetEngineConsentKey } from './askSetEngineConsent';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Types and Pure Helpers       — Tile/session views, working-pixel decode and tile notes.
@@ -103,6 +107,10 @@ export interface AskSetTileView {
   readonly busyAction: 'keeping' | 'undoing' | 'fixing' | null;
   readonly canUndo: boolean;
   readonly smallerVersionAvailable?: boolean;
+  readonly engineWholePhotoQuestion?: boolean;
+  readonly engineQuestion?: { readonly text: string; readonly intentRevision: number };
+  readonly engineDraft?: boolean;
+  readonly enginePreviewCandidateId?: string;
 }
 
 export interface AskSetInspectionView {
@@ -142,6 +150,10 @@ export interface AskSetSessionView {
   readonly toneReviewLine?: string | null;
   readonly tiles: readonly AskSetTileView[];
   readonly inspection: AskSetInspectionView | null;
+  readonly engineRunning?: boolean;
+  readonly engineSpend?: GeneralImageSpendLedgerSnapshot | null;
+  readonly engineSpendUnavailable?: boolean;
+  readonly engineStarted?: boolean;
 }
 
 interface InternalTileData {
@@ -167,6 +179,15 @@ interface InternalTileData {
   /** Follow-up words in the order the person gave them; replayed whenever the base draft is recompiled. */
   steerWords: string[];
   undoReceipt: AskSetUndoReceipt | null;
+  engineController?: GeneralImageTaskController;
+  engineSourceCurrent?: () => Promise<boolean>;
+  engineDispatchCurrent?: () => Promise<boolean>;
+  enginePresentedCandidateId?: string;
+  enginePreviewPixels?: string;
+  enginePresentedPixels?: string;
+  engineEverReady?: boolean;
+  engineExpectedTarget?: Readonly<{ documentId: string; revision: number }>;
+  engineDocumentId?: string;
   defaultNote: string;
 }
 
@@ -627,6 +648,16 @@ export function useAskSetController(options: {
   const prepAbortRef = useRef<AbortController | null>(null);
   const keepAbortRef = useRef<AbortController | null>(null);
   const fixAbortRef = useRef<AbortController | null>(null);
+  const engineAbortRef = useRef<AbortController | null>(null);
+  const engineControllersRef = useRef(new Set<GeneralImageTaskController>());
+  const engineSourceGateRef = useRef<Promise<void>>(Promise.resolve());
+  const enginePollFenceRef = useRef(0);
+  const engineValidityEpochRef = useRef(0);
+  const [engineRunning, setEngineRunning] = useState(false);
+  const [engineRepliesRunning, setEngineRepliesRunning] = useState(0);
+  const [engineStarted, setEngineStarted] = useState(false);
+  const [engineSpend, setEngineSpend] = useState<GeneralImageSpendLedgerSnapshot | null>(null);
+  const [engineSpendUnavailable, setEngineSpendUnavailable] = useState(false);
   const pendingReferenceRef = useRef<AskSetCompiledIntent | null>(null);
   const sessionProjectIdRef = useRef<string | null>(null);
   const scopeRef = useRef<AskSetResolvedScope>('project');
@@ -684,6 +715,12 @@ export function useAskSetController(options: {
   }, []);
 
   const retire = useCallback(() => {
+    engineValidityEpochRef.current += 1;
+    enginePollFenceRef.current += 1;
+    engineAbortRef.current?.abort();
+    engineAbortRef.current = null;
+    for (const controller of engineControllersRef.current) controller.dispose();
+    engineControllersRef.current.clear();
     prepAbortRef.current?.abort();
     keepAbortRef.current?.abort();
     revokeAllUrls();
@@ -706,6 +743,12 @@ export function useAskSetController(options: {
   }, [commitTiles, revokeAllUrls]);
 
   useEffect(() => () => {
+    engineValidityEpochRef.current += 1;
+    enginePollFenceRef.current += 1;
+    engineAbortRef.current?.abort();
+    engineAbortRef.current = null;
+    for (const controller of engineControllersRef.current) controller.dispose();
+    engineControllersRef.current.clear();
     prepAbortRef.current?.abort();
     keepAbortRef.current?.abort();
     fixAbortRef.current?.abort();
@@ -831,6 +874,261 @@ export function useAskSetController(options: {
     [resolveLiveTileSource],
   );
 
+  const withEngineSourceGate = useCallback(async <T,>(action: () => Promise<T>): Promise<T> => {
+    const previous = engineSourceGateRef.current;
+    let release!: () => void;
+    engineSourceGateRef.current = new Promise<void>(resolve => { release = resolve; });
+    await previous;
+    try { return await action(); } finally { release(); }
+  }, []);
+
+  const startEngine = useCallback(async (consentKey: string) => {
+    const actions = actionsRef.current;
+    const words = intent?.engineStepWords;
+    const setup = generalImageSessionSetup.get();
+    const confirmedStatus = generalImageConnection.get().worker;
+    const revision = reviewRevisionRef.current;
+    const engineValidityEpoch = engineValidityEpochRef.current;
+    const targets = tilesRef.current.filter(tile => tile.status === 'needs-engine' && !tile.skipped);
+    if (!actions?.generalImage || !words || engineAbortRef.current || !setup || !confirmedStatus || !targets.length
+      || askSetEngineConsentKey(setup, confirmedStatus) !== consentKey) return;
+    const abort = new AbortController();
+    engineAbortRef.current = abort;
+    const witnessCurrent = () => reviewRevisionRef.current === revision && engineValidityEpochRef.current === engineValidityEpoch;
+    const current = () => {
+      const workerStatus = generalImageConnection.get().worker;
+      return !abort.signal.aborted && witnessCurrent() && generalImageSessionSetup.get() === setup
+        && Boolean(workerStatus && askSetEngineConsentKey(setup, workerStatus) === consentKey);
+    };
+    let running = true;
+    try {
+      const { createGeneralImageWorkerClient } = await import('@/lib/automation/generalImage/client');
+      const { createGeneralImageTaskController } = await import('@/automationRuntime/generalImage/generalImageTaskController');
+      const { createGeneralImageWorkerDeliveryGate } = await import('@/automationRuntime/generalImage/generalImageWorkerDeliveryGate');
+      const { pinGeneralImageFollowupWorker } = await import('@/automationRuntime/generalImage/generalImageFollowupController');
+      const { acquireGeneralImageActiveItemSlot } = await import('@/automationRuntime/generalImage/generalImageActiveItemSlots');
+      const { computeEngineBatchConcurrency } = await import('@/automationRuntime/generalImage/generalImageAssignmentCoordinator');
+      const { createAskSetEngineCanvas } = await import('./askSetEngineCanvas');
+      const { sha256Bytes } = await import('@/lib/automation/core/digest');
+      const { createGeneralImagePreview } = await import('@/lib/automation/generalImage/pixels');
+      const { canKeepGeneralImageSelection } = await import('@/ui/automation/agentRun/generalImage/GeneralImageActionBar');
+      if (!current() || !actionsRef.current?.generalImage) { if (engineAbortRef.current === abort) engineAbortRef.current = null; return; }
+      const worker = createGeneralImageWorkerClient(setup.pairingAddress);
+      const assignmentId = createId('ask-set-engine');
+      const pollFence = ++enginePollFenceRef.current;
+      const totalAllowance = setup.maxModelCostMicros + (setup.allowImageServices ? setup.maxImageCostMicros : 0);
+      setEngineRunning(true);
+      setEngineStarted(true);
+      setEngineSpend(null);
+      setEngineSpendUnavailable(false);
+      const poll = async () => {
+        if (enginePollFenceRef.current !== pollFence) return;
+        if (!worker.spendLedger) { setEngineSpendUnavailable(true); return; }
+        try {
+          const response = await worker.spendLedger(assignmentId, new AbortController().signal);
+          if (enginePollFenceRef.current !== pollFence) return;
+          if (response.ledgerState && response.ledgerState !== 'ready') { setEngineSpendUnavailable(true); return; }
+          if (response.assignment) setEngineSpend(response.assignment);
+          if ((!running && abort.signal.aborted) && (!response.assignment || response.assignment.heldMicros === 0)) return;
+        } catch { if (enginePollFenceRef.current === pollFence) setEngineSpendUnavailable(true); return; }
+        setTimeout(() => { void poll(); }, 500);
+      };
+      const status = await worker.status(abort.signal);
+      const gateStatus = await worker.deliveryGateStatus?.(abort.signal);
+      if (!current()) return;
+      if (!status.providerReady || status.runtime !== 'ready' || gateStatus === undefined || askSetEngineConsentKey(setup, status) !== consentKey) {
+        setEngineSpendUnavailable(true);
+        setEngineStarted(false);
+        return;
+      }
+      const imageServiceName = status.imageService ? `${status.imageService.provider} / ${status.imageService.model}` : null;
+      if (setup.allowImageServices && imageServiceName !== setup.imageServiceName) { setEngineSpendUnavailable(true); setEngineStarted(false); return; }
+      const deliveryPolicy = gateStatus?.ready === true ? { gate: createGeneralImageWorkerDeliveryGate(worker), gateVetoesAccept: true, relaxedAccept: true } : null;
+      const providerTarget = status.imageService ? { ...status.imageService, candidateCount: 1 as const } : { provider: 'python' as const, candidateCount: 1 as const };
+      const captureOptions = { selection: 'ignore' as const, areaEdit: false, providerTarget };
+      const pinnedWorker = pinGeneralImageFollowupWorker(worker, status);
+      const imageHold = setup.allowImageServices ? status.imageService?.maxCostMicrosPerCall ?? 0 : 0;
+      const modelHold = status.modelRouting.routine.maxCostMicrosPerCall;
+      const concurrency = computeEngineBatchConcurrency({ modelMicros: setup.maxModelCostMicros,
+        imageMicros: setup.allowImageServices ? setup.maxImageCostMicros : 0, totalMicros: totalAllowance },
+      { modelMicros: modelHold, imageMicros: imageHold, totalMicros: modelHold + imageHold });
+      if (concurrency === 0) {
+        commitTiles(existing => existing.map(item => targets.some(tile => tile.id === item.id)
+          ? { ...item, status: 'error', note: COPY.engineAllowanceExhausted } : item));
+        return;
+      }
+      let next = 0;
+      void poll();
+      await Promise.all(Array.from({ length: Math.min(concurrency, targets.length) }, async () => {
+        while (current()) {
+          const tile = targets[next++];
+          if (!tile) return;
+          const internal = internalMapRef.current.get(tile.id);
+          if (!internal) continue;
+          let budgetAvailable = true;
+          while (current()) {
+            const ledger = await worker.spendLedger?.(assignmentId, abort.signal);
+            const snapshot = ledger?.assignment;
+            if (ledger?.ledgerState && ledger.ledgerState !== 'ready' || snapshot?.blocked) return;
+            const remaining = snapshot ? { modelMicros: snapshot.remainingModelMicros ?? 0,
+              imageMicros: snapshot.remainingImageMicros ?? 0, totalMicros: snapshot.remainingMicros }
+              : { modelMicros: setup.maxModelCostMicros, imageMicros: setup.allowImageServices ? setup.maxImageCostMicros : 0, totalMicros: totalAllowance };
+            if (computeEngineBatchConcurrency(remaining, { modelMicros: modelHold, imageMicros: imageHold, totalMicros: modelHold + imageHold }) > 0) break;
+            if (!snapshot?.heldMicros) {
+              commitTiles(existing => existing.map(item => item.id === tile.id ? { ...item, status: 'error', note: COPY.engineAllowanceExhausted } : item));
+              budgetAvailable = false;
+              break;
+            }
+            await new Promise<void>(resolve => setTimeout(resolve, 250));
+          }
+          if (!current()) return;
+          if (!budgetAvailable) continue;
+          const releaseSlot = await acquireGeneralImageActiveItemSlot(abort.signal);
+          if (!releaseSlot) return;
+          try {
+            const source = await resolveLiveTileSource(internal);
+            const documentId = source.kind === 'document' ? source.doc.id : null;
+            const documentRevision = source.kind === 'document' ? source.doc.revision : null;
+            const fileHash = source.kind === 'handle' ? await sha256Bytes(new Uint8Array(await source.file.arrayBuffer())) : null;
+            const sourceCurrent = async () => {
+              if (!witnessCurrent() || internalMapRef.current.get(tile.id) !== internal) return false;
+              if (source.kind === 'document') {
+                const tabs = useDocumentTabsStore.getState();
+                const active = useEditorStore.getState().document;
+                const documents = [active, ...tabs.tabs.filter(tab => tab.id !== tabs.activeTabId).map(tab => tab.session?.document ?? null)];
+                return documents.some(doc => doc?.id === documentId && doc.revision === documentRevision);
+              }
+              const project = useLibraryStore.getState().projects.find(item => item.id === source.project.id);
+              const ref = project?.documents.find(item => item.id === source.ref.id);
+              if (!ref) return false;
+              if (source.kind === 'snapshot') return ref.source.kind === 'snapshot' && ref.source.tileDocumentId === source.tileDocumentId;
+              if (ref.source.kind !== 'handle' || !await ensureReadPermission(ref.source.handle)) return false;
+              const file = await ref.source.handle.getFile();
+              const digest = await sha256Bytes(new Uint8Array(await file.arrayBuffer()));
+              return witnessCurrent() && internalMapRef.current.get(tile.id) === internal
+                && file.size === source.file.size && file.lastModified === source.file.lastModified && digest === fileHash;
+            };
+            const capture = await withEngineSourceGate(async () => {
+              if (!await sourceCurrent()) return null;
+              const origin = useDocumentTabsStore.getState().activeTabId;
+              const wasHubOpen = useEditorStore.getState().hubOpen;
+              const releaseHub = wasHubOpen ? acquireHubAskTransientLease() : null;
+              transientLeaseDepthRef.current += 1;
+              const read = async (lease?: { documentId: string; assertActive: () => void }) => {
+                if (source.kind !== 'document' && !lease) return null;
+                lease?.assertActive();
+                const target = useEditorStore.getState().document;
+                if (!target || lease && target.id !== lease.documentId || source.kind === 'document' && (target.id !== documentId || target.revision !== documentRevision)) return null;
+                const result = await actions.generalImage!.capture(abort.signal, captureOptions);
+                lease?.assertActive();
+                const after = useEditorStore.getState().document;
+                return result && after?.id === target.id && after.revision === target.revision
+                  && result.binding.documentId === target.id && result.binding.revision === target.revision ? result : null;
+              };
+              try {
+                if (source.kind === 'snapshot') return await actions.withTransientLibrarySnapshotDocument({ tileDocumentId: source.tileDocumentId, title: source.ref.title }, read);
+                if (source.kind === 'handle') return await actions.withTransientImageDocument(source.file, read);
+                const tabs = useDocumentTabsStore.getState();
+                const tab = useEditorStore.getState().document?.id === documentId
+                  ? tabs.tabs.find(item => item.id === tabs.activeTabId)
+                  : tabs.tabs.find(item => item.id !== tabs.activeTabId && item.session?.document?.id === documentId);
+                if (!tab) return null;
+                await actions.switchDocumentTab(tab.id);
+                return await read();
+              } finally {
+                if (origin && useDocumentTabsStore.getState().activeTabId !== origin && useDocumentTabsStore.getState().tabs.some(tab => tab.id === origin)) await actions.switchDocumentTab(origin).catch(() => undefined);
+                releaseHub?.();
+                transientLeaseDepthRef.current -= 1;
+              }
+            });
+            if (!capture || !await sourceCurrent() || capture.selectionMask || capture.canonicalRegionKey) throw new Error(COPY.noteSaveFailed);
+            const canvas = createAskSetEngineCanvas(capture, captureOptions, async callback => {
+              const liveCanvas = actionsRef.current?.generalImage;
+              if (!liveCanvas) throw new Error(COPY.noteSaveFailed);
+              return await callback(liveCanvas);
+            }, sourceCurrent, () => internal.engineExpectedTarget ?? null);
+            const dispatchCurrent = async () => current() && await sourceCurrent() && current();
+            const taskWorker = { ...pinnedWorker,
+              async propose(request: Parameters<typeof pinnedWorker.propose>[0], signal: AbortSignal) {
+                if (!await dispatchCurrent() || signal.aborted) throw new DOMException('Source changed.', 'AbortError');
+                return await pinnedWorker.propose(request, signal);
+              },
+              async imageEdit(request: Parameters<typeof pinnedWorker.imageEdit>[0], signal: AbortSignal, onPartial?: Parameters<typeof pinnedWorker.imageEdit>[2]) {
+                if (!await dispatchCurrent() || signal.aborted) throw new DOMException('Source changed.', 'AbortError');
+                return await pinnedWorker.imageEdit(request, signal, onPartial);
+              },
+            };
+            const controller = createGeneralImageTaskController(taskWorker, canvas, {
+              plannerDifficultyTrigger: import.meta.env.VITE_GENERAL_IMAGE_PLANNER_DIFFICULTY_TRIGGER === 'true',
+              ...(deliveryPolicy ? { deliveryPolicy } : {}),
+            });
+            internal.engineController = controller;
+            internal.engineSourceCurrent = sourceCurrent;
+            internal.engineDispatchCurrent = dispatchCurrent;
+            internal.engineDocumentId = documentId ?? undefined;
+            internal.sourceStamp = source.stamp;
+            engineControllersRef.current.add(controller);
+            let lastCandidate = '';
+            let lastCandidatePixels = '';
+            const update = () => {
+              if (!current()) return;
+              const task = controller.getSnapshot();
+              const candidate = task.candidates.find(item => item.id === task.selectedCandidateId);
+              const keepable = candidate && canKeepGeneralImageSelection({ selected: candidate, view: task });
+              const changedCandidate = Boolean(candidate && (lastCandidate !== candidate.id || lastCandidatePixels !== candidate.pixels.rgbaBase64));
+              if (!candidate || changedCandidate) { internal.enginePresentedCandidateId = undefined; internal.enginePresentedPixels = undefined; }
+              commitTiles(existing => existing.map(item => item.id === tile.id && item.status !== 'kept' && item.busyAction === null ? {
+                ...item, engineDraft: Boolean(candidate), engineWholePhotoQuestion: Boolean(task.question?.canAuthorizeWholePhoto),
+                engineQuestion: task.question && !task.question.canAuthorizeWholePhoto && task.phase === 'needs-input'
+                  ? { text: task.question.text, intentRevision: task.intentRevision } : undefined,
+                ...(!candidate && item.engineDraft ? { status: 'needs-engine' as const, afterUrl: null, enginePreviewCandidateId: undefined } : {}),
+                ...(changedCandidate && candidate ? { status: 'needs-engine' as const, afterUrl: null, enginePreviewCandidateId: candidate.id } : {}),
+                ...(keepable && candidate.id === internal.enginePresentedCandidateId ? { status: 'ready' as const } : {}),
+                note: task.question?.text ?? task.error ?? task.summary,
+              } : item));
+              if (candidate && changedCandidate) {
+                lastCandidate = candidate.id;
+                lastCandidatePixels = candidate.pixels.rgbaBase64;
+                void createGeneralImagePreview(candidate.pixels, candidate.id, 'candidate').then(preview => {
+                  const latest = controller.getSnapshot();
+                  const selected = latest.candidates.find(item => item.id === latest.selectedCandidateId);
+                  if (current() && selected?.id === candidate.id && selected.pixels.rgbaBase64 === candidate.pixels.rgbaBase64) {
+                    internal.enginePreviewPixels = candidate.pixels.rgbaBase64;
+                    commitTiles(existing => existing.map(item => item.id === tile.id ? { ...item, afterUrl: preview.dataUrl } : item));
+                  }
+                }).catch(() => undefined);
+              }
+            };
+            controller.subscribe(update);
+            controller.setPace(setup.pace);
+            await controller.start({ assignmentId, assignmentAllowanceMicros: setup.allowImageServices ? setup.maxImageCostMicros : 0,
+              assignmentModelAllowanceMicros: setup.maxModelCostMicros, assignmentTotalAllowanceMicros: totalAllowance,
+              candidateCount: 1, goal: words, assets: [capture.asset], binding: capture.binding, sourceKey: capture.sourceKey,
+              sharePreviews: setup.sharePreviews, maxImageCostMicros: setup.allowImageServices ? setup.maxImageCostMicros : 0,
+              maxModelCostMicros: setup.maxModelCostMicros });
+            update();
+          } catch {
+            if (current()) commitTiles(existing => existing.map(item => item.id === tile.id ? { ...item, status: 'error', note: COPY.noteSaveFailed } : item));
+          } finally { releaseSlot(); }
+        }
+      }));
+    } catch {
+      if (current()) {
+        setEngineSpendUnavailable(true);
+        commitTiles(existing => existing.map(item => item.status === 'needs-engine' ? { ...item, note: COPY.engineBatchUnavailable } : item));
+        if (engineControllersRef.current.size === 0) setEngineStarted(false);
+      }
+      abort.abort();
+      for (const controller of engineControllersRef.current) controller.stop();
+    } finally {
+      running = false;
+      if (engineAbortRef.current === abort) {
+        setEngineRunning(false);
+        if (engineControllersRef.current.size === 0) engineAbortRef.current = null;
+      }
+    }
+  }, [commitTiles, intent, resolveLiveTileSource, withEngineSourceGate]);
+
   // ── 3. Draft Preparation ───────────────────────────────────────────────────
 
   const runPreparation = useCallback(
@@ -840,6 +1138,16 @@ export function useAskSetController(options: {
       requestReply?: AskSetReplyHandler,
       prepOptions?: { readonly preserveKept?: boolean },
     ) => {
+      engineValidityEpochRef.current += 1;
+      engineAbortRef.current?.abort();
+      engineAbortRef.current = null;
+      for (const controller of engineControllersRef.current) controller.dispose();
+      engineControllersRef.current.clear();
+      enginePollFenceRef.current += 1;
+      setEngineRunning(false);
+      setEngineStarted(false);
+      setEngineSpend(null);
+      setEngineSpendUnavailable(false);
       const actionReply = captureReply();
       const actionId = createId('ask-set');
       const reply: AskSetReplyHandler = requestReply ?? ((text, drafted) => actionReply?.(text, drafted, actionId));
@@ -1547,6 +1855,8 @@ export function useAskSetController(options: {
         || (expected !== undefined && internal.revision !== expected.tileRevision)
         || !tileView
         || !canKeepSetTile(tileView)
+        || internal.engineController && (internal.engineController.getSnapshot().selectedCandidateId !== internal.enginePresentedCandidateId
+          || internal.engineController.getSnapshot().candidates.find(candidate => candidate.id === internal.enginePresentedCandidateId)?.pixels.rgbaBase64 !== internal.enginePresentedPixels)
       ) {
         return false;
       }
@@ -1582,6 +1892,33 @@ export function useAskSetController(options: {
         toneAdjustment: internal.toneAdjustment?.regional || (activeIntent.backgroundFill && internal.cutout) ? internal.toneAdjustment : null,
         cutout: internal.cutout,
       };
+      let engineUndoCommand: unknown = null;
+      const applyDraft = async (expectedDocument = useEditorStore.getState().document, expectedDocumentId = expectedDocument?.id ?? null) => {
+        if (!isStillCurrent()) throw new Error(ASK_SET_COPY.changed);
+        if (!internal.engineController) return await actions.applyAskSetFullSize!({
+          ...applyRequest,
+          expectedDocument: expectedDocument ?? undefined,
+        });
+        const task = internal.engineController.getSnapshot();
+        const selected = task.candidates.find(candidate => candidate.id === task.selectedCandidateId);
+        const target = useEditorStore.getState().document;
+        if (!selected || selected.id !== internal.enginePresentedCandidateId
+          || selected.pixels.rgbaBase64 !== internal.enginePresentedPixels
+          || !target || !expectedDocumentId || target.id !== expectedDocumentId
+          || internal.engineDocumentId && target.id !== internal.engineDocumentId) return null;
+        const previousHistory = useEditorStore.getState().history.undoStack;
+        internal.engineExpectedTarget = { documentId: target.id, revision: target.revision };
+        try {
+          const publication = await internal.engineController.keep('human');
+          const state = useEditorStore.getState();
+          if (publication.status !== 'published' || publication.binding.documentId !== target.id || state.document?.id !== target.id
+            || state.document.revision !== publication.binding.revision + 1) return null;
+          const command = commandPublishedForDocument(state.document);
+          if (!command || command !== state.history.undoStack.at(-1) || previousHistory.includes(command)) return null;
+          engineUndoCommand = command;
+          return state.document;
+        } finally { internal.engineExpectedTarget = undefined; }
+      };
 
       const reviewedSource = async () => {
         const source = await resolveLiveTileSource(internal);
@@ -1590,13 +1927,6 @@ export function useAskSetController(options: {
         }
         return source;
       };
-      const applyReviewed = (expectedDocument = useEditorStore.getState().document) => {
-        if (!isStillCurrent()) throw new Error(ASK_SET_COPY.changed);
-        return actions.applyAskSetFullSize!({
-          ...applyRequest,
-          expectedDocument: expectedDocument ?? undefined,
-        });
-      };
       try {
         if (!internal.projectId || !internal.projectRefId) {
           // Open-tab Keep: one History command on that tab.
@@ -1604,10 +1934,10 @@ export function useAskSetController(options: {
           await actions.switchDocumentTab(internal.tabId);
           const source = await reviewedSource();
           if (source.kind !== 'document') throw new Error(ASK_SET_COPY.changed);
-          const published = await applyReviewed(source.doc);
+          const published = await applyDraft(source.doc);
           if (!published) throw new Error(COPY.noteSaveFailed);
           internal.undoReceipt = {
-            tabUndo: { tabId: internal.tabId, command: useEditorStore.getState().history.undoStack.at(-1) ?? null },
+            tabUndo: { tabId: internal.tabId, command: internal.engineController ? engineUndoCommand : useEditorStore.getState().history.undoStack.at(-1) ?? null },
           };
           if (isStillCurrent()) {
             const nextTiles = commitTiles(current =>
@@ -1663,16 +1993,17 @@ export function useAskSetController(options: {
         if (existingOpen) {
           await actions.switchDocumentTab(existingOpen.tabId);
           const source = await reviewedSource();
-          const published = await applyReviewed(source.kind === 'document' ? source.doc : existingOpen.document);
+          const published = await applyDraft(source.kind === 'document' ? source.doc : existingOpen.document, existingOpen.document.id);
           if (!published) throw new Error(COPY.noteSaveFailed);
           savedRef = await saveProjectEdit(project.id, beforeRef, published, actions, currentFidelity);
-          tabUndoReceipt = { tabId: existingOpen.tabId, command: useEditorStore.getState().history.undoStack.at(-1) ?? null };
+          tabUndoReceipt = { tabId: existingOpen.tabId, command: internal.engineController ? engineUndoCommand : useEditorStore.getState().history.undoStack.at(-1) ?? null };
         } else if (beforeRef.source.kind === 'snapshot' && tileView.smallerVersionAvailable && allowSmallerVersion) {
           const { projectDocumentToFile } = await loadProjectDocuments();
           const file = await projectDocumentToFile(beforeRef);
           if (!file) throw new Error(COPY.noteSaveFailed);
-          savedRef = await actions.withTransientImageDocument(file, async () => {
-            const published = await applyReviewed();
+          savedRef = await actions.withTransientImageDocument(file, async lease => {
+            if (internal.engineController) lease?.assertActive();
+            const published = await applyDraft(undefined, lease?.documentId ?? null);
             if (!published) throw new Error(COPY.noteSaveFailed);
             return saveProjectEdit(project.id, beforeRef, published, actions, currentFidelity);
           }, { allowTextureLimitResize: true });
@@ -1680,8 +2011,9 @@ export function useAskSetController(options: {
           const snapshotSource = beforeRef.source;
           savedRef = await actions.withTransientLibrarySnapshotDocument(
             { tileDocumentId: snapshotSource.tileDocumentId, title: beforeRef.title },
-            async () => {
-              const published = await applyReviewed();
+            async lease => {
+              if (internal.engineController) lease?.assertActive();
+              const published = await applyDraft(undefined, lease?.documentId ?? null);
               if (!published) throw new Error(COPY.noteSaveFailed);
               return saveProjectEdit(project.id, beforeRef, published, actions, currentFidelity);
             },
@@ -1691,8 +2023,9 @@ export function useAskSetController(options: {
           const file = boundSource.file;
           savedRef = await actions.withTransientImageDocument(
             file,
-            async () => {
-              const published = await applyReviewed();
+            async lease => {
+              if (internal.engineController) lease?.assertActive();
+              const published = await applyDraft(undefined, lease?.documentId ?? null);
               if (!published) throw new Error(COPY.noteSaveFailed);
               return saveProjectEdit(project.id, beforeRef, published, actions, currentFidelity);
             },
@@ -1856,6 +2189,16 @@ export function useAskSetController(options: {
       }
 
       internal.undoReceipt = null;
+      if (internal.engineController) {
+        internal.engineController.dispose();
+        engineControllersRef.current.delete(internal.engineController);
+        internal.engineController = undefined;
+        internal.engineSourceCurrent = undefined;
+        internal.engineDispatchCurrent = undefined;
+        internal.enginePresentedCandidateId = undefined;
+        internal.enginePreviewPixels = undefined;
+        internal.enginePresentedPixels = undefined;
+      }
       internal.revision += 1;
       keptRecordsRef.current.delete(photoRecordKey(internal));
       try {
@@ -1869,7 +2212,7 @@ export function useAskSetController(options: {
             item.id === tileId
               ? {
                   ...item,
-                  status: 'ready',
+                  status: item.engineDraft ? 'undone' : 'ready',
                   checked: item.matteConfidence !== 'low' && !item.skipped,
                   busyAction: null,
                   canUndo: false,
@@ -1921,17 +2264,17 @@ export function useAskSetController(options: {
       };
       const actionReply = captureReply();
       if (
-        await keepSingleTileInternal(tileId, intent, fidelity, Boolean(tile.smallerVersionAvailable), {
+        await withEngineSourceGate(() => keepSingleTileInternal(tileId, intent, fidelity, Boolean(tile.smallerVersionAvailable), {
           reviewRevision: capturedReviewRevision,
           internal,
           tileRevision: internal.revision,
-        })
+        }))
         && reviewRevisionRef.current === capturedReviewRevision
       ) {
         actionReply?.(COPY.replyKeptSet(1, 1), false, createId('ask-set'), savedPhotosForTiles([tileId]));
       }
     },
-    [captureReply, fidelity, intent, keepSingleTileInternal, keepingAll, savedPhotosForTiles],
+    [captureReply, fidelity, intent, keepSingleTileInternal, keepingAll, savedPhotosForTiles, withEngineSourceGate],
   );
 
   const keepAll = useCallback(async () => {
@@ -1988,11 +2331,11 @@ export function useAskSetController(options: {
       for (let i = 0; i < batchSnapshots.length; i += 1) {
         if (controller.signal.aborted || reviewRevisionRef.current !== batchReviewRevision) break;
         const snap = batchSnapshots[i]!;
-        const kept = await keepSingleTileInternal(snap.tile.id, batchIntent, batchFidelity, false, {
+        const kept = await withEngineSourceGate(() => keepSingleTileInternal(snap.tile.id, batchIntent, batchFidelity, false, {
           reviewRevision: batchReviewRevision,
           internal: snap.internal,
           tileRevision: snap.tileRevision,
-        });
+        }));
         if (kept) keptCount += 1;
         if (controller.signal.aborted || reviewRevisionRef.current !== batchReviewRevision) break;
         setKeepProgress({ done: i + 1, total: batchSnapshots.length });
@@ -2014,7 +2357,7 @@ export function useAskSetController(options: {
         setKeepProgress(null);
       }
     }
-  }, [captureReply, currentTargetProjectId, fidelity, intent, keepSingleTileInternal, keepingAll, retire, savedPhotosForTiles]);
+  }, [captureReply, currentTargetProjectId, fidelity, intent, keepSingleTileInternal, keepingAll, retire, savedPhotosForTiles, withEngineSourceGate]);
 
   const undoTile = useCallback(
     async (tileId: string) => {
@@ -2606,6 +2949,8 @@ export function useAskSetController(options: {
   );
 
   const stop = useCallback(() => {
+    engineAbortRef.current?.abort();
+    for (const controller of engineControllersRef.current) controller.stop();
     prepAbortRef.current?.abort();
     keepAbortRef.current?.abort();
     fixAbortRef.current?.abort();
@@ -2614,7 +2959,48 @@ export function useAskSetController(options: {
     setKeepProgress(null);
   }, [markPreparing]);
 
+  const resumeEnginePhoto = async (
+    tileId: string,
+    clarification: { readonly question: NonNullable<AskSetTileView['engineQuestion']>; readonly answer: string } | null,
+  ) => {
+    const internal = internalMapRef.current.get(tileId);
+    const controller = internal?.engineController;
+    const signal = engineAbortRef.current?.signal;
+    if (!internal || !controller || !signal || signal.aborted) return;
+    const requested = controller.getSnapshot();
+    const question = requested.question;
+    const answer = clarification?.answer.trim();
+    if (requested.phase !== 'needs-input' || !question || (clarification
+      ? question.canAuthorizeWholePhoto || question.text !== clarification.question.text || requested.intentRevision !== clarification.question.intentRevision || !answer
+      : !question.canAuthorizeWholePhoto)) return;
+    setEngineRepliesRunning(count => count + 1);
+    let release: (() => void) | null = null;
+    try {
+      const { acquireGeneralImageActiveItemSlot } = await import('@/automationRuntime/generalImage/generalImageActiveItemSlots');
+      release = await acquireGeneralImageActiveItemSlot(signal);
+      if (!release || !await internal.engineDispatchCurrent?.() || signal.aborted || internalMapRef.current.get(tileId) !== internal) return;
+      const latest = controller.getSnapshot();
+      if (latest.phase !== 'needs-input' || latest.taskId !== requested.taskId || latest.intentRevision !== requested.intentRevision
+        || latest.question?.text !== question.text || Boolean(latest.question.canAuthorizeWholePhoto) !== Boolean(question.canAuthorizeWholePhoto)) return;
+      if (answer) await controller.answer(answer);
+      else await controller.authorizeWholePhoto?.();
+    } catch {
+      if (!signal.aborted && internalMapRef.current.get(tileId) === internal) {
+        commitTiles(tiles => tiles.map(tile => tile.id === tileId ? { ...tile, note: COPY.engineBatchUnavailable } : tile));
+      }
+    } finally {
+      release?.();
+      setEngineRepliesRunning(count => count - 1);
+    }
+  };
+
   const close = useCallback(() => {
+    engineValidityEpochRef.current += 1;
+    enginePollFenceRef.current += 1;
+    engineAbortRef.current?.abort();
+    engineAbortRef.current = null;
+    for (const controller of engineControllersRef.current) controller.dispose();
+    engineControllersRef.current.clear();
     prepAbortRef.current?.abort();
     keepAbortRef.current?.abort();
     fixAbortRef.current?.abort();
@@ -2677,11 +3063,37 @@ export function useAskSetController(options: {
     toneReviewLine: askSetToneSummary(tiles),
     tiles,
     inspection,
+    engineRunning: engineRunning || engineRepliesRunning > 0,
+    engineStarted,
+    engineSpend,
+    engineSpendUnavailable,
   };
 
   return {
     view,
     startSetDraft: runPreparation,
+    startEngine,
+    markEnginePreviewPresented: async (tileId: string, url: string) => {
+      const internal = internalMapRef.current.get(tileId);
+      const tile = tilesRef.current.find(item => item.id === tileId);
+      const task = internal?.engineController?.getSnapshot();
+      if (!internal || !task || !tile || tile.afterUrl !== url || !tile.enginePreviewCandidateId
+        || task.selectedCandidateId !== tile.enginePreviewCandidateId) return;
+      const candidate = task.candidates.find(item => item.id === task.selectedCandidateId);
+      const { canKeepGeneralImageSelection } = await import('@/ui/automation/agentRun/generalImage/GeneralImageActionBar');
+      if (!candidate || !canKeepGeneralImageSelection({ selected: candidate, view: task })
+        || candidate.pixels.rgbaBase64 !== internal.enginePreviewPixels
+        || internalMapRef.current.get(tileId) !== internal || internal.engineController?.getSnapshot().selectedCandidateId !== candidate.id
+        || tilesRef.current.find(item => item.id === tileId)?.afterUrl !== url) return;
+      internal.enginePresentedCandidateId = candidate.id;
+      internal.enginePresentedPixels = candidate.pixels.rgbaBase64;
+      const first = !internal.engineEverReady;
+      internal.engineEverReady = true;
+      commitTiles(existing => existing.map(item => item.id === tileId ? { ...item, status: 'ready', checked: first ? true : item.checked } : item));
+    },
+    authorizeEngineWholePhoto: (tileId: string) => resumeEnginePhoto(tileId, null),
+    answerEngineQuestion: (tileId: string, question: NonNullable<AskSetTileView['engineQuestion']>, answer: string) =>
+      resumeEnginePhoto(tileId, { question, answer }),
     handleFollowUp,
     keepTile,
     keepAll,
