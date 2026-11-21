@@ -5667,7 +5667,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           pointerId: event.pointerId,
           kind: 'draw',
           start: docPoint,
-          baseRect: rect,
+          baseRect: interaction?.type === 'crop' ? interaction.rect : rect,
         },
       });
       event.currentTarget.setPointerCapture(event.pointerId);

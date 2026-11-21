@@ -9886,10 +9886,15 @@ export function CanvasView() {
       dirtyRef.current = true;
     }
   }, [interaction]);
-  const cropPreview = interaction?.type === 'crop' && document
+  const cropPreview = interaction?.type === 'crop' && document && !hubOpen
     ? (() => {
+        // A new strip would resize the canvas under the pointer. During a redraw,
+        // keep the existing strip seated until the replacement rectangle is ready.
+        const redrawBase = interaction.drag?.kind === 'draw' ? interaction.drag.baseRect : null;
+        if (redrawBase && !rectHasArea(redrawBase)) return null;
         const rect = cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false);
-        return rectHasArea(rect) ? { ...interaction, rect } : null;
+        if (rectHasArea(rect)) return { ...interaction, rect };
+        return redrawBase ? { ...interaction, rect: redrawBase } : null;
       })()
     : null;
   const inlineTextActionsPosition = inlineTextScreenBounds
@@ -9909,7 +9914,59 @@ export function CanvasView() {
   const PerfHud = perfHud;
   const CullMode = cullMode;
   const notificationCenterMounted = shouldMountNotificationCenter(toasts, notificationHistory);
-  return (
+  return <>
+    {cropPreview && document ? (
+      <Suspense fallback={null}><CropActionStrip
+        canvasFocusRef={containerRef}
+        documentSize={document}
+        angle={cropPreview.angle}
+        constrain={cropPreview.constrain !== false}
+        drawing={cropPreview.drawHorizon}
+        straightenDisabled={document.layers.some(layer => layer.type !== 'raster' && layer.hasMask)}
+        onAngleChange={(angle) => {
+          if (!cropPreviewEntry.current()) return;
+          setInteraction(current => current?.type === 'crop' ? { ...current, angle } : current);
+          dirtyRef.current = true;
+        }}
+        onConstrainChange={(constrain) => {
+          useCropSession.setState({ constrain });
+          if (cropPreviewEntry.current()) setInteraction(current => current?.type === 'crop' ? { ...current, constrain } : current);
+        }}
+        onDrawHorizon={() => {
+          if (cropPreviewEntry.current()) setInteraction(current => current?.type === 'crop' ? { ...current, drawHorizon: !current.drawHorizon } : current);
+          containerRef.current?.focus({ preventScroll: true });
+        }}
+        onAuto={async () => {
+          const source = useEditorStore.getState().document;
+          const original = interactionRef.current;
+          if (!source || original?.type !== 'crop' || !cropPreviewEntry.current()) return null;
+          const { proposeStraighten } = await import('@/tools/autoStraighten');
+          if (useEditorStore.getState().document !== source || interactionRef.current !== original || !cropPreviewEntry.current()) return null;
+          const sample = compositorRef.current?.captureCompositeSample(source, 384);
+          dirtyRef.current = true;
+          const proposal = sample ? proposeStraighten(sample) : null;
+          if (proposal) setInteraction(current => current === original ? { ...original, angle: proposal.angle } : current);
+          return proposal !== null;
+        }}
+        onApply={(rect) => {
+          if (!cropPreviewEntry.current()) return false;
+          if (interactionRef.current?.type !== 'crop') return false;
+          commitCrop(rect, { angle: interactionRef.current.angle, constrain: interactionRef.current.constrain });
+          return interactionRef.current === null;
+        }}
+        onCancel={() => {
+          if (interactionRef.current?.type !== 'crop') return false;
+          interactionRef.current = null;
+          setInteraction(null);
+          return true;
+        }}
+        onRectChange={(rect, edge) => {
+          if (cropPreviewEntry.current()) updateCropPreviewRect(rect, edge);
+        }}
+        rect={cropPreview.rect}
+        completionRef={cropPreviewCompletionRef}
+      /></Suspense>
+    ) : null}
     <section
       aria-busy={busyLabel !== null}
       aria-describedby="canvas-guide-instructions canvas-zoom-region-instructions canvas-straight-paint-instructions"
@@ -10377,61 +10434,6 @@ export function CanvasView() {
             Performance diagnostics are unavailable offline. <button className="rounded px-1 text-secondary hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent" onClick={() => { setPerfHudUnavailable(false); setPerfHudAttempt((attempt) => attempt + 1); }} type="button">Retry</button>
           </div>
         ) : PerfHud ? <PerfHud /> : <div aria-live="polite" className="sr-only">Loading performance diagnostics…</div>
-      ) : null}
-      {cropPreview && document ? (
-        <Suspense fallback={null}><CropActionStrip
-          bottomControlsInsetPx={bottomControlsInsetPx}
-          canvasSize={canvasSize}
-          canvasFocusRef={containerRef}
-          documentSize={document}
-          angle={cropPreview.angle}
-          constrain={cropPreview.constrain !== false}
-          drawing={cropPreview.drawHorizon}
-          straightenDisabled={document.layers.some(layer => layer.type !== 'raster' && layer.hasMask)}
-          onAngleChange={(angle) => {
-            if (!cropPreviewEntry.current()) return;
-            setInteraction(current => current?.type === 'crop' ? { ...current, angle } : current);
-            dirtyRef.current = true;
-          }}
-          onConstrainChange={(constrain) => {
-            useCropSession.setState({ constrain });
-            if (cropPreviewEntry.current()) setInteraction(current => current?.type === 'crop' ? { ...current, constrain } : current);
-          }}
-          onDrawHorizon={() => {
-            if (cropPreviewEntry.current()) setInteraction(current => current?.type === 'crop' ? { ...current, drawHorizon: !current.drawHorizon } : current);
-            containerRef.current?.focus();
-          }}
-          onAuto={async () => {
-            const source = useEditorStore.getState().document;
-            const original = interactionRef.current;
-            if (!source || original?.type !== 'crop' || !cropPreviewEntry.current()) return null;
-            const { proposeStraighten } = await import('@/tools/autoStraighten');
-            if (useEditorStore.getState().document !== source || interactionRef.current !== original || !cropPreviewEntry.current()) return null;
-            const sample = compositorRef.current?.captureCompositeSample(source, 384);
-            dirtyRef.current = true;
-            const proposal = sample ? proposeStraighten(sample) : null;
-            if (proposal) setInteraction(current => current === original ? { ...original, angle: proposal.angle } : current);
-            return proposal !== null;
-          }}
-          onApply={(rect) => {
-            if (!cropPreviewEntry.current()) return false;
-            if (interactionRef.current?.type !== 'crop') return false;
-            commitCrop(rect, { angle: interactionRef.current.angle, constrain: interactionRef.current.constrain });
-            return interactionRef.current === null;
-          }}
-          onCancel={() => {
-            if (interactionRef.current?.type !== 'crop') return false;
-            interactionRef.current = null;
-            setInteraction(null);
-            return true;
-          }}
-          onRectChange={(rect, edge) => {
-            if (cropPreviewEntry.current()) updateCropPreviewRect(rect, edge);
-          }}
-          rect={cropPreview.rect}
-          completionRef={cropPreviewCompletionRef}
-          viewport={viewport}
-        /></Suspense>
       ) : null}
       <input
         accept={OPEN_FILE_INPUT_ACCEPT}
@@ -10921,5 +10923,5 @@ export function CanvasView() {
         </div>
       </Dialog>
     </section>
-  );
+  </>;
 }

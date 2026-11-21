@@ -19,8 +19,10 @@ export const cropActionStripCopy = {
   width: 'Crop width',
   height: 'Crop height',
   apply: 'Apply crop',
+  applyText: 'Apply',
   applyHint: 'Apply crop (Enter)',
   cancel: 'Cancel crop',
+  cancelText: 'Cancel',
   cancelHint: 'Cancel crop (Esc)',
   finishFields: 'Finish all crop fields before applying.',
 } as const;

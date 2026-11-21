@@ -112,8 +112,7 @@ export function CanvasViewBar({ onZoomReadout, guideEditIsActive }: CanvasViewBa
       // take the height only — their widths are their own readouts.
       //
       // This bottom-right bar stays one row and scrolls horizontally so its
-      // height remains a stable seat for the corner controls. CropActionStrip
-      // measures this bar and places its actions above it. Above AppShell's
+      // height remains a stable seat for the corner controls. Above AppShell's
       // narrow dock breakpoint, coarse pointers use 2 px gaps around the
       // 44 px targets so the complete row fits beside Ask. Narrow screens
       // retain the 4 px spacing of the horizontally scrolling row.
