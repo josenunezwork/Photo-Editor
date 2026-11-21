@@ -4,10 +4,11 @@ import { mkdtemp, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { isRecord } from '@/lib/guards';
+import type { GeneralImageModelRefusalCause } from '@/lib/automation/generalImage/errors';
 import { recheckClaudeExecutable } from './claudeCliProcess';
 import {
   CODEX_CLI_DEFAULT_SERVICE_TIER, CODEX_CLI_INACTIVITY_TIMEOUT_MS, CODEX_CLI_MAX_IMAGES, CODEX_CLI_MIN_RETRY_WINDOW_MS,
-  codexCliEnvironment, codexCliFeatureArguments, codexCliServiceTierValue, createCodexSubscriptionHome,
+  codexCliEnvironment, codexCliFeatureArguments, codexCliServiceTierValue, codexProviderStatusCause, createCodexSubscriptionHome,
   type CodexCliExecutableProfile, type CodexCliServiceTier, type CodexProcessInput, type CodexProcessReceipt,
 } from './codexCliProcess';
 import { CodexAppServerTurn, CodexAppServerTurnViolation, codexObject, codexWireId } from './codexAppServerTurn';
@@ -86,6 +87,23 @@ export interface CodexAppServerResult {
   readonly receipt: CodexAppServerReceipt;
   readonly restartAfter?: CodexAppServerReceipt;
   readonly usageLimited?: true;
+}
+
+export function codexAppServerRefusalCause(result: CodexAppServerResult): GeneralImageModelRefusalCause | null {
+  const { receipt } = result;
+  if (result.usageLimited) return 'provider-rate-limited';
+  if (receipt.groupAbsent !== true || receipt.workspaceRemoved !== true) return null;
+  if (receipt.failure === 'deadline') return 'turn-deadline';
+  if (receipt.failure === 'inactivity' || receipt.failure === 'stdin-error') return 'provider-unavailable';
+  const detail = receipt.protocolFailure;
+  if (!detail) return null;
+  const { serverError, httpStatus } = detail;
+  if (serverError === 'unauthorized' || httpStatus === 401) return 'provider-auth';
+  const retryable = serverError !== undefined && isRetryableServerError(serverError);
+  // An explicit reconnect notice distinguishes a temporary handshake 403 from an authorization refusal.
+  if (httpStatus === 403 && retryable && (detail.serverWillRetry === true || receipt.upstreamRetries[serverError] !== undefined)) return 'provider-unavailable';
+  return codexProviderStatusCause(httpStatus)
+    ?? (retryable || detail.category === 'process-close' ? 'provider-unavailable' : null);
 }
 
 function recoverableProtocolFailure(result: CodexAppServerResult): boolean {
@@ -297,7 +315,7 @@ class AppServer {
 
   private checkUsageLimit(value: unknown): void {
     const { serverError, httpStatus } = serverErrorDetails(value);
-    if (serverError === 'usageLimitExceeded' || serverError === 'rateLimitExceeded' || httpStatus === 429
+    if (serverError === 'usageLimitExceeded' || serverError === 'rateLimitExceeded' || serverError === 'sessionBudgetExceeded' || httpStatus === 402 || httpStatus === 429
       || (isRecord(value) && typeof value.message === 'string' && /hit your usage limit/i.test(value.message))) this.usageLimited = true;
   }
 

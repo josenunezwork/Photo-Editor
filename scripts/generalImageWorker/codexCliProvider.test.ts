@@ -129,6 +129,25 @@ describe('Codex CLI routing policy', () => {
     } finally { await provider.close?.(); }
   });
 
+  it.each([
+    ['reconnecting 403', { serverError: 'responseStreamDisconnected', httpStatus: 403, serverWillRetry: true }, 'provider-unavailable'],
+    ['terminal authorization 403', { serverError: 'responseStreamDisconnected', httpStatus: 403, serverWillRetry: false }, 'provider-auth'],
+    ['upstream 503', { serverError: 'serverOverloaded', httpStatus: 503 }, 'provider-unavailable'],
+    ['billing 402', { httpStatus: 402 }, 'provider-rate-limited'],
+  ] as const)('carries the closed app-server refusal cause for %s', async (_label, detail, refusalCause) => {
+    vi.mocked(codexAppServerAuthFile).mockResolvedValue('/fixture/auth.json');
+    vi.spyOn(CodexAppServerRunner.prototype, 'run').mockResolvedValue(warmFailure({
+      dispatched: true, protocolFailure: { category: 'error', ...detail },
+    }));
+    const provider = backend({ executableProfile: CODEX_APP_SERVER_PROFILE });
+    try {
+      await expect(provider.propose(request, signal())).rejects.toMatchObject({
+        reason: 'provider-refused', refusalCause, receipt: { taskId: request.taskId, usage: null },
+      });
+      expect(runCodexCliProcess).not.toHaveBeenCalled();
+    } finally { await provider.close?.(); }
+  });
+
   it.each([true, false])('aborts and waits for an active exec fallback on close (cleanup confirmed: %s)', async groupAbsent => {
     vi.mocked(codexAppServerAuthFile).mockResolvedValue('/fixture/auth.json');
     const result = warmFailure(), started = deferred<void>(), collected = deferred<CodexProcessResult>();

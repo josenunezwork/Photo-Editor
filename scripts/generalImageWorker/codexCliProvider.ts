@@ -11,9 +11,9 @@ import { ImageServiceFailure } from './imageServiceFailure';
 import { createPlannerRoutingPolicy, matchesProviderRoutingPolicy } from './policyIdentity';
 import { admitCodexStream, CODEX_CLI_DEFAULT_MODEL, projectCodexRequest, type CodexCliStreamDiagnostic } from './codexCliProtocol';
 import { PlannerExecutableProfileError } from './claudeCliProcess';
-import { CODEX_APP_SERVER_PROFILE, CodexAppServerRunner, codexAppServerAuthFile, codexAppServerCanFallBack, type CodexAppServerReceipt, type CodexAppServerResult } from './codexAppServerProcess';
+import { CODEX_APP_SERVER_PROFILE, CodexAppServerRunner, codexAppServerAuthFile, codexAppServerCanFallBack, codexAppServerRefusalCause, type CodexAppServerReceipt, type CodexAppServerResult } from './codexAppServerProcess';
 import {
-  CodexCliCleanupUncertainError, CODEX_CLI_DEFAULT_EXECUTABLE, CODEX_CLI_DEFAULT_SERVICE_TIER, CODEX_CLI_EFFORTS, CODEX_CLI_INACTIVITY_TIMEOUT_MS, CODEX_CLI_MIN_RETRY_WINDOW_MS, CODEX_CLI_PROFILE, CODEX_CLI_SERVICE_TIERS, runCodexCliProcess, verifyCodexExecutable,
+  CodexCliCleanupUncertainError, CODEX_CLI_DEFAULT_EXECUTABLE, CODEX_CLI_DEFAULT_SERVICE_TIER, CODEX_CLI_EFFORTS, CODEX_CLI_INACTIVITY_TIMEOUT_MS, CODEX_CLI_MIN_RETRY_WINDOW_MS, CODEX_CLI_PROFILE, CODEX_CLI_SERVICE_TIERS, codexProcessRefusalCause, runCodexCliProcess, verifyCodexExecutable,
   type CodexCliEffort, type CodexCliExecutableProfile, type CodexCliServiceTier, type CodexProcessReceipt, type VerifiedClaudeExecutable,
 } from './codexCliProcess';
 export { CODEX_CLI_INACTIVITY_TIMEOUT_MS } from './codexCliProcess';
@@ -236,9 +236,11 @@ export function createCodexCliGeneralImageProviderBackend(options: CodexCliGener
               inactivityRetries += 1;
               continue;
             }
-            // The runner keeps one fact from a failed stream: whether the CLI said its usage limit was reached.
             if (result.usageLimited && reported !== CODEX_CLI_USAGE_LIMIT) { reported = CODEX_CLI_USAGE_LIMIT; options.onUnavailable?.(CODEX_CLI_USAGE_LIMIT); }
-            throw new GeneralImageModelTurnError('provider-refused', dispatched ? hold : null, `codex-cli:process:${process.failure ?? 'exit'}`, result.usageLimited ? 'provider-rate-limited' : process.failure === 'deadline' ? 'turn-deadline' : null);
+            const cause = 'transport' in process ? codexAppServerRefusalCause({ ...result, receipt: process }) : codexProcessRefusalCause({ ...result, receipt: process });
+            const detail = 'transport' in process ? process.protocolFailure : null;
+            const tags = [process.failure ?? 'exit', detail?.serverError, detail?.httpStatus].filter(value => value !== undefined);
+            throw new GeneralImageModelTurnError('provider-refused', dispatched ? hold : null, `codex-cli:process:${tags.join(':')}`, cause);
           }
           stage = 'admission';
           const admission = admitCodexStream(result.stdout, result.lastMessage, request, { execReconnectNotices: useExec });
