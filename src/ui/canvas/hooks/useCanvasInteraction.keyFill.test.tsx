@@ -7,6 +7,7 @@ import { activeLayerOf } from '@/model/Layer';
 import { createBlankDocument } from '@/model/Document';
 import { createSelectionFromMask } from '@/model/Selection';
 import { type LayerResourceBridge, useEditorStore } from '@/state/editorStore';
+import { HIDDEN_DRAWABLE_EDIT_NOTICE } from '@/ui/canvas/pixelOps/drawableEditCopy';
 import {
   useCanvasInteraction,
   useCanvasInteractionState,
@@ -23,7 +24,7 @@ function bridgeRecorder() {
   } satisfies LayerResourceBridge;
 }
 
-function useHarness() {
+function useHarness(showToast: CanvasInteractionPorts['showToast'] = vi.fn()) {
   const state = useCanvasInteractionState();
   const editor = useEditorStore();
   const containerRef = useRef(document.createElement('div'));
@@ -31,7 +32,7 @@ function useHarness() {
     state, containerRef, compositorRef: useRef(null), dirtyRef: useRef(false), tabOperationBusyRef: useRef(false),
     document: editor.document, viewport: editor.viewport, activeTool: 'move', activeEditTarget: editor.activeEditTarget, toolOptions: editor.toolOptions,
     foregroundColor: editor.foregroundColor, backgroundColor: editor.backgroundColor, showRulers: false, showGuides: false, snapToGuides: false,
-    openImageInDocumentTab: async () => undefined, showToast: vi.fn(), setCursor: editor.setCursor, beginInlineTextEdit: vi.fn(() => false), commitInlineTextEdit: vi.fn(), inlineTextEdit: null,
+    openImageInDocumentTab: async () => undefined, showToast, setCursor: editor.setCursor, beginInlineTextEdit: vi.fn(() => false), commitInlineTextEdit: vi.fn(), inlineTextEdit: null,
     showZoomReadout: vi.fn(), setViewport: editor.setViewport, zoomAtPoint: editor.zoomAtPoint, addGuide: editor.addGuide, moveGuide: editor.moveGuide, deleteGuide: editor.deleteGuide,
     applySelection: editor.applySelection, previewDocument: editor.previewDocument, commitDocumentChange: editor.commitDocumentChange, executeManualDocumentGeometry: vi.fn(), commitCompletedResourceCommand: editor.commitCompletedResourceCommand,
     setForegroundColor: editor.setForegroundColor, setBackgroundColor: editor.setBackgroundColor, recordPickedColor: editor.recordPickedColor, activeRasterLayer: (source) => activeLayerOf(source),
@@ -51,6 +52,39 @@ describe('Delete and Backspace selection clear and fill behaviours', () => {
 
   afterEach(() => {
     useEditorStore.getState().setResourceBridge(null);
+  });
+
+  it.each([
+    { key: 'Delete' },
+    { key: 'Backspace', altKey: true },
+    { key: 'Backspace', metaKey: true },
+    { key: 'Backspace', ctrlKey: true },
+  ])('refuses a clear or fill on a hidden layer (%j)', (keys) => {
+    const bridge = bridgeRecorder();
+    const doc = createBlankDocument(8, 8, 'hidden-fill');
+    const selectionMask = new Float32Array(64);
+    selectionMask[0] = 1;
+    useEditorStore.setState({
+      document: {
+        ...doc,
+        layers: doc.layers.map((layer) => ({ ...layer, visible: false })),
+        selection: createSelectionFromMask(8, 8, selectionMask),
+      },
+      resourceBridge: bridge,
+    });
+    const { history } = useEditorStore.getState();
+    const showToast = vi.fn();
+    const { unmount } = renderHook(() => useHarness(showToast));
+    const event = new KeyboardEvent('keydown', { ...keys, bubbles: true, cancelable: true });
+
+    act(() => { window.dispatchEvent(event); });
+
+    expect(showToast).toHaveBeenCalledExactlyOnceWith(HIDDEN_DRAWABLE_EDIT_NOTICE, 'info');
+    expect(event.defaultPrevented).toBe(true);
+    expect(bridge.copyLayer).not.toHaveBeenCalled();
+    expect(bridge.applyCoverage).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().history).toBe(history);
+    unmount();
   });
 
   it('clears selected pixels on Delete, fills foreground on Alt+Backspace, and fills background on Cmd+Backspace', () => {

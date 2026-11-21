@@ -52,6 +52,7 @@ import { isAutomationWorkspaceTarget, isEditableTarget } from '@/lib/shell/keyma
 import { isRenderableQuad } from '@/lib/homography';
 import {
   documentToSourcePoint,
+  layerHasVisibleAncestry,
   sourceSelectionToDocumentOwned,
   sourceToDocumentPoint,
   tryDocumentToSourcePoint,
@@ -70,6 +71,7 @@ import { hitTestProjectedVectorAnchors, projectVectorAnchors } from '@/lib/vecto
 import { nudgeVectorAnchorInDocument } from '@/lib/vector/vectorAnchorNudge';
 import { toolsInFamily } from '@/model/toolRegistry';
 import { GRADIENT_TARGET_REQUIRED_TOAST, QUICK_MASK_REFUSAL_HINT } from '@/lib/shell/toolHints';
+import { HIDDEN_DRAWABLE_EDIT_NOTICE } from '@/ui/canvas/pixelOps/drawableEditCopy';
 import { viewportForPinch } from '@/lib/shell/touchGesture';
 import { clampSizedRectWithinBounds, fixedSizeRect, moveRectWithinBounds, resizeRectFromHandle } from '@/lib/rect';
 import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
@@ -336,10 +338,10 @@ const STROKE_BACKUP_WARM_TOOLS: ReadonlySet<EditorState['activeTool']> = new Set
  * contract the marker buys — transforms, adjustments, masks, styles, opacity, and blend mode are
  * untouched, because those are already non-destructive here.
  *
- * The refusal is deliberately at the gesture, not in `getDrawableTarget`: returning no target would
- * refuse silently, and Photoshop tells you why and offers the way out.
+ * Gesture admission reports the refusal and keeps drawable geometry available
+ * to restore an in-progress stroke after its layer is hidden.
  */
-const SMART_OBJECT_REFUSED_TOOLS: ReadonlySet<EditorState['activeTool']> = new Set([
+const LAYER_RASTER_MUTATION_TOOLS: ReadonlySet<EditorState['activeTool']> = new Set([
   ...QUICK_MASK_REFUSED_TOOLS,
   'brush',
   'pencil',
@@ -349,7 +351,18 @@ const SMART_OBJECT_REFUSED_TOOLS: ReadonlySet<EditorState['activeTool']> = new S
 export function isProtectedLayerRasterMutationTool(
   activeTool: EditorState['activeTool'],
 ): boolean {
-  return SMART_OBJECT_REFUSED_TOOLS.has(activeTool);
+  return LAYER_RASTER_MUTATION_TOOLS.has(activeTool);
+}
+
+function documentDrawableIsHidden(source: EditorDocument | null, layerId = source?.activeLayerId): boolean {
+  if (!source || !layerId) return false;
+  const layer = findLayerById(source.layers, layerId);
+  return Boolean(layer && !layerHasVisibleAncestry(source, layer));
+}
+
+function drawableBecameHidden(startedIn: EditorDocument | null, layerId: string): boolean {
+  const live = useEditorStore.getState().document;
+  return live !== startedIn && documentDrawableIsHidden(live, layerId);
 }
 
 interface CoalescedDocSample {
@@ -437,9 +450,10 @@ function flushGpuCloneSession(
   if (!forceSync && gpu.flushedOnce && gpu.scheduleFrameFlush) {
     if (!gpu.pendingFrameFlush) {
       gpu.pendingFrameFlush = true;
+      const queuedIn = useEditorStore.getState().document;
       gpu.scheduleFrameFlush(() => {
-        if (!gpu.isActive()) return;
         gpu.pendingFrameFlush = false;
+        if (!gpu.isActive() || drawableBecameHidden(queuedIn, session.layerId)) return;
         flushGpuCloneSession(session, target, opacity, true, false);
       });
     }
@@ -678,9 +692,10 @@ function flushSmudgeSession(
   if (flush && !forceSync && flush.flushedOnce && flush.scheduleFrameFlush) {
     if (!flush.pendingFrameFlush) {
       flush.pendingFrameFlush = true;
+      const queuedIn = useEditorStore.getState().document;
       flush.scheduleFrameFlush(() => {
         flush.pendingFrameFlush = false;
-        if (!flush.isActive()) return;
+        if (!flush.isActive() || drawableBecameHidden(queuedIn, session.layerId)) return;
         flushSmudgeSession(session, target, applyImageReplaceScoped, true, false);
       });
     }
@@ -1935,6 +1950,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     activeEditTarget,
     document,
   }), [activeEditTarget, document]));
+  const activeDrawableHidden = useMemo(() => documentDrawableIsHidden(document), [document]);
 
   // Move and transform drags publish a preview document per pointermove, and
   // each publish re-renders every document subscriber. Pointer events outrun
@@ -2531,6 +2547,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
               return;
             }
             active.pendingFrameFlush = false;
+            if (drawableBecameHidden(document, active.layerId)) return;
             applyStrokeCoverage(
               currentTarget,
               active.backupId,
@@ -4999,7 +5016,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   };
 
   /**
-   * The pointer that owns the live raster gesture, or null when none is running.
+   * The raster gesture that owns the drawable until its pointer settles it.
    *
    * Every one of these sessions has already written pixels into its drawable and
    * holds a GPU backup that only its own pointer's up/cancel can settle —
@@ -5008,16 +5025,18 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
    * started a second session would therefore strand the first one's pixels past
    * Undo and leak its backup, which is why `onPointerDown` refuses it outright.
    */
-  const activeRasterSessionPointerId = (): number | null => (
-    strokeRef.current?.pointerId
-    ?? healStrokeRef.current?.pointerId
-    ?? cloneRef.current?.pointerId
-    ?? convolveRef.current?.pointerId
-    ?? smudgeRef.current?.pointerId
-    ?? liquifyRef.current?.pointerId
-    ?? quickMaskStrokeRef.current?.pointerId
-    ?? null
+  const activeDrawableStroke = () => (
+    strokeRef.current ?? healStrokeRef.current ?? cloneRef.current
+    ?? convolveRef.current ?? smudgeRef.current ?? liquifyRef.current
   );
+  const drawableStrokeIsHidden = (pointerId: number): boolean => {
+    const stroke = activeDrawableStroke();
+    if (!stroke || stroke.pointerId !== pointerId) return false;
+    const live = useEditorStore.getState().document;
+    return live === document && stroke.layerId === document?.activeLayerId
+      ? activeDrawableHidden
+      : documentDrawableIsHidden(live, stroke.layerId);
+  };
 
   const onCanvasContextMenu = (event: ReactMouseEvent<HTMLElement>) => {
     if (!document) {
@@ -5177,8 +5196,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // beside a finger, either order, which never enters `touchPointersRef` —
     // reach here. It must also stay ABOVE every tool branch, because those are
     // what would otherwise mint the orphan session.
-    const liveSessionPointerId = activeRasterSessionPointerId();
-    if (liveSessionPointerId !== null && liveSessionPointerId !== event.pointerId) {
+    const liveSession = activeDrawableStroke() ?? quickMaskStrokeRef.current;
+    if (liveSession && liveSession.pointerId !== event.pointerId) {
       event.preventDefault();
       return;
     }
@@ -5310,9 +5329,19 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
     }
 
-    // Protected live content refuses pixel tools on the LAYER only — its mask is still paintable,
-    // and Quick Mask above has already routed those strokes to the selection instead.
+    // Quick Mask above routes its strokes to the selection. Here, visibility
+    // applies to both drawables, while live-content protection applies to pixels.
     if (isProtectedLayerRasterMutationTool(activeTool)) {
+      const live = useEditorStore.getState();
+      const settingSource = (activeTool === 'clone' || activeTool === 'heal')
+        && (event.altKey || live.toolOptions.cloneSourceArmed);
+      if (!settingSource && documentDrawableIsHidden(live.document, document.activeLayerId)) {
+        straightPaintGesture?.retire();
+        showToast(HIDDEN_DRAWABLE_EDIT_NOTICE, 'info');
+        event.preventDefault();
+        return;
+      }
+
       const protectedTarget = getDrawableTarget();
 
       if (protectedTarget?.kind === 'layer') {
@@ -5998,6 +6027,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
     }
 
+    if (drawableStrokeIsHidden(event.pointerId)) {
+      endPointer(event, true);
+      event.preventDefault();
+      return;
+    }
+
     if (strokeRef.current?.pointerId === event.pointerId || cloneRef.current?.pointerId === event.pointerId) {
       populateCoalescedDocSamples(event, getLocalPoint, screenToDocument);
     }
@@ -6042,6 +6077,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     if (
       event.buttons === 0
+      && !activeDrawableHidden
       && compositorRef.current?.warmStrokeBackup
       && STROKE_BACKUP_WARM_TOOLS.has(activeTool)
     ) {
@@ -6336,7 +6372,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
   };
 
-  const endPointer = (event: PointerEvent<HTMLElement>) => {
+  const endPointer = (event: PointerEvent<HTMLElement>, cancelledBecauseHidden = false) => {
     if (tabOperationBusyRef.current) {
       straightPaintGesture?.retire();
       zoomRegionGesture?.cancel();
@@ -6427,7 +6463,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
-    const cancelled = event.type === 'pointercancel';
+    const hidden = event.type !== 'pointercancel' && (cancelledBecauseHidden || drawableStrokeIsHidden(event.pointerId));
+    const cancelled = event.type === 'pointercancel' || hidden;
     if (cancelled) {
       if (healStrokeRef.current?.pointerId === event.pointerId) cancelHealStroke();
       straightPaintGesture?.retire();
@@ -6479,6 +6516,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       finishQuickMaskPaint(event.pointerId, true);
 
       dirtyRef.current = true;
+      if (hidden) showToast(HIDDEN_DRAWABLE_EDIT_NOTICE, 'info');
     } else {
       finishQuickMaskPaint(event.pointerId, false);
       try {
@@ -6940,14 +6978,19 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       if ((event.key === 'Delete' || event.key === 'Backspace') && !event.repeat && !event.shiftKey && !interaction) {
         const currentDocument = useEditorStore.getState().document;
         const command = event.metaKey || event.ctrlKey;
-        const target = currentDocument ? getDrawableTarget() : null;
+        const isClear = !event.altKey && !command && Boolean(currentDocument?.selection?.bounds);
+        const isForegroundFill = event.altKey && !command;
+        const isBackgroundFill = command && !event.altKey;
 
-        if (currentDocument && target && !target.layer.locked) {
-          const isClear = !event.altKey && !command && Boolean(currentDocument.selection?.bounds);
-          const isForegroundFill = event.altKey && !command;
-          const isBackgroundFill = command && !event.altKey;
+        if (currentDocument && (isClear || isForegroundFill || isBackgroundFill)) {
+          if (documentDrawableIsHidden(currentDocument)) {
+            showToast(HIDDEN_DRAWABLE_EDIT_NOTICE, 'info');
+            event.preventDefault();
+            return;
+          }
 
-          if (isClear || isForegroundFill || isBackgroundFill) {
+          const target = getDrawableTarget();
+          if (target && !target.layer.locked) {
             const coverage = eraseCoverageForTarget(target, currentDocument.selection);
             const dirtyRect = coverageBytesDirtyRect(coverage, target.width, target.height);
 
@@ -7084,7 +7127,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // `nudgeListenerPhase.test.ts`.
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTool, applyCoverage, applySelection, backgroundColor, brushCursorRef, cancelActiveTransform, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCompletedResourceCommand, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitQuadTransform, commitRegionTileCommand, commitRotation, commitTransform, copyTarget, deleteGuide, foregroundColor, getDrawableTarget, interaction, interactionRef, layerPicker, moveGuide, planTileHistory, releaseMagneticSession, restoreDragStartDocument, restoreTarget, selectedGuideId, setCropHoverTarget, setInteraction, setLayerPicker, setSelectedGuideId, spacePressedRef, straightPaintGesture, toolOptions.featherRadius, toolOptions.selectionMode, zoomRegionGesture]);
+  }, [activeTool, applyCoverage, applySelection, backgroundColor, brushCursorRef, cancelActiveTransform, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCompletedResourceCommand, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitQuadTransform, commitRegionTileCommand, commitRotation, commitTransform, copyTarget, deleteGuide, foregroundColor, getDrawableTarget, interaction, interactionRef, layerPicker, moveGuide, planTileHistory, releaseMagneticSession, restoreDragStartDocument, restoreTarget, selectedGuideId, setCropHoverTarget, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, toolOptions.featherRadius, toolOptions.selectionMode, zoomRegionGesture]);
 
   const onWheel = (event: WheelEvent<HTMLElement>) => {
     if (!document) {
