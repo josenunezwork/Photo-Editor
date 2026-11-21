@@ -316,16 +316,15 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const [engineBusy, setEngineBusy] = useState(false);
   const [teachStepContext, setTeachStepContext] = useState<{
     readonly savedMethod: SavedProjectMethod;
-    readonly group: ProjectMethodNeedCheckGroup;
     readonly readyPhotoIds: readonly string[];
-  } | null>(null);
+  } & ({ readonly returnTo: 'list' } | { readonly returnTo: 'review'; readonly group: ProjectMethodNeedCheckGroup }) | null>(null);
   const teachStepOpener = useRef<HTMLButtonElement | null>(null);
   const [reviewRevision, setReviewRevision] = useState(0);
   useLayoutEffect(() => {
-    if (view !== 'review' || !teachStepOpener.current) return;
+    if ((view !== 'review' && view !== 'list') || !teachStepOpener.current) return;
     const opener = teachStepOpener.current;
     teachStepOpener.current = null;
-    // The pinned Review footer reduces the scroll area again when its portal is restored.
+    // Wait for the dialog layout, including Review’s pinned footer, before restoring focus.
     const frame = window.requestAnimationFrame(() => {
       if (!opener.isConnected) return;
       opener.scrollIntoView?.({ block: 'center' });
@@ -333,6 +332,14 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     });
     return () => window.cancelAnimationFrame(frame);
   }, [view]);
+  const openTeachFromSaved = (savedMethod: SavedProjectMethod, opener: HTMLButtonElement) => {
+    const latest = savedMethod.versions.at(-1);
+    if (!latest || latest.stale || projectPhotoIds.length < 6) return;
+    teachStepOpener.current = opener;
+    setTeachStepContext({ returnTo: 'list', savedMethod, readyPhotoIds: latest.proof.trials.map(trial => trial.sample.id) });
+    setMessage(null);
+    setView('teach-step');
+  };
   const [engineReceipt, setEngineReceipt] = useState(() => ({ projectId: project.id, run: __AGENTIC_PROVIDERS__ ? readLastProjectMethodRun(project.id) : null }));
   const lastEngineRun = engineReceipt.projectId === project.id ? engineReceipt.run : null;
   const setLastEngineRun = useCallback((run: LastProjectMethodRun | null) => setEngineReceipt({ projectId: project.id, run }), [project.id]);
@@ -1442,7 +1449,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   };
   const backToSizeGroups = view === 'samples' && !choosingSizeGroup && sizeChoice !== null
     && !(sizeChoice.kind === 'group' && sizeChoice.fromSavedList) && hasMixedSizes;
-  const back = view === 'teach-step' ? 'review'
+  const back = view === 'teach-step' ? teachStepContext?.returnTo
     : view === 'other-projects' ? 'list'
     : backToSizeGroups ? 'samples'
     : view === 'request' ? 'samples'
@@ -1510,6 +1517,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
           return;
         }
         if (view === 'review') onReviewJob?.(null);
+        if (view === 'teach-step') setTeachStepContext(null);
         if (view === 'samples' && importedLook) {
           setImportedLook(null);
           setInventory(null);
@@ -1527,7 +1535,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         setView(back);
       }} type="button">{COPY.back}</button> : null}
 
-      {view === 'list' ? <section aria-labelledby="project-methods-saved" className={SECTION}>
+      {view === 'list' || (view === 'teach-step' && teachStepContext?.returnTo === 'list') ? <div hidden={view !== 'list'}><section aria-labelledby="project-methods-saved" className={SECTION}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-[13px] font-semibold text-primary" id="project-methods-saved">{COPY.savedTitle}</h3>
           {!newPhotoLimit ? <div className="flex flex-wrap gap-2">
@@ -1643,6 +1651,10 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                       {COPY.applyNew(newPhotoIds.length)}
                     </button> : null}
                     <button aria-describedby={titleId} className={BUTTON} onClick={() => openRun(method.methodId, latest)} type="button">{COPY.apply}</button>
+                    {__AGENTIC_PROVIDERS__ && projectPhotoIds.length >= 6 && latest.version.definition.schema === 'general-image-method-v6' ? (
+                      <button aria-describedby={titleId} className={BUTTON} disabled={Boolean(updatingStep || removingMarginMark)}
+                        onClick={event => openTeachFromSaved(method, event.currentTarget)} type="button">{TEACH_COPY.teachStepAction}</button>
+                    ) : null}
                   </>}
                   <ProjectMethodReviewMenu ariaDescribedBy={titleId} items={rowMenuItems} side="bottom" triggerDataAttribute="data-project-method-saved-menu" />
                 </div>
@@ -1707,7 +1719,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
           donorSize={savedGroupState.donor.size} groups={savedGroupState.uncovered}
           onStartGroup={group => startGroupFromDonor(group, savedGroupState.donor.settings)} /> : null}
         {renaming && !savedLooks?.some(method => method.methodId === renaming.method.methodId) ? renameForm(false) : null}
-      </section> : null}
+      </section></div> : null}
 
       {view === 'other-projects' ? <ProjectMethodOtherProjectsView busy={proofBusy} failed={otherLooksFailed} looks={otherLooks}
         onSelect={look => void chooseOtherProjectLook(look)} /> : null}
@@ -1961,7 +1973,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       </section> : null}
 
       {/* Teach temporarily hides Review so comparisons and expanded groups are still there on return. */}
-      {(view === 'review' || view === 'teach-step') && jobId ? <div hidden={view !== 'review'}>
+      {(view === 'review' || (view === 'teach-step' && teachStepContext?.returnTo === 'review')) && jobId ? <div hidden={view !== 'review'}>
         <ProjectMethodReview actions={actions} footerHost={view === 'review' ? reviewFooterHost : null} initialSection={jobId === reviewJobId ? reviewSection : undefined} jobId={jobId} key={reviewRevision} onDone={onClose} onExportKept={onExportKept} onOpenInAsk={onOpenInAsk} onOpenInEditor={onOpenInEditor} project={project}
           onApplyAgain={reviewedPlan?.projectMethod ? (id, operationId) => void applyAgain(id, operationId) : undefined}
           onApplyUpdatedLook={
@@ -1986,7 +1998,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
           onSelectInProject={selectSmaller}
           onTeachStep={__AGENTIC_PROVIDERS__ && !newPhotos && reviewedMethod ? ({ group, readyPhotoIds, opener }) => {
             teachStepOpener.current = opener;
-            setTeachStepContext({ savedMethod: reviewedMethod, group, readyPhotoIds });
+            setTeachStepContext({ returnTo: 'review', savedMethod: reviewedMethod, group, readyPhotoIds });
             setView('teach-step');
           } : undefined}
           onTryGroupAgain={!newPhotos ? tryGroupWithOtherSettings : undefined}
@@ -1996,20 +2008,20 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       {__AGENTIC_PROVIDERS__ && view === 'teach-step' && teachStepContext && LazyProjectMethodTeachStep ? (
         <Suspense fallback={<p className="text-[12px] text-secondary" role="status">{COPY.loadingSavedLook}</p>}>
           <LazyProjectMethodTeachStep
-            group={teachStepContext.group}
+            group={teachStepContext.returnTo === 'review' ? teachStepContext.group : undefined}
             onBusyChange={setEngineBusy}
             onCancel={() => {
               setTeachStepContext(null);
-              setView('review');
+              setView(teachStepContext.returnTo);
             }}
             onSaved={({ name, version: savedVersion }) => {
               setTeachStepContext(null);
-              // Saving changes the look version. Reopen Review so its version checks run before Keep is enabled.
-              setReviewRevision(current => current + 1);
+              // Review checks the look version again before allowing Keep.
+              if (teachStepContext.returnTo === 'review') setReviewRevision(current => current + 1);
               onLooksChanged?.();
               void rereadSaved(true);
               setMessage(TEACH_COPY.stepAddedNotice(name, COPY.version(savedVersion)));
-              setView('review');
+              setView(teachStepContext.returnTo);
             }}
             project={project}
             readSource={readSource}

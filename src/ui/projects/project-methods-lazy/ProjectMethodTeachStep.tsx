@@ -1,7 +1,7 @@
 /**
  * Agentic-only `view === 'teach-step'` flow inside `ProjectMethodsDialog`.
  *
- * Lets a person describe a new step for a saved look from a Need-a-check group, label 6–8 project
+ * Lets a person describe a new step for a saved look and label 6–8 project
  * photos split into tuning samples and unseen held-out test photos ($0, on-device), review the
  * actual connected engine recipient and spending limit, explicitly tick consent before sending,
  * watch turn-by-turn progress + browser-sandbox checks, and save ONLY a proven step to Version N+1.
@@ -78,7 +78,7 @@ const VERDICT_REASON_OPTIONS: readonly { readonly code: number; readonly label: 
 export interface ProjectMethodTeachStepProps {
   readonly project: LibraryProject;
   readonly savedMethod: SavedProjectMethod;
-  readonly group: ProjectMethodNeedCheckGroup;
+  readonly group?: ProjectMethodNeedCheckGroup;
   readonly readyPhotoIds: readonly string[];
   readonly readSource: ProjectMethodSourceReader;
   readonly subjectEvidence?: ProjectMethodExecutionPorts['subjectEvidence'];
@@ -210,11 +210,12 @@ function ProjectMethodTeachStepBody({
   onCancel,
 }: ProjectMethodTeachStepProps) {
   const initialDefaults = useMemo(
-    () => defaultTeachStepKindForGroup(group.kind, group.capability?.outputKind),
-    [group.capability?.outputKind, group.kind],
+    () => defaultTeachStepKindForGroup(group?.kind ?? 'other-check', group?.capability?.outputKind),
+    [group?.capability?.outputKind, group?.kind],
   );
   const [kind, setKind] = useState<TeachStepKind>(initialDefaults.defaultKind);
   const [stepName, setStepName] = useState(() => {
+    if (!group) return '';
     if (group.kind === 'capability-held' && group.capability?.name) {
       return group.capability.name;
     }
@@ -225,6 +226,7 @@ function ProjectMethodTeachStepBody({
         : `Hold ${group.title.toLowerCase()}`;
   });
   const [sentence, setSentence] = useState(() => {
+    if (!group) return '';
     if (initialDefaults.defaultKind === 'exclusion-mask') {
       return 'Clean unwanted marks or text on the plain background without touching the product.';
     }
@@ -326,9 +328,9 @@ function ProjectMethodTeachStepBody({
   }, [onBusyChange, progress, saving]);
 
   const exampleLabels = useMemo(() => {
-    const heldPhotoIds = new Set(group.rows.map(row => row.documentRefId));
+    const heldPhotoIds = new Set(group?.rows.map(row => row.documentRefId));
     const recordedReasons = new Map<string, number>();
-    for (const row of group.rows) {
+    for (const row of group?.rows ?? []) {
       const code = row.failure?.failedCapability?.reasonCode
         ?? row.failure?.capabilityVerdicts?.find(v => !v.pass)?.reasonCode;
       if (typeof code === 'number' && Number.isInteger(code) && code >= 1 && code <= 15) {
@@ -338,9 +340,9 @@ function ProjectMethodTeachStepBody({
     const distinctRecorded = new Set(recordedReasons.values());
     // When every held photo in a step-held group shares one recorded reason, carry it as the group fallback.
     const defaultVerdictReasonCode = initialDefaults.defaultVerdictReasonCode
-      ?? (group.kind === 'capability-held' && distinctRecorded.size === 1 ? [...distinctRecorded][0]! : null);
-    return { heldPhotoIds, defaultVerdictReasonCode, groupKind: group.kind, recordedVerdictReasonsByPhotoId: recordedReasons };
-  }, [group.kind, group.rows, initialDefaults.defaultVerdictReasonCode]);
+      ?? (group?.kind === 'capability-held' && distinctRecorded.size === 1 ? [...distinctRecorded][0]! : null);
+    return { heldPhotoIds, defaultVerdictReasonCode, groupKind: group?.kind, recordedVerdictReasonsByPhotoId: recordedReasons };
+  }, [group, initialDefaults.defaultVerdictReasonCode]);
 
   // Load initial 6–8 examples on-device ($0)
   useEffect(() => {
