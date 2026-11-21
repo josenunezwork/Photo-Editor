@@ -147,7 +147,7 @@ export function useSavedProjectTabIds(): ReadonlySet<string> {
   const liveDocument = useEditorStore(state => hasProjectState ? state.document : null);
   const projects = useLibraryStore(state => hasProjectState ? state.projects : null);
   return useMemo(() => {
-    if (!tabs || !projects) return EMPTY_TAB_IDS;
+    if ((saveEpoch === 0 && linkEpoch === 0) || !tabs || !projects) return EMPTY_TAB_IDS;
     return collectSavedProjectTabIds({ tabs, activeTabId }, liveDocument, projects);
   }, [activeTabId, linkEpoch, liveDocument, projects, saveEpoch, tabs]);
 }
