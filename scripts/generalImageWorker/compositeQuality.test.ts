@@ -57,6 +57,18 @@ describe('composite inspection', () => {
     expect(inspectCompositeQuality(frame, subject, [person]).some(item => item.kind === 'panel-blotch')).toBe(false);
   });
 
+  it('recognizes an untreated patch at the outer edge of the same panel', () => {
+    const { frame, subject, person } = scene();
+    for (let y = 56; y < 78; y++) for (let x = 145; x < 158; x++) {
+      const p = y * width + x;
+      subject[p] = 0;
+      frame.candidate.set([70, 70, 70], p * 4);
+    }
+    const finding = inspectCompositeQuality(frame, subject, [person]).find(item => item.kind === 'panel-blotch');
+    expect(finding?.strength).toBeGreaterThan(10);
+    expect(finding!.box.x).toBeGreaterThan(120);
+  });
+
   it('detects a new pale cuff rim even with every person pixel intact and blends it into the surrounding floor', () => {
     const { frame, person } = scene();
     const mask = new Uint8Array(frame.source.length);

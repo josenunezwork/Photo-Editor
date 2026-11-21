@@ -115,10 +115,37 @@ function localTone(frame: CompositeFrame, x: number, y: number): { original: num
   return { original: total / 9, contrast: hi - lo, change: change / 9 };
 }
 
+function samePanelTone(sample: ReturnType<typeof localTone>, value: number): boolean {
+  return sample.contrast <= 10 && Math.abs(sample.original - value) <= 8;
+}
+
+function edgePatchDeficit(frame: CompositeFrame, mask: Uint8Array, x: number, y: number, direction: number, step: number): number {
+  // At a side edge, both references must be toward the interior of the panel.
+  // Two distances let a smooth lighting ramp continue to the edge without triggering.
+  const nearX = x + direction * 3 * step, farX = x + direction * 6 * step;
+  if (farX < 2 || farX >= frame.width - 2 || y - step < 2 || y + step >= frame.height - 2) return 0;
+  const deficits: number[] = [];
+  for (const row of [y - step, y, y + step]) {
+    if (!mask[row * frame.width + farX]) continue;
+    const center = localTone(frame, x, row), near = localTone(frame, nearX, row), far = localTone(frame, farX, row);
+    if (center.contrast > 10 || !samePanelTone(near, center.original) || !samePanelTone(far, center.original)) continue;
+    deficits.push(2 * near.change - far.change - center.change);
+  }
+  if (deficits.length < 2) return 0;
+  deficits.sort((a, b) => b - a);
+  return deficits[1]!;
+}
+
 function panelFinding(frame: CompositeFrame, mask: Uint8Array, box: GeneralImageInspectionRect, people: readonly Uint8Array[]): CompositeQualityFinding | null {
   const { width, height } = frame;
   const step = Math.max(4, Math.round(Math.max(width, height) / 350));
   const reach = 5 * step;
+  const base = new Int32Array(width).fill(-1);
+  for (let x = box.x; x < box.x + box.width; x++) {
+    for (let y = box.y + box.height - 1; y >= box.y; y--) {
+      if (mask[y * width + x]) { base[x] = y; break; }
+    }
+  }
   let found: CompositeQualityFinding | null = null;
   for (let y = box.y + 2; y < Math.min(height - 2, box.y + box.height); y += step) {
     let left = box.x, right = box.x + box.width - 1;
@@ -127,6 +154,8 @@ function panelFinding(frame: CompositeFrame, mask: Uint8Array, box: GeneralImage
     if (right - left < 4 * step) continue;
     for (let x = Math.max(2, left - 3 * step); x < Math.min(width - 2, right + 3 * step); x += step) {
       if (people.some(person => person[y * width + x])) continue;
+      const referenceX = Math.max(left, Math.min(right, x));
+      if (y + 2 * step >= base[referenceX]!) continue;
       const center = localTone(frame, x, y);
       if (center.contrast > 10) continue;
       // Find smooth source patches of the same tone on opposite sides of the sample.
@@ -136,14 +165,17 @@ function panelFinding(frame: CompositeFrame, mask: Uint8Array, box: GeneralImage
         if (x - dx < 2 || x + dx >= width - 2 || y - Math.abs(dy) < 2 || y + Math.abs(dy) >= height - 2) continue;
         const before = localTone(frame, x - dx, y - dy);
         const after = localTone(frame, x + dx, y + dy);
-        if (before.contrast > 10 || after.contrast > 10 || Math.abs(before.original - center.original) > 8 || Math.abs(after.original - center.original) > 8) continue;
+        if (!samePanelTone(before, center.original) || !samePanelTone(after, center.original)) continue;
         const diff = Math.min(before.change - center.change, after.change - center.change);
         if (diff < 8) continue;
         pairs++; difference += diff;
       }
-      if (pairs === 0 || difference / pairs <= (found?.strength ?? 8)) continue;
+      const edge = x < left + 3 * step ? edgePatchDeficit(frame, mask, x, y, 1, step)
+        : x > right - 3 * step ? edgePatchDeficit(frame, mask, x, y, -1, step) : 0;
+      const strength = Math.max(pairs ? difference / pairs : 0, edge);
+      if (strength <= (found?.strength ?? 8)) continue;
       found = {
-        kind: 'panel-blotch', strength: difference / pairs,
+        kind: 'panel-blotch', strength,
         reason: 'a darker patch against nearby areas of the same smooth panel',
         box: cropBounds(width, height, x - reach - 2, y - reach - 2, x + reach + 2, y + reach + 2),
       };
