@@ -3790,6 +3790,8 @@ export function MenuBar() {
       if (command.id === 'editor.file.save-project-as') return { ...command, title: 'Save Project As' };
       if (command.id === 'editor.file.export-as') return { ...command, title: 'Export for Web' };
       if (command.id === 'editor.window.project-hub') return { ...command, run: openProjectHub };
+      // Automation awaits the whole selection in one call; only manual entry points offer a choice.
+      if (command.id === 'editor.select.subject') return { ...command, run: () => actions?.openLocalSegmentationSelection('subject', undefined, false) };
       return command;
     }),
     [actions, hubScopedPaletteCommands],

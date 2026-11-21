@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
 import type { Compositor } from '@/engine/Compositor';
+import { createSelectionFromNormalizedMask } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
-import { createCanvasSubjectSelection, createCanvasSubjectSelectionController } from './subjectSelectionCanvas';
+import { createCanvasSubjectSelection, createCanvasSubjectSelectionController, type SubjectPartsReview } from './subjectSelectionCanvas';
 
 vi.mock('@/ui/projects/marketplace-batch-lazy/subjectCutout', () => ({
   warmSubjectCutoutRuntime: async () => undefined,
@@ -19,16 +20,89 @@ afterEach(() => {
   useEditorStore.getState().clearHistory();
 });
 
-function fixture() {
+function fixture(data = new Uint8Array(240_000).fill(255)) {
   useEditorStore.getState().newDocument(300, 200, 'white');
   useEditorStore.getState().clearHistory();
   const renderer = {
     getSourceRevision: () => 1,
     resources: { getTexture: () => true, getMaskGeneration: () => 0 },
-    captureCompositeSample: () => ({ width: 300, height: 200, data: new Uint8Array(240_000).fill(255) }),
+    captureCompositeSample: () => ({ width: 300, height: 200, data }),
   } as unknown as Compositor;
   return createCanvasSubjectSelection(() => renderer, () => false, vi.fn(), vi.fn());
 }
+
+const housing = 60 * 300 + 100;
+const logo = 175 * 300 + 260;
+const fringe = 49 * 300 + 79;
+
+function detachedPartsFixture() {
+  const rgba = new Uint8Array(240_000);
+  for (let y = 50; y < 100; y++) {
+    for (let x = 80; x < 140; x++) rgba[(y * 300 + x) * 4 + 3] = 255;
+  }
+  for (let y = 170; y < 180; y++) {
+    for (let x = 250; x < 270; x++) rgba[(y * 300 + x) * 4 + 3] = 255;
+  }
+  rgba[fringe * 4 + 3] = 64;
+  return fixture(rgba);
+}
+
+it.each([
+  ['replace', [0, 1, 0]],
+  ['add', [1, 1, 0]],
+  ['subtract', [1, 0, 1]],
+  ['intersect', [0, 1, 0]],
+] as const)('previews the largest part with %s intent and restores the exact preceding selection in one Undo', async (mode, coverage) => {
+  const service = detachedPartsFixture();
+  const preceding = new Float32Array(60_000);
+  preceding[0] = 1;
+  if (mode !== 'add') preceding[housing] = preceding[logo] = 1;
+  useEditorStore.getState().setSelectionDirect(createSelectionFromNormalizedMask(300, 200, preceding));
+  const before = useEditorStore.getState().document;
+  const reviewPort = vi.fn<(review: SubjectPartsReview) => void>();
+
+  await expect(service.select('subject', mode, undefined, reviewPort)).resolves.toEqual({ status: 'review' });
+  const [review] = reviewPort.mock.calls[0]!;
+  expect(review.mode).toBe(mode);
+  expect(review.preview('all')?.data[logo]).toBe(mode === 'subtract' ? 0 : 1);
+  const draft = review.preview('largest')!;
+  expect([draft.data[0], draft.data[housing], draft.data[logo]]).toEqual(coverage);
+  if (mode === 'replace') {
+    expect(draft.bounds).toEqual({ x: 79, y: 49, w: 61, h: 51 });
+    expect(draft.data[fringe]).toBeCloseTo(64 / 255);
+  }
+  expect(useEditorStore.getState().document).toBe(before);
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+  expect(review.keep()).toBe(true);
+  expect(useEditorStore.getState().document?.selection).toBe(draft);
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(2);
+  useEditorStore.getState().undo();
+  expect(useEditorStore.getState().document).toBe(before);
+  expect(review.keep()).toBe(false);
+  service.dispose();
+});
+
+it('refuses to publish a detached-parts preview whose document changed before Keep', async () => {
+  const service = detachedPartsFixture();
+  const reviewPort = vi.fn<(review: SubjectPartsReview) => void>();
+  await service.select('subject', 'replace', undefined, reviewPort);
+  const [review] = reviewPort.mock.calls[0]!;
+  review.preview('largest');
+  useEditorStore.getState().selectAll();
+  const newer = useEditorStore.getState().document;
+  expect(review.keep()).toBe(false);
+  expect(useEditorStore.getState().document).toBe(newer);
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+  service.dispose();
+});
+
+it('applies all the parts in one command when no review surface is requested', async () => {
+  const service = detachedPartsFixture();
+  await expect(service.select('subject', 'replace')).resolves.toEqual({ status: 'applied' });
+  expect(useEditorStore.getState().document?.selection?.data[logo]).toBe(1);
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+  service.dispose();
+});
 
 it('publishes through ordinary selection History and restores the exact document on Undo', async () => {
   const service = fixture(), before = useEditorStore.getState().document;

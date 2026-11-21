@@ -1,6 +1,9 @@
 export { createCanvasSubjectSelection, createCanvasSubjectSelectionController } from './subjectSelectionCanvas';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+import { SUBJECT_SELECTION_COPY as COPY } from '@/lib/selection/subjectSelectionCopy';
+import type { SelectionCombineMode } from '@/model/Selection';
+import type { SubjectPartsChoice } from './subjectSelectionCanvas';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { LocalSegmentationSourceBinding } from '@/lib/automation/spatial/localSegmentation';
 import { Dialog } from '@/ui/primitives';
@@ -138,5 +141,71 @@ export function LocalSegmentationSelectionHost({
       rgba={prepared.rgba}
       runtime={runtimeRef.current ?? undefined}
     />
+  );
+}
+
+interface SubjectPartsReviewProps {
+  mode: SelectionCombineMode;
+  choice: SubjectPartsChoice;
+  choose(choice: SubjectPartsChoice): void;
+  keep(): void;
+  cancel(): void;
+}
+
+export function SubjectPartsReview({ mode, choice, choose, keep, cancel }: SubjectPartsReviewProps) {
+  const panel = useRef<HTMLElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    const surface = panel.current;
+    let opener = document.activeElement;
+    let frame = 0;
+    const layer = () => document.querySelector('[data-gimpshop-focus-layer="true"][data-state]');
+    // The menu can finish its exit after the preview arrives. Let Radix restore the trigger before moving focus to review.
+    const focusAfterLayerCloses = () => {
+      frame = requestAnimationFrame(() => {
+        if (layer()) { focusAfterLayerCloses(); return; }
+        frame = requestAnimationFrame(() => {
+          if (layer() || surface?.contains(document.activeElement)) return;
+          opener = document.activeElement;
+          heading.current?.focus({ preventScroll: true });
+        });
+      });
+    };
+    focusAfterLayerCloses();
+    return () => {
+      cancelAnimationFrame(frame);
+      if (!surface?.contains(document.activeElement)) return;
+      const target = opener instanceof HTMLElement && opener.isConnected && opener !== document.body
+        ? opener : document.getElementById('canvas-workspace');
+      target?.focus({ preventScroll: true });
+    };
+  }, []);
+
+  return (
+    <section ref={panel} aria-labelledby="subject-parts-title" data-subject-parts-review
+      className="absolute right-3 top-14 z-30 max-w-[calc(100%-24px)] rounded border border-border bg-panel p-3 text-[12px] text-primary shadow-xl shadow-black/30"
+      onPointerDown={event => event.stopPropagation()} onPointerMove={event => event.stopPropagation()}
+      onPointerUp={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}
+      onDrop={event => { event.preventDefault(); event.stopPropagation(); }}
+      onKeyDown={event => {
+        event.stopPropagation();
+        if (event.key === 'Escape' && !event.nativeEvent.isComposing) { event.preventDefault(); cancel(); }
+      }}>
+      <h2 ref={heading} tabIndex={-1} id="subject-parts-title" className="focus-ring rounded font-semibold">{COPY.partsTitle}</h2>
+      <p className="mt-1 text-secondary">{COPY.partsHint}</p>
+      <div className="mt-3 flex flex-wrap gap-1.5">
+        {(['all', 'largest'] as const).map(part => (
+          <button key={part} type="button" aria-pressed={part === choice}
+            className="focus-ring min-h-8 rounded border border-border bg-input px-2 hover:bg-hover aria-pressed:border-accent aria-pressed:font-semibold [@media(pointer:coarse)]:min-h-11"
+            onClick={() => choose(part)}>
+            {part === 'all' ? COPY.allParts : COPY.largestPart}
+          </button>
+        ))}
+      </div>
+      <div className="mt-3 flex flex-wrap justify-end gap-1.5">
+        <button type="button" className="focus-ring min-h-8 rounded border border-border px-2 hover:bg-hover [@media(pointer:coarse)]:min-h-11" onClick={cancel}>{COPY.cancelReview}</button>
+        <button type="button" className="focus-ring min-h-8 rounded border border-action-border bg-action px-2 font-semibold text-white hover:bg-action-hover [@media(pointer:coarse)]:min-h-11" onClick={keep}>{COPY.keep[mode]}</button>
+      </div>
+    </section>
   );
 }

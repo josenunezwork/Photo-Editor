@@ -14,6 +14,7 @@ import {
   QUICK_MASK_PAINT_HINT,
   QUICK_MASK_REFUSAL_HINT,
   QUICK_MASK_REFUSED_TOOL_IDS,
+  WAND_TOOL_HINT,
   toolHintStatusMeta,
   toolHintText,
   toolTooltipMeta,
@@ -58,12 +59,17 @@ describe('toolHintText', () => {
     expect(toolHintText('magneticLasso', rasterContext)).toContain('Esc cancels');
   });
 
-  // The generic selection branch covers marquee, lasso and wand together, and a
-  // marquee drag is not Esc-cancellable. Claiming otherwise would be a new false
-  // sentence, so this guard stops a later round reaching into that branch.
+  // A marquee drag is not Esc-cancellable, so its hint must not promise it.
   it('leaves the generic selection hint free of an Esc claim', () => {
     expect(toolHintText('marquee', rasterContext)).not.toContain('Esc');
     expect(toolHintText('wand', rasterContext)).not.toContain('Esc');
+  });
+
+  it('describes Wand hover and click in both the tooltip and status hint', () => {
+    expect(toolTooltipMeta('wand', rasterContext).hint).toBe(WAND_TOOL_HINT);
+    expect(WAND_TOOL_HINT).toMatch(/Hover to preview.*Click to select/);
+    expect(toolHintStatusMeta('wand', { ...rasterContext, hasSelection: true }).label)
+      .toBe(WAND_TOOL_HINT + ' ' + SHORTCUTS.selectNone + ' clears the current selection.');
   });
 
   it('explains clone source setup before painting', () => {

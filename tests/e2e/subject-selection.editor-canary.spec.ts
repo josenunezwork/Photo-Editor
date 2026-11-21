@@ -2,16 +2,20 @@ import { expect, test, type Page } from '@playwright/test';
 import { PNG } from 'pngjs';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
+import { WAND_TOOL_HINT } from '@/lib/shell/toolHints';
 import { SELECTION_REFINEMENT_COPY } from '@/ui/canvas/selectionRefinementCopy';
-import { getStatus, openFreshEditor } from './helpers';
+import { documentPointOnScreen } from './editor-canary-fixtures';
+import { getStatus, openFreshEditor, settleRender } from './helpers';
 
-function productPhoto() {
+function productPhoto(detachedPart = false) {
   const png = new PNG({ width: 400, height: 300 });
   for (let y = 0; y < 300; y++) for (let x = 0; x < 400; x++) {
     const o = (y * 400 + x) * 4;
     const subject = x > 130 && x < 270 && y > 60 && y < 240;
-    png.data[o] = subject ? 160 : 250; png.data[o + 1] = subject ? 30 : 250;
-    png.data[o + 2] = subject ? 50 : 250; png.data[o + 3] = 255;
+    const mark = detachedPart && x >= 320 && x < 365 && y >= 245 && y < 265;
+    const foreground = subject || mark;
+    png.data[o] = foreground ? 160 : 250; png.data[o + 1] = foreground ? 30 : 250;
+    png.data[o + 2] = foreground ? 50 : 250; png.data[o + 3] = foreground || !detachedPart ? 255 : 0;
   }
   return PNG.sync.write(png);
 }
@@ -22,6 +26,28 @@ async function coverage(page: Page) {
     const selection = useEditorStore.getState().document?.selection;
     return selection ? { corner: selection.data[0], center: selection.data[150 * 400 + 200] } : null;
   });
+}
+
+async function markCoverage(page: Page) {
+  return page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    return useEditorStore.getState().document?.selection?.data[255 * 400 + 340];
+  });
+}
+
+async function markPreviewVisible(page: Page) {
+  const point = await documentPointOnScreen(page, 340, 245);
+  return page.getByTestId('canvas-overlay').evaluate((canvas: HTMLCanvasElement, { x, y }) => {
+    const box = canvas.getBoundingClientRect(), scale = canvas.width / box.width;
+    const pixels = canvas.getContext('2d')!.getImageData(
+      Math.round((x - box.x - 8) * scale), Math.round((y - box.y - 4) * scale),
+      Math.ceil(16 * scale), Math.ceil(8 * scale),
+    ).data;
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i + 3]! > 0 && pixels[i + 2]! > pixels[i]! + 50) return true;
+    }
+    return false;
+  }, point);
 }
 
 for (const [width, height] of [[1440, 900], [1280, 720]]) {
@@ -120,7 +146,97 @@ for (const [width, height] of [[1440, 900], [1280, 720]]) {
     }
 
   });
+
+  test(`manual Subject previews separate parts and keeps the chosen selection at ${width} × ${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await openFreshEditor(page);
+    await page.locator('input[type="file"]').first().setInputFiles({ name: 'detached-product.png', mimeType: 'image/png', buffer: productPhoto(true) });
+    await expect.poll(async () => (await getStatus(page)).document?.width).toBe(400);
+    await expect(page.locator('.app-chrome')).toHaveAttribute('data-hub-open', 'false');
+    await settleRender(page);
+    await page.keyboard.press('ControlOrMeta+a');
+    await expect.poll(() => coverage(page)).toEqual({ corner: 1, center: 1 });
+    const before = await getStatus(page);
+    const preceding = await page.evaluateHandle(async () => {
+      const { useEditorStore } = await import('/src/state/editorStore.ts');
+      return useEditorStore.getState().document?.selection;
+    });
+    const expectPreceding = async () => {
+      expect(await page.evaluate(async (selection) => {
+        const { useEditorStore } = await import('/src/state/editorStore.ts');
+        return useEditorStore.getState().document?.selection === selection;
+      }, preceding)).toBe(true);
+      expect((await getStatus(page)).history.undoCount).toBe(before.history.undoCount);
+    };
+    const openSubject = async () => {
+      await page.getByRole('button', { name: 'Select', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Subject', exact: true }).click();
+    };
+    const review = page.getByRole('region', { name: SUBJECT_SELECTION_COPY.partsTitle, exact: true });
+    const all = review.getByRole('button', { name: SUBJECT_SELECTION_COPY.allParts, exact: true });
+    const largest = review.getByRole('button', { name: SUBJECT_SELECTION_COPY.largestPart, exact: true });
+    const keep = review.getByRole('button', { name: SUBJECT_SELECTION_COPY.keep.replace, exact: true });
+
+    await openSubject();
+    await expect(all).toHaveAttribute('aria-pressed', 'true', { timeout: 60_000 });
+    await expect.poll(() => markPreviewVisible(page)).toBe(true);
+    await expectPreceding();
+    const heading = review.getByRole('heading');
+    await expect(heading).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(all).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(largest).toBeFocused();
+    await page.keyboard.press('Space');
+    await expect(largest).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(() => markPreviewVisible(page)).toBe(false);
+    await expectPreceding();
+    await page.keyboard.press('Escape');
+    await expect(review).toBeHidden();
+    await expectPreceding();
+
+    await openSubject();
+    await largest.click();
+    await keep.click();
+    await expect(review).toBeHidden();
+    await expect.poll(() => coverage(page)).toEqual({ corner: 0, center: 1 });
+    expect(await markCoverage(page)).toBe(0);
+    expect((await getStatus(page)).history.undoCount).toBe(before.history.undoCount + 1);
+    await page.keyboard.press('ControlOrMeta+z');
+    await expectPreceding();
+
+    await openSubject();
+    await expect(all).toHaveAttribute('aria-pressed', 'true');
+    await keep.click();
+    await expect(review).toBeHidden();
+    await expect.poll(() => markCoverage(page)).toBe(1);
+    expect(await coverage(page)).toEqual({ corner: 0, center: 1 });
+    expect((await getStatus(page)).history.undoCount).toBe(before.history.undoCount + 1);
+    await page.keyboard.press('ControlOrMeta+z');
+    await expectPreceding();
+
+    await page.keyboard.press('m');
+    await page.getByRole('button', { name: SUBJECT_SELECTION_COPY.subject, exact: true }).click({ modifiers: ['Alt'] });
+    await largest.click();
+    await expectPreceding();
+    await review.getByRole('button', { name: SUBJECT_SELECTION_COPY.keep.subtract, exact: true }).click();
+    await expect(review).toBeHidden();
+    await expect.poll(() => coverage(page)).toEqual({ corner: 1, center: 0 });
+    expect(await markCoverage(page)).toBe(1);
+    expect((await getStatus(page)).history.undoCount).toBe(before.history.undoCount + 1);
+    await page.keyboard.press('ControlOrMeta+z');
+    await expectPreceding();
+    await preceding.dispose();
+  });
 }
+
+test('Magic Wand advertises the hover preview and click gesture in editor status', async ({ page }) => {
+  await openFreshEditor(page);
+  await page.locator('input[type="file"]').first().setInputFiles({ name: 'wand-product.png', mimeType: 'image/png', buffer: productPhoto() });
+  await expect.poll(async () => (await getStatus(page)).document?.width).toBe(400);
+  await page.keyboard.press('w');
+  await expect(page.getByRole('contentinfo', { name: 'Editor status' }).getByTitle(WAND_TOOL_HINT, { exact: true })).toBeVisible();
+});
 
 test('an absent subject leaves the document and History unchanged', async ({ page }) => {
   await openFreshEditor(page);
