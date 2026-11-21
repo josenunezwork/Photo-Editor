@@ -40,6 +40,7 @@ import {
 
 import { parseGeneralImagePhotoWarmupRequest } from '@/lib/automation/generalImage/photoWarmup';
 import { GeneralImageDeliveryGateCache, deliveryGateStatus, parseDeliveryGateOperation } from './deliveryGate';
+import { timeImageWorkerPhase } from './phaseTiming';
 import { ImageVariantsBatch, imageVariantsCapacity } from './imageVariants';
 import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA, GENERAL_IMAGE_IMAGE_VARIANTS_REVISION, GENERAL_IMAGE_IMAGE_VARIANTS_SELECTION, GENERAL_IMAGE_IMAGE_VARIANTS_REVOCATION, type GeneralImageImageVariantsCapability, type GeneralImageImageVariantSelectionBackend, type GeneralImageImageVariantsRevokeResult, type GeneralImageImageVariantReceipt } from '@/lib/automation/generalImage/imageVariantTypes';
 import { parseGeneralImageImageVariantsRequest, parseGeneralImageImageVariantsSelectRequest, parseGeneralImageImageVariantsFinishRequest, parseGeneralImageImageVariantsRevokeRequest, parseGeneralImageImageVariantsRevokeResult } from '@/lib/automation/generalImage/imageVariantProtocol';
@@ -202,7 +203,7 @@ async function sendPacketOrJson(request: IncomingMessage, response: ServerRespon
     && request.headers.accept.includes(IMAGE_PACKET_TYPE)
     && hasRgbaBase64(value);
   if (wantsBinary) {
-    const packet = await encodeImagePacket(value);
+    const packet = await timeImageWorkerPhase('encode-response', () => encodeImagePacket(value));
     if (current?.() === false || response.destroyed || response.writableEnded) return;
     response.writeHead(200, {
       'Content-Type': IMAGE_PACKET_TYPE,
@@ -742,7 +743,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
     ...rawOptions,
     runner: {
       available: () => rawRunner.available(),
-      experiment: (request, signal) => runSandbox(signal, () => pool.run('docker', signal, () => rawRunner.experiment(request, signal))),
+      experiment: (request, signal) => runSandbox(signal, () => pool.run('docker', signal, () => timeImageWorkerPhase('sandbox', () => rawRunner.experiment(request, signal)))),
       cancel: taskId => rawRunner.cancel(taskId),
       qualifiedPythonTools: rawRunner.qualifiedPythonTools?.bind(rawRunner),
       drain: rawRunner.drain?.bind(rawRunner),
@@ -751,15 +752,15 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       status: signal => rawSam.status(signal),
       close: () => rawSam.close(),
       snapshot: rawSam.snapshot?.bind(rawSam),
-      segment: (request, signal) => runSam(signal, () => rawSam.segmentShared
+      segment: (request, signal) => runSam(signal, () => timeImageWorkerPhase('sam', () => rawSam.segmentShared
         ? rawSam.segmentShared(request, signal, prewarmShutdown.signal)
-        : rawSam.segment(request, signal)),
+        : rawSam.segment(request, signal))),
       warmup: rawSam.warmup && (signal => {
         const shutdown = AbortSignal.any([signal, prewarmShutdown.signal]);
         return runSam(shutdown, () => rawSam.warmup!(shutdown));
       }),
       prewarmPhoto: rawSam.prewarmPhoto && ((source, signal, shutdown) =>
-        runSam(signal, () => rawSam.prewarmPhoto!(source, signal, shutdown))),
+        runSam(signal, () => timeImageWorkerPhase('photo-warmup', () => rawSam.prewarmPhoto!(source, signal, shutdown)))),
     },
   };
   async function segmentWithMaskCleanup(request: Sam31Request, signal: AbortSignal): Promise<Sam31Response> {
@@ -1706,7 +1707,8 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         if (beforeDeadline()) send(response, 200, deliveryGateStatus(options.sam31), origin);
         return;
       }
-      let value = await readBody(request, isControl ? (path==='/v1/collection/stop'?2048:(isSpendControl||path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire')?1024:path==='/v1/image-variants/revoke'?512:256) : path === '/v1/sam/subject' ? SAM31_MAX_WIRE_BYTES : GENERAL_IMAGE_MAX_WIRE_BYTES, controller.signal, imageCache);
+      const readOperationBody = () => readBody(request, isControl ? (path==='/v1/collection/stop'?2048:(isSpendControl||path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire')?1024:path==='/v1/image-variants/revoke'?512:256) : path === '/v1/sam/subject' ? SAM31_MAX_WIRE_BYTES : GENERAL_IMAGE_MAX_WIRE_BYTES, controller.signal, imageCache);
+      let value = await (path === '/v1/turn' ? timeImageWorkerPhase('turn-body', readOperationBody) : readOperationBody());
       if (!beforeDeadline()) throw new Error('cancelled');
       if (experimentStreamStop) {
         const parsed = readExactDataRecord(value, { required: ['taskId', 'intentEpoch', 'batchId'] });
@@ -1766,8 +1768,8 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         if (!beforeDeadline()) throw new Error('cancelled');
         try {
           const result = parsed.kind === 'prepare'
-            ? await parsed.run(deliveryGateCache, controller.signal)
-            : await runWorkerRaster(controller.signal, () => parsed.run(deliveryGateCache, controller.signal));
+            ? await timeImageWorkerPhase('gate-prepare', () => parsed.run(deliveryGateCache, controller.signal))
+            : await runWorkerRaster(controller.signal, () => timeImageWorkerPhase('gate-evaluate', async () => parsed.run(deliveryGateCache, controller.signal)));
           if (beforeDeadline()) send(response, result === 'unprepared' ? 409 : 200, result === 'unprepared' ? { code: 'delivery-gate-unprepared' } : result, origin);
         } catch {
           if (beforeDeadline()) send(response, 503, { code: 'delivery-gate-unavailable' }, origin);
@@ -2707,7 +2709,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           modelSettled = true;
         };
         try {
-          const rawResult=await options.backend.propose(backendRequest, providerSignal, resolveModelTurnDeadline(requestDeadline, grant, parsed));
+          const rawResult = await timeImageWorkerPhase(parsed.role, () => options.backend.propose(backendRequest, providerSignal, resolveModelTurnDeadline(requestDeadline, grant, parsed)));
           await settleModelCall(rawResult.receipt, true);
           const observed=observedModelCost(rawResult.receipt,parsed,admittedPolicy,ceiling);
           const result = parseGeneralImageModelTurnResult(rawResult,preparedReferenceCap,supportSetCap);
@@ -2847,12 +2849,12 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         if (!registry || !advanceIntent(grant, parsed.intentEpoch)) { send(response, 409, { code: 'region-chain-unavailable' }, origin); return; }
         chain.executed = true;
         armTaskDeadline(grant);
-        const rawChain = await executeGeneralImageRegionChain(
+        const rawChain = await timeImageWorkerPhase('region-chain', () => executeGeneralImageRegionChain(
           chain.proposal,
           registry,
           operation => region({ ...parsed, operation }, grant, controller.signal, false, undefined, 4, false, undefined, false),
           controller.signal,
-        );
+        ));
         // Apply final-step person subtraction once to all regions produced by the chain before returning.
         let finalizedRegions: readonly GeneralImageRegionResource[];
         try {
@@ -3502,11 +3504,11 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
             const assignmentSignal = assignmentWatch?.signal ?? child?.dispatchSignal;
             const dispatchSignal = assignmentSignal ? AbortSignal.any([adapterSignal, assignmentSignal]) : adapterSignal;
             if (dispatchSignal.aborted || child && !child.current()) throw new ImageServiceFailure('billing', 'notSent');
-            return referenceCall
+            return timeImageWorkerPhase('image-service', () => referenceCall
               ? options.backend.imageEditWithOriginalReference!(outbound, dispatchSignal, referenceCall)
               : emitPartial
                 ? options.backend.imageEdit(outbound, dispatchSignal, emitPartial)
-                : options.backend.imageEdit(outbound, dispatchSignal);
+                : options.backend.imageEdit(outbound, dispatchSignal));
           },
           callbacks: {
             onOverCap: () => { grant.imageBlocked = true; },
