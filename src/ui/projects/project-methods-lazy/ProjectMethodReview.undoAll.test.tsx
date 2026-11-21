@@ -20,10 +20,15 @@ vi.mock('@/lib/automation/project/jobs/database', () => ({ automationJobsDatabas
   listItems: readItems,
   readMethodCandidate: async () => ({ candidate: {}, receipt: {} }),
 } }));
-// The real Undo All loop runs; only the per-photo Undo beneath it is replaced.
-vi.mock('@/lib/automation/project/jobs/projectMethodKeep', () => ({ keepProjectMethodResults: keep, undoProjectMethodResult: undo,
+// Exercise the real bulk loop and its settlement boundary with controllable per-photo work.
+vi.mock('@/lib/automation/project/jobs/projectMethodKeep', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/automation/project/jobs/projectMethodKeep')>(),
+  keepProjectMethodResults: keep,
+  undoProjectMethodResult: undo,
   createProjectMethodUndo: (id: string, given: unknown) => (ordinal: number) => undo(id, ordinal, given),
-  reconcileProjectMethodKeep: vi.fn(), reconcileProjectMethodUndo: vi.fn() }));
+  reconcileProjectMethodKeep: vi.fn(),
+  reconcileProjectMethodUndo: vi.fn(),
+}));
 vi.mock('./projectMethodKeepHost', () => ({ projectMethodKeepPorts: () => ports, withBulkProjectMethodKeepPorts: (_: unknown, run: (given: unknown) => unknown) => run(ports), projectMethodRekeepCardState: ports.rekeepCardState }));
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ generalImageConnection: {
   get: () => ({ phase: 'absent' }), subscribe: () => () => undefined,
@@ -95,7 +100,7 @@ it('asks once in plain words, then puts back every kept photo in order, each thr
   expect(keep).not.toHaveBeenCalled();
 });
 
-it('moves an acknowledged Undo to Undone while the next photo is still working without rereading the ledger', async () => {
+it('reports progress without rereading the ledger or showing a settled Undo before the batch finishes', async () => {
   let finish!: () => void;
   undo.mockImplementation(async (_jobId: string, ordinal: number) => {
     if (ordinal === 1) await new Promise<void>(resolve => { finish = resolve; });
@@ -107,13 +112,15 @@ it('moves an acknowledged Undo to Undone while the next photo is still working w
   await user.click(dialog.getByRole('button', { name: COPY.undoAllConfirm }));
   try {
     await waitFor(() => expect(undo).toHaveBeenCalledTimes(2));
-    expect(document.querySelector('[data-project-method-result="a"]')?.getAttribute('data-project-method-result-state')).toBe('undone');
-    expect(footer.getByText(COPY.keptCount(3, 4))).toBeTruthy();
+    expect(footer.getByText(COPY.undoAllProgress(1, 4))).toBeTruthy();
+    expect(document.querySelector('[data-project-method-result="a"]')?.getAttribute('data-project-method-result-state')).toBe('kept');
+    expect(footer.getByText(COPY.keptCount(4, 4))).toBeTruthy();
     expect(readItems).toHaveBeenCalledTimes(reads);
   } finally {
     await act(async () => { finish(); });
   }
   await screen.findByText(COPY.undoAllSummary(4, 0));
+  expect(card('Photo a').getByText(COPY.undone)).toBeTruthy();
   expect(readItems).toHaveBeenCalledTimes(reads + 1);
 });
 
