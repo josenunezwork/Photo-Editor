@@ -5,7 +5,15 @@ import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, c
 import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
-import { AskDocumentConversations, askPhotoReuseRequest, collapseAskPhotoRequests, replayAskPhotoRequests } from './askDocumentConversations';
+import {
+  AskDocumentConversations,
+  askPhotoReuseRequest,
+  bindActiveAskDocumentConversations,
+  collapseAskPhotoRequests,
+  formatAskOperationsAsWords,
+  peekReusablePhotoLook,
+  replayAskPhotoRequests,
+} from './askDocumentConversations';
 
 describe('Ask photo conversations', () => {
   it('pages only words, restoring each photo’s conversation, composer and draft sequence independently', () => {
@@ -52,6 +60,40 @@ describe('Ask photo conversations', () => {
     expect(askPhotoReuseRequest('apply this to all open photos')).toBe('all');
     expect(askPhotoReuseRequest('make it warmer')).toBeNull();
     expect(askPhotoReuseRequest('do the same here and remove a person')).toBeNull();
+  });
+
+  it.each([
+    'do the same to the next photo',
+    'apply this to the next photo',
+    'apply the same edit to the next image',
+    'next photo, same edit',
+    'same edit on the next photo',
+  ])('recognizes next-photo reuse “%s”', words => {
+    expect(askPhotoReuseRequest(words)).toBe('next');
+    expect(askPhotoReuseRequest(` ${words.toUpperCase()}! `)).toBe('next');
+  });
+
+  it('exposes reusable words and concrete operations via peekReusablePhotoLook and clears them on close', () => {
+    const store = new AskDocumentConversations();
+    bindActiveAskDocumentConversations(store);
+    try {
+      const a = store.visit('doc-a');
+      a.sequence = ['brighten it'];
+      store.recordOperations('doc-a', [{ kind: 'exposure', exposureMilliEv: 350 }]);
+      expect(peekReusablePhotoLook('doc-a')).toEqual({
+        requests: ['brighten it'],
+        operations: [{ kind: 'exposure', exposureMilliEv: 350 }],
+      });
+      store.visit('doc-b');
+      expect(peekReusablePhotoLook('doc-b')).toEqual({
+        requests: ['brighten it'],
+        operations: [{ kind: 'exposure', exposureMilliEv: 350 }],
+      });
+      store.closeExcept(new Set(['doc-b']));
+      expect(peekReusablePhotoLook('doc-b')).toBeNull();
+    } finally {
+      bindActiveAskDocumentConversations(null);
+    }
   });
 
   it('collapses undone steps and background blurs superseded by an opaque background replacement', () => {
@@ -138,4 +180,93 @@ it('restores only the stable project photo’s words after a fresh workspace and
   expect(opened.keptUndo.offer).toBeNull();
   expect(new AskDocumentConversations().visit('another-document-id', key).messages).toEqual(opened.messages);
   expect(new AskDocumentConversations().visit('another-document-id').messages).toEqual([]);
+});
+
+it('falls back to exact concrete operation deltas when relative words hit "Already bright enough" on a bright backdrop', async () => {
+  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  const brightRgba = new Uint8Array(32 * 32 * 4);
+  for (let offset = 0; offset < brightRgba.length; offset += 4) {
+    brightRgba.fill(245, offset, offset + 3);
+    brightRgba[offset + 3] = 255;
+  }
+  const brightStats = analysePhotoStatistics(brightRgba)!;
+  let graph: CreativeAssignmentGraphV1 = { ...checked.currentDraft!.graph, operations: [], regions: [], protection: null };
+  let view = { ...checked, brief: null, currentDraft: null, inputContext: null } as typeof checked;
+  const submitted: string[] = [];
+  const dispatch = vi.fn<CreativePartnerCanvasSessionV1['client']['dispatch']>(input => {
+    if (input.type !== 'submit' && input.type !== 'steer') throw new Error('Unexpected input');
+    submitted.push(input.text);
+    const result = interpretCreativeAssignmentLocallyV1({
+      attempt: { ...creativeAssignmentAttemptFixtureV1(), intentRevision: submitted.length },
+      brief: { ...creativeAssignmentBriefFixtureV1(), intentRevision: submitted.length, clauses: [] },
+      graph,
+      currentDraft: null,
+      scope: { kind: 'whole-photo' },
+      text: input.text,
+      photoStatistics: brightStats,
+    });
+    if (result.code !== 'interpreted') throw new Error(result.reason);
+    graph = result.graph;
+    const hasOps = result.graph.operations.length > 0;
+    view = { ...checked, brief: result.brief, currentDraft: hasOps ? { ...checked.currentDraft!, graph } : null };
+    return { code: 'accepted' };
+  });
+  const session = { client: { getView: () => view, dispatch, subscribe: () => () => {} } } as unknown as CreativePartnerCanvasSessionV1;
+
+  // Without fallback operations, "brighten it" returns already-satisfied (no draft).
+  expect(await replayAskPhotoRequests(session, ['brighten it'], new AbortController().signal, () => true)).toBe(false);
+  expect(graph.operations).toEqual([]);
+
+  // With the concrete +0.35 EV operation from the prior photo, replay falls back to explicit deltas and drafts cleanly.
+  submitted.length = 0;
+  view = { ...checked, brief: null, currentDraft: null, inputContext: null } as typeof checked;
+  expect(
+    await replayAskPhotoRequests(
+      session,
+      ['brighten it'],
+      new AbortController().signal,
+      () => true,
+      undefined,
+      null,
+      [{ kind: 'exposure', exposureMilliEv: 350 }],
+    ),
+  ).toBe(true);
+  expect(submitted).toEqual(['brighten it', 'exposure +0.35 ev']);
+  expect(graph.operations.find(op => op.kind === 'exposure')).toMatchObject({ kind: 'exposure', exposureMilliEv: 350 });
+
+  // Multi-operation formatting (including two-field operations) replays cleanly through the local interpreter.
+  const formatted = formatAskOperationsAsWords([
+    { kind: 'exposure', exposureMilliEv: -290 },
+    { kind: 'temperature', temperaturePermille: 120, tintPermille: -40 },
+    { kind: 'shadows-highlights', shadowsPermille: 200, highlightsPermille: -150 },
+  ]);
+  expect(formatted.length).toBe(2);
+  graph = { ...checked.currentDraft!.graph, operations: [], regions: [], protection: null };
+  view = { ...checked, brief: null, currentDraft: null, inputContext: null } as typeof checked;
+  expect(
+    await replayAskPhotoRequests(
+      session,
+      [],
+      new AbortController().signal,
+      () => true,
+      undefined,
+      null,
+      [
+        { kind: 'exposure', exposureMilliEv: -290 },
+        { kind: 'temperature', temperaturePermille: 120, tintPermille: -40 },
+        { kind: 'shadows-highlights', shadowsPermille: 200, highlightsPermille: -150 },
+      ],
+    ),
+  ).toBe(true);
+  expect(graph.operations.find(op => op.kind === 'exposure')).toMatchObject({ kind: 'exposure' });
+  expect(graph.operations.find(op => op.kind === 'temperature')).toMatchObject({
+    kind: 'temperature',
+    temperaturePermille: 120,
+    tintPermille: -40,
+  });
+  expect(graph.operations.find(op => op.kind === 'shadows-highlights')).toMatchObject({
+    kind: 'shadows-highlights',
+    shadowsPermille: 200,
+    highlightsPermille: -150,
+  });
 });

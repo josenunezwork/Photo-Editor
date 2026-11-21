@@ -1,11 +1,98 @@
-import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { parseCreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
+import {
+  analysePhotoStatistics,
+  safeNegativeExposureMilliEv,
+  safePositiveExposureMilliEv,
+  safeTemperaturePermille,
+  safeTintPermille,
+} from '@/lib/automation/agent/creativePartner/photoStatistics';
+import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
 import type { LibraryProject } from '@/lib/library/types';
+import {
+  measureProductToneSample,
+  planSetToneMatch,
+  toneAdjustmentToShaderControls,
+  type ProductToneSample,
+} from '@/lib/marketplace/toneMatch';
+import type { Document } from '@/model/Document';
+import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { useLibraryStore } from '@/state/libraryStore';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { projectEditorSession } from '@/ui/projects/projectEditorSession';
-import { projectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
+import { getProjectDocumentLink, projectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { ASK_SET_COPY as COPY } from './askSetCopy';
+
+const MATCH_SAMPLE_MAX_EDGE = 256;
+const MATCH_MAX_PEERS = 16;
+
+function downsampleRgba(
+  rgba: Uint8Array | Uint8ClampedArray,
+  srcW: number,
+  srcH: number,
+  maxEdge: number,
+): { readonly width: number; readonly height: number; readonly data: Uint8Array } {
+  const longest = Math.max(srcW, srcH);
+  if (longest <= maxEdge) {
+    return {
+      width: srcW,
+      height: srcH,
+      data: rgba instanceof Uint8Array ? rgba : new Uint8Array(rgba.buffer, rgba.byteOffset, rgba.byteLength),
+    };
+  }
+  const scale = maxEdge / longest;
+  const width = Math.max(1, Math.round(srcW * scale));
+  const height = Math.max(1, Math.round(srcH * scale));
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    const sy = Math.min(srcH - 1, Math.floor(((y + 0.5) * srcH) / height));
+    for (let x = 0; x < width; x += 1) {
+      const sx = Math.min(srcW - 1, Math.floor(((x + 0.5) * srcW) / width));
+      const sp = (sy * srcW + sx) * 4;
+      const dp = (y * width + x) * 4;
+      data[dp] = rgba[sp]!;
+      data[dp + 1] = rgba[sp + 1]!;
+      data[dp + 2] = rgba[sp + 2]!;
+      data[dp + 3] = rgba[sp + 3]!;
+    }
+  }
+  return { width, height, data };
+}
+
+async function decodeFileSample(
+  file: File,
+  maxEdge: number,
+): Promise<{ readonly width: number; readonly height: number; readonly data: Uint8Array } | null> {
+  if (typeof createImageBitmap !== 'function') return null;
+  const bitmap = await createImageBitmap(file);
+  try {
+    const longest = Math.max(bitmap.width, bitmap.height);
+    const scale = longest > maxEdge ? maxEdge / longest : 1;
+    const width = Math.max(1, Math.round(bitmap.width * scale));
+    const height = Math.max(1, Math.round(bitmap.height * scale));
+    if (typeof OffscreenCanvas !== 'undefined') {
+      const canvas = new OffscreenCanvas(width, height);
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      if (ctx) {
+        ctx.drawImage(bitmap, 0, 0, width, height);
+        const img = ctx.getImageData(0, 0, width, height);
+        return { width, height, data: new Uint8Array(img.data.buffer, img.data.byteOffset, img.data.byteLength) };
+      }
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return null;
+    ctx.drawImage(bitmap, 0, 0, width, height);
+    const img = ctx.getImageData(0, 0, width, height);
+    return { width, height, data: new Uint8Array(img.data.buffer, img.data.byteOffset, img.data.byteLength) };
+  } finally {
+    bitmap.close();
+  }
+}
 
 /** Opens for preview only; the look and Library publication wait for the sheet's Keep. */
 export async function openAskSetProjectPhoto(project: LibraryProject, refId: string, actions: CanvasActions) {
@@ -32,4 +119,219 @@ export async function openAskSetProjectPhoto(project: LibraryProject, refId: str
   if (!opened || !document || document === before || !tabId || useDocumentTabsStore.getState().tabs.find(tab => tab.id === tabId)?.session?.document !== document) throw new Error(COPY.capacity);
   rememberProjectDocumentLink(document.id, projectDocumentLink(project.id, ref, document.revision, project.createdAt));
   return { id: tabId, name: ref.title, document, projectRefId: ref.id };
+}
+
+export type OpenNextAskPhotoResult =
+  | Readonly<{ status: 'opened'; title: string; documentId: string }>
+  | Readonly<{ status: 'last'; projectName: string | null }>
+  | Readonly<{ status: 'failed' }>;
+
+/**
+ * Opens the next photo in the linked project (or switches to the next open tab when unlinked)
+ * without closing or mutating the current tab.
+ */
+export async function openNextAskPhoto(actions: CanvasActions): Promise<OpenNextAskPhotoResult> {
+  const currentDoc = useEditorStore.getState().document;
+  const link = currentDoc ? getProjectDocumentLink(currentDoc.id) : null;
+  if (link) {
+    const project = useLibraryStore.getState().projects.find(item => item.id === link.projectId) ?? null;
+    if (project) {
+      const validDocs = project.documents.filter(ref => ref.source.kind !== 'placeholder');
+      const currentIndex = validDocs.findIndex(ref => ref.id === link.refId);
+      if (currentIndex >= 0) {
+        const nextRef = validDocs[currentIndex + 1];
+        if (!nextRef) return { status: 'last', projectName: project.name };
+        try {
+          const opened = await openAskSetProjectPhoto(project, nextRef.id, actions);
+          return { status: 'opened', title: opened.name, documentId: opened.document.id };
+        } catch {
+          return { status: 'failed' };
+        }
+      }
+    }
+  }
+  const tabsState = useDocumentTabsStore.getState();
+  const docTabs = tabsState.tabs.filter(tab => tab.kind === 'document' && tab.session?.document);
+  const currentTabIndex = docTabs.findIndex(tab => tab.id === tabsState.activeTabId);
+  if (currentTabIndex < 0 || currentTabIndex + 1 >= docTabs.length) {
+    return { status: 'last', projectName: null };
+  }
+  const nextTab = docTabs[currentTabIndex + 1]!;
+  try {
+    await actions.switchDocumentTab(nextTab.id);
+    const nextDoc = useEditorStore.getState().document;
+    if (!nextDoc) return { status: 'failed' };
+    return { status: 'opened', title: nextTab.title, documentId: nextDoc.id };
+  } catch {
+    return { status: 'failed' };
+  }
+}
+
+export type MatchPhotoToOthersPlan =
+  | Readonly<{ status: 'no-peers'; sourceName: string | null }>
+  | Readonly<{ status: 'already-matched'; sourceName: string | null }>
+  | Readonly<{ status: 'ready'; sourceName: string | null; operations: readonly CreativeAssignmentOperationValueV1[] }>;
+
+/**
+ * Measures the open photo against the other photos in its linked project (or other open tabs)
+ * on this device via `planSetToneMatch`, returning bounded exposure and white-balance deltas
+ * ready to draft without touching History.
+ */
+export async function planMatchPhotoToOthers(
+  document: Document,
+  actions: CanvasActions,
+): Promise<MatchPhotoToOthersPlan> {
+  const sampleCurrent = async (): Promise<{ readonly width: number; readonly height: number; readonly data: Uint8Array } | null> => {
+    if (actions.sampleAskSetDocument) {
+      try { return await actions.sampleAskSetDocument(document, MATCH_SAMPLE_MAX_EDGE); } catch { /* fall through */ }
+    }
+    if (actions.sampleMergedPixels) {
+      try {
+        const sampled = await actions.sampleMergedPixels(MATCH_SAMPLE_MAX_EDGE);
+        if (sampled) {
+          return {
+            width: sampled.width,
+            height: sampled.height,
+            data: new Uint8Array(sampled.data.buffer, sampled.data.byteOffset, sampled.data.byteLength),
+          };
+        }
+      } catch { /* fall through */ }
+    }
+    return null;
+  };
+
+  const currentPixels = await sampleCurrent();
+  if (!currentPixels) return { status: 'no-peers', sourceName: null };
+  const currentSample = measureProductToneSample({
+    id: 'current',
+    width: currentPixels.width,
+    height: currentPixels.height,
+    rgba: currentPixels.data,
+    includeInSetMedian: false,
+  });
+  const currentStats = analysePhotoStatistics(currentPixels.data, undefined, {
+    width: currentPixels.width,
+    height: currentPixels.height,
+  });
+
+  const peerSamples: ProductToneSample[] = [];
+  let sourceName: string | null = null;
+  const link = getProjectDocumentLink(document.id);
+  const project = link ? useLibraryStore.getState().projects.find(item => item.id === link.projectId) ?? null : null;
+  const tabsState = useDocumentTabsStore.getState();
+
+  if (project && link) {
+    sourceName = project.name;
+    const others = project.documents.filter(ref => ref.id !== link.refId && ref.source.kind !== 'placeholder');
+    if (others.length === 0) return { status: 'no-peers', sourceName };
+    const step = others.length > MATCH_MAX_PEERS ? others.length / MATCH_MAX_PEERS : 1;
+    const picked = Array.from(
+      { length: Math.min(MATCH_MAX_PEERS, others.length) },
+      (_, index) => others[Math.min(others.length - 1, Math.floor(index * step))]!,
+    );
+    let loader: Awaited<ReturnType<typeof loadProjectDocuments>> | null = null;
+    for (const ref of picked) {
+      try {
+        const openSession = projectEditorSession(project.id, ref.id, tabsState.tabs, tabsState.activeTabId, document);
+        let pixels: { readonly width: number; readonly height: number; readonly data: Uint8Array } | null = null;
+        if (openSession && actions.sampleAskSetDocument) {
+          pixels = await actions.sampleAskSetDocument(openSession.document, MATCH_SAMPLE_MAX_EDGE);
+        } else if (ref.source.kind === 'snapshot') {
+          loader ??= await loadProjectDocuments();
+          const comp = await loader.loadProjectDocumentComposite(ref.source.tileDocumentId);
+          if (comp) pixels = downsampleRgba(comp.data, comp.width, comp.height, MATCH_SAMPLE_MAX_EDGE);
+        } else if (ref.source.kind === 'handle' && await ensureReadPermission(ref.source.handle)) {
+          const file = await ref.source.handle.getFile();
+          pixels = await decodeFileSample(file, MATCH_SAMPLE_MAX_EDGE);
+        }
+        if (pixels) {
+          peerSamples.push(
+            measureProductToneSample({
+              id: ref.id,
+              width: pixels.width,
+              height: pixels.height,
+              rgba: pixels.data,
+              includeInSetMedian: true,
+            }),
+          );
+        }
+      } catch {
+        // Skip unreadable peers so one damaged file never blocks matching against the rest.
+      }
+    }
+  } else {
+    const otherTabs = tabsState.tabs.filter(
+      tab => tab.kind === 'document' && tab.id !== tabsState.activeTabId && tab.session?.document,
+    );
+    if (otherTabs.length === 0 || !actions.sampleAskSetDocument) {
+      return { status: 'no-peers', sourceName: null };
+    }
+    for (const tab of otherTabs.slice(0, MATCH_MAX_PEERS)) {
+      const peerDoc = tab.session?.document;
+      if (!peerDoc) continue;
+      try {
+        const pixels = await actions.sampleAskSetDocument(peerDoc, MATCH_SAMPLE_MAX_EDGE);
+        peerSamples.push(
+          measureProductToneSample({
+            id: tab.id,
+            width: pixels.width,
+            height: pixels.height,
+            rgba: pixels.data,
+            includeInSetMedian: true,
+          }),
+        );
+      } catch {
+        // Skip tabs that cannot be sampled right now.
+      }
+    }
+  }
+
+  if (peerSamples.length === 0) return { status: 'no-peers', sourceName };
+
+  const plan = planSetToneMatch([...peerSamples, currentSample], {
+    matchWhiteBalance: true,
+    scope: 'whole-set',
+  });
+  const adjustment = plan.adjustments.get('current');
+  if (!adjustment || adjustment.identity) {
+    return { status: 'already-matched', sourceName };
+  }
+
+  const controls = toneAdjustmentToShaderControls(adjustment);
+  const operations: CreativeAssignmentOperationValueV1[] = [];
+  if (Math.abs(controls.exposureMilliEv) >= 20) {
+    const safeExp = currentStats
+      ? controls.exposureMilliEv > 0
+        ? safePositiveExposureMilliEv(currentStats.safeHighlightByte, controls.exposureMilliEv)
+        : safeNegativeExposureMilliEv(currentStats.safeShadowByte, controls.exposureMilliEv)
+      : controls.exposureMilliEv;
+    if (Math.abs(safeExp) >= 20) {
+      const parsed = parseCreativeAssignmentOperationValueV1({
+        kind: 'exposure',
+        exposureMilliEv: safeExp,
+      });
+      if (parsed) operations.push(parsed);
+    }
+  }
+  if (Math.abs(controls.temperaturePermille) >= 15 || Math.abs(controls.tintPermille) >= 15) {
+    const safeTint = currentStats
+      ? safeTintPermille(currentStats, controls.tintPermille)
+      : controls.tintPermille;
+    const safeTemp = currentStats
+      ? safeTemperaturePermille(currentStats, controls.temperaturePermille, safeTint)
+      : controls.temperaturePermille;
+    if (Math.abs(safeTemp) >= 15 || Math.abs(safeTint) >= 15) {
+      const parsed = parseCreativeAssignmentOperationValueV1({
+        kind: 'temperature',
+        temperaturePermille: safeTemp,
+        tintPermille: safeTint,
+      });
+      if (parsed) operations.push(parsed);
+    }
+  }
+
+  if (operations.length === 0) {
+    return { status: 'already-matched', sourceName };
+  }
+  return { status: 'ready', sourceName, operations: Object.freeze(operations) };
 }

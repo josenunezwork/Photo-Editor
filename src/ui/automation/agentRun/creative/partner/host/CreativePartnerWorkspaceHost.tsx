@@ -19,7 +19,7 @@ import { ASK_PROJECT_COPY } from './askProjectCopy';
 import type { AskProjectExportPlan } from './AskProjectExport';
 import { observeAskDocumentPageOut } from '@/lib/shell/askDocumentPaging';
 import { AskProjectSave } from './AskProjectSave';
-import { AskDocumentWorkspace, type AskDocumentWorkspaceBinding } from './AskDocumentWorkspace';
+import { AskDocumentWorkspace, type AskDocumentPrepareOptions, type AskDocumentWorkspaceBinding } from './AskDocumentWorkspace';
 import { askEarlierKeepUndoTarget, askKeepBakesPixels, askKeepInHistory, askPhotoKeepMemory, askPhotoReuseRequest, readAskEarlierKeep, recordAskKeepCommand, replayAskPhotoRequests } from './askDocumentConversations';
 import { ASK_DOCUMENT_COPY } from './askDocumentCopy';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentGraphSummaryV1 } from '@/lib/automation/agent/creativePartner/replyLine';
@@ -29,7 +29,7 @@ import { askCanReviewKeep } from '@/ui/automation/agentRun/creative/partner/useA
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { keptAskLook, type KeptAskLook } from '@/ui/automation/agentRun/creative/partner/askSetLook';
 import { ASK_SET_COPY, ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
-import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
+import { isMatchPhotoToOthersRequest, readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import { detectAvailableAskSetContext } from '@/ui/automation/agentRun/creative/partner/askSetContext';
 import { useDeferredAskSet } from '@/ui/automation/agentRun/creative/partner/useDeferredAskSet';
 import { GeneralImageConnectionStatus } from '@/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus';
@@ -556,8 +556,16 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     setMessages(current => {
       const next = retainAskReply(current, reply, drafted);
       if (next !== current) {
-        if (drafted) conversation.sequence = [...conversation.candidate];
-        else {
+        if (drafted) {
+          conversation.sequence = [...conversation.candidate];
+          const draftOps = sessionRef.current?.client.getView().currentDraft?.graph.operations;
+          if (draftOps?.length) {
+            const wholePhotoOps = draftOps
+              .filter(op => op.scope.kind === 'whole-photo')
+              .map(({ instanceId: _id, scope: _scope, ...value }) => value);
+            if (wholePhotoOps.length) workspaceRef.current.recordOperations(wholePhotoOps);
+          }
+        } else {
           conversation.candidate = [...conversation.sequence];
           conversation.pending = conversation.pending.slice(0, -1);
         }
@@ -583,6 +591,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const demonstrationForegroundRef = useRef(demonstrationForeground);
   demonstrationForegroundRef.current = demonstrationForeground;
   const [subjectSourceFailure, setSubjectSourceFailure] = useState<Readonly<{ document: object; message: string }> | null>(null);
+  const [reuseReplyOverride, setReuseReplyOverride] = useState<string | null>(null);
   const [failureState, setFailure] = useState<string | CancelledWrittenIntentionNotice | null>(null);
   const failure = typeof failureState === 'string' || failureState === null ? failureState : failureState.message;
   const [retry, setRetry] = useState(0);
@@ -887,6 +896,19 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       });
     }
     if (
+      reuseReplyOverride !== null
+      && view.currentDraft !== null
+      && view.publication !== 'committed'
+      && !view.refusal
+      && failure === null
+    ) {
+      return withoutClearedUnmet({
+        ...view,
+        viewRevision: view.viewRevision + 1,
+        reply: { kind: 'draft', text: reuseReplyOverride, parts: [] },
+      });
+    }
+    if (
       latestUserMessage !== null
       && askPhotoReuseRequest(latestUserMessage.text) !== null
       && view.currentDraft !== null
@@ -904,7 +926,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       }
     }
     return withoutClearedUnmet(view);
-  }, [activeInstantUnserved, clearedUnmetIds, failure, latestUserMessage, messages.length, restoring, view]);
+  }, [activeInstantUnserved, clearedUnmetIds, failure, latestUserMessage, messages.length, restoring, reuseReplyOverride, view]);
   const photoNow = (): AskOnDevicePhotoV1 | null => {
     const source = sessionRef.current?.client.getView().source ?? null;
     if (source) return { source };
@@ -948,7 +970,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   }, []);
   // An audition never outlives what it was shown on: Ask closing, the photo changing, or this host going away.
   useEffect(() => { if (!active) { endAudition(); clearPendingInitialPreview(); } }, [active, clearPendingInitialPreview, endAudition]);
-  useEffect(() => { endAudition(); clearPendingInitialPreview(); setInstantUnserved(null); }, [clearPendingInitialPreview, currentDocumentRevision, endAudition]);
+  useEffect(() => { endAudition(); clearPendingInitialPreview(); setInstantUnserved(null); setReuseReplyOverride(null); }, [clearPendingInitialPreview, currentDocumentRevision, endAudition]);
   useEffect(() => () => {
     auditionSequence.current += 1;
     const handle = auditionHandle.current; auditionHandle.current = null; void handle?.clear();
@@ -1246,6 +1268,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         setEngineSetupRequest(0);
         setConnectionGoal(null);
       }
+      setReuseReplyOverride(null);
     }
     if (!live) return { code: 'refused' as const, reason: 'needs-source' as const };
     if (expectedSession && expectedSession !== live) return { code: 'refused' as const, reason: 'stale-attempt' as const };
@@ -1414,6 +1437,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   // MAGIC1 addition A: quick edits stay on the device. The on-device planner reads the words first; only a request it
   // cannot serve whole (any part unsupported, needing an area or an answer) goes to the engine.
   const onDeviceServes = (text: string): boolean => {
+    if (askPhotoReuseRequest(text) !== null || isMatchPhotoToOthersRequest(text)) return true;
     const set = detectAvailableAskSetContext();
     const intent = set.availableCount > 0 ? readAskSetRequest(text, { hasOpenDocument: currentDocumentId !== null, availableSetCount: set.availableCount }) : null;
     if (intent && !intent.engineStepWords) return true;
@@ -1505,20 +1529,41 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       if (projectWorkspace && askProjectExportRequest(input.text)) { requestProjectExport(input.text); return; }
       const reuse = askPhotoReuseRequest(input.text);
       if (reuse === 'all') {
+        if (askSet.view.open) askSet.close();
         recordMessage(input.text);
         documentWorkspace.onAllPhotos(input.text);
         changeDraft({ text: '', context: null });
         return;
       }
-      const requests = reuse === 'previous' ? documentWorkspace.previousRequests() : [];
-      const reference = readCreativeAssignmentEarlierReferenceV1(input.text);
-      const ownEarlierKeep = reference?.thisPhoto === true
-        || (reuse === 'previous' && requests.length === 0 && reference?.same === true && readEarlierKeep() !== null);
-      if (reuse === 'previous' && !ownEarlierKeep) {
-        if (!requests.length) { setFailure(ASK_DOCUMENT_COPY.noPrevious); return; }
+      if (reuse === 'next') {
+        if (askSet.view.open) askSet.close();
+        recordMessage(input.text);
+        documentWorkspace.onNextPhoto(input.text);
+        changeDraft({ text: '', context: null });
+        return;
+      }
+      if (isMatchPhotoToOthersRequest(input.text)) {
+        if (askSet.view.open) askSet.close();
         setFailure(null);
         changeDraft({ text: '', context: null });
-        void preparePhotoRequests(requests, true, input.text);
+        void documentWorkspace.onMatchToOthers(input.text).then(outcome => {
+          if (!mounted.current || outcome.drafted || !outcome.reply) return;
+          recordMessage(input.text);
+          setMessages(current => retainAskReply(current, outcome.reply!, false));
+        });
+        return;
+      }
+      const requests = reuse === 'previous' ? documentWorkspace.previousRequests() : [];
+      const fallbackOperations = reuse === 'previous' ? documentWorkspace.previousOperations() : [];
+      const reference = readCreativeAssignmentEarlierReferenceV1(input.text);
+      const ownEarlierKeep = reference?.thisPhoto === true
+        || (reuse === 'previous' && requests.length === 0 && fallbackOperations.length === 0 && reference?.same === true && readEarlierKeep() !== null);
+      if (reuse === 'previous' && !ownEarlierKeep) {
+        if (!requests.length && !fallbackOperations.length) { setFailure(ASK_DOCUMENT_COPY.noPrevious); return; }
+        if (askSet.view.open) askSet.close();
+        setFailure(null);
+        changeDraft({ text: '', context: null });
+        void preparePhotoRequests(requests, true, input.text, fallbackOperations.length ? { fallbackOperations } : undefined);
         return;
       }
       const liveSetContext = detectAvailableAskSetContext();
@@ -1575,7 +1620,12 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     }
     return onInput(input, scopeSettled, expectedSession);
   };
-  const preparePhotoRequests = async (requests: readonly string[], record: boolean, reuseText?: string): Promise<boolean> => {
+  const preparePhotoRequests = async (
+    requests: readonly string[],
+    record: boolean,
+    reuseText?: string,
+    prepareOptions?: AskDocumentPrepareOptions,
+  ): Promise<boolean> => {
     const live = sessionRef.current;
     if (!live || !mounted.current || useEditorStore.getState().document?.id !== currentDocumentId) return false;
     const appendReuseMessage = () => {
@@ -1588,7 +1638,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         return [...settled, { id: nextAskMessageId(settled), role: 'user', text: reuseText, requestOrdinal }];
       });
     };
-    if (record && live.client.getView().currentDraft && JSON.stringify(conversation.pending) === JSON.stringify(requests)) {
+    if (record && !prepareOptions?.replyOverride && requests.length > 0 && live.client.getView().currentDraft && JSON.stringify(conversation.pending) === JSON.stringify(requests)) {
       appendReuseMessage();
       return true;
     }
@@ -1597,6 +1647,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     replayAbort.current = abort;
     const isCurrent = () => mounted.current && sessionRef.current === live && useEditorStore.getState().document?.id === currentDocumentId;
     appendReuseMessage();
+    setReuseReplyOverride(null);
     restoringRef.current = true;
     setRestoring(true);
     try {
@@ -1604,7 +1655,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       // A settled reply owns no draft to replace, and its current source is already usable.
       const reset = record && (beforeReplay.currentDraft !== null || (beforeReplay.brief !== null && beforeReplay.execution !== 'idle'));
       if (reset) live.client.dispatch({ type: 'stop' });
-      if ((reset || !beforeReplay.source || beforeReplay.sourceStatus !== 'current') && !await admitSource(requests[0])) return false;
+      if ((reset || !beforeReplay.source || beforeReplay.sourceStatus !== 'current') && !await admitSource(requests[0] ?? reuseText)) return false;
       if (abort.signal.aborted || !isCurrent()) return false;
       if (record) {
         conversation.generation++;
@@ -1613,9 +1664,16 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       }
       const success = await replayAskPhotoRequests(live, requests, abort.signal, isCurrent, record ? text => {
         conversation.pending = [...conversation.pending, text]; conversation.candidate = [...conversation.candidate, text];
-      } : undefined, record ? null : conversation.strength);
-      if (success && record) conversation.sequence = [...requests];
+      } : undefined, record ? null : conversation.strength, prepareOptions?.fallbackOperations);
+      if (success && record) {
+        if (requests.length > 0) conversation.sequence = [...requests];
+        else if (conversation.pending.length > 0) conversation.sequence = [...conversation.pending];
+        if (prepareOptions?.fallbackOperations?.length) {
+          workspaceRef.current.recordOperations(prepareOptions.fallbackOperations);
+        }
+      }
       if (isCurrent() && !abort.signal.aborted) {
+        setReuseReplyOverride(success ? prepareOptions?.replyOverride ?? null : null);
         publishDraft({ ...draftRef.current, context: live.client.getView().inputContext });
         if (!success) setFailure(ASK_DOCUMENT_COPY.restoreFailed);
       }
@@ -1807,15 +1865,15 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
 
     return outcome.code === 'committed';
   };
-  const photoPortRef = useRef<{ prepare: (requests: readonly string[], reuseText?: string) => Promise<boolean>; keep: () => Promise<boolean> }>({ prepare: (requests, reuseText) => preparePhotoRequests(requests, true, reuseText), keep: async () => false });
-  photoPortRef.current = { prepare: (requests, reuseText) => preparePhotoRequests(requests, true, reuseText), keep: async () => {
+  const photoPortRef = useRef<{ prepare: (requests: readonly string[], reuseText?: string, prepareOptions?: AskDocumentPrepareOptions) => Promise<boolean>; keep: () => Promise<boolean> }>({ prepare: (requests, reuseText, prepareOptions) => preparePhotoRequests(requests, true, reuseText, prepareOptions), keep: async () => false });
+  photoPortRef.current = { prepare: (requests, reuseText, prepareOptions) => preparePhotoRequests(requests, true, reuseText, prepareOptions), keep: async () => {
     const current = sessionRef.current?.client.getView();
     if (!current || !askCanReviewKeep(current) || !current.publicationReview) return false;
     return keepPhotoDraft(current.publicationReview);
   } };
   useEffect(() => {
     if (!session || restoring) return;
-    return workspaceRef.current.register({ prepare: (requests, reuseText) => photoPortRef.current.prepare(requests, reuseText), keep: () => photoPortRef.current.keep() });
+    return workspaceRef.current.register({ prepare: (requests, reuseText, prepareOptions) => photoPortRef.current.prepare(requests, reuseText, prepareOptions), keep: () => photoPortRef.current.keep() });
   }, [session, restoring]);
   // ── 5. Ask Surface Composition ───────────────────────────────────────────────
   return <div className="flex h-full min-h-0 flex-col" data-creative-partner-host="true" data-automation-workspace-host="true"
