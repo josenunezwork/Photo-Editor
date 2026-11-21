@@ -29,6 +29,7 @@ async function expectWholeImage(dialog: Locator, target?: { width: number; heigh
   await expect(modes.getByRole('radio', { name: EXPORT_FLOW_COPY.fit, exact: true })).toBeChecked();
   await expect(modes.getByRole('radio', { name: EXPORT_FLOW_COPY.actualPixels, exact: true })).not.toBeChecked();
   const frame = dialog.locator('[data-export-preview-frame]');
+  await expect(frame).not.toHaveAttribute('tabindex', '0');
   await expect.poll(() => frame.evaluate((element, expected) => {
     const image = element.querySelector('img');
     if (!image?.naturalWidth || !image.naturalHeight) return false;
@@ -145,7 +146,9 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
     const actual = dialog.getByRole('radio', { name: EXPORT_FLOW_COPY.actualPixels });
     await actual.click();
     await expect(actual).toBeChecked();
-    const image = dialog.locator('[data-export-preview-frame] img');
+    const viewportRegion = dialog.getByRole('region', { name: EXPORT_FLOW_COPY.actualPixels });
+    await expect(viewportRegion).toHaveAttribute('tabindex', '0');
+    const image = viewportRegion.getByRole('img');
     await expect.poll(() => image.boundingBox()).toMatchObject({ width: 1_200, height: 805 });
     expect(await downloadAndReadDimensions(page, dialog)).toEqual({ width: 1_200, height: 805 });
 

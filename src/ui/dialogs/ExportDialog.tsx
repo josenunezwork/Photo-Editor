@@ -1405,11 +1405,14 @@ export function ExportDialog({
   const previewUrl = showNativeRegion ? samplePreview : actualPixelsBlob
     ? actualPixelsAsset?.blob === actualPixelsBlob ? actualPixelsAsset.url : null
     : displayedPreview.dataUrl;
+  const canScrollPreview = previewAt100 && previewUrl !== null;
   const previewImage = (
     // A viewport no taller than 760 px (1280 × 720) gives the frame 22vh so the whole preview card, its
     // encoded size included, stays above the footer under the preset row; taller viewports keep 28vh.
     <div className={clsx('relative h-[min(300px,28vh)] min-h-[180px] max-h-[min(300px,28vh)] shrink-0 p-5 [@media(max-height:760px)]:h-[22vh] [@media(max-height:760px)]:min-h-[150px] [@media(max-height:760px)]:max-h-[22vh]',
-      previewAt100 ? 'overflow-auto' : 'overflow-hidden')} data-export-preview-frame="true" tabIndex={0} style={backdropStyle}>
+      previewAt100 ? 'overflow-auto' : 'overflow-hidden')} data-export-preview-frame="true" style={backdropStyle}
+      aria-label={canScrollPreview ? EXPORT_FLOW_COPY.actualPixels : undefined}
+      role={canScrollPreview ? 'region' : undefined} tabIndex={canScrollPreview ? 0 : undefined}>
       {previewUrl ? <div className={clsx(!previewAt100 && 'absolute inset-5 flex items-center justify-center')}>
         <img
           alt={showNativeRegion ? EXPORT_FLOW_COPY.samplePreview : (documentName ?? 'Document') + ' ' + previewAssetLabel.toLocaleLowerCase()}
