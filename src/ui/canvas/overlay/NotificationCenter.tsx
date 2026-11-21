@@ -170,7 +170,7 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
         <EditorNotice>
           <div className="contents" data-canvas-toast-stack="true">
             {live.shown.map((notification) => (
-              <div aria-live={notification.tone === 'error' ? 'assertive' : 'polite'} className="min-w-0 max-w-full sm:max-w-lg" key={notification.id} role={notification.tone === 'error' ? 'alert' : 'status'}>
+              <div aria-live={notification.tone === 'error' ? 'assertive' : 'polite'} className="min-w-0 max-w-[min(100%,26rem)]" key={notification.id} role={notification.tone === 'error' ? 'alert' : 'status'}>
                 <NotificationToast notification={notification} onDismiss={onDismiss} />
               </div>
             ))}

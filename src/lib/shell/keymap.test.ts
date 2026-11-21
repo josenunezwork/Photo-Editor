@@ -15,6 +15,7 @@ import {
   filterShortcutSections,
   isCommandPaletteShortcut,
   isEditableTarget,
+  isTextEntryTarget,
   isGridNavigationBoundary,
   isLocalShortcutBoundary,
   isAutomationWorkspaceTarget,
@@ -622,6 +623,14 @@ describe('isEditableTarget', () => {
     const el = new StubHTMLElement();
     el.isContentEditable = false;
     expect(isEditableTarget(el as unknown as EventTarget)).toBe(false);
+  });
+
+  it('keeps keys in the notice seat from becoming canvas shortcuts', () => {
+    const noticeButton = new StubHTMLElement();
+    noticeButton.closestResolver = (selector) => selector.includes('[data-editor-notice-seat]') ? noticeButton : null;
+    const target = noticeButton as unknown as EventTarget;
+    expect(isEditableTarget(target)).toBe(true);
+    expect(isTextEntryTarget(target)).toBe(false);
   });
 
   it('treats Radix selects, dialogs, and menus as global shortcut boundaries', () => {

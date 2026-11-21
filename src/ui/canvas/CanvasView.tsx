@@ -9987,7 +9987,7 @@ export function CanvasView() {
             <button
               aria-keyshortcuts={cancellableBusyWork.label === contentAwareScaleBusyLabel || cancellableBusyWork.label === wandSelectionBusyLabel ? 'Escape' : undefined}
               aria-label={cancellableBusyWork.label === contentAwareScaleBusyLabel ? contentAwareScaleCancelLabel : cancelBusyWorkLabel(cancellableBusyWork.label)}
-              className="focus-ring pointer-events-auto h-8 shrink-0 rounded border border-border px-2 text-[11px] font-medium text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11"
+              className="focus-ring pointer-events-auto h-8 rounded shrink-0 border border-border px-2 text-[11px] font-medium text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11"
               onClick={cancellableBusyWork.cancel}
               type="button"
             >
@@ -10022,7 +10022,7 @@ export function CanvasView() {
           {enginePanel.tone === 'wait' ? (
             <span aria-hidden="true" className="h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-accent-muted border-t-accent motion-reduce:animate-none" />
           ) : null}
-          <p className={EDITOR_NOTICE_MESSAGE_CLASS + ' whitespace-pre-line'}>{engineError.body}</p>
+          <p className={EDITOR_NOTICE_MESSAGE_CLASS + ' focus-ring whitespace-pre-line'} tabIndex={0}>{engineError.body}</p>
           <button
             className={'focus-ring pointer-events-auto h-8 shrink-0 rounded border px-3 [@media(pointer:coarse)]:h-11 ' + (enginePanel.reload === 'primary'
               ? 'border-action-border bg-action ring-1 ring-inset ring-action-border font-semibold text-white hover:bg-action-hover'

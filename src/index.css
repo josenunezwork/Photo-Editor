@@ -108,6 +108,7 @@
     overflow: auto;
     overscroll-behavior: contain;
     padding: 0.25rem 0.5rem;
+    scrollbar-color: var(--text-muted) var(--bg-app);
     scrollbar-gutter: stable both-edges;
   }
 

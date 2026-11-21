@@ -84,7 +84,7 @@ export function ProjectPhotoConflictNotice({ actions, project, photo, document, 
   if (!document || !tabId || !head || (!forced && !projectPhotoIsStale(document, project, photo))) return null;
   return <div className={editor ? EDITOR_NOTICE_CLASS + ' border-danger bg-danger-surface' : 'space-y-1 text-[12px]'}
     data-project-photo-conflict="true">
-    <div className={editor ? EDITOR_NOTICE_MESSAGE_CLASS : undefined}>
+    <div className={editor ? EDITOR_NOTICE_MESSAGE_CLASS + ' focus-ring' : undefined} tabIndex={editor ? 0 : undefined}>
       <p role="alert">{projectPhotoConflictMessage(projectPhotoConflictOrigin(project, photo, document))}</p>
       {failure ? <p role="status">{COPY.reloadFailed}</p> : null}
     </div>
@@ -132,7 +132,7 @@ export function EditorConflictRecovery({ actions, document, photo, project, tabI
   return <>
     <ProjectPhotoConflictNotice editor actions={actions} project={project} photo={photo} document={document} tabId={tabId}
       busy={busy} onSaveAsNew={head => { void save(head, 'editable'); }} />
-    {failure ? <div className={EDITOR_NOTICE_CLASS + ' border-danger bg-danger-surface'} role="status"><p className={EDITOR_NOTICE_MESSAGE_CLASS}>{failure}</p></div> : null}
+    {failure ? <div className={EDITOR_NOTICE_CLASS + ' border-danger bg-danger-surface'} role="status"><p className={EDITOR_NOTICE_MESSAGE_CLASS + ' focus-ring'} tabIndex={0}>{failure}</p></div> : null}
     <ProjectSnapshotFallbackDialog open={fallback?.document === document} onOpenChange={open => { if (!open) setFallback(null); }}
       onConfirm={() => { if (fallback?.document === document) void save(fallback.head, 'flattened'); }} />
   </>;

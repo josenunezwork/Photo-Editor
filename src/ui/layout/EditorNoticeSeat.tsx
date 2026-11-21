@@ -13,4 +13,4 @@ export function EditorNotice({ children }: { children: ReactNode }) {
 }
 
 export const EDITOR_NOTICE_CLASS = 'editor-notice pointer-events-none flex min-w-0 max-w-full items-center gap-2 rounded border px-2 text-[12px] text-primary';
-export const EDITOR_NOTICE_MESSAGE_CLASS = 'pointer-events-auto max-h-full min-w-0 overflow-y-auto break-words leading-4';
+export const EDITOR_NOTICE_MESSAGE_CLASS = 'pointer-events-auto max-h-full min-w-0 overflow-y-auto leading-4 [overflow-wrap:anywhere]';
