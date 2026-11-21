@@ -81,6 +81,7 @@ describe('composite realism planning guidance', () => {
     const contract = prepareGeneralImageModelContract(req);
     expect(contract.turnGuidance).toContain('lit["subjectMask"] as subject_mask');
     expect(contract.turnGuidance).toContain('the people as protect_mask');
+    expect(contract.turnGuidance).toContain('Name the subject and floor with maskRegionIds so the host does not clip the bridged seam');
     expect(contract.turnGuidance).toContain('Leave cast_strength and softness_px unset for a wide standing object');
     expect(contract.turnGuidance).toContain('composite_floor_shadow');
     expect(contract.turnGuidance).toContain('images["previous-candidate"]');

@@ -5,7 +5,7 @@ import math as _shd_math
 import numpy as _shd_np
 from scipy import ndimage as _shd_ndi
 
-CONTACT_SHADOW_REVISION = "add-contact-shadow-v5"
+CONTACT_SHADOW_REVISION = "add-contact-shadow-v6"
 _shd_FLAT = 1.5  # contact shadow is this many times wider than tall (ground perspective)
 _shd_SLAB = 0.03  # lowest fraction of each part's height that rests on the ground
 _shd_SOFT = 0.03  # default softness / part height
@@ -96,7 +96,8 @@ def _shd_contact_into(contact, body, height, soft, strength, h, w, yy, *, per_co
             cy0, cy1 = max(0, int(_shd_math.floor(slab_top - soft)) - 1), min(h, bottom + reach + 1)
             cx0, cx1 = max(0, int(cols[0]) - reach), min(w, int(cols[-1]) + reach + 1)
             pwin = _shd_ellipse(contact, seed[cy0:cy1, cx0:cx1], slab_top, cy0, cy1, cx0, cx1, soft, strength, yy)
-        contour = None if off_frame else (cols, _shd_np.full(cols.size, bottom, _shd_np.int32))
+        base_rows = cbot[_shd_np.searchsorted(pcols, cols)] if per_column else _shd_np.full(cols.size, bottom, _shd_np.int32)
+        contour = None if off_frame else (cols, base_rows)
         return cols, off_frame, int(0 if off_frame else cols.size), int(cols.size if off_frame else 0), pwin, contour
 
     # Ground staggered feet (lowest 15% band) and continuous sloped bases (even touching a bottom corner).
@@ -235,6 +236,54 @@ def _shd_cast_into(cast, body, bottom, height, length, soft, light, strength, h,
     return (cy0, cy1, cx0, cx1, patch)
 
 
+def _shd_bridge_floor(ground, contours, gap):
+    floor_contacts = []
+    for cols, base in contours:
+        rows = base + _shd_np.arange(1, gap + 2)[:, None]
+        in_frame = rows < ground.shape[0]
+        rows = _shd_np.minimum(rows, ground.shape[0] - 1)
+        values = ground[rows, cols]
+        floor = in_frame & (values >= 0.5)
+        connected = floor.any(axis=0)
+        first_floor = floor.argmax(axis=0)
+        y, x = _shd_np.nonzero(connected & (_shd_np.arange(gap + 1)[:, None] < first_floor))
+        ground[rows[y, x], cols[x]] = _shd_np.maximum(values[y, x], values[first_floor[x], x])
+        floor_contacts.append((cols[connected], base[connected], first_floor[connected]))
+    return floor_contacts
+
+
+def _shd_remove_floor_fringe(img, shadow, scene, contact, floor_contacts, gap, strength, lut):
+    # A fixed opacity can leave bright paste pixels lighter than the shaded floor. Cap their
+    # luminance using the next darker floor sample, within the contact band and past the bridge.
+    # A protected or disallowed row interrupts the profile, so it supplies no reference color.
+    weights = _shd_np.array([0.2126, 0.7152, 0.0722], _shd_np.float32)
+    for cols, base, first_floor in floor_contacts:
+        offsets = _shd_np.arange(gap + 4)[:, None]
+        rows = base + 1 + offsets
+        in_frame = rows < img.shape[0]
+        rows = _shd_np.minimum(rows, img.shape[0] - 1)
+        active = in_frame & (scene[rows, cols] > 0) & (contact[rows, cols] > 1e-3)
+        active = _shd_np.logical_and.accumulate(active, axis=0)
+        luma = lut[img[rows, cols, :3]] @ weights
+        opacity = shadow[rows, cols]
+        base_luma = lut[img[base, cols, :3]] @ weights
+        first = (first_floor, _shd_np.arange(cols.size))
+        floor_luma = luma[first]
+        contrast = floor_luma - base_luma
+        # The bridge can contain the antialiased plinth edge. Shade its floor contribution
+        # so near-subject colors in the gap do not become a second, painted outline.
+        mixed = active & active[first] & (offsets <= first_floor) & (contrast > 0.04)
+        share = _shd_np.clip((luma - base_luma) / _shd_np.maximum(contrast, 0.04), 0.0, 1.0)
+        opacity[mixed] *= share[mixed]
+        shaded = luma * (1.0 - opacity)
+        floor_side = active & (~mixed | (share >= 0.12))
+        limit = _shd_np.minimum.accumulate(_shd_np.where(floor_side, shaded, _shd_np.inf)[::-1], axis=0)[::-1]
+        brighter = floor_side & (limit < shaded)
+        opacity[brighter] += strength * (shaded[brighter] - limit[brighter]) / luma[brighter]
+        y, x = _shd_np.nonzero(active)
+        shadow[rows[y, x], cols[x]] = opacity[y, x]
+
+
 def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_strength=0.5, cast_strength=None,
                        cast_length_px=None, softness_px=None, ground_mask=None, edit_mask=None, components="all",
                        bridge_gap_px=0, protect_mask=None):
@@ -353,17 +402,11 @@ def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_
     multi_part = len(geometry) > 1
     del geometry, largest_body
 
+    floor_contacts = []
     if bridge_gap > 0 and ground_mask is not None and contours:
-        # Bridge narrow SAM gaps directly beneath grounded columns where ground_mask begins within bridge_gap rows.
+        # The bridge starts at the actual base of each column, including flat-looking slopes.
         ground = ground.copy()
-        for gcols, gbot in contours:
-            for gx, gb in zip(gcols, gbot):
-                y0 = int(gb) + 1
-                col_g = ground[y0:min(h, y0 + bridge_gap), int(gx)]
-                hits = _shd_np.nonzero(col_g > 0.01)[0]
-                if hits.size and int(hits[0]) > 0:
-                    d = int(hits[0])
-                    ground[y0:y0 + d, int(gx)] = _shd_np.maximum(ground[y0:y0 + d, int(gx)], col_g[d])
+        floor_contacts = _shd_bridge_floor(ground, contours, bridge_gap)
     scene = (1.0 - cover) * (cover < 0.5)
     if broad_base:
         # Soften abrupt coverage cutoffs on the floor without widening support or detaching the contact seam.
@@ -371,6 +414,15 @@ def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_
         floor_edge = _shd_ndi.distance_transform_edt(((ground >= 0.5) | (cover >= 0.5)) & ~protected)
         fade_px = _shd_np.clip(0.25 * main["soft"], 2.0, 12.0)
         edge = _shd_np.clip((floor_edge - 0.5) / fade_px, 0.0, 1.0)
+        if contact_strength > 0:
+            for cols, base, first_floor in floor_contacts:
+                # A notch in a neighboring column should not feather the shadow away
+                # right at a confirmed contact. Blend back to the floor edge farther out.
+                offsets = _shd_np.arange(bridge_gap + 1 + int(_shd_math.ceil(fade_px)))[:, None]
+                rows = base + 1 + offsets
+                seam_edge = _shd_np.clip(1.0 - (offsets - first_floor) / fade_px, 0.0, 1.0)
+                y, x = _shd_np.nonzero(rows < h)
+                _shd_np.maximum.at(edge, (rows[y, x], cols[x]), seam_edge[y, x])
         scene *= edge * edge * (3.0 - 2.0 * edge)
         del floor_edge, edge
     del cover
@@ -392,6 +444,9 @@ def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_
     else:
         shadow = _shd_np.clip((1.0 - (1.0 - contact) * (1.0 - cast)) * scene, 0.0, 1.0)
     del cwins
+    lut = _shd_linear(_shd_np.arange(256, dtype=_shd_np.float64) / 255.0).astype(_shd_np.float32)
+    if floor_contacts and contact_strength > 0:
+        _shd_remove_floor_fringe(img, shadow, scene, contact, floor_contacts, bridge_gap, min(1.0, 2.0 * contact_strength), lut)
     shadow[shadow < 1e-3] = 0.0
     result = img.copy()
     hit = shadow > 0
@@ -399,7 +454,6 @@ def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_
     max_delta = 0
     if hit.any():
         before = img[..., :3][hit]
-        lut = _shd_linear(_shd_np.arange(256, dtype=_shd_np.float64) / 255.0).astype(_shd_np.float32)
         new = _shd_np.minimum(_shd_np.clip(_shd_np.rint(_shd_srgb(lut[before] * (1.0 - shadow[hit])[:, None]) * 255.0), 0, 255).astype(_shd_np.uint8), before)
         result[..., :3][hit] = new
         step = (before.astype(_shd_np.int16) - new.astype(_shd_np.int16)).max(-1)

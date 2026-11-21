@@ -320,7 +320,7 @@ class ContactShadowTest(unittest.TestCase):
         default = shadow(img, inside)["measurements"]
         self.assertAlmostEqual(default["maxDarkening"], 0.5, delta=0.02)
         self.assertGreater(default["maxDarkening"], shadow(img, inside, contact_strength=0.45)["measurements"]["maxDarkening"])
-        self.assertEqual(NS["CONTACT_SHADOW_REVISION"], "add-contact-shadow-v5")
+        self.assertEqual(NS["CONTACT_SHADOW_REVISION"], "add-contact-shadow-v6")
 
     def test_q_grounds_diagonal_edge_touching_base_and_staggered_feet_and_reports_ungrounded(self):
         # Perspective locker bank whose left corner touches the bottom edge while its diagonal base sits on the floor,
@@ -460,6 +460,37 @@ class ContactShadowTest(unittest.TestCase):
         for col in (135, 185, 235, 275):
             row = int(base[0, col]) + 23
             self.assertLess(int(out[row, col, 0]), int(contact_only["pixels"][row, col, 0]) - 5)
+
+    def test_floor_luminance_rises_away_from_the_base_even_with_a_pale_paste_fringe(self):
+        h, w = 240, 360
+        y, x = np.ogrid[:h, :w]
+        for slope in (3, 60):
+            base = 195 - x // slope
+            below = y - base
+            subject = (y >= 40) & (below <= 0) & (40 <= x) & (x < 250)
+            ground = (below >= 6).astype(np.float32)
+            ground[below == 2] = 0.15
+            allowed = np.broadcast_to(x >= 65, (h, w))
+            protected = (x == 151) & (below >= 1) & (below <= 5)
+            img = np.full((h, w, 4), 166, np.uint8)
+            img[..., 3] = 255
+            img[subject, :3] = 52
+            img[below == 1, :3] = 52
+            img[(below >= 3) & (below <= 5), :3] = 204
+            with self.subTest(slope=slope):
+                r = shadow(img, subject, ground_mask=ground, edit_mask=allowed, protect_mask=protected,
+                           bridge_gap_px=12, cast_strength=0.28, light_dir_deg=90)
+                out = r["pixels"]
+                luminance = NS["_shd_linear"](out[..., :3] / 255.0) @ [0.2126, 0.7152, 0.0722]
+                for col in (75, 112, 150, 152, 188, 227, 249):
+                    row = base[0, col]
+                    profile = luminance[row + 1:row + 17, col]
+                    self.assertTrue((np.diff(profile) >= 0).all(), f"x={col}: {profile}")
+                    self.assertLess(profile[0], luminance[row + 35, col])
+                    np.testing.assert_array_equal(out[row + 1, col], img[row + 1, col])
+                np.testing.assert_array_equal(out[~allowed | protected | subject], img[~allowed | protected | subject])
+                np.testing.assert_array_equal(out[..., 3], img[..., 3])
+                self.assertTrue((out[..., :3] <= img[..., :3]).all())
 
     def test_estimates_light_from_a_floor_shadow_beside_a_protected_person(self):
         h, w = 240, 360
