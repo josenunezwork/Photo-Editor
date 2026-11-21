@@ -241,9 +241,8 @@ export interface ReviewGroupResolveOutcome {
 }
 
 /**
- * Re-runs a held Need a check group in place with a bounded review override (`margin-text-leave-out` with
- * human-approved marks or `keep-size`), staging passing candidates into Ready to keep without touching any
- * document or History.
+ * Re-runs a held Need a check group with the review choice and stages passing drafts.
+ * Smaller frames are derived per photo, so a read of the result can verify the same size against the job's source.
  */
 export async function resolveNeedCheckGroupInReview(input: {
   readonly jobId: string;
@@ -265,7 +264,8 @@ export async function resolveNeedCheckGroupInReview(input: {
   const job = loaded.job;
   if (!job) throw new Error('The run is no longer available.');
   const { scope, version, proof } = await readProjectMethodPlan(job.plan);
-  const derivedDefinition = deriveReviewedMethodDefinition(version.definition, override);
+  const useSmallerResult = override === 'smaller-result';
+  const derivedDefinition = useSmallerResult ? version.definition : deriveReviewedMethodDefinition(version.definition, override);
   if (!derivedDefinition) throw new Error('This look cannot run that group action.');
 
   const { items } = await database.listItems(jobId);
@@ -341,6 +341,12 @@ export async function resolveNeedCheckGroupInReview(input: {
           onProgress?.(i + 1, total);
           continue;
         }
+        const definition = useSmallerResult ? deriveReviewedMethodDefinition(derivedDefinition, override, witness) : derivedDefinition;
+        if (!definition) {
+          stillNeedsCheck++;
+          onProgress?.(i + 1, total);
+          continue;
+        }
         const markEvidence = learnedMarkSet
           ? await buildLocalMethodMarkEvidence(source, learnedMarkSet, witness.pixelDigest)
           : undefined;
@@ -348,12 +354,12 @@ export async function resolveNeedCheckGroupInReview(input: {
         const effectiveSubjectEvidence = scope.offlineOnly ? undefined : subjectEvidence;
         const evidence = await (
           capabilityRunOptions
-            ? effectiveSubjectEvidence?.(derivedDefinition, sourceWithMark, signal, capabilityRunOptions)
-            : effectiveSubjectEvidence?.(derivedDefinition, sourceWithMark, signal)
+            ? effectiveSubjectEvidence?.(definition, sourceWithMark, signal, capabilityRunOptions)
+            : effectiveSubjectEvidence?.(definition, sourceWithMark, signal)
         )?.catch(() => undefined);
         signal?.throwIfAborted();
         const result = await runLocalMethod(
-          derivedDefinition,
+          definition,
           evidence ? { ...sourceWithMark, evidence } : sourceWithMark,
           proof.parameters,
           undefined,

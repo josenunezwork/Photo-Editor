@@ -29,13 +29,14 @@ import { automationJobsDatabase, type AutomationJobsDatabase } from '@/lib/autom
 import { projectMethodPhotos, readReferencedProjectMethodDigests } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import type { ProjectMethodExecutionPorts } from '@/lib/automation/project/jobs/projectMethodExecutor';
 import { createProjectMethodSubmission, projectMethodHeadCurrent, requireCurrentProjectLook, type ProjectMethodEnqueueRequest } from '@/lib/automation/project/jobs/projectMethodPlan';
-import { MAX_PROJECT_METHOD_TARGETS, type ProjectMethodScope, type ProjectMethodSourceHead, type ProjectMethodTarget } from '@/lib/automation/project/jobs/projectMethodTypes';
+import { MAX_PROJECT_METHOD_TARGETS, projectMethodResultSize, type ProjectMethodScope, type ProjectMethodSourceHead, type ProjectMethodTarget } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { PROJECT_METHOD_COPY } from '@/lib/automation/project/jobs/projectMethodCopy';
 import { projectMethodItemHasStaleLook } from '@/lib/automation/project/jobs/projectMethodStaleResult';
 import { ProjectMethodSourceError, type ProjectMethodReadPermission } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import type { AutomationJobItem, AutomationJobSubmission } from '@/lib/automation/project/jobs/types';
 import { projectMethodReviewItemMissing, projectMethodReviewItemState } from '@/ui/projects/projectMethodReviewModel';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import type { Size } from '@/lib/marketplace/types';
 import { PROJECT_METHODS_COPY, projectMethodReasonText } from './projectMethodsCopy';
 import { rgbaPreviewDataUrl } from './projectMethodPreviewThumb';
 import { assessProjectSampleSubject, projectMethodSubjectFraming, UNASSESSED_PROJECT_SAMPLE, type ProjectMethodSubjectFraming, type ProjectSampleSubject } from './projectMethodSampleSubject';
@@ -549,6 +550,7 @@ export interface ProjectMethodResultRow {
   readonly markAction?: 'kept' | 'removed' | 'replaced' | 'not-checked';
   readonly markNotCheckedReason?: 'too-few-photos';
   readonly appliedCapabilities?: readonly LocalMethodAppliedCapability[];
+  readonly resultSize?: Size;
 }
 export async function projectMethodResultRows(database: AutomationJobsDatabase, jobId: string, options: {
   readonly finishedTargets?: readonly (Partial<ProjectMethodTarget> & { readonly documentRefId: string })[];
@@ -684,6 +686,7 @@ export async function projectMethodRowsFromItems(items: readonly AutomationJobIt
       } catch { /* Optional display notes do not alter row state. */ }
     }
     const notes = describeMethodResultNotes(derivedSummary);
+    const resultSize = projectMethodResultSize(derivedSummary);
     const rawState = projectMethodReviewItemState(item, keep ?? null);
     const recordedHead: ProjectMethodSourceHead | undefined = item.methodResult?.sourceHead
       ?? item.methodFailureSourceHead
@@ -702,6 +705,7 @@ export async function projectMethodRowsFromItems(items: readonly AutomationJobIt
       : undefined;
     rows.push({ ordinal, documentRefId, state,
       ...(item.methodResult ? { hasCandidate: true } : {}),
+      ...(resultSize ? { resultSize } : {}),
       ...(recordedHead ? { recordedHead } : {}),
       ...(peerBusy ? { peerBusy: true } : {}),
       ...(state === 'undone' && undoneOperationId ? { undoneOperationId } : {}),

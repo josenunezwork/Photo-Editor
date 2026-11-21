@@ -189,11 +189,13 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
                 && candidate.candidate.transform.scale === 1
                 && candidate.receipt.derived?.transform.scale === 1
                 && candidate.receipt.derived?.enlargement === 1
-              : candidate.receipt.subject?.route === 'product-click'
-                && methodProductPointDigest(authority.reviewFailure) === candidate.receipt.pixelDigest;
+              : candidate.reviewOverride === 'smaller-result'
+                ? methodReviewFailureDigest(authority.reviewFailure, 'source-enlargement-required') === candidate.receipt.pixelDigest
+                : candidate.receipt.subject?.route === 'product-click'
+                  && methodProductPointDigest(authority.reviewFailure) === candidate.receipt.pixelDigest;
           if (!allowedReviewPromotion) return { status: 'invalid-transition' };
-        } else if (verifiedWorkerPlan ? !isNextPendingMethodItem(record, item, candidate.ordinal)
-          : summary.activeOrdinal !== candidate.ordinal || item.status !== 'running') return { status: 'invalid-transition' };
+        } else if (candidate.reviewOverride !== undefined || (verifiedWorkerPlan ? !isNextPendingMethodItem(record, item, candidate.ordinal)
+          : summary.activeOrdinal !== candidate.ordinal || item.status !== 'running')) return { status: 'invalid-transition' };
         const storedBytes = await readCandidateStorageTotal(items, candidates, requestResult);
         const jobBytes = summary.candidateStorageBytes ?? sumCandidateBytes(await requestResult(items.index('byJobId').getAll(jobId)));
         if (await requestResult(candidates.getKey(candidate.id)) || storedBytes + bytes > MAX_CANDIDATE_STORAGE_BYTES

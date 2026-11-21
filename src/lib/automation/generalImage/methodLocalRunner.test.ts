@@ -1442,6 +1442,23 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     // Nothing zeroed when refusing.
     expect(unitAlpha[301 * w + 301]).toBe(240);
 
+    const inPadding = new Uint8Array(w * h);
+    for (let y = 40; y < 306; y++) inPadding.fill(255, y * w + 55, y * w + 258);
+    for (let y = 301; y < 305; y++) inPadding.fill(255, y * w + 258, y * w + 264);
+    const paddingSnapshot = inPadding.slice();
+    expect(clearMarkFromAlpha(inPadding, w, unitMark, true)).toEqual({ ok: true });
+    expect(inPadding).toEqual(paddingSnapshot);
+    // The same part crossing from padding onto the verified ink must still hold.
+    inPadding[302 * w + 264] = 12;
+    expect(clearMarkFromAlpha(inPadding, w, unitMark, true)).toEqual({ ok: false, reason: 'mark-overlap' });
+    expect(inPadding[302 * w + 264]).toBe(12);
+
+    const inEmptyCorner = new Uint8Array(w * h);
+    for (let y = 200; y < 305; y++) inEmptyCorner.fill(255, y * w + 295, y * w + 312);
+    const inEmptyCornerSnapshot = inEmptyCorner.slice();
+    expect(clearMarkFromAlpha(inEmptyCorner, w, unitMark, true)).toEqual({ ok: true });
+    expect(inEmptyCorner).toEqual(inEmptyCornerSnapshot);
+
     // Case B: product matte reaches into mark.box via an alpha-12 bridge crossing the verified ink -> mark-overlap, nothing zeroed.
     const photo = studioProductWithCornerMark({
       width: w, height: h,

@@ -225,12 +225,12 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
   // A cleaned source has its own pixels, so an original-source matte cannot stand in for it.
   const prepared = cleanedPixels ? undefined : await options.readClassical?.(bound.pixelDigest, anchorClipped);
   runSignal?.throwIfAborted();
-  const classical = prepared ?? deriveClassicalSubject(cleanSource, anchorClipped,
+  const markCleared = (artifact.logos?.policy === 'remove' || artifact.logos?.policy === 'replace')
+    && validatedMark.mark?.onPlainBackground === true;
+  const classical = prepared ?? deriveClassicalSubject(cleanSource, anchorClipped, markCleared ? validatedMark.mark : null,
     options.photoAnalysis?.working(cleanSource, bound.pixelDigest, cleanedPixels ?? null));
   const { evidence: initial, working } = classical;
   const classicalReason = initial.reason;
-  const markCleared = (artifact.logos?.policy === 'remove' || artifact.logos?.policy === 'replace')
-    && validatedMark.mark?.onPlainBackground === true;
   const outcome = (
     route: string,
     result: Pick<Evidence, 'alpha' | 'confidence' | 'refusalReason' | 'failedCapability'>,

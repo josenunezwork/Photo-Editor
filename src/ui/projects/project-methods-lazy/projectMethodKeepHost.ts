@@ -194,8 +194,9 @@ function prepareKeep(jobId: string, ordinals: readonly number[], project: Librar
       ready.delete(index);
       const request = work[index]!;
       // Prepared renders can write only reserved, unattached snapshots. Publication checks both fences.
+      const { width, height } = result.snapshot.document;
       stages.set(index, stageProjectMethodSnapshot(result.snapshot,
-        () => refusePublication(project, request.target, profile, false, 'committed-only'), signal, result.originalSnapshot));
+        () => refusePublication(project, request.target, { ...profile, width, height }, false, 'committed-only'), signal, result.originalSnapshot));
     }
   };
   const getReviewRaster = reviewRasters && (async ({ ordinal }: ProjectMethodKeepWork) => {

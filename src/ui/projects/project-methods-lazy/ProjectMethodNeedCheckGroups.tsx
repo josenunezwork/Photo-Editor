@@ -3,8 +3,7 @@
  *
  * Contract: every card displays either a rendered result draft or the original's thumbnail
  * labelled "Original" (with a text fallback when no thumbnail is readable, never an empty box).
- * Group actions only navigate to scoped settings or select photos in the project grid; nothing
- * here keeps, alters or flags a photo.
+ * Group actions can prepare drafts, open scoped settings or select photos in the project grid.
  *
  * Pointer: grouping and near-miss ordering live in `./projectMethodNeedCheckModel`.
  */
@@ -24,6 +23,7 @@ import {
   type GeneralImageMethodCapabilityBinding,
 } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { runLocalMethod, type LocalMethodCandidate, type LocalMethodCapabilitySessionHandle } from '@/lib/automation/generalImage/methodLocalRunner';
+import { smallerLocalMethodCanvas } from '@/lib/automation/generalImage/methodLocalFraming';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethodCoverage';
@@ -104,6 +104,7 @@ export interface ProjectMethodNeedCheckGroupsProps {
   readonly onLeaveOutMarginText?: (ordinals: readonly number[], marks: readonly GeneralImageMethodApprovedMarginMark[]) => void;
   readonly onFindLargerOriginals?: (rows: readonly ProjectMethodResultRow[]) => void;
   readonly onKeepOwnSize?: (ordinals: readonly number[]) => void;
+  readonly onTrySmallerResults?: (ordinals: readonly number[]) => void;
   readonly onTeachStep?: (group: ProjectMethodNeedCheckGroup) => void;
   readonly onTurnOffStep?: (capabilityId: string, stepName: string) => void;
   readonly enabledCapabilityIds?: ReadonlySet<string>;
@@ -160,6 +161,7 @@ export function ProjectMethodNeedCheckGroups({
   onLeaveOutMarginText,
   onFindLargerOriginals,
   onKeepOwnSize,
+  onTrySmallerResults,
   onTeachStep,
   onTurnOffStep,
   enabledCapabilityIds,
@@ -604,6 +606,14 @@ export function ProjectMethodNeedCheckGroups({
             .map(row => row.ordinal)
           : [];
         const canKeepOwnSize = terminal && Boolean(onKeepOwnSize) && keepSizeEligibleOrdinals.length > 0;
+        const smallerResultOrdinals = group.kind === 'would-enlarge' && v6Artifact && terminal && onTrySmallerResults
+          ? group.rows.filter(row => {
+            const source = row.failure?.sourceSize ?? photoSizes.get(row.documentRefId);
+            return eligiblePhotoIds.has(row.documentRefId) && row.failure?.failures.length === 1
+              && row.failure.failures[0] === 'source-enlargement-required'
+              && source && smallerLocalMethodCanvas(v6Artifact.targetProfile, source);
+          }).map(row => row.ordinal)
+          : [];
         const canTrySettings = terminal && Boolean(onTryGroupAgain) && group.canRetryWithSettings && groupPhotoIds.length >= 3;
         const showTooFewNote = terminal && Boolean(onTryGroupAgain) && group.canRetryWithSettings
           && group.kind !== 'capability-held' && groupPhotoIds.length > 0 && groupPhotoIds.length < 3;
@@ -753,7 +763,8 @@ export function ProjectMethodNeedCheckGroups({
                   )}
                 </div>
               ) : null}
-              {canTurnOffStep || canFindLargerOriginals || canKeepOwnSize || canTrySettings || canSelectInProject || canTeachStep || showTooFewNote ? (
+              {canTurnOffStep || canFindLargerOriginals || canKeepOwnSize || smallerResultOrdinals.length > 0
+                || canTrySettings || canSelectInProject || canTeachStep || showTooFewNote ? (
                 <div className="flex flex-wrap items-center gap-2">
                   {canTurnOffStep && heldCapability ? (
                     <button
@@ -787,6 +798,18 @@ export function ProjectMethodNeedCheckGroups({
                       type="button"
                     >
                       {COPY.keepOwnSize(keepSizeEligibleOrdinals.length)}
+                    </button>
+                  ) : null}
+                  {smallerResultOrdinals.length > 0 ? (
+                    <button
+                      className={BUTTON}
+                      data-project-method-group-action="try-smaller-results"
+                      disabled={busy}
+                      onClick={() => onTrySmallerResults?.(smallerResultOrdinals)}
+                      title={COPY.trySmallerResultsHelp}
+                      type="button"
+                    >
+                      {COPY.trySmallerResults(smallerResultOrdinals.length)}
                     </button>
                   ) : null}
                   {canTrySettings ? (

@@ -368,6 +368,8 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   reviewLookupFailed: 'Couldn’t read recent results right now.',
   retryReviewLookup: 'Try Again',
   resultSize: (width: number, height: number) => `Results are ${dimensionText(width, height)}`,
+  mixedResultSize: (width: number, height: number, smaller: number) =>
+    `Look size ${dimensionText(width, height)} · ${countNoun(smaller, 'smaller result')}`,
   reviewNoSharedLogoLearned: 'Logos can be removed or replaced only when at least 3 photos share the same logo.',
   readySection: (count: number) => `Ready to keep (${count})`,
   keptSection: (count: number) => `Kept (${count})`,
@@ -415,6 +417,13 @@ export const PROJECT_METHODS_COPY = Object.freeze({
     : promoted > 0
       ? `Prepared ${promoted} of ${countNoun(total, 'photo')} at their own size. Nothing changes until you keep them.`
       : 'None of these photos could be kept at their own size.',
+  trySmallerResults: (count: number) => count === 1 ? 'Try a Smaller Result (1)' : `Try Smaller Results (${count})`,
+  trySmallerResultsHelp: 'Try drafts at smaller sizes with this look’s proportions and enlargement limit.',
+  preparingSmallerResults: (done: number, total: number) => `Preparing smaller drafts… ${done} of ${total}`,
+  smallerResultsSummary: (promoted: number, total: number) => promoted > 0
+    ? `Prepared smaller drafts for ${promoted} of ${countNoun(total, 'photo')}. Review their sizes before keeping them.`
+    : 'None of these photos passed the checks at a smaller size.',
+  smallerResultSize: (width: number, height: number) => `Smaller result · ${dimensionText(width, height)}`,
   keptCount: (kept: number, total: number) => `${kept} of ${total} kept`,
   waiting: 'Waiting', processing: 'Preparing…', notProcessed: 'Not processed',
   checkFailed: 'A required check did not pass.',
