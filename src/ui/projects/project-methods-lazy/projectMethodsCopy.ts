@@ -366,6 +366,8 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   reviewLookupFailed: 'Couldn’t read recent results right now.',
   retryReviewLookup: 'Try Again',
   resultSize: (width: number, height: number) => `Results are ${dimensionText(width, height)}`,
+  mixedResultSize: (width: number, height: number, smaller: number) =>
+    `Look size ${dimensionText(width, height)} · ${countNoun(smaller, 'smaller result')}`,
   reviewNoSharedLogoLearned: 'Logos can be removed or replaced only when at least 3 photos share the same logo.',
   readySection: (count: number) => `Ready to keep (${count})`,
   keptSection: (count: number) => `Kept (${count})`,

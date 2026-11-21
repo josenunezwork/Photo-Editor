@@ -79,6 +79,21 @@ it('passes the chosen portrait dimensions from the saved look to the review capa
   await waitFor(() => expect(ports.estimatePublication).toHaveBeenCalledExactlyOnceWith('p', { documentRefId: 'a' },
     expect.objectContaining(size)));
 });
+
+it('identifies mixed result sizes and checks Keep capacity for the smaller draft', async () => {
+  await capacityJob([0, 2]);
+  const size = { width: 16, height: 16 };
+  items.value[0] = item(0, 'succeeded', { methodResult: {
+    executionJson: JSON.stringify({ derived: { transform: { canvas: size } } }),
+  } });
+  renderReview();
+  expect(await screen.findByText(COPY.mixedResultSize(32, 32, 1))).toBeTruthy();
+  expect(screen.queryByText(COPY.resultSize(32, 32))).toBeNull();
+  expect(screen.getByText(COPY.smallerResultSize(size.width, size.height))).toBeTruthy();
+  await waitFor(() => expect(ports.estimatePublication).toHaveBeenCalledWith('p', { documentRefId: 'a' },
+    expect.objectContaining(size)));
+});
+
 const renderReview = (props: Partial<ComponentProps<typeof ProjectMethodReview>> = {}) => {
   const footer = document.createElement('footer');
   document.body.append(footer);

@@ -307,6 +307,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   }, [actions, busy, jobId, rows, previews, projectId, scope, targets, terminal, undoneCheckCurrent]);
   const changed = useMemo(() => terminal ? passingOrdinals(rows) : [], [rows, terminal]);
   const smallerResultSizes = useMemo(() => new Map(rows.flatMap(row => profile && row.resultSize
+    && row.resultSize.width <= profile.width && row.resultSize.height <= profile.height
     && (row.resultSize.width < profile.width || row.resultSize.height < profile.height)
     ? [[row.ordinal, row.resultSize] as const] : [])), [profile, rows]);
   const refreshHeadroom = useCallback(() => {
@@ -738,7 +739,11 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
       {checks.length > 0 ? sectionLink('method-review-checks', REVIEW_COPY.checks(checks.length)) : null}
       {otherSections.filter(section => section.count > 0).map(section => sectionLink(section.id, section.label))}
     </nav> : null}
-    {profile ? <p className="text-[12px] text-secondary">{COPY.resultSize(profile.width, profile.height)}</p> : null}
+    {profile ? <p className="text-[12px] text-secondary">
+      {smallerResultSizes.size > 0
+        ? COPY.mixedResultSize(profile.width, profile.height, smallerResultSizes.size)
+        : COPY.resultSize(profile.width, profile.height)}
+    </p> : null}
     {stepActivityParts.length > 0 ? (
       <p className="text-[12px] text-secondary" data-project-method-step-activity="true">
         {COPY.reviewStepActivity(stepActivityParts)}
