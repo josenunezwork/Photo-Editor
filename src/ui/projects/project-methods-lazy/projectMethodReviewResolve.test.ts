@@ -1,9 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
 import { buildApprovedMarginTextSetting, encodeApprovedMarginMarkPng } from '@/lib/automation/generalImage/methodBrandMarks';
-import { localMethodPlanPayload, type LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
+import { localMethodPlanPayload, runLocalMethod, type LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
 import { AUTOMATION_JOB_ITEMS_STORE } from '@/lib/automation/project/jobs/database';
-import { createMethodCandidateRecord } from '@/lib/automation/project/jobs/projectMethodCandidate';
+import { createMethodCandidateRecord, deriveReviewedMethodDefinition } from '@/lib/automation/project/jobs/projectMethodCandidate';
 import { keepProjectMethodResults, undoProjectMethodResult } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { readProjectMethodCoverage, readProjectPhotoLookStates } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { methodJobJson } from '@/lib/automation/project/jobs/projectMethodPlan';
@@ -57,11 +57,10 @@ async function makeMarginTextSource(identity: string): Promise<LocalMethodSource
   };
 }
 
-async function makeSmallEligibleSource(identity: string, productHeight: number): Promise<LocalMethodSource> {
+async function makeSmallEligibleSource(identity: string, productHeight: number, w = 32, h = 32): Promise<LocalMethodSource> {
   // sampleTestVersion targets 32x32 with margin 0.1 -> subject band = 25.6x25.6 px, maxEnlargement 1.25.
   // An 18 px product needs 1.42x enlargement (> 1.25x), native fill = 18/25.6 = 0.70 >= 0.50 -> eligible for keep-size.
   // A 10 px product needs 2.56x enlargement, native fill = 10/25.6 = 0.39 < 0.50 -> stays held even under keep-size.
-  const w = 32, h = 32;
   const rgba = new Uint8Array(w * h * 4);
   const pw = Math.max(8, Math.round(productHeight * 0.75));
   const x0 = Math.floor((w - pw) / 2), y0 = Math.floor((h - productHeight) / 2);
@@ -153,6 +152,48 @@ describe('resolveNeedCheckGroupInReview', () => {
     expect(afterItems[tinyOrd]!.status).toBe('skipped');
   });
 
+  it('stages source-sized drafts on request, keeps the enlargement limit, and uses the checked dimensions for Keep', async () => {
+    const small = await makeSmallEligibleSource('small-source', 18, 24, 22);
+    const tiny = await makeSmallEligibleSource('tiny-product', 10, 24, 22);
+    const s = await methodJobTestSetup(undefined, false, [small, tiny]);
+    const before = structuredClone(s.project);
+    expect(await s.coordinator.runNext()).toMatchObject({ status: 'ran' });
+    const { items } = await s.database.listItems('method-job');
+    const smallItem = items.find(item => item.documentRefId === small.identity)!;
+    const tinyItem = items.find(item => item.documentRefId === tiny.identity)!;
+    for (const item of [smallItem, tinyItem]) {
+      expect(JSON.parse(item.methodFailureJson!).failures).toEqual(['source-enlargement-required']);
+    }
+
+    // A passing draft calculated for a different source size cannot be staged for this row.
+    const wrongDefinition = deriveReviewedMethodDefinition(s.version.definition, 'smaller-result', { width: 20, height: 20 });
+    const wrong = await runLocalMethod(wrongDefinition, small, s.proof.parameters);
+    if (wrong.status !== 'checks-passed') throw new Error(wrong.receipt.failures.join(', '));
+    const foreignSize = await createMethodCandidateRecord('method-job', smallItem.ordinal, wrong, 'smaller-result');
+    expect(await s.database.stageReviewedMethodCandidate('method-job', smallItem.methodFailureJson!, foreignSize))
+      .toEqual({ status: 'invalid-transition' });
+
+    expect(await resolveNeedCheckGroupInReview({
+      jobId: 'method-job', ordinals: [smallItem.ordinal, tinyItem.ordinal], override: 'smaller-result',
+      project: s.project, database: s.database, readSource: s.publication.readSource,
+    })).toEqual({ promoted: 1, stillNeedsCheck: 1, total: 2 });
+    expect(s.project).toEqual(before);
+    expect(s.commands()).toBe(0);
+    const reviewRows = await projectMethodResultRows(s.database, 'method-job');
+    expect(reviewRows[smallItem.ordinal]).toMatchObject({ state: 'changed', resultSize: { width: 22, height: 22 } });
+    expect(reviewRows[tinyItem.ordinal]).toMatchObject({ state: 'needs-check', failure: { failures: ['source-enlargement-required'] } });
+    const candidate = await s.database.readMethodCandidate('method-job', smallItem.ordinal);
+    expect(candidate?.candidate.transform.scale).toBeLessThanOrEqual(1.25);
+    expect(candidate?.candidate.source.rgba).toEqual(small.rgba);
+    const refusePublication = vi.fn(async () => null);
+    const ports = { database: s.database, ...s.publication, refusePublication };
+    expect(await keepProjectMethodResults('method-job', [smallItem.ordinal], ports)).toEqual(['kept']);
+    expect(refusePublication).toHaveBeenCalledWith(s.project, expect.anything(), expect.objectContaining({ width: 22, height: 22 }), false);
+    expect(s.commands()).toBe(1);
+    expect(await undoProjectMethodResult('method-job', smallItem.ordinal, ports)).toBe('undone');
+    expect(s.project.documents[smallItem.ordinal]).toEqual(before.documents[smallItem.ordinal]);
+  });
+
   it('R6 storage refuses a keep-size candidate whose recorded scale is not 1', async () => {
     const eligibleSmall = await makeSmallEligibleSource('small-scale-check', 18);
     const s = await methodJobTestSetup(undefined, false, [eligibleSmall]);
@@ -218,19 +259,21 @@ describe('resolveNeedCheckGroupInReview', () => {
     expect(s2Items[ord]!.methodFailureJson).toBe(failureJson);
   });
 
-  it('R5 refuses promotion when a second failure is present on the receipt (enforced directly in storage)', async () => {
-    const eligibleSmall = await makeSmallEligibleSource('small-two-fail', 18);
+  it.each(['keep-size', 'smaller-result'] as const)('refuses %s promotion when a second failure is present on the receipt', async override => {
+    const eligibleSmall = override === 'keep-size'
+      ? await makeSmallEligibleSource('small-two-fail', 18)
+      : await makeSmallEligibleSource('small-two-fail', 18, 24, 22);
     const s = await methodJobTestSetup(undefined, false, [eligibleSmall]);
     expect(await s.coordinator.runNext()).toMatchObject({ status: 'ran' });
     const initialItems = (await s.database.listItems('method-job')).items;
     const ord = initialItems.findIndex(item => item.documentRefId === 'small-two-fail');
     const origFailureJson = initialItems[ord]!.methodFailureJson!;
 
-    // Compute a valid keep-size candidate first on a sibling setup so we can test direct storage rejection too.
+    // Use the same draft bytes for the valid receipt and for the receipt with a second failure.
     const sValid = await methodJobTestSetup(undefined, false, [eligibleSmall]);
     expect(await sValid.coordinator.runNext()).toMatchObject({ status: 'ran' });
     expect(await resolveNeedCheckGroupInReview({
-      jobId: 'method-job', ordinals: [ord], override: 'keep-size',
+      jobId: 'method-job', ordinals: [ord], override,
       project: sValid.project, database: sValid.database, readSource: sValid.publication.readSource,
     })).toMatchObject({ promoted: 1 });
     const validCandidate = (await sValid.database.readMethodCandidate('method-job', ord))!;
@@ -264,7 +307,7 @@ describe('resolveNeedCheckGroupInReview', () => {
     const outcome = await resolveNeedCheckGroupInReview({
       jobId: 'method-job',
       ordinals: [ord],
-      override: 'keep-size',
+      override,
       project: s.project,
       database: s.database,
       readSource: s.publication.readSource,

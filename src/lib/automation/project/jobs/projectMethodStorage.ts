@@ -132,10 +132,14 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
                 && candidate.candidate.transform.scale === 1
                 && candidate.receipt.derived?.transform.scale === 1
                 && candidate.receipt.derived?.enlargement === 1
-              : candidate.receipt.subject?.route === 'product-click'
-                && methodProductPointDigest(authority.reviewFailure) === candidate.receipt.pixelDigest;
+              : candidate.reviewOverride === 'smaller-result'
+                ? methodReviewFailureDigest(authority.reviewFailure, 'source-enlargement-required') === candidate.receipt.pixelDigest
+                : candidate.receipt.subject?.route === 'product-click'
+                  && methodProductPointDigest(authority.reviewFailure) === candidate.receipt.pixelDigest;
           if (!allowedReviewPromotion) return { status: 'invalid-transition' };
-        } else if (summary.activeOrdinal !== candidate.ordinal || item.status !== 'running') return { status: 'invalid-transition' };
+        } else if (candidate.reviewOverride !== undefined || summary.activeOrdinal !== candidate.ordinal || item.status !== 'running') {
+          return { status: 'invalid-transition' };
+        }
         const ledgerRows = await requestResult(items.getAll()) as AutomationJobItem[];
         const storedBytes = ledgerRows.reduce((sum, row) => sum + (decodeAutomationJobItem(row)?.methodResult?.storageBytes ?? 0), 0);
         if (await requestResult(candidates.getKey(candidate.id)) || storedBytes + bytes > 4 * 1024 * 1024 * 1024) return { status: 'invalid-transition' };

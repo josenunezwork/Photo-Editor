@@ -118,6 +118,10 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     readonly savedVersion?: number;
   } | null>(null);
   const groupResolveAbort = useRef<AbortController | null>(null);
+  const smallerResultsNotice = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (groupResolveNotice?.override === 'smaller-result') smallerResultsNotice.current?.focus();
+  }, [groupResolveNotice]);
   const busy = activity !== null;
   const [undoAllPhase, setUndoAllPhase] = useState<ProjectMethodUndoAllPhase | null>(null);
   const stopKeepRef = useRef(false);
@@ -302,6 +306,9 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     })();
   }, [actions, busy, jobId, rows, previews, projectId, scope, targets, terminal, undoneCheckCurrent]);
   const changed = useMemo(() => terminal ? passingOrdinals(rows) : [], [rows, terminal]);
+  const smallerResultSizes = useMemo(() => new Map(rows.flatMap(row => profile && row.resultSize
+    && (row.resultSize.width < profile.width || row.resultSize.height < profile.height)
+    ? [[row.ordinal, row.resultSize] as const] : [])), [profile, rows]);
   const refreshHeadroom = useCallback(() => {
     const request = projectSnapshotStorageHeadroom().catch(() => null);
     headroomRequest.current = request;
@@ -312,7 +319,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   const checkCapacity = useCallback((ordinal: number) => {
     const target = targets?.[ordinal];
     if (!actions || !target || !profile) return;
-    const request = projectMethodKeepPorts(actions).estimatePublication(projectId, target, profile).catch(() => null);
+    const size = smallerResultSizes.get(ordinal);
+    const request = projectMethodKeepPorts(actions).estimatePublication(projectId, target, size ? { ...profile, ...size } : profile).catch(() => null);
     keepRequests.current.set(ordinal, request);
     void request.then(estimate => {
       if (keepRequests.current.get(ordinal) !== request) return;
@@ -325,7 +333,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
         return next;
       });
     });
-  }, [actions, profile, projectId, targets]);
+  }, [actions, profile, projectId, smallerResultSizes, targets]);
   useEffect(() => {
     if (!actions || !profile || busy || !changed.some(ordinal => targets?.[ordinal])) return;
     if (!headroomRequest.current) refreshHeadroom();
@@ -738,11 +746,14 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     ) : null}
     {noSharedLogoLearned ? <p className="text-[12px] text-secondary" data-project-method-no-shared-logo="true" role="status">{COPY.reviewNoSharedLogoLearned}</p> : null}
     {groupResolveNotice ? (
-      <div className="flex flex-wrap items-center gap-2 rounded border border-border bg-panel-raised px-3 py-2 text-[12px]" data-project-method-group-resolve-banner="true" role="status">
+      <div className="flex flex-wrap items-center gap-2 rounded border border-border bg-panel-raised px-3 py-2 text-[12px]" data-project-method-group-resolve-banner="true" role="status"
+        ref={smallerResultsNotice} tabIndex={groupResolveNotice.override === 'smaller-result' ? -1 : undefined}>
         <span className="text-primary">
           {isMarginTextReviewOverride(groupResolveNotice.override)
             ? COPY.marginTextResolvedSummary(groupResolveNotice.promoted, groupResolveNotice.total)
-            : COPY.keepOwnSizeSummary(groupResolveNotice.promoted, groupResolveNotice.total)}
+            : groupResolveNotice.override === 'smaller-result'
+              ? COPY.smallerResultsSummary(groupResolveNotice.promoted, groupResolveNotice.total)
+              : COPY.keepOwnSizeSummary(groupResolveNotice.promoted, groupResolveNotice.total)}
         </span>
         {canSaveMarginTextToLook && groupResolveNotice.saveState === 'idle' ? (
           <button
@@ -816,7 +827,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
             || refusal === 'stale-source' || refusal === 'redone-undo-first' || refusal === 'rekeep-fresh' || redone || message === COPY.undoOutcome.edited
             || message === COPY.undoOutcome['editor-check'] || message === COPY.undoOutcome['close-editor'] || editorConflict;
           const cardMarks = formatMethodResultCardMarks(row);
-          const cardNotes = cardMarks.visible.length ? cardMarks.visible.join(' · ') : null;
+          const smallerSize = smallerResultSizes.get(row.ordinal);
+          const cardNotes = [...(smallerSize ? [COPY.smallerResultSize(smallerSize.width, smallerSize.height)] : []), ...cardMarks.visible].join(' · ');
           const extraCardDetails = [...cardMarks.overflow, ...cardMarks.details];
           return <li className={CARD} data-project-method-result={row.documentRefId} data-project-method-result-state={row.state}
             data-project-method-keep-refusal={refusal ?? undefined} data-project-method-keep-checking={checking || undefined} key={row.ordinal}>
@@ -873,6 +885,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
           }));
         }}
         onKeepOwnSize={ordinals => void resolveGroup('keep-size', ordinals)}
+        onTrySmallerResults={ordinals => void resolveGroup('smaller-result', ordinals)}
         onLeaveOutMarginText={(ordinals, marks) => void resolveMarginText(ordinals, marks)}
         onOpenInAsk={onOpenInAsk ? documentRefId => { if (engineConnected()) onOpenInAsk(documentRefId); } : undefined}
         onOpenInEditor={onOpenInEditor}
@@ -903,7 +916,9 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
             : activity.kind === 'group-resolve'
               ? (isMarginTextReviewOverride(activity.override)
                 ? COPY.leavingOutMarginText(activity.done, activity.total)
-                : COPY.keepingOwnSize(activity.done, activity.total))
+                : activity.override === 'smaller-result'
+                  ? COPY.preparingSmallerResults(activity.done, activity.total)
+                  : COPY.keepingOwnSize(activity.done, activity.total))
             : activity.kind === 'undo-all' ? COPY.undoAllProgress(activity.done, activity.total)
               : activity.total === 1 ? COPY.keeping
                 : activity.stopping ? COPY.keepStopping : COPY.keepProgress(activity.done, activity.total)}</span>

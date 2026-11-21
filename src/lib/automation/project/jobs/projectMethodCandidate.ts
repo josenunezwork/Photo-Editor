@@ -10,6 +10,7 @@ import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
 import { approvedMarginMarkSetDigest } from '@/lib/automation/generalImage/methodBrandMarks';
 import { digestGeneralImageMethodDefinition, parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
 import { KEEP_SIZE_MIN_FILL } from '@/lib/automation/generalImage/methodRecipeTypes';
+import { smallerLocalMethodCanvas } from '@/lib/automation/generalImage/methodLocalFraming';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import { localMethodPlanPayload, type LocalMethodResult } from '@/lib/automation/generalImage/methodLocalRunner';
@@ -17,25 +18,35 @@ import { STUDIO_GLASS_SUBJECT_ROUTE } from '@/lib/automation/generalImage/method
 import { projectMethodTargetHead, readProjectMethodPlan, methodJobJson, sameProjectMethodSourceHead } from './projectMethodPlan';
 import type { AutomationJobPlan } from './types';
 import type { ProjectMethodCandidateRecord } from './projectMethodTypes';
+import type { Size } from '@/lib/marketplace/types';
 
 /** Derives the exact bounded recipe definition for an in-review group action without mutating the saved look. */
 export function deriveReviewedMethodDefinition(
   definition: GeneralImageMethodDefinition,
   override: ProjectMethodReviewOverride,
+  sourceSize?: Size,
 ): GeneralImageMethodDefinition | null {
   if (definition.schema !== 'general-image-method-v6') return null;
-  const artifact = isMarginTextReviewOverride(override)
-    ? { ...definition.artifact, marginText: override.marginText }
-    : override === 'keep-size'
-      ? {
-          ...definition.artifact,
-          maxEnlargement: 1,
-          whenTooSmall: 'keep-size' as const,
-          keepSizeMinFill: definition.artifact.keepSizeMinFill ?? KEEP_SIZE_MIN_FILL,
-        }
-      : null;
-  if (!artifact) return null;
-  return parseStoredGeneralImageMethodDefinition({ ...definition, artifact });
+  const { artifact } = definition;
+  if (isMarginTextReviewOverride(override)) {
+    return parseStoredGeneralImageMethodDefinition({ ...definition, artifact: { ...artifact, marginText: override.marginText } });
+  }
+  if (override === 'keep-size') {
+    return parseStoredGeneralImageMethodDefinition({ ...definition, artifact: {
+      ...artifact,
+      maxEnlargement: 1,
+      whenTooSmall: 'keep-size',
+      keepSizeMinFill: artifact.keepSizeMinFill ?? KEEP_SIZE_MIN_FILL,
+    } });
+  }
+  if (override === 'smaller-result' && sourceSize) {
+    const size = smallerLocalMethodCanvas(artifact.targetProfile, sourceSize);
+    if (size) return parseStoredGeneralImageMethodDefinition({ ...definition, artifact: {
+      ...artifact,
+      targetProfile: { ...artifact.targetProfile, ...size },
+    } });
+  }
+  return null;
 }
 
 export function methodCandidateByteLength(record: ProjectMethodCandidateRecord): number {
@@ -63,25 +74,28 @@ export async function methodCandidatePayloadDigest(
 export async function validateMethodCandidate(plan: AutomationJobPlan, record: ProjectMethodCandidateRecord): Promise<boolean> {
   try {
     const { scope, version, proof } = await readProjectMethodPlan(plan);
-    const artifact = version.definition.artifact;
-    if (artifact.kind !== 'recipe') return false;
+    if (version.definition.schema !== 'general-image-method-v6') return false;
+    const target = scope.targets[record.ordinal];
+    if (!target) return false;
+    const source = projectMethodSource(target);
+    let artifact = version.definition.artifact;
     let expectedMethodDigest = version.contentDigest;
     if (record.reviewOverride !== undefined) {
-      if (record.reviewOverride !== 'keep-size' && !isMarginTextReviewOverride(record.reviewOverride)) return false;
-      const derivedDef = deriveReviewedMethodDefinition(version.definition, record.reviewOverride);
-      if (!derivedDef) return false;
+      const derivedDef = deriveReviewedMethodDefinition(version.definition, record.reviewOverride, source);
+      if (derivedDef?.schema !== 'general-image-method-v6') return false;
       if (isMarginTextReviewOverride(record.reviewOverride)) {
         const expectedLeaveOut = await approvedMarginMarkSetDigest(record.reviewOverride.marginText.marks);
         if (record.reviewOverride.marginText.leaveOut !== expectedLeaveOut) return false;
       }
+      artifact = derivedDef.artifact;
       expectedMethodDigest = await digestGeneralImageMethodDefinition(derivedDef);
     }
-    const target = scope.targets[record.ordinal]; const c = record.candidate, r = record.receipt;
+    const c = record.candidate, r = record.receipt;
     if (record.sourceHead !== undefined) {
       const parsedHead = decodeProjectMethodSourceHead(record.sourceHead);
-      if (!parsedHead || !target || !sameProjectMethodSourceHead(parsedHead, projectMethodTargetHead(target))) return false;
+      if (!parsedHead || !sameProjectMethodSourceHead(parsedHead, projectMethodTargetHead(target))) return false;
     }
-    if (!target || !(record.nativePixels.foreground instanceof Uint8Array) || !(record.nativePixels.alpha instanceof Float32Array)
+    if (!(record.nativePixels.foreground instanceof Uint8Array) || !(record.nativePixels.alpha instanceof Float32Array)
       || record.nativePixels.foreground.length !== c.source.rgba.length || record.nativePixels.alpha.length !== c.mask.length
       || !(c.source.rgba instanceof Uint8Array) || !(c.mask instanceof Uint8Array) || !(c.preview.rgba instanceof Uint8Array)
       || c.source.evidence || c.source.toneEvidence || c.source.markEvidence || c.source.width * c.source.height * 4 !== c.source.rgba.length
@@ -98,8 +112,8 @@ export async function validateMethodCandidate(plan: AutomationJobPlan, record: P
       || r.methodDigest !== expectedMethodDigest || r.invocationDigest !== proof.invocationDigest || r.catalogDigest !== proof.catalogDigest
       || r.failures.length || r.checks.length !== artifact.checks.length
       || r.checks.some((check, i) => check.metric !== artifact.checks[i]?.metric || check.required !== artifact.checks[i]?.required || check.required && check.status !== 'pass')
-      || methodJobJson(await methodSampleWitness(projectMethodSource(target).id, c.source)) !== methodJobJson(projectMethodSource(target))
-      || r.pixelDigest !== projectMethodSource(target).pixelDigest || await sha256Bytes(c.preview.rgba) !== r.outputPixelDigest
+      || methodJobJson(await methodSampleWitness(source.id, c.source)) !== methodJobJson(source)
+      || r.pixelDigest !== source.pixelDigest || await sha256Bytes(c.preview.rgba) !== r.outputPixelDigest
       || await sha256Bytes(c.mask) !== r.maskDigest
       || !r.derived || typeof r.derived.enlargement !== 'number' || !Number.isFinite(r.derived.enlargement)
       || typeof r.derived.marginAdjusted !== 'boolean'

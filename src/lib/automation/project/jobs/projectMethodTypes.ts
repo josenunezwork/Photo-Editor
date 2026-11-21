@@ -15,6 +15,7 @@ export type {
 };
 import type { GeneralImageMethodApprovedMarginText } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { MAX_REPLACEMENT_EPOCHS, type ProjectPhotoConflictOrigin } from '@/lib/library/projectPhotoHead';
+import type { Size } from '@/lib/marketplace/types';
 
 export const PROJECT_METHOD_JOB_KIND = 'project-method-v1' as const;
 export const projectMethodPublicationId = (operationId: string): string => `publication-attempt:${operationId}`;
@@ -31,12 +32,19 @@ export function methodProductPointDigest(receipt: string | undefined): string | 
 /** Bounded scoped review-resolution modes allowed when promoting a held Need a check row into Ready to keep. */
 export type ProjectMethodReviewOverride =
   | 'keep-size'
+  | 'smaller-result'
   | Readonly<{ readonly kind: 'margin-text-leave-out'; readonly marginText: GeneralImageMethodApprovedMarginText }>;
 
 export function isMarginTextReviewOverride(
   override: ProjectMethodReviewOverride | undefined,
 ): override is Readonly<{ readonly kind: 'margin-text-leave-out'; readonly marginText: GeneralImageMethodApprovedMarginText }> {
   return typeof override === 'object' && override !== null && override.kind === 'margin-text-leave-out';
+}
+
+export function projectMethodResultSize(derived: LocalMethodReceipt['derived'] | undefined): Size | undefined {
+  const canvas = derived?.transform?.canvas;
+  return canvas && Number.isSafeInteger(canvas.width) && canvas.width > 0
+    && Number.isSafeInteger(canvas.height) && canvas.height > 0 ? { width: canvas.width, height: canvas.height } : undefined;
 }
 
 export function methodReviewFailureDigest(

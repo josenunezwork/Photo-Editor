@@ -7,6 +7,7 @@ import type { ProjectMethodResultRow } from './projectMethodFlow';
 import { ProjectMethodNeedCheckGroups } from './ProjectMethodNeedCheckGroups';
 import { PROJECT_METHOD_TEACH_STEP_COPY } from './projectMethodTeachStepCopy';
 import { BUTTON, PRIMARY } from './projectMethodsStyles';
+import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './projectMethodHandBuilt';
 import {
   PROJECT_METHODS_COPY as COPY,
   PROJECT_METHOD_NEED_CHECK_GROUPS,
@@ -309,6 +310,10 @@ describe('ProjectMethodNeedCheckGroups', () => {
     const onLeaveOutMarginText = vi.fn();
     const onFindLargerOriginals = vi.fn();
     const onKeepOwnSize = vi.fn();
+    const onTrySmallerResults = vi.fn();
+    const { definition } = await handBuiltMethodVersion({
+      ...HAND_BUILT_DEFAULTS, name: 'Test look', request: 'Match the photos', size: { width: 1000, height: 1000 },
+    });
 
     const markA = {
       pngBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAFklEQVR4nGNgGAWjYBSMglEwCkYBCAAAJAAAnjU8YQAAAABJRU5ErkJggg==',
@@ -339,9 +344,11 @@ describe('ProjectMethodNeedCheckGroups', () => {
         busy={false}
         connected={false}
         jobId="job-actions"
+        lookDefinition={definition}
         onFindLargerOriginals={onFindLargerOriginals}
         onKeepOwnSize={onKeepOwnSize}
         onLeaveOutMarginText={onLeaveOutMarginText}
+        onTrySmallerResults={onTrySmallerResults}
         project={project}
         rows={rows}
         scanMarginMarks={scanMarginMarks}
@@ -384,6 +391,9 @@ describe('ProjectMethodNeedCheckGroups', () => {
     expect(keepOwnBtn.className).toBe(BUTTON);
     fireEvent.click(keepOwnBtn);
     expect(onKeepOwnSize).toHaveBeenCalledExactlyOnceWith([4, 5]);
+    fireEvent.click(smallGroup.getByRole('button', { name: COPY.trySmallerResults(2) }));
+    expect(onTrySmallerResults).toHaveBeenCalledExactlyOnceWith([2, 3]);
+    expect(marginGroup.queryByRole('button', { name: COPY.trySmallerResults(2) })).toBeNull();
 
     // Overflow (> 24 distinct marks) shows honest message and leaves them held with no Leave Out button.
     const overflowScan = vi.fn().mockResolvedValue({ overflow: true, marks: [], markIdsByOrdinal: new Map() });

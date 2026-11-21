@@ -3,10 +3,12 @@ import { withProjectPhotoWrite, type ProjectPhotoWriteRefusal } from '@/lib/libr
 import { anotherProjectTabDetected } from '@/lib/library/libraryNotifications';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
-import { projectMethodSource } from './projectMethodTypes';
+import { projectMethodResultSize, projectMethodSource } from './projectMethodTypes';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import { readProjectMethods } from '@/lib/automation/generalImage/methodLibrary';
+import { smallerLocalMethodCanvas } from '@/lib/automation/generalImage/methodLocalFraming';
+import type { LocalMethodReceipt } from '@/lib/automation/generalImage/methodLocalRunner';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import type { AutomationJobsDatabase } from './database';
 import type { ProjectMethodExecutionPorts } from './projectMethodExecutor';
@@ -155,11 +157,22 @@ async function keepOne(jobId: string, ordinal: number, ports: ProjectMethodKeepP
         if (methodResult.sourceHead && !sameProjectMethodSourceHead(methodResult.sourceHead, expectedHead)) return 'stale-source';
         if (version.definition.schema !== 'general-image-method-v6') return 'unavailable';
         const { targetProfile } = version.definition.artifact;
-        const refusal = await measureProjectMethodTiming('keep.capacity', async () => ports.refusePublication?.(project!, target, targetProfile, previous !== null));
+        // The capacity check can refuse before loading candidate pixels. Bound the reported size to the frozen source.
+        const smaller = smallerLocalMethodCanvas(targetProfile, projectMethodSource(target));
+        let resultProfile = targetProfile;
+        if (smaller) {
+          const receipt = JSON.parse(methodResult.executionJson) as LocalMethodReceipt | null;
+          const reported = projectMethodResultSize(receipt?.derived);
+          if (reported?.width === smaller.width && reported.height === smaller.height) {
+            resultProfile = { ...targetProfile, ...smaller };
+          }
+        }
+        const refusal = await measureProjectMethodTiming('keep.capacity', async () => ports.refusePublication?.(project!, target, resultProfile, previous !== null));
         if (refusal) return refusal;
         const candidate = await measureProjectMethodTiming('keep.candidate-read', () => ports.database.readMethodCandidate(jobId, ordinal));
         if (!candidate) return 'storage-refused';
         if (candidate.sourceHead && !sameProjectMethodSourceHead(candidate.sourceHead, expectedHead)) return 'stale-source';
+        if (candidate.candidate.width !== resultProfile.width || candidate.candidate.height !== resultProfile.height) return 'storage-refused';
         if (!await measureProjectMethodTiming('keep.source-revalidation', () => projectMethodSourceMatches(project!, target, ports.readSource))) return 'stale-source';
         const latest = await measureProjectMethodTiming('keep.head-read', () => ports.getProject(projectId));
         if (!projectMethodTargetCurrent(latest, scope, target)) return 'stale-source';
