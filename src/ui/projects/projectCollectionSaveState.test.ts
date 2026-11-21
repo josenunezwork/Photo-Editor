@@ -10,11 +10,12 @@ import {
   recordProjectCollectionSave,
 } from './projectCollectionSaveState';
 import { resolveProjectCollectionSaveStatus } from './projectCollectionSaveStatus';
-import { clearProjectDocumentLinks, rememberProjectDocumentLink } from './projectDocumentLinkage';
+import { clearProjectDocumentLinks, projectDocumentLink, rememberProjectDocumentLink } from './projectDocumentLinkage';
 import { PROJECT_OPEN_SESSION_COPY, projectOpenSessionState } from './projectOpenSessionCopy';
 import { projectOpenSessionIndex } from './projectOpenSessionModel';
 import { createEmptyDocumentTab, type DocumentTabSession } from '@/lib/document/documentTabs';
 import { createHistoryState } from '@/state/history';
+import { useEditorStore } from '@/state/editorStore';
 
 function makeProject(ref: LibraryDocumentRef, name = 'Catalogue'): LibraryProject {
   return {
@@ -77,6 +78,24 @@ afterEach(() => {
 });
 
 describe('projectCollectionSaveState', () => {
+  it('shows the exact opened project head as saved even while a tab still carries a dirty flag', () => {
+    const project = makeProject(makeRef());
+    const opened = { ...createBlankDocument(100, 100, 'shoe.jpg'), revision: 3 };
+    const prior = useEditorStore.getState();
+    useEditorStore.setState({ document: opened });
+    try {
+      rememberProjectDocumentLink(opened.id, projectDocumentLink(project.id, project.documents[0]!, opened.revision, project.createdAt));
+      const tabs = { tabs: [makeTab('tab-1', opened)], activeTabId: 'tab-1', savedDocumentByTabId: new Map() };
+      expect(collectSavedProjectTabIds(tabs, opened, [project]).has('tab-1')).toBe(true);
+      expect(projectOpenSessionIndex(project, tabs, opened, true).get('ref-1')?.[0]).toMatchObject({ dirty: false, savedInProject: true });
+      expect(collectSavedProjectTabIds(tabs, { ...opened }, [project]).size).toBe(0);
+      const replaced = makeProject(makeRef('replaced', opened.revision));
+      expect(collectSavedProjectTabIds(tabs, opened, [replaced]).size).toBe(0);
+    } finally {
+      useEditorStore.setState({ document: prior.document });
+    }
+  });
+
   it('marks the exact saved Document object as saved in the project and clears open-session dirty status', () => {
     const savedDoc = { ...createBlankDocument(100, 100, 'shoe.jpg'), revision: 3 };
     const laterDoc = { ...savedDoc, revision: 4 };
