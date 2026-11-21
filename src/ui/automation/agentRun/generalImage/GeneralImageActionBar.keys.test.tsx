@@ -143,6 +143,18 @@ describe('engine result review keys', () => {
     expect(input.onKeep).not.toHaveBeenCalled();
   });
 
+  it.each(['pending', 'failed'] as const)('fences panel and keyboard Keep while the required photo check is %s', check => {
+    const input = props({ view: view('reviewing', { selectedKeepCheck: check }) });
+    const { panelControl, rerender } = mount(input);
+    expect(screen.queryByRole('button', { name: COPY.keep })).toBeNull();
+    fireEvent.keyDown(panelControl, { key: 'k' });
+    expect(input.onKeep).not.toHaveBeenCalled();
+    rerender({ ...input, view: view('reviewing') });
+    expect(screen.getByRole('button', { name: COPY.keep })).toHaveProperty('disabled', false);
+    fireEvent.keyDown(panelControl, { key: 'k' });
+    expect(input.onKeep).toHaveBeenCalledExactlyOnceWith('human');
+  });
+
   it('names the keys on its own Keep and Discard', () => {
     mount(props(), { onDiscard: vi.fn() });
     const keep = screen.getByRole('button', { name: COPY.keep });

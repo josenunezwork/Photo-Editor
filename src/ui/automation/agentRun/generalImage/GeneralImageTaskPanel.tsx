@@ -362,20 +362,22 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     : null;
   // Avoid duplicating the critic headline when the ready/partial headline already renders that exact review sentence.
   const headlineShowsReview = !!state.view && ['ready', 'partial'].includes(state.view.phase) && selected !== null && !state.view.humanCandidates && selected.review !== 'pending' && selected.review !== 'unreviewed';
-  const resultAdvice = selected?.upscale
+  const keepCheckMessage = selected && state.view?.selectedKeepCheck === 'pending' ? RESULT_COPY.checkingKeep
+    : selected && state.view?.selectedKeepCheck === 'failed' ? RESULT_COPY.checkFailed : null;
+  const resultAdvice = keepCheckMessage ?? (selected?.upscale
     ? selected.reviewSummary !== selected.summary ? selected.reviewSummary
       : state.view?.unmet.includes(UPSCALE_COPY.sharpnessUnverified) ? UPSCALE_COPY.sharpnessUnverified : null
     : selected
     ? selected.localFallback
       ? state.view && ['ready', 'partial'].includes(state.view.phase) ? null : RESULT_COPY.localFallback
       : selected.review === 'pending'
-        ? RESULT_COPY.checkingDraft
+        ? canKeepGeneralImageSelection({ selected, view: state.view }) && !resultSwapPending ? RESULT_COPY.checkingDraft : RESULT_COPY.step.checking
         : selected.review === 'unreviewed' && selected.reviewRevision === null
           ? null
           : headlineShowsReview
             ? null
             : RESULT_COPY.checked(generalImageResultHeadline(selected.reviewSummary, selected.summary, selected.localFallback))
-    : null;
+    : null);
   useEffect(() => { setRetryOpen(false); }, [selected?.id]);
   const stageSource = state.view?.taskId ? state.view.source : source;
   const stage = selected && state.view?.source ? 'candidate' : stageSource ? 'source' : 'empty';
@@ -1803,7 +1805,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
               {(view.phase === 'ready' || view.phase === 'partial') && selected && selectedScopeSentence ? <p data-general-image-area-preserved={selectedScopeSentence.kind === 'locked' ? 'true' : undefined} data-general-image-whole-photo-result={selectedScopeSentence.kind === 'whole-photo' ? 'true' : undefined} className="text-[12px] leading-4 text-secondary">{selectedScopeSentence.text}</p> : null}
               {(view.phase === 'ready' || view.phase === 'partial') && selected && scaledRasterResult ? <p data-general-image-lower-resolution="true" className="text-[12px] leading-4 text-secondary">{RESULT_COPY.lowerResolutionChangedAreas}</p> : null}
               {(view.phase === 'ready' || view.phase === 'partial') && selected && deliveryGateNotes.length > 0 ? deliveryGateNotes.map(note => <p key={note} data-general-image-delivery-gate-note="true" role="status" className="text-[12px] leading-4 text-secondary">{note}</p>) : null}
-              {resultAdvice && !['published', 'stopped', 'expired', 'failed'].includes(view.phase) ? <p data-general-image-review-advice="true" role="status" className="text-[12px] leading-4 text-secondary">{resultAdvice}</p> : null}
+              {resultAdvice && !(keepCheckMessage && resultOnPhoto) && !['published', 'stopped', 'expired', 'failed'].includes(view.phase) ? <p data-general-image-review-advice="true" role="status" className="text-[12px] leading-4 text-secondary">{resultAdvice}</p> : null}
               {/* MAGIC1 E4: after Keep, one line, the editor's Undo of that Keep, the repeat, and the box below for the next request. */}
               {view.phase === 'published' ? <section data-general-image-kept="true" className="grid gap-2 rounded border border-accent-muted bg-accent-surface p-3">
                 <p className="text-[13px] font-medium leading-5 text-primary">{keptUndone ? COPY.keptUndone : COPY.kept}</p>
@@ -2019,7 +2021,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         keepDescriptionId={`${id}-selected-candidate`}
         keepLabel={COPY.keep}
         criticWarning={criticWarning}
-        keepBlockedReason={canKeepGeneralImageSelection({ selected, view }) ? null : selected.hardChecks === 'failed' ? selected.reviewSummary : RESULT_COPY.checkFailed}
+        keepBlockedReason={keepCheckMessage ?? (canKeepGeneralImageSelection({ selected, view }) ? null : selected.hardChecks === 'failed' ? selected.reviewSummary : RESULT_COPY.checkFailed)}
         busy={loadingAsset || pairing || starting || view.transitionPending}
         onKeep={() => void keepCandidate(selected.review === 'accepted' && selected.reviewRevision === view.intentRevision ? undefined : 'human')}
         onRequestRetry={() => setRetryOpen(true)}

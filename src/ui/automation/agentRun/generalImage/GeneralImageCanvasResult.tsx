@@ -237,7 +237,7 @@ export function GeneralImageCanvasProgress({
     {drawn ? <div className="absolute" style={photoFrame}>
       <img alt={COPY.attemptAlt(latest.number)} src={url} draggable={false} className={areaPreview.areaEdit ? 'absolute select-none' : `absolute inset-0 h-full w-full select-none${sourceCapture?.scaledPhoto?.downscaled ? '' : ' checkerboard'}`} style={areaPreview.areaEdit ? areaPreview.frameStyle ?? undefined : undefined} />
       {nativePreview.url && nativePreview.rect ? <img data-general-image-native-detail="true" alt="" src={nativePreview.url} draggable={false} className="absolute select-none" style={generalImageAreaCropFrame(nativePreview.rect, openDocument!) ?? undefined} /> : null}
-      <span aria-hidden="true" className="absolute bottom-2 left-2 rounded bg-black/70 px-2 py-1 text-[11px] font-medium text-white">{step === 'checking' ? COPY.checkingDraft : COPY.attemptLabel(latest.number)}</span>
+      <span aria-hidden="true" className="absolute bottom-2 left-2 rounded bg-black/70 px-2 py-1 text-[11px] font-medium text-white">{step === 'checking' ? COPY.step.checking : COPY.attemptLabel(latest.number)}</span>
     </div> : null}
     {partialDrawn ? <div data-general-image-partial-preview={String(partialPreview.index)} className="absolute overflow-hidden" style={photoFrame}>
       <div data-general-image-partial-support={changedMaskUrl ? 'changed' : 'sharp'} className={partialAreaPreview.areaEdit ? 'absolute overflow-hidden' : 'absolute inset-0 overflow-hidden'} style={{

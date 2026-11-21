@@ -3518,6 +3518,14 @@ export function createGeneralImageTaskController(
   // Delivery records, the delivery gate and the best-effort pick.
   const overlayGateFailures = new WeakMap<GeneralImagePixels, GeneralImageDeliveryGateResult>();
   const gateResults = new WeakMap<GeneralImagePixels, GeneralImageDeliveryGateResult | Promise<GeneralImageDeliveryGateResult>>();
+  const requiresKeepGate = (candidate: GeneralImageCandidate): boolean =>
+    candidate.upscale === true || deliveryGate !== undefined && (gateVetoesAccept || batchCandidatePixels.has(candidate.pixels));
+  const keepGateStatus = (candidate: GeneralImageCandidate) => {
+    if (overlayGateFailures.has(candidate.pixels)) return 'fail';
+    if (!requiresKeepGate(candidate)) return null;
+    const result = gateResults.get(candidate.pixels);
+    return result === undefined || result instanceof Promise ? 'pending' : deliveryGateDisposition(candidate, result);
+  };
   const GATE_PENDING: GeneralImageDeliveryGateResult = Object.freeze({ pass: false, failures: Object.freeze(['gate-pending']), measured: Object.freeze([]) });
   const checkedGate = (value: unknown): GeneralImageDeliveryGateResult => gateVetoesAccept ? checkedGeneralImageDeliveryGateResult(value) : value !== null && typeof value === 'object' && typeof (value as { pass?: unknown }).pass === 'boolean' ? value as GeneralImageDeliveryGateResult : generalImageDeliveryGateError('invalid gate result');
   /** The gate's result for a candidate's pixels, run at most once per raster; an unsettled asynchronous result comes back as its promise. */
@@ -3549,6 +3557,7 @@ export function createGeneralImageTaskController(
           if (!current) return;
           if (!batchCandidate || live(gateEpoch) && gateTask === view.taskId && gateRevision === view.intentRevision) {
             if (current.review !== 'pending') recordRunningBest(current);
+            if (requiresKeepGate(current)) emit();
           } else if (gateTask === view.taskId) {
             // Ask may still show this step after Stop clears the controller's selection.
             emit();
@@ -4939,6 +4948,7 @@ export function createGeneralImageTaskController(
               if (!eligible()) return null;
               if (humanOptions && retained && candidate.hardChecks === 'passed' && candidate.measurement.changedPixels > 0) {
                 const ready: GeneralImageCandidate = Object.freeze({ ...candidate, humanOptionNumber: retryOption ?? arm.receipt.ordinal + 1, review: 'unreviewed', reviewSummary: VARIANTS_COPY.humanChoice });
+                if (requiresKeepGate(ready)) warmGate(ready);
                 if (!retryOption && !replacedPreviousCandidates && priorCandidates.length > 0) {
                   for (const oldCandidate of priorCandidates) {
                     workingInputs.forget(oldCandidate.id);
@@ -5010,14 +5020,22 @@ export function createGeneralImageTaskController(
         if (!current() || outcome.kind === 'stale') { feedback = VARIANTS_COPY.stale; continue; }
         settleCycle();
         if (humanOptions) {
-          const requested = previousBatch?.requested ?? count, ready = view.candidates.length;
+          const checks = view.candidates.filter(requiresKeepGate).map(gateOf);
+          if (checks.length > 0) {
+            await Promise.all(checks);
+            if (!live(runEpoch)) return;
+            if (!current()) { feedback = VARIANTS_COPY.stale; continue; }
+          }
+          const candidates = view.candidates.filter(candidate => keepGateStatus(candidate) !== 'fail');
+          const requested = previousBatch?.requested ?? count, ready = candidates.length;
           for (let option = 1; option <= requested; option += 1) {
-            if (!view.candidates.some(candidate => candidate.humanOptionNumber === option) && !failures.some(failure => failure.option === option)) failures.push({ option, kind: batch.imagesAccounted ? 'invalid' : 'unknown', dispatch: batch.imagesAccounted ? 'sent' : 'unknown' });
+            if (!candidates.some(candidate => candidate.humanOptionNumber === option) && !failures.some(failure => failure.option === option)) failures.push({ option, kind: batch.imagesAccounted ? 'invalid' : 'unknown', dispatch: batch.imagesAccounted ? 'sent' : 'unknown' });
           }
           const notSentCount = failures.filter(failure => failure.dispatch === 'notSent').length;
           const sent = Math.max(0, requested - notSentCount);
           const phase = ready === requested ? 'ready' : 'partial';
-          running = false; set({ phase, humanCandidateBatch: { requested, ready, ...(sent < requested ? { sent } : {}), failures, ...(imageBoundMicros > 0 ? { imageBoundMicros } : {}) }, terminalReason: 'planner-complete', summary: outcome.kind === 'selected' ? VARIANTS_COPY.humanChoice : outcome.summary, question: null }); recordTask(phase); return;
+          const selectedCandidateId = candidates.find(candidate => candidate.id === view.selectedCandidateId)?.id ?? candidates[0]?.id ?? null;
+          running = false; set({ phase, candidates: Object.freeze(candidates), selectedCandidateId, humanCandidateBatch: { requested, ready, ...(sent < requested ? { sent } : {}), failures, ...(imageBoundMicros > 0 ? { imageBoundMicros } : {}) }, terminalReason: 'planner-complete', summary: ready === 0 && checks.length > 0 ? VARIANTS_COPY.partial : outcome.kind === 'selected' ? VARIANTS_COPY.humanChoice : outcome.summary, question: null }); recordTask(phase); return;
         }
         const choice = outcome.kind === 'selected' ? outcome.candidate : null;
         const selected = choice ? view.candidates.find(candidate => candidate.id === choice.id && candidate.pixels === choice.pixels) ?? null : null;
@@ -5717,9 +5735,11 @@ export function createGeneralImageTaskController(
             if (rejectLocalCandidate(candidate, requestRevision, true, candidate.measurement.changedPixels === 0 && proposal.plan.kind !== 'source-cutout' ? undefined : repeated)) return;
             feedback = ''; continue;
           }
+          if (requiresKeepGate(candidate)) warmGate(candidate);
           if (!input!.sharePreviews) {
             if (pendingMethod) { methods.finish(pendingMethod.invocationId, 'unreviewed'); pendingMethod = null; syncMethods(); }
-            if (pendingDirection !== null) { releaseCandidateStage(); feedback = 'Direction changed. Re-plan before finishing.'; continue; }
+            if (requiresKeepGate(candidate) && !(await deliveryGateSettled(runEpoch, candidate))) return;
+            if (requestRevision !== view.intentRevision || pendingDirection !== null) { releaseCandidateStage(); feedback = 'Direction changed. Re-plan before finishing.'; continue; }
             running = false; set({ phase: 'ready', terminalReason: 'planner-complete', summary: candidate.reviewSummary, question: null }); recordTask('ready'); return;
           }
           const critique = await criticCandidate(runEpoch, candidate, requestRevision);
@@ -6980,7 +7000,9 @@ export function createGeneralImageTaskController(
       }
       if (!input!.sharePreviews) {
         if (pendingMethod) { methods.finish(pendingMethod.invocationId, 'unreviewed'); pendingMethod = null; syncMethods(); }
-        if (pendingDirection !== null) { feedback = 'Direction changed. Re-plan before finishing.'; continue; }
+        // A blind edit has no critic turn. Check the raster before the terminal selection guard can clear it.
+        if (requiresKeepGate(candidate) && !(await deliveryGateSettled(runEpoch, candidate))) return;
+        if (requestRevision !== view.intentRevision || pendingDirection !== null) { feedback = 'Direction changed. Re-plan before finishing.'; continue; }
         running = false; set({ phase: 'ready', terminalReason: 'planner-complete', summary: candidate.reviewSummary, question: null }); recordTask('ready'); return;
       }
       // Run the deterministic delivery gate first when configured: clean gates + an already-accepted parent lineage
@@ -7293,7 +7315,8 @@ export function createGeneralImageTaskController(
     followupLocalProgramKeep(candidateId, overrides) {
       return resolveLocalProgramKeep(candidateId ?? view.selectedCandidateId, overrides);
     },
-    followupCandidateGate(candidate) {
+    followupCandidateGate(candidate, purpose) {
+      if (purpose === 'keep') return keepGateStatus(candidate);
       if (overlayGateFailures.has(candidate.pixels)) return 'fail';
       if (candidate.upscale) {
         const gate = gateResults.get(candidate.pixels);
@@ -7323,7 +7346,12 @@ export function createGeneralImageTaskController(
       set({ phase: 'ready', question: null, activeRequest: null, pendingDirection: null, canProceed: false });
       abortWorker(); return true;
     },
-    getSnapshot: () => cloneView(view),
+    getSnapshot() {
+      const selected = view.candidates.find(candidate => candidate.id === view.selectedCandidateId);
+      const gate = selected?.hardChecks === 'passed' ? keepGateStatus(selected) : null;
+      const check = gate === 'fail' ? 'failed' : gate === 'pending' ? 'pending' : undefined;
+      return cloneView(check === undefined ? view : { ...view, selectedKeepCheck: check });
+    },
     subscribe(listener) { if (disposed) return () => undefined; listeners.add(listener); return () => { listeners.delete(listener); }; },
     async start(nextInput) {
       if (stopTeardown || variantBatch.active || variantRevoke !== null || disposed || keeping || transition !== null || ACTIVE_PHASES.has(view.phase) || running) return;
@@ -7718,7 +7746,7 @@ export function createGeneralImageTaskController(
       const acceptedByModel = candidate?.review === 'accepted' && candidate.reviewRevision === view.intentRevision && pendingDirection === null;
       const acceptedByHuman = review === 'human' && pendingDirection === null && candidate !== undefined && candidate.hardChecks === 'passed' && !acceptedByModel;
       if (candidate === undefined || candidate.hardChecks !== 'passed' || (!acceptedByModel && !acceptedByHuman) || input.binding === null) return { status: 'invalid' };
-      if (candidate.upscale || deliveryGate && (gateVetoesAccept || batchCandidatePixels.has(candidate.pixels))) {
+      if (requiresKeepGate(candidate)) {
         const keepInput = input, keepTask = view.taskId, keepStep = view.step, keepRevision = view.intentRevision, admissionEpoch = epoch;
         const rawGate = gateOf(candidate);
         const gateResult = rawGate instanceof Promise ? await rawGate : rawGate;

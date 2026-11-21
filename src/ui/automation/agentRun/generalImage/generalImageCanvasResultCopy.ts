@@ -19,6 +19,7 @@ export const GENERAL_IMAGE_CANVAS_RESULT_COPY = Object.freeze({
   criticNotSatisfied: (reason: string) => `The engine is not satisfied with this result: ${reason.trim().replace(/\s+/g, ' ')}`,
   undo: 'Undo',
   checkFailed: 'This result did not pass its checks. Try again or discard it.',
+  checkingKeep: 'Checking whether this draft can be kept…',
   spendingStopped: 'The spending limit could not cover the next step.',
   timeExpired: 'The time limit has been reached.',
   unsupported: 'The engine could not make this change.',
@@ -38,7 +39,7 @@ export const GENERAL_IMAGE_CANVAS_RESULT_COPY = Object.freeze({
   stageTiming: (times: Readonly<{ preparation: number; checking: number; waiting: number }>) => `Planning + editing ${Math.round(times.preparation / 1000)}s · Checking ${Math.round(times.checking / 1000)}s${times.waiting ? ` · Waiting for you ${Math.round(times.waiting / 1000)}s` : ''}`,
   stageTimingMeaning: 'Approximate recorded stages, including local work and waiting. Planning and editing have no separate recorded boundary.',
   progressRegion: 'Work in progress on your photo',
-  step: Object.freeze({ planning: 'Planning the edit', editing: 'Making the edit', checking: 'Checking it — you can keep it now', working: 'Working' }),
+  step: Object.freeze({ planning: 'Planning the edit', editing: 'Making the edit', checking: 'Checking the draft…', working: 'Working' }),
   photoStep: Object.freeze({
     reading: 'Reading your photo',
     planning: 'Planning',

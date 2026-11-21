@@ -218,7 +218,7 @@ describe('GeneralImageCanvasResult (ASK3)', () => {
       view.rerender(<GeneralImageCanvasProgress step="checking" latest={{ id: 'candidate-2', number: 2, pixels }} documentId={doc.id} />);
       const attempt = screen.getByAltText(COPY.attemptAlt(2));
       expect(attempt.parentElement!.style.left).toBe('10px');
-      expect(screen.getByText(COPY.checkingDraft)).toBeTruthy();
+      expect(screen.getByText(COPY.step.checking)).toBeTruthy();
       expect(within(layer).queryByRole('button')).toBeNull();
     });
 
