@@ -20,6 +20,11 @@ export interface SubjectBackgroundRequest {
 }
 
 const DARKER_BACKGROUND = /^(?:(?:only )?(?:darken|dim) (?:the )?background|make (?:the )?background (?:darker|dimmer))(?<amount> a little| a bit| slightly)?(?:,? (?:(?:without (?:changing|affecting|touching) )(?<protected>.+)|(?:but )?(?:keep(?:ing)?|leav(?:e|ing)) (?<intact>.+) (?:unchanged|intact|alone|as it is)))?$/u;
+const FOREGROUND_PRODUCT = '(?:the |this |that )?(?:subject|product|item|locker(?:s)?|mailbox(?:es)?)';
+const PROTECT_FOREGROUND = new RegExp(
+  `,? (?:without (?:changing|affecting|touching) ${FOREGROUND_PRODUCT}|(?:but )?(?:keep(?:ing)?|leav(?:e|ing)) ${FOREGROUND_PRODUCT} (?:unchanged|intact|alone|as it is))$`,
+  'u',
+);
 
 function readBackgroundDarkening(text: string): number | null {
   const match = DARKER_BACKGROUND.exec(text)?.groups;
@@ -99,7 +104,8 @@ export function readSubjectBackgroundRequest(
   if (new RegExp(`^(?:(?:brighten|lighten) ${background}|make ${background} (?:brighter|lighter)|(?:brighter|lighter) background)$`, 'u').test(text)) {
     return Object.freeze([at('background', [{ kind: 'exposure', exposureMilliEv: 350 }])]);
   }
-  const replacement = readBackgroundReplacementRequestV1(text);
+  // The existing subject matte keeps the foreground out of a background fill. Additional protected areas still need their own scope.
+  const replacement = readBackgroundReplacementRequestV1(text.replace(PROTECT_FOREGROUND, ''));
   if (replacement) {
     if (replacement.isWhiteStudio && options?.nearWhiteBackground === true && !/\bpure white\b/u.test(text)) {
       return Object.freeze([at('background', [
