@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { parseGeneralImageCollateralBoxes } from '@/lib/automation/generalImage/collateralFacts';
 import { allowedFromBoxes, buildCollateralRegions, ciede2000, collateralEvidenceCrops, collateralEvidenceFact, collateralGateFact, COLLATERAL_GATE_EVIDENCE_THRESHOLDS, COLLATERAL_GATE_MEASUREMENT_ONLY, COLLATERAL_GATE_THRESHOLDS, COLLATERAL_GATE_VERSION, evaluateCollateralGate, srgbToLab, type CollateralGateReport } from './collateralGate';
@@ -30,6 +30,17 @@ describe('collateral gate colour science', () => {
     expect(ciede2000(50, 2.6772, -79.7751, 50, 0, -82.7485)).toBeCloseTo(2.0425, 4);
     expect(ciede2000(50, -1, 2, 50, 0, 0)).toBeCloseTo(2.3669, 4);
     expect(ciede2000(60.2574, -34.0099, 36.2677, 60.4626, -34.1751, 39.4387)).toBeCloseTo(1.2644, 4);
+  });
+  it('does no hue-angle work for identical Lab samples', () => {
+    const hue = vi.spyOn(Math, 'atan2');
+    try {
+      expect(ciede2000(50, 2.6772, -79.7751, 50, 2.6772, -79.7751)).toBe(0);
+      expect(hue).not.toHaveBeenCalled();
+      expect(ciede2000(50, 2.6772, -79.7751, 50, 0, -82.7485)).toBeCloseTo(2.0425, 4);
+      expect(hue).toHaveBeenCalledTimes(2);
+    } finally {
+      hue.mockRestore();
+    }
   });
   it('converts sRGB white and black to the Lab extremes', () => {
     expect(srgbToLab(1, 1, 1)[0]).toBeCloseTo(100, 2);

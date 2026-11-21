@@ -122,6 +122,8 @@ export function srgbToLab(r: number, g: number, b: number): [number, number, num
 const DEG = Math.PI / 180;
 /** CIEDE2000 with kL = kC = kH = 1 (skimage deltaE_ciede2000). */
 export function ciede2000(L1: number, a1: number, b1: number, L2: number, a2: number, b2: number): number {
+  // Compare the blurred Lab samples, since an unchanged RGB pixel can still have changed neighbours.
+  if (L1 === L2 && a1 === a2 && b1 === b2) return 0;
   const cbar0 = 0.5 * (Math.hypot(a1, b1) + Math.hypot(a2, b2)), c7 = cbar0 ** 7;
   const scale = 1 + 0.5 * (1 - Math.sqrt(c7 / (c7 + 25 ** 7)));
   const C1 = Math.hypot(a1 * scale, b1), C2 = Math.hypot(a2 * scale, b2);
