@@ -44,35 +44,48 @@ describe('Keep preparation window', () => {
       () => worker as unknown as Worker);
     expect(worker.postMessage).toHaveBeenCalledTimes(1);
     worker.finish();
-    expect(await pool.take(0)).toMatchObject({ ordinal: 0 });
+    expect(await pool.takeNext(new Set([0, 1, 2]))).toMatchObject({ index: 0, result: { ordinal: 0 } });
     expect(worker.postMessage).toHaveBeenCalledTimes(2);
     worker.finish(20 * 1024 ** 2);
-    expect(await pool.take(1)).toMatchObject({ ordinal: 1 });
+    expect(await pool.takeNext(new Set([1, 2]))).toMatchObject({ index: 1, result: { ordinal: 1 } });
     expect(worker.postMessage).toHaveBeenCalledTimes(2);
-    const third = pool.take(2);
+    const third = pool.takeNext(new Set([2]));
     expect(worker.postMessage).toHaveBeenCalledTimes(3);
     worker.finish();
-    expect(await third).toMatchObject({ ordinal: 2 });
+    expect(await third).toMatchObject({ index: 2, result: { ordinal: 2 } });
     pool.dispose();
   });
 
-  it('allows out-of-order work but yields the requested order and counts the committing photo in the bound', async () => {
+  it('hands off a finished photo while the first photo is still rendering and charges it through publication', async () => {
     const workers: FakeWorker[] = [];
     const pool = createProjectMethodKeepPool(work, { workers: 2, window: 3, budget: Infinity }, undefined, () => {
       const worker = new FakeWorker();
       workers.push(worker);
       return worker as unknown as Worker;
     });
-    const first = pool.take(0);
+    const first = pool.takeNext(new Set([0, 1, 2, 3, 4]));
     workers[1]!.finish();
     expect(workers[1]!.postMessage.mock.lastCall![0].ordinal).toBe(2);
     workers[1]!.finish();
     expect(workers[1]!.postMessage).toHaveBeenCalledTimes(2);
-    workers[0]!.finish();
-    expect(await first).toMatchObject({ ordinal: 0 });
+    expect(await first).toMatchObject({ index: 1, result: { ordinal: 1 } });
     expect(workers[0]!.postMessage).toHaveBeenCalledTimes(1);
-    expect(await pool.take(1)).toMatchObject({ ordinal: 1 });
-    expect(workers[0]!.postMessage.mock.lastCall![0].ordinal).toBe(3);
+    expect(await pool.takeNext(new Set([0, 2, 3, 4]))).toMatchObject({ index: 2, result: { ordinal: 2 } });
+    expect(workers[1]!.postMessage.mock.lastCall![0].ordinal).toBe(3);
+    pool.dispose();
+  });
+
+  it('does not let closed photos pass an editor-path photo', async () => {
+    const workers = [new FakeWorker(), new FakeWorker()];
+    let next = 0;
+    const pool = createProjectMethodKeepPool([work[0]!, null, work[2]!], { workers: 2, window: 3, budget: Infinity },
+      undefined, () => workers[next++]! as unknown as Worker);
+    const first = pool.takeNext(new Set([0, 1, 2]));
+    workers[1]!.finish();
+    workers[0]!.finish();
+    expect(await first).toMatchObject({ index: 0, result: { ordinal: 0 } });
+    expect(await pool.takeNext(new Set([1, 2]))).toEqual({ index: 1, result: null });
+    expect(await pool.takeNext(new Set([2]))).toMatchObject({ index: 2, result: { ordinal: 2 } });
     pool.dispose();
   });
 
@@ -82,11 +95,9 @@ describe('Keep preparation window', () => {
     let next = 0;
     const pool = createProjectMethodKeepPool(work, { workers: 2, window: 3, budget: Infinity }, stop.signal,
       () => workers[next++]! as unknown as Worker);
-    const awaiting = pool.take(0);
-    workers[1]!.finish();
+    const awaiting = pool.takeNext(new Set([0, 1, 2, 3, 4]));
     stop.abort();
-    expect(await awaiting).toBeNull();
-    expect(await pool.take(1)).toBeNull();
+    expect(await awaiting).toEqual({ index: 0, result: null });
     for (const worker of workers) expect(worker.terminate).toHaveBeenCalledOnce();
   });
 });

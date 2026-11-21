@@ -194,7 +194,7 @@ it('publishes one editable version/command and restores the exact project ref an
   expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
 });
 
-async function detachedPreparation(s: Awaited<ReturnType<typeof setup>>, order = [0]) {
+async function detachedPreparation(s: Awaited<ReturnType<typeof setup>>, order = [0], readyOrder = [...order.keys()]) {
   const original = (await loadProject(s.project.id))!;
   const bundles = await Promise.all(order.map(async ordinal => {
     const candidate = (await s.database.readMethodCandidate('method-job', ordinal))!;
@@ -210,23 +210,26 @@ async function detachedPreparation(s: Awaited<ReturnType<typeof setup>>, order =
   }));
   const dispose = vi.fn();
   const prepareKeep: NonNullable<ProjectMethodKeepPorts['prepareKeep']> = () => ({
-    async take(index) { return bundles[index] ?? null; },
+    async takeNext(remaining) {
+      const index = readyOrder.find(i => remaining.has(i))!;
+      return { index, result: bundles[index] ?? null };
+    },
     dispose,
   });
   return { original, bundles, prepareKeep, dispose };
 }
 
-it('commits detached photos in selected order, preserves History, and restores the exact source and thumbnail', async () => {
+it('commits a ready detached photo ahead of a slow one, preserves History, and restores the exact source and thumbnail', async () => {
   const s = await setup(false, true);
   s.setOpen(false);
   const order = [2, 0, 1];
-  const { original, prepareKeep, dispose } = await detachedPreparation(s, order);
+  const { original, prepareKeep, dispose } = await detachedPreparation(s, order, [1, 0, 2]);
   const originalThumbnail = await libraryThumbnailDataUrl(original.documents[0]!.thumbnail);
   const write = vi.spyOn(s.database, 'writeMethodKeepJournal');
   const state = useEditorStore.getState();
   expect(await keepProjectMethodResults('method-job', order, { ...s.ports, prepareKeep }, undefined, 'ready-only')).toEqual(['kept', 'kept', 'kept']);
   expect(write.mock.calls.map(([, ordinal, , journal]) => [ordinal, journal.state]))
-    .toEqual(order.flatMap(ordinal => [[ordinal, 'intent'], [ordinal, 'kept']]));
+    .toEqual([0, 2, 1].flatMap(ordinal => [[ordinal, 'intent'], [ordinal, 'kept']]));
   expect(dispose).toHaveBeenCalledOnce();
   expect(s.captureSnapshot).not.toHaveBeenCalled();
   expect(useEditorStore.getState().document).toBe(state.document);
@@ -238,6 +241,20 @@ it('commits detached photos in selected order, preserves History, and restores t
   expect(await snapshots.loadProjectDocumentComposite('head-0')).toEqual({
     width: s.sources[0]!.width, height: s.sources[0]!.height, data: s.sources[0]!.rgba,
   });
+});
+
+it('stops after a ready photo settles and leaves earlier, slower selections untouched', async () => {
+  const s = await setup(false, true);
+  s.setOpen(false);
+  const { original, prepareKeep } = await detachedPreparation(s, [0, 1], [1, 0]);
+  const stop = new AbortController();
+  const onResult = vi.fn(async () => stop.abort());
+  const result = await keepProjectMethodResults('method-job', [0, 1], { ...s.ports, prepareKeep }, onResult, 'ready-only', stop.signal);
+  expect(result[0]).toBeUndefined();
+  expect(result[1]).toBe('kept');
+  expect(onResult.mock.calls).toEqual([[1, 'kept', 1]]);
+  expect((await loadProject(s.project.id))!.documents[0]).toEqual(original.documents[0]);
+  expect((await s.database.loadItemWithJob('method-job', 0)).item?.methodKeep).toBeUndefined();
 });
 
 it('refuses publication when the prepared photo is renamed after the marker is written', async () => {
@@ -263,7 +280,7 @@ it('uses live History when a prepared photo opens before its turn', async () => 
   s.setOpen(false);
   const { bundles } = await detachedPreparation(s);
   const prepareKeep = () => ({
-    async take() { s.setOpen(true); return bundles[0]!; },
+    async takeNext() { s.setOpen(true); return { index: 0, result: bundles[0]! }; },
     dispose: () => undefined,
   });
   expect(await keepProjectMethodResults('method-job', [0], { ...s.ports, prepareKeep })).toEqual(['kept']);
@@ -280,10 +297,10 @@ it('discards prepared Keep work when a peer claims the paused job before commit'
   const publishPrepared = vi.spyOn(s.ports, 'publishPrepared');
   const write = vi.spyOn(s.database, 'writeMethodKeepJournal');
   const prepareKeep = () => ({
-    async take() {
+    async takeNext() {
       expect(await s.database.requestControl('method-job', 'resume', 'person')).toMatchObject({ status: 'updated' });
       expect(await s.database.claim('method-job', 'peer', 12_000)).toMatchObject({ status: 'claimed' });
-      return bundles[0]!;
+      return { index: 0, result: bundles[0]! };
     },
     dispose: () => undefined,
   });
@@ -308,7 +325,7 @@ it.each([false, true])('archives the same linked file and verifies its bytes at 
     composite: { width: source.width, height: source.height, data: bytes }, fidelity: 'editable',
     readLayerPixels: () => ({ width: source.width, height: source.height, data: bytes }) }, new Set());
   const prepareKeep = () => ({
-    async take() { return { ...bundles[0]!, originalSnapshot: originalArchive }; },
+    async takeNext() { return { index: 0, result: { ...bundles[0]!, originalSnapshot: originalArchive } }; },
     dispose: () => undefined,
   });
   const getProject = async () => {

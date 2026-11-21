@@ -166,10 +166,10 @@ const prepareKeep: NonNullable<ProjectMethodKeepPorts['prepareKeep']> = (jobId, 
   });
   const pool = createProjectMethodKeepPool(work, limits, signal);
   return {
-    async take(index) {
-      const result = await pool.take(index);
+    async takeNext(remaining) {
+      const { index, result } = await pool.takeNext(remaining);
       const ref = result && refs.get(ordinals[index]!);
-      return result && ref ? { ...result, ref } : null;
+      return { index, result: result && ref ? { ...result, ref } : null };
     },
     dispose: pool.dispose,
   };

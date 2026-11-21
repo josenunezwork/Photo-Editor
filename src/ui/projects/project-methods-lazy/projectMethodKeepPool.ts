@@ -39,7 +39,7 @@ interface ActiveWorker {
 }
 
 export interface ProjectMethodKeepPreparation {
-  take(index: number): Promise<ProjectMethodKeepWorkResult | null>;
+  takeNext(remaining: ReadonlySet<number>): Promise<{ index: number; result: ProjectMethodKeepWorkResult | null }>;
   dispose(): void;
 }
 
@@ -50,11 +50,15 @@ export function createProjectMethodKeepPool(
   makeWorker = () => new Worker(new URL('./projectMethodKeep.worker.ts', import.meta.url), { type: 'module' }),
 ): ProjectMethodKeepPreparation {
   const active = new Set<ActiveWorker>();
-  const pending = new Map<number, { result: Promise<ProjectMethodKeepWorkResult | null>; bytes: number }>();
+  const pending = new Map<number, {
+    result?: ProjectMethodKeepWorkResult | null;
+    bytes: number;
+  }>();
   let reserved = 0;
   let next = 0;
   let lastTaken: number | undefined;
   let stopped = false;
+  let wakePublisher: (() => void) | undefined;
 
   const dispose = () => {
     if (stopped) return;
@@ -67,13 +71,14 @@ export function createProjectMethodKeepPool(
     active.clear();
     pending.clear();
     reserved = 0;
+    wakePublisher?.();
   };
 
   const fill = () => {
     while (!stopped && next < work.length && pending.size < limits.window) {
       const request = work[next];
       if (!request) {
-        pending.set(next++, { result: Promise.resolve(null), bytes: 0 });
+        pending.set(next++, { result: null, bytes: 0 });
         continue;
       }
       // A single photo can run on tight devices. A second must fit beside all
@@ -93,9 +98,7 @@ export function createProjectMethodKeepPool(
       const workerSlot = slot;
       const { worker } = workerSlot;
       const index = next++;
-      let resolve!: (result: ProjectMethodKeepWorkResult | null) => void;
-      const promise = new Promise<ProjectMethodKeepWorkResult | null>(finish => { resolve = finish; });
-      const entry = { bytes: request.workingBytes, result: promise };
+      const entry: { bytes: number; result?: ProjectMethodKeepWorkResult | null } = { bytes: request.workingBytes };
       pending.set(index, entry);
       reserved += entry.bytes;
       const finish = (result: ProjectMethodKeepWorkResult | null) => {
@@ -104,8 +107,9 @@ export function createProjectMethodKeepPool(
           const bytes = retainedBytes(result);
           reserved += bytes - entry.bytes;
           entry.bytes = bytes;
+          entry.result = result;
         }
-        resolve(result);
+        wakePublisher?.();
       };
       const failed = () => {
         worker.terminate();
@@ -130,16 +134,33 @@ export function createProjectMethodKeepPool(
   fill();
 
   return {
-    async take(index) {
+    async takeNext(remaining) {
       // The caller holds the preceding bundle through commit, so keep it in the window until this call.
       if (lastTaken !== undefined) {
         reserved -= pending.get(lastTaken)?.bytes ?? 0;
         pending.delete(lastTaken);
       }
-      lastTaken = index;
       fill();
-      const result = await pending.get(index)?.result ?? null;
-      return stopped ? null : result;
+      const first = remaining.values().next().value!;
+      while (!stopped && work[first]) {
+        for (const index of remaining) {
+          // Open photos and other rows prepared on the editor path are ordered barriers.
+          if (!work[index]) break;
+          const result = pending.get(index)?.result;
+          if (result) {
+            lastTaken = index;
+            return { index, result };
+          }
+        }
+        // A preparation that settles without a bundle can fall back once it is first.
+        const prior = pending.get(first);
+        if (!prior || prior.result === null) break;
+        await new Promise<void>(done => { wakePublisher = done; });
+        wakePublisher = undefined;
+      }
+      lastTaken = first;
+      const result = pending.get(first)?.result ?? null;
+      return { index: first, result: stopped ? null : result };
     },
     dispose,
   };

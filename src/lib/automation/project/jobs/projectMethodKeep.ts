@@ -43,7 +43,7 @@ export interface PreparedProjectMethodKeep {
 }
 
 interface ProjectMethodKeepPreparation {
-  take(index: number): Promise<PreparedProjectMethodKeep | null>;
+  takeNext(remaining: ReadonlySet<number>): Promise<{ index: number; result: PreparedProjectMethodKeep | null }>;
   dispose(): void;
 }
 
@@ -109,15 +109,15 @@ function projectMethodPlanReader(timing?: 'keep.plan'): typeof readProjectMethod
 const canKeepJob = (job: AutomationJobRecord | null) =>
   job && !job.lease && ['succeeded', 'interrupted', 'failed', 'cancelled', 'paused'].includes(job.status) ? job : null;
 
-/** Called only by the person's Keep action; a run or sample approval never calls this function. */
+/** Called only by explicit Keep. Outcomes index the original selection, with gaps for photos skipped by Stop. */
 export async function keepProjectMethodResults(jobId: string, ordinals: readonly number[], ports: ProjectMethodKeepPorts,
   onResult?: (ordinal: number, outcome: ProjectMethodKeepOutcome, done: number) => Promise<void>,
   mode: 'card' | 'ready-only' = 'card',
-  stop?: (() => boolean) | AbortSignal): Promise<ProjectMethodKeepOutcome[]> {
+  stop?: (() => boolean) | AbortSignal): Promise<(ProjectMethodKeepOutcome | undefined)[]> {
   const selected = [...ordinals];
   if (!selected.length || selected.length > 256 || selected.some(n => !Number.isSafeInteger(n) || n < 0) || new Set(selected).size !== selected.length) return ['unavailable'];
   markProjectMethodTiming('keep.start');
-  const outcomes: ProjectMethodKeepOutcome[] = [];
+  const outcomes: (ProjectMethodKeepOutcome | undefined)[] = [];
   const loadPlan = projectMethodPlanReader('keep.plan');
   const signal = typeof stop === 'function' ? undefined : stop;
   const stopping = typeof stop === 'function' ? stop : () => signal?.aborted === true;
@@ -143,20 +143,26 @@ export async function keepProjectMethodResults(jobId: string, ordinals: readonly
     return pending;
   };
   let firstCommitted = false;
+  let done = 0;
+  const remaining = new Set(selected.keys());
   try {
-    for (const [index, ordinal] of selected.entries()) {
+    while (remaining.size) {
       if (stopping()) break;
-      const detached = await preparation?.take(index);
+      const { index, result: detached } = preparation ? await preparation.takeNext(remaining)
+        : { index: remaining.values().next().value!, result: null };
       if (stopping()) break;
+      remaining.delete(index);
+      done++;
+      const ordinal = selected[index]!;
       const outcome = await withMethodKeepItem(jobId, ordinal, 'action', 'editor-busy' as const,
         () => keepOne(jobId, ordinal, ports, mode === 'ready-only', loadPlan, checkLook, stopping,
           detached && preparationPlan ? { detached, plan: preparationPlan } : undefined));
-      outcomes.push(outcome);
+      outcomes[index] = outcome;
       if (outcome === 'kept' && !firstCommitted) {
         firstCommitted = true;
         markProjectMethodTiming('keep.first-committed');
       }
-      await onResult?.(ordinal, outcome, outcomes.length);
+      await onResult?.(ordinal, outcome, done);
     }
   } finally {
     preparation?.dispose();

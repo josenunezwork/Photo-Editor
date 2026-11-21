@@ -368,7 +368,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
           return { ...keptRow, state: 'kept' };
         }));
       };
-      const outcomes: readonly ProjectMethodKeepOutcome[] = ordinals.length > 1
+      const outcomes = ordinals.length > 1
         ? await measureProjectMethodTiming('review.bulk-keep', () => withBulkProjectMethodKeepPorts(actions,
           ports => keepProjectMethodResults(jobId, ordinals, ports, onResult, mode, controller.signal)))
         : await keepProjectMethodResults(jobId, ordinals, projectMethodKeepPorts(actions), onResult, mode, controller.signal);
@@ -377,7 +377,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
         for (let i = 0; i < outcomes.length; i++) {
           const ordinal = ordinals[i]!;
           const row = rows.find(candidate => candidate.ordinal === ordinal);
-          const outcome = outcomes[i]!;
+          const outcome = outcomes[i];
+          if (outcome === undefined) continue;
           if (!row || outcome === 'kept') next.delete(ordinal);
           else if (outcome === 'already-kept') next.set(ordinal, { text: COPY.keepOutcome[outcome], state: 'kept' });
           else next.set(ordinal, { text: COPY.keepOutcome[outcome], state: row.state, undoneOperationId: row.undoneOperationId });
