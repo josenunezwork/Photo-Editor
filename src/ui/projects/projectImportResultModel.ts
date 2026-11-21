@@ -74,7 +74,6 @@ export interface ProjectImportResult {
   truncatedFields: number;
   scanLimitReached: boolean;
   failure: ImportResultText | null;
-  stopReason?: ImportResultText;
   upgrade?: ProjectImportUpgradeState;
 }
 
@@ -134,7 +133,6 @@ export function projectImportResult(
     omittedUnattempted: unattempted - retainedTail,
     truncatedFields,
     failure: null,
-    ...(stopReason ? { stopReason } : {}),
   };
 }
 

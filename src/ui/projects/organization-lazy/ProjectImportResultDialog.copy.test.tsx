@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { STORAGE_FULL_OPERATION, storageFullMessage } from '@/lib/platform/storageFullCopy';
 import { ProjectImportResultDialog } from './ProjectImportResultDialog';
 import { PROJECT_FOLDER_SCAN_MAX_FILES, folderScanLimitNotice } from '@/ui/projects/folderScanCopy';
 import { PROJECT_IMPORT_RESULT_COPY as COPY } from '@/ui/projects/projectImportResultCopy';
@@ -8,7 +9,8 @@ import { projectImportResult } from '@/ui/projects/projectImportResultModel';
 import { ProjectImportResultNotice } from '@/ui/projects/ProjectImportResultNotice';
 afterEach(cleanup);
 it('shows the import stop reason in the banner and above the collapsed details', () => {
-  const storageFull = 'Stopped. No browser storage is available.';
+  const reason = storageFullMessage(STORAGE_FULL_OPERATION.importPhoto);
+  const storageFull = `Stopped. ${reason}`;
   const result = projectImportResult(1, {
     visit: {}, projectId: 'p', projectCreatedAt: 1, projectName: { text: 'Project', truncated: false }, route: 'files', consumed: false,
   }, {
@@ -17,13 +19,13 @@ it('shows the import stop reason in the banner and above the collapsed details',
   });
   const workflow = { reports: [result], review: null, capture: vi.fn(), publish: vi.fn(), open: vi.fn(), close: vi.fn(), dismiss: vi.fn(), restoreFocus: vi.fn() };
   const notice = render(<ProjectImportResultNotice workflow={workflow} />);
-  expect(screen.getByRole('region', { name: COPY.title }).textContent).toContain(storageFull);
+  expect(screen.getByRole('status').textContent).toBe(reason);
   notice.unmount();
 
   render(<ProjectImportResultDialog result={result}
     review={{ id: 1, projectId: 'p', phase: 'ready', opener: new WeakRef(document.createElement('button')), fallback: null, Body: null }} workflow={workflow} />);
-  const reason = screen.getAllByText(storageFull).find(element => !element.closest('details'));
-  expect(reason).toBeDefined();
+  const statuses = screen.getAllByText(reason).filter(element => !element.closest('details'));
+  expect(statuses).toEqual([screen.getByRole('status')]);
   expect(screen.getByText(COPY.details).closest('details')?.hasAttribute('open')).toBe(false);
 });
 

@@ -45,13 +45,12 @@ export function ProjectImportResultDialog({ result: initialResult, reports = [in
             </select>
           </label> : null}
           <p className="mt-3 [overflow-wrap:anywhere] text-[13px] text-primary">{COPY.notice(result)}</p>
-          {result.stopReason ? <p className="mt-2 rounded border border-warn-border bg-warn-surface p-2 [overflow-wrap:anywhere] text-[13px] text-primary">{result.stopReason.text}</p> : null}
+          {result.stopReason ? <p className="mt-2 rounded border border-warn-border bg-warn-surface p-2 [overflow-wrap:anywhere] text-[13px] text-primary" role="status">{result.stopReason.text}</p> : null}
           <dl className="mt-3 grid grid-cols-2 gap-3 text-[12px] sm:grid-cols-4">
             {totals.map(({ label, value }) =>
               <div key={label}><dt className="text-secondary">{label}</dt><dd className="numeric text-primary">{COPY.count(value)}</dd></div>)}
           </dl>
           {COPY.summary(result) ? <p className="mt-3 text-[13px] text-primary">{COPY.summary(result)}</p> : null}
-          {result.stopReason ? <p className="mt-3 text-[13px] text-primary" role="status">{result.stopReason.text}</p> : null}
           {result.upgrade ? <div data-project-import-dialog-upgrade={result.upgrade.phase} className="mt-3 rounded border border-border bg-panel-raised p-3 text-[12px]">
             {result.upgrade.phase === 'available' ? <div className="flex flex-wrap items-center gap-2">
               <p className="min-w-0 flex-1 text-primary">{result.upgrade.noticeText}</p>

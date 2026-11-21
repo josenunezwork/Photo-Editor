@@ -29,7 +29,6 @@ export function ProjectImportResultNotice({ workflow, extraAction }: { workflow:
             }}>{COPY.dismiss}</button>
           {extraAction}
         </div>
-        {result.stopReason ? <p className="text-primary" role="status">{result.stopReason.text}</p> : null}
         {upgrade && UpgradeStrip ? <UpgradeStrip result={result} shown={shown} workflow={workflow} /> : null}
       </div>
     {shown && shown.phase !== 'ready' ? <div data-project-import-result-pending={shown.id} className="mt-1.5 flex flex-wrap items-center gap-2">
