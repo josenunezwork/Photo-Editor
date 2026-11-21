@@ -262,5 +262,22 @@ describe('generalImageWorker /v1/image-edit approvedReference verification (ADR 
     expect(broadPaneRes.status).toBe(422);
     expect(await broadPaneRes.json()).toMatchObject({ kind: 'input', dispatch: 'notSent' });
     expect(received).toHaveLength(1);
+
+    const glassPlan = { ...modelRequest, taskId: 'task-glass', goal: 'Make what you see through the locker glass look real.' };
+    const glassEdit = {
+      version: GENERAL_IMAGE_PROTOCOL, taskId: glassPlan.taskId, intentEpoch: 0,
+      prompt: 'Relight the contents.', source, mask, maskOrigin: 'person',
+      imageService: descriptor, maxCostMicros: 1_500_000,
+    };
+    expect((await call('turn', { ...glassPlan, glassFallbackPending: true })).status).toBe(200);
+    const deferred = await call('image-edit', { ...glassEdit, singlePaneCrop: true });
+    expect(deferred.status).toBe(422);
+    expect(await deferred.json()).toMatchObject({ kind: 'input', dispatch: 'notSent' });
+
+    expect((await call('turn', glassPlan)).status).toBe(200);
+    const uncropped = await call('image-edit', glassEdit);
+    expect(uncropped.status).toBe(422);
+    expect(await uncropped.json()).toMatchObject({ kind: 'input', dispatch: 'notSent' });
+    expect(received).toHaveLength(1);
   });
 });

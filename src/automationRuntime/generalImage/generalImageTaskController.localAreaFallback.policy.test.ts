@@ -103,6 +103,42 @@ describe('structural edit scope for image-model edits', () => {
     });
   });
 
+  it('asks for edit scope before deferring an unmasked glass fallback on a relight-capable worker', async () => {
+    const { controller, worker, source } = fixture();
+    const status = await worker.status(new AbortController().signal);
+    vi.mocked(worker.status).mockResolvedValue({ ...status, glassRelight: true });
+    vi.mocked(worker.propose).mockImplementationOnce(async request => {
+      expect(request.glassFallbackPending).toBe(true);
+      return generalImageTestTurn(request, {
+        kind: 'image-edit',
+        prompt: 'Edit the glass contents.',
+        sourceAssetId: 'source',
+        maskAssetId: null,
+        explanation: 'Attempted unmasked image-model edit.',
+      });
+    });
+    try {
+      await controller.start({
+        goal: 'Make what you see through the locker glass look real.',
+        assets: [source],
+        binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+        sourceKey: null,
+        sharePreviews: true,
+        maxImageCostMicros: 2_000_000,
+        maxModelCostMicros: 5_000_000,
+      });
+      expect(worker.imageEdit).not.toHaveBeenCalled();
+      expect(controller.getSnapshot()).toMatchObject({
+        phase: 'needs-input',
+        imageCostMicros: 0,
+        imageHeldMicros: 0,
+        question: { text: PIXEL_LOCK_COPY.showAreaHeadline, needsArea: true, canAuthorizeWholePhoto: true },
+      });
+    } finally {
+      controller.dispose();
+    }
+  });
+
   it('never grants whole-photo scope from free text in the goal or in answer()', async () => {
     const { controller, worker, source } = fixture();
     vi.mocked(worker.propose).mockImplementation(async request =>

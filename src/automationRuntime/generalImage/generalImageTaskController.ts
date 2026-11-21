@@ -1417,13 +1417,19 @@ export function createGeneralImageTaskController(
     turnPaidImageCalls, turnPaidImageCallLimit,
   });
   const imageServiceCapacity = () => serviceAvailability() === 'available';
-  const glassContentsTask = () => [view.goal, ...userDirections].some(isGeneralImageGlassContentsIntent);
-  const glassLocalFailures = () => attemptLedger.filter(entry => {
-    if (entry.intentRevision !== view.intentRevision || entry.kind !== 'experiment') return false;
-    if (entry.outcome === 'failed' || entry.outcome === 'invalid' || entry.outcome === 'no-change') return true;
-    const attempt = view.attempts.find(item => item.sequence === entry.sequence);
-    return entry.outcome === 'candidate' && (attempt?.verdict === 'revise' || attempt?.verdict === 'rejected');
-  }).length;
+  // The two attempts only apply when this worker can run the relighting helper.
+  const glassContentsTask = () => pairedStatus?.glassRelight === true && input?.candidateCount !== 3
+    && [view.goal, ...userDirections].some(isGeneralImageGlassContentsIntent);
+  const glassLocalFailures = () => {
+    // Continue can retain the assignment ledger while starting a task with no attempts.
+    const taskAttempts = attemptLedger.slice(attemptLedger.length - view.attempts.length);
+    return taskAttempts.filter((entry, index) => {
+      if (entry.intentRevision !== view.intentRevision || entry.kind !== 'experiment') return false;
+      if (entry.outcome === 'failed' || entry.outcome === 'invalid' || entry.outcome === 'no-change') return true;
+      const verdict = view.attempts[index]?.verdict;
+      return entry.outcome === 'candidate' && (verdict === 'revise' || verdict === 'rejected');
+    }).length;
+  };
   const variantsCapacity = (plannerCeiling = 0, humanSelection = false, preserveCandidates = false) => {
     const source = input ? sourceAsset(input.assets) : null;
     if (!source) return null;
@@ -4469,7 +4475,7 @@ export function createGeneralImageTaskController(
       }
       if (!live(runEpoch)) return;
       if (requestRevision !== view.intentRevision) { feedback = 'Direction changed. Re-plan before dispatching work.'; continue; }
-      const invalid = proposalError(proposal, input!.assets, request.imageServicesAllowed && !request.glassFallbackPending);
+      const invalid = proposalError(proposal, input!.assets, request.imageServicesAllowed);
       if (invalid !== null) {
         if (proposal.kind === 'multi-plan') { feedback = invalid; continue; }
         if (proposal.kind === 'image-edit' || proposal.kind === 'image-edit-variants') { feedback = `${invalid} Use a local experiment or finish.`; continue; }
@@ -4495,7 +4501,7 @@ export function createGeneralImageTaskController(
         feedback = 'Use a single image-edit for a single cubby, after two failed on-device attempts.';
         continue;
       }
-      const humanOptions = !glassContentsTask() && input?.candidateCount === 3 && (proposal.kind === 'image-edit' || proposal.kind === 'image-edit-variants');
+      const humanOptions = input?.candidateCount === 3 && (proposal.kind === 'image-edit' || proposal.kind === 'image-edit-variants');
       if (humanOptions && proposal.kind === 'image-edit') {
         if (proposal.sourceAssetId !== 'source' || proposal.targetRegionId || proposal.reference || pendingMethod || methods.loadedMethod() || input!.assets.some(asset => asset.role === 'reference') || status?.imageVariants?.humanSelection !== true) {
           fail(runEpoch, 'internal', VARIANTS_COPY.unavailable, 'partial'); return;
@@ -5929,10 +5935,6 @@ export function createGeneralImageTaskController(
         finally { endRequest(active); }
       } else if (proposal.kind === 'image-edit') {
         const singlePaneCrop = glassContentsTask();
-        if (singlePaneCrop && glassLocalFailures() < 2) {
-          feedback = 'Try two on-device glass contents experiments before using the image service.';
-          continue;
-        }
         if (singlePaneCrop && (pendingMethod || proposal.reference || proposal.sourceAssetId !== source.id)) {
           feedback = 'Use one original-source cubby mask for the glass contents fallback.';
           continue;
@@ -6032,13 +6034,17 @@ export function createGeneralImageTaskController(
         })();
         const hasBoundedArea = sendEffectiveMask !== null && !engineRegionIsWholePhoto;
         const wholePhotoScope = currentWholePhotoScope();
-        if (singlePaneCrop && !hasBoundedArea) {
-          feedback = 'Select one tightly masked cubby interior for the cropped image edit.';
-          continue;
-        }
         if (!hasBoundedArea && wholePhotoScope === null) {
           pauseForEditScope(proposal, request, requestRevision);
           return;
+        }
+        if (singlePaneCrop && glassLocalFailures() < 2) {
+          feedback = 'Try two on-device glass contents experiments before using the image service.';
+          continue;
+        }
+        if (singlePaneCrop && !hasBoundedArea) {
+          feedback = 'Select one tightly masked cubby interior for the cropped image edit.';
+          continue;
         }
         dispatchedEditScope = hasBoundedArea ? Object.freeze({ kind: 'region' as const }) : wholePhotoScope!;
         const serviceSource = usesCurrent || usesRepair ? source : input!.assets.find((asset) => asset.id === proposal.sourceAssetId)!;

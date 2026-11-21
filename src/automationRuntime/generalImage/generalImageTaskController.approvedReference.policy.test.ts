@@ -12,6 +12,7 @@ import {
   type GeneralImageModelRequest,
   type GeneralImageModelTurnResult,
   type GeneralImageServiceRequest,
+  type GeneralImageServiceResult,
   type GeneralImageWorkerPort,
   type GeneralImageWorkerStatus,
 } from '@/lib/automation/generalImage/types';
@@ -142,7 +143,7 @@ function makeHarness(status: GeneralImageWorkerStatus = geminiStatus(), tryGlass
 
 describe('GeneralImageTaskController approved reference photo consent & digest recording (ADR 0164)', () => {
   it('opens the single-cubby fallback only after two distinct local glass attempts fail', async () => {
-    const { controller, worker, source, mask, plannerRequests, imageRequests } = makeHarness(geminiStatus(), true);
+    const { controller, worker, source, mask, plannerRequests, imageRequests } = makeHarness({ ...geminiStatus(), glassRelight: true }, true);
     await controller.start({
       goal: 'Make the locker glass contents look real.',
       assets: [source, mask],
@@ -161,6 +162,64 @@ describe('GeneralImageTaskController approved reference photo consent & digest r
     expect(imageRequests).toHaveLength(1);
     expect(imageRequests[0]).toMatchObject({ singlePaneCrop: true, source, mask });
     controller.dispose();
+  });
+
+  it.each([0, 1])('reserves no paid image call when the glass planner proposes one after %i local failures', async localFailures => {
+    const { controller, worker, source, mask, plannerRequests } = makeHarness({ ...geminiStatus(), glassRelight: true });
+    if (localFailures === 1) {
+      vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, {
+        kind: 'experiment',
+        program: 'def edit(images, context):\n    return glass_recess(images["source"], images["mask"][..., 3], mode="contents")',
+        explanation: 'Relight the cubby on device.',
+      }));
+    }
+    try {
+      await controller.start({
+        goal: 'Make what you see through the locker glass look real.',
+        assets: [source, mask],
+        binding: { documentId: 'doc-glass', revision: 1, generation: 1 },
+        sourceKey: 'doc-glass',
+        areaOrigin: 'person',
+        sharePreviews: false,
+        maxImageCostMicros: 2_000_000,
+        maxModelCostMicros: 1_500_000,
+      });
+      expect(worker.experiment).toHaveBeenCalledTimes(localFailures);
+      expect(plannerRequests[0]).toMatchObject({ imageServicesAllowed: true, glassFallbackPending: true });
+      expect(worker.imageEdit).not.toHaveBeenCalled();
+      expect(controller.getSnapshot()).toMatchObject({ imageHeldMicros: 0, imageCostMicros: 0 });
+    } finally {
+      controller.dispose();
+    }
+  });
+
+  it('settles a dispatched glass crop after Stop and drops the late draft', async () => {
+    const { controller, worker, source, mask } = makeHarness({ ...geminiStatus(), glassRelight: true }, true);
+    let settle!: (result: GeneralImageServiceResult) => void;
+    vi.mocked(worker.imageEdit).mockImplementationOnce(() => new Promise(resolve => { settle = resolve; }));
+    try {
+      const running = controller.start({
+        goal: 'Make the locker glass contents look real.',
+        assets: [source, mask],
+        binding: { documentId: 'doc-glass', revision: 1, generation: 1 },
+        sourceKey: 'doc-glass',
+        areaOrigin: 'person',
+        sharePreviews: false,
+        maxImageCostMicros: 2_000_000,
+        maxModelCostMicros: 1_500_000,
+      });
+      await vi.waitFor(() => expect(worker.imageEdit).toHaveBeenCalledOnce());
+      expect(controller.getSnapshot().imageHeldMicros).toBe(1_500_000);
+      controller.stop();
+      expect(controller.getSnapshot()).toMatchObject({ phase: 'stopped', imageHeldMicros: 1_500_000 });
+      settle({ pixels: source, summary: 'Late result', measurements: {}, chargedMicros: 47_000, costStatus: 'actual' });
+      await running;
+      await vi.waitFor(() => expect(controller.getSnapshot()).toMatchObject({
+        phase: 'stopped', imageHeldMicros: 0, imageCostMicros: 47_000, candidates: [],
+      }));
+    } finally {
+      controller.dispose();
+    }
   });
 
   it('sends ZERO reference bytes to the image service when an attached reference is unticked, and ZERO reference previews to the planner when sharePreviews is off', async () => {
