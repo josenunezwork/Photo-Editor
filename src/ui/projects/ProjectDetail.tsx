@@ -635,8 +635,8 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
   const idlePhotoPrep = useRef<import('@/lib/library/projectPhotoPrepScheduler').ProjectIdlePrep | null>(null);
   const latestPrepView = useRef({ project, visible: grid.window.items });
   const methodJobActive = useAutomationJobsStore(state => Boolean(activeProjectMethodRun(state.jobs, project.id)));
-  const prepBlocked = working || dragActive || ingestPhase !== null || methodsOpen !== null
-    || editorActiveTabId !== null || methodJobActive;
+  const showingHub = useEditorStore(state => state.hubOpen);
+  const prepBlocked = !showingHub || working || dragActive || ingestPhase !== null || methodsOpen !== null || methodJobActive;
   const canStartPrep = !prepBlocked && project.documents.length > 0;
   useLayoutEffect(() => {
     latestPrepView.current = { project, visible: grid.window.items };
