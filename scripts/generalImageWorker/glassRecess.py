@@ -398,6 +398,60 @@ def _glr_contents_support(m, dist, indent, narrow):
     return protected
 
 
+def _glr_separate_joined_panes(img, inside, labels, slices, min_px):
+    # Some masks join whole cubbies along the door metal. A match to the
+    # surrounding source frame can split those joins before measuring depth.
+    support = inside.copy()
+    areas = _glr_np.bincount(labels.ravel())
+    pane_areas = [areas[label] for label, (ys, xs) in enumerate(slices, 1)
+                  if min(ys.stop - ys.start, xs.stop - xs.start) >= 24 and areas[label] >= min_px]
+    typical_area = float(_glr_np.median(pane_areas)) if len(pane_areas) >= 4 else None
+    for label, (ys, xs) in enumerate(slices, 1):
+        y0, y1, x0, x1 = ys.start, ys.stop, xs.start, xs.stop
+        h, w = y1 - y0, x1 - x0
+        if min(h, w) < 24 or (typical_area is not None and areas[label] < 1.65 * typical_area):
+            continue
+        m = labels[ys, xs] == label
+        py0, py1 = max(0, y0 - 6), min(img.shape[0], y1 + 6)
+        px0, px1 = max(0, x0 - 6), min(img.shape[1], x1 + 6)
+        crop = _glr_np.s_[py0:py1, px0:px1]
+        in_crop = _glr_np.s_[y0 - py0:y1 - py0, x0 - px0:x1 - px0]
+        outer = _glr_np.zeros(inside[crop].shape, dtype=bool)
+        outer[in_crop] = m
+        ring = _glr_ndi.binary_dilation(outer, iterations=5) & ~inside[crop]
+        if ring.sum() < 24:
+            continue
+        frame = _glr_np.median(img[crop][ring, :3], axis=0)
+        rgb = img[ys, xs, :3].astype(_glr_np.float32)
+        delta = rgb - frame
+        delta_luma = delta @ _glr_LUMA
+        hue_delta = _glr_np.max(_glr_np.abs(delta - delta_luma[..., None]), axis=-1)
+        matches_frame = m & (_glr_np.abs(delta_luma) < 25) & (hue_delta < 8)
+        edge = m & ~_glr_ndi.binary_erosion(m)
+        connected = _glr_ndi.binary_propagation(matches_frame & edge, mask=matches_frame)
+        nonmetal = m & ~connected
+        # Require substantial glass on both sides. A tiny highlight, item edge
+        # or a notch for a keypad is insufficient evidence of another pane.
+        radius = max(2, min(5, round(min(h, w) * 0.08)))
+        core = _glr_ndi.binary_erosion(nonmetal, iterations=radius)
+        core_ids, _ = _glr_ndi.label(core)
+        minimum_core = max(min_px, round(0.14 * (typical_area or areas[label])))
+        sizes = _glr_np.bincount(core_ids.ravel())
+        large = sizes >= minimum_core
+        large[0] = False
+        if large.sum() < 2:
+            continue
+        near_core = _glr_ndi.binary_dilation(large[core_ids], iterations=radius + 1)
+        usable = nonmetal & near_core
+        groups, _ = _glr_ndi.label(usable)
+        group_sizes = _glr_np.bincount(groups.ravel())
+        keep = group_sizes >= minimum_core
+        keep[0] = False
+        if keep.sum() >= 2:
+            support[ys, xs][m] = keep[groups][m]
+    return support
+
+
 def _glr_clear_rail_pair(img, inside, m, y0, y1, x0, x1):
     h, w = m.shape
     rim = min(36, round(0.30 * h))
@@ -430,7 +484,7 @@ def _glr_clear_rail_pair(img, inside, m, y0, y1, x0, x1):
         )
         if rail.size == 0:
             continue
-        interior = (delta_luma < -16) | (delta_chroma > 13)
+        interior = (delta_luma < -16) | (delta_luma > 23) | (delta_chroma > 13)
         share = interior.mean(axis=1)
         transition = _glr_np.flatnonzero((share[:-2] > 0.58) & (share[1:-1] > 0.58) & (share[2:] > 0.58))
         transition = transition[transition >= max(5, rail[0] + 3)]
@@ -732,6 +786,10 @@ def glass_recess(
 
     lbl, _ = _glr_ndi.label(inside)
     slices = _glr_ndi.find_objects(lbl)
+    if contents:
+        inside = _glr_separate_joined_panes(img, inside, lbl, slices, min_px)
+        lbl, _ = _glr_ndi.label(inside)
+        slices = _glr_ndi.find_objects(lbl)
     # Sort pane components deterministically top-to-bottom, left-to-right.
     components = []
     for comp_id, sl in enumerate(slices, 1):

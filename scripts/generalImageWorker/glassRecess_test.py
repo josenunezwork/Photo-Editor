@@ -254,6 +254,18 @@ class GlassRecessTests(unittest.TestCase):
         self.assertTrue(np.array_equal(out[~mask], src[~mask]))
         self.assertTrue(np.any(out[mask] != src[mask]))
 
+    def test_contents_splits_panes_joined_by_mask_spill_across_the_frame(self):
+        glass_recess, _ = load_helper()
+        src, pane, boxes = make_pane_bank(rows=1, cols=2, pw=52, gap_x=15)
+        left, right = boxes
+        loose = pane.copy()
+        loose[left[1] + 13:left[3] - 11, left[2]:right[0]] = True
+        src[left[1] + 23:left[1] + 38, left[2] + 3:right[0] - 3, :3] = (190, 196, 192)
+        result = glass_recess(src, loose, mode="contents")
+        self.assertEqual(result["measurements"]["paneCount"], 2)
+        np.testing.assert_array_equal(result["pixels"][~pane], src[~pane])
+        self.assertEqual(result["measurements"]["contactPanes"], 2)
+
     def test_contents_leaves_wide_side_stile_and_keypad_byte_identical(self):
         glass_recess, _ = load_helper()
         src, pane, [(x0, y0, x1, y1)] = make_pane_bank(rows=1, cols=1, pw=72, margin=30)
