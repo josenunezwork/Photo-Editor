@@ -1,4 +1,4 @@
-import { borderSelection, featherSelection, growSelection, shrinkSelection, createSelectionFromNormalizedMask, type Selection } from '@/model/Selection';
+import { borderSelection, featherSelection, growSelection, shrinkSelection, createSelectionFromNormalizedMask, type Selection, type SelectionBounds } from '@/model/Selection';
 import type { SelectionAdjustKind } from './selectionAdjust';
 
 export type RefinementKind = SelectionAdjustKind | 'smooth' | 'edge';
@@ -18,8 +18,25 @@ export function edgeRefinementSeed(source: Selection): Uint8Array {
   return Uint8Array.from(source.data, (value) => Math.round(value * 255));
 }
 
-export function edgeRefinementMask(source: Selection, alpha: Uint8Array): Selection {
-  return createSelectionFromNormalizedMask(source.width, source.height, Float32Array.from(alpha, (value) => value / 255));
+export function edgeRefinementMask(source: Selection, alpha: Uint8Array, area?: SelectionBounds | null): Selection {
+  if (area) return limitEdgeRefinement(source, index => alpha[index]! / 255, area);
+  return createSelectionFromNormalizedMask(source.width, source.height, Float32Array.from(alpha, value => value / 255));
+}
+
+export function limitEdgeRefinement(source: Selection, refinedCoverage: (index: number) => number, area: SelectionBounds): Selection {
+  const data = source.data.slice();
+  const left = Math.max(0, Math.floor(area.x)), right = Math.min(source.width, Math.ceil(area.x + area.w));
+  const top = Math.max(0, Math.floor(area.y)), bottom = Math.min(source.height, Math.ceil(area.y + area.h));
+  const fade = Math.max(1, Math.min(8, (right - left) / 3, (bottom - top) / 3));
+  for (let y = top; y < bottom; y++) {
+    for (let x = left; x < right; x++) {
+      const distance = Math.min(x - left, right - x - 1, y - top, bottom - y - 1);
+      const weight = Math.min(1, (distance + 0.5) / fade);
+      const index = y * source.width + x;
+      data[index] += (refinedCoverage(index) - data[index]) * weight;
+    }
+  }
+  return createSelectionFromNormalizedMask(source.width, source.height, data, source.feather);
 }
 
 /** Samples a bounded display grid; full-size coverage is prepared separately before Apply is enabled. */

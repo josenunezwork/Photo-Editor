@@ -726,6 +726,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   'editor.select.luminosity': { tier: 'reviewed-local', rationale: 'User-initiated source luma readback creates a continuous local selection ramp; provider tools cannot inspect or author the pixels.' },
   'editor.select.manage-saved-selections': { tier: 'manual-only', rationale: 'Opens human review of stored selection names and deletion; each mutation requires explicit native metadata review.' },
   'editor.select.none': { tier: 'agent-run', rationale: 'manage_selection operation clear.' },
+  'editor.select.refine-edge': { tier: 'reviewed-local', rationale: 'The person chooses the edge area and reviews a locally refined mask before applying it.' },
   'editor.select.save-selection': { tier: 'reviewed-local', rationale: 'Needs a human-chosen artifact name; native metadata publication updates document revision and dirty state with reversible History.' },
   'editor.select.shrink': { tier: 'agent-run', rationale: 'manage_selection operation shrink with a bounded radius.' },
   'editor.select.sky': { tier: 'manual-only', rationale: 'The experimental local sky estimate requires human review and acceptance; no agent spatial authority is granted.' },

@@ -4,7 +4,7 @@ import type { AskSetFullSizeApplyRequest } from '@/ui/canvas/agent/partner/askSe
 import type { CollectionRevisionSourceRequest, OpenCollectionRevisionSourceResult } from '@/lib/automation/generalImage/collection/collectionRevisionSourceTypes';
 import type { CollectionIndividualSourceRequest, OpenCollectionIndividualSourceResult } from '@/lib/automation/generalImage/collection/collectionIndividualEditTypes';
 import type { CollectionLearningSourceRequest, OpenCollectionLearningSourceResult } from '@/lib/automation/generalImage/collection/collectionLearningTypes';
-import type { SelectionAdjustKind } from '@/lib/selection/selectionAdjust';
+import type { RefinementKind } from '@/lib/selection/refinementMask';
 import type { LayeredExportAction } from '@/lib/project/layeredExportWorkflow';
 import type { ProjectSaveOutcomeObserver } from '@/lib/project/projectSaveOutcome';
 import type { ProjectSaveAttempt, ProjectSaveDestination } from '@/lib/project/projectSavePresentation';
@@ -350,7 +350,7 @@ export interface CanvasActions extends AutomationCanvasActions {
   createNewDocument: (request: NewDocumentRequest) => Promise<void>;
   createSample: (options?: { awaitFullHydration?: boolean }) => Promise<boolean>;
   /** Opens human selection review only; absent from the automation action interface. */
-  openSelectionRefinement: (kind: SelectionAdjustKind) => void;
+  openSelectionRefinement: (kind: RefinementKind) => void;
   /**
    * `onRefusal` receives the sentence the save already computed for its toast.
    * A modal can show that reason above the toast stack. `onOutcome` observes

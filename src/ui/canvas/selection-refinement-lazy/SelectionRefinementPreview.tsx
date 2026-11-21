@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { createSelectionRefinementPreview } from '@/engine/gl/selectionRefinementPreview';
-import { refinementMask, screenRefinementSource } from '@/lib/selection/refinementMask';
+import { limitEdgeRefinement, refinementMask, screenRefinementSource } from '@/lib/selection/refinementMask';
 import type { Selection } from '@/model/Selection';
 import { attachSelectionBlockSummary } from '@/model/selectionBlockSummary';
 import { useEditorStore } from '@/state/editorStore';
@@ -31,7 +31,7 @@ export function SelectionRefinementPreview({ workflow, view }: SelectionRefineme
   viewRef.current = view;
 
   const { preview: publish, refineEdge } = workflow;
-  const { source, kind, radii, token, decision, ready } = view;
+  const { source, kind, radii, token, decision, ready, area } = view;
   const radius = radii[kind];
   const hasPreview = Boolean(view.preview);
 
@@ -67,7 +67,12 @@ export function SelectionRefinementPreview({ workflow, view }: SelectionRefineme
           workerKind,
           radius * screenCache.screen.width / source.width,
         );
-        publish(token, decision, draft, true);
+        const scaleX = draft.width / source.width;
+        const scaleY = draft.height / source.height;
+        const shown = kind === 'edge' && area ? limitEdgeRefinement(screenCache.screen, index => draft.data[index]!, {
+          x: area.x * scaleX, y: area.y * scaleY, w: area.w * scaleX, h: area.h * scaleY,
+        }) : draft;
+        publish(token, decision, shown, true);
       } catch {
         // Fall through to the full-resolution worker refinement if the reduced grid fails.
       }
@@ -89,7 +94,7 @@ export function SelectionRefinementPreview({ workflow, view }: SelectionRefineme
             attachSelectionBlockSummary(result, event.data.summary);
           }
           if (kind === 'edge' && result) {
-            void refineEdge(source, radius, result)
+            void refineEdge(source, radius, result, area)
               .then((mask) => { if (active && requestIdRef.current === requestId) publish(token, decision, mask); })
               .catch(() => { if (active && requestIdRef.current === requestId) publish(token, decision, null); });
           } else {
@@ -129,7 +134,7 @@ export function SelectionRefinementPreview({ workflow, view }: SelectionRefineme
       if (raf) window.cancelAnimationFrame(raf);
       if (timer) window.clearTimeout(timer);
     };
-  }, [source, kind, radius, token, decision, ready, publish, refineEdge]);
+  }, [source, kind, radius, token, decision, ready, publish, refineEdge, area]);
 
   useEffect(() => {
     const canvas = canvasRef.current;

@@ -2,6 +2,7 @@ import { useRef } from 'react';
 
 import type { RefinementKind, RefinementViewMode } from '@/lib/selection/refinementMask';
 import { SelectionRefinementPreview } from './SelectionRefinementPreview';
+import { EdgeRefinementArea } from './EdgeRefinementArea';
 import { SelectionRefinementNumberInput } from '@/ui/canvas/SelectionRefinementNumberInput';
 import type { SelectionRefinementView, SelectionRefinementWorkflow } from '@/ui/canvas/hooks/useSelectionRefinementWorkflow';
 import { SELECTION_REFINEMENT_COPY as COPY, refinementSelectionText } from '@/ui/canvas/selectionRefinementCopy';
@@ -29,6 +30,7 @@ export function SelectionRefinementPanel({ workflow, view }: SelectionRefinement
       </div>
       <SelectionRefinementNumberInput key={view.kind} inputRef={radiusInputRef}
         value={view.radii[view.kind]} onCommit={(radius) => workflow.change(view.token, view.kind, radius)} />
+      {view.kind === 'edge' && <EdgeRefinementArea workflow={workflow} view={view} />}
       <label className="my-3 flex items-center gap-2">{COPY.view}
         <select aria-label={COPY.view} className="focus-ring min-h-8 rounded border border-border bg-input px-2" value={view.mode}
           onChange={(event) => workflow.mode(view.token, event.target.value as RefinementViewMode)}>
