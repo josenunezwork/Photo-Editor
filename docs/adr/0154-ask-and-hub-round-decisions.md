@@ -2,6 +2,10 @@
 
 Status: Accepted — decided by the planning session under the owner's delegation, 2026-11-17.
 
+[ADR 0165](0165-ask-uses-the-alpha-of-cutout-photos.md) extends the local path in decision 2
+with square backdrop drafts for supported product photos. [ADR 0171](0171-ask-sets-follow-the-requested-photos-and-review.md)
+updates decision 4 so a multi-photo Hub drop opens the full project grid.
+
 ## Decisions
 
 1. **On-device draft for engine-only requests.** When no image engine is connected and a request needs it (replace
