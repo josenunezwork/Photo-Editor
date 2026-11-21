@@ -260,11 +260,13 @@ describe('ProjectDetail open vs replace Web Locks coordination', () => {
     const replaceResult = await replacePromise;
     expect(replaceResult.replacedCount).toBe(1);
 
-    // Opener now proceeds and opens the CURRENT head (tile-1200), never the stale tile-320.
-    await waitFor(() => expect(openedTiles).toEqual(['tile-1200']));
-    const liveDoc = useEditorStore.getState().document;
-    expect(liveDoc?.id).toContain('tile-1200');
-    expect(getProjectDocumentLink(liveDoc!.id)?.tileDocumentIdAtOpen).toBe('tile-1200');
+    // The guarded open confirms the head before recording the link for the mounted document.
+    await waitFor(() => {
+      expect(openedTiles).toEqual(['tile-1200']);
+      const liveDoc = useEditorStore.getState().document;
+      expect(liveDoc?.id).toContain('tile-1200');
+      expect(getProjectDocumentLink(liveDoc!.id)?.tileDocumentIdAtOpen).toBe('tile-1200');
+    });
   });
 
   it('refuses a replacement that starts after a peer tab has announced open presence and begun reading the photo', async () => {
