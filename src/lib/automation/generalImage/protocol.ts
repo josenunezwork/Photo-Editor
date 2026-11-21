@@ -841,16 +841,16 @@ export function parseGeneralImageExperimentBatchRequest(value: unknown, prepared
   });
 }
 export function parseGeneralImageExperimentBatchResult(value: unknown, sourcePixelCount?: number): import('./types').GeneralImageExperimentBatchResult | null {
-  const v = readExactDataRecord(value, { required: ['outcomes'], optional: ['subjectExclusions'] });
+  const v = readExactDataRecord(value, { required: ['outcomes', 'subjectExclusions'] });
   const raw = v ? readDenseDataArray(v.outcomes, GENERAL_IMAGE_MULTI_PLAN_LIMITS.maxConcurrentOnDevice) : null;
   if (!raw || raw.length === 0) return null;
   const outcomes = raw.map(parseGeneralImageExperimentOutcome);
   if (outcomes.some(item => item === null)) return null;
   const exclusions = v?.subjectExclusions;
-  if (exclusions !== undefined && (typeof exclusions !== 'string' || sourcePixelCount === undefined || !decodeBatchSubjectExclusions(exclusions, sourcePixelCount))) return null;
+  if (exclusions !== null && (typeof exclusions !== 'string' || sourcePixelCount === undefined || !decodeBatchSubjectExclusions(exclusions, sourcePixelCount))) return null;
   return Object.freeze({
     outcomes: Object.freeze(outcomes as GeneralImageExperimentOutcome[]),
-    ...(typeof exclusions === 'string' ? { subjectExclusions: exclusions } : {}),
+    subjectExclusions: exclusions,
   });
 }
 export function parseGeneralImageExperimentResult(value: unknown): GeneralImageExperimentResult | null {

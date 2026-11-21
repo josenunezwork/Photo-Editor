@@ -3075,7 +3075,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           });
           if (batchCurrent()) {
             working?.retainBatchReviewRasters(outcomes, batchAbort.signal);
-            await sendPacketOrJson(request, response, 200, { outcomes, ...(subjectExclusions === undefined ? {} : { subjectExclusions }) }, origin, batchCurrent);
+            await sendPacketOrJson(request, response, 200, { outcomes, subjectExclusions: subjectExclusions ?? null }, origin, batchCurrent);
           }
         } finally {
           controller.signal.removeEventListener('abort', abortBatch);

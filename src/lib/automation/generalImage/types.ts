@@ -400,7 +400,7 @@ export interface GeneralImageExperimentBatchRequest {
   readonly experiments: readonly GeneralImageExperimentRequest[];
 }
 export interface GeneralImageExperimentBatchResult {
-  readonly subjectExclusions?: string;
+  readonly subjectExclusions: string | null;
   readonly outcomes: readonly GeneralImageExperimentOutcome[];
 }
 export interface GeneralImageWorkerPort extends Partial<GeneralImageImageVariantsWorkerPort> {

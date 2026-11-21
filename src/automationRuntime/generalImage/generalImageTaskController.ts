@@ -5307,10 +5307,10 @@ export function createGeneralImageTaskController(
           if (!inBatch()) continue;
           const result = await dispatchBatch({ version: GENERAL_IMAGE_PROTOCOL, taskId: batchTask, intentEpoch: requestRevision, experiments: entries.map(entry => entry.req) }, abort!.signal);
           if (!inBatch()) continue;
-          if (result.subjectExclusions !== undefined) {
+          if (typeof result.subjectExclusions === 'string') {
             excludedSubjects = decodeBatchSubjectExclusions(result.subjectExclusions, source.width * source.height);
           }
-          if (result.outcomes.length === entries.length && (result.subjectExclusions === undefined || excludedSubjects)) outcomes = result.outcomes;
+          if (result.outcomes.length === entries.length && (result.subjectExclusions === null || excludedSubjects)) outcomes = result.outcomes;
         } catch {
           // A failed join is recorded in proposal order after checking that the round still owns the task.
         } finally {

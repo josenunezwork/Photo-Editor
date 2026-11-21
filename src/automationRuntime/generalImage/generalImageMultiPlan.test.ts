@@ -149,6 +149,7 @@ function makeController(
 ) {
   let seq = 0;
   const batch = worker.experimentBatch ?? (async (request, signal) => ({
+    subjectExclusions: null,
     outcomes: await Promise.all(request.experiments.map(entry => worker.experiment(entry, signal))),
   })) satisfies NonNullable<GeneralImageWorkerPort['experimentBatch']>;
   return createGeneralImageTaskController({ ...worker, experimentBatch: batch }, canvas, {
@@ -531,7 +532,7 @@ describe('generalImage multi-plan hard-task controller flow', () => {
       experiment: vi.fn(),
       experimentBatch: vi.fn(async () => {
         calls.push('batch');
-        return { outcomes: [pixels, pixels].map(candidate => ({ kind: 'candidate', pixels: candidate, report: { summary: 'Draft.', measurements: {} } })) };
+        return { subjectExclusions: null, outcomes: [pixels, pixels].map(candidate => ({ kind: 'candidate', pixels: candidate, report: { summary: 'Draft.', measurements: {} } })) };
       }),
       imageEdit: vi.fn(async () => {
         calls.push('image-edit');
@@ -1037,6 +1038,37 @@ describe('generalImage multi-plan hard-task controller flow', () => {
     controller.dispose();
   });
 
+  it('replans serially when the worker omits the protected batch result contract', async () => {
+    const source: GeneralImageAsset = { id: 'source', name: 'Source', role: 'source', ...makeRgba(8, 8, [30, 30, 30, 255]) };
+    const mask = makeLeftHalfMask(8, 8);
+    let plannerTurns = 0;
+    const outcome = {
+      kind: 'candidate' as const, pixels: makeMaskedEditPixels(8, 8, [30, 30, 30, 255], [90, 110, 140, 255]),
+      report: { summary: 'Draft.', measurements: {} },
+    };
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => makeStatus()),
+      propose: vi.fn(async req => {
+        if (req.role === 'critic') return generalImageTestTurn(req, { kind: 'critique', verdict: 'accept', summary: 'Serial draft.', issues: [] });
+        if (plannerTurns++ === 0) return generalImageTestTurn(req, twoPlans());
+        expect(req.multiPlan).toBeUndefined();
+        return generalImageTestTurn(req, { kind: 'experiment', program: 'serial', explanation: 'Use the ordinary path.' });
+      }),
+      experiment: vi.fn(async () => outcome),
+      experimentBatch: vi.fn(async () => ({ outcomes: [outcome, outcome] } as Awaited<ReturnType<NonNullable<GeneralImageWorkerPort['experimentBatch']>>>)),
+      imageEdit: vi.fn(),
+      cancel: vi.fn(async () => undefined),
+    };
+    const controller = makeController(worker, makeCanvas(source, mask));
+    await controller.start(makeTaskInput('Make what you see through the locker glass look real.', source, mask));
+    expect(controller.getSnapshot()).toMatchObject({
+      phase: 'ready', candidates: [{ id: 'candidate-1', review: 'accepted' }],
+      attempts: [{ outcome: 'failed' }, { outcome: 'failed' }, { outcome: 'candidate' }],
+    });
+    expect(worker.experiment).toHaveBeenCalledOnce();
+    controller.dispose();
+  });
+
   it('checks candidate bytes against the same protected area the worker reports', async () => {
     const source: GeneralImageAsset = { id: 'source', name: 'Source', role: 'source', ...makeRgba(8, 8, [30, 30, 30, 255]) };
     const mask = makeLeftHalfMask(8, 8);
@@ -1053,7 +1085,7 @@ describe('generalImage multi-plan hard-task controller flow', () => {
         : { kind: 'critique', verdict: 'accept', summary: 'Safe result.', issues: [] })),
       experiment: vi.fn(),
       experimentBatch: vi.fn(async () => ({
-        subjectExclusions: encodeBatchSubjectExclusions(allowed),
+        subjectExclusions: encodeBatchSubjectExclusions(allowed)!,
         outcomes: [edited, safe].map(pixels => ({ kind: 'candidate', pixels, report: { summary: 'Draft.', measurements: {} } })),
       })),
       imageEdit: vi.fn(),
