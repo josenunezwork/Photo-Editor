@@ -11,9 +11,9 @@ const client = vi.hoisted(() => ({ status: vi.fn(), prewarmPhoto: vi.fn() }));
 vi.mock('@/lib/automation/generalImage/client', () => ({ createGeneralImageWorkerClient: () => client }));
 let sequence = 0;
 const asset = { ...encodeGeneralImagePixels(1, 1, new Uint8Array([30, 40, 50, 255]))!, id: 'source', role: 'source' as const, name: 'Photo' };
-function fixture(keep = true) {
+function fixture(keep = true, sharePreviews = true) {
   const pairingAddress = `pair-${sequence++}`;
-  if (keep) generalImageSessionSetup.set({ pairingAddress, sharePreviews: false, maxModelCostMicros: 900_000, pace: 'until-accepted', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null });
+  if (keep) generalImageSessionSetup.set({ pairingAddress, sharePreviews, maxModelCostMicros: 900_000, pace: 'until-accepted', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null });
   const capture = vi.fn(async () => ({ asset, sourceKey: 'photo-a', binding: { documentId: 'doc', revision: 0, generation: 1 } }));
   return { pairingAddress, enabled: true, capture };
 }
@@ -28,11 +28,34 @@ beforeEach(() => {
 afterEach(() => { cleanup(); generalImageSessionSetup.clear(); useEditorStore.setState({ document: null }); vi.useRealTimers(); });
 
 describe('local photo preparation after a kept choice', () => {
-  it('warms the exact captured source after debounce even when provider previews are off', async () => {
+  it('does not capture or warm a new photo while preview sharing is off', async () => {
+    const props = fixture(true, false);
+    render(<GeneralImagePhotoWarmup {...props} />);
+    await settle();
+    changePhoto();
+    await settle();
+    expect(props.capture).not.toHaveBeenCalled();
+    expect(client.prewarmPhoto).not.toHaveBeenCalled();
+  });
+  it('warms the exact captured source after debounce when preview sharing is on', async () => {
     const props = fixture(); render(<GeneralImagePhotoWarmup {...props} />);
     expect(props.capture).not.toHaveBeenCalled(); expect(client.status).not.toHaveBeenCalled();
     await settle();
     expect(client.prewarmPhoto).toHaveBeenCalledExactlyOnceWith(asset, expect.any(AbortSignal));
+  });
+  it('discards a capture whose preview sharing was revoked without changing the connection', async () => {
+    const props = fixture();
+    const setup = generalImageSessionSetup.get()!;
+    const capture = Promise.withResolvers<Awaited<ReturnType<typeof props.capture>>>();
+    props.capture.mockReturnValueOnce(capture.promise);
+    render(<GeneralImagePhotoWarmup {...props} />);
+    await settle();
+    expect(props.capture).toHaveBeenCalledOnce();
+    await act(async () => {
+      generalImageSessionSetup.set({ ...setup, sharePreviews: false });
+      capture.resolve({ asset, sourceKey: 'late', binding: { documentId: 'doc', revision: 0, generation: 1 } });
+    });
+    expect(client.prewarmPhoto).not.toHaveBeenCalled();
   });
   it('does not capture or send for an offered connection, disabled task surface, or absent photo', async () => {
     const props = fixture(false); const view = render(<GeneralImagePhotoWarmup {...props} />); await settle();
