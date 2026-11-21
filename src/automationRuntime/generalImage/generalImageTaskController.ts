@@ -217,6 +217,8 @@ export interface GeneralImageTaskControllerOptions {
   readonly createPreview?: typeof createGeneralImagePreview;
   /** Per-task model-call cap for experiments (safe integer 8..48); absent means GENERAL_IMAGE_LIMITS.maxModelCalls. */
   readonly maxModelCalls?: number;
+  /** Opt in to rating the initial plan so a hard rating can trigger parallel experiments. */
+  readonly plannerDifficultyTrigger?: boolean;
   /** Optional per-task wall deadline in ms (default GENERAL_IMAGE_LIMITS.taskTimeoutMs; bench runs may extend it). */
   readonly taskTimeoutMs?: number;
   /** Interval between worker spend-ledger polls while stopped holds are settling (default 250ms). */
@@ -671,6 +673,7 @@ export function createGeneralImageTaskController(
   if (options.taskTimeoutMs !== undefined && (!Number.isSafeInteger(options.taskTimeoutMs) || options.taskTimeoutMs < 10_000 || options.taskTimeoutMs > 7_200_000)) throw new RangeError('General Image taskTimeoutMs must be a safe integer from 10000 to 7200000.');
   const taskTimeoutMs = options.taskTimeoutMs ?? GENERAL_IMAGE_LIMITS.taskTimeoutMs;
   const modelCallCap = generalImageModelCallCap(options.maxModelCalls);
+  const plannerDifficultyTrigger = options.plannerDifficultyTrigger === true;
   const maxStalledReviseRounds = options.maxStalledReviseRounds === undefined ? 4 : options.maxStalledReviseRounds;
   const maxFruitlessOnDeviceExperiments = options.maxFruitlessOnDeviceExperiments !== undefined
     ? options.maxFruitlessOnDeviceExperiments
@@ -2386,6 +2389,7 @@ export function createGeneralImageTaskController(
     const polish = !generalImageCycleFits(deadline, requestedAt, cycleEstimateMs) && !generalImageWithinDeadlineReserve(deadline, requestedAt) && !(planRequired && !planAdmitted)
       && view.candidates.some(candidate => candidate.review === 'revise' && candidate.reviewRevision === view.intentRevision);
     const methodPlanning = methodSurface() && !polish;
+    const planAllowed = !criteriaRevision && !planAdmitted && !polish;
     const hardTaskTrigger = evaluateHardTaskTrigger({
       goal: view.goal,
       userDirections: directionsFor('planner'),
@@ -2418,7 +2422,7 @@ export function createGeneralImageTaskController(
           })
         : undefined;
     const request: GeneralImageModelRequest = {
-      version: GENERAL_IMAGE_PROTOCOL, ...(criteriaRevision ? { criteriaRevision } : {}), ...(multiPlan ? { multiPlan } : {}), taskId: view.taskId!, ...(view.assignmentId ? { assignmentId: view.assignmentId, assignmentAllowanceMicros: assignmentAllowance } : {}), intentEpoch: revision, role: 'planner', routingPolicyId: status!.modelRouting.policyId, routing: routingReason === 'routine' ? { route: 'routine', reason: 'routine' } : { route: 'repair', reason: routingReason === 'localization-no-progress' ? 'no-progress' : routingReason }, maxModelCostMicros: input.maxModelCostMicros, ...modelCallCapField, planAllowed: !criteriaRevision && !planAdmitted && !polish, ...(planRequired && !planAdmitted && !criteriaRevision && !polish ? { planRequired: true } : {}), ...(hardTaskTrigger.branching && !criteriaRevision && !planAdmitted && !polish ? { planDifficultyAllowed: true } : {}), goal: view.goal,
+      version: GENERAL_IMAGE_PROTOCOL, ...(criteriaRevision ? { criteriaRevision } : {}), ...(multiPlan ? { multiPlan } : {}), taskId: view.taskId!, ...(view.assignmentId ? { assignmentId: view.assignmentId, assignmentAllowanceMicros: assignmentAllowance } : {}), intentEpoch: revision, role: 'planner', routingPolicyId: status!.modelRouting.policyId, routing: routingReason === 'routine' ? { route: 'routine', reason: 'routine' } : { route: 'repair', reason: routingReason === 'localization-no-progress' ? 'no-progress' : routingReason }, maxModelCostMicros: input.maxModelCostMicros, ...modelCallCapField, planAllowed, ...(planRequired && planAllowed ? { planRequired: true } : {}), ...(plannerDifficultyTrigger && planAllowed ? { planDifficultyAllowed: true } : {}), goal: view.goal,
       assets: input.assets.map(({ id, name, role, width, height }) => ({ id, name, role, width, height })), journal: plannerJournal(), previews: observationEvidence.previews, ...(observationTool ? { diagnosticCandidate: { ...observationTool, ready: candidateDiagnostics.available(diagnostics.snapshot().records.length) && view.experiments < GENERAL_IMAGE_LIMITS.maxExperiments } } : {}), ...(observedRead && observationTarget ? { diagnosticCandidateSelection: observedRead.selection, diagnosticCandidateTarget: observationTarget } : {}), ...(observationEvidence.descriptors.length ? { diagnosticCandidates: observationEvidence.descriptors } : {}), ...(diagnosticEvidence.descriptors.length ? { diagnosticRasters: diagnosticEvidence.descriptors } : {}), ...(diagnosticTool ? { diagnosticRaster: { ...diagnosticTool, ready: diagnostics.available() && diagnostics.snapshot().records.length + candidateDiagnostics.snapshot().records.length < 2 && view.experiments < GENERAL_IMAGE_LIMITS.maxExperiments } } : {}), feedback: boundedFeedback, previousProgram: prevProgram, remainingExperiments: GENERAL_IMAGE_LIMITS.maxExperiments - view.experiments,
       ...(!observedRead && current ? { currentRegionInput: status!.currentRegionInput } : {}),
       ...(workingAvailable() ? { workingInput: status!.workingInput } : {}),
@@ -4696,7 +4700,7 @@ export function createGeneralImageTaskController(
         const host = obligations.map((item, index) => Object.freeze({ id: `method-req-${index + 1}`, text: item.kind === 'method-tested' ? 'Test a reusable method against the requested visual result.' : 'Reuse the tested method on a different source.', status: 'open' as const, step: null, basis: null, proof: { kind: item.kind, visualRequirementIds: Object.freeze(item.visualRequirementIndexes.map(index => visual[index]!.id)) } }));
         const requirements = Object.freeze([...existing, ...visual, ...host]);
         if (host.length > 0 && !methods.hasSelected()) routingReason = 'method-development';
-        if (proposal.difficulty !== undefined) plannerDifficulty = proposal.difficulty;
+        if (request.planDifficultyAllowed && proposal.difficulty !== undefined) plannerDifficulty = proposal.difficulty;
         planAdmitted = true; planRequired = false; placeholderRequirement = false; routineTriageStreak = 0; set({ requirements, summary: proposal.summary }); journal('plan', proposal.summary);
         setNote('Requirements recorded; continue with one task action.'); feedback = '';
         if (proposal.initialAction) queuedAction = { proposal: proposal.initialAction, revision: requestRevision };

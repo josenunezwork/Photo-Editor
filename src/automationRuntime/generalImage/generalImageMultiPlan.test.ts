@@ -334,6 +334,42 @@ describe('generalImage multi-plan hard-task controller flow', () => {
     controller.dispose();
   });
 
+  it.each([true, false])('offers an independent first-plan difficulty trigger when enabled (%s)', async enabled => {
+    const source: GeneralImageAsset = { id: 'source', name: 'Source', role: 'source', ...makeRgba(8, 8, [30, 30, 30, 255]) };
+    const mask = makeLeftHalfMask(8, 8);
+    const requests: GeneralImageModelRequest[] = [];
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => makeStatus(false)),
+      propose: vi.fn(async req => {
+        requests.push(req);
+        return generalImageTestTurn(req, requests.length === 1
+          ? { kind: 'plan', requirements: ['Turn the door navy.'], summary: 'Recolor the door.', difficulty: 'hard' }
+          : { kind: 'finish', outcome: 'partial', summary: 'Planned the recolor.', unmet: [] });
+      }),
+      experiment: vi.fn(),
+      imageEdit: vi.fn(),
+      cancel: vi.fn(async () => undefined),
+    };
+    const controller = makeController(worker, makeCanvas(source, mask), { plannerDifficultyTrigger: enabled });
+    try {
+      await controller.start(makeTaskInput('Recolor the metal locker to navy blue.', source, mask, { requireInitialPlan: true }));
+      expect(requests).toHaveLength(2);
+      expect(requests[0]).toMatchObject({ planAllowed: true, planRequired: true });
+      expect(requests[0]!.multiPlan).toBeUndefined();
+      if (enabled) {
+        expect(requests[0]!.planDifficultyAllowed).toBe(true);
+        expect(requests[1]!.multiPlan).toMatchObject({ trigger: 'planner-rated-hard' });
+      } else {
+        expect(requests[0]).not.toHaveProperty('planDifficultyAllowed');
+        expect(requests[1]!.multiPlan).toBeUndefined();
+      }
+      expect(requests[1]).not.toHaveProperty('planDifficultyAllowed');
+      expect(worker.experiment).not.toHaveBeenCalled();
+    } finally {
+      controller.dispose();
+    }
+  });
+
   it('triggers branching on hard intent, runs K=3 plans concurrently with pixel lock & delivery gate, reviews on ONE sheet, and records all branches in the ledger', async () => {
     const source: GeneralImageAsset = { id: 'source', name: 'Source', role: 'source', ...makeRgba(8, 8, [30, 30, 30, 255]) };
     const mask = makeLeftHalfMask(8, 8);

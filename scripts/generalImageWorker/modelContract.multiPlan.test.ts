@@ -337,6 +337,15 @@ describe('modelContract multi-plan and batch-review contracts', () => {
     expect(ajv.validate(withDiff.schema, legacyPlan)).toBe(true);
     expect(ajv.validate(withDiff.schema, ratedPlan)).toBe(true);
     expect(validateGeneralImageModelProposal(ratedPlan, makePlannerRequest({ planRequired: true, planDifficultyAllowed: true }))).toMatchObject({ kind: 'plan', difficulty: 'hard' });
+    const withoutDiff = makePlannerRequest({
+      multiPlan: {
+        version: GENERAL_IMAGE_MULTI_PLAN_SCHEMA, trigger: 'hard-intent', minPlans: 2, maxPlans: 3,
+        maxPaidImageBranches: 0, maxConcurrentOnDevice: 3,
+      },
+    });
+    expect(ajv.validate(prepareGeneralImageModelContract(withoutDiff).schema, legacyPlan)).toBe(true);
+    expect(ajv.validate(prepareGeneralImageModelContract(withoutDiff).schema, ratedPlan)).toBe(false);
+    expect(() => validateGeneralImageModelProposal(ratedPlan, withoutDiff)).toThrow();
     // Every choice in anyOf stays OpenAI strict-compatible (required === Object.keys(properties)).
     const choices = (withDiff.schema as { properties: { proposal: { anyOf: Array<{ properties: Record<string, unknown>; required: string[]; additionalProperties: boolean }> } } }).properties.proposal.anyOf;
     for (const choice of choices) {
