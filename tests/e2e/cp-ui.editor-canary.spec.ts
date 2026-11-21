@@ -474,7 +474,7 @@ test('the Ask canvas card shows only when Ask needs the person, states the truth
 
   const noticeSeat = page.locator('[data-editor-notice-seat]');
   const assertStatusAboveCanvas = async () => {
-    await expect(noticeSeat.locator('[data-ask-canvas-status]')).toBeVisible();
+    await expect(noticeSeat.locator('[data-ask-canvas-status]')).toBeInViewport();
     const canvas = await page.locator('#canvas-workspace').boundingBox();
     const status = await card.boundingBox();
     expect(status!.y + status!.height).toBeLessThanOrEqual(canvas!.y);
@@ -484,6 +484,10 @@ test('the Ask canvas card shows only when Ask needs the person, states the truth
   await expectHitTarget(jobs);
   await attachCpEvidence(testInfo, 'ux3-strip-1279.png', await page.screenshot(), 'image/png');
 
+  await page.evaluate(async () => {
+    const { markServiceWorkerUpdateReady } = await import('/src/lib/platform/swUpdate.ts');
+    markServiceWorkerUpdateReady(() => undefined);
+  });
   await page.setViewportSize({ height: 812, width: 375 });
   await assertStatusAboveCanvas();
   await expectHitTarget(card.getByRole('button', { exact: true, name: ASK_COPY.openAsk }));
