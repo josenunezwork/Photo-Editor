@@ -196,8 +196,8 @@ it('offers a standalone photo a primary Projects save and a separate file downlo
   canvasActionsMock.current = { saveProject, saveCurrentDocument };
   render(<MenuBar />);
 
-  const projects = screen.getByRole('button', { name: PROJECT_LINKED_COPY.saveToProjects, exact: true });
-  const file = screen.getByRole('button', { name: PROJECT_LINKED_COPY.saveProjectFile, exact: true });
+  const projects = screen.getByRole('button', { name: PROJECT_LINKED_COPY.saveToProjects });
+  const file = screen.getByRole('button', { name: PROJECT_LINKED_COPY.saveProjectFile });
   expect(projects.getAttribute('data-shortcut')).toBeTruthy();
   expect(file.hasAttribute('data-shortcut')).toBe(false);
   fireEvent.click(projects);

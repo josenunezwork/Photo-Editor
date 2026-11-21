@@ -11,7 +11,7 @@ import { createDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { readAskEarlierKeep } from '@/ui/automation/agentRun/creative/partner/host/askDocumentConversations';
-import type { CanvasActions, LibrarySnapshotCaptureRequest } from '@/ui/canvas/CanvasActionsContext';
+import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { retainProjectBatchResult } from './retainProjectBatchResult';
 import { saveProjectEdit } from './saveProjectEdit';
 import { addCurrentDocument } from './addCurrentDocument';
@@ -160,8 +160,9 @@ describe('save a project photo edit', () => {
     const overlayPixels = pixels(40);
     const maskData = new Uint8Array([0, 0, 0, 255, 64, 64, 64, 255, 128, 128, 128, 255, 255, 255, 255, 255]);
     const mask = { width: 2, height: 2, data: maskData };
-    const capture = vi.fn(async (fidelity: 'editable', request: LibrarySnapshotCaptureRequest) => {
+    const capture = vi.fn<CanvasActions['captureLibrarySnapshot']>(async (fidelity, request) => {
       const source = useEditorStore.getState().document!;
+      expect(fidelity).toBe('editable');
       expect(request).toEqual({ documentId: source.id, expectedDocument: source, expectedRevision: source.revision, ownedFresh: true });
       return saveProjectDocumentSnapshotAtIdV1({ document: source, fidelity, composite: pixels(60),
         readLayerPixels: layer => layer.id === base.id ? basePixels : overlayPixels,
