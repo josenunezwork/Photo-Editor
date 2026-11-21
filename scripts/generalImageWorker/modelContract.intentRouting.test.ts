@@ -180,6 +180,7 @@ describe('intent-split planner and critic guidance', () => {
     expect(turnGuidance).toContain('glass_recess FIRST on device');
     expect(turnGuidance).toContain('mode="through-glass"');
     expect(turnGuidance).toContain('keep empty panes empty');
+    expect(turnGuidance).toContain('depth_strength=0, contact_strength=0, glass_attenuation=0');
     expect(prepareGeneralImageModelContract(makePlannerRequest(prompt, {
       userDirections: ['Keep the glass unchanged, without adding reflections.'],
     })).turnGuidance).toContain('mode="contents"');
