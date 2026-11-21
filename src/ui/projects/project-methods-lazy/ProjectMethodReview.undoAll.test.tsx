@@ -81,11 +81,13 @@ it('asks once in plain words, then puts back every kept photo in order, each thr
   expect(COPY.undoAllBody(1)).toBe('Put back the original for 1 photo? You can keep it again from its card.');
   await user.click(dialog.getByRole('button', { name: COPY.cancel }));
   expect(screen.queryByRole('alertdialog')).toBeNull();
+  await waitFor(() => expect(document.activeElement).toBe(footer.getByRole('button', { name: COPY.undoAllKept(4) })));
   expect(undo).not.toHaveBeenCalled();
 
   const again = await openUndoAll(footer, 4);
   await again.user.click(again.dialog.getByRole('button', { name: COPY.undoAllConfirm }));
-  expect(await screen.findByText(COPY.undoAllSummary(4, 0))).toBeTruthy();
+  const summary = await screen.findByText(COPY.undoAllSummary(4, 0));
+  await waitFor(() => expect(document.activeElement).toBe(summary));
   expect(undo.mock.calls.map(([jobId, ordinal, given]) => [jobId, ordinal, given])).toEqual(KEPT.map((_, ordinal) => ['job', ordinal, ports]));
   for (const id of KEPT) expect(card(`Photo ${id}`).getByText(COPY.undone)).toBeTruthy();
   expect(footer.getByText(COPY.keptCount(0, 4))).toBeTruthy();

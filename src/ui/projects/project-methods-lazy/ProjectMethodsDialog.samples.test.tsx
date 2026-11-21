@@ -162,6 +162,41 @@ function stubPickerChecks({ missing, misses = [], clipped, beforeDecode }: {
 const suggestions = () => ids.filter(id => within(tile(id)).queryByText(new RegExp(COPY.suggested)));
 const waitForTiles = () => waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(ids.length));
 
+it('moves focus into the sample and size steps when the activating button disappears', async () => {
+  const user = userEvent.setup();
+  const { photos } = stubPickerChecks();
+  mocks.readSaved.mockResolvedValue({ methods: [], unavailableCount: 1 });
+  const documents = [...photos.documents, ...photos.documents.slice(0, 2)].map((ref, index) => ({
+    ...ref, id: `size-${index}`, width: index > 2 ? 1800 : 1200, height: index > 2 ? 1800 : 1200,
+  }));
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...photos, documents }} selectedIds={[]} /></TooltipProvider>);
+  const start = await screen.findByRole('button', { name: COPY.newMethod });
+  start.focus();
+  await user.keyboard('{Enter}');
+  const heading = await screen.findByRole('heading', { name: COPY.samplesTitle });
+  expect(document.activeElement).toBe(heading);
+  const oneSize = screen.getByRole('button', { name: COPY.useOneSizeForPhotos(6) });
+  oneSize.focus();
+  await user.keyboard('{Enter}');
+  expect(document.activeElement).toBe(heading);
+});
+
+it('uses one Tab stop for sample choices and moves it with the arrow keys', async () => {
+  const user = userEvent.setup();
+  const { photos } = stubPickerChecks();
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={photos} selectedIds={[]} /></TooltipProvider>);
+  await waitForTiles();
+  const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-project-method-sample-option]'));
+  expect(buttons.map(button => button.tabIndex)).toEqual([0, -1, -1, -1]);
+  buttons[0]!.focus();
+  await user.keyboard('{ArrowRight}');
+  expect(document.activeElement).toBe(buttons[1]);
+  expect(buttons.map(button => button.tabIndex)).toEqual([-1, 0, -1, -1]);
+  const selected = buttons[1]!.getAttribute('aria-pressed');
+  await user.keyboard(' ');
+  expect(buttons[1]!.getAttribute('aria-pressed')).toBe(selected === 'true' ? 'false' : 'true');
+});
+
 it('publishes thumbnail batches and leaves the first batch usable while more thumbnails load', async () => {
   let resumeFirst!: () => void;
   let resumeSecond!: () => void;

@@ -357,7 +357,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
   </div>;
   return <section aria-labelledby="project-methods-request" className={SECTION}>
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h3 className="text-sm font-semibold text-primary" id="project-methods-request">{COPY.requestTitle}</h3>
+      <h3 className="focus-ring rounded text-sm font-semibold text-primary" data-project-method-step-heading id="project-methods-request" tabIndex={-1}>{COPY.requestTitle}</h3>
       {!canWrite ? tryAction : null}
     </div>
     {sampleCheckStatus ? <p className="text-[12px] text-secondary" data-project-method-sample-readiness="true" id={marginMeasuringId} role="status">{sampleCheckStatus}</p> : null}
