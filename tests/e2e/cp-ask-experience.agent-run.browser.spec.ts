@@ -1308,7 +1308,9 @@ test('Ask explains the retouch target, selects each tool and preserves a separat
   expect(await readCcDocument(page)).toEqual(source);
   await attachCpEvidence(testInfo, 'retouch-with-sharpen-draft.png', await page.screenshot(), 'image/png');
   await keepPublicAsk(page, 1);
-  await page.locator('[data-ask-kept-undo="true"]').click();
+  const undo = page.locator('[data-ask-kept-undo="true"]');
+  await expect(undo).toBeEnabled();
+  await undo.click();
   await expectExactAskUndo(page, source);
 });
 

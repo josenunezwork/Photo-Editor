@@ -698,7 +698,8 @@ export function AskExperience(props: AskExperienceProps) {
   };
   const extensionAction = extensionPlan?.alternatives[0] ? <button key="extend-canvas" type="button" data-ask-extend-canvas="true"
     className={`${ASK_PRIMARY_CLASS} w-fit`} disabled={extending} onClick={() => extendCanvas(extensionPlan)}>{extensionPlan.alternatives[0].label}</button> : null;
-  const replyAction = setReviewOpen || retouchReply ? null : substituteEngine ? <>{panelKeep}{substituteEngine}</> : extensionAction ? extensionAction : enginePrompt.kind === 'full'
+  const replyAction = setReviewOpen ? null : retouchReply ? keptAction
+    : substituteEngine ? <>{panelKeep}{substituteEngine}</> : extensionAction ? extensionAction : enginePrompt.kind === 'full'
     ? <>{keptAction}<button key="engine-connect-button" type="button" className={`${ASK_PRIMARY_CLASS} w-fit`} onClick={() => onConnectEngine?.(enginePrompt.words)}>{ASK_COPY.connectEngine}</button></>
     : enginePrompt.kind === 'one-line' && !enginePrompt.forCompoundRemainder
       ? <>{keptAction}{engineOneLineLink}</>

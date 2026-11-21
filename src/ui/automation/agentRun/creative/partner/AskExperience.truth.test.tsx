@@ -94,6 +94,14 @@ it.each([
   } else {
     expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
   }
+  const onUndo = vi.fn();
+  const kept = { ...failure, currentDraft: null, displayedFrame: null, publicationReview: null,
+    decision: null, presentation: 'live-document' as const, publication: 'committed' as const };
+  mounted.rerender(<AskExperience {...props} view={kept} messages={[priorRequest, failedRequest]}
+    keptUndo={{ available: true, undone: false, onUndo }} />);
+  fireEvent.click(screen.getByRole('button', { name: ASK_COPY.undoKeep, exact: true }));
+  expect(onUndo).toHaveBeenCalledOnce();
+
   mounted.rerender(<AskExperience {...props} view={{ ...initial, brief: failure.brief, viewRevision: failure.viewRevision + 1 }}
     messages={[priorRequest, failedRequest, { id: 'next', role: 'user', text: 'brighten it', replyDrafted: true }]} />);
   for (const tool of tools) expect(screen.queryByRole('button', { name: tool.title })).toBeNull();
