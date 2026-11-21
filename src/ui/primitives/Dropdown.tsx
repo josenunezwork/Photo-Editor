@@ -65,6 +65,7 @@ export interface DropdownItem {
    * body of the menu, where returning focus to the trigger is correct.
    */
   managesFocusOnClose?: boolean;
+  beforeSelect?: () => boolean;
   preview?: { prepare?: () => boolean; show: () => boolean; hide: () => void };
   onSelect?: () => unknown | Promise<unknown>;
 }
@@ -242,6 +243,7 @@ function PreviewableDropdownItem({ item, onManagedFocusSelect }: { item: Dropdow
       onPointerLeave={end}
       onSelect={() => {
         end();
+        if (item.beforeSelect?.() === false) return;
         if (item.managesFocusOnClose) onManagedFocusSelect();
         return item.onSelect?.();
       }}

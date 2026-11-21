@@ -156,6 +156,7 @@ import { openProjectHub } from '@/lib/shell/projectHub';
 import { detachedProjectPhotos, useProjectDocumentLinkStore, getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { DOCUMENT_NAVIGATOR_COPY } from './documentNavigatorCopy';
 import { useDocumentNavigatorLauncher } from './useDocumentNavigatorLauncher';
 import { DocumentNavigatorLoadBoundary, DocumentNavigatorLoadFailureNotice } from './DocumentNavigatorLoadBoundary';
@@ -317,6 +318,28 @@ function menuCommandTitle(item: DropdownItem): string {
   return stripMenuCommandTitle(item.label);
 }
 
+function commandNeedsFullPhoto(group: string, id: string, sideEffect?: ReturnType<typeof editorCommandAutomationMeta>['sideEffect']): boolean {
+  if (id.startsWith('preset:') || id.startsWith('tool-options:crop:')) return true;
+
+  switch (group) {
+    case 'Image':
+    case 'Layer':
+    case 'Select':
+    case 'Filter':
+      return sideEffect !== 'view' && sideEffect !== 'read';
+    case 'Edit':
+      if (id === 'editor.edit.paste-place-image') return true;
+      if (id === 'editor.edit.command-palette' || id === 'editor.edit.preferences' || id === 'editor.edit.free-transform') return false;
+      return sideEffect === 'reversible-edit' || sideEffect === 'destructive';
+    case 'File':
+      return id === 'editor.file.place-as-layer' || id === 'editor.file.replace-contents';
+    case 'View':
+      return sideEffect === 'reversible-edit' || id === 'editor.view.add-annotation';
+    default:
+      return false;
+  }
+}
+
 function mapDropdownItems(
   items: DropdownItem[],
   transform: (item: DropdownItem) => DropdownItem,
@@ -446,6 +469,13 @@ function runDocumentGeometryEdit(apply: () => void, actions: CanvasActions | nul
 export function MenuBar() {
   const legacyRunActive = useAgentWorkspaceStore(state => state.liveRunGuard);
   const actions = useCanvasActions();
+  const admitPhotoCommand = useCallback((group: string, id: string, sideEffect?: ReturnType<typeof editorCommandAutomationMeta>['sideEffect']) => {
+    if (!commandNeedsFullPhoto(group, id, sideEffect)) return true;
+    const blocked = fullResolutionBlockReason(useEditorStore.getState().document?.id);
+    if (!blocked) return true;
+    actions?.showToast(blocked, 'info');
+    return false;
+  }, [actions]);
   const menuEffectPreview = useMenuEffectPreviewBindings((request) => actions?.previewLookPreset(request) ?? false);
   const commandRegistry = useEditorCommandRegistry();
   const document = useEditorStore((state) => state.document);
@@ -3588,18 +3618,21 @@ export function MenuBar() {
           ? item
           : { ...item, onSelect: withRememberedDialogOpener(item.onSelect) };
 
-        if (recorded.label === '-' || !recorded.disabled || !recorded.onSelect || recorded.disabledReason) {
-          return recorded;
-        }
+        if (recorded.label === '-' || !recorded.onSelect) return recorded;
+        const title = menuCommandTitle(recorded);
+        const command = editorCommandAutomationMeta(menu.label, title, { id: recorded.commandId, sideEffect: recorded.sideEffect });
 
         return {
           ...recorded,
-          disabledReason: paletteDisabledReason(menu.label, menuCommandTitle(recorded)),
+          ...(recorded.disabled && !recorded.disabledReason
+            ? { disabledReason: paletteDisabledReason(menu.label, title) }
+            : {}),
+          beforeSelect: () => admitPhotoCommand(menu.label, command.id, command.sideEffect),
         };
       }),
     }));
   }, [
-    actions, document, activeEssentialPanel, activeGroup, activeLayer, activeLayerCanClip, activeLayerParentIsGroup,
+    actions, admitPhotoCommand, document, activeEssentialPanel, activeGroup, activeLayer, activeLayerCanClip, activeLayerParentIsGroup,
     menuEffectPreview, addAdjustmentLayer, addEffectToActiveLayer, addLayerMask, alignLayer, allPanelsCollapsed,
     allPanelsExpanded, appearance, setAppearanceTheme, applyAutoColor, applyAutoContrast, applyAutoLevels, applyAutoWhiteBalance,
     automationPanelCollapsed, automationPanelFocused, legacyRunActive, canAddEffect,
@@ -3832,8 +3865,9 @@ export function MenuBar() {
     zenMode,
   }).visible;
 
+  const admitPaletteCommand = (command: PaletteCommand) => admitPhotoCommand(command.group, command.id, command.automation?.sideEffect);
   const runContextualAction = (suggestion: (typeof contextualSuggestions)[number]) => {
-    runContextualActionBarSuggestion(suggestion);
+    if (admitPaletteCommand(suggestion.command)) runContextualActionBarSuggestion(suggestion);
   };
 
   // Registers the *full* hub-scoped list (see the surface-boundary comment
@@ -3979,6 +4013,7 @@ export function MenuBar() {
       {commandPaletteOpen ? (
           <Suspense fallback={<p aria-live="polite" className="sr-only" role="status">Opening command palette…</p>}>
             <CommandPalette
+              beforeRun={admitPaletteCommand}
               commands={searchPaletteCommands}
               contextualSuggestions={contextualSuggestions}
               experienceMode={experienceMode}

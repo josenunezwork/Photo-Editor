@@ -1,5 +1,6 @@
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { revealProPanelDockTarget } from './proPanelDockReveal';
+import { FullResolutionEditControls } from './FullResolutionEditControls';
 import * as ScrollArea from '@radix-ui/react-scroll-area';
 import { LIBRARY_STORAGE_COPY } from '@/lib/library/storageUsage';
 import * as Tabs from '@radix-ui/react-tabs';
@@ -626,7 +627,7 @@ export function PanelDock({
           onToggle={togglePanelHeader('layers')}
           title="Layers"
         >
-          <LayersPanel />
+          <FullResolutionEditControls><LayersPanel /></FullResolutionEditControls>
         </Panel>
         <Panel
           badge={panelDockBadgeMeta('history', badgeInput)}
@@ -640,7 +641,7 @@ export function PanelDock({
           }}
           title="History"
         >
-          <HistoryPanel />
+          <FullResolutionEditControls><HistoryPanel /></FullResolutionEditControls>
         </Panel>
         <Panel
           badge={panelDockBadgeMeta('color', badgeInput)}
@@ -709,7 +710,7 @@ export function PanelDock({
           onToggle={togglePanelHeader('properties')}
           title="Inspector"
         >
-          <PropertiesPanel />
+          <FullResolutionEditControls><PropertiesPanel /></FullResolutionEditControls>
         </Panel>
         <Panel
           badge={{
@@ -755,7 +756,7 @@ export function PanelDock({
           onToggle={togglePanelHeader('channels')}
           title="Channels"
         >
-          <ChannelsPanel />
+          <FullResolutionEditControls><ChannelsPanel /></FullResolutionEditControls>
         </Panel>
         <Panel
           badge={{
@@ -1011,15 +1012,15 @@ function EssentialPanelContent({
   panel: EssentialPanelDockPanelId;
 }) {
   if (panel === 'layers') {
-    return <LayersPanel />;
+    return <FullResolutionEditControls><LayersPanel /></FullResolutionEditControls>;
   }
 
   if (panel === 'properties') {
-    return <PropertiesPanel active={active} />;
+    return <FullResolutionEditControls><PropertiesPanel active={active} /></FullResolutionEditControls>;
   }
 
   if (panel === 'history') {
-    return <HistoryPanel active={active} />;
+    return <FullResolutionEditControls><HistoryPanel active={active} /></FullResolutionEditControls>;
   }
 
   return <ColorPanel />;

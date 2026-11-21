@@ -63,6 +63,7 @@ interface CommandPaletteProps {
   experienceMode: ExperienceMode;
   hasDocument: boolean;
   isFreshBlankCanvas: boolean;
+  beforeRun?: (command: PaletteCommand) => boolean;
   onOpenChange: (open: boolean) => void;
   onReturnFocus?: () => void;
   previousSearch?: CommandPaletteSearchSnapshot | null;
@@ -147,6 +148,7 @@ export function CommandPalette({
   experienceMode,
   hasDocument,
   isFreshBlankCanvas,
+  beforeRun,
   onOpenChange,
   onReturnFocus,
   previousSearch: retainedSearch = null,
@@ -379,6 +381,11 @@ export function CommandPalette({
 
   const runCommand = (command: PaletteCommand) => {
     if (!command.enabled) {
+      return;
+    }
+    if (beforeRun?.(command) === false) {
+      captureBeforeClose();
+      onOpenChange(false);
       return;
     }
 

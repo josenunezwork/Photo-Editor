@@ -3,6 +3,8 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { requestLayerDuplicate } from '@/lib/layer/layerDuplicateRequest';
+import { awaitPendingFullResolutionUpgrade, forgetFullResolutionUpgrade, registerPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
+import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
@@ -35,6 +37,30 @@ function toastUndo(): ToastAction {
 }
 
 describe('manual layer duplication', () => {
+  it('reports the pending photo from the duplicate shortcut and allows a fresh request when ready', async () => {
+    const { document, result } = setup();
+    const pending = Promise.withResolvers<void>();
+    registerPendingFullResolutionUpgrade(document.id, pending.promise);
+    const pageError = vi.fn((event: ErrorEvent) => event.preventDefault());
+    window.addEventListener('error', pageError);
+    try {
+      act(() => { requestLayerDuplicate(); });
+      expect(pageError).not.toHaveBeenCalled();
+      expect(showToast).toHaveBeenLastCalledWith(FULL_RESOLUTION_COPY.pending, 'info');
+      expect(result.current.review).toBeNull();
+      expect(useEditorStore.getState().document).toBe(document);
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+
+      pending.resolve();
+      await awaitPendingFullResolutionUpgrade(document.id);
+      act(() => { requestLayerDuplicate(); });
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    } finally {
+      window.removeEventListener('error', pageError);
+      forgetFullResolutionUpgrade(document.id);
+    }
+  });
+
   it('duplicates at once, numbers copies, and undoes the exact newest copy', () => {
     const { document, result } = setup();
     act(() => result.current.begin());

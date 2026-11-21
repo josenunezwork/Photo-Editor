@@ -89,7 +89,7 @@ async function instrumentCreateBlankDocument(page: Page): Promise<void> {
   });
 }
 
-test('refuses direct, DOM and recipe edits until a large photo reaches full resolution', async ({ page }) => {
+test('refuses editor, direct, DOM and recipe edits until a large photo reaches full resolution', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const browserErrors = collectBrowserErrors(page);
   await openFreshEditor(page);
@@ -125,6 +125,36 @@ test('refuses direct, DOM and recipe edits until a large photo reaches full reso
     await expect.poll(() => page.evaluate(() => Boolean((window as Window & { __fullDecodeHeld?: boolean }).__fullDecodeHeld))).toBe(true);
     await expect.poll(async () => (await getStatus(page)).document?.width).toBe(4000);
     const before = await getStatus(page);
+    const notice = page.getByRole('status').getByText(FULL_RESOLUTION_COPY.pending, { exact: true });
+    const dismiss = page.getByRole('button', { name: 'Dismiss notification: ' + FULL_RESOLUTION_COPY.pending, exact: true });
+    const expectNotice = async () => {
+      browserErrors.assertClean();
+      await expect(notice).toBeVisible();
+      await dismiss.click();
+      await expect(notice).toBeHidden();
+    };
+    const layerRow = page.getByRole('treegrid', { name: 'Layers' }).getByRole('row');
+    await layerRow.click({ position: { x: 105, y: 3 } });
+    await expectNotice();
+
+    const workspace = page.locator('#canvas-workspace');
+    await workspace.focus();
+    await page.keyboard.press('ControlOrMeta+j');
+    await expectNotice();
+    await workspace.focus();
+    await page.keyboard.press('Alt+Backspace');
+    await expectNotice();
+
+    await workspace.focus();
+    await page.keyboard.press('b');
+    await expect.poll(async () => (await getStatus(page)).activeTool).toBe('brush');
+    await mainCanvas(page).click();
+    await expectNotice();
+
+    await page.getByRole('button', { name: 'Select', exact: true }).click();
+    await page.getByRole('menuitem', { name: /^All\b/ }).click();
+    await expectNotice();
+
     const failures = await page.evaluate(async () => {
       const api = window.gimpshopAutomation!;
       const direct = await api.runEditorCommand({ id: 'editor.layer.duplicate-layer' }).then(() => null, (error: Error) => error.message);
