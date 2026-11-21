@@ -230,7 +230,11 @@ export class WorkingInputRegistry {
     const scope = this.#scope, digest = this.#scopeDigest, generation = this.#generation;
     if (!scope || !digest || !this.#live(scope.intentEpoch, generation, signal) || this.#pythonReferences.size >= GENERAL_IMAGE_LIMITS.maxExperiments) return null;
     const asset = parseGeneralImageAsset(raw);
-    if (!asset || asset.id !== 'previous-candidate' || asset.name !== 'Previous candidate' || asset.role !== 'reference' || asset.width !== this.#source.width || asset.height !== this.#source.height || !parseGeneralImageAssets([this.#source, ...(this.#mask ? [this.#mask] : []), asset]) || Buffer.byteLength(JSON.stringify({ assets: [this.#source, ...(this.#mask ? [this.#mask] : []), asset] }), 'utf8') > GENERAL_IMAGE_MAX_WIRE_BYTES) return null;
+    const allowedReference = asset !== null && (
+      (asset.id === 'previous-candidate' && asset.name === 'Previous candidate')
+      || (asset.id === 'donor-candidate' && asset.name === 'Donor candidate')
+    );
+    if (!asset || !allowedReference || asset.role !== 'reference' || asset.width !== this.#source.width || asset.height !== this.#source.height || !parseGeneralImageAssets([this.#source, ...(this.#mask ? [this.#mask] : []), asset]) || Buffer.byteLength(JSON.stringify({ assets: [this.#source, ...(this.#mask ? [this.#mask] : []), asset] }), 'utf8') > GENERAL_IMAGE_MAX_WIRE_BYTES) return null;
     try {
       const identity = await identities(asset);
       if (!identity || !this.#live(scope.intentEpoch, generation, signal)) return null;

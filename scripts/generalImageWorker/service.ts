@@ -9,6 +9,8 @@ import { GENERAL_IMAGE_REGION_LIMITS } from '@/lib/automation/generalImage/regio
 import type { GeneralImageImageReceipt, GeneralImagePixels } from '@/lib/automation/generalImage/types';
 import { isGeneralImageUpstreamSafetyOrPolicyBlock } from '@/lib/automation/generalImage/imageReceipt';
 import { GENERAL_IMAGE_LOCAL_CRITIC_FEATURE } from '@/lib/automation/generalImage/localCriticTypes';
+import { parseGeneralImageExperimentBatchRequest } from '@/lib/automation/generalImage/protocol';
+import { GENERAL_IMAGE_MULTI_PLAN_LIMITS } from '@/lib/automation/generalImage/multiPlanTypes';
 import { approvedReferencesOf } from '@/lib/automation/generalImage/approvedReferences';
 import { generalImageFlatFillIntentOf } from '@/lib/automation/generalImage/flatFillIntent';
 import { decodeImagePacket, encodeImagePacket, hasRgbaBase64, ImagePacketCache, IMAGE_PACKET_HEADER, IMAGE_PACKET_RASTERS_HEADER, IMAGE_PACKET_TYPE, IMAGE_PACKET_VERSION } from '@/lib/automation/generalImage/binaryTransport';
@@ -1744,7 +1746,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       const isSpendControl = (request.method === 'GET' && path === '/v1/spend/ledger')
         || (request.method === 'POST' && (path === '/v1/spend/clear-unconfirmed' || path === '/v1/spend/allowance' || path === '/v1/spend/reset-unreadable'));
       const isControl = isSpendControl || authorStatus || authorReceiptId !== null || capabilityAuthorStatus || capabilityAuthorReceiptId !== null || (request.method === 'GET' && ['/v1/status', '/v1/sam/status', '/v1/delivery-gate/status'].includes(path)) || (request.method === 'POST' && (path === '/v1/cancel'||path==='/v1/image-variants/revoke'||path==='/v1/collection/stop'||(path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire')));
-      const isOperation = authorRun || capabilityAuthorRun || request.method === 'POST' && ['/v1/edit-scope/whole-photo', '/v1/cache-asset', '/v1/sam/prewarm', '/v1/sam/subject','/v1/image-variants','/v1/image-variants/select','/v1/image-variants/finish','/v1/diagnostic-candidate','/v1/diagnostic-raster', '/v1/repair-input/local-activate', '/v1/repair-input/activate', '/v1/native-adjustment/attest-base', '/v1/native-adjustment/consume-base', '/v1/working-input/activate', '/v1/turn', '/v1/experiment', '/v1/image-edit', '/v1/region', '/v1/region-chain', '/v1/method/region-prepare', '/v1/sam/segment', '/v1/collection/admit','/v1/collection/resume','/v1/collection/item','/v1/collection/continue','/v1/collection/stop','/v1/collection/result','/v1/collection/retire','/v1/collection/execute-item','/v1/collection/register-reference','/v1/collection/select-trial','/v1/collection/repair/propose','/v1/collection/repair/execute', '/v1/delivery-gate/prepare', '/v1/delivery-gate/evaluate'].includes(path);
+      const isOperation = authorRun || capabilityAuthorRun || request.method === 'POST' && ['/v1/edit-scope/whole-photo', '/v1/cache-asset', '/v1/sam/prewarm', '/v1/sam/subject','/v1/image-variants','/v1/image-variants/select','/v1/image-variants/finish','/v1/diagnostic-candidate','/v1/diagnostic-raster', '/v1/repair-input/local-activate', '/v1/repair-input/activate', '/v1/native-adjustment/attest-base', '/v1/native-adjustment/consume-base', '/v1/working-input/activate', '/v1/turn', '/v1/experiment', '/v1/experiment-batch', '/v1/image-edit', '/v1/region', '/v1/region-chain', '/v1/method/region-prepare', '/v1/sam/segment', '/v1/collection/admit','/v1/collection/resume','/v1/collection/item','/v1/collection/continue','/v1/collection/stop','/v1/collection/result','/v1/collection/retire','/v1/collection/execute-item','/v1/collection/register-reference','/v1/collection/select-trial','/v1/collection/repair/propose','/v1/collection/repair/execute', '/v1/delivery-gate/prepare', '/v1/delivery-gate/evaluate'].includes(path);
       if (!isControl && !isOperation) { send(response, 404, { code: 'not-found' }, origin); return; }
       if (isControl) {
         control = isSpendControl ? 'spend' : path === '/v1/cancel'||path==='/v1/image-variants/revoke'||path==='/v1/collection/stop'||(path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire') ? 'cancel' : 'status';
@@ -2544,7 +2546,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       }
       const policy = turn ? await routingPolicy(opSignal) : null;
       if (turn && (!policy || turn.routingPolicyId !== policy.policy.policyId)) { send(response, 409, { code: 'routing-policy-changed' }, origin); return; }
-      releaseSlot = turn ? await scheduler.acquireModel(opSignal) : path === '/v1/image-edit' ? await scheduler.acquireImage(controller.signal) : path==='/v1/experiment'?await scheduler.acquireSandbox(controller.signal):await scheduler.acquireNative(controller.signal);
+      releaseSlot = turn ? await scheduler.acquireModel(opSignal) : path === '/v1/image-edit' ? await scheduler.acquireImage(controller.signal) : (path === '/v1/experiment' || path === '/v1/experiment-batch') ? await scheduler.acquireSandbox(controller.signal) : await scheduler.acquireNative(controller.signal);
       if (variantRecord?.revoked) { send(response, 409, { code: 'image-variants-unavailable' }, origin); return; }
       if (!beforeDeadline(operation.taskId ? grants.get(operation.taskId) : undefined)) throw new Error('cancelled');
       let currentPolicy = policy;
@@ -2924,6 +2926,152 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         if (beforeDeadline()) send(response, 200, result, origin);
         return;
       }
+      if (path === '/v1/experiment-batch') {
+        const batch = parseGeneralImageExperimentBatchRequest(value, preparedReferenceCap, supportSetCap);
+        const grant = batch ? liveGrant(batch.taskId) : null;
+        if (!batch || !grant || child || batch.experiments.length > GENERAL_IMAGE_MULTI_PLAN_LIMITS.maxConcurrentOnDevice || grant.experiments + batch.experiments.length > GENERAL_IMAGE_LIMITS.maxExperiments) {
+          send(response, 409, { code: 'task-unavailable' }, origin);
+          return;
+        }
+        if (!advanceIntent(grant, batch.intentEpoch)) {
+          send(response, 409, { code: 'task-unavailable' }, origin);
+          return;
+        }
+        const firstRegistry = taskRegions(grant, batch.taskId, batch.experiments[0]!.assets);
+        if (!firstRegistry) {
+          send(response, 409, { code: 'task-unavailable' }, origin);
+          return;
+        }
+        // Finalize any unfinalized engine target regions before dispatching parallel branches.
+        const unfinalizedIds = [...new Set(batch.experiments.flatMap(exp =>
+          !exp.currentRegionInput && exp.targetRegionId !== undefined && grant.unfinalizedEngineRegionIds?.has(exp.targetRegionId) ? [exp.targetRegionId] : [],
+        ))];
+        if (unfinalizedIds.length > 0) {
+          try {
+            const finalized = await finalizeEngineRegionsWithoutPeople(grant, firstRegistry, unfinalizedIds, firstRegistry.sourceAsset(), controller.signal);
+            if (finalized.length !== unfinalizedIds.length) {
+              send(response, 409, { code: 'task-unavailable' }, origin);
+              return;
+            }
+          } catch (error) {
+            if (error instanceof PersonCheckFailedError) {
+              send(response, 422, { code: 'people-check-failed', dispatch: 'notSent', message: GENERAL_IMAGE_SERVICE_FAILURE_COPY['people-check-failed'] }, origin);
+              return;
+            }
+            throw error;
+          }
+        }
+        grant.experiments += batch.experiments.length;
+        operation!.taskId = batch.taskId;
+        armTaskDeadline(grant);
+        operation.computeStarted = true;
+        const batchCurrent = () => !controller.signal.aborted && beforeDeadline(grant) && liveGrant(batch.taskId) === grant && grant.intentEpoch === batch.intentEpoch;
+        const outcomes = await Promise.all(batch.experiments.map(async parsed => {
+          const releaseBranch = await scheduler.acquireBranchSandbox(controller.signal);
+          const branchRefTokens: Array<{ registry: WorkingInputRegistry; token: WorkingInputPythonReferenceToken }> = [];
+          let branchWorkingExec: { registry: WorkingInputRegistry; token: WorkingInputExecutionToken } | null = null;
+          try {
+            if (!batchCurrent()) return { kind: 'refused' as const, diagnostic: { stage: 'runtime' as const, code: 'runtime-unavailable' as const, exceptionClass: null, programLine: null } };
+            const registry = taskRegions(grant, parsed.taskId, parsed.assets);
+            const targetMask = parsed.currentRegionInput || parsed.targetRegionId === undefined ? null : registry?.effectiveMaskAsset(parsed.targetRegionId) ?? null;
+            const regionMasks = (parsed.maskRegionIds ?? []).flatMap(region => {
+              const mask = registry?.effectiveMaskAsset(region) ?? null;
+              return mask ? [{ ...mask, id: region, name: 'Task region', role: 'reference' as const }] : [];
+            });
+            if (!registry || regionMasks.length !== (parsed.maskRegionIds ?? []).length || (!parsed.currentRegionInput && parsed.targetRegionId !== undefined && targetMask === null)) {
+              return { kind: 'refused' as const, diagnostic: { stage: 'runtime' as const, code: 'runtime-unavailable' as const, exceptionClass: null, programLine: null } };
+            }
+            const references = parsed.assets.filter(asset => asset.role === 'reference');
+            const validatedRefs = new Map<typeof references[number], GeneralImageAsset>();
+            if (references.length > 0 && references.length <= 2) {
+              const refReg = await outputRegistry(grant, parsed.taskId, registry.sourceAsset(), parsed.assets.find(asset => asset.role === 'mask') ?? null);
+              if (refReg) {
+                for (const ref of references) {
+                  const validated = await refReg.validatePythonReference(ref, controller.signal);
+                  if (validated) {
+                    branchRefTokens.push({ registry: refReg, token: validated.token });
+                    validatedRefs.set(ref, validated.asset);
+                  }
+                }
+              }
+            }
+            let localRepair: Awaited<ReturnType<WorkingInputRegistry['consumeLocalRepair']>> = null;
+            if (parsed.localRepairInput) {
+              const inputRegistry = grant.working;
+              if (!inputRegistry || !grant.images || !grant.sharing || !localRepairInputAvailable()) {
+                return { kind: 'refused' as const, diagnostic: { stage: 'runtime' as const, code: 'runtime-unavailable' as const, exceptionClass: null, programLine: null } };
+              }
+              const cachedPersonMasks = grant.personMasksBySource?.get(sourceDigest(registry.sourceAsset()) ?? '') ?? null;
+              localRepair = await inputRegistry.consumeLocalRepair(parsed, controller.signal, cachedPersonMasks && cachedPersonMasks.length > 0 ? { masks: cachedPersonMasks, marginPx: GENERAL_IMAGE_REPAIR_PERSON_MARGIN_PX } : undefined);
+              if (!localRepair) return { kind: 'refused' as const, diagnostic: { stage: 'runtime' as const, code: 'runtime-unavailable' as const, exceptionClass: null, programLine: null } };
+              branchWorkingExec = { registry: inputRegistry, token: localRepair.token };
+            }
+            if ((grant.successfulImageCalls > 0 || localRepair !== null) && isOverlayTextRemovalTask([grant.workingContext?.goal, ...(grant.workingContext?.userDirections ?? [])])) {
+              const disallowedUnmix = findDisallowedPostEditUnmixCall(parsed.program);
+              if (disallowedUnmix) {
+                return { kind: 'refused' as const, diagnostic: { stage: 'compile' as const, code: 'post-edit-unmix-requires-plates' as const, exceptionClass: null, programLine: disallowedUnmix.line } };
+              }
+            }
+            const executionAssets = localRepair
+              ? [...parsed.assets, { ...localRepair.proposal, id: 'REPAIR', name: 'Repair proposal', role: 'reference' as const }, ...(parsed.localRepairInput!.parent.kind === 'registered-parent' ? [{ ...localRepair.pixels, id: 'REPAIR_PARENT', name: 'Repair parent', role: 'reference' as const }] : [])]
+              : validatedRefs.size > 0
+                ? parsed.assets.map(asset => validatedRefs.get(asset) ?? asset)
+                : parsed.assets;
+            const localMask = localRepair?.effectiveMask;
+            const baseRunnerAssets = localRepair
+              ? assembleLocalRepairExperimentAssets(parsed.assets, executionAssets, localMask, regionMasks)
+              : targetMask === null
+                ? [...executionAssets, ...regionMasks]
+                : [...executionAssets.filter(asset => asset.role !== 'mask'), targetMask];
+            const permissionMaskAsset = parsed.assets.find(asset => asset.role === 'mask') ?? null;
+            const assets = appendExperimentFindingScopeAssets(baseRunnerAssets, parsed, registry.sourceAsset(), localRepair, localMask ?? targetMask ?? permissionMaskAsset, permissionMaskAsset);
+            const { localRepairInput: _lr, currentRegionInput: _cr, maskRegionIds: _mr, repairScope: _rs, ...ordinaryExperiment } = parsed;
+            const rawOutcome = await options.runner.experiment({ ...ordinaryExperiment, assets }, controller.signal);
+            const result = parseGeneralImageExperimentOutcome(rawOutcome);
+            const preserved = localRepair
+              ? preserveLocalRepairOutcome(result, registry.sourceAsset(), localRepair, permissionMaskAsset)
+              : result && targetMask
+                ? enforceEffectiveMask(result, registry.sourceAsset(), targetMask)
+                : result && permissionMaskAsset
+                  ? enforceEffectiveMask(result, registry.sourceAsset(), permissionMaskAsset)
+                  : result;
+            const localGuardMaskAsset = localRepair?.effectiveMask ?? targetMask ?? permissionMaskAsset;
+            const localGuardMask = localGuardMaskAsset ? decodeGeneralImagePixels(localGuardMaskAsset) : null;
+            const localGuardPrompt = grant.workingContext ? [grant.workingContext.goal, ...grant.workingContext.userDirections] : undefined;
+            const localGuardBaseline = (localRepair?.findingScoped ? localRepair.proposal : localRepair?.pixels) ?? registry.sourceAsset();
+            const enforced = preserved?.kind === 'candidate'
+              ? applyLocalDetailGuard(preserved, localGuardBaseline, { ...(localGuardPrompt ? { prompt: localGuardPrompt } : {}), ...(localGuardMask ? { mask: localGuardMask } : {}) })
+              : preserved;
+            if (!enforced || (enforced.kind === 'candidate' && enforced.workingOutput)) {
+              return { kind: 'refused' as const, diagnostic: { stage: 'result' as const, code: 'invalid-result' as const, exceptionClass: null, programLine: null } };
+            }
+            const working = enforced.kind === 'candidate' && (references.length === 0 || validatedRefs.size === references.length)
+              ? await outputRegistry(grant, parsed.taskId, registry.sourceAsset(), permissionMaskAsset)
+              : null;
+            const primaryRef = branchRefTokens[0];
+            const workingOutput = enforced.kind === 'candidate' && working
+              ? await working.registerOutput({
+                  kind: 'python',
+                  pixels: enforced.pixels,
+                  input: localRepair?.pixels ?? registry.sourceAsset(),
+                  ...(localRepair ? { inputToken: localRepair.token, ...(localRepair.findingScoped ? { findingScopedProposal: localRepair.proposal } : {}) } : {}),
+                  ...(primaryRef && validatedRefs.size > 0 ? { pythonReference: [...validatedRefs.values()][0]!, pythonReferenceToken: primaryRef.token } : {}),
+                  effectiveMask: localRepair ? localRepair.effectiveMask : targetMask ?? permissionMaskAsset,
+                }, controller.signal)
+              : null;
+            if (enforced.kind === 'candidate') cacheOutput(enforced.pixels, response);
+            return workingOutput ? { ...enforced, workingOutput } : enforced;
+          } finally {
+            for (const ref of branchRefTokens) ref.registry.discardPythonReference(ref.token);
+            if (branchWorkingExec) branchWorkingExec.registry.discardInput(branchWorkingExec.token);
+            releaseBranch();
+          }
+        }));
+        if (batchCurrent()) {
+          await sendPacketOrJson(request, response, 200, { outcomes }, origin);
+        }
+        return;
+      }
       if (path === '/v1/experiment') {
         const parsed = parseGeneralImageExperimentRequest(value,preparedReferenceCap,supportSetCap); const grant = parsed ? liveGrant(parsed.taskId) : null;
         if (!parsed || !grant || parsed.collectionBinding&&child?.kind!=='collection' || grant.experiments >= GENERAL_IMAGE_LIMITS.maxExperiments) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
@@ -2955,9 +3103,24 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         const authorized=v4?await grant.preparations.authorizePreparedReference(parsed.method,parsed.intentEpoch,registry,parsed.assets,authorizationCurrent):grant.preparations.authorize(parsed.method,parsed.intentEpoch,registry);
         if (!authorized||v4&&!authorizationCurrent()) { if(child) child.finish(); send(response,409,{code:'task-unavailable'},origin); return; }
         const references=parsed.assets.filter(asset=>asset.role==='reference');
-        const referenceRegistry=!child&&!parsed.method&&references.length===1?await outputRegistry(grant,parsed.taskId,registry.sourceAsset(),parsed.assets.find(asset=>asset.role==='mask')??null):null;
-        const pythonReference=referenceRegistry?await referenceRegistry.validatePythonReference(references[0]!,controller.signal):null;
-        if(pythonReference&&referenceRegistry)workingPythonReference={registry:referenceRegistry,token:pythonReference.token};
+        const referenceRegistry=!child&&!parsed.method&&references.length>=1&&references.length<=2?await outputRegistry(grant,parsed.taskId,registry.sourceAsset(),parsed.assets.find(asset=>asset.role==='mask')??null):null;
+        const extraPythonReferences: WorkingInputPythonReferenceToken[] = [];
+        const validatedPythonRefs = new Map<typeof references[number], GeneralImageAsset>();
+        let pythonReference: Awaited<ReturnType<WorkingInputRegistry['validatePythonReference']>> = null;
+        if (referenceRegistry) {
+          for (const ref of references) {
+            const validated = await referenceRegistry.validatePythonReference(ref, controller.signal);
+            if (validated) {
+              validatedPythonRefs.set(ref, validated.asset);
+              if (!pythonReference) {
+                pythonReference = validated;
+                workingPythonReference = { registry: referenceRegistry, token: validated.token };
+              } else {
+                extraPythonReferences.push(validated.token);
+              }
+            }
+          }
+        }
         let currentRegion: Awaited<ReturnType<WorkingInputRegistry['consumeCurrentRegion']>> = null;
         let localRepair: Awaited<ReturnType<WorkingInputRegistry['consumeLocalRepair']>> = null;
         if (parsed.localRepairInput) {
@@ -2997,7 +3160,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           }
         }
         grant.experiments += 1; operation!.taskId = parsed.taskId; armTaskDeadline(grant);
-        const executionAssets=localRepair?[...parsed.assets,{...localRepair.proposal,id:'REPAIR',name:'Repair proposal',role:'reference' as const},...(parsed.localRepairInput!.parent.kind==='registered-parent'?[{...localRepair.pixels,id:'REPAIR_PARENT',name:'Repair parent',role:'reference' as const}]:[])]:pythonReference?parsed.assets.map(asset=>asset===references[0]?pythonReference.asset:asset):parsed.assets;
+        const executionAssets=localRepair?[...parsed.assets,{...localRepair.proposal,id:'REPAIR',name:'Repair proposal',role:'reference' as const},...(parsed.localRepairInput!.parent.kind==='registered-parent'?[{...localRepair.pixels,id:'REPAIR_PARENT',name:'Repair parent',role:'reference' as const}]:[])]:validatedPythonRefs.size>0?parsed.assets.map(asset=>validatedPythonRefs.get(asset)??asset):parsed.assets;
         const localMask=localRepair?.effectiveMask;
         const baseRunnerAssets = currentRegion ? [{...registry.sourceAsset(),...currentRegion.pixels},...(currentRegion.effectiveMask?[{...currentRegion.effectiveMask,id:'mask',name:'Mask',role:'mask' as const}]:[])] : localRepair ? assembleLocalRepairExperimentAssets(parsed.assets, executionAssets, localMask, regionMasks) : targetMask === null ? [...executionAssets, ...regionMasks] : [...executionAssets.filter(asset => asset.role !== 'mask'), targetMask];
         const permissionMaskAsset = parsed.assets.find(asset => asset.role === 'mask') ?? null;
@@ -3029,8 +3192,9 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
             }
           } else child.finish();
         }
-        const working=enforced?.kind==='candidate'&&!child&&!parsed.method&&(references.length===0||pythonReference!==null)?await outputRegistry(grant,parsed.taskId,registry.sourceAsset(),permissionMaskAsset):null;
+        const working=enforced?.kind==='candidate'&&!child&&!parsed.method&&(references.length===0||validatedPythonRefs.size===references.length)?await outputRegistry(grant,parsed.taskId,registry.sourceAsset(),permissionMaskAsset):null;
         const workingOutput=enforced?.kind==='candidate'&&working?await working.registerOutput({kind:'python',pixels:enforced.pixels,input:currentRegion?.pixels??localRepair?.pixels??registry.sourceAsset(),...(currentRegion?{inputToken:currentRegion.token}:localRepair?{inputToken:localRepair.token,...(localRepair.findingScoped?{findingScopedProposal:localRepair.proposal}:{})}:{}),...(pythonReference?{pythonReference:pythonReference.asset,pythonReferenceToken:pythonReference.token}:{}),effectiveMask:currentRegion?currentRegion.effectiveMask:localRepair?localRepair.effectiveMask:targetMask??permissionMaskAsset},controller.signal):null;
+        if (referenceRegistry) for (const extraToken of extraPythonReferences) referenceRegistry.discardPythonReference(extraToken);
         if((localRepair||currentRegion)&&(!authorizationCurrent()||enforced?.kind==='candidate'&&working!==grant.working)){send(response,409,{code:'task-unavailable'},origin);return;}
         if((localRepair||currentRegion)&&enforced?.kind==='candidate'&&!workingOutput){send(response,502,{code:'invalid-worker-result'},origin);return;}
         if (beforeDeadline(grant) && liveGrant(parsed.taskId) === grant && grant.intentEpoch === parsed.intentEpoch && (!child || child.current() && (enforced?.kind !== 'candidate' || !child.terminal))) {

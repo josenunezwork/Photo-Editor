@@ -86,13 +86,16 @@ class Pool {
 export interface GeneralImageServiceSchedulerOptions {
   readonly maxQueuedPerTask?: number;
   readonly serializeLocalCompute?: boolean;
+  /** Maximum concurrent isolated Python sandbox containers (1..3); defaults to 1. */
+  readonly sandboxConcurrency?: number;
 }
 
 /** Callers acquire task ordering before resource pools and retain it through cleanup. */
 export class GeneralImageServiceScheduler {
   private readonly tasks = new Map<string, Pool>();
   private readonly model = new Pool(4, 'model');
-  private readonly sandbox = new Pool(1, 'sandbox');
+  private readonly sandbox: Pool;
+  private readonly branchSandbox = new Pool(3, 'sandbox');
   private readonly native: Pool;
   private readonly image = new Pool(4, 'image');
   private readonly maxQueuedPerTask: number;
@@ -102,12 +105,18 @@ export class GeneralImageServiceScheduler {
     if (!Number.isSafeInteger(this.maxQueuedPerTask) || this.maxQueuedPerTask < 0 || this.maxQueuedPerTask > 8) {
       throw new RangeError('Invalid task scheduling queue limit.');
     }
+    const sandboxConcurrency = options.sandboxConcurrency ?? 1;
+    if (!Number.isSafeInteger(sandboxConcurrency) || sandboxConcurrency < 1 || sandboxConcurrency > 3) {
+      throw new RangeError('Invalid sandbox concurrency limit.');
+    }
+    this.sandbox = new Pool(sandboxConcurrency, 'sandbox');
     this.native = options.serializeLocalCompute ? this.sandbox : new Pool(1, 'native');
   }
 
   setModelLimit(limit: number): void { this.model.setLimit(limit); }
   acquireModel(signal: AbortSignal): Promise<Release> { return this.model.acquire(signal); }
   acquireSandbox(signal: AbortSignal): Promise<Release> { return this.sandbox.acquire(signal); }
+  acquireBranchSandbox(signal: AbortSignal): Promise<Release> { return this.branchSandbox.acquire(signal); }
   acquireNative(signal: AbortSignal): Promise<Release> { return this.native.acquire(signal); }
   acquireLocal(signal: AbortSignal): Promise<Release> { return this.acquireNative(signal); }
   acquireImage(signal: AbortSignal): Promise<Release> { return this.image.acquire(signal); }
