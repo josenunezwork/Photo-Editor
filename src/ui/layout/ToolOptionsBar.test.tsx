@@ -1639,7 +1639,9 @@ describe('the clone and healing source have a control, not only a key', () => {
     expect(screen.getByText(toolOptionsBarCopy.cloneSourceReady).getAttribute('role')).toBe('status');
     act(() => editor.setDocument(updateLayer(document, layer.id, (current) => ({ ...current, locked: true }))));
     expect(screen.getByText(toolOptionsBarCopy.cloneTargetNeeded).getAttribute('role')).toBe('status');
-    expect(toggle.hasAttribute('disabled')).toBe(true);
+    const disabledToggle = screen.getByRole('button', { name: toolOptionsBarCopy.cloneSourceArm });
+    expect(disabledToggle.hasAttribute('disabled')).toBe(true);
+    expect(disabledToggle.getAttribute('aria-describedby')).toBe(status.id);
 
     act(() => editor.setDocument(createBlankDocument(128, 96, 'Another photo')));
     expect(screen.getByText(toolOptionsBarCopy.cloneSourceNeeded).getAttribute('role')).toBe('status');

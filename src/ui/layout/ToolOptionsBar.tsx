@@ -2293,21 +2293,24 @@ function CloneSourceArmToggle({
   onToggle: () => void;
   tool: 'clone' | 'heal';
 }) {
-  return (
+  const button = (
+    <button
+      aria-describedby={descriptionId}
+      aria-pressed={armed}
+      className={clsx(
+        'focus-ring h-7 shrink-0 rounded border border-border px-2 text-[11px] transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:opacity-50 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10',
+        armed ? 'bg-active text-primary' : 'bg-input text-secondary',
+      )}
+      disabled={disabled}
+      onClick={onToggle}
+      type="button"
+    >
+      {toolOptionsBarCopy.cloneSourceArm}
+    </button>
+  );
+  return disabled ? button : (
     <Tooltip content={tool === 'heal' ? toolOptionsBarCopy.healSourceArmTooltip : toolOptionsBarCopy.cloneSourceArmTooltip}>
-      <button
-        aria-describedby={descriptionId}
-        aria-pressed={armed}
-        className={clsx(
-          'focus-ring h-7 shrink-0 rounded border border-border px-2 text-[11px] transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:opacity-50 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10',
-          armed ? 'bg-active text-primary' : 'bg-input text-secondary',
-        )}
-        disabled={disabled}
-        onClick={onToggle}
-        type="button"
-      >
-        {toolOptionsBarCopy.cloneSourceArm}
-      </button>
+      {button}
     </Tooltip>
   );
 }
