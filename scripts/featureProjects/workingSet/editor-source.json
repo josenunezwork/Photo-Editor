@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "e888e65f8c2cbc5f7e9d3abce328df05ab3ae1fe",
-  "editorRevision": "e888e65f8c2cbc5f7e9d3abce328df05ab3ae1fe",
+  "qualifiedBase": "e07b8fe6d3a379d68f80c64ec776af237ddafe22",
+  "editorRevision": "e07b8fe6d3a379d68f80c64ec776af237ddafe22",
   "files": [
     {
       "path": "index.html",
@@ -3876,8 +3876,8 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/intentCompiler.ts",
-      "sha256": "939d5b4c2f962869b71d0c05393b96be1a3b081b331465ce2edc5359ae72dd15",
-      "bytes": 152352
+      "sha256": "9eeb7b1046794c9fc73aad4c13d2ca410669dc7d92821a1eb9d8c285a0317c5e",
+      "bytes": 152404
     },
     {
       "path": "src/lib/automation/agent/creativePartner/layeredBackdrop.testFixture.ts",
@@ -3906,8 +3906,8 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/ownedGraphCompiler.ts",
-      "sha256": "f886420d143cc54c1ee9784f41650e1ad95535893e18135f0a386e8333d0092b",
-      "bytes": 26491
+      "sha256": "3923d66d454f0a73d0e5b891edd0b003a00b55f998dc717aff7dfed0b4eaec31",
+      "bytes": 26771
     },
     {
       "path": "src/lib/automation/agent/creativePartner/photoStatistics.ts",
@@ -11881,8 +11881,8 @@
     },
     {
       "path": "src/ui/canvas/agent/creativePartnerCandidateAdapter.ts",
-      "sha256": "21d3283ba97b57dcdf79d2675735324c0af75270a95c3e8f3fda048813f03cef",
-      "bytes": 108236
+      "sha256": "e3623e83260e0b8e661063cff21e85ebb19ab9dcba6ca12268256c74b9a3a648",
+      "bytes": 108553
     },
     {
       "path": "src/ui/canvas/agent/creativePartnerGeometryAndDenoise.ts",
