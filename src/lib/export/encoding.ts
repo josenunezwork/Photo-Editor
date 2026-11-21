@@ -252,10 +252,49 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     const { default: encodeJpeg } = await import('jpeg-js/lib/encoder.js');
     const { data } = encodeJpeg(raster, Math.round(quality * 100));
     encoded = new Blob([uint8ArrayToArrayBuffer(data)], { type: mimeType });
+  } else if (options.format === 'webp' && quality === 1) {
+    encoded = await encodeFullQualityWebp(raster, alpha);
   } else {
     encoded = await encodeBrowserRaster(raster, mimeType, quality, alpha);
   }
   return finalizeRasterExport(encoded, options.format, metadata, options.resolution, options.omitColorProfile);
+}
+
+async function hasLosslessWebpFrame(blob: Blob): Promise<boolean> {
+  if (blob.type !== 'image/webp' || blob.size < 20) return false;
+  const decoder = new TextDecoder();
+  const header = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
+  if (decoder.decode(header.subarray(0, 4)) !== 'RIFF' || decoder.decode(header.subarray(8)) !== 'WEBP') return false;
+  if (new DataView(header.buffer).getUint32(4, true) + 8 !== blob.size) return false;
+  for (let offset = 12; offset + 8 <= blob.size;) {
+    const chunk = new Uint8Array(await blob.slice(offset, offset + 9).arrayBuffer());
+    const length = new DataView(chunk.buffer).getUint32(4, true);
+    offset += 8 + length + length % 2;
+    if (offset > blob.size) return false;
+    const type = decoder.decode(chunk.subarray(0, 4));
+    if (type === 'VP8L') return length >= 5 && chunk[8] === 0x2f;
+    if (type === 'VP8 ' || type === 'ANIM') return false;
+  }
+  return false;
+}
+
+async function encodeFullQualityWebp(pixels: PixelBuffer, alpha: boolean): Promise<Blob> {
+  const mimeType = 'image/webp';
+  let hasAlpha = false;
+  if (alpha) {
+    for (let at = 3; at < pixels.data.length; at += 4) {
+      if (pixels.data[at] === 255) continue;
+      hasAlpha = true;
+      break;
+    }
+  }
+  if (!hasAlpha) {
+    // Native encoders can be smaller on photos, but canvas quality 1 does not require VP8L.
+    const browser = await encodeBrowserRaster(pixels, mimeType, 1, alpha).catch(() => null);
+    if (browser && await hasLosslessWebpFrame(browser)) return browser;
+  }
+  const { encodeWebpLossless } = await import('./webpLossless');
+  return new Blob([encodeWebpLossless(pixels)], { type: mimeType });
 }
 
 async function encodeBrowserRaster(

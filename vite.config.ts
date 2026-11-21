@@ -521,6 +521,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/encoding.ts' },
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/exportOptions.ts' },
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/pngWriter.ts' },
+  { chunk: 'export-webp-lossless', match: 'exact', path: 'src/lib/export/webpLossless.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/export/metadata.ts' },
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/srgbProfile.ts' },
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/tiff.ts' },
@@ -1406,7 +1407,9 @@ export function emittedChunkFileName(chunkName: string): string {
   if (cullPreviewRoot) return `${cullPreviewRoot}/[name]-[hash].js`;
   if (chunkName === 'native-selection') return 'native-selection-lazy/[name]-[hash].js';
   if (chunkName === 'photo-action-preview') return 'photo-action-preview-lazy/[name]-[hash].js';
-  if (chunkName === 'image-codecs' || chunkName === 'export-jpeg-encoder') return 'image-codecs-lazy/[name]-[hash].js';
+  if (chunkName === 'image-codecs' || chunkName === 'export-jpeg-encoder' || chunkName === 'export-webp-lossless') {
+    return 'image-codecs-lazy/[name]-[hash].js';
+  }
   if (chunkName === 'codec-worker-export' || chunkName === 'codec-worker-decode' || chunkName === 'codec-worker-recovery') return 'worker-lazy/[name]-[hash].js';
   if (chunkName === 'codec-worker-pack') return 'worker-lazy/[name]-[hash].js';
   if (chunkName === 'image-size-pack') return 'image-size-pack-lazy/[name]-[hash].js';

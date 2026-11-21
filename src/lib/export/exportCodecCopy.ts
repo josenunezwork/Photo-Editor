@@ -4,4 +4,5 @@ export const EXPORT_CODEC_COPY = {
   lossyTones: 'WebP compression can flatten subtle tones.',
   useLosslessWebp: 'Use Lossless WebP',
   losslessQuality: '100% · Lossless',
+  losslessWebpEncoding: 'WebP lossless',
 };

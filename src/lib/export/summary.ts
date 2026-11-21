@@ -2,6 +2,7 @@ import type { ExportFormat } from './encode';
 import { exportExtension } from './encode';
 import { sanitizeFileName } from '@/lib/project/gimpshop';
 import { dimensionText } from '@/lib/shell/copyFormat';
+import { EXPORT_CODEC_COPY } from './exportCodecCopy';
 
 export type ExportBackground = 'transparent' | 'white' | 'black';
 
@@ -93,7 +94,9 @@ export function exportSummary(input: ExportSummaryInput): ExportSummary {
         : 'PDF JPEG ' + qualityPercent(input.quality).toString() + '%'
     : input.format === 'tiff' || input.format === 'bmp'
       ? input.format.toUpperCase() + ' lossless'
-      : encodingFormatLabel(input.format) + qualityPercent(input.quality).toString() + '%';
+      : input.format === 'webp' && Number.isFinite(input.quality) && input.quality >= 1
+        ? EXPORT_CODEC_COPY.losslessWebpEncoding
+        : encodingFormatLabel(input.format) + qualityPercent(input.quality).toString() + '%';
 
   return {
     alphaText,

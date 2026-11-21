@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createHash } from 'node:crypto';
 
 import { extractImageDensityFromBytes } from '@/lib/image/density';
 
@@ -362,6 +363,43 @@ describe('encodePixelsToBlob PDF browser integration', () => {
     expect(Array.from(pdfObjectStream(bytes, 6))).toEqual([255, 191, 64, 0, 255, 191, 64, 0]);
     expect(mocks.convertCalls).toEqual([]);
     expect(mocks.records).toEqual([]);
+  });
+});
+
+describe('encodePixelsToBlob lossless WebP', () => {
+  const nativeLossless = Uint8Array.of(
+    82, 73, 70, 70, 18, 0, 0, 0, 87, 69, 66, 80, 86, 80, 56, 76, 5, 0, 0, 0, 47, 1, 64, 0, 16, 0,
+  );
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('keeps straight RGBA out of the canvas at 100% and retains the browser path below 100%', async () => {
+    const { convertCalls } = installCanvasMocks(new Uint8ClampedArray(), nativeLossless);
+    const source = Uint8Array.of(201, 13, 237, 1, 108, 221, 70, 127, 251, 47, 88, 0, 89, 18, 129, 255);
+    const pixels = { data: source, width: 2, height: 2 };
+    const exact = await encodePixelsToBlob(pixels, { format: 'webp', quality: 1, omitColorProfile: true });
+
+    expect(convertCalls).toEqual([]);
+    expect(exact.type).toBe('image/webp');
+    const bytes = new Uint8Array(await exact.arrayBuffer());
+    // Decoded independently with libwebp: every RGB and alpha byte matches, including the hidden RGB.
+    expect(createHash('sha256').update(bytes).digest('hex'))
+      .toBe('ee8fc48c6301e0623d31e1b318f2b38f3c4a9338b6aeef419b8cdb6cf5621837');
+    await encodePixelsToBlob(pixels, { format: 'webp', quality: 0.90 });
+    expect(convertCalls).toEqual([{ quality: 0.90, type: 'image/webp' }]);
+  });
+
+  it('keeps the browser stream for opaque lossless data and falls back from the wrong format', async () => {
+    const source = { width: 2, height: 2, data: new Uint8Array(16).fill(255) };
+    const options = { format: 'webp', quality: 1, omitColorProfile: true } as const;
+    const { convertCalls } = installCanvasMocks(new Uint8ClampedArray(), nativeLossless);
+    const native = await encodePixelsToBlob(source, options);
+    expect(new Uint8Array(await native.arrayBuffer())).toEqual(nativeLossless);
+    expect(convertCalls).toEqual([{ quality: 1, type: 'image/webp' }]);
+
+    vi.unstubAllGlobals();
+    installCanvasMocks(new Uint8ClampedArray(), TEST_PNG);
+    const local = await encodePixelsToBlob(source, options);
+    expect(await local.text()).toContain('WEBPVP8L');
   });
 });
 
