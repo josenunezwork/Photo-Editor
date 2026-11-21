@@ -10,6 +10,7 @@ import { createDocument, type Document } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import type { DisplayedTransientFrameV1 } from '@/ui/canvas/agent/agentDisplayedTransientFrameInspection';
+import { resetAskAreaState, setAskMarkedArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import {
   createCreativePartnerCanvasSessionV1,
   type CreativePartnerCanvasDependenciesV1,
@@ -23,6 +24,7 @@ const sessions: CreativePartnerCanvasSessionWithProgressiveV1[] = [];
 
 afterEach(() => {
   for (const session of sessions.splice(0)) session.dispose();
+  resetAskAreaState();
   useEditorStore.getState().setDocument(null);
   vi.clearAllMocks();
 });
@@ -92,6 +94,8 @@ function createRealSessionHarness(options: {
   }
 
   const layerStore = new Map<string, { width: number; height: number; data: Uint8Array }>();
+  const maskStore = new Map<string, { width: number; height: number; data: Float32Array; storageMutationGeneration: number }>();
+  let previewMasks: readonly string[] = [];
   layerStore.set('base', { width, height, data: initialPixels });
 
   const initialDoc = createDocument({
@@ -116,11 +120,15 @@ function createRealSessionHarness(options: {
   };
 
   const renderer = {
-    resources: { getMask: () => null },
+    resources: { getMask: (id: string) => maskStore.get(id) ?? null, isLayerResourcePaged: () => false },
     deepColorReadbackSupported: () => false,
     captureLayerResourceWitness: () => ({}),
     layerResourceWitnessMatches: () => true,
-    layerResourceAbsent: (id: string) => !layerStore.has(id),
+    captureLayerHistoryResourceProof: (id: string) => {
+      const entry = maskStore.get(id) ?? layerStore.get(id);
+      return entry && (() => (maskStore.get(id) ?? layerStore.get(id)) === entry);
+    },
+    layerResourceAbsent: (id: string) => !layerStore.has(id) && !maskStore.has(id),
     isContextLost: () => false,
     invalidate: vi.fn(),
     captureCompositeSample: (doc: Document, maxEdge: number) => {
@@ -140,14 +148,17 @@ function createRealSessionHarness(options: {
     }),
     disposeLayerResource: vi.fn((layerId: string) => {
       layerStore.delete(layerId);
+      maskStore.delete(layerId);
     }),
     openCreativeNativeCapture: async (doc: Document) => {
       const base = layerStore.get(doc.layers[0]?.id ?? 'base') ?? currentBase();
-      const glBytes = flipTopLeftToGlLowerLeft(base.data, base.width, base.height);
+      const raster = base.width !== doc.width || base.height !== doc.height
+        ? { width: doc.width, height: doc.height, data: cropTopLeftRgba8(base.data, base.width, base.height, 0, 0, doc.width, doc.height) } : base;
+      const glBytes = flipTopLeftToGlLowerLeft(raster.data, raster.width, raster.height);
       const ticket = {
         token: Object.freeze({}),
-        width: base.width,
-        height: base.height,
+        width: raster.width,
+        height: raster.height,
         storage: 'rgba8' as const,
         retainedBytes: glBytes.byteLength,
         glBytes,
@@ -209,6 +220,19 @@ function createRealSessionHarness(options: {
     }),
     disposeLayer: vi.fn((id: string) => {
       layerStore.delete(id);
+      maskStore.delete(id);
+    }),
+    createMask: () => {},
+    uploadMask: (id: string, w: number, h: number, data: Float32Array) => {
+      maskStore.set(id, { width: w, height: h, data: data.slice(), storageMutationGeneration: 1 });
+    },
+    readMaskPixels: vi.fn(({ id }: { id: string }) => {
+      const mask = maskStore.get(id);
+      if (!mask) return null;
+      const { width: w, height: h, data } = mask;
+      const rgba = new Uint8Array(w * h * 4);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) rgba[(y * w + x) * 4] = Math.round(255 * data[(h - 1 - y) * w + x]!);
+      return { width: w, height: h, data: rgba };
     }),
   } as unknown as LayerResourceBridge;
 
@@ -290,12 +314,26 @@ function createRealSessionHarness(options: {
       if (req.leaseToken !== lease) return { code: 'stale' as const };
       live = null;
       shownPreviewDocument = null;
+      for (const id of previewMasks) maskStore.delete(id);
+      previewMasks = [];
       const cb = onClear;
       onClear = undefined;
       cb?.();
       return { code: 'cleared' as const };
     }),
-    previewTransientResources: () => ({ code: 'installed' as const, installedLayerIds: [] }),
+    previewTransientResources: (request) => {
+      if (!('resources' in request)) {
+        for (const id of previewMasks) maskStore.delete(id);
+        previewMasks = [];
+        return { code: 'released' as const };
+      }
+      const { resources } = request;
+      for (const item of resources) {
+        if (item.kind === 'mask') bridge.uploadMask(item.layerId, item.width, item.height, item.data);
+      }
+      previewMasks = resources.map(item => item.layerId);
+      return { code: 'installed' as const, installedLayerIds: previewMasks };
+    },
     awaitDisplayedTransientFrame: async (_owner, token) => (live?.leaseToken === token ? live : null),
     commitDocumentGeometry,
     runDenoiseKernel,
@@ -312,6 +350,8 @@ function createRealSessionHarness(options: {
   return {
     session,
     layerStore,
+    maskStore,
+    readMaskPixels: vi.mocked(bridge.readMaskPixels!),
     commitDocumentGeometry,
     runDenoiseKernel,
     denoiseCalls,
@@ -472,6 +512,56 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(useEditorStore.getState().document!.width).toBe(400);
     expect(useEditorStore.getState().document!.height).toBe(300);
     expect(useEditorStore.getState().history.undoStack.length).toBe(historyBefore);
+  });
+
+  it.each([false, true])('keeps a square crop with source-bound listing masks only after readback (missing = %s)', async missingReadback => {
+    const h = createRealSessionHarness({ width: 80, height: 60 });
+    const before = useEditorStore.getState().document!;
+    const beforeHistory = useEditorStore.getState().history;
+    const raster = h.layerStore.get('base');
+    expect(await h.session.admitSource(before)).toEqual({ code: 'admitted' });
+    setAskMarkedArea({ documentId: before.id, revision: before.revision, width: 80, height: 60 },
+      Float32Array.from({ length: 80 * 60 }, (_, index) => index % 80 >= 31 && index % 80 < 51 && Math.floor(index / 80) > 20 ? 1 : 0));
+    expect(h.session.client.dispatch({
+      type: 'submit', text: 'Make it a 30 × 30 square, turn the background white, and brighten the locker a little.',
+      context: h.session.client.getView().inputContext,
+    }).code).toBe('accepted');
+    await vi.waitFor(() => expect(h.session.client.getView().currentDraft?.graph.operations.map(op => op.kind))
+      .toEqual(['crop', 'color-fill', 'exposure']));
+    expect(useEditorStore.getState().document).toBe(before);
+    expect(useEditorStore.getState().history).toBe(beforeHistory);
+
+    if (missingReadback) h.readMaskPixels.mockReturnValueOnce(null);
+    const result = await h.session.keep(h.session.client.getView().publicationReview!);
+    if (missingReadback) {
+      expect(result).toMatchObject({ code: 'refused', reason: 'publication-refused' });
+      expect(useEditorStore.getState().document).toBe(before);
+      expect(useEditorStore.getState().history).toBe(beforeHistory);
+      expect(useEditorStore.getState().automationIsolationQuarantine).toBeNull();
+      expect(h.layerStore.get('base')).toBe(raster);
+      return;
+    }
+    expect(result).toMatchObject({ code: 'committed' });
+    const kept = useEditorStore.getState().document!;
+    expect(kept).toMatchObject({ width: 30, height: 30 });
+    expect(kept.layers.map(layer => layer.hasMask)).toEqual([false, true, true]);
+    expect(h.layerStore.get('base')).toBe(raster);
+    const maskIds = kept.layers.slice(1).map(layer => layer.id);
+    const masks = maskIds.map(id => h.maskStore.get(id)!);
+    expect(masks.map(({ width, height }) => [width, height])).toEqual([[30, 30], [30, 30]]);
+    // GPU masks are bottom-up. The lower center is the locker; the upper center and left are background.
+    for (const index of [15, 29 * 30 + 15, 15 * 30]) {
+      const lowerCenter = index === 15;
+      expect(masks.map(mask => mask.data[index])).toEqual(lowerCenter ? [0, 1] : [1, 0]);
+    }
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(beforeHistory.undoStack.length + 1);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(before);
+    expect(h.layerStore.get('base')).toBe(raster);
+    expect(maskIds.every(id => !h.maskStore.has(id))).toBe(true);
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().document).toEqual(kept);
+    expect(maskIds.map(id => h.maskStore.get(id)?.data)).toEqual(masks.map(mask => mask.data));
   });
 
   it('cannot report a replacement edit as the crop Keep even at the same revision and History depth', async () => {
