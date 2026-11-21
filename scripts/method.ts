@@ -11,6 +11,7 @@ import type { MethodRunOptions, MethodRunRow } from './catalogue/methodRun';
 const usage = [
   'npm --silent run method -- create --file FILE.look.json --name NAME --size WIDTHxHEIGHT [options]',
   'npm --silent run method -- run --method FILE --in DIR --out DIR [options]',
+  'npm --silent run method -- package --in DIR --out RUN_DIR --file CATALOGUE.zip --sku-map FILE',
   'npm --silent run method -- proof-sheet --method FILE --in DIR --out DIR --file FILE [--photos written|all] [--pairs-per-page 6|12]',
   '',
   'Apply a saved .look.json locally to PNG, JPEG and WebP files in nested folders. No photos are uploaded.',
@@ -46,6 +47,8 @@ const usage = [
   'Use --resume with the same inputs and settings. Existing outputs are never overwritten.',
   'Without --json, stdout streams JSON lines for photo progress and totals.',
   'Exit 0 for all written or planned, 2 for photos that need a check, and 1 for invalid or fatal runs.',
+  'Package takes a JSON object from exact receipt source paths to unique SKUs. It includes written PNGs only.',
+  'A package with held photos exits 2 and still writes the verified ZIP. Zero written photos produce no ZIP.',
 ].join('\n');
 
 function usageError(message: string) {
@@ -154,7 +157,21 @@ async function main() {
     console.log(JSON.stringify({ type: 'proof-sheet', ...summary }));
     return;
   }
-  if (subcommand !== 'run') throw usageError('Choose create, run or proof-sheet.');
+  if (subcommand === 'package') {
+    const flags = parseFlags(args, ['--in', '--out', '--file', '--sku-map']);
+    const { packageMethodCatalogue } = await import('./catalogue/methodPackage');
+    const result = await packageMethodCatalogue({
+      input: requiredFlag(flags, '--in'),
+      out: requiredFlag(flags, '--out'),
+      file: requiredFlag(flags, '--file'),
+      skuMap: requiredFlag(flags, '--sku-map'),
+    });
+    console.log(JSON.stringify({ type: 'catalogue-package', ...result }));
+    process.exitCode = result.needsCheck ? 2 : 0;
+    return;
+  }
+
+  if (subcommand !== 'run') throw usageError('Choose create, run, proof-sheet or package.');
   const flags = parseFlags(args, [
     '--method', '--in', '--out', '--parameters', '--jobs', '--mattes', '--subject-map', '--brand-marks',
     '--proof-sheet', '--image-cost-micros',

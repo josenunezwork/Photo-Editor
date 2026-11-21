@@ -59,6 +59,28 @@ output hashes and reasons. `exceptions.json` lists the failed checks.
 | 2 | The summary includes photos that need a check. Read their reasons and keep the successful rows. |
 | 1 | Invocation failed validation or the run could not finish. Read stderr and inspect the output directory before retrying. |
 
+## Package the written photos under SKU names
+
+Write a JSON object whose keys are the exact `source` paths in the run's receipt.
+Give each written photo a distinct name, including a view suffix when a product
+has multiple photos. For example, `{"lockers/front.jpg":"LKR-001-front"}`.
+Use up to 64 ASCII letters, digits, hyphens or underscores, starting with a
+letter or digit. Names must also be distinct when compared without case.
+
+```sh
+npm --silent run method -- package --in /shop/photos --out /shop/studio-results \
+  --file /shop/catalogue.zip --sku-map /shop/sku-map.json > /shop/catalogue-receipt.json
+```
+
+Use the same input folder and completed run. The command rechecks source and
+output hashes and writes a ZIP containing only the written PNGs. Choose a fresh
+file outside the source and run folders. The JSON receipt maps each ZIP name
+back to its source and includes the ZIP's SHA-256. Exit 2 means the ZIP was
+written with the successful subset. If nothing was written or verification
+fails, exit 1 means no new ZIP was delivered.
+
+## Continue a run
+
 To continue an interrupted run, use the same command, input and output with
 `--resume`. Keep the look, parameters, auxiliary inputs and runtime settings
 the same. The CLI verifies already journaled sources and outputs, retains their
