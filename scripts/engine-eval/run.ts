@@ -834,7 +834,7 @@ async function runSingleTask(input: {
   readonly concurrency?: number;
   readonly signal?: AbortSignal;
   readonly isWorkerAlive?: () => boolean;
-  readonly registerController?: (controller: { stop: () => Promise<void> }) => () => void;
+  readonly registerController?: (controller: { stop: () => void | Promise<void> }) => () => void;
 }): Promise<EvalTaskRunRecord> {
   const { task, runKey, outRoot, baseWorker, status, budget, dryRun } = input;
   const budgetTaskKey = input.budgetScope ? `${input.budgetScope}/${runKey}` : runKey;
@@ -1959,7 +1959,7 @@ async function main(): Promise<void> {
 
   const runAbort = new AbortController();
   const activeWorkers = new Set<ManagedEngine>();
-  const activeControllers = new Set<{ stop: () => Promise<void> }>();
+  const activeControllers = new Set<{ stop: () => void | Promise<void> }>();
   let shutdownSignal: NodeJS.Signals | null = null;
   let signalClosePromise: Promise<void> | null = null;
 
@@ -1975,7 +1975,7 @@ async function main(): Promise<void> {
     process.stderr.write(`\n[eval] Received ${sig}; stopping active tasks and all managed image workers...\n`);
     runAbort.abort(new Error(`Interrupted by ${sig}`));
     for (const ctrl of activeControllers) {
-      void ctrl.stop().catch(() => undefined);
+      void Promise.resolve().then(() => ctrl.stop()).catch(() => undefined);
     }
     signalClosePromise = Promise.allSettled([...activeWorkers].map(worker => worker.close())).then(() => undefined);
   };
