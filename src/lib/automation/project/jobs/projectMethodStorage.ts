@@ -4,6 +4,8 @@ import { loadProjectStrict } from '@/lib/library/libraryDb';
 import { publishLibraryChange } from '@/lib/library/libraryNotifications';
 import { withProjectPhotoWrite } from '@/lib/library/projectPhotoOpenLock';
 import type { LibraryProject } from '@/lib/library/types';
+import { isQuotaExceededError } from '@/lib/platform/errorLog';
+import { STORAGE_FULL_OPERATION, StorageFullError } from '@/lib/platform/storageFullCopy';
 import {
   AUTOMATION_JOBS_STORE,
   AUTOMATION_JOB_ITEMS_STORE,
@@ -223,6 +225,9 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
         await requestResult(items.put(nextItem));
         await requestResult(jobs.put(next));
         return { status: 'updated', job: next };
+      }).catch((error: unknown) => {
+        if (isQuotaExceededError(error)) throw new StorageFullError(STORAGE_FULL_OPERATION.draft, bytes);
+        throw error;
       });
       let result: AutomationJobMutationResult;
       if (reviewing) {

@@ -10,6 +10,7 @@ import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage
 import { MAX_PROJECT_METHOD_TARGETS, projectMethodSource } from './projectMethodTypes';
 import { isValidImportedSnapshotProvenance, projectPhotoHead } from '@/lib/library/projectPhotoHead';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { StorageFullError } from '@/lib/platform/storageFullCopy';
 import {
   type LocalMethodCapabilitySessionHandle,
   type LocalMethodSource,
@@ -494,6 +495,10 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
             }
           }
         } catch (error) {
+          if (error instanceof StorageFullError) {
+            await database.skipItem(job.id, fence, ordinal, error.message, true).catch(() => undefined);
+            throw error;
+          }
           // A rejected storage promise can have committed. Preserve uncertainty; never recompute it on resume.
           await database.markItemUncertain(job.id, fence, ordinal, COPY.uncertainStorage);
           throw error;
