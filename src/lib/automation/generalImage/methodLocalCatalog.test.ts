@@ -11,19 +11,19 @@ import { localMethodCatalog, localMethodIdentity, LOCAL_METHOD_IMPLEMENTATION_DI
 const equivalentSourceRevisions = new Map<string, { qualified: string; equivalent: string }>([
   ['scripts/catalogue/methodRun.ts', {
     qualified: 'bc748a3f3d70f49b49a60349b87b8dc7869691761ec0b0526bc53b1ed11b7418',
-    equivalent: 'e020c98261f26134885cded643f642144a36f0a1961d71670be52631950eaebf',
+    equivalent: '6033961940e91221f6f1f65e842e88c6738f2d64c799c4df19edca4bb7e5aa00',
   }],
   ['scripts/catalogue/methodWorker.ts', {
     qualified: 'ebef7b89dd1fc22d567fe783de0de985d2633a6856f89c819ff9480adfbc4629',
-    equivalent: '2fd442dd8be41aa6febae36f2476fae466bacc7fc5bc093622e0e66b272fff85',
+    equivalent: '65acad6cb3e123ac56a7314d2aff445dba73b3bf3b0808930b4fe8d245bc48e4',
   }],
   ['src/lib/automation/project/jobs/database.ts', {
     qualified: '5b3b1d59bae4409d38f90cf111d5af47d535b993f09542bb8816d5504d2df4cf',
-    equivalent: 'c55a398e05ea50b41ba95c3286d68c21a52fa33d4030b8c7ab77b06f8ae5b5b2',
+    equivalent: 'd0a5ff3fcb2770f9b53ec16acdfa859f54468801a6a8d63523741f10070badf6',
   }],
   ['src/lib/automation/project/jobs/projectMethodKeep.ts', {
     qualified: '4200115baa58ce1339791a2ab7eb9c61bd4726d6263d682b682013ff07c8d132',
-    equivalent: 'a843ec8c8e4345cae7c8b39e24973a7471397fa11c567d3776bef5976bff1540',
+    equivalent: '86db1e18c24db41cab07460e4415eef804731ffe497e94220288a6b44cad14b6',
   }],
   ['src/lib/automation/project/jobs/projectMethodResources.ts', {
     qualified: 'b9cd5376dde80482f8f277c1d4e783004c95b43cd3d7ac0ee2d9116be79628c0',
@@ -35,7 +35,7 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
   }],
   ['src/lib/automation/project/jobs/projectMethodStorage.ts', {
     qualified: '4a7f220ebe8a9716b3db294843aa2883198dc042cb14bcf5618037d352d9bb9d',
-    equivalent: 'b1be7467c2a8b039c2f92f3162236c1aecffc7743eefcb8687ff068dec835e41',
+    equivalent: '2cef9be8ffdb13e164095c06957bda62ba7c6b933ecf64862476399be822e06c',
   }],
   ['src/lib/library/projectDocuments.ts', {
     qualified: '4f1583a338514c9261022c42f66853117bf65c9c6be486bc55f65dc62e90e1b4',
@@ -45,12 +45,12 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
 
 const additionalPinnedSources = [
   ['scripts/catalogue/methodBatch.ts', '9dea274a0b916ca6ffc3e67a3abbaa8d7e78b2d7ad8ec0964440f470bf465e86'],
-  ['src/lib/automation/project/jobs/projectMethodLibrary.ts', '33965b70164df2f18deb4ffdfc1e4e2ed395f33e6d15f9d9b293b964873d4c04'],
+  ['src/lib/automation/project/jobs/projectMethodLibrary.ts', '5e31ccd0953673f1c0df11a8d2f3b7daa83732fa521eef7ba0e4381b03f08d62'],
   ['src/lib/automation/project/jobs/projectMethodResultResources.ts', '30842f04acaa1b2183e3044f0f2be7e38f986d592714808accddc77e0cd76850'],
-  ['src/lib/automation/project/jobs/projectMethodUndoAll.ts', 'd2e34743a5eee127b01786a14b3a082a6aef34514fe71f28773ae70e8adb5c2a'],
-  ['src/ui/projects/project-methods-lazy/projectMethodKeepHost.ts', '8451a0a62d2e37900d0c9139f97a7f15f75182d016bc85165b2f0b3bbfe8d32e'],
-  ['src/ui/projects/project-methods-lazy/projectMethodKeepPool.ts', 'b955fe211e335a06d39e892ee0f388ac4d3554ab4d4ca7e34354105f2fbd286c'],
-  ['src/ui/projects/project-methods-lazy/projectMethodKeep.worker.ts', 'f1b7007e609474ce7be22cf18b3fae7c55164128ae8388dee67f960585cbe985'],
+  ['src/lib/automation/project/jobs/projectMethodUndoAll.ts', '6bb293a943f64ffe7eeae3dde0373684733743ada413a35f8bae436e87da4b2f'],
+  ['src/ui/projects/project-methods-lazy/projectMethodKeepHost.ts', '6c7c00b6a9b0b6380c5f16228c2fcac4fa706594449331ab6dfdb53275ab47e6'],
+  ['src/ui/projects/project-methods-lazy/projectMethodKeepPool.ts', '982588c33702c73e905864dbbdf8691254f67ff430794cd0503d6d5c1e5ac4cb'],
+  ['src/ui/projects/project-methods-lazy/projectMethodKeep.worker.ts', 'e4a644eb7a64988ca6c903b72fb3145c337dc236dad23d12fbe0f67483207ad9'],
 ] as const;
 const digestFile = async (file: string) => createHash('sha256').update(await readFile(file)).digest('hex');
 
