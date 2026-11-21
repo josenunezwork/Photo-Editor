@@ -100,6 +100,7 @@ describe('reviewed non-agent on-demand roots', () => {
   it('keeps local segmentation on its exact reviewed chunk names', () => {
     expect([...LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES]).toEqual([
       'local-segmentation',
+      'local-upscale',
       'segmentation-worker-math',
       'litert-runtime',
     ]);
