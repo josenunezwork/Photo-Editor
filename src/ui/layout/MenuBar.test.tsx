@@ -326,18 +326,23 @@ describe('explicit panel focus commands', () => {
 
 describe('named tone adjustments', () => {
   it.each([
-    { type: 'levels', entry: 'auditioned menu', experienceMode: 'essentials' },
-    { type: 'curves', entry: 'menu', experienceMode: 'pro' },
-    { type: 'levels', entry: 'shortcut', experienceMode: 'pro' },
-    { type: 'curves', entry: 'shortcut', experienceMode: 'essentials' },
-  ] as const)('opens the $type editor directly in $experienceMode from the $entry', ({ type, entry, experienceMode }) => {
+    { type: 'levels', entry: 'auditioned menu', experienceMode: 'essentials', askSeat: 'rail' },
+    { type: 'curves', entry: 'menu', experienceMode: 'pro', askSeat: 'column' },
+    { type: 'levels', entry: 'shortcut', experienceMode: 'pro', askSeat: 'closed' },
+    { type: 'curves', entry: 'shortcut', experienceMode: 'essentials', askSeat: 'closed' },
+  ] as const)('opens the $type editor directly in $experienceMode from the $entry', ({ type, entry, experienceMode, askSeat }) => {
     const previous = useEditorStore.getState();
+    const previousAsk = useAgentWorkspaceStore.getState();
     const definition = opDefinitionsByCategory().find(group => group.category === 'Tone')!.ops.find(op => op.type === type)!;
     const document = createBlankDocument(64, 48, 'Tone entry');
     useEditorStore.setState({
       document, activeLayerId: document.activeLayerId, selectedEffectId: null, hubOpen: false, experienceMode,
       activeEssentialPanel: 'layers', collapsedPanels: { ...previous.collapsedPanels, layers: false, properties: true },
       showPanels: false, panelDockFocusRequest: null,
+    });
+    useAgentWorkspaceStore.setState({
+      open: askSeat !== 'closed', surface: 'ask', sharedRowAvailable: askSeat === 'rail',
+      askDockExpanded: false, editorPanelsVisible: false,
     });
     useEditorStore.getState().clearHistory();
     canvasActionsMock.current = { previewLookPreset: () => true };
@@ -363,6 +368,9 @@ describe('named tone adjustments', () => {
       expect(state.showPanels).toBe(true);
       if (experienceMode === 'essentials') expect(state.activeEssentialPanel).toBe('properties');
       else expect(state.collapsedPanels).toMatchObject({ layers: false, properties: false });
+      expect(useAgentWorkspaceStore.getState()).toMatchObject({
+        open: askSeat !== 'closed', askDockExpanded: askSeat === 'rail', editorPanelsVisible: askSeat === 'column',
+      });
       expect(state.history.undoStack).toHaveLength(1);
       expect(state.document?.layers[0]?.effects).toEqual([expect.objectContaining({ type, id: state.selectedEffectId })]);
       expect(state.panelDockFocusRequest).toMatchObject({
@@ -374,6 +382,7 @@ describe('named tone adjustments', () => {
     } finally {
       view.unmount();
       useEditorStore.setState(previous);
+      useAgentWorkspaceStore.setState(previousAsk);
     }
   });
 });

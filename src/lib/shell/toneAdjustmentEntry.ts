@@ -1,4 +1,4 @@
-import { dispatchAutomationPanelCommand } from '@/lib/shell/panelDock';
+import { agentWorkspaceLeavesDockShown, useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 
@@ -13,11 +13,12 @@ export function openToneAdjustment(select: () => unknown): void {
 
   if (state.zenMode) state.setZenMode(false);
   if (!state.showPanels) state.togglePanels();
+  const ask = useAgentWorkspaceStore.getState();
+  if (!agentWorkspaceLeavesDockShown(ask)) ask.showEditorPanels();
   if (state.experienceMode === 'essentials') {
     state.focusPanel('properties');
-  } else {
-    dispatchAutomationPanelCommand('hide');
-    if (state.collapsedPanels.properties) state.togglePanel('properties');
+  } else if (state.collapsedPanels.properties) {
+    state.togglePanel('properties');
   }
   state.requestPanelDockFocus('properties', { documentId: document.id, layerId: layer.id, nodeId: selectedEffectId });
 }
