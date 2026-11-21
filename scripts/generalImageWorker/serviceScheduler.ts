@@ -86,6 +86,7 @@ class Pool {
 export interface GeneralImageServiceSchedulerOptions {
   readonly maxQueuedPerTask?: number;
   readonly maxResourceWaiters?: number;
+  readonly maxLocalResourceWaiters?: number;
   readonly sandboxConcurrency?: number;
 }
 
@@ -104,14 +105,14 @@ export class GeneralImageServiceScheduler {
     if (!Number.isSafeInteger(this.maxQueuedPerTask) || this.maxQueuedPerTask < 0 || this.maxQueuedPerTask > 8) {
       throw new RangeError('Invalid task scheduling queue limit.');
     }
-    const maxResourceWaiters = options.maxResourceWaiters ?? 8;
+    const maxLocalWaiters = options.maxLocalResourceWaiters ?? options.maxResourceWaiters ?? 8;
     const paidResourceWaiters = options.maxResourceWaiters ?? 32;
     this.model = new Pool(4, 'model', paidResourceWaiters);
     this.image = new Pool(4, 'image', paidResourceWaiters);
     this.sandbox = new Pool(1, 'sandbox', options.maxResourceWaiters ?? 32);
     this.sandbox.setLimit(options.sandboxConcurrency ?? 1);
-    this.sam = new Pool(1, 'sam', maxResourceWaiters);
-    this.native = new Pool(1, 'native', maxResourceWaiters);
+    this.sam = new Pool(1, 'sam', maxLocalWaiters);
+    this.native = new Pool(1, 'native', maxLocalWaiters);
   }
 
   setModelLimit(limit: number): void { this.model.setLimit(limit); }

@@ -9,6 +9,7 @@ export function reportedGeneralImageModelCost(raw:unknown,request:Pick<GeneralIm
   const usage=receipt?readExactDataRecord(receipt.usage,{required:['inputTokens','outputTokens','cachedInputTokens','cacheWriteTokens','estimatedCostMicros']}):null;
   const identity=receipt?parseGeneralImageModelReceipt({...receipt,usage:null}):null;
   if(!identity||!usage||!count(ceiling)||ceiling<1||identity.reservedMicros>ceiling||identity.taskId!==request.taskId||identity.intentEpoch!==request.intentEpoch||identity.policyId!==policy.policyId||identity.route!==request.routing.route||!receiptMatchesRouteProvider(identity,policy,request.routing.route)||identity.model!==policy[request.routing.route].model||!count(usage.inputTokens)||!count(usage.outputTokens)||!count(usage.cachedInputTokens)||!count(usage.cacheWriteTokens)||!Number.isSafeInteger(usage.cachedInputTokens+usage.cacheWriteTokens)||usage.cachedInputTokens+usage.cacheWriteTokens>usage.inputTokens||!count(usage.estimatedCostMicros))return null;
+  if (identity.reservedMicros < ceiling && usage.estimatedCostMicros > identity.reservedMicros) return null;
   return usage.estimatedCostMicros;
 }
 

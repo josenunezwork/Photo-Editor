@@ -940,7 +940,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
     throw new RangeError('Invalid --max-active-tasks value.');
   }
   const maxPending = Math.max(MAX_PENDING, (rawOptions.maxActiveTasks ?? 0) * 2);
-  const scheduler = new GeneralImageServiceScheduler({ sandboxConcurrency: 3 });
+  const scheduler = new GeneralImageServiceScheduler({ sandboxConcurrency: 3, maxLocalResourceWaiters: Math.max(8, rawOptions.maxActiveTasks ?? 0) });
   const pool = rawOptions.computePool ?? localWorkerComputePool();
   const prewarmShutdown = new AbortController();
   const rawSam = rawOptions.sam31;
@@ -2405,8 +2405,10 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           if(result&&beforeDeadline(grant)&&liveGrant(parsed.taskId)===grant)send(response,200,result,origin);
         }catch(error){
           const observed=error instanceof GeneralImageModelTurnError?observedModelCost(error.receipt,identity,checked.policy,ceiling):ceiling;
+          const receipt = error instanceof GeneralImageModelTurnError ? bindReceipt(error.receipt, identity, checked.policy, ceiling) : null;
+          if (!receipt) collection.block(started.child);
           await collection.settle(reservation,observed);if(observed>ceiling)grant.modelCost+=observed-ceiling;
-          if(!started.child.terminal)await collection.declineRepair(started.child,'unavailable',error instanceof GeneralImageModelTurnError?bindReceipt(error.receipt,identity,checked.policy,ceiling):null,false);
+          if(!started.child.terminal)await collection.declineRepair(started.child,'unavailable',receipt,false);
           if(!started.child.terminal)collection.finish(started.child);
           if(beforeDeadline(grant))send(response,502,{code:'worker-failed'},origin);
         }

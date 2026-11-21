@@ -75,6 +75,16 @@ describe('General Image worker scheduling', () => {
     releases.forEach(done => done());
   });
 
+  it.each(['acquireSam', 'acquireNative'] as const)('keeps the configured local queue for %s', async acquire => {
+    const scheduler = new GeneralImageServiceScheduler({ maxLocalResourceWaiters: 20 });
+    const { signal } = new AbortController();
+    const first = await scheduler[acquire](signal);
+    const waiting = Array.from({ length: 20 }, () => scheduler[acquire](signal).then(release => release()));
+    await expect(scheduler[acquire](signal)).rejects.toBeInstanceOf(GeneralImageSchedulerBusyError);
+    first();
+    await Promise.all(waiting);
+  });
+
   it('keeps task ordering independent of the single-child SAM queue', async () => {
     const scheduler = new GeneralImageServiceScheduler();
     const taskA = await scheduler.acquireTask('a', new AbortController().signal);
