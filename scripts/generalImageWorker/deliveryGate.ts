@@ -203,8 +203,8 @@ export function deliveryGateStatus(segmenter: DeliveryGateSegmenter | undefined)
 export function parseDeliveryGateOperation(path: string, value: unknown) {
   if (path === '/v1/delivery-gate/prepare') {
     const input = parseGeneralImageDeliveryGatePrepareRequest(value);
-    return input ? { taskId: input.taskId, run: (cache: GeneralImageDeliveryGateCache, signal: AbortSignal) => cache.prepare(input, signal) } : null;
+    return input ? { kind: 'prepare' as const, taskId: input.taskId, run: (cache: GeneralImageDeliveryGateCache, signal: AbortSignal) => cache.prepare(input, signal) } : null;
   }
   const input = parseGeneralImageDeliveryGateEvaluateRequest(value);
-  return input ? { taskId: input.taskId, run: (cache: GeneralImageDeliveryGateCache, _signal: AbortSignal) => cache.evaluate(input) } : null;
+  return input ? { kind: 'evaluate' as const, taskId: input.taskId, run: (cache: GeneralImageDeliveryGateCache, _signal: AbortSignal) => cache.evaluate(input) } : null;
 }

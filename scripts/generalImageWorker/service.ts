@@ -1946,7 +1946,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         releaseSlot = await scheduler.acquireNative(controller.signal);
         if (!beforeDeadline()) throw new Error('cancelled');
         try {
-          const result = path === '/v1/delivery-gate/prepare'
+          const result = parsed.kind === 'prepare'
             ? await parsed.run(deliveryGateCache, controller.signal)
             : await runWorkerRaster(controller.signal, () => parsed.run(deliveryGateCache, controller.signal));
           if (beforeDeadline()) send(response, result === 'unprepared' ? 409 : 200, result === 'unprepared' ? { code: 'delivery-gate-unprepared' } : result, origin);
@@ -2604,17 +2604,19 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       if (turn?.routing.reason==='generative-review'&&typeof options.backend.propose!=='function') { send(response,426,{code:'worker-update-required'},origin); return; }
       if (turn?.collectionBinding && !child) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
       if (child && turn) {
-        const qualityContext=turn.qualityEvidence;
+        const requestedTurn = turn;
+        const qualityContext = requestedTurn.qualityEvidence;
         const collectionChild=child.kind==='collection'?collection?.child(child.taskId):null;
         const retained=collectionChild;
         const source=retained?.source,candidate=retained?.candidate,candidateDigest=retained?.candidateDigest;
         const binding=collectionChild?JSON.stringify(collectionChild.binding):null;
         const qualityCurrent=()=>beforeDeadline(grants.get(child.taskId))&&child.current()&&!child.terminal&&(child.kind==='collection'?collection?.child(child.taskId):null)===retained&&retained?.source===source&&retained?.candidate===candidate&&retained?.candidateDigest===candidateDigest&&(!collectionChild||!!collection?.current(collectionChild)&&JSON.stringify(collectionChild.binding)===binding);
-        if(turn.qualityEvidence&&(!source||!candidate||!candidateDigest||sourceDigest(candidate)!==candidateDigest||turn.qualityEvidence.reviewUnitId!=='candidate'||!await runWorkerRaster(opSignal, () => verifyWorkerQualityReview(turn,source,candidate,qualityCurrent))||!qualityCurrent())){send(response,409,{code:'quality-evidence-unavailable'},origin);return;}
+        if(turn.qualityEvidence&&(!source||!candidate||!candidateDigest||sourceDigest(candidate)!==candidateDigest||turn.qualityEvidence.reviewUnitId!=='candidate'||!await runWorkerRaster(opSignal, () => verifyWorkerQualityReview(requestedTurn,source,candidate,qualityCurrent))||!qualityCurrent())){send(response,409,{code:'quality-evidence-unavailable'},origin);return;}
         turn = await child.criticRequest(turn);
         if (!turn || !beforeDeadline(grants.get(child.taskId)) || !child.current()) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
         if(qualityContext&&(!turn.qualityEvidence||JSON.stringify(turn.qualityEvidence)!==JSON.stringify(qualityContext)||!qualityCurrent())){send(response,409,{code:'quality-evidence-unavailable'},origin);return;}
-        if(turn.qualityEvidence&&(!source||!candidate||!await runWorkerRaster(opSignal, () => verifyWorkerQualityReview(turn,source,candidate,qualityCurrent))||!qualityCurrent())){send(response,409,{code:'quality-evidence-unavailable'},origin);return;}
+        const reviewedTurn = turn;
+        if(reviewedTurn.qualityEvidence&&(!source||!candidate||!await runWorkerRaster(opSignal, () => verifyWorkerQualityReview(reviewedTurn,source,candidate,qualityCurrent))||!qualityCurrent())){send(response,409,{code:'quality-evidence-unavailable'},origin);return;}
       }
       const policy = turn ? await routingPolicy(opSignal) : null;
       if (turn && (!policy || turn.routingPolicyId !== policy.policy.policyId)) { send(response, 409, { code: 'routing-policy-changed' }, origin); return; }
