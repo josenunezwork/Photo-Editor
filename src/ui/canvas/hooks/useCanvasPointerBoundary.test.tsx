@@ -79,8 +79,9 @@ describe('canvas pointer ownership', () => {
     const source = readFileSync('src/ui/canvas/CanvasView.tsx', 'utf8');
     expect(source).toContain('onPointerDownCapture={canvasPointerBoundary.onPointerDownCapture}');
     expect(source).toContain('if (!canvasPointerBoundary.ownsPointerEvent(event)) return;');
-    for (const [prop, handler] of [['onPointerMove', 'onPointerMove'], ['onPointerUp', 'endPointer'], ['onPointerCancel', 'endPointer']]) {
-      expect(source).toContain(`${prop}={(event) => { if (canvasPointerBoundary.ownsPointerEvent(event)) ${handler}(event); }}`);
+    expect(source).toMatch(/onPointerMove=\{\(event\) => \{\s+if \(canvasPointerBoundary\.ownsPointerEvent\(event\)\) onPointerMove\(event\);\s+else clearHealEdgeReadout\(\);\s+\}\}/u);
+    for (const prop of ['onPointerUp', 'onPointerCancel']) {
+      expect(source).toContain(`${prop}={(event) => { if (canvasPointerBoundary.ownsPointerEvent(event)) endPointer(event); }}`);
     }
     expect(source).toContain('data-canvas-tool-surface="true"');
   });
