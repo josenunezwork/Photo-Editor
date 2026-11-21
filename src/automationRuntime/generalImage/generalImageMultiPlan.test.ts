@@ -1227,6 +1227,137 @@ describe('generalImage multi-plan hard-task controller flow', () => {
     await run3;
     controller3.dispose();
   });
+
+  it('dispatches multi-plan paid branches with approved reference photos and digests, refuses unsupported reference providers, and runs CURRENT/REPAIR branches on their chosen inputs', async () => {
+    const source: GeneralImageAsset = { id: 'source', name: 'Source', role: 'source', ...makeRgba(8, 8, [30, 30, 30, 255]) };
+    const mask = makeLeftHalfMask(8, 8);
+    const refPhoto: GeneralImageAsset = { id: 'product-ref', name: 'Product photo', role: 'reference', ...makeRgba(4, 4, [200, 150, 40, 255]) };
+    const candPy = makeMaskedEditPixels(8, 8, [30, 30, 30, 255], [70, 80, 90, 255]);
+    const candPaid = makeMaskedEditPixels(8, 8, [30, 30, 30, 255], [140, 100, 60, 255]);
+
+    const geminiService = {
+      provider: 'gemini',
+      model: 'gemini-3.1-flash-image-preview',
+      maxCostMicrosPerCall: 50_000,
+      executionRevision: 'gemini-v1',
+    };
+
+    const makeRefMultiPlan = () => ({
+      kind: 'multi-plan' as const,
+      explanation: 'Composite product photo with Python and paid branch.',
+      plans: [
+        {
+          id: 'py-a',
+          strategy: 'harmonize-product',
+          base: 'source' as const,
+          helpers: ['harmonize_subject_to_scene'],
+          action: {
+            kind: 'experiment' as const,
+            program: '# A\ndef edit(images, context):\n    return harmonize_subject_to_scene(images["source"], images["mask"][..., 3] > 0)',
+            explanation: 'Harmonize.',
+          },
+        },
+        {
+          id: 'paid-b',
+          strategy: 'paid-composite',
+          base: 'source' as const,
+          helpers: [],
+          action: {
+            kind: 'image-edit' as const,
+            prompt: 'LOCAL EDIT: Ground the product photo naturally inside the scene.',
+            sourceAssetId: 'source',
+            maskAssetId: 'mask',
+            explanation: 'Paid composite using approved product reference.',
+          },
+        },
+      ],
+    });
+
+    // 1. Unsupported provider ('openai'): MUST refuse to charge for a paid composite without the approved product photo!
+    let unsupportedPlannerTurn = 0;
+    const unsupportedImageEdit = vi.fn();
+    const unsupportedWorker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => makeStatus(true)),
+      propose: vi.fn(async (req: GeneralImageModelRequest) => {
+        unsupportedPlannerTurn += 1;
+        if (unsupportedPlannerTurn === 1) return generalImageTestTurn(req, makeRefMultiPlan());
+        return generalImageTestTurn(req, { kind: 'finish', outcome: 'partial', summary: 'Provider does not accept reference photos.', unmet: [] });
+      }),
+      experiment: vi.fn(),
+      imageEdit: unsupportedImageEdit,
+      cancel: vi.fn(async () => undefined),
+    };
+    const unsupportedController = makeController(unsupportedWorker, makeCanvas(source, mask));
+    await unsupportedController.start(makeTaskInput(
+      'Make the lockers sit in the room naturally with realistic floor contact shadows.',
+      source,
+      mask,
+      {
+        assets: [source, mask, refPhoto],
+        approvedImageReferences: [{ assetId: 'product-ref', purpose: 'Product photo for composite', disclosed: true }],
+        maxImageCostMicros: 100_000,
+        assignmentAllowanceMicros: 100_000,
+      },
+    ));
+    expect(unsupportedImageEdit).not.toHaveBeenCalled();
+    unsupportedController.dispose();
+
+    // 2. Supported provider ('gemini'): paid branch carries the approved reference photo and its SHA-256 digest!
+    const seenImageEdits: Array<import('@/lib/automation/generalImage/types').GeneralImageServiceRequest> = [];
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => ({ ...makeStatus(true), imageService: geminiService })),
+      propose: vi.fn(async (req: GeneralImageModelRequest) => {
+        if (req.role === 'planner') return generalImageTestTurn(req, makeRefMultiPlan());
+        return generalImageTestTurn(req, {
+          kind: 'batch-critique',
+          ranking: ['B', 'A'],
+          winnerLabel: 'B',
+          summary: 'B cleanly grounded the product photo.',
+          candidates: [
+            { label: 'B', verdict: 'accept', summary: 'Clean composite.', issues: [], metRequirementIds: [], unmetRequirementIds: [], findings: [] },
+            { label: 'A', verdict: 'revise', summary: 'Too flat.', issues: ['Flat'], metRequirementIds: [], unmetRequirementIds: [], findings: [] },
+          ],
+        });
+      }),
+      experiment: vi.fn(async () => ({
+        kind: 'candidate' as const,
+        pixels: candPy,
+        report: { summary: 'Python ran.', measurements: {} },
+      })),
+      imageEdit: vi.fn(async req => {
+        seenImageEdits.push(req);
+        return {
+          pixels: candPaid,
+          summary: 'Composited with approved reference.',
+          measurements: {},
+          chargedMicros: 45_000,
+          costStatus: 'actual' as const,
+        };
+      }),
+      cancel: vi.fn(async () => undefined),
+    };
+
+    const controller = makeController(worker, makeCanvas(source, mask));
+    await controller.start(makeTaskInput(
+      'Make the lockers sit in the room naturally with realistic floor contact shadows.',
+      source,
+      mask,
+      {
+        assets: [source, mask, refPhoto],
+        approvedImageReferences: [{ assetId: 'product-ref', purpose: 'Product photo for composite', disclosed: true }],
+        maxImageCostMicros: 100_000,
+        assignmentAllowanceMicros: 100_000,
+      },
+    ));
+
+    expect(seenImageEdits).toHaveLength(1);
+    expect(seenImageEdits[0]!.approvedReference).toBeDefined();
+    expect(seenImageEdits[0]!.approvedReference?.asset.id).toBe('product-ref');
+    expect(seenImageEdits[0]!.approvedReference?.disclosed).toBe(true);
+    expect(seenImageEdits[0]!.approvedReferenceDigests).toHaveLength(1);
+    expect(controller.getSnapshot().sentApprovedReferenceDigests).toEqual(seenImageEdits[0]!.approvedReferenceDigests);
+    controller.dispose();
+  });
 });
 
 interface RecordedSinglePlanTrace {

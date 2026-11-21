@@ -5195,11 +5195,27 @@ export function createGeneralImageTaskController(
           feedback = `${paidCheck.message} Revise the multi-plan to stay within the on-device and spending limits.`;
           continue;
         }
+        const repairBranchCount = proposal.plans.filter(branch =>
+          (branch.action.kind === 'experiment' && branch.action.input === 'repair-integration')
+          || (branch.action.kind === 'image-edit' && branch.action.sourceAssetId === GENERAL_IMAGE_REPAIR_ASSET_ID),
+        ).length;
+        if (repairBranchCount > 1) {
+          feedback = 'At most one branch in a parallel multi-plan round may consume the active REPAIR activation; run the other branch from source or CURRENT.';
+          continue;
+        }
         const paidEntryIndex = proposal.plans.findIndex(plan => plan.action.kind === 'image-edit');
         const paidBranch = paidEntryIndex >= 0 ? proposal.plans[paidEntryIndex]! : null;
         let paidEditScope: GeneralImageEditScope | undefined = undefined;
         let paidLockMask: GeneralImageAsset | null = null;
         let paidTargetRegionId: string | undefined = undefined;
+        let paidServiceSource: GeneralImageAsset = source;
+        let paidCurrentWorking: Awaited<ReturnType<typeof workingInputs.activate>> = null;
+        let paidRepairSelection: GeneralImageRepairSelection | null = null;
+        let paidWorkingBase: GeneralImagePixels | null = null;
+        let paidTargetRects: readonly GeneralImageInspectionRect[] | null = null;
+        let paidApprovedRefs: readonly GeneralImageApprovedReference[] = [];
+        let paidApprovedDigests: readonly string[] | undefined = undefined;
+        let paidParentCandidate: GeneralImageCandidate | null = null;
         if (paidBranch && paidBranch.action.kind === 'image-edit') {
           if (!(await suspendAt(runEpoch, 'before-image-edit', 'experimenting'))) return;
           if (pendingDirection !== null || requestRevision !== view.intentRevision) { feedback = 'Direction changed. Re-plan before dispatching work.'; continue; }
@@ -5215,19 +5231,77 @@ export function createGeneralImageTaskController(
             continue;
           }
           const editAction = paidBranch.action;
+          const paidUsesCurrent = editAction.sourceAssetId === GENERAL_IMAGE_CURRENT_ASSET_ID;
+          const paidUsesRepair = editAction.sourceAssetId === GENERAL_IMAGE_REPAIR_ASSET_ID;
+          if (editAction.reference && ((!paidUsesCurrent && !paidUsesRepair) || request.originalReferenceEligible !== true || !originalReferenceCapability())) {
+            feedback = GENERAL_IMAGE_ORIGINAL_REFERENCE_COPY.unavailable;
+            continue;
+          }
+          if ((paidUsesCurrent || paidUsesRepair) && (editAction.targetRegionId !== undefined || input!.assets.some(asset => asset.role === 'reference') || editAction.maskAssetId !== (mask?.id ?? null))) {
+            feedback = paidUsesRepair ? REPAIR_COPY.restrictions : WORKING_COPY.restrictions;
+            continue;
+          }
+          const context = paidUsesCurrent || paidUsesRepair ? workingContext() : null;
+          if (paidUsesRepair) {
+            const repairParent = repairAvailable() ? repairCandidate() : null;
+            if (!repairParent || !context) { feedback = REPAIR_COPY.unavailable; continue; }
+            paidParentCandidate = repairParent;
+            selectRepairCandidate(repairParent.id);
+            const repairGeneration = repairSelectionGeneration;
+            paidRepairSelection = await workingInputs.activateRepair(repairParent, context, worker, abort!.signal, () => live(runEpoch) && requestRevision === view.intentRevision && pendingDirection === null && repairCandidateId === repairParent.id && repairGeneration === repairSelectionGeneration, now, [...regionState.resources.values()]).catch(() => null);
+            if (!live(runEpoch)) return;
+            if (!paidRepairSelection || !paidRepairSelection.isCurrent()) { feedback = REPAIR_COPY.stale; continue; }
+            const findingScope = findingScopeOf(paidRepairSelection);
+            if (findingScope && findingScope.unreachable.length > 0) {
+              feedback = findingScopeUnreachableFeedback(findingScope.unreachable.flatMap(index => findingScope.citedBoxes[index] ?? []), findingScope.bounds);
+              continue;
+            }
+            paidTargetRects = findingScope && findingScope.citedBoxes.length > 0 ? Object.freeze(findingScope.citedBoxes.slice(0, 4)) : null;
+            paidWorkingBase = paidRepairSelection.input.pixels;
+          } else if (paidUsesCurrent) {
+            const incumbent = currentIncumbent();
+            if (!incumbent || !context || !workingAvailable()) { feedback = WORKING_COPY.unavailable; continue; }
+            paidParentCandidate = incumbent;
+            selectRepairCandidate(null);
+            set({ selectedCandidateId: incumbent.id, requirements: candidateRequirements(incumbent.metRequirementIds, incumbent.id) });
+            paidCurrentWorking = await workingInputs.activate(incumbent, context, worker, abort!.signal, () => live(runEpoch) && requestRevision === view.intentRevision && pendingDirection === null && currentIncumbent()?.id === incumbent.id && view.selectedCandidateId === incumbent.id, now).catch(() => null);
+            if (!live(runEpoch)) return;
+            if (!paidCurrentWorking || currentIncumbent()?.id !== incumbent.id || requestRevision !== view.intentRevision || pendingDirection !== null) { feedback = WORKING_COPY.stale; continue; }
+            paidWorkingBase = paidCurrentWorking.pixels;
+          } else {
+            const foundSource = input!.assets.find(asset => asset.id === editAction.sourceAssetId) ?? null;
+            if (!foundSource) {
+              feedback = 'The paid branch references an unavailable sourceAssetId.';
+              continue;
+            }
+            paidServiceSource = foundSource;
+            const sendApprovedRefs = taskApprovedReferences.length > 0 && !editAction.reference
+              ? taskApprovedReferences
+              : [];
+            if (sendApprovedRefs.length > 0 && !imageServiceSupportsApprovedReferences(pairedStatus?.imageService)) {
+              feedback = 'The paired image service does not accept reference photos.';
+              continue;
+            }
+            paidApprovedRefs = sendApprovedRefs;
+            paidApprovedDigests = sendApprovedRefs.length > 0
+              ? Object.freeze(sendApprovedRefs.map(entry => entry.pixelSha256))
+              : undefined;
+          }
           paidTargetRegionId = editAction.targetRegionId;
           const sendTargetRegion = editAction.targetRegionId === undefined ? null : regionState.resources.get(editAction.targetRegionId) ?? null;
           if (editAction.targetRegionId !== undefined && sendTargetRegion === null) {
             feedback = 'The paid branch references an unavailable targetRegionId.';
             continue;
           }
-          const sendEffectiveMask = sendTargetRegion !== null
-            ? effectiveRegionMaskAsset(sendTargetRegion, mask)
-            : mask !== null && editAction.maskAssetId === mask.id
-              ? mask
-              : null;
+          const sendEffectiveMask = paidRepairSelection
+            ? paidRepairSelection.footprint
+            : sendTargetRegion !== null
+              ? effectiveRegionMaskAsset(sendTargetRegion, mask)
+              : mask !== null && editAction.maskAssetId === mask.id
+                ? mask
+                : null;
           const sendMaskOrigin: GeneralImageAreaOrigin =
-            sendTargetRegion === null && mask !== null && editAction.maskAssetId === mask.id
+            !paidRepairSelection && sendTargetRegion === null && mask !== null && editAction.maskAssetId === mask.id
               ? resolveGeneralImageAreaOrigin(input!.areaOrigin)
               : 'engine';
           const engineRegionIsWholePhoto = sendMaskOrigin !== 'person' && sendEffectiveMask !== null && (() => {
@@ -5245,25 +5319,7 @@ export function createGeneralImageTaskController(
           paidLockMask = sendEffectiveMask;
         }
 
-        // Validate Python branch region prerequisites before dispatch.
-        let invalidBranchFeedback: string | null = null;
-        for (const branch of proposal.plans) {
-          if (branch.action.kind !== 'experiment') continue;
-          if (branch.action.targetRegionId !== undefined && !regionState.resources.has(branch.action.targetRegionId)) {
-            invalidBranchFeedback = `Branch "${branch.strategy}" references an unavailable targetRegionId.`;
-            break;
-          }
-          if (branch.action.maskRegionIds?.some(rid => !regionState.resources.has(rid))) {
-            invalidBranchFeedback = `Branch "${branch.strategy}" references an unavailable maskRegionId.`;
-            break;
-          }
-        }
-        if (invalidBranchFeedback !== null) {
-          feedback = invalidBranchFeedback;
-          continue;
-        }
-        if (deliveryDue()) { deliverWithinDeadlineReserve(runEpoch); return; }
-
+        // Validate and prepare Python branch inputs (source / CURRENT / repair-integration) before dispatch.
         const labeledPlans = proposal.plans.map((branch, idx) => Object.freeze({
           index: idx,
           label: GENERAL_IMAGE_MULTI_PLAN_LABELS[idx]!,
@@ -5272,75 +5328,226 @@ export function createGeneralImageTaskController(
         const pythonItems = labeledPlans.filter(item => item.branch.action.kind === 'experiment');
         const paidItem = labeledPlans.find(item => item.branch.action.kind === 'image-edit') ?? null;
 
+        type PreparedPythonBranch = Readonly<{
+          item: (typeof pythonItems)[number];
+          action: Extract<GeneralImageMultiPlanBranch['action'], { kind: 'experiment' }>;
+          req: import('@/lib/automation/generalImage/types').GeneralImageExperimentRequest;
+          effectiveMask: GeneralImageAsset | null;
+          workingBase: GeneralImagePixels | null;
+          localSelection: GeneralImageLocalRepairSelection | null;
+          regionSelection: GeneralImageCurrentRegionSelection | null;
+          localRepairCandidate: GeneralImageCandidate | null;
+          continuationParent: GeneralImageContinuationParent | null;
+          parentCandidate: GeneralImageCandidate | null;
+        }>;
+        const preparedPythonBranches: PreparedPythonBranch[] = [];
+        let invalidBranchFeedback: string | null = null;
+        for (const item of pythonItems) {
+          const action = item.branch.action as Extract<GeneralImageMultiPlanBranch['action'], { kind: 'experiment' }>;
+          const targetRegion = action.targetRegionId !== undefined ? regionState.resources.get(action.targetRegionId) ?? null : null;
+          if (action.targetRegionId !== undefined && targetRegion === null) {
+            invalidBranchFeedback = `Branch "${item.branch.strategy}" references an unavailable targetRegionId.`;
+            break;
+          }
+          if (targetRegion !== null && (targetRegion.sourceAssetId === GENERAL_IMAGE_CURRENT_ASSET_ID) !== (action.input === GENERAL_IMAGE_CURRENT_ASSET_ID)) {
+            invalidBranchFeedback = NATIVE_COPY.footprint;
+            break;
+          }
+          if (action.maskRegionIds?.some(rid => !regionState.resources.has(rid))) {
+            invalidBranchFeedback = `Branch "${item.branch.strategy}" references an unavailable maskRegionId.`;
+            break;
+          }
+          let branchRegionSelection: GeneralImageCurrentRegionSelection | null = null;
+          let branchLocalSelection: GeneralImageLocalRepairSelection | null = null;
+          let branchWorkingBase: GeneralImagePixels | null = null;
+          let branchLocalRepairCandidate: GeneralImageCandidate | null = null;
+          let branchContinuationParent: GeneralImageContinuationParent | null = null;
+          let branchParentCandidate: GeneralImageCandidate | null = null;
+          if (action.input === GENERAL_IMAGE_CURRENT_ASSET_ID) {
+            trimCurrentRegions();
+            const parent = currentRegionCandidate();
+            const context = workingContext();
+            const bound = targetRegion ? regionState.currentInputs.get(targetRegion.id) : undefined;
+            if (!parent || !context || !targetRegion || !bound || !continuationReviews.canCapture(parent, view.candidates, view.incumbentCandidateId, input!.assets) || !reserveCandidateSlot([parent.id], parent)) {
+              invalidBranchFeedback = CURRENT_REGION_COPY.unavailable;
+              break;
+            }
+            const expert = workingInputs.generativeDerived(parent);
+            const ceiling = status?.modelRouting[expert ? 'expert-critic' : 'critic'].maxCostMicrosPerCall;
+            if (ceiling === undefined || view.modelCalls >= modelCallCap || modelReserved + ceiling > modelAllowance || taskModelReserved + ceiling > input!.maxModelCostMicros || (expert && parseGeneralImageGenerativeReviewCapability(status?.generativeReview)?.ready !== true)) {
+              invalidBranchFeedback = CONTINUATION_COPY.reviewUnavailable;
+              break;
+            }
+            selectRepairCandidate(null);
+            set({ selectedCandidateId: parent.id, requirements: candidateRequirements(parent.metRequirementIds, parent.id) });
+            workingInputs.selectionChanged();
+            branchRegionSelection = await workingInputs.currentRegion(parent, context, abort!.signal, () => live(runEpoch) && requestRevision === view.intentRevision && pendingDirection === null && currentRegionCandidate()?.id === parent.id && view.selectedCandidateId === parent.id && regionState.resources.get(targetRegion.id) === targetRegion).catch(() => null);
+            if (!live(runEpoch)) return;
+            if (!branchRegionSelection?.isCurrent() || !sameGeneralImageCurrentRegionBase(bound, branchRegionSelection.input)) {
+              invalidBranchFeedback = CURRENT_REGION_COPY.stale;
+              break;
+            }
+            branchWorkingBase = branchRegionSelection.input.pixels;
+            branchParentCandidate = parent;
+            branchContinuationParent = continuationReviews.capture({ candidate: parent, outputId: branchRegionSelection.input.outputId, scopeDigest: branchRegionSelection.input.scopeDigest, taskId: view.taskId!, intentEpoch: requestRevision, source, mask });
+          } else if (action.input === 'repair-integration') {
+            const context = workingContext();
+            const parent = localRepairParent();
+            const repair = repairCandidate();
+            if (!context || !parent || !repair || action.targetRegionId !== undefined) {
+              invalidBranchFeedback = REPAIR_COPY.unavailable;
+              break;
+            }
+            if (parseGeneralImageGenerativeReviewCapability(status?.generativeReview)?.ready !== true || !canAffordGeneralImageGenerativeReview({ sharePreviews: true, manual: false, modelCalls: view.modelCalls + modelHolds().heldModelCalls, maxModelCalls: modelCallCap, expertCeiling: status?.modelRouting['expert-critic'].maxCostMicrosPerCall, assignmentReserved: modelReserved + modelHolds().heldModelMicros, assignmentAllowance: modelAllowance, taskReserved: taskModelReserved + modelHolds().heldModelMicros, taskAllowance: input!.maxModelCostMicros })) {
+              invalidBranchFeedback = CONTINUATION_COPY.reviewUnavailable;
+              break;
+            }
+            if (!continuationReviews.canCapture(parent.candidate, view.candidates, view.incumbentCandidateId, input!.assets) || !reserveCandidateSlot([parent.candidate.id, repair.id], repair)) {
+              invalidBranchFeedback = CONTINUATION_COPY.capacity;
+              break;
+            }
+            selectRepairCandidate(repair.id);
+            const repairGeneration = repairSelectionGeneration;
+            branchLocalSelection = await workingInputs.activateLocalRepair(repair, parent, context, () => view.candidates, worker, abort!.signal, () => live(runEpoch) && requestRevision === view.intentRevision && pendingDirection === null && repairGeneration === repairSelectionGeneration && localRepairParent() === parent, now, [...regionState.resources.values()], action.repairScope).catch(() => null);
+            if (!live(runEpoch)) return;
+            if (!branchLocalSelection?.isCurrent()) {
+              invalidBranchFeedback = REPAIR_COPY.stale;
+              break;
+            }
+            branchLocalRepairCandidate = repair;
+            branchParentCandidate = repair;
+            branchContinuationParent = continuationReviews.capture(parent);
+            branchWorkingBase = parent.candidate.pixels;
+          }
+          const branchMaskIds = resolveExperimentMaskRegionIds(action, branchRegionSelection, false);
+          const branchFindingTarget = branchLocalRepairCandidate ?? (!branchRegionSelection ? referenceCandidate() : null);
+          const branchFindingFields = branchFindingTarget?.qualityEvidence?.findings
+            ? (() => {
+                const openFindingBoxes = generalImageOpenFindingBoxMetadata(branchFindingTarget.qualityEvidence.findings, source.width, source.height);
+                const verifiedCleanBoxes = generalImageVerifiedCleanBoxes(branchFindingTarget.qualityEvidence.findings, source.width, source.height);
+                return {
+                  ...(openFindingBoxes.length > 0 ? { openFindingBoxes } : {}),
+                  ...(verifiedCleanBoxes.length > 0 ? { verifiedCleanBoxes } : {}),
+                };
+              })()
+            : {};
+          const req: import('@/lib/automation/generalImage/types').GeneralImageExperimentRequest = {
+            version: GENERAL_IMAGE_PROTOCOL,
+            taskId: view.taskId!,
+            intentEpoch: requestRevision,
+            program: action.program,
+            assets: branchLocalSelection || branchRegionSelection ? input!.assets : experimentAssets(),
+            ...(mask !== null ? { maskOrigin: resolveGeneralImageAreaOrigin(input!.areaOrigin) } : {}),
+            ...(branchLocalSelection ? { localRepairInput: branchLocalSelection.input, ...(action.repairScope ? { repairScope: action.repairScope } : {}) } : {}),
+            ...(branchRegionSelection ? { currentRegionInput: branchRegionSelection.input } : {}),
+            ...(action.targetRegionId !== undefined ? { targetRegionId: action.targetRegionId } : {}),
+            ...(branchMaskIds ? { maskRegionIds: branchMaskIds } : {}),
+            ...branchFindingFields,
+          };
+          if ((branchLocalSelection || branchRegionSelection) && !parseGeneralImageExperimentRequest(req)) {
+            invalidBranchFeedback = CONTINUATION_COPY.capacity;
+            break;
+          }
+          const effMask = branchLocalSelection
+            ? branchLocalSelection.footprint
+            : targetRegion !== null
+              ? effectiveRegionMaskAsset(targetRegion, mask)
+              : mask;
+          preparedPythonBranches.push(Object.freeze({
+            item,
+            action,
+            req,
+            effectiveMask: effMask,
+            workingBase: branchWorkingBase,
+            localSelection: branchLocalSelection,
+            regionSelection: branchRegionSelection,
+            localRepairCandidate: branchLocalRepairCandidate,
+            continuationParent: branchContinuationParent,
+            parentCandidate: branchParentCandidate,
+          }));
+        }
+        if (invalidBranchFeedback !== null) {
+          feedback = invalidBranchFeedback;
+          continue;
+        }
+        if (deliveryDue()) { deliverWithinDeadlineReserve(runEpoch); return; }
+
         set({ phase: 'experimenting', experiments: view.experiments + pythonItems.length });
         journal('plan', `Running ${countNoun(proposal.plans.length, 'distinct plan')} in parallel: ${proposal.plans.map((p, i) => `${GENERAL_IMAGE_MULTI_PLAN_LABELS[i]} (${p.strategy})`).join(', ')}.`);
 
         type BranchExecResult =
-          | Readonly<{ index: number; label: GeneralImageMultiPlanLabel; branch: GeneralImageMultiPlanBranch; paid: boolean; outcome: GeneralImageExperimentOutcome; program: string | null; effectiveMask: GeneralImageAsset | null; editScope?: GeneralImageEditScope }>
+          | Readonly<{
+              index: number;
+              label: GeneralImageMultiPlanLabel;
+              branch: GeneralImageMultiPlanBranch;
+              paid: boolean;
+              outcome: GeneralImageExperimentOutcome;
+              program: string | null;
+              effectiveMask: GeneralImageAsset | null;
+              editScope?: GeneralImageEditScope;
+              workingBase?: GeneralImagePixels | null;
+              localSelection?: GeneralImageLocalRepairSelection | null;
+              regionSelection?: GeneralImageCurrentRegionSelection | null;
+              repairSelection?: GeneralImageRepairSelection | null;
+              localRepairCandidate?: GeneralImageCandidate | null;
+              continuationParent?: GeneralImageContinuationParent | null;
+              parentCandidate?: GeneralImageCandidate | null;
+              approvedReferenceDigests?: readonly string[];
+            }>
           | Readonly<{ index: number; label: GeneralImageMultiPlanLabel; branch: GeneralImageMultiPlanBranch; paid: boolean; failedMessage: string }>;
 
-        const sharedExpAssets = experimentAssets();
-        const runPythonBranches = async (): Promise<BranchExecResult[]> => {
-          if (pythonItems.length === 0) return [];
-          const expRequests = pythonItems.map(item => {
-            const action = item.branch.action as Extract<GeneralImageMultiPlanBranch['action'], { kind: 'experiment' }>;
-            return {
-              item,
-              action,
-              req: {
-                version: GENERAL_IMAGE_PROTOCOL,
-                taskId: view.taskId!,
-                intentEpoch: requestRevision,
-                program: action.program,
-                assets: sharedExpAssets,
-                ...(mask !== null ? { maskOrigin: resolveGeneralImageAreaOrigin(input!.areaOrigin) } : {}),
-                ...(action.targetRegionId !== undefined ? { targetRegionId: action.targetRegionId } : {}),
-                ...(action.maskRegionIds ? { maskRegionIds: action.maskRegionIds } : {}),
-              } satisfies import('@/lib/automation/generalImage/types').GeneralImageExperimentRequest,
-            };
+        const validatePythonOutcome = (entry: PreparedPythonBranch, outcome: GeneralImageExperimentOutcome): BranchExecResult => {
+          if (entry.localSelection && !entry.localSelection.isCurrent()) {
+            return Object.freeze({ index: entry.item.index, label: entry.item.label, branch: entry.item.branch, paid: false, failedMessage: REPAIR_COPY.stale });
+          }
+          if (entry.regionSelection && !entry.regionSelection.isCurrent()) {
+            return Object.freeze({ index: entry.item.index, label: entry.item.label, branch: entry.item.branch, paid: false, failedMessage: CURRENT_REGION_COPY.stale });
+          }
+          if (entry.regionSelection && outcome.kind === 'candidate' && !preservesGeneralImageWorkingInput(source, entry.workingBase!, outcome.pixels, mask, entry.effectiveMask)) {
+            return Object.freeze({ index: entry.item.index, label: entry.item.label, branch: entry.item.branch, paid: false, failedMessage: CURRENT_REGION_COPY.protection });
+          }
+          if (entry.localSelection && outcome.kind === 'candidate' && !preservesGeneralImageWorkingInput(source, entry.localSelection.findingScope ? entry.localSelection.input.pixels : entry.workingBase!, outcome.pixels, mask, entry.localSelection.footprint)) {
+            return Object.freeze({ index: entry.item.index, label: entry.item.label, branch: entry.item.branch, paid: false, failedMessage: REPAIR_COPY.protection });
+          }
+          return Object.freeze({
+            index: entry.item.index,
+            label: entry.item.label,
+            branch: entry.item.branch,
+            paid: false,
+            outcome,
+            program: entry.action.program.slice(0, GENERAL_IMAGE_LIMITS.maxProgramCharacters),
+            effectiveMask: entry.effectiveMask,
+            workingBase: entry.workingBase,
+            localSelection: entry.localSelection,
+            regionSelection: entry.regionSelection,
+            localRepairCandidate: entry.localRepairCandidate,
+            continuationParent: entry.continuationParent,
+            parentCandidate: entry.parentCandidate,
           });
+        };
+
+        const runPythonBranches = async (): Promise<BranchExecResult[]> => {
+          if (preparedPythonBranches.length === 0) return [];
           const active = beginRequest('experiment');
           try {
-            if (worker.experimentBatch && expRequests.length > 1) {
+            if (worker.experimentBatch && preparedPythonBranches.length > 1) {
               const batchRes = await worker.experimentBatch({
                 version: GENERAL_IMAGE_PROTOCOL,
                 taskId: view.taskId!,
                 intentEpoch: requestRevision,
-                experiments: expRequests.map(entry => entry.req),
+                experiments: preparedPythonBranches.map(entry => entry.req),
               }, abort!.signal);
-              return expRequests.map((entry, idx) => {
-                const outcome = batchRes.outcomes[idx]!;
-                const targetRegion = entry.action.targetRegionId ? regionState.resources.get(entry.action.targetRegionId) ?? null : null;
-                const effMask = targetRegion ? effectiveRegionMaskAsset(targetRegion, mask) : mask;
-                return Object.freeze({
-                  index: entry.item.index,
-                  label: entry.item.label,
-                  branch: entry.item.branch,
-                  paid: false,
-                  outcome,
-                  program: entry.action.program.slice(0, GENERAL_IMAGE_LIMITS.maxProgramCharacters),
-                  effectiveMask: effMask,
-                });
-              });
+              return preparedPythonBranches.map((entry, idx) => validatePythonOutcome(entry, batchRes.outcomes[idx]!));
             }
             return await runBoundedConcurrent(
-              expRequests,
+              preparedPythonBranches,
               GENERAL_IMAGE_MULTI_PLAN_LIMITS.maxConcurrentOnDevice,
               async entry => {
                 try {
                   const outcome = await worker.experiment(entry.req, abort!.signal);
-                  const targetRegion = entry.action.targetRegionId ? regionState.resources.get(entry.action.targetRegionId) ?? null : null;
-                  const effMask = targetRegion ? effectiveRegionMaskAsset(targetRegion, mask) : mask;
-                  return Object.freeze({
-                    index: entry.item.index,
-                    label: entry.item.label,
-                    branch: entry.item.branch,
-                    paid: false,
-                    outcome,
-                    program: entry.action.program.slice(0, GENERAL_IMAGE_LIMITS.maxProgramCharacters),
-                    effectiveMask: effMask,
-                  });
+                  return validatePythonOutcome(entry, outcome);
                 } catch {
+                  if (entry.localRepairCandidate) workingInputs.fence(entry.localRepairCandidate.id);
                   return Object.freeze({
                     index: entry.item.index,
                     label: entry.item.label,
@@ -5352,7 +5559,10 @@ export function createGeneralImageTaskController(
               },
             );
           } catch {
-            return expRequests.map(entry => Object.freeze({
+            for (const entry of preparedPythonBranches) {
+              if (entry.localRepairCandidate) workingInputs.fence(entry.localRepairCandidate.id);
+            }
+            return preparedPythonBranches.map(entry => Object.freeze({
               index: entry.item.index,
               label: entry.item.label,
               branch: entry.item.branch,
@@ -5406,17 +5616,29 @@ export function createGeneralImageTaskController(
             activeBranchId: paidItem.branch.id,
           });
           try {
+            if (paidApprovedDigests && paidApprovedDigests.length > 0) {
+              const mergedDigests = Array.from(new Set([...(view.sentApprovedReferenceDigests ?? []), ...paidApprovedDigests]));
+              set({ sentApprovedReferenceDigests: Object.freeze(mergedDigests) });
+              journal('plan', `Included ${countNoun(paidApprovedDigests.length, 'approved reference photo')} (${paidApprovedDigests.map(digest => digest.slice(0, 12)).join(', ')}).`);
+            }
             const editPromise = worker.imageEdit({
               version: GENERAL_IMAGE_PROTOCOL,
               taskId: reservationTask!,
               intentEpoch: requestRevision,
               prompt: editAction.prompt,
-              source,
+              source: paidCurrentWorking || paidRepairSelection ? source : paidServiceSource,
               mask,
               ...(mask !== null ? { maskOrigin: resolveGeneralImageAreaOrigin(input!.areaOrigin) } : {}),
               maxCostMicros: reserved,
+              ...(editAction.reference ? { reference: editAction.reference } : {}),
+              ...(paidApprovedRefs.length === 1 ? { approvedReference: paidApprovedRefs[0]! } : {}),
+              ...(paidApprovedRefs.length > 1 ? { approvedReferences: paidApprovedRefs } : {}),
+              ...(paidApprovedDigests ? { approvedReferenceDigests: paidApprovedDigests } : {}),
+              ...(paidCurrentWorking ? { workingInput: paidCurrentWorking } : {}),
+              ...(paidRepairSelection ? { repairInput: paidRepairSelection.input } : {}),
               ...(pairedStatus?.imageService ? { imageService: pairedStatus.imageService } : {}),
               ...(paidTargetRegionId !== undefined ? { targetRegionId: paidTargetRegionId } : {}),
+              ...(paidTargetRects ? { targetRects: paidTargetRects } : {}),
               ...(paidEditScope ? { editScope: paidEditScope } : {}),
             }, inFlight.callAbort.signal);
             let detachedOnStop = false;
@@ -5498,9 +5720,13 @@ export function createGeneralImageTaskController(
             journal('plan', generalImageSpendCopy(imageReceipt));
             if (service.chargedMicros > reserved) imageServiceBlocked = 'billing';
             if (worker.spendLedger) void syncFromWorkerLedger();
+            if (paidWorkingBase && !preservesGeneralImageWorkingInput(source, paidWorkingBase, service.pixels, mask, paidRepairSelection ? paidRepairSelection.footprint : mask)) {
+              return Object.freeze({ index: paidItem.index, label: paidItem.label, branch: paidItem.branch, paid: true, failedMessage: paidRepairSelection ? REPAIR_COPY.protection : WORKING_COPY.protection });
+            }
             let pixels = service.pixels;
             if (paidLockMask !== null) {
-              const locked = enforceServiceCandidatePixelLock(source, service.pixels, paidLockMask, { mutate: !service.workingOutput });
+              const lockBaseline = paidWorkingBase ?? (paidCurrentWorking || paidRepairSelection ? source : paidServiceSource);
+              const locked = enforceServiceCandidatePixelLock(lockBaseline, service.pixels, paidLockMask, { mutate: !paidWorkingBase && !service.workingOutput });
               if (!locked.ok) {
                 return Object.freeze({ index: paidItem.index, label: paidItem.label, branch: paidItem.branch, paid: true, failedMessage: locked.message });
               }
@@ -5515,6 +5741,10 @@ export function createGeneralImageTaskController(
               program: null,
               effectiveMask: paidLockMask,
               editScope: paidEditScope,
+              workingBase: paidWorkingBase,
+              repairSelection: paidRepairSelection,
+              parentCandidate: paidParentCandidate,
+              approvedReferenceDigests: paidApprovedDigests,
             });
           } catch (error) {
             const classified = error instanceof GeneralImageImageServiceError ? error : null;
@@ -5595,11 +5825,18 @@ export function createGeneralImageTaskController(
             recordAttempt(branchKind, 'observation', branchClaimed, null, entry.outcome.report.summary, null, requestRevision);
             continue;
           }
-          const candidate = await addCandidate(entry.outcome, source, mask, branchClaimed, undefined, undefined, undefined, entry.effectiveMask, false, false, entry.editScope);
+          const branchComparison = entry.regionSelection
+            ? { baseline: entry.workingBase!, mask: entry.effectiveMask }
+            : entry.localSelection
+              ? { baseline: entry.localSelection.findingScope ? entry.localSelection.input.pixels : entry.workingBase!, mask: entry.localSelection.footprint }
+              : entry.repairSelection
+                ? { baseline: entry.workingBase!, mask: entry.repairSelection.footprint }
+                : undefined;
+          const candidate = await addCandidate(entry.outcome, source, mask, branchClaimed, undefined, undefined, branchComparison, entry.effectiveMask, false, false, entry.editScope, entry.parentCandidate);
           if (!live(runEpoch)) return;
           if (candidate === null) {
             activeAttemptMeta = { baseLabel: entry.branch.base, helpers, branchLabel: entry.label, branchStrategy: entry.branch.strategy, failureReason: 'invalid-candidate' };
-            recordAttempt(branchKind, 'invalid', branchClaimed, null, `Branch ${entry.label} returned invalid pixel dimensions.`, null, requestRevision);
+            recordAttempt(branchKind, 'invalid', branchClaimed, null, `Branch ${entry.label} returned invalid pixel dimensions.`, null, requestRevision, entry.approvedReferenceDigests);
             continue;
           }
           if (entry.paid) paidImageCandidateIds.add(candidate.id);
@@ -5612,10 +5849,41 @@ export function createGeneralImageTaskController(
             if (targetReg) candidateRegions.set(candidate.id, targetReg);
           }
           if (entry.outcome.workingOutput && workingContext()) {
-            await workingInputs.retain(candidate, entry.outcome.workingOutput, workingContext()!, () => live(runEpoch) && requestRevision === view.intentRevision, { kind: 'original-permission', permission: entry.effectiveMask ?? mask, isCurrent: () => live(runEpoch) && requestRevision === view.intentRevision }, { candidate: { id: 'source', pixels: source }, outputId: 'source', scopeDigest: entry.outcome.workingOutput.scopeDigest, taskId: view.taskId!, intentEpoch: requestRevision, source, mask });
+            const heldTask = view.taskId;
+            const heldIntent = view.intentRevision;
+            const heldMask = mask;
+            const targetReg = entry.branch.action.targetRegionId ? regionState.resources.get(entry.branch.action.targetRegionId) ?? null : null;
+            const outputProof = parseGeneralImageWorkingOutputProof(entry.outcome.workingOutput);
+            const outputParent = resolveLocalRepairOutputParent({
+              attemptKind: branchKind,
+              outputProof,
+              localSelection: entry.localSelection ?? null,
+              continuationParent: entry.continuationParent ?? null,
+              workingBase: entry.workingBase ?? null,
+              source,
+              mask,
+              taskId: view.taskId!,
+              intentEpoch: requestRevision,
+            });
+            const outputImageDerived = resolveRetainedOutputImageDerived({
+              outputProof,
+              localSelection: entry.localSelection ?? null,
+              localRepairCandidate: entry.localRepairCandidate ?? null,
+              regionSelection: entry.regionSelection ?? null,
+              isGenerativeCandidate: item => paidImageCandidateIds.has(item.id) || workingInputs.generativeDerived(item),
+            });
+            const resourceCurrent = () => input !== null && view.taskId === heldTask && view.intentRevision === heldIntent && maskAsset(input.assets) === heldMask && (targetReg === null || regionState.resources.get(targetReg.id) === targetReg);
+            const heldFootprint = entry.localSelection
+              ? entry.localSelection.heldFootprint
+              : entry.repairSelection
+                ? entry.repairSelection.heldFootprint
+                : targetReg !== null
+                  ? { kind: 'region-resource' as const, region: targetReg, permission: mask, isCurrent: resourceCurrent }
+                  : { kind: 'original-permission' as const, permission: mask, isCurrent: resourceCurrent };
+            await workingInputs.retain(candidate, entry.outcome.workingOutput, workingContext()!, () => live(runEpoch) && requestRevision === view.intentRevision, heldFootprint, outputParent, outputImageDerived);
           }
           activeAttemptMeta = { baseLabel: entry.branch.base, helpers, branchLabel: entry.label, branchStrategy: entry.branch.strategy };
-          recordAttempt(branchKind, 'candidate', branchClaimed, candidate, candidate.reviewSummary, null, requestRevision);
+          recordAttempt(branchKind, 'candidate', branchClaimed, candidate, candidate.reviewSummary, null, requestRevision, entry.approvedReferenceDigests);
           warmGate(candidate);
           if (candidate.hardChecks === 'passed' && candidate.measurement.changedPixels > 0) {
             validEntries.push({ label: entry.label, branch: entry.branch, candidate, paid: entry.paid, program: entry.program });
