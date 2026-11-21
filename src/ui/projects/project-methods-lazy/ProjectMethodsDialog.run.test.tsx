@@ -98,13 +98,15 @@ it.each([COPY.back, TEACH.cancel])('preserves review controls and restores the T
   mount({ project: withReview, reviewJobId: 'previous-run', selectedIds: [] });
   const user = userEvent.setup();
   const opener = await screen.findByRole('button', { name: TEACH.teachStepAction });
+  opener.scrollIntoView = vi.fn();
   await user.click(opener);
   await screen.findByRole('button', { name: TEACH.cancel });
   expect(screen.queryByRole('button', { name: TEACH.teachStepAction })).toBeNull();
 
   await user.click(screen.getByRole('button', { name: returnLabel }));
   expect(await screen.findByRole('button', { name: TEACH.teachStepAction })).toBe(opener);
-  expect(document.activeElement).toBe(opener);
+  await waitFor(() => expect(document.activeElement).toBe(opener));
+  expect(opener.scrollIntoView).toHaveBeenCalledWith({ block: 'center' });
 });
 
 it('reopens Review for version checks when Teach saves a new look version', async () => {

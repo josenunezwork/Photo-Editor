@@ -325,9 +325,13 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     if (view !== 'review' || !teachStepOpener.current) return;
     const opener = teachStepOpener.current;
     teachStepOpener.current = null;
-    if (!opener.isConnected) return;
-    opener.focus({ preventScroll: true });
-    opener.scrollIntoView?.({ block: 'nearest' });
+    // The pinned Review footer reduces the scroll area again when its portal is restored.
+    const frame = window.requestAnimationFrame(() => {
+      if (!opener.isConnected) return;
+      opener.scrollIntoView?.({ block: 'center' });
+      opener.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
   }, [view]);
   const [engineReceipt, setEngineReceipt] = useState(() => ({ projectId: project.id, run: __AGENTIC_PROVIDERS__ ? readLastProjectMethodRun(project.id) : null }));
   const lastEngineRun = engineReceipt.projectId === project.id ? engineReceipt.run : null;
