@@ -447,6 +447,7 @@ it.each(['stale-source', 'storage-refused', 'keep-storage', 'keep-check-unavaila
       ? storageFullMessage(STORAGE_FULL_OPERATION.keep, 110, 100) : COPY.keepOutcome[refusal]);
     const card = within(note.closest('li')!);
     expect(card.queryByRole('button', { name: COPY.keep })).toBeNull();
+    expect(footer.queryByRole('button', { name: COPY.keepAgain(1) })).toBeNull();
     if (refusal === 'stale-source' || refusal === 'rekeep-fresh') {
       fireEvent.click(card.getByRole('button', { name: COPY.applyAgain }));
       expect(onApplyAgain).toHaveBeenCalledExactlyOnceWith('a', 'old-keep');
@@ -556,8 +557,8 @@ it.each(['first', 'repeat'])('restores a receipt-free %s Keep to its prior card 
   if (kind === 'first') {
     await footer.findByRole('button', { name: COPY.keepPassing(1) });
   } else {
-    await waitFor(() => expect(footer.queryByRole('button', { name: COPY.keepPassing(0) })).toBeNull());
-    expect(footer.getByRole('button', { name: COPY.done }).className).toBe(PRIMARY);
+    expect((await footer.findByRole('button', { name: COPY.keepAgain(1) })).className).toBe(PRIMARY);
+    expect(footer.queryByRole('button', { name: COPY.keepPassing(0) })).toBeNull();
   }
   expect(keep).not.toHaveBeenCalled();
 });

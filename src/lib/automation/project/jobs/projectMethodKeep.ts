@@ -136,12 +136,15 @@ const canKeepJob = (job: AutomationJobRecord | null) =>
   job && !job.lease && ['succeeded', 'interrupted', 'failed', 'cancelled', 'paused'].includes(job.status) ? job : null;
 
 /** Called only by explicit Keep. Outcomes index the original selection, with gaps for photos skipped by Stop. */
+export type ProjectMethodKeepSelection = 'card' | 'ready-only' | { readonly undoneOperations: ReadonlyMap<number, string> };
+
 export async function keepProjectMethodResults(jobId: string, ordinals: readonly number[], ports: ProjectMethodKeepPorts,
   onResult?: (ordinal: number, outcome: ProjectMethodKeepOutcome, done: number) => Promise<void>,
-  mode: 'card' | 'ready-only' = 'card',
+  mode: ProjectMethodKeepSelection = 'card',
   stop?: (() => boolean) | AbortSignal,
   onProgress?: (done: number) => void): Promise<(ProjectMethodKeepOutcome | undefined)[]> {
   const selected = [...ordinals];
+  const selection = typeof mode === 'object' ? { undoneOperations: new Map(mode.undoneOperations) } : mode;
   if (!selected.length || selected.length > MAX_PROJECT_METHOD_RUN_TARGETS
     || selected.some(n => !Number.isSafeInteger(n) || n < 0) || new Set(selected).size !== selected.length) return ['unavailable'];
   markProjectMethodTiming('keep.start');
@@ -207,7 +210,7 @@ export async function keepProjectMethodResults(jobId: string, ordinals: readonly
       remaining.delete(index);
       done++;
       const ordinal = selected[index]!;
-      const run = (settle?: DeferJournalSettlement) => keepOne(jobId, ordinal, keepPorts, mode === 'ready-only', loadPlan, checkLook, stopping,
+      const run = (settle?: DeferJournalSettlement) => keepOne(jobId, ordinal, keepPorts, selection, loadPlan, checkLook, stopping,
         detached && preparationPlan ? { detached, plan: preparationPlan } : undefined, settle);
       const outcome = batch ? await batch.run(ordinal, run) : await withMethodKeepItem(jobId, ordinal, 'action', 'editor-busy' as const, run);
       outcomes[index] = outcome;
@@ -237,7 +240,7 @@ export async function keepProjectMethodResults(jobId: string, ordinals: readonly
 }
 type ActiveProjectMethodKeepPorts = ProjectMethodKeepPorts & Required<Pick<ProjectMethodKeepPorts, 'materializeCandidate'>>;
 
-async function keepOne(jobId: string, ordinal: number, ports: ActiveProjectMethodKeepPorts, readyOnly: boolean,
+async function keepOne(jobId: string, ordinal: number, ports: ActiveProjectMethodKeepPorts, selection: ProjectMethodKeepSelection,
   loadPlan: typeof readProjectMethodPlan, checkLook: (version: GeneralImageMethodVersion) => Promise<void>,
   stopping: () => boolean, prepared?: { detached: PreparedProjectMethodKeep; plan: Awaited<ReturnType<typeof readProjectMethodPlan>> },
   settle?: DeferJournalSettlement): Promise<ProjectMethodKeepOutcome> {
@@ -252,8 +255,11 @@ async function keepOne(jobId: string, ordinal: number, ports: ActiveProjectMetho
     if (!item || item.status !== 'succeeded' || !item.methodResult || !target || item.documentRefId !== target.documentRefId) return 'unavailable';
     const methodResult = item.methodResult;
     const previous = item.methodKeep ?? null;
+    // A batch repeat applies only to the Undo the person saw when choosing Keep Again.
+    if (typeof selection === 'object'
+      && (previous?.state !== 'undone' || previous.operationId !== selection.undoneOperations.get(ordinal))) return 'unavailable';
     if (previous && previous.state !== 'undone') return previous.state === 'kept' ? 'already-kept' : 'uncertain';
-    if (previous && readyOnly) return 'unavailable';
+    if (previous && selection === 'ready-only') return 'unavailable';
     if (version.definition.schema !== 'general-image-method-v6') return 'unavailable';
     try {
       await checkLook(version);

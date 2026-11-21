@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { LibraryThumbnailImage, useLibraryThumbnailVisibility } from '@/ui/projects/LibraryThumbnailImage';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { keepProjectMethodResults, reconcileProjectMethodKeep, reconcileProjectMethodUndo, undoProjectMethodResult, type ProjectMethodKeepOutcome,
-  type ProjectMethodKeepRefusal, type ProjectMethodUndoOutcome } from '@/lib/automation/project/jobs/projectMethodKeep';
+  type ProjectMethodKeepRefusal, type ProjectMethodKeepSelection, type ProjectMethodUndoOutcome } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { methodCapabilityBindingsSuperseded, requireCurrentProjectLook } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { markProjectMethodTiming, measureProjectMethodTiming } from '@/lib/automation/project/jobs/projectMethodTiming';
 import { ProjectMethodReviewRasters } from '@/lib/automation/project/jobs/projectMethodReviewRasters';
@@ -466,13 +466,13 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   useEffect(() => {
     if (!actions || !profile || !terminal || busy) return;
     for (const row of rows) {
-      if (undoneCheckCurrent(row)?.refusal !== null || keepRequests.current.has(row.ordinal)) continue;
+      if (!row.undoneOperationId || undoneCheckCurrent(row)?.refusal || keepRequests.current.has(row.ordinal)) continue;
       if (!headroomRequest.current) refreshHeadroom();
       checkCapacity(row.ordinal);
     }
   }, [actions, busy, checkCapacity, profile, refreshHeadroom, rows, terminal, undoneCheckCurrent]);
 
-  const keep = async (ordinals: readonly number[], mode: 'card' | 'ready-only') => {
+  const keep = async (ordinals: readonly number[], mode: ProjectMethodKeepSelection) => {
     if (!actions || busy || reviewMutationInProgress.current || !ordinals.length) return;
     const controller = new AbortController();
     keepAbort.current = controller;
@@ -485,7 +485,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     setActivity({ kind: 'keep', done: 0, total: ordinals.length, stopping: false });
     // A Keep changes what the last Undo All summary counted.
     setUndoAllSummary(null);
-    setShowOnly(current => mode === 'ready-only' || current?.kind !== 'smaller-results' ? null : current);
+    setShowOnly(current => mode === 'card' && current?.kind === 'smaller-results' ? current : null);
     try {
       const onProgress = (done: number) => setActivity(current => current?.kind === 'keep' ? { ...current, done } : current);
       const onResult = async (ordinal: number, outcome: ProjectMethodKeepOutcome) => {
@@ -738,8 +738,10 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   const refusals = new Map<number, ProjectMethodKeepRefusal | ProjectMethodRekeepRefusal | ProjectMethodRekeepEditorRefusal>();
   const checkingUndone = new Set<number>();
   const readyUndone = new Set<number>();
+  const repeatOperations = new Map<number, string>();
   const passing: number[] = [];
   let remainingBytes = availableBytes;
+  let repeatBytes = availableBytes;
   let spaceExcluded = 0;
   for (const row of prepared) {
     const { ordinal } = row;
@@ -760,6 +762,13 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
       else if (individuallyShort || message === COPY.keepOutcome['keep-storage']) refusals.set(ordinal, 'keep-storage');
       else if (typeof estimate === 'number' && availableBytes != null && message !== COPY.keepOutcome['keep-check-unavailable']) readyUndone.add(ordinal);
       else refusals.set(ordinal, 'keep-check-unavailable');
+      // Offscreen cards defer candidate reads. Repeat Keep checks the source and draft again at publication.
+      if (row.undoneOperationId && scope && !refusals.has(ordinal) && !isProjectPhotoConflictMessage(message ?? null)
+        && typeof estimate === 'number' && repeatBytes != null && estimate <= repeatBytes
+        && message !== COPY.keepOutcome['keep-storage'] && message !== COPY.keepOutcome['keep-check-unavailable']) {
+        repeatOperations.set(ordinal, row.undoneOperationId);
+        repeatBytes -= estimate;
+      }
       continue;
     }
     if (message === COPY.keepOutcome['stale-source']) refusals.set(ordinal, 'stale-source');
@@ -877,7 +886,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   const awaitingBulkCapacity = changed.some(awaitingCapacity);
   const showKeepAllReady = terminal && Boolean(actions) && prepared.length > 0 && !staleLook
     && (passing.length > 0 || awaitingBulkCapacity);
-  const doneIsPrimary = terminal && !showKeepAllReady;
+  const showKeepAgain = terminal && Boolean(actions) && !staleLook && repeatOperations.size > 0;
+  const doneIsPrimary = terminal && !showKeepAllReady && !showKeepAgain;
   const readyCount = prepared.filter(row => row.state === 'changed').length;
   const undoneCount = prepared.length - readyCount - kept;
   const readySection = { state: 'changed', id: 'method-review-prepared', count: readyCount, heading: COPY.readySection, label: REVIEW_COPY.ready(readyCount) } as const;
@@ -1170,6 +1180,10 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
         ) : null}
         {showKeepAllReady ? <button className={PRIMARY} disabled={busy || checkingLookVersion || passing.length === 0 || awaitingBulkCapacity}
           onClick={() => void keep(passing, 'ready-only')} type="button">{COPY.keepPassing(passing.length)}</button> : null}
+        {showKeepAgain ? <button className={showKeepAllReady ? BUTTON : PRIMARY} disabled={busy || checkingLookVersion}
+          onClick={() => void keep([...repeatOperations.keys()], { undoneOperations: repeatOperations })} type="button">
+          {COPY.keepAgain(repeatOperations.size)}
+        </button> : null}
         <button className={doneIsPrimary ? PRIMARY : BUTTON} disabled={busy} onClick={onDone} type="button">{COPY.done}</button>
       </div>
     </div>, footerHost) : null}

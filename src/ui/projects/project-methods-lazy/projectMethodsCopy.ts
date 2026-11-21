@@ -468,6 +468,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   undone: 'Undone',
   uncertain: 'Check this photo before continuing.',
   keepPassing: (count: number) => `Keep All Ready (${count})`,
+  keepAgain: (count: number) => `Keep Again (${count})`,
   bulkStorageFit: (fit: number, total: number) => `${fit} of ${total} fit. Free up space to keep the rest.`,
   checkAgain: 'Check Again',
   applyAgain: 'Apply Look Again',
@@ -514,8 +515,8 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   reviewMore: 'More',
   undoAllKept: (count: number) => `Undo All Kept (${count})…`,
   undoAllTitle: 'Undo All Kept',
-  undoAllBody: (count: number) => count === 1 ? 'Put back the original for 1 photo? You can keep it again from its card.'
-    : `Put back the original for ${countNoun(count, 'photo')}? You can keep any of them again from its card.`,
+  undoAllBody: (count: number) => count === 1 ? 'Put back the original for 1 photo? You can keep its draft again.'
+    : `Put back the originals for ${countNoun(count, 'photo')}? You can keep the drafts again.`,
   undoAllConfirm: 'Put Back Originals',
   undoAllProgress: (done: number, total: number) => `Putting back originals… ${done} of ${total}`,
   undoAllStop: 'Stop',

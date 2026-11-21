@@ -1200,6 +1200,29 @@ it('blocks bulk Keep when a ready row became undone before its turn', async () =
   } finally { write.mockRestore(); }
 });
 
+it('repeats only the exact selected Undo operations in batch', async () => {
+  const s = await setup(false, true);
+  s.setOpen(false);
+  const first = await detachedPreparation(s, [0, 1]);
+  expect(await keepProjectMethodResults('method-job', [0, 1], { ...s.ports, prepareKeep: first.prepareKeep })).toEqual(['kept', 'kept']);
+  for (const ordinal of [0, 1]) expect(await undoProjectMethodResult('method-job', ordinal, s.ports)).toBe('undone');
+  const { items } = await s.database.listItems('method-job');
+  const operationId = items[0]!.methodKeep!.operationId;
+  const undoneOperations = new Map([[0, operationId], [1, 'old-undo'], [2, 'missing-undo']]);
+  const next = await detachedPreparation(s, [0, 1, 2]);
+  expect(await keepProjectMethodResults('method-job', [0, 1, 2], { ...s.ports, prepareKeep: next.prepareKeep }, undefined, { undoneOperations }))
+    .toEqual(['kept', 'unavailable', 'unavailable']);
+  const project = (await loadProject(s.project.id))!;
+  expect(project.documents[0]!.versions).toHaveLength(1);
+  expect(project.documents.slice(1)).toEqual(first.original.documents.slice(1));
+  expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('undone');
+  const restored = (await loadProject(s.project.id))!.documents[0]!;
+  expect({ ...restored, thumbnail: await libraryThumbnailDataUrl(restored.thumbnail) }).toEqual({
+    ...first.original.documents[0],
+    thumbnail: await libraryThumbnailDataUrl(first.original.documents[0]!.thumbnail),
+  });
+});
+
 it.each(['saved', 'aborted'] as const)('uses the existing unsaved Redo command when repeat Keep is %s', async outcome => {
   const s = await setup(false, true);
   const thumbnail = await libraryThumbnailDataUrl(s.project.documents[0]!.thumbnail);
