@@ -188,7 +188,7 @@ export const GENERAL_IMAGE_METHOD_RECIPE_ARTIFACT_SCHEMA = {
         tone: { anyOf: [...toneVariants, object({
           mode: enumeration('reference'), evidence: enumeration('project-photo'),
           photoId: { type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$' },
-          linearRgb: rgb, luminance: { type: 'number', exclusiveMinimum: 0, maximum: 1 },
+          linearRgb: { anyOf: [rgb, { type: 'null' }] }, luminance: { type: 'number', exclusiveMinimum: 0, maximum: 1 },
         })] },
       },
     },

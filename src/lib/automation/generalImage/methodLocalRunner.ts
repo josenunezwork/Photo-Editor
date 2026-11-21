@@ -29,6 +29,7 @@ import {
 import type { CapabilityDefinition, CapabilitySelfTest, CapabilityValidatedResult } from './capability/capabilityProtocol';
 import type { CapabilitySandboxFactory, CapabilitySandboxSession } from './capability/capabilityProof';
 import { localMethodCatalogForArtifact } from './methodLocalCatalog';
+import { buildLocalMethodMarkEvidence, type BrandMarkSet } from './methodBrandMarks';
 import {
   admittedMatteConfidence,
   analyzeLocalMethodPhotoMarks,
@@ -47,6 +48,7 @@ import {
   resampleAlphaArea,
   resampleSubjectExcludedMasks,
   STUDIO_GLASS_SUBJECT_ROUTE,
+  validateLocalMethodMarkEvidence,
   type CapabilityExclusionMaskOutcome,
   type LocalMethodMarkEvidence,
   type LocalMethodMarkNotCheckedReason,
@@ -121,22 +123,31 @@ export interface LocalProjectReferenceTone {
 }
 
 /** Freeze a lighting target using the same subject and sweep measurements the runner makes on each photo. */
-export async function measureLocalProjectReferenceTone(photoId: string, source: LocalMethodSource): Promise<LocalProjectReferenceTone | null> {
+export async function measureLocalProjectReferenceTone(photoId: string, source: LocalMethodSource,
+  markSet?: BrandMarkSet | null): Promise<LocalProjectReferenceTone | null> {
   const { width, height, rgba } = source;
   if (source.profile !== 'srgb' || !Number.isSafeInteger(width) || !Number.isSafeInteger(height)
     || width < 1 || height < 1 || rgba.length !== width * height * 4) return null;
-  const { evidence, working } = deriveClassicalSubject(source, true);
+  const digest = sha256Bytes(rgba);
+  let measurementPixels = rgba;
+  if (markSet?.templates.length) {
+    const pixelDigest = await digest;
+    const markEvidence = await buildLocalMethodMarkEvidence(source, markSet, pixelDigest);
+    const checked = validateLocalMethodMarkEvidence(source, pixelDigest, markEvidence);
+    if (checked.ok && checked.mark?.cleanedRgba) measurementPixels = checked.mark.cleanedRgba;
+  }
+  const { evidence, working } = deriveClassicalSubject({ width, height, rgba: measurementPixels }, true);
   if (!evidence.alpha) return null;
   const { subjectLuminance, neutralPoint, neutralSource } = measureProductToneSample({
-    id: photoId, width, height, rgba, subjectAlpha: evidence.alpha, sweep: estimateStudioSweepField(working),
+    id: photoId, width, height, rgba: measurementPixels, subjectAlpha: evidence.alpha, sweep: estimateStudioSweepField(working),
   });
-  if (subjectLuminance === null || neutralSource === 'identity') return null;
+  if (subjectLuminance === null) return null;
   const max = Math.max(...neutralPoint);
   const tone: GeneralImageMethodProjectReferenceTone = {
     mode: 'reference', evidence: 'project-photo', photoId, luminance: subjectLuminance,
-    linearRgb: [neutralPoint[0] / max, neutralPoint[1] / max, neutralPoint[2] / max],
+    linearRgb: neutralSource === 'identity' ? null : [neutralPoint[0] / max, neutralPoint[1] / max, neutralPoint[2] / max],
   };
-  const profileDigest = await sha256Text(canonicalStableJson({ tone, width, height, pixelDigest: await sha256Bytes(rgba) }));
+  const profileDigest = await sha256Text(canonicalStableJson({ tone, width, height, pixelDigest: await digest }));
   return { profileDigest, tone };
 }
 
@@ -1315,11 +1326,16 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       // Choosing a project photo authorizes comparison against the runner's own fresh measurements.
       if (!helper || (!projectPhoto && !boundEvidence)
         || tone.subjectLuminance === null || tone.subjectLuminance <= 0 || target.tone.luminance <= 0
-        || tone.neutralSource === 'identity') return refuse('comparable-tone-evidence-unavailable');
+        || (!projectPhoto && tone.neutralSource === 'identity')) return refuse('comparable-tone-evidence-unavailable');
       const ev = Math.log2(target.tone.luminance / tone.subjectLuminance);
-      const targetMean = target.tone.linearRgb.reduce((sum, v) => sum + v, 0) / 3;
-      if (targetMean <= 0) return refuse('reference-white-point-unavailable');
-      const gains = target.tone.linearRgb.map((v, c) => (v / targetMean) / Math.max(1e-8, tone.neutralPoint[c]!)) as [number, number, number];
+      const targetWhite = target.tone.linearRgb;
+      let gains: [number, number, number] = [1, 1, 1];
+      // Exposure still has a measured target when a coloured product provides no neutral patch.
+      if (targetWhite && tone.neutralSource !== 'identity') {
+        const targetMean = targetWhite.reduce((sum, v) => sum + v, 0) / 3;
+        if (targetMean <= 0) return refuse('reference-white-point-unavailable');
+        gains = targetWhite.map((v, c) => (v / targetMean) / Math.max(1e-8, tone.neutralPoint[c]!)) as [number, number, number];
+      }
       if (Math.abs(ev) > numeric(helper.maximumEv) || gains.some(g => g < 0.8 || g > 1.2)) return refuse('reference-tone-cap-exceeded');
       const controls = toneAdjustmentToShaderControls({ exposureEv: ev, wbGains: gains });
       if (controls.exposureMilliEv) operations.push({ kind: 'exposure', exposureMilliEv: controls.exposureMilliEv });

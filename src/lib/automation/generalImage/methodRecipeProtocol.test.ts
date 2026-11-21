@@ -96,6 +96,8 @@ describe('closed local method operations', () => {
     expect(new Ajv().compile(GENERAL_IMAGE_METHOD_RECIPE_ARTIFACT_SCHEMA)(projectTone)).toBe(true);
     expect(new Ajv().compile(METHOD_AUTHORING_RECIPE_ARTIFACT_SCHEMA)(projectTone)).toBe(false);
     expect(parseGeneralImageMethodRecipeArtifact(projectTone, parameters)).toEqual(projectTone);
+    const exposureOnly = { ...projectTone, targetProfile: { ...projectTone.targetProfile, tone: { ...projectTone.targetProfile.tone, linearRgb: null } } };
+    expect(parseGeneralImageMethodRecipeArtifact(exposureOnly, parameters)).toEqual(exposureOnly);
     expect(parseGeneralImageMethodRecipeArtifact({ ...projectTone, checks: [checks[0]] }, parameters)).toBeNull();
     expect(parseGeneralImageMethodRecipeArtifact({ ...projectTone, checks: [{ ...checks[4], maximum: 0, required: false }] }, parameters)).toBeNull();
     expect(parseGeneralImageMethodRecipeArtifact({ ...projectTone, helpers: [{ ...projectTone.helpers[1], maximumEv: 2 }] }, parameters)).toBeNull();

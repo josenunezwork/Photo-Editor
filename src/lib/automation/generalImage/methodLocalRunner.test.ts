@@ -243,6 +243,16 @@ describe('local frozen method execution', () => {
       expect(result.receipt.checks).toContainEqual(expect.objectContaining({ metric: 'tone-clipping', status: 'pass', value: 0 }));
       expect(result.candidate.source.rgba).toEqual(baseline);
     }
+    const coloredReference = await measureLocalProjectReferenceTone('coloured-reference', colored([81, 150, 87]));
+    expect(coloredReference?.tone.linearRgb).toBeNull();
+    const exposureOnly = { ...method, artifact: {
+      ...method.artifact, referenceProfileDigest: coloredReference!.profileDigest,
+      targetProfile: { ...method.artifact.targetProfile, tone: coloredReference!.tone },
+      helpers: method.artifact.helpers.map(helper => helper.op === 'reference-tone'
+        ? { ...helper, profileDigest: coloredReference!.profileDigest } : helper),
+    } };
+    const withoutNeutral = await runLocalMethod(exposureOnly, colored([112, 116, 118]));
+    expect(withoutNeutral).toMatchObject({ status: 'checks-passed', candidate: { effects: [expect.objectContaining({ type: 'exposure' })] } });
     const brightDetail = colored([112, 116, 118]);
     for (let y = 75; y < 80; y++) for (let x = 95; x < 105; x++) brightDetail.rgba.set([245, 245, 245], (y * brightDetail.width + x) * 4);
     expect((await runLocalMethod(method, brightDetail)).receipt.failures).toContain('tone-clipping:outside-method-threshold');

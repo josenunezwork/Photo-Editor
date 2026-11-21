@@ -111,6 +111,9 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
   const referencePhotos = projectMethodPhotos(project);
   const savedReferenceId = settings.referenceTone?.tone.photoId;
   const referenceChoice = referenceStatus?.photoId ?? savedReferenceId ?? '';
+  const referenceNotice = referenceStatus
+    ? referenceStatus.state === 'reading' ? COPY.referenceToneReading : COPY.referenceToneUnavailable
+    : settings.referenceTone?.tone.linearRgb === null ? COPY.referenceToneExposureOnly : null;
   const selectReference = async (photoId: string) => {
     const request = ++referenceRequest.current;
     if (!photoId) {
@@ -125,7 +128,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
         readSource(project, photoId),
       ]);
       if (request !== referenceRequest.current) return;
-      const referenceTone = await measureLocalProjectReferenceTone(photoId, source);
+      const referenceTone = await measureLocalProjectReferenceTone(photoId, source, markSet);
       if (request !== referenceRequest.current) return;
       if (referenceTone) {
         const latest = latestSettings.current;
@@ -368,7 +371,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
         <div className="grid gap-1 text-[12px] text-primary">
           <label className="grid w-fit max-w-full gap-1">
             {COPY.referenceToneLabel}
-            <select aria-describedby={referenceStatus ? referenceStatusId : undefined}
+            <select aria-describedby={referenceNotice ? referenceStatusId : undefined}
               aria-invalid={referenceStatus?.state === 'unavailable' || undefined}
               className={`${INPUT} max-w-full`}
               onChange={event => void selectReference(event.currentTarget.value)} value={referenceChoice}>
@@ -378,9 +381,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
               {referencePhotos.map(photo => <option key={photo.id} value={photo.id}>{photo.title}</option>)}
             </select>
           </label>
-          {referenceStatus ? <p className="text-[11px] text-secondary" id={referenceStatusId} role="status">
-            {referenceStatus.state === 'reading' ? COPY.referenceToneReading : COPY.referenceToneUnavailable}
-          </p> : null}
+          {referenceNotice ? <p className="text-[11px] text-secondary" id={referenceStatusId} role="status">{referenceNotice}</p> : null}
         </div>
       ) : null}
       {boundCapabilities.length > 0 || approvedMarginMarks.length > 0 ? (

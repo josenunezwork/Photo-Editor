@@ -141,7 +141,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/engine/ops/registry.ts',
   'src/engine/ops/presets.ts',
 ] as const;
-export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = '6e7fc2a566bf3f83315f6d788531af34fc5860b3a7adcbe01ab31847b1280cbc';
+export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = 'd994702f8362f86f4f8087fb5e44e1b5fb259b14d52c5e57a2e025505cb44d1a';
 const LEGACY_IMPLEMENTATION_DIGEST = 'a67441a9fa44cdf9e23867eec8d1cf1ac85ffff0b5dbcdd0ee4fa5862f1cb679';
 const LEGACY_REFERENCE_TONE_DESCRIPTION = 'Frozen comparable-product or neutral-reference target, source-bound evidence, bounded EV and native effect nodes.';
 const LEGACY_SHADOW_DESCRIPTION = 'Retain grounded contact shadow or remove it; no invented shadow.';

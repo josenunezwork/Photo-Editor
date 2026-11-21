@@ -30,7 +30,12 @@ type ReferenceTone = Readonly<{
   linearRgb: readonly [number, number, number];
   luminance: number;
 }>;
-export type GeneralImageMethodProjectReferenceTone = ReferenceTone & Readonly<{ evidence: 'project-photo'; photoId: string }>;
+export type GeneralImageMethodProjectReferenceTone = Omit<ReferenceTone, 'linearRgb'> & Readonly<{
+  evidence: 'project-photo';
+  photoId: string;
+  /** Null when the photo supports an exposure match but provides no reliable neutral-colour reference. */
+  linearRgb: ReferenceTone['linearRgb'] | null;
+}>;
 export type GeneralImageMethodRecipeTone = Readonly<{ mode: 'preserve' }>
   | (ReferenceTone & Readonly<{ evidence: ExternalReferenceToneEvidence }>)
   | GeneralImageMethodProjectReferenceTone;

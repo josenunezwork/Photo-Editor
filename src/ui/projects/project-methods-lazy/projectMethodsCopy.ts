@@ -298,6 +298,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   referenceToneReading: 'Measuring lighting on this device…',
   referenceToneUnavailable: 'This photo’s lighting couldn’t be measured. Choose another photo or keep each photo’s lighting.',
   referenceToneSaved: 'Saved lighting reference',
+  referenceToneExposureOnly: 'This reference can match brightness. Its white balance couldn’t be measured.',
   tryOnSamples: 'Try on Samples',
   // Proof
   proofTitle: 'Check the Samples',

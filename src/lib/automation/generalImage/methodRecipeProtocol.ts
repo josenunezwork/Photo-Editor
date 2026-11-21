@@ -395,9 +395,11 @@ function parseArtifact(value: unknown, parameters: readonly GeneralImageMethodPa
   const reference = readExactDataRecord(target.tone, { required: ['mode', 'evidence', 'linearRgb', 'luminance'], optional: ['photoId'] });
   const projectReference = reference?.evidence === 'project-photo';
   const rgb = reference ? readDenseDataArray(reference.linearRgb, 3) : null;
-  if (preserve?.mode === 'preserve' ? v.referenceProfileDigest !== null : !reference || reference.mode !== 'reference' || !oneOf(reference.evidence, ['same-product', 'neutral-reference', 'project-photo']) || !rgb || rgb.length !== 3 || rgb.some(c => !number(c, 0, 1)) || !number(reference.luminance, 0, 1) || !hash(v.referenceProfileDigest)) return null;
+  const validRgb = projectReference && reference.linearRgb === null
+    || rgb?.length === 3 && rgb.every(channel => number(channel, 0, 1));
+  if (preserve?.mode === 'preserve' ? v.referenceProfileDigest !== null : !reference || reference.mode !== 'reference' || !oneOf(reference.evidence, ['same-product', 'neutral-reference', 'project-photo']) || !validRgb || !number(reference.luminance, 0, 1) || !hash(v.referenceProfileDigest)) return null;
   if (projectReference ? typeof reference.photoId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(reference.photoId)
-    || !rgb?.some(channel => typeof channel === 'number' && channel > 0) || reference.luminance === 0
+    || rgb !== null && !rgb.some(channel => typeof channel === 'number' && channel > 0) || reference.luminance === 0
     : reference && Object.hasOwn(reference, 'photoId')) return null;
   const helpers = readDenseDataArray(v.helpers, LIMIT.helpers);
   const checks = readDenseDataArray(v.checks, limits.checks);
