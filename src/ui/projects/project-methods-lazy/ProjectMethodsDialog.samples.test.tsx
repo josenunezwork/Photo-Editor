@@ -685,7 +685,8 @@ it('defaults Use One Size for All to the majority size, suggests modal samples, 
     fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
     expect(screen.getByRole('option', { name: COPY.mostPhotosSize(1000, 1000) })).toHaveProperty('selected', true);
     expect(screen.queryByRole('option', { name: COPY.sameAsPhotos(1000, 1000) })).toBeNull();
-    expect(screen.getByRole('option', { name: COPY.squareSize(1000) })).toBeTruthy();
+    expect(screen.queryByRole('option', { name: COPY.squareSize(1000) })).toBeNull();
+    expect(screen.getByRole('option', { name: COPY.squareSize(1200) })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: COPY.tryOnSamples }));
     const removeBtn = await screen.findByRole('button', { name: COPY.fixSampleRemoveLogo });

@@ -156,6 +156,8 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
     });
   };
   const preset = SIZE_PRESETS.find(([, value]) => value.width === size.width && value.height === size.height);
+  // Choosing an alias for the automatic size resolves back to "photos", so arrows could keep landing on the alias.
+  const sizeOptions = photoSize ? SIZE_PRESETS.filter(([, value]) => !sameProjectMethodSize(photoSize, value)) : SIZE_PRESETS;
   const selectedSize = editingCustomSize ? 'custom' : photoSize && sameProjectMethodSize(photoSize, size) ? 'photos' : preset?.[0] ?? 'custom';
   const photoSizeLabel = photoSize
     ? (exactPhotoSize
@@ -223,7 +225,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
               else if (selection) onSettingsChange({ ...settings, size: selection[1] });
             }} value={selectedSize}>
               {photoSize && photoSizeLabel ? <option value="photos">{photoSizeLabel}</option> : null}
-              {SIZE_PRESETS.map(([id, { width, height }]) => <option key={id} value={id}>
+              {sizeOptions.map(([id, { width, height }]) => <option key={id} value={id}>
                 {width === height ? COPY.squareSize(width) : COPY.portraitSize(width, height)}
               </option>)}
               <option value="custom">{COPY.customSize}</option>
