@@ -1,4 +1,5 @@
 import type { GeneralImageImageVariantsCapability, GeneralImageImageVariantsCapacity, GeneralImageImageVariantsProposal, GeneralImageImageVariantsWorkerPort } from './imageVariantTypes';
+import type { GeneralImageBatchCritiqueProposal, GeneralImageBatchReviewContext, GeneralImageMultiPlanPlanningContext, GeneralImageMultiPlanProposal, GeneralImageTaskDifficulty } from './multiPlanTypes';
 import type { GeneralImageOriginalReferenceSelection, GeneralImageOriginalReferenceCapability, GeneralImageOriginalReferenceAdmission } from './originalReferenceTypes';
 import type { GeneralImageDiagnosticCandidateCapability, GeneralImageDiagnosticCandidateProposal, GeneralImageDiagnosticCandidateSelection, GeneralImageDiagnosticCandidateTarget, GeneralImageDiagnosticCandidateRequest, GeneralImageDiagnosticCandidateDescriptor, GeneralImageDiagnosticCandidateRecord, GeneralImageDiagnosticCandidateResult, GeneralImageDiagnosticCandidatePreviewTriplet, GeneralImageDiagnosticCandidateRetireRequest, GeneralImageDiagnosticCandidateRetireResult } from './diagnosticCandidateTypes';
 import type { GeneralImageCriteriaRevisionContext, GeneralImageCriteriaRevisionProposal, GeneralImageCriteriaRevisionHistory } from './criteriaRevisionTypes';
@@ -245,6 +246,10 @@ export interface GeneralImageModelRequest {
   readonly currentRegionInput?: GeneralImageCurrentRegionInputCapability;
   readonly repairReviewVersion?: typeof GENERAL_IMAGE_REPAIR_INPUT_SCHEMA;
   readonly qualityEvidence?: GeneralImageQualityReviewContext;
+  /** Planner-only: active multi-plan branching context (placed after stable cached prefix in turnMetadata). */
+  readonly multiPlan?: GeneralImageMultiPlanPlanningContext;
+  /** Critic-only: multi-candidate contact-sheet review context (one critic call for K candidates). */
+  readonly batchReview?: GeneralImageBatchReviewContext;
   /** Critic-only: the open findings of this intent's latest prior review, normalized to the source, so the critic disposes of each one. */
   readonly priorOpenFindings?: readonly GeneralImagePriorOpenFinding[];
   readonly routingPolicyId: string;
@@ -337,6 +342,8 @@ export type GeneralImageInitialAction =
 export type GeneralImageProposal =
   | GeneralImageRegionChainProposal
   | GeneralImageImageVariantsProposal
+  | GeneralImageMultiPlanProposal
+  | GeneralImageBatchCritiqueProposal
   | GeneralImageCriteriaRevisionProposal
   | GeneralImageDiagnosticCandidateProposal
   | GeneralImageDiagnosticRasterProposal
@@ -346,7 +353,7 @@ export type GeneralImageProposal =
   | Readonly<{ kind: 'method-load'; methodId: string; contentDigest: string }>
   | Readonly<{ kind: 'method-retire'; methodId: string; contentDigest: string; reason: string }>
   | Readonly<{ kind: 'method-request'; purpose: string; repairMethodId: string | null }>
-  | Readonly<{ kind: 'plan'; requirements: readonly string[]; methodRequirements?: readonly GeneralImageMethodRequirement[]; summary: string; initialAction?: GeneralImageInitialAction }>
+  | Readonly<{ kind: 'plan'; requirements: readonly string[]; methodRequirements?: readonly GeneralImageMethodRequirement[]; summary: string; difficulty?: GeneralImageTaskDifficulty; initialAction?: GeneralImageInitialAction }>
   | Readonly<{ kind: 'region'; operation: GeneralImageRegionOperation; explanation: string; requirementIds?: readonly string[]; zeroMatchFallback?: GeneralImageRegionFallback }>
   | Readonly<{ kind: 'experiment'; input?: 'repair-integration' | 'CURRENT'; repairScope?: GeneralImageLocalRepairScope; program: string; explanation: string; targetRegionId?: string; /** One to three task region handles whose masks the program also receives, each as images[<id>]; never combined with targetRegionId or input. */ maskRegionIds?: readonly string[]; requirementIds?: readonly string[] }>
   | Readonly<{ kind: 'image-edit'; reference?: GeneralImageOriginalReferenceSelection; prompt: string; sourceAssetId: string; maskAssetId: string | null; explanation: string; targetRegionId?: string; requirementIds?: readonly string[] }>
@@ -382,6 +389,15 @@ export interface GeneralImageServiceResult extends GeneralImageExperimentResult 
 export interface GeneralImagePartialPreview { readonly index: number; readonly total: number; readonly pixels: GeneralImagePixels }
 export type GeneralImagePartialPreviewListener = (partial: GeneralImagePartialPreview) => void;
 export interface GeneralImageWorkerStatus { readonly localCritic?: import('./localCriticTypes').GeneralImageLocalCriticCapability; readonly imageVariants?: GeneralImageImageVariantsCapability; readonly modelCallCapacity?: GeneralImageModelCallCapacityCapability; readonly originalReference?: GeneralImageOriginalReferenceCapability; readonly diagnosticCandidate?: GeneralImageDiagnosticCandidateCapability; readonly diagnosticRaster?: GeneralImageDiagnosticRasterCapability; readonly currentRegionInput?: GeneralImageCurrentRegionInputCapability; readonly localRepairInput?: GeneralImageLocalRepairInputCapability; readonly continuationReview?: GeneralImageContinuationReviewCapability; readonly qualityEvidence?: GeneralImageQualityEvidenceCapability; readonly repairInput?: GeneralImageRepairInputCapability; readonly nativeAdjustmentStep?: GeneralImageNativeAdjustmentStepCapability; readonly generativeReview?: GeneralImageGenerativeReviewCapability; readonly workingInput?: GeneralImageWorkingInputCapability; readonly version: typeof GENERAL_IMAGE_PROTOCOL; readonly workerId: string; readonly runtime: 'ready' | 'unavailable'; readonly provider: string; readonly model: string; readonly providerReady: boolean; readonly modelRouting: GeneralImageModelRoutingPolicy; readonly imageService: GeneralImageImageServiceDescriptor | null; readonly methodPreparedReference?: GeneralImageMethodPreparedReferenceCapability; readonly methodSupportSet?: GeneralImageMethodSupportSetCapability; readonly methodRegionPreparation?: GeneralImageMethodRegionPreparationCapability; readonly collectionExecution?: GeneralImageCollectionExecutionCapability; readonly collectionReference?: GeneralImageCollectionReferenceCapability; readonly collectionSelection?: GeneralImageCollectionSelectionCapability; readonly collectionRepair?: GeneralImageCollectionRepairCapability; readonly collection?: GeneralImageCollectionCapability; readonly regionCapabilities?: readonly GeneralImageRegionCapability[] }
+export interface GeneralImageExperimentBatchRequest {
+  readonly version: typeof GENERAL_IMAGE_PROTOCOL;
+  readonly taskId: string;
+  readonly intentEpoch: number;
+  readonly experiments: readonly GeneralImageExperimentRequest[];
+}
+export interface GeneralImageExperimentBatchResult {
+  readonly outcomes: readonly GeneralImageExperimentOutcome[];
+}
 export interface GeneralImageWorkerPort extends Partial<GeneralImageImageVariantsWorkerPort> {
   prewarmPhoto?(source: GeneralImageAsset, signal: AbortSignal): Promise<import('./photoWarmup').GeneralImagePhotoWarmupResult>;
   deliveryGateStatus?(signal: AbortSignal): Promise<import('./deliveryGateTypes').GeneralImageDeliveryGateStatus | null>;
@@ -399,6 +415,7 @@ export interface GeneralImageWorkerPort extends Partial<GeneralImageImageVariant
   activateWorkingInput?(request: GeneralImageWorkingActivationRequest, signal: AbortSignal): Promise<GeneralImageWorkingActivation>;
   propose(request: GeneralImageModelRequest, signal: AbortSignal): Promise<GeneralImageModelTurnResult>;
   experiment(request: GeneralImageExperimentRequest, signal: AbortSignal): Promise<GeneralImageExperimentOutcome>;
+  experimentBatch?(request: GeneralImageExperimentBatchRequest, signal: AbortSignal): Promise<GeneralImageExperimentBatchResult>;
   imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener): Promise<GeneralImageServiceResult>;
   authorizeWholePhoto?(request: import('./editScope').GeneralImageWholePhotoGrantRequest, signal: AbortSignal): Promise<import('./editScope').GeneralImageWholePhotoGrantResult>;
   prepareMethodRegion?(request: GeneralImageMethodRegionPreparationRequest, signal: AbortSignal, preparedReferenceCapability?: unknown, supportSetCapability?: unknown): Promise<GeneralImageMethodRegionPreparationResult>;
