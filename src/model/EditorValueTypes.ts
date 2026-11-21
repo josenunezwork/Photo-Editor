@@ -112,6 +112,8 @@ export interface PickedColorReadout {
   y: number;
 }
 
+export type BrushPressureMode = 'size-and-flow' | 'size' | 'flow' | 'off';
+
 export interface ToolOptionsState {
   transformMode?: 'scale' | 'distort';
   moveAutoSelect: MoveAutoSelect;
@@ -137,6 +139,7 @@ export interface ToolOptionsState {
   brushHardness: number;
   brushOpacity: number;
   brushFlow: number;
+  brushPressure?: BrushPressureMode;
   brushSpacing: number;
   brushSmoothing: number;
   brushTipId: string | null;
