@@ -897,18 +897,35 @@ describe('generalImage multi-plan hard-task controller flow', () => {
       imageEdit: vi.fn(),
       cancel: vi.fn(async () => undefined),
     };
-    const allFailGate = vi.fn(() => ({ pass: false, failures: ['person-identity'], measured: ['person-identity'] }));
+    const gateEntered = deferred<void>();
+    const gateResult = deferred<{ pass: boolean; failures: string[]; measured: string[] }>();
+    const allFailGate = vi.fn(() => {
+      gateEntered.resolve();
+      return gateResult.promise;
+    });
     const controller2 = createGeneralImageFollowupController(
       () => makeController(worker2, canvas2, { deliveryPolicy: { gateVetoesAccept: false, gate: allFailGate } }),
       canvas2,
     );
-    await controller2.start(makeTaskInput('Make what you see through the locker glass look real.', source, mask));
+    const allFailRun = controller2.start(makeTaskInput('Make what you see through the locker glass look real.', source, mask));
+    await gateEntered.promise;
+    const followups = generalImageFollowups(controller2)!;
+    expect(followups.snapshot().count).toBe(1);
+    followups.strength(0.5);
+    expect(followups.snapshot().strength).toBe(0.5);
+    expect(await controller2.keep('human')).toEqual({ status: 'invalid' });
+    expect(canvas2.publish).not.toHaveBeenCalled();
+    const followup = followups.send('Make the tint cooler.');
+    expect(followups.snapshot().busy).toBe(false);
+    await followup;
+    gateResult.resolve({ pass: false, failures: ['person-identity'], measured: ['person-identity'] });
+    await allFailRun;
 
     const view2 = controller2.getSnapshot();
     expect(view2.candidates.every(c => c.review !== 'accepted')).toBe(true);
     expect(view2.selectedCandidateId).toBeNull();
     expect(view2.incumbentCandidateId).toBeNull();
-    expect(generalImageFollowups(controller2)?.snapshot().count).toBe(0);
+    expect(followups.snapshot().count).toBe(0);
     // Neither model Keep nor human Keep may publish a gate-failed candidate!
     controller2.selectCandidate('candidate-1');
     expect(controller2.getSnapshot().selectedCandidateId).toBeNull();
