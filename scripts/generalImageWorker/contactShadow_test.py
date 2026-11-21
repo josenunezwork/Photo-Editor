@@ -1,4 +1,4 @@
-"""Behaviour of add_contact_shadow v2 (per-part grounding, ringSharpness) on synthetic pasted subjects.
+"""Behaviour of add_contact_shadow on synthetic pasted subjects.
 
 Run with host python3 (NumPy/SciPy): python3 -I scripts/generalImageWorker/contactShadow_test.py
 """
@@ -320,7 +320,7 @@ class ContactShadowTest(unittest.TestCase):
         default = shadow(img, inside)["measurements"]
         self.assertAlmostEqual(default["maxDarkening"], 0.5, delta=0.02)
         self.assertGreater(default["maxDarkening"], shadow(img, inside, contact_strength=0.45)["measurements"]["maxDarkening"])
-        self.assertEqual(NS["CONTACT_SHADOW_REVISION"], "add-contact-shadow-v4")
+        self.assertEqual(NS["CONTACT_SHADOW_REVISION"], "add-contact-shadow-v5")
 
     def test_q_grounds_diagonal_edge_touching_base_and_staggered_feet_and_reports_ungrounded(self):
         # Perspective locker bank whose left corner touches the bottom edge while its diagonal base sits on the floor,
@@ -431,6 +431,53 @@ class ContactShadowTest(unittest.TestCase):
             self.assertTrue(0 <= bx < w and 0 <= by0 < h and bw > 0 and bh > 0 and bx + bw <= w and by0 + bh <= h)
         with self.assertRaises(ValueError):
             shadow(img, lockers, ground_mask=floor, bridge_gap_px=-1)
+
+    def test_wide_sloped_subject_spreads_contact_and_cast_across_floor(self):
+        h, w = 300, 500
+        y, x = np.ogrid[:h, :w]
+        base = np.clip(305 - x // 3, 214, h - 1)
+        lockers = (y >= 55) & (y <= base) & (x < 290)
+        floor = (y > base) | ((x >= 290) & (y > 190))
+        people = (285 <= x) & (x < 303) & (195 <= y) & (y < 265)
+        approved = floor & (x < 351)
+        img = np.full((h, w, 4), 179, np.uint8)
+        img[..., 3] = 255
+        img[lockers, :3] = (76, 75, 72)
+        img[people, :3] = (55, 64, 78)
+
+        args = dict(ground_mask=floor, edit_mask=approved, protect_mask=people, light_dir_deg=90)
+        result = shadow(img, lockers, **args)
+        contact_only = shadow(img, lockers, cast_strength=0, **args)
+        out, m = result["pixels"], result["measurements"]
+        self.assertTrue((out[~approved | lockers | people] == img[~approved | lockers | people]).all())
+        unprotected = shadow(img, lockers, **{**args, "protect_mask": None})["pixels"]
+        self.assertTrue((unprotected[people & ~lockers] < img[people & ~lockers]).any())
+        self.assertTrue((out[..., :3] <= img[..., :3]).all())
+        self.assertTrue((out[..., 3] == img[..., 3]).all())
+        self.assertGreater(m["softnessPx"], 1.6 * 0.03 * m["subjectHeightPx"])
+        self.assertEqual(contact_only["measurements"]["castPixels"], 0)
+        self.assertGreater(m["castPixels"], 4000)
+        for col in (135, 185, 235, 275):
+            row = int(base[0, col]) + 23
+            self.assertLess(int(out[row, col, 0]), int(contact_only["pixels"][row, col, 0]) - 5)
+
+    def test_estimates_light_from_a_floor_shadow_beside_a_protected_person(self):
+        h, w = 240, 360
+        y, x = np.ogrid[:h, :w]
+        lockers = (45 <= y) & (y < 170) & (40 <= x) & (x < 185)
+        person = (95 <= y) & (y <= 180) & (249 <= x) & (x <= 274)
+        floor = np.broadcast_to(y >= 145, (h, w))
+        reference_shadow = ((x - 271) / 7) ** 2 + ((y - 184) / 3) ** 2 < 1
+        img = np.full((h, w, 4), 180, np.uint8)
+        img[..., 3] = 255
+        img[lockers | person, :3] = 75
+        neutral = shadow(img, lockers, ground_mask=floor, protect_mask=person)
+        self.assertEqual(neutral["measurements"]["lightDirDeg"], 90.0)
+        img[reference_shadow & ~person, :3] = 125
+        fitted = shadow(img, lockers, ground_mask=floor, protect_mask=person)
+        self.assertTrue(120 < fitted["measurements"]["lightDirDeg"] < 180)
+        explicit = shadow(img, lockers, ground_mask=floor, protect_mask=person, light_dir_deg=25)
+        self.assertEqual(explicit["measurements"]["lightDirDeg"], 25.0)
 
 if __name__ == "__main__":
     unittest.main()

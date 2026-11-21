@@ -14,7 +14,7 @@ export const GENERAL_IMAGE_DEFRINGE_HELPER_REVISION = 'defringe-subject-edges-v6
 export const GENERAL_IMAGE_DEFRINGE_HELPER_NAME = 'defringe_subject_edges' as const;
 export const GENERAL_IMAGE_HARMONIZE_HELPER_REVISION = 'harmonize-subject-to-scene-v2' as const;
 export const GENERAL_IMAGE_HARMONIZE_HELPER_NAME = 'harmonize_subject_to_scene' as const;
-export const GENERAL_IMAGE_CONTACT_SHADOW_HELPER_REVISION = 'add-contact-shadow-v4' as const;
+export const GENERAL_IMAGE_CONTACT_SHADOW_HELPER_REVISION = 'add-contact-shadow-v5' as const;
 export const GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME = 'add_contact_shadow' as const;
 export const GENERAL_IMAGE_PRODUCT_FRAME_HELPER_REVISION = 'product-frame-v2' as const;
 export const GENERAL_IMAGE_MEASURE_PRODUCT_FRAME_HELPER_NAME = 'measure_product_frame' as const;
@@ -88,6 +88,16 @@ export function encodePythonBase85(bytes: Uint8Array): string {
   return out.join('');
 }
 
+/** Each word fits in one Python character. Skip controls, quotes, and the surrogate range. */
+function encodePythonPackedWords(bytes: Uint8Array): string {
+  const out: string[] = [];
+  for (let offset = 0; offset < bytes.length; offset += 2) {
+    const word = (bytes[offset]! << 8) | (bytes[offset + 1] ?? 0);
+    out.push(String.fromCodePoint(word + (word < 0xd700 ? 0x100 : 0x900)));
+  }
+  return out.join('');
+}
+
 export function generalImagePythonHelperSource(name: GeneralImagePythonHelperName): string {
   return readFileSync(resolve(import.meta.dirname, HELPER_SOURCES[name]), 'utf8');
 }
@@ -142,9 +152,9 @@ function shippedHelperSourceForFile(file: string, name: GeneralImagePythonHelper
 }
 
 /**
- * Packs all referenced helper files into ONE line using a shared zlib stream and Python base85.
- * Each helper still executes under its own `<helper_name>` compile filename in registry order, while sharing a
- * single compression dictionary and loader so a 4-helper composite leaves >10,000 characters for the caller.
+ * Packs all referenced helper files into one line using a shared zlib stream. Each helper
+ * executes under its own `<helper_name>` filename in registry order. Long preludes use packed
+ * words to preserve room for the caller within the worker's character limit.
  */
 function jointHelperPrelude(used: readonly GeneralImagePythonHelperName[]): string {
   const files: Array<readonly [string, GeneralImagePythonHelperName]> = [];
@@ -161,8 +171,17 @@ function jointHelperPrelude(used: readonly GeneralImagePythonHelperName[]): stri
   let prelude = jointPreludes.get(cacheKey);
   if (prelude === undefined) {
     const payload = files.flatMap(([file, label]) => [label, shippedHelperSourceForFile(file, label)]).join('\0');
-    const packed = encodePythonBase85(deflateSync(Buffer.from(payload, 'utf8'), { level: 9 }));
-    prelude = `import zlib as _gp_z,base64 as _gp_b;_gp_p=_gp_z.decompress(_gp_b.b85decode('${packed}')).decode('utf-8').split('\\x00');[exec(compile(_gp_p[i+1],f'<{_gp_p[i]}>','exec'),globals())for i in range(0,len(_gp_p),2)];del _gp_z,_gp_b,_gp_p\n`;
+    const compressed = deflateSync(Buffer.from(payload, 'utf8'), { level: 9 });
+    const execute = `.decode('utf-8').split('\\x00');[exec(compile(_gp_p[i+1],f'<{_gp_p[i]}>','exec'),globals())for i in range(0,len(_gp_p),2)];`;
+    const ascii = `import zlib as _gp_z,base64 as _gp_b;_gp_p=_gp_z.decompress(_gp_b.b85decode('${encodePythonBase85(compressed)}'))${execute}del _gp_z,_gp_b,_gp_p\n`;
+    if (ascii.length >= GENERAL_IMAGE_LIMITS.maxProgramCharacters - 10_000) {
+      const words = encodePythonPackedWords(compressed);
+      // zlib ignores the last padding byte when the compressed stream has an odd length.
+      const unpack = `b''.join((ord(c)-(0x100 if ord(c)<0xe000 else 0x900)).to_bytes(2,'big') for c in '${words}')`;
+      prelude = `import zlib as _gp_z;_gp_p=_gp_z.decompress(${unpack})${execute}del _gp_z,_gp_p\n`;
+    } else {
+      prelude = ascii;
+    }
     jointPreludes.set(cacheKey, prelude);
   }
   return prelude;
