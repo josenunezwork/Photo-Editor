@@ -33,6 +33,8 @@ export interface EvalRubricCheck {
 
 export const EVAL_TASK_SETS = ['hard', 'everyday', 'ladder', 'followup'] as const;
 export type EvalTaskSet = typeof EVAL_TASK_SETS[number];
+export type EvalTaskSplit = 'dev' | 'heldout';
+export type EvalSplitSelection = EvalTaskSplit | 'all';
 
 export interface EvalFollowupFixture {
   readonly resultPath: string;
@@ -46,6 +48,7 @@ export interface EvalTaskDefinition {
   readonly category: 'glass' | 'composite' | 'overlay-text' | 'old-badge' | 'upscale' | 'color-variant'
     | 'background' | 'framing' | 'exposure' | 'straighten' | 'catalogue';
   readonly set?: EvalTaskSet;
+  readonly split?: EvalTaskSplit;
   readonly difficulty?: 'easy' | 'medium' | 'hard';
   readonly measures?: readonly EvalMeasure[];
   readonly followup?: EvalFollowupFixture;

@@ -2,8 +2,8 @@ import { isRecord } from '@/lib/guards';
 import { readFile } from 'node:fs/promises';
 import { isAbsolute, resolve } from 'node:path';
 import { readImageRgba } from './imageIo';
-import { evalTaskSet, NEW_EVAL_TASKS } from './taskSets';
-import { EVAL_TASK_SETS, type EvalApprovedArea, type EvalBox, type EvalCropBox, type EvalRubricCheck, type EvalTaskDefinition, type EvalTaskFile, type EvalTaskSet } from './types';
+import { ADDITIONAL_EVAL_TASKS, evalTaskSet, evalTaskSplit } from './taskSets';
+import { EVAL_TASK_SETS, type EvalApprovedArea, type EvalBox, type EvalCropBox, type EvalRubricCheck, type EvalSplitSelection, type EvalTaskDefinition, type EvalTaskFile, type EvalTaskSet } from './types';
 
 const VALID_CATEGORIES = new Set<EvalTaskDefinition['category']>([
   'glass',
@@ -139,10 +139,14 @@ export function parseEvalTaskFile(raw: unknown): EvalTaskFile {
       ? undefined
       : parsePreservationCrops(item.preservationCrops, item.id);
     const rubric = parseRubric(item.rubric, item.id);
+    if (item.split !== undefined && item.split !== 'dev' && item.split !== 'heldout') {
+      throw new Error(`Task ${item.id}: split must be "dev" or "heldout".`);
+    }
     const notes = typeof item.notes === 'string' ? item.notes : undefined;
     return Object.freeze({
       id: item.id,
       category: item.category as EvalTaskDefinition['category'],
+      split: item.split ?? 'dev',
       photoPaths: Object.freeze(item.photoPaths.map(p => p.trim())),
       ...(referencePhotoPaths ? { referencePhotoPaths } : {}),
       prompt: item.prompt.trim(),
@@ -181,11 +185,12 @@ export function parseEvalTaskSets(values: readonly string[]): readonly EvalTaskS
   return EVAL_TASK_SETS.filter(set => values.includes(set));
 }
 
-export async function loadEvalTaskSelection(tasksPath: string, sets: readonly EvalTaskSet[]): Promise<EvalTaskFile> {
+export async function loadEvalTaskSelection(tasksPath: string, sets: readonly EvalTaskSet[], split: EvalSplitSelection = 'dev'): Promise<EvalTaskFile> {
   const taskFile = await loadEvalTasks(tasksPath);
   return {
     ...taskFile,
-    tasks: [...taskFile.tasks, ...NEW_EVAL_TASKS].filter(task => sets.includes(evalTaskSet(task))),
+    tasks: [...taskFile.tasks, ...ADDITIONAL_EVAL_TASKS].filter(task => sets.includes(evalTaskSet(task))
+      && (split === 'all' || evalTaskSplit(task) === split)),
   };
 }
 
