@@ -11,7 +11,7 @@ import { dimensionText } from '@/lib/shell/copyFormat';
 import { TextureLimitError, textureLimitError } from '@/lib/platform/gpuTextureLimits';
 import { PNG_SIGNATURE } from './encodedDimensions';
 import { afterImagePaint } from './afterImagePaint';
-import { decodeImageInWorker } from './decodeWorkerClient';
+import { decodeImageInWorker, type DecodedImageSurface, type ImageDecodeRequest } from './decodeWorkerClient';
 import { probeImageDimensionsFast } from './fastHeaderProbe';
 
 export interface OpenedImage {
@@ -82,6 +82,8 @@ export interface OpenImageOptions {
    */
   progressive?: boolean;
   uploadPreviewToLayer?: ScaledLayerUploader;
+  /** Callers already rendering off-thread can decode in place using the bytes read for import. */
+  decodeSurface?: (request: ImageDecodeRequest, bytes: Uint8Array) => Promise<DecodedImageSurface>;
 }
 
 export interface ImportedLayer {
@@ -156,7 +158,8 @@ async function openImageFileInternal(
   const sourceProvenancePromise = createRasterSourceProvenance(file, sourceImportMode, content);
   const target = fitWithinTextureLimit(dimensions.width, dimensions.height, options.maxTextureSize, options.allowTextureLimitResize);
 
-  const workerSurface = await decodeImageInWorker({ file, ...target, preview: false });
+  const request = { file, ...target, preview: false };
+  const workerSurface = await (options.decodeSurface ? options.decodeSurface(request, sourceBytes) : decodeImageInWorker(request));
   if (workerSurface) {
     return {
       ...workerSurface, width: target.width, height: target.height,

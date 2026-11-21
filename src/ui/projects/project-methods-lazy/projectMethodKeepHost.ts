@@ -6,7 +6,8 @@ import { createProjectMethodLibraryPorts, stageProjectMethodSnapshot, type Proje
 import { projectMethodTargetCurrent, type readProjectMethodPlan } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import { checkUndoneProjectMethodSource, type ProjectMethodKeepPorts, type ProjectMethodKeepRefusal, type ProjectMethodStagedSnapshot } from '@/lib/automation/project/jobs/projectMethodKeep';
-import { ProjectMethodEditorConflictError, projectMethodSource, type ProjectMethodScope, type ProjectMethodTarget } from '@/lib/automation/project/jobs/projectMethodTypes';
+import { ProjectMethodEditorConflictError, ProjectMethodNotPublishedError, projectMethodSource, type ProjectMethodScope, type ProjectMethodTarget } from '@/lib/automation/project/jobs/projectMethodTypes';
+import { PROJECT_METHOD_COPY as COPY } from '@/lib/automation/project/jobs/projectMethodCopy';
 import { loadProjectStrict, MAX_DOCUMENT_VERSIONS } from '@/lib/library/libraryDb';
 import { estimateProjectSnapshotBytes, loadProjectDocumentSnapshotHeader, MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES,
   projectSnapshotStorageHeadroom, type ProjectSnapshotReadMode } from '@/lib/library/projectDocuments';
@@ -190,14 +191,15 @@ function prepareKeep(jobId: string, ordinals: readonly number[], project: Librar
       if (stages.size >= 2) return;
       ready.delete(index);
       const request = work[index]!;
-      // The source head is already attached. Waiting for unrelated output writes here serializes the pipeline.
+      // Prepared renders can write only reserved, unattached snapshots. Publication checks both fences.
       stages.set(index, stageProjectMethodSnapshot(result.snapshot,
-        () => refusePublication(project, request.target, profile, false, 'committed-only'), signal));
+        () => refusePublication(project, request.target, profile, false, 'committed-only'), signal, result.originalSnapshot));
     }
   };
   const pool = createProjectMethodKeepPool(work, limits, signal, makeWorker, stageSnapshots ? (index, result) => {
     const request = work[index];
-    if (request?.jobId !== result.jobId || request.ordinal !== result.ordinal || refs.get(result.ordinal)?.source.kind !== 'snapshot') return;
+    if (request?.jobId !== result.jobId || request.ordinal !== result.ordinal
+      || !!request.sourceHandle !== !!result.originalSnapshot) return;
     ready.set(index, result);
     stageReady();
   } : undefined);
@@ -225,8 +227,7 @@ function prepareKeep(jobId: string, ordinals: readonly number[], project: Librar
 
 /**
  * One adapter for the tab: its live History receipts must survive between a Keep and its Undo, even when a rerender
- * replaces the canvas actions object. A photo that is not open is borrowed in a transient tab and returned; an open
- * photo is edited in its own tab.
+ * replaces the canvas actions object. Open photos are edited in their own tab.
  */
 export function projectMethodKeepPorts(current: CanvasActions) {
   liveActions = current;
@@ -262,12 +263,7 @@ export function projectMethodKeepPorts(current: CanvasActions) {
         return actions().withTransientLibrarySnapshotDocument({ tileDocumentId: ref.source.tileDocumentId, title: ref.title },
           lease => run(context(leaseActive(lease), lease.mutationAuthority.isolationToken)), { isolateDocument: true, preserveHubOnOpen: true });
       }
-      if (!await ensureReadPermission(ref.source.handle)) throw new Error('This photo could not be read on the device.');
-      const file = await ref.source.handle.getFile();
-      const borrow = actions().withTransientImageDocument;
-      if (!borrow) throw new Error('This photo could not be opened on the device.');
-      return borrow(file, lease => run(context(leaseActive(lease), lease.mutationAuthority.isolationToken)),
-        { isolateDocument: true, preserveHubOnOpen: true });
+      throw new ProjectMethodNotPublishedError(COPY.keepRefused);
     },
     openPhotoHistory(projectId, documentRefId) {
       const tabs = useDocumentTabsStore.getState();

@@ -2,6 +2,8 @@ import { sha256Bytes } from '@/lib/automation/core/digest';
 import {
   analyzePhotoForBrandMarks,
   buildLocalMethodMarkEvidence,
+  downscaleForBrandMarkLearning,
+  type BrandMarkRaster,
   type BrandMarkSet,
 } from '@/lib/automation/generalImage/methodBrandMarks';
 import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
@@ -19,6 +21,7 @@ import {
   type ProjectMethodSourceReader,
   type ThumbnailPixels,
 } from './projectMethodFlow';
+import type { ProjectBrandMarkReply, ProjectBrandMarkTask } from './projectMethodBrandMarks.worker';
 
 const CACHE_LIMIT = 4;
 const learnedMarkCache = new Map<string, BrandMarkSet>();
@@ -81,6 +84,110 @@ export function clearLearnedBrandMarkCache(): void {
   learnedMarkCache.clear();
 }
 
+interface ProjectBrandMarkLearner {
+  add(image: BrandMarkRaster, owned: boolean): void | Promise<void>;
+  addSummary(summary: BrandMarkPhotoSummary): void | Promise<void>;
+  finish(): BrandMarkSet | Promise<BrandMarkSet>;
+}
+
+function browserBrandMarkLearner(signal?: AbortSignal): (ProjectBrandMarkLearner & { close(): void }) | null {
+  if (typeof window === 'undefined' || typeof Worker !== 'function') return null;
+  let worker: Worker;
+  try {
+    worker = new Worker(new URL('./projectMethodBrandMarks.worker.ts', import.meta.url), { type: 'module' });
+  } catch {
+    return null;
+  }
+  let rejectPending: ((error: unknown) => void) | undefined;
+  let failure: Error | undefined;
+  const fail = (error: Error) => {
+    failure = error;
+    rejectPending?.(error);
+  };
+  const abort = () => fail(new DOMException('Brand-mark learning stopped.', 'AbortError'));
+  signal?.addEventListener('abort', abort, { once: true });
+  worker.onerror = (event) => {
+    event.preventDefault();
+    fail(new Error('Brand-mark worker failed.'));
+  };
+  worker.onmessageerror = () => fail(new Error('Brand-mark worker returned unreadable data.'));
+
+  async function request(task: ProjectBrandMarkTask, transfer: ArrayBuffer[] = []): Promise<ProjectBrandMarkReply> {
+    signal?.throwIfAborted();
+    if (failure) throw failure;
+    try {
+      return await new Promise<ProjectBrandMarkReply>((resolve, reject) => {
+        worker.onmessage = (event: MessageEvent<ProjectBrandMarkReply>) => resolve(event.data);
+        rejectPending = reject;
+        worker.postMessage(task, transfer);
+      });
+    } finally {
+      rejectPending = undefined;
+      worker.onmessage = null;
+    }
+  }
+
+  return {
+    async add(image, owned) {
+      // Borrowed source pixels can still be in use elsewhere. Fit them before posting, and transfer only our copy.
+      const fitted = owned ? image : downscaleForBrandMarkLearning(image);
+      const buffer = fitted.rgba.buffer;
+      const transfer = (owned || fitted !== image) && buffer instanceof ArrayBuffer ? [buffer] : [];
+      const reply = await request({ kind: 'add', image: fitted }, transfer);
+      if (reply.kind !== 'added') throw new Error('Brand-mark worker did not accept the photo.');
+    },
+    async addSummary(summary) {
+      const reply = await request({ kind: 'add-summary', summary });
+      if (reply.kind !== 'added') throw new Error('Brand-mark worker did not accept the prepared photo.');
+    },
+    async finish() {
+      const reply = await request({ kind: 'finish' });
+      if (reply.kind !== 'finished') throw new Error('Brand-mark worker did not finish.');
+      return reply.result;
+    },
+    close() {
+      signal?.removeEventListener('abort', abort);
+      worker.onerror = worker.onmessageerror = null;
+      worker.terminate();
+    },
+  };
+}
+
+async function collectProjectBrandMarks(
+  learner: ProjectBrandMarkLearner,
+  docs: readonly LibraryDocumentRef[],
+  project: LibraryProject,
+  signal?: AbortSignal,
+  readSource?: ProjectMethodSourceReader,
+): Promise<BrandMarkSet> {
+  let unreadablePhotos = 0;
+  const prepared = await readValidPhotoPreps(project, docs.map(ref => ref.id), { brandSummary: true, signal });
+  for (let i = 0; i < docs.length; i++) {
+    signal?.throwIfAborted();
+    const ref = docs[i]!;
+    const summary = prepared.get(ref.id)?.brandSummary;
+    if (summary) {
+      await learner.addSummary(summary);
+      continue;
+    }
+    const fitted = await decodeProjectPhotoForBrandMarks(ref);
+    signal?.throwIfAborted();
+    if (fitted) {
+      await learner.add(fitted, true);
+    } else {
+      const full = await readSource?.(project, ref.id).catch(() => null);
+      signal?.throwIfAborted();
+      if (full) await learner.add({ width: full.width, height: full.height, rgba: full.rgba }, false);
+      else unreadablePhotos++;
+    }
+    if ((i + 1) % 8 === 0) await yieldPixelSlice();
+  }
+  signal?.throwIfAborted();
+  const finished = await learner.finish();
+  signal?.throwIfAborted();
+  return unreadablePhotos > 0 ? { ...finished, unreadablePhotos } : finished;
+}
+
 /**
  * Learns repeating corner brand marks across the project's photos on this device without network or models.
  * Both the sample step and the batch job run call this single learner over fitted composites (<= 768 px) or originals.
@@ -104,35 +211,26 @@ export async function learnProjectBrandMarks(
     return existing;
   }
 
-  const prepared = await readValidPhotoPreps(project, docs.map(ref => ref.id), { brandSummary: true, signal });
-  const summaries: BrandMarkPhotoSummary[] = [];
-  let unreadablePhotos = 0;
-  for (let i = 0; i < docs.length; i++) {
-    signal?.throwIfAborted();
-    const ref = docs[i]!;
-    const summary = prepared.get(ref.id)?.brandSummary;
-    if (summary) {
-      summaries.push(summary);
-      continue;
-    }
-    const fitted = await decodeProjectPhotoForBrandMarks(ref);
-    signal?.throwIfAborted();
-    if (fitted) {
-      summaries.push(summarizePhotoForBrandMarks(fitted));
-    } else if (readSource) {
-      const full = await readSource(project, ref.id).catch(() => null);
+  // Clustering compares photos pairwise and can hold the main thread even though each input is fitted.
+  const worker = browserBrandMarkLearner(signal);
+  let result: BrandMarkSet | undefined;
+  if (worker) {
+    try {
+      result = await collectProjectBrandMarks(worker, docs, project, signal, readSource);
+    } catch {
       signal?.throwIfAborted();
-      if (full) {
-        summaries.push(summarizePhotoForBrandMarks(full));
-      } else unreadablePhotos++;
-    } else {
-      unreadablePhotos++;
+    } finally {
+      worker.close();
     }
-    if ((i + 1) % 8 === 0) await yieldPixelSlice();
   }
-  signal?.throwIfAborted();
-  const finished = assembleBrandMarkSetFromSummaries(summaries);
-  const result: BrandMarkSet = unreadablePhotos > 0 ? { ...finished, unreadablePhotos } : finished;
+  if (!result) {
+    const summaries: BrandMarkPhotoSummary[] = [];
+    result = await collectProjectBrandMarks({
+      add: image => { summaries.push(summarizePhotoForBrandMarks(image)); },
+      addSummary: summary => { summaries.push(summary); },
+      finish: () => assembleBrandMarkSetFromSummaries(summaries),
+    }, docs, project, signal, readSource);
+  }
 
   if (isCacheableBrandMarkSet(result)) {
     if (learnedMarkCache.size >= CACHE_LIMIT) {

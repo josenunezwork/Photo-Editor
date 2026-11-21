@@ -1,12 +1,13 @@
 import { Compositor } from '@/engine/Compositor';
 import { sha256Bytes } from '@/lib/automation/core/digest';
-import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { methodJobJson, projectMethodTargetHead, sameProjectMethodSourceHead } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { buildProjectMethodResources, sameVisibleProjectMethodPixels } from '@/lib/automation/project/jobs/projectMethodResultResources';
 import { projectMethodSource, type ProjectMethodTarget } from '@/lib/automation/project/jobs/projectMethodTypes';
-import { PROJECT_METHOD_SNAPSHOT_DECODER, readProjectMethodFileSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
+import { PROJECT_METHOD_FILE_DECODER, PROJECT_METHOD_SNAPSHOT_DECODER } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/encode';
+import { decodeImageSurface } from '@/lib/image/decodeImageSurface';
+import { unpackDecodedImageSurface } from '@/lib/image/decodeWorkerClient';
 import {
   estimateProjectSnapshotBytes, listProjectSnapshotCasHashes, loadProjectDocumentSnapshotHeader,
   loadProjectDocumentSnapshotResource, MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES, prepareProjectDocumentSnapshot,
@@ -85,18 +86,26 @@ async function loadSnapshotSource(renderer: Compositor, tileId: string, target: 
 }
 
 async function loadLinkedSource(renderer: Compositor, handle: FileSystemFileHandle, target: ProjectMethodTarget,
-  ownedIds: string[]): Promise<{ before: Document; pixels: PixelBuffer } | null> {
+  ownedIds: string[]): Promise<Document | null> {
   const expected = projectMethodSource(target);
   const file = await handle.getFile();
-  const source = await readProjectMethodFileSource(file, target.documentRefId, expected.width * expected.height);
-  if (methodJobJson(await methodSampleWitness(expected.id, source)) !== methodJobJson(expected)) return null;
+  if (expected.decoder !== PROJECT_METHOD_FILE_DECODER || expected.sourceIdentity !== target.documentRefId
+    || expected.revision !== `file:${file.lastModified}:${file.size}`) return null;
   const { decodeToDocument } = await import('@/lib/image/open');
   const { document: before } = await decodeToDocument(file, renderer.resources,
     (id, image) => renderer.uploadImageToLayer(id, image),
-    { maxTextureSize: renderer.caps.maxTextureSize, allowTextureLimitResize: false, preserveExistingResources: true });
+    {
+      maxTextureSize: renderer.caps.maxTextureSize, allowTextureLimitResize: false, preserveExistingResources: true,
+      // The witness's dimensions are safe to reuse once the exact file bytes have been checked.
+      probe: { file, source: expected, width: expected.width, height: expected.height },
+      async decodeSurface(request, bytes) {
+        if (await sha256Bytes(bytes) !== expected.originalByteDigest) throw new Error('The linked photo changed.');
+        return unpackDecodedImageSurface(await decodeImageSurface(request, bytes));
+      },
+    });
   ownedIds.push(...before.layers.map(layer => layer.id));
   if (target.revisionAtAdd !== null && before.revision !== target.revisionAtAdd) return null;
-  return { before, pixels: { width: source.width, height: source.height, data: source.rgba } };
+  return before;
 }
 
 async function prepare({ jobId, ordinal, target, title, sourceHandle }: ProjectMethodKeepWork): Promise<ProjectMethodKeepWorkResult | null> {
@@ -108,23 +117,31 @@ async function prepare({ jobId, ordinal, target, title, sourceHandle }: ProjectM
   const ownedIds: string[] = [];
   let documentId = '';
   try {
-    const original = tileId ? await loadSnapshotSource(renderer, tileId, target, title, ownedIds)
-      : await loadLinkedSource(renderer, sourceHandle!, target, ownedIds);
-    if (!original) return null;
-    const { before, pixels } = original;
+    const snapshotSource = tileId ? await loadSnapshotSource(renderer, tileId, target, title, ownedIds) : null;
+    const before = tileId ? snapshotSource?.before : await loadLinkedSource(renderer, sourceHandle!, target, ownedIds);
+    if (!before) return null;
+    const pixels = snapshotSource?.pixels ?? { ...projectMethodSource(target), data: candidate.candidate.source.rgba };
     documentId = before.id;
     const reopened = renderer.readCompositePixelsSrgb(before);
     if (reopened.width !== pixels.width || reopened.height !== pixels.height
-      || !sameVisibleProjectMethodPixels(reopened.data, pixels.data)) return null;
+      || !sameVisibleProjectMethodPixels(reopened.data, pixels.data)
+      || !tileId && await sha256Bytes(pixels.data) !== projectMethodSource(target).pixelDigest) return null;
 
     const resources = buildProjectMethodResources(candidate.candidate, before, candidate.nativePixels);
     const after = bumpRevision(resources.after);
     assertDocumentFitsTextureLimit(after, renderer.caps.maxTextureSize);
     if (estimateProjectSnapshotBytes(after, 'editable') > MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES) return null;
     const knownHashes = await listProjectSnapshotCasHashes();
+    const linkedRasters = new Map<string, PixelBuffer | null>();
+    const readOriginalRaster = (layer: Document['layers'][number]) => {
+      const pixels = renderer.readLayerPixelsSrgb(layer);
+      linkedRasters.set(layer.id, pixels);
+      return pixels;
+    };
     const originalSnapshot = tileId ? undefined : prepareProjectDocumentSnapshot({ document: before, fidelity: 'editable',
-      composite: reopened, readLayerPixels: layer => renderer.readLayerPixelsSrgb(layer),
+      composite: reopened, readLayerPixels: readOriginalRaster,
       readMaskPixels: layer => renderer.readMaskPixelsSrgb(layer) }, knownHashes);
+    for (const entry of originalSnapshot?.casWrites ?? []) knownHashes.add(entry.contentHash);
     const newRasters = new Map(resources.rasters.map(raster => [raster.id, raster]));
     ownedIds.push(...newRasters.keys());
     resources.upload(renderer);
@@ -133,7 +150,7 @@ async function prepare({ jobId, ordinal, target, title, sourceHandle }: ProjectM
       document: after,
       fidelity: 'editable',
       composite,
-      readLayerPixels: layer => newRasters.get(layer.id) ?? renderer.readLayerPixelsSrgb(layer),
+      readLayerPixels: layer => newRasters.get(layer.id) ?? linkedRasters.get(layer.id) ?? renderer.readLayerPixelsSrgb(layer),
       readMaskPixels: layer => renderer.readMaskPixelsSrgb(layer),
     }, knownHashes);
     let thumbnail: string | null = null;
@@ -152,7 +169,7 @@ async function prepare({ jobId, ordinal, target, title, sourceHandle }: ProjectM
 globalThis.addEventListener('message', async (event: MessageEvent<ProjectMethodKeepWork>) => {
   let prepared: ProjectMethodKeepWorkResult | null = null;
   try { prepared = await prepare(event.data); }
-  catch { /* The main thread can fall back to the established renderer path before writing an intent. */ }
+  catch { /* The publisher can report a preparation failure before writing any intent. */ }
   // IndexedDB accepts immutable Blobs. Build them here so posting the result and
   // serializing the storage write do not copy compressed rasters on the editor thread.
   const asBlobs = (snapshot: PreparedProjectDocumentSnapshot): PreparedProjectDocumentSnapshot => ({

@@ -320,7 +320,7 @@ it('recovers a kept head and leaves an unlinked staged photo intact after a lost
     expect(await reconcileProjectMethodKeep('method-job', 0, reopened, 'review')).toBe('kept');
     expect(await reconcileProjectMethodKeep('method-job', 1, reopened, 'review')).toBe('prepared');
     expect((await reopened.database.loadItemWithJob('method-job', 1)).item?.methodKeep).toBeUndefined();
-    expect((await loadTileMaintenanceRecords()).find(row => row.tileDocumentId === orphan!.tileDocumentId)?.phase).toBe('provisioning');
+    expect((await loadTileMaintenanceRecords()).find(row => row.tileDocumentId === orphan!.result.tileDocumentId)?.phase).toBe('provisioning');
     expect(await loadProject(s.project.id)).toEqual(reloaded);
   } finally {
     loseSettlement.mockRestore();
@@ -424,7 +424,8 @@ it('discards prepared Keep work when a peer claims the paused job before commit'
   expect((await s.database.loadItemWithJob('method-job', 0)).item?.methodKeep).toBeUndefined();
 });
 
-it.each([false, true])('archives the same linked file and verifies its bytes at commit (changed=%s)', async changed => {
+it.each(['same file', 'changed bytes', 'lost original reservation'] as const)(
+  'attaches a staged linked photo only with the same bytes and both reservations (%s)', async scenario => {
   const s = await setup(true);
   s.setOpen(false);
   const { original, bundles } = await detachedPreparation(s);
@@ -433,14 +434,29 @@ it.each([false, true])('archives the same linked file and verifies its bytes at 
   const file = new File([bytes], 'photo.png', { lastModified: 1234 });
   const modified = bytes.slice();
   modified[0] ^= 0xff;
-  const latestFile = new File([changed ? modified : bytes], file.name, { lastModified: file.lastModified });
+  const latestFile = new File([scenario === 'changed bytes' ? modified : bytes], file.name, { lastModified: file.lastModified });
   const originalArchive = snapshots.prepareProjectDocumentSnapshot({ document: s.before,
     composite: { width: source.width, height: source.height, data: bytes }, fidelity: 'editable',
     readLayerPixels: () => ({ width: source.width, height: source.height, data: bytes }) }, new Set());
+  const staged = stageProjectMethodSnapshot(bundles[0]!.snapshot, async () => null, undefined, originalArchive);
   const prepareKeep = () => ({
-    async takeNext() { return { index: 0, result: { ...bundles[0]!, originalSnapshot: originalArchive } }; },
-    dispose: () => undefined,
+    async takeNext() { return { index: 0, result: { ...bundles[0]!, originalSnapshot: originalArchive, staged } }; },
+    dispose: staged.discard,
   });
+  if (scenario === 'lost original reservation') {
+    const write = s.database.writeMethodPublicationData.bind(s.database);
+    vi.spyOn(s.database, 'writeMethodPublicationData').mockImplementationOnce(async data => {
+      const recorded = await write(data);
+      expect(data.priorRef.source.kind).toBe('snapshot');
+      if (data.priorRef.source.kind !== 'snapshot') throw new Error('Keep needs an original archive');
+      const archiveId = data.priorRef.source.tileDocumentId;
+      const reservation = (await loadTileMaintenanceRecords()).find(row => row.tileDocumentId === archiveId);
+      expect(await cancelFreshTileProvisioningV1(archiveId, reservation!.fence)).toBe(true);
+      const tiles = new IndexedDbTileStore({ databaseName: snapshots.PROJECT_SNAPSHOT_TILE_DATABASE });
+      await tiles.deleteDocument(archiveId);
+      return recorded;
+    });
+  }
   const getProject = async () => {
     const project = await loadProject(s.project.id);
     const ref = project?.documents[0];
@@ -458,12 +474,12 @@ it.each([false, true])('archives the same linked file and verifies its bytes at 
   };
   const editor = useEditorStore.getState();
   expect(await keepProjectMethodResults('method-job', [0], { ...s.ports, getProject, prepareKeep, publishPrepared }))
-    .toEqual([changed ? 'stale-source' : 'kept']);
+    .toEqual([scenario === 'same file' ? 'kept' : scenario === 'changed bytes' ? 'stale-source' : 'not-kept']);
   expect(s.captureSnapshot).not.toHaveBeenCalled();
   expect(useEditorStore.getState().document).toBe(editor.document);
   expect(useEditorStore.getState().history).toBe(editor.history);
   const after = (await loadProject(s.project.id))!;
-  if (changed) {
+  if (scenario !== 'same file') {
     expect(after).toEqual(original);
     expect((await s.database.loadItemWithJob('method-job', 0)).item?.methodKeep).toBeUndefined();
     const tiles = new IndexedDbTileStore({ databaseName: snapshots.PROJECT_SNAPSHOT_TILE_DATABASE });

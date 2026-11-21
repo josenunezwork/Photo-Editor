@@ -294,11 +294,7 @@ export interface CanvasActions extends AutomationCanvasActions {
    * already own the shared automation execution gate for the complete promise,
    * unless browser automation is unavailable and therefore fails closed.
    */
-  withTransientImageDocument: <T>(
-    file: File,
-    callback: (lease: AutomationTransientDocumentLease) => Promise<T>,
-    options?: { isolateDocument?: boolean; allowTextureLimitResize?: boolean; preserveHubOnOpen?: boolean },
-  ) => Promise<T>;
+  withTransientImageDocument: NonNullable<AutomationCanvasActions['withTransientImageDocument']>;
   /** Runs a variant on an isolated document/history branch and restores it. */
   withRevertedDocumentState: <T>(callback: (lease: AutomationDocumentLease) => Promise<T>) => Promise<T>;
   /** An exact selected version opens as a fresh source without restoring a prior task grant. */
