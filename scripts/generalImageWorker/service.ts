@@ -2359,8 +2359,10 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         // Last-door edit-scope guarantee: judge scope by maskOrigin ('person' vs 'engine'), never inferring person-drawn
         // from mask presence; refuse unmasked or >= 90% engine-origin variants without a worker-held grant before any reservation.
         if (!isAdmittedImageEditScope({ taskId: generated.taskId, intentEpoch: generated.intentEpoch, hasEffectiveMask: effectiveVariantMask !== null, effectiveMaskIsWholePhotoEngineRegion: isWholePhotoEngineMask(effectiveVariantMask, variantMaskOrigin), hasWorkerWholePhotoGrant: hasValidWholePhotoGrant(generated.taskId, generated.intentEpoch, grant), editScope: generated.editScope })) { send(response, 422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent', reason: 'local-mask-required' }, origin); return; }
-        const overlayTexts = [grant.workingContext?.goal ?? '', ...(grant.workingContext?.userDirections ?? []), ...generated.variants.map(variant => variant.prompt)];
-        const overlayEdit = isOverlayTextRemovalTask(overlayTexts);
+        const letteringRequest = [grant.workingContext.goal, ...grant.workingContext.userDirections];
+        const variantPrompts = generated.variants.map(variant => variant.prompt);
+        const overlayTexts = [...letteringRequest, ...variantPrompts];
+        const overlayEdit = isOverlayTextRemovalTask(letteringRequest, variantPrompts);
         if (overlayEdit) {
           effectiveVariantMask = effectiveVariantMask && await runWorkerRaster(opSignal, () => paidOverlayMask(
             regions.sourceAsset(), effectiveVariantMask!, overlayTexts, regions.overlayTextFootprint(),
@@ -3482,8 +3484,9 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         const dispatchPolicy=await routingPolicy(controller.signal);
         if (!dispatchPolicy || grant.modelPolicy!==JSON.stringify(dispatchPolicy.policy) || JSON.stringify(grant.imageService)!==JSON.stringify(dispatchPolicy.imageService) || !beforeDeadline(grant) || liveGrant(parsed.taskId)!==grant) { send(response,409,{code:'task-unavailable'},origin); return; }
       }
-      const overlayTexts = [grant.workingContext?.goal ?? '', ...(grant.workingContext?.userDirections ?? []), parsed.prompt];
-      const overlayEdit = isOverlayTextRemovalTask(overlayTexts);
+      const letteringRequest = [grant.workingContext?.goal, ...(grant.workingContext?.userDirections ?? [])];
+      const overlayTexts = [...letteringRequest, parsed.prompt];
+      const overlayEdit = isOverlayTextRemovalTask(letteringRequest, [parsed.prompt]);
       // The working-input token binds the admitted scope. Narrow only the provider write mask, and keep
       // the original authorization intact for descendant proof and later on-device repairs.
       let writeMask = effectiveMask;

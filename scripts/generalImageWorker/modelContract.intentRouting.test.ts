@@ -162,6 +162,15 @@ describe('intent-split planner and critic guidance', () => {
     expect(general.turnGuidance).toContain('explicitly preserve relevant internal landmarks and structure');
   });
 
+  it('targets lettering printed on the door and preserves its physical seams in planning and review', () => {
+    const goal = 'Remove the text from the mailbox door without changing the door seams.';
+    const planner = makePlannerRequest(goal);
+    expect(prepareGeneralImageModelContract(planner).turnGuidance).toContain('Keep the door seams, locks and plate borders in place');
+    expect(prepareGeneralImageModelContract(planner).turnGuidance).not.toContain("Keep the product's own surface and lettering intact");
+    const critic = { ...planner, role: 'critic' as const, routing: { route: 'critic' as const, reason: 'critic' as const }, planAllowed: false };
+    expect(prepareGeneralImageModelContract(critic).turnGuidance).toContain('return revise if any of the requested glyphs remain');
+  });
+
   it('reads glass on a locker bank as a pane edit with the explicitly requested subtle reflections', () => {
     const prompt = 'Make the glass on this locker bank look realistic, with subtle reflections and the contents still clearly visible';
     expect(classifyGeneralImageTaskIntent(prompt)).toBe('composite-realism');

@@ -12,6 +12,15 @@ describe('overlayTextGuard', () => {
     expect(isOverlayTextRemovalIntent(['Make the locker dark blue.'])).toBe(false);
   });
 
+  it('keeps requests to erase product lettering separate from promotional overlays', () => {
+    const doorText = 'Remove the text from the mailbox door without changing the door seams.';
+    expect(isOverlayTextRemovalIntent([doorText])).toBe(false);
+    expect(isOverlayTextRemovalIntent([doorText], ['Remove the red promotional overlay across the mailbox.'])).toBe(false);
+    expect(isOverlayTextRemovalIntent(['Remove the red promotional text from the mailbox door.'], [doorText])).toBe(true);
+    expect(isOverlayTextRemovalIntent(['Remove the text from the photo of the mailbox door.'])).toBe(true);
+    expect(isOverlayTextRemovalIntent(['Clean up the product photo.'], ['Remove the red promotional overlay.'])).toBe(true);
+  });
+
   it('allows unmix_overlay_text with mode="plates" and base_rgba set to the edited result', () => {
     const ok = [
       'def edit(images, context):',
