@@ -36,7 +36,10 @@ vi.mock('./projectMethodKeepHost', async importOriginal => ({
   ...await importOriginal<typeof import('./projectMethodKeepHost')>(), projectMethodRepeatEditorState: ports.repeatState,
 }));
 vi.mock('./ProjectMethodTeachStep', () => ({
-  default: ({ onCancel }: { onCancel: () => void }) => <button onClick={onCancel} type="button">{TEACH.cancel}</button>,
+  default: ({ onCancel, onSaved }: { onCancel: () => void; onSaved: (saved: { name: string; version: number }) => void }) => <>
+    <button onClick={onCancel} type="button">{TEACH.cancel}</button>
+    <button onClick={() => onSaved({ name: 'Updated look', version: 2 })} type="button">{TEACH.teachStepSaveToLook}</button>
+  </>,
 }));
 vi.mock('./ProjectMethodReview', () => ({ ProjectMethodReview: ({ jobId, onApplyAgain, onTryGroupAgain, onSelectInProject, onTeachStep }: {
   jobId: string;
@@ -102,6 +105,17 @@ it.each([COPY.back, TEACH.cancel])('preserves review controls and restores the T
   await user.click(screen.getByRole('button', { name: returnLabel }));
   expect(await screen.findByRole('button', { name: TEACH.teachStepAction })).toBe(opener);
   expect(document.activeElement).toBe(opener);
+});
+
+it('reopens Review for version checks when Teach saves a new look version', async () => {
+  const { project, method } = await catalogue();
+  mount({ project: withArrivals(project, method.methodId, []), reviewJobId: 'previous-run', selectedIds: [] });
+  const user = userEvent.setup();
+  const opener = await screen.findByRole('button', { name: TEACH.teachStepAction });
+  await user.click(opener);
+  await user.click(await screen.findByRole('button', { name: TEACH.teachStepSaveToLook }));
+  expect(await screen.findByRole('button', { name: TEACH.teachStepAction })).not.toBe(opener);
+  expect(screen.getByText(TEACH.stepAddedNotice('Updated look', COPY.version(2)))).toBeTruthy();
 });
 
 it('refreshes saved looks from a scoped peer hint and keeps an unsaved rename available', async () => {

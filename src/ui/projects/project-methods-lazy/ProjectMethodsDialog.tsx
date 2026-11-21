@@ -320,6 +320,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     readonly readyPhotoIds: readonly string[];
   } | null>(null);
   const teachStepOpener = useRef<HTMLButtonElement | null>(null);
+  const [reviewRevision, setReviewRevision] = useState(0);
   useLayoutEffect(() => {
     if (view !== 'review' || !teachStepOpener.current) return;
     const opener = teachStepOpener.current;
@@ -1953,7 +1954,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
 
       {/* Teach temporarily hides Review so comparisons and expanded groups are still there on return. */}
       {(view === 'review' || view === 'teach-step') && jobId ? <div hidden={view !== 'review'}>
-        <ProjectMethodReview actions={actions} footerHost={view === 'review' ? reviewFooterHost : null} initialSection={jobId === reviewJobId ? reviewSection : undefined} jobId={jobId} onDone={onClose} onExportKept={onExportKept} onOpenInAsk={onOpenInAsk} onOpenInEditor={onOpenInEditor} project={project}
+        <ProjectMethodReview actions={actions} footerHost={view === 'review' ? reviewFooterHost : null} initialSection={jobId === reviewJobId ? reviewSection : undefined} jobId={jobId} key={reviewRevision} onDone={onClose} onExportKept={onExportKept} onOpenInAsk={onOpenInAsk} onOpenInEditor={onOpenInEditor} project={project}
           onApplyAgain={reviewedPlan?.projectMethod ? (id, operationId) => void applyAgain(id, operationId) : undefined}
           onApplyUpdatedLook={
             !fixedScope && reviewedMethod && reviewedMethod.versions.at(-1) && !reviewedMethod.versions.at(-1)!.stale
@@ -1995,6 +1996,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
             }}
             onSaved={({ name, version: savedVersion }) => {
               setTeachStepContext(null);
+              // Saving changes the look version. Reopen Review so its version checks run before Keep is enabled.
+              setReviewRevision(current => current + 1);
               onLooksChanged?.();
               void rereadSaved(true);
               setMessage(TEACH_COPY.stepAddedNotice(name, COPY.version(savedVersion)));
