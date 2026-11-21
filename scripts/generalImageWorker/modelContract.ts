@@ -875,7 +875,14 @@ function overlayLocalFirst(request: GeneralImageModelRequest, pythonTools: Gener
     && imageServicePrefersLocalOverlay(request.imageService);
 }
 
-const LOCAL_FIRST_OVERLAY_GUIDANCE = ' This image service can redraw doors, locks and original labels even in a local edit. Locate the text strokes with a standalone text region or a region-only chain (edit: null). Try the on-device route first: call unmix_overlay_text(src, mask, mode="auto"), then refine_overlay_residue(unmixed["pixels"], src, mask) for shadows and outlines, then unmix_overlay_text(src, mask, mode="plates", base_rgba=refined["pixels"], edit_mask=mask) for recoverable original lettering. Review that draft at native scale, especially where strokes cross seams and plates. Keep recovered detail when a shadow is present; if recovery is uncertain, leave those pixels for a focused refinement. Only if the reviewed draft leaves visible lettering, use an authorized REPAIR image edit on those remaining strokes. The worker intersects that finding with source-derived strokes and shadow and composites onto the reviewed draft.';
+const LOCAL_FIRST_OVERLAY_GUIDANCE = [
+  ' This image service can redraw doors, locks and original labels even in a local edit. Locate the text strokes with a standalone text region or a region-only chain (edit: null).',
+  ' Try the on-device route first: call unmix_overlay_text(src, mask, mode="auto").',
+  ' If measurements report sourceDetailRecovered == 1, return those pixels for native-scale review. Check the original lettering, locks, and seams before doing any further work. Refine only specific reviewed defects.',
+  ' Otherwise, use refine_overlay_residue(unmixed["pixels"], src, mask) for shadows and outlines. Use unmix_overlay_text(src, mask, mode="plates", base_rgba=refined["pixels"], edit_mask=mask) only for recoverable original lettering.',
+  ' Review that draft at native scale, especially where strokes cross seams and plates. Keep recovered detail when a shadow is present. If recovery is uncertain, leave those pixels for a focused refinement.',
+  ' Only if the reviewed draft leaves visible lettering, use an authorized REPAIR image edit on those remaining strokes. The worker intersects that finding with source-derived strokes and shadow and composites onto the reviewed draft.',
+].join('');
 const PAID_FIRST_OVERLAY_GUIDANCE = ' Run the bounded image-edit FIRST on the grown text mask when an approved image service is available. The worker narrows it to the strokes and measured shadow. Then restore the original plate lettering on device with unmix_overlay_text(src, mask, mode="plates", base_rgba=images["REPAIR"], clean_white_backdrop=True) when the original plate is recoverable. For this route, running mode="auto" before an image edit is reserved for a purely translucent overlay without drop shadow (hasDropShadow == 0 / unmixFirstAllowed == 1, with no companion within 16 px).';
 
 function plannerIntentGuidance(request: GeneralImageModelRequest, pythonTools: GeneralImageQualifiedPythonTools | null, multiPlan: MultiPlanPlanning | null): string {
