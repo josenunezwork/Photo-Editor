@@ -38,7 +38,7 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   backgroundReplaced: (label: string, percent?: number) => percent !== undefined && percent < 100
     ? `Made the background ${label.toLowerCase()}, ${percent} %.`
     : `Made the background ${label.toLowerCase()}.`,
-  framedEvenMargin: 'Centred with an even margin',
+  framedEvenMargin: 'Centred with an even margin.',
   framedEvenMarginReply: 'Centred with an even margin.',
   extendedSquare: 'Extended to 1:1',
   extendedSquareReply: 'Extended to 1:1 from the backdrop.',
@@ -98,7 +98,6 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   cropRemoved: 'Full photo restored',
   straightened: (angle: string) => `Straightened, ${angle}`,
   cropQuality: 'framing',
-  framedEvenMargin: 'Centred with an even margin.',
   extendedSquareBackdrop: 'Extended to 1:1 from the backdrop.',
   addedFloorShadow: 'Added a soft floor shadow.',
   alreadySoftBackground: (amountText: string) => `Blurred the background (${amountText}); it was already soft.`,

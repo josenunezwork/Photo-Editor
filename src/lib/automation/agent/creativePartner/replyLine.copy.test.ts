@@ -40,7 +40,7 @@ it.each([
   [COPY.skipped(['add a border', 'remove a sign']), 'These parts weren’t applied here: add a border or remove a sign.'],
   [COPY.atLimit(['warmth', 'contrast']), 'That’s as far as Ask can take warmth and contrast here.'],
   [COPY.filmInLooks('Black and White Film'), 'For grain and a vignette too, choose Black and White Film in Looks.'],
-  [COPY.framedEvenMargin, 'Centred with an even margin'],
+  [COPY.framedEvenMargin, 'Centred with an even margin.'],
   [COPY.framedEvenMarginReply, 'Centred with an even margin.'],
   [COPY.extendedSquare, 'Extended to 1:1'],
   [COPY.extendedSquareReply, 'Extended to 1:1 from the backdrop.'],
