@@ -60,6 +60,21 @@ it('uses the existing manual gutter without moving the view', () => {
   expect(state.canvasSize.fitInsets).toEqual({ top: 74, bottom: 0 });
 });
 
+it('places the manual draft bar below a visible ruler and reclaims the gutter when it closes', async () => {
+  const { host, state } = setup(false, true);
+  const ruler = document.createElement('div');
+  ruler.dataset.canvasHorizontalRuler = 'true';
+  vi.spyOn(ruler, 'getBoundingClientRect').mockReturnValue({ top: 0, bottom: 24, height: 24 } as DOMRect);
+  await act(async () => { host.append(ruler); });
+  act(() => { vi.advanceTimersByTime(20); });
+  expect(host.style.getPropertyValue('--canvas-draft-top')).toBe('32px');
+  expect(state.canvasSize.fitInsets).toEqual({ top: 98, bottom: 0 });
+  expect(state.viewport).toEqual({ zoom: 1, panX: 0, panY: 100 });
+  await act(async () => { ruler.remove(); });
+  act(() => { vi.advanceTimersByTime(20); });
+  expect(host.style.getPropertyValue('--canvas-draft-top')).toBe('8px');
+});
+
 it('shares one measured bottom inset across portal strips and pills and releases each seat', async () => {
   const { state } = setup();
   const addSeat = (name: string, top: number) => {

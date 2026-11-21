@@ -395,7 +395,7 @@ export function RulerOverlay({
 
   return (
     <>
-      <div className="graphite-ruler pointer-events-none absolute left-0 right-0 top-0 z-10 h-6 overflow-hidden border-b border-strong bg-panel backdrop-blur-sm">
+      <div className="graphite-ruler pointer-events-none absolute left-0 right-0 top-0 z-10 h-6 overflow-hidden border-b border-strong bg-panel backdrop-blur-sm" data-canvas-horizontal-ruler="true">
         <canvas aria-hidden="true" className="block h-full w-full" ref={horizontalCanvasRef} />
         <div className="graphite-ruler absolute inset-y-0 left-0 z-10 w-7 border-r border-strong bg-panel-raised" />
       </div>

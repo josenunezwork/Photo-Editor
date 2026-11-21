@@ -52,8 +52,10 @@ export function useCanvasFitInsets(container: RefObject<HTMLElement | null>) {
         return;
       }
       const canvas = host.getBoundingClientRect();
+      const ruler = host.querySelector<HTMLElement>('[data-canvas-horizontal-ruler]');
       const seats = [...globalThis.document.querySelectorAll<HTMLElement>(BOTTOM_SEATS)].filter(element => element.getClientRects().length > 0);
       const elements = new Set<Element>([host, ...seats, draft]);
+      if (ruler) elements.add(ruler);
       for (const element of observed) if (!elements.has(element)) { resize.unobserve(element); observed.delete(element); }
       for (const element of elements) if (!observed.has(element)) { resize.observe(element); observed.add(element); }
       // The photo is refitted only for the moment a draft is on it. In ordinary editing the strip, the pill and the
@@ -62,8 +64,9 @@ export function useCanvasFitInsets(container: RefObject<HTMLElement | null>) {
       const state = useEditorStore.getState();
       const height = draft.getBoundingClientRect().height;
       const bottomInset = canvasFitInsets(canvas, [], bottom).bottom;
+      const topInset = ruler ? Math.max(0, ruler.getBoundingClientRect().bottom - canvas.top) : 0;
       const top = !state.viewportFollowsCanvas && state.document
-        ? manualDraftTop(photoSeatRect(canvas, state.viewport, state.document.width, state.document.height), canvas, height, bottomInset)
+        ? manualDraftTop(photoSeatRect(canvas, state.viewport, state.document.width, state.document.height), canvas, height, bottomInset, topInset)
         : CANVAS_DRAFT_TOP;
       css('--canvas-draft-top', top);
       css('--canvas-toast-top', top + height + 8);

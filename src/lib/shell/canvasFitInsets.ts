@@ -17,11 +17,12 @@ export function canvasFitInsets(canvas: CanvasSeatRect, top: readonly CanvasSeat
 }
 
 /** A manual view keeps its pixels fixed; use a full-width gutter only when the bar fits there. */
-export function manualDraftTop(photo: CanvasSeatRect, canvas: CanvasSeatRect, height: number, bottomInset: number): number {
-  if (photo.top - canvas.top >= height + CANVAS_SEAT_GAP * 2) return CANVAS_SEAT_GAP;
-  const below = Math.max(CANVAS_SEAT_GAP, photo.bottom - canvas.top + CANVAS_SEAT_GAP);
+export function manualDraftTop(photo: CanvasSeatRect, canvas: CanvasSeatRect, height: number, bottomInset: number, topInset = 0): number {
+  const firstClearRow = topInset + CANVAS_SEAT_GAP;
+  if (photo.top - canvas.top >= firstClearRow + height + CANVAS_SEAT_GAP) return firstClearRow;
+  const below = Math.max(firstClearRow, photo.bottom - canvas.top + CANVAS_SEAT_GAP);
   if (below + height + CANVAS_SEAT_GAP <= canvas.bottom - canvas.top - bottomInset) return below;
-  return CANVAS_DRAFT_TOP;
+  return Math.max(firstClearRow, CANVAS_DRAFT_TOP);
 }
 
 export function sameCanvasInsets(left: CanvasFitInsets | undefined, right: CanvasFitInsets | undefined): boolean {
