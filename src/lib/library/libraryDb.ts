@@ -68,6 +68,7 @@ import type {
 import {
   TILE_DELETE_LEASE_MS,
   TILE_EXPLICIT_DELETE_GRACE_MS,
+  TILE_MAINTENANCE_ID_PREFIX,
   TILE_PROVISIONING_GRACE_MS,
   collectProjectTileIds,
   collectProjectsTileIds,
@@ -1446,10 +1447,18 @@ export async function mutateProjectTileReferences(
     const added = new Set([...afterIds].filter((id) => !beforeIds.has(id)));
     const dropped = new Set([...beforeIds].filter((id) => !afterIds.has(id)));
     assertCanAddTileReferences(added, rows.maintenance);
-    const projectsAfter = replaceProjectInRows(rows.projects, next);
     store.put(next);
-    cancelMaintenanceForReferences(store, afterIds);
-    journalDroppedTiles(store, rows, dropped, collectProjectsTileIds(projectsAfter), reason, now);
+    // A Keep archives the old head. Clearing a missing maintenance key for every
+    // existing head and version creates extra requests on every Keep and Undo.
+    // Loaded raw IDs include malformed maintenance rows that still need clearing.
+    for (const value of rows.values) {
+      if (isRecord(value) && typeof value.id === 'string' && value.id.startsWith(TILE_MAINTENANCE_ID_PREFIX)
+        && afterIds.has(value.id.slice(TILE_MAINTENANCE_ID_PREFIX.length))) store.delete(value.id);
+    }
+    if (dropped.size) {
+      const projectsAfter = replaceProjectInRows(rows.projects, next);
+      journalDroppedTiles(store, rows, dropped, collectProjectsTileIds(projectsAfter), reason, now);
+    }
     return { status: 'changed', project: referencedAsWritten(tx, next) } as const;
   }, undefined, context !== undefined);
   return withTileIntegrityLock(async () => {

@@ -153,7 +153,17 @@ globalThis.addEventListener('message', async (event: MessageEvent<ProjectMethodK
   let prepared: ProjectMethodKeepWorkResult | null = null;
   try { prepared = await prepare(event.data); }
   catch { /* The main thread can fall back to the established renderer path before writing an intent. */ }
-  const transfer = [prepared?.snapshot, prepared?.originalSnapshot].flatMap(snapshot => snapshot?.casWrites.flatMap(entry =>
-    entry.data instanceof Uint8Array && entry.data.buffer instanceof ArrayBuffer ? [entry.data.buffer] : []) ?? []);
-  globalThis.postMessage(prepared, { transfer });
+  // IndexedDB accepts immutable Blobs. Build them here so posting the result and
+  // serializing the storage write do not copy compressed rasters on the editor thread.
+  const asBlobs = (snapshot: PreparedProjectDocumentSnapshot): PreparedProjectDocumentSnapshot => ({
+    ...snapshot,
+    casWrites: snapshot.casWrites.map(entry => ({
+      ...entry,
+      data: entry.data instanceof Uint8Array ? new Blob([entry.data.buffer instanceof ArrayBuffer
+        ? new Uint8Array(entry.data.buffer, entry.data.byteOffset, entry.data.byteLength)
+        : new Uint8Array(entry.data)]) : entry.data,
+    })),
+  });
+  globalThis.postMessage(prepared && { ...prepared, snapshot: asBlobs(prepared.snapshot),
+    originalSnapshot: prepared.originalSnapshot && asBlobs(prepared.originalSnapshot) });
 });

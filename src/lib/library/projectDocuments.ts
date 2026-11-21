@@ -765,7 +765,7 @@ export function prepareProjectDocumentSnapshot(input: ProjectDocumentSnapshotInp
   return { document, fidelity, casWrites: [...casWrites.values()], resourceRefs, orderedResourceIds };
 }
 
-/** Only the ordered Keep publisher can provision and attach these prepared resources. */
+/** Only the Keep publisher can provision and attach these prepared resources. */
 export function savePreparedProjectDocumentSnapshot(snapshot: PreparedProjectDocumentSnapshot):
   Promise<AuthoritativeSavedProjectDocumentSnapshot> {
   return persistPreparedProjectDocumentSnapshot(snapshot, createId('library-doc'), true, true);
@@ -778,7 +778,7 @@ async function persistPreparedProjectDocumentSnapshot(snapshot: PreparedProjectD
   const savedAt = Date.now();
   const metaBytes = metadataBytes(document);
   const uniqueHashes = [...new Set(Object.values(resourceRefs).map(ref => ref.contentHash))];
-  // Another ordered Keep may already have saved a raster prepared concurrently by this worker.
+  // Another Keep may already have saved a raster prepared concurrently by this worker.
   const casWrites = new Map(snapshot.casWrites.map(entry => [entry.contentHash, entry]));
   const reused = reuseConcurrentWrites ? uniqueHashes : uniqueHashes.filter(hash => !casWrites.has(hash));
   const byteLengthByHash = await snapshotStore.casResourceByteLengths(reused);

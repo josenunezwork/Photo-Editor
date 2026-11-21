@@ -1762,14 +1762,6 @@ export class IndexedDbTileStore {
     }
 
     const db = await this.open();
-    const previousRecord = await idbRequest<TileDocumentRecord | undefined>(
-      db.transaction(DOCUMENT_STORE, 'readonly').objectStore(DOCUMENT_STORE).get(record.documentId),
-    );
-    if (options.mode === 'create-only' && previousRecord !== undefined) {
-      this.release(db);
-      throw new Error('The requested tile document identity already exists.');
-    }
-
     const prefix = `${record.documentId}:`;
     const missingFromWriteBatch = uniqueHashes.filter((hash) => !writeByHash.has(hash));
 
@@ -1811,8 +1803,9 @@ export class IndexedDbTileStore {
       const tileCheck = options.mode === 'create-only' && range
         ? tiles.getKey(range)
         : tiles.getAllKeys();
+      const identityCheck = options.mode === 'create-only' ? documents.getKey(record.documentId) : null;
       const inventoryCheck = options.maxAggregateBytes !== undefined ? documents.getAll() : null;
-      const expectedReads = 2 + (inventoryCheck ? 1 : 0) + missingFromWriteBatch.length;
+      const expectedReads = 2 + Number(!!identityCheck) + Number(!!inventoryCheck) + missingFromWriteBatch.length;
       let reads = 0;
       const absentCasHashes: string[] = [];
 
@@ -1820,6 +1813,8 @@ export class IndexedDbTileStore {
         reads += 1;
         if (reads !== expectedReads) return;
         try {
+          // Check identity in the writing transaction, alongside legacy resources and quota.
+          if (identityCheck?.result !== undefined) throw new Error('The requested tile document identity already exists.');
           if (absentCasHashes.length > 0) {
             throw new Error(`Cannot commit snapshot with missing pixel resource "${absentCasHashes[0]}".`);
           }
@@ -1858,6 +1853,7 @@ export class IndexedDbTileStore {
 
       manifestCheck.onsuccess = admit;
       tileCheck.onsuccess = admit;
+      if (identityCheck) identityCheck.onsuccess = admit;
       if (inventoryCheck) inventoryCheck.onsuccess = admit;
       for (const hash of missingFromWriteBatch) {
         const check = tiles.getKey(casResourceKey(hash));
