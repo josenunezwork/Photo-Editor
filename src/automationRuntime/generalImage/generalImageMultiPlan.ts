@@ -181,8 +181,8 @@ export interface BatchWinnerSelection {
 
 /**
  * Picks the highest-ranked branch candidate from a `batch-critique` that passes hard checks
- * and the delivery gate; if all branches fail the gate, returns the critic's ranked #1 so
- * the controller's normal gate-veto settlement runs.
+ * and the delivery gate; returns `null` when every candidate fails so no failed candidate
+ * is ever promoted, selected, or treated as a winner.
  */
 export function pickGatePassingBatchWinner(
   critique: GeneralImageBatchCritiqueProposal,
@@ -205,14 +205,5 @@ export function pickGatePassingBatchWinner(
     }
     gateDemotedLabels.push(label);
   }
-  const fallbackLabel = critique.winnerLabel;
-  const fallbackCandidate = labelToCandidate.get(fallbackLabel);
-  const fallbackReview = reviewByLabel.get(fallbackLabel);
-  if (!fallbackCandidate || !fallbackReview) return null;
-  return Object.freeze({
-    winnerLabel: fallbackLabel,
-    winnerCandidate: fallbackCandidate,
-    winnerReview: fallbackReview,
-    gateDemotedLabels: Object.freeze(gateDemotedLabels),
-  });
+  return null;
 }

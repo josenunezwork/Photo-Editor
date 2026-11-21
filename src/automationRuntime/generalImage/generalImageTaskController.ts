@@ -5637,24 +5637,37 @@ export function createGeneralImageTaskController(
         const labelToCandidate = new Map<GeneralImageMultiPlanLabel, GeneralImageCandidate>();
         const visualReqIds = new Set(view.requirements.filter(req => !req.proof || req.proof.kind === 'visual').map(req => req.id));
         // Record per-candidate reviews and findings for EVERY branch (winner AND non-winners) in state and attempt ledger.
+        // A candidate that failed hard checks or the delivery gate is never marked accepted.
         for (const entry of validEntries) {
           const review = reviewByLabel.get(entry.label);
           if (!review) continue;
           const qualityEvidence = buildBatchQualityEvidenceForCandidate(review.findings, batchReviewResult.viewSetDigest);
-          const met = review.metRequirementIds.filter(rid => visualReqIds.has(rid) && !review.unmetRequirementIds.includes(rid));
-          const statusReview: GeneralImageCandidate['review'] = review.verdict === 'accept'
-            ? 'accepted'
-            : review.verdict === 'revise'
-              ? 'revise'
-              : review.verdict === 'reject'
-                ? 'rejected'
-                : 'unreviewed';
           const gate = deliveryGate ? settledGate(entry.candidate) : null;
+          const gateDisposition = deliveryGateDisposition(entry.candidate, gate);
+          const hardFailed = entry.candidate.hardChecks !== 'passed';
+          const gateVetoed = gateVetoesAccept && (gateDisposition === 'fail' || gateDisposition === 'hold-people-unchecked');
+          const statusReview: GeneralImageCandidate['review'] = hardFailed
+            ? 'rejected'
+            : review.verdict === 'accept'
+              ? gateVetoed ? 'revise' : 'accepted'
+              : review.verdict === 'revise'
+                ? 'revise'
+                : review.verdict === 'reject'
+                  ? 'rejected'
+                  : 'unreviewed';
+          const met = hardFailed || gateVetoed
+            ? []
+            : review.metRequirementIds.filter(rid => visualReqIds.has(rid) && !review.unmetRequirementIds.includes(rid));
+          const effectiveSummary = review.verdict === 'accept' && gateDisposition === 'hold-people-unchecked' && gateVetoesAccept
+            ? GENERAL_IMAGE_PEOPLE_UNCHECKED_COPY
+            : review.verdict === 'accept' && gate !== null && gateDisposition === 'fail' && gateVetoesAccept
+              ? generalImageDeliveryGateVetoCopy(gate)
+              : review.summary;
           const gateNotes = readGeneralImageDeliveryGateNotes(gate);
           const updated = Object.freeze({
             ...entry.candidate,
             review: statusReview,
-            reviewSummary: review.summary,
+            reviewSummary: effectiveSummary,
             reviewRevision: requestRevision,
             metRequirementIds: Object.freeze([...met]),
             qualityEvidence,
@@ -5670,11 +5683,36 @@ export function createGeneralImageTaskController(
         const picked = pickGatePassingBatchWinner(
           batchReviewResult.critique,
           labelToCandidate,
-          cand => !deliveryGate || deliveryGateDisposition(cand, settledGate(cand)) === 'pass',
+          cand => !deliveryGate || !gateVetoesAccept || deliveryGateDisposition(cand, settledGate(cand)) === 'pass',
         );
         if (!picked) {
+          const unchecked = batchReviewResult.critique.ranking
+            .map(label => labelToCandidate.get(label))
+            .find((cand): cand is GeneralImageCandidate => cand !== undefined && cand.hardChecks === 'passed' && deliveryGateDisposition(cand, settledGate(cand)) === 'hold-people-unchecked');
+          if (unchecked) {
+            holdUncheckedPeople(unchecked);
+            return;
+          }
+          const topReviewed = batchReviewResult.critique.ranking
+            .map(label => labelToCandidate.get(label))
+            .find((cand): cand is GeneralImageCandidate => cand !== undefined) ?? null;
+          if (firstReviewedSnapshot === null && topReviewed !== null) {
+            firstReviewedSnapshot = Object.freeze({ candidate: topReviewed, gate: deliveryGate ? settledGate(topReviewed) : null });
+          }
+          complementaryPair = null;
+          selectRepairCandidate(null);
+          const passingIncumbent = (() => {
+            const inc = currentIncumbent();
+            return inc && inc.hardChecks === 'passed' && (!deliveryGate || !gateVetoesAccept || deliveryGateDisposition(inc, settledGate(inc)) === 'pass') ? inc : null;
+          })();
+          set({
+            selectedCandidateId: passingIncumbent?.id ?? null,
+            requirements: candidateRequirements(passingIncumbent ? passingIncumbent.metRequirementIds : [], passingIncumbent?.id ?? null),
+          });
+          journal('review', `Batch review had no winner: every candidate failed hard checks or the delivery gate ([${batchReviewResult.critique.ranking.join(', ')}]).`);
+          settleCycle();
           routingReason = 'candidate-revision';
-          feedback = 'Batch review returned no usable winner; revise based on the attempt ledger.';
+          feedback = 'No branch candidate passed hard checks and the delivery gate; no winner was selected. Revise based on the attempt ledger.';
           continue;
         }
         const winnerEntry = validEntries.find(entry => entry.label === picked.winnerLabel)!;
@@ -7009,7 +7047,8 @@ export function createGeneralImageTaskController(
     selectCandidate(id) {
       if (((variantBatch.active || view.imageVariantsPending || running) && !view.humanCandidates) || keeping || view.transitionPending) return;
       const candidate = view.candidates.find((entry) => entry.id === id);
-      if (candidate === undefined) return;
+      if (candidate === undefined || candidate.hardChecks !== 'passed') return;
+      if (deliveryGate && gateVetoesAccept && deliveryGateDisposition(candidate, settledGate(candidate)) === 'fail') return;
       selectRepairCandidate(id === repairCandidateId ? id : null);
       set({ selectedCandidateId: id, requirements: candidateRequirements(candidate.review === 'accepted' && candidate.reviewRevision === view.intentRevision ? candidate.metRequirementIds : [], candidate.id) });
     },
@@ -7022,6 +7061,13 @@ export function createGeneralImageTaskController(
       const acceptedByModel = candidate?.review === 'accepted' && candidate.reviewRevision === view.intentRevision && pendingDirection === null;
       const acceptedByHuman = review === 'human' && pendingDirection === null && candidate !== undefined && candidate.hardChecks === 'passed' && !acceptedByModel;
       if (candidate === undefined || candidate.hardChecks !== 'passed' || (!acceptedByModel && !acceptedByHuman) || input.binding === null) return { status: 'invalid' };
+      if (deliveryGate && gateVetoesAccept) {
+        const rawGate = gateOf(candidate);
+        const gateResult = rawGate instanceof Promise ? await rawGate : rawGate;
+        if (disposed || input === null || view.selectedCandidateId !== candidate.id) return { status: 'invalid' };
+        const keepGateDisposition = deliveryGateDisposition(candidate, gateResult);
+        if (keepGateDisposition === 'fail' || (keepGateDisposition === 'hold-people-unchecked' && !acceptedByHuman)) return { status: 'invalid' };
+      }
       if ((candidate.composition !== undefined || candidate.nativeAdjustmentStep !== undefined) && !candidateCompositions.has(candidate.id)) return { status: 'invalid' };
       const sourceAsset = input.assets.find(asset => asset.role === 'source');
       const structuralCutout = candidate.composition?.kind === 'source-cutout';

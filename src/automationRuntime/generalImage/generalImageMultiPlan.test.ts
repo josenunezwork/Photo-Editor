@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createGeneralImageTaskController } from './generalImageTaskController';
-import { assertMultiPlanPaidAllowance, canApplyMultiPlanPaidSettlement, enforceBatchInspectTop2Cap, runBoundedConcurrent } from './generalImageMultiPlan';
+import { assertMultiPlanPaidAllowance, canApplyMultiPlanPaidSettlement, enforceBatchInspectTop2Cap, pickGatePassingBatchWinner, runBoundedConcurrent } from './generalImageMultiPlan';
 import { GeneralImageImageServiceError } from '@/lib/automation/generalImage/errors';
 import { GENERAL_IMAGE_DONOR_CANDIDATE_ASSET_ID, type GeneralImageMultiPlanBranch } from '@/lib/automation/generalImage/multiPlanTypes';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
@@ -1001,6 +1001,174 @@ describe('generalImage multi-plan hard-task controller flow', () => {
     expect(canApplyMultiPlanPaidSettlement({ ...baseFence, settled: true })).toBe(false);
     expect(canApplyMultiPlanPaidSettlement({ ...baseFence, runLive: false })).toBe(false);
     controller.dispose();
+  });
+
+  it('never marks, selects, wins, or keeps a candidate that failed the delivery gate or hard checks, and returns no winner when all batch candidates fail', async () => {
+    const source: GeneralImageAsset = { id: 'source', name: 'Source', role: 'source', ...makeRgba(8, 8, [30, 30, 30, 255]) };
+    const mask = makeLeftHalfMask(8, 8);
+    const candA = makeMaskedEditPixels(8, 8, [30, 30, 30, 255], [70, 80, 90, 255]);
+    const candB = makeMaskedEditPixels(8, 8, [30, 30, 30, 255], [40, 120, 80, 255]);
+
+    const makePlans = () => ({
+      kind: 'multi-plan' as const,
+      explanation: 'Run two distinct Python glass strategies.',
+      plans: [
+        { id: 'a', strategy: 'glass-recess', base: 'source' as const, helpers: ['glass_recess'], action: { kind: 'experiment' as const, program: '# A\ndef edit(images, context):\n    return glass_recess(images["source"], images["mask"][..., 3] > 0)', explanation: 'A' } },
+        { id: 'b', strategy: 'harmonize', base: 'source' as const, helpers: ['harmonize_subject_to_scene'], action: { kind: 'experiment' as const, program: '# B\ndef edit(images, context):\n    return harmonize_subject_to_scene(images["source"], images["mask"][..., 3] > 0)', explanation: 'B' } },
+      ],
+    });
+
+    // Scenario 1: A fails delivery gate, B passes; critic marks BOTH accept with ranking ['A', 'B'].
+    const canvas1 = makeCanvas(source, mask);
+    const worker1: GeneralImageWorkerPort = {
+      status: vi.fn(async () => makeStatus(false)),
+      propose: vi.fn(async (req: GeneralImageModelRequest) => {
+        if (req.role === 'planner') return generalImageTestTurn(req, makePlans());
+        return generalImageTestTurn(req, {
+          kind: 'batch-critique',
+          ranking: ['A', 'B'],
+          winnerLabel: 'A',
+          summary: 'Both look good; A slightly ahead.',
+          candidates: [
+            { label: 'A', verdict: 'accept', summary: 'Clean glass A.', issues: [], metRequirementIds: [], unmetRequirementIds: [], findings: [] },
+            { label: 'B', verdict: 'accept', summary: 'Clean glass B.', issues: [], metRequirementIds: [], unmetRequirementIds: [], findings: [] },
+          ],
+        });
+      }),
+      experiment: vi.fn(async req => ({
+        kind: 'candidate' as const,
+        pixels: req.program.includes('# A') ? candA : candB,
+        report: { summary: 'Done.', measurements: {} },
+      })),
+      imageEdit: vi.fn(),
+      cancel: vi.fn(async () => undefined),
+    };
+    const gate1 = vi.fn((candidate: { id: string }) => ({
+      pass: candidate.id !== 'candidate-1',
+      failures: candidate.id === 'candidate-1' ? ['person-identity'] : [],
+      measured: ['person-identity'],
+    }));
+    const controller1 = makeController(worker1, canvas1, { deliveryPolicy: { gateVetoesAccept: true, gate: gate1 } });
+    await controller1.start(makeTaskInput('Make what you see through the locker glass look real.', source, mask));
+
+    const view1 = controller1.getSnapshot();
+    const failedA = view1.candidates.find(c => c.id === 'candidate-1')!;
+    const passedB = view1.candidates.find(c => c.id === 'candidate-2')!;
+    // A failed the delivery gate -> MUST NEVER be marked accepted!
+    expect(failedA.review).not.toBe('accepted');
+    expect(passedB.review).toBe('accepted');
+    expect(view1.selectedCandidateId).toBe('candidate-2');
+    // Attempting to select failed candidate A must be refused; selection stays on passing B!
+    controller1.selectCandidate('candidate-1');
+    expect(controller1.getSnapshot().selectedCandidateId).toBe('candidate-2');
+    controller1.dispose();
+
+    // Scenario 2: Every batch candidate fails the delivery gate -> pickGatePassingBatchWinner returns null, no winner, nothing selected, Keep refused!
+    const canvas2 = makeCanvas(source, mask);
+    let plannerTurn2 = 0;
+    const worker2: GeneralImageWorkerPort = {
+      status: vi.fn(async () => makeStatus(false)),
+      propose: vi.fn(async (req: GeneralImageModelRequest) => {
+        if (req.role === 'planner') {
+          plannerTurn2 += 1;
+          if (plannerTurn2 === 1) return generalImageTestTurn(req, makePlans());
+          return generalImageTestTurn(req, { kind: 'finish', outcome: 'partial', summary: 'All candidates failed the gate.', unmet: ['person-identity'] });
+        }
+        return generalImageTestTurn(req, {
+          kind: 'batch-critique',
+          ranking: ['A', 'B'],
+          winnerLabel: 'A',
+          summary: 'A ranked first.',
+          candidates: [
+            { label: 'A', verdict: 'accept', summary: 'Glass A.', issues: [], metRequirementIds: [], unmetRequirementIds: [], findings: [] },
+            { label: 'B', verdict: 'accept', summary: 'Glass B.', issues: [], metRequirementIds: [], unmetRequirementIds: [], findings: [] },
+          ],
+        });
+      }),
+      experiment: vi.fn(async req => ({
+        kind: 'candidate' as const,
+        pixels: req.program.includes('# A') ? candA : candB,
+        report: { summary: 'Done.', measurements: {} },
+      })),
+      imageEdit: vi.fn(),
+      cancel: vi.fn(async () => undefined),
+    };
+    const allFailGate = vi.fn(() => ({ pass: false, failures: ['person-identity'], measured: ['person-identity'] }));
+    const controller2 = makeController(worker2, canvas2, { deliveryPolicy: { gateVetoesAccept: true, gate: allFailGate } });
+    await controller2.start(makeTaskInput('Make what you see through the locker glass look real.', source, mask));
+
+    const view2 = controller2.getSnapshot();
+    expect(view2.candidates.every(c => c.review !== 'accepted')).toBe(true);
+    expect(view2.selectedCandidateId).toBeNull();
+    expect(view2.incumbentCandidateId).toBeNull();
+    // Neither model Keep nor human Keep may publish a gate-failed candidate!
+    controller2.selectCandidate('candidate-1');
+    expect(controller2.getSnapshot().selectedCandidateId).toBeNull();
+    expect(await controller2.keep()).toEqual({ status: 'invalid' });
+    expect(await controller2.keep('human')).toEqual({ status: 'invalid' });
+    expect(canvas2.publish).not.toHaveBeenCalled();
+
+    // Direct helper check: when every candidate fails the gate, pickGatePassingBatchWinner returns null!
+    const directPicked = pickGatePassingBatchWinner(
+      {
+        kind: 'batch-critique',
+        ranking: ['A', 'B'],
+        winnerLabel: 'A',
+        summary: 'A ranked first.',
+        candidates: [
+          { label: 'A', verdict: 'accept', summary: 'A', issues: [], metRequirementIds: [], unmetRequirementIds: [], findings: [] },
+          { label: 'B', verdict: 'accept', summary: 'B', issues: [], metRequirementIds: [], unmetRequirementIds: [], findings: [] },
+        ],
+      },
+      new Map([['A', view2.candidates[0]!], ['B', view2.candidates[1]!]]),
+      () => false,
+    );
+    expect(directPicked).toBeNull();
+    controller2.dispose();
+
+    // Scenario 3: Keep re-checks the delivery gate on a selected candidate even if Keep is clicked while review/gate is still in flight.
+    const canvas3 = makeCanvas(source, mask);
+    let criticStarted!: () => void;
+    const criticStartedPromise = new Promise<void>(resolve => { criticStarted = resolve; });
+    let resolveAsyncGate!: (res: { pass: boolean; failures: readonly string[]; measured: readonly string[] }) => void;
+    const worker3: GeneralImageWorkerPort = {
+      status: vi.fn(async () => makeStatus(false)),
+      propose: vi.fn((req: GeneralImageModelRequest, signal: AbortSignal) => {
+        if (req.role === 'planner') {
+          return Promise.resolve(generalImageTestTurn(req, {
+            kind: 'experiment',
+            program: 'def edit(images, context):\n    return recolor_to_target(images["source"], images["mask"][..., 3] > 0)',
+            explanation: 'Recolor.',
+          }));
+        }
+        criticStarted();
+        return new Promise<never>((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+        });
+      }),
+      experiment: vi.fn(async () => ({
+        kind: 'candidate' as const,
+        pixels: candA,
+        report: { summary: 'Done.', measurements: {} },
+      })),
+      imageEdit: vi.fn(),
+      cancel: vi.fn(async () => undefined),
+    };
+    const failingAsyncGate = vi.fn(() => new Promise<{ pass: boolean; failures: readonly string[]; measured: readonly string[] }>(resolve => {
+      resolveAsyncGate = resolve;
+    }));
+    const controller3 = makeController(worker3, canvas3, { deliveryPolicy: { gateVetoesAccept: true, gate: failingAsyncGate } });
+    const run3 = controller3.start(makeTaskInput('Recolor the locker door.', source, mask));
+    await criticStartedPromise;
+    expect(controller3.getSnapshot().selectedCandidateId).toBe('candidate-1');
+    // User invokes Keep while review & gate are still in flight -> Keep MUST await and re-check the delivery gate!
+    const keepPromise = controller3.keep('human');
+    resolveAsyncGate({ pass: false, failures: ['person-identity'], measured: ['person-identity'] });
+    expect(await keepPromise).toEqual({ status: 'invalid' });
+    expect(canvas3.publish).not.toHaveBeenCalled();
+    controller3.stop();
+    await run3;
+    controller3.dispose();
   });
 });
 
