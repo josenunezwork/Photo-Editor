@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { encodeGeneralImagePixels } from './pixels';
-import { parseGeneralImageAssets, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageModelRequest, parseGeneralImageProposal, parseGeneralImageProposalForRole, parseGeneralImageRegionRequest, parseGeneralImageRegionResult, parseGeneralImageServiceRequest, parseGeneralImageServiceResult } from './protocol';
+import { parseGeneralImageAssets, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageModelRequest, parseGeneralImageProposal, parseGeneralImageProposalForRole, parseGeneralImageRegionChainRequest, parseGeneralImageRegionRequest, parseGeneralImageRegionResult, parseGeneralImageServiceRequest, parseGeneralImageServiceResult } from './protocol';
 import { GENERAL_IMAGE_PROTOCOL } from './types';
 import { parseGeneralImageRegionReference, parseGeneralImageRegionResource } from './regionProtocol';
 const source = { ...encodeGeneralImagePixels(1, 1, new Uint8Array([20, 30, 40, 1]))!, id: 'source', role: 'source', name: 'Photo' };
@@ -164,6 +164,14 @@ describe('general image protocol', () => {
     expect(parseGeneralImageRegionRequest({ ...request, operation: { ...request.operation, alpha8Base64: 'AAAA' } })).toBeNull();
     expect(parseGeneralImageProposal({ kind: 'region', operation: request.operation, explanation: 'Find the mug.' })).toMatchObject({ kind: 'region' });
     expect(parseGeneralImageProposal({ kind: 'region', operation: { ...request.operation, alpha8Base64: 'AAAA' }, explanation: 'Find the mug.' })).toBeNull();
+  });
+  it('rejects reference pixels at the region-chain protocol boundary', () => {
+    const reference = { ...source, id: 'reference-1', name: 'Reference', role: 'reference' };
+    const request = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 3, assets: [source] };
+    expect(parseGeneralImageRegionChainRequest(request)).toEqual(request);
+    const assets = [source, reference];
+    expect(parseGeneralImageAssets(assets)).toEqual(assets);
+    expect(parseGeneralImageRegionChainRequest({ ...request, assets })).toBeNull();
   });
   it('limits composition proposals to typed native recipes', () => {
     expect(parseGeneralImageProposal({ kind: 'compose', explanation: 'Put the title behind the hiker.', plan: { kind: 'text-behind-subject', regionId: 'hiker', text: 'ALPINE', color: '#ffffff', fontSize: 80, x: 10, y: 20, name: 'Headline' } })).toMatchObject({ kind: 'compose' });
