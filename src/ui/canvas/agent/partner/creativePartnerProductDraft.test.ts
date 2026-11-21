@@ -1,0 +1,183 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import type { Compositor } from '@/engine/Compositor';
+import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { createDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
+import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
+import {
+  checkCreativePartnerProductDraftV1, commitCreativePartnerProductDraftV1, prepareCreativePartnerProductPreviewV1, shopEditsInGraphV1,
+} from './creativePartnerProductDraft';
+import { PRODUCT_DRAFT_COPY } from './creativePartnerSubjectBackgroundCopy';
+
+const frame = {
+  kind: 'frame-subject', square: 1, squarePixels: 100, marginPermille: 60, scope: { kind: 'whole-photo' }, instanceId: 'frame',
+} as const;
+const shadow = { kind: 'floor-shadow', softnessPermille: 1000, strengthPermille: 500 } as const;
+
+function setup(...operations: CreativeAssignmentGraphV1['operations'][number][]) {
+  const width = 80, height = 110;
+  const layer = createRasterLayer({ name: 'Locker', width, height });
+  useEditorStore.getState().setDocument(createDocument({ name: 'Shop photo', width, height, layers: [layer], activeLayerId: layer.id }));
+  const before = useEditorStore.getState().document!;
+  const history = useEditorStore.getState().history;
+  const alpha = new Uint8Array(width * height);
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x;
+      const inside = x >= 16 && x < 55 && y >= 14 && y < 86;
+      alpha[i] = inside ? 255 : 0;
+      data.set(inside ? [63, 91, 122, 255] : [245, 246, 247, 255], i * 4);
+    }
+  }
+  alpha[85 * width + 15] = 45;
+  const pixels = { width, height, data };
+  const raster = new Map([[layer.id, data.slice()]]);
+  const disposeLayerResource = vi.fn((id: string) => { raster.delete(id); });
+  const bridge = { disposeLayer: disposeLayerResource } as unknown as LayerResourceBridge;
+  useEditorStore.setState({ resourceBridge: bridge });
+  const installLayerPixelsChecked = vi.fn((resource: { id: string }, w: number, h: number, next: Uint8Array) => {
+    if (next.length !== w * h * 4 || raster.has(resource.id)) return false;
+    raster.set(resource.id, next.slice());
+    return true;
+  });
+  const renderer = {
+    captureCompositeSampleAsync: async () => pixels, readLayerPixelsSrgb: () => pixels, isContextLost: () => false,
+    installLayerPixelsChecked, disposeLayerResource, layerResourceAbsent: (id: string) => !raster.has(id), invalidate: vi.fn(),
+  } as unknown as Compositor;
+  const context = { getWorking: async () => ({ width, height, alpha }), getFullAlpha: vi.fn(async () => alpha) };
+  const graph: CreativeAssignmentGraphV1 = {
+    version: 'creative-assignment-graph-v1', sourceDigest: 'a'.repeat(64), regions: [], protection: null, operations,
+  };
+  const signal = new AbortController().signal;
+  const edits = shopEditsInGraphV1(graph)!;
+  const input = { sourceDocument: before, compiledDocument: before, graph, history, renderer, bridge, context, signal, edits };
+  return { before, layer, raster, input, alpha, data, installLayerPixelsChecked, disposeLayerResource };
+}
+
+afterEach(() => {
+  useEditorStore.getState().setDocument(null);
+  useEditorStore.setState({ resourceBridge: null });
+});
+
+it('refuses a missing product, unsafe enlargement, and a product with no floor below it', async () => {
+  const t = setup(frame);
+  const input = { ...t.input, document: t.before };
+  expect(await checkCreativePartnerProductDraftV1({ ...input, context: { ...input.context, getWorking: async () => null } })).toBe('noSubject');
+  expect(await checkCreativePartnerProductDraftV1({ ...input, edits: { frame: { ...frame, squarePixels: 1000 } } })).toBe('enlargement');
+  const edgeMatte = t.alpha.slice();
+  edgeMatte.fill(255, edgeMatte.length - t.before.width);
+  expect(await checkCreativePartnerProductDraftV1({
+    ...input, edits: { shadow }, context: {
+      ...input.context, getWorking: async () => ({ width: t.before.width, height: t.before.height, alpha: edgeMatte }),
+    },
+  })).toBe('noFloor');
+  expect(t.installLayerPixelsChecked).not.toHaveBeenCalled();
+});
+
+it('uses the product for the frame and leaves detached captions behind', async () => {
+  const t = setup(frame);
+  for (let y = 25; y < 36; y++) for (let x = 0; x < 6; x++) {
+    t.alpha[y * t.before.width + x] = 255;
+  }
+  const draft = await prepareCreativePartnerProductPreviewV1(t.input);
+  expect(draft).not.toBeNull();
+  draft!.install();
+  const product = draft!.document.layers[1]!;
+  const installed = t.raster.get(product.id)!;
+  expect(installed[(30 * t.before.width + 2) * 4 + 3]).toBe(0);
+  expect(installed[(30 * t.before.width + 20) * 4 + 3]).toBe(255);
+  expect(product.offset.x + (16 + 39 / 2) * product.size.w / t.before.width).toBeCloseTo(50);
+});
+
+it('refuses to choose between two comparably sized separated products', async () => {
+  const t = setup(frame);
+  for (let y = 14; y < 86; y++) for (let x = 62; x < t.before.width; x++) {
+    t.alpha[y * t.before.width + x] = 255;
+  }
+  expect(await checkCreativePartnerProductDraftV1({ ...t.input, document: t.before })).toBe('noSubject');
+});
+
+it('previews and steers the frame with no History, then Keeps editable layers and undoes to the exact original', async () => {
+  const t = setup(frame);
+  const preview = await prepareCreativePartnerProductPreviewV1(t.input);
+  const tighter = await prepareCreativePartnerProductPreviewV1({ ...t.input, edits: { frame: { ...frame, marginPermille: 20 } } });
+  expect(preview?.document).toMatchObject({ width: 100, height: 100 });
+  expect(tighter!.document.layers[1]!.size.h).toBeGreaterThan(preview!.document.layers[1]!.size.h);
+  for (const draft of [preview!, tighter!]) {
+    draft.install();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(useEditorStore.getState().document).toBe(t.before);
+    for (const id of draft.previewLayerIds) t.disposeLayerResource(id);
+  }
+
+  const result = await commitCreativePartnerProductDraftV1(t.input);
+  expect(result.code).toBe('committed');
+  let state = useEditorStore.getState();
+  expect(state.history.undoStack).toHaveLength(1);
+  const [plate, product] = state.document!.layers;
+  expect(plate).toMatchObject({ name: PRODUCT_DRAFT_COPY.whiteLayer, size: { w: 100, h: 100 } });
+  expect(t.raster.get(plate!.id)).toEqual(new Uint8Array([255, 255, 255, 255]));
+  expect(product!.sourceSize).toEqual({ w: 80, h: 110 });
+  expect(product!.offset.y + product!.size.h * (14 / 110)).toBeCloseTo(6);
+  expect(await state.undo()).not.toBe(false);
+  state = useEditorStore.getState();
+  expect(state.document).toBe(t.before);
+  expect(state.history.undoStack).toHaveLength(0);
+  expect(t.raster).toEqual(new Map([[t.layer.id, t.data]]));
+  await state.redo();
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+  expect(t.raster.get(product!.id)).toBeDefined();
+});
+
+it('keeps the contact shadow on its own opacity-adjustable layer outside every subject pixel', async () => {
+  const t = setup({ ...shadow, scope: { kind: 'whole-photo' }, instanceId: 'shadow' });
+  const draft = await prepareCreativePartnerProductPreviewV1(t.input);
+  const softer = await prepareCreativePartnerProductPreviewV1({ ...t.input, edits: { shadow: { ...shadow, softnessPermille: 1900 } } });
+  expect(softer!.document.layers[1]!.size.h).toBeGreaterThan(draft!.document.layers[1]!.size.h);
+  expect((await commitCreativePartnerProductDraftV1(t.input)).code).toBe('committed');
+  const state = useEditorStore.getState();
+  expect(state.history.undoStack).toHaveLength(1);
+  expect(state.document!.layers[0]).toBe(t.layer);
+  const layer = state.document!.layers[1]!;
+  expect(layer).toMatchObject({ name: PRODUCT_DRAFT_COPY.shadowLayer, opacity: 0.5 });
+  const coverage = t.raster.get(layer.id)!;
+  const { w, h } = layer.sourceSize;
+  let nonzero = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (!coverage[(y * w + x) * 4 + 3]) continue;
+    nonzero++;
+    expect(t.alpha[(y + layer.offset.y) * t.before.width + x + layer.offset.x]).toBe(0);
+  }
+  expect(nonzero).toBeGreaterThan(0);
+  expect(t.raster.get(t.layer.id)).toEqual(t.data);
+  await state.undo();
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  expect(t.raster).toEqual(new Map([[t.layer.id, t.data]]));
+});
+
+it('never publishes a stale draft when the photo changes during full-size matte preparation', async () => {
+  const t = setup(frame);
+  let resolveMatte!: (alpha: Uint8Array) => void;
+  const getFullAlpha = vi.fn(() => new Promise<Uint8Array>(resolve => { resolveMatte = resolve; }));
+  const keeping = commitCreativePartnerProductDraftV1({ ...t.input, context: { ...t.input.context, getFullAlpha } });
+  await vi.waitFor(() => expect(getFullAlpha).toHaveBeenCalledOnce());
+  useEditorStore.getState().setDocument(createDocument({ name: 'New photo', width: 10, height: 10 }));
+  const current = useEditorStore.getState().document;
+  resolveMatte(t.alpha);
+  expect(await keeping).toEqual({ code: 'refused', reason: 'stale-source' });
+  expect(useEditorStore.getState().document).toBe(current);
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  expect(t.installLayerPixelsChecked).not.toHaveBeenCalled();
+});
+
+it('removes a partially installed frame if the next layer fails, leaving the document and History unchanged', async () => {
+  const t = setup(frame);
+  const install = t.installLayerPixelsChecked.getMockImplementation()!;
+  t.installLayerPixelsChecked.mockImplementation((layer, w, h, data) => w === 1 && install(layer, w, h, data));
+  expect(await commitCreativePartnerProductDraftV1(t.input)).toEqual({ code: 'refused', reason: 'publication-refused' });
+  expect(t.installLayerPixelsChecked).toHaveBeenCalledTimes(2);
+  expect(useEditorStore.getState().document).toBe(t.before);
+  expect(useEditorStore.getState().history).toBe(t.input.history);
+  expect(t.raster).toEqual(new Map([[t.layer.id, t.data]]));
+});

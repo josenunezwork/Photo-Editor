@@ -6,7 +6,7 @@ export type ContactShadowV1 = Shadow & Readonly<{ softnessPermille: number }>;
 
 const PRODUCT = '(?:it|(?:this|that|the|my) (?:product|subject|item|locker|mailbox))';
 const LOCATION = `(?:underneath(?: ${PRODUCT})?|(?:under|beneath) ${PRODUCT}|on the (?:floor|ground))`;
-const SHADOW = `(?:(?:an?|some) )?(?:(soft|subtle|natural|gentle|light|strong) )?(?:(contact|floor|ground) )?shadow(?: (${LOCATION}))?`;
+const SHADOW = `(?:(?:an?|some) )?(?:(soft|subtle|natural|gentle|light|strong) )?(?:(contact|ground) )?shadow(?: (${LOCATION}))?`;
 const ADD_SHADOW = new RegExp(`^(?:(add|put|create|give ${PRODUCT}) )?${SHADOW}$`, 'u');
 const GROUND_PRODUCT = new RegExp(`^ground ${PRODUCT} with ${SHADOW}$`, 'u');
 
