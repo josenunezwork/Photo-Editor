@@ -4,6 +4,8 @@ import { loadProjectStrict } from '@/lib/library/libraryDb';
 import { publishLibraryChange } from '@/lib/library/libraryNotifications';
 import { withProjectPhotoWrite } from '@/lib/library/projectPhotoOpenLock';
 import type { LibraryProject } from '@/lib/library/types';
+import { isQuotaExceededError } from '@/lib/platform/errorLog';
+import { STORAGE_FULL_OPERATION, StorageFullError } from '@/lib/platform/storageFullCopy';
 import {
   AUTOMATION_JOBS_STORE,
   AUTOMATION_JOB_ITEMS_STORE,
@@ -45,6 +47,7 @@ function withinDetachedMarkSetCap(json: string): boolean {
 interface ProjectMethodStoragePorts {
   transact<T>(stores: string | string[], mode: IDBTransactionMode, work: (context: { store: (name: string) => IDBObjectStore }) => Promise<T>): Promise<T>;
   load(jobId: string): Promise<AutomationJobLoadResult>;
+  listItems(jobId: string): Promise<{ items: readonly AutomationJobItem[] }>;
   requestResult<T>(request: IDBRequest<T>): Promise<T>;
   canonicalJson(value: unknown): string;
   now(): number;
@@ -71,6 +74,7 @@ export interface MethodJournalWrite {
 
 export interface CapturedMethodJournalWrite extends Omit<MethodJournalWrite, 'expected'> {
   readonly expectedJson: string;
+  readonly committedPreimage?: ProjectMethodKeepJournal;
 }
 
 const CANDIDATE_STORAGE_TOTAL_ID = 'method-candidate-storage-total-v1';
@@ -115,6 +119,14 @@ function nextMarginTextRevealedFailureValid(nextFailureJson: string, expectedPix
 
 /** Detached result storage opens only on a method operation, before any IndexedDB transaction starts. */
 export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
+  const settledUndoRows = async (jobId: string) => new Map((await ports.listItems(jobId)).items.flatMap(item =>
+    item.methodKeep?.state === 'undone' ? [[item.ordinal, ports.canonicalJson(item.methodKeep)] as const] : []));
+  const hasActiveKeep = (item: AutomationJobItem, undone: ReadonlyMap<number, string>): boolean => {
+    const keep = item.methodKeep;
+    if (!keep || keep.state === 'undone') return false;
+    // Compare the exact Jobs preimage before dropping a draft from a committed Library Undo.
+    return keep.state !== 'undo-intent' || ports.canonicalJson({ ...keep, state: 'undone' }) !== undone.get(item.ordinal);
+  };
   const { requestResult, canonicalJson, bumpedTime, isLeaseCurrent, validateRecord } = ports;
   const readProject = ports.readProject ?? loadProjectStrict;
   return {
@@ -140,6 +152,11 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
         if (await requestResult(publications.get(data.id))) return false;
         await requestResult(publications.add({ ...data, digest }));
         return true;
+      }).catch((error: unknown) => {
+        if (isQuotaExceededError(error)) {
+          throw new StorageFullError(STORAGE_FULL_OPERATION.keep, new Blob([canonicalJson({ ...data, digest })]).size);
+        }
+        throw error;
       });
     },
 
@@ -223,6 +240,9 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
         await requestResult(items.put(nextItem));
         await requestResult(jobs.put(next));
         return { status: 'updated', job: next };
+      }).catch((error: unknown) => {
+        if (isQuotaExceededError(error)) throw new StorageFullError(STORAGE_FULL_OPERATION.draft, bytes);
+        throw error;
       });
       let result: AutomationJobMutationResult;
       if (reviewing) {
@@ -405,7 +425,7 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
         const invalid = { status: 'invalid-transition' } as const;
         if (!record || record.plan.kind !== PROJECT_METHOD_JOB_KIND || record.lease
           || !['succeeded', 'interrupted', 'cancelled', 'failed', 'paused'].includes(record.status)) return writes.map(() => invalid);
-        const updated = await Promise.all(writes.map(async ({ ordinal, expectedJson, journal, undoTarget, expectedCandidateDigest }, index) => {
+        const updated = await Promise.all(writes.map(async ({ ordinal, expectedJson, journal, undoTarget, expectedCandidateDigest, committedPreimage }, index) => {
           const rawItem = rawItems[index];
           const item = decodeAutomationJobItem(rawItem);
           if (!item?.methodResult || item.status !== 'succeeded' || canonicalJson(item.methodKeep ?? null) !== expectedJson
@@ -416,7 +436,7 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
             || record.plan.projectMethod?.projectCreatedAt !== undoTarget.projectCreatedAt || item.documentRefId !== undoTarget.target.documentRefId
             || canonicalJson(record.plan.projectMethod.targets[ordinal]) !== canonicalJson(undoTarget.target))) return null;
           if (!await requestResult(store(AUTOMATION_METHOD_CANDIDATES_STORE).getKey(item.methodResult.candidateId))) return null;
-          const from = item.methodKeep;
+          const from = committedPreimage ?? item.methodKeep;
           const startsKeep = journal.state === 'intent' && journal.retryFrom !== undefined
             && (!from || from.state === 'undone' && from.operationId !== journal.operationId)
             && canonicalJson(journal.retryFrom) === canonicalJson(from?.publication ?? null);
@@ -433,9 +453,9 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
           if (!startsKeep && (!continuesAttempt || !keepsRasterProof
             || from?.publication && canonicalJson(from.publication) !== canonicalJson(journal.publication))) return null;
           // A settled Undo needs only its journal. Retire this attempt's marker in the same transaction.
-          if (journal.state === 'undone') {
+          if (journal.state === 'undone' || committedPreimage?.state === 'undone' && journal.state === 'intent') {
             const publications = store(AUTOMATION_METHOD_PUBLICATIONS_STORE);
-            const marker = await requestResult(publications.get(projectMethodPublicationId(journal.operationId))) as ProjectMethodPublicationData | undefined;
+            const marker = await requestResult(publications.get(projectMethodPublicationId(committedPreimage?.operationId ?? journal.operationId))) as ProjectMethodPublicationData | undefined;
             if (marker?.jobId === jobId && marker.ordinal === ordinal) await requestResult(publications.delete(marker.id));
           }
           await requestResult(items.put({ ...item, methodKeep: journal }));
@@ -445,6 +465,13 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
         const next = ports.advanceJournalRevision(record);
         await requestResult(jobs.put(next));
         return updated.map(journal => journal ? { status: 'updated', job: next } : invalid);
+      }).catch((error: unknown) => {
+        if (isQuotaExceededError(error)) {
+          const undoing = writes[0]?.journal.state === 'undo-intent' || writes[0]?.journal.state === 'undone';
+          throw new StorageFullError(undoing ? STORAGE_FULL_OPERATION.undo : STORAGE_FULL_OPERATION.keep,
+            new Blob([canonicalJson(writes.map(write => write.journal))]).size);
+        }
+        throw error;
       });
       // Intent is still in flight across two databases. Peers show the settled transition.
       if (result.some((row, index) => row.status === 'updated'
@@ -475,6 +502,7 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
           return { status: 'invalid-transition' };
         }
       }
+      const undone = discardStaged ? await settledUndoRows(jobId) : new Map<number, string>();
       return ports.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE], 'readwrite', async ({ store }) => {
         const jobs = store(AUTOMATION_JOBS_STORE);
         const items = store(AUTOMATION_JOB_ITEMS_STORE);
@@ -500,13 +528,11 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
           // Find the last ordinal that has an active keep/publication journal; items after it reset to pending.
           let lastKeptOrdinal = -1;
           for (let i = 0; i < summary.nextOrdinal; i += 1) {
-            const keep = allItems[i]!.methodKeep;
-            if (keep && keep.state !== 'undone') lastKeptOrdinal = i;
+            if (hasActiveKeep(allItems[i]!, undone)) lastKeptOrdinal = i;
           }
           for (let i = 0; i < summary.nextOrdinal; i += 1) {
             const item = allItems[i]!;
-            const keep = item.methodKeep;
-            if (keep && keep.state !== 'undone') continue;
+            if (hasActiveKeep(item, undone)) continue;
             if (item.methodResult) {
               removedBytes += item.methodResult.storageBytes;
               await requestResult(candidates.delete(item.methodResult.candidateId));
@@ -616,6 +642,7 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
     ): Promise<AutomationJobMutationResult> {
       const outcome = decodeProjectMethodMarkLearningOutcome({ status: 'failed', photoSetDigest, error });
       if (!outcome || outcome.status !== 'failed') return { status: 'invalid-transition' };
+      const undone = await settledUndoRows(jobId);
       return ports.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE], 'readwrite', async ({ store }) => {
         const jobs = store(AUTOMATION_JOBS_STORE);
         const items = store(AUTOMATION_JOB_ITEMS_STORE);
@@ -641,10 +668,9 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
         let processed = 0, skipped = 0, needsCheck = 0, removedBytes = 0;
         let nextOrdinal = summary.activeOrdinal !== null ? summary.activeOrdinal + 1 : summary.nextOrdinal;
         for (const [i, item] of allItems.entries()) {
-          const keep = item.methodKeep;
           const targetForItem = record.plan.projectMethod?.targets[i];
           const failureHead = targetForItem ? projectMethodTargetHead(targetForItem) : undefined;
-          if (item.status === 'succeeded' && (!keep || keep.state === 'undone')) {
+          if (item.status === 'succeeded' && !hasActiveKeep(item, undone)) {
             if (item.methodResult) {
               removedBytes += item.methodResult.storageBytes;
               await requestResult(candidates.delete(item.methodResult.candidateId));

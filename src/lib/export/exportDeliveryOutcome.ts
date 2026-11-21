@@ -7,6 +7,7 @@ export interface ExportDeliveryOutcome {
   readonly byteSize?: number;
   readonly reason?: string;
   readonly sourceChanged?: true;
+  readonly storageFull?: true;
 }
 
 export const EXPORT_DELIVERY_COPY = {

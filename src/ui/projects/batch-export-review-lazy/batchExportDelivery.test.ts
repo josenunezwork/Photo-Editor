@@ -8,6 +8,7 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import {
   createDownloadsDeliverer,
   createFolderDelivery,
+  createZipDelivery,
   resetSessionDownloadedNamesForTests,
 } from './batchExportDelivery';
 import { createStoredZip } from './storedZip';
@@ -277,4 +278,38 @@ it('discards the staged ZIP when Stop revokes the final download', async () => {
   expect(result.termination).toBe('stopped');
   expect(result.summary.succeeded).toBe(0);
   expect(result.delivery?.skipped.map(entry => entry.reason)).toEqual(photos.map(() => PROJECT_EXPORT_DELIVERY_COPY.zipStopped));
+});
+
+it.each(['write', 'close'] as const)('aborts and removes the private ZIP on a quota failure at %s', async (stage) => {
+  const sink = memorySink();
+  const abort = vi.fn(async () => undefined);
+  const removeEntry = vi.fn(async () => undefined);
+  const getFile = vi.fn();
+  const quota = new DOMException('Injected quota refusal.', 'QuotaExceededError');
+  let writes = 0;
+  const writer = {
+    write: async (chunk: Uint8Array) => {
+      if (++writes === 5 && stage === 'write') throw quota;
+      await sink.write(chunk);
+    },
+    close: async () => { if (stage === 'close') throw quota; },
+    abort,
+    truncate: sink.rewind,
+    seek: vi.fn(async () => undefined),
+  };
+  const handle = { createWritable: async () => writer, getFile };
+  const directory = { async *keys() {}, getFileHandle: async () => handle, removeEntry };
+  vi.stubGlobal('navigator', { storage: { getDirectory: async () => ({ getDirectoryHandle: async () => directory }) } });
+  try {
+    const outcome = await runControlledProjectExport(photos.slice(0, 2), {
+      resolveFile: async ref => new File([ref.id], ref.title),
+      delivery: { kind: 'zip', open: () => createZipDelivery('Photos') },
+    }, { current: () => true, sourceCurrent: () => true, sourceChangedReason: 'Changed', progress: () => undefined });
+    expect(outcome.summary.succeeded).toBe(0);
+    expect(outcome.summary.failed.map(entry => entry.id)).toEqual(expect.arrayContaining(['first', 'unreadable']));
+    expect(outcome.summary.failed.every(entry => /Exporting this ZIP needs about [\d.]+ B.*Projects/u.test(entry.reason))).toBe(true);
+    expect(getFile).not.toHaveBeenCalled();
+    expect(abort).toHaveBeenCalledOnce();
+    expect(removeEntry).toHaveBeenCalledOnce();
+  } finally { vi.unstubAllGlobals(); }
 });

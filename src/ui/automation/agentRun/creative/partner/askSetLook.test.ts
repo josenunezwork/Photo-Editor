@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { analysePhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { STORAGE_FULL_OPERATION, StorageFullError } from '@/lib/platform/storageFullCopy';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { applyAskSet, askSetOperations, reconcileAskSetSelection, compileAskSetDocument, keptAskLook, type AskSetPreview, type KeptAskLook } from './askSetLook';
@@ -126,23 +127,30 @@ describe('kept on-device look on a set', () => {
   });
 });
 
-it('saves project Keep results only after one history command, and distinguishes a failed save', async () => {
+it('reports a project quota refusal without claiming the Look was applied', async () => {
   const prepared = preview();
   const original = useEditorStore.getState();
   useEditorStore.setState({ document: prepared.before, history: { ...original.history, undoStack: [], redoStack: [] } });
-  const save = vi.fn(async (_target, document) => {
-    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
-    expect(document).toBe(useEditorStore.getState().document);
+  const commitProject = vi.fn(async (_target, name: string, before: typeof prepared.before, after: typeof prepared.after) => {
+    expect(useEditorStore.getState().commitDocumentChange(name, before, after)).toBeTruthy();
   });
+  const commit = vi.fn(() => false);
   const ports = { switchTo: async () => {}, current: () => useEditorStore.getState().document,
-    commit: (name: string, before: typeof prepared.before, after: typeof prepared.after) => !!useEditorStore.getState().commitDocumentChange(name, before, after), save, onProgress: () => {} };
+    commit, commitProject, onProgress: () => {} };
   try {
     const targets = [{ id: 't', name: 'Photo', preview: prepared, projectRefId: 'ref' }];
     expect((await applyAskSet(look, targets, new AbortController().signal, ports))[0]).toMatchObject({ applied: true, saved: true, reason: null });
-    expect(save).toHaveBeenCalledOnce();
+    expect(commitProject).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
     useEditorStore.getState().undo();
     expect(useEditorStore.getState().document).toBe(prepared.before);
-    save.mockRejectedValueOnce(new Error('Storage unavailable'));
-    expect((await applyAskSet(look, targets, new AbortController().signal, ports))[0]).toMatchObject({ applied: true, saved: false, reason: COPY.saveFailed });
+    const history = useEditorStore.getState().history;
+    const quota = new StorageFullError(STORAGE_FULL_OPERATION.keep, 400);
+    commitProject.mockRejectedValueOnce(quota);
+    expect((await applyAskSet(look, targets, new AbortController().signal, ports))[0]).toMatchObject({
+      applied: false, saved: false, reason: quota.message, storageFull: true,
+    });
+    expect(commit).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().history).toBe(history);
   } finally { useEditorStore.setState(original, true); }
 });

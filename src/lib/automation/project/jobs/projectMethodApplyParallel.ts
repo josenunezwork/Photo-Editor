@@ -3,6 +3,7 @@ import type { LocalMethodCapabilitySessionHandle } from '@/lib/automation/genera
 import type { LibraryProject } from '@/lib/library/types';
 import { projectPhotoPrepKey } from '@/lib/library/projectPhotoPrepStore';
 import type { AutomationRunGuard } from '@/lib/automation/recipe/runtime';
+import { StorageFullError } from '@/lib/platform/storageFullCopy';
 import type { AutomationJobsDatabase, AutomationJobMutationResult } from './database';
 import { browserProjectBatchPoolLimits, runOrderedProjectMethodWindow, takeProjectMethodBatchPool } from './projectMethodBatchPool';
 import type { ProjectMethodWorkerOutcome } from './projectMethodBatchProtocol';
@@ -123,6 +124,10 @@ export async function applyProjectMethodItems(input: {
               result = await measureProjectMethodTiming('prepare.stage',
                 () => database.stageNextMethodItem(job.id, fence, record, job.plan));
             } catch (error) {
+              if (error instanceof StorageFullError) {
+                await skip(ordinal, error.message).catch(() => undefined);
+                throw error;
+              }
               // A rejected storage promise can have committed. Only a still-pending boundary can become uncertain.
               await database.markItemUncertain(job.id, fence, ordinal, COPY.uncertainStorage, true);
               throw error;

@@ -35,6 +35,17 @@ describe('per-tab checkpoint confirmation', () => {
     vi.mocked(saveTiledRecoverySession).mockRejectedValueOnce(new Error('write')).mockResolvedValueOnce(status('saved'));
     expect(await run([tab('First'), tab('Second')])).toEqual({ ok: false, saved: 1, failed: ['First'] });
   });
+  it('does not replace or clear recovery while a project Keep holds the editor', async () => {
+    const active = tab('In-progress Keep');
+    const document = active.session!.document!;
+    const editor = useEditorStore.getState();
+    const token = editor.acquireDocumentIsolation(document.id);
+    try {
+      expect(await run([active])).toEqual({ ok: false, saved: 0, failed: ['In-progress Keep'] });
+      expect(saveTiledRecoverySession).not.toHaveBeenCalled();
+      expect(clearRecoverySession).not.toHaveBeenCalled();
+    } finally { editor.releaseDocumentIsolation(token, () => true); }
+  });
   it('rejects a changed document even if the storage write succeeds', async () => {
     const tabs = [tab('First')];
     vi.mocked(saveTiledRecoverySession).mockImplementationOnce(async options => {

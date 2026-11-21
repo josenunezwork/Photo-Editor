@@ -73,6 +73,7 @@ export interface ProjectImportResult {
   truncatedFields: number;
   scanLimitReached: boolean;
   failure: ImportResultText | null;
+  stopReason?: ImportResultText;
   upgrade?: ProjectImportUpgradeState;
 }
 
@@ -100,6 +101,8 @@ export function projectImportResult(
       truncatedFields: truncatedFields + Number(failure.truncated), failure };
   }
   const { summary, sources } = settlement;
+  const stopReason = summary.storageFull ? importResultText(summary.storageFull.replace(/^Stopped\. /u, ''), PROJECT_IMPORT_RESULT_LIMITS.reason) : undefined;
+  truncatedFields += Number(stopReason?.truncated ?? false);
   const alreadyInProject = summary.alreadyInProject ?? 0;
   const tailStart = summary.added + alreadyInProject + summary.skipped.length;
   const unattempted = Math.max(0, sources.length - tailStart);
@@ -129,6 +132,7 @@ export function projectImportResult(
     omittedUnattempted: unattempted - retainedTail,
     truncatedFields,
     failure: null,
+    ...(stopReason ? { stopReason } : {}),
   };
 }
 
