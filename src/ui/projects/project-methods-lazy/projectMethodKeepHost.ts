@@ -142,7 +142,9 @@ export function projectMethodKeepPorts(current: CanvasActions) {
       const file = await ref.source.handle.getFile();
       const borrow = actions().withTransientImageDocument;
       if (!borrow) throw new Error('This photo could not be opened on the device.');
-      return borrow(file, lease => run(context(leaseActive(lease), lease.mutationAuthority.isolationToken)), { isolateDocument: true });
+      // Closing the Hub during a transient open unmounts Review and stops bulk Keep after this photo.
+      return borrow(file, lease => run(context(leaseActive(lease), lease.mutationAuthority.isolationToken)),
+        { isolateDocument: true, preserveHubOnOpen: true });
     },
     openPhotoHistory(projectId, documentRefId) {
       const tabs = useDocumentTabsStore.getState();

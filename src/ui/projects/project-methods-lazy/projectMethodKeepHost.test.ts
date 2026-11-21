@@ -1,16 +1,29 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
-import * as methodLibrary from '@/lib/automation/project/jobs/projectMethodLibrary';
+import type { ProjectMethodLibraryHost } from '@/lib/automation/project/jobs/projectMethodLibrary';
 import { readProjectCollectionSave, documentTabHasUnsavedWork } from '@/ui/projects/projectCollectionSaveState';
 import { clearProjectDocumentLinks, projectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import * as libraryDb from '@/lib/library/libraryDb';
 import * as snapshots from '@/lib/library/projectDocuments';
 import type { LibraryProject } from '@/lib/library/types';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { projectMethodKeepPorts } from './projectMethodKeepHost';
+
+const capturedHost = vi.hoisted(() => ({ current: null as ProjectMethodLibraryHost | null }));
+vi.mock('@/lib/automation/project/jobs/projectMethodLibrary', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/lib/automation/project/jobs/projectMethodLibrary')>();
+  return {
+    ...actual,
+    createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) {
+      capturedHost.current = host;
+      return actual.createProjectMethodLibraryPorts(host);
+    },
+  };
+});
 
 const MiB = 1024 * 1024;
 const project = { id: 'project', name: 'Photos', documents: [], createdAt: 1, updatedAt: 1 } satisfies LibraryProject;
@@ -26,10 +39,14 @@ async function profile() {
 
 afterEach(() => vi.restoreAllMocks());
 
+function keepHost(canvasActions: CanvasActions) {
+  projectMethodKeepPorts(canvasActions);
+  if (!capturedHost.current) throw new Error('Keep host was not initialized.');
+  return capturedHost.current;
+}
+
 it('records a committed look Keep for the open photo and recognizes an exact restoration', () => {
-  const observe = vi.spyOn(methodLibrary, 'createProjectMethodLibraryPorts');
-  projectMethodKeepPorts(actions);
-  const host = observe.mock.calls[0][0];
+  const host = keepHost(actions);
   const priorEditor = useEditorStore.getState();
   const priorProjects = useLibraryStore.getState().projects;
   const document = createDocument({ name: 'Photo', width: 20, height: 20, layers: [] });
@@ -59,6 +76,41 @@ it('records a committed look Keep for the open photo and recognizes an exact res
     clearProjectDocumentLinks();
     useEditorStore.setState(priorEditor, true);
     useLibraryStore.setState({ projects: priorProjects });
+  }
+});
+
+it('keeps the project review mounted between linked photos in Keep All', async () => {
+  const photos = Array.from({ length: 12 }, (_, i) => {
+    const name = `shop-photo-${i}.jpg`;
+    const file = new File(['photo'], name, { type: 'image/jpeg' });
+    const handle = { kind: 'file', name, queryPermission: async () => 'granted', getFile: async () => file } as FileSystemFileHandle;
+    return { id: name, title: name, width: 32, height: 32, layerCount: 1, addedAt: 1, thumbnail: null,
+      source: { kind: 'handle' as const, handle } };
+  });
+  vi.spyOn(libraryDb, 'loadProjectStrict').mockResolvedValue({ ...project, documents: photos });
+  const priorEditor = useEditorStore.getState();
+  useEditorStore.setState({ hubOpen: true, document: createDocument({ name: 'Shop photo', width: 32, height: 32, layers: [] }) });
+  let reviewClosed = false;
+  const unsubscribe = useEditorStore.subscribe(state => { if (!state.hubOpen) reviewClosed = true; });
+  const borrowed: string[] = [];
+  const withTransientImageDocument = async (file: File, run: (lease: unknown) => Promise<void>, options: { preserveHubOnOpen?: boolean }) => {
+    if (!options.preserveHubOnOpen) useEditorStore.getState().setHubOpen(false);
+    try {
+      await run({ assertActive: () => undefined, mutationAuthority: { isolationToken: {} } });
+      borrowed.push(file.name);
+    } finally { useEditorStore.getState().setHubOpen(true); }
+  };
+  try {
+    const host = keepHost({ ...actions, withTransientImageDocument } as unknown as CanvasActions);
+    for (const photo of photos) {
+      if (reviewClosed) break;
+      await host.withPhoto(project.id, photo.id, async () => undefined);
+    }
+    expect(borrowed).toEqual(photos.map(photo => photo.id));
+    expect(reviewClosed).toBe(false);
+  } finally {
+    unsubscribe();
+    useEditorStore.setState(priorEditor, true);
   }
 });
 
