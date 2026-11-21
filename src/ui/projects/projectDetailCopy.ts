@@ -15,6 +15,8 @@ export const PROJECT_DETAIL_COPY = {
   addFilesName: 'Add Files',
   addFolder: 'Add Folder…',
   addFolderName: 'Add Folder',
+  addFolderIngestBusy: 'Finish adding files before adding a folder.',
+  addFolderUnavailable: 'Folder import needs a Chromium browser',
   addPhotosTooltip: (projectName: string): string => `Add photos from your device to “${projectName}”`,
   exportPhotos: 'Export Photos…',
   backupProject: 'Back Up Project (.gimpshop)…',

@@ -32,7 +32,7 @@ import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { PROJECT_BUSY_REFUSAL, PROJECT_PLACEHOLDER_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
 
 import * as Popover from '@radix-ui/react-popover';
-import { ArrowLeft, ChevronDown, ChevronRight, Copy, Download, ExternalLink, Eye, Flag, HardDrive, History, Pin, RotateCcw, Star, Trash2, Upload, X } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronRight, Copy, Download, ExternalLink, Eye, Flag, FolderOpen, HardDrive, History, Pin, RotateCcw, Star, Trash2, Upload, X } from 'lucide-react';
 
 import { downloadBlob } from '@/lib/export/encode';
 import type { Document as EditorDocument } from '@/model/Document';
@@ -1774,11 +1774,11 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
       detail: ingestBusy ? 'Finish adding files before adding more.' : PROJECT_DETAIL_COPY.addPhotosTooltip(project.name),
       refused: ingestBusy, dataAttribute: 'data-project-ingest-add-files', onSelect: () => void handleAddFiles(),
     },
-    {
-      key: 'add-folder', label: PROJECT_DETAIL_COPY.addFolder, ariaLabel: ingestBusy || !canPickFolder ? PROJECT_DETAIL_COPY.addFolderName : undefined,
-      detail: ingestBusy ? 'Finish adding files before adding a folder.' : canPickFolder ? addFolderTooltip() : 'Folder import needs a Chromium browser',
-      refused: ingestBusy || !canPickFolder, dataAttribute: 'data-project-ingest-add-folder', onSelect: () => void handleAddFolder(),
-    },
+    ...(!canPickFolder ? [{
+      key: 'add-folder', label: PROJECT_DETAIL_COPY.addFolder, ariaLabel: PROJECT_DETAIL_COPY.addFolderName,
+      detail: PROJECT_DETAIL_COPY.addFolderUnavailable, refused: true,
+      dataAttribute: 'data-project-ingest-add-folder-unavailable', onSelect: () => {},
+    }] : []),
     {
       key: 'export', label: exportBusy ? PROJECT_DETAIL_COPY.backupProjectBusy : PROJECT_DETAIL_COPY.backupProject,
       ariaLabel: refusedProjectControlName(PROJECT_DETAIL_COPY.backupProjectName, exportRefusal),
@@ -2018,6 +2018,21 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
               <span className="whitespace-nowrap">{FIRST_RUN_EMPTY_COPY.addPhotos}</span>
             </button>
           </Tooltip>
+          {canPickFolder ? (
+            <Tooltip content={ingestBusy ? PROJECT_DETAIL_COPY.addFolderIngestBusy : addFolderTooltip()} side="bottom">
+              <button
+                aria-disabled={ingestBusy || undefined}
+                aria-label={refusedProjectControlName(PROJECT_DETAIL_COPY.addFolder, ingestBusy ? PROJECT_DETAIL_COPY.addFolderIngestBusy : null)}
+                className="focus-ring inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-border bg-panel-raised px-2 text-[12px] font-medium text-primary hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+                data-project-ingest-add-folder="true"
+                onClick={() => { if (!ingestBusy) void handleAddFolder(); }}
+                type="button"
+              >
+                <FolderOpen aria-hidden="true" className="h-3.5 w-3.5" />
+                {PROJECT_DETAIL_COPY.addFolder}
+              </button>
+            </Tooltip>
+          ) : null}
           {canContinueProject ? <button type="button" data-project-continue={continueInOptions ? undefined : 'true'}
             aria-disabled={openSessionBlocked}
             className={`focus-ring inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded border border-border bg-panel-raised px-3 text-[12px] font-medium text-primary hover:bg-hover aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11${continueInOptions ? ' invisible pointer-events-none absolute' : ''}`}

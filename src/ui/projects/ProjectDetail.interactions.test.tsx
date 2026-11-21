@@ -311,7 +311,7 @@ describe('Project Detail import ownership', () => {
     try {
       renderDetail(project('project-1', []));
       if (route === 'picker') {
-        await chooseProjectOption(userEvent.setup(), PROJECT_DETAIL_COPY.addFolder);
+        await userEvent.setup().click(screen.getByRole('button', { name: PROJECT_DETAIL_COPY.addFolder }));
       } else {
         getHandle.mockResolvedValueOnce(directory);
         dropOnDetail('project-1');
@@ -654,6 +654,17 @@ describe('Project Detail fallback picker intent', () => {
 });
 
 describe('Project Detail title row and Options', () => {
+  it('offers Add Folder next to Add Photos on a populated project when folders can be picked', async () => {
+    vi.mocked(supportsDirectoryPicker).mockReturnValue(true);
+    const user = userEvent.setup();
+    renderDetail(project());
+    const addPhotos = screen.getByRole('button', { name: FIRST_RUN_EMPTY_COPY.addPhotos });
+    const addFolder = screen.getByRole('button', { name: PROJECT_DETAIL_COPY.addFolder });
+    expect(addFolder.previousElementSibling).toBe(addPhotos);
+    await user.click(screen.getByRole('button', { name: 'Project options' }));
+    expect(screen.queryByRole('menuitem', { name: PROJECT_DETAIL_COPY.addFolder })).toBeNull();
+  });
+
   it.each([0, 1, 2, 3])('offers the right title-row actions for %i photos', (count) => {
     const refs = Array.from({ length: count }, (_, index) => ({ ...versionedDocument(), id: `ref-${index + 1}` }));
     const { container } = renderDetail(project(`title-row-${count}`, refs));

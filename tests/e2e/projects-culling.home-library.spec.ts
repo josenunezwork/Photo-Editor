@@ -791,12 +791,7 @@ test('both folder affordances state the bound their directory walk enforces', as
   expect(
     await page.evaluate(() => typeof (window as unknown as { showDirectoryPicker?: unknown }).showDirectoryPicker),
   ).toBe('function');
-  // "Add folder…" is an item of Project options, and its description line states the bound.
-  await page.getByRole('button', { name: 'Project options' }).click();
-  const addFolder = page.locator('[data-project-ingest-add-folder]');
-  await expect(addFolder).toContainText(addFolderTooltip());
-  await expect(addFolder).toHaveAccessibleDescription(addFolderTooltip());
-  await page.keyboard.press('Escape');
+  await expectTooltip(page, page.locator('[data-project-ingest-add-folder]'), addFolderTooltip());
 
   browserErrors.assertClean();
 });
