@@ -8,6 +8,9 @@
 // 7. Preview Cleanup — audition leases, dismissal, and disposal.
 // Search for "── N." to jump. Readers that parse this file as text: none.
 
+import {
+  commitCreativePartnerProductDraftV1, prepareCreativePartnerProductPreviewV1, shopEditsInGraphV1,
+} from '@/ui/canvas/agent/partner/creativePartnerProductDraft';
 import { creativeAssignmentOperationStagesV1, usesOrderedAdjustmentStagesV1 } from '@/lib/automation/agent/creativePartner/orderedOperations';
 import { expandLightBackgroundMask, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
 import { creativeAssignmentGraphsLookAlikeV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
@@ -548,13 +551,13 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     if (active === c && !clear(c)) { signal.removeEventListener('abort', abortVisit); return refused('recovery-required'); }
     c.frame = null; c.proof = null; c.releasedForKeep = false; c.suspended = false;
     if (restore === null) { auditionLease(); audition = null; }
-    let preparedLayerId: string | null = null;
+    const preparedLayerIds: string[] = [];
     try {
       let previewDocument = c.compiled.document;
       let patchLayer: ReturnType<typeof markRemovalLayer> | null = null;
       if (c.markRepair) {
         patchLayer = markRemovalLayer(c.markRepair.patch);
-        preparedLayerId = patchLayer.id;
+        preparedLayerIds.push(patchLayer.id);
         renderer.uploadPixelsToLayer(patchLayer.id, c.markRepair.patch.width, c.markRepair.patch.height, c.markRepair.pixels);
         previewDocument = addMarkRemovalLayer(previewDocument, patchLayer);
       }
@@ -568,24 +571,27 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
           runDenoise: denoiseRunner.run,
         });
         if (!denoisedPreview) return refused(signal.aborted ? 'cancelled' : 'proof-unavailable');
-        preparedLayerId = denoisedPreview.previewLayerId;
+        preparedLayerIds.push(denoisedPreview.previewLayerId);
         previewDocument = denoisedPreview.document;
       }
       if (c.split.frameSubject !== null || c.split.floorShadow !== null) {
         if (!c.subjectFrameContext) return refused('unsupported');
-        const framedPreview = await prepareSubjectFrameOrShadowPreviewDocumentV1({
-          compiledDocument: previewDocument,
-          sourceDocument,
-          renderer,
-          frameSubject: c.split.frameSubject,
-          floorShadow: c.split.floorShadow,
-          backdropRgb: c.split.backdropRgb,
-          context: c.subjectFrameContext,
-          signal,
-        });
-        if (!framedPreview) return refused(signal.aborted ? 'cancelled' : 'proof-unavailable');
-        preparedLayerId = framedPreview.previewLayerId;
-        previewDocument = framedPreview.document;
+        const common = { compiledDocument: previewDocument, sourceDocument, renderer, context: c.subjectFrameContext, signal };
+        const edits = shopEditsInGraphV1(c.draft.graph);
+        if (edits) {
+          const product = await prepareCreativePartnerProductPreviewV1({ ...common, edits });
+          if (!product) return refused(signal.aborted ? 'cancelled' : 'proof-unavailable');
+          preparedLayerIds.push(...product.previewLayerIds);
+          product.install();
+          previewDocument = product.document;
+        } else {
+          const framed = await prepareSubjectFrameOrShadowPreviewDocumentV1({
+            ...common, frameSubject: c.split.frameSubject, floorShadow: c.split.floorShadow, backdropRgb: c.split.backdropRgb,
+          });
+          if (!framed) return refused(signal.aborted ? 'cancelled' : 'proof-unavailable');
+          preparedLayerIds.push(framed.previewLayerId);
+          previewDocument = framed.document;
+        }
       }
       if (c.frameEffectLayerId) {
         const base = creativePartnerDocumentWithoutSelectionV1(anchor.document);
@@ -614,16 +620,16 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         onCleared() { if (active === c && c.lease === ownLease) { active = null; c.lease = null; c.displayed = null; if (!releasePreviewOwners(c) || !absent(c)) block(); } } });
       if (shown.code !== 'shown') { releasePreviewOwners(c); return refused('stale-frame'); }
       c.lease = shown.leaseToken; ownLease = shown.leaseToken; active = c;
-      if (preparedLayerId) {
+      const preparedLayers = new Set(preparedLayerIds);
+      for (const id of preparedLayerIds.splice(0)) {
         c.previewOwners.push({
-          id: preparedLayerId,
+          id,
           owner: {
             prepare: () => true, redo: () => {}, undo: () => {}, isBlocked: () => false,
             verifyInstalled: () => true, rollbackUnpublished: () => true,
             disposeRetainedData: () => {}, retainedMemoryBytes: 0,
           },
         });
-        preparedLayerId = null;
       }
       const resourceRequests = c.compiled.resourcePlan.flatMap(r => {
         if (r.kind === 'frozen-reference') return [];
@@ -656,6 +662,11 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       }
       const resourceWitnesses = c.compiled.resourcePlan.map(resource => renderer.captureLayerResourceWitness(resource.targetLayerId, sourceDocument.width, sourceDocument.height));
       if (patchLayer) resourceWitnesses.push(renderer.captureLayerResourceWitness(patchLayer.id, patchLayer.sourceSize.w, patchLayer.sourceSize.h));
+      if (shopEditsInGraphV1(c.draft.graph)) {
+        for (const layer of previewDocument.layers) if (preparedLayers.has(layer.id)) {
+          resourceWitnesses.push(renderer.captureLayerResourceWitness(layer.id, layer.sourceSize.w, layer.sourceSize.h));
+        }
+      }
       if (resourceWitnesses.some(witness => !witness)) { clearVisit(); return refused('ownership-changed'); }
       c.resourceWitnesses = resourceWitnesses as LayerResourceResidencyWitnessV1[];
       if (!visitCurrent()) { clearVisit(); return refused('cancelled'); }
@@ -688,9 +699,9 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       return output(c);
     } catch { clearVisit(); return refused(recovery ? 'recovery-required' : 'proof-unavailable'); }
     finally {
-      if (preparedLayerId !== null) {
-        try { renderer.disposeLayerResource(preparedLayerId); } catch { /* Exact absence below decides cleanup. */ }
-        if (!renderer.layerResourceAbsent(preparedLayerId)) block();
+      for (const id of preparedLayerIds) {
+        try { renderer.disposeLayerResource(id); } catch { /* Exact absence below decides cleanup. */ }
+        if (!renderer.layerResourceAbsent(id)) block();
       }
       signal.removeEventListener('abort', abortVisit);
       ports.markDirty();
@@ -1338,20 +1349,26 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
               historyCommand = commandPublishedForWitness(witness);
             } else if (c.split.frameSubject !== null || c.split.floorShadow !== null) {
               if (!c.subjectFrameContext) return { code: 'refused' as const, reason: 'unsupported' as const };
-              const frameOutcome = await commitFullSizeSubjectFrameOrShadowKeepV1({
-                beforeDocument: claimed.anchor.document,
-                afterModelDocument: built.document,
-                graph: c.draft.graph,
-                initialHistory: claimed.anchor.history,
-                renderer,
-                bridge: initialBridge,
-                frameSubject: c.split.frameSubject,
-                floorShadow: c.split.floorShadow,
-                backdropRgb: c.split.backdropRgb,
-                context: c.subjectFrameContext,
-                hasModelAdjustments,
-                signal: claimed.signal,
-              });
+              const edits = shopEditsInGraphV1(c.draft.graph);
+              const frameOutcome = edits
+                ? await commitCreativePartnerProductDraftV1({
+                  sourceDocument: claimed.anchor.document, compiledDocument: built.document, graph: c.draft.graph,
+                  history: claimed.anchor.history, renderer, bridge: initialBridge, context: c.subjectFrameContext, edits, signal: claimed.signal,
+                })
+                : await commitFullSizeSubjectFrameOrShadowKeepV1({
+                  beforeDocument: claimed.anchor.document,
+                  afterModelDocument: built.document,
+                  graph: c.draft.graph,
+                  initialHistory: claimed.anchor.history,
+                  renderer,
+                  bridge: initialBridge,
+                  frameSubject: c.split.frameSubject,
+                  floorShadow: c.split.floorShadow,
+                  backdropRgb: c.split.backdropRgb,
+                  context: c.subjectFrameContext,
+                  hasModelAdjustments,
+                  signal: claimed.signal,
+                });
               if (frameOutcome.code === 'refused') return frameOutcome;
               if (frameOutcome.code === 'uncertain') return { code: 'uncertain' as const };
               historyCommand = frameOutcome.historyCommand;

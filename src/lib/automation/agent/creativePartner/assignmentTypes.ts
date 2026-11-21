@@ -40,8 +40,8 @@ export type CreativeAssignmentOperationValueV1 =
   | Readonly<{ kind: 'crop'; leftPixels: number; topPixels: number; rightPixels: number; bottomPixels: number; aspectWidth: number; aspectHeight: number }>
   | Readonly<{ kind: 'straighten'; angleMillidegrees: number }>
   | Readonly<{ kind: 'denoise'; denoisePermille: number }>
-  | Readonly<{ kind: 'frame-subject'; marginPermille: number; square: 0 | 1 }>
-  | Readonly<{ kind: 'floor-shadow'; strengthPermille: number }>
+  | Readonly<{ kind: 'frame-subject'; marginPermille: number; square: 0 | 1; squarePixels?: number }>
+  | Readonly<{ kind: 'floor-shadow'; strengthPermille: number; softnessPermille?: number }>
   | Readonly<{ kind: 'mark-removal'; retouchPermille: number }>
   | Readonly<{ kind: 'color-fill'; redByte: number; greenByte: number; blueByte: number; opacityPermille: number; transparentPermille: number }>;
 /** Parameters are absolute per semantic instance. An absent node differs from explicit zero. */
