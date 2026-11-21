@@ -8,6 +8,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import * as sourceReader from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import * as markLearning from '@/ui/projects/project-methods-lazy/projectMethodBrandMarks';
 import { readSavedProjectMethods } from '@/ui/projects/project-methods-lazy/projectMethodSavedLooks';
+import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { ENGINE_CONNECTION_COPY } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
 import { generalImageMoney } from '@/ui/automation/agentRun/generalImage/generalImageMoney';
@@ -400,7 +401,7 @@ it.each(['current', 'changed in storage'] as const)('reviews three sources and g
     const before = await loadProjectStrict(project.id);
     const view = makeView({ projectLook: { project, samples: project.documents.map(photo => ({ photo })), isCurrent: () => true,
       settings: { name: 'White studio', request: 'Frame on white', margin: 0.1, background: '#ffffff', shadow: 'keep', size: { width: 32, height: 32 } } } });
-    render(<AskSetReviewSurface {...surfaceProps(view)} />);
+    render(<TooltipProvider><AskSetReviewSurface {...surfaceProps(view)} /></TooltipProvider>);
     expect(read).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: LOOK_COPY.action }));
     const accept = await screen.findByRole<HTMLButtonElement>('button', { name: LOOK_COPY.acceptAndSave });
