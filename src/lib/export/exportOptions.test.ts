@@ -26,6 +26,20 @@ describe('export delivery options', () => {
 });
 
 describe('shop square and fine texture', () => {
+  it.each([[32, 1], [1, 32]])('keeps dark detail sharp without ringing into white at %i × %i', (width, height) => {
+    const data = new Uint8Array(32 * 4);
+    for (let i = 0; i < 32; i++) {
+      const gray = i >= 13 && i < 20 ? 30 : 255;
+      data.set([gray, gray, gray, 255], i * 4);
+    }
+
+    const result = resizeExportPixels({ width, height, data }, Math.max(1, width / 4), Math.max(1, height / 4));
+    const levels = Array.from({ length: 8 }, (_, i) => result.data[i * 4]);
+    // The two dark samples match the independent linear-light Lanczos reference.
+    expect(levels.slice(3, 5)).toEqual([137, 42]);
+    expect([levels[0], levels[1], levels[6], levels[7]]).toEqual([255, 255, 255, 255]);
+  });
+
   it('fits all content and fills the remaining square with white', async () => {
     const { squareExportPixels } = await import('./resize');
     const source = { width: 4, height: 2, data: new Uint8Array(32).fill(0) };

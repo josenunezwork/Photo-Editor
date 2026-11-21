@@ -66,7 +66,7 @@ describe('exportConfiguredProjectPhotoDetailed', () => {
     expect(result).toMatchObject({ width: 64, height: 1 });
     const decoded = await decodeRgba8Png(new Uint8Array(await result!.file.arrayBuffer()));
     expect(decoded).toMatchObject({ width: 64, height: 1 });
-    expect(Array.from(decoded.data.subarray(4, 8))).toEqual([188, 188, 188, 255]);
+    expect(Array.from(decoded.data.subarray(16, 20))).toEqual([188, 188, 188, 255]);
   });
 
   it.each([
