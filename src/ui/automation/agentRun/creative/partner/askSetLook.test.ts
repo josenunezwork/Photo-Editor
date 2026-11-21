@@ -147,7 +147,9 @@ it('reports a project quota refusal without claiming the Look was applied', asyn
     const history = useEditorStore.getState().history;
     const quota = new StorageFullError(STORAGE_FULL_OPERATION.keep, 400);
     commitProject.mockRejectedValueOnce(quota);
-    expect((await applyAskSet(look, targets, new AbortController().signal, ports))[0]).toMatchObject({ applied: false, saved: false, reason: quota.message });
+    expect((await applyAskSet(look, targets, new AbortController().signal, ports))[0]).toMatchObject({
+      applied: false, saved: false, reason: quota.message, storageFull: true,
+    });
     expect(commit).not.toHaveBeenCalled();
     expect(useEditorStore.getState().history).toBe(history);
   } finally { useEditorStore.setState(original, true); }

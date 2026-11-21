@@ -4,7 +4,8 @@ import type { Document } from '@/model/Document';
 import { useLibraryStore } from '@/state/libraryStore';
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { projectPhotoSelection } from '@/lib/library/projectPhotoSelection';
-import { STORAGE_FULL_OPERATION, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
+import { OPEN_PROJECTS_FOR_STORAGE, STORAGE_FULL_OPERATION, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
+import { openProjectsForStorage } from '@/lib/shell/projectHub';
 import { saveProjectEdit } from '@/ui/projects/saveProjectEdit';
 import { openAskSetProjectPhoto } from './askSetProject';
 import { initialAskSetScope } from './askSetProjectScope';
@@ -180,7 +181,8 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
   const applied = outcomes?.filter(item => item.applied).length ?? 0;
   const skipped = outcomes?.filter(item => !item.applied) ?? [];
   const saved = outcomes?.filter(item => item.saved).length ?? 0;
-  const failures = outcomes?.filter(item => item.reason) ?? [];
+  const storageRefusals = outcomes?.filter(item => item.storageFull) ?? [];
+  const failures = outcomes?.filter(item => item.reason && !item.storageFull) ?? [];
   return <Dialog open title={COPY.title} description={COPY.description} onOpenChange={open => { if (!open && !busyRef.current) onClose(); }} dismissable={!running && !adding && !preparing}
     surfaceWidthClass="w-[min(640px,calc(100vw-24px))]" footer={<>
       <p role="status" className="mr-auto text-[12px] text-secondary">{running ? COPY.progress(processing?.index ?? 0, selected.size, processing?.name)
@@ -191,6 +193,15 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
     </>}>
     <div className="grid gap-4" data-ask-set-sheet="true">
       <p className="text-[13px] text-primary">{COPY.lookLabel}: {look.name}</p>
+      {!running && storageRefusals.length > 0 ? <div className="grid gap-2">
+        <ul role="status" className="text-[12px] text-primary">
+          {storageRefusals.map(item => <li key={item.id}>{item.name}: {item.reason}</li>)}
+        </ul>
+        <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => {
+          onClose();
+          openProjectsForStorage();
+        }}>{OPEN_PROJECTS_FOR_STORAGE}</button>
+      </div> : null}
       <label className="grid gap-1 text-[13px]">{COPY.targets}
         <select aria-label={COPY.targets} className={ASK_CONTROL_CLASS} value={scope} disabled={running || adding || preparing || !!outcomes} onChange={event => setScope(event.target.value as typeof scope)}>
           <option value="tabs">{COPY.tabs}</option><option value="project" disabled={!project}>{COPY.project}</option>
@@ -224,7 +235,7 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
       <input hidden ref={picker} type="file" accept="image/*" multiple onChange={event => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ''; void add(files); }} />
       <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} disabled={running || adding || preparing || !!outcomes} onClick={() => picker.current?.click()}>{COPY.add}</button>
       {fileFailures.map((name, index) => <p key={`${name}-${index}`} className="text-[12px] text-secondary">{name}: {COPY.capacity}</p>)}
-      {outcomes && !running ? <ul className="text-[12px] text-secondary">{failures.map(item => <li key={item.id}>{item.name}: {item.reason}</li>)}</ul> : null}
+      {!running && failures.length > 0 ? <ul className="text-[12px] text-secondary">{failures.map(item => <li key={item.id}>{item.name}: {item.reason}</li>)}</ul> : null}
       <div className="flex flex-wrap items-end gap-2 border-t border-border pt-3">
         <label className="grid gap-1 text-[12px]">{COPY.recipeName}<input value={recipeName} maxLength={120} className="rounded border border-border bg-input px-2 py-1" onChange={event => { setRecipeName(event.target.value); setRecipeMessage(null); setSavedRecipeId(null); }} /></label>
         <button type="button" disabled={running || adding || !recipeName.trim() || recipeMessage === COPY.recipeSaved} className={ASK_CONTROL_CLASS}
