@@ -7,6 +7,7 @@ import {
   type BrandMarkSet,
 } from '@/lib/automation/generalImage/methodBrandMarks';
 import { setMethodCapabilityBindingEnabled } from '@/lib/automation/generalImage/methodRecipeProtocol';
+import { projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { Size } from '@/lib/marketplace/types';
 import { mapProjectBriefRules } from '@/lib/automation/agent/creativePartner/projectBriefRules';
@@ -76,6 +77,7 @@ export function projectMethodSettingsSummary(settings: HandBuiltMethodSettings):
     height,
     logoPolicySummary(settings.logos),
     marginTextSummary(settings.marginText),
+    settings.referenceTone !== undefined,
   );
 }
 
@@ -99,6 +101,43 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
   const marginMeasuringId = useId();
   const backgroundErrorId = useId();
   const backgroundBriefId = useId();
+  const referenceStatusId = useId();
+  const [referenceStatus, setReferenceStatus] = useState<{ photoId: string; state: 'reading' | 'unavailable' } | null>(null);
+  const referenceRequest = useRef(0);
+  useEffect(() => () => { referenceRequest.current++; }, []);
+  const latestSettings = useRef({ settings, onSettingsChange });
+  latestSettings.current = { settings, onSettingsChange };
+  const { project, readSource } = engineProps;
+  const referencePhotos = projectMethodPhotos(project);
+  const savedReferenceId = settings.referenceTone?.tone.photoId;
+  const referenceChoice = referenceStatus?.photoId ?? savedReferenceId ?? '';
+  const selectReference = async (photoId: string) => {
+    const request = ++referenceRequest.current;
+    if (!photoId) {
+      setReferenceStatus(null);
+      onSettingsChange({ ...settings, referenceTone: undefined });
+      return;
+    }
+    setReferenceStatus({ photoId, state: 'reading' });
+    try {
+      const [{ measureLocalProjectReferenceTone }, source] = await Promise.all([
+        import('@/lib/automation/generalImage/methodLocalRunner'),
+        readSource(project, photoId),
+      ]);
+      if (request !== referenceRequest.current) return;
+      const referenceTone = await measureLocalProjectReferenceTone(photoId, source);
+      if (request !== referenceRequest.current) return;
+      if (referenceTone) {
+        const latest = latestSettings.current;
+        latest.onSettingsChange({ ...latest.settings, referenceTone });
+        setReferenceStatus(null);
+        return;
+      }
+    } catch {
+      if (request !== referenceRequest.current) return;
+    }
+    setReferenceStatus({ photoId, state: 'unavailable' });
+  };
   const [editingCustomSize, setEditingCustomSize] = useState(false);
   const hasDetectedMark = (markSet?.templates.length ?? 0) > 0;
   const hasExplicitLogoPolicy = settings.logos !== undefined && settings.logos.policy !== 'keep';
@@ -174,7 +213,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
   const backgroundConflictsWithBrief = backgroundValid && settings.background.toLowerCase() !== HAND_BUILT_DEFAULTS.background
     && mapProjectBriefRules(engineProps.project.brief).protectWhiteBackground;
   const sizeError = sizeIssue === 'edge' ? COPY.sizeInvalid : sizeIssue === 'area' ? COPY.sizeArea : null;
-  const tryDescription = blockedReason ? blockedReasonId : sizeError ? sizeErrorId : !backgroundValid ? backgroundErrorId : showLogoControl ? logoErrorId : undefined;
+  const tryDescription = blockedReason ? blockedReasonId : sizeError ? sizeErrorId : !backgroundValid ? backgroundErrorId : referenceStatus ? referenceStatusId : showLogoControl ? logoErrorId : undefined;
   const onDeviceDetails = useRef<HTMLDetailsElement>(null);
   const marginSlider = useRef<HTMLInputElement>(null);
   const useOnDevice = () => {
@@ -325,6 +364,25 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
           </label>)}
         </fieldset>
       </div>
+      {referencePhotos.length || savedReferenceId ? (
+        <div className="grid gap-1 text-[12px] text-primary">
+          <label className="grid w-fit max-w-full gap-1">
+            {COPY.referenceToneLabel}
+            <select aria-describedby={referenceStatus ? referenceStatusId : undefined}
+              aria-invalid={referenceStatus?.state === 'unavailable' || undefined}
+              className={`${INPUT} max-w-full`}
+              onChange={event => void selectReference(event.currentTarget.value)} value={referenceChoice}>
+              <option value="">{COPY.referenceToneNone}</option>
+              {savedReferenceId && !referencePhotos.some(photo => photo.id === savedReferenceId)
+                ? <option value={savedReferenceId}>{COPY.referenceToneSaved}</option> : null}
+              {referencePhotos.map(photo => <option key={photo.id} value={photo.id}>{photo.title}</option>)}
+            </select>
+          </label>
+          {referenceStatus ? <p className="text-[11px] text-secondary" id={referenceStatusId} role="status">
+            {referenceStatus.state === 'reading' ? COPY.referenceToneReading : COPY.referenceToneUnavailable}
+          </p> : null}
+        </div>
+      ) : null}
       {boundCapabilities.length > 0 || approvedMarginMarks.length > 0 ? (
         <ProjectMethodCapabilitySteps
           approvedMarginMarks={approvedMarginMarks}

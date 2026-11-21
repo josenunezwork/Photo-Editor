@@ -923,6 +923,26 @@ it('withLookPresentation preserves artifact.capabilities and recomputes contentD
   expect(updated.contentDigest).not.toBe(versionWithCap.contentDigest);
 }, 30_000);
 
+it('shares add-shadow settings while omitting the project’s frozen lighting reference', async () => {
+  const { proof } = await sampleTestProof(await handBuiltMethodVersion({
+    name: 'Local look', request: 'Keep the product', margin: 0.075, background: '#ffffff', shadow: 'keep',
+    size: { width: 45, height: 45 },
+  }));
+  const referenceTone = { profileDigest: 'a'.repeat(64), tone: {
+    mode: 'reference', evidence: 'project-photo', photoId: 'private-reference-photo', luminance: 0.3, linearRgb: [1, 0.95, 0.92],
+  } } as const;
+  const version = await handBuiltMethodVersion({
+    name: 'Local look', request: 'Keep the product', margin: 0.075, background: '#ffffff', shadow: 'add', referenceTone,
+  });
+  const serialized = await serializeProjectLookFile({ name: 'Local look' }, { version, proof });
+  expect(serialized).not.toContain(referenceTone.tone.photoId);
+  expect(serialized).not.toContain(referenceTone.profileDigest);
+  expect(JSON.parse(serialized).artifact.targetProfile).toMatchObject({ shadow: 'add', tone: { mode: 'preserve' } });
+  const imported = await prepareImportedProjectLook(version.definition);
+  expect(imported?.settings).toMatchObject({ shadow: 'add' });
+  expect(imported?.settings.referenceTone).toBeUndefined();
+});
+
 it('serializeProjectLookFile preserves artifact.capabilities for both on-device and engine looks', async () => {
   const { binding, versionWithCap, proof } = await makeCapabilityLookFixture();
   const onDeviceVersion = { ...versionWithCap, provenance: { model: 'on-device', route: 'routine' as const } };

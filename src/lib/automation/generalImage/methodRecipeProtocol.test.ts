@@ -1,5 +1,5 @@
 import Ajv from 'ajv';
-import { GENERAL_IMAGE_METHOD_RECIPE_ARTIFACT_SCHEMA } from './methodRecipeSchema';
+import { GENERAL_IMAGE_METHOD_RECIPE_ARTIFACT_SCHEMA, METHOD_AUTHORING_RECIPE_ARTIFACT_SCHEMA } from './methodRecipeSchema';
 import { describe, expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { bytesToBase64 } from './pixels';
@@ -83,6 +83,22 @@ describe('closed local method operations', () => {
     expect(parseGeneralImageMethodRecipeArtifact({ ...value, referenceProfileDigest: null }, parameters)).toBeNull();
     expect(parseGeneralImageMethodRecipeArtifact({ ...value, helpers: [{ ...helpers[6], profileDigest: 'b'.repeat(64) }] }, parameters)).toBeNull();
     expect(parseGeneralImageMethodRecipeArtifact({ ...value, targetProfile: { ...value.targetProfile, tone: { mode: 'reference', evidence: 'product-colour', linearRgb: [0.5, 0.5, 0.5], luminance: 0.5 } } }, parameters)).toBeNull();
+  });
+  it('keeps project-photo matching and synthesized shadows in the stored grammar with a required zero-clipping check', () => {
+    const base = artifact();
+    const projectTone = {
+      ...base, subjectPrompt: 'locker',
+      targetProfile: { ...base.targetProfile, shadow: 'add',
+        tone: { mode: 'reference', evidence: 'project-photo', photoId: 'ref-photo', linearRgb: [1, 0.95, 0.92], luminance: 0.4 } },
+      helpers: [{ ...helpers[5], preserve: false }, { ...helpers[6], evidence: 'project-photo' }],
+      checks: [{ ...checks[4], maximum: 0 }],
+    };
+    expect(new Ajv().compile(GENERAL_IMAGE_METHOD_RECIPE_ARTIFACT_SCHEMA)(projectTone)).toBe(true);
+    expect(new Ajv().compile(METHOD_AUTHORING_RECIPE_ARTIFACT_SCHEMA)(projectTone)).toBe(false);
+    expect(parseGeneralImageMethodRecipeArtifact(projectTone, parameters)).toEqual(projectTone);
+    expect(parseGeneralImageMethodRecipeArtifact({ ...projectTone, checks: [checks[0]] }, parameters)).toBeNull();
+    expect(parseGeneralImageMethodRecipeArtifact({ ...projectTone, checks: [{ ...checks[4], maximum: 0, required: false }] }, parameters)).toBeNull();
+    expect(parseGeneralImageMethodRecipeArtifact({ ...projectTone, helpers: [{ ...projectTone.helpers[1], maximumEv: 2 }] }, parameters)).toBeNull();
   });
   it('rejects expressions, a numeric boolean binding, duplicate checks and unknown measured fields', () => {
     const value = artifact();

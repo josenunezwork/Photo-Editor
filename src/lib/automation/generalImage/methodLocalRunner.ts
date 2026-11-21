@@ -23,6 +23,7 @@ import {
   type GeneralImageMethodCapabilityBinding,
   type GeneralImageMethodCapabilityOutputKind,
   type GeneralImageMethodNumberBinding,
+  type GeneralImageMethodProjectReferenceTone,
   type GeneralImageMethodRecipeCheck,
 } from './methodRecipeTypes';
 import type { CapabilityDefinition, CapabilitySelfTest, CapabilityValidatedResult } from './capability/capabilityProtocol';
@@ -38,6 +39,7 @@ import {
   CAPABILITY_SUBJECT_ROUTE,
   clearMarkFromAlpha,
   consolidateCapabilitySubjectMatte,
+  deriveClassicalSubject,
   deriveLocalSubjectEvidence,
   estimateStudioSweepField,
   localMethodWorkingSource,
@@ -113,6 +115,31 @@ export interface LocalMethodLogoLayer {
   readonly rgba: Uint8Array;
   readonly box: Rect;
 }
+export interface LocalProjectReferenceTone {
+  readonly profileDigest: string;
+  readonly tone: GeneralImageMethodProjectReferenceTone;
+}
+
+/** Freeze a lighting target using the same subject and sweep measurements the runner makes on each photo. */
+export async function measureLocalProjectReferenceTone(photoId: string, source: LocalMethodSource): Promise<LocalProjectReferenceTone | null> {
+  const { width, height, rgba } = source;
+  if (source.profile !== 'srgb' || !Number.isSafeInteger(width) || !Number.isSafeInteger(height)
+    || width < 1 || height < 1 || rgba.length !== width * height * 4) return null;
+  const { evidence, working } = deriveClassicalSubject(source, true);
+  if (!evidence.alpha) return null;
+  const { subjectLuminance, neutralPoint, neutralSource } = measureProductToneSample({
+    id: photoId, width, height, rgba, subjectAlpha: evidence.alpha, sweep: estimateStudioSweepField(working),
+  });
+  if (subjectLuminance === null || neutralSource === 'identity') return null;
+  const max = Math.max(...neutralPoint);
+  const tone: GeneralImageMethodProjectReferenceTone = {
+    mode: 'reference', evidence: 'project-photo', photoId, luminance: subjectLuminance,
+    linearRgb: [neutralPoint[0] / max, neutralPoint[1] / max, neutralPoint[2] / max],
+  };
+  const profileDigest = await sha256Text(canonicalStableJson({ tone, width, height, pixelDigest: await sha256Bytes(rgba) }));
+  return { profileDigest, tone };
+}
+
 export interface LocalMethodCandidate {
   readonly source: LocalMethodSource;
   readonly width: number;
@@ -507,7 +534,7 @@ function compositeLogoOverPreview(previewRgba: Uint8Array, previewWidth: number,
 type LocalMethodRasterCandidate = Omit<LocalMethodCandidate, 'preview' | 'shadowAlpha' | 'background'> & {
   readonly background: NonNullable<LocalMethodCandidate['background']>;
 };
-type Raster = Pick<ReturnType<typeof renderLocalMethodFrame>, 'width' | 'height' | 'rgba' | 'alpha'>
+type Raster = Pick<ReturnType<typeof frameSubjectOnBackground>, 'width' | 'height' | 'rgba' | 'alpha'>
   & Partial<Pick<ReturnType<typeof frameSubjectOnBackground>, 'shadowFootprint' | 'shadowStrokeDetected'>>
   & { readonly addedShadowAlpha?: Uint8Array | null };
 type RasterInspection = ReturnType<typeof inspectLocalMethodRaster>;
@@ -1281,7 +1308,12 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     const operations: CreativeAssignmentOperationValueV1[] = [];
     if (target.tone.mode === 'reference') {
       const helper = artifact.helpers.find(h => h.op === 'reference-tone');
-      if (!helper || input.toneEvidence?.pixelDigest !== pixelDigest || input.toneEvidence.width !== source.width || input.toneEvidence.height !== source.height || input.toneEvidence.kind !== target.tone.evidence || input.toneEvidence.profileDigest !== artifact.referenceProfileDigest
+      const projectPhoto = target.tone.evidence === 'project-photo';
+      const boundEvidence = input.toneEvidence?.pixelDigest === pixelDigest && input.toneEvidence.width === source.width
+        && input.toneEvidence.height === source.height && input.toneEvidence.kind === target.tone.evidence
+        && input.toneEvidence.profileDigest === artifact.referenceProfileDigest;
+      // Choosing a project photo authorizes comparison against the runner's own fresh measurements.
+      if (!helper || (!projectPhoto && !boundEvidence)
         || tone.subjectLuminance === null || tone.subjectLuminance <= 0 || target.tone.luminance <= 0
         || tone.neutralSource === 'identity') return refuse('comparable-tone-evidence-unavailable');
       const ev = Math.log2(target.tone.luminance / tone.subjectLuminance);
@@ -1292,6 +1324,8 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       const controls = toneAdjustmentToShaderControls({ exposureEv: ev, wbGains: gains });
       if (controls.exposureMilliEv) operations.push({ kind: 'exposure', exposureMilliEv: controls.exposureMilliEv });
       if (controls.temperaturePermille || controls.tintPermille) operations.push({ kind: 'temperature', temperaturePermille: controls.temperaturePermille, tintPermille: controls.tintPermille });
+      // Temperature clamps intermediate highlights, so apply brightening after correcting the cast.
+      if (projectPhoto && controls.exposureMilliEv > 0) operations.reverse();
     } else if (artifact.helpers.some(h => h.op === 'reference-tone')) return refuse('reference-profile-required');
     const effects: AdjustmentNode[] = [];
     for (const [i, op] of operations.entries()) {

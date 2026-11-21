@@ -33,7 +33,7 @@ export interface MethodAuthoringCatalog {
   readonly recipeSteps: readonly AutomationRecipeStep[];
   readonly limits: GeneralImageMethodRecipeArtifact['limits'];
   readonly proofMode?: 'browser';
-  readonly referenceProfile?: Readonly<{ digest: string; tone: Extract<GeneralImageMethodRecipeTone, { mode: 'reference' }> }>;
+  readonly referenceProfile?: Readonly<{ digest: string; tone: Extract<GeneralImageMethodRecipeTone, { evidence: 'same-product' | 'neutral-reference' }> }>;
 }
 /** The author sees the same revisioned editing helpers the browser and catalogue executor admit. */
 export async function installedMethodAuthoringCatalog(referenceProfile?: MethodAuthoringCatalog['referenceProfile']): Promise<MethodAuthoringCatalog> {
@@ -147,6 +147,11 @@ function authoringSchema(catalog: MethodAuthoringCatalog): Record<string, unknow
   artifact.properties.recipe = object({ id: string(80), name: string(80), description: string(500), loop: { type: 'string', enum: ['social-variants', 'product-cleanup', 'thumbnail-cover', 'watermark-branding', 'proofing-handoff'] }, tags: { type: 'array', maxItems: 32, items: string(80) }, steps: { type: 'array', minItems: 1, maxItems: catalog.limits.steps, items: catalog.recipeSteps.length ? { anyOf: catalog.recipeSteps.map(exact) } : { type: 'string', enum: ['unavailable'] }, ...(catalog.recipeSteps.length ? {} : { maxItems: 0 }) } });
   return schema as unknown as Record<string, unknown>;
 }
+const AUTHORING_HELPER_DESCRIPTIONS = {
+  ...LOCAL_METHOD_HELPER_DESCRIPTIONS,
+  shadow: 'Retain grounded contact shadow or remove it.',
+  'reference-tone': 'Frozen comparable-product or neutral-reference target with source-bound evidence and bounded effect nodes.',
+};
 const BASE_AUTHORING_INSTRUCTIONS = 'Author a reusable device-local project method from only the admitted samples, request and references. Return one general-image-method-v6 JSON definition matching the schema. Use only the exact host catalog helper/check identities, supported fixed recipe steps and limits. Include all required checks as required:true. Never invent a capability, code, executable expression, proof, receipt, publication or provider action. No image generation. Preserve tone without comparable same-product or neutral reference evidence. Explain applicability and exclusions honestly; unseen targets have not been inspected. Use subject-evidence, frame-subject (margin 0.1 means 80% limiting-axis fill), background-fill and shadow for white studio editing. The targetProfile sets exact output dimensions and background; reference-tone additionally requires the supplied frozen comparable reference profile and fresh evidence on each source. For white studio editing require subject-position, subject-fill, background-evenness and background-residual checks; reference-tone also requires tone-clipping. Required evidence failures return needs-check locally. The embedded recipe needs a host-supported fixed step; fit-to-window only changes the view, while the helpers perform the edits. Do not substitute measurement-only review for requested edits the catalog supports. The proposal grants no execution, saving or publication authority.';
 
 export const METHOD_AUTHORING_INSTRUCTIONS = `${BASE_AUTHORING_INSTRUCTIONS} Set artifact.subjectPrompt to one short noun phrase naming the product every sample shows (for example bottle, sneaker, handbag) so the local segmenter can find it on a busy background; use null when the samples show different kinds of product. Never name a person or an animal.`;
@@ -163,7 +168,7 @@ export function prepareMethodAuthoringContract(admission: MethodAuthoringAdmissi
     schema: authoringSchema(admission.catalog),
     metadata: canonical({ operation: 'author-project-method', request: admission.request, references: admission.references, catalog: admission.catalog,
       helperUsage: Object.fromEntries(admission.catalog.helpers.map(h => [h.op, admission.catalog.proofMode === 'browser' && h.op === 'subject-evidence'
-        ? 'Source alpha or bounded on-device studio and busy-scene separation. An uncertain or clipped subject needs a check.' : LOCAL_METHOD_HELPER_DESCRIPTIONS[h.op]])), imageGeneration: false }),
+        ? 'Source alpha or bounded on-device studio and busy-scene separation. An uncertain or clipped subject needs a check.' : AUTHORING_HELPER_DESCRIPTIONS[h.op]])), imageGeneration: false }),
     images: copy(images),
   };
 }

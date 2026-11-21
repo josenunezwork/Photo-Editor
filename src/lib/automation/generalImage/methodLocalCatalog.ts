@@ -141,8 +141,9 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/engine/ops/registry.ts',
   'src/engine/ops/presets.ts',
 ] as const;
-export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = 'dbf839cf4aa895b842bd1719be168e93d20f86b13e537e6db6d077380ebe5f58';
+export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = '6e7fc2a566bf3f83315f6d788531af34fc5860b3a7adcbe01ab31847b1280cbc';
 const LEGACY_IMPLEMENTATION_DIGEST = 'a67441a9fa44cdf9e23867eec8d1cf1ac85ffff0b5dbcdd0ee4fa5862f1cb679';
+const LEGACY_REFERENCE_TONE_DESCRIPTION = 'Frozen comparable-product or neutral-reference target, source-bound evidence, bounded EV and native effect nodes.';
 const LEGACY_SHADOW_DESCRIPTION = 'Retain grounded contact shadow or remove it; no invented shadow.';
 
 const helpers = {
@@ -152,7 +153,7 @@ const helpers = {
   'frame-subject': 'Uniform limiting-axis fill 1-2*margin and centre; retain complete source and editable transform.',
   'background-fill': 'Linear-light subject decontamination and background replacement from fresh admitted evidence.',
   shadow: 'Retain or remove grounded contact shadow, or synthesize a soft contact shadow outside subject coverage.',
-  'reference-tone': 'Frozen comparable-product or neutral-reference target, source-bound evidence, bounded EV and native effect nodes.',
+  'reference-tone': 'Frozen reference target with measured subject luminance and illuminant, bounded EV and native effect nodes.',
 } as const;
 const checks = {
   'subject-position': 'Actual rendered alpha bbox centre distance on each output axis.',
@@ -170,8 +171,9 @@ type LocalMethodIdentity<T extends LocalHelperOp | LocalCheckMetric> =
 
 function identityForImplementation<T extends LocalHelperOp | LocalCheckMetric>(name: T, legacy: boolean): Promise<LocalMethodIdentity<T>> {
   const helper = Object.hasOwn(helpers, name);
-  const semantics = legacy && name === 'shadow' ? LEGACY_SHADOW_DESCRIPTION
-    : helper ? helpers[name as LocalHelperOp] : checks[name as LocalCheckMetric];
+  const legacyDescriptions = { shadow: LEGACY_SHADOW_DESCRIPTION, 'reference-tone': LEGACY_REFERENCE_TONE_DESCRIPTION };
+  const semantics = (legacy && legacyDescriptions[name as keyof typeof legacyDescriptions])
+    || (helper ? helpers[name as LocalHelperOp] : checks[name as LocalCheckMetric]);
   if (!semantics) throw new Error('Unknown local method capability.');
   const revision = `${name}-v1`;
   const implementationDigest = legacy ? LEGACY_IMPLEMENTATION_DIGEST : LOCAL_METHOD_IMPLEMENTATION_DIGEST;
@@ -218,6 +220,7 @@ export function matchesLegacyLocalMethodCatalog(artifact: unknown): boolean {
   // Saved proofs keep their original catalog digest only for policies available under that catalog.
   return legacyCatalog !== undefined && isRecord(artifact) && isRecord(artifact.targetProfile)
     && (artifact.targetProfile.shadow === 'keep' || artifact.targetProfile.shadow === 'remove')
+    && (!isRecord(artifact.targetProfile.tone) || artifact.targetProfile.tone.evidence !== 'project-photo')
     && localMethodCatalogMatches(artifact, legacyCatalog);
 }
 

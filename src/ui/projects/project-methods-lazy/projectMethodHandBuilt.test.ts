@@ -6,9 +6,9 @@ import { verifyMethodSampleProof } from '@/lib/automation/generalImage/methodSam
 import { buildApprovedMarginTextSetting, encodeApprovedMarginMarkPng } from '@/lib/automation/generalImage/methodBrandMarks';
 import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
 import { KEEP_SIZE_MIN_FILL } from '@/lib/automation/generalImage/methodRecipeTypes';
-import { runLocalMethod, type LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
+import { measureLocalProjectReferenceTone, runLocalMethod, type LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
 import { parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
-import { HAND_BUILT_DEFAULTS, HAND_BUILT_SIZES, handBuiltMethodVersion, handBuiltSettingsOf } from './projectMethodHandBuilt';
+import { HAND_BUILT_DEFAULTS, HAND_BUILT_SIZES, handBuiltMethodVersion, handBuiltSettingsOf, newProjectMethodVersion } from './projectMethodHandBuilt';
 
 const settings = { name: 'Studio', request: 'Centred product', margin: 0.075, background: '#ffffff', shadow: 'keep' } as const;
 
@@ -67,16 +67,28 @@ it.each(['keep', 'remove'] as const)('loads old %s looks with the same pixels an
   expect(legacyResult.status).toBe('checks-passed');
   expect(legacyResult.receipt.outputPixelDigest).toBe(currentResult.receipt.outputPixelDigest);
   expect(legacyResult.receipt.checks).toEqual(currentResult.receipt.checks);
-  const { newProjectMethodVersion } = await import('./projectMethodHandBuilt');
   const saved = await newProjectMethodVersion(definition!, 'on-device');
   expect(handBuiltSettingsOf(saved)?.shadow).toBe(shadow);
   const { proof, context } = await sampleTestProof(saved, 3, undefined, 3);
   expect(proof.catalogDigest).toBe(legacyResult.receipt.catalogDigest);
+  expect(proof.catalogDigest).toBe('0ee48cc351708bfa85d7fff514b05f77bbca8514f27d275f0c93af78d2601a59');
   expect(await verifyMethodSampleProof(saved, proof, context)).toBe(true);
   expect(await resolveLocalMethodInvocation({
     ...definition, artifact: { ...legacyArtifact, targetProfile: { ...legacyArtifact.targetProfile, shadow: 'add' } },
   }).catch(() => null)).toBeNull();
 }, 20_000);
+
+it('round-trips a frozen project reference and the add-shadow setting with an identical method digest', async () => {
+  const source = product();
+  for (let i = 0; i < source.rgba.length; i += 4) source.rgba.set([140, 138, 136], i);
+  const referenceTone = await measureLocalProjectReferenceTone('project-ref', source);
+  expect(referenceTone).not.toBeNull();
+  const original = { ...settings, size: { width: 800, height: 800 }, shadow: 'add' as const, referenceTone: referenceTone! };
+  const version = await handBuiltMethodVersion(original);
+  const readBack = handBuiltSettingsOf(parseStoredGeneralImageMethodVersion(JSON.parse(JSON.stringify(version)))!)!;
+  expect(readBack).toEqual({ ...original, logos: { policy: 'keep' }, maxEnlargement: 1.25 });
+  expect((await handBuiltMethodVersion(readBack)).contentDigest).toBe(version.contentDigest);
+});
 
 it('checks a padded canvas against its exact custom colour and refuses product enlargement', async () => {
   const source = product();

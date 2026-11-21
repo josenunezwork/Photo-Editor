@@ -10,7 +10,7 @@ import { srgbToLinearChannel } from '@/lib/color/color';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { describe, expect, it, vi } from 'vitest';
 import { buildLocalMethodMarkEvidence, encodeReplacementMarkPng, findBrandMark, learnBrandMarks } from './methodBrandMarks';
-import { finishLocalMethodReview, runLocalMethod, type LocalMethodSource } from './methodLocalRunner';
+import { finishLocalMethodReview, measureLocalProjectReferenceTone, runLocalMethod, type LocalMethodSource } from './methodLocalRunner';
 import {
   assessCapabilitySubjectMatte,
   CAPABILITY_SUBJECT_ROUTE,
@@ -206,6 +206,47 @@ describe('local frozen method execution', () => {
     expect(full.candidate.shadowAlpha).not.toBeNull();
     expect(full.candidate.shadowAlpha).toEqual(direct.candidate.shadowAlpha);
     expect(full.receipt.outputPixelDigest).toBe(direct.receipt.outputPixelDigest);
+  });
+
+  it('converges mixed subject brightness and cast toward one project photo without newly clipping', async () => {
+    const colored = (rgb: readonly [number, number, number]) => {
+      const source = product();
+      for (let i = 0; i < source.rgba.length; i += 4) source.rgba.set(rgb, i);
+      return source;
+    };
+    const referenceRgb = [139, 138, 137] as const;
+    const reference = await measureLocalProjectReferenceTone('reference', colored(referenceRgb));
+    expect(reference).not.toBeNull();
+    const base = await whiteMethod();
+    const method = { ...base, artifact: {
+      ...base.artifact, referenceProfileDigest: reference!.profileDigest,
+      targetProfile: { ...base.artifact.targetProfile, tone: reference!.tone },
+      helpers: [...base.artifact.helpers, { ...await localMethodIdentity('reference-tone'),
+        profileDigest: reference!.profileDigest, evidence: 'project-photo', maximumEv: 1 }],
+      checks: [...base.artifact.checks, { ...await localMethodIdentity('tone-clipping'),
+        scope: 'output', unit: 'fraction', required: true, maximum: 0 }],
+    } };
+    const distance = (rgb: ArrayLike<number>) => referenceRgb.reduce((sum, channel, c) => sum + Math.abs(rgb[c]! - channel), 0);
+    for (const rgb of [[112, 116, 118], [168, 166, 161], referenceRgb] as const) {
+      const source = colored(rgb);
+      const baseline = source.rgba.slice();
+      const result = await runLocalMethod(method, source);
+      if (result.status !== 'checks-passed') throw new Error(result.receipt.failures.join(', '));
+      const { effects, preview } = result.candidate;
+      const center = (60 * preview.width + 60) * 4;
+      const corrected = preview.rgba.subarray(center, center + 3);
+      expect(distance(corrected)).toBeLessThanOrEqual(3);
+      if (rgb !== referenceRgb) {
+        expect(distance(corrected)).toBeLessThan(distance(rgb) * 0.15);
+        expect(effects.map(effect => effect.type)).toEqual(expect.arrayContaining(['exposure', 'color-temperature']));
+      } else expect(effects).toEqual([]);
+      expect(result.receipt.checks).toContainEqual(expect.objectContaining({ metric: 'tone-clipping', status: 'pass', value: 0 }));
+      expect(result.candidate.source.rgba).toEqual(baseline);
+    }
+    const brightDetail = colored([112, 116, 118]);
+    for (let y = 75; y < 80; y++) for (let x = 95; x < 105; x++) brightDetail.rgba.set([245, 245, 245], (y * brightDetail.width + x) * 4);
+    expect((await runLocalMethod(method, brightDetail)).receipt.failures).toContain('tone-clipping:outside-method-threshold');
+    expect((await runLocalMethod(method, colored([82, 84, 86]))).receipt.failures).toContain('reference-tone-cap-exceeded');
   });
 
   it('retains tone as effect nodes toward a frozen comparable reference', async () => {

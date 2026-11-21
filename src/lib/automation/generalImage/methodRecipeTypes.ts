@@ -12,7 +12,7 @@ export type GeneralImageMethodRecipeHelper =
   | Helper<'frame-subject', { margin: GeneralImageMethodNumberBinding; edgeClipped?: 'needs-check' | 'anchor-flush' }>
   | Helper<'background-fill', { mode: 'plain-or-admitted-matte' }>
   | Helper<'shadow', { preserve: GeneralImageMethodBooleanBinding }>
-  | Helper<'reference-tone', { profileDigest: string; evidence: 'same-product' | 'neutral-reference'; maximumEv: GeneralImageMethodNumberBinding }>;
+  | Helper<'reference-tone', { profileDigest: string; evidence: GeneralImageMethodReferenceToneEvidence; maximumEv: GeneralImageMethodNumberBinding }>;
 type Check<Metric extends string, Scope extends string, Unit extends string, Fields = object> = Readonly<{
   metric: Metric; revision: string; digest: string; scope: Scope; unit: Unit; required: boolean;
 }> & Readonly<Fields>;
@@ -23,10 +23,18 @@ export type GeneralImageMethodRecipeCheck =
   | Check<'source-preservation', 'subject', 'fraction', { maximum: GeneralImageMethodNumberBinding }>
   | Check<'output-size', 'output', 'pixels'>;
 export type GeneralImageMethodRecipeShadow = 'keep' | 'remove' | 'add';
-export type GeneralImageMethodRecipeTone = Readonly<{ mode: 'preserve' }> | Readonly<{
-  mode: 'reference'; evidence: 'same-product' | 'neutral-reference';
-  linearRgb: readonly [number, number, number]; luminance: number;
+type ExternalReferenceToneEvidence = 'same-product' | 'neutral-reference';
+export type GeneralImageMethodReferenceToneEvidence = ExternalReferenceToneEvidence | 'project-photo';
+type ReferenceTone = Readonly<{
+  mode: 'reference';
+  linearRgb: readonly [number, number, number];
+  luminance: number;
 }>;
+export type GeneralImageMethodProjectReferenceTone = ReferenceTone & Readonly<{ evidence: 'project-photo'; photoId: string }>;
+export type GeneralImageMethodRecipeTone = Readonly<{ mode: 'preserve' }>
+  | (ReferenceTone & Readonly<{ evidence: ExternalReferenceToneEvidence }>)
+  | GeneralImageMethodProjectReferenceTone;
+export const PROJECT_REFERENCE_MAX_EV = 1;
 export type GeneralImageMethodLogoCorner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
 /** Minimum share of the margin-allotted space the product's longer side must reach under `whenTooSmall: 'keep-size'`. */
 export const KEEP_SIZE_MIN_FILL = 0.5;

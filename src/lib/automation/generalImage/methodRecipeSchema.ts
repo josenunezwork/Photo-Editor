@@ -3,10 +3,11 @@ import {
   GENERAL_IMAGE_METHOD_CAPABILITY_LIMITS as CAP,
   GENERAL_IMAGE_METHOD_MARK_LIMITS as MARK,
   GENERAL_IMAGE_METHOD_RECIPE_LIMITS as LIMIT,
+  PROJECT_REFERENCE_MAX_EV,
 } from './methodRecipeTypes';
 
 const { $schema: _recipeDialect, ...recipeSchema } = AUTOMATION_RECIPE_SCHEMA;
-const object = (properties: Record<string, unknown>) => ({ type: 'object', additionalProperties: false, properties, required: Object.keys(properties) });
+const object = <T extends Record<string, unknown>>(properties: T) => ({ type: 'object', additionalProperties: false, properties, required: Object.keys(properties) });
 const enumeration = (...values: readonly string[]) => ({ type: 'string', enum: values });
 const integer = (maximum: number) => ({ type: 'integer', minimum: 1, maximum });
 const revision = { type: 'string', pattern: '^[A-Za-z0-9._-]{1,100}$' };
@@ -17,6 +18,11 @@ const boolean = { anyOf: [{ type: 'boolean' }, parameter] };
 const helper = (op: string, fields: Record<string, unknown>) => object({ op: enumeration(op), revision, digest: hash, ...fields });
 const frame = helper('frame-subject', { margin: numeric(0.45) });
 const check = (metric: string, scope: string, unit: string, fields: Record<string, unknown> = {}) => object({ metric: enumeration(metric), revision, digest: hash, scope: enumeration(scope), unit: enumeration(unit), required: { type: 'boolean' }, ...fields });
+const rgb = { type: 'array', minItems: 3, maxItems: 3, items: { type: 'number', minimum: 0, maximum: 1 } };
+const toneVariants = [
+  object({ mode: enumeration('preserve') }),
+  object({ mode: enumeration('reference'), evidence: enumeration('same-product', 'neutral-reference'), linearRgb: rgb, luminance: { type: 'number', minimum: 0, maximum: 1 } }),
+];
 const helperVariants = [
   helper('measure-source', { measurement: enumeration('subject-bounds', 'background', 'tone') }),
   helper('subject-evidence', { policy: enumeration('plain-or-admitted-matte', 'admitted-matte') }),
@@ -32,10 +38,7 @@ const helperList = { type: 'array', minItems: 1, maxItems: LIMIT.helpers, items:
 const REQUIRED_ARTIFACT_SCHEMA = object({
   kind: enumeration('recipe'), execution: enumeration('device-local'), capabilityRevision: revision,
   referenceProfileDigest: { anyOf: [hash, { type: 'null' }] },
-  targetProfile: object({ width: integer(16384), height: integer(16384), background: { type: 'string', pattern: '^#[a-fA-F0-9]{6}$' }, shadow: enumeration('keep', 'remove'), tone: { anyOf: [
-    object({ mode: enumeration('preserve') }),
-    object({ mode: enumeration('reference'), evidence: enumeration('same-product', 'neutral-reference'), linearRgb: { type: 'array', minItems: 3, maxItems: 3, items: { type: 'number', minimum: 0, maximum: 1 } }, luminance: { type: 'number', minimum: 0, maximum: 1 } }),
-  ] } }),
+  targetProfile: object({ width: integer(16384), height: integer(16384), background: { type: 'string', pattern: '^#[a-fA-F0-9]{6}$' }, shadow: enumeration('keep', 'remove'), tone: { anyOf: toneVariants } }),
   limits: object({ steps: integer(LIMIT.steps), pixels: integer(LIMIT.pixels), bytes: integer(LIMIT.bytes), memoryBytes: integer(LIMIT.memoryBytes), checks: integer(LIMIT.checks), milliseconds: integer(LIMIT.milliseconds) }),
   helpers: helperList,
   recipe: { ...recipeSchema, properties: { ...AUTOMATION_RECIPE_SCHEMA.properties, tags: { ...AUTOMATION_RECIPE_SCHEMA.properties.tags, maxItems: 32 }, parameters: { ...AUTOMATION_RECIPE_SCHEMA.properties.parameters, maxItems: 8 }, steps: { ...AUTOMATION_RECIPE_SCHEMA.properties.steps, maxItems: LIMIT.steps } } },
@@ -179,13 +182,24 @@ export const GENERAL_IMAGE_METHOD_RECIPE_ARTIFACT_SCHEMA = {
     ...METHOD_AUTHORING_RECIPE_ARTIFACT_SCHEMA.properties,
     targetProfile: {
       ...REQUIRED_ARTIFACT_SCHEMA.properties.targetProfile,
-      properties: { ...REQUIRED_ARTIFACT_SCHEMA.properties.targetProfile.properties, shadow: enumeration('keep', 'remove', 'add') },
+      properties: {
+        ...REQUIRED_ARTIFACT_SCHEMA.properties.targetProfile.properties,
+        shadow: enumeration('keep', 'remove', 'add'),
+        tone: { anyOf: [...toneVariants, object({
+          mode: enumeration('reference'), evidence: enumeration('project-photo'),
+          photoId: { type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$' },
+          linearRgb: rgb, luminance: { type: 'number', exclusiveMinimum: 0, maximum: 1 },
+        })] },
+      },
     },
     helpers: {
       ...helperList,
-      items: { anyOf: helperVariants.map(variant => variant === frame ? {
+      items: { anyOf: [...helperVariants.map(variant => variant === frame ? {
         ...frame, properties: { ...frame.properties, edgeClipped: enumeration('needs-check', 'anchor-flush') },
-      } : variant) },
+      } : variant), helper('reference-tone', {
+        profileDigest: hash, evidence: enumeration('project-photo'),
+        maximumEv: { type: 'number', minimum: 0, maximum: PROJECT_REFERENCE_MAX_EV },
+      })] },
     },
     logos: logosSchema,
     maxEnlargement: { type: 'number', minimum: MARK.minEnlargement, maximum: MARK.maxEnlargement },
