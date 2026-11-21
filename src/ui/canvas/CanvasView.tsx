@@ -45,6 +45,7 @@ import { Blend, Copy, GripVertical, Scan, Sparkles, X } from 'lucide-react';
 
 import { useSelectionOutline } from './overlay/useSelectionOutline';
 import { CloneCursorPreview } from './overlay/cloneCursorPreview';
+import { clonePaintLayerIsEligible, cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
 import {
   drawLassoDragOverlay,
   drawMagneticLassoDragOverlay,
@@ -1067,7 +1068,7 @@ export interface OverlayLiveSignature {
   readonly viewportZoom: number;
   /** `brushCursorRef.current`. */
   readonly cursor: unknown;
-  /** `cloneSourceRef.current`. */
+  /** Sampling point in document coordinates. */
   readonly cloneSource: unknown;
   /** `cloneAlignedOffsetRef.current`. */
   readonly cloneAlignedOffset: unknown;
@@ -1517,7 +1518,6 @@ export function CanvasView() {
     healStrokeRef,
     cloneAlignedOffsetRef,
     cloneRef,
-    cloneSourceRef,
     convolveRef,
     commitCropRef,
     guideDraft,
@@ -1736,6 +1736,7 @@ export function CanvasView() {
   const setLayerThumbnails = useEditorStore((state) => state.setLayerThumbnails);
   const activeEditTarget = useEditorStore((state) => state.activeEditTarget);
   const toolOptions = useEditorStore((state) => state.toolOptions);
+  const cloneSource = useEditorStore((state) => state.cloneSource);
   const foregroundColor = useEditorStore(paintForegroundColor);
   const backgroundColor = useEditorStore(paintBackgroundColor);
   const setForegroundColor = useEditorStore((state) => state.setForegroundColor);
@@ -2860,7 +2861,8 @@ export function CanvasView() {
   };
 
   useEffect(() => {
-    cloneSourceRef.current = null;
+    const live = useEditorStore.getState();
+    if (live.cloneSource && live.cloneSource.documentId !== document?.id) live.setCloneSource(null);
     cloneAlignedOffsetRef.current = null;
     guideDragRef.current = null;
     setGuideDraft(null);
@@ -2871,7 +2873,7 @@ export function CanvasView() {
     setPixelProvenanceResult(null);
     disposeAbandonedStrokeBackups();
   // eslint-disable-next-line react-hooks/exhaustive-deps -- The render-local disposer must not turn document-identity cleanup into every-render cleanup that abandons in-flight stroke backups.
-  }, [cloneAlignedOffsetRef, cloneSourceRef, document?.id, guideDragRef, setGuideDraft, setSelectedGuideId]);
+  }, [cloneAlignedOffsetRef, document?.id, guideDragRef, setGuideDraft, setSelectedGuideId]);
 
   useEffect(() => {
     if (selectedGuideId && !document?.guides.some((guide) => guide.id === selectedGuideId)) {
@@ -4188,6 +4190,14 @@ export function CanvasView() {
       context.fillText(detailText, panelX + 39, panelY + 30);
     };
 
+    const pickedSource = cloneSourcePoint(cloneSource, document?.id);
+    const cloneLayer = activeTool === 'clone' ? activeRasterLayer(document) : null;
+    const cloningMask = Boolean(cloneLayer?.hasMask && activeEditTarget?.layerId === cloneLayer.id && activeEditTarget.kind === 'mask');
+    const sourcePoint = activeTool === 'clone' && pickedSource
+      && (!document || !clonePaintLayerIsEligible(cloneLayer, cloningMask)
+        || !cloneSourceBufferPoint(pickedSource, document, cloneLayer, toolOptions.cloneSampleMerged))
+      ? null : pickedSource;
+
     const draw = () => {
       /*
         PERF/F10 — read every live input this frame could draw from, then skip
@@ -4205,7 +4215,7 @@ export function CanvasView() {
         viewportPanY: viewport.panY,
         viewportZoom: viewport.zoom,
         cursor: brushCursorRef.current,
-        cloneSource: cloneSourceRef.current,
+        cloneSource: sourcePoint,
         cloneAlignedOffset: cloneAlignedOffsetRef.current,
         quickMaskSession,
         quickMaskRevision: quickMaskSession ? quickMaskSession.revision : -1,
@@ -4427,8 +4437,7 @@ export function CanvasView() {
 
       drawPickedColorHud();
 
-      if ((activeTool === 'clone' || activeTool === 'heal') && cloneSourceRef.current && document) {
-        const sourcePoint = cloneSourceRef.current;
+      if ((activeTool === 'clone' || activeTool === 'heal') && sourcePoint && document) {
         const source = toScreen(sourcePoint);
         const markerSize = 7;
         const panelWidth = 142;
@@ -4587,7 +4596,7 @@ export function CanvasView() {
       window.removeEventListener(APPEARANCE_RESOLVED_EVENT, refreshHandleInk);
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Whole canvasSize/toolOptions objects would restart the load-order-sensitive overlay rAF for unrelated changes; every scalar render input is listed explicitly.
-  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, activeTool, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneSourceRef, displayedOverlayPreview, document, guideDraft, interaction, lastPickedColor, quickMaskActive, quickMaskStrokeRef, selectionRefinement.view?.preview, selectedGuideId, showGuides, showPixelGrid, subjectSelectionPreview, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, vectorSelection, wandPreviewSelection]);
+  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, activeEditTarget, activeTool, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneSource, displayedOverlayPreview, document, guideDraft, interaction, lastPickedColor, quickMaskActive, quickMaskStrokeRef, selectionRefinement.view?.preview, selectedGuideId, showGuides, showPixelGrid, subjectSelectionPreview, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, vectorSelection, wandPreviewSelection]);
 
   const thumbnailDocumentId = document?.id ?? null;
   const thumbnailDocumentRevision = document?.revision ?? null;
@@ -9675,10 +9684,12 @@ export function CanvasView() {
   });
   const {
     cancelPaintGesture,
+    clearHealEdgeReadout,
     clearPointerCursor,
     commitCrop,
     cursorClass,
     endPointer,
+    healEdgeReadoutRef,
     onCanvasContextMenu,
     onCanvasDoubleClick,
     onPointerDown,
@@ -9990,7 +10001,10 @@ export function CanvasView() {
       onPointerDownCapture={canvasPointerBoundary.onPointerDownCapture}
       onPointerDown={handleCanvasPointerDown}
       onPointerLeave={clearPointerCursor}
-      onPointerMove={(event) => { if (canvasPointerBoundary.ownsPointerEvent(event)) onPointerMove(event); }}
+      onPointerMove={(event) => {
+        if (canvasPointerBoundary.ownsPointerEvent(event)) onPointerMove(event);
+        else clearHealEdgeReadout();
+      }}
       onPointerUp={(event) => { if (canvasPointerBoundary.ownsPointerEvent(event)) endPointer(event); }}
       onWheel={(event) => { if (isCanvasToolTarget(event)) onWheel(event); }}
       ref={containerRef}
@@ -10689,6 +10703,12 @@ export function CanvasView() {
         </div>
       ) : null}
       <CanvasZoomReadout controllerRef={zoomReadoutControllerRef} />
+      <div
+        className="pointer-events-none absolute z-30 w-32 rounded border border-border bg-panel px-2 py-1 text-center text-xs text-primary shadow-lg"
+        data-heal-edge-readout
+        hidden
+        ref={healEdgeReadoutRef}
+      />
       {document && (selectionBounds || selectionIsEmpty) ? (
         <div
           className={experienceMode === 'essentials'

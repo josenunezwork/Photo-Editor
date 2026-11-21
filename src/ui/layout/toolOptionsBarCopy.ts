@@ -85,6 +85,17 @@ export const toolOptionsBarCopy = {
   cloneSourceArm: 'Set source',
   cloneSourceArmTooltip: 'Set the clone source with the next canvas press',
   healSourceArmTooltip: 'Set the healing source with the next canvas press',
+  cloneSourceNeeded: 'Source needed',
+  cloneSourcePicking: 'Click the photo to sample',
+  cloneSourceReady: 'Source ready',
+  cloneSourceInvalid: 'Choose a new source',
+  cloneTargetNeeded: 'Choose an unlocked pixel layer',
+  cloneMaskTarget: 'Select the layer’s pixels to clone',
+  cloneSourceSet: 'Clone source set',
+  healSourceSet: 'Heal source set',
+  cloneSourceOutside: (sampleMerged: boolean) => sampleMerged
+    ? 'Clone source is outside the document.'
+    : 'Clone source is outside the active layer.',
 
 
   gradientStopColor: (ordinal: number) => `Gradient stop ${ordinal} color`,
@@ -96,8 +107,15 @@ export const toolOptionsBarCopy = {
   cloneSourceRefusal: `Set the clone source first — ${CLONE_SOURCE_ROUTES}.`,
   /** Above the automatic diameter, healing needs a source the user checked. */
   healCheckedSourceRefusal: `Healing brushes above ${HEAL_AUTOMATIC_MAX_DIAMETER} px need a checked source — ${CLONE_SOURCE_ROUTES}.`,
-  /** The bounded local search ran and came back empty. */
-  healBoundedSourceRefusal: `Spot Heal found no bounded source here — ${CLONE_SOURCE_ROUTES}.`,
+  healBoundedSourceRefusal: `Spot Healing couldn’t find a source here. Try a smaller brush, or ${CLONE_SOURCE_ROUTES}.`,
+  healNoSourceRoom: `There’s no room for an automatic source here. Try another spot, or ${CLONE_SOURCE_ROUTES}.`,
+  healOpaqueSourceRefusal: 'Choose a source with solid pixels around the brush.',
+  healEdgeCapacity: (diameter: number) => `Up to ${diameter} px here`,
+  healEdgeTooClose: 'Move inward',
+  healEdgeRefusal: 'Healing needs more room at this edge. Move inward or use a smaller brush.',
+  healEdgeNoRoom: 'Healing needs more room at this edge. Move the brush inward.',
+  healEdgeSampledNoRoom: 'Healing needs more room. Move inward or set a source farther from the edge.',
+  healUseFittingSize: (diameter: number) => `Use ${diameter} px`,
 
   cloneRecipeTooltip: `Clone setup: ${CLONE_SOURCE_ROUTES} to set the source; Fixed repeats from the original point, Aligned follows brush movement.`,
   healModeLabel: 'Healing mode',

@@ -3,6 +3,7 @@ import type { Command } from '@/state/history';
 import type { LayerResourceBridge } from '@/state/editorStore';
 import type { ToolOptionsState } from '@/model/EditorValueTypes';
 import type { DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
+import type { ToastAction } from '@/ui/canvas/CanvasActionsContext';
 import type { HealStrokeSpacing, HealStrokeTiles } from '@/ui/canvas/pixelOps/healStroke';
 import type { Layer, TextContent } from '@/model/Layer';
 import type { TextSplice } from '@/lib/text/textSplice';
@@ -68,6 +69,7 @@ export interface HealSession {
   origin: LocalPoint;
   source: LocalPoint | null;
   options: ToolOptionsState;
+  refusal?: { message: string; action?: ToastAction };
   cancel: () => void;
 }
 

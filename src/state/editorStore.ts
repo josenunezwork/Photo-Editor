@@ -124,6 +124,7 @@ import type { EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
 import type { EssentialPanelDockPanelId, PanelDockPanelId } from '@/lib/shell/panelDock';
 import type { PanelDockFocusRequest } from './slices/workspaceSlice';
+import type { CloneSource } from '@/lib/shell/cloneSource';
 import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
 import { normalizeLayoutFrames, type LayoutFrame } from '@/model/LayoutFrame';
 import {
@@ -972,6 +973,7 @@ export interface EditorState extends AlphaSelectionSlice, AnnotationSlice, Brush
   savedColors: string[];
   savedPaletteUndo: string[] | null;
   toolOptions: ToolOptionsState;
+  cloneSource: CloneSource | null;
   textFontSizeAutomatic: boolean;
   activeEssentialPanel: EssentialPanelDockPanelId;
   collapsedPanels: Record<PanelId, boolean>;
@@ -1038,6 +1040,7 @@ export interface EditorState extends AlphaSelectionSlice, AnnotationSlice, Brush
   swapColors: () => void;
   resetColors: () => void;
   updateToolOptions: (options: Partial<ToolOptionsState>) => void;
+  setCloneSource: (source: CloneSource | null) => void;
   setActiveEssentialPanel: (panel: EssentialPanelDockPanelId) => void;
   setAllPanelsCollapsed: (collapsed: boolean) => void;
   focusPanel: (panel: PanelId) => void;

@@ -46,7 +46,9 @@ describe('bounded Spot Heal wiring', () => {
   });
 
   it('keeps automatic source selection to a 96px brush footprint', () => {
-    expect(boundedSpot).toContain('healEffectiveDiameter(toolOptions.brushSize, toolOptions.healAutomatic === true) / 2');
+    expect(boundedSpot).toContain('healEffectiveDiameter(toolOptions.brushSize, toolOptions.healAutomatic === true)');
+    expect(boundedSpot).toContain('const radius = diameter / 2');
+    expect(boundedSpot).toContain('!spotHealAutomaticSearchPlan(radius)');
     // The refusal above the cliff is the copy module's, not a second sentence
     // written here: the constant is what states the 96 px boundary, and it has
     // to state a route a device without an Alt key can take.

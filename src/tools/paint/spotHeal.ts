@@ -33,6 +33,44 @@ export const SPOT_HEAL_MAX_RADIUS = 96;
 /** A 96px brush stays inside the bounded regional readback budget. */
 export const SPOT_HEAL_AUTOMATIC_MAX_RADIUS = 48;
 export const SPOT_HEAL_AUTOMATIC_MAX_SEARCH_RADIUS = 192;
+const SPOT_HEAL_MAX_REGION_PIXELS = 512 * 512;
+
+interface SpotHealSpace {
+  width: number;
+  height: number;
+  center: Readonly<{ x: number; y: number }>;
+}
+
+function spotHealBoundary(radius: number): number {
+  return Math.max(2, Math.min(12, Math.ceil(radius * 0.25)));
+}
+
+/** The full read rectangle, including the unpainted Poisson boundary. */
+export function spotHealDabRect({ center, width, height }: SpotHealSpace, diameter: number) {
+  const pad = diameter / 2 + spotHealBoundary(diameter / 2);
+  const x = Math.floor(center.x - pad);
+  const y = Math.floor(center.y - pad);
+  const side = 2 * pad + 1;
+  if (x < 0 || y < 0 || x + side > width || y + side > height || side * side > SPOT_HEAL_MAX_REGION_PIXELS) return null;
+  return { x, y, w: side, h: side };
+}
+
+/** Footprints grow monotonically, but the sampled source positions can shift with size. */
+export function largestFittingHealDiameter(
+  maxDiameter: number,
+  footprintFits: (diameter: number) => boolean,
+  sourceFits: (diameter: number) => boolean = footprintFits,
+): number {
+  let low = 0;
+  let high = Math.floor(maxDiameter);
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (footprintFits(mid)) low = mid;
+    else high = mid - 1;
+  }
+  while (low > 0 && !sourceFits(low)) low -= 1;
+  return low;
+}
 
 export interface SpotHealSearchPlan {
   radius: number;
@@ -46,7 +84,7 @@ export interface SpotHealSearchPlan {
 export function spotHealAutomaticSearchPlan(radiusInput: number): SpotHealSearchPlan | null {
   const radius = Math.max(1, Math.min(SPOT_HEAL_MAX_RADIUS, Math.round(radiusInput)));
   if (radius > SPOT_HEAL_AUTOMATIC_MAX_RADIUS) return null;
-  const boundary = Math.max(2, Math.min(12, Math.ceil(radius * 0.25)));
+  const boundary = spotHealBoundary(radius);
   const exclusion = radius * 2 + 1;
   const maxSearchRadius = Math.max(exclusion, Math.min(SPOT_HEAL_AUTOMATIC_MAX_SEARCH_RADIUS, radius * 6));
   return { radius, boundary, exclusion, maxSearchRadius, searchPad: maxSearchRadius + radius + boundary };
@@ -60,6 +98,45 @@ export function spotHealSourceRegionIsOpaque(image: SpotHealImage): boolean {
 
 function inBounds(x: number, y: number, width: number, height: number, edge: number): boolean {
   return x - edge >= 0 && y - edge >= 0 && x + edge < width && y + edge < height;
+}
+
+function spotHealCandidate(index: number, targetX: number, targetY: number, exclusion: number, searchLimit: number) {
+  const t = index / (SPOT_HEAL_MAX_CANDIDATES - 1);
+  const distance = Math.round(exclusion + (searchLimit - exclusion) * t);
+  const angle = index * 2.399963229728653;
+  return { x: targetX + Math.round(Math.cos(angle) * distance), y: targetY + Math.round(Math.sin(angle) * distance) };
+}
+
+/** Checks source room with the same candidate positions as the pixel search. */
+export function spotHealSearchHasRoom(space: SpotHealSpace, plan: SpotHealSearchPlan): boolean {
+  const { center, width, height } = space;
+  const x = Math.round(center.x);
+  const y = Math.round(center.y);
+  const edge = plan.radius + plan.boundary;
+  // Even the farthest corner must reach the first search ring. Candidate coordinates
+  // are rounded independently, so allow half a pixel on each axis before ruling it out.
+  const farX = Math.max(x - edge, width - 1 - edge - x);
+  const farY = Math.max(y - edge, height - 1 - edge - y);
+  if (Math.hypot(farX, farY) < plan.exclusion - Math.SQRT1_2) return false;
+  for (let index = 0; index < SPOT_HEAL_MAX_CANDIDATES; index += 1) {
+    const candidate = spotHealCandidate(index, x, y, plan.exclusion, plan.maxSearchRadius);
+    if (inBounds(candidate.x, candidate.y, width, height, edge)) return true;
+  }
+  return false;
+}
+
+/** The bounded search may clip at an edge, but its target comparison ring still has to fit. */
+export function spotHealSearchRect({ center, width, height }: SpotHealSpace, plan: SpotHealSearchPlan) {
+  const left = Math.floor(center.x - plan.searchPad);
+  const top = Math.floor(center.y - plan.searchPad);
+  const side = plan.searchPad * 2 + 1;
+  const x = Math.max(0, left);
+  const y = Math.max(0, top);
+  const w = Math.min(width, left + side) - x;
+  const h = Math.min(height, top + side) - y;
+  if (w * h > SPOT_HEAL_MAX_REGION_PIXELS
+    || !inBounds(Math.round(center.x - x), Math.round(center.y - y), w, h, plan.radius + plan.boundary)) return null;
+  return { x, y, w, h };
 }
 
 /**
@@ -79,7 +156,7 @@ export function findSpotHealSource(
   // The comparison ring sits immediately outside the *full brush footprint*.
   // Sampling a smaller proxy admits sources that only fit a small centre while
   // the actual dab later reads off-edge or through transparency.
-  const boundaryMargin = Math.max(2, Math.min(12, Math.ceil(radius * 0.25)));
+  const boundaryMargin = spotHealBoundary(radius);
   const sampleRadius = radius + boundaryMargin;
   // Centre separation needs to exclude the two painted footprints; the extra
   // comparison boundary must fit in the drawable but does not enlarge either
@@ -168,11 +245,7 @@ export function findSpotHealSource(
   // Stratified golden-angle points cover the *entire* admitted annulus within
   // the fixed budget, rather than spending all 128 candidates on near rings.
   for (let index = 0; index < maxCandidates; index += 1) {
-    const t = index / (maxCandidates - 1);
-    const distance = Math.round(exclusion + (searchLimit - exclusion) * t);
-    const angle = index * 2.399963229728653;
-    const candidateX = targetX + Math.round(Math.cos(angle) * distance);
-    const candidateY = targetY + Math.round(Math.sin(angle) * distance);
+    const { x: candidateX, y: candidateY } = spotHealCandidate(index, targetX, targetY, exclusion, searchLimit);
     const score = scoreCandidate(candidateX, candidateY);
     if (score === null) continue;
     const next = { x: candidateX, y: candidateY, score };

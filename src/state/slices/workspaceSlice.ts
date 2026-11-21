@@ -12,6 +12,7 @@ import { normalizeHexColor, hexToRgba, lumaSrgb } from '@/lib/color/color';
 import type { Document } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
 import type { ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
+import type { CloneSource } from '@/lib/shell/cloneSource';
 
 type SetState<State> = (partial: Partial<WorkspaceSliceState> | ((state: State) => Partial<WorkspaceSliceState>)) => void;
 
@@ -30,6 +31,7 @@ export interface WorkspaceSliceState {
   /** The immediately preceding persisted palette, retained for a user-visible reversal. */
   savedPaletteUndo: string[] | null;
   toolOptions: ToolOptionsState;
+  cloneSource: CloneSource | null;
   textFontSizeAutomatic: boolean;
   activeEssentialPanel: EssentialPanelDockPanelId;
   collapsedPanels: Record<PanelDockPanelId, boolean>;
@@ -79,6 +81,7 @@ export interface WorkspaceSliceActions {
   swapColors(): void;
   resetColors(): void;
   updateToolOptions(options: Partial<ToolOptionsState>): void;
+  setCloneSource(source: CloneSource | null): void;
   setActiveEssentialPanel(panel: EssentialPanelDockPanelId): void;
   setAllPanelsCollapsed(collapsed: boolean): void;
   focusPanel(panel: PanelDockPanelId): void;
@@ -204,6 +207,8 @@ export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: W
   const panelsCollapsedState = (current: Record<PanelDockPanelId, boolean>, mode: ExperienceMode, collapsed: boolean) => Object.fromEntries(visiblePanelDockPanelIds(mode).map((panel) => [panel, collapsed])) as Record<PanelDockPanelId, boolean> & typeof current;
 
   return {
+    cloneSource: null,
+    setCloneSource: (cloneSource) => set({ cloneSource }),
     activeTool: 'move', appearance: loadAppearance(), experienceMode: loadExperienceMode(), maskForegroundWhite: false, foregroundColor: DEFAULT_FOREGROUND_COLOR, backgroundColor: DEFAULT_BACKGROUND_COLOR, recentColors: [], savedColors: loadSavedColors(), savedPaletteUndo: null, toolOptions: DEFAULT_TOOL_OPTIONS, textFontSizeAutomatic: true, activeEssentialPanel: panelDockLayout.activeEssentialPanel, collapsedPanels: { ...panelDockLayout.collapsedPanels }, panelDockFocusRequest: null, panelDockFocusGeneration: 0, panelWidth: loadPanelDockWidth(), showRulers: canvasViewPreferences.showRulers, showGuides: true, showAnnotations: true, snapToGuides: true, showPixelGrid: canvasViewPreferences.showPixelGrid, showPanels: panelDockLayout.showPanels, showPerfHud: false, zenMode: false, hubOpen: true, compareEffectsEnabled: false, compareEffectsSplit: 0.5, compareEffectsPeek: false, effectSoloTarget: null,
     setActiveTool: (activeTool) => set((state) => ({ activeTool,
       ...(activeTool === 'text' && state.textFontSizeAutomatic && state.document

@@ -224,8 +224,6 @@ export function cloneSourceRegion(
 }
 /** Long-edge cap (px) for the per-continue heal membrane solve, bounding cost on long strokes. */
 const HEAL_SOLVE_CAP = 320;
-/** Maximum bounded readback/search working set for one Spot Heal dab. */
-export const SPOT_HEAL_MAX_REGION_PIXELS = 512 * 512;
 /** Extra ring (px) of destination boundary added around the stroke's covered rect for the solve. */
 const HEAL_BOUNDARY_MARGIN = 6;
 /**

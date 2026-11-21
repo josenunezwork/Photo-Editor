@@ -77,6 +77,15 @@ describe('notificationAgeLabel', () => {
 
 
 describe('live notification grouping and state retirement', () => {
+  it('replaces a live remedy for the same document and keeps separate documents independent', () => {
+    const first = { ...notice(1), ...operationNotificationPolicy('mailbox', 'info'),
+      replaceKey: 'healing-refusal', action: { label: 'Use 24 px', run: () => undefined } };
+    const other = { ...first, ...operationNotificationPolicy('locker', 'info'), id: 2 };
+    const latest = { ...first, id: 3, createdAt: 3, action: { ...first.action, label: 'Use 30 px' } };
+    expect(appendActiveNotification([first, other, notice(4)], latest)).toEqual([latest, other, notice(4)]);
+    expect(appendNotificationHistory([first, other], latest)).toEqual([first, other, latest]);
+  });
+
   it('groups repeated identical errors while history retains every occurrence', () => {
     const first: EditorNotification = { ...notice(1), tone: 'error', message: 'Failed' };
     const second = { ...first, id: 2, ...operationNotificationPolicy(null, 'info'), createdAt: 2 };
