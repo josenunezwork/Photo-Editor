@@ -149,6 +149,63 @@ it('resumes a completed destination only after verifying source, method, paramet
   expect(execute).not.toHaveBeenCalled();
   expect(await readFile(output, 'utf8')).toBe('corrupt');
 });
+
+it('keeps journaled needs-check rows when continuing an interrupted run', async () => {
+  const fixture = await setup();
+  await writeFile(join(fixture.input, 'a-broken.png'), 'corrupt');
+  await expect(runMethodFiles({ ...fixture, brandMarks: 'off', onProgress: () => { throw new Error('interrupted'); } }))
+    .rejects.toThrow('interrupted');
+  const execute = vi.fn(executeMethodWork), progress = vi.fn();
+  const resumed = await runMethodFiles({ ...fixture, brandMarks: 'off', resume: true, execute, onProgress: progress });
+  expect(resumed).toMatchObject({ count: 2, written: 1, needsCheck: 1 });
+  expect(execute).toHaveBeenCalledTimes(1);
+  expect(progress).toHaveBeenNthCalledWith(1, expect.objectContaining({
+    skipped: true, row: expect.objectContaining({ source: 'a-broken.png', status: 'needs-check' }),
+  }));
+  const journal = (await readFile(join(fixture.out, 'rows.ndjson'), 'utf8')).trimEnd().split('\n');
+  expect(journal.map(line => JSON.parse(line).source)).toEqual(['a-broken.png', 'product.png']);
+});
+
+it('checks journaled inputs and outputs before dispatching unfinished work on resume', async () => {
+  const fixture = await setup();
+  await writeFile(join(fixture.input, 'z-unfinished.png'), fixture.bytes);
+  const options = { ...fixture, brandMarks: 'off' as const };
+  await expect(runMethodFiles({ ...options, onProgress: () => { throw new Error('interrupted'); } }))
+    .rejects.toThrow('interrupted');
+  const journalPath = join(fixture.out, 'rows.ndjson');
+  const journal = await readFile(journalPath, 'utf8');
+  const output = join(fixture.out, '0001-product.png-result.png');
+  const originalOutput = await readFile(output);
+  await writeFile(output, 'changed externally');
+  const execute = vi.fn(executeMethodWork);
+  await expect(runMethodFiles({ ...options, resume: true, execute }))
+    .rejects.toThrow(/resume-output-hash-mismatch.*product\.png.*new --out/i);
+  await writeFile(output, originalOutput);
+  await writeFile(join(fixture.input, 'product.png'), 'changed externally');
+  await expect(runMethodFiles({ ...options, resume: true, execute }))
+    .rejects.toThrow(/resume-source-hash-mismatch.*product\.png.*new --out/i);
+  expect(execute).not.toHaveBeenCalled();
+  expect(await readFile(journalPath, 'utf8')).toBe(journal);
+  const files = await readdir(fixture.out);
+  expect(files).not.toContain('0002-z-unfinished.png-result.png');
+  expect(files).not.toContain('receipt.json');
+  await writeFile(join(fixture.input, 'product.png'), fixture.bytes);
+  expect((await runMethodFiles({ ...options, resume: true, execute })).written).toBe(2);
+  expect(execute).toHaveBeenCalledTimes(1);
+});
+
+it('refuses added inputs when resuming a finalized run before doing more work', async () => {
+  const fixture = await setup();
+  const options = { ...fixture, brandMarks: 'off' as const };
+  await runMethodFiles(options);
+  const before = await readdir(fixture.out);
+  await writeFile(join(fixture.input, 'z-new.png'), fixture.bytes);
+  const execute = vi.fn(executeMethodWork);
+  await expect(runMethodFiles({ ...options, resume: true, execute }))
+    .rejects.toThrow(/input file list changed.*new --out/i);
+  expect(execute).not.toHaveBeenCalled();
+  expect(await readdir(fixture.out)).toEqual(before);
+});
 it.each([1, 2])('syncs each photo before progress and resumes after a torn journal tail with %i jobs', async jobs => {
   const concurrency = vi.spyOn(methodWorker, 'methodWorkerCount').mockReturnValue(jobs);
   try {

@@ -24,8 +24,11 @@ async function setup() {
   await writeFile(method, JSON.stringify(await localMethodFixture()));
   await writeFile(settings, '{}\n');
   const photo = localMethodPixels();
-  await writeFile(join(input, 'product', 'good.png'), encodeRgba8Png({ ...photo, data: photo.rgba }));
-  await writeFile(join(input, 'broken.png'), 'Invalid image');
+  const png = encodeRgba8Png({ ...photo, data: photo.rgba });
+  await writeFile(join(input, 'product', 'good.png'), png);
+  const broken = png.slice();
+  broken[broken.length - 1] = broken[broken.length - 1]! ^ 1;
+  await writeFile(join(input, 'broken.png'), broken);
   const run = (...flags: string[]) => cli(['run', '--method', method, '--in', input, '--out', out, ...flags], settings);
   return { input, out, run };
 }
