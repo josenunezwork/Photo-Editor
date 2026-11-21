@@ -12,7 +12,7 @@ const NPX = process.platform === 'win32' ? 'npx.cmd' : 'npx';
 const REAL_CATALOGUE_TEST = 'src/lib/automation/generalImage/methodLocalMarginText.catalogue.test.ts';
 const offlineDirectories = [
   'automationAgentKit', 'cameraIntake', 'campaignEditions', 'campaignLocations', 'campaignReviewChanges',
-  'catalogCards', 'catalogue', 'catalogueTone', 'featureAnnotate', 'featureProjects', 'graphicsIntake', 'graphicsPack',
+  'catalogCards', 'catalogue', 'catalogueTone', 'engine-eval', 'featureAnnotate', 'featureProjects', 'graphicsIntake', 'graphicsPack',
   'marketplaceBatch', 'photoCrops', 'photoJudge', 'productFeatures', 'retailReprints', 'retailTickets',
   'studioAssets', 'studioProof', 'webDelivery',
 ].map(name => `scripts/${name}/`);

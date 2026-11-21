@@ -28,7 +28,7 @@ describe('gate scope', () => {
     expect(selected(['src/ui/panels/ColorPanel.tsx'])).toEqual(['editor-unit', 'default-browser', 'ask-engine']);
     expect(selected([])).toEqual(selected(['src/ui/panels/ColorPanel.tsx']));
   });
-  it.each(['campaignEditions', 'campaignLocations', 'webDelivery', 'photoCrops', 'marketplaceBatch', 'featureAnnotate', 'cameraIntake', 'featureProjects'])(
+  it.each(['campaignEditions', 'campaignLocations', 'webDelivery', 'photoCrops', 'marketplaceBatch', 'featureAnnotate', 'cameraIntake', 'featureProjects', 'engine-eval'])(
     'includes offline coverage for changes under %s', folder => {
       expect(selected([`scripts/${folder}/changed.ts`])).toContain('offline-pipelines');
       expect(selected([`src/ui/${folder}.tsx`])).not.toContain('offline-pipelines');
@@ -86,6 +86,8 @@ describe('test inventory', () => {
   it('classifies every script test, defaults a top-level one to the editor units and refuses a new pipeline directory', () => {
     expect(() => assertClassified(listFiles())).not.toThrow();
     expect(classifyUnitTest('scripts/new-test.test.ts')).toBe('editor-unit');
+    expect(classifyUnitTest('scripts/engine-eval/eval.test.ts')).toBe('offline-pipelines');
+    expect(classifyUnitTest('scripts/engine-eval/judge.test.ts')).toBe('offline-pipelines');
     expect(() => assertClassified(['scripts/newPipeline/new-test.test.ts'])).toThrow('Unclassified');
     expect(() => classifyUnitTest('scripts/not-a-test.ts')).toThrow('Not a test');
     expect(classifyUnitTest('tests/e2e/agent-run-live-score.test.ts')).toBe('editor-unit');
