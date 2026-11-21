@@ -502,34 +502,34 @@ export class BoundedDocumentGeometry {
     const gl = this.gl;
     const { pass, ephemeral } = acquireGeometryPass(gl);
     try {
-      withDrawState(gl, () => {
-        for (let index = 0; index < work.beforePlan.length; index += 1) {
-          const before = work.beforePlan[index]!;
-          const after = work.afterPlan[index]!;
-          let source: Texture | null = null;
-          let mask: Texture | null = null;
-          try {
+      for (let index = 0; index < work.beforePlan.length; index += 1) {
+        const before = work.beforePlan[index]!;
+        const after = work.afterPlan[index]!;
+        const next: { source: Texture | null; mask: Texture | null } = { source: null, mask: null };
+        try {
+          // Restore the bindings while the textures that replacement retires are still live.
+          withDrawState(gl, () => {
             for (const isMask of [false, true]) {
               if (!(isMask ? before.mask : before.source)) continue;
               const input = this.texture(before, isMask);
               const output = this.create(after, isMask);
-              if (isMask) mask = output; else source = output;
+              if (isMask) next.mask = output; else next.source = output;
               if (work.operation.kind === 'scale-image' && before.width * before.height <= 1_000_000 && after.width * after.height <= 1_000_000) {
                 this.resampleSmallComponentCpu(before, after, work.operation, input, output, isMask);
               } else {
                 this.drawStripIntoOutput(pass, input, output, before, after, work.operation, 0, after.height);
               }
             }
-            this.resources.replaceDocumentGeometryLayer(after, source, mask);
-            source = null;
-            mask = null;
-            onLayerReplaced?.(index + 1);
-          } finally {
-            source?.destroy();
-            mask?.destroy();
-          }
+          });
+          this.resources.replaceDocumentGeometryLayer(after, next.source, next.mask);
+          next.source = null;
+          next.mask = null;
+          onLayerReplaced?.(index + 1);
+        } finally {
+          next.source?.destroy();
+          next.mask?.destroy();
         }
-      });
+      }
     } finally {
       if (ephemeral) {
         gl.deleteFramebuffer(pass.framebuffer);

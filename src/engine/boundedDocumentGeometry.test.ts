@@ -70,12 +70,14 @@ function createSoftwareGlHarness() {
   const BLEND = 0x0be2;
   const DITHER = 0x0bd0;
   const NO_ERROR = 0;
+  const INVALID_OPERATION = 0x0502;
 
   const textures = new Map<object, SoftwareTexStorage>();
   const fboAttachments = new Map<object, object>();
   const programs = new Set<object>();
   const fbos = new Set<object>();
   let activeUnit = TEXTURE0;
+  let error = NO_ERROR;
   const boundTextures = new Map<number, object | null>();
   let readFbo: object | null = null;
   let drawFbo: object | null = null;
@@ -103,12 +105,28 @@ function createSoftwareGlHarness() {
     R16F: 0x822d, R8: 0x8229,
 
     isContextLost: () => false,
-    getError: () => NO_ERROR,
+    getError: () => {
+      const result = error;
+      error = NO_ERROR;
+      return result;
+    },
     getExtension: () => null,
     createTexture: () => { const handle = {}; textures.set(handle, { width: 0, height: 0, internalFormat: RGBA8, half: null, bytes: null }); return handle; },
-    deleteTexture: (handle: object | null) => { if (handle) textures.delete(handle); },
+    deleteTexture: (handle: object | null) => {
+      if (!handle) return;
+      textures.delete(handle);
+      for (const [unit, binding] of boundTextures) {
+        if (binding === handle) boundTextures.set(unit, null);
+      }
+    },
     activeTexture: (unit: number) => { activeUnit = unit; },
-    bindTexture: (_target: number, handle: object | null) => { boundTextures.set(activeUnit, handle); },
+    bindTexture: (_target: number, handle: object | null) => {
+      if (handle && !textures.has(handle)) {
+        error = INVALID_OPERATION;
+        return;
+      }
+      boundTextures.set(activeUnit, handle);
+    },
     texParameteri: () => {},
     pixelStorei: (pname: number, param: number) => {
       if (pname === 0x0d05) packAlignment = param;
@@ -324,6 +342,30 @@ describe('bounded geometry allocation admission', () => {
 });
 
 describe('BoundedDocumentGeometry GPU pass inverse exactness and strip checkpoints', () => {
+  it.each(['source', 'mask'] as const)('leaves unit zero unbound when replay replaces its bound %s', (binding) => {
+    const { gl, textures, live, resources, formats } = createSoftwareGlHarness();
+    const adapter = new BoundedDocumentGeometry(gl, formats, resources);
+    const source = new Texture(gl, { width: 3, height: 5, internalFormat: formats.internalFormat, type: formats.type });
+    const mask = new Texture(gl, { width: 3, height: 5, internalFormat: gl.RGBA8 });
+    const other = new Texture(gl, { width: 1, height: 1, internalFormat: gl.RGBA8 });
+    live.set('photo', { texture: source, mask });
+    const retired = binding === 'source' ? source : mask;
+    retired.bind(0);
+    other.bind(2);
+    const before = { layerId: 'photo', source: true, mask: true, width: 3, height: 5 };
+    const after = { ...before, width: 5, height: 3 };
+
+    adapter.transformSync({ beforePlan: [before], afterPlan: [after], operation: { kind: 'rotate-90-cw' } });
+
+    expect(adapter.matchesPlan([after])).toBe(true);
+    expect(textures.has(retired.handle)).toBe(false);
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+    expect(gl.getParameter(gl.ACTIVE_TEXTURE)).toBe(gl.TEXTURE0 + 2);
+    expect(gl.getParameter(gl.TEXTURE_BINDING_2D)).toBe(other.handle);
+    gl.activeTexture(gl.TEXTURE0);
+    expect(gl.getParameter(gl.TEXTURE_BINDING_2D)).toBeNull();
+  });
+
   it.each([
     [3, 5],
     [5, 3],
