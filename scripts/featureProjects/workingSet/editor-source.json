@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "30fa53baedec85b0752dad7cdf9bbf087ae7c4c0",
-  "editorRevision": "30fa53baedec85b0752dad7cdf9bbf087ae7c4c0",
+  "qualifiedBase": "0e2dfed3bf5fe0455b9014b377e83491cae56638",
+  "editorRevision": "0e2dfed3bf5fe0455b9014b377e83491cae56638",
   "files": [
     {
       "path": "index.html",
@@ -9601,8 +9601,8 @@
     },
     {
       "path": "src/state/editorStore.publicSurface.json",
-      "sha256": "71edcae16dd63bcc28d3eeee3d3778f419f903521ba5717a99d248f15daa2835",
-      "bytes": 7592
+      "sha256": "cf487df54960cc43d0f646e80c190038bdc349fbe0dc55fe33b64cc4cba0de39",
+      "bytes": 7642
     },
     {
       "path": "src/state/editorStore.ts",
@@ -10466,8 +10466,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.tsx",
-      "sha256": "7b9e0c9bf84b6b35e2ea0633851f5eec54068ad46b9d27aa5d0fdc7508f11c52",
-      "bytes": 142116
+      "sha256": "7e184e260c7f895985ad5ffe5cc728415eb01018f7e27edc40fc56e26b0b4017",
+      "bytes": 142133
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/askDocumentConversations.ts",
@@ -16531,8 +16531,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "382f95e021906e42e695b0adb9c78cffcbd0215a888fd143c46f7a32f15d02d6",
-      "bytes": 129478
+      "sha256": "dbd50335821969cbf18f90be55cc06c20a3884854cb666c1478fc8198c4cbfbd",
+      "bytes": 129558
     }
   ]
 }
