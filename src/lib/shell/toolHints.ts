@@ -85,6 +85,8 @@ export const DIRECT_SELECT_LAYER_REQUIRED_HINT = 'Select a shape or path layer f
 export const GRADIENT_TARGET_REQUIRED_HINT = 'Select an unlocked raster layer or its mask before using Gradient';
 export const GRADIENT_TARGET_REQUIRED_TOAST = GRADIENT_TARGET_REQUIRED_HINT + '.';
 
+export const WAND_TOOL_HINT = 'Hover to preview. Click to select similar pixels. Use the options bar for New/Add/Subtract/Intersect.';
+
 /** What a rerouted brush, pencil or eraser stroke does while quick mask is on. */
 export const QUICK_MASK_PAINT_HINT =
   'Drag to paint the selection mask; ' + SHORTCUTS.quickMask + ' leaves quick mask.';
@@ -179,6 +181,10 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext): stri
     // branch below has always said so. The clause lands inside the sentence, not
     // after `selectionClearHint`, which is a separate statement about selections.
     return 'Click to drop anchors that snap to edges; Backspace removes the last, Enter closes, Esc cancels.' + selectionClearHint(context);
+  }
+
+  if (activeTool === 'wand') {
+    return WAND_TOOL_HINT + selectionClearHint(context);
   }
 
   if (toolHasFamily(activeTool, 'selection')) {
