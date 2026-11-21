@@ -13,7 +13,7 @@ export function projectExportOriginalHandle(ref: LibraryDocumentRef): FileSystem
 }
 
 export async function readProjectExportOriginal(handle: FileSystemFileHandle): Promise<File> {
-  if (!await ensureReadPermission(handle)) throw new Error(COPY.changed);
+  if (!await ensureReadPermission(handle)) throw new Error(COPY.exportReadDenied);
   return handle.getFile();
 }
 

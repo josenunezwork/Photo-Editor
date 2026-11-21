@@ -1,4 +1,5 @@
 import type { ProjectArchiveManifest } from '@/lib/project/projectArchive';
+import { PROJECT_ARCHIVE_EXTENSION, sanitizeFileName } from '@/lib/project/projectFileKinds';
 
 export type ProjectArchiveRequestStatus = 'ready' | 'requested' | 'uncertain';
 export type ProjectArchiveReceiptRow =
@@ -27,9 +28,8 @@ const RECEIPT_VOCABULARY_UNITS = 128;
 
 /** Uses the returned manifest name; an oversized suggested filename gets a bounded exact replacement. */
 export function projectArchiveReceiptFilename(manifest: ProjectArchiveManifest): string {
-  const clean = manifest.project.name.trim().replace(/[^a-z0-9._ -]/gi, '_').replace(/\s+/g, ' ') || 'Untitled';
-  const filename = `${clean}.gimpshoproj`;
-  return filename.length <= MAX_FILENAME_UNITS ? filename : 'project.gimpshoproj';
+  const filename = sanitizeFileName(manifest.project.name) + PROJECT_ARCHIVE_EXTENSION;
+  return filename.length <= MAX_FILENAME_UNITS ? filename : 'project' + PROJECT_ARCHIVE_EXTENSION;
 }
 
 /** Keeps every captured row or none; visible rows never supply the native totals. */

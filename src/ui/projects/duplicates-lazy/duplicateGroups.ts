@@ -19,6 +19,7 @@ function keeperOrder(a: DuplicatePhoto, b: DuplicatePhoto): number {
 
 export function duplicateExtras(photo: DuplicatePhoto, keeper: DuplicatePhoto) {
   return {
+    otherDimensions: photo.ref.width !== keeper.ref.width || photo.ref.height !== keeper.ref.height,
     rating: photo.ref.rating !== undefined && photo.ref.rating !== keeper.ref.rating,
     flag: photo.ref.flag !== undefined && photo.ref.flag !== keeper.ref.flag,
     notes: photo.notes.some(note => !keeper.notes.includes(note)),

@@ -39,11 +39,16 @@ const SELECT_CLASS = 'h-8 w-full border-border [@media(pointer:coarse)]:min-h-11
 const PRIMARY_BUTTON_CLASS =
   `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-action-border bg-action px-4 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover [@media(pointer:coarse)]:min-h-11`;
 
-export type BatchExportScopeId = 'all' | 'edited-kept' | 'selected';
+export type BatchExportScopeId = keyof typeof PROJECT_BATCH_EXPORT_COPY.photoScopes;
 
 export interface BatchExportScopeOption {
   readonly id: BatchExportScopeId;
   readonly documents: readonly LibraryDocumentRef[];
+  readonly label?: string;
+}
+
+function scopeLabel(option: BatchExportScopeOption): string {
+  return option.label ?? PROJECT_BATCH_EXPORT_COPY.photoScopes[option.id];
 }
 
 export interface ConfirmedBatchExportReview {
@@ -94,7 +99,7 @@ export function ProjectBatchExportReviewDialog({
   const [folderError, setFolderError] = useState(false);
   const activeScope = scopeOptions?.find(option => option.id === scopeId) ?? scopeOptions?.[0];
   const activeDocuments = activeScope?.documents ?? documents;
-  const activeLabel = activeScope ? PROJECT_BATCH_EXPORT_COPY.photoScopes[activeScope.id] : scope;
+  const activeLabel = activeScope ? scopeLabel(activeScope) : scope;
   const count = activeDocuments.length;
   const individual = count <= INDIVIDUAL_BATCH_EXPORT_LIMIT;
   const canPickFolder = typeof window.showDirectoryPicker === 'function';
@@ -200,7 +205,7 @@ export function ProjectBatchExportReviewDialog({
   const scopeSelectOptions = useMemo(
     () => (scopeOptions ?? []).map((option) => ({
       value: option.id,
-      label: COPY.scopeOption(PROJECT_BATCH_EXPORT_COPY.photoScopes[option.id], option.documents.length),
+      label: COPY.scopeOption(scopeLabel(option), option.documents.length),
       disabled: option.documents.length === 0,
     })),
     [scopeOptions],

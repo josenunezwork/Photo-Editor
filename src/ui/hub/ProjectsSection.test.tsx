@@ -10,6 +10,7 @@ import { StrictMode } from 'react';
 import { useEditorStore } from '@/state/editorStore';
 import { requestProjectCreation } from '@/ui/projects/projectCreationRequest';
 import { PROJECT_CREATE_COPY } from '@/ui/projects/projectCreateCopy';
+import { PROJECT_LIFECYCLE_COPY } from '@/ui/projects/projectLifecycleCopy';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -100,6 +101,17 @@ function renderSection() {
     </CanvasActionsProvider>,
   );
 }
+
+it('opens Archived and focuses the matching row when Hub search selects an archived project', async () => {
+  const archived = project({ id: 'archive-search', name: 'Clearance 2025', archivedAt: 3_000 });
+  const other = project({ id: 'other-archive', name: 'Earlier Archive', archivedAt: 2_000 });
+  seed([archived, other]);
+  useLibraryStore.setState({ hubProjectId: archived.id });
+  renderSection();
+  const row = screen.getByText(archived.name).closest('li');
+  expect(screen.getByRole('button', { name: PROJECT_LIFECYCLE_COPY.archived }).getAttribute('aria-current')).toBe('page');
+  expect(document.activeElement).toBe(row);
+});
 
 beforeEach(() => {
   persistedMock.mockReset();
