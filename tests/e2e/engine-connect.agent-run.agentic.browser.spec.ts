@@ -82,7 +82,7 @@ test('discovers a fake worker, connects once, confirms the first send and sends 
   await host.getByRole('button', { name: TASK.close, exact: true }).click();
   await composer.fill('Remove the red promotional text');
   await composer.press('Enter');
-  await expect(host.locator('[data-ask-reply]')).toHaveText(ASK_COPY.retouchTools('text', true));
+  await expect(host.locator('[data-ask-reply]')).toHaveText(`${ASK_COPY.markRemovalDeclined('text')} ${ASK_COPY.retouchTools('text', true)}`);
   await expect(card).toHaveCount(0);
   expect(turns).toBe(2);
   await host.getByRole('button', { name: ASK_COPY.openInEngine, exact: true }).click();
@@ -119,7 +119,7 @@ test('reveals the command on setup, hides offline engine starters, and offers di
   await composer.fill('Remove the red promotional text');
   await composer.press('Enter');
   await expect(composer).toHaveValue('');
-  await expect(host.locator('[data-ask-reply]')).toHaveText(ASK_COPY.retouchTools('text', true));
+  await expect(host.locator('[data-ask-reply]')).toHaveText(`${ASK_COPY.markRemovalDeclined('text')} ${ASK_COPY.retouchTools('text', true)}`);
   await expect(host.getByRole('button', { name: 'Healing Brush', exact: true })).toBeEnabled();
   await expect(host.getByRole('button', { name: 'Clone', exact: true })).toBeEnabled();
   await host.getByRole('button', { name: ASK_COPY.connectEngine, exact: true }).click();

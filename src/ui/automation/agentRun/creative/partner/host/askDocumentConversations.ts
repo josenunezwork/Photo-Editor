@@ -435,8 +435,8 @@ export async function replayAskPhotoRequests(
 
 // ── Edit memory: what a Keep left on the photo, for the next visit ──────────
 
-/** Steps a Keep bakes into pixels or only toggles: the next visit cannot stack on or take back those. */
-const UNREMEMBERED_KINDS: ReadonlySet<string> = new Set(['crop', 'straighten', 'denoise', 'invert']);
+/** Keep can replay remembered adjustment nodes. Pixel edits have their own History resources. */
+const UNREMEMBERED_KINDS: ReadonlySet<string> = new Set(['crop', 'straighten', 'denoise', 'invert', 'mark-removal']);
 const MEMORY_WORDING_LIMIT = 8;
 const MEMORY_EFFECT_LIMIT = 24;
 

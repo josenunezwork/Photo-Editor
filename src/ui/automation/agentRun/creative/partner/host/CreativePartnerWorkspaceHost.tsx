@@ -15,6 +15,7 @@ import { askProjectConversationKey, useAskProjectConversation } from './askProje
 import { askProjectExportRequest, askProjectExportPhotos } from '@/lib/command/askProjectExport';
 import { imageEngineFallbackKind } from '@/lib/command/imageEngineFallbackKind';
 import { readRetouchRemoveTarget } from '@/lib/command/spotHealRequest';
+import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 import { projectPhotoSelection, projectPhotoSelectionRevision, subscribeProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { mapProjectBriefRules } from '@/lib/automation/agent/creativePartner/projectBriefRules';
 import { ASK_PROJECT_COPY } from './askProjectCopy';
@@ -1434,11 +1435,18 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           void live.subjectBackground?.warmWorking?.();
         }
         void admitSource(request.text).then(admitted => {
-          if (!initialRequest.settle(request, sessionRef.current, admitted && useEditorStore.getState().document === requestedDocument)) {
+          const markRemoval = readMarkRemovalRequest(request.text);
+          if (!initialRequest.settle(request, sessionRef.current, (admitted || markRemoval !== null)
+            && useEditorStore.getState().document === requestedDocument)) {
             dropInitialPreview();
             return;
           }
           const rebound = { type: 'submit' as const, text: request.text, context: live.client.getView().inputContext };
+          if (!admitted) {
+            dropInitialPreview();
+            consumeSubmittedKeepUndoWords(rebound, request.draftGeneration);
+            return;
+          }
           const result = live.client.dispatch(rebound);
           if (result.code === 'refused') {
             dropInitialPreview();
@@ -1706,7 +1714,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (generalImageTasksAvailable && input.type === 'submit' && view?.brief === null && !generalImageOpen && (generalImageSessionSetup.get() !== null || generalImageSessionSetup.getOffer() !== null)
       // The engine keeps the photo's size, so an extension would be paid for and then refused; Ask answers it on the device.
       && !onDeviceServes(input.text) && imageEngineFallbackKind(input.text) !== 'extension'
-      // Retouch starts with the editor tools. The optional engine gets its own explicit send review.
+      // Retouch starts on the device. The optional engine gets its own explicit send review.
       && !readRetouchRemoveTarget(input.text)) {
       if (generalImageSessionSetup.get()) setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: input.text }));
       else setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: input.text }));
@@ -1871,7 +1879,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const estimate = generalImageTasksAvailable ? engineEstimate(connection.worker) : emptyEngineEstimate;
   // Recompute on-device routing only when the draft words, photo or statistics change, never on unrelated renders.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `onDeviceServes` reads current store/session refs for `draft.text`.
-  const engineWordsPending = useMemo(() => generalImageTasksAvailable && draft.text.trim().length > 0 && !onDeviceServes(draft.text), [currentDocumentId, draft.text, measuredStatistics]);
+  const engineWordsPending = useMemo(() => generalImageTasksAvailable && draft.text.trim().length > 0
+    && !readMarkRemovalRequest(draft.text) && !onDeviceServes(draft.text), [currentDocumentId, draft.text, measuredStatistics]);
   const engineOffered = generalImageTasksAvailable && !generalImageOpen && (engineSetup !== null || engineOffer !== null);
   const consumedContext = session?.context.getConsumed() ?? null;
   const taste = view?.decision?.kind === 'taste' ? session?.getTasteReview(view.decision.decisionId) : null;

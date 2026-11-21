@@ -48,6 +48,12 @@ describe('inspectInitialLocalSubmissionV1', () => {
     })).toEqual({ kind: 'subject-background' });
   });
 
+  it.each(['remove the logo', 'remove the watermark', 'remove the red promotional text'])('reads the pixels before answering "%s"', text => {
+    expect(inspectInitialLocalSubmissionV1({
+      text, document: createBlankDocument(4000, 3000, 'Shop photo'), photoStatistics: null,
+    })).toEqual({ kind: 'admit-first' });
+  });
+
   it('defers layered documents and statistics-dependent auto-corrections to source admission', () => {
     const base = createBlankDocument(1200, 800, 'Design');
     const layered = {

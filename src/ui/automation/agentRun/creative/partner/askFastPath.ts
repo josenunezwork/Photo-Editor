@@ -1,5 +1,6 @@
 import { readWholeFrameLook } from '@/lib/automation/agent/creativePartner/lightBackground';
 import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
+import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 import type { PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import {
   interpretCreativeAssignmentLocallyV1,
@@ -69,7 +70,7 @@ export function inspectInitialLocalSubmissionV1(input: Readonly<{
   earlierKeep?: CreativeAssignmentEarlierKeepV1 | null;
 }>): InitialLocalSubmissionFastPathV1 {
   const words = input.text.trim();
-  if (!words || !singleOpaqueRasterCandidate(input.document)) {
+  if (!words || readMarkRemovalRequest(words) || !singleOpaqueRasterCandidate(input.document)) {
     return { kind: 'admit-first' };
   }
   const { document, photoStatistics } = input;
