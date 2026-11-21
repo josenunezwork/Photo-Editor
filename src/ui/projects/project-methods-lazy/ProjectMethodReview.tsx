@@ -127,7 +127,9 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   const groupResolveAbort = useRef<AbortController | null>(null);
   const smallerResultsNotice = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (groupResolveNotice?.override === 'smaller-result') smallerResultsNotice.current?.focus();
+    if (groupResolveNotice?.override !== 'smaller-result') return;
+    smallerResultsNotice.current?.focus({ preventScroll: true });
+    smallerResultsNotice.current?.scrollIntoView?.({ block: 'start' });
   }, [groupResolveNotice]);
   const busy = activity !== null;
   const [undoAllPhase, setUndoAllPhase] = useState<ProjectMethodUndoAllPhase | null>(null);
@@ -137,6 +139,16 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   const stopUndoAll = useRef(false);
   // The photos of the last Undo All, and those it left kept; counts are read from the rows so they stay true afterwards.
   const [undoAllSummary, setUndoAllSummary] = useState<{ ordinals: readonly number[]; leftKept: ReadonlySet<number> } | null>(null);
+  const undoAllSummaryRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!undoAllSummary || undoAllPhase) return;
+    // Wait a frame so this runs after the closing Undo All alertdialog's focus-restore rAF.
+    const frame = requestAnimationFrame(() => {
+      undoAllSummaryRef.current?.focus({ preventScroll: true });
+      undoAllSummaryRef.current?.scrollIntoView?.({ block: 'start' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [undoAllPhase, undoAllSummary]);
   const [showOnly, setShowOnly] = useState<ReadonlySet<number> | null>(null);
   // Leaving the review stops before the next photo; the photo under way finishes through its own fences.
   useEffect(() => () => {
@@ -819,7 +831,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
       <h3 className="text-[13px] font-semibold text-primary" id="project-method-review-title" ref={initialSection === 'progress' ? setSectionTarget : undefined} tabIndex={-1}>{COPY.reviewTitle}</h3>
       {!terminal ? <p className="text-[12px] text-secondary" role="status">{total ? COPY.preparing(done, total) : COPY.starting}</p> : null}
     </div>
-    {(prepared.length > 0 || checks.length > 0) && !showOnly ? <nav aria-label={REVIEW_COPY.navigation} className="sticky top-0 z-10 flex flex-wrap gap-2 bg-panel py-2" data-project-method-review-navigation="true">
+    {/* Pull flush into DIALOG_BODY_CLASS's p-4 padding so scrolled cards cannot bleed above the sticky bar. */}
+    {(prepared.length > 0 || checks.length > 0) && !showOnly ? <nav aria-label={REVIEW_COPY.navigation} className="sticky -top-4 z-10 -mx-4 flex flex-wrap gap-2 border-b border-border bg-panel px-4 py-2" data-project-method-review-navigation="true">
       {readySection.count > 0 ? sectionLink(readySection.id, readySection.label) : null}
       {checks.length > 0 ? sectionLink('method-review-checks', REVIEW_COPY.checks(checks.length)) : null}
       {otherSections.filter(section => section.count > 0).map(section => sectionLink(section.id, section.label))}
@@ -836,7 +849,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     ) : null}
     {noSharedLogoLearned ? <p className="text-[12px] text-secondary" data-project-method-no-shared-logo="true" role="status">{COPY.reviewNoSharedLogoLearned}</p> : null}
     {groupResolveNotice ? (
-      <div className="flex flex-wrap items-center gap-2 rounded border border-border bg-panel-raised px-3 py-2 text-[12px]" data-project-method-group-resolve-banner="true" role="status"
+      <div className="scroll-mt-16 flex flex-wrap items-center gap-2 rounded border border-border bg-panel-raised px-3 py-2 text-[12px]" data-project-method-group-resolve-banner="true" role="status"
         ref={smallerResultsNotice} tabIndex={groupResolveNotice.override === 'smaller-result' ? -1 : undefined}>
         <span className="text-primary">
           {isMarginTextReviewOverride(groupResolveNotice.override)
@@ -886,7 +899,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     </div> : null}
     {stopped ? <p className="text-[12px] text-secondary" ref={initialSection === 'stopped' ? setSectionTarget : undefined} tabIndex={-1}>{COPY.runStopped(done, total)}</p> : null}
     {terminal && !actions && (changed.length > 0 || kept > 0) ? <p className="text-[12px] text-secondary">{COPY.keepUnavailable}</p> : null}
-    {undoAllSummary ? <div className="flex flex-wrap items-center gap-2" data-project-method-undo-all-summary="true">
+    {undoAllSummary ? <div className="scroll-mt-16 flex flex-wrap items-center gap-2 rounded border border-border bg-panel-raised px-3 py-2" data-project-method-undo-all-summary="true" ref={undoAllSummaryRef} tabIndex={-1}>
         <p className="text-[12px] tabular-nums text-primary" role="status">{COPY.undoAllSummary(putBackCount, undoAllSummary.ordinals.length - putBackCount)}</p>
         {showOnly ? <button className={BUTTON} onClick={() => setShowOnly(null)} type="button">{COPY.undoAllShowAll}</button>
           : undoAllSummary.leftKept.size > 0 && putBackCount < undoAllSummary.ordinals.length
@@ -896,7 +909,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
       const sectionRows = shownPrepared.filter(row => row.state === section.state);
       if (!sectionRows.length) return null;
       return <section aria-labelledby={section.id} className="grid gap-2" key={section.state}>
-      <h4 className="scroll-mt-12 text-[13px] font-semibold text-primary" id={section.id} ref={initialSection === 'ready' && section === firstResultSection ? setSectionTarget : undefined} tabIndex={-1}>
+      <h4 className="scroll-mt-16 text-[13px] font-semibold text-primary" id={section.id} ref={initialSection === 'ready' && section === firstResultSection ? setSectionTarget : undefined} tabIndex={-1}>
         {section.heading}
       </h4>
       <ul className="grid items-start gap-3 md:grid-cols-2 lg:grid-cols-3">
@@ -959,7 +972,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     </section>;
     })}
     {checks.length && !showOnly ? <section aria-labelledby="method-review-checks" className="grid gap-2">
-      <h4 className="scroll-mt-12 text-[13px] font-semibold text-primary" id="method-review-checks" ref={initialSection === 'checks' ? setSectionTarget : undefined} tabIndex={-1}>{COPY.checksSection(checks.length)}</h4>
+      <h4 className="scroll-mt-16 text-[13px] font-semibold text-primary" id="method-review-checks" ref={initialSection === 'checks' ? setSectionTarget : undefined} tabIndex={-1}>{COPY.checksSection(checks.length)}</h4>
       <ProjectMethodNeedCheckGroups
         busy={busy}
         connected={connected}
