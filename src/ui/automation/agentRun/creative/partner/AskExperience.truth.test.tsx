@@ -151,3 +151,30 @@ it('replaces the spoken set preparation status with ready and kept counts for th
   expect(screen.getByRole('status').textContent).toBe(kept);
   expect(document.body.textContent).not.toContain(SET_COPY.preparingProgress(0, 10));
 });
+
+it.each(['column', 'sheet-review'] as const)('parks single-photo Keep during set review in the %s', async presentation => {
+  const canvas = document.createElement('div'); canvas.id = 'canvas-workspace'; document.body.append(canvas);
+  const view = await creativeAssignmentCheckedViewFixtureV1();
+  const onKeep = vi.fn();
+  const props = { ...input(view), onKeep, presentation };
+  const status = SET_COPY.readyCounts(4, 0, 0, 0);
+  const mounted = render(<AskExperience {...props} setReviewOpen setReviewStatus={status} />);
+  expect(document.querySelector('[data-ask-keep]')).toBeNull();
+  fireEvent.keyDown(document.querySelector('[data-ask-reply]')!, { key: 'k' });
+  expect(onKeep).not.toHaveBeenCalled();
+  mounted.rerender(<AskExperience {...props} />);
+  expect(document.querySelector<HTMLButtonElement>('[data-ask-keep]')?.disabled).toBe(false);
+  expect(onKeep).not.toHaveBeenCalled();
+});
+
+it('describes a failed render as retained only when the previous exact draft still has its Keep review', async () => {
+  const canvas = document.createElement('div'); canvas.id = 'canvas-workspace'; document.body.append(canvas);
+  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  const view = { ...checked, reply: null, refusal: 'proof-unavailable' as const };
+  const props = input(view);
+  const mounted = render(<AskExperience {...props} />);
+  expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(ASK_COPY.previousDraftStillReady);
+  mounted.rerender(<AskExperience {...props} view={{ ...view, displayedFrame: null, publicationReview: null, presentation: 'live-document' }} />);
+  expect(screen.getByRole('status').textContent).toBe(ASK_REFUSAL_COPY['proof-unavailable']);
+  expect(screen.queryByText(ASK_COPY.previousDraftStillReady)).toBeNull();
+});
