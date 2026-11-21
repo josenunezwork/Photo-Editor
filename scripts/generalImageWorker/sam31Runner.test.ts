@@ -97,6 +97,33 @@ describe('SAM 3.1 native runner lifecycle', () => {
   it('kills its only child after a malformed source-bound result', async () => {
     const { runner, child } = fixture(); const status = runner.warmup(new AbortController().signal); await turn(); ready(child); await status; const input = request(); const pending = runner.segment(input, new AbortController().signal); const rejected = expect(pending).rejects.toThrow('sam31-invalid-output'); await turn(); child.stdout.write(JSON.stringify({ ...response(input), sourceSha256: 'f'.repeat(64) }) + '\n'); await turn(); expect(child.killed).toBe(true); child.emit('close', null); await rejected;
   });
+  it('discards a cancelled shared inference and serves the next task on the same child', async () => {
+    const { runner, child, spawn } = fixture();
+    const shutdown = new AbortController();
+    const starting = runner.warmup(shutdown.signal);
+    await turn();
+    ready(child);
+    await starting;
+    const task = new AbortController();
+    const input = request();
+    const pending = runner.segmentShared(input, task.signal, shutdown.signal);
+    const refused = expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    await turn();
+    task.abort();
+    expect(child.killed).toBe(false);
+    child.stdout.write(JSON.stringify(response(input)) + '\n');
+    await refused;
+    const next = { ...input, requestId: 'next-task' };
+    const inference = runner.segmentShared(next, new AbortController().signal, shutdown.signal);
+    await turn();
+    child.stdout.write(JSON.stringify(response(next)) + '\n');
+    await expect(inference).resolves.toMatchObject({ requestId: 'next-task' });
+    expect(spawn).toHaveBeenCalledOnce();
+    const closing = runner.close();
+    child.emit('close', null);
+    await closing;
+  });
+
   it('aborts the exact owned child and refuses a late response', async () => {
     const { runner, child } = fixture(); const status = runner.warmup(new AbortController().signal); await turn(); ready(child); await status; expect(runner.failed).toBe(false);
     const controller = new AbortController(); const pending = runner.segment(request(), controller.signal); const rejected = expect(pending).rejects.toThrow('sam31-cancelled'); await turn(); controller.abort(); await turn(); expect(child.killed).toBe(true); child.stdout.write(JSON.stringify(response(request())) + '\n'); child.emit('close', null); await rejected;

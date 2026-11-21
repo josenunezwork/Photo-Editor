@@ -86,7 +86,7 @@ class RefineOverlayResidueTests(unittest.TestCase):
         edit_mask[40:280, 40:280] = True
 
         res_w = refine(white_base, white_src_u8, grown_mask, edit_mask=edit_mask, overlay_color="red")
-        self.assertEqual(res_w["revision"], "refine-overlay-residue-v1")
+        self.assertEqual(res_w["revision"], "refine-overlay-residue-v2")
         mw = res_w["measurements"]
         self.assertLessEqual(len(mw), 20)
         for k, v in mw.items():
@@ -191,6 +191,34 @@ class RefineOverlayResidueTests(unittest.TestCase):
         box_mask = np.zeros((h, w), dtype=bool)
         box_mask[84:156, 60:144] = True
         self.assertTrue(np.array_equal(res_box["pixels"][~box_mask], ghosted[~box_mask]))
+
+        no_findings = refine(ghosted, src_u8, grown_mask, boxes=[], overlay_color="red")
+        self.assertEqual(no_findings["measurements"]["changedPixels"], 0)
+        np.testing.assert_array_equal(no_findings["pixels"], ghosted)
+
+        protected = np.zeros((h, w), dtype=bool)
+        protected[90:110, 80:120] = True
+        restricted = grown_mask.copy()
+        restricted[110:120, 80:120] = False
+        result = refine(ghosted, src_u8, restricted, boxes=[box], protect_mask=protected, overlay_color="red")
+        np.testing.assert_array_equal(result["pixels"][protected | ~restricted], ghosted[protected | ~restricted])
+
+    def test_panel_refinement_preserves_a_one_pixel_door_seam(self):
+        _, refine = load_helpers()
+        h, w = 240, 240
+        coverage, alpha = _make_antialiased_red_strokes(h, w)
+        clean = np.full((h, w, 4), 255, dtype=np.uint8)
+        clean[..., :3] = 180
+        seam = np.zeros((h, w), dtype=bool)
+        seam[145, :] = True
+        clean[seam, :3] = 65
+        source = clean.copy()
+        source[..., :3] = np.rint(alpha[..., None] * np.array([205, 68, 48]) + (1 - alpha[..., None]) * clean[..., :3])
+        base, _, _ = _inject_first_pass_ghosts(clean, coverage, seam_mask=seam)
+        overlay = ndimage.binary_dilation(coverage > 0.02, iterations=8)
+        result = refine(base, source, overlay, boxes=[{"x": 90, "y": 130, "width": 115, "height": 45}], overlay_color="red")
+        self.assertGreater(result["measurements"]["changedPixels"], 0)
+        np.testing.assert_array_equal(result["pixels"][seam], base[seam])
 
     def test_validates_inputs_and_stays_within_sandbox_memory_budget_at_one_megapixel(self):
         _, refine = load_helpers()

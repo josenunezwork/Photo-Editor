@@ -1,3 +1,4 @@
+import { runWorkerRaster } from './computePool';
 import type { GeneralImageImageReceipt } from '@/lib/automation/generalImage/types';
 import { generateHumanImageCandidates, type HumanImageCandidatePorts } from './humanImageCandidates';
 import { randomBytes, randomInt, createHash } from 'node:crypto';
@@ -6,7 +7,7 @@ import { digestImageVariantSelectionRequest, validateImageVariantSelectionChoice
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { observedGeneralImageModelCost } from './modelObservedCost';
 import { GeneralImageModelTurnError, type GeneralImageImageServiceFailure } from '@/lib/automation/generalImage/errors';
-import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, generalImageModelCallCap, type GeneralImageModelRequest, type GeneralImageModelReceipt, type GeneralImageModelRoutingPolicy, type GeneralImageServiceRequest, type GeneralImagePixels } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, generalImageModelCallCap, type GeneralImageModelRequest, type GeneralImageModelReceipt, type GeneralImageModelRoutingPolicy, type GeneralImageServiceRequest, type GeneralImageServiceResult, type GeneralImagePixels } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
 import { createGeneralImagePreview, countGeneralImageChangedPixels } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageModelReceipt } from '@/lib/automation/generalImage/modelRouting';
@@ -74,7 +75,9 @@ export class ImageVariantsBatch {
     const arm = this.#arms.find(arm => arm.reviewHeld && arm.output?.outputId === request.workingReview?.outputId)!;
     this.#releaseReview(arm); return true;
   }
-  async generate(options: HumanImageCandidatePorts): Promise<GeneralImageImageVariantsResult> {
+  async generate(options: HumanImageCandidatePorts & {
+    readonly prepareCandidate?: (result: GeneralImageServiceResult, signal: AbortSignal) => Promise<GeneralImageServiceResult>;
+  }): Promise<GeneralImageImageVariantsResult> {
     if (this.#generated || !this.active) throw new Error('Variants batch is unavailable.');
     this.#generated = true;
     const request = this.request, signal = AbortSignal.any([options.signal, this.#controller.signal]);
@@ -88,6 +91,8 @@ export class ImageVariantsBatch {
         current: () => this.current() && this.active && !this.budget.imageBlocked,
         register: async (ordinal, result, signal) => {
           if (!this.current() || !this.active || !await options.verifyCurrent(signal)) return null;
+          result = options.prepareCandidate ? await options.prepareCandidate(result, signal) : result;
+          if (!this.current() || !this.active) return null;
           const output = await this.registry.registerOutput({ kind: 'image-service', pixels: result.pixels, input: request.source, effectiveMask: request.mask, variantReservation: this.#pins }, signal);
           if (!output || !this.current() || !this.active || !await options.verifyCurrent(signal)) return null;
           this.#arms[ordinal]!.output = output;
@@ -186,6 +191,7 @@ export class ImageVariantsBatch {
       let result = record.result, failure: GeneralImageImageServiceFailure | null = record.failure;
       if (result) {
         try {
+          if (this.current() && this.active && options.prepareCandidate) result = await options.prepareCandidate(result, signal);
           const output = this.current() && this.active && await options.verifyCurrent(signal) && this.current() && this.active ? await this.registry.registerOutput({ kind: 'image-service', pixels: result.pixels, input: request.source, effectiveMask: request.mask, variantReservation: this.#pins }, signal) : null;
           if (output && await options.verifyCurrent(signal) && this.current() && this.active) { arm.output = output; result = { ...result, workingOutput: output }; }
           else { result = null; failure = { code: 'image-service-failed', kind: 'invalid', dispatch: 'sent' }; }
@@ -231,12 +237,12 @@ export class ImageVariantsBatch {
     if (!this.#selectorHeld) return null;
     for (let index = eligible.length - 1; index > 0; index--) { const other = randomInt(index + 1); [eligible[index], eligible[other]] = [eligible[other]!, eligible[index]!]; }
     const aliases = new Map<string, typeof eligible[number]>();
-    const source = await createGeneralImagePreview(this.request.source, 'original', 'source');
+    const source = await runWorkerRaster(signal, () => createGeneralImagePreview(this.request.source, 'original', 'source'));
     if (!current()) return null;
     const candidates: GeneralImageImageVariantSelectionRequest['candidates'][number][] = [];
     for (const candidate of eligible) {
       const alias = id('choice'); aliases.set(alias, candidate);
-      const preview = await createGeneralImagePreview(candidate.pixels, alias, 'candidate');
+      const preview = await runWorkerRaster(signal, () => createGeneralImagePreview(candidate.pixels, alias, 'candidate'));
       if (!current()) return null;
       candidates.push({ alias, preview, coverage: candidate.scope!.coverage, detailAvailability: candidate.scope!.detailAvailability });
     }

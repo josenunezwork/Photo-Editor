@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createGeneralImageWorkerService, type GeneralImageWorkerService, type Sam31WorkerRunner } from './service';
+import { WorkerComputePool } from './computePool';
 import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
 import { WorkingInputRegistry } from './workingInputRegistry';
 import { createPlannerRoutingPolicy } from './policyIdentity';
@@ -76,10 +77,13 @@ const freePort = () => new Promise<number>((resolve, reject) => {
 });
 
 let service: GeneralImageWorkerService | null = null;
+let computePool: WorkerComputePool | undefined;
 
 afterEach(async () => {
   await service?.close();
   service = null;
+  computePool?.close();
+  computePool = undefined;
 });
 
 describe('worker /v1/experiment-batch parallel execution and per-branch pixel lock', () => {
@@ -124,7 +128,8 @@ describe('worker /v1/experiment-batch parallel execution and per-branch pixel lo
     const originalFetch = globalThis.fetch;
     try {
       const port = await freePort();
-      service = createGeneralImageWorkerService({ port, origin: ORIGIN, token: TOKEN, runner, backend, sam31: noProtectedSubjects() });
+      computePool = new WorkerComputePool({ slots: 2 });
+      service = createGeneralImageWorkerService({ port, origin: ORIGIN, token: TOKEN, runner, backend, sam31: noProtectedSubjects(), computePool });
       await service.listen();
       vi.stubGlobal('fetch', (input: string, init?: RequestInit) => {
         const url = new URL(input);
@@ -150,6 +155,7 @@ describe('worker /v1/experiment-batch parallel execution and per-branch pixel lo
       const stop = await Promise.race([first, batch.then(() => { throw new Error('The batch joined before the first event.'); })]);
       expect(child.signalCode).toBe(null);
       expect(runner.experiment).toHaveBeenCalledTimes(2);
+      expect(computePool.status()).toMatchObject({ inUse: 1, queued: 0 });
       const previews = [
         await createGeneralImagePreview(source, 'source', 'source'),
         await createGeneralImagePreview(result.pixels, 'candidate-1', 'candidate'),
@@ -170,6 +176,7 @@ describe('worker /v1/experiment-batch parallel execution and per-branch pixel lo
         })]);
       } finally { clearTimeout(stopTimer); }
       expect(child.signalCode).toBe('SIGTERM');
+      expect(computePool.status()).toMatchObject({ inUse: 0, queued: 0 });
       expect((await batch).outcomes).toEqual([]);
       expect(seen).toEqual([0]);
       expect(backend.imageEdit).not.toHaveBeenCalled();
@@ -312,7 +319,7 @@ describe('worker /v1/experiment-batch parallel execution and per-branch pixel lo
     }
   });
 
-  it('concurrent branch working-input initialization never invalidates a sibling generation so every branch returns a workingOutput proof', async () => {
+  it.each([1, 3])('registers a working output for every branch with %i shared compute slots', async slots => {
     const source = { id: 'source', name: 'Source', role: 'source' as const, ...makePixels(4, 4, [20, 40, 60, 255]) };
     const mask = { id: 'mask', name: 'Mask', role: 'mask' as const, ...makeLeftHalfMask(4, 4) };
     const imageService = { provider: 'openai', model: 'gpt-image-1.5', maxCostMicrosPerCall: 50_000, executionRevision: 'openai-v1' };
@@ -364,15 +371,18 @@ describe('worker /v1/experiment-batch parallel execution and per-branch pixel lo
     expect(digests.every(d => typeof d === 'string' && d.length === 64)).toBe(true);
     expect(new Set(digests).size).toBe(1);
 
-    // 2) Full worker /v1/experiment-batch test: all 3 branches initialize and register workingOutput concurrently.
     const resolvers: Array<() => void> = [];
+    let active = 0;
+    let peak = 0;
     const runner = {
       available: vi.fn(async () => true),
       experiment: vi.fn(async (req: GeneralImageExperimentRequest) => {
+        peak = Math.max(peak, ++active);
         await new Promise<void>(resolve => {
           resolvers.push(resolve);
-          if (resolvers.length === 3) for (const r of resolvers.splice(0)) r();
+          if (resolvers.length === slots) for (const release of resolvers.splice(0)) release();
         });
+        active -= 1;
         const color: readonly [number, number, number, number] = req.program.includes('branch_a')
           ? [180, 40, 40, 255]
           : req.program.includes('branch_b')
@@ -413,7 +423,8 @@ describe('worker /v1/experiment-batch parallel execution and per-branch pixel lo
       imageEdit: vi.fn(),
     };
     const port = await freePort();
-    service = createGeneralImageWorkerService({ port, origin: ORIGIN, token: TOKEN, runner, backend, sam31: noProtectedSubjects() });
+    computePool = new WorkerComputePool({ slots });
+    service = createGeneralImageWorkerService({ port, origin: ORIGIN, token: TOKEN, runner, backend, sam31: noProtectedSubjects(), computePool });
     await service.listen();
     const post = (path: string, body: unknown) => fetch(`http://127.0.0.1:${port}/v1/${path}`, {
       method: 'POST',
@@ -436,6 +447,8 @@ describe('worker /v1/experiment-batch parallel execution and per-branch pixel lo
     });
     expect(batchRes.status).toBe(200);
     const batchResult = await batchRes.json() as GeneralImageExperimentBatchResult;
+    expect(peak).toBe(slots);
+    expect(computePool.status()).toMatchObject({ inUse: 0, queued: 0 });
     expect(batchResult.outcomes).toHaveLength(3);
     for (const outcome of batchResult.outcomes) {
       expect(outcome.kind).toBe('candidate');

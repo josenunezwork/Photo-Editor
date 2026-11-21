@@ -654,6 +654,19 @@ describe('buildComparisonSheetsAndMetrics', () => {
 });
 
 describe('eval runner flags and planner matrix comparison', () => {
+  it('passes a standalone in-flight limit and host slot limit to a managed offline worker', () => {
+    const parsed = parseCliArgs(['--out', '/tmp/eval-shared', '--in-flight', '20', '--compute-slots', '12', '--dry-run']);
+    expect(parsed).toMatchObject({ concurrency: 1, inFlight: 20, computeSlots: 12, dryRun: true });
+    const args = buildManagedEngineArgs({
+      ...parsed, maxActiveTasks: parsed.inFlight!, computeSlots: parsed.computeSlots!,
+    });
+    expect(args).toEqual(expect.arrayContaining(['--max-active-tasks', '20', '--compute-slots', '12', '--bench-dry-run']));
+    expect(args).not.toContain('--image-provider');
+    expect(() => parseCliArgs(['--out', '/tmp/x', '--in-flight', '20', '--concurrency', '8'])).toThrow('Choose --in-flight or --concurrency');
+    expect(() => parseCliArgs(['--out', '/tmp/x', '--compute-slots'])).toThrow('Invalid --compute-slots');
+    expect(() => parseCliArgs(['--out', '/tmp/x', '--attach', 'pair-uri', '--dry-run'])).toThrow('require a managed engine');
+  });
+
   it('parses --planner-provider, --planner-model, --model-service-tier and forwards them to the managed engine', () => {
     const parsed = parseCliArgs([
       '--out', '/tmp/eval-out',

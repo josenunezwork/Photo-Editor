@@ -1,3 +1,4 @@
+import { MAX_WORKER_COMPUTE_SLOTS, WorkerComputeCleanupUncertainError } from './computePool';
 import { qualifiedGeneralImagePythonTools, parseGeneralImagePythonToolQualification, type GeneralImagePythonToolQualification, type GeneralImageQualifiedPythonTools } from './pythonToolContext';
 import { methodContext, validMethodExecution } from './methodExecution';
 import { prepareGeneralImageProgram, programLineWithoutPrelude } from './pythonPreludes';
@@ -21,8 +22,10 @@ export interface GeneralImageDockerRunnerOptions { readonly dockerCommand?: stri
    * running container as an orphan.
    */
   readonly namespace?: string;
-  /** Maximum concurrent isolated Python containers (1..3); defaults to 3 for parallel multi-plan execution. */
-  readonly maxConcurrentJobs?: number }
+  /** Standalone runners default to three jobs. The worker sets this to its share of the host pool. */
+  readonly maxConcurrentJobs?: number;
+  readonly onReconciled?: () => void;
+}
 export class GeneralImageRuntimeUnavailableError extends Error { constructor() { super('The isolated image-compute runtime is unavailable.'); this.name = 'GeneralImageRuntimeUnavailableError'; } }
 export class GeneralImageExperimentCancelledError extends Error { constructor() { super('The image experiment was cancelled.'); this.name = 'GeneralImageExperimentCancelledError'; } }
 interface RunningJob {
@@ -47,15 +50,17 @@ export class GeneralImageDockerRunner {
   private readonly pythonToolQualification: GeneralImagePythonToolQualification | null;
   private readonly label: string;
   private readonly maxConcurrentJobs: number;
+  private readonly onReconciled: (() => void) | undefined;
   constructor(options: GeneralImageDockerRunnerOptions = {}) {
     const namespace = options.namespace ?? '1';
     if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(namespace)) throw new TypeError('Invalid container namespace.');
     this.label = `${LABEL_KEY}=${namespace}`;
     const maxConcurrentJobs = options.maxConcurrentJobs ?? 3;
-    if (!Number.isSafeInteger(maxConcurrentJobs) || maxConcurrentJobs < 1 || maxConcurrentJobs > 3) {
+    if (!Number.isSafeInteger(maxConcurrentJobs) || maxConcurrentJobs < 1 || maxConcurrentJobs > MAX_WORKER_COMPUTE_SLOTS) {
       throw new RangeError('Invalid concurrent container limit.');
     }
     this.maxConcurrentJobs = maxConcurrentJobs;
+    this.onReconciled = options.onReconciled;
     this.pythonToolQualification = options.pythonToolQualification === undefined ? null : parseGeneralImagePythonToolQualification(options.pythonToolQualification);
     if (options.pythonToolQualification !== undefined && !this.pythonToolQualification) throw new TypeError('Invalid Python tool qualification.');
     this.dockerCommand = options.dockerCommand ?? 'docker';
@@ -66,11 +71,14 @@ export class GeneralImageDockerRunner {
   }
   async available(): Promise<boolean> {
     if (this.quarantined) return false;
+    const initialization = this.initialization ??= this.initialize();
     try {
-      if (!this.initialization) this.initialization = this.initialize();
-      await this.initialization;
+      await initialization;
       return !this.quarantined && this.resolvedImage !== null;
-    } catch { this.initialization = null; return false; }
+    } catch {
+      if (this.initialization === initialization) this.initialization = null;
+      return false;
+    }
   }
   qualifiedPythonTools(): GeneralImageQualifiedPythonTools | null {
     const qualification = this.pythonToolQualification;
@@ -89,6 +97,7 @@ export class GeneralImageDockerRunner {
       if (!/^[a-f0-9]{64}$/.test(id)) throw new GeneralImageRuntimeUnavailableError();
       await this.remove(id);
     }
+    this.onReconciled?.();
     this.resolvedImage = image;
   }
   async experiment(value: GeneralImageExperimentRequest, signal: AbortSignal): Promise<GeneralImageExperimentOutcome> {
@@ -183,7 +192,7 @@ export class GeneralImageDockerRunner {
     const identity = job.containerId && /^[a-f0-9]{64}$/.test(job.containerId) ? job.containerId : job.name;
     job.cleanup = this.remove(identity).catch((error: unknown) => {
       this.quarantined = true;
-      job.cleanupError = error instanceof Error ? error : new Error('Container cleanup failed.');
+      job.cleanupError = new WorkerComputeCleanupUncertainError(error instanceof Error ? error.message : 'Container cleanup failed.');
       throw job.cleanupError;
     });
     return job.cleanup;

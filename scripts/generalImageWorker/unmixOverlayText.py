@@ -2,7 +2,7 @@ import math
 import numpy as np
 from scipy import ndimage
 
-UNMIX_OVERLAY_TEXT_REVISION = "unmix-overlay-text-v2"
+UNMIX_OVERLAY_TEXT_REVISION = "unmix-overlay-text-v3"
 _UOT_MAX_PIXELS = 4194304
 _UOT_SRGB_LUT = np.where(
     np.arange(256, dtype=np.float32) / 255.0 <= 0.04045,
@@ -244,6 +244,17 @@ def _uot_detect_plates(luma_u, stroke_seed, stroke_fringe, off_x, off_y):
         interior = ndimage.binary_erosion(comp, iterations=1)
         dark_interior = int((luma_u[sl][interior] < np.float32(135.0)).sum()) if np.any(interior) else 0
         if dark_in >= 15 and dark_interior >= 10:
+            # Thin dark seams enclosed by specular highlights can look like a white plate.
+            # Require a compact glyph-sized ink cluster before restoring the bright component.
+            ink_labels, _ = ndimage.label(comp & (luma_u[sl] < np.float32(135.0)))
+            has_ink = any(
+                3 <= glyph[0].stop - glyph[0].start <= 18
+                and 2 <= glyph[1].stop - glyph[1].start <= 18
+                and int(((ink_labels[glyph] == i) & interior[glyph]).sum()) >= 8
+                for i, glyph in enumerate(ndimage.find_objects(ink_labels), 1)
+            )
+            if not has_ink:
+                continue
             y0, y1 = max(0, sl[0].start - 2), min(h, sl[0].stop + 2)
             x0, x1 = max(0, sl[1].start - 2), min(w, sl[1].stop + 2)
             sub = np.zeros((y1 - y0, x1 - x0), dtype=bool)
@@ -441,9 +452,10 @@ def unmix_overlay_text(
     Estimates the overlay colour O and opacity alpha from eroded strokes over nearby plain backgrounds, detects
     dark/light drop-shadow companions within 16 px (hasDropShadow / unmixFirstAllowed), solves
     U = (C - alpha * O) / (1 - alpha), detects overlapped small white/light nameplates and printed/embossed labels
-    (plateRects), and in mode='plates' composites them onto base_rgba while snapping studio-white exteriors to pure
-    white when clean_white_backdrop=True. Returns dict with revision, uint8 RGBA pixels, plates, plateRects, and
-    flat numeric measurements (<= 20 keys).
+    (plateRects), and in mode='plates' composites them onto base_rgba within overlay_mask and edit_mask while
+    snapping studio-white exteriors to pure white when clean_white_backdrop=True. Plate detection reads across
+    the full overlay even if a repair is scoped to a small finding. Returns dict with revision, uint8 RGBA pixels,
+    plates, plateRects, and flat numeric measurements (<= 20 keys).
     """
     if mode not in ("auto", "plates", "unmix"):
         raise ValueError("mode must be 'auto', 'plates', or 'unmix'")
@@ -518,9 +530,11 @@ def unmix_overlay_text(
     d_o2 = np.float32(max(float((d_o * d_o).sum()), 1.0))
 
     ov_perm = ov_c & perm
-    active = ndimage.binary_dilation(stroke_fringe, iterations=4) & ov_perm
+    # Analyze the whole overlay even when a follow-up permits writing only a small label crop.
+    analysis_mask = ov_c if mode == "plates" else ov_perm
+    active = ndimage.binary_dilation(stroke_fringe, iterations=4) & analysis_mask
     deep_it = 4 if min(h, w) >= 400 else 2
-    deep_interior = ndimage.binary_erosion(stroke_seed, iterations=deep_it) & ov_perm
+    deep_interior = ndimage.binary_erosion(stroke_seed, iterations=deep_it) & analysis_mask
     collar = active & ~deep_interior
 
     unmixed = rgb.copy()
@@ -559,7 +573,7 @@ def unmix_overlay_text(
     white_cleaned_px = 0
     out_c = base[cy0:cy1, cx0:cx1, :3].astype(np.float32, copy=True)
     if mode == "plates":
-        pm_active = det_plates & perm
+        pm_active = det_plates & ov_perm
         if np.any(pm_active):
             # Neutralize orthogonal green/cyan 4:2:0 JPEG chroma ringing on stroked pixels of achromatic white/silver plates.
             plate_rgb = u_neutral.copy()
@@ -581,7 +595,7 @@ def unmix_overlay_text(
                         plate_rgb[sl][stroked_p] = np.repeat(luma_u[sl][stroked_p][..., None], 3, axis=-1)
             del pm_lbl
             w_core = pm_active.astype(np.float32)
-            w_soft = np.maximum(w_core, ndimage.gaussian_filter(w_core, sigma=0.7) * (light_surface & perm).astype(np.float32))[..., None]
+            w_soft = np.maximum(w_core, ndimage.gaussian_filter(w_core, sigma=0.7) * (light_surface & ov_perm).astype(np.float32))[..., None]
             out_c = out_c * (np.float32(1.0) - w_soft) + plate_rgb * w_soft
             del w_core, w_soft, plate_rgb
         if clean_white_backdrop and _uot_has_studio_white_border(src_c, ov_c):
@@ -705,7 +719,6 @@ def unmix_overlay_text(
     changed_px = int(np.any(out_c_u8 != base[cy0:cy1, cx0:cx1, :3], axis=-1).sum())
     out = base.copy()
     out[cy0:cy1, cx0:cx1, :3] = out_c_u8
-    out[..., 3] = src[..., 3]
 
     measurements = {
         "isTranslucent": int(est["isTranslucent"]),
@@ -719,7 +732,7 @@ def unmix_overlay_text(
         "samplePairs": int(est["pairs"]),
         "strokePixels": stroke_px,
         "platesRecovered": len(plate_boxes),
-        "platePixels": int((det_plates & perm).sum()),
+        "platePixels": int((det_plates & ov_perm).sum()),
         "whiteBackdropCleanedPx": int(white_cleaned_px),
         "changedPixels": changed_px,
         "residualChromaP95": round(res_p95, 2),
@@ -981,11 +994,11 @@ def level_flat_panels(
     }
 
 
-REFINE_OVERLAY_RESIDUE_REVISION = "refine-overlay-residue-v1"
+REFINE_OVERLAY_RESIDUE_REVISION = "refine-overlay-residue-v2"
 
 
 def _ror_boxes_mask(boxes, h, w):
-    # Accept normalized [x, y, w, h], pixel [x0, y0, x1, y1], or {"x", "y", "width", "height"} critic finding rects.
+    # Integer dictionaries are the sandbox's working-pixel finding rectangles, including 1 px boxes.
     mask = np.zeros((h, w), dtype=bool)
     for box in boxes:
         if isinstance(box, dict):
@@ -993,7 +1006,7 @@ def _ror_boxes_mask(boxes, h, w):
             y = float(box["y"])
             bw = float(box["width"])
             bh = float(box["height"])
-            if max(abs(x), abs(y), abs(bw), abs(bh)) <= 1.001 and h > 4 and w > 4:
+            if not all(v.is_integer() for v in (x, y, bw, bh)) and max(abs(x), abs(y), abs(bw), abs(bh)) <= 1.001 and h > 4 and w > 4:
                 x0, y0 = int(math.floor(x * w)), int(math.floor(y * h))
                 x1, y1 = int(math.ceil((x + bw) * w)), int(math.ceil((y + bh) * h))
             else:
@@ -1278,11 +1291,11 @@ def refine_overlay_residue(
     """Refines residual ghost outlines, edge ticks, and panel mottling on a candidate using the original photo as the map.
 
     Derives the exact letter footprint from the overlay colour's chroma/alpha in `source_rgba` inside `overlay_mask`
-    (dilated by `antialias_px`), then strictly inside `footprint & edit_mask` (and `boxes` when supplied) detects
+    (dilated by `antialias_px`), then strictly inside `footprint & overlay_mask & edit_mask` detects
     pixels in `base_rgba` that still deviate from their surrounding surface (edge ghosts, mottling, luma/chroma
     steps) and replaces them from that surface's own local statistics and texture while keeping structural seams,
-    rivets, locks, and plates sharp. Pixels outside `footprint & edit_mask` (and `boxes`) and all alpha bytes are
-    returned byte-identical to `base_rgba`.
+    rivets, locks, and plates sharp. Supplying `boxes` limits writes to their union, including zero writes for
+    an empty list. Protected pixels and all alpha bytes stay byte-identical to `base_rgba`.
     """
     base = np.asarray(base_rgba)
     src = np.asarray(source_rgba)
@@ -1299,13 +1312,12 @@ def refine_overlay_residue(
 
     ov_full = _uot_as_mask(overlay_mask, (h, w), "overlay_mask")
     perm_full = _uot_as_mask(edit_mask, (h, w), "edit_mask") if edit_mask is not None else np.ones((h, w), dtype=bool)
-    box_filtered = 0
+    box_filtered = int(boxes is not None)
     if boxes is not None:
-        box_list = list(boxes)
-        if len(box_list) > 0:
-            perm_full = perm_full & _ror_boxes_mask(box_list, h, w)
-            box_filtered = 1
+        perm_full = perm_full & _ror_boxes_mask(boxes, h, w)
     prot_full = _uot_as_mask(protect_mask, (h, w), "protect_mask") if protect_mask is not None else None
+    if prot_full is not None:
+        perm_full = perm_full & ~prot_full
 
     def _empty_result(fp_px=0, prot_px=0):
         return {
@@ -1369,7 +1381,7 @@ def refine_overlay_residue(
         del near_f
 
     footprint = ndimage.binary_dilation(stroke_raw, iterations=aa)
-    allowed = footprint & perm_c
+    allowed = footprint & ov_c & perm_c
     fp_px = int(allowed.sum())
     if fp_px == 0:
         return _empty_result()
@@ -1508,6 +1520,13 @@ def refine_overlay_residue(
     del rb
 
     struct_core = (edge_range5 > np.float32(26.0)) | (rb_range5 > np.float32(26.0))
+    # A 2D median erases one-pixel seams before the surface fit sees them.
+    # Pool along each line first so only contrast persistent along a seam guards it.
+    for axis, size in ((0, (1, 11)), (1, (11, 1))):
+        line = ndimage.median_filter(luma_base, size=size)
+        line_range = ndimage.maximum_filter1d(line, size=5, axis=axis) - ndimage.minimum_filter1d(line, size=5, axis=axis)
+        struct_core |= line_range > np.float32(26.0)
+    del line, line_range
     del edge_range5, rb_range5
     struct_guard = ndimage.binary_dilation(struct_core, iterations=1) | plate_guard | ext_white
     del struct_core
