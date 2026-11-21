@@ -254,7 +254,12 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     );
   }
 
-  const imageData = new ImageData(new Uint8ClampedArray(sourceData), pixels.width, pixels.height);
+  // putImageData consumes the bytes synchronously. A clamped view of an ordinary
+  // buffer preserves the same RGBA bytes without allocating another full raster.
+  const imageBytes = sourceData.buffer instanceof ArrayBuffer
+    ? new Uint8ClampedArray(sourceData.buffer, sourceData.byteOffset, sourceData.byteLength)
+    : new Uint8ClampedArray(sourceData);
+  const imageData = new ImageData(imageBytes, pixels.width, pixels.height);
 
   if (typeof OffscreenCanvas !== 'undefined') {
     const source = new OffscreenCanvas(pixels.width, pixels.height);
@@ -351,14 +356,13 @@ function flattenAlphaForOpaqueFormat(
   source: Uint8Array,
   matte: readonly [number, number, number],
 ): Uint8Array {
-  const flattened = new Uint8Array(source.length);
+  let flattened: Uint8Array | undefined;
 
   for (let index = 0; index < source.length; index += 4) {
-    if (source[index + 3] === 255) {
-      flattened[index] = source[index]!; flattened[index + 1] = source[index + 1]!;
-      flattened[index + 2] = source[index + 2]!; flattened[index + 3] = 255;
-      continue;
-    }
+    if (source[index + 3] === 255) continue;
+    // Most photo exports are already opaque. Clone only when a pixel actually
+    // needs a matte, since the caller may still own and reuse the source.
+    flattened ??= new Uint8Array(source);
     const alpha = (source[index + 3] ?? 255) / 255;
     flattened[index] = Math.round((source[index] ?? 0) * alpha + matte[0] * (1 - alpha));
     flattened[index + 1] = Math.round((source[index + 1] ?? 0) * alpha + matte[1] * (1 - alpha));
@@ -366,7 +370,7 @@ function flattenAlphaForOpaqueFormat(
     flattened[index + 3] = 255;
   }
 
-  return flattened;
+  return flattened ?? source;
 }
 
 function getImageSourceWidth(source: CanvasImageSource): number {
