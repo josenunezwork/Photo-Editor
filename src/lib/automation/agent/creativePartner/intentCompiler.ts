@@ -290,6 +290,7 @@ export const CREATIVE_ASSIGNMENT_VOCABULARY_V1 = Object.freeze({
   filler: Object.freeze("please|make|it|its|it's|is|the|this|that|photo|image|picture|area|region|selection|selected|whole|entire|globally|overall|a|an|some|much|to|set|again|further|even|just|give|look|looks|feel|style|tone|tones|turn|bring|get|convert|change|switch|room|scene|shot|space|detail|details|fur|can|you|could|would|ev|stop|stops|px|pixels|way|lot|lots|very|really|bit|of|more".split('|')),
   /** Several words read as one before anything else, so "black and white" is not split on its "and". */
   phrases: phraseTable([
+    ['locker room|locker-room|changing room|dressing room', 'room'],
     [`${verbObj('lift|brighten|lighten|open|open up', 'shadows|dark areas|dark parts|darks')}|lifted shadows|more shadow detail|shadow detail|less harsh shadows|harsh shadows|soften the shadows|soften shadows`, 'lifted-shadows'],
     [`${verbObj('deepen|darken|crush', 'shadows')}|deeper shadows`, 'deepened-shadows'],
     [`${verbObj('recover|darken|tame|calm down|calm|soften|pull back|bring back|save', 'highlights')}|${verbObj('bring out|bring back|recover|show', 'clouds|cloud detail')}|${verbObj('reduce|tone down|dial back|tame|soften|calm|lower|fix|remove', 'glare')}|more cloud detail|less glare|too much glare|the sky is blown out|too bright in the highlights`, 'recovered-highlights'],
