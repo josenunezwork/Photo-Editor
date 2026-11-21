@@ -3,17 +3,19 @@ import { constants } from 'node:fs';
 import { lstat, mkdir, open, readdir, realpath } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { isProductSubjectPrompt } from '@/lib/automation/generalImage/methodRecipeProtocol';
-import { BRAND_MARK_RULES, createBrandMarkLearner, serializeBrandMarkSet, type BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
-import { downsampleCapabilitySetTile, packCapabilitySetRasters } from '@/lib/automation/generalImage/methodCapabilitySessions';
+import type { GeneralImageMethodCapabilityBinding } from '@/lib/automation/generalImage/methodRecipeTypes';
+import { BRAND_MARK_RULES, createBrandMarkLearner, serializeBrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
+import { packCapabilitySetRasters } from '@/lib/automation/generalImage/methodCapabilitySessions';
 import { buildCapabilityDefinitionFromBinding } from '@/lib/automation/generalImage/methodLocalRunner';
 import { INTERNAL_METHOD_ERROR, resolveLocalMethodInvocation, type LocalMethodParameters } from '@/lib/automation/generalImage/methodInvocation';
 import { LOCAL_CAPABILITY_MISMATCH } from '@/lib/automation/generalImage/methodLocalCompatibility';
 import { methodExceptionFromReceipt, type MethodException } from '@/lib/automation/generalImage/methodEscalation';
-import { decodeSourceSrgb, startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
+import { startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
 import { openNodeCapabilitySandbox } from './capabilityNodeSandbox';
 import { openCatalogueSubjectSupport, reportMethodExecutionError } from './localMethod';
 import { assertMethodSubjectAdmission, methodSubjectAdmission, MethodSubjectAdmissionError, readMethodSubjectAdmission, STALE_METHOD_FILE } from './methodSubjectAdmission';
-import { createMethodWorker, executeMethodWork, methodWorkerCount, type MethodWork, type MethodWorkResult } from './methodWorker';
+import { createMethodWorker, methodWorkerCount, prepareMethodSetPhoto, type MethodWork, type MethodWorkResult } from './methodWorker';
+import { runOrderedMethodBatch } from './methodBatch';
 
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const isDigest = (key: string) => /^[a-f0-9]{64}$/.test(key);
@@ -179,70 +181,52 @@ function formatPreparationError(error: unknown): string {
   if (!cleaned) return 'Unexpected brand-mark preparation error';
   return cleaned.length > 240 ? `${cleaned.slice(0, 237)}…` : cleaned;
 }
-async function resolveRunBrandMarkSet(
-  option: MethodRunOptions['brandMarks'],
-  invocation: Awaited<ReturnType<typeof resolveLocalMethodInvocation>>,
+type MethodWorkerSlot = ReturnType<typeof createMethodWorker> | undefined;
+
+async function prepareRunSet(
+  brandMarks: boolean,
+  capabilityTiles: boolean,
+  maximumBytes: number,
   input: string,
   entries: readonly string[],
-): Promise<BrandMarkSet | undefined> {
-  const mode = option ?? 'auto';
-  if (mode === 'off') return undefined;
-  const supportedFiles: string[] = [];
-  for (const name of entries) {
-    if (!isSupportedInput(name)) continue;
-    const sourcePath = join(input, name);
-    if ((await exists(sourcePath))?.isFile()) supportedFiles.push(sourcePath);
-  }
-  if (supportedFiles.length === 0) {
-    return { templates: [], photos: 0, distinctPhotos: 0 };
-  }
+  workers: readonly MethodWorkerSlot[],
+) {
+  // Workers already downscale to the standard learning size before sending rasters.
+  const learner = brandMarks ? createBrandMarkLearner({ maxEdge: null }) : undefined;
+  const tiles: Uint8Array[] = [];
+  if (!learner && !capabilityTiles) return {};
   let decoder: Promise<BrowserColorDecoder> | undefined;
-  const learner = createBrandMarkLearner();
   let unreadablePhotos = 0;
   try {
-    for (const sourcePath of supportedFiles) {
-      const bytes = await readOriginal(sourcePath, invocation.method.artifact.limits.bytes).catch(() => null);
-      if (!bytes) { unreadablePhotos++; continue; }
-      const decoded = await decodeSourceSrgb(bytes, () => (decoder ??= startBrowserColorDecoder())).catch(() => null);
-      if (!decoded?.ok) { unreadablePhotos++; continue; }
-      // Extract only bounded downscaled corner candidates and fingerprint, releasing the full decoded raster immediately.
-      learner.add({ width: decoded.source.width, height: decoded.source.height, rgba: decoded.source.rgba });
-    }
+    await runOrderedMethodBatch(entries, workers, async (name, worker) => {
+      if (!isSupportedInput(name)) return undefined;
+      const path = join(input, name);
+      if (!(await exists(path))?.isFile()) return undefined;
+      const bytes = await readOriginal(path, maximumBytes).catch(() => null);
+      if (!bytes) return null;
+      const photo = { bytes, brandMarks, capabilityTiles };
+      return worker ? worker.prepare(photo)
+        : prepareMethodSetPhoto(photo, () => decoder ??= startBrowserColorDecoder());
+    }, photo => {
+      // Undefined is an unsupported entry, while null records an unreadable regular photo.
+      if (photo === null) unreadablePhotos++;
+      if (photo?.markRaster) learner?.add(photo.markRaster);
+      if (photo?.tile) tiles.push(photo.tile);
+    });
   } finally {
     await (await decoder)?.close();
   }
-  const finished = learner.finish();
-  return unreadablePhotos > 0 ? { ...finished, unreadablePhotos } : finished;
+  const marks = learner?.finish();
+  return {
+    markSet: marks && (unreadablePhotos > 0 ? { ...marks, unreadablePhotos } : marks),
+    setRasters: packCapabilitySetRasters(tiles),
+  };
 }
-async function resolveRunCapabilitySetSummaries(
-  invocation: Awaited<ReturnType<typeof resolveLocalMethodInvocation>>,
-  input: string,
-  entries: readonly string[],
+
+async function reduceRunCapabilitySet(
+  setCapabilities: readonly GeneralImageMethodCapabilityBinding[],
+  setRasters: ReturnType<typeof packCapabilitySetRasters> | undefined,
 ): Promise<Readonly<Record<string, Uint8Array>> | undefined> {
-  const setCapabilities = (invocation.method.artifact.capabilities ?? []).filter(
-    binding => binding.inputKind === 'photo-and-set-summary',
-  );
-  if (setCapabilities.length === 0) return undefined;
-  const supportedFiles: string[] = [];
-  for (const name of entries) {
-    if (!isSupportedInput(name)) continue;
-    const sourcePath = join(input, name);
-    if ((await exists(sourcePath))?.isFile()) supportedFiles.push(sourcePath);
-  }
-  const tiles: Uint8Array[] = [];
-  let decoder: Promise<BrowserColorDecoder> | undefined;
-  try {
-    for (const sourcePath of supportedFiles) {
-      const bytes = await readOriginal(sourcePath, invocation.method.artifact.limits.bytes).catch(() => null);
-      if (!bytes) continue;
-      const decoded = await decodeSourceSrgb(bytes, () => (decoder ??= startBrowserColorDecoder())).catch(() => null);
-      if (!decoded?.ok) continue;
-      tiles.push(downsampleCapabilitySetTile(decoded.source.width, decoded.source.height, decoded.source.rgba));
-    }
-  } finally {
-    await (await decoder)?.close();
-  }
-  const setRasters = packCapabilitySetRasters(tiles);
   if (!setRasters) return undefined;
   const summaries: Record<string, Uint8Array> = {};
   for (const binding of setCapabilities) {
@@ -259,9 +243,20 @@ async function resolveRunCapabilitySetSummaries(
   }
   return summaries;
 }
-/** The journal is synced before progress is published. Output files are immutable across interrupted runs. */
 export async function runMethodFiles(options: MethodRunOptions) {
   const jobs = methodWorkerCount(options.jobs);
+  const workers: readonly MethodWorkerSlot[] = Array.from({ length: jobs }, () =>
+    options.execute ? undefined : createMethodWorker(),
+  );
+  try {
+    return await runMethodFilesWithWorkers(options, workers);
+  } finally {
+    await Promise.all(workers.map(worker => worker?.close()));
+  }
+}
+
+/** The journal is synced before progress is published. Output files are immutable across interrupted runs. */
+async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: readonly MethodWorkerSlot[]) {
   if ((await lstat(options.input)).isSymbolicLink()) throw new Error('Input directory must not be a symlink.');
   const input = await realpath(options.input);
   if (!(await lstat(input)).isDirectory()) throw new Error('Input must be a directory.');
@@ -296,10 +291,16 @@ export async function runMethodFiles(options: MethodRunOptions) {
   if (options.brandMarks !== undefined && options.brandMarks !== 'auto' && options.brandMarks !== 'off') {
     throw new Error('--brand-marks accepts only "auto" or "off". Brand marks are learned from the input set (at least three different photos).');
   }
-  let markSet: BrandMarkSet | undefined;
+  const learnBrandMarks = options.brandMarks !== 'off';
+  const setCapabilities = (invocation.method.artifact.capabilities ?? []).filter(
+    binding => binding.inputKind === 'photo-and-set-summary',
+  );
+  const maximumBytes = invocation.method.artifact.limits.bytes;
+  let preparedSet: Awaited<ReturnType<typeof prepareRunSet>>;
   try {
-    markSet = await resolveRunBrandMarkSet(options.brandMarks, invocation, input, entries);
+    preparedSet = await prepareRunSet(learnBrandMarks, setCapabilities.length > 0, maximumBytes, input, entries, workers);
   } catch (error) {
+    if (!learnBrandMarks) throw error;
     const preparationError = formatPreparationError(error);
     const failedRows: MethodRunRow[] = entries.map(name => ({
       source: name,
@@ -338,8 +339,9 @@ export async function runMethodFiles(options: MethodRunOptions) {
     await deliver(destination, 'receipt.json', receiptBytes, hash(receiptBytes), !!options.resume);
     throw new Error(`Brand-mark preparation failed: ${preparationError}`);
   }
+  const { markSet, setRasters } = preparedSet;
   const brandMarksDigest = markSet && hash(new TextEncoder().encode(serializeBrandMarkSet(markSet)));
-  const capabilitySetSummaries = await resolveRunCapabilitySetSummaries(invocation, input, entries);
+  const capabilitySetSummaries = await reduceRunCapabilitySet(setCapabilities, setRasters);
   const capabilitySummariesDigest = capabilitySetSummaries
     ? hash(new TextEncoder().encode(JSON.stringify(
         Object.entries(capabilitySetSummaries)
@@ -379,92 +381,107 @@ export async function runMethodFiles(options: MethodRunOptions) {
   const folderCounts = new Map<string, number>();
   const numbers = entries.map(name => { const folder = dirname(name), number = (folderCounts.get(folder) ?? 0) + 1; folderCounts.set(folder, number); return number; });
   const rows: MethodRunRow[] = new Array(entries.length);
-  let next = 0, completed = 0, stopped = false;
-  let append = Promise.resolve();
-  const workers: ReturnType<typeof createMethodWorker>[] = [];
-  try {
-    const runWorker = async () => {
-      const worker = !options.execute ? createMethodWorker(subjectAdmission) : undefined;
-      if (worker) workers.push(worker);
-      const execute = options.execute ?? worker?.execute ?? executeMethodWork;
-      while (!stopped) {
-        const index = next++; if (index >= entries.length) return;
-        const name = entries[index]!, path = join(input, name), outputs: MethodRunRow['outputs'][number][] = [];
-        let sourceSha256: string | null = null, originalUnchanged: boolean | null = null, execution: unknown;
-        let row: MethodRunRow, skipped = false;
-        try {
-          const bytes = await readOriginal(path, invocation.method.artifact.limits.bytes);
-          sourceSha256 = hash(bytes);
-          const prior = previous.get(name);
-          if (prior?.sourceSha256 === sourceSha256) {
-            for (const output of prior.outputs) if (hash(await readOutput(destination, output.path)) !== output.sha256) throw new Error('resume-output-hash-mismatch');
-          }
-          const outputBase = join(prior?.status === 'needs-check' ? 'needs-check' : '', dirname(name), `${String(numbers[index]).padStart(4, '0')}-${basename(name)}-result`);
-          if (prior && prior.sourceSha256 === sourceSha256 && prior.originalUnchanged === true && prior.outputs.length === 2
-            && ['.png', '.gimpshop'].every(extension => prior.outputs.some(output => output.path === outputBase + extension && output.verified === true && /^[a-f0-9]{64}$/.test(output.sha256)))) {
-            await verifyMethodOriginal(path, sourceSha256, invocation.method.artifact.limits.bytes);
-            row = prior; skipped = true;
-          } else {
-            if (prior && prior.sourceSha256 !== sourceSha256) throw new Error('resume-source-hash-mismatch');
-            if (!isSupportedInput(name)) throw new Error('unsupported-input-format');
-            const subjectOverride = subjects?.get(sourceSha256) ?? subjects?.get(name);
-            let result: MethodWorkResult;
-            let distance: number | null;
-            try {
-              result = await execute({
-                ...(subjectOverride ? { subjectOverride } : {}),
-                method: invocation.method,
-                bytes,
-                parameters: invocation.parameters,
-                ...(matteDirectory ? { matteDirectory } : {}),
-                ...(markSet ? { markSet } : {}),
-                ...(capabilitySetSummaries ? { capabilitySetSummaries } : {}),
-              });
-              distance = thresholdDistance(result, invocation);
-            } catch (error) {
-              if (error instanceof MethodSubjectAdmissionError) throw error;
-              if (!(error instanceof Error) || error.message !== INTERNAL_METHOD_ERROR) reportMethodExecutionError(error);
-              throw new Error(INTERNAL_METHOD_ERROR);
-            }
-            execution = result.receipt;
-            await verifyMethodOriginal(path, sourceSha256, invocation.method.artifact.limits.bytes);
-            originalUnchanged = true;
-            const prefix = result.status === 'checks-passed' ? '' : 'needs-check';
-            // Numbering is per folder, so unrelated products do not move existing output paths.
-            const number = numbers[index]!;
-            for (const output of result.outputs) {
-              const outputPath = join(prefix, dirname(name), `${String(number).padStart(4, '0')}-${basename(name)}-${output.name}`);
-              await verifyMethodOriginal(path, sourceSha256, invocation.method.artifact.limits.bytes);
-              await deliver(destination, outputPath, output.bytes, output.sha256, !!options.resume);
-              outputs.push({ path: outputPath, sha256: output.sha256, verified: true });
-            }
-            await verifyMethodOriginal(path, sourceSha256, invocation.method.artifact.limits.bytes);
-            row = { source: name, sourceSha256, originalUnchanged, status: result.status === 'checks-passed' ? 'written' : 'needs-check', failures: [...result.receipt.failures],
-              outputs, execution, thresholdDistance: distance };
-          }
-        } catch (error) {
-          if (error instanceof MethodSubjectAdmissionError) { stopped = true; throw error; }
-          if (sourceSha256) {
-            try { await verifyMethodOriginal(path, sourceSha256, invocation.method.artifact.limits.bytes); originalUnchanged = true; }
-            catch { originalUnchanged = false; }
-          }
-          row = { source: name, sourceSha256, originalUnchanged, status: 'needs-check', failures: [error instanceof Error ? error.message : 'local-execution-failed'],
-            outputs, ...(execution === undefined ? {} : { execution }) };
-        }
-        rows[index] = row;
-        append = append.then(async () => {
-          if (!skipped) { await journal.writeFile(JSON.stringify(row) + '\n'); await journal.sync(); }
-          completed++;
-          await options.onProgress?.({ completed, count: entries.length, skipped, row });
-        });
-        try { await append; } catch (error) { stopped = true; throw error; }
+  const run = {
+    method: invocation.method,
+    parameters: invocation.parameters,
+    ...(matteDirectory ? { matteDirectory } : {}),
+    ...(markSet ? { markSet } : {}),
+    ...(capabilitySetSummaries ? { capabilitySetSummaries } : {}),
+  };
+
+  type PreparedPhoto =
+    | { readonly kind: 'prior'; readonly sourceSha256: string; readonly row: MethodRunRow }
+    | { readonly kind: 'new'; readonly sourceSha256: string; readonly result: MethodWorkResult; readonly distance: number | null }
+    | { readonly kind: 'failed'; readonly sourceSha256: string | null; readonly error: unknown };
+
+  const preparePhoto = async (name: string, worker: MethodWorkerSlot, index: number): Promise<PreparedPhoto> => {
+    const path = join(input, name);
+    let sourceSha256: string | null = null;
+    try {
+      const bytes = await readOriginal(path, maximumBytes);
+      sourceSha256 = hash(bytes);
+      const prior = previous.get(name);
+      const outputBase = join(prior?.status === 'needs-check' ? 'needs-check' : '', dirname(name), `${String(numbers[index]).padStart(4, '0')}-${basename(name)}-result`);
+      if (prior && prior.sourceSha256 === sourceSha256 && prior.originalUnchanged === true && prior.outputs.length === 2
+        && ['.png', '.gimpshop'].every(extension => prior.outputs.some(output => output.path === outputBase + extension && output.verified === true && isDigest(output.sha256)))) {
+        return { kind: 'prior', sourceSha256, row: prior };
       }
-    };
-    const results = await Promise.allSettled(Array.from({ length: Math.min(jobs, entries.length) }, runWorker));
-    const failed = results.find(result => result.status === 'rejected');
-    if (failed?.status === 'rejected') throw failed.reason;
+      if (prior && prior.sourceSha256 !== sourceSha256) throw new Error('resume-source-hash-mismatch');
+      for (const output of prior?.outputs ?? []) {
+        if (hash(await readOutput(destination, output.path)) !== output.sha256) throw new Error('resume-output-hash-mismatch');
+      }
+      if (!isSupportedInput(name)) throw new Error('unsupported-input-format');
+      const subjectOverride = subjects?.get(sourceSha256) ?? subjects?.get(name);
+      const photo = { bytes, ...(subjectOverride ? { subjectOverride } : {}) };
+      try {
+        const result = worker ? await worker.execute(photo, { run, subjectAdmission }) : await options.execute!({ ...run, ...photo });
+        return { kind: 'new', sourceSha256, result, distance: thresholdDistance(result, invocation) };
+      } catch (error) {
+        if (error instanceof MethodSubjectAdmissionError) throw error;
+        if (!(error instanceof Error) || error.message !== INTERNAL_METHOD_ERROR) reportMethodExecutionError(error);
+        throw new Error(INTERNAL_METHOD_ERROR);
+      }
+    } catch (error) {
+      if (error instanceof MethodSubjectAdmissionError) throw error;
+      return { kind: 'failed', sourceSha256, error };
+    }
+  };
+
+  const publishPhoto = async (photo: PreparedPhoto, source: string, index: number) => {
+    const path = join(input, source);
+    const { sourceSha256 } = photo;
+    const outputs: MethodRunRow['outputs'][number][] = [];
+    let originalUnchanged: boolean | null = null;
+    let execution: unknown;
+    let row: MethodRunRow;
+    let skipped = false;
+    try {
+      if (photo.kind === 'failed') throw photo.error;
+      if (photo.kind === 'prior') {
+        for (const output of photo.row.outputs) {
+          if (hash(await readOutput(destination, output.path)) !== output.sha256) throw new Error('resume-output-hash-mismatch');
+        }
+        await verifyMethodOriginal(path, photo.sourceSha256, maximumBytes);
+        row = photo.row;
+        skipped = true;
+      } else {
+        const { result } = photo;
+        execution = result.receipt;
+        await verifyMethodOriginal(path, photo.sourceSha256, maximumBytes);
+        originalUnchanged = true;
+        const prefix = result.status === 'checks-passed' ? '' : 'needs-check';
+        // Numbering is per folder, so unrelated products do not move existing output paths.
+        const number = numbers[index]!;
+        for (const output of result.outputs) {
+          const outputPath = join(prefix, dirname(source), `${String(number).padStart(4, '0')}-${basename(source)}-${output.name}`);
+          await verifyMethodOriginal(path, photo.sourceSha256, maximumBytes);
+          await deliver(destination, outputPath, output.bytes, output.sha256, !!options.resume);
+          outputs.push({ path: outputPath, sha256: output.sha256, verified: true });
+        }
+        await verifyMethodOriginal(path, photo.sourceSha256, maximumBytes);
+        row = { source, sourceSha256, originalUnchanged, status: result.status === 'checks-passed' ? 'written' : 'needs-check',
+          failures: [...result.receipt.failures], outputs, execution, thresholdDistance: photo.distance };
+      }
+    } catch (error) {
+      if (sourceSha256) {
+        try { await verifyMethodOriginal(path, sourceSha256, maximumBytes); originalUnchanged = true; }
+        catch { originalUnchanged = false; }
+      }
+      row = { source, sourceSha256, originalUnchanged, status: 'needs-check',
+        failures: [error instanceof Error ? error.message : 'local-execution-failed'], outputs,
+        ...(execution === undefined ? {} : { execution }) };
+    }
+    rows[index] = row;
+    if (!skipped) {
+      await journal.writeFile(JSON.stringify(row) + '\n');
+      await journal.sync();
+    }
+    await options.onProgress?.({ completed: index + 1, count: entries.length, skipped, row });
+  };
+
+  try {
+    await runOrderedMethodBatch(entries, workers, preparePhoto, publishPhoto);
   } finally {
-    await Promise.all(workers.map(worker => worker.close()));
     await journal.close();
   }
   const markDistinctPhotos = markSet ? (markSet.distinctPhotos ?? markSet.photos) : 0;

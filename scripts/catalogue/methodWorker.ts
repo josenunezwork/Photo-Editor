@@ -1,26 +1,30 @@
 import { fork } from 'node:child_process';
-import { freemem } from 'node:os';
+import { availableParallelism, freemem } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { INTERNAL_METHOD_ERROR, type LocalMethodParameters } from '@/lib/automation/generalImage/methodInvocation';
-import type { BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
-import { openMethodCapabilitySessions } from '@/lib/automation/generalImage/methodCapabilitySessions';
+import { downscaleForBrandMarkLearning, type BrandMarkRaster, type BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
+import { downsampleCapabilitySetTile, openMethodCapabilitySessions } from '@/lib/automation/generalImage/methodCapabilitySessions';
 import type { LocalMethodCapabilitySessionHandle } from '@/lib/automation/generalImage/methodLocalRunner';
 import { encodeLocalMethodOutputs } from '@/lib/automation/generalImage/methodOutputs';
 import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
 import { openNodeCapabilitySandbox } from './capabilityNodeSandbox';
 import { openCatalogueSubjectSupport, prepareCatalogueMethod, reportMethodExecutionError, type CatalogueSubjectSupport } from './localMethod';
 import { assertMethodSubjectAdmission, methodSubjectAdmission, MethodSubjectAdmissionError, type MethodSubjectAdmission } from './methodSubjectAdmission';
-import { startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
+import { decodeSourceSrgb, startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
 
-export interface MethodWork {
-  readonly method: unknown; readonly parameters: LocalMethodParameters; readonly bytes: Uint8Array;
-  /** Agent-supplied mattes named by the original file's sha256 (`--mattes`). */
+interface MethodWorkContext {
+  readonly method: unknown;
+  readonly parameters: LocalMethodParameters;
   readonly matteDirectory?: string;
-  readonly subjectOverride?: string;
   readonly markSet?: BrandMarkSet;
-  /** Precomputed set-reducer summaries keyed by `capabilityId` for `photo-and-set-summary` capabilities. */
   readonly capabilitySetSummaries?: Readonly<Record<string, Uint8Array>>;
 }
+export interface MethodPhoto {
+  readonly bytes: Uint8Array;
+  readonly subjectOverride?: string;
+}
+export interface MethodWork extends MethodWorkContext, MethodPhoto {}
+
 export async function executeMethodWork(work: MethodWork, colorDecoder?: () => Promise<BrowserColorDecoder>,
   subjectSupport?: () => Promise<CatalogueSubjectSupport>,
   capabilitySessions?: () => Promise<ReadonlyMap<string, LocalMethodCapabilitySessionHandle> | undefined>) {
@@ -39,78 +43,173 @@ export async function executeMethodWork(work: MethodWork, colorDecoder?: () => P
 }
 export type MethodWorkResult = Awaited<ReturnType<typeof executeMethodWork>>;
 
-/** Each process reserves 5 GiB; at most four coexist even on large machines. */
-export function methodWorkerCount(requested = 2, available = freemem()) {
-  if (!Number.isSafeInteger(requested) || requested < 1 || requested > 32) throw new Error('Jobs must be an integer from 1 to 32.');
-  return Math.max(1, Math.min(requested, 4, Math.floor((available - 1024 ** 3) / (5 * 1024 ** 3))));
+export interface MethodSetPhoto {
+  readonly bytes: Uint8Array;
+  readonly brandMarks: boolean;
+  readonly capabilityTiles: boolean;
 }
-export function createMethodWorker(subjectAdmission: MethodSubjectAdmission) {
+export interface PreparedMethodSetPhoto {
+  readonly markRaster?: BrandMarkRaster;
+  readonly tile?: Uint8Array;
+}
+
+export async function prepareMethodSetPhoto(
+  photo: MethodSetPhoto,
+  colorDecoder: () => Promise<BrowserColorDecoder>,
+): Promise<PreparedMethodSetPhoto | null> {
+  const decoded = await decodeSourceSrgb(photo.bytes, colorDecoder).catch(() => null);
+  if (!decoded?.ok) return null;
+  const { width, height, rgba } = decoded.source;
+  return {
+    ...(photo.brandMarks ? { markRaster: downscaleForBrandMarkLearning({ width, height, rgba }) } : {}),
+    ...(photo.capabilityTiles ? { tile: downsampleCapabilitySetTile(width, height, rgba) } : {}),
+  };
+}
+
+const GIB = 1024 ** 3;
+const MAX_JOBS = 32;
+/** Budget decoded rasters, encoded results and each worker's optional local model and decoder. */
+export function methodWorkerCount(
+  requested: number | undefined,
+  available = process.availableMemory?.() ?? freemem(),
+  cores = availableParallelism(),
+) {
+  if (requested !== undefined && (!Number.isSafeInteger(requested) || requested < 1 || requested > MAX_JOBS)) {
+    throw new Error('Jobs must be an integer from 1 to 32.');
+  }
+  return Math.max(1, Math.min(requested ?? MAX_JOBS, cores, Math.floor((available - GIB) / (5 * GIB))));
+}
+
+interface WorkerContext {
+  readonly run: MethodWorkContext;
+  readonly subjectAdmission: MethodSubjectAdmission;
+}
+type Request =
+  | { readonly type: 'prepare'; readonly photo: MethodSetPhoto }
+  | { readonly type: 'execute'; readonly photo: MethodPhoto; readonly context?: WorkerContext };
+type Reply =
+  | { readonly type: 'prepared'; readonly photo: PreparedMethodSetPhoto | null }
+  | { readonly type: 'executed'; readonly result: MethodWorkResult }
+  | { readonly type: 'admission-error'; readonly changes: readonly string[] }
+  | { readonly type: 'error'; readonly reason: string };
+
+function launchMethodWorker() {
   const child = fork(fileURLToPath(new URL('../../node_modules/vite-node/vite-node.mjs', import.meta.url)),
     [fileURLToPath(import.meta.url), '--method-worker'], { serialization: 'advanced', stdio: ['ignore', 'ignore', 'inherit', 'ipc'], execArgv: [] });
-  const exited = new Promise<void>(resolve => child.once('exit', () => resolve()));
+  const exited = new Promise<void>(resolve => {
+    // Explicitly disconnecting this IPC-only child can leave Node without a close event.
+    child.once('exit', () => resolve());
+    if (child.pid === undefined) child.once('error', () => resolve());
+  });
   return {
-    execute(work: MethodWork): Promise<MethodWorkResult> {
+    get connected() { return child.connected; },
+    request(request: Request): Promise<Reply> {
       return new Promise((resolve, reject) => {
-        const cleanup = () => { child.off('message', message); child.off('exit', exit); child.off('error', error); };
-        const message = (reply: { result?: MethodWorkResult; error?: string; admissionChanges?: readonly string[] }) => {
-          cleanup();
-          if (reply.result) resolve(reply.result);
-          else if (reply.admissionChanges) reject(new MethodSubjectAdmissionError(reply.admissionChanges));
-          else reject(new Error(reply.error ?? 'method-worker-failed'));
-        };
-        const exit = () => { cleanup(); reject(new Error('method-worker-exited')); };
+        const cleanup = () => { child.off('message', message); child.off('disconnect', disconnect); child.off('error', error); };
+        const message = (reply: Reply) => { cleanup(); resolve(reply); };
+        const disconnect = () => { cleanup(); reject(new Error('method-worker-exited')); };
         const error = (cause: Error) => { cleanup(); reject(cause); };
-        child.once('message', message); child.once('exit', exit); child.once('error', error);
-        child.send({ work, subjectAdmission }, cause => { if (cause) error(cause); });
+        child.once('message', message); child.once('disconnect', disconnect); child.once('error', error);
+        child.send(request, cause => { if (cause) error(cause); });
       });
     },
     async close() { if (child.connected) child.disconnect(); await exited; },
   };
 }
 
+export function createMethodWorker() {
+  let child: ReturnType<typeof launchMethodWorker> | undefined;
+  let configured = false;
+  const request = async (makeRequest: () => Request) => {
+    if (!child?.connected) {
+      await child?.close();
+      child = launchMethodWorker();
+      configured = false;
+    }
+    const reply = await child.request(makeRequest());
+    if (reply.type === 'admission-error') throw new MethodSubjectAdmissionError(reply.changes);
+    if (reply.type === 'error') throw new Error(reply.reason);
+    return reply;
+  };
+  return {
+    async prepare(photo: MethodSetPhoto) {
+      const reply = await request(() => ({ type: 'prepare', photo }));
+      if (reply.type !== 'prepared') throw new Error('Unexpected method worker reply.');
+      return reply.photo;
+    },
+    async execute(photo: MethodPhoto, context: WorkerContext) {
+      const reply = await request(() => ({ type: 'execute', photo, ...(configured ? {} : { context }) }));
+      if (reply.type !== 'executed') throw new Error('Unexpected method worker reply.');
+      configured = true;
+      return reply.result;
+    },
+    async close() { await child?.close(); },
+  };
+}
+
 if (process.argv.includes('--method-worker')) {
   let decoder: Promise<BrowserColorDecoder> | undefined;
-  // One subject support per worker process: the local SAM child starts on first use and is closed with the worker.
+  const getDecoder = () => decoder ??= startBrowserColorDecoder();
+  let context: WorkerContext | undefined;
   let subject: ReturnType<typeof openCatalogueSubjectSupport> | undefined;
-  // One OS child-process sandbox per capability per worker process; closed when the worker exits.
   let capabilityHandles: ReturnType<typeof openMethodCapabilitySessions> | undefined;
+  let closing = false;
   const close = async () => {
-    try {
-      await (await capabilityHandles)?.close();
-      await (await subject)?.close();
-      await (await decoder)?.close();
-    } finally { process.exit(); }
+    if (closing) return;
+    closing = true;
+    await Promise.allSettled([
+      capabilityHandles?.then(handles => handles.close()),
+      subject?.then(opened => opened.close()),
+      decoder?.then(opened => opened.close()),
+    ]);
+    process.exit();
   };
   process.once('disconnect', () => { void close(); });
   process.once('SIGTERM', () => { void close(); });
   process.once('SIGINT', () => { void close(); });
-  process.on('message', ({ work, subjectAdmission }: { work: MethodWork; subjectAdmission: MethodSubjectAdmission }) => {
-    void executeMethodWork(work, () => decoder ??= startBrowserColorDecoder(),
+
+  async function respond(request: Request): Promise<Reply> {
+    if (request.type === 'prepare') {
+      return { type: 'prepared', photo: await prepareMethodSetPhoto(request.photo, getDecoder) };
+    }
+    context ??= request.context;
+    if (!context) throw new Error('Method worker context is missing.');
+    const { run, subjectAdmission } = context;
+    const result = await executeMethodWork({ ...run, ...request.photo }, getDecoder,
       async () => {
-        const { support } = await (subject ??= openCatalogueSubjectSupport({ method: work.method,
-          ...(work.matteDirectory ? { matteDirectory: work.matteDirectory } : {}) }));
+        const { support } = await (subject ??= openCatalogueSubjectSupport({ method: run.method,
+          ...(run.matteDirectory ? { matteDirectory: run.matteDirectory } : {}) }));
         assertMethodSubjectAdmission(subjectAdmission, methodSubjectAdmission(support));
         return support;
       },
       async () => {
-        const parsed = parseStoredGeneralImageMethodDefinition(work.method);
-        const bindings = parsed?.schema === 'general-image-method-v6' ? (parsed.artifact.capabilities ?? []) : [];
-        if (bindings.length === 0) return undefined;
-        const opened = await (capabilityHandles ??= openMethodCapabilitySessions(bindings, {
-          openSandbox: def => openNodeCapabilitySandbox(def),
-          precomputedSummaries: work.capabilitySetSummaries,
-        }));
-        return opened.sessions;
-      }).then(
-      result => { if (process.connected) process.send?.({ result }); },
-      (error: unknown) => {
-        if (error instanceof MethodSubjectAdmissionError) {
-          if (process.connected) process.send?.({ admissionChanges: error.changes });
-          return;
+        if (!capabilityHandles) {
+          const parsed = parseStoredGeneralImageMethodDefinition(run.method);
+          const bindings = parsed?.schema === 'general-image-method-v6' ? (parsed.artifact.capabilities ?? []) : [];
+          if (bindings.length === 0) return undefined;
+          capabilityHandles = openMethodCapabilitySessions(bindings, {
+            openSandbox: def => openNodeCapabilitySandbox(def),
+            precomputedSummaries: run.capabilitySetSummaries,
+          });
         }
+        return (await capabilityHandles).sessions;
+      });
+    return { type: 'executed', result };
+  }
+
+  const send = (reply: Reply) => {
+    if (process.connected) process.send?.(reply, error => {
+      if (error && process.connected) process.disconnect?.();
+    });
+  };
+  process.on('message', (request: Request) => {
+    void respond(request).then(send, (error: unknown) => {
+      if (error instanceof MethodSubjectAdmissionError) {
+        send({ type: 'admission-error', changes: error.changes });
+      } else {
         reportMethodExecutionError(error);
-        if (process.connected) process.send?.({ error: INTERNAL_METHOD_ERROR });
-      },
-    );
+        send({ type: 'error', reason: INTERNAL_METHOD_ERROR });
+      }
+    });
   });
 }
