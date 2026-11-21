@@ -1,3 +1,4 @@
+import { openHostWorkerComputePool } from './generalImageWorker/computePool';
 import { readFile, stat } from 'node:fs/promises';
 import { parseGeneralImagePythonToolQualificationJson } from './generalImageWorker/pythonToolContext';
 import { randomBytes } from 'node:crypto';
@@ -46,10 +47,13 @@ const pythonToolQualification = qualificationPath === null ? undefined : await (
   if (!qualification) throw new Error('Invalid Python tool qualification.');
   return qualification;
 })();
-const runner = new GeneralImageDockerRunner({ dockerSocket, ...(port === 48732 ? {} : { namespace: `engine-${port}` }), ...(dockerImage === null ? {} : { image: dockerImage }), ...(pythonToolQualification ? { pythonToolQualification } : {}) });
+const computeSlots = process.argv.includes('--compute-slots') ? numberArgument('--compute-slots', 1) : undefined;
+const maxActiveTasks = process.argv.includes('--max-active-tasks') ? numberArgument('--max-active-tasks', 1) : undefined;
+const computePool = openHostWorkerComputePool(`engine-${port}`, computeSlots);
+const runner = new GeneralImageDockerRunner({ maxConcurrentJobs: computePool.slots, onReconciled: () => computePool.reconcileDocker(), dockerSocket, ...(port === 48732 ? {} : { namespace: `engine-${port}` }), ...(dockerImage === null ? {} : { image: dockerImage }), ...(pythonToolQualification ? { pythonToolQualification } : {}) });
 const backendEnvironment = await generalImageLauncherCredentials(credentialSource, backendConfiguration, process.env);
 const backend = createGeneralImageLauncherBackend(backendConfiguration, backendEnvironment, workerId);
-const sam31 = sam31Python && sam31Checkpoint && sam31CodeRoot ? new Sam31Runner({ python: sam31Python, checkpoint: sam31Checkpoint, codeRoot: sam31CodeRoot }) : undefined;
+const sam31 = sam31Python && sam31Checkpoint && sam31CodeRoot ? new Sam31Runner({ python: sam31Python, checkpoint: sam31Checkpoint, codeRoot: sam31CodeRoot, onChildStarted: pid => computePool.noteSamChild(pid) }) : undefined;
 const stateDirectory = port === 48732
   ? join(homedir(), 'Library', 'Application Support', 'GIMPshop Web')
   : join(process.cwd(), '.artifacts', 'image-engine', String(port));
@@ -97,7 +101,7 @@ const taskTimeoutMs = rawTaskTimeoutSec === null ? undefined : (() => {
 const imageProviderTimeoutMs = backendConfiguration.plannerTurnTimeoutSec !== undefined && backendConfiguration.plannerTurnTimeoutSec * 1000 > 300_000
   ? backendConfiguration.plannerTurnTimeoutSec * 1000
   : undefined;
-const service = createGeneralImageWorkerService({ backend, runner, sam31, port, origin, workerId, collectionJournal, methodAuthor, capabilityAuthor,
+const service = createGeneralImageWorkerService({ backend, runner, sam31, port, origin, workerId, collectionJournal, methodAuthor, capabilityAuthor, computePool, maxActiveTasks,
   ...(taskTimeoutMs === undefined ? {} : { taskTimeoutMs }),
   ...(imageProviderTimeoutMs === undefined ? {} : { imageProviderTimeoutMs }),
   methodAuthoringDirectory: join(stateDirectory, 'method-authoring'),
@@ -107,6 +111,7 @@ async function closeWorkerResources(): Promise<void> {
   // Service settlement drains journal producers even on failure; only then may journal leases be released.
   const serviceResults = await Promise.allSettled([Promise.resolve().then(() => service.close())]);
   const journalResults = await Promise.allSettled([Promise.resolve().then(() => collectionJournal?.close())]);
+  computePool.close();
   if ([...serviceResults, ...journalResults].some(result => result.status === 'rejected')) throw new Error('Worker cleanup is uncertain.');
 }
 try { await service.listen(); }
@@ -115,6 +120,7 @@ catch {
   catch { throw new Error('Worker startup cleanup is uncertain; restart to reconcile containers and journals.'); }
   throw new Error('Worker startup failed.');
 }
+void runner.available();
 process.stdout.write('General Image worker paired at ' + service.pairUri + '\n');
 // ADR 0097: the same one-run token as a link, so the editor can be opened already pointed at this worker.
 process.stdout.write('Open the editor connected to it: ' + origin + '/#engine=' + service.token + '\n');

@@ -1,3 +1,4 @@
+import { WorkerComputePool, WORKER_COMPUTE_STATUS } from './computePool';
 import { GeneralImageMethodRegionPreparations } from './methodRegionPreparation';
 import { parseGeneralImageExperimentRequest } from '@/lib/automation/generalImage/protocol';
 import { GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_SCHEMA, GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_REVISION } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
@@ -32,7 +33,7 @@ import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors
 import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
 import { SamCleanupUncertainError } from './samCleanup';
 import { GeneralImageServiceScheduler } from './serviceScheduler';
-import { createGeneralImageWorkerService, type GeneralImageWorkerBackend, type GeneralImageComputeRunner, type GeneralImageWorkerService, type Sam31WorkerRunner } from './service';
+import { createGeneralImageWorkerService, type GeneralImageWorkerBackend, type GeneralImageComputeRunner, type GeneralImageWorkerService, type GeneralImageWorkerServiceOptions, type Sam31WorkerRunner } from './service';
 import type { GeneralImageModelRequest, GeneralImageModelTurnResult, GeneralImageProposal } from '@/lib/automation/generalImage/types';
 import { SAM_SELECTION_VERSION } from '@/lib/segmentation/samSelectionProtocol';
 import type { Sam31Response } from '@/lib/segmentation/sam31Protocol';
@@ -55,13 +56,13 @@ function enableTextPeopleCheck(sam: { status: ReturnType<typeof vi.fn<Sam31Worke
   ? { version: SAM31_VERSION, requestId: request.requestId, sourceSha256: request.source.sha256, width: request.source.width, height: request.source.height, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', mode: 'text', masks: [], detectedCount: 0, hasMore: false, elapsedMs: { encode: 1, decode: 1 } }
   : (base ? base(request, signal) : interactiveSam(request.requestId, request.source.sha256, request.source.width, request.source.height, ['/w=='])));
 }
-async function fixture(collectionJournal?:CollectionJournal,sam31?:Sam31WorkerRunner,withoutSam=false,shutdownDrainTimeoutMs?:number) {
+async function fixture(collectionJournal?:CollectionJournal,sam31?:Sam31WorkerRunner,withoutSam=false,shutdownDrainTimeoutMs?:number,capacity:Pick<GeneralImageWorkerServiceOptions, 'maxActiveTasks' | 'computePool'>={}) {
  const port = await freePort();
  const backend: GeneralImageWorkerBackend = { status: vi.fn<GeneralImageWorkerBackend['status']>(async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'fixture', runtime: 'ready', provider: 'openai', model: policy.routine.model, providerReady: true, modelRouting: policy, imageService: { provider: 'fixture', model: 'fixture', maxCostMicrosPerCall: 250000, executionRevision: 'fixture-v1' } })), propose: vi.fn<GeneralImageWorkerBackend['propose']>(async request => turnResult(request, request.role === 'critic' ? { kind: 'critique', verdict: 'accept', summary: 'checked', issues: [] } : { kind: 'question', question: 'Which color?', options: [] })), imageEdit: vi.fn<GeneralImageWorkerBackend['imageEdit']>(async request => ({ pixels: { width: request.source.width, height: request.source.height, rgbaBase64: request.source.rgbaBase64 }, summary: 'edited', measurements: {}, chargedMicros: 250000, costStatus: 'upper-bound' })) };
  const runner: GeneralImageComputeRunner = { available: vi.fn(async () => true), experiment: vi.fn<GeneralImageComputeRunner['experiment']>(async request => ({ kind: 'candidate', pixels: { width: request.assets[0]!.width, height: request.assets[0]!.height, rgbaBase64: request.assets[0]!.rgbaBase64 }, report: { summary: 'computed', measurements: {} } })), cancel: vi.fn(async () => undefined) };
  // An interactive-only SAM 3.1 runner: selection and geometric regions, but no text-backed method preparation.
  const sam = { status: vi.fn<Sam31WorkerRunner['status']>(async () => ({ version: SAM31_VERSION, state: 'ready' as const, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps' as const, capabilities: ['interactive' as const] })), segment: vi.fn<Sam31WorkerRunner['segment']>(async request => interactiveSam(request.requestId, request.source.sha256, 1, 1, ['/w=='])), close: vi.fn(async () => undefined) };
- service = createGeneralImageWorkerService({ backend, runner, ...(withoutSam ? {} : { sam31: sam31 ?? sam }), port, origin, token, collectionJournal, ...(shutdownDrainTimeoutMs === undefined ? {} : { shutdownDrainTimeoutMs }) }); await service.listen();
+ service = createGeneralImageWorkerService({ ...capacity, backend, runner, ...(withoutSam ? {} : { sam31: sam31 ?? sam }), port, origin, token, collectionJournal, ...(shutdownDrainTimeoutMs === undefined ? {} : { shutdownDrainTimeoutMs }) }); await service.listen();
  const call = (path: string, body: unknown = null, headers: Record<string,string> = {}) => fetch(`http://127.0.0.1:${port}/v1/${path}`, { method: body === null ? 'GET' : 'POST', headers: { Origin: origin, Authorization: `Bearer ${token}`, ...(body === null ? {} : { 'Content-Type': 'application/json' }), ...headers }, body: body === null ? null : JSON.stringify(body) });
  return { call, backend, runner, sam, port };
 }
@@ -202,7 +203,7 @@ describe('paired worker HTTP boundary', () => {
   const f=await sampleServiceFixture();expect(f.receipt).toMatchObject({canaryMemberId:null,authorizedMemberIds:[],continued:false,selection:{state:'pending'}});
   expect((await f.call('collection/item',f.item(0))).status).toBe(409);expect(f.events.some(event=>event.kind==='attempt')).toBe(false);
   const acquire=vi.spyOn(GeneralImageServiceScheduler.prototype,'acquireModel');
-  try{const response=await f.call('collection/select-trial',f.selection);expect(response.status).toBe(200);expect(await response.json()).toMatchObject({canaryMemberId:'sample-member-1',selection:{state:'selected'},retained:{modelMicros:21000}});expect(acquire).toHaveBeenCalledTimes(1);}finally{acquire.mockRestore();}
+  try{const response=await f.call('collection/select-trial',f.selection);expect(response.status).toBe(200);expect(await response.json()).toMatchObject({canaryMemberId:'sample-member-1',selection:{state:'selected'},retained:{modelMicros:21000}});expect(acquire).toHaveBeenCalledExactlyOnceWith('raster', expect.any(AbortSignal), expect.any(Function));}finally{acquire.mockRestore();}
   expect(vi.mocked(f.backend.selectRepresentative!).mock.calls[0]![0]).toMatchObject({sampleContext:{kind:'collection-sample'}});
   expect((await f.call('collection/select-trial',f.selection)).status).toBe(409);expect(f.backend.selectRepresentative).toHaveBeenCalledTimes(1);
   expect((await f.call('collection/item',f.item(0))).status).toBe(409);expect((await f.call('collection/item',f.item(1))).status).toBe(200);expect(f.runner.experiment).not.toHaveBeenCalled();
@@ -213,7 +214,7 @@ describe('paired worker HTTP boundary', () => {
  });
  it('drains a queued parent selection on Stop even before the broker dispatch operation exists',async()=>{
   const f=await sampleServiceFixture();let entered!:()=>void,aborted!:()=>void,release!:()=>void;const queued=new Promise<void>(resolve=>{entered=resolve;}),cancelled=new Promise<void>(resolve=>{aborted=resolve;}),gate=new Promise<void>(resolve=>{release=resolve;});
-  const acquire=vi.spyOn(GeneralImageServiceScheduler.prototype,'acquireModel').mockImplementation(async signal=>await new Promise<()=>void>((_resolve,reject)=>{entered();const stop=()=>{aborted();void gate.then(()=>reject(new DOMException('Cancelled.','AbortError')));};if(signal.aborted)stop();else signal.addEventListener('abort',stop,{once:true});}));
+  const acquire=vi.spyOn(GeneralImageServiceScheduler.prototype,'acquireModel').mockImplementation(async (_kind,signal)=>await new Promise<never>((_resolve,reject)=>{entered();const stop=()=>{aborted();void gate.then(()=>reject(new DOMException('Cancelled.','AbortError')));};if(signal.aborted)stop();else signal.addEventListener('abort',stop,{once:true});}));
   try{const selecting=f.call('collection/select-trial',f.selection).catch(()=>null);await queued;let stopped=false;const stopping=f.call('collection/stop',f.parent).then(response=>{stopped=true;return response;});await cancelled;await Promise.resolve();expect(stopped).toBe(false);release();expect((await stopping).status).toBe(200);await selecting;expect(f.backend.selectRepresentative).not.toHaveBeenCalled();expect(f.events.some(event=>event.kind==='selection-dispatch')).toBe(false);expect((await f.call('collection/item',f.item(0))).status).toBe(409);}finally{release();acquire.mockRestore();}
  });
  it('admits authenticated parent Stop through the existing cancel controls when eight normal operations are pending',async()=>{
@@ -234,8 +235,8 @@ describe('paired worker HTTP boundary', () => {
  });
  it('registers the fixed reference locally once and binds execution and critique to its exact neutral asset',async()=>{
   const f=await referenceServiceFixture();expect(await(await f.call('status')).json()).toMatchObject({collectionReference:{version:GENERAL_IMAGE_COLLECTION_REFERENCE_SCHEMA,executionRevision:GENERAL_IMAGE_COLLECTION_REFERENCE_REVISION,ready:true}});expect((await f.call('collection/item',f.item)).status).toBe(409);
-  const statuses=vi.mocked(f.backend.status).mock.calls.length,acquire=vi.spyOn(GeneralImageServiceScheduler.prototype,'acquireSandbox');
-  try{const registered=await f.call('collection/register-reference',f.registration);expect(registered.status).toBe(200);expect(await registered.json()).toMatchObject({referenceSetDigest:f.referenceSetDigest,executionEpoch:f.parent.executionEpoch});expect(acquire).toHaveBeenCalledTimes(1);}finally{acquire.mockRestore();}
+  const statuses=vi.mocked(f.backend.status).mock.calls.length,acquire=vi.spyOn(WorkerComputePool.prototype,'run');
+  try{const registered=await f.call('collection/register-reference',f.registration);expect(registered.status).toBe(200);expect(await registered.json()).toMatchObject({referenceSetDigest:f.referenceSetDigest,executionEpoch:f.parent.executionEpoch});expect(acquire).toHaveBeenCalledExactlyOnceWith('raster', expect.any(AbortSignal), expect.any(Function));}finally{acquire.mockRestore();}
   expect(vi.mocked(f.backend.status).mock.calls).toHaveLength(statuses);expect(f.backend.propose).not.toHaveBeenCalled();expect(f.backend.imageEdit).not.toHaveBeenCalled();expect(f.runner.experiment).not.toHaveBeenCalled();expect((await f.call('collection/register-reference',f.registration)).status).toBe(409);
   const admitted=await f.call('collection/item',f.item);expect(admitted.status).toBe(200);const item=await admitted.json();expect(item.referenceSetDigest).toBe(f.referenceSetDigest);
   const reference={id:GENERAL_IMAGE_COLLECTION_REFERENCE_ASSET_ID,name:'Reference',role:'reference' as const,...f.referencePixels},binding={collectionId:f.parent.collectionId,manifestDigest:f.parent.manifestDigest,admissionId:f.parent.admissionId,executionEpoch:f.parent.executionEpoch,memberId:f.item.memberId,attemptId:f.item.attemptId,referenceSetDigest:f.referenceSetDigest};
@@ -259,12 +260,12 @@ describe('paired worker HTTP boundary', () => {
  });
  it('aborts and drains reference registration queued for the local CPU slot before parent Stop returns',async()=>{
   const f=await referenceServiceFixture();let entered!:()=>void,aborted!:()=>void,release!:()=>void;const queued=new Promise<void>(resolve=>{entered=resolve;}),cancelled=new Promise<void>(resolve=>{aborted=resolve;}),gate=new Promise<void>(resolve=>{release=resolve;});
-  const acquire=vi.spyOn(GeneralImageServiceScheduler.prototype,'acquireSandbox').mockImplementation(async signal=>await new Promise<()=>void>((_resolve,reject)=>{entered();const stop=()=>{aborted();void gate.then(()=>reject(new DOMException('Cancelled.','AbortError')));};if(signal.aborted)stop();else signal.addEventListener('abort',stop,{once:true});}));
+  const acquire=vi.spyOn(WorkerComputePool.prototype,'run').mockImplementation(async (_kind,signal)=>await new Promise<never>((_resolve,reject)=>{entered();const stop=()=>{aborted();void gate.then(()=>reject(new DOMException('Cancelled.','AbortError')));};if(signal.aborted)stop();else signal.addEventListener('abort',stop,{once:true});}));
   try{const registering=f.call('collection/register-reference',f.registration).catch(()=>null);await queued;let stopped=false;const stopping=f.call('collection/stop',f.parent).then(response=>{stopped=true;return response;});await cancelled;await Promise.resolve();expect(stopped).toBe(false);release();expect((await stopping).status).toBe(200);expect((await registering)?.status).toBe(409);expect((await f.call('collection/register-reference',f.registration)).status).toBe(409);expect((await f.call('collection/item',f.item)).status).toBe(409);expect(f.backend.propose).not.toHaveBeenCalled();}finally{release();acquire.mockRestore();}
  });
  it('close drains queued registration without a child grant or model/image reservation',async()=>{
   const f=await referenceServiceFixture();let entered!:()=>void,aborted!:()=>void,release!:()=>void;const queued=new Promise<void>(resolve=>{entered=resolve;}),cancelled=new Promise<void>(resolve=>{aborted=resolve;}),gate=new Promise<void>(resolve=>{release=resolve;});
-  const acquire=vi.spyOn(GeneralImageServiceScheduler.prototype,'acquireSandbox').mockImplementation(async signal=>await new Promise<()=>void>((_resolve,reject)=>{entered();signal.addEventListener('abort',()=>{aborted();void gate.then(()=>reject(new DOMException('Cancelled.','AbortError')));},{once:true});}));
+  const acquire=vi.spyOn(WorkerComputePool.prototype,'run').mockImplementation(async (_kind,signal)=>await new Promise<never>((_resolve,reject)=>{entered();signal.addEventListener('abort',()=>{aborted();void gate.then(()=>reject(new DOMException('Cancelled.','AbortError')));},{once:true});}));
   const registering=f.call('collection/register-reference',f.registration).catch(()=>null);await queued;const current=service!;service=null;let closed=false;const closing=current.close().then(()=>{closed=true;});
   try{await cancelled;await Promise.resolve();expect(closed).toBe(false);}finally{release();acquire.mockRestore();await registering;await closing;}expect(closed).toBe(true);expect(f.events.some(event=>event.kind==='attempt'||event.kind==='charge')).toBe(false);expect(f.backend.propose).not.toHaveBeenCalled();expect(f.backend.imageEdit).not.toHaveBeenCalled();
  });
@@ -297,7 +298,7 @@ describe('paired worker HTTP boundary', () => {
  });
  it('cancels compact execution queued for the shared sandbox without resetting or dispatching another route',async()=>{
   const f=await compactServiceFixture();let entered!:()=>void,aborted!:()=>void,release!:()=>void;const queued=new Promise<void>(resolve=>{entered=resolve;}),cancelled=new Promise<void>(resolve=>{aborted=resolve;}),gate=new Promise<void>(resolve=>{release=resolve;});
-  const acquire=vi.spyOn(GeneralImageServiceScheduler.prototype,'acquireSandbox').mockImplementation(async signal=>await new Promise<()=>void>((_resolve,reject)=>{entered();signal.addEventListener('abort',()=>{aborted();void gate.then(()=>reject(new DOMException('Cancelled.','AbortError')));},{once:true});}));
+  const acquire=vi.spyOn(WorkerComputePool.prototype,'run').mockImplementation(async (_kind,signal)=>await new Promise<never>((_resolve,reject)=>{entered();signal.addEventListener('abort',()=>{aborted();void gate.then(()=>reject(new DOMException('Cancelled.','AbortError')));},{once:true});}));
   const executing=f.call('collection/execute-item',f.compact).catch(()=>null);await queued;let stopped=false;const stopping=f.call('cancel',{taskId:f.item.taskId}).then(response=>{stopped=true;return response;});
   try{await cancelled;await Promise.resolve();expect(stopped).toBe(false);release();expect((await stopping).status).toBe(200);expect((await executing)?.status).toBe(409);expect((await f.call('experiment',f.legacy)).status).toBe(409);expect(f.runner.experiment).not.toHaveBeenCalled();}finally{release();acquire.mockRestore();await Promise.allSettled([executing,stopping]);}
  });
@@ -1285,4 +1286,50 @@ it('returns the true over-cap charge and fences further paid images despite a la
  const response=await call('image-edit',image);expect(response.status).toBe(200);expect(await response.json()).toMatchObject({chargedMicros:308925,costStatus:'actual'});
  expect((await call('image-edit',image)).status).toBe(409);
  expect(backend.imageEdit).toHaveBeenCalledOnce();
+});
+
+describe('shared worker task isolation', () => {
+  it('admits twenty tasks, keeps model waits out of compute, and retires only the named grant', async () => {
+    const pool = new WorkerComputePool({ slots: 2 });
+    const f = await fixture(undefined, undefined, true, undefined, { maxActiveTasks: 20, computePool: pool });
+    let releaseModel!: () => void;
+    let modelEntered!: () => void;
+    const modelWait = new Promise<void>(resolve => { releaseModel = resolve; });
+    const entered = new Promise<void>(resolve => { modelEntered = resolve; });
+    vi.mocked(f.backend.propose).mockImplementation(async request => {
+      if (request.taskId === 'shared-19') { modelEntered(); await modelWait; }
+      return turnResult(request, { kind: 'question', question: 'Which color?', options: [] });
+    });
+    const turn = (index: number) => f.call('turn', { ...payload, taskId: `shared-${index}`, imageServicesAllowed: false, imageService: undefined, maxImageCostMicros: 0 });
+    const compute = (index: number, value = index + 1) => f.call('experiment', {
+      version: GENERAL_IMAGE_PROTOCOL, taskId: `shared-${index}`, intentEpoch: 0, program: 'def edit(images, context): pass',
+      assets: [{ ...payload.assets[0]!, ...encodeGeneralImagePixels(1, 1, Uint8Array.of(value, 2, 3, 255))! }],
+    });
+    let calls: Promise<Response>[] = [];
+    try {
+      calls = Array.from({ length: 20 }, (_, index) => turn(index));
+      await entered;
+      await Promise.all(calls.slice(0, 19).map(async response => expect((await response).status).toBe(200)));
+      const status = await f.call(`status?features=${WORKER_COMPUTE_STATUS}`);
+      expect(await status.json()).toMatchObject({ computePool: { slots: 2, inUse: 0, queued: 0, activeTasks: 20, maxActiveTasks: 20 } });
+      expect((await turn(20)).status).toBe(409);
+      const experiments = await Promise.all(calls.slice(0, 19).map(async (_, index) => {
+        const response = await compute(index);
+        expect(response.status).toBe(200);
+        return (await response.json()).pixels as { rgbaBase64: string };
+      }));
+      expect(experiments.map(result => Buffer.from(result.rgbaBase64, 'base64')[0])).toEqual(Array.from({ length: 19 }, (_, index) => index + 1));
+      expect((await compute(0, 2)).status).toBe(409);
+      expect((await f.call('cancel', { taskId: 'shared-0' })).status).toBe(200);
+      expect((await compute(0)).status).toBe(409);
+      expect((await compute(1)).status).toBe(200);
+      expect((await turn(20)).status).toBe(200);
+    } finally {
+      releaseModel();
+      await Promise.allSettled(calls);
+      await service!.close();
+      service = null;
+      pool.close();
+    }
+  });
 });
