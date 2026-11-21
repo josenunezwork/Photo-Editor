@@ -152,7 +152,7 @@ it.each(['Add a column to my spreadsheet', 'Schedule a meeting', 'What is 34 tim
   },
 );
 
-it.each(['Remove the email address from the sign', 'Put a spreadsheet on the desk', 'What changed?', 'Export the corrected photo as a JPEG'])(
+it.each(['Remove the email address from the sign', 'Put a spreadsheet on the desk', 'What did you do?', 'Export the corrected photo as a JPEG'])(
   'leaves photo requests with the editor: %s', requestText => {
     expect(isNonPhotoRequest(requestText)).toBe(false);
   },

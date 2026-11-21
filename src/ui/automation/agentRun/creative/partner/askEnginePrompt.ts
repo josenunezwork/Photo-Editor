@@ -1,5 +1,6 @@
 import { ASK_COPY } from './askCopy';
 import { isCompositeIntegrationRequestV1 } from '@/lib/automation/agent/creativePartner/compositeRequest';
+import { isCreativeAssignmentInspectionQuestionV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { imageEngineFallbackKind } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import { isRetouchRemoveRequest, readRetouchRemoveTarget } from '@/lib/command/spotHealRequest';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
@@ -40,7 +41,8 @@ const INFORMATION_REQUEST = /^(?:(?:what|who|where|when|why|how|is|are|do|does)\
 export function isNonPhotoRequest(text: string): boolean {
   const words = stripConversationalEdgesV1(text);
   if (/^(?:hello|hi|hey|good morning|good evening)$/u.test(words)) return true;
-  if (INFORMATION_REQUEST.test(words) && !PHOTO_QUESTION.test(words)) return true;
+  if (INFORMATION_REQUEST.test(words) && !PHOTO_QUESTION.test(words)
+    && !isCreativeAssignmentInspectionQuestionV1(words)) return true;
   if (!NON_PHOTO_ACTION.test(words) || !DOCUMENT_OR_DATA.test(words)) return false;
   return !PHOTO_CONTENT.test(words);
 }
