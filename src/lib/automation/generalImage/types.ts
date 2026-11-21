@@ -259,6 +259,8 @@ export interface GeneralImageModelRequest {
   readonly maxModelCalls?: number;
   readonly planAllowed: boolean;
   readonly planRequired?: boolean;
+  /** Planner-only: admits the optional bounded difficulty ('easy' | 'hard') field on the initial plan proposal. */
+  readonly planDifficultyAllowed?: boolean;
   readonly goal: string;
   readonly assets: readonly GeneralImageAssetInfo[];
   readonly journal: readonly GeneralImageJournalEntry[];

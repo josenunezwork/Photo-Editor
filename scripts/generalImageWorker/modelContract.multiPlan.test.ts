@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import Ajv from 'ajv';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import {
   GENERAL_IMAGE_BATCH_REVIEW_SCHEMA,
@@ -314,5 +315,21 @@ describe('modelContract multi-plan and batch-review contracts', () => {
       },
     }, request);
     expect(ranked.kind).toBe('batch-critique');
+  });
+
+  it('offers strict OpenAI-compatible planWithDifficulty when planDifficultyAllowed is set while preserving legacy plan schema', () => {
+    const ajv = new Ajv();
+    const withDiff = prepareGeneralImageModelContract(makePlannerRequest({ planRequired: true, planDifficultyAllowed: true }));
+    const legacyPlan = { proposal: { kind: 'plan', requirements: ['Recolor door.'], methodRequirements: [], summary: 'Plan.', initialAction: null } };
+    const ratedPlan = { proposal: { kind: 'plan', requirements: ['Match glass.'], methodRequirements: [], summary: 'Hard plan.', difficulty: 'hard', initialAction: null } };
+    expect(ajv.validate(withDiff.schema, legacyPlan)).toBe(true);
+    expect(ajv.validate(withDiff.schema, ratedPlan)).toBe(true);
+    expect(validateGeneralImageModelProposal(ratedPlan, makePlannerRequest({ planRequired: true, planDifficultyAllowed: true }))).toMatchObject({ kind: 'plan', difficulty: 'hard' });
+    // Every choice in anyOf stays OpenAI strict-compatible (required === Object.keys(properties)).
+    const choices = (withDiff.schema as { properties: { proposal: { anyOf: Array<{ properties: Record<string, unknown>; required: string[]; additionalProperties: boolean }> } } }).properties.proposal.anyOf;
+    for (const choice of choices) {
+      expect(choice.additionalProperties).toBe(false);
+      expect(new Set(choice.required)).toEqual(new Set(Object.keys(choice.properties)));
+    }
   });
 });
