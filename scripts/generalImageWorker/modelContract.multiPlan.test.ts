@@ -6,8 +6,11 @@ import {
   GENERAL_IMAGE_DONOR_CANDIDATE_ASSET_ID,
   GENERAL_IMAGE_MULTI_PLAN_SCHEMA,
 } from '@/lib/automation/generalImage/multiPlanTypes';
+import type { GeneralImageRegionReference } from '@/lib/automation/generalImage/regionTypes';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
+import { admitCodexStream, projectCodexRequest } from './codexCliProtocol';
 import { prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
+import { bindGeneralImagePythonToolContext, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools } from './pythonToolContext';
 
 function pngDataUrl(width: number, height: number, rgb: readonly [number, number, number]): string {
   const data = new Uint8Array(width * height * 4);
@@ -25,6 +28,14 @@ const SOURCE_URL = pngDataUrl(512, 384, [40, 40, 40]);
 const CAND_A_URL = pngDataUrl(512, 384, [180, 50, 50]);
 const CAND_B_URL = pngDataUrl(512, 384, [50, 180, 60]);
 const CAND_C_URL = pngDataUrl(512, 384, [50, 70, 200]);
+
+const FLOOR_REGION: GeneralImageRegionReference = {
+  id: 'region_2_4', taskId: 'task-hard-1', intentEpoch: 0, sourceAssetId: 'source',
+  sourceSha256: 'a'.repeat(64), maskSha256: 'b'.repeat(64), width: 1024, height: 768,
+  version: 1, bounds: { x: 200, y: 380, width: 800, height: 380 }, coverage: 0.15,
+  provenance: 'model', modelId: 'sam3.1-multiplex', checkpointSha256: 'c'.repeat(64),
+  score: 0.9, scoreKind: 'predicted-iou', parentIds: [], overlayPreviewId: null,
+};
 
 function makePlannerRequest(overrides: Partial<GeneralImageModelRequest> = {}): GeneralImageModelRequest {
   return {
@@ -109,6 +120,67 @@ function makeBatchCriticRequest(overrides: Partial<GeneralImageModelRequest> = {
 }
 
 describe('modelContract multi-plan and batch-review contracts', () => {
+  it('offers and admits a source-region Sol batch with a separate read-only locker mask', () => {
+    const request = makePlannerRequest({
+      goal: 'The lockers look pasted onto the floor. Make them sit in the room: shadow where they touch the floor, light that matches the warehouse.',
+      assets: makePlannerRequest().assets.filter(asset => asset.role === 'source'),
+      regions: [FLOOR_REGION, { ...FLOOR_REGION, id: 'region_1_1', coverage: 0.48 }],
+      remainingExperiments: 2,
+      multiPlan: {
+        version: GENERAL_IMAGE_MULTI_PLAN_SCHEMA, trigger: 'hard-intent', minPlans: 2, maxPlans: 3,
+        maxPaidImageBranches: 0, maxConcurrentOnDevice: 3,
+      },
+    });
+    bindGeneralImagePythonToolContext(
+      request,
+      qualifiedGeneralImagePythonTools({ imageId: `sha256:${'a'.repeat(64)}`, revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION }),
+      () => true,
+    );
+    const codex = projectCodexRequest(request);
+    const schema = JSON.parse(codex.schemaText);
+    const ajv = new Ajv();
+    const plans = ([
+      ['contact', 'Tight contact shadow', 'add_contact_shadow', ['region_1_1']],
+      ['blend', 'Match lighting', 'harmonize_subject_to_scene', null],
+    ] as const).map(([id, strategy, helper, maskRegionIds]) => ({
+      id, strategy, base: 'source', helpers: [helper],
+      action: { kind: 'experiment', program: `${helper}()`, explanation: strategy,
+        targetRegionId: FLOOR_REGION.id, requirementIds: ['req-1'], maskRegionIds },
+    }));
+    const response = { proposal: { kind: 'multi-plan', explanation: 'Compare two local grounding approaches.', plans } };
+    expect(codex.prompt).toContain('"targetRegionIds":["region_2_4","region_1_1"]');
+    expect(codex.prompt).toContain('These extra masks never enlarge the edit footprint.');
+    expect(codex.prompt).toContain('derive a bounded target that includes both before comparing edits');
+    expect(codex.prompt).toContain('For single experiments only: An experiment may also set maskRegionIds');
+    expect(ajv.validate(schema, response)).toBe(true);
+    const finalMessage = JSON.stringify(response);
+    const stdout = [
+      { type: 'thread.started', thread_id: 'fixture' },
+      { type: 'turn.started' },
+      { type: 'item.completed', item: { type: 'agent_message', text: finalMessage } },
+      { type: 'turn.completed', usage: { input_tokens: 100, output_tokens: 100 } },
+    ].map(event => JSON.stringify(event)).join('\n');
+    expect(admitCodexStream(Buffer.from(stdout), Buffer.from(finalMessage), request)).toMatchObject({
+      error: null, proposal: { kind: 'multi-plan', plans: [
+        { action: { targetRegionId: FLOOR_REGION.id, maskRegionIds: ['region_1_1'] } },
+        { action: { targetRegionId: FLOOR_REGION.id } },
+      ] },
+    });
+    const withChangedFirstBranch = (action: Record<string, unknown>) => ({ proposal: {
+      ...response.proposal, plans: [{ ...plans[0]!, action: { ...plans[0]!.action, ...action } }, plans[1]!],
+    } });
+    const noTarget = withChangedFirstBranch({ targetRegionId: null });
+    expect(ajv.validate(schema, noTarget)).toBe(false);
+    expect(() => validateGeneralImageModelProposal(noTarget, request)).toThrow(expect.objectContaining({ detail: expect.stringContaining('cannot supply the edit footprint') }));
+    const unknownMask = withChangedFirstBranch({ maskRegionIds: ['not-in-this-task'] });
+    expect(ajv.validate(schema, unknownMask)).toBe(false);
+    expect(() => validateGeneralImageModelProposal(unknownMask, request)).toThrow();
+    expect(() => validateGeneralImageModelProposal({ proposal: plans[0]!.action }, request)).toThrow();
+    const unavailable = { ...request, regions: [{ ...FLOOR_REGION, coverage: 0.95 }] };
+    expect(projectCodexRequest(unavailable).schemaText).not.toContain('"multi-plan"');
+    expect(() => validateGeneralImageModelProposal(response, unavailable)).toThrow(expect.objectContaining({ detail: expect.stringContaining('not allowed') }));
+  });
+
   it('keeps stable cached prefix byte-identical when multiPlan context changes between turns', () => {
     const easy = prepareGeneralImageModelContract(makePlannerRequest());
     const branching = prepareGeneralImageModelContract(makePlannerRequest({
@@ -222,7 +294,7 @@ describe('modelContract multi-plan and batch-review contracts', () => {
           },
         ],
       },
-    }, request)).toThrow();
+    }, request)).toThrow(expect.objectContaining({ detail: expect.stringContaining('same-helpers-and-base') }));
 
     // Reject paid branch when maxPaidImageBranches is 0.
     const noPaidReq = makePlannerRequest({

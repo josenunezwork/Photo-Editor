@@ -241,7 +241,7 @@ function parseMultiPlanBranchAction(value: unknown): GeneralImageMultiPlanBranch
   if (!v || v.kind !== 'experiment' || !text(v.program, GENERAL_IMAGE_LIMITS.maxProgramCharacters) || !text(v.explanation)
     || !(v.targetRegionId == null || id(v.targetRegionId))) return null;
   const ids = requirementIds(v.requirementIds);
-  if (!ids || v.maskRegionIds !== undefined && (!maskRegionIds(v.maskRegionIds) || v.targetRegionId != null)) return null;
+  if (!ids || v.maskRegionIds !== undefined && !maskRegionIds(v.maskRegionIds)) return null;
   return Object.freeze({
     kind: 'experiment',
     program: v.program,
@@ -252,8 +252,8 @@ function parseMultiPlanBranchAction(value: unknown): GeneralImageMultiPlanBranch
   });
 }
 
-/** Batch branches use only the original source as their execution base. */
-export function parseGeneralImageMultiPlanProposal(value: unknown): GeneralImageMultiPlanProposal | null {
+/** Reads the shape separately so the model can be told which duplicate check failed. */
+export function readGeneralImageMultiPlanProposal(value: unknown): GeneralImageMultiPlanProposal | null {
   const v = readExactDataRecord(value, { required: ['kind', 'explanation', 'plans'] });
   if (!v || v.kind !== 'multi-plan' || !text(v.explanation)) return null;
   const rawPlans = readDenseDataArray(v.plans, GENERAL_IMAGE_MULTI_PLAN_LIMITS.maxPlans);
@@ -275,12 +275,17 @@ export function parseGeneralImageMultiPlanProposal(value: unknown): GeneralImage
       action,
     }));
   }
-  if (findNearDuplicateMultiPlanBranches(plans) !== null) return null;
   return Object.freeze({
     kind: 'multi-plan' as const,
     explanation: v.explanation,
     plans: Object.freeze(plans),
   });
+}
+
+/** Batch branches use only the original source and must pass the batch diversity check. */
+export function parseGeneralImageMultiPlanProposal(value: unknown): GeneralImageMultiPlanProposal | null {
+  const proposal = readGeneralImageMultiPlanProposal(value);
+  return proposal && findNearDuplicateMultiPlanBranches(proposal.plans) === null ? proposal : null;
 }
 
 function parseComplementaryMergeHint(value: unknown): GeneralImageComplementaryMergeHint | null {

@@ -652,6 +652,10 @@ function parseVerifiedCleanBoxesForExperiment(value: unknown, width: number, hei
   return boxes.every(box => box !== null) ? Object.freeze(boxes as GeneralImageInspectionRect[]) : null;
 }
 export function parseGeneralImageExperimentRequest(value: unknown, preparedReferenceCapability?: unknown, supportSetCapability?: unknown): GeneralImageExperimentRequest | null {
+  return readExperimentRequest(value, preparedReferenceCapability, supportSetCapability, false);
+}
+
+function readExperimentRequest(value: unknown, preparedReferenceCapability: unknown, supportSetCapability: unknown, batch: boolean): GeneralImageExperimentRequest | null {
   const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'program', 'assets'], optional: ['targetRegionId', 'method', 'collectionBinding', 'localRepairInput', 'currentRegionInput', 'maskRegionIds', 'repairScope', 'openFindingBoxes', 'verifiedCleanBoxes'] });
   const assets = v ? parseGeneralImageAssets(v.assets) : null;
   const collectionBinding = v?.collectionBinding === undefined ? null : parseGeneralImageCollectionExecutionBinding(v.collectionBinding);
@@ -674,10 +678,11 @@ export function parseGeneralImageExperimentRequest(value: unknown, preparedRefer
     const needsMaskAsset = footprint !== undefined && (footprint.kind === 'retained-mask' || footprint.kind === 'finding-scoped') && !(assets?.some(asset => asset.role === 'mask') ?? false);
     const repairExtraAssets = localRepairInput ? 1 + (localRepairInput.parent.kind === 'registered-parent' ? 1 : 0) + (needsMaskAsset ? 1 : 0) : 0;
     const repairExtraPixels = localRepairInput ? 1 + (localRepairInput.parent.kind === 'registered-parent' ? 1 : 0) + (hasRetainedMask ? 1 : 0) : 0;
-    if (!maskRegionIds(v.maskRegionIds) || !assets || !source || v.targetRegionId !== undefined || v.currentRegionInput !== undefined || v.method !== undefined || v.collectionBinding !== undefined
+    const batchTargetMask = batch && typeof v.targetRegionId === 'string' && !assets?.some(asset => asset.role === 'mask') ? 1 : 0;
+    if (!maskRegionIds(v.maskRegionIds) || !assets || !source || !batch && v.targetRegionId !== undefined || v.currentRegionInput !== undefined || v.method !== undefined || v.collectionBinding !== undefined
       || v.maskRegionIds.some(region => assets.some(asset => asset.id === region) || localRepairInput !== null && (region === 'REPAIR' || region === GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID))
-      || assets.length + repairExtraAssets + v.maskRegionIds.length > LIMIT.maxAssets
-      || assets.reduce((sum, asset) => sum + asset.width * asset.height, 0) + source.width * source.height * (repairExtraPixels + v.maskRegionIds.length) > LIMIT.maxTotalPixels) return null;
+      || assets.length + repairExtraAssets + batchTargetMask + v.maskRegionIds.length > LIMIT.maxAssets
+      || assets.reduce((sum, asset) => sum + asset.width * asset.height, 0) + source.width * source.height * (repairExtraPixels + batchTargetMask + v.maskRegionIds.length) > LIMIT.maxTotalPixels) return null;
   }
   if (v?.repairScope !== undefined && (!localRepairInput || (v.repairScope !== 'finding-boxes' && v.repairScope !== 'full-mask'))) return null;
   const expSource = assets?.find(asset => asset.role === 'source');
@@ -819,14 +824,14 @@ export function parseGeneralImageExperimentBatchRequest(value: unknown, prepared
   const shared = v.sharedAssets === undefined ? null : parseGeneralImageAssets(v.sharedAssets);
   if (v.sharedAssets !== undefined && !shared) return null;
   const experiments = raw.map(entry => {
-    if (!shared) return parseGeneralImageExperimentRequest(entry, preparedReferenceCapability, supportSetCapability);
+    if (!shared) return readExperimentRequest(entry, preparedReferenceCapability, supportSetCapability, true);
     if (!isExactDataRecord(entry) || 'assets' in entry || typeof entry.usePreviousCandidate !== 'boolean') return null;
     const { usePreviousCandidate, ...fields } = entry;
     if (usePreviousCandidate && !shared.some(asset => asset.role === 'reference')) return null;
-    return parseGeneralImageExperimentRequest({
+    return readExperimentRequest({
       ...fields,
       assets: usePreviousCandidate ? shared : shared.filter(asset => asset.role !== 'reference'),
-    }, preparedReferenceCapability, supportSetCapability);
+    }, preparedReferenceCapability, supportSetCapability, true);
   });
   if (experiments.some(exp => !exp || exp.taskId !== v.taskId || exp.intentEpoch !== v.intentEpoch
     || exp.method !== undefined || exp.collectionBinding !== undefined || exp.currentRegionInput !== undefined

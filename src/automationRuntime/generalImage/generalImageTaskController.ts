@@ -2415,7 +2415,8 @@ export function createGeneralImageTaskController(
       && input.sharePreviews
       && parallelAvailable
       && worker.experimentBatch
-      && (maskAsset(input.assets) !== null || [...regionState.resources.values()].some(region => region.sourceAssetId === batchSource.id))
+      && (maskAsset(input.assets) !== null || regionState.references.some(region =>
+        region.sourceAssetId === batchSource.id && region.coverage > 0 && !isWholePhotoEngineRegionCoverage(region.coverage)))
       && !uncertainPaidOnDeviceRepairActive
       && !polish
       && !(planRequired && !planAdmitted)
