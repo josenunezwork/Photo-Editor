@@ -297,6 +297,7 @@ describe('useDocumentIO', () => {
 
     expect(showToast).toHaveBeenCalledTimes(1);
     expect(showToast).toHaveBeenCalledWith(UNSUPPORTED_OPEN_FILE_MESSAGE, 'error');
+    expect(showToast.mock.lastCall?.[0]).toMatch(/\bJPEG\b.*\bPNG\b.*\bWebP\b/u);
   });
 
   it('opens the first supported file in the requested mode and fans remaining files into tabs', async () => {
