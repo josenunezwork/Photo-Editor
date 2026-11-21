@@ -1,3 +1,4 @@
+import { labelComponents } from './morphology';
 import type { PixelBuffer } from '@/tools/select/fuzzy';
 
 interface BorderStatistics { mean: Float64Array; variance: Float64Array; sigma: number }
@@ -22,6 +23,40 @@ export function cutoutBorderStatistics({ width, height, data }: PixelBuffer): Bo
   }
   const sigma = Math.sqrt(Math.max(...variance));
   return sigma <= 8 && maxDeviation <= 24 ? { mean, variance, sigma } : null;
+}
+
+/** Recover studio white inside a broad subject matte. Only frame-connected color and proven holes count. */
+export function trimStudioWhiteMatteSpill(source: PixelBuffer, subject: Uint8Array): Uint8Array {
+  const { width, height, data } = source;
+  const stats = cutoutBorderStatistics(source);
+  if (!stats || stats.sigma > 2 || stats.mean.some(value => value < 247) || subject.length !== width * height) return subject;
+  const paper = new Uint8Array(subject.length);
+  let spilled = false, foreground = 0;
+  const distance = (i: number) => Math.max(
+    Math.abs(data[4 * i]! - stats.mean[0]!),
+    Math.abs(data[4 * i + 1]! - stats.mean[1]!),
+    Math.abs(data[4 * i + 2]! - stats.mean[2]!),
+  );
+  for (let i = 0; i < subject.length; i++) {
+    if (data[4 * i + 3] !== 255) return subject;
+    const delta = distance(i);
+    paper[i] = delta <= 14 ? 1 : 0;
+    if (!subject[i]) continue;
+    if (paper[i]) spilled = true;
+    else if (subject[i]! >= 128 && delta >= 32) foreground++;
+  }
+  if (!spilled || foreground < Math.max(16, subject.length * 0.01)) return subject;
+  const { components, labels } = labelComponents(paper, width, height, 4);
+  const exterior = new Set(components.filter(part => part.touchesFrame).map(part => part.id));
+  const normalized = new Float32Array(subject.length);
+  let changed = false;
+  for (let i = 0; i < subject.length; i++) {
+    const keep = subject[i] && exterior.has(labels[i]!) ? Math.max(0, (distance(i) - 6) / 8) : 1;
+    normalized[i] = subject[i]! * keep / 255;
+    if (keep < 1) changed = true;
+  }
+  const removedHoles = removeEnclosedBackground(source, normalized, stats);
+  return changed || removedHoles ? Uint8Array.from(normalized, value => Math.round(value * 255)) : subject;
 }
 
 /** Border-colour islands need a sharp enclosing contour; flat labels and gradual highlights stay opaque. */

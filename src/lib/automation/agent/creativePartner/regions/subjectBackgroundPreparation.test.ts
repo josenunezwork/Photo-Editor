@@ -43,6 +43,31 @@ describe('source-bound subject preparation', () => {
     await vi.runAllTimersAsync();
     expect(await result).toEqual(alpha);
   });
+  it('lets the border-connected studio white darken through an overly broad product matte', async () => {
+    const f = fixture();
+    const width = 300, height = 200;
+    f.change({ width, height });
+    const alpha = new Uint8Array(width * height);
+    const rgba = new Uint8Array(alpha.length * 4).fill(255);
+    const at = (x: number, y: number) => y * width + x;
+    for (let y = 20; y < 180; y++) for (let x = 80; x < 220; x++) {
+      const i = at(x, y);
+      alpha[i] = 255;
+      const label = x >= 130 && x < 144 && y >= 36 && y < 44;
+      if (x >= 100 && x < 200 && !label) rgba.set([65, 47, 36, 255], i * 4);
+    }
+    f.capture.mockReturnValue(rgba);
+    f.cutout.mockResolvedValue(alpha);
+    const result = f.cache.get('background', 'local', new AbortController().signal);
+    await vi.runAllTimersAsync();
+    const background = (await result)!;
+    expect(background[at(95, 40)]).toBe(255);
+    expect(background[at(137, 39)]).toBe(0);
+    expect(background[at(150, 55)]).toBe(0);
+    const kept = await f.cache.forKeep('background', 'local', new AbortController().signal);
+    expect(kept).toEqual(background);
+  });
+
   it('drops work on revision change, including an in-flight result', async () => {
     const f = fixture(); let finish!: (value: typeof f.alpha) => void;
     f.cutout.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
