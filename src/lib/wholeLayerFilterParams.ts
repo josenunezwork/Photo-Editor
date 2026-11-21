@@ -1,4 +1,5 @@
 import type { EditorCommandParamSpec, EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
+import { photoActionParamLabel } from './wholeLayerFilterCopy';
 
 /**
  * Parameter descriptors and defaults for the whole-layer photo actions (IMP32).
@@ -290,7 +291,7 @@ export function photoActionCommandParameters(): Readonly<Record<string, readonly
 /**
  * Renders a number with the minimum digits that read cleanly: an `integer: true` descriptor never
  * prints a decimal point, and a float prints at most two places with trailing zeros dropped.
- * `h 48`, never `h 48.0` or `h 48.00000000001`.
+ * `Strength 48`, never `Strength 48.0` or `Strength 48.00000000001`.
  */
 function formatParamNumber(value: number, integer: boolean): string {
   if (integer) return Math.round(value).toString();
@@ -328,7 +329,7 @@ export function photoActionHistoryLabel(
     if (value === fallback) continue;
 
     if (spec.kind === 'number' && typeof value === 'number') {
-      changed.push(`${spec.name} ${formatParamNumber(value, spec.integer)}`);
+      changed.push(`${photoActionParamLabel(method, spec.name)} ${formatParamNumber(value, spec.integer)}`);
     } else if (spec.kind === 'boolean' && typeof value === 'boolean') {
       // Read as prose rather than as a serialization: `ascending` / `no ascending`.
       changed.push(value ? spec.name : `no ${spec.name}`);

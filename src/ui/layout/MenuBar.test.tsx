@@ -237,6 +237,7 @@ import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeSt
 import { createBlankDocument, createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { layerMaskCreateOptions } from '@/lib/layer/layerMaskActions';
+import { DENOISE_PHOTO_ACTION_COPY } from '@/lib/wholeLayerFilterCopy';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { MENU_BAR_SELECTION_COPY } from './menuBarSelectionCopy';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
@@ -837,11 +838,14 @@ describe('menu information architecture', () => {
   // read it directly, so the expectation is derived rather than transcribed: a
   // new op joins its category's submenu without editing this test, while a
   // category losing its grouping fails it.
-  function expectedOpRows(categories: readonly OpCategory[]): string[] {
+  function expectedOpRows(categories: readonly OpCategory[], extras: Partial<Record<OpCategory, number>> = {}): string[] {
     return opDefinitionsByCategory()
       .map((group) => ({ ...group, ops: group.ops.filter((op) => op.type !== '3d-lut') }))
       .filter((group) => categories.includes(group.category) && group.ops.length > 0)
-      .map((group) => (group.ops.length === 1 ? group.ops[0].label : `${group.category} ▸${group.ops.length}`));
+      .map((group) => {
+        const count = group.ops.length + (extras[group.category] ?? 0);
+        return count === 1 ? group.ops[0].label : `${group.category} ▸${count}`;
+      });
   }
 
   function renderMenusWithDocument(): void {
@@ -858,9 +862,22 @@ describe('menu information architecture', () => {
 
     const filter = capturedMenu('Filter');
 
-    expect(filter.map(menuRowShape)).toEqual(expectedOpRows(['Blur', 'Sharpen', 'Noise', 'Pixel', 'Stylize', 'Distort']));
+    expect(filter.map(menuRowShape)).toEqual(expectedOpRows(['Blur', 'Sharpen', 'Noise', 'Pixel', 'Stylize', 'Distort'], { Noise: 1 }));
     // The submenu boundary is the grouping now, so no separator survives.
     expect(filter.some((item) => item.label === '-')).toBe(false);
+  });
+
+  it('offers Denoise from Noise and Repair & Detail with one registered command', () => {
+    renderMenusWithDocument();
+    const label = DENOISE_PHOTO_ACTION_COPY.title + '…';
+    const imageItem = capturedMenu('Image').find((item) => item.label === 'Repair & Detail')?.children?.find((item) => item.label === label);
+    const filterItem = capturedMenu('Filter').find((item) => item.label === 'Noise')?.children?.find((item) => item.label === label);
+
+    expect(filterItem).toMatchObject({ opensDialog: true, disabled: false, onSelect: expect.any(Function) });
+    expect(filterItem).toMatchObject({ label: imageItem?.label, opensDialog: true, disabled: imageItem?.disabled });
+    const commands = registeredCommands.current.filter((command) => command.title === DENOISE_PHOTO_ACTION_COPY.title);
+    expect([...new Set(commands.map((command) => command.id))]).toEqual(['editor.image.denoise-non-local-means']);
+    expect([...new Set(commands.map((command) => command.group))]).toEqual(['Image']);
   });
 
   it('folds Image into 23 rows: Auto, the op categories, geometry, then the grouped photo actions', () => {
