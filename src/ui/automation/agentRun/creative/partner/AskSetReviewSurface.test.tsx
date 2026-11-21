@@ -397,7 +397,7 @@ it('reports an engine preview only after its image has loaded and hides local in
   expect(presented).not.toHaveBeenCalled();
   const image = document.querySelector('img[src="blob:engine"]') as HTMLImageElement;
   fireEvent.load(image);
-  expect(presented).toHaveBeenCalledExactlyOnceWith('t-1', 'blob:engine');
+  expect(presented).toHaveBeenCalledExactlyOnceWith('t-1', 'blob:engine', 'candidate');
   expect(screen.queryByRole('button', { name: /Inspect #1/u })).toBeNull();
 });
 

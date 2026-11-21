@@ -25,12 +25,16 @@ describe('CanvasView lazy General Image facade', () => {
   });
 
   it('is the production facade and forwards selection and composition through one lazy host', async () => {
+    const restoreRegion = async () => 'fresh-region';
+    const restoreStage = async () => 'fresh-stage';
     const host: Required<GeneralImageCanvasPort> = {
       capture: vi.fn(async () => capture),
       publish: vi.fn(async () => ({ status: 'stale' as const })),
       registerCanonicalRegion: vi.fn(async () => 'canonical-region-1'),
+      deferCanonicalRegion: vi.fn(async () => restoreRegion),
       stageComposition: vi.fn(async () => staged),
       stageNativeAdjustmentStep: vi.fn(async () => null),
+      deferComposition: vi.fn(async () => restoreStage),
       publishComposition: vi.fn(async () => ({ status: 'cancelled' as const })),
       releaseComposition: vi.fn(async () => undefined),
     };
@@ -51,6 +55,10 @@ describe('CanvasView lazy General Image facade', () => {
     const nativeInput = { binding, source, step: { base: 'ORIGINAL' as const, operations: [{ kind: 'masked-adjustment' as const, regionId: 'region', adjustment: 'brightness-contrast' as const, values: { brightness: 0.1, contrast: 0 }, name: 'Tone' }] }, regions: [], protectionMask: null, base: null, signal };
     expect(await facade.stageNativeAdjustmentStep(nativeInput)).toBeNull();
     expect(host.stageNativeAdjustmentStep).toHaveBeenCalledWith(nativeInput);
+    expect(await facade.deferCanonicalRegion(binding, 'canonical-region-1')).toBe(restoreRegion);
+    expect(host.deferCanonicalRegion).toHaveBeenCalledWith(binding, 'canonical-region-1');
+    expect(await facade.deferComposition('stage', signal)).toBe(restoreStage);
+    expect(host.deferComposition).toHaveBeenCalledWith('stage', signal);
     expect(await facade.publishComposition({ stagedId: 'stage', signal })).toEqual({ status: 'cancelled' });
     expect(host.publishComposition).toHaveBeenCalledWith({ stagedId: 'stage', signal });
     await facade.releaseComposition('stage');

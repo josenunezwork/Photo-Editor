@@ -46,7 +46,7 @@ import { askSetStorageFit } from './askSetStorage';
 import type { AskSetReplyHandler } from './askSetReplies';
 import { askSetToneSummary, canKeepSetTile, canKeepSetTileInBatch, countAskSetOutcomes, needsSetProductChoice } from './askSetProgress';
 import { ASK_SET_COPY, ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
-import type { GeneralImageTaskController, GeneralImageSpendLedgerSnapshot } from '@/lib/automation/generalImage/types';
+import type { GeneralImageCanvasPort, GeneralImageSourceBinding, GeneralImageTaskController, GeneralImageSpendLedgerSnapshot } from '@/lib/automation/generalImage/types';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { askSetEngineConsentKey } from './askSetEngineConsent';
@@ -180,7 +180,7 @@ interface InternalTileData {
   steerWords: string[];
   undoReceipt: AskSetUndoReceipt | null;
   engineController?: GeneralImageTaskController;
-  engineSourceCurrent?: () => Promise<boolean>;
+  refreshEngineTile?: () => void;
   engineDispatchCurrent?: () => Promise<boolean>;
   enginePresentedCandidateId?: string;
   enginePreviewPixels?: string;
@@ -988,15 +988,13 @@ export function useAskSetController(options: {
           try {
             const source = await resolveLiveTileSource(internal);
             const documentId = source.kind === 'document' ? source.doc.id : null;
-            const documentRevision = source.kind === 'document' ? source.doc.revision : null;
             const fileHash = source.kind === 'handle' ? await sha256Bytes(new Uint8Array(await source.file.arrayBuffer())) : null;
             const sourceCurrent = async () => {
               if (!witnessCurrent() || internalMapRef.current.get(tile.id) !== internal) return false;
               if (source.kind === 'document') {
-                const tabs = useDocumentTabsStore.getState();
-                const active = useEditorStore.getState().document;
-                const documents = [active, ...tabs.tabs.filter(tab => tab.id !== tabs.activeTabId).map(tab => tab.session?.document ?? null)];
-                return documents.some(doc => doc?.id === documentId && doc.revision === documentRevision);
+                const live = await resolveLiveTileSource(internal).catch(() => null);
+                return witnessCurrent() && internalMapRef.current.get(tile.id) === internal
+                  && live?.kind === 'document' && live.doc === source.doc;
               }
               const project = useLibraryStore.getState().projects.find(item => item.id === source.project.id);
               const ref = project?.documents.find(item => item.id === source.ref.id);
@@ -1008,32 +1006,36 @@ export function useAskSetController(options: {
               return witnessCurrent() && internalMapRef.current.get(tile.id) === internal
                 && file.size === source.file.size && file.lastModified === source.file.lastModified && digest === fileHash;
             };
-            const capture = await withEngineSourceGate(async () => {
-              if (!await sourceCurrent()) return null;
+            const visitSource = <T,>(work: (
+              canvas: GeneralImageCanvasPort,
+              target: Pick<GeneralImageSourceBinding, 'documentId' | 'revision'>,
+              isActive: () => boolean,
+            ) => Promise<T>): Promise<T | null> => withEngineSourceGate(async () => {
+              if (!current() || !await sourceCurrent()) return null;
               const origin = useDocumentTabsStore.getState().activeTabId;
-              const wasHubOpen = useEditorStore.getState().hubOpen;
-              const releaseHub = wasHubOpen ? acquireHubAskTransientLease() : null;
+              const releaseHub = useEditorStore.getState().hubOpen ? acquireHubAskTransientLease() : null;
               transientLeaseDepthRef.current += 1;
               const read = async (lease?: { documentId: string; assertActive: () => void }) => {
-                if (source.kind !== 'document' && !lease) return null;
-                lease?.assertActive();
+                const liveCanvas = actionsRef.current?.generalImage;
                 const target = useEditorStore.getState().document;
-                if (!target || lease && target.id !== lease.documentId || source.kind === 'document' && (target.id !== documentId || target.revision !== documentRevision)) return null;
-                const result = await actions.generalImage!.capture(abort.signal, captureOptions);
+                if (!liveCanvas || !target || !current()
+                  || (source.kind === 'document' ? target !== source.doc : target.id !== lease?.documentId)) return null;
                 lease?.assertActive();
-                const after = useEditorStore.getState().document;
-                return result && after?.id === target.id && after.revision === target.revision
-                  && result.binding.documentId === target.id && result.binding.revision === target.revision ? result : null;
+                const isActive = () => {
+                  lease?.assertActive();
+                  return current() && useEditorStore.getState().document === target;
+                };
+                return work(liveCanvas, { documentId: target.id, revision: target.revision }, isActive);
               };
               try {
                 if (source.kind === 'snapshot') return await actions.withTransientLibrarySnapshotDocument({ tileDocumentId: source.tileDocumentId, title: source.ref.title }, read);
                 if (source.kind === 'handle') return await actions.withTransientImageDocument(source.file, read);
                 const tabs = useDocumentTabsStore.getState();
-                const tab = useEditorStore.getState().document?.id === documentId
+                const tab = useEditorStore.getState().document === source.doc
                   ? tabs.tabs.find(item => item.id === tabs.activeTabId)
-                  : tabs.tabs.find(item => item.id !== tabs.activeTabId && item.session?.document?.id === documentId);
+                  : tabs.tabs.find(item => item.id !== tabs.activeTabId && item.session?.document === source.doc);
                 if (!tab) return null;
-                await actions.switchDocumentTab(tab.id);
+                if (tabs.activeTabId !== tab.id) await actions.switchDocumentTab(tab.id);
                 return await read();
               } finally {
                 if (origin && useDocumentTabsStore.getState().activeTabId !== origin && useDocumentTabsStore.getState().tabs.some(tab => tab.id === origin)) await actions.switchDocumentTab(origin).catch(() => undefined);
@@ -1041,12 +1043,23 @@ export function useAskSetController(options: {
                 transientLeaseDepthRef.current -= 1;
               }
             });
-            if (!capture || !await sourceCurrent() || capture.selectionMask || capture.canonicalRegionKey) throw new Error(COPY.noteSaveFailed);
-            const canvas = createAskSetEngineCanvas(capture, captureOptions, async callback => {
-              const liveCanvas = actionsRef.current?.generalImage;
-              if (!liveCanvas) throw new Error(COPY.noteSaveFailed);
-              return await callback(liveCanvas);
-            }, sourceCurrent, () => internal.engineExpectedTarget ?? null);
+            const capture = await visitSource(async (canvas, target, isActive) => {
+              const result = await canvas.capture(abort.signal, captureOptions);
+              return result && isActive() && result.binding.documentId === target.documentId
+                && result.binding.revision === target.revision ? result : null;
+            });
+            if (!capture || !await sourceCurrent()) throw new Error(COPY.noteSaveFailed);
+            const canvas = createAskSetEngineCanvas({
+              captured: capture, captureOptions, previewSignal: abort.signal, sourceCurrent,
+              withPreviewSource: visitSource,
+              withKeepTarget: async callback => {
+                const liveCanvas = actionsRef.current?.generalImage;
+                const target = internal.engineExpectedTarget;
+                const document = useEditorStore.getState().document;
+                if (!liveCanvas || !target || !document || target.documentId !== document.id || target.revision !== document.revision) return null;
+                return callback(liveCanvas, target, () => internal.engineExpectedTarget === target && useEditorStore.getState().document === document);
+              },
+            });
             const dispatchCurrent = async () => current() && await sourceCurrent() && current();
             const taskWorker = { ...pinnedWorker,
               async propose(request: Parameters<typeof pinnedWorker.propose>[0], signal: AbortSignal) {
@@ -1063,47 +1076,62 @@ export function useAskSetController(options: {
               ...(deliveryPolicy ? { deliveryPolicy } : {}),
             });
             internal.engineController = controller;
-            internal.engineSourceCurrent = sourceCurrent;
             internal.engineDispatchCurrent = dispatchCurrent;
             internal.engineDocumentId = documentId ?? undefined;
             internal.sourceStamp = source.stamp;
             engineControllersRef.current.add(controller);
+            void createGeneralImagePreview(capture.asset, capture.asset.id, 'source').then(preview => {
+              if (current()) commitTiles(existing => existing.map(item => item.id === tile.id ? { ...item, beforeUrl: preview.dataUrl } : item));
+            }).catch(() => undefined);
             let lastCandidate = '';
             let lastCandidatePixels = '';
             const update = () => {
-              if (!current()) return;
+              if (!witnessCurrent() || internalMapRef.current.get(tile.id) !== internal) return;
               const task = controller.getSnapshot();
               const candidate = task.candidates.find(item => item.id === task.selectedCandidateId);
-              const keepable = candidate && canKeepGeneralImageSelection({ selected: candidate, view: task });
-              const changedCandidate = Boolean(candidate && (lastCandidate !== candidate.id || lastCandidatePixels !== candidate.pixels.rgbaBase64));
-              if (!candidate || changedCandidate) { internal.enginePresentedCandidateId = undefined; internal.enginePresentedPixels = undefined; }
+              const candidateId = candidate?.id ?? '';
+              const candidatePixels = candidate?.pixels.rgbaBase64 ?? '';
+              const changedCandidate = lastCandidate !== candidateId || lastCandidatePixels !== candidatePixels;
+              if (changedCandidate) {
+                lastCandidate = candidateId;
+                lastCandidatePixels = candidatePixels;
+                internal.enginePresentedCandidateId = undefined;
+                internal.enginePresentedPixels = undefined;
+              }
+              const ready = candidate !== undefined && candidate.id === internal.enginePresentedCandidateId
+                && candidatePixels === internal.enginePresentedPixels && canKeepGeneralImageSelection({ selected: candidate, view: task });
+              const firstReady = ready && !internal.engineEverReady;
+              if (ready) internal.engineEverReady = true;
               commitTiles(existing => existing.map(item => item.id === tile.id && item.status !== 'kept' && item.busyAction === null ? {
-                ...item, engineDraft: Boolean(candidate), engineWholePhotoQuestion: Boolean(task.question?.canAuthorizeWholePhoto),
+                ...item, status: ready ? 'ready' : 'needs-engine', engineDraft: Boolean(candidate),
+                ...(firstReady ? { checked: true } : {}),
+                engineWholePhotoQuestion: Boolean(task.question?.canAuthorizeWholePhoto),
                 engineQuestion: task.question && !task.question.canAuthorizeWholePhoto && task.phase === 'needs-input'
                   ? { text: task.question.text, intentRevision: task.intentRevision } : undefined,
-                ...(!candidate && item.engineDraft ? { status: 'needs-engine' as const, afterUrl: null, enginePreviewCandidateId: undefined } : {}),
-                ...(changedCandidate && candidate ? { status: 'needs-engine' as const, afterUrl: null, enginePreviewCandidateId: candidate.id } : {}),
-                ...(keepable && candidate.id === internal.enginePresentedCandidateId ? { status: 'ready' as const } : {}),
+                ...(changedCandidate ? { afterUrl: null, enginePreviewCandidateId: candidate?.id } : {}),
                 note: task.question?.text ?? task.error ?? task.summary,
               } : item));
               if (candidate && changedCandidate) {
-                lastCandidate = candidate.id;
-                lastCandidatePixels = candidate.pixels.rgbaBase64;
                 void createGeneralImagePreview(candidate.pixels, candidate.id, 'candidate').then(preview => {
                   const latest = controller.getSnapshot();
                   const selected = latest.candidates.find(item => item.id === latest.selectedCandidateId);
-                  if (current() && selected?.id === candidate.id && selected.pixels.rgbaBase64 === candidate.pixels.rgbaBase64) {
-                    internal.enginePreviewPixels = candidate.pixels.rgbaBase64;
+                  if (witnessCurrent() && internalMapRef.current.get(tile.id) === internal
+                    && selected?.id === candidate.id && selected.pixels.rgbaBase64 === candidatePixels) {
+                    internal.enginePreviewPixels = candidatePixels;
                     commitTiles(existing => existing.map(item => item.id === tile.id ? { ...item, afterUrl: preview.dataUrl } : item));
                   }
                 }).catch(() => undefined);
               }
             };
+            internal.refreshEngineTile = update;
             controller.subscribe(update);
             controller.setPace(setup.pace);
             await controller.start({ assignmentId, assignmentAllowanceMicros: setup.allowImageServices ? setup.maxImageCostMicros : 0,
               assignmentModelAllowanceMicros: setup.maxModelCostMicros, assignmentTotalAllowanceMicros: totalAllowance,
-              candidateCount: 1, goal: words, assets: [capture.asset], binding: capture.binding, sourceKey: capture.sourceKey,
+              candidateCount: 1, goal: words, assets: capture.selectionMask ? [capture.asset, capture.selectionMask] : [capture.asset],
+              binding: capture.binding, sourceKey: capture.sourceKey,
+              ...(capture.canonicalRegionKey ? { canonicalRegionKey: capture.canonicalRegionKey, canonicalRegion: capture.canonicalRegion,
+                areaEdit: true, areaOrigin: capture.areaOrigin } : {}),
               sharePreviews: setup.sharePreviews, maxImageCostMicros: setup.allowImageServices ? setup.maxImageCostMicros : 0,
               maxModelCostMicros: setup.maxModelCostMicros });
             update();
@@ -2193,7 +2221,7 @@ export function useAskSetController(options: {
         internal.engineController.dispose();
         engineControllersRef.current.delete(internal.engineController);
         internal.engineController = undefined;
-        internal.engineSourceCurrent = undefined;
+        internal.refreshEngineTile = undefined;
         internal.engineDispatchCurrent = undefined;
         internal.enginePresentedCandidateId = undefined;
         internal.enginePreviewPixels = undefined;
@@ -3073,23 +3101,17 @@ export function useAskSetController(options: {
     view,
     startSetDraft: runPreparation,
     startEngine,
-    markEnginePreviewPresented: async (tileId: string, url: string) => {
+    markEnginePreviewPresented: (tileId: string, url: string, candidateId: string) => {
       const internal = internalMapRef.current.get(tileId);
       const tile = tilesRef.current.find(item => item.id === tileId);
       const task = internal?.engineController?.getSnapshot();
-      if (!internal || !task || !tile || tile.afterUrl !== url || !tile.enginePreviewCandidateId
-        || task.selectedCandidateId !== tile.enginePreviewCandidateId) return;
-      const candidate = task.candidates.find(item => item.id === task.selectedCandidateId);
-      const { canKeepGeneralImageSelection } = await import('@/ui/automation/agentRun/generalImage/GeneralImageActionBar');
-      if (!candidate || !canKeepGeneralImageSelection({ selected: candidate, view: task })
-        || candidate.pixels.rgbaBase64 !== internal.enginePreviewPixels
-        || internalMapRef.current.get(tileId) !== internal || internal.engineController?.getSnapshot().selectedCandidateId !== candidate.id
-        || tilesRef.current.find(item => item.id === tileId)?.afterUrl !== url) return;
+      if (!internal || !task || !tile || tile.afterUrl !== url || tile.enginePreviewCandidateId !== candidateId
+        || task.selectedCandidateId !== candidateId) return;
+      const candidate = task.candidates.find(item => item.id === candidateId);
+      if (!candidate || candidate.pixels.rgbaBase64 !== internal.enginePreviewPixels) return;
       internal.enginePresentedCandidateId = candidate.id;
       internal.enginePresentedPixels = candidate.pixels.rgbaBase64;
-      const first = !internal.engineEverReady;
-      internal.engineEverReady = true;
-      commitTiles(existing => existing.map(item => item.id === tileId ? { ...item, status: 'ready', checked: first ? true : item.checked } : item));
+      internal.refreshEngineTile?.();
     },
     authorizeEngineWholePhoto: (tileId: string) => resumeEnginePhoto(tileId, null),
     answerEngineQuestion: (tileId: string, question: NonNullable<AskSetTileView['engineQuestion']>, answer: string) =>

@@ -99,7 +99,10 @@ it.each(['unchanged', 'changed', 'stopped', 'clarified'] as const)('checks the s
   }
   await waitFor(() => expect(result.current.view.tiles[0]?.afterUrl).toBeTruthy());
   const tile = result.current.view.tiles[0]!;
-  await act(() => result.current.markEnginePreviewPresented(tile.id, tile.afterUrl!));
+  await act(() => result.current.markEnginePreviewPresented(tile.id, tile.afterUrl!, 'stale-candidate'));
+  await act(() => result.current.keepTile(tile.id));
+  expect(publish).not.toHaveBeenCalled();
+  await act(() => result.current.markEnginePreviewPresented(tile.id, tile.afterUrl!, tile.enginePreviewCandidateId!));
   expect(result.current.view.tiles[0]?.status).toBe('ready');
   if (scenario === 'changed') act(() => useEditorStore.setState({ document: { ...first, revision: first.revision + 1 } }));
   await act(() => result.current.keepTile(tile.id));
