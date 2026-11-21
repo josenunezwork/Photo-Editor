@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 import { rendererPackage } from './featureProjects/workingSet/package.mjs';
 
 export const menuCheckEnvironment = env => ({ ...env, UPDATE_MENU_TREE_PIN: '0' });
@@ -23,8 +24,28 @@ export function sourceRow(path, rawBytes, previous) {
   if (previous?.projection) row.projection = previous.projection;
   return row;
 }
-export function sourcePaths(previous, current, exists) {
-  return [...new Set([...previous.filter(exists), ...current.filter(isSourceFile)])].sort();
+export function sourcePaths(previous, current, exists, configScripts = []) {
+  return [...new Set([...previous.filter(exists), ...current.filter(isSourceFile), ...configScripts])].sort();
+}
+
+/** The working-set server copies the Vite config and must copy the scripts it loads as well. */
+export function viteConfigScripts(read, isFile) {
+  const scripts = new Set();
+  function visit(file) {
+    const { importedFiles } = ts.preProcessFile(read(file).toString(), true, true);
+    for (const { fileName } of importedFiles) {
+      if (!fileName.startsWith('./') && !fileName.startsWith('../')) continue;
+      const path = posix.join(posix.dirname(file), fileName);
+      if (!path.startsWith('scripts/')) continue;
+      const target = [path, ...['.ts', '.mts', '.js', '.mjs', '.json'].map(extension => path + extension)].find(isFile);
+      if (!target) throw new Error(`Missing Vite config import ${fileName} in ${file}`);
+      if (scripts.has(target)) continue;
+      scripts.add(target);
+      visit(target);
+    }
+  }
+  visit('vite.config.ts');
+  return [...scripts];
 }
 
 const kb = bytes => `${(bytes / 1000).toFixed(2)} kB`;
@@ -157,7 +178,8 @@ function main() {
     const pinPath = 'scripts/featureProjects/workingSet/editor-source.json';
     const oldPin = JSON.parse(read(pinPath));
     const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
-    const paths = sourcePaths(oldPin.files.map(row => row.path), filesBelow('src'), path => existsSync(resolve(root, path)));
+    const configScripts = viteConfigScripts(read, path => statSync(resolve(root, path), { throwIfNoEntry: false })?.isFile() === true);
+    const paths = sourcePaths(oldPin.files.map(row => row.path), filesBelow('src'), path => existsSync(resolve(root, path)), configScripts);
     const priorRows = new Map(oldPin.files.map(row => [row.path, row]));
     const rows = paths.map(path => sourceRow(path, read(path), priorRows.get(path)));
     // A commit cannot contain its own hash. A check accepts the last recorded matching

@@ -8,6 +8,7 @@ import {
   sourcePaths,
   sourceRow,
   standaloneBuildEnvironment,
+  viteConfigScripts,
 } from './refresh-pins.mjs';
 
 describe('mechanical source pin planning', () => {
@@ -20,6 +21,20 @@ describe('mechanical source pin planning', () => {
     expect(isSourceFile('scripts/editor.ts')).toBe(false);
     expect(sourcePaths(['index.html', 'src/removed.ts'], ['src/new.ts', 'src/new.test.ts'], path => path !== 'src/removed.ts'))
       .toEqual(['index.html', 'src/new.ts']);
+  });
+
+  it('includes scripts imported by the copied Vite config, including imports within those scripts', () => {
+    const files = new Map([
+      ['vite.config.ts', "import './scripts/config-plugin'; import './src/editor'; import 'vite';"],
+      ['scripts/config-plugin.ts', "import './config-helper.mjs';"],
+      ['scripts/config-helper.mjs', "import './config-plugin';"],
+      ['scripts/unrelated.ts', ''],
+    ]);
+    const discover = () => viteConfigScripts(path => Buffer.from(files.get(path)!), path => files.has(path));
+    expect(sourcePaths([], ['src/editor.ts', 'scripts/unrelated.ts'], path => files.has(path), discover()))
+      .toEqual(['scripts/config-helper.mjs', 'scripts/config-plugin.ts', 'src/editor.ts']);
+    files.delete('scripts/config-helper.mjs');
+    expect(discover).toThrow('Missing Vite config import ./config-helper.mjs in scripts/config-plugin.ts');
   });
 
   it('records HEAD on refresh and accepts only matching valid prior revisions on check', () => {
