@@ -174,7 +174,8 @@ function jointHelperPrelude(used: readonly GeneralImagePythonHelperName[]): stri
     const compressed = deflateSync(Buffer.from(payload, 'utf8'), { level: 9 });
     const execute = `.decode('utf-8').split('\\x00');[exec(compile(_gp_p[i+1],f'<{_gp_p[i]}>','exec'),globals())for i in range(0,len(_gp_p),2)];`;
     const ascii = `import zlib as _gp_z,base64 as _gp_b;_gp_p=_gp_z.decompress(_gp_b.b85decode('${encodePythonBase85(compressed)}'))${execute}del _gp_z,_gp_b,_gp_p\n`;
-    if (ascii.length >= GENERAL_IMAGE_LIMITS.maxProgramCharacters - 10_000) {
+    // Switch before the helper source uses half the budget, leaving room for longer caller programs.
+    if (ascii.length >= GENERAL_IMAGE_LIMITS.maxProgramCharacters / 2) {
       const words = encodePythonPackedWords(compressed);
       // zlib ignores the last padding byte when the compressed stream has an odd length.
       const unpack = `b''.join((ord(c)-(0x100 if ord(c)<0xe000 else 0x900)).to_bytes(2,'big') for c in '${words}')`;

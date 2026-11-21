@@ -124,7 +124,7 @@ describe('isolated Docker lifecycle', () => {
     const fake = fakeDocker({ startOutput: JSON.stringify(refusal), startCode: 1 }); const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
     await expect(runner.experiment({ ...input, program }, new AbortController().signal)).resolves.toEqual({ kind: 'refused', diagnostic: { ...refusal.diagnostic, programLine: 3 } });
     const sent = (JSON.parse(fake.inputs.join('')) as { program: string }).program.split('\n');
-    expect(sent[0]).toContain('b85decode(');
+    expect(sent[0]).toContain(".to_bytes(2,'big')");
     expect(sent.slice(1).join('\n')).toBe(program);
   });
   it('reports a program that crashes the interpreter as a program error, not an unavailable runtime', async () => {
