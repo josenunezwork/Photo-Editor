@@ -227,21 +227,16 @@ test('CP18 public Ask: separate conversations follow the active photo and reuse 
   await attachCpEvidence(testInfo, 'source-switch-receipts.json', JSON.stringify({ first, second, kept }), 'application/json');
 });
 
-/**
- * R70, through the displayed UI. An unsupported request leaves a clause this workflow cannot
- * serve; CP1 §5 keeps it listed until the person withdraws it. The next, ordinary request must
- * still be its own complete checked draft — reviewed and kept directly — not a Partial Draft the
- * earlier sentence demoted, and keeping it must not withdraw the clause that is still outstanding.
- */
-test('CP19 public Ask: an unmet clause from an earlier request never demotes the next one', async ({ page }, testInfo) => {
+test('CP19 public Ask: a standalone refusal stays in the transcript through the next complete draft and Keep', async ({ page }, testInfo) => {
   const errors = collectBrowserErrors(page);
   await openFreshEditor(page);
-  const source = await importCcFixture(page, 'CP19 carried unmet clause');
+  const source = await importCcFixture(page, 'CP19 standalone refusal');
   const host = await openPublicAsk(page);
   const unsupported = 'Give it a vintage film look';
   const composer = host.locator('[data-ask-composer="true"]');
   const submit = host.locator('form button[type="submit"]');
   const remaining = host.getByRole('region', { name: ASK_COPY.remaining });
+  const refusedRequest = host.getByRole('listitem').filter({ has: page.getByText(unsupported, { exact: true }) });
 
   await composer.fill(unsupported);
   await expectCcHitTarget(submit);
@@ -252,21 +247,17 @@ test('CP19 public Ask: an unmet clause from an earlier request never demotes the
 
   await composer.fill('Make it warmer');
   await submit.click();
-  // The disposition of the new request: an ordinary keep review, not the partial decision the
-  // carried clause used to force. The clause is still listed, because only withdrawal removes it.
   await expect(host.locator('[data-ask-decision="keep-review"]')).toBeVisible();
   await expect(host.locator('[data-ask-decision="partial"]')).toHaveCount(0);
-  await expect(remaining.getByText(unsupported, { exact: true })).toBeVisible();
+  await expect(remaining).toHaveCount(0);
+  await expect(refusedRequest.getByText(unsupported, { exact: true })).toBeVisible();
   expect(await readCcDocument(page)).toEqual(source);
 
-  // The Keep control is offered on the draft itself, under the complete draft's own label and
-  // promise: the two Ask components now read the runtime's disposition instead of counting the
-  // clauses on screen, so the carried clause no longer relabels this request's control.
   const keep = host.getByRole('button', { name: ASK_COPY.keep, exact: true });
   await expect(keep).toBeEnabled();
   // MAGIC1 A1: the complete draft's Keep carries no sentence in view; a partial one would say what it leaves.
   await expect(host.locator('[id$="-keep-reason"]')).not.toHaveText(ASK_COPY.keepPartialDetail);
-  await expect(remaining.getByRole('heading', { name: ASK_COPY.remaining, exact: true })).toBeVisible();
+  await expect(refusedRequest.getByText(ASK_REFUSAL_COPY.unsupported, { exact: true })).toBeVisible();
   await expect(host.getByRole('button', { name: ASK_COPY.keepPartial, exact: true })).toHaveCount(0);
   await expectCcHitTarget(keep);
   await keep.click();
@@ -275,13 +266,12 @@ test('CP19 public Ask: an unmet clause from an earlier request never demotes the
   expect(kept.layers.flatMap(layer => layer.effects).map(effect => effect.type)).toEqual(['color-temperature']);
   expect(kept.layers[0]!.effects[0]!.params.temperature).toBeGreaterThan(0);
   expect(kept.layers[0]!.sourceHash).toBe(source.layers[0]!.sourceHash);
-  // One reversible edit was kept — the announcement says kept, not partial — and the unmet-clause
-  // card clears on Keep so unserved earlier phrases never linger below Kept.
   await expect(host.locator('[data-ask-decision="kept"]')).toHaveCount(1);
   await expect(host.getByRole('heading', { name: ASK_COPY.kept, exact: true })).toBeVisible();
   await expect(host.getByText(ASK_ANNOUNCEMENT_COPY.committed, { exact: true })).toHaveCount(1);
   await expect(remaining).toHaveCount(0);
-  await attachCpEvidence(testInfo, 'carried-clause-receipts.json', JSON.stringify({ source, kept }), 'application/json');
+  await expect(refusedRequest.getByText(ASK_REFUSAL_COPY.unsupported, { exact: true })).toBeVisible();
+  await attachCpEvidence(testInfo, 'standalone-refusal-receipts.json', JSON.stringify({ source, kept }), 'application/json');
   errors.assertClean();
 });
 
