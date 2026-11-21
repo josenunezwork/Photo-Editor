@@ -27,7 +27,7 @@ import { creativeAssignmentPartialPublicationSupportedV1 } from '@/lib/automatio
 import { createAskStarterAudition } from './askStarterAudition';
 import { createCreativePartnerPhotoStatistics } from './creativePartnerPhotoStatistics';
 import { isStudioLightBackground } from '@/lib/automation/agent/creativePartner/photoStatistics';
-import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1, interpretCreativeAssignmentLocallyV1, type CreativeAssignmentConversationV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1, creativeAssignmentFieldChangesV1, interpretCreativeAssignmentLocallyV1, type CreativeAssignmentConversationV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import {
   cropOperationFromRectV1,
   cropRectFromOperationV1,
@@ -646,6 +646,12 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       }
       if (draftScope && native && hasUnkeptDraftOperationsV1(request.graph, baseGraph)) {
         const adapter = native;
+        const directional = draftScope === 'left' || draftScope === 'right' || draftScope === 'top' || draftScope === 'bottom';
+        const changedScopes = directional ? creativeAssignmentFieldChangesV1(baseGraph ?? { ...request.graph, operations: [] }, request.graph).map(change => change.scope) : [];
+        const originalRegion = changedScopes[0]?.kind === 'region' ? changedScopes[0].regionId : null;
+        const within = originalRegion !== null && changedScopes.every(scope => scope.kind === 'region' && scope.regionId === originalRegion)
+          ? request.graph.regions.find(item => item.regionId === originalRegion) : undefined;
+        if (directional && !within && changedScopes.some(scope => scope.kind === 'region')) return refused('needs-clarification');
         // Naming the background, the subject, the face or the whole photo is the person's own area choice and
         // replaces the automatic protection; any other area (a side, the sky) is narrowed by it instead.
         const explicitArea = draftScope === 'whole-photo' || draftScope === 'subject' || draftScope === 'background' || draftScope === 'face';
@@ -663,6 +669,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           const draggedFace = draftScope === 'face' ? readDraggedAreaAlpha8(request.attempt.source.width, request.attempt.source.height) : null;
           const draggedDigest = draggedFace ? reviewedSelectionAlpha8DigestV1(request.attempt.source.width, request.attempt.source.height, draggedFace) : null;
           region = protectedScopeRegions.has(draftScope) === (protection !== null)
+            && (!within || subjectBackgroundRegions.get(draftScope)?.regionId === within.regionId)
             && (!draggedDigest || subjectBackgroundRegions.get('face')?.maskDigest === draggedDigest)
             ? subjectBackgroundRegions.get(draftScope) ?? null : null;
           if (!region) {
@@ -747,6 +754,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
               const admitted = await adapter.adoptLocalSubjectBackground({
                 attempt: request.attempt, target: draftScope, alpha8,
                 forKeep: async () => bound ? withinProtection(buildHalfPlaneMaskAlpha8V1(draftScope, bound.document.width, bound.document.height), bound.document.width, bound.document.height) : null,
+                ...(within ? { within } : {}),
               }, signal);
               if (admitted.code !== 'accepted') return admitted;
               region = admitted.region; subjectBackgroundRegions.set(draftScope, region);

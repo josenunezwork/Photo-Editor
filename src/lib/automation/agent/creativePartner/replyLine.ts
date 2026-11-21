@@ -48,6 +48,7 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   subjectPopped: 'Brought out the subject and dimmed the background',
   inverted: 'Inverted', inversionRemoved: 'Inversion removed', inversion: 'inversion',
   vignetteWholePhoto: 'A vignette works on the whole photo. Choose Use Whole Photo, then ask again.',
+  geometryWholePhoto: 'Cropping and straightening change the whole photo. Your draft is still ready.',
   noLastChange: 'Say what to change first, for example “Make it warmer” or “More contrast”.',
   nothingToUndo: 'There is no draft change to undo yet; try “Make it warmer” or “Brighter”.',
   /** Said only when Ask cannot undo the Keep itself: something else has landed in History since. */
@@ -553,6 +554,7 @@ export function describeCreativeAssignmentHintV1(input: Readonly<{
       if (range) return hint('not-understood', copy.absentColor(range === 'yellows' ? 'yellow or orange' : range.slice(0, -1)));
     }
     if (clause.support === 'guided' && clause.operation?.kind === 'vignette') return hint('not-understood', copy.vignetteWholePhoto);
+    if (clause.support === 'guided' && (clause.operation?.kind === 'crop' || clause.operation?.kind === 'straighten')) return hint('not-understood', copy.geometryWholePhoto);
     if (clause.support === 'guided' && autoCorrectionKind(clause.wording) === 'colour') return hint('needs-area', copy.noAreaColourCorrection);
     const follow = creativeAssignmentFollowUpV1(clause.wording);
     const changesOf = (change: Readonly<{ before: CreativeAssignmentGraphV1; after: CreativeAssignmentGraphV1 }> | null | undefined) => {

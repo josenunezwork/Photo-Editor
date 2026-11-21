@@ -136,6 +136,7 @@ export interface CreativePartnerCandidateAdapterV1 {
     attempt: CreativeAssignmentAttemptV1;
     target: DraftScopeRegionTargetV1;
     alpha8: Uint8Array;
+    within?: CreativeAssignmentRegionV1;
     forKeep?: (signal: AbortSignal) => Promise<Uint8Array | null>;
     precomputed?: Readonly<{ digest: string; flippedFloatMask?: Float32Array | null; ownedAlpha8?: boolean }>;
   }>, signal: AbortSignal): Promise<Readonly<{ code: 'accepted'; region: CreativeAssignmentRegionV1; capability: SubjectBackgroundCapabilityV1 }> | CreativeAssignmentRefusedV1>;
@@ -1074,7 +1075,20 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     async adoptLocalSubjectBackground(input, signal) {
       const admittedTargets: readonly DraftScopeRegionTargetV1[] = ['subject', 'background', 'face', 'sky', 'non-sky', 'left', 'right', 'top', 'bottom'];
       if (!admittedTargets.includes(input.target)) return refused('invalid-input');
-      return adoptSourceBoundLocalRegion(input.attempt, input.alpha8, 'local-match', input.forKeep, signal, input.precomputed);
+      if (!input.within) return adoptSourceBoundLocalRegion(input.attempt, input.alpha8, 'local-match', input.forKeep, signal, input.precomputed);
+      const prior = masks.get(input.within.acceptanceId);
+      if (!prior || !same(prior.region, input.within) || prior.alpha8.length !== input.alpha8.length) return refused('stale-region');
+      const intersect = (first: Uint8Array, second: Uint8Array): Uint8Array => {
+        const alpha8 = new Uint8Array(first.length);
+        for (let index = 0; index < alpha8.length; index++) alpha8[index] = Math.min(first[index]!, second[index]!);
+        return alpha8;
+      };
+      // The source matte can be refined at publication. Narrow that matte too, so Keep preserves both boundaries.
+      return adoptSourceBoundLocalRegion(input.attempt, intersect(prior.alpha8, input.alpha8), 'local-match', async keepSignal => {
+        const first = refinedMasks.get(prior) ?? (prior.forKeep ? await prior.forKeep(keepSignal) : prior.alpha8);
+        const second = input.forKeep ? await input.forKeep(keepSignal) : input.alpha8;
+        return first && second && first.length === second.length ? intersect(first, second) : null;
+      }, signal);
     },
     async adoptLocalMarkedRegion(input, signal) {
       return adoptSourceBoundLocalRegion(input.attempt, input.alpha8, 'drawn', undefined, signal);

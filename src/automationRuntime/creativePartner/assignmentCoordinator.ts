@@ -701,7 +701,8 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       }
       const isSteering = readSteeringFollowUpPhraseV1(input.text) !== null
         || creativeAssignmentFollowUpV1(input.text) !== null
-        || creativeAssignmentContextualFollowUpV1(input.text, request) !== null;
+        || creativeAssignmentContextualFollowUpV1(input.text, request) !== null
+        || readDraftScopeFollowUpV1(input.text, attempt.origin) !== null;
       if (hint) {
         answerWithoutChange(hint, unmetReason, isSteering ? previousBrief : undefined);
         return;

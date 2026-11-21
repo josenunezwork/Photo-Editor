@@ -353,6 +353,18 @@ export function relocateDraftOperationsToScopeV1(input: Readonly<{
     }
   }
 
+  const unsupported = nextClauses.filter(clause => submittedIds.includes(clause.clauseId) && clause.support !== 'executable');
+  if (unsupported.length > 0) {
+    const submitted = new Set(unsupported.map(clause => clause.clauseId));
+    const brief = parseCreativeAssignmentBriefV1({
+      ...request.brief,
+      clauses: consolidateCreativeAssignmentClausesV1({
+        clauses: [...request.brief.clauses, ...unsupported], operations: [...request.graph.operations], submittedIds: submitted,
+      }),
+    });
+    return brief ? { code: 'interpreted', brief, graph: request.graph, submittedClauseIds: [...submitted] }
+      : { code: 'refused', reason: 'invalid-input' };
+  }
   pruneNeutralCarriedOperationsV1(operations, submittedSlotKeys, AMOUNT_FIELDS);
   const usedRegionIds = new Set<string>(
     operations.flatMap(op => op.scope.kind === 'region' ? [op.scope.regionId] : []),
