@@ -42,8 +42,8 @@ interface ContextualActionBarProps {
   Where the strip sits, in both disclosure states, is the FOURTH seat of the
   canvas's bottom-right stack — so the string lives with the other three in
   `canvasCornerSeats.ts`, which is also where the reasoning for each term of it
-  is written down. Both disclosure states carry the identical constant; a test
-  pins that, because the strip visibly jumps when they drift.
+  is written down. Fit measures this row in both disclosure states so hiding
+  or showing the suggestions leaves the photo in place.
 */
 
 export function ContextualActionBar({
@@ -146,7 +146,7 @@ export function ContextualActionBar({
 
   if (collapsed) {
     return (
-      <div className={CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS}>
+      <div className={CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS} data-contextual-action-seat="true">
         <Tooltip content={disclosureMeta.tooltip} side="top">
           <button
             aria-expanded={false}
@@ -166,7 +166,7 @@ export function ContextualActionBar({
   }
 
   return (
-    <div className={CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS}>
+    <div className={CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS} data-contextual-action-seat="true">
       <section
         aria-label="Suggested canvas actions"
         className="pointer-events-auto flex min-w-0 max-w-[760px] flex-1 gap-1 rounded-lg border border-border bg-panel p-1.5 shadow-xl shadow-black/25 backdrop-blur-md"

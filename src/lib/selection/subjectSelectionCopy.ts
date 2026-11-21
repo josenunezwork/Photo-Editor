@@ -10,4 +10,15 @@ export const SUBJECT_SELECTION_COPY = {
   busy: 'Finish the current edit before selecting a subject.',
   subjectHint: 'Select the subject on this device. Shift adds, Alt subtracts, Shift+Alt intersects.',
   backgroundHint: 'Select the background on this device. Shift adds, Alt subtracts, Shift+Alt intersects.',
+  partsTitle: 'Separate parts found',
+  partsHint: 'Choose which parts of the subject to use.',
+  allParts: 'All Parts',
+  largestPart: 'Largest Part Only',
+  cancelReview: 'Cancel',
+  keep: {
+    replace: 'Keep Selection',
+    add: 'Add to Selection',
+    subtract: 'Subtract from Selection',
+    intersect: 'Intersect with Selection',
+  },
 } as const;

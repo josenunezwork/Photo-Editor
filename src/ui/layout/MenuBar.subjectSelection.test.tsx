@@ -28,7 +28,8 @@ it.each(['subject', 'background'] as const)('runs the existing %s command withou
   fixture.select.mockImplementation(() => new Promise<void>(resolve => { finish = resolve; }));
   let completed = false;
   const pending = executePreparedEditorCommand(prepared).then(result => { completed = true; return result; });
-  expect(fixture.select).toHaveBeenCalledWith(target);
+  if (target === 'subject') expect(fixture.select).toHaveBeenCalledWith(target, undefined, false);
+  else expect(fixture.select).toHaveBeenCalledWith(target);
   await Promise.resolve(); expect(completed).toBe(false);
   await act(async () => { finish(); });
   expect((await pending).awaited).toBe(true);

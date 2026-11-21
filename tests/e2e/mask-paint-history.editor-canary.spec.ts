@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
+import { PNG } from 'pngjs';
 
+import { LAYER_MASK_TARGET_COPY } from '@/lib/layer/layerMaskActions';
 import {
   collectBrowserErrors,
   expectStableAcrossFrames,
@@ -113,10 +115,106 @@ async function readSelectedMask(page: Page): Promise<number[]> {
   return page.evaluate(async () => {
     const editor = await import('/src/state/editorStore.ts');
     const state = editor.useEditorStore.getState();
-    const layer = state.document?.layers[0];
+    const target = state.activeEditTarget;
+    const layer = target?.kind === 'mask' ? state.document?.layers.find(entry => entry.id === target.layerId) : null;
     const mask = layer ? state.resourceBridge?.readMaskPixels?.(layer) : null;
     if (!mask) throw new Error('Selected-mask readback is unavailable.');
     return [...mask.data];
+  });
+}
+
+async function sampleCanvasPixel(page: Page, x: number, y: number): Promise<number[]> {
+  const { start } = await documentStrokeOnScreen(page, x, x, y);
+  const pixels = PNG.sync.read(await page.screenshot({
+    clip: { x: Math.floor(start.x), y: Math.floor(start.y), width: 1, height: 1 },
+  }));
+  return [...pixels.data];
+}
+
+for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }]) {
+  test(`selection mask targets and the underlying original at ${viewport.width} × ${viewport.height}`, async ({ page }) => {
+    const errors = collectBrowserErrors(page);
+    const { backdrop, editingMask, editingPixels, fromSelection } = LAYER_MASK_TARGET_COPY;
+    await page.setViewportSize(viewport);
+    await page.addInitScript(() => Object.defineProperty(window, 'showOpenFilePicker', { value: undefined }));
+    await openFreshEditor(page);
+
+    const png = new PNG({ width: 200, height: 200 });
+    png.data.fill(Buffer.from([205, 41, 68, 255]));
+    const chooser = page.waitForEvent('filechooser');
+    await page.locator('#project-hub').getByRole('button', { name: 'Open File' }).click();
+    await (await chooser).setFiles({ name: 'Mask Original.png', mimeType: 'image/png', buffer: PNG.sync.write(png) });
+    await expect.poll(async () => (await getStatus(page)).structure.layerCount).toBe(1);
+    const originalName = (await getStatus(page)).activeLayer!.name;
+    const layers = page.getByRole('treegrid', { name: 'Layers' });
+    if (!await layers.isVisible()) await page.getByRole('button', { name: 'Layers', exact: true }).click();
+    await expect(layers).toBeVisible();
+    const original = layers.getByRole('row', { name: originalName, exact: true });
+    await page.getByRole('button', { name: /^Duplicate layer / }).click();
+    await expect.poll(async () => (await getStatus(page)).structure.layerCount).toBe(2);
+    const copy = layers.getByRole('row', { name: (await getStatus(page)).activeLayer!.name, exact: true });
+    await expect(copy.getByText(editingPixels)).toBeVisible();
+    const shortcut = page.getByRole('button', { name: fromSelection, exact: true });
+    await expect(shortcut).toHaveCount(0);
+
+    await page.getByRole('button', { name: /^Marquee tool,/ }).click();
+    const { start } = await documentStrokeOnScreen(page, 38, 38, 38);
+    const { end } = await documentStrokeOnScreen(page, 162, 162, 162);
+    await page.mouse.move(start.x, start.y);
+    const beforeSelect = (await getStatus(page)).history.undoCount;
+    await page.mouse.down();
+    await page.mouse.move(end.x, end.y, { steps: 6 });
+    expect((await getStatus(page)).history.undoCount).toBe(beforeSelect);
+    await expect(shortcut).toHaveCount(0);
+    await page.mouse.up();
+    await expect(shortcut).toBeVisible();
+    const selected = await getStatus(page);
+    expect(selected.history.undoCount).toBe(beforeSelect + 1);
+    const inside = () => sampleCanvasPixel(page, 100, 100);
+    const outside = () => sampleCanvasPixel(page, 27, 100);
+    await expect.poll(outside).toEqual([205, 41, 68, 255]);
+
+    await shortcut.press('Enter');
+    await expect(copy.getByText(editingMask)).toBeVisible();
+    await expect(copy).toBeFocused();
+    await expect(page.getByText(backdrop, { exact: true })).toBeVisible();
+    const masked = await getStatus(page);
+    expect(masked.activeLayer?.hasMask).toBe(true);
+    expect(masked.selection).toEqual(selected.selection);
+    expect(masked.history.undoCount).toBe(selected.history.undoCount + 1);
+    await expect.poll(outside).toEqual([205, 41, 68, 255]);
+
+    await original.getByRole('button', { name: /^Hide layer / }).click();
+    await expect(page.getByText(backdrop, { exact: true })).toHaveCount(0);
+    await expect.poll(outside).not.toEqual([205, 41, 68, 255]);
+    await expect.poll(inside).toEqual([205, 41, 68, 255]);
+    await page.keyboard.press('ControlOrMeta+d');
+    await expect.poll(async () => (await getStatus(page)).selection).toBeNull();
+
+    const beforeTarget = (await getStatus(page)).history.undoCount;
+    await copy.getByRole('button', { name: /^Select pixels for layer / }).click();
+    await expect(copy.getByText(editingPixels)).toBeVisible();
+    await copy.getByRole('button', { name: /^Select layer mask for / }).click();
+    await expect(copy.getByText(editingMask)).toBeVisible();
+    expect((await getStatus(page)).history.undoCount).toBe(beforeTarget);
+
+    await page.getByRole('button', { name: /^Brush tool,/ }).click();
+    await page.keyboard.press('d');
+    const maskBefore = await readSelectedMask(page);
+    const stroke = await documentStrokeOnScreen(page, 90, 110, 100);
+    await page.mouse.move(stroke.start.x, stroke.start.y);
+    await page.mouse.down();
+    await page.mouse.move(stroke.end.x, stroke.end.y, { steps: 6 });
+    expect((await getStatus(page)).history.undoCount).toBe(beforeTarget);
+    await page.mouse.up();
+    await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(beforeTarget + 1);
+    expect(await readSelectedMask(page)).not.toEqual(maskBefore);
+    await expect.poll(inside).not.toEqual([205, 41, 68, 255]);
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(beforeTarget);
+    expect(await readSelectedMask(page)).toEqual(maskBefore);
+    await expect.poll(inside).toEqual([205, 41, 68, 255]);
+    errors.assertClean();
   });
 }
 

@@ -30,7 +30,7 @@ function selectionFromCoverage(width: number, height: number, alpha: Uint8Array 
 }
 
 export interface SubjectSelectionPorts extends SubjectBackgroundPreparationPorts {
-  publish(source: NonNullable<ReturnType<SubjectBackgroundPreparationPorts['read']>>, selection: Selection, mode: SelectionCombineMode, label: string): boolean;
+  publish(source: NonNullable<ReturnType<SubjectBackgroundPreparationPorts['read']>>, selection: Selection, mode: SelectionCombineMode, label: string): boolean | 'review';
   notify(message: string): void;
 }
 
@@ -41,7 +41,7 @@ export function createSubjectSelection(ports: SubjectSelectionPorts) {
   let disposed = false;
   let cached: { key: string; scope: object; width: number; height: number; masks: Partial<Record<'subject' | 'background', WeakRef<Selection>>> } | null = null;
   return {
-    async select(target: 'subject' | 'background', mode: SelectionCombineMode, signal?: AbortSignal) {
+    async select(target: 'subject' | 'background', mode: SelectionCombineMode, signal?: AbortSignal, publish = ports.publish) {
       const refused = (reason: string) => { ports.notify(reason); return { status: 'no-op' as const, reason }; };
       if (disposed || active) return refused(SUBJECT_SELECTION_COPY.busy);
       const source = ports.read();
@@ -73,12 +73,13 @@ export function createSubjectSelection(ports: SubjectSelectionPorts) {
         const selection = retained ? { ...retained, id: createId('selection') } : opposite
           ? selectionFromCoverage(source.width, source.height, opposite.data, 1, true)
           : subjectAlphaSelection(source.width, source.height, alpha!);
-        if (!ports.publish(source, selection, mode, SUBJECT_SELECTION_COPY[target])) return refused(SUBJECT_SELECTION_COPY.stale);
+        const publication = publish(source, selection, mode, SUBJECT_SELECTION_COPY[target]);
+        if (!publication) return refused(SUBJECT_SELECTION_COPY.stale);
         if (source.versionKey !== undefined && source.cacheScope) {
           if (!matching) cached = { key: source.versionKey, scope: source.cacheScope, width: source.width, height: source.height, masks: {} };
           cached!.masks[target] = new WeakRef(selection);
         }
-        return { status: 'applied' as const };
+        return { status: publication === 'review' ? 'review' as const : 'applied' as const };
       } catch { return abort.signal.aborted ? { status: 'no-op' as const, reason: SUBJECT_SELECTION_COPY.cancelled } : refused(SUBJECT_SELECTION_COPY.unavailable); }
       finally { signal?.removeEventListener('abort', cancel); if (active === abort) active = null; }
     },

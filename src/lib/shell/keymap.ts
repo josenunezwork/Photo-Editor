@@ -8,6 +8,7 @@ import type { Document } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
 import { canLayerClipToBelow } from '@/model/LayerClipping';
 import { stepViewportZoomAtCenter } from './viewportZoomNavigation';
+import { openToneAdjustment } from './toneAdjustmentEntry';
 import { effectComparisonOwnsEscape } from '@/lib/effect/effectComparison';
 import { effectSoloOwnsEscape, type EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { openProjectHub } from '@/lib/shell/projectHub';
@@ -1062,7 +1063,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
 
         if (key === 'l') {
           if (hasDocument) {
-            store.addEffectToActiveLayer('levels');
+            openToneAdjustment(() => store.addEffectToActiveLayer('levels'));
           }
           event.preventDefault();
           return;
@@ -1070,7 +1071,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
 
         if (key === 'm') {
           if (hasDocument) {
-            store.addEffectToActiveLayer('curves');
+            openToneAdjustment(() => store.addEffectToActiveLayer('curves'));
           }
           event.preventDefault();
           return;

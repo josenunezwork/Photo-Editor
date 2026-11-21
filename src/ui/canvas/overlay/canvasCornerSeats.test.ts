@@ -160,7 +160,7 @@ describe('canvas bottom-right corner seats', () => {
     expect(HUD_INSET.fine - (VIEW_BAR_SEAT + VIEW_BAR_HEIGHT_REM.fine)).toBeCloseTo(0.375, 5);
     expect(HUD_INSET.coarse - (VIEW_BAR_SEAT + VIEW_BAR_HEIGHT_REM.coarse)).toBeCloseTo(0.375, 5);
     // CanvasView takes the inset from here, and stays one row while it does.
-    expect(CANVAS_VIEW).toContain("import { CANVAS_PEEK_INSET_VARIABLE, SELECTION_HUD_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';");
+    expect(CANVAS_VIEW).toMatch(/import \{[^}]*\bSELECTION_HUD_BOTTOM_INSET_CLASS\b[^}]*\} from '\.\/overlay\/canvasCornerSeats';/u);
     expect(CANVAS_VIEW).toContain('const CANVAS_BOTTOM_STACKED_INSET_CLASS = SELECTION_HUD_BOTTOM_INSET_CLASS;');
     expect(CANVAS_VIEW).not.toContain('calc(3.5rem + var(');
     expect(HUD_INSET.fine).toBe(3.5);

@@ -38,7 +38,7 @@ import { isEditableTarget } from '@/lib/shell/keymap';
 import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
 import type { RegionNavigationGestureV1 } from '@/ui/automation/agentRun/creative/partner/regions/RegionMaskOverlay';
 import { useCanvasFitInsets } from './hooks/useCanvasFitInsets';
-import { Component, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SetStateAction } from 'react';
+import { Component, Suspense, lazy, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SetStateAction } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Blend, Copy, GripVertical, Scan, Sparkles, X } from 'lucide-react';
@@ -382,7 +382,7 @@ import { shouldMountNotificationCenter } from './overlay/notificationCenterMount
 import { CanvasViewBar } from './overlay/CanvasViewBar';
 import { InstantEffectPill } from './overlay/InstantEffectPill';
 import type { CropPreviewCompletion } from './overlay/CropActionStrip';
-import { CANVAS_PEEK_INSET_VARIABLE, SELECTION_HUD_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';
+import { SELECTION_HUD_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';
 import { SELECTION_HUD_JOBS_CLEARANCE_CLASS } from './overlay/canvasCornerSeats';
 import {
   clampRectToDocument,
@@ -605,6 +605,7 @@ const RecoveryReviewDialog = retryableSurface(async () => ({ default: (await imp
 const ProjectsSection = retryableSurface(async () => ({ default: (await import('@/ui/hub/ProjectsSection')).ProjectsSection }), 'Projects', 'inline');
 const CropActionStrip = retryableSurface(async () => ({ default: (await import('./overlay/CropActionStrip')).CropActionStrip }), 'Crop', 'inline');
 const SelectionRefinementMount = retryableSurface(async () => ({ default: (await import('./SelectionRefinementMount')).SelectionRefinementMount }), 'Selection Refinement', 'inline');
+const SubjectPartsReview = lazy(async () => ({ default: (await import('./segmentation-lazy/LocalSegmentationSelectionHost')).SubjectPartsReview }));
 const NotificationCenterLazy = retryableSurface(async () => ({ default: (await import('./overlay/NotificationCenter')).NotificationCenter }), 'Notifications', 'inline');
 /*
  * CR8 Cut B — the editor coach's one lazy seam.
@@ -1543,6 +1544,8 @@ export function CanvasView() {
   // the canvas exactly like the wand's hover preview: it renders as provisional
   // marching ants and never becomes document.selection until the dialog submits.
   const [overlayPreviewSelection, setOverlayPreviewSelection] = useState<Selection | null>(null);
+  const [subjectSelectionPreview, setSubjectSelectionPreview] = useState<Selection | null>(null);
+  const displayedOverlayPreview = subjectSelectionPreview ?? overlayPreviewSelection;
   const [historyScrubPreview, setHistoryScrubPreview] = useState<HistoryScrubPreview | null>(null);
   const [annotationPlacementActive, setAnnotationPlacementActive] = useState(false);
   const [openAnnotationId, setOpenAnnotationId] = useState<string | null>(null);
@@ -1826,7 +1829,7 @@ export function CanvasView() {
   const [toasts, setToasts] = useState<EditorNotification[]>([]);
   const [notificationHistory, setNotificationHistory] = useState<EditorNotification[]>([]);
   const [workBusyLabel, setBusyLabel] = useState<string | null>(null);
-  const { outline: { selectionBoundary, drawMarchingAnts, advanceSelectionBoundary }, loading: selectionOutlineLoading, failed: selectionOutlineFailed, retry: retrySelectionOutline } = useSelectionOutline(Boolean(document?.selection?.bounds || wandPreviewSelection?.bounds || overlayPreviewSelection?.bounds));
+  const { outline: { selectionBoundary, drawMarchingAnts, advanceSelectionBoundary }, loading: selectionOutlineLoading, failed: selectionOutlineFailed, retry: retrySelectionOutline } = useSelectionOutline(Boolean(document?.selection?.bounds || wandPreviewSelection?.bounds || displayedOverlayPreview?.bounds));
   const busyLabel = workBusyLabel ?? (selectionOutlineLoading ? selectionOutlineBusyLabel : null);
   const [lookPresetPreviewState, setLookPresetPreviewState] = useState<LookPresetPreviewSummary | null>(null);
   const [transientDocumentPreviewState, setTransientDocumentPreviewState] = useState<{
@@ -3543,14 +3546,14 @@ export function CanvasView() {
     // While quick mask is active the committed selection renders as the red
     // tint instead of marching ants, so the boundary extraction is skipped
     // outright; wand/overlay *preview* boundaries keep drawing.
-    let committedSelectionBoundary = !quickMaskActive && !selectionRefinement.view?.preview && document?.selection?.bounds
+    let committedSelectionBoundary = !quickMaskActive && !subjectSelectionPreview && !selectionRefinement.view?.preview && document?.selection?.bounds
       ? selectionBoundary(document.selection, viewport, canvasSize, 'committed')
       : null;
-    let wandPreviewBoundary = wandPreviewSelection?.bounds
+    let wandPreviewBoundary = !subjectSelectionPreview && wandPreviewSelection?.bounds
       ? selectionBoundary(wandPreviewSelection, viewport, canvasSize, 'preview')
       : null;
-    let overlayPreviewBoundary = overlayPreviewSelection?.bounds
-      ? selectionBoundary(overlayPreviewSelection, viewport, canvasSize, 'preview')
+    let overlayPreviewBoundary = displayedOverlayPreview?.bounds
+      ? selectionBoundary(displayedOverlayPreview, viewport, canvasSize, 'preview')
       : null;
 
     /*
@@ -4226,14 +4229,14 @@ export function CanvasView() {
         || boundaryViewport.zoom !== viewport.zoom
       ) {
         boundaryViewport = viewport;
-        committedSelectionBoundary = !quickMaskActive && !selectionRefinement.view?.preview && document?.selection?.bounds
+        committedSelectionBoundary = !quickMaskActive && !subjectSelectionPreview && !selectionRefinement.view?.preview && document?.selection?.bounds
           ? selectionBoundary(document.selection, viewport, canvasSize, 'committed')
           : null;
-        wandPreviewBoundary = wandPreviewSelection?.bounds
+        wandPreviewBoundary = !subjectSelectionPreview && wandPreviewSelection?.bounds
           ? selectionBoundary(wandPreviewSelection, viewport, canvasSize, 'preview')
           : null;
-        overlayPreviewBoundary = overlayPreviewSelection?.bounds
-          ? selectionBoundary(overlayPreviewSelection, viewport, canvasSize, 'preview')
+        overlayPreviewBoundary = displayedOverlayPreview?.bounds
+          ? selectionBoundary(displayedOverlayPreview, viewport, canvasSize, 'preview')
           : null;
       }
 
@@ -4584,7 +4587,7 @@ export function CanvasView() {
       window.removeEventListener(APPEARANCE_RESOLVED_EVENT, refreshHandleInk);
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Whole canvasSize/toolOptions objects would restart the load-order-sensitive overlay rAF for unrelated changes; every scalar render input is listed explicitly.
-  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, activeTool, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneSourceRef, document, guideDraft, interaction, lastPickedColor, overlayPreviewSelection, quickMaskActive, quickMaskStrokeRef, selectionRefinement.view?.preview, selectedGuideId, showGuides, showPixelGrid, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, vectorSelection, wandPreviewSelection]);
+  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, activeTool, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneSourceRef, displayedOverlayPreview, document, guideDraft, interaction, lastPickedColor, quickMaskActive, quickMaskStrokeRef, selectionRefinement.view?.preview, selectedGuideId, showGuides, showPixelGrid, subjectSelectionPreview, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, vectorSelection, wandPreviewSelection]);
 
   const thumbnailDocumentId = document?.id ?? null;
   const thumbnailDocumentRevision = document?.revision ?? null;
@@ -8744,15 +8747,16 @@ export function CanvasView() {
     return useEditorStore.getState().document === expectedDocument && !signal.aborted ? fallback : null;
   }, [resolveWandWorkerHost]);
 
-  const selectSubject = useSubjectSelectionCommand(compositorRef, guideWorkflowEditIsActive, message => showToast(message, 'info'), () => { dirtyRef.current = true; },
+  const subjectSelection = useSubjectSelectionCommand(compositorRef, guideWorkflowEditIsActive, message => showToast(message, 'info'), () => { dirtyRef.current = true; },
     () => !!latestRef.current.document && !tabTransitionRef.current && !dirtyRef.current && !renderHaltedRef.current && !guideWorkflowEditIsActive()
       && deferHeavyWorkRef.current.size === 0 && !wholeLayerWorkerHostRef.current?.busy && contentAwareScaleOperationRef.current === null
       && !globalThis.document.querySelector(OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR)
       && canvasInteractionState.panRef.current === null && pinchRef.current === null
       && Date.now() - lastViewportActivityAtRef.current >= 600 && !useEditorStore.getState().hubOpen,
-    beginWandBusyOverlay);
-  const openLocalSegmentationSelection = useCallback(async (initialKind: 'subject' | 'background' | 'sky-estimate' = 'subject', mode?: import('@/model/Selection').SelectionCombineMode) => {
-    if (initialKind !== 'sky-estimate') return selectSubject(initialKind, mode);
+    beginWandBusyOverlay, setSubjectSelectionPreview);
+  const { select: selectSubject } = subjectSelection;
+  const openLocalSegmentationSelection = useCallback(async (initialKind: 'subject' | 'background' | 'sky-estimate' = 'subject', mode?: import('@/model/Selection').SelectionCombineMode, reviewDetachedParts = true) => {
+    if (initialKind !== 'sky-estimate') return selectSubject(initialKind, mode, reviewDetachedParts);
     const currentDocument = useEditorStore.getState().document;
     if (!compositorRef.current || !currentDocument) return;
     if (currentDocument.width * currentDocument.height > 16 * 1024 * 1024) {
@@ -9801,36 +9805,6 @@ export function CanvasView() {
   const comparisonGeometry = comparisonActive
     ? effectComparisonVisibleGeometry(document, viewport, canvasSize, compareEffectsPeek ? 1 : compareEffectsSplit)
     : null;
-  // Circle It positions its anchors in canvas coordinates. Measure the
-  // bottom controls when Ask lifts them so the anchors clear both surfaces.
-  const [bottomControlsInsetPx, setBottomControlsInsetPx] = useState(0);
-  useEffect(() => {
-    const node = containerRef.current;
-    if (!node || typeof window === 'undefined') return;
-    const controls = node.querySelector<HTMLElement>('[data-canvas-bottom-controls="true"]');
-    const read = () => {
-      const published = Number.parseFloat(
-        window.getComputedStyle(node).getPropertyValue(CANVAS_PEEK_INSET_VARIABLE),
-      );
-      const strip = Number.isFinite(published) && published > 0 ? published : 0;
-      if (strip <= 0) { setBottomControlsInsetPx(0); return; }
-      const chrome = controls?.getBoundingClientRect();
-      const box = node.getBoundingClientRect();
-      setBottomControlsInsetPx(
-        chrome && chrome.height > 0 ? Math.max(strip, box.bottom - chrome.top) : strip,
-      );
-    };
-    read();
-    const resize = new ResizeObserver(read);
-    if (controls) resize.observe(controls);
-    let declaring: HTMLElement | null = node;
-    while (declaring && declaring.style.getPropertyValue(CANVAS_PEEK_INSET_VARIABLE) === '') {
-      declaring = declaring.parentElement;
-    }
-    const style = declaring === null ? null : new MutationObserver(read);
-    if (declaring && style) style.observe(declaring, { attributeFilter: ['style'], attributes: true });
-    return () => { resize.disconnect(); style?.disconnect(); };
-  }, []);
   useCanvasFitInsets(containerRef);
 
   const comparisonValueText = effectComparisonSliderValueText(compareEffectsSplit);
@@ -9888,10 +9862,15 @@ export function CanvasView() {
       dirtyRef.current = true;
     }
   }, [interaction]);
-  const cropPreview = interaction?.type === 'crop' && document
+  const cropPreview = interaction?.type === 'crop' && document && !hubOpen
     ? (() => {
+        // A new strip would resize the canvas under the pointer. During a redraw,
+        // keep the existing strip seated until the replacement rectangle is ready.
+        const redrawBase = interaction.drag?.kind === 'draw' ? interaction.drag.baseRect : null;
+        if (redrawBase && !rectHasArea(redrawBase)) return null;
         const rect = cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false);
-        return rectHasArea(rect) ? { ...interaction, rect } : null;
+        if (rectHasArea(rect)) return { ...interaction, rect };
+        return redrawBase ? { ...interaction, rect: redrawBase } : null;
       })()
     : null;
   const inlineTextActionsPosition = inlineTextScreenBounds
@@ -9911,7 +9890,59 @@ export function CanvasView() {
   const PerfHud = perfHud;
   const CullMode = cullMode;
   const notificationCenterMounted = shouldMountNotificationCenter(toasts, notificationHistory);
-  return (
+  return <>
+    {cropPreview && document ? (
+      <Suspense fallback={null}><CropActionStrip
+        canvasFocusRef={containerRef}
+        documentSize={document}
+        angle={cropPreview.angle}
+        constrain={cropPreview.constrain !== false}
+        drawing={cropPreview.drawHorizon}
+        straightenDisabled={document.layers.some(layer => layer.type !== 'raster' && layer.hasMask)}
+        onAngleChange={(angle) => {
+          if (!cropPreviewEntry.current()) return;
+          setInteraction(current => current?.type === 'crop' ? { ...current, angle } : current);
+          dirtyRef.current = true;
+        }}
+        onConstrainChange={(constrain) => {
+          useCropSession.setState({ constrain });
+          if (cropPreviewEntry.current()) setInteraction(current => current?.type === 'crop' ? { ...current, constrain } : current);
+        }}
+        onDrawHorizon={() => {
+          if (cropPreviewEntry.current()) setInteraction(current => current?.type === 'crop' ? { ...current, drawHorizon: !current.drawHorizon } : current);
+          containerRef.current?.focus({ preventScroll: true });
+        }}
+        onAuto={async () => {
+          const source = useEditorStore.getState().document;
+          const original = interactionRef.current;
+          if (!source || original?.type !== 'crop' || !cropPreviewEntry.current()) return null;
+          const { proposeStraighten } = await import('@/tools/autoStraighten');
+          if (useEditorStore.getState().document !== source || interactionRef.current !== original || !cropPreviewEntry.current()) return null;
+          const sample = compositorRef.current?.captureCompositeSample(source, 384);
+          dirtyRef.current = true;
+          const proposal = sample ? proposeStraighten(sample) : null;
+          if (proposal) setInteraction(current => current === original ? { ...original, angle: proposal.angle } : current);
+          return proposal !== null;
+        }}
+        onApply={(rect) => {
+          if (!cropPreviewEntry.current()) return false;
+          if (interactionRef.current?.type !== 'crop') return false;
+          commitCrop(rect, { angle: interactionRef.current.angle, constrain: interactionRef.current.constrain });
+          return interactionRef.current === null;
+        }}
+        onCancel={() => {
+          if (interactionRef.current?.type !== 'crop') return false;
+          interactionRef.current = null;
+          setInteraction(null);
+          return true;
+        }}
+        onRectChange={(rect, edge) => {
+          if (cropPreviewEntry.current()) updateCropPreviewRect(rect, edge);
+        }}
+        rect={cropPreview.rect}
+        completionRef={cropPreviewCompletionRef}
+      /></Suspense>
+    ) : null}
     <section
       aria-busy={busyLabel !== null}
       aria-describedby="canvas-guide-instructions canvas-zoom-region-instructions canvas-straight-paint-instructions"
@@ -10380,61 +10411,6 @@ export function CanvasView() {
           </div>
         ) : PerfHud ? <PerfHud /> : <div aria-live="polite" className="sr-only">Loading performance diagnostics…</div>
       ) : null}
-      {cropPreview && document ? (
-        <Suspense fallback={null}><CropActionStrip
-          bottomControlsInsetPx={bottomControlsInsetPx}
-          canvasSize={canvasSize}
-          canvasFocusRef={containerRef}
-          documentSize={document}
-          angle={cropPreview.angle}
-          constrain={cropPreview.constrain !== false}
-          drawing={cropPreview.drawHorizon}
-          straightenDisabled={document.layers.some(layer => layer.type !== 'raster' && layer.hasMask)}
-          onAngleChange={(angle) => {
-            if (!cropPreviewEntry.current()) return;
-            setInteraction(current => current?.type === 'crop' ? { ...current, angle } : current);
-            dirtyRef.current = true;
-          }}
-          onConstrainChange={(constrain) => {
-            useCropSession.setState({ constrain });
-            if (cropPreviewEntry.current()) setInteraction(current => current?.type === 'crop' ? { ...current, constrain } : current);
-          }}
-          onDrawHorizon={() => {
-            if (cropPreviewEntry.current()) setInteraction(current => current?.type === 'crop' ? { ...current, drawHorizon: !current.drawHorizon } : current);
-            containerRef.current?.focus();
-          }}
-          onAuto={async () => {
-            const source = useEditorStore.getState().document;
-            const original = interactionRef.current;
-            if (!source || original?.type !== 'crop' || !cropPreviewEntry.current()) return null;
-            const { proposeStraighten } = await import('@/tools/autoStraighten');
-            if (useEditorStore.getState().document !== source || interactionRef.current !== original || !cropPreviewEntry.current()) return null;
-            const sample = compositorRef.current?.captureCompositeSample(source, 384);
-            dirtyRef.current = true;
-            const proposal = sample ? proposeStraighten(sample) : null;
-            if (proposal) setInteraction(current => current === original ? { ...original, angle: proposal.angle } : current);
-            return proposal !== null;
-          }}
-          onApply={(rect) => {
-            if (!cropPreviewEntry.current()) return false;
-            if (interactionRef.current?.type !== 'crop') return false;
-            commitCrop(rect, { angle: interactionRef.current.angle, constrain: interactionRef.current.constrain });
-            return interactionRef.current === null;
-          }}
-          onCancel={() => {
-            if (interactionRef.current?.type !== 'crop') return false;
-            interactionRef.current = null;
-            setInteraction(null);
-            return true;
-          }}
-          onRectChange={(rect, edge) => {
-            if (cropPreviewEntry.current()) updateCropPreviewRect(rect, edge);
-          }}
-          rect={cropPreview.rect}
-          completionRef={cropPreviewCompletionRef}
-          viewport={viewport}
-        /></Suspense>
-      ) : null}
       <input
         accept={OPEN_FILE_INPUT_ACCEPT}
         className="hidden"
@@ -10762,6 +10738,11 @@ export function CanvasView() {
         </div>
       ) : null}
       {selectionRefinement.view ? <Suspense fallback={null}><SelectionRefinementMount workflow={selectionRefinement} /></Suspense> : null}
+      {subjectSelection.review ? (
+        <Suspense fallback={null}>
+          <SubjectPartsReview {...subjectSelection.review} choose={subjectSelection.choose} keep={subjectSelection.keepReview} cancel={subjectSelection.closeReview} />
+        </Suspense>
+      ) : null}
       <CanvasViewBar onZoomReadout={showZoomReadout} guideEditIsActive={guideWorkflowEditIsActive} />
       <InstantEffectPill />
       {circleItRegion ? (
@@ -10923,5 +10904,5 @@ export function CanvasView() {
         </div>
       </Dialog>
     </section>
-  );
+  </>;
 }

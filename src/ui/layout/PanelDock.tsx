@@ -130,7 +130,7 @@ const ESSENTIAL_PANEL_ICONS: Record<EssentialPanelDockPanelId, LucideIcon> = {
   color: Palette,
 };
 
-function canFocusPanelDockTarget(target: HTMLButtonElement | null | undefined): target is HTMLButtonElement {
+function canFocusPanelDockTarget(target: HTMLElement | null | undefined): target is HTMLElement {
   return Boolean(
     target
     && target.isConnected
@@ -465,6 +465,25 @@ export function PanelDock({
             || state.activeEssentialPanel !== request.panel
           : state.collapsedPanels[request.panel]
       )) {
+        state.acknowledgePanelDockFocus(requestGeneration);
+        return true;
+      }
+
+      if (request.effect) {
+        const { documentId, layerId, nodeId } = request.effect;
+        if (state.document?.id !== documentId || state.activeLayerId !== layerId || state.selectedEffectId !== nodeId) {
+          state.acknowledgePanelDockFocus(requestGeneration);
+          return true;
+        }
+        const dock = target?.closest('#editor-panel-dock');
+        const viewport = dock?.querySelector<HTMLElement>(
+          state.experienceMode === 'essentials' ? '[data-essential-panel-scroll="properties"]' : '[data-pro-dock-scroll="inspector"]',
+        );
+        const editor = viewport?.querySelector<HTMLElement>('[data-effect-editor]');
+        if (!viewport || !canFocusPanelDockTarget(editor) || editor.dataset.effectEditor !== nodeId) return false;
+        editor.focus({ preventScroll: true });
+        if (document.activeElement !== editor) return false;
+        revealProPanelDockTarget(viewport, editor.querySelector<HTMLElement>('[data-tone-primary]') ?? editor, 0);
         state.acknowledgePanelDockFocus(requestGeneration);
         return true;
       }
