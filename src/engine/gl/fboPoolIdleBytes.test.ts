@@ -286,10 +286,10 @@ describe('FboPool idle retirement drive', () => {
     const end = canvasView.indexOf('frame = window.requestAnimationFrame(render);', start);
     const loop = canvasView.slice(start, end);
 
-    const attempt = loop.indexOf('try {\n          compositor.pool.retireIdle(nowMs);\n        } catch (error) {');
-    expect(attempt, 'the retirement call must be wrapped where it is made').toBeGreaterThanOrEqual(0);
+    const attempt = /try\s*\{\s*compositor\.pool\.retireIdle\(nowMs\);\s*\}\s*catch(?:\s*\([^)]*\))?\s*\{([^}]*)\}/u.exec(loop);
+    expect(attempt, 'the retirement call must be wrapped where it is made').not.toBeNull();
     // Latched off rather than retried: a throwing trim does not re-stamp its
     // deadline, so an unlatched branch would raise on every subsequent tick.
-    expect(loop.slice(attempt)).toContain('retirementFailed = true;');
+    expect(attempt?.[1]).toContain('retirementFailed = true;');
   });
 });
