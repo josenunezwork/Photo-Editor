@@ -151,6 +151,7 @@ describe('modelContract multi-plan and batch-review contracts', () => {
     expect(codex.prompt).toContain('"targetRegionIds":["region_2_4","region_1_1"]');
     expect(codex.prompt).toContain('These extra masks never enlarge the edit footprint.');
     expect(codex.prompt).toContain('derive a bounded target that includes both before comparing edits');
+    expect(codex.prompt).toContain('the floor in scene_mask and nearby people in protect_mask');
     expect(codex.prompt).toContain('For single experiments only: An experiment may also set maskRegionIds');
     expect(ajv.validate(schema, response)).toBe(true);
     const finalMessage = JSON.stringify(response);

@@ -115,6 +115,7 @@ import { sam31ToSamSelection, samSelectionStatus, samSelectionToSam31 } from './
 import { buildGeneralImageVerifiedCleanMask, deriveGeneralImageFindingScopedMask, GENERAL_IMAGE_FINDING_SCOPE_LIMITS, GENERAL_IMAGE_REPAIR_PERSON_MARGIN_PX, trimRectsOutsidePersonMasks } from '@/lib/automation/generalImage/findingScopedFootprint';
 import { cleanSam31ResponseMasks, erodePaneMaskClearOfFrames, isRegionPersonByGeometry, refineRecolorProductMask, samMaskSubtract } from './samMaskCleanup';
 import { classifyGeneralImageTaskIntent } from './modelContract';
+import { blendCompositeRepairNearPeople, compositeQualitySummary } from './compositeQuality';
 import { filterRepeatedPaneBank, SAM_BANK_MIN_INSTANCES } from './samBankRegularity';
 import { isUnreliableSamMask, samDetectionUnion, samMaskIou, samNameCheck } from './samRegionCheck';
 import {
@@ -180,7 +181,10 @@ class PersonCheckFailedError extends Error {
 }
 
 /** Every grant budget is ordinary task accounting; held model capacity is reserved but not yet dispatched. */
-interface TaskGrant { readonly assignmentId: string; readonly assignmentSpendLimits?: AssignmentSpendLimits; glassCropEpoch?: number; regionChain?: GeneralImageRegionChainAdmission; regionChainRetried?: boolean; readonly maxModelCalls?: number; heldModelMicros: number; heldModelCalls: number; variants?: ImageVariantsBatch; variantRequests?: Map<string, VariantRequestRecord>; personMasksBySource?: Map<string, readonly Uint8Array[]>; batchSubjectMasksBySource?: Map<string, readonly Uint8Array[]>; unfinalizedEngineRegionIds?: Set<string>; overlayPlatesByCandidate?: Map<string, RegisteredOutputOverlayPlates>; readonly originalReferenceAdmission?:GeneralImageOriginalReferenceAdmission; diagnosticCandidate?:DiagnosticCandidateRegistry; diagnosticCandidateThrough?:number; diagnosticCandidateEnded?:boolean; diagnosticCandidateBlocked?:boolean; diagnosticBudget?:DiagnosticMapBudget; diagnosticRasters?:DiagnosticRasterRegistry; diagnosticRetired?:boolean; diagnosticBlocked?:boolean; readonly expires: number; readonly maxCost: number; readonly identity: string; readonly maxModelCost: number; readonly modelPolicy: string; readonly sharing: boolean; readonly assets: GeneralImageModelRequest['assets']; readonly images: boolean; imageBlocked: boolean; readonly imageService: GeneralImageWorkerStatus['imageService']; calls: number; repairCalls: number; modelCost: number; experiments: number; imageCalls: number; successfulImageCalls: number; regionCalls: number; reservedRegionCalls: number; cost: number; intentEpoch: number | null; revoked: boolean; readonly preparations: GeneralImageMethodRegionPreparations; regions: GeneralImageTaskRegionRegistry | null; working: WorkingInputRegistry | null; workingContext: GeneralImageModelRequest | null }
+interface TaskGrant {
+  compositeSubject?: Readonly<{ id: string; intentEpoch: number }>;
+  readonly assignmentId: string; readonly assignmentSpendLimits?: AssignmentSpendLimits; glassCropEpoch?: number; regionChain?: GeneralImageRegionChainAdmission; regionChainRetried?: boolean; readonly maxModelCalls?: number; heldModelMicros: number; heldModelCalls: number; variants?: ImageVariantsBatch; variantRequests?: Map<string, VariantRequestRecord>; personMasksBySource?: Map<string, readonly Uint8Array[]>; batchSubjectMasksBySource?: Map<string, readonly Uint8Array[]>; unfinalizedEngineRegionIds?: Set<string>; overlayPlatesByCandidate?: Map<string, RegisteredOutputOverlayPlates>; readonly originalReferenceAdmission?:GeneralImageOriginalReferenceAdmission; diagnosticCandidate?:DiagnosticCandidateRegistry; diagnosticCandidateThrough?:number; diagnosticCandidateEnded?:boolean; diagnosticCandidateBlocked?:boolean; diagnosticBudget?:DiagnosticMapBudget; diagnosticRasters?:DiagnosticRasterRegistry; diagnosticRetired?:boolean; diagnosticBlocked?:boolean; readonly expires: number; readonly maxCost: number; readonly identity: string; readonly maxModelCost: number; readonly modelPolicy: string; readonly sharing: boolean; readonly assets: GeneralImageModelRequest['assets']; readonly images: boolean; imageBlocked: boolean; readonly imageService: GeneralImageWorkerStatus['imageService']; calls: number; repairCalls: number; modelCost: number; experiments: number; imageCalls: number; successfulImageCalls: number; regionCalls: number; reservedRegionCalls: number; cost: number; intentEpoch: number | null; revoked: boolean; readonly preparations: GeneralImageMethodRegionPreparations; regions: GeneralImageTaskRegionRegistry | null; working: WorkingInputRegistry | null; workingContext: GeneralImageModelRequest | null
+}
 interface Operation { detachedPaidSettlement?: boolean; requestLocalCancellation?: boolean; diagnosticCandidateRevision?:number; diagnosticCandidate?:boolean; diagnosticRetirement?:boolean; diagnosticRaster?:boolean; taskId: string | null; collectionParentKey:string|null; collectionEpochKey:string|null; readonly controller: AbortController; readonly settled: Promise<void>; settle(): void; cleanup: Promise<void> | null; computeStarted: boolean }
 function allowedOrigin(origin: string): boolean {
   try { const u = new URL(origin); return u.origin === origin && !u.username && !u.password && (u.protocol === 'https:' || (u.protocol === 'http:' && u.hostname === HOST)); }
@@ -581,6 +585,17 @@ function requestsSupportSet(value:unknown):boolean {
   if(value.methodSupportSet!==undefined)return true;
   const method=isExactDataRecord(value.method)?value.method:isExactDataRecord(value.loadedMethod)?value.loadedMethod:null;
   return!!method&&isExactDataRecord(method.definition)&&method.definition.schema==='general-image-method-v5';
+}
+
+/** Restrict the measurements to a substantial source region the experiment actually used. */
+function selectCompositeSubject(registry: GeneralImageTaskRegionRegistry, ids: readonly string[]): string | null {
+  const { width, height } = registry.sourceAsset();
+  const candidates = ids.map(id => registry.reference(id)).filter(region => region !== null).filter(region =>
+    region.coverage >= 0.02 && region.coverage < 0.9
+    && region.bounds.width >= width * 0.18 && region.bounds.height >= height * 0.2
+    && (region.provenance !== 'model' || !region.unreliable));
+  candidates.sort((a, b) => b.coverage - a.coverage);
+  return candidates[0]?.id ?? null;
 }
 
 function advanceIntent(grant: TaskGrant, epoch: number): boolean {
@@ -3207,7 +3222,19 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         const localGuardMask = localGuardMaskAsset ? decodeGeneralImagePixels(localGuardMaskAsset) : null;
         const localGuardPrompt = grant.workingContext ? [grant.workingContext.goal, ...grant.workingContext.userDirections] : undefined;
         const localGuardBaseline = currentRegion?.pixels ?? (localRepair?.findingScoped ? localRepair.proposal : localRepair?.pixels) ?? registry.sourceAsset();
-        const enforced = !child && !parsed.method && preserved?.kind==='candidate' ? await runWorkerRaster(controller.signal, () => applyLocalDetailGuard(preserved, localGuardBaseline, { ...(localGuardPrompt ? { prompt: localGuardPrompt } : {}), ...(localGuardMask ? { mask: localGuardMask } : {}) })) : preserved;
+        let enforced = !child && !parsed.method && preserved?.kind==='candidate' ? await runWorkerRaster(controller.signal, () => applyLocalDetailGuard(preserved, localGuardBaseline, { ...(localGuardPrompt ? { prompt: localGuardPrompt } : {}), ...(localGuardMask ? { mask: localGuardMask } : {}) })) : preserved;
+        if (!child && !parsed.method && enforced?.kind === 'candidate' && grant.workingContext
+          && classifyGeneralImageTaskIntent(grant.workingContext.goal, grant.workingContext.userDirections) === 'composite-grounding') {
+          const original = registry.sourceAsset();
+          const chosenSubject = selectCompositeSubject(registry, parsed.maskRegionIds ?? (parsed.targetRegionId ? [parsed.targetRegionId] : []));
+          const subjectId = chosenSubject ?? (grant.compositeSubject?.intentEpoch === parsed.intentEpoch ? grant.compositeSubject.id : null);
+          const subject = subjectId ? registry.getRawMask(subjectId) : null;
+          const people = grant.personMasksBySource?.get(sourceDigest(original) ?? '') ?? [];
+          const candidate = enforced;
+          const summary = await runWorkerRaster(controller.signal, () => compositeQualitySummary(candidate.report.summary, original, candidate.pixels, subject, people));
+          enforced = { ...candidate, report: { ...candidate.report, summary } };
+          if (authorizationCurrent() && subjectId && subject) grant.compositeSubject = { id: subjectId, intentEpoch: parsed.intentEpoch };
+        }
         if (enforced?.kind==='candidate'&&enforced.workingOutput) { if(child) child.finish(); send(response,502,{code:'invalid-worker-result'},origin); return; }
         if (child) {
           if (enforced?.kind === 'candidate') {
@@ -3453,6 +3480,12 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       grant.imageCalls += 1; operation!.taskId = parsed.taskId; armTaskDeadline(grant);
       const restoreMask=overlayEdit ? writeMask : repairInput || parsed.singlePaneCrop ? effectiveMask : (targetMask ?? (finalizedMask !== parsed.mask ? finalizedMask : null));
       const restoreSource=overlayEdit ? outbound.source : repairInput ? {...parsed.source,...repairInput.pixels} : registry.sourceAsset();
+      const compositeContext = !child && !method && grant.workingContext;
+      const compositeGrounding = !!compositeContext
+        && classifyGeneralImageTaskIntent(compositeContext.goal, compositeContext.userDirections) === 'composite-grounding';
+      const seamPeople = compositeGrounding && repairInput && postDispatchOrigin !== 'person' ? repairPersonMasks ?? [] : [];
+      const blendRepair = (pixels: GeneralImagePixels): GeneralImagePixels => effectiveMask && seamPeople.length > 0
+        ? blendCompositeRepairNearPeople(restoreSource, pixels, effectiveMask, seamPeople) : pixels;
       const acceptsNdjson = typeof request.headers.accept === 'string' && request.headers.accept.includes('application/x-ndjson') && !referenceCall && !child;
       let ndjsonStarted = false;
       let nextPartialIndex = 0;
@@ -3480,7 +3513,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         const masked = writeMask ? enforceEffectiveMask({ kind: 'candidate', pixels: partial.pixels, report: { summary: 'partial', measurements: {} } }, restoreSource, { id: 'mask', name: 'Mask', role: 'mask', ...writeMask }) : { kind: 'candidate' as const, pixels: partial.pixels };
         if (!masked || masked.kind !== 'candidate') return;
         nextPartialIndex = partial.index + 1;
-        writeNdjson({ kind: 'partial', index: partial.index, total: partial.total, pixels: masked.pixels });
+        writeNdjson({ kind: 'partial', index: partial.index, total: partial.total, pixels: blendRepair(masked.pixels) });
       } : undefined;
       const releaseOnEditAbort = () => {
         releaseSlot?.(); releaseSlot = null;
@@ -3622,7 +3655,10 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         const flatFillIntent = requestsLocalCritic ? generalImageFlatFillIntentOf(parsed.prompt, ...(context ? [context.goal, ...context.userDirections] : [])) : 'unknown';
         const critic = parsedResult ? await runWorkerRaster(controller.signal, () => runGeneralImageLocalCritic({ source: outbound.source, result: parsedResult.pixels, mask: restoreMask ?? null, frameIntent, flatFillIntent, ...(restoreMask ? { restore: restoreOutside } : {}) })) : null;
         const checkedPixels = parsedResult && restoreMask && !critic ? restoreOutside(parsedResult.pixels) : null;
-        const result = !parsedResult ? null : critic ? { ...parsedResult, pixels: critic.pixels, ...(requestsLocalCritic ? { localCritic: critic.report } : {}) } : restoreMask ? checkedPixels ? {...parsedResult,pixels:checkedPixels} : null : parsedResult;
+        const checkedResult = !parsedResult ? null : critic ? { ...parsedResult, pixels: critic.pixels, ...(requestsLocalCritic ? { localCritic: critic.report } : {}) } : restoreMask ? checkedPixels ? {...parsedResult,pixels:checkedPixels} : null : parsedResult;
+        const result = checkedResult && seamPeople.length > 0
+          ? { ...checkedResult, pixels: await runWorkerRaster(controller.signal, () => blendRepair(checkedResult.pixels)) }
+          : checkedResult;
         if (reservation && !observedReceipt) await reservation.settle(ceiling);
         if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) { if(child) child.finish(); if (ndjsonStarted && !response.writableEnded) response.end(); return; }
         if (!result || result.method || result.workingOutput || result.chargedMicros > ceiling && result.costStatus !== 'actual' || currentPixels&&!verifyWorkingImagePreservation(parsed.source,currentPixels,result.pixels,parsed.mask,effectiveMask)) { if(child) child.finish(); if(parsed.repairInput){grant.imageBlocked=true;grant.working?.revoke();} sendImageOutcome(502, { code: 'invalid-provider-result' }); return; }
@@ -3641,6 +3677,13 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         }
         const receipt = method ? { contentDigest: method.contentDigest, invocationDigest: method.invocationDigest, serviceContextDigest: method.serviceContextDigest! } : undefined;
         let finalResult = result;
+        if (compositeGrounding) {
+          const subjectId = grant.compositeSubject?.intentEpoch === parsed.intentEpoch ? grant.compositeSubject.id : parsed.targetRegionId;
+          const subject = subjectId ? registry.getRawMask(subjectId) : null;
+          const original = registry.sourceAsset();
+          const summary = await runWorkerRaster(controller.signal, () => compositeQualitySummary(result.summary, original, result.pixels, subject, activePersonMasks ?? []));
+          finalResult = { ...result, summary };
+        }
         let overlayPlates: OverlayPlateRestoreReview | null = null;
         if (
           !child

@@ -85,3 +85,36 @@ describe('repeated critic close-ups', () => {
     f.controller.dispose();
   });
 });
+
+it('supplies the localized composite findings and native crop pairs to the critic', async () => {
+  const width = 180, height = 144;
+  const rgba = new Uint8Array(width * height * 4).fill(210);
+  const pixels = encodeGeneralImagePixels(width, height, rgba)!;
+  const localSource: GeneralImageAsset = { id: 'source', name: 'Original', role: 'source', ...pixels };
+  rgba[(103 * width + 130) * 4] = 85;
+  const edited = encodeGeneralImagePixels(width, height, rgba)!;
+  const finding = 'Composite inspection found possible defects: uneven shadow at x 112-148, y 93-119. Judge each location against the original at native scale.';
+  const critics: GeneralImageModelRequest[] = [];
+  const worker: GeneralImageWorkerPort = {
+    status: vi.fn(async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready' as const, provider: 'openai', model: 'planner', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null })),
+    propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
+      if (request.role === 'planner') return generalImageTestTurn(request, { kind: 'experiment', program: 'def edit(images, context): return images["source"]', explanation: 'Ground the product.' });
+      critics.push(request);
+      return generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Checked.', issues: [] });
+    }),
+    experiment: vi.fn(async () => ({ kind: 'candidate' as const, pixels: edited, report: { summary: `Edited. ${finding}`, measurements: {} } })),
+    imageEdit: vi.fn(),
+    cancel: vi.fn(async () => undefined),
+  };
+  const publish = vi.fn();
+  const controller = createGeneralImageTaskController(worker, { capture: vi.fn(), publish });
+  await controller.start({ goal: 'Add a floor contact shadow.', assets: [localSource], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 0, maxModelCostMicros: 10_000_000 });
+  expect(critics[0]?.feedback).toContain(finding);
+  const crops = critics[0]?.previews.filter(preview => preview.crop);
+  expect(crops?.map(preview => preview.assetId)).toEqual(['source', 'candidate-1']);
+  expect(crops?.[0]?.crop).toMatchObject({ width: 128, height: 128 });
+  expect(crops?.[1]?.crop).toEqual(crops?.[0]?.crop);
+  expect(controller.getSnapshot().inspections).toBe(0);
+  expect(publish).not.toHaveBeenCalled();
+  controller.dispose();
+});

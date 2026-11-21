@@ -5,7 +5,7 @@ import math as _shd_math
 import numpy as _shd_np
 from scipy import ndimage as _shd_ndi
 
-CONTACT_SHADOW_REVISION = "add-contact-shadow-v8"
+CONTACT_SHADOW_REVISION = "add-contact-shadow-v9"
 _shd_FLAT = 1.5  # contact shadow is this many times wider than tall (ground perspective)
 _shd_SLAB = 0.03  # lowest fraction of each part's height that rests on the ground
 _shd_SOFT = 0.03  # default softness / part height
@@ -252,6 +252,59 @@ def _shd_bridge_floor(ground, contours, gap):
     return floor_contacts
 
 
+def _shd_recover_floor_at_base(img, ground, contours, blocked, gap, softness):
+    # Grow a continuous profile from observed floor. A stripe can start below the
+    # contact or end halfway through its fade, so reconnect in both directions.
+    h = ground.shape[0]
+    reach = min(96, max(gap * 4, int(softness * 2.5)))
+    for cols, base in contours:
+        offsets = _shd_np.arange(reach)[:, None]
+        rows = base + 1 + offsets
+        inside = rows < h
+        rows = _shd_np.minimum(rows, h - 1)
+        free = inside & ~blocked[rows, cols]
+        open_ground = free & (ground[rows, cols] >= 0.5)
+        solid = open_ground[:-2] & open_ground[1:-1] & open_ground[2:]
+        first = solid.argmax(0)
+        col_index = _shd_np.arange(cols.size)
+        rgb = img[rows, cols, :3].astype(_shd_np.int16)
+        reference = _shd_np.median(rgb[first + _shd_np.arange(3)[:, None], col_index], axis=0)
+        observed = solid.any(0)
+        if not observed.any():
+            continue
+        # A narrow dropout can erase every floor pixel in a column. Interpolate
+        # its reference only between nearby observations of the same material.
+        left = _shd_np.maximum.accumulate(_shd_np.where(observed, col_index, -1))
+        right = _shd_np.minimum.accumulate(_shd_np.where(observed, col_index, cols.size)[::-1])[::-1]
+        left_safe = _shd_np.maximum(left, 0)
+        right_safe = _shd_np.minimum(right, cols.size - 1)
+        span = cols[right_safe] - cols[left_safe]
+        inferred = (~observed & (left >= 0) & (right < cols.size) & (span <= gap * 4)
+                    & (abs(reference[left_safe] - reference[right_safe]).max(1) <= 18))
+        weight = ((cols - cols[left_safe]) / _shd_np.maximum(1, span))[:, None]
+        reference[inferred] = (reference[left_safe] * (1 - weight) + reference[right_safe] * weight)[inferred]
+        # At a cropped diagonal, the floor can be visible but too shallow for
+        # the segmenter to mark. Use one nearby observation only in that thin strip.
+        clipped = (h - base <= gap + 2) & ~observed
+        at_left = clipped & (left < 0) & (cols[right_safe] - cols <= gap * 4)
+        at_right = clipped & (right == cols.size) & (cols - cols[left_safe] <= gap * 4)
+        reference[at_left] = reference[right_safe[at_left]]
+        reference[at_right] = reference[left_safe[at_right]]
+        inferred |= at_left | at_right
+        subject = img[_shd_np.maximum(0, base - 3), cols, :3]
+        contrasting = abs(reference - subject).max(1) >= 40
+        match = abs(rgb - reference).max(2) <= 24
+        appearance = match & free
+        visible_floor = appearance[:-2] & appearance[1:-1] & appearance[2:]
+        first[inferred] = visible_floor.argmax(0)[inferred]
+        anchors = contrasting & (observed | (inferred & visible_floor.any(0) & (first <= gap)))
+        before = offsets < first
+        above = before & _shd_np.logical_and.accumulate((~before | (match & free))[::-1], axis=0)[::-1]
+        below = ~before & _shd_np.logical_and.accumulate(before | open_ground | appearance, axis=0)
+        y, x = _shd_np.nonzero(anchors & (above | below) & ~open_ground)
+        ground[rows[y, x], cols[x]] = 1.0
+
+
 def _shd_fill_floor_holes(ground, excluded, limit):
     solid = ground >= 0.5
     area = int(solid.sum())
@@ -287,12 +340,16 @@ def _shd_fill_floor_holes(ground, excluded, limit):
     deep_labels = _shd_np.bincount(holes[:-shallow].ravel(), minlength=count + 1) > 0
     keep[holes[-1]] &= ~deep_labels[holes[-1]]
     # One excluded pixel makes the entire hole ambiguous, even if the remainder is editable.
-    keep[holes[excluded]] = False
+    protected_holes = _shd_np.zeros_like(keep)
+    protected_holes[holes[excluded]] = True
+    protected_holes[0] = False
+    keep[protected_holes] = False
     keep[0] = False
     ground[keep[holes]] = 1.0
+    return protected_holes[holes] if protected_holes.any() else None
 
 
-def _shd_remove_floor_fringe(img, shadow, scene, contact, floor_contacts, gap, strength, lut):
+def _shd_remove_floor_fringe(img, shadow, scene, contact, floor_contacts, gap, strength, lut, *, broad_base):
     # A fixed opacity can leave bright paste pixels lighter than the shaded floor. Cap their
     # luminance using the next darker floor sample, within the contact band and past the bridge.
     # A protected or disallowed row interrupts the profile, so it supplies no reference color.
@@ -315,10 +372,27 @@ def _shd_remove_floor_fringe(img, shadow, scene, contact, floor_contacts, gap, s
         mixed = active & active[first] & (offsets <= first_floor) & (contrast > 0.04)
         share = _shd_np.clip((luma - base_luma) / _shd_np.maximum(contrast, 0.04), 0.0, 1.0)
         opacity[mixed] *= share[mixed]
-        shaded = luma * (1.0 - opacity)
         floor_side = active & (~mixed | (share >= 0.12))
-        limit = _shd_np.minimum.accumulate(_shd_np.where(floor_side, shaded, _shd_np.inf)[::-1], axis=0)[::-1]
-        brighter = floor_side & (limit < shaded)
+        if broad_base:
+            reference_rows = first_floor + _shd_np.arange(3)[:, None]
+            reference = (reference_rows, _shd_np.arange(cols.size))
+            raw_floor = _shd_np.median(luma[reference], axis=0)[None, :]
+            # Keep the opacity decreasing through the floor. Compare opacity on the same
+            # material so a dark fleck cannot pull the entire column down to its luminance.
+            same_floor = floor_side & (offsets >= first_floor) & (abs(luma - raw_floor) <= 0.12 * raw_floor)
+            envelope = _shd_np.maximum.accumulate(_shd_np.where(same_floor, opacity, 0.0)[::-1], axis=0)[::-1]
+            opacity[same_floor] = envelope[same_floor]
+            shaded = luma * (1.0 - opacity)
+            # Use several verified floor rows to cap bright paste pixels at the transition.
+            typical = _shd_np.median(shaded[reference], axis=0)[None, :]
+            limit = _shd_np.where(luma[first] > 0.84 * raw_floor, _shd_np.minimum(typical, shaded[first]), typical)
+            brighter = (floor_side & active[reference].all(0) & (offsets <= first_floor)
+                        & (luma > raw_floor * 1.08) & (limit < shaded))
+        else:
+            shaded = luma * (1.0 - opacity)
+            limit = _shd_np.minimum.accumulate(_shd_np.where(floor_side, shaded, _shd_np.inf)[::-1], axis=0)[::-1]
+            brighter = floor_side & (limit < shaded)
+        limit = _shd_np.broadcast_to(limit, shaded.shape)
         opacity[brighter] += strength * (shaded[brighter] - limit[brighter]) / luma[brighter]
         y, x = _shd_np.nonzero(active)
         shadow[rows[y, x], cols[x]] = opacity[y, x]
@@ -392,11 +466,12 @@ def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_
     floor_hole_limit = None if fill_floor_holes_px is None else int(fill_floor_holes_px)
     if floor_hole_limit is not None and (not 0 <= floor_hole_limit <= 4096 or floor_hole_limit != fill_floor_holes_px):
         raise ValueError("fill_floor_holes_px must be None or an integer 0..4096")
+    protected_floor_holes = None
     if floor_hole_limit != 0 and ground_mask is not None:
         excluded = (cover > 0) | protected | ~visible
         if allowed is not None:
             excluded |= ~allowed
-        _shd_fill_floor_holes(ground, excluded, floor_hole_limit)
+        protected_floor_holes = _shd_fill_floor_holes(ground, excluded, floor_hole_limit)
         del excluded
     yy = _shd_np.arange(h, dtype=_shd_np.float32)[:, None]
     contact = _shd_np.zeros((h, w), _shd_np.float32)
@@ -459,6 +534,14 @@ def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_
     if bridge_gap > 0 and ground_mask is not None and contours:
         # The bridge starts at the actual base of each column, including flat-looking slopes.
         ground = ground.copy()
+        # An explicit hole limit governs which floor gaps the caller wants to fill.
+        if broad_base and floor_hole_limit is None:
+            blocked = (cover > 0) | protected | ~visible
+            if allowed is not None:
+                blocked |= ~allowed
+            if protected_floor_holes is not None:
+                blocked |= protected_floor_holes
+            _shd_recover_floor_at_base(img, ground, contours, blocked, bridge_gap, main["soft"])
         floor_contacts = _shd_bridge_floor(ground, contours, bridge_gap)
     scene = (1.0 - cover) * (cover < 0.5)
     if broad_base:
@@ -499,7 +582,7 @@ def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_
     del cwins
     lut = _shd_linear(_shd_np.arange(256, dtype=_shd_np.float64) / 255.0).astype(_shd_np.float32)
     if floor_contacts and contact_strength > 0:
-        _shd_remove_floor_fringe(img, shadow, scene, contact, floor_contacts, bridge_gap, min(1.0, 2.0 * contact_strength), lut)
+        _shd_remove_floor_fringe(img, shadow, scene, contact, floor_contacts, bridge_gap, min(1.0, 2.0 * contact_strength), lut, broad_base=broad_base)
     shadow[shadow < 1e-3] = 0.0
     result = img.copy()
     hit = shadow > 0

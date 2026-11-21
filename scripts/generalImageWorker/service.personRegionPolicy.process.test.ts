@@ -125,6 +125,7 @@ afterEach(closeService);
 
 async function startFixture(options?: {
   readonly proposal?: GeneralImageProposal;
+  readonly goal?: string;
   readonly chainFeature?: boolean;
   readonly personQueryMode?: 'ok' | 'throw' | 'timeout' | 'unavailable-status' | 'no-text-capability';
   readonly extraAssets?: readonly { id: string; name: string; role: 'mask'; width: number; height: number }[];
@@ -207,7 +208,7 @@ async function startFixture(options?: {
     routing: { route: 'routine', reason: 'routine' },
     maxModelCostMicros: 5_000_000,
     planAllowed: true,
-    goal: 'Adjust the wall colour',
+    goal: options?.goal ?? 'Adjust the wall colour',
     assets: [{ id: source.id, name: source.name, role: source.role, width: W, height: H }, ...(options?.extraAssets ?? [])],
     journal: [],
     previews: [],
@@ -922,8 +923,8 @@ describe('people in auto-derived vs person-class vs user-pointed/drawn regions',
     expect(backend.imageEdit).toHaveBeenCalledTimes(1);
   });
 
-  it('Finding-scoped repair (ADR 0163 Rule 3): subtracts dilated person mask (4 px) from expanded seam rects and repair mask before dispatch, and fails closed when person check fails', async () => {
-    const { call, backend, runner, setPersonQueryThrows } = await startFixture();
+  it.each(['Adjust the wall colour', 'Add a floor contact shadow'])('keeps finding-scoped repairs off people for %s and fails closed when person detection fails', async goal => {
+    const { call, backend, runner, setPersonQueryThrows } = await startFixture({ goal });
     // Segment adjacent wall (x=12..24, y=24..34), touching left edge of PERSON_RECT (x=24..34, y=24..34).
     const segRes = await call('region', {
       version: GENERAL_IMAGE_PROTOCOL,
@@ -972,7 +973,7 @@ describe('people in auto-derived vs person-class vs user-pointed/drawn regions',
       routing: { route: 'critic', reason: 'critic' },
       maxModelCostMicros: 5_000_000,
       planAllowed: false,
-      goal: 'Adjust the wall colour',
+      goal,
       assets: [{ id: source.id, name: source.name, role: source.role, width: W, height: H }],
       journal: [],
       previews: [await createGeneralImagePreview(source, 'source', 'source'), await createGeneralImagePreview(parentPixels, 'candidate', 'candidate')],
@@ -1009,7 +1010,7 @@ describe('people in auto-derived vs person-class vs user-pointed/drawn regions',
       effectiveMaskSha256: workingOutput.effectiveMaskSha256,
       width: W,
       height: H,
-      goal: 'Adjust the wall colour',
+      goal,
       userDirections: [],
       requirements: [{ id: 'req-1', text: 'Adjust wall' }],
     };
@@ -1059,11 +1060,20 @@ describe('people in auto-derived vs person-class vs user-pointed/drawn regions',
       expect(rect.x + rect.width).toBeLessThanOrEqual(20);
     }
     // Returned pixels keep every person pixel bit-identical.
-    expect(countChangedPersonPixels(decodeGeneralImagePixels(repairBody.pixels)!)).toBe(0);
+    const repaired = decodeGeneralImagePixels(repairBody.pixels)!;
+    expect(countChangedPersonPixels(repaired)).toBe(0);
+    const outsidePersonMargin = (29 * W + 19) * 4;
+    expect(dispatchedMask[outsidePersonMargin + 3]).toBe(255);
+    const red = repaired[outsidePersonMargin]!;
+    if (goal === 'Add a floor contact shadow') {
+      expect(Math.abs(red - parentBytes[outsidePersonMargin]!)).toBeLessThanOrEqual(3);
+    } else {
+      expect(red).toBe(sourceBytes[outsidePersonMargin]! + 30);
+    }
 
     // Fail-closed check: if person detection fails during a finding-scoped repair (no cached person mask), return 422 people-check-failed with 0 dispatch.
     await closeService();
-    const f2 = await startFixture({ personQueryMode: 'throw' });
+    const f2 = await startFixture({ goal, personQueryMode: 'throw' });
     vi.mocked(f2.runner.experiment).mockResolvedValueOnce({ kind: 'candidate', pixels: parentPixels, report: { summary: 'Draft', measurements: {} } });
     const exp2 = await f2.call('experiment', { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-people-policy', intentEpoch: 0, program: 'def edit(images, context): pass', assets: [source] });
     expect(exp2.status).toBe(200);
@@ -1074,7 +1084,7 @@ describe('people in auto-derived vs person-class vs user-pointed/drawn regions',
     }));
     const rev2 = await f2.call('turn', {
       version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-people-policy', intentEpoch: 0, role: 'critic', routingPolicyId: policy.policyId,
-      routing: { route: 'critic', reason: 'critic' }, maxModelCostMicros: 5_000_000, planAllowed: false, goal: 'Adjust the wall colour',
+      routing: { route: 'critic', reason: 'critic' }, maxModelCostMicros: 5_000_000, planAllowed: false, goal,
       assets: [{ id: source.id, name: source.name, role: source.role, width: W, height: H }], journal: [],
       previews: [await createGeneralImagePreview(source, 'source', 'source'), await createGeneralImagePreview(parentPixels, 'candidate', 'candidate')],
       feedback: '', previousProgram: null, shareEvidence: true, remainingExperiments: 8, remainingInspections: 4,

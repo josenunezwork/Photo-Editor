@@ -5,7 +5,7 @@
 import numpy as _hrm_np
 from scipy import ndimage as _hrm_ndi
 
-HARMONIZE_REVISION = "harmonize-subject-to-scene-v2"
+HARMONIZE_REVISION = "harmonize-subject-to-scene-v3"
 _hrm_RIM = 2  # subject rim excluded from its statistics, px
 _hrm_L_SHIFT = 12.0  # max L mean shift, Lab units
 _hrm_L_GAIN = (0.8, 1.25)  # L std gain clamp
@@ -77,10 +77,50 @@ def _hrm_repair_support(inside, protected, close_px, cap):
     return closed | holes, int(filled.sum()), _hrm_ndi.label(filled)[1]
 
 
+def _hrm_extend_scene_edges(rgb, inside, scene, blocked, reach):
+    # Recover shallow bites in the outer mask only when the photo supplies a sustained
+    # material-to-scene transition. Scan the four outward directions from the existing silhouette.
+    grown = inside.copy()
+    for transpose in (False, True):
+        planes = (rgb.transpose(1, 0, 2), inside.T, scene.T, blocked.T, grown.T) if transpose else (rgb, inside, scene, blocked, grown)
+        for reverse in (False, True):
+            colors, subject, exterior, stops, output = (p[:, ::-1] for p in planes) if reverse else planes
+            width = subject.shape[1]
+            rows = _hrm_np.flatnonzero(subject.any(1))
+            edge = width - 1 - subject[rows, ::-1].argmax(1)
+            use = (edge >= 2) & (edge + 3 < width)
+            rows, edge = rows[use, None], edge[use, None]
+            anchor_cols = edge - _hrm_np.arange(3)
+            use = subject[rows, anchor_cols].all(1) & ~stops[rows, anchor_cols].any(1)
+            rows, edge, anchor_cols = rows[use], edge[use], anchor_cols[use]
+            anchor = colors[rows, anchor_cols].astype(_hrm_np.int16)
+            center = _hrm_np.median(anchor, axis=1)[:, None, :]
+            tolerance = _hrm_np.maximum(26, 3 * _hrm_np.ptp(anchor, axis=1).max(1))[:, None]
+            cols = edge + 1 + _hrm_np.arange(reach + 5)
+            valid = cols < width
+            cols = _hrm_np.minimum(cols, width - 1)
+            color_difference = abs(colors[rows, cols] - center).max(2)
+            similar = color_difference < tolerance
+            # A single specular or compression pixel is insufficient to locate the scene.
+            transition = ~similar[:, :-2] & ~similar[:, 1:-1] & ~similar[:, 2:] & valid[:, 2:]
+            supported = _hrm_ndi.maximum_filter1d(exterior[rows, cols], size=7, axis=1)
+            boundary = transition.argmax(1)
+            has_scene = transition.any(1) & supported[_hrm_np.arange(rows.size), boundary]
+            # A sustained edge locates the boundary, but an isolated contrasting
+            # pixel before it still interrupts evidence for extending the panel.
+            matches_subject = similar & (~exterior[rows, cols] | (color_difference <= 18))
+            connected = _hrm_np.logical_and.accumulate(~stops[rows, cols] & valid & matches_subject, axis=1)
+            add = has_scene[:, None] & (_hrm_np.arange(cols.shape[1]) < boundary[:, None]) & connected
+            add &= _hrm_np.arange(cols.shape[1]) < reach
+            y, x = _hrm_np.nonzero(add)
+            output[rows[y, 0], cols[y, x]] = True
+    return grown
+
+
 def harmonize_subject_to_scene(image_rgba, subject_mask, *, strength=1.0, band_px=24, edit_mask=None,
                                match=("tone", "color", "contrast"), protect_skin=True, fill_holes=True,
                                hole_px=4096, hole_fraction=0.08, feather_px=2.0,
-                               close_px=None, protect_mask=None):
+                               close_px=None, protect_mask=None, scene_mask=None):
     """Pull the subject's tone, contrast and color cast toward the surrounding scene.
 
     Returns dict: revision, pixels, subjectMask, gains, skinProtectedPixels, filledHolePixels, filledHoleCount and measurements (flat
@@ -140,20 +180,33 @@ def harmonize_subject_to_scene(image_rgba, subject_mask, *, strength=1.0, band_p
     protected = _hrm_np.zeros((h, w), bool) if protect_mask is None else _hrm_np.asarray(protect_mask).astype(bool)
     if protected.shape != (h, w):
         raise ValueError("protect_mask must be HxW on the image grid")
+    scene = _hrm_np.zeros((h, w), bool) if scene_mask is None else _hrm_np.asarray(scene_mask, dtype=bool)
+    if scene.shape != (h, w):
+        raise ValueError("scene_mask must be HxW on the image grid")
     filled_hole_px = filled_hole_count = 0
     soft = mask.dtype != _hrm_np.bool_ and bool(((cover > 0.02) & (cover < 0.98)).any())
     cap = min(int(hole_px), int(int(inside.sum()) * float(hole_fraction)))
     if fill_holes and (close_px or cap):
-        repaired, filled_hole_px, filled_hole_count = _hrm_repair_support(inside, protected, int(close_px), cap)
+        repaired, filled_hole_px, filled_hole_count = _hrm_repair_support(inside, protected | scene, int(close_px), cap)
         cover[repaired & ~inside] = 1.0
         inside = repaired
+    if scene_mask is not None:
+        inside &= ~scene
+        if fill_holes and close_px:
+            refined = _hrm_extend_scene_edges(img[..., :3], inside, scene, protected | ~allowed | (img[..., 3] == 0), int(close_px) * 2)
+            cover[refined & ~inside] = 1.0
+            inside = refined
     visible = (img[..., 3] > 0) & ~protected
     depth_in = _hrm_ndi.distance_transform_edt(inside)
     depth_out = _hrm_ndi.distance_transform_edt(~inside)
     core = inside & (depth_in > _hrm_RIM) & visible
     if core.sum() < 64:
         core = inside & visible
-    ring = (~inside) & (depth_out > _hrm_RIM) & (depth_out <= band + _hrm_RIM) & visible
+    visible_ring = (~inside) & (depth_out > _hrm_RIM) & (depth_out <= band + _hrm_RIM) & visible
+    ring = visible_ring & ~scene
+    if ring.sum() < 16:
+        # Floor samples are the only scene reference when the floor surrounds the subject.
+        ring = visible_ring
     if core.sum() < 16 or ring.sum() < 16:
         raise ValueError("subject interior or scene ring has too few visible pixels")
     rgb = img[..., :3]

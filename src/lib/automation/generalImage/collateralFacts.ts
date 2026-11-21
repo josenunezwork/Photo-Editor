@@ -5,12 +5,13 @@ import type { GeneralImageInspectionRect } from './types';
  * critic-coverage reader parses them back out of a candidate summary. Byte-stable: golden gate reports and saved summaries hold them,
  * and the round-trip test breaks on any rewording of a prefix, suffix or the 'at x A-B, y C-D' box form.
  */
-export type GeneralImageCollateralTier = 'strong' | 'evidence';
+export type GeneralImageCollateralTier = 'strong' | 'evidence' | 'composite';
 export type GeneralImageCollateralPlace = Readonly<{ reason: string; box: GeneralImageInspectionRect }>;
 
 const SENTENCES: Readonly<Record<GeneralImageCollateralTier, Readonly<{ prefix: string; suffix: string }>>> = Object.freeze({
   strong: { prefix: 'Host collateral check flagged possible damage outside the requested change: ', suffix: ' Compare source and candidate crops there before accepting.' },
   evidence: { prefix: 'Host collateral evidence (weak signals for inspection, not proof of damage): ', suffix: ' Look at source and candidate crops there and judge each on sight.' },
+  composite: { prefix: 'Composite inspection found possible defects: ', suffix: ' Judge each location against the original at native scale.' },
 });
 const BOX = /at x (\d+)-(\d+), y (\d+)-(\d+)/g;
 
