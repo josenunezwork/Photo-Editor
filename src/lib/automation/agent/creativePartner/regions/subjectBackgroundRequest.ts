@@ -17,6 +17,17 @@ export interface SubjectBackgroundRequest {
   readonly operations: readonly CreativeAssignmentOperationValueV1[];
 }
 
+const DARKER_BACKGROUND = /^(?:(?:only )?(?:darken|dim) (?:the )?background|make (?:the )?background (?:darker|dimmer))(?<amount> a little| a bit| slightly)?(?:,? (?:(?:without (?:changing|affecting|touching) )(?<protected>.+)|(?:but )?(?:keep(?:ing)?|leav(?:e|ing)) (?<intact>.+) (?:unchanged|intact|alone|as it is)))?$/u;
+
+function readBackgroundDarkening(text: string): number | null {
+  const match = DARKER_BACKGROUND.exec(text)?.groups;
+  if (!match) return null;
+  const preserved = match.protected ?? match.intact;
+  if (preserved && (!/^(?:the |this |that )?[\p{L}'’-]+(?: [\p{L}'’-]+)*$/u.test(preserved)
+    || /\b(?:background|backdrop|lighting|color|colour|exposure|shadows?|highlights?|contrast|its|and|or|but|then|in|of|on)\b/u.test(preserved))) return null;
+  return match.amount ? -120 : -350;
+}
+
 /** Target words describe a proposal only; they never supply a mask or admit an operation. */
 export function readSubjectBackgroundRequest(
   wording: string,
@@ -77,8 +88,9 @@ export function readSubjectBackgroundRequest(
     );
     return Object.freeze([at('background', [{ kind: 'gaussian-blur', stdDevMilliPixels: amount }])]);
   }
-  if (new RegExp(`^(?:darken|dim) ${background}$`, 'u').test(text)) {
-    return Object.freeze([at('background', [{ kind: 'exposure', exposureMilliEv: -350 }])]);
+  const darkening = readBackgroundDarkening(text);
+  if (darkening !== null) {
+    return Object.freeze([at('background', [{ kind: 'exposure', exposureMilliEv: darkening }])]);
   }
   if (new RegExp(`^(?:(?:brighten|lighten) ${background}|make ${background} (?:brighter|lighter)|(?:brighter|lighter) background)$`, 'u').test(text)) {
     return Object.freeze([at('background', [{ kind: 'exposure', exposureMilliEv: 350 }])]);

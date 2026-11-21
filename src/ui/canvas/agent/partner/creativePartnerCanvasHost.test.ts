@@ -179,7 +179,7 @@ describe('source-bound subject proposals through the canvas host', () => {
     f.adapter.getSubjectBackgroundCapability = () => capability;
     await f.session.admitSource(f.document);
     const before = useEditorStore.getState();
-    expect(f.session.client.dispatch({ type: 'submit', text: 'darken the background', context: f.session.client.getView().inputContext }).code).toBe('accepted');
+    expect(f.session.client.dispatch({ type: 'submit', text: 'darken the background without changing the product', context: f.session.client.getView().inputContext }).code).toBe('accepted');
     await vi.waitFor(() => expect(f.session.client.getView().currentDraft).not.toBeNull());
     const graph = f.session.client.getView().currentDraft!.graph;
     expect(graph.regions).toHaveLength(1);
