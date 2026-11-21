@@ -194,6 +194,9 @@ import {
   findDisallowedPostEditUnmixCall,
   isOverlayTextRemovalIntent,
 } from '@/lib/automation/generalImage/overlayTextGuard';
+import { checkOverlayStructure, type OverlayStructureScope } from '@/lib/automation/generalImage/overlayStructureGate';
+import { inferRequestedTextBadgeColour } from '@/lib/automation/generalImage/overlayStrokeFootprint';
+import { GENERAL_IMAGE_OVERLAY_STRUCTURE_CHANGED } from '@/lib/automation/generalImage/deliveryGateCopy';
 import { measureGeneralImageRegion, verifiedGeneralImageRegion } from '@/lib/automation/generalImage/regionMeasurement';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { addGeneralImageTaskRegions, createGeneralImageTaskRegionState, generalImageTaskRegionRefinementDepth, recordGeneralImageTaskRegionRefinement, releaseGeneralImageTaskRegions, reserveGeneralImageTaskRegionOperation, type GeneralImageTaskRegionState } from './generalImageRegionState';
@@ -3084,9 +3087,27 @@ export function createGeneralImageTaskController(
     const capturedInput = input, capturedEpoch = epoch, capturedRevision = view.intentRevision;
     const candidateCurrent = () => live(capturedEpoch) && input === capturedInput && view.intentRevision === capturedRevision && batchCurrent?.() !== false;
     const originalMask = input === null ? null : maskAsset(input.assets);
-    const measured = canPreparePixelsInWorker() ? await preparePixelsInWorker({ kind: 'measure', source, candidate: detached, mask: originalMask, baseline: comparison?.baseline ?? source, comparisonMask: comparison ? comparison.mask : mask }) : {
+    const overlayTexts = [view.goal, ...userDirections];
+    let overlayStructure: OverlayStructureScope | undefined;
+    if (isOverlayTextRemovalIntent(overlayTexts)) {
+      const colour = inferRequestedTextBadgeColour(overlayTexts, { isText: true, isBadge: false });
+      const detected = colour === null
+        ? [...regionState.resources.values()].reverse().find(region =>
+          region.provenance === 'model' && region.alreadyGrown && !region.unreliable
+          && region.sourceAssetId === source.id && region.intentEpoch === capturedRevision
+          && region.width === source.width && region.height === source.height
+          && region.coverage < 0.35 && !regionState.currentInputs.has(region.id))
+        : undefined;
+      const detectedFootprint = detected ? decodeGeneralImageBytes(detected.alpha8Base64, source.width * source.height) : null;
+      overlayStructure = { colour, ...(detectedFootprint ? { detectedFootprint } : {}) };
+    }
+    const measured = canPreparePixelsInWorker() ? await preparePixelsInWorker({ kind: 'measure', source, candidate: detached, mask: originalMask, baseline: comparison?.baseline ?? source, comparisonMask: comparison ? comparison.mask : mask, ...(overlayStructure ? { overlayStructure } : {}) }) : {
       measurement: measureGeneralImageCandidate(comparison?.baseline ?? source, detached, comparison ? comparison.mask : mask),
       verifiedFacts: measureGeneralImageVerifiedFacts(source, detached, originalMask),
+      ...(overlayStructure ? { overlayStructure: checkOverlayStructure(
+        decodeGeneralImagePixels(source), decodeGeneralImagePixels(detached), source.width, source.height, overlayStructure,
+        originalMask && decodeGeneralImagePixels(originalMask),
+      ) } : {}),
     };
     if (!candidateCurrent()) return null;
     if ('quickPreviewDataUrl' in measured && typeof measured.quickPreviewDataUrl === 'string') {
@@ -3094,7 +3115,11 @@ export function createGeneralImageTaskController(
     }
     const measurement = native?.measurement ?? measured.measurement;
     if (measurement === null) return null;
-    const hardPassed = measurement.maxOutsideMaskDelta === 0 || batchCurrent === undefined && measurement.maxOutsideMaskDelta === null;
+    const structureChanged = overlayStructure !== undefined && measured.overlayStructure?.pass !== true;
+    const hardPassed = !structureChanged && (measurement.maxOutsideMaskDelta === 0 || batchCurrent === undefined && measurement.maxOutsideMaskDelta === null);
+    if (structureChanged) {
+      overlayGateFailures.set(detached, Object.freeze({ pass: false, failures: Object.freeze([GENERAL_IMAGE_OVERLAY_STRUCTURE_CHANGED]), measured: Object.freeze(['overlay-structure']) }));
+    }
     const verifiedFacts = measured.verifiedFacts;
     const lockMask = comparison ? comparison.mask : mask;
     const effectiveMaskForRegion = followupPermission === undefined ? lockMask : followupPermission;
@@ -3173,7 +3198,7 @@ export function createGeneralImageTaskController(
       hardChecks: hardPassed ? 'passed' : 'failed',
       review: hardPassed ? input?.sharePreviews ? 'pending' : 'unreviewed' : 'rejected',
       ...(localFallback || result.workingOutput?.kind === 'python' && view.attempts.filter(attempt => attempt.kind === 'image-edit').at(-1)?.outcome === 'failed' ? { localFallback: true } : {}),
-      reviewSummary: measurement.maxOutsideMaskDelta !== null && measurement.maxOutsideMaskDelta > 0 ? explanationForMeasurement(measurement) : input?.sharePreviews ? 'The model is reviewing the shared evidence.' : 'No visual evidence was shared with the model.',
+      reviewSummary: structureChanged ? GENERAL_IMAGE_OVERLAY_STRUCTURE_CHANGED : measurement.maxOutsideMaskDelta !== null && measurement.maxOutsideMaskDelta > 0 ? explanationForMeasurement(measurement) : input?.sharePreviews ? 'The model is reviewing the shared evidence.' : 'No visual evidence was shared with the model.',
       reviewRevision: null,
       requirementIds: Object.freeze([...claimed]), metRequirementIds: Object.freeze([]),
       ...(composition === undefined ? {} : { composition: composition.plan, stagedCompositionId: composition.stagedId }),
@@ -3336,11 +3361,14 @@ export function createGeneralImageTaskController(
   };
 
   // Delivery records, the delivery gate and the best-effort pick.
+  const overlayGateFailures = new WeakMap<GeneralImagePixels, GeneralImageDeliveryGateResult>();
   const gateResults = new WeakMap<GeneralImagePixels, GeneralImageDeliveryGateResult | Promise<GeneralImageDeliveryGateResult>>();
   const GATE_PENDING: GeneralImageDeliveryGateResult = Object.freeze({ pass: false, failures: Object.freeze(['gate-pending']), measured: Object.freeze([]) });
   const checkedGate = (value: unknown): GeneralImageDeliveryGateResult => gateVetoesAccept ? checkedGeneralImageDeliveryGateResult(value) : value !== null && typeof value === 'object' && typeof (value as { pass?: unknown }).pass === 'boolean' ? value as GeneralImageDeliveryGateResult : generalImageDeliveryGateError('invalid gate result');
   /** The gate's result for a candidate's pixels, run at most once per raster; an unsettled asynchronous result comes back as its promise. */
   const gateOf = (candidate: GeneralImageCandidate): GeneralImageDeliveryGateResult | Promise<GeneralImageDeliveryGateResult> => {
+    const overlay = overlayGateFailures.get(candidate.pixels);
+    if (overlay) return overlay;
     if (!deliveryGate) return GENERAL_IMAGE_DELIVERY_NO_GATE;
     const known = gateResults.get(candidate.pixels);
     if (known !== undefined) return known;
@@ -6504,7 +6532,7 @@ export function createGeneralImageTaskController(
         recordAttempt(attemptKind, 'candidate', claimed, unreviewed, CONTINUATION_COPY.reviewUnavailable);
         running = false; set({ phase: 'partial', terminalReason: 'model-allowance', summary: CONTINUATION_COPY.reviewUnavailable, question: null }); recordTask('partial'); return;
       }
-      if (candidate.hardChecks === 'failed') { if (pendingMethod) { methods.finish(pendingMethod.invocationId, 'failed-here', { reason: 'hard-check-failed', summary: candidate.reviewSummary }); pendingMethod = null; syncMethods(); } routingReason = 'execution-failure'; recordAttempt(attemptKind, 'candidate', claimed, candidate, candidate.reviewSummary); setBrief(candidate.reviewSummary, 'result', requestRevision); feedback = ''; continue; }
+      if (candidate.hardChecks === 'failed') { if (pendingMethod) { methods.finish(pendingMethod.invocationId, 'failed-here', { reason: 'hard-check-failed', summary: candidate.reviewSummary }); pendingMethod = null; syncMethods(); } routingReason = 'execution-failure'; recordAttempt(attemptKind, 'candidate', claimed, candidate, candidate.reviewSummary); setBrief(candidate.reviewSummary, 'result', requestRevision); feedback = overlayGateFailures.has(candidate.pixels) ? candidate.reviewSummary : ''; continue; }
       // An image edit that hands back its own input (best-of returns it unchanged when no rendering applied the change) never reaches the critic.
       if (proposal.kind === 'image-edit' && workingBase !== null && samePixels(candidate.pixels, workingBase)) {
         if (rejectLocalCandidate(candidate, requestRevision, false, undefined, attemptKind, claimed)) return;
@@ -6751,6 +6779,7 @@ export function createGeneralImageTaskController(
       return resolveLocalProgramKeep(candidateId ?? view.selectedCandidateId, overrides);
     },
     followupCandidateGate(candidate) {
+      if (overlayGateFailures.has(candidate.pixels)) return 'fail';
       if (!deliveryGate || !batchCandidatePixels.has(candidate.pixels)) return null;
       const gate = gateResults.get(candidate.pixels);
       return !gate || gate instanceof Promise ? 'pending' : deliveryGateDisposition(candidate, gate);

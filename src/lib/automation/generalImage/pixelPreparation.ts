@@ -1,3 +1,4 @@
+import { checkOverlayStructure, type OverlayStructureCheck, type OverlayStructureScope } from './overlayStructureGate';
 import {
   measureGeneralImagePartialApplication,
   measurePartialApplicationDiagnostics,
@@ -152,7 +153,7 @@ export type PixelPreparation =
   | { readonly kind: 'encodeSource'; readonly width: number; readonly height: number; readonly rgba: Uint8Array }
   | { readonly kind: 'preview'; readonly pixels: GeneralImagePixels; readonly assetId: string; readonly role: GeneralImagePreview['role']; readonly rect?: GeneralImageInspectionRect; readonly zoom?: import('./types').GeneralImageInspectionZoom }
   | { readonly kind: 'digest'; readonly pixels: GeneralImagePixels }
-  | { readonly kind: 'measure'; readonly source: GeneralImagePixels; readonly candidate: GeneralImagePixels; readonly mask: GeneralImagePixels | null; readonly baseline: GeneralImagePixels; readonly comparisonMask: GeneralImagePixels | null }
+  | { readonly kind: 'measure'; readonly source: GeneralImagePixels; readonly candidate: GeneralImagePixels; readonly mask: GeneralImagePixels | null; readonly baseline: GeneralImagePixels; readonly comparisonMask: GeneralImagePixels | null; readonly overlayStructure?: OverlayStructureScope }
   | { readonly kind: 'changeRects'; readonly source: GeneralImagePixels; readonly candidate: GeneralImagePixels; readonly mask: GeneralImagePixels | null; readonly k: number }
   | { readonly kind: 'criticCoverage'; readonly source: GeneralImagePixels; readonly candidate: GeneralImagePixels; readonly views: readonly GeneralImageInspectionRect[]; readonly regions: readonly GeneralImageSubjectRegion[]; readonly maxPairs: number };
 
@@ -321,6 +322,9 @@ export async function preparePixels(input: PixelPreparation) {
         return {
           measurement,
           verifiedFacts,
+          ...(input.overlayStructure ? { overlayStructure: checkOverlayStructure(
+            sourceBytes, candidateBytes, input.source.width, input.source.height, input.overlayStructure, maskBytes,
+          ) } : {}),
           ...(quickPreviewDataUrl ? { quickPreviewDataUrl } : {}),
         };
       }
@@ -374,6 +378,7 @@ export interface PixelPreparationResults {
   readonly measure: {
     readonly measurement: GeneralImageMeasurement | null;
     readonly verifiedFacts: GeneralImageVerifiedFacts | null;
+    readonly overlayStructure?: OverlayStructureCheck;
     readonly quickPreviewDataUrl?: string;
   };
   readonly changeRects: readonly GeneralImageInspectionRect[];

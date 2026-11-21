@@ -62,6 +62,9 @@ import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, GENERAL_IMAGE_SERVICE_FAILU
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import { generalImageQualityCoverage, validateGeneralImageQualityEvidence, verifyGeneralImageQualityReviewContext } from '@/lib/automation/generalImage/qualityEvidenceProtocol';
 import { verifyWorkerQualityReview, verifyWorkerQualitySourcePreviews, getVerifiedContinuationReview, copyVerifiedContinuationReview, bindVerifiedOverlayPlateReview, type RegisteredOutputOverlayPlates } from './workingInputReview';
+import { extractChromaStrokeMask, growTextOverlayMask, inferRequestedTextBadgeColour, type ChromaStrokeResult, type TextBadgeColour } from '@/lib/automation/generalImage/overlayStrokeFootprint';
+export { extractChromaStrokeMask, inferRequestedTextBadgeColour } from '@/lib/automation/generalImage/overlayStrokeFootprint';
+export type { TextBadgeColour } from '@/lib/automation/generalImage/overlayStrokeFootprint';
 import { findDisallowedPostEditUnmixCall } from '@/lib/automation/generalImage/overlayTextGuard';
 import { appendOverlayPlateSummary, isOverlayTextRemovalTask, mergeOverlayPlateMeasurements, runPostEditOverlayPlateRestore, type OverlayPlateRestoreReview } from './overlayPlateRestore';
 import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA } from '@/lib/automation/generalImage/repairInputTypes';
@@ -105,7 +108,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { SamCleanupUncertainError } from './samCleanup';
 import { sam31ToSamSelection, samSelectionStatus, samSelectionToSam31 } from './samSelectionAdapter';
 import { buildGeneralImageVerifiedCleanMask, deriveGeneralImageFindingScopedMask, GENERAL_IMAGE_FINDING_SCOPE_LIMITS, GENERAL_IMAGE_REPAIR_PERSON_MARGIN_PX, trimRectsOutsidePersonMasks } from '@/lib/automation/generalImage/findingScopedFootprint';
-import { cleanSam31ResponseMasks, erodePaneMaskClearOfFrames, growTextOverlayMask, isRegionPersonByGeometry, refineRecolorProductMask, samMaskSubtract } from './samMaskCleanup';
+import { cleanSam31ResponseMasks, erodePaneMaskClearOfFrames, isRegionPersonByGeometry, refineRecolorProductMask, samMaskSubtract } from './samMaskCleanup';
 import { classifyGeneralImageTaskIntent } from './modelContract';
 import { filterRepeatedPaneBank, SAM_BANK_MIN_INSTANCES } from './samBankRegularity';
 import { isUnreliableSamMask, samDetectionUnion, samMaskIou, samNameCheck } from './samRegionCheck';
@@ -233,7 +236,6 @@ async function readBody(request: IncomingMessage, maximum: number, signal: Abort
   } finally { clearTimeout(timer); signal.removeEventListener('abort', stop); }
 }
 
-export type TextBadgeColour = 'red' | 'green' | 'blue' | 'yellow' | 'orange' | 'purple';
 
 export interface ParsedTextBadgePrompt {
   readonly colour: TextBadgeColour | null;
@@ -254,46 +256,6 @@ const COLOUR_ADJECTIVE_PATTERNS: readonly (readonly [TextBadgeColour, RegExp])[]
   ['orange', /\b(orange)\b/i],
   ['purple', /\b(purple|violet|magenta|pink)\b/i],
 ];
-const COLOUR_ADJECTIVE_SOURCE: readonly (readonly [TextBadgeColour, string])[] = [
-  ['red', '(?:red|crimson|scarlet|salmon|coral)'],
-  ['green', '(?:green|emerald|lime)'],
-  ['blue', '(?:blue|navy|cyan|azure)'],
-  ['yellow', '(?:yellow|gold|golden|amber)'],
-  ['orange', '(?:orange)'],
-  ['purple', '(?:purple|violet|magenta|pink)'],
-];
-const TEXT_NOUN_SOURCE = '(?:text|lettering|promo\\w*|words?|letters?|watermark|overlay|label|stamp|caption)';
-const BADGE_NOUN_SOURCE = '(?:badge|sticker|seal|logo|emblem)';
-
-/** Infers a named text/badge colour from the person's request when the planner omits the colour adjective in a SAM prompt. */
-export function inferRequestedTextBadgeColour(
-  texts: readonly (string | null | undefined)[],
-  intent: Pick<ParsedTextBadgePrompt, 'isText' | 'isBadge'>,
-): TextBadgeColour | null {
-  const nounParts: string[] = [];
-  if (intent.isText) nounParts.push(TEXT_NOUN_SOURCE);
-  if (intent.isBadge) nounParts.push(BADGE_NOUN_SOURCE);
-  if (nounParts.length === 0) return null;
-  const nounPattern = `(?:${nounParts.join('|')})`;
-  for (const raw of texts) {
-    if (typeof raw !== 'string' || raw.trim().length === 0) continue;
-    for (const [colour, adj] of COLOUR_ADJECTIVE_SOURCE) {
-      const pattern = new RegExp(`\\b${adj}\\b(?:\\s+(?!on\\b|of\\b|from\\b|in\\b|over\\b)[\\w'-]+){0,3}\\s+\\b${nounPattern}\\b`, 'i');
-      if (pattern.test(raw)) return colour;
-    }
-  }
-  return null;
-}
-
-const SRGB_TO_LINEAR_LUT = (() => {
-  const lut = new Float32Array(256);
-  for (let i = 0; i < 256; i += 1) {
-    const c = i / 255;
-    lut[i] = c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  }
-  return lut;
-})();
-
 /** Parses a SAM text prompt for promotional text, lettering, badges, stickers, or seals while keeping hardware prompts untouched. */
 export function parseTextOrBadgePrompt(rawText: string): ParsedTextBadgePrompt | null {
   const trimmed = rawText.trim();
@@ -319,195 +281,6 @@ export function parseTextOrBadgePrompt(rawText: string): ParsedTextBadgePrompt |
   if (/\bcabinet/i.test(trimmed)) explicitHosts.push('cabinet');
   const hostHints = explicitHosts.length > 0 ? explicitHosts : (isBadge ? ['locker', 'mailbox'] : ['mailbox', 'locker']);
   return { colour, plainNoun, isText, isBadge, isPromo, hostHints };
-}
-
-function labF(t: number): number {
-  return t > 216 / 24389 ? Math.cbrt(t) : ((24389 / 27) * t + 16) / 116;
-}
-
-function matchesChromaColour(L: number, a: number, b: number, colour: TextBadgeColour, strict: boolean): boolean {
-  switch (colour) {
-    case 'red':
-      return strict
-        ? a > 24 && b > -8 && L > 15 && L < 92
-        : a > 14 && b > -10 && L > 12 && L < 95;
-    case 'green':
-      return strict
-        ? a < -20 && L > 15 && L < 92
-        : a < -12 && L > 12 && L < 95;
-    case 'blue':
-      return strict
-        ? b < -22 && L > 12 && L < 92
-        : b < -14 && L > 10 && L < 95;
-    case 'yellow':
-      return strict
-        ? b > 28 && a > -16 && a < 28 && L > 35 && L < 96
-        : b > 18 && a > -18 && a < 30 && L > 30 && L < 97;
-    case 'orange':
-      return strict
-        ? a > 16 && b > 24 && L > 25 && L < 92
-        : a > 10 && b > 16 && L > 20 && L < 95;
-    case 'purple':
-      return strict
-        ? a > 20 && b < -10 && L > 15 && L < 92
-        : a > 12 && b < -6 && L > 12 && L < 95;
-  }
-}
-
-export interface ChromaStrokeResult {
-  readonly alpha: Uint8Array;
-  readonly componentCount: number;
-  readonly pixelCount: number;
-}
-
-/**
- * Deterministic CIE Lab chroma/stroke mask for coloured promotional text or badges.
- * Uses hysteresis (strict seed core + relaxed antialiased fringe) so full strokes are captured without grabbing neutral product surfaces,
- * and chains components across the padded product bounds so overlays extending onto white margins stay intact.
- */
-export function extractChromaStrokeMask(
-  rgba: Uint8Array,
-  width: number,
-  height: number,
-  colour: TextBadgeColour,
-  hostBounds?: Readonly<{ x: number; y: number; width: number; height: number }> | null,
-): ChromaStrokeResult | null {
-  const count = width * height;
-  if (width < 1 || height < 1 || rgba.length !== count * 4) return null;
-  const seed = new Uint8Array(count);
-  const fringe = new Uint8Array(count);
-  let totalSeed = 0;
-  for (let i = 0, off = 0; i < count; i += 1, off += 4) {
-    if (rgba[off + 3]! < 128) continue;
-    const r = SRGB_TO_LINEAR_LUT[rgba[off]!]!;
-    const g = SRGB_TO_LINEAR_LUT[rgba[off + 1]!]!;
-    const b = SRGB_TO_LINEAR_LUT[rgba[off + 2]!]!;
-    const x = (0.4124564 * r + 0.3575761 * g + 0.1804375 * b) / 0.95047;
-    const y = 0.2126729 * r + 0.7151522 * g + 0.0721750 * b;
-    const z = (0.0193339 * r + 0.1191920 * g + 0.9503041 * b) / 1.08883;
-    const fx = labF(x);
-    const fy = labF(y);
-    const fz = labF(z);
-    const L = 116 * fy - 16;
-    const labA = 500 * (fx - fy);
-    const labB = 200 * (fy - fz);
-    if (matchesChromaColour(L, labA, labB, colour, false)) {
-      fringe[i] = 1;
-      if (matchesChromaColour(L, labA, labB, colour, true)) {
-        seed[i] = 1;
-        totalSeed += 1;
-      }
-    }
-  }
-  const minSeedPerComponent = count >= 40_000 ? 12 : 4;
-  if (totalSeed < minSeedPerComponent) return null;
-
-  interface ChromaComp {
-    readonly id: number;
-    x0: number;
-    y0: number;
-    x1: number;
-    y1: number;
-    seedCount: number;
-    area: number;
-  }
-  const labels = new Int32Array(count);
-  const stack = new Int32Array(count);
-  const comps: ChromaComp[] = [];
-  let nextId = 1;
-  for (let start = 0; start < count; start += 1) {
-    if (!fringe[start] || labels[start] !== 0) continue;
-    const id = nextId++;
-    let top = 0;
-    labels[start] = id;
-    stack[top++] = start;
-    let x0 = width;
-    let y0 = height;
-    let x1 = -1;
-    let y1 = -1;
-    let seedCount = 0;
-    let area = 0;
-    while (top > 0) {
-      const idx = stack[--top]!;
-      area += 1;
-      if (seed[idx]) seedCount += 1;
-      const px = idx % width;
-      const py = (idx - px) / width;
-      if (px < x0) x0 = px;
-      if (px > x1) x1 = px;
-      if (py < y0) y0 = py;
-      if (py > y1) y1 = py;
-      for (let dy = -1; dy <= 1; dy += 1) {
-        const ny = py + dy;
-        if (ny < 0 || ny >= height) continue;
-        for (let dx = -1; dx <= 1; dx += 1) {
-          if (dx === 0 && dy === 0) continue;
-          const nx = px + dx;
-          if (nx < 0 || nx >= width) continue;
-          const next = ny * width + nx;
-          if (fringe[next] && labels[next] === 0) {
-            labels[next] = id;
-            stack[top++] = next;
-          }
-        }
-      }
-    }
-    if (seedCount >= minSeedPerComponent) {
-      comps.push({ id, x0, y0, x1, y1, seedCount, area });
-    }
-  }
-  if (comps.length === 0) return null;
-
-  // Reject a lone tiny hardware indicator dot (e.g. a small red lock dot on a 1000x1000 photo).
-  const survivingSeedTotal = comps.reduce((sum, item) => sum + item.seedCount, 0);
-  if (count >= 40_000 && comps.length === 1 && survivingSeedTotal < 250) return null;
-
-  let keptComps: ChromaComp[] = comps;
-  if (hostBounds) {
-    const pad = Math.max(16, Math.round(0.12 * Math.max(hostBounds.width, hostBounds.height)));
-    const hx0 = hostBounds.x - pad;
-    const hy0 = hostBounds.y - pad;
-    const hx1 = hostBounds.x + hostBounds.width + pad;
-    const hy1 = hostBounds.y + hostBounds.height + pad;
-    const kept = new Set<number>();
-    for (let i = 0; i < comps.length; i += 1) {
-      const c = comps[i]!;
-      if (c.x1 >= hx0 && c.x0 <= hx1 && c.y1 >= hy0 && c.y0 <= hy1) kept.add(i);
-    }
-    if (kept.size > 0) {
-      const chainGap = Math.max(48, Math.round(0.14 * Math.max(width, height)));
-      let changed = true;
-      while (changed) {
-        changed = false;
-        for (let i = 0; i < comps.length; i += 1) {
-          if (kept.has(i)) continue;
-          const a = comps[i]!;
-          for (const j of kept) {
-            const b = comps[j]!;
-            const gx = Math.max(0, Math.max(a.x0 - b.x1, b.x0 - a.x1));
-            const gy = Math.max(0, Math.max(a.y0 - b.y1, b.y0 - a.y1));
-            if (gx <= chainGap && gy <= chainGap) {
-              kept.add(i);
-              changed = true;
-              break;
-            }
-          }
-        }
-      }
-      keptComps = [...kept].map(i => comps[i]!);
-    }
-  }
-
-  const keptIds = new Set(keptComps.map(c => c.id));
-  const alpha = new Uint8Array(count);
-  let pixelCount = 0;
-  for (let i = 0; i < count; i += 1) {
-    if (keptIds.has(labels[i]!)) {
-      alpha[i] = 255;
-      pixelCount += 1;
-    }
-  }
-  return pixelCount > 0 ? { alpha, componentCount: keptComps.length, pixelCount } : null;
 }
 
 /**
