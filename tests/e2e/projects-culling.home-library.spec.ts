@@ -743,7 +743,6 @@ test('a hub-search jump inside the open project reveals a document the active fi
     });
   });
 
-  await page.locator('[data-project-detail-back]').click();
   const search = page.locator('[data-hub-search]');
   await search.fill('hidden-cove');
   await expect(page.locator('[data-hub-search-result]').first()).toContainText('hidden-cove');

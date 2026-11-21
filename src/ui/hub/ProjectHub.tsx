@@ -237,11 +237,8 @@ export function ProjectHub(props: ProjectHubProps) {
   const setHubOpen = useEditorStore.getState().setHubOpen;
   const legacyRunActive = useAgentWorkspaceStore(state => state.liveRunGuard);
 
-  // Header dedup + gating (IMP10): the quick actions duplicate Start's tiles, and
-  // the search surface is pointless against a provably-empty corpus. Inside a project's
-  // detail page, Find a photo… already sits directly below, so Hub-wide Search hides there.
   const inProjectDetail = hubSection === 'projects' && projects.some(project => project.id === hubProjectId);
-  const searchVisible = showHubSearch(searchableProjects.length, props.recentPreview.length) && !inProjectDetail;
+  const searchVisible = showHubSearch(searchableProjects.length, props.recentPreview.length);
   const recoverable = useRecoveryCheckpointsWaiting(props.onReviewRecovery !== undefined, props.continueTabs);
   const liveDocumentId = useEditorStore((state) => state.document?.id ?? null);
   const tabSessions = useDocumentTabsStore((state) => state.tabs);

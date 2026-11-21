@@ -329,10 +329,13 @@ describe('hub search roving highlight', () => {
     expect(active[0]).toBe(screen.getAllByRole('option')[2]);
   });
 
-  it('hides Hub-wide search while inside a project detail view', () => {
+  it('can search for and open a different project while inside a project detail view', () => {
     useLibraryStore.setState({ hydrated: true, projects: sunsets(2), hubSection: 'projects', hubProjectId: 'p0' });
     render(<TooltipProvider><ProjectHub {...props()} /></TooltipProvider>);
 
-    expect(screen.queryByRole('combobox', { name: PROJECT_HUB_SEARCH_COPY.ariaLabel })).toBeNull();
+    const search = typeQuery('Sunset 1');
+    expect(screen.getByRole('option').textContent).toBe('Sunset 1');
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(useLibraryStore.getState().hubProjectId).toBe('p1');
   });
 });
