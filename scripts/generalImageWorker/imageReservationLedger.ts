@@ -75,7 +75,7 @@ export interface ImageReservationLedger {
   admitForDispatch(reservationId: string): Promise<boolean>;
   admitBatchForDispatch(reservationIds: readonly string[]): Promise<boolean>;
   settle(reservationId: string, settlement: ImageSpendSettlement, fallbackAssignmentId?: string): Promise<ImageReservationRecord | null>;
-  release(reservationId: string): Promise<boolean>;
+  release(reservationId: string, proof?: 'notSent'): Promise<boolean>;
   markUnconfirmed(reservationId: string): Promise<boolean>;
   markAllHeldUnconfirmed(): Promise<readonly ImageReservationRecord[]>;
   clearUnconfirmed(assignmentId: string, reservationId: string): Promise<boolean>;
@@ -324,7 +324,7 @@ function parseLedgerDiskRaw(raw: string, transitionHeldToUnconfirmed: boolean): 
       state.blockedAssignments.add(id);
     }
     for (const call of state.records.values()) {
-      if (state.sharedLimits.has(call.assignmentId) && shouldBlockAssignment(call)) {
+      if (state.sharedLimits.has(call.assignmentId) && permanentlyBlocksAssignment(call)) {
         state.blockedAssignments.add(call.assignmentId);
       }
     }
@@ -407,15 +407,24 @@ function sameSettlementAlreadyStored(existing: ImageReservationRecord, incoming:
   return false;
 }
 
-function shouldBlockAssignment(record: ImageReservationRecord): boolean {
-  return record.status === 'unconfirmed' || record.clearedAt !== undefined || effectiveSpendCallOverageMicros(record) > 0;
+function permanentlyBlocksAssignment(record: ImageReservationRecord): boolean {
+  return record.clearedAt !== undefined || effectiveSpendCallOverageMicros(record) > 0;
 }
 
 function storeSpendRecord(state: LedgerDiskState, record: ImageReservationRecord): void {
   state.records.set(record.reservationId, record);
-  if (state.sharedLimits.has(record.assignmentId) && shouldBlockAssignment(record)) {
+  if (state.sharedLimits.has(record.assignmentId) && permanentlyBlocksAssignment(record)) {
     state.blockedAssignments.add(record.assignmentId);
   }
+}
+
+function assignmentDispatchBlocked(state: LedgerDiskState, assignmentId: string): boolean {
+  if (!state.sharedLimits.has(assignmentId)) return false;
+  if (state.blockedAssignments.has(assignmentId)) return true;
+  for (const record of state.records.values()) {
+    if (record.assignmentId === assignmentId && record.status === 'unconfirmed') return true;
+  }
+  return false;
 }
 
 function assignmentSpend(state: LedgerDiskState, assignmentId: string) {
@@ -445,7 +454,7 @@ function assignmentSpend(state: LedgerDiskState, assignmentId: string) {
   const imageAllowance = state.assignments.get(assignmentId) ?? 0;
   const allowanceMicros = shared?.totalMicros ?? imageAllowance;
   return {
-    shared, blocked: state.blockedAssignments.has(assignmentId), calls, unmatched,
+    shared, blocked: state.blockedAssignments.has(assignmentId) || (!!shared && unconfirmedMicros > 0), calls, unmatched,
     settledMicros, heldMicros, unconfirmedMicros, unmatchedMicros, allowanceMicros, heldModelMicros,
     modelLeft: (shared?.modelMicros ?? 0) - modelMicros,
     imageLeft: imageAllowance - (total - modelMicros),
@@ -686,7 +695,7 @@ function buildLedger(
     watchAssignmentDispatch(assignmentId, signal) {
       const blocked = new AbortController();
       const observe = () => {
-        if (closed || healthState !== 'ready' || cache.blockedAssignments.has(assignmentId)) blocked.abort();
+        if (closed || healthState !== 'ready' || assignmentDispatchBlocked(cache, assignmentId)) blocked.abort();
       };
       dispatchObservers.add(observe);
       observe();
@@ -878,6 +887,10 @@ function buildLedger(
           }
 
           const overageMicros = Math.max(0, settlement.chargedMicros - existing.reservedMicros);
+          // A late receipt confirms dispatch. Preserve the shared assignment's block after the unconfirmed record is settled.
+          if (existing.status === 'unconfirmed' && state.sharedLimits.has(existing.assignmentId)) {
+            state.blockedAssignments.add(existing.assignmentId);
+          }
           const settledAfterClear = existing.status === 'cleared' || existing.settledAfterClear === true;
           const updated = serializeGeneralImageSpendCallEntry({
             reservationId: existing.reservationId,
@@ -905,12 +918,14 @@ function buildLedger(
       );
     },
 
-    async release(reservationId) {
+    async release(reservationId, proof) {
       return await mutate(
         () => false,
         state => {
           const existing = state.records.get(reservationId);
-          if (!existing || existing.status !== 'held') return { changed: false, result: false };
+          if (!existing || (existing.status !== 'held' && !(existing.status === 'unconfirmed' && proof === 'notSent'))) {
+            return { changed: false, result: false };
+          }
           state.records.set(reservationId, serializeGeneralImageSpendCallEntry({
             ...existing,
             status: 'released',
@@ -959,7 +974,7 @@ function buildLedger(
           if (!existing || existing.status !== 'unconfirmed' || existing.assignmentId !== assignmentId) {
             return { changed: false, result: false };
           }
-          state.records.set(reservationId, serializeGeneralImageSpendCallEntry({
+          storeSpendRecord(state, serializeGeneralImageSpendCallEntry({
             ...existing,
             status: 'cleared',
             clearedAt: Date.now(),

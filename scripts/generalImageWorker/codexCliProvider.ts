@@ -8,6 +8,7 @@ import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelReceipt, type GeneralImageModelRoute, type GeneralImageModelRoutingPolicy, type GeneralImageModelUsage } from '@/lib/automation/generalImage/types';
 import type { GeneralImageProviderBackend } from './provider';
 import { ImageServiceFailure } from './imageServiceFailure';
+import { UnsentModelTurnError } from './unsentModelTurnError';
 import { createPlannerRoutingPolicy, matchesProviderRoutingPolicy } from './policyIdentity';
 import { admitCodexStream, CODEX_CLI_DEFAULT_MODEL, projectCodexRequest, type CodexCliStreamDiagnostic } from './codexCliProtocol';
 import { PlannerExecutableProfileError } from './claudeCliProcess';
@@ -143,14 +144,14 @@ export function createCodexCliGeneralImageProviderBackend(options: CodexCliGener
     },
     async propose(request, signal, deadlineAt) {
       if (signal.aborted || (deadlineAt !== undefined && Date.now() >= deadlineAt)) throw aborted();
-      if (halted) throw new GeneralImageModelTurnError('model-provider-unavailable');
+      if (halted) throw new UnsentModelTurnError('model-provider-unavailable');
       signal = AbortSignal.any([signal, closing.signal]);
       const route = request.routing.route;
-      if (!matchesProviderRoutingPolicy(request, policy.policyId) || (request.role === 'critic' ? !['critic', 'expert-critic'].includes(route) : request.role !== 'planner' || !['routine', 'repair'].includes(route))) throw new GeneralImageModelTurnError('provider-refused');
+      if (!matchesProviderRoutingPolicy(request, policy.policyId) || (request.role === 'critic' ? !['critic', 'expert-critic'].includes(route) : request.role !== 'planner' || !['routine', 'repair'].includes(route))) throw new UnsentModelTurnError('provider-refused');
       const selected = policy[route], { model, effort } = routes[route];
       const reservedMicros = selected.maxCostMicrosPerCall;
-      if (!Number.isSafeInteger(request.maxModelCostMicros) || request.maxModelCostMicros < reservedMicros) throw new GeneralImageModelTurnError('provider-refused', null, 'codex-cli:allowance', 'allowance-exhausted');
-      if (inFlight >= policy.maxConcurrentModelCalls) throw new GeneralImageModelTurnError('provider-refused');
+      if (!Number.isSafeInteger(request.maxModelCostMicros) || request.maxModelCostMicros < reservedMicros) throw new UnsentModelTurnError('provider-refused', null, 'codex-cli:allowance', 'allowance-exhausted');
+      if (inFlight >= policy.maxConcurrentModelCalls) throw new UnsentModelTurnError('provider-refused');
       const deadline = performance.now() + Math.min(turnTimeoutMs, deadlineAt === undefined ? turnTimeoutMs : deadlineAt - Date.now());
       const hold: GeneralImageModelReceipt = { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route, model, reservedMicros, usage: null };
       let process: CodexCliTurnDiagnostic['process'] = null, stream: CodexCliStreamDiagnostic | null = null;
@@ -172,8 +173,8 @@ export function createCodexCliGeneralImageProviderBackend(options: CodexCliGener
           if (error instanceof CodexCliCleanupUncertainError) halted = true;
           if (signal.aborted) throw aborted();
           // A turn whose deadline left no room for the digest is this turn's refusal, not a backend outage; keep any cached identity.
-          if (performance.now() >= deadline - 5000) throw new GeneralImageModelTurnError('provider-refused', null, 'codex-cli:verify-deadline');
-          verified = null; throw new GeneralImageModelTurnError('model-provider-unavailable');
+          if (performance.now() >= deadline - 5000) throw new UnsentModelTurnError('provider-refused', null, 'codex-cli:verify-deadline');
+          verified = null; throw new UnsentModelTurnError('model-provider-unavailable');
         }
         let currentPrompt = projected.prompt;
         let invalidProposalRetries = 0;
@@ -182,7 +183,7 @@ export function createCodexCliGeneralImageProviderBackend(options: CodexCliGener
         let restartAllowed = true;
         const authFile = admitted.appServer ? await codexAppServerAuthFile().catch(() => {
           if (signal.aborted) throw aborted();
-          throw new GeneralImageModelTurnError('provider-refused', null, 'codex-cli:process:setup');
+          throw new UnsentModelTurnError('provider-refused', null, 'codex-cli:process:setup');
         }) : null;
         for (;;) {
           stage = 'process';
@@ -238,7 +239,8 @@ export function createCodexCliGeneralImageProviderBackend(options: CodexCliGener
             }
             // The runner keeps one fact from a failed stream: whether the CLI said its usage limit was reached.
             if (result.usageLimited && reported !== CODEX_CLI_USAGE_LIMIT) { reported = CODEX_CLI_USAGE_LIMIT; options.onUnavailable?.(CODEX_CLI_USAGE_LIMIT); }
-            throw new GeneralImageModelTurnError('provider-refused', dispatched ? hold : null, `codex-cli:process:${process.failure ?? 'exit'}`, result.usageLimited ? 'provider-rate-limited' : process.failure === 'deadline' ? 'turn-deadline' : null);
+            const Refusal = dispatched ? GeneralImageModelTurnError : UnsentModelTurnError;
+            throw new Refusal('provider-refused', dispatched ? hold : null, `codex-cli:process:${process.failure ?? 'exit'}`, result.usageLimited ? 'provider-rate-limited' : process.failure === 'deadline' ? 'turn-deadline' : null);
           }
           stage = 'admission';
           const admission = admitCodexStream(result.stdout, result.lastMessage, request, { execReconnectNotices: useExec });

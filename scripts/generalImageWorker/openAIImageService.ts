@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
+import { setImmediate } from 'node:timers/promises';
 import { GENERAL_IMAGE_APPROVED_REFERENCE_LIMITS, OPENAI_REFERENCE_IMAGE_EXECUTION_REVISION, parseGeneralImageApprovedReferenceDigests, parseGeneralImageApprovedReferences } from '@/lib/automation/generalImage/approvedReferences';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -329,7 +330,6 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
     const pricingBasis = openAIImagePricingBasis(model);
     const reservedMicros = Math.min(configuredCap, request.maxCostMicros);
     if (Math.ceil(totalBound / count) > reservedMicros) throw new ImageServiceFailure('billing', 'notSent', `This image request needs at least ${String(Math.ceil(totalBound / count))} micro-dollars per image (${String(totalBound)} total); the remaining per-image allowance is ${String(Math.min(configuredCap, request.maxCostMicros))}.`, undefined, 'allowance-insufficient');
-    if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent');
     // The input price pre-check uses a heuristic. Keep the admitted ceiling if the direct API omits valid usage.
     const quotes = splitQuoteMicros(options.allowApprovedReferences ? reservedMicros * count : totalBound, count);
     let usage: ReturnType<typeof openAIImageUsage> = null;
@@ -363,6 +363,9 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
         ...(actual !== null && usage ? { usage, ...(pricingBasis ? { pricingBasis } : {}) } : {}),
       }));
     };
+    // Give the edit socket's disconnect a turn before starting a billable POST after synchronous raster work.
+    await setImmediate();
+    if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent');
     const upstreamAbort = new AbortController();
     const upstreamTimer = setTimeout(() => upstreamAbort.abort(), options.requestTimeoutMs ?? 300_000);
     upstreamTimer.unref?.();

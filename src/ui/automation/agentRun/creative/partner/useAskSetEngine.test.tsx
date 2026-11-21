@@ -6,6 +6,7 @@ import { createEmptyDocumentTab } from '@/lib/document/documentTabs';
 import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, GENERAL_IMAGE_PROTOCOL, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import * as pixels from '@/lib/automation/generalImage/pixels';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -21,7 +22,7 @@ vi.mock('@/lib/automation/generalImage/client', () => ({ createGeneralImageWorke
 
 afterEach(() => { cleanup(); generalImageSessionSetup.clear(); vi.restoreAllMocks(); });
 
-it.each(['unchanged', 'changed', 'stopped', 'clarified', 'whole-photo', 'superseded'] as const)('checks the set engine lifecycle (%s)', async scenario => {
+it.each(['unchanged', 'changed', 'stopped', 'stopped-thumbnail', 'clarified', 'whole-photo', 'superseded'] as const)('checks the set engine lifecycle (%s)', async scenario => {
   const first = createBlankDocument(1, 1, 'First');
   const second = createBlankDocument(1, 1, 'Second');
   useEditorStore.getState().setDocument(first);
@@ -122,6 +123,35 @@ it.each(['unchanged', 'changed', 'stopped', 'clarified', 'whole-photo', 'superse
     });
     expect(actions.generalImage!.capture).not.toHaveBeenCalled();
     expect(publish).not.toHaveBeenCalled();
+    return;
+  }
+  if (scenario === 'stopped-thumbnail') {
+    const encode = pixels.createGeneralImagePreview;
+    let finishThumbnails!: () => void;
+    const thumbnailGate = new Promise<void>(resolve => { finishThumbnails = resolve; });
+    let pendingThumbnails = 0;
+    vi.spyOn(pixels, 'createGeneralImagePreview').mockImplementation(async (image, id, role) => {
+      if (role === 'candidate' && id === 'candidate-1') {
+        pendingThumbnails += 1;
+        await thumbnailGate;
+      }
+      return encode(image, id, role);
+    });
+    let running!: Promise<void>;
+    await act(async () => { running = result.current.startEngine(askSetEngineConsentKey(setup, status)); });
+    try {
+      await waitFor(() => {
+        expect(result.current.view.tiles[0]?.engineDraft).toBe(true);
+        expect(pendingThumbnails).toBeGreaterThan(0);
+      });
+      expect(result.current.view.tiles[0]?.afterUrl).toBeNull();
+      act(() => result.current.stop());
+      await act(async () => { finishThumbnails(); await running; });
+      expect(result.current.view.tiles[0]?.afterUrl).toBeNull();
+      expect(publish).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => { finishThumbnails(); await running; });
+    }
     return;
   }
   if (scenario === 'superseded') {

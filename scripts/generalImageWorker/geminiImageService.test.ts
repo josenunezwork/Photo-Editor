@@ -1,4 +1,5 @@
 import { WorkerComputePool, withWorkerComputePool } from './computePool';
+import * as computePool from './computePool';
 import * as jpegDecode from './geminiJpegDecode';
 import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION as diagnosticRevision } from '@/lib/automation/generalImage/errors';
 import { describe, expect, it, vi } from 'vitest';
@@ -44,6 +45,24 @@ const driftSkipped = (code: number) => ({ driftDeltaEOutsideBefore: 0, driftDelt
 function service(fetcher: typeof fetch) { return createGeminiImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher }); }
 
 describe('Gemini image service', () => {
+  it('lets a queued worker cancellation win after encoding the request and before the POST', async () => {
+    const controller = new AbortController();
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => init?.method === 'POST' ? Response.json({}, { status: 500 }) : catalog());
+    const run = computePool.runWorkerRaster;
+    let preparations = 0;
+    const raster = vi.spyOn(computePool, 'runWorkerRaster').mockImplementation(async (signal, operation) => {
+      const result = await run(signal, operation);
+      if (++preparations === 2) setImmediate(() => controller.abort());
+      return result;
+    });
+    try {
+      await expect(service(fetcher).imageEdit(request, controller.signal)).rejects.toMatchObject({ dispatch: 'notSent' });
+      expect(fetcher.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+    } finally {
+      raster.mockRestore();
+    }
+  });
+
   it('releases the full hold when Stop cancels queued preparation before dispatch', async () => {
     const pool = new WorkerComputePool({ slots: 1 });
     let release!: () => void;

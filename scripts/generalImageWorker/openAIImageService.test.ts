@@ -7,6 +7,7 @@ import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageServic
 import { parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
 import { imageServiceSupportsApprovedReferences } from '@/lib/automation/generalImage/approvedReferences';
 import { createInMemoryImageReservationLedger } from './imageReservationLedger';
+import * as computePool from './computePool';
 import { cropGeminiFocusWindow, prepareGeminiFullFrame } from './geminiFrameMapping';
 import { createOpenAIImageService, planOpenAIFocusWindow } from './openAIImageService';
 import { ImageServiceFailure, isImageQuotaRefusal } from './imageServiceFailure';
@@ -55,6 +56,23 @@ async function fixtureResponse(form: FormData, editCarrier = false) {
 }
 
 describe('standalone OpenAI Images v1 service', () => {
+  it('lets a queued worker cancellation win after raster preparation and before the POST', async () => {
+    const controller = new AbortController();
+    const fetcher = vi.fn<typeof fetch>(async () => Response.json({}, { status: 500 }));
+    const run = computePool.runWorkerRaster;
+    const raster = vi.spyOn(computePool, 'runWorkerRaster').mockImplementationOnce(async (signal, operation) => {
+      const result = await run(signal, operation);
+      setImmediate(() => controller.abort());
+      return result;
+    });
+    try {
+      await expect(setup(fetcher).imageEdit(request, controller.signal)).rejects.toMatchObject({ dispatch: 'notSent' });
+      expect(fetcher).not.toHaveBeenCalled();
+    } finally {
+      raster.mockRestore();
+    }
+  });
+
   it.each([
     ['insufficient_quota', 'rate', true],
     ['organization_usage_limit_exceeded', 'rate', true],
