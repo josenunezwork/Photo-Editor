@@ -389,7 +389,7 @@ describe('native preservation checklist', () => {
     expect(prepareGeneralImageModelContract({ ...critic, shareEvidence: false }).turnGuidance).not.toContain('preservationChecks');
     expect(review(pass)).toMatchObject({ verdict: 'accept', preservationChecks: expect.arrayContaining([expect.objectContaining({ id: 'hardware-preserved', result: 'pass' })]) });
     const observation = 'Blue spill cuts into the lower silver handle rim.';
-    expect(review({ ...pass, 'hardware-preserved': { result: 'fail', observation } })).toMatchObject({ verdict: 'revise', summary: observation, issues: [`hardware-preserved: ${observation}`], metRequirementIds: [] });
+    expect(review({ ...pass, 'hardware-preserved': { result: 'fail', observation } })).toMatchObject({ verdict: 'revise', summary: observation, issues: [`hardware-preserved: ${observation}`], metRequirementIds: [], unmetRequirementIds: ['req-1'] });
     expect(review({ ...pass, 'hardware-preserved': { result: 'unclear', observation: 'The upper handle rim is too small.' } })).toMatchObject({ verdict: 'uncertain', uncertainReason: 'insufficient-evidence' });
     expect(() => review(undefined)).toThrow();
     expect(() => review({ ...pass, 'hardware-preserved': { result: 'pass', observation: ' ' } })).toThrow();

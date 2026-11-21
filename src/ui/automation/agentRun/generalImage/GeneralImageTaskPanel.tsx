@@ -1025,7 +1025,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     if (!controller || !text || state.view?.transitionPending) return;
     const followupSession = generalImageFollowups(controller);
     const current = controller.getSnapshot();
-    if (selected?.upscale && current.source && current.phase === 'ready') {
+    if (selected?.upscale && current.source && (current.phase === 'ready' || current.phase === 'partial')) {
       if (current.taskId !== state.view?.taskId || current.selectedCandidateId !== selected.id) return;
       if (reason === undefined && isAskKeepConfirmation(text)) {
         if (resultOnPhoto && canvasReviewRef.current && !canvasReviewRef.current.before
@@ -1479,7 +1479,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     .map(generalImageDeliveryGateNoteCopy)
     .filter(Boolean);
   const taskError = state.error ?? view?.error ?? null;
-  const upscaleAdvice = selected?.upscale && view?.phase === 'ready' ? upscaleFollowUpNotice : null;
+  const upscaleAdvice = selected?.upscale && (view?.phase === 'ready' || view?.phase === 'partial') ? upscaleFollowUpNotice : null;
   function changeAllowImageServices(allowed: boolean) {
     setAllowImageServices(allowed);
     if (!allowed) {

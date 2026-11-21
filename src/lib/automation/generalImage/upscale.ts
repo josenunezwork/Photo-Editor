@@ -6,12 +6,15 @@ export const UPSCALE_MAX_OUTPUT_PIXELS = 4_194_304;
 export const UPSCALE_MAX_EDGE = 4096;
 export const UPSCALE_MODEL_SCALE = 4;
 
+const SHARPNESS_UNVERIFIED = 'Sharpness still needs your review.';
+
 export const GENERAL_IMAGE_UPSCALE_COPY = Object.freeze({
   start: 'Upscale on This Device',
   preparing: 'Upscaling on this device…',
   layer: 'Upscaled Photo',
   keepHistory: 'Keep upscaled photo',
-  ready: (width: number, height: number) => `Upscaled to ${dimensionText(width, height)} on this device. Review the estimated detail before keeping.`,
+  ready: (width: number, height: number, sharpnessRequested = false) => `Upscaled to ${dimensionText(width, height)} on this device. ${sharpnessRequested ? SHARPNESS_UNVERIFIED : 'Review the estimated detail before keeping.'}`,
+  sharpnessUnverified: SHARPNESS_UNVERIFIED,
   scope: 'Upscaling changes the whole photo. Clear the marked area, remove reference photos and deselect project methods to try it.',
   ratio: 'Use dimensions that keep the photo’s proportions and enlarge both sides, or ask for a scale such as 2×.',
   size: 'On-device upscaling supports source photos up to 1 megapixel and results up to 4 megapixels, 4096 pixels per side, and 4× the original size.',

@@ -2128,12 +2128,16 @@ export function createGeneralImageTaskController(
 
   class ModelAdmissionError extends Error { constructor(message: string, readonly reason: GeneralImageTaskTerminalReason, readonly refusalCause: GeneralImageModelRefusalCause | null = null) { super(message); } }
 
-  const criticCropCapacity = (fullViews: number) => Math.min(14, maxSharedBasePreviews() + GENERAL_IMAGE_LIMITS.maxInspections * GENERAL_IMAGE_LIMITS.maxInspectionViews - fullViews);
+  const criticCropCapacity = () => {
+    const fullViews = 2 + (input?.assets.filter(asset => asset.role === 'reference').length ?? 0);
+    const maxPreviews = maxSharedBasePreviews() + GENERAL_IMAGE_LIMITS.maxInspections * GENERAL_IMAGE_LIMITS.maxInspectionViews;
+    return Math.min((GENERAL_IMAGE_MAX_PRESERVATION_RECTS + GENERAL_IMAGE_CRITIC_REVIEW_INSPECTIONS) * 2, maxPreviews - fullViews);
+  };
   const criticInspectionCapacity = (expert: boolean, correctionAvailable = true, evidence?: Pick<GeneralImageModelRequest, 'previews' | 'continuationReview' | 'workingReview' | 'qualityEvidence' | 'preservationReview'> & Partial<Pick<GeneralImageModelRequest, 'routing'>>) => {
     const variants = variantReviews.snapshot();
     const ownVariant = expert && variantReviews.matches({ taskId: view.taskId ?? '', intentEpoch: view.intentRevision, role: 'critic', routing: evidence?.routing ?? { route: 'critic', reason: 'critic' }, shareEvidence: true, workingReview: evidence?.workingReview, qualityEvidence: evidence?.qualityEvidence }, status?.modelRouting['expert-critic'].maxCostMicrosPerCall ?? 0);
     const heldCalls = variants.heldModelCalls - Number(ownVariant), heldMicros = variants.heldModelMicros - (ownVariant ? status!.modelRouting['expert-critic'].maxCostMicrosPerCall : 0);
-    return generalImageCriticInspectionCapacity({ correctionAvailable, evidenceCapacity: evidence ? generalImageCriticEvidenceCapacity(evidence.previews.filter(preview => preview.crop), evidence.previews.find(preview => preview.role === 'candidate' && !preview.crop)?.assetId ?? '', evidence.continuationReview !== undefined, evidence.preservationReview ? criticCropCapacity(evidence.previews.filter(preview => !preview.crop).length) : undefined) : undefined, inspections: view.inspections, modelCalls: view.modelCalls + heldCalls, maxModelCalls: modelCallCap, inspectionLimit: generalImageTaskInspectionLimit(view), ceiling: status?.modelRouting[expert ? 'expert-critic' : 'critic'].maxCostMicrosPerCall ?? 0, assignmentReserved: modelReserved + heldMicros, assignmentAllowance: modelAllowance, taskReserved: taskModelReserved + heldMicros, taskAllowance: input?.maxModelCostMicros ?? 0 });
+    return generalImageCriticInspectionCapacity({ correctionAvailable, evidenceCapacity: evidence ? generalImageCriticEvidenceCapacity(evidence.previews.filter(preview => preview.crop), evidence.previews.find(preview => preview.role === 'candidate' && !preview.crop)?.assetId ?? '', evidence.continuationReview !== undefined, evidence.preservationReview ? criticCropCapacity() : undefined) : undefined, inspections: view.inspections, modelCalls: view.modelCalls + heldCalls, maxModelCalls: modelCallCap, inspectionLimit: generalImageTaskInspectionLimit(view), ceiling: status?.modelRouting[expert ? 'expert-critic' : 'critic'].maxCostMicrosPerCall ?? 0, assignmentReserved: modelReserved + heldMicros, assignmentAllowance: modelAllowance, taskReserved: taskModelReserved + heldMicros, taskAllowance: input?.maxModelCostMicros ?? 0 });
   };
   const reserveModelCall = (request: GeneralImageModelRequest): Readonly<{ ceiling: number; assignmentId: string | null }> => {
     const policy = status?.modelRouting;
@@ -2729,8 +2733,7 @@ export function createGeneralImageTaskController(
     set({ phase: 'reviewing' });
     if (batchCurrent?.() === false) return 'stale';
     const rubric = status?.preservationReview ? generalImagePreservationRubric(view.goal, directionsFor('critic')) : null;
-    const references = input.assets.filter(asset => asset.role === 'reference').length;
-    const evidence = new GeneralImageCriticEvidence(rubric ? criticCropCapacity(2 + references) : undefined);
+    const evidence = new GeneralImageCriticEvidence(rubric ? criticCropCapacity() : undefined);
     let autoEvidenceAttached = false;
     // Repeated or unadmissible close-ups earn one inspection-free verdict call before the candidate is left unreviewed.
     let finalVerdict = false;
@@ -2917,10 +2920,11 @@ export function createGeneralImageTaskController(
             return 'stale';
           } else {
             if (!variantBatch.active) running = false;
-            set({ phase: 'ready', terminalReason: 'provider-unavailable', summary: 'The visual critic was unavailable.', question: null });
+            const phase = rubric && currentIncumbent() === null ? 'partial' : 'ready';
+            set({ phase, terminalReason: 'provider-unavailable', summary: 'The visual critic was unavailable.', question: null });
             if (batchCurrent?.() === false) return 'stale';
             restoreIncumbent();
-            if (batchCurrent?.() !== false) recordTask('ready');
+            if (batchCurrent?.() !== false) recordTask(phase);
           }
         }
         return null;
@@ -3922,6 +3926,7 @@ export function createGeneralImageTaskController(
     if (current?.() === false) return 'repair';
     settleCycle();
     const paidImageDraft = paidImageCandidateIds.has(candidate.id);
+    const incompleteChecklist = verdict.preservationChecks?.some(check => check.result !== 'pass') === true;
     if (verdict.verdict === 'uncertain') {
       if (repairCandidateId === candidate.id) selectRepairCandidate(null);
       const unreviewed = updateCandidate({ ...candidate, reviewRevision: revision }, 'unreviewed', verdict.summary, []);
@@ -3980,7 +3985,8 @@ export function createGeneralImageTaskController(
         holdUncheckedPeople(fallbackCandidate, { current });
         return 'ready';
       }
-      running = false; set({ phase: minor ? 'partial' : 'ready', terminalReason: 'uncertain-stopped', ...(minor ? { selectedCandidateId: minor.id, unmet: Object.freeze([...view.unmet, verdict.summary]) } : {}), summary: verdict.summary, question: null, delivery: minor ? deliveryOf(minor, 'minor', 'uncertain-stopped') : acceptedDelivery('uncertain-stopped') }); if (current?.() !== false) recordTask(minor ? 'partial' : 'ready');
+      const phase = minor || incompleteChecklist && !fallbackCandidate ? 'partial' : 'ready';
+      running = false; set({ phase, terminalReason: 'uncertain-stopped', ...(phase === 'partial' ? { unmet: Object.freeze([...view.unmet, verdict.summary]) } : {}), ...(minor ? { selectedCandidateId: minor.id } : {}), summary: verdict.summary, question: null, delivery: minor ? deliveryOf(minor, 'minor', 'uncertain-stopped') : acceptedDelivery('uncertain-stopped') }); if (current?.() !== false) recordTask(phase);
       return 'ready';
     }
     plannerCritiqueInspections = 0;
@@ -4050,7 +4056,7 @@ export function createGeneralImageTaskController(
       holdUncheckedPeople(revisioned, { current });
       return 'ready';
     }
-    if (verdict.verdict !== 'accept' && !verdict.preservationChecks?.some(check => check.result !== 'pass') && relaxedAcceptable(revisioned, revision, verdict.issues)) {
+    if (verdict.verdict !== 'accept' && !incompleteChecklist && relaxedAcceptable(revisioned, revision, verdict.issues)) {
       // The review stays 'revise' (or 'rejected'): only the task ends, so worker review-bound accept accounting stays honest.
       const relaxed = view.candidates.find(entry => entry.id === revisioned.id) ?? revisioned;
       const relaxedGate = settledGate(relaxed);
@@ -7045,7 +7051,9 @@ export function createGeneralImageTaskController(
       const fidelity = pixels.width === target.width && pixels.height === target.height ? measureGeneralImageUpscale(source, pixels) : null;
       // The source-grid round trip catches gross divergence after ordinary interpolation softens edges.
       if (!fidelity || fidelity.meanAbsoluteDelta > 12) { fail(run, 'planner-unsupported', UPSCALE_COPY.fidelity, 'unsupported'); return; }
-      const summary = UPSCALE_COPY.ready(target.width, target.height);
+      // A source-grid round trip establishes fidelity at the original size. Sharpness at the new size is a separate visual check.
+      const sharpnessRequested = /\bsharp(?:en)?\b/i.test(captured.goal);
+      const summary = UPSCALE_COPY.ready(target.width, target.height, sharpnessRequested);
       const ids = Object.freeze(view.requirements.map(requirement => requirement.id));
       const candidate: GeneralImageCandidate = Object.freeze({
         id: `candidate-${++candidateSequence}`, pixels, upscale: true, summary, reviewSummary: summary,
@@ -7073,17 +7081,20 @@ export function createGeneralImageTaskController(
       upscaleKeeps.set(pixels, issueGeneralImageUpscaleKeep(binding, source, pixels));
       const unchecked = deliveryGateDisposition(candidate, gate) === 'hold-people-unchecked';
       const delivered = unchecked ? Object.freeze({ ...candidate, reviewSummary: GENERAL_IMAGE_PEOPLE_UNCHECKED_COPY }) : candidate;
+      const phase = sharpnessRequested ? 'partial' : 'ready';
+      const terminalReason = unchecked ? 'people-unchecked' : sharpnessRequested ? 'planner-complete' : 'accepted';
       running = false;
       endDeadline();
       deadlineDelivery = { taskId, candidateId: candidate.id };
       set({
-        phase: 'ready', terminalReason: unchecked ? 'people-unchecked' : 'accepted', summary: delivered.reviewSummary,
+        phase, terminalReason, summary: delivered.reviewSummary,
         candidates: Object.freeze([delivered]), selectedCandidateId: candidate.id, activeRequirementIds: [],
-        delivery: deliveryOf(delivered, 'accepted', null, { gate, rank: [] }),
+        ...(sharpnessRequested ? { unmet: Object.freeze([UPSCALE_COPY.sharpnessUnverified]) } : {}),
+        delivery: deliveryOf(delivered, sharpnessRequested ? 'best-effort' : 'accepted', sharpnessRequested ? 'planner-complete' : null, { gate, rank: [] }),
       });
       if (!current()) return;
       journal('review', delivered.reviewSummary, candidate.id, candidate.measurement);
-      recordTask('ready');
+      recordTask(phase);
     } catch {
       if (current()) fail(run, 'planner-unsupported', UPSCALE_COPY.unavailable, 'unsupported');
     } finally {
@@ -7572,7 +7583,7 @@ export function createGeneralImageTaskController(
     async correct(correction) {
       if (stopTeardown || taskRetired()) return;
       if (isLocalUpscaleTask()) {
-        if (input && view.source && correction.length <= GENERAL_IMAGE_LIMITS.maxGoalCharacters && generalImageUpscaleRequestForSource(correction, view.source) && !running && ['ready', 'unsupported'].includes(view.phase)) {
+        if (input && view.source && correction.length <= GENERAL_IMAGE_LIMITS.maxGoalCharacters && generalImageUpscaleRequestForSource(correction, view.source) && !running && ['ready', 'partial', 'unsupported'].includes(view.phase)) {
           await this.start({ ...input, goal: correction });
         }
         return;
@@ -7600,7 +7611,7 @@ export function createGeneralImageTaskController(
       if (stopTeardown || taskRetired()) return 'refused';
       const direction = text.trim();
       if (isLocalUpscaleTask()) {
-        if (disposed || !input || running || keeping || transition || direction.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters || !['ready', 'unsupported'].includes(view.phase) || !view.source || !generalImageUpscaleRequestForSource(direction, view.source)) return 'refused';
+        if (disposed || !input || running || keeping || transition || direction.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters || !['ready', 'partial', 'unsupported'].includes(view.phase) || !view.source || !generalImageUpscaleRequestForSource(direction, view.source)) return 'refused';
         void this.correct(direction);
         return 'started';
       }

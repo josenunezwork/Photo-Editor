@@ -29,7 +29,8 @@ describe('on-device upscale delivery', () => {
     try {
       await fixture.start();
       const view = fixture.controller.getSnapshot();
-      expect(view).toMatchObject({ phase: 'ready', imageCostMicros: 0, modelCostMicros: 0, modelCalls: 0, steps: [] });
+      expect(view).toMatchObject({ phase: 'partial', imageCostMicros: 0, modelCostMicros: 0, modelCalls: 0, steps: [],
+        unmet: [GENERAL_IMAGE_UPSCALE_COPY.sharpnessUnverified], delivery: { basis: 'best-effort' } });
       expect(view.delivery?.gate.measured).toEqual(['upscale-source-fidelity']);
       const candidate = view.candidates[0]!;
       expect(candidate).toMatchObject({ upscale: true, pixels: { width: 25, height: 25 } });
@@ -124,7 +125,7 @@ describe('on-device upscale delivery', () => {
       expect(fixture.controller.getSnapshot().candidates).toEqual([]);
       await fixture.controller.resume();
       await run;
-      expect(fixture.controller.getSnapshot().phase).toBe('ready');
+      expect(fixture.controller.getSnapshot().phase).toBe('partial');
       expect(fixture.remote).not.toHaveBeenCalled();
     } finally { fixture.controller.dispose(); }
   });
@@ -134,7 +135,7 @@ describe('on-device upscale delivery', () => {
     try {
       await fixture.start();
       await fixture.controller.correct('Upscale 2×');
-      expect(fixture.controller.getSnapshot().candidates[0]?.pixels).toMatchObject({ width: 16, height: 16 });
+      expect(fixture.controller.getSnapshot()).toMatchObject({ phase: 'ready', candidates: [{ pixels: { width: 16, height: 16 } }] });
       expect(fixture.upscale.mock.calls.map(([input]) => input.rgbaBase64)).toEqual([source.rgbaBase64, source.rgbaBase64]);
       expect(fixture.publish).not.toHaveBeenCalled();
       expect(fixture.remote).not.toHaveBeenCalled();

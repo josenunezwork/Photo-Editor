@@ -1725,9 +1725,16 @@ function projectSourceComparison(value: unknown, request: GeneralImageModelReque
   const unclearChecks = checks.filter(check => check.result === 'unclear');
   if (failedChecks.length > 0) {
     const details = failedChecks.map(({ id, observation }) => `${id}: ${observation}`);
+    // Keep the remit complete when the model's requirement rows miss a defect its checklist identifies.
+    // A reviewed repair needs both the defect and a partition of the visual requirements.
+    const reviewMet = visualRequirements.filter(req => !unmet.includes(req.id) && (
+      facts !== null && deterministicRequirementFacts(req.text, facts)?.every(Boolean) === true
+      || unmet.length > 0 && preservation.result === 'preserved' && met.includes(req.id)
+    )).map(req => req.id);
+    const reviewUnmet = visualRequirements.filter(req => !reviewMet.includes(req.id)).map(req => req.id);
     return { ...value, proposal: { ...canonical, verdict: parsed.verdict === 'reject' ? 'reject' : 'revise', uncertainReason: null,
       summary: failedChecks[0]!.observation, issues: [...new Set([...details, ...parsed.issues])].slice(0, 12),
-      metRequirementIds: parsed.verdict === 'revise' && preservation.result === 'preserved' ? met : [], unmetRequirementIds: unmet } };
+      metRequirementIds: reviewMet, unmetRequirementIds: reviewUnmet } };
   }
   if (unclearChecks.length > 0) {
     const details = unclearChecks.map(({ id, observation }) => `${id}: ${observation}`);

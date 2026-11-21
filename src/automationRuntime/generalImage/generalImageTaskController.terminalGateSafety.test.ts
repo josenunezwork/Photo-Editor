@@ -186,6 +186,34 @@ describe('preservation review settlement', () => {
       controller.dispose();
     }
   });
+
+  it('closes a forecast finding only when the repaired draft passes the same check', async () => {
+    const planner = vi.fn((_request: GeneralImageModelRequest, index: number): GeneralImageProposal => index === 1 ? editProposal(1) : {
+      kind: 'round-forecast', decision: 'continue', reason: 'Match the base shadow to the room.',
+      additionalRounds: 1, findingIds: ['check-floor-shadow'], action: {
+        kind: 'experiment', program: 'def edit(images, context):\n    return images', explanation: 'Soften the floor contact shadow.',
+      },
+    });
+    const { controller, worker, start } = buildFixture({
+      gate: () => PASS, planner, preservationReview: true,
+      critic: (request, index) => ({
+        kind: 'critique', verdict: index === 1 ? 'revise' : 'accept', summary: index === 1 ? FLOOR_DEFECT : 'The base has a continuous shadow.',
+        issues: index === 1 ? [FLOOR_DEFECT] : [], metRequirementIds: index === 1 ? [] : ['req-1'], unmetRequirementIds: index === 1 ? ['req-1'] : [],
+        qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: request.qualityEvidence!.viewSetDigest, findings: [] },
+        preservationChecks: [{ id: 'floor-shadow', result: index === 1 ? 'fail' : 'pass', observation: index === 1 ? FLOOR_DEFECT : 'The shadow feathers into the concrete.' }],
+      }),
+    });
+    try {
+      await start();
+      expect(worker.experiment).toHaveBeenCalledTimes(2);
+      expect(worker.imageEdit).not.toHaveBeenCalled();
+      expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', selectedCandidateId: 'candidate-2', roundTrajectory: { forecasts: [
+        expect.objectContaining({ decision: 'continue', outcome: 'kept', closed: ['check-floor-shadow'] }),
+      ] } });
+    } finally {
+      controller.dispose();
+    }
+  });
 });
 
 describe('terminal delivery gate safety by construction', () => {
