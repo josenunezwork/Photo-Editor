@@ -352,6 +352,7 @@ import { matchColorReferences, type MatchColorReference, type MatchColorReview }
 import type { LutAsset } from '@/model/LutAsset';
 import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplacementCopy';
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
+import { awaitPendingFullResolutionUpgrade, fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { createExactCompositeSnapshot, encodeBoundedCompositeSnapshot } from './snapshot/boundedCompositeSnapshot';
 import {
   commitSpatialContentAwareFillResourceTransaction,
@@ -7725,6 +7726,9 @@ export function CanvasView() {
     const current = () => !signal.aborted && compositorRef.current === renderer
       && !renderer.isContextLost() && matchColorSourceIsCurrent(review, reference);
     if (!current()) return null;
+    await awaitPendingFullResolutionUpgrade(review.source.id);
+    if (reference.kind === 'tab') await awaitPendingFullResolutionUpgrade(reference.document.id);
+    if (!current()) return null;
     const target = renderer.captureLayerEffectInputSample(review.source, review.target, 512);
     if (!target) return null;
     let pixels: ReadbackPixels | null;
@@ -8859,6 +8863,8 @@ export function CanvasView() {
     const layer = activeRasterLayer(document);
     if (!document || !layer || layer.clipToBelow || (layer.hasMask && !layer.maskEnabled)
       || guideWorkflowEditIsActive() || hasPendingRasterCommit()) return;
+    const pending = fullResolutionBlockReason(document.id);
+    if (pending) { showToast(pending, 'info'); return; }
     if (layer.hasMask || document.selection?.bounds) {
       if (!reviewBackdrop(document, layer.hasMask ? null : document.selection)) showToast(BACKGROUND_REPLACEMENT_COPY.unavailable, 'info');
       return;
@@ -8888,6 +8894,7 @@ export function CanvasView() {
     };
     if (!current()) return;
     try {
+      await awaitPendingFullResolutionUpgrade(source.id);
       const { measureContactShadow } = await import('@/lib/layer/contactShadow');
       if (!current()) return;
       const footprint = renderer.captureLayerEffectInputSample(source, target, 384);
