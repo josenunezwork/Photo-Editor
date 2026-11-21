@@ -135,7 +135,7 @@ describe('encodeBmp', () => {
     expect(() => encodeBmp({ width: 2, height: 2, data: new Uint8Array(8) })).toThrow(/does not match/i);
   });
 
-  it('flattens translucent pixels onto the requested matte through the export encoder', async () => {
+  it('blends translucent pixels with the requested matte in linear light through the export encoder', async () => {
     const blob = await encodePixelsToBlob(
       makePixels(1, 1, () => [200, 100, 50, 128]),
       { format: 'bmp', matte: [20, 40, 60] },
@@ -143,6 +143,6 @@ describe('encodeBmp', () => {
     const decoded = decodeBmpToOpaqueRgba(new Uint8Array(await blob.arrayBuffer()));
 
     expect(blob.type).toBe('image/bmp');
-    expect(Array.from(decoded.data)).toEqual([110, 70, 55, 255]);
+    expect(Array.from(decoded.data)).toEqual([147, 77, 55, 255]);
   });
 });
