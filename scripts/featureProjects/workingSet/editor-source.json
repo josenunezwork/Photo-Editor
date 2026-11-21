@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "fe01e258ddfef92cb9f97674e1538a7d63fcc224",
-  "editorRevision": "fe01e258ddfef92cb9f97674e1538a7d63fcc224",
+  "qualifiedBase": "261a4cc1919baf0f5b165feef914c7c273362f78",
+  "editorRevision": "261a4cc1919baf0f5b165feef914c7c273362f78",
   "files": [
     {
       "path": "index.html",
@@ -3041,8 +3041,8 @@
     },
     {
       "path": "src/engine/ResourceManager.ts",
-      "sha256": "f8cbf29659800da895867813f0a3f9d8069acfacdfef651d799cc49f766ed32a",
-      "bytes": 62817
+      "sha256": "d0aac85f224506d2a740357994faf6e429871767f3ae44f0d7368704d695e50f",
+      "bytes": 64909
     },
     {
       "path": "src/engine/TextureUploadVerifier.ts",
@@ -9801,8 +9801,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskExperience.tsx",
-      "sha256": "46bd1b42f601f0c9598d2cefaa4e8f089c14e278cbc706c4f664ffb40431c1a8",
-      "bytes": 95043
+      "sha256": "c4f0b53a159e509d18c87ff098d6145ca1d78ec447e50a5e258220ea2bbb8872",
+      "bytes": 95059
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskHeader.tsx",
