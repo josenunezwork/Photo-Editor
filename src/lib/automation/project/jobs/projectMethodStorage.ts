@@ -117,6 +117,22 @@ function nextMarginTextRevealedFailureValid(nextFailureJson: string, expectedPix
   }
 }
 
+function validMethodPublicationData(data: ProjectMethodPublicationData): boolean {
+  return !data.priorRef.originalHandle && ['handle', 'snapshot'].includes(data.priorSourceKind)
+    && !!data.operationId && !!data.commandId && !!data.nextTileDocumentId
+    && Number.isSafeInteger(data.nextRevision) && data.nextRevision >= 0
+    && data.id === projectMethodPublicationId(data.operationId);
+}
+
+function methodPublicationMatchesTarget(job: AutomationJobRecord, intent: ProjectMethodKeepJournal, data: ProjectMethodPublicationData): boolean {
+  const target = job.plan.projectMethod?.targets[data.ordinal];
+  return job.id === data.jobId && job.plan.target.kind === 'project' && job.plan.target.projectId === data.projectId
+    && !!target && intent.state === 'intent' && intent.operationId === data.operationId && data.priorRef.id === target.documentRefId
+    && data.priorRef.source.kind === 'snapshot' && (target.headTileDocumentId === null ? data.priorSourceKind === 'handle'
+      : data.priorSourceKind === 'snapshot' && data.priorRef.source.tileDocumentId === target.headTileDocumentId)
+    && (data.priorRef.revisionAtAdd ?? null) === target.revisionAtAdd && (data.priorRef.versions?.length ?? 0) === target.versionCount;
+}
+
 /** Detached result storage opens only on a method operation, before any IndexedDB transaction starts. */
 export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
   const settledUndoRows = async (jobId: string) => new Map((await ports.listItems(jobId)).items.flatMap(item =>
@@ -132,10 +148,8 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
   return {
     /** The exact prior row is stored before the Library transaction, never in portable method metadata. */
     async writeMethodPublicationData(data: ProjectMethodPublicationData): Promise<boolean> {
-      if (data.priorRef.originalHandle || !['handle', 'snapshot'].includes(data.priorSourceKind)) return false;
+      if (!validMethodPublicationData(data)) return false;
       const digest = await sha256Text(canonicalJson(data));
-      if (!data.operationId || !data.commandId || !data.nextTileDocumentId || !Number.isSafeInteger(data.nextRevision) || data.nextRevision < 0
-        || data.id !== projectMethodPublicationId(data.operationId)) return false;
       return ports.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_PUBLICATIONS_STORE], 'readwrite', async ({ store }) => {
         const [rawJob, rawItem] = await Promise.all([
           requestResult(store(AUTOMATION_JOBS_STORE).get(data.jobId)),
@@ -143,11 +157,7 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
         ]);
         const job = decodeAutomationJobRecord(rawJob);
         const item = decodeAutomationJobItem(rawItem);
-        const target = job?.plan.projectMethod?.targets[data.ordinal];
-        if (!job || job.plan.target.kind !== 'project' || job.plan.target.projectId !== data.projectId || !target || item?.methodKeep?.state !== 'intent'
-          || item.methodKeep.operationId !== data.operationId || data.priorRef.id !== target.documentRefId
-          || data.priorRef.source.kind !== 'snapshot' || (target.headTileDocumentId === null ? data.priorSourceKind !== 'handle' : data.priorSourceKind !== 'snapshot' || data.priorRef.source.tileDocumentId !== target.headTileDocumentId)
-          || (data.priorRef.revisionAtAdd ?? null) !== target.revisionAtAdd || (data.priorRef.versions?.length ?? 0) !== target.versionCount) return false;
+        if (!job || !item?.methodKeep || !methodPublicationMatchesTarget(job, item.methodKeep, data)) return false;
         const publications = store(AUTOMATION_METHOD_PUBLICATIONS_STORE);
         if (await requestResult(publications.get(data.id))) return false;
         await requestResult(publications.add({ ...data, digest }));
@@ -413,7 +423,12 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
     },
 
     /** Compare-and-set each journal against the live job and item in one transaction. */
-    async writeMethodKeepJournals(jobId: string, writes: readonly CapturedMethodJournalWrite[]): Promise<AutomationJobMutationResult[]> {
+    async writeMethodKeepJournals(jobId: string, writes: readonly CapturedMethodJournalWrite[],
+      publication?: ProjectMethodPublicationData): Promise<AutomationJobMutationResult[]> {
+      const invalid = { status: 'invalid-transition' } as const;
+      if (publication && (writes.length !== 1 || writes[0]?.ordinal !== publication.ordinal
+        || writes[0].expectedCandidateDigest === undefined || !validMethodPublicationData(publication))) return writes.map(() => invalid);
+      const marker = publication && { ...publication, digest: await sha256Text(canonicalJson(publication)) };
       const result = await ports.transact<AutomationJobMutationResult[]>([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE, AUTOMATION_METHOD_PUBLICATIONS_STORE], 'readwrite', async ({ store }) => {
         const jobs = store(AUTOMATION_JOBS_STORE);
         const items = store(AUTOMATION_JOB_ITEMS_STORE);
@@ -422,7 +437,6 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
           Promise.all(writes.map(({ ordinal }) => requestResult(items.get([jobId, ordinal])))),
         ]);
         const record = decodeAutomationJobRecord(rawJob);
-        const invalid = { status: 'invalid-transition' } as const;
         if (!record || record.plan.kind !== PROJECT_METHOD_JOB_KIND || record.lease
           || !['succeeded', 'interrupted', 'cancelled', 'failed', 'paused'].includes(record.status)) return writes.map(() => invalid);
         const updated = await Promise.all(writes.map(async ({ ordinal, expectedJson, journal, undoTarget, expectedCandidateDigest, committedPreimage }, index) => {
@@ -435,7 +449,12 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
             || record.plan.target.kind !== 'project' || record.plan.target.projectId !== undoTarget.projectId
             || record.plan.projectMethod?.projectCreatedAt !== undoTarget.projectCreatedAt || item.documentRefId !== undoTarget.target.documentRefId
             || canonicalJson(record.plan.projectMethod.targets[ordinal]) !== canonicalJson(undoTarget.target))) return null;
-          if (!await requestResult(store(AUTOMATION_METHOD_CANDIDATES_STORE).getKey(item.methodResult.candidateId))) return null;
+          const publications = store(AUTOMATION_METHOD_PUBLICATIONS_STORE);
+          const [candidateKey, existingMarker] = await Promise.all([
+            requestResult(store(AUTOMATION_METHOD_CANDIDATES_STORE).getKey(item.methodResult.candidateId)),
+            marker ? requestResult(publications.getKey(marker.id)) : undefined,
+          ]);
+          if (!candidateKey) return null;
           const from = committedPreimage ?? item.methodKeep;
           const startsKeep = journal.state === 'intent' && journal.retryFrom !== undefined
             && (!from || from.state === 'undone' && from.operationId !== journal.operationId)
@@ -452,24 +471,29 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
             : journal.rasterPayloadDigest === from.rasterPayloadDigest);
           if (!startsKeep && (!continuesAttempt || !keepsRasterProof
             || from?.publication && canonicalJson(from.publication) !== canonicalJson(journal.publication))) return null;
-          // A settled Undo needs only its journal. Retire this attempt's marker in the same transaction.
+          if (marker && (existingMarker || !startsKeep || !methodPublicationMatchesTarget(record, journal, marker))) return null;
+          // Retire the previous Undo's marker in the same transaction as a new attempt.
           if (journal.state === 'undone' || committedPreimage?.state === 'undone' && journal.state === 'intent') {
-            const publications = store(AUTOMATION_METHOD_PUBLICATIONS_STORE);
-            const marker = await requestResult(publications.get(projectMethodPublicationId(committedPreimage?.operationId ?? journal.operationId))) as ProjectMethodPublicationData | undefined;
-            if (marker?.jobId === jobId && marker.ordinal === ordinal) await requestResult(publications.delete(marker.id));
+            const retired = await requestResult(publications.get(projectMethodPublicationId(committedPreimage?.operationId ?? journal.operationId))) as ProjectMethodPublicationData | undefined;
+            if (retired?.jobId === jobId && retired.ordinal === ordinal) await requestResult(publications.delete(retired.id));
           }
-          await requestResult(items.put({ ...item, methodKeep: journal }));
+          // A detached result already has both tile reservations. Recover its intent and preimage together.
+          await Promise.all([
+            requestResult(items.put({ ...item, methodKeep: journal })),
+            marker ? requestResult(publications.add(marker)) : undefined,
+          ]);
           return journal;
         }));
         if (!updated.some(Boolean)) return writes.map(() => invalid);
-        const next = ports.advanceJournalRevision(record);
-        await requestResult(jobs.put(next));
+        // A staged intent alone does not change the view. The Library settlement notifies readers.
+        const next = marker ? record : ports.advanceJournalRevision(record);
+        if (!marker) await requestResult(jobs.put(next));
         return updated.map(journal => journal ? { status: 'updated', job: next } : invalid);
       }).catch((error: unknown) => {
         if (isQuotaExceededError(error)) {
           const undoing = writes[0]?.journal.state === 'undo-intent' || writes[0]?.journal.state === 'undone';
           throw new StorageFullError(undoing ? STORAGE_FULL_OPERATION.undo : STORAGE_FULL_OPERATION.keep,
-            new Blob([canonicalJson(writes.map(write => write.journal))]).size);
+            new Blob([canonicalJson(writes.map(write => write.journal)), ...(marker ? [canonicalJson(marker)] : [])]).size);
         }
         throw error;
       });

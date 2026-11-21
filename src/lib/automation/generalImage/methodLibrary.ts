@@ -476,9 +476,30 @@ function parseRow(value: unknown, projectId: string): ParsedMethodRow | null {
 
 type ReadProjectMethodsResult = GeneralImageMethodList | Readonly<{ status: 'empty' }>;
 
+interface VerifiedProjectMethodRows {
+  readonly projectId: string;
+  readonly signature: string;
+  readonly list: Extract<GeneralImageMethodList, { status: 'ready' }>;
+}
+
+function storedMethodRowsSignature(rows: readonly unknown[], projectId: string): string {
+  return rows.map(value => {
+    const unavailable = readUnavailableMethodRow(value, projectId);
+    if (unavailable) return unavailable.bytes;
+    const row = parseRow(value, projectId);
+    return row ? `${row.baseBytes}\n${row.learning.signature ?? 'invalid-unreadable'}` : 'corrupt';
+  }).sort().join('\n');
+}
+
 /** Read-only views must work even before the first Save initializes the write fence. */
 export function readProjectMethods(projectId: string): Promise<ReadProjectMethodsResult> {
   return loadProjectMethods(projectId, false);
+}
+
+/** Reuse verified Look evidence within one bulk action after reading the exact rows and fence again. */
+export function createProjectMethodReader(): typeof readProjectMethods {
+  const reuse: { verified?: VerifiedProjectMethodRows } = {};
+  return projectId => loadProjectMethods(projectId, false, undefined, undefined, reuse);
 }
 
 /** Prepares the project fence used by Save, Delete, and learning mutations. */
@@ -487,7 +508,8 @@ export async function listProjectMethods(projectId: string, preparedReferenceCap
   return result.status === 'empty' ? { status: 'corrupt' } : result;
 }
 
-async function loadProjectMethods(projectId: string, initializeFence: boolean, preparedReferenceCapability?: unknown, supportSetCapability?: unknown): Promise<ReadProjectMethodsResult> {
+async function loadProjectMethods(projectId: string, initializeFence: boolean, preparedReferenceCapability?: unknown, supportSetCapability?: unknown,
+  reuse?: { verified?: VerifiedProjectMethodRows }): Promise<ReadProjectMethodsResult> {
   const preparedReference = parseGeneralImageMethodPreparedReferenceCapability(preparedReferenceCapability);
   const supportSet = parseGeneralImageMethodSupportSetCapability(supportSetCapability);
   if (!validId(projectId)) return { status: 'project-missing' };
@@ -507,6 +529,11 @@ async function loadProjectMethods(projectId: string, initializeFence: boolean, p
     if (result === 'empty') return { status: 'empty' };
     if (!result) return { status: 'corrupt' };
     if (result.rows.length > GENERAL_IMAGE_METHOD_LIMITS.projectMethods * GENERAL_IMAGE_METHOD_LIMITS.projectVersions) return { status: 'corrupt' };
+    const verified = reuse?.verified;
+    if (verified?.projectId === projectId && verified.list.fence.incarnation === result.fence.incarnation
+      && verified.list.fence.epoch === result.fence.epoch && storedMethodRowsSignature(result.rows, projectId) === verified.signature) {
+      return verified.list;
+    }
     const unavailable = result.rows.map(row => readUnavailableMethodRow(row, projectId)).filter((row): row is GeneralImageUnavailableMethodRow => row !== null);
     if ((await Promise.all(unavailable.map(async row => {
       const evidence = parseEvidence(row.record.evidence, true);
@@ -528,7 +555,8 @@ async function loadProjectMethods(projectId: string, initializeFence: boolean, p
     if ((await Promise.all(checked.map(async row => row.evidenceDigest === null || await evidenceDigest(row.version, row.evidence) === row.evidenceDigest))).some(valid => !valid)) return { status: 'corrupt' };
     if ((await Promise.all(checked.flatMap(row => [row.evidence.preparation, row.evidence.qualification?.preparation]).map(async preparation => preparation?.proofRevision !== 'sam-source-reference-v1' || await digestGeneralImageMethodReferenceWitness(preparation.referenceWitness) === preparation.referenceWitnessDigest))).some(valid => !valid)) return { status: 'corrupt' };
     const snapshotRows = [...checked.map(row => `${row.baseBytes}\n${row.learning.signature ?? 'invalid-unreadable'}`), ...unavailable.map(row => row.bytes)].sort().join('\n');
-    const stillCurrent = await runImageMethodTransaction(projectId, 'readonly', (incarnation, rows) => incarnation === result.fence.incarnation && epochOf(rows, projectId) === result.fence.epoch && methodRows(rows, projectId).map(value => { const unavailable = readUnavailableMethodRow(value, projectId); if (unavailable) return unavailable.bytes; const row = parseRow(value, projectId); return row ? `${row.baseBytes}\n${row.learning.signature ?? 'invalid-unreadable'}` : 'corrupt'; }).sort().join('\n') === snapshotRows);
+    const stillCurrent = await runImageMethodTransaction(projectId, 'readonly', (incarnation, rows) => incarnation === result.fence.incarnation
+      && epochOf(rows, projectId) === result.fence.epoch && storedMethodRowsSignature(methodRows(rows, projectId), projectId) === snapshotRows);
     if (!stillCurrent) return { status: 'corrupt' };
     // Versions without an exact ready capability stay outside live lists and qualification issuance.
     const readOnlyHistory = checked.filter(row => !readable.includes(row)).map(row => Object.freeze({ version: row.version, evidence: row.evidence, reason: row.version.definition.schema === 'general-image-method-v5' ? 'requires-support-set-support' as const : 'requires-prepared-reference-support' as const }));
@@ -569,6 +597,7 @@ async function loadProjectMethods(projectId: string, initializeFence: boolean, p
     const list: GeneralImageMethodList = { status: 'ready', ...(unavailable.length ? { unavailableMethods: Object.freeze(unavailable.map(row => row.summary)) } : {}), readOnlyHistory: Object.freeze(readOnlyHistory), learning: Object.freeze(learning), selectedLearning: Object.freeze(selectedLearning), methods: Object.freeze(methods), evidence: Object.freeze(hydrated.map(row => ({ methodId: row.version.methodId,
       contentDigest: row.version.contentDigest, summary: row.evidence }))), ...(recipeMeta.length ? { recipeMeta: Object.freeze(recipeMeta) } : {}), selectedEvidence: Object.freeze(selectedEvidence), fence: result.fence };
     unavailableSnapshots.set(list, unavailable);
+    if (reuse) reuse.verified = { projectId, signature: snapshotRows, list };
     return list;
   } catch { return { status: 'unavailable' }; }
 }

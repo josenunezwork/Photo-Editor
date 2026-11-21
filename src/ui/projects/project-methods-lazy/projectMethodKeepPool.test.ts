@@ -78,6 +78,9 @@ describe('Keep preparation window', () => {
     expect(await pool.takeNext(new Set([1, 2]))).toMatchObject({ index: 1, result: { ordinal: 1 } });
     expect(worker.postMessage).toHaveBeenCalledTimes(2);
     const third = pool.takeNext(new Set([2]));
+    pool.release(0);
+    expect(worker.postMessage).toHaveBeenCalledTimes(2);
+    pool.release(1);
     expect(worker.postMessage).toHaveBeenCalledTimes(3);
     worker.finish();
     expect(await third).toMatchObject({ index: 2, result: { ordinal: 2 } });
@@ -114,6 +117,8 @@ describe('Keep preparation window', () => {
     expect(await first).toMatchObject({ index: 1, result: { ordinal: 1 } });
     expect(workers[0]!.postMessage).toHaveBeenCalledTimes(1);
     expect(await pool.takeNext(new Set([0, 2, 3, 4]))).toMatchObject({ index: 2, result: { ordinal: 2 } });
+    expect(workers[1]!.postMessage).toHaveBeenCalledTimes(2);
+    pool.release(1);
     expect(workers[1]!.postMessage.mock.lastCall![0].ordinal).toBe(3);
     pool.dispose();
   });
@@ -127,7 +132,9 @@ describe('Keep preparation window', () => {
     workers[1]!.finish();
     workers[0]!.finish();
     expect(await first).toMatchObject({ index: 0, result: { ordinal: 0 } });
+    pool.release(0);
     expect(await pool.takeNext(new Set([1, 2]))).toEqual({ index: 1, result: null });
+    pool.release(1);
     expect(await pool.takeNext(new Set([2]))).toMatchObject({ index: 2, result: { ordinal: 2 } });
     pool.dispose();
   });

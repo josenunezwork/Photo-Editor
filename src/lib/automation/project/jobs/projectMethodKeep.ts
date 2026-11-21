@@ -6,7 +6,7 @@ import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
 import { MAX_PROJECT_METHOD_RUN_TARGETS, projectMethodResultSize, projectMethodSource } from './projectMethodTypes';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
-import { readProjectMethods } from '@/lib/automation/generalImage/methodLibrary';
+import { createProjectMethodReader, readProjectMethods } from '@/lib/automation/generalImage/methodLibrary';
 import { smallerLocalMethodCanvas } from '@/lib/automation/generalImage/methodLocalFraming';
 import type { LocalMethodReceipt } from '@/lib/automation/generalImage/methodLocalRunner';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
@@ -23,6 +23,7 @@ import { markProjectMethodTiming, measureProjectMethodTiming } from './projectMe
 import type { AuthoritativeSavedProjectDocumentSnapshot, PreparedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
 import type { ProjectMethodReviewRasters } from './projectMethodReviewRasters';
 import { STORAGE_FULL_OPERATION, StorageFullError, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
+import type { ProjectMethodPublicationData } from './projectMethodLibrary';
 
 export interface ProjectMethodPublicationAuthority {
   readonly projectId: string;
@@ -48,6 +49,7 @@ export interface PreparedProjectMethodKeep {
   readonly originalSnapshot?: PreparedProjectDocumentSnapshot;
   readonly thumbnail: string | null;
   readonly ref: LibraryDocumentRef;
+  readonly priorThumbnail?: string;
   readonly staged?: ProjectMethodStagedSnapshot;
 }
 
@@ -60,8 +62,17 @@ export interface ProjectMethodStagedSnapshot {
   discard(): Promise<void>;
 }
 
+export interface ProjectMethodPreparedPublication {
+  readonly receipt: ProjectMethodPublicationReceipt;
+  readonly project: LibraryProject;
+}
+
+export type StartPreparedProjectMethodKeep = (publication?: ProjectMethodPublicationData) => Promise<boolean>;
+
 interface ProjectMethodKeepPreparation {
+  readonly lookahead?: number;
   takeNext(remaining: ReadonlySet<number>): Promise<{ index: number; result: PreparedProjectMethodKeep | null }>;
+  release?(index: number): void | Promise<void>;
   dispose(): void | Promise<void>;
 }
 
@@ -87,7 +98,8 @@ export interface ProjectMethodKeepPorts extends ProjectMethodExecutionPorts {
     reviewRasters?: ProjectMethodReviewRasters) => ProjectMethodKeepPreparation | null;
   /** Returns null when an opened editor tab must take the live History route. */
   readonly publishPrepared?: (request: ProjectMethodPublicationAuthority, project: LibraryProject,
-    prepared: PreparedProjectMethodKeep, start: () => Promise<boolean>) => Promise<ProjectMethodPublicationReceipt | null>;
+    prepared: PreparedProjectMethodKeep, start: StartPreparedProjectMethodKeep,
+    enterPublication?: () => Promise<boolean>) => Promise<ProjectMethodPreparedPublication | null>;
   /** Starts the journal only after tab activation and isolation, and restores only if the journal accepts the intent. */
   readonly undo: (request: ProjectMethodUndoRequest, start: () => Promise<boolean>) => Promise<boolean | ProjectMethodUndoRefusal>;
   /**
@@ -166,6 +178,7 @@ export async function keepProjectMethodResults(jobId: string, ordinals: readonly
   let pool: import('./projectMethodBatchPool').ProjectMethodBatchPool | undefined;
   const keepPorts: ActiveProjectMethodKeepPorts = {
     ...ports,
+    readSavedLooks: preparation?.lookahead ? createProjectMethodReader() : readProjectMethods,
     materializeCandidate: ports.materializeCandidate ?? (async (plan, candidate) => {
       if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined') return materializeProjectMethodCandidate(plan, candidate);
       const { ProjectMethodBatchPool } = await import('./projectMethodBatchPool');
@@ -198,35 +211,64 @@ export async function keepProjectMethodResults(jobId: string, ordinals: readonly
     ? createProjectMethodJournalBatch(jobId, ports.database, 'keep.journal-commit', ports.onStorageRefusal) : null;
   const tried: number[] = [];
   let refused: ReadonlySet<number> | undefined;
+  const pending = new Set<Promise<void>>();
+  let tail = Promise.resolve();
+  let failed: { error: unknown } | undefined;
   try {
     while (remaining.size) {
-      if (stopping()) break;
+      if (pending.size >= (preparation?.lookahead ?? 1)) await Promise.race(pending);
+      if (stopping() || failed) break;
       const { index, result: detached } = preparation ? await preparation.takeNext(remaining)
         : { index: remaining.values().next().value!, result: null };
-      if (stopping()) break;
+      // An editor-path photo owns the live renderer. Finish any detached publications before opening it.
+      if (!detached) await tail;
+      if (stopping() || failed) break;
       remaining.delete(index);
-      done++;
       const ordinal = selected[index]!;
-      const run = (settle?: DeferJournalSettlement) => keepOne(jobId, ordinal, keepPorts, mode === 'ready-only', loadPlan, checkLook, stopping,
-        detached && preparationPlan ? { detached, plan: preparationPlan } : undefined, settle);
-      const outcome = batch ? await batch.run(ordinal, run) : await withMethodKeepItem(jobId, ordinal, 'action', 'editor-busy' as const, run);
-      outcomes[index] = outcome;
-      ports.reviewRasters?.release(ordinal);
-      if (outcome === 'kept' && !firstCommitted) {
-        firstCommitted = true;
-        markProjectMethodTiming('keep.first-committed');
-      }
-      if (batch) tried.push(index);
-      else await onResult?.(ordinal, outcome, done);
-      onProgress?.(done);
+      const previous = tail;
+      let admitted = pending.size === 0;
+      const enterPublication = async () => {
+        if (!admitted) await measureProjectMethodTiming('keep.publication-turn', () => previous, ordinal);
+        if (stopping() || failed) return false;
+        admitted = true;
+        return true;
+      };
+      const run = async () => {
+        try {
+          const attempt = (settle?: DeferJournalSettlement) => keepOne(jobId, ordinal, keepPorts, mode === 'ready-only', loadPlan, checkLook, stopping,
+            detached && preparationPlan ? { detached, plan: preparationPlan } : undefined, settle, enterPublication);
+          const outcome = batch ? await batch.run(ordinal, attempt)
+            : await withMethodKeepItem(jobId, ordinal, 'action', 'editor-busy' as const, attempt);
+          await previous;
+          if (!admitted && (stopping() || failed)) return;
+          outcomes[index] = outcome;
+          done++;
+          if (outcome === 'kept' && !firstCommitted) {
+            firstCommitted = true;
+            markProjectMethodTiming('keep.first-committed');
+          }
+          if (batch) tried.push(index);
+          else await onResult?.(ordinal, outcome, done);
+          onProgress?.(done);
+        } finally {
+          ports.reviewRasters?.release(ordinal);
+          await preparation?.release?.(index);
+        }
+      };
+      const task = run().catch(error => { failed ??= { error }; }).finally(() => { pending.delete(task); });
+      pending.add(task);
+      tail = task;
+      if (!detached) await task;
     }
   } finally {
+    await Promise.all(pending);
     try { refused = await batch?.flush(); }
     finally {
       pool?.dispose();
       await preparation?.dispose();
     }
   }
+  if (failed) throw failed.error;
   for (const [position, index] of tried.entries()) {
     const ordinal = selected[index]!;
     if (refused?.has(ordinal)) outcomes[index] = 'uncertain';
@@ -235,14 +277,16 @@ export async function keepProjectMethodResults(jobId: string, ordinals: readonly
   markProjectMethodTiming('keep.complete');
   return outcomes;
 }
-type ActiveProjectMethodKeepPorts = ProjectMethodKeepPorts & Required<Pick<ProjectMethodKeepPorts, 'materializeCandidate'>>;
+type ActiveProjectMethodKeepPorts = ProjectMethodKeepPorts & Required<Pick<ProjectMethodKeepPorts, 'materializeCandidate'>> & {
+  readonly readSavedLooks: typeof readProjectMethods;
+};
 
 async function keepOne(jobId: string, ordinal: number, ports: ActiveProjectMethodKeepPorts, readyOnly: boolean,
   loadPlan: typeof readProjectMethodPlan, checkLook: (version: GeneralImageMethodVersion) => Promise<void>,
   stopping: () => boolean, prepared?: { detached: PreparedProjectMethodKeep; plan: Awaited<ReturnType<typeof readProjectMethodPlan>> },
-  settle?: DeferJournalSettlement): Promise<ProjectMethodKeepOutcome> {
+  settle?: DeferJournalSettlement, enterPublication?: () => Promise<boolean>): Promise<ProjectMethodKeepOutcome> {
   try {
-    const live = await measureProjectMethodTiming('keep.item-with-job-read', () => ports.database.loadItemWithJob(jobId, ordinal));
+    const live = await measureProjectMethodTiming('keep.item-with-job-read', () => ports.database.loadItemWithJob(jobId, ordinal), ordinal);
     const job = canKeepJob(live.job);
     if (!job) return 'unavailable';
     const plan = await loadPlan(job.plan);
@@ -261,13 +305,13 @@ async function keepOne(jobId: string, ordinal: number, ports: ActiveProjectMetho
       if (error instanceof Error && error.message === COPY.staleLook) return 'stale-look';
       return 'unavailable';
     }
-    {
+    const checkSavedLook = async () => {
       let latestVersion: GeneralImageMethodVersion | null = null;
       if (ports.currentLookVersion) {
-        latestVersion = await measureProjectMethodTiming('keep.saved-look-read', () => ports.currentLookVersion!(projectId, version.methodId));
+        latestVersion = await measureProjectMethodTiming('keep.saved-look-read', () => ports.currentLookVersion!(projectId, version.methodId), ordinal);
       } else {
-        const stored = await measureProjectMethodTiming('keep.saved-look-read', () => readProjectMethods(projectId));
-        if (stored.status === 'corrupt') return 'stale-look';
+        const stored = await measureProjectMethodTiming('keep.saved-look-read', () => ports.readSavedLooks(projectId), ordinal);
+        if (stored.status === 'corrupt') return false;
         if (stored.status === 'ready') {
           for (const candidateVersion of stored.methods) {
             if (candidateVersion.methodId === version.methodId
@@ -277,14 +321,26 @@ async function keepOne(jobId: string, ordinal: number, ports: ActiveProjectMetho
           }
         }
       }
-      if (methodCapabilityBindingsSuperseded(version, latestVersion)) return 'stale-look';
-    }
+      return !methodCapabilityBindingsSuperseded(version, latestVersion);
+    };
+    if (!prepared && !await checkSavedLook()) return 'stale-look';
     return await withProjectPhotoWrite<ProjectMethodKeepOutcome>(projectId, target.documentRefId, async () => {
       let attempt: ProjectMethodKeepJournal | null = null;
       let startAttempted = false;
       let started = false;
+      let staleLook = false;
+      let savedLookCheck: Promise<boolean> | undefined;
+      const admitPublication = async () => {
+        if ((enterPublication && !await enterPublication()) || stopping()) return false;
+        // An overlapping render can wait behind another Keep while the saved Look changes.
+        if (prepared && !await (savedLookCheck ??= checkSavedLook())) {
+          staleLook = true;
+          return false;
+        }
+        return !stopping();
+      };
       try {
-        const project = await measureProjectMethodTiming('keep.head-read', () => ports.getProject(projectId));
+        const project = await measureProjectMethodTiming('keep.head-read', () => ports.getProject(projectId), ordinal);
         if (!projectMethodTargetCurrent(project, scope, target)) return 'stale-source';
         const expectedHead = projectMethodTargetHead(target);
         if (methodResult.sourceHead && !sameProjectMethodSourceHead(methodResult.sourceHead, expectedHead)) return 'stale-source';
@@ -315,18 +371,20 @@ async function keepOne(jobId: string, ordinal: number, ports: ActiveProjectMetho
         const intent = () => ({ operationId, state: 'intent', retryFrom: previous?.publication ?? null,
           ...(rasterPayloadDigest ? { rasterPayloadDigest } : {}) }) as const;
         attempt = intent();
-        const start = async () => {
+        const start: StartPreparedProjectMethodKeep = async publication => {
           // History or the closed-photo preimage is checked before crossing the durable boundary.
-          if (stopping()) return false;
+          if (!await admitPublication()) return false;
           const journalIntent = intent();
           startAttempted = true;
-          started = (await measureProjectMethodTiming('keep.journal-intent',
-            () => ports.database.writeMethodKeepJournal(jobId, ordinal, previous, journalIntent, undefined, methodResult.payloadDigest))).status === 'updated';
+          started = (await measureProjectMethodTiming(publication ? 'keep.journal-intent-and-marker' : 'keep.journal-intent',
+            () => ports.database.writeMethodKeepJournal(jobId, ordinal, previous, journalIntent, undefined, methodResult.payloadDigest, publication),
+          ordinal)).status === 'updated';
           return started;
         };
-        let publication = detached ? await ports.publishPrepared?.({ ...request, rasterPayloadDigest }, project!, detached, start) : null;
+        const preparedPublication = detached ? await ports.publishPrepared?.({ ...request, rasterPayloadDigest }, project!, detached, start, admitPublication) : null;
+        let publication = preparedPublication?.receipt;
         if (!publication) {
-          if (stopping()) return 'not-kept';
+          if (!await admitPublication()) return staleLook ? 'stale-look' : 'not-kept';
           if (!previous && detached?.staged) {
             await detached.staged.discard();
             const liveRefusal = await ports.refusePublication?.(project!, target, resultProfile, false);
@@ -377,7 +435,7 @@ async function keepOne(jobId: string, ordinal: number, ports: ActiveProjectMetho
         }
         if (!started) return 'uncertain';
         const journalIntent = intent();
-        const after = await measureProjectMethodTiming('keep.head-read', () => ports.getProject(projectId));
+        const after = preparedPublication?.project ?? await measureProjectMethodTiming('keep.head-read', () => ports.getProject(projectId));
         const ref = after?.documents.find(row => row.id === target.documentRefId);
         const recordedPublication: ProjectMethodPublicationReceipt = {
           ...publication,
@@ -398,6 +456,7 @@ async function keepOne(jobId: string, ordinal: number, ports: ActiveProjectMetho
           () => ports.database.writeMethodKeepJournal(jobId, ordinal, journalIntent, journal))).status !== 'updated') return 'uncertain';
         return 'kept';
       } catch (error) {
+        if (staleLook) return 'stale-look';
         if (error instanceof ProjectMethodNotPublishedError) {
           if (error.quotaRefusal) {
             ports.onStorageRefusal?.(ordinal, error.quotaRefusal.message);
@@ -457,11 +516,11 @@ export function createProjectMethodJournalBatch(jobId: string, database: Automat
     run<T>(ordinal: number, work: (settle: DeferJournalSettlement) => Promise<T>): Promise<T | 'editor-busy'> {
       return new Promise(resolve => {
         const locked = withMethodKeepItem(jobId, ordinal, 'action', 'editor-busy' as const, async () => {
-          const before = writes.length;
-          const outcome = await work(write => { writes.push(write); });
+          let deferred = false;
+          const outcome = await work(write => { writes.push(write); deferred = true; });
           resolve(outcome);
           // Recovery and duplicate actions must wait while our durable intent still owns this photo.
-          if (writes.length !== before) await flushed;
+          if (deferred) await flushed;
           return outcome;
         });
         held.push(locked);
