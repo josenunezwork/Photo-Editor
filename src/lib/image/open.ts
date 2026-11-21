@@ -214,8 +214,13 @@ async function decodeFullResolutionBitmap(
   file: File,
   target: { width: number; height: number; resized: boolean },
   sourceBytes: Uint8Array,
+  previewPaint?: Promise<void>,
 ): Promise<TexImageSource> {
-  const workerSurface = await decodeImageInWorker({ file, ...target, preview: false });
+  const workerDecode = decodeImageInWorker({ file, ...target, preview: false });
+  // The worker can decode while the preview presents. Even a fast worker must
+  // leave time for that preview before handing over the full bitmap or falling
+  // back to decoding and normalizing on the main thread.
+  const workerSurface = await (previewPaint ? workerDecode.finally(() => previewPaint) : workerDecode);
   if (workerSurface) return workerSurface.bitmap;
   if (!target.resized && PNG_SIGNATURE.every((byte, index) => sourceBytes[index] === byte)) {
     const { canDecodePngWithoutColorConversion, decodePngPixels } = await import('./pngDecoder');
@@ -443,8 +448,7 @@ export async function decodeToDocument(
 
       const fullResolutionReady: Promise<OpenedFullResolutionImage | null> = (async () => {
         try {
-          await afterImagePaint();
-          const fullBitmap = await decodeFullResolutionBitmap(file, target, sourceBytes);
+          const fullBitmap = await decodeFullResolutionBitmap(file, target, sourceBytes, afterImagePaint());
           return {
             layerId: layer.id,
             bitmap: fullBitmap,
