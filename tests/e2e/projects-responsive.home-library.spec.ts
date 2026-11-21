@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { PROJECT_HUB_SEARCH_COPY } from '@/ui/hub/projectHubSearchCopy';
+import { PROJECTS_SECTION_COPY } from '@/ui/hub/projectsSectionCopy';
 import { PROJECT_LIFECYCLE_COPY } from '@/ui/projects/projectLifecycleCopy';
 
 import {
@@ -138,7 +139,9 @@ test('populated Project Hub and culling stay reachable at phone widths', async (
         name: 'Open New Document setup to choose canvas size, DPI, and fill',
       }), 'new document action');
       await expectTouchTarget(page.getByRole('button', { name: 'Open File', exact: true }), 'open file action');
-      await expectTouchTarget(page.getByRole('button', { name: 'Import folder' }), 'import folder action');
+      const importFolder = section.getByRole('button', { name: PROJECTS_SECTION_COPY.importFolder, exact: true });
+      await expectInViewport(page, importFolder, 'folder project import');
+      await expectTouchTarget(importFolder, 'folder project import');
 
       // Reopen the detail view and exercise its action bar plus the coarse
       // pointer rating/flag controls on an actual document tile.

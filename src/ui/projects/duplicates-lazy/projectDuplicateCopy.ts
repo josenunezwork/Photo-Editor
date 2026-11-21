@@ -24,6 +24,7 @@ export const PROJECT_DUPLICATE_COPY = {
   fileSize: formatBytes,
   noPreview: 'Preview unavailable',
   changed: 'A photo or its keeper changed. Open Find Duplicates again to review it.',
+  otherDimensions: 'different dimensions',
   rating: 'a different rating',
   flag: 'a different flag',
   notes: 'notes',

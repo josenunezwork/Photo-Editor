@@ -27,8 +27,9 @@ interface HubSearchResultBase {
 
 export interface HubSearchProjectResult extends HubSearchResultBase {
   kind: 'project';
-  /** Owning project id — the detail-view jump target. */
+  /** Owning project id — the detail or Archive jump target. */
   projectId: string;
+  archived?: true;
 }
 
 export interface HubSearchDocumentResult extends HubSearchResultBase {
@@ -188,6 +189,8 @@ function scoreLibrary(
   let index = 0;
 
   for (const project of projects) {
+    if (project.deletedAt !== undefined) continue;
+    const archived = project.archivedAt !== undefined;
     // One project-level row: prefer a name hit, else fall back to a notes hit.
     const nameMatch = fuzzyMatch(trimmed, project.name);
 
@@ -199,6 +202,7 @@ function scoreLibrary(
           title: project.name,
           titleRanges: nameMatch.ranges,
           score: TIER_PROJECT_NAME + nameMatch.score,
+          ...(archived ? { archived: true as const } : {}),
         },
         updatedAt: project.updatedAt,
         index: index++,
@@ -217,6 +221,7 @@ function scoreLibrary(
             snippet,
             snippetRanges,
             score: TIER_PROJECT_NOTES + notesMatch.score,
+            ...(archived ? { archived: true as const } : {}),
           },
           updatedAt: project.updatedAt,
           index: index++,
@@ -224,6 +229,8 @@ function scoreLibrary(
       }
     }
 
+    // An archived project can be found as a whole through its Archive row.
+    if (archived) continue;
     // One row per matching document title or matched shop SKU / product metadata.
     for (const document of project.documents) {
       const titleMatch = fuzzyMatch(trimmed, document.title);

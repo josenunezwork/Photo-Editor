@@ -170,7 +170,7 @@ describe('the hub shell reads these predicates', () => {
   const PROJECT_HUB_SOURCE = readFileSync(new URL('./ProjectHub.tsx', import.meta.url), 'utf8');
 
   it('gates the header search through showHubSearch rather than an inlined copy', () => {
-    expect(PROJECT_HUB_SOURCE).toContain('showHubSearch(projectCount, props.recentPreview.length)');
+    expect(PROJECT_HUB_SOURCE).toContain('showHubSearch(searchableProjects.length, props.recentPreview.length)');
     expect(PROJECT_HUB_SOURCE).not.toContain('projectCount > 0 || props.recentPreview.length > 0');
   });
 
