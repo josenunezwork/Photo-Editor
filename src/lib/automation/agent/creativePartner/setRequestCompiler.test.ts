@@ -277,6 +277,20 @@ it.each(['three', '3'])('keeps “all %s open photos” on the local open-tab ad
   });
 });
 
+it.each([
+  ['Brighten all open photos', 'tabs', 'brighten it'],
+  ['Darken all three open photos a little', 'tabs', 'darken it a little'],
+  ['Lighten each photo slightly', 'project', 'lighten it slightly'],
+  ['Dim all selected photos', 'selection', 'dim it'],
+])('compiles the whole-photo exposure request “%s” locally for %s', (text, scope, words) => {
+  expect(readAskSetRequest(text, { hasOpenDocument: true, availableSetCount: 3 })).toMatchObject({
+    originalText: text,
+    scope,
+    directAdjustmentWords: words,
+    engineStepWords: null,
+  });
+});
+
 it('compiles deictic whole-set reuse phrases locally instead of sending "do this to it" to the engine', () => {
   const editorOpts = { hasOpenDocument: true, availableSetCount: 12 };
   for (const phrase of [

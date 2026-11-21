@@ -103,6 +103,11 @@ const DEICTIC_SET_REUSE_RE = new RegExp(
   'iu',
 );
 
+const SET_EXPOSURE_REQUEST_RE = new RegExp(
+  `^(brighten|lighten|darken|dim)\\s+${DEICTIC_SET_TARGET_SOURCE}(\\s+(?:a little|a bit|slightly|a lot|much|overall))?$`,
+  'iu',
+);
+
 /** Recognizes single-photo tone-match requests aimed at matching the open photo to the rest of its set. */
 export function isMatchPhotoToOthersRequest(rawText: string): boolean {
   if (typeof rawText !== 'string' || !rawText.trim() || rawText.length > 2000) return false;
@@ -245,6 +250,7 @@ function parseReferenceLookClause(text: string): {
 function stripSetFramingWords(clause: string): string {
   return clause
     .replace(/^(?:and|also|then|with|plus)\s+/iu, '')
+    .replace(SET_EXPOSURE_REQUEST_RE, (_, verb: string, amount?: string) => `${verb} it${amount ?? ''}`)
     .replace(
       /^(?:make|keep|turn|get|set|give|bring|put|place|center|centre|match|even out|balance|equalize|equalise|normalize|normalise)\s+(?:all of (?:these|them)|(?:all )?(?:the )?(?:open |selected )?(?:photos|images|pictures|shots|products|portraits|items)|every (?:photo|image|product|portrait|item|one)|each (?:photo|image|product|portrait|item|one)|these(?: (?:photos|images|products|portraits|items))?|them(?:\s+all)?|(?:the )?whole (?:project|set)|this (?:project|set))\s+/iu,
       match => `${/^(?:put|place|set|center|centre|match|even out|balance|equalize|equalise|normalize|normalise)/iu.exec(match)?.[0] ?? 'make'} it `,
