@@ -1,4 +1,5 @@
 import type { GeneralImageImageServiceDescriptor, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import { GEMINI_4_CARBON_MODEL } from '@/lib/automation/provider/providerDefaults';
 
 /** Subscription CLI planners run on the person's local CLI sign-in and settle at $0 on metered API ledgers. */
 const SUBSCRIPTION_CLI_PLANNERS: ReadonlySet<string> = new Set(['codex-cli', 'claude-cli', 'agy-cli']);
@@ -13,7 +14,7 @@ const MODEL_DISPLAY_NAMES: Readonly<Record<string, string>> = Object.freeze({
   'gpt-6-luna': 'GPT-6 Luna',
   'gpt-oss-120b': 'GPT-OSS 120B',
   'gemini-4-neon': 'Gemini 4 Neon',
-  'gemini-4-carbon': 'Gemini 4 Carbon',
+  [GEMINI_4_CARBON_MODEL]: 'Gemini 4 Carbon',
   'gemini-4-argon': 'Gemini 4 Argon',
   'gemini-4-hydrogen': 'Gemini 4 Hydrogen',
   'gemini-3.8-flash': 'Gemini 3.8 Flash',

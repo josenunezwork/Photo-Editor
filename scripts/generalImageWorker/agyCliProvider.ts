@@ -6,6 +6,7 @@ import { runWorkerRaster } from './computePool';
 import { createHash } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
+import { GEMINI_4_CARBON_MODEL } from '@/lib/automation/provider/providerDefaults';
 import {
   GENERAL_IMAGE_PROTOCOL,
   type GeneralImageModelReceipt,
@@ -75,7 +76,7 @@ export const AGY_CLI_CRITIC_PROVIDER_EXPERT_EFFORT: AgyCliEffort = 'low';
 /** Known effort-variant model families ordered from lowest to highest supported effort. */
 const AGY_FAMILY_EFFORTS: Readonly<Record<string, readonly AgyCliEffort[]>> = Object.freeze({
   'gemini-4-neon': Object.freeze(['low', 'medium', 'high', 'xhigh'] as const),
-  'gemini-4-carbon': Object.freeze(['low', 'medium', 'high'] as const),
+  [GEMINI_4_CARBON_MODEL]: Object.freeze(['low', 'medium', 'high'] as const),
   'gemini-4-argon': Object.freeze(['medium', 'high'] as const),
   'gemini-4-hydrogen': Object.freeze(['low', 'medium', 'high', 'xhigh'] as const),
   'gemini-3.8-flash': Object.freeze(['low', 'medium', 'high'] as const),

@@ -5,6 +5,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { access, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { GEMINI_4_CARBON_MODEL } from '@/lib/automation/provider/providerDefaults';
 import {
   GENERAL_IMAGE_PLANNER_PROVIDERS,
   type GeneralImageModelServiceTier,
@@ -44,7 +45,7 @@ export const DEFAULT_MATRIX_CONFIGS: readonly MatrixPlannerConfig[] = Object.fre
   Object.freeze({ id: 'claude-fable-5-2', label: 'claude-cli / claude-fable-5-2', plannerProvider: 'claude-cli', plannerModel: 'claude-fable-5-2' }),
   Object.freeze({ id: 'claude-opus-5-5', label: 'claude-cli / claude-opus-5-5', plannerProvider: 'claude-cli', plannerModel: 'claude-opus-5-5' }),
   Object.freeze({ id: 'agy-gemini-4-neon', label: 'agy-cli / gemini-4-neon', plannerProvider: 'agy-cli', plannerModel: 'gemini-4-neon' }),
-  Object.freeze({ id: 'agy-gemini-4-carbon', label: 'agy-cli / gemini-4-carbon', plannerProvider: 'agy-cli', plannerModel: 'gemini-4-carbon' }),
+  Object.freeze({ id: `agy-${GEMINI_4_CARBON_MODEL}`, label: `agy-cli / ${GEMINI_4_CARBON_MODEL}`, plannerProvider: 'agy-cli', plannerModel: GEMINI_4_CARBON_MODEL }),
   Object.freeze({ id: 'agy-claude-opus-5-5', label: 'agy-cli / claude-opus-5-5', plannerProvider: 'agy-cli', plannerModel: 'claude-opus-5-5' }),
 ]);
 
@@ -89,8 +90,8 @@ function parseRoleSpec(
  * Examples:
  * - `agy-cli:gemini-4-neon-high`
  * - `codex-std=codex-cli:gpt-6.2-sol:default`
- * - `planner=codex-cli:gpt-6.2-sol:fast,critic=agy-cli:gemini-4-carbon`
- * - `hybrid-fast-carbon=planner=codex-cli:gpt-6.2-sol:fast,critic=agy-cli:gemini-4-carbon`
+ * - `planner=codex-cli:gpt-6.2-sol:fast,critic=agy-cli:gemini-4-neon`
+ * - `hybrid-fast-neon=planner=codex-cli:gpt-6.2-sol:fast,critic=agy-cli:gemini-4-neon`
  */
 export function parseMatrixConfigSpec(spec: string): MatrixPlannerConfig {
   const trimmed = spec.trim();

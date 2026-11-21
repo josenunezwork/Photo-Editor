@@ -11,7 +11,8 @@
  * one. `scripts/gemini-model-literal.test.ts` keeps this the only shipping home
  * of the bare string apart from the companion plugin's deliberate copy.
  */
-export const GEMINI_LATEST_MODEL = 'gemini-4-carbon';
+export const GEMINI_4_CARBON_MODEL = 'gemini-4-carbon';
+export const GEMINI_LATEST_MODEL = GEMINI_4_CARBON_MODEL;
 
 export const GEMINI_AUTOMATION_DEFAULT_MODEL = GEMINI_LATEST_MODEL;
 
