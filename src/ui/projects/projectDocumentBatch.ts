@@ -14,7 +14,7 @@ export type ProjectDocumentBatchOperation =
   | { kind: 'flag'; value: 'pick' | 'reject' | null }
   | { kind: 'clear-product' }
   | { kind: 'remove' }
-  | { kind: 'export' };
+  | { kind: 'export'; scope: string };
 export type ProjectDocumentOutcomeStatus = 'changed' | 'no-op' | 'absent' | 'missing' | 'unconfirmed' | 'not-attempted' | 'download-requested' | 'written' | 'skipped';
 export interface ProjectDocumentOutcome {
   target: ProjectDocumentTarget;

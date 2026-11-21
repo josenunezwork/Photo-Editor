@@ -18,6 +18,7 @@ import { ProjectEditSaveDialog, useProjectExportChoice } from './ProjectEditDial
 import { projectEditorSession, projectSessionHasUnsavedEdit, projectUnsavedSessionPreview } from './projectEditorSession';
 import { projectDocumentHasEdits, projectEditExportFile } from './projectEditExport';
 import { useProjectBatchExportReview } from './useProjectBatchExportReview';
+import type { BatchExportReviewRequest } from './batch-export-review-lazy/ProjectBatchExportReviewDialog';
 import type { BatchExportDestination, BatchExportSettings } from '@/lib/library/batchExportSettings';
 import { PROJECT_LINKED_COPY } from './projectLinkedCopy';
 import { hasProjectContinueHistory, projectContinueTarget, projectContinueSources, reopenProjectSources } from './projectContinueModel';
@@ -1296,8 +1297,8 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
   };
   const runSelectedExportWithSettings = (
     settings: BatchExportSettings,
-    destination: BatchExportDestination = { kind: 'downloads' },
-    scope: string = PROJECT_BATCH_EXPORT_COPY.selected,
+    destination: BatchExportDestination,
+    scope: string,
   ): ProjectSelectionExport => async (refs, request, progress) => {
     if (!actions || !request.current()) return null;
     // Export settings, naming and conversion load with the first export, not with Projects (ADR 0148).
@@ -1308,32 +1309,28 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
       refs,
       settings,
       destination,
-      actions,
       resolveDocumentFile,
       runBatch: batchExport.run,
       request,
       progress,
     });
   };
-  const selectedExport: ProjectSelectionExport = async (refs, request, progress) =>
-    runSelectedExportWithSettings(lastBatchExportSettingsRef.current
-      ?? (await import('@/lib/library/batchExportSettings')).readRememberedBatchExportSettings())(
-      refs,
-      request,
-      progress,
-    );
+  const reviewExport = (request: BatchExportReviewRequest) => {
+    if (!actions || documentWorkRef.current || request.documents.length === 0) return;
+    void batchExportReview.review(request).then(review => {
+      if (!review || !selection.isCurrentView()) return;
+      lastBatchExportSettingsRef.current = review.settings;
+      selection.run({ kind: 'export', scope: review.scope }, review.documents,
+        runSelectedExportWithSettings(review.settings, review.destination, review.scope));
+    });
+  };
   const reviewSelectedExport = (
     refs: readonly LibraryDocumentRef[],
     initialSettings?: BatchExportSettings,
     lookName?: string,
-    scopeLabel: string = PROJECT_BATCH_EXPORT_COPY.selected,
+    scope: string = lookName ? PROJECT_BATCH_EXPORT_COPY.lookScope(lookName) : PROJECT_BATCH_EXPORT_COPY.photoScopes.selected,
   ) => {
-    if (!actions || documentWorkRef.current || refs.length === 0) return;
-    void batchExportReview.review(refs, hasEdits(refs), initialSettings, lookName).then(review => {
-      if (!review || !selection.isCurrentView()) return;
-      lastBatchExportSettingsRef.current = review.settings;
-      selection.run({ kind: 'export' }, review.documents, runSelectedExportWithSettings(review.settings, review.destination, scopeLabel));
-    });
+    reviewExport({ documents: refs.filter(ref => ref.source.kind !== 'placeholder'), lookStates: photoLookStates, initialSettings, lookName, scope });
   };
   const beginSelectedExportReview = () => reviewSelectedExport(captureSelectedDocuments());
   const exportableProjectDocuments = useMemo(
@@ -1343,26 +1340,21 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
   const beginProjectExportReview = () => {
     if (!actions || documentWorkRef.current || exportableProjectDocuments.length === 0) return;
     const editedKept = exportableProjectDocuments.filter(
-      ref => photoLookStates.get(ref.id) === 'kept' || projectDocumentHasEdits(ref, editSession(ref)) || earlierVersionCount(ref) > 0,
+      ref => photoLookStates.get(ref.id) === 'kept' || earlierVersionCount(ref) > 0,
     );
     const selectedExportable = captureSelectedDocuments().filter(ref => ref.source.kind !== 'placeholder');
     const scopeOptions = [
-      { id: 'all' as const, documents: exportableProjectDocuments, hasEdits: hasEdits(exportableProjectDocuments) },
-      { id: 'edited-kept' as const, documents: editedKept, hasEdits: hasEdits(editedKept) },
+      { id: 'all' as const, documents: exportableProjectDocuments },
+      { id: 'edited-kept' as const, documents: editedKept },
       ...(selectedExportable.length > 0
-        ? [{ id: 'selected' as const, documents: selectedExportable, hasEdits: hasEdits(selectedExportable) }]
+        ? [{ id: 'selected' as const, documents: selectedExportable }]
         : []),
     ];
-    void batchExportReview.review(
-      exportableProjectDocuments,
-      hasEdits(exportableProjectDocuments),
-      undefined,
-      undefined,
-      { scopeOptions, initialScopeId: 'all' },
-    ).then(review => {
-      if (!review || !selection.isCurrentView() || review.documents.length === 0) return;
-      lastBatchExportSettingsRef.current = review.settings;
-      selection.run({ kind: 'export' }, review.documents, runSelectedExportWithSettings(review.settings, review.destination, PROJECT_BATCH_EXPORT_COPY.all));
+    reviewExport({
+      documents: exportableProjectDocuments,
+      scope: PROJECT_BATCH_EXPORT_COPY.photoScopes.all,
+      lookStates: photoLookStates,
+      scopeOptions,
     });
   };
   const retrySelectedAvailable = !selection.result?.outcomes.some(outcome => outcome.target.removalGuard)
@@ -2302,10 +2294,11 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
         ? <Suspense fallback={null}><ProjectDocumentSelectionResults result={selection.result} removal={selection.removal} projectName={project.name} progress={selection.progress}
           busy={working} retryAvailable={retrySelectedAvailable} triggerRef={selectionTriggerRef} isCurrentView={selection.isCurrentView}
           onRetry={() => {
-            if (selection.result?.operation.kind === 'export' && !actions) return;
-            selection.retry(selectedExport, selection.result?.exportDelivery
-              ? refs => reviewSelectedExport(refs, lastBatchExportSettingsRef.current ?? undefined)
-              : undefined);
+            if (selection.result?.operation.kind === 'export') {
+              if (!actions) return;
+              selection.retry(refs => reviewSelectedExport(refs, lastBatchExportSettingsRef.current ?? undefined,
+                undefined, PROJECT_BATCH_EXPORT_COPY.retryScope));
+            } else selection.retry();
           }}
           onDismiss={() => { selection.dismiss(); batchExport.dismiss(); }} onConfirm={selection.confirmRemoval} onClose={selection.closeRemoval}
           onLoadClose={() => { selection.closeRemoval(); selection.dismiss(); batchExport.dismiss(); }}

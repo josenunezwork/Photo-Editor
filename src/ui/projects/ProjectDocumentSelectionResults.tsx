@@ -64,6 +64,9 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
   }, [result]);
   const compactExport = result?.operation.kind === 'export' && result.outcomes.length > 0
     && result.outcomes.every(outcome => outcome.status === 'download-requested' || outcome.status === 'written');
+  const exportScope = result?.operation.kind === 'export'
+    ? PROJECT_BATCH_EXPORT_COPY.photoScopeCount(result.operation.scope, result.outcomes.length)
+    : null;
   const exportNotice = result?.exportDelivery
     ? result.exportDelivery === 'zip' && projection.written > 0 ? COPY.zipNotice : null
     : COPY.exportNotice;
@@ -80,6 +83,7 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
     {result && compactExport ? <section aria-label={COPY.results} className="mt-1.5 rounded border border-success-border bg-success-surface px-2.5 py-1 text-[11px]">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <p aria-live="polite" aria-atomic="true" className="font-medium text-primary">{result.exportDelivery ? projection.summary : PROJECT_BATCH_EXPORT_COPY.requestedPhotos(result.outcomes.length)}</p>
+        <p className="text-secondary">{exportScope}</p>
         <details className="min-w-0 flex-1">
           <summary className="focus-ring cursor-pointer rounded text-secondary hover:text-primary">{PROJECT_BATCH_EXPORT_COPY.details}</summary>
           <div className="mt-2">
@@ -99,6 +103,7 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
       <p className="mt-1 text-[11px] text-secondary">{COPY.resultKinds[result.operation.kind]}
         {result.operation.kind === 'rating' ? ' · ' + (result.operation.value === null ? COPY.unrated : COPY.ratingValue(result.operation.value)) : null}
         {result.operation.kind === 'flag' ? ' · ' + (result.operation.value === 'pick' ? COPY.pick : result.operation.value === 'reject' ? COPY.reject : COPY.clearFlag) : null}</p>
+      {exportScope ? <p className="text-[11px] text-secondary">{exportScope}</p> : null}
       {result.operation.kind === 'export' && exportNotice ? <p className="mt-2 text-[11px] leading-5 text-secondary">{exportNotice}</p> : null}
       <TargetPages items={projection.targets} render={renderOutcome} />
       <p className="mt-2 text-[11px] leading-5 text-secondary">{COPY.retryNotice}</p>

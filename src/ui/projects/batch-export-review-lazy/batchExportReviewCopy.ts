@@ -8,20 +8,19 @@ import { countNoun } from '@/lib/shell/copyFormat';
 export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   title: 'Export Selected Photos',
   projectTitle: 'Export Photos',
-  description: (count: number) =>
-    `Review format, size, quality, and file names for ${countNoun(count, 'selected photo')}. Your choices are remembered on this device.`,
-  projectDescription: (count: number) =>
-    `Review format, size, quality, and file names for ${countNoun(count, 'photo')}. Your choices are remembered on this device.`,
+  lookTitle: 'Export Kept Photos',
+  description: 'Review the export settings. Your choices are remembered on this device.',
   scopeLabel: 'Photos to include',
-  scopeAll: (count: number) => `All photos (${count.toString()})`,
-  scopeEditedKept: (count: number) => `Edited & kept photos (${count.toString()})`,
-  scopeSelected: (count: number) => `Selected photos (${count.toString()})`,
-  lookContext: (count: number, lookName: string) =>
-    `${countNoun(count, 'photo')} with “${lookName}”.`,
+  scopeOption: (label: string, count: number) => `${label} (${count})`,
+  scopeAppearance: (kept: number, needsCheck: number) =>
+    `${kept} with a kept look · ${needsCheck} still ${needsCheck === 1 ? 'needs' : 'need'} a check`,
   sourceLabel: 'Photo source',
-  sourceEdited: 'Edited versions (current appearance)',
-  sourceOriginals: 'Original files where available',
-  sourceHelp: 'Only photos imported from a linked file keep their original. Photos stored in the project have no stored original and export as currently kept; earlier saved versions stay in each photo’s details.',
+  sourceEdited: 'Saved project appearance',
+  sourceOriginals: 'Linked originals where available',
+  savedAppearanceHelp: 'Exports use saved project photos. Drafts and unsaved edits stay out of the export.',
+  originalFallback: (count: number) => count === 1
+    ? '1 photo has no linked original and will use its saved project copy.'
+    : `${countNoun(count, 'photo')} have no linked original and will use their saved project copies.`,
   formatLabel: 'Format',
   formats: {
     jpeg: 'JPEG (.jpg)',
@@ -60,8 +59,8 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   previewMore: (example: string, remaining: number) =>
     remaining > 0 ? `${example} (+${countNoun(remaining, 'more file')})` : example,
   cancel: 'Cancel',
-  saveToFolder: 'Save to Folder…',
-  zip: 'Download as One ZIP',
+  saveToFolder: (count: number) => `Save ${countNoun(count, 'Photo', 'Photos')} to Folder…`,
+  zip: (count: number) => `Download ${countNoun(count, 'Photo', 'Photos')} as ZIP`,
   folderError: 'Could not open that folder for writing. Try another folder or download a ZIP.',
   folderWriteUnavailable: 'This browser could not open the file for writing.',
   zipWriteFailed: 'The ZIP could not recover from a write failure.',
