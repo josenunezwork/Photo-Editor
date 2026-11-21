@@ -182,7 +182,7 @@ class RefineOverlayResidueTests(unittest.TestCase):
         edit_mask[40:280, 40:280] = True
 
         res_w = refine(white_base, white_src_u8, grown_mask, edit_mask=edit_mask, overlay_color="red")
-        self.assertEqual(res_w["revision"], "refine-overlay-residue-v3")
+        self.assertEqual(res_w["revision"], "refine-overlay-residue-v4")
         mw = res_w["measurements"]
         self.assertLessEqual(len(mw), 20)
         for k, v in mw.items():
