@@ -1,6 +1,8 @@
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { photoComplaintCorrectionWords } from './namedProblems';
 import { repairAskSpellingV1 } from './spellingRepair';
+import { creativeAssignmentFollowUpV1 } from './intentCompiler';
+import { readDraftScopeFollowUpV1 } from './regions/draftScopeFollowUp';
 
 export interface AskSetTileDescriptor {
   /** 1-based visible position in the review grid (`#1`, `#2`, …). */
@@ -34,6 +36,7 @@ export interface PendingSetClarification {
 
 export interface SetFollowUpConversationState {
   readonly lastFocusedOrdinals: readonly number[];
+  readonly lastChangedOrdinals?: readonly number[];
   readonly pendingClarification: PendingSetClarification | null;
 }
 
@@ -48,6 +51,7 @@ export type SetFollowUpResolution =
       readonly kind: 'whole-set-adjust';
       readonly words: string;
     }
+  | { readonly kind: 'photo-area' }
   | {
       readonly kind: 'clarify-once';
       readonly pending: PendingSetClarification;
@@ -352,6 +356,15 @@ export function resolveSetFollowUp(
       };
     }
   }
+
+  const follow = creativeAssignmentFollowUpV1(text);
+  if (follow?.kind === 'undo' && !/^undo it$/u.test(text)) {
+    const eligible = tiles.filter(tile => !tile.skipped);
+    const ordinals = eligible.filter(tile => state.lastChangedOrdinals?.includes(tile.ordinal) ?? !tile.kept).map(tile => tile.ordinal);
+    return { kind: 'resolved', ordinals, action: { type: 'undo' }, focusOrdinals: ordinals };
+  }
+  if (follow && follow.kind !== 'first' && follow.kind !== 'reset' && follow.kind !== 'undo') return { kind: 'whole-set-adjust', words: text };
+  if (readDraftScopeFollowUpV1(text, 'local') !== null) return { kind: 'photo-area' };
 
   // 1. Skip blurry / uncertain subsets.
   if (/^(?:skip|exclude|leave out|drop|omit|don't keep|do not keep)\s+(?:all\s+)?(?:the\s+)?(?:blurry|out[- ]of[- ]focus|soft|unsharp)\s+(?:ones?|photos?|images?)$/iu.test(text)) {
