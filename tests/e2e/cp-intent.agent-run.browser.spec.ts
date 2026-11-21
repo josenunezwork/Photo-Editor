@@ -121,31 +121,24 @@ test('CP18 public intent: an ambiguous phrase, an unsupported request and a shor
   //    this grammar owns, and never reaches for a model because it failed.
   const beforeUnsupported = await cpCanvasArtifact(page, testInfo, 'cp-intent-before-unsupported');
   await submitAskWords(host, 'Give it a vintage film look');
-  await expect(clauses).toHaveCount(2);
-  await expect(clauses.nth(1)).toContainText('Give it a vintage film look');
-  await expect(clauses.nth(1)).toContainText(ASK_SUPPORT_COPY.unsupported);
+  await expect(clauses).toHaveCount(1);
+  await expect(clauses.first()).toContainText('Give it a vintage film look');
+  await expect(clauses.first()).toContainText(ASK_SUPPORT_COPY.unsupported);
   await expect(askRemaining(host)).toHaveCount(0);
   expect(await readCcDocument(page)).toEqual(original);
   expect((await cpCanvasArtifact(page, testInfo, 'cp-intent-after-unsupported')).hash).toBe(beforeUnsupported.hash);
-  // R70: this submission announces the reason it actually has. The ambiguous clause of case 1 is
-  // carried, not asked again — it may not raise its question for a request that never made it —
-  // so the announcement is this attempt's own unsupported wording. The carried question is not
-  // lost: it stays in What I Understood; a request with no draft has no unmet-work card.
+  // The source-free reply describes this request. The previous question stays in the conversation.
   await expect(askAnnouncement(host)).toHaveText(ASK_REFUSAL_COPY.unsupported);
-  await expect(clauses.first()).toContainText('Make it warmer or cooler');
+  await expect(host.getByText('Make it warmer or cooler', { exact: true })).toBeVisible();
+  await expect(host.locator('[data-ask-clarification-actions]')).toHaveCount(0);
   await expect(askRemaining(host)).toHaveCount(0);
 
-  // 3. A bare short reply weakens nothing: "less" alone carries no property, so
-  //    it may not quietly reduce the warmth this session already discussed. A
-  //    steering phrase with no draft to steer is answered, not kept as an unmet
-  //    clause; the clauses already listed stay as they were.
+  // Without a draft, "less" gets a conversational answer and leaves the photograph alone.
   await submitAskWords(host, 'less');
-  // The answer to this submission is the signal it was processed; only then is the count meaningful.
-  await expect(host.locator('[data-ask-reply]')).toHaveText(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.noLastChange);
-  await expect(clauses).toHaveCount(2);
-  await expect(clauses.filter({ hasText: /^less/u })).toHaveCount(0);
-  await expect(clauses.first()).toContainText('Make it warmer or cooler');
-  await expect(clauses.nth(1)).toContainText('Give it a vintage film look');
+  await expect(host.getByRole('listitem', { name: 'Request 3', exact: true })).toContainText('less');
+  await expect(askAnnouncement(host)).toHaveText(ASK_REFUSAL_COPY.unsupported);
+  await expect(host.getByText('Make it warmer or cooler', { exact: true })).toBeVisible();
+  await expect(host.getByText('Give it a vintage film look', { exact: true })).toBeVisible();
   await expect(askRemaining(host)).toHaveCount(0);
   await expect(host.getByRole('button', { name: ASK_COPY.keep, exact: true })).toHaveCount(0);
   expect(await readCcDocument(page)).toEqual(original);
@@ -249,7 +242,7 @@ test('CP18 public intent: an unsupported-only request announces that, never a qu
   const clauses = await openAskInterpretation(host);
   await expect(clauses).toHaveCount(1);
   await expect(clauses.first()).toContainText(ASK_SUPPORT_COPY.unsupported);
-  await expect(host.getByText(ASK_REFUSAL_COPY.unsupported, { exact: true })).toBeVisible();
+  await expect(askAnnouncement(host)).toHaveText(ASK_REFUSAL_COPY.unsupported);
   await expect(host.locator('[data-ask-clarification-actions]')).toHaveCount(0);
   await expect(host.getByRole('button', { name: ASK_COPY.keep, exact: true })).toHaveCount(0);
   await expect(host.getByRole('button', { name: ASK_COPY.keepPartial, exact: true })).toHaveCount(0);
@@ -258,20 +251,19 @@ test('CP18 public intent: an unsupported-only request announces that, never a qu
   // 2. Work that belongs to a guided workflow reads the same way at the attempt level: this
   //    workflow cannot make the change. It is still not a question.
   await submitAskWords(host, 'Remove the car');
-  await expect(clauses).toHaveCount(2);
-  await expect(clauses.nth(1)).toContainText(ASK_SUPPORT_COPY.guided);
-  await expect(host.getByText(ASK_REFUSAL_COPY.unsupported, { exact: true })).toBeVisible();
+  await expect(clauses).toHaveCount(1);
+  await expect(clauses.first()).toContainText('Remove the car');
+  await expect(clauses.first()).toContainText(ASK_SUPPORT_COPY.guided);
+  await expect(askAnnouncement(host)).toHaveText(ASK_REFUSAL_COPY.unsupported);
   await expect(host.locator('[data-ask-clarification-actions]')).toHaveCount(0);
   expect(await readCcDocument(page)).toEqual(original);
   expect((await cpCanvasArtifact(page, testInfo, 'cp-intent-unsupported-after')).hash).toBe(before.hash);
 
-  // 3. One genuinely ambiguous clause restores the question: it is answerable, and answering it
-  //    changes the result. The unsupported clauses stay listed and stay unmade.
+  // An ambiguous request remains answerable after these earlier requests.
   await submitAskWords(host, 'Make it warmer or cooler');
-  await expect(clauses).toHaveCount(3);
-  await expect(clauses.nth(2)).toContainText(ASK_SUPPORT_COPY['needs-clarification']);
-  await expect(host.getByText(ASK_COPY.temperatureQuestion, { exact: true })).toBeVisible();
-  await expect(host.getByText(ASK_REFUSAL_COPY.unsupported, { exact: true })).toHaveCount(0);
+  await expect(clauses).toHaveCount(1);
+  await expect(clauses.first()).toContainText(ASK_SUPPORT_COPY['needs-clarification']);
+  await expect(askAnnouncement(host)).toHaveText(ASK_COPY.temperatureQuestion);
   expect(await readCcDocument(page)).toEqual(original);
   const answer = host.getByRole('button', { name: ASK_COPY.coolerAnswer.label, exact: true });
   await expectCcHitTarget(answer);
