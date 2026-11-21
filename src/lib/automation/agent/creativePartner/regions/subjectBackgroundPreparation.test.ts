@@ -43,7 +43,7 @@ describe('source-bound subject preparation', () => {
     await vi.runAllTimersAsync();
     expect(await result).toEqual(alpha);
   });
-  it('lets the border-connected studio white darken through an overly broad product matte', async () => {
+  it('lets connected studio white and a white lettering counter darken through an overly broad product matte', async () => {
     const f = fixture();
     const width = 300, height = 200;
     f.change({ width, height });
@@ -56,12 +56,22 @@ describe('source-bound subject preparation', () => {
       const label = x >= 130 && x < 144 && y >= 36 && y < 44;
       if (x >= 100 && x < 200 && !label) rgba.set([65, 47, 36, 255], i * 4);
     }
+    // The white center of a printed letter has a soft JPEG rim like the white backdrop.
+    for (let y = 65; y <= 135; y++) for (let x = 205; x <= 275; x++) {
+      const distance = Math.abs(x - 240) + Math.abs(y - 100);
+      if (distance > 35) continue;
+      alpha[at(x, y)] = 255;
+      if (distance > 23) rgba.set([218, 121, 111, 255], at(x, y) * 4);
+      else if (distance > 17) rgba.set([251, 252, 251, 255], at(x, y) * 4);
+    }
     f.capture.mockReturnValue(rgba);
     f.cutout.mockResolvedValue(alpha);
     const result = f.cache.get('background', 'local', new AbortController().signal);
     await vi.runAllTimersAsync();
     const background = (await result)!;
     expect(background[at(95, 40)]).toBe(255);
+    expect(background[at(240, 100)]).toBe(255);
+    expect(background[at(240, 71)]).toBe(0);
     expect(background[at(137, 39)]).toBe(0);
     expect(background[at(150, 55)]).toBe(0);
     const kept = await f.cache.forKeep('background', 'local', new AbortController().signal);

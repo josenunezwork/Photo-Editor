@@ -55,17 +55,24 @@ export function trimStudioWhiteMatteSpill(source: PixelBuffer, subject: Uint8Arr
     normalized[i] = subject[i]! * keep / 255;
     if (keep < 1) changed = true;
   }
-  const removedHoles = removeEnclosedBackground(source, normalized, stats);
+  const removedHoles = removeEnclosedBackground(source, normalized, stats, { studioJpeg: true });
   return changed || removedHoles ? Uint8Array.from(normalized, value => Math.round(value * 255)) : subject;
 }
 
 /** Border-colour islands need a sharp enclosing contour; flat labels and gradual highlights stay opaque. */
-export function removeEnclosedBackground(source: PixelBuffer, subject: Float32Array, stats: BorderStatistics): boolean {
+export function removeEnclosedBackground(
+  source: PixelBuffer, subject: Float32Array, stats: BorderStatistics,
+  { studioJpeg = false }: Readonly<{ studioJpeg?: boolean }> = {},
+): boolean {
   const { width, height, data } = source;
   const { mean, variance, sigma } = stats;
   let changed = false;
   const candidates = new Uint8Array(subject.length);
-  const tolerance = Math.min(6, Math.max(2, sigma * 2));
+  // Studio lettering can leave several almost-white JPEG pixels inside a sharp hole.
+  const tolerance = studioJpeg ? 14 : Math.min(6, Math.max(2, sigma * 2));
+  const minimumArea = studioJpeg ? Math.max(9, subject.length * 0.0006) : 9;
+  const meanTolerance = Math.max(studioJpeg ? 2 : 1.5, sigma * 0.5);
+  const extraVariance = studioJpeg ? 8 : 2;
   for (let i = 0; i < subject.length; i += 1) {
     const p = i * 4;
     if (subject[i]! < 0.5 || data[p + 3] !== 255) continue;
@@ -105,11 +112,11 @@ export function removeEnclosedBackground(source: PixelBuffer, subject: Float32Ar
       }
     }
     const boxArea = (maxX - minX + 1) * (maxY - minY + 1);
-    if (frame || tail < 9 || tail > subject.length * 0.12 || tail / boxArea > 0.9 || !perimeter || sharp / perimeter < 0.9) continue;
+    if (frame || tail < minimumArea || tail > subject.length * 0.12 || tail / boxArea > 0.9 || !perimeter || sharp / perimeter < 0.9) continue;
     let matches = true;
     for (let c = 0; c < 3; c += 1) {
       const average = sums[c]! / tail, spread = Math.max(0, squares[c]! / tail - average * average);
-      if (Math.abs(average - mean[c]!) > Math.max(1.5, sigma * 0.5) || spread > variance[c]! + 2) matches = false;
+      if (Math.abs(average - mean[c]!) > meanTolerance || spread > variance[c]! + extraVariance) matches = false;
     }
     if (matches) {
       changed = true;
