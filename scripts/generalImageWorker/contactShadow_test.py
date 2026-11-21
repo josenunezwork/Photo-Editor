@@ -320,7 +320,7 @@ class ContactShadowTest(unittest.TestCase):
         default = shadow(img, inside)["measurements"]
         self.assertAlmostEqual(default["maxDarkening"], 0.5, delta=0.02)
         self.assertGreater(default["maxDarkening"], shadow(img, inside, contact_strength=0.45)["measurements"]["maxDarkening"])
-        self.assertEqual(NS["CONTACT_SHADOW_REVISION"], "add-contact-shadow-v6")
+        self.assertEqual(NS["CONTACT_SHADOW_REVISION"], "add-contact-shadow-v7")
 
     def test_q_grounds_diagonal_edge_touching_base_and_staggered_feet_and_reports_ungrounded(self):
         # Perspective locker bank whose left corner touches the bottom edge while its diagonal base sits on the floor,
@@ -491,6 +491,36 @@ class ContactShadowTest(unittest.TestCase):
                 np.testing.assert_array_equal(out[~allowed | protected | subject], img[~allowed | protected | subject])
                 np.testing.assert_array_equal(out[..., 3], img[..., 3])
                 self.assertTrue((out[..., :3] <= img[..., :3]).all())
+
+    def test_fills_only_small_enclosed_floor_dropouts_without_protected_pixels(self):
+        h, w = 205, 300
+        subject = np.zeros((h, w), bool)
+        subject[35:131, 40:255] = True
+        floor = np.zeros_like(subject)
+        floor[131:] = True
+        confirmed = np.s_[145:149, 75:80]
+        protected_hole = np.s_[145:149, 115:120]
+        unapproved_hole = np.s_[145:149, 155:160]
+        large_hole = np.s_[145:157, 190:199]
+        open_gap = np.s_[131:149, 230:231]
+        for hole in (confirmed, protected_hole, unapproved_hole, large_hole, open_gap):
+            floor[hole] = False
+        protected = np.zeros_like(subject)
+        protected[146, 117] = True
+        approved = np.ones_like(subject)
+        approved[146, 157] = False
+        img = np.full((h, w, 4), 170, np.uint8)
+        img[..., 3] = 255
+        img[subject, :3] = 55
+
+        args = dict(ground_mask=floor, edit_mask=approved, protect_mask=protected, cast_strength=0.28, light_dir_deg=90)
+        filled = shadow(img, subject, **args, fill_floor_holes_px=20)["pixels"]
+        strict = shadow(img, subject, **args)["pixels"]
+        np.testing.assert_array_equal(strict[confirmed], img[confirmed])
+        self.assertTrue((filled[confirmed][..., :3] < img[confirmed][..., :3]).all())
+        for hole in (protected_hole, unapproved_hole, large_hole, open_gap):
+            np.testing.assert_array_equal(filled[hole], img[hole])
+        np.testing.assert_array_equal(filled[..., 3], img[..., 3])
 
     def test_estimates_light_from_a_floor_shadow_beside_a_protected_person(self):
         h, w = 240, 360

@@ -1,11 +1,11 @@
 # add_contact_shadow: soft contact (and optional cast) shadows under pasted subjects, one call.
 # Host-shipped experiment prelude (NumPy/SciPy only). Darkens scene pixels multiplicatively in linear light,
-# never subject pixels or alpha, inside edit_mask and ground_mask.
+# never subject pixels or alpha, inside edit_mask and the supported floor.
 import math as _shd_math
 import numpy as _shd_np
 from scipy import ndimage as _shd_ndi
 
-CONTACT_SHADOW_REVISION = "add-contact-shadow-v6"
+CONTACT_SHADOW_REVISION = "add-contact-shadow-v7"
 _shd_FLAT = 1.5  # contact shadow is this many times wider than tall (ground perspective)
 _shd_SLAB = 0.03  # lowest fraction of each part's height that rests on the ground
 _shd_SOFT = 0.03  # default softness / part height
@@ -252,6 +252,16 @@ def _shd_bridge_floor(ground, contours, gap):
     return floor_contacts
 
 
+def _shd_fill_floor_holes(ground, excluded, limit):
+    solid = ground >= 0.5
+    holes, _ = _shd_ndi.label(_shd_ndi.binary_fill_holes(solid) & ~solid)
+    keep = _shd_np.bincount(holes.ravel()) <= limit
+    # One excluded pixel makes the entire hole ambiguous, even if the remainder is editable.
+    keep[holes[excluded]] = False
+    keep[0] = False
+    ground[keep[holes]] = 1.0
+
+
 def _shd_remove_floor_fringe(img, shadow, scene, contact, floor_contacts, gap, strength, lut):
     # A fixed opacity can leave bright paste pixels lighter than the shaded floor. Cap their
     # luminance using the next darker floor sample, within the contact band and past the bridge.
@@ -286,7 +296,7 @@ def _shd_remove_floor_fringe(img, shadow, scene, contact, floor_contacts, gap, s
 
 def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_strength=0.5, cast_strength=None,
                        cast_length_px=None, softness_px=None, ground_mask=None, edit_mask=None, components="all",
-                       bridge_gap_px=0, protect_mask=None):
+                       bridge_gap_px=0, protect_mask=None, fill_floor_holes_px=0):
     """Darken the scene where each subject part meets the ground.
     Returns revision, pixels, shadow, subjects, ungrounded, seamBoxes and measurements (<= 18 keys).
     """
@@ -338,6 +348,10 @@ def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_
         raise ValueError("contact_strength and cast_strength must be 0..1")
     ground = _shd_field("ground_mask", ground_mask, h, w)
     protected = _shd_field("protect_mask", protect_mask, h, w) > 0 if protect_mask is not None else _shd_np.zeros((h, w), bool)
+    allowed = None if edit_mask is None else _shd_np.asarray(edit_mask, dtype=bool)
+    if allowed is not None and allowed.shape != (h, w):
+        raise ValueError("edit_mask must be HxW on the image grid")
+    visible = img[..., 3] > 0
     if softness_px is not None and not 1.0 <= float(softness_px) <= 128.0:
         raise ValueError("softness_px must be 1..128")
     if cast_length_px is not None and not 0.0 <= float(cast_length_px) <= 2.0 * max(h, w):
@@ -345,6 +359,15 @@ def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_
     bridge_gap = int(bridge_gap_px)
     if bridge_gap < 0 or bridge_gap > 32 or bridge_gap != bridge_gap_px:
         raise ValueError("bridge_gap_px must be an integer 0..32")
+    floor_hole_limit = int(fill_floor_holes_px)
+    if floor_hole_limit < 0 or floor_hole_limit > 4096 or floor_hole_limit != fill_floor_holes_px:
+        raise ValueError("fill_floor_holes_px must be an integer 0..4096")
+    if floor_hole_limit and ground_mask is not None:
+        excluded = (cover > 0) | protected | ~visible
+        if allowed is not None:
+            excluded |= ~allowed
+        _shd_fill_floor_holes(ground, excluded, floor_hole_limit)
+        del excluded
     yy = _shd_np.arange(h, dtype=_shd_np.float32)[:, None]
     contact = _shd_np.zeros((h, w), _shd_np.float32)
     geometry, subjects, pwins, contours, grounded, off_frames, main = [], [], [], [], 0, 0, None
@@ -426,10 +449,10 @@ def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_
         scene *= edge * edge * (3.0 - 2.0 * edge)
         del floor_edge, edge
     del cover
-    scene *= ground * (img[..., 3] > 0) * ~protected
+    scene *= ground * visible * ~protected
     del ground
-    if edit_mask is not None:
-        scene *= _shd_field("edit_mask", _shd_np.asarray(edit_mask).astype(bool), h, w)
+    if allowed is not None:
+        scene *= allowed
     if multi_part and contact_strength > 0 and any(cw is not None for cw in cwins):
         # Per-subject contact+cast, then pixelwise max across subjects so overlapping shadows never stack.
         comb = _shd_np.maximum(contact, cast)
