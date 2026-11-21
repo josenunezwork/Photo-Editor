@@ -13,6 +13,7 @@ import { currentAskProject, useEffectiveAskProjectScopeId } from './askProjectCo
 import { askProjectConversationKey, useAskProjectConversation } from './askProjectConversations';
 import { askProjectExportRequest, askProjectExportPhotos } from '@/lib/command/askProjectExport';
 import { imageEngineFallbackKind } from '@/lib/command/imageEngineFallbackKind';
+import { readRetouchRemoveTarget } from '@/lib/command/spotHealRequest';
 import { projectPhotoSelection, projectPhotoSelectionRevision, subscribeProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { mapProjectBriefRules } from '@/lib/automation/agent/creativePartner/projectBriefRules';
 import { ASK_PROJECT_COPY } from './askProjectCopy';
@@ -1612,7 +1613,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     }
     if (generalImageTasksAvailable && input.type === 'submit' && view?.brief === null && !generalImageOpen && (generalImageSessionSetup.get() !== null || generalImageSessionSetup.getOffer() !== null)
       // The engine keeps the photo's size, so an extension would be paid for and then refused; Ask answers it on the device.
-      && !onDeviceServes(input.text) && imageEngineFallbackKind(input.text) !== 'extension') {
+      && !onDeviceServes(input.text) && imageEngineFallbackKind(input.text) !== 'extension'
+      // Retouch starts with the editor tools. The optional engine gets its own explicit send review.
+      && !readRetouchRemoveTarget(input.text)) {
       if (generalImageSessionSetup.get()) setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: input.text }));
       else setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: input.text }));
       changeDraft({ text: '', context: null });
@@ -1744,8 +1747,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       setEngineSetupRequest(value => value + 1);
       return;
     }
-    // MAGIC1 addition B: with choices kept for this tab the words go straight through, as Ask's own box sends them.
-    if (generalImageSessionSetup.get() !== null) { setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text })); return; }
+    // A retouch handoff always opens send review, including when the workspace already remembers an engine setup.
+    if (generalImageSessionSetup.get() !== null && !readRetouchRemoveTarget(text)) { setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text })); return; }
     setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text }));
   };
   const changeGeneralImageOpen = (open: boolean) => {
@@ -1963,7 +1966,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           if (connection.phase === 'found') void generalImageConnection.connect().then(() => { if (generalImageConnection.get().phase === 'connected') { setEngineSetupRequest(0); openEngine(text); } });
           else void generalImageConnection.discover();
         } : undefined}
-        onOpenEngine={engineOffered && (!subjectFailure || engineSetup !== null) ? text => openEngine(connectionGoal ?? text) : undefined}
+        onOpenEngine={engineOffered && (!subjectFailure || engineSetup !== null) ? text => openEngine(readRetouchRemoveTarget(text) ? text : connectionGoal ?? text) : undefined}
         onSendToEngine={generalImageTasksAvailable && engineSetup !== null && !generalImageOpen ? text => { setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text })); changeDraft({ text: '', context: null }); } : undefined}
         // The sample is a layered design; Ask's quick edits serve one layer, so the sample opened from here is flattened.
         onTrySample={actions?.createSample ? () => { void actionsRef.current?.createSample({ awaitFullHydration: true }).then(created => { if (created) actionsRef.current?.flattenImage(); }); } : undefined}

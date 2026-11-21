@@ -77,6 +77,18 @@ test('discovers a fake worker, connects once, confirms the first send and sends 
   await expect.poll(() => turns).toBe(2);
   await expect(card).toHaveCount(0);
   expect(connects).toBe(1);
+
+  await expect(host.locator('[data-general-image-phase="needs-input"]')).toBeVisible();
+  await host.getByRole('button', { name: TASK.close, exact: true }).click();
+  await composer.fill('Remove the red promotional text');
+  await composer.press('Enter');
+  await expect(host.locator('[data-ask-reply]')).toHaveText(ASK_COPY.retouchTools('text', true));
+  await expect(card).toHaveCount(0);
+  expect(turns).toBe(2);
+  await host.getByRole('button', { name: ASK_COPY.openInEngine, exact: true }).click();
+  await expect(card).toBeVisible();
+  await expect(card).toContainText(SEND.plannerRecipient('OpenAI', '$1.50'));
+  expect(turns).toBe(2);
 });
 
 test('reveals the command on setup, hides offline engine starters, and offers dismissible inline setup without re-stuffing the composer', async ({ page }) => {

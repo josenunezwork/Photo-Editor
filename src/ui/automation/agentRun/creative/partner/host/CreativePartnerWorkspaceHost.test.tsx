@@ -704,6 +704,29 @@ describe('Ask production workspace host', () => {
     } finally { generalImageSessionSetup.clear(); }
   });
 
+  it('keeps a typed retouch local and requires a send review even with a remembered engine', async () => {
+    const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
+    const words = 'Remove the red promotional text';
+    const view = creativeAssignmentViewFixtureV1({ brief: null, refusal: 'unsupported' });
+    sessionFixture(null, { ...view, actions: { ...view.actions, steer: { enabled: false, reason: 'invalid-input' } } });
+    useEditorStore.setState({ document: createBlankDocument(9, 5, 'Product') });
+    generalImageSessionSetup.set({ pairingAddress: 'pair', sharePreviews: true, maxModelCostMicros: 900_000,
+      pace: 'until-accepted', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null });
+    try {
+      render(<CreativePartnerWorkspaceHost active presentation="column" />);
+      const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+      fireEvent.change(composer, { target: { value: words } });
+      fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+      await waitFor(() => expect(document.querySelector('li[aria-label="Request 1"]')?.textContent ?? '').toContain(words));
+      expect(screen.queryByTestId('engine-task')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: ASK_COPY.openInEngine }));
+      const task = await screen.findByTestId('engine-task');
+      expect(task.textContent).toBe(words);
+      expect(task.dataset.express).toBe('false');
+      expect(task.dataset.reviewBeforeSend).toBe('true');
+    } finally { generalImageSessionSetup.clear(); }
+  });
+
   it.each([
     ['Warmer', 'device'], ['Make it warmer and brighter', 'device'], ['Enhance', 'device'], ['Fix the lighting', 'device'], ['Enhance and add a balloon', 'engine'],
     // On-device background replacement serves "Remove the background" whole (a transparent cut-out); a compound with it does not.
