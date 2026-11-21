@@ -33,6 +33,7 @@ import {
   downsampleWholePhotoRgba,
   planWholePhotoScale,
 } from '@/lib/automation/generalImage/wholePhotoScale';
+import { OPENAI_IMAGE_MODELS } from '../generalImageWorker/imagePrices';
 import { GEMINI_IMAGE_MIN_RESERVATION_MICROS } from '../generalImageWorker/geminiImageService';
 import {
   GENERAL_IMAGE_MAX_PLANNER_TURN_TIMEOUT_SEC,
@@ -2379,9 +2380,9 @@ async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof pre
     const { stdout: image } = await runExecFile('docker', ['image', 'inspect', '--format', '{{.Id}}', options.dockerImage!]);
     const { stdout: codex } = await runExecFile('codex', ['--version']);
     const protocol = JSON.stringify({
-      scoring: 1, repeats: options.repeats, planner: options.plannerModel, critic: options.criticModel,
+      scoring: 1, node: process.versions.node, repeats: options.repeats, planner: options.plannerModel, critic: options.criticModel,
       judge: CODEX_JUDGE_MODEL, tier: 'ultrafast', codex: codex.trim(), imageProvider: options.imageProvider, dockerImage: image.trim(),
-      imageCostMicros: options.imageCostMicros, concurrency: options.concurrency, computeSlots: options.computeSlots,
+      imageModel: OPENAI_IMAGE_MODELS[0], imageCostMicros: options.imageCostMicros, concurrency: options.concurrency, computeSlots: options.computeSlots,
       taskTimeoutSec: options.taskTimeoutSec, plannerTurnTimeoutSec: options.plannerTurnTimeoutSec,
     });
     scoreIdentity = { version: 1, revision: head.trim(), protocol, cohortDigest: await scoreCohortDigest(plannedTasks, taskFile.defaultPhotoRoot, options.nearMissRoot) };
@@ -2404,12 +2405,6 @@ async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof pre
     pendingTasks.push(item);
   }
   for (const root of new Set(plannedItems.map(outputFor))) await mkdir(join(root, 'runs'), { recursive: true });
-  const previousTmpDir = process.env.TMPDIR;
-  if (privateScratch) {
-    await mkdir(privateScratch, { mode: 0o700 });
-    process.env.TMPDIR = privateScratch;
-  }
-
   const runAbort = new AbortController();
   const activeWorkers = new Set<ManagedEngine>();
   const activeControllers = new Set<{ stop: () => void | Promise<void> }>();
@@ -2497,6 +2492,9 @@ async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof pre
             || (options.criticProvider !== null && criticProvider !== options.criticProvider)
             || (options.criticModel !== null && criticModel !== options.criticModel)
           )) throw new Error(`Worker ${slot} reported a different provider or model route than the benchmark requested.`);
+          if (options.score && status.imageService?.model !== OPENAI_IMAGE_MODELS[0]) {
+            throw new Error(`Worker ${slot} reported an unexpected OpenAI image model.`);
+          }
           const criticSummary = criticProvider !== status.provider || criticModel !== status.model
             ? ` critic=${criticProvider}/${criticModel}`
             : '';
@@ -2673,10 +2671,6 @@ async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof pre
       activeWorkers.clear();
     }
     router.restore();
-    if (privateScratch) {
-      if (previousTmpDir === undefined) delete process.env.TMPDIR;
-      else process.env.TMPDIR = previousTmpDir;
-    }
     if (shutdownSignal !== null) {
       stopReason = `Interrupted by ${shutdownSignal}.`;
       process.exitCode = shutdownSignal === 'SIGINT' ? 130 : 143;
@@ -2687,6 +2681,7 @@ async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof pre
     await writeFile(join(roots.heldout, 'worker-errors.json'), JSON.stringify(workerErrors, null, 2) + '\n', { mode: 0o600 });
   }
   const snapshot = await budget.refresh();
+  let completeScore: EvalScore | null = null;
   if (roots.heldout) {
     const trials: EvalReportTrial[] = [];
     for (const item of plannedItems) {
@@ -2701,8 +2696,7 @@ async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof pre
         stopReason = 'A receipt, settlement or judge verdict is missing. The score is incomplete.';
         process.exitCode = 1;
       } else {
-        const aggregate: EvalScore = { ...scoreIdentity, families };
-        await writeFile(join(roots.dev, 'score.json'), JSON.stringify(aggregate, null, 2) + '\n', { flag: 'wx' });
+        completeScore = { ...scoreIdentity, families };
       }
     }
     const summary = (stopReason ? `Run incomplete. ${stopReason}\n\n` : '') + formatFamilyScores(families, stopReason ? undefined : baseline);
@@ -2721,18 +2715,32 @@ async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof pre
     });
     process.stdout.write(`[eval] Generated ${rows.length} dev contact sheet(s) and report.md.\n`);
   }
+  if (completeScore) {
+    await writeFile(join(roots.dev, 'score.json'), JSON.stringify(completeScore, null, 2) + '\n', { flag: 'wx' });
+  }
 }
 
 async function main(): Promise<void> {
   const options = parseCliArgs(process.argv.slice(2));
   const roots = await prepareEvalArtifactRoots(options.outRoot, options.split);
+  const previousTmpDir = process.env.TMPDIR;
   try {
+    if (roots.heldout) {
+      const scratch = join(roots.heldout, 'scratch');
+      await mkdir(scratch, { mode: 0o700 });
+      process.env.TMPDIR = scratch;
+    }
     await runEval(options, roots);
   } catch (error) {
     if (!roots.heldout) throw error;
     const message = error instanceof Error ? error.message : String(error);
     await writeFile(join(roots.heldout, 'error.txt'), message + '\n', { mode: 0o600 });
     throw new Error('Evaluation failed. The operator diagnostic is in heldout/error.txt.');
+  } finally {
+    if (roots.heldout) {
+      if (previousTmpDir === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = previousTmpDir;
+    }
   }
 }
 
