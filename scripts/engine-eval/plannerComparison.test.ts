@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { summarizeComparisonQuality, summarizeObservedProcesses } from './plannerComparison';
+import { summarizeComparisonQuality, summarizeFailures, summarizeObservedProcesses } from './plannerComparison';
 import type { EvalTaskRunRecord } from './types';
 
 describe('planner comparison evidence', () => {
@@ -39,5 +39,16 @@ describe('planner comparison evidence', () => {
       ],
     })).toMatchObject({ warmStarts: 3, warmRestarts: 1, fallbackExecs: 1, samples: 5, sampleErrors: 1 });
     expect(summarizeObservedProcesses(null)).toBeNull();
+  });
+
+  it('preserves worker protocol diagnostics when the loopback receipt has only a generic refusal', () => {
+    const log = [
+      '[engine:w0:stderr] model-turn-refused provider-refused: agy-cli:process:protocol-error',
+      '[engine:w1:stderr] model-turn-refused provider-refused: agy-cli:process:deadline',
+      '[engine:w2:stderr] model-turn-refused provider-refused: agy-cli:process:deadline',
+    ].join('\n');
+    expect(summarizeFailures([], log).workerDetails).toEqual({
+      'agy-cli:process:protocol-error': 1, 'agy-cli:process:deadline': 2,
+    });
   });
 });

@@ -75,7 +75,7 @@ export function summarizeObservedProcesses(samples: ProcessSamples | null) {
   };
 }
 
-function summarizeFailures(receipts: readonly EvalTaskRunRecord[], log: string) {
+export function summarizeFailures(receipts: readonly EvalTaskRunRecord[], log: string) {
   const errors = receipts.flatMap(receipt => receipt.plannerTurns.flatMap(turn => turn.error ?? []));
   const matches = (pattern: RegExp) => errors.filter(error => pattern.test(error)).length;
   const workerDetails: Record<string, number> = {};
