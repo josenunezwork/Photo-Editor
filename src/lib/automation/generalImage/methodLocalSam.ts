@@ -9,7 +9,7 @@ import { bytesToBase64, decodeGeneralImageBytes } from './pixels';
 import {
   admittedMatteConfidence, applyApprovedMarginMarks, applyCapabilityExclusionMask, applyCapabilityExclusionToMarkOutcome, assessCapabilitySubjectMatte, assessSubjectMatte, CAPABILITY_MAX_PRODUCT_SET_PIECES, CAPABILITY_SUBJECT_ROUTE, clearMarkFromAlpha, consolidateCapabilitySubjectMatte, consolidateSubjectMatte, decodeApprovedMarginMarkSpecs, decodeReplacementMarkSpec,
   deriveClassicalSubject, LOCAL_OBJECT_ROUTE, localObjectModelMayAnswer, resampleAlphaArea, subjectMaskOverlap,
-  SUBJECT_MATTE_ADMISSION, validateLocalMethodMarkEvidence, type CapabilityExclusionMaskOutcome, type SubjectMatteMeasures,
+  SUBJECT_MATTE_ADMISSION, validateLocalMethodMarkEvidence, type CapabilityExclusionMaskOutcome, type PreparedClassicalReader, type SubjectMatteMeasures,
 } from './methodLocalSubject';
 import {
   buildCapabilityDefinitionFromBinding,
@@ -29,6 +29,7 @@ export interface MethodSamPort {
 
 interface MethodSubjectOptions {
   readonly segmenter?: MethodSamPort;
+  readonly readClassical?: PreparedClassicalReader;
   readonly getObjectModel?: () => LocalObjectModelPorts | Promise<LocalObjectModelPorts>;
   readonly subjectOverride?: string;
   readonly signal?: AbortSignal;
@@ -240,7 +241,10 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
     ? { width: source.width, height: source.height, rgba: cleanedPixels }
     : source;
   const attempts: Attempt[] = [];
-  const classical = deriveClassicalSubject(cleanSource, anchorClipped);
+  // A cleaned source has its own pixels, so an original-source matte cannot stand in for it.
+  const prepared = cleanedPixels ? undefined : await options.readClassical?.(bound.pixelDigest, anchorClipped);
+  runSignal?.throwIfAborted();
+  const classical = prepared ?? deriveClassicalSubject(cleanSource, anchorClipped);
   const { evidence: initial, working } = classical;
   const classicalReason = initial.reason;
   const markCleared = (artifact.logos?.policy === 'remove' || artifact.logos?.policy === 'replace')

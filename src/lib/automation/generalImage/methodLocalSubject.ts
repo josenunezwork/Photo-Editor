@@ -114,6 +114,11 @@ export function localMethodWorkingSource(source: { width: number; height: number
   return { width, height, data };
 }
 
+/** An optional browser reader supplies only evidence for the live digest and requested framing. */
+export type PreparedClassicalReader = (
+  pixelDigest: string, anchorClipped: boolean,
+) => Promise<ReturnType<typeof deriveClassicalSubject> | undefined>;
+
 /** The classical routes on the working grid. Their refusal is kept, and so is any mask they had, for the model route to be compared against. */
 export function deriveClassicalSubject(source: { width: number; height: number; rgba: Uint8Array }, anchorClipped = false): { evidence: LocalSubjectEvidence; working: ReturnType<typeof localMethodWorkingSource>; workingAlpha: Uint8Array | null; hasAlpha: boolean; busy: boolean } {
   const working = localMethodWorkingSource(source);

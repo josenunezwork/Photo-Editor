@@ -380,13 +380,22 @@ export async function startProjectMethodRun(projectId: string, total: number,
  */
 export async function projectMethodRunSubmission(project: LibraryProject, version: GeneralImageMethodVersion, proof: MethodSampleProof,
   refIds: readonly string[], readSource: ProjectMethodSourceReader, onProgress?: (done: number) => void,
-  subjectPolicy?: Pick<ProjectMethodEnqueueRequest, 'browserOnly' | 'offlineOnly' | 'markLearningDocumentIds' | 'provedWithLearnedMarks'>, signal?: AbortSignal): Promise<{ submission: AutomationJobSubmission; unreadable: readonly string[] }> {
+  subjectPolicy?: Pick<ProjectMethodEnqueueRequest, 'browserOnly' | 'offlineOnly' | 'markLearningDocumentIds' | 'provedWithLearnedMarks'>,
+  signal?: AbortSignal, readPrepared?: typeof import('@/lib/library/projectPhotoPrepStore').readValidPhotoPreps,
+): Promise<{ submission: AutomationJobSubmission; unreadable: readonly string[] }> {
   await requireCurrentProjectLook(version);
   if (refIds.length > MAX_PROJECT_METHOD_TARGETS) throw new Error(PROJECT_METHOD_COPY.invalidSelection);
   const targets: { documentRefId: string; source: MethodSampleWitness }[] = [];
   const unreadable: string[] = [];
+  const prepared = await readPrepared?.(project, refIds, { signal }).catch(() => undefined);
   for (const refId of refIds) {
     signal?.throwIfAborted();
+    const cached = prepared?.get(refId);
+    if (cached) {
+      targets.push({ documentRefId: refId, source: cached.witness });
+      onProgress?.(targets.length + unreadable.length);
+      continue;
+    }
     try {
       const witness = await methodSampleWitness(refId, await readSource(project, refId));
       if (witness) targets.push({ documentRefId: refId, source: witness }); else unreadable.push(refId);

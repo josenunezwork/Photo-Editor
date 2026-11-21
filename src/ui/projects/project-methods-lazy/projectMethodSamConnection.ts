@@ -41,6 +41,7 @@ export async function projectMethodSubjectEvidence(
   const { evidence } = await resolveMethodSubject(definition.artifact, source, {
     segmenter, signal,
     getObjectModel: async () => (await import('@/ui/canvas/segmentation-lazy/localObjectEvidence')).browserLocalObjectModel(signal),
+    ...(options?.readClassical ? { readClassical: options.readClassical } : {}),
     ...(options?.capabilitySessions ? { capabilitySessions: options.capabilitySessions } : {}),
     ...(openCapabilitySandbox ? { openCapabilitySandbox } : {}),
   });

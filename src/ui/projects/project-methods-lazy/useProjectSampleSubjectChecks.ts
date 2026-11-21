@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
+import { readValidPhotoPrep } from '@/lib/library/projectPhotoPrepStore';
 import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectSampleOption } from './projectMethodFlow';
 import type { ProjectSampleSubject } from './projectMethodSampleSubject';
@@ -20,6 +21,7 @@ interface Session {
   pending: string[];
   running: string | undefined;
   worker: Worker | null;
+  readingPrep: AbortController | null;
   stop: () => void;
   pump: () => void;
 }
@@ -29,7 +31,7 @@ export function useProjectSampleSubjectChecks(
   options: readonly ProjectSampleOption[] | null,
   manualSamples: readonly string[] | null,
   suggest: (results: ReadonlyMap<string, ProjectSampleSubject | null> | null) => readonly string[],
-  documents: LibraryProject['documents'],
+  project: Pick<LibraryProject, 'id' | 'createdAt' | 'documents'>,
   anchorClipped: boolean,
   markSet: BrandMarkSet | null = null,
 ): {
@@ -37,8 +39,8 @@ export function useProjectSampleSubjectChecks(
   readonly suggested: readonly string[];
 } {
   const [completed, setCompleted] = useState<CheckResults | null>(null);
-  const latestDocuments = useRef(documents);
-  useEffect(() => { latestDocuments.current = documents; }, [documents]);
+  const latestProject = useRef(project);
+  useEffect(() => { latestProject.current = project; }, [project]);
 
   const exactSubjects = completed?.options === options
     && completed.anchorClipped === anchorClipped
@@ -64,7 +66,10 @@ export function useProjectSampleSubjectChecks(
         pending: [],
         running: undefined,
         worker: null,
+        readingPrep: null,
         stop() {
+          nextSession.readingPrep?.abort();
+          nextSession.readingPrep = null;
           nextSession.pending = [];
           nextSession.running = undefined;
           if (nextSession.worker) {
@@ -94,40 +99,60 @@ export function useProjectSampleSubjectChecks(
             nextSession.stop();
             publish();
           };
-          if (!nextSession.worker) {
-            try {
-              const worker = new Worker(new URL('./projectMethodSampleSubject.worker.ts', import.meta.url), { type: 'module' });
-              worker.onmessage = (event: MessageEvent<ProjectSampleSubject | null>) => {
-                if (sessionRef.current !== nextSession || nextSession.running === undefined) return;
-                results.set(nextSession.running, event.data);
+          const currentProject = latestProject.current;
+          const controller = new AbortController();
+          nextSession.running = id;
+          nextSession.readingPrep = controller;
+          void (async () => {
+            if (!markSet?.templates.length && !markSet?.overlayTemplates?.length) {
+              const prep = await readValidPhotoPrep(currentProject, id, { signal: controller.signal });
+              if (controller.signal.aborted || sessionRef.current !== nextSession) return;
+              const prepared = prep?.sampleSubjects?.[anchorClipped ? 1 : 0];
+              if (prepared) {
+                results.set(id, prepared);
                 nextSession.running = undefined;
                 publish();
                 nextSession.pump();
-              };
-              worker.onerror = event => { event.preventDefault(); unavailable(); };
-              worker.onmessageerror = unavailable;
-              nextSession.worker = worker;
+                return;
+              }
+            }
+            if (controller.signal.aborted || sessionRef.current !== nextSession) return;
+            nextSession.readingPrep = null;
+            if (!nextSession.worker) {
+              try {
+                const worker = new Worker(new URL('./projectMethodSampleSubject.worker.ts', import.meta.url), { type: 'module' });
+                worker.onmessage = (event: MessageEvent<ProjectSampleSubject | null>) => {
+                  if (sessionRef.current !== nextSession || nextSession.running === undefined) return;
+                  results.set(nextSession.running, event.data);
+                  nextSession.running = undefined;
+                  publish();
+                  nextSession.pump();
+                };
+                worker.onerror = event => { event.preventDefault(); unavailable(); };
+                worker.onmessageerror = unavailable;
+                nextSession.worker = worker;
+              } catch {
+                unavailable();
+                return;
+              }
+            }
+            const request: ProjectSampleSubjectRequest = {
+              id,
+              anchorClipped,
+              projectId: currentProject.id,
+              projectCreatedAt: currentProject.createdAt,
+              documents: currentProject.documents.filter(ref => ref.id === id),
+              ...(markSet ? { markSet } : {}),
+            };
+            try {
+              nextSession.worker.postMessage(request);
             } catch {
               results.set(id, null);
-              unavailable();
-              return;
+              nextSession.running = undefined;
+              publish();
+              nextSession.pump();
             }
-          }
-          nextSession.running = id;
-          const request: ProjectSampleSubjectRequest = {
-            id,
-            anchorClipped,
-            documents: latestDocuments.current.filter(ref => ref.id === id),
-            ...(markSet ? { markSet } : {}),
-          };
-          try {
-            nextSession.worker.postMessage(request);
-          } catch {
-            results.set(id, null);
-            nextSession.running = undefined;
-            publish();
-            nextSession.pump();
-          }
+          })().catch(unavailable);
         },
       };
       session = nextSession;

@@ -552,6 +552,13 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
           .projectMethodSubjectEvidence(definition, source, signal, options),
         browserSubjectEvidence: async (definition, source, signal, options) => (await import('@/ui/projects/project-methods-lazy/projectMethodBrowserSubject'))
           .browserProjectMethodSubjectEvidence(definition, source, signal, options),
+        projectPhotoPrepReader: (project, refId, source, witness, signal) => async (pixelDigest, anchorClipped) => {
+          if (pixelDigest !== witness.pixelDigest || signal?.aborted) return undefined;
+          try {
+            const { readPreparedProjectClassical } = await import('@/lib/library/projectPhotoPrepClassical');
+            return await readPreparedProjectClassical(project, refId, source, witness, anchorClipped, signal);
+          } catch { return undefined; }
+        },
         learnBrandMarks: async (project, definition, photoSetDigest, signal) => {
           if (definition.schema !== 'general-image-method-v6') return null;
           const [{ readProjectMethodSource }, { learnProjectBrandMarks }] = await Promise.all([

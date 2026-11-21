@@ -1,3 +1,4 @@
+import type { PreparedClassicalReader } from '@/lib/automation/generalImage/methodLocalSubject';
 import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
 import {
   buildLocalMethodMarkEvidence,
@@ -48,6 +49,7 @@ function rememberLearnedMarkSet(key: string, value: BrandMarkSet | null): void {
 }
 
 export interface ProjectMethodSubjectEvidenceOptions {
+  readonly readClassical?: PreparedClassicalReader;
   readonly capabilitySessions?: ReadonlyMap<string, LocalMethodCapabilitySessionHandle>;
   readonly openCapabilitySandbox?: CapabilitySandboxFactory;
 }
@@ -62,6 +64,8 @@ export interface ProjectMethodExecutionPorts {
     options?: ProjectMethodSubjectEvidenceOptions,
   ) => Promise<LocalMethodSource['evidence']>;
   readonly browserSubjectEvidence?: ProjectMethodExecutionPorts['subjectEvidence'];
+  readonly projectPhotoPrepReader?: (project: LibraryProject, refId: string, source: LocalMethodSource,
+    witness: NonNullable<Awaited<ReturnType<typeof methodSampleWitness>>>, signal?: AbortSignal) => PreparedClassicalReader;
   readonly learnBrandMarks?: (
     project: LibraryProject,
     definition: GeneralImageMethodDefinition,
@@ -460,9 +464,11 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
             if (evidenceError === null) {
               guard.assertActive();
               const sourceWithMark = markEvidence ? { ...source, markEvidence } : source;
+              const readClassical = ports.projectPhotoPrepReader?.(project!, target.documentRefId, source, witness, guard.signal);
+              const photoOptions = readClassical ? { ...capabilityRunOptions, readClassical } : capabilityRunOptions;
               const evidence = await (
-                capabilityRunOptions
-                  ? subjectEvidence?.(version.definition, sourceWithMark, guard.signal, capabilityRunOptions)
+                photoOptions
+                  ? subjectEvidence?.(version.definition, sourceWithMark, guard.signal, photoOptions)
                   : subjectEvidence?.(version.definition, sourceWithMark, guard.signal)
               )?.catch(() => undefined);
               guard.assertActive();
@@ -471,7 +477,7 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
                 evidence ? { ...sourceWithMark, evidence } : sourceWithMark,
                 proof.parameters,
                 undefined,
-                capabilityRunOptions,
+                photoOptions,
               );
               const failedVerdict = result.status === 'needs-check'
                 ? result.receipt.capabilityVerdicts?.find(v => !v.pass)

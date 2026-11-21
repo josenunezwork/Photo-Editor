@@ -14,6 +14,7 @@ export const browserProjectMethodSubjectEvidence: NonNullable<ProjectMethodExecu
   const { evidence } = await resolveMethodSubject(definition.artifact, source, {
     signal,
     getObjectModel: async () => (await import('@/ui/canvas/segmentation-lazy/localObjectEvidence')).browserLocalObjectModel(signal),
+    ...(options?.readClassical ? { readClassical: options.readClassical } : {}),
     ...(options?.capabilitySessions ? { capabilitySessions: options.capabilitySessions } : {}),
     ...(openCapabilitySandbox ? { openCapabilitySandbox } : {}),
   });

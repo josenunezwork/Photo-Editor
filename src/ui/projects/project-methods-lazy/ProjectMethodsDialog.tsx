@@ -20,6 +20,7 @@ import { selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import { isTransparentLookBackground } from '@/lib/library/batchExportSettings';
 import { subscribeLibraryChanges } from '@/lib/library/libraryNotifications';
+import { readValidPhotoPreps } from '@/lib/library/projectPhotoPrepStore';
 import type { Size } from '@/lib/marketplace/types';
 import type { LibraryProject } from '@/lib/library/types';
 import { saveTextFile } from '@/lib/export/encode';
@@ -752,7 +753,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   // Wait for brand-mark learning before checking individual samples so corner-logo photos are not mislabelled.
   const { exactSubjects, suggested } = useProjectSampleSubjectChecks(
     brandMarksReady && (view === 'samples' || (view === 'request' && automaticSettings && !marginEdited)),
-    checkOptions, manualSamples, suggestSamples, project.documents, anchorClipped, markSet,
+    checkOptions, manualSamples, suggestSamples, project, anchorClipped, markSet,
   );
   const assessedOptions = useMemo(() => options?.map(option => {
     const subject = exactSubjects?.get(option.sample.id);
@@ -1161,7 +1162,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
           offlineOnly,
           ...(runTarget.markLearningDocumentIds?.length ? { markLearningDocumentIds: runTarget.markLearningDocumentIds } : {}),
           ...(runTarget.provedWithLearnedMarks ? { provedWithLearnedMarks: true } : {}),
-        });
+        }, undefined, readValidPhotoPreps);
       const result = await coordinator.submitProjectMethod(submission);
       if (result.status === 'conflict') throw new Error('conflict');
       return { jobId: result.job.id, unreadable };
