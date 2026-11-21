@@ -45,7 +45,7 @@ test('tool keys and command chords survive focus inside the Layers treegrid', as
   await expect(layers).toBeVisible();
   const row = layers.getByRole('row', { name: 'Base gradient plate', exact: true });
   await expect(row).toBeVisible();
-  await row.click();
+  await row.click({ position: { x: 105, y: 3 } });
   await expect.poll(async () => (await getStatus(page)).activeLayer?.name).toBe('Base gradient plate');
 
   // The premise no unit test can reach: the click really did move DOM focus onto
