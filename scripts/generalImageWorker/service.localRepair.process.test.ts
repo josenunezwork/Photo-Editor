@@ -24,10 +24,12 @@ const mask={id:'mask',name:'Mask',role:'mask' as const,...pixels([0,0,0,255,0,0,
 const current=pixels([100,20,30,255,40,50,60,1,70,80,90,0]);
 const candidate=pixels([100,20,30,255,140,50,60,1,70,80,90,0]);
 const context:GeneralImageModelRequest={version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,role:'planner',routingPolicyId:policy.policyId,routing:{route:'routine',reason:'routine'},maxModelCostMicros:1000,planAllowed:true,goal:'Tint both subjects',assets:[source,mask].map(({id,name,role,width,height})=>({id,name,role,width,height})),journal:[],previews:[],feedback:'',previousProgram:null,shareEvidence:true,remainingExperiments:8,remainingInspections:4,observations:[],userDirections:[],imageServicesAllowed:true,imageService:descriptor,maxImageCostMicros:1000,requirements:[{id:'req-1',text:'Tint both subjects',status:'open'}],step:1};
+const defaultFrame = { source, mask, current, candidate, context };
 let service:GeneralImageWorkerService|null=null;
 afterEach(async()=>{await service?.close();service=null;vi.restoreAllMocks();});
 function result(request:GeneralImageModelRequest,proposal:GeneralImageProposal):GeneralImageModelTurnResult{return{proposal,receipt:{taskId:request.taskId,intentEpoch:request.intentEpoch,policyId:policy.policyId,route:request.routing.route,model:policy[request.routing.route].model,reservedMicros:policy[request.routing.route].maxCostMicrosPerCall,usage:{inputTokens:10,outputTokens:1,cachedInputTokens:0,cacheWriteTokens:0,estimatedCostMicros:1}}};}
-async function fixture(modelBudget=1000,catalog?:readonly GeneralImageMethodMetadata[],imageBudget=1000,narrow=false){
+async function fixture(modelBudget=1000,catalog?:readonly GeneralImageMethodMetadata[],imageBudget=1000,narrow=false,frame=defaultFrame){
+ const { source, mask, current, candidate, context } = frame;
  const port=await new Promise<number>((resolve,reject)=>{const server=createServer();server.once('error',reject);server.listen(0,'127.0.0.1',()=>{const address=server.address();if(!address||typeof address==='string')return reject(Error('Port unavailable.'));server.close(()=>resolve(address.port));});});
  const backend:GeneralImageWorkerBackend={status:vi.fn<GeneralImageWorkerBackend['status']>(async()=>({version:GENERAL_IMAGE_PROTOCOL,workerId:'worker',runtime:'ready',provider:'openai',model:'routine',providerReady:true,modelRouting:policy,imageService:descriptor})),propose:vi.fn<GeneralImageWorkerBackend['propose']>(async request=>result(request,request.role==='critic'?{kind:'critique',verdict:'accept',summary:'Checked independently',issues:[],metRequirementIds:['req-1'],unmetRequirementIds:[]}:{kind:'question',question:'Which tint?',options:[]})),imageEdit:vi.fn<GeneralImageWorkerBackend['imageEdit']>(async()=>({pixels:candidate,summary:'Second edit',measurements:{},chargedMicros:100,costStatus:'upper-bound' as const}))};
  const runner:GeneralImageComputeRunner={available:vi.fn(async()=>true),experiment:vi.fn<GeneralImageComputeRunner['experiment']>(async()=>({kind:'candidate' as const,pixels:current,report:{summary:'First edit',measurements:{}}})),cancel:vi.fn(async()=>{})};
@@ -46,8 +48,9 @@ async function fixture(modelBudget=1000,catalog?:readonly GeneralImageMethodMeta
  return{backend,runner,call,output,review,accept,activation,image};
 }
 
-async function localFixture(registered=false,modelBudget=1000,narrow=false,imageBudget=100){
- const f=await fixture(modelBudget,undefined,imageBudget,narrow);
+async function localFixture(registered=false,modelBudget=1000,narrow=false,imageBudget=100,frame=defaultFrame){
+ const { source, mask, current } = frame;
+ const f=await fixture(modelBudget,undefined,imageBudget,narrow,frame);
  let parentOutputId:string|null=null;
  let workingInput:GeneralImageServiceRequest['workingInput'];
  if(registered){const accepted=await f.accept(),response=await f.call('working-input/activate',f.activation(accepted));expect(response.status).toBe(200);const active=await response.json();workingInput=f.image(active.activationId).workingInput;parentOutputId=f.output.outputId;}
@@ -99,6 +102,61 @@ describe('reviewed local integration loopback service',()=>{
    vi.mocked(f.runner.experiment).mockResolvedValueOnce({kind:'candidate',pixels:current,report:{summary:'Narrow local refinement',measurements:{}}});
    const response=await f.call('experiment',f.request(a.activationId));expect(response.status).toBe(200);
    const actual=vi.mocked(f.runner.experiment).mock.calls.at(-1)![0];expect(actual.assets.find(asset=>asset.role==='mask')).toMatchObject(pixels([0,0,0,255,0,0,0,0,0,0,0,0]));expect(parseGeneralImageExperimentRequest(actual)).not.toBeNull();
+ });
+ it('runs a chained local repair on the retained mask and locks the reviewed proposal outside it', async () => {
+   const row = (left: number, right: number) => pixels(Array.from({ length: 80 }, (_, x) => [x === 10 ? left : x === 50 ? right : 10, 20, 30, 255]).flat());
+   const original = row(10, 10);
+   const permission = pixels(Array.from({ length: 80 }, (_, x) => [0, 0, 0, x < 70 ? 255 : 0]).flat());
+   const photo = { ...source, ...original };
+   const area = { ...mask, ...permission };
+   const photoContext = { ...context, assets: context.assets.map(asset => ({ ...asset, width: 80 })) };
+   const f = await localFixture(false, 1000, false, 100, { source: photo, mask: area, current: original, candidate: row(100, 100), context: photoContext });
+   const first = await f.activate();
+   expect(first.status).toBe(200);
+   const activation = await first.json();
+   const initial = f.request(activation.activationId);
+   const scoped = { ...initial, localRepairInput: { ...initial.localRepairInput, footprint: { kind: 'finding-scoped', base: { kind: 'task-permission' }, boxes: [{ x: 10, y: 0, width: 1, height: 1 }], outwardPx: 6 } } };
+   const refined = row(110, 100);
+   vi.mocked(f.runner.experiment).mockResolvedValueOnce({ kind: 'candidate', pixels: refined, report: { summary: 'First local repair', measurements: {} } });
+   const firstResult = await f.call('experiment', scoped);
+   expect(firstResult.status).toBe(200);
+   const { workingOutput: child, pixels: childPixels } = await firstResult.json();
+   expect(childPixels).toEqual(refined);
+   const retained = vi.mocked(f.runner.experiment).mock.calls.at(-1)![0].assets.find(asset => asset.role === 'mask')!;
+
+   vi.mocked(f.backend.propose).mockImplementationOnce(async request => result(request, { kind: 'critique', verdict: 'revise', summary: 'Refine left tint', issues: ['The left tint is faint'], metRequirementIds: [], unmetRequirementIds: ['req-1'] }));
+   const reviewed = await f.call('turn', {
+     ...f.review,
+     routing: { route: 'expert-critic', reason: 'generative-review' },
+     workingReview: { outputId: child.outputId, scopeDigest: child.scopeDigest, candidate: childPixels },
+     continuationReview: { version, parentOutputId: 'source', parent: original },
+     previews: [await createGeneralImagePreview(photo, 'source', 'source'), await createGeneralImagePreview(refined, 'candidate', 'candidate')],
+   });
+   expect(reviewed.status).toBe(200);
+   const { workingRepairReview: review } = await reviewed.json();
+   const next = await f.call('repair-input/local-activate', {
+     ...f.activationRequest, selectionRevision: 2, outputId: child.outputId, effectiveMaskSha256: child.effectiveMaskSha256,
+     reviseReviewId: review.reviseReviewId, reviewSequence: review.reviewSequence,
+   });
+   expect(next.status).toBe(200);
+   const selected = await next.json();
+   const request = {
+     ...initial,
+     repairScope: 'finding-boxes',
+     localRepairInput: {
+       ...initial.localRepairInput, activationId: selected.activationId, selectionRevision: 2, pixels: childPixels,
+       footprint: { kind: 'retained-mask', pixels: { width: retained.width, height: retained.height, rgbaBase64: retained.rgbaBase64 } },
+     },
+   };
+   // The runner attempts to erase the right tint outside the last mask.
+   vi.mocked(f.runner.experiment).mockResolvedValueOnce({ kind: 'candidate', pixels: row(120, 10), report: { summary: 'Second local repair', measurements: {} } });
+   const secondResult = await f.call('experiment', request);
+   expect(secondResult.status).toBe(200);
+   expect(await secondResult.json()).toMatchObject({ kind: 'candidate', pixels: row(120, 100), workingOutput: { kind: 'python', effectiveMaskSha256: child.effectiveMaskSha256 } });
+   const secondAssets = vi.mocked(f.runner.experiment).mock.calls.at(-1)![0].assets;
+   expect(secondAssets.find(asset => asset.id === 'REPAIR')).toMatchObject(refined);
+   expect(secondAssets.find(asset => asset.role === 'mask')).toEqual(retained);
+   expect(f.backend.imageEdit).toHaveBeenCalledTimes(1);
  });
  it('binds read-only SAM maskRegionIds during repair-integration while keeping write permission clamped to inherited support',async()=>{
    const f=await localFixture(false,1000,true);

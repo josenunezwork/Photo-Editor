@@ -649,15 +649,15 @@ function appendExperimentFindingScopeAssets(
   return assets;
 }
 
-/** Enforces a finding-scoped local repair by locking pixels outside finding_mask bit-exact to REPAIR. */
+/** Keeps accumulated repair pixels bit-exact outside the current write mask. */
 function preserveLocalRepairOutcome(
   result: GeneralImageExperimentOutcome | null,
   sourceAsset: GeneralImageAsset,
-  localRepair: { readonly pixels: GeneralImagePixels; readonly proposal: GeneralImagePixels; readonly effectiveMask: GeneralImagePixels | null; readonly findingScoped?: boolean },
+  localRepair: { readonly pixels: GeneralImagePixels; readonly proposal: GeneralImagePixels; readonly effectiveMask: GeneralImagePixels | null; readonly preserveProposal: boolean },
   permissionMask: GeneralImageAsset | null,
 ): GeneralImageExperimentOutcome | null {
   if (!result || result.kind !== 'candidate') return result;
-  if (localRepair.findingScoped && localRepair.effectiveMask) {
+  if (localRepair.preserveProposal && localRepair.effectiveMask) {
     const proposalAsset: GeneralImageAsset = { ...sourceAsset, ...localRepair.proposal };
     const maskAsset: GeneralImageAsset = { ...sourceAsset, id: 'mask', name: 'Mask', role: 'mask', ...localRepair.effectiveMask };
     const clamped = enforceEffectiveMask(result, proposalAsset, maskAsset);
@@ -3206,7 +3206,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         const localGuardMaskAsset = currentRegion?.effectiveMask ?? localRepair?.effectiveMask ?? targetMask ?? permissionMaskAsset;
         const localGuardMask = localGuardMaskAsset ? decodeGeneralImagePixels(localGuardMaskAsset) : null;
         const localGuardPrompt = grant.workingContext ? [grant.workingContext.goal, ...grant.workingContext.userDirections] : undefined;
-        const localGuardBaseline = currentRegion?.pixels ?? (localRepair?.findingScoped ? localRepair.proposal : localRepair?.pixels) ?? registry.sourceAsset();
+        const localGuardBaseline = currentRegion?.pixels ?? (localRepair?.preserveProposal ? localRepair.proposal : localRepair?.pixels) ?? registry.sourceAsset();
         const enforced = !child && !parsed.method && preserved?.kind==='candidate' ? await runWorkerRaster(controller.signal, () => applyLocalDetailGuard(preserved, localGuardBaseline, { ...(localGuardPrompt ? { prompt: localGuardPrompt } : {}), ...(localGuardMask ? { mask: localGuardMask } : {}) })) : preserved;
         if (enforced?.kind==='candidate'&&enforced.workingOutput) { if(child) child.finish(); send(response,502,{code:'invalid-worker-result'},origin); return; }
         if (child) {
@@ -3217,7 +3217,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           } else child.finish();
         }
         const working=enforced?.kind==='candidate'&&!child&&!parsed.method&&(references.length===0||validatedPythonRefs.size===references.length)?await outputRegistry(grant,parsed.taskId,registry.sourceAsset(),permissionMaskAsset):null;
-        const workingOutput=enforced?.kind==='candidate'&&working?await working.registerOutput({kind:'python',pixels:enforced.pixels,input:currentRegion?.pixels??localRepair?.pixels??registry.sourceAsset(),...(currentRegion?{inputToken:currentRegion.token}:localRepair?{inputToken:localRepair.token,...(localRepair.findingScoped?{findingScopedProposal:localRepair.proposal}:{})}:{}),...(pythonReference?{pythonReference:pythonReference.asset,pythonReferenceToken:pythonReference.token}:{}),...(donorReference?{donorReference:donorReference.asset,donorReferenceToken:donorReference.token}:{}),effectiveMask:currentRegion?currentRegion.effectiveMask:localRepair?localRepair.effectiveMask:targetMask??permissionMaskAsset},controller.signal):null;
+        const workingOutput=enforced?.kind==='candidate'&&working?await working.registerOutput({kind:'python',pixels:enforced.pixels,input:currentRegion?.pixels??localRepair?.pixels??registry.sourceAsset(),...(currentRegion?{inputToken:currentRegion.token}:localRepair?{inputToken:localRepair.token,...(localRepair.preserveProposal?{localRepairBaseline:localRepair.proposal}:{})}:{}),...(pythonReference?{pythonReference:pythonReference.asset,pythonReferenceToken:pythonReference.token}:{}),...(donorReference?{donorReference:donorReference.asset,donorReferenceToken:donorReference.token}:{}),effectiveMask:currentRegion?currentRegion.effectiveMask:localRepair?localRepair.effectiveMask:targetMask??permissionMaskAsset},controller.signal):null;
         if((localRepair||currentRegion)&&(!authorizationCurrent()||enforced?.kind==='candidate'&&working!==grant.working)){send(response,409,{code:'task-unavailable'},origin);return;}
         if((localRepair||currentRegion)&&enforced?.kind==='candidate'&&!workingOutput){send(response,502,{code:'invalid-worker-result'},origin);return;}
         if (beforeDeadline(grant) && liveGrant(parsed.taskId) === grant && grant.intentEpoch === parsed.intentEpoch && (!child || child.current() && (enforced?.kind !== 'candidate' || !child.terminal))) {

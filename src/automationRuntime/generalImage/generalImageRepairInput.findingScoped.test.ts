@@ -123,6 +123,32 @@ describe('finding-scoped REPAIR selection', () => {
     expect(generalImageRepairBase(next.heldFootprint)).toBe(f.heldFootprint);
   });
 
+  it('keeps the reviewed proposal as the preservation baseline when wider local findings use the retained mask', async () => {
+    const f = await setup();
+    const first = (await f.select())!;
+    const repairBase = generalImageRepairBase(first.heldFootprint)!;
+    const childPixels = image((x, y) => x === 22 && y === 9 ? [12, 3, 4, 255] : inBase(x, y) ? [200, y, 9, 255] : [x, y, 9, 255]);
+    const childOutput = await f.proof('child', childPixels, await sha256Bytes(decodeGeneralImagePixels(first.footprint!)!));
+    f.childDigest.value = childOutput.candidatePixelDigest;
+    const selected = (await activateGeneralImageRepairSelection({
+      origin: { pixels: childPixels, output: childOutput, footprint: first.heldFootprint, repairBase },
+      review: { reviseReviewId: 'revise-child', reviewSequence: 2 } as GeneralImageRepairReviewReceipt,
+      context,
+      selectionRevision: 2,
+      worker: f.worker,
+      signal: new AbortController().signal,
+      isCurrent: () => true,
+      now: () => 0,
+      localParent: { kind: 'original' },
+      repairScope: 'finding-boxes',
+      findings: [finding({ x: 8 / W, y: 6 / H, width: 10 / W, height: 18 / H })],
+    }))!;
+    expect(selected.input.footprint).toMatchObject({ kind: 'retained-mask', pixels: { rgbaBase64: first.footprint!.rgbaBase64 } });
+    expect(selected.input.pixels).toBe(childPixels);
+    expect(selected.heldFootprint).toBe(first.heldFootprint);
+    expect(selected.preserveProposal).toBe(true);
+  });
+
   it('expands a partial contact-shadow finding on a composite-grounding repair to the full subject seam while keeping client and worker recompute identical', async () => {
     const compositeContext: GeneralImageWorkingContext = {
       ...context,

@@ -46,7 +46,10 @@ async function scopedHeldFootprint(mask: GeneralImagePixels, base: GeneralImageR
     scopedBases.set(held, base); return held;
   } finally { rgba.fill(0); alpha.fill(0); }
 }
-export interface GeneralImageLocalRepairSelection extends Omit<GeneralImageRepairSelection, 'input'> { readonly input: GeneralImageLocalRepairInput }
+export interface GeneralImageLocalRepairSelection extends Omit<GeneralImageRepairSelection, 'input'> {
+  readonly input: GeneralImageLocalRepairInput;
+  readonly preserveProposal: boolean;
+}
 export function generalImageRepairReviewFor(request: GeneralImageModelRequest, result: GeneralImageModelTurnResult, origin: GeneralImageRepairOrigin): GeneralImageRepairReviewReceipt | null {
   const review = parseGeneralImageRepairReviewReceipt(result.workingRepairReview); const proposal = result.proposal;
   if (!review || request.role !== 'critic' || !request.shareEvidence || request.repairReviewVersion !== GENERAL_IMAGE_REPAIR_INPUT_SCHEMA || !request.workingReview || result.workingAcceptedReview || proposal.kind !== 'critique' || proposal.verdict !== 'revise') return null;
@@ -151,5 +154,5 @@ export async function activateGeneralImageRepairSelection(input: RepairActivatio
     }
   }
   const serviceInput: GeneralImageRepairServiceInput = Object.freeze({ purpose: GENERAL_IMAGE_REPAIR_INPUT_PURPOSE, activationId: activation.activationId, selectionRevision: input.selectionRevision, scopeDigest, pixels: origin.pixels, footprint: payload });
-  return input.localParent ? Object.freeze({ ...selected, input: Object.freeze({ ...serviceInput, purpose: GENERAL_IMAGE_LOCAL_REPAIR_INPUT_PURPOSE, parent: input.localParent }) }) : Object.freeze({ ...selected, input: serviceInput });
+  return input.localParent ? Object.freeze({ ...selected, preserveProposal: selected.findingScope !== undefined || origin.repairBase !== undefined, input: Object.freeze({ ...serviceInput, purpose: GENERAL_IMAGE_LOCAL_REPAIR_INPUT_PURPOSE, parent: input.localParent }) }) : Object.freeze({ ...selected, input: serviceInput });
 }
