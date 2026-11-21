@@ -1409,6 +1409,22 @@ describe('eval runner flags and planner matrix comparison', () => {
       expect(tracker.settledMicros()).toBe(500_000);
     }
   });
+
+  it('stops scoring on an individual variant overcharge even if the batch settles below its hold', async () => {
+    const quota = createEvalQuotaStop(true);
+    const tracker = new EvalBudgetTracker({ budgetMicros: 6_000_000 });
+    const batch = { taskRunId: 'batch', kind: 'image-variants' as const, holdMicros: 1_500_000, callWeight: 3 };
+    const active = await quota.reserve(tracker, batch, false);
+    quota.observeVariantCharge('batch', { retainedMicros: 500_000 }, 500_000);
+    expect(quota.block()).toBeNull();
+    quota.observeVariantCharge('batch', {
+      retainedMicros: 500_000,
+      actual: { chargedMicros: 500_001, costStatus: 'actual', reservedMicros: 500_000 },
+    }, 500_000);
+    await expect(quota.reserve(tracker, batch, true)).rejects.toThrow('charge above its reservation');
+    await tracker.settleAtomic(active, 600_001);
+    expect(tracker.settledMicros()).toBe(600_001);
+  });
 });
 
 describe('parallel bench execution, atomic budget cap, failure recovery, and report determinism', () => {

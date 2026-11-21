@@ -19,6 +19,7 @@ import {
   GeneralImageImageServiceError,
   GeneralImageModelTurnError,
 } from '@/lib/automation/generalImage/errors';
+import type { GeneralImageImageVariantOutcome } from '@/lib/automation/generalImage/imageVariantTypes';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import {
   GENERAL_IMAGE_LIMITS,
@@ -150,6 +151,9 @@ export function createEvalQuotaStop(strictScoring = false) {
     blocked = Object.freeze({ runKey, status, reason });
     stop.abort(new Error(reason));
   };
+  const observeCharge = (runKey: string, chargedMicros: number, holdMicros: number): void => {
+    if (strictScoring && chargedMicros > holdMicros) record(runKey, null, `Provider reported a charge above its reservation on ${runKey}`);
+  };
   return {
     signal: stop.signal,
     block: () => blocked,
@@ -185,8 +189,9 @@ export function createEvalQuotaStop(strictScoring = false) {
     observeBudget(runKey: string, error: unknown): void {
       if (strictScoring && error instanceof EvalBudgetExceededError) record(runKey, null, `Hard budget cap prevented dispatch on ${runKey}`);
     },
-    observeCharge(runKey: string, chargedMicros: number, holdMicros: number): void {
-      if (strictScoring && chargedMicros > holdMicros) record(runKey, null, `Provider reported a charge above its reservation on ${runKey}`);
+    observeCharge,
+    observeVariantCharge(runKey: string, receipt: Pick<GeneralImageImageVariantOutcome['receipt'], 'actual' | 'retainedMicros'>, holdMicros: number): void {
+      observeCharge(runKey, receipt.actual?.chargedMicros ?? receipt.retainedMicros, holdMicros);
     },
     observeJudge(runKey: string, provider: EvalJudgeProvider, status: 402 | 429 | null): void {
       const label = status === null ? 'reported a subscription usage limit' : `returned HTTP ${status}`;
@@ -1614,13 +1619,15 @@ async function runSingleTask(input: {
           paidImageCalls += count;
           try {
             const [, signal, onOutcome, onPartial] = callArgs;
-            const res = await origVariants(request, signal, async outcome => {
+            const observeOutcome = (outcome: GeneralImageImageVariantOutcome) => {
               if (outcome.kind === 'failed') quotaStop?.observeImage(runKey, status.imageService?.provider, outcome.failure);
+              quotaStop?.observeVariantCharge(runKey, outcome.receipt, request.maxCostMicrosPerCall);
+            };
+            const res = await origVariants(request, signal, async outcome => {
+              observeOutcome(outcome);
               await onOutcome?.(outcome);
             }, onPartial);
-            for (const outcome of res.outcomes) {
-              if (outcome.kind === 'failed') quotaStop?.observeImage(runKey, status.imageService?.provider, outcome.failure);
-            }
+            for (const outcome of res.outcomes) observeOutcome(outcome);
             const settled = res.outcomes.reduce(
               (sum, outcome) => sum + (outcome.receipt.actual?.chargedMicros ?? outcome.receipt.retainedMicros),
               0,
