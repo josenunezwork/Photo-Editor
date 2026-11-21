@@ -549,6 +549,7 @@ it.each(['first', 'repeat'])('restores a receipt-free %s Keep to its prior card 
   candidate.mockResolvedValue({ candidate: {}, receipt: {} });
   vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
   items.value[0] = item(0, 'succeeded', { methodResult: {}, methodKeep: { state: 'intent', operationId: 'abandoned' } });
+  items.value[2] = item(2, 'skipped', { needsCheck: true });
   reconcileKeep.mockResolvedValue(kind === 'first' ? 'prepared' : { undoneOperationId: 'old-keep' });
   const footer = renderReview();
   const card = within((await screen.findByRole('heading', { name: 'Photo a' })).closest('li')!);
