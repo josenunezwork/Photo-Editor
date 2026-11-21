@@ -120,7 +120,9 @@ export type PreparedClassicalReader = (
 ) => Promise<ReturnType<typeof deriveClassicalSubject> | undefined>;
 
 /** The classical routes on the working grid. Their refusal is kept, and so is any mask they had, for the model route to be compared against. */
-export function deriveClassicalSubject(source: { width: number; height: number; rgba: Uint8Array }, anchorClipped = false): { evidence: LocalSubjectEvidence; working: ReturnType<typeof localMethodWorkingSource>; workingAlpha: Uint8Array | null; hasAlpha: boolean; busy: boolean } {
+export function deriveClassicalSubject(source: { width: number; height: number; rgba: Uint8Array }, anchorClipped = false,
+  clearedMark?: ValidatedLocalMethodMark | null,
+): { evidence: LocalSubjectEvidence; working: ReturnType<typeof localMethodWorkingSource>; workingAlpha: Uint8Array | null; hasAlpha: boolean; busy: boolean } {
   const working = localMethodWorkingSource(source);
   const { width, height, data: rgba } = working;
   let alpha: Uint8Array | null = null, method: SubjectCutoutMethod = 'plain-background', route = 'source-alpha';
@@ -156,6 +158,9 @@ export function deriveClassicalSubject(source: { width: number; height: number; 
     }
   }
   if (!alpha) return result({ alpha: null, confidence: 0, reason: 'no-subject', route, borderContact: 1 });
+  if (clearedMark && route === 'plain-background' && width === source.width && height === source.height) {
+    clearDetachedMarkBackdropSpecks(source, alpha, clearedMark);
+  }
   const sanity = maskSanity(alpha, { width, height });
   const borderContact = Math.max(sanity.borderContact, measureMaxSourceEdgeContact(alpha, { width, height }));
   const clipped = borderContact > METHOD_CLIPPED_CONTACT;
@@ -179,9 +184,11 @@ export function localObjectModelMayAnswer(classical: ReturnType<typeof deriveCla
 }
 
 /** All segmentation is local. A refusal survives every fallback, including a supplied coarse matte. */
-export function deriveLocalSubjectEvidence(source: { width: number; height: number; rgba: Uint8Array }, admitted?: LocalSubjectEvidence, anchorClipped = false): LocalSubjectEvidence {
+export function deriveLocalSubjectEvidence(source: { width: number; height: number; rgba: Uint8Array }, admitted?: LocalSubjectEvidence,
+  anchorClipped = false, clearedMark?: ValidatedLocalMethodMark | null,
+): LocalSubjectEvidence {
   if (admitted?.reason) return { ...admitted, alpha: null };
-  if (!admitted?.alpha) return deriveClassicalSubject(source, anchorClipped).evidence;
+  if (!admitted?.alpha) return deriveClassicalSubject(source, anchorClipped, clearedMark).evidence;
   const working = localMethodWorkingSource(source);
   const { width, height } = working;
   if (admitted.alpha.length !== source.width * source.height || !Number.isFinite(admitted.confidence) || admitted.confidence < 0.95) return { alpha: null, confidence: 0, reason: 'matte-confidence-unavailable', route: admitted.route, borderContact: 1 };
@@ -940,6 +947,30 @@ export type ClearMarkFromAlphaResult =
 const MARK_EXPLAINED_INK_MARGIN_PX = 3;
 /** Ignore single-LSB cutout feathering noise (alpha=1) while catching every real soft bridge or edge (alpha >= 2). */
 const MARK_MATTE_CONTACT_ALPHA = 2;
+
+/** Detached backdrop specks left by a verified logo can skew the whole product's bounds after JPEG decoding. */
+function clearDetachedMarkBackdropSpecks(
+  { width, height, rgba }: { width: number; height: number; rgba: Uint8Array },
+  alpha: Uint8Array,
+  { box, fillRgb }: ValidatedLocalMethodMark,
+): void {
+  const pad = MARK_EXPLAINED_INK_MARGIN_PX;
+  const matte = Uint8Array.from(alpha, value => Number(value >= MARK_MATTE_CONTACT_ALPHA));
+  const { components, labels } = labelComponents(matte, width, height, 8);
+  for (const part of components) {
+    const { x, y, width: w, height: h } = part.box;
+    if (part.pixels > 2 || x < box.x - pad || y < box.y - pad
+      || x + w > box.x + box.width + pad || y + h > box.y + box.height + pad) continue;
+    const pixels: number[] = [];
+    for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) {
+      const i = (y + dy) * width + x + dx;
+      if (labels[i] === part.id) pixels.push(i);
+    }
+    if (pixels.every(i => fillRgb.every((value, c) => Math.abs(value - rgba[i * 4 + c]!) <= 16))) {
+      for (const i of pixels) alpha[i] = 0;
+    }
+  }
+}
 
 /**
  * Inspects and clears a verified plain-background mark from the product matte.

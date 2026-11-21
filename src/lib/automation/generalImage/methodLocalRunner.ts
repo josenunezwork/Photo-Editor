@@ -872,7 +872,9 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     const anchorClipped = frame?.edgeClipped === 'anchor-flush';
     const prepared = requiresSubject && !cleanedPixels && !admitted?.alpha && !admitted?.reason
       ? await options?.readClassical?.(pixelDigest, anchorClipped) : undefined;
-    let subject = requiresSubject ? prepared?.evidence ?? deriveLocalSubjectEvidence(cleanSource, admitted, anchorClipped) : null;
+    let subject = requiresSubject ? prepared?.evidence ?? deriveLocalSubjectEvidence(
+      cleanSource, admitted, anchorClipped, markCleared ? verifiedPlainMark : null,
+    ) : null;
 
     // Slot 2: optional post-subject subject-mask replaces the finder's subject ONLY when non-empty AND
     // independent host checks agree (edge agreement >= 0.85, coverage 0.005..0.80, no frame contact, no person).
