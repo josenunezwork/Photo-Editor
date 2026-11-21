@@ -4,7 +4,7 @@ import {
   appendSetPhotoFollowUpWords,
   compileSetPhotoOperations,
 } from './setPhotoOperations';
-import { readAskSetRequest } from './setRequestCompiler';
+import { isMatchPhotoToOthersRequest, readAskSetRequest } from './setRequestCompiler';
 
 function uniformStats(rgb: readonly [number, number, number], highlightRgb?: readonly [number, number, number]) {
   const width = 64, height = 64;
@@ -238,4 +238,90 @@ it('serves shop set starters on-device while flagging straighten for the engine'
     engineStepWords: null,
   });
   expect(readAskSetRequest('Straighten', options)?.engineStepWords).toBeTruthy();
+});
+
+it('classifies universal all/every/each targets as project scope while keeping open, selected and demonstrative scopes distinct', () => {
+  const editorOpts = { hasOpenDocument: true, availableSetCount: 12 };
+  expect(readAskSetRequest('make all the photos consistent on a pure white background', editorOpts)).toMatchObject({
+    scope: 'project',
+    toneMatch: 'full',
+    backgroundFill: { hex: '#ffffff', frameSubject: true },
+    engineStepWords: null,
+  });
+  expect(readAskSetRequest('put every product on white', editorOpts)?.scope).toBe('project');
+  expect(readAskSetRequest('make each photo warmer', editorOpts)?.scope).toBe('project');
+  expect(readAskSetRequest('make all open photos warmer', editorOpts)?.scope).toBe('tabs');
+  expect(readAskSetRequest('make all selected photos warmer', editorOpts)?.scope).toBe('selection');
+  expect(readAskSetRequest('make these consistent', editorOpts)?.scope).toBe('auto');
+  expect(readAskSetRequest('make them all brighter', editorOpts)?.scope).toBe('auto');
+});
+
+it('compiles deictic whole-set reuse phrases locally instead of sending "do this to it" to the engine', () => {
+  const editorOpts = { hasOpenDocument: true, availableSetCount: 12 };
+  for (const phrase of [
+    'do this to all of them',
+    'apply this to all of them',
+    'same edit on all of them',
+    'do the same to all the photos',
+  ]) {
+    const deferred = readAskSetRequest(phrase, editorOpts);
+    expect(deferred).toMatchObject({
+      scope: 'project',
+      reuseCurrentLook: true,
+      engineStepWords: null,
+    });
+  }
+
+  const withLook = readAskSetRequest('do this to all of them', {
+    ...editorOpts,
+    reusableAdjustmentWords: 'brighten it',
+  });
+  expect(withLook).toMatchObject({
+    scope: 'project',
+    directAdjustmentWords: 'brighten it',
+    engineStepWords: null,
+  });
+
+  expect(readAskSetRequest('apply this to selected photos', editorOpts)).toMatchObject({
+    scope: 'selection',
+    reuseCurrentLook: true,
+    engineStepWords: null,
+  });
+});
+
+it('recognizes single-photo match-to-others requests and keeps them off the engine-only set path', () => {
+  for (const phrase of [
+    'match this photo to the others',
+    'match it to the others',
+    'match this to the rest of the project',
+    'match this one to other photos',
+  ]) {
+    expect(isMatchPhotoToOthersRequest(phrase)).toBe(true);
+    expect(readAskSetRequest(phrase, { hasOpenDocument: true, availableSetCount: 12 })).toBeNull();
+    expect(readAskSetRequest(phrase, { hasOpenDocument: false, availableSetCount: 12 })).toBeNull();
+  }
+  expect(isMatchPhotoToOthersRequest('match these to the first photo')).toBe(false);
+  expect(isMatchPhotoToOthersRequest('make them all match each other')).toBe(false);
+});
+
+it('falls back to reused concrete operations when relative adjustment words are already satisfied on a bright photo', () => {
+  const brightStats = uniformStats([245, 245, 245]);
+  const intent = readAskSetRequest('do this to all of them', {
+    hasOpenDocument: true,
+    availableSetCount: 12,
+    reusableAdjustmentWords: 'brighten it',
+  })!;
+  const withoutFallback = compileSetPhotoOperations({
+    intent,
+    size: { width: 1000, height: 1000 },
+    statistics: brightStats,
+  });
+  expect(withoutFallback).toEqual([]);
+
+  const withFallback = compileSetPhotoOperations({
+    intent: { ...intent, reusedOperations: [{ kind: 'exposure', exposureMilliEv: 350 }] },
+    size: { width: 1000, height: 1000 },
+    statistics: brightStats,
+  });
+  expect(withFallback).toEqual([{ kind: 'exposure', exposureMilliEv: 350 }]);
 });
