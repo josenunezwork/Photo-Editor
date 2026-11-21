@@ -275,18 +275,20 @@ async function expectHeldActionBarFullyUsable(page: Page, panel: Locator, action
     actionBar.getByRole('button', { name: COPY.withdraw, exact: true }),
     actionBar.getByRole('button', { name: COPY.stop, exact: true }),
   ];
-  for (const control of essentials) {
-    await expect(control).toBeVisible();
-    const box = await control.boundingBox();
-    expect(box, 'held action controls need a measurable box').not.toBeNull();
-    if (box) {
-      expect(box.x).toBeGreaterThanOrEqual(0);
-      expect(box.y).toBeGreaterThanOrEqual(0);
-      expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
-      expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
-      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+  await expect(async () => {
+    for (const control of essentials) {
+      await expect(control).toBeVisible();
+      const box = await control.boundingBox();
+      expect(box, 'held action controls need a measurable box').not.toBeNull();
+      if (box) {
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.y).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+        expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
+        expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+      }
     }
-  }
+  }).toPass({ timeout: 5_000 });
   const input = actionBar.getByRole('textbox');
   await input.focus();
   await expect(input).toBeFocused();
@@ -1221,12 +1223,12 @@ test('zero-change and repeated rejected candidates skip critic calls while the p
   expect(critics).toBe(1);
   const plannerTurns = turns.filter(turn => turn.role === 'planner');
   expect(plannerTurns[1]!.feedback).toContain('made no pixel changes');
-  expect(plannerTurns[1]!.feedback).toContain('experiment/no-change/rejected attempted req-1:');
+  expect(plannerTurns[1]!.feedback).toMatch(/#1 candidate-1 .*experiment .*changed=0px .*crit=rejected/);
   expect(plannerTurns[1]!.feedback).not.toContain('Private worker report');
-  expect(plannerTurns[1]!.observations).toEqual([{ sequence: 1, report: { summary: 'Private worker report.', measurements: { changed: 0 } } }]);
-  expect(plannerTurns[2]!.feedback).toContain('experiment/candidate/revise attempted req-1:');
+  expect(plannerTurns[1]!.observations).toEqual([{ sequence: 1, candidateId: 'candidate-1', report: { summary: 'Private worker report.', measurements: { changed: 0 } } }]);
+  expect(plannerTurns[2]!.feedback).toMatch(/#2 candidate-2 .*experiment .*crit=revise — Revise the changed candidate\./);
   expect(plannerTurns[3]!.feedback).toContain('exactly repeats an earlier rejected result');
-  expect(plannerTurns[3]!.feedback).toContain('experiment/repeat/revise attempted req-1:');
+  expect(plannerTurns[3]!.feedback).toMatch(/#3 candidate-3 .*experiment .*crit=revise — The candidate exactly repeats an earlier rejected result\./);
   expect(turns.filter(turn => turn.role === 'critic')).toHaveLength(1);
   expect(await nativeStatus(page)).toEqual({ layers: 1, visible: 1, hidden: 0, undo: 0, redo: 0 });
   await expect(page.getByRole('button', { name: COPY.keep, exact: true })).toBeEnabled();
