@@ -14,7 +14,7 @@ import { readSubjectBackgroundRequest } from './regions/subjectBackgroundRequest
 import { autoCorrectionKind } from './autoCorrectionRequest';
 import { isCompositeIntegrationRequestV1 } from './compositeRequest';
 import {
-  autoCorrection, isStudioLightBackground, linearToSrgbUnit, safeNegativeExposureMilliEv,
+  autoCorrection, estimateWhiteBalance, isStudioLightBackground, linearToSrgbUnit, safeNegativeExposureMilliEv,
   safePositiveExposureMilliEv, safeTemperaturePermille, safeTintPermille, solveSafeContrast, srgbByteToLinear, type PhotoStatistics,
 } from './photoStatistics';
 import type { CreativeAssignmentStagePortsV1, CreativeAssignmentStageRequestV1 } from './assignmentPorts';
@@ -1314,10 +1314,24 @@ function parseClause(wording: string, request: InterpretInput, singleClause = tr
   const correctionKind = autoCorrectionKind(wording);
   if (correctionKind) {
     const statistics = scope.kind === 'region' ? request.regionPhotoStatistics ?? request.photoStatistics : request.photoStatistics;
-    if (request.attempt.origin !== 'local' || !statistics) return failure('unsupported');
+    if (request.attempt.origin !== 'local') return failure('unsupported');
     let target = scope;
-    let corrections = autoCorrection(statistics, correctionKind);
-    if (scope.kind === 'region' && (!request.regionPhotoStatistics || corrections.some(operation => supportAt(request, operation, scope) !== 'executable'))) {
+    let corrections: readonly CreativeAssignmentOperationValueV1[];
+    if (correctionKind === 'colour') {
+      // A cast in the marked area may differ from the whole photo. Never substitute one for the other.
+      const regional = scope.kind === 'region';
+      const measured = regional ? request.regionPhotoStatistics : request.photoStatistics;
+      const balance = measured ? estimateWhiteBalance(measured, 'colour', regional) : null;
+      if (balance?.status === 'balanced') return one({ operation: null, scope, support: 'already-satisfied' });
+      if (balance?.status !== 'correction') {
+        return one({ operation: null, scope, support: regional ? 'guided' : measured ? 'needs-target' : 'unsupported' });
+      }
+      corrections = [balance.operation];
+    } else {
+      if (!statistics) return failure('unsupported');
+      corrections = autoCorrection(statistics, correctionKind);
+    }
+    if (correctionKind !== 'colour' && scope.kind === 'region' && (!request.regionPhotoStatistics || corrections.some(operation => supportAt(request, operation, scope) !== 'executable'))) {
       target = { kind: 'whole-photo' };
       if (!request.photoStatistics) return one({ operation: null, scope: target, support: 'unsupported' });
       corrections = autoCorrection(request.photoStatistics, correctionKind);
@@ -1902,12 +1916,13 @@ function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | '
     const item = parsed[index]!;
     const duplicate = item.operation !== null && (counts.get(`${scopeKey(item.scope)}:${item.operation.kind}`) ?? 0) > 1;
     const support = duplicate ? 'needs-clarification' : item.support;
-    const previous = item.operation
-      ? clauses.findIndex(clause =>
-        (clause.operation?.kind === item.operation!.kind && sameScope(clause.scope, item.scope))
-        || (route === 'local' && clause.support === 'needs-target' && clause.operation === null
-          && stripClauseEdges(clause.wording.toLowerCase()) === stripClauseEdges(item.wording.toLowerCase())))
-      : -1;
+    // “Fix” and “remove” can ask the same colour question before the person supplies an area.
+    const answersColourQuestion = route === 'local' && autoCorrectionKind(item.wording) === 'colour';
+    const previous = clauses.findIndex(clause =>
+      (item.operation !== null && clause.operation?.kind === item.operation.kind && sameScope(clause.scope, item.scope))
+      || (route === 'local' && clause.support === 'needs-target' && clause.operation === null
+        && ((item.operation !== null && stripClauseEdges(clause.wording.toLowerCase()) === stripClauseEdges(item.wording.toLowerCase()))
+          || (answersColourQuestion && autoCorrectionKind(clause.wording) === 'colour'))));
     const clauseId = previous >= 0 && !duplicate ? clauses[previous]!.clauseId : `intent-${attempt.intentRevision}-${index}`;
     const acceptanceMethod = route === 'model' && (item.operation === null || !/[0-9]/u.test(item.wording)) ? 'semantic-advisory' as const : 'mechanical' as const;
     const dropNonVignetteRemoval = route === 'local' && item.remove === true && support === 'executable' && item.operation !== null

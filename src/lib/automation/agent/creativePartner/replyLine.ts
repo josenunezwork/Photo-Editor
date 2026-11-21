@@ -81,6 +81,10 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   balancedPhoto: 'This photo already looks balanced.',
   balancedLight: 'The light already looks balanced.',
   balancedColour: 'The colours already look balanced.',
+  balancedAreaColour: 'The colours in this area already look balanced.',
+  pointForColourCast: 'I didn’t find one colour cast across the whole photo. Point to the area you want to correct.',
+  noAreaColourCorrection: 'I couldn’t find a colour correction for this area. Try pointing at a neutral surface under that light.',
+  correctedAreaColour: (details: string) => `Corrected colour in the marked area (${details}).`,
   alreadyBright: 'Already bright enough.',
   alreadyDark: 'Already dark enough.',
   alreadyHighContrast: 'Already high contrast.',
@@ -371,6 +375,9 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     const filtered = listed.filter(item => !(item.change.field === 'tintPermille' && Math.abs(item.change.to) <= 45 && tempMag >= 80));
     const details = (filtered.length > 0 ? filtered : listed).map(item => `${item.words} ${amount(item.change)}`).join(', ');
     const describe = correctionKind === 'light' ? copy.correctedLight : correctionKind === 'colour' ? copy.correctedColour : copy.corrected;
+    if (correctionKind === 'colour' && changes.every(change => change.scope.kind === 'region')) {
+      return reply(copy.correctedAreaColour(details), false);
+    }
     return reply(input.requestedScope?.kind === 'region' && changes.every(change => change.scope.kind === 'whole-photo')
       ? `${describe(details)}. ${copy.wholePhotoCorrection}` : describe(details));
   }
@@ -546,6 +553,7 @@ export function describeCreativeAssignmentHintV1(input: Readonly<{
       if (range) return hint('not-understood', copy.absentColor(range === 'yellows' ? 'yellow or orange' : range.slice(0, -1)));
     }
     if (clause.support === 'guided' && clause.operation?.kind === 'vignette') return hint('not-understood', copy.vignetteWholePhoto);
+    if (clause.support === 'guided' && autoCorrectionKind(clause.wording) === 'colour') return hint('needs-area', copy.noAreaColourCorrection);
     const follow = creativeAssignmentFollowUpV1(clause.wording);
     const changesOf = (change: Readonly<{ before: CreativeAssignmentGraphV1; after: CreativeAssignmentGraphV1 }> | null | undefined) => {
       const before = change ? parseCreativeAssignmentGraphV1(change.before) : null, after = change ? parseCreativeAssignmentGraphV1(change.after) : null;
@@ -586,6 +594,9 @@ const hintOf = (reason: HintReason, text: string): CreativeAssignmentReplyV1 => 
 export function describeCreativeAssignmentFallbackHintV1(unserved: readonly Readonly<{ support: CreativeAssignmentSupportV1; wording?: string }>[]): CreativeAssignmentReplyV1 {
   const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;
   const targetClause = unserved.find(clause => clause.support === 'needs-target');
+  if (targetClause?.wording && autoCorrectionKind(targetClause.wording) === 'colour') {
+    return hintOf('needs-area', copy.pointForColourCast);
+  }
   // Only a request the on-device face mask serves has looked for a face; other face words ask for the drag.
   if (targetClause && typeof targetClause.wording === 'string'
     && readSubjectBackgroundRequest(targetClause.wording, 'local')?.some(request => request.target === 'face')) {
@@ -685,13 +696,14 @@ export function describeBalancedPhotoReplyV1(kind: 'all' | 'light' | 'colour' = 
   return hintOf('already-there', kind === 'light' ? copy.balancedLight : kind === 'colour' ? copy.balancedColour : copy.balancedPhoto);
 }
 
-export function describeAlreadySatisfiedReplyV1(text: string): CreativeAssignmentReplyV1 | null {
+export function describeAlreadySatisfiedReplyV1(text: string, scope?: CreativeAssignmentScopeV1): CreativeAssignmentReplyV1 | null {
   const repaired = repairAskSpellingV1(text);
   const wrap = (reply: CreativeAssignmentReplyV1 | null): CreativeAssignmentReplyV1 | null =>
     reply && repaired.repairs.length > 0
       ? Object.freeze({ ...reply, text: withSpellingRepairs(reply.text, repaired.repairs) })
       : reply;
   const kind = autoCorrectionKind(repaired.text);
+  if (kind === 'colour' && scope?.kind === 'region') return wrap(hintOf('already-there', CREATIVE_ASSIGNMENT_REPLY_COPY_V1.balancedAreaColour));
   if (kind) return wrap(describeBalancedPhotoReplyV1(kind));
   if (isSkyScopeFollowUpV1(repaired.text)) return wrap(hintOf('already-there', CREATIVE_ASSIGNMENT_REPLY_COPY_V1.noSkyFound));
   const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;

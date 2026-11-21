@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isRetouchRemoveRequest, isSpotHealRequest } from './spotHealRequest';
+import { isRetouchRemoveRequest, isSpotHealRequest, readRetouchRemoveTarget } from './spotHealRequest';
 
 describe('spot repair requests', () => {
   it.each(['remove the spot', 'remove this blemish', 'clean up the dust', 'Please remove these spots.'])('recognizes %s', words => {
@@ -12,6 +12,12 @@ describe('spot repair requests', () => {
 });
 
 describe('retouch text, logo, and object removal requests', () => {
+  it('names the direct target and distinguishes a small corner mark from a larger retouch request', () => {
+    expect(readRetouchRemoveTarget('Please remove the red promotional text.')).toEqual({ target: 'text', toolsOnly: false });
+    expect(readRetouchRemoveTarget('remove the logo in the corner')).toEqual({ target: 'logo', toolsOnly: true });
+    expect(readRetouchRemoveTarget('remove the colour cast from the logo')).toBeNull();
+    expect(readRetouchRemoveTarget('remove the logo in the corner and brighten the photo')).toBeNull();
+  });
   it.each([
     'remove the red promotional text',
     'remove the logo in the corner',

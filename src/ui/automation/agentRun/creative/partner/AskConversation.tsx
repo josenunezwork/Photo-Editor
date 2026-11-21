@@ -100,14 +100,15 @@ export interface AskConversationProps {
    * path; this component only places them, directly after Ask's line.
    */
   readonly followUps?: ReactNode;
+  readonly showDraftDetails?: boolean;
 }
 
-export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWithdrawClause, latestRequestRef, reply = null, replyKind = 'reply', replyDetail = null, replyAction = null, followUps = null }: AskConversationProps) {
+export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWithdrawClause, latestRequestRef, reply = null, replyKind = 'reply', replyDetail = null, replyAction = null, followUps = null, showDraftDetails = true }: AskConversationProps) {
   const projects = useLibraryStore(state => state.projects);
   const photoNames = new Map(projects.flatMap(project => project.documents.map(ref => [ref.id, ref.title] as const)));
   // Unmet clauses belong to the live unkept draft only and clear on Keep, Discard, and photo switch.
   const latestMessage = [...messages].reverse().find(message => message.role === 'user');
-  const unmet = latestMessage?.replyDrafted !== false && view.reply?.kind !== 'hint' && view.currentDraft !== null && view.publication !== 'committed' ? askUnmetClauses(view, messages) : [];
+  const unmet = showDraftDetails && latestMessage?.replyDrafted !== false && view.reply?.kind !== 'hint' && view.currentDraft !== null && view.publication !== 'committed' ? askUnmetClauses(view, messages) : [];
   const context = view.inputContext;
   const withdrawable = onWithdrawClause !== undefined && context !== null;
   let latestRequestId: string | null = null;

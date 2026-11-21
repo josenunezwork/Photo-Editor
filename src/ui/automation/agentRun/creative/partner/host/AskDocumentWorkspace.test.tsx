@@ -11,6 +11,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { clearProjectDocumentLinks, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { AskDocumentWorkspace, type AskDocumentPrepareOptions, type AskDocumentWorkspaceBinding } from './AskDocumentWorkspace';
 import { ASK_DOCUMENT_COPY as COPY } from './askDocumentCopy';
+import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { bindAskPhotoLook } from './askDocumentConversations';
 
 const actions = vi.hoisted(() => ({
@@ -201,7 +202,7 @@ it('leaves Next and all open photos in place when the current photo has only a d
   expect(f.prepared).not.toHaveBeenCalled();
 });
 
-it('matches this photo to the other project photos on-device and prepares an unkept draft with the project reply', async () => {
+it.each([true, false])('matches only representative project peers (comparable: %s)', async comparable => {
   const solid = (r: number, g: number, b: number) => {
     const data = new Uint8Array(20 * 20 * 4);
     for (let i = 0; i < 400; i += 1) {
@@ -216,8 +217,8 @@ it('matches this photo to the other project photos on-device and prepares an unk
     createdAt: 1,
     updatedAt: 1,
     documents: [
-      { id: 'r1', title: 'Hallway.jpg', width: 20, height: 20, layerCount: 1, thumbnail: null, addedAt: 1, source: { kind: 'snapshot', tileDocumentId: 't1' } },
-      { id: 'r2', title: 'Studio 1.jpg', width: 20, height: 20, layerCount: 1, thumbnail: null, addedAt: 1, source: { kind: 'snapshot', tileDocumentId: 't2' } },
+      { id: 'r1', title: 'LockerA_1.jpg', width: 20, height: 20, layerCount: 1, thumbnail: null, addedAt: 1, source: { kind: 'snapshot', tileDocumentId: 't1' } },
+      { id: 'r2', title: comparable ? 'LockerA_2.jpg' : 'Studio 1.jpg', width: 20, height: 20, layerCount: 1, thumbnail: null, addedAt: 1, source: { kind: 'snapshot', tileDocumentId: 't2' } },
       { id: 'r3', title: 'Studio 2.jpg', width: 20, height: 20, layerCount: 1, thumbnail: null, addedAt: 1, source: { kind: 'snapshot', tileDocumentId: 't3' } },
     ],
   };
@@ -241,18 +242,16 @@ it('matches this photo to the other project photos on-device and prepares an unk
   await act(async () => {
     outcome = await binding.onMatchToOthers('match this photo to the others');
   });
-  expect(outcome).toEqual({
-    handled: true,
-    drafted: true,
-    reply: COPY.matchedToOthers('Catalogue'),
-  });
-  expect(prepared).toHaveBeenCalledWith(
-    [],
-    'match this photo to the others',
-    expect.objectContaining({
-      replyOverride: COPY.matchedToOthers('Catalogue'),
-      fallbackOperations: expect.arrayContaining([expect.objectContaining({ kind: 'exposure' })]),
-    }),
-  );
+  const reply = comparable ? ASK_COPY.matchDraft(['brightness'], ASK_COPY.matchPeerGroup('LockerA', project.name))
+    : ASK_COPY.matchNoPeers(project.name);
+  expect(outcome).toEqual({ handled: true, drafted: comparable, reply });
+  if (comparable) {
+    expect(prepared).toHaveBeenCalledWith([], 'match this photo to the others', {
+      replyOverride: reply,
+      fallbackOperations: [{ kind: 'exposure', exposureMilliEv: 450 }],
+    });
+  } else {
+    expect(prepared).not.toHaveBeenCalled();
+  }
   expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
 });

@@ -16,6 +16,7 @@ const formatEngineSnippet = (request: string): string => {
 
 export const ASK_COPY = Object.freeze({
   requestNotApplied: (reason: string) => `That request wasn’t applied. ${reason} Keep keeps the draft you see; try another request to change it.`,
+  previousDraftStillReady: 'I couldn’t show the latest change. Your earlier draft is still on the photo and ready to keep.',
   discarded: 'Discarded',
   engineDisconnected: 'Connect the optional image engine to try this change.',
   enginePromptForRequest: (request: string) => {
@@ -67,6 +68,20 @@ export const ASK_COPY = Object.freeze({
   markArea: 'Mark Area',
   brushAreaOnPhoto: 'Brush on Photo',
   pointSubjectOnPhoto: 'Click Subject on Photo',
+  pointAtLightingArea: 'Point to Area',
+  pointAtLightingAreaHint: 'Click a neutral surface under the light you want to correct.',
+  retouchTools: (target: string, engine: boolean) => engine
+    ? `To remove the ${target}, use Healing Brush or Clone, or try the optional image engine.`
+    : `To remove the ${target}, use Healing Brush or Clone.`,
+  matchNoPeers: (project: string | null) => project
+    ? `I couldn’t find comparable photos in “${project}”. This photo stayed as it was.`
+    : 'I couldn’t find comparable photos among the open photos. This photo stayed as it was.',
+  matchPeerGroup: (group: string, project: string | null) => project
+    ? `the “${group}” photos in “${project}”` : `the other open “${group}” photos`,
+  matchAlready: (peers: string) => `No adjustment was needed to match ${peers}.`,
+  matchLimited: (peers: string) => `I couldn’t make a safe adjustment to match ${peers}. This photo stayed as it was.`,
+  matchDraft: (axes: readonly string[], peers: string) =>
+    `Adjusted ${axes.length > 2 ? `${axes.slice(0, -1).join(', ')} and ${axes.at(-1)}` : axes.join(' and ')} to match ${peers}.`,
   initialLabel: 'What would you like to change?', correctionLabel: 'What would you change next?',
   composerExample: 'Try “make it brighter”',
   submit: 'Show Me', steer: 'Change Direction', answer: 'Reply',

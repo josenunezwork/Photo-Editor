@@ -25,6 +25,7 @@ export interface AskPendingAreaRequest {
   readonly text: string;
   readonly prompt: string;
   readonly mode?: Exclude<AskAreaToolMode, 'idle'>;
+  readonly pointTarget?: 'area';
 }
 
 export interface AskAreaSnapshot extends ActiveAskArea {
@@ -165,6 +166,7 @@ export function beginAskAreaPendingRequest(request: AskPendingAreaRequest): void
     && state.pendingRequest?.key === request.key
     && state.pendingRequest.text === request.text
     && state.pendingRequest.prompt === request.prompt
+    && state.pendingRequest.pointTarget === request.pointTarget
   ) {
     return;
   }

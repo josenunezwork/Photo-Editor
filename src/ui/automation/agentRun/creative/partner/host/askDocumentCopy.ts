@@ -9,12 +9,7 @@ export const ASK_DOCUMENT_COPY = Object.freeze({
     [summary, adapted ? `Adapted the edit from “${source}” for this photo.` : `Used the edit from “${source}”.`].filter(Boolean).join(' '),
   setLookFrom: (summary: string, source: string, adapted: boolean) =>
     `${summary} ${adapted ? 'adapted from' : 'from'} “${source}”`,
-  matchingToOthers: 'Matching brightness and colour balance to the other photos…',
-  matchedToOthers: (project: string) => `Matched brightness and colour balance to “${project}”.`,
-  matchedToOpenPhotos: 'Matched brightness and colour balance to the other open photos.',
-  alreadyMatchedToOthers: (project: string) => `Brightness and colour balance already match “${project}”.`,
-  alreadyMatchedToOpenPhotos: 'Brightness and colour balance already match the other open photos.',
-  noOtherPhotosToMatch: 'Open or add other photos first, then ask to match this photo to them.',
+  matchingToOthers: 'Looking for comparable photos…',
   dismissNotice: 'Dismiss',
   restoreFailed: 'The draft could not be shown again. Your request is still in this conversation; send it again to try it on this photo.',
   batchReady: (count: number, source?: string) => `Drafts ready on ${countNoun(count, 'photo')}.${source ? ` Edit from “${source}”.` : ''}`,

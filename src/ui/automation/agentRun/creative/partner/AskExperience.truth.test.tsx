@@ -51,6 +51,54 @@ it('answers the latest failure even when an earlier request retains an editor to
   expect(screen.getByRole('status').textContent).toBe(line);
 });
 
+it.each([
+  ['remove the red promotional text', 'text', true],
+  ['remove the logo in the corner', 'logo', false],
+] as const)('hands off “%s” without taking ownership of the previous draft', async (text, target, offerEngine) => {
+  const canvas = document.createElement('div'); canvas.id = 'canvas-workspace'; document.body.append(canvas);
+  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  const description = 'Sharper, +90 %';
+  const initial = { ...checked, reply: { kind: 'draft' as const, text: description, parts: [] } };
+  const priorRequest = { ...request, text: 'make it sharper', replyDrafted: true, reply: description };
+  const failedRequest = { id: 'retouch', role: 'user' as const, text, replyDrafted: false };
+  const tools = [
+    { id: 'tool:heal', title: 'Healing Brush', group: 'Tools', enabled: true, run: vi.fn() },
+    { id: 'tool:clone', title: 'Clone', group: 'Tools', enabled: true, run: vi.fn() },
+  ];
+  const onConnectEngine = vi.fn();
+  const onKeep = vi.fn();
+  const props = { ...input(initial), onConnectEngine, editorCommands: tools, getEditorCommands: () => tools, onKeep };
+  const mounted = render(<AskExperience {...props} messages={[priorRequest]} />);
+  const clause = { ...checked.brief!.clauses[0]!, wording: text, support: 'unsupported' as const, operation: null };
+  const failure = { ...initial, reply: null, refusal: 'unsupported' as const,
+    brief: { ...checked.brief!, clauses: [clause] }, viewRevision: initial.viewRevision + 1 };
+  mounted.rerender(<AskExperience {...props} view={failure} messages={[priorRequest, failedRequest]} />);
+  const line = ASK_COPY.retouchTools(target, offerEngine);
+  expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(line);
+  expect(screen.getByRole('status').textContent).toBe(line);
+  expect(document.querySelector('[data-ask-full-draft-name]')?.textContent).toBe(description);
+  expect((document.querySelector('[data-ask-keep="bar"]') as HTMLButtonElement).disabled).toBe(false);
+  expect(document.querySelector('[data-ask-keep="panel"]')).toBeNull();
+  expect(onConnectEngine).not.toHaveBeenCalled();
+  for (const tool of tools) {
+    fireEvent.click(screen.getByRole('button', { name: tool.title }));
+    expect(tool.run).toHaveBeenCalledOnce();
+  }
+  expect(onKeep).not.toHaveBeenCalled();
+  if (offerEngine) {
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.connectEngine }));
+    expect(onConnectEngine).toHaveBeenCalledWith(text);
+    mounted.rerender(<AskExperience {...props} onConnectEngine={undefined} engineSetupOpen view={failure} messages={[priorRequest, failedRequest]} />);
+    expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(line);
+    expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
+  } else {
+    expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
+  }
+  mounted.rerender(<AskExperience {...props} view={{ ...initial, brief: failure.brief, viewRevision: failure.viewRevision + 1 }}
+    messages={[priorRequest, failedRequest, { id: 'next', role: 'user', text: 'brighten it', replyDrafted: true }]} />);
+  for (const tool of tools) expect(screen.queryByRole('button', { name: tool.title })).toBeNull();
+});
+
 it('names a draft Ask has not described yet with the words that asked for it, never with a later failed request', async () => {
   const canvas = document.createElement('div'); canvas.id = 'canvas-workspace'; document.body.append(canvas);
   const checked = await creativeAssignmentCheckedViewFixtureV1();
@@ -89,8 +137,9 @@ it('replaces the spoken set preparation status with ready and kept counts for th
   const checked = await creativeAssignmentCheckedViewFixtureV1();
   const props = { ...input(checked), setReviewOpen: true,
     messages: [{ ...request, reply: SET_COPY.preparingProgress(0, 10), replyDrafted: true }] };
-  const mounted = render(<AskExperience {...props} setReviewStatus={SET_COPY.preparingProgress(0, 10)} />);
-  expect(screen.getByRole('status').textContent).toBe(SET_COPY.preparingProgress(0, 10));
+  const mounted = render(<AskExperience {...props} setReviewPreparing setReviewStatus={SET_COPY.preparingProgress(3, 10)} />);
+  expect(screen.getByRole('status').textContent).toBe(SET_COPY.preparingProgress(3, 10));
+  expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(SET_COPY.preparingProgress(3, 10));
   const outcome = { total: 10, drafts: 10, eligible: 10, edgeChecks: 0, subjectChoices: 0, scenes: 0, skipped: 0,
     kept: 0, unchanged: 0, unavailable: 0 };
   const ready = SET_COPY.outcomeCounts(outcome);
@@ -98,6 +147,7 @@ it('replaces the spoken set preparation status with ready and kept counts for th
   mounted.rerender(<AskExperience {...props} setReviewStatus={ready}
     messages={[{ ...request, reply: reply, replyDrafted: true }]} />);
   expect(screen.getByRole('status').textContent).toBe(ready);
+  expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(reply);
   expect(document.body.textContent).not.toContain(SET_COPY.preparingProgress(0, 10));
   const kept = SET_COPY.outcomeCounts({ ...outcome, drafts: 6, eligible: 6, kept: 4 });
   mounted.rerender(<AskExperience {...props} setReviewStatus={kept}
@@ -107,19 +157,36 @@ it('replaces the spoken set preparation status with ready and kept counts for th
   expect(document.body.textContent).not.toContain(SET_COPY.preparingProgress(0, 10));
 });
 
-it('parks a verified individual draft while set review owns publication and restores its Keep on close', async () => {
-  const checked = await creativeAssignmentCheckedViewFixtureV1();
-  const keep = vi.fn();
-  const props = { ...input(checked), onKeep: keep };
+it.each(['column', 'sheet-review'] as const)('parks single-photo Keep during set review in the %s', async presentation => {
+  const canvas = document.createElement('div'); canvas.id = 'canvas-workspace'; document.body.append(canvas);
+  const view = await creativeAssignmentCheckedViewFixtureV1();
+  const onKeep = vi.fn();
+  const props = { ...input(view), onKeep, presentation };
+  const status = SET_COPY.outcomeCounts({ total: 4, drafts: 4, eligible: 4, edgeChecks: 0,
+    subjectChoices: 0, scenes: 0, skipped: 0, kept: 0, unchanged: 0, unavailable: 0 });
   const mounted = render(<AskExperience {...props} />);
   expect(document.querySelector('[data-ask-keep]')).toBeTruthy();
-  mounted.rerender(<AskExperience {...props} setReviewOpen />);
+  mounted.rerender(<AskExperience {...props} setReviewOpen setReviewStatus={status} />);
   expect(document.querySelector('[data-ask-keep]')).toBeNull();
-  fireEvent.keyDown(document.querySelector('[data-ask-header-options] summary')!, { key: 'k' });
-  expect(keep).not.toHaveBeenCalled();
+  fireEvent.keyDown(document.querySelector('[data-ask-reply]')!, { key: 'k' });
+  expect(onKeep).not.toHaveBeenCalled();
   mounted.rerender(<AskExperience {...props} />);
-  const action = document.querySelector('[data-ask-keep]') as HTMLButtonElement;
+  const action = document.querySelector<HTMLButtonElement>('[data-ask-keep]')!;
   expect(action.disabled).toBe(false);
   fireEvent.click(action);
-  expect(keep).toHaveBeenCalledExactlyOnceWith(checked.publicationReview);
+  expect(onKeep).toHaveBeenCalledExactlyOnceWith(view.publicationReview);
+});
+
+it('describes a failed render as retained only when the previous exact draft still has its Keep review', async () => {
+  const canvas = document.createElement('div'); canvas.id = 'canvas-workspace'; document.body.append(canvas);
+  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  const view = { ...checked, reply: null, refusal: 'proof-unavailable' as const, retainedDraftAfterRefusal: true as const };
+  const props = input(view);
+  const mounted = render(<AskExperience {...props} view={{ ...view, publicationReview: null }} />);
+  expect(screen.queryByText(ASK_COPY.previousDraftStillReady)).toBeNull();
+  mounted.rerender(<AskExperience {...props} />);
+  expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(ASK_COPY.previousDraftStillReady);
+  mounted.rerender(<AskExperience {...props} view={{ ...view, displayedFrame: null, publicationReview: null, presentation: 'live-document' }} />);
+  expect(screen.getByRole('status').textContent).toBe(ASK_REFUSAL_COPY['proof-unavailable']);
+  expect(screen.queryByText(ASK_COPY.previousDraftStillReady)).toBeNull();
 });

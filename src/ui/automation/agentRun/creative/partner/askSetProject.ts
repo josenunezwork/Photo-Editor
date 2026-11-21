@@ -12,6 +12,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import {
   measureProductToneSample,
   planSetToneMatch,
+  productToneGroup,
   toneAdjustmentToShaderControls,
   type ProductToneSample,
 } from '@/lib/marketplace/toneMatch';
@@ -24,6 +25,7 @@ import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { projectEditorSession } from '@/ui/projects/projectEditorSession';
 import { getProjectDocumentLink, projectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { ASK_SET_COPY as COPY } from './askSetCopy';
+import { ASK_COPY } from './askCopy';
 
 const MATCH_SAMPLE_MAX_EDGE = 256;
 const MATCH_MAX_PEERS = 16;
@@ -169,8 +171,25 @@ export async function openNextAskPhoto(actions: CanvasActions): Promise<OpenNext
 
 export type MatchPhotoToOthersPlan =
   | Readonly<{ status: 'no-peers'; sourceName: string | null }>
-  | Readonly<{ status: 'already-matched'; sourceName: string | null }>
-  | Readonly<{ status: 'ready'; sourceName: string | null; operations: readonly CreativeAssignmentOperationValueV1[] }>;
+  | Readonly<{ status: 'already-matched' | 'limited'; sourceName: string | null; groupName: string }>
+  | Readonly<{ status: 'ready'; sourceName: string | null; groupName: string; operations: readonly CreativeAssignmentOperationValueV1[] }>;
+
+export function describeMatchPhotoToOthers(plan: MatchPhotoToOthersPlan): string {
+  if (plan.status === 'no-peers') return ASK_COPY.matchNoPeers(plan.sourceName);
+  const peers = ASK_COPY.matchPeerGroup(plan.groupName, plan.sourceName);
+  if (plan.status !== 'ready') {
+    return plan.status === 'already-matched' ? ASK_COPY.matchAlready(peers) : ASK_COPY.matchLimited(peers);
+  }
+  const axes: string[] = [];
+  for (const operation of plan.operations) {
+    if (operation.kind === 'exposure') axes.push('brightness');
+    if (operation.kind === 'temperature') {
+      if (operation.temperaturePermille !== 0) axes.push('warmth');
+      if (operation.tintPermille !== 0) axes.push('tint');
+    }
+  }
+  return ASK_COPY.matchDraft(axes, peers);
+}
 
 /**
  * Measures the open photo against the other photos in its linked project (or other open tabs)
@@ -181,6 +200,20 @@ export async function planMatchPhotoToOthers(
   document: Document,
   actions: CanvasActions,
 ): Promise<MatchPhotoToOthersPlan> {
+  const link = getProjectDocumentLink(document.id);
+  const project = link ? useLibraryStore.getState().projects.find(item => item.id === link.projectId) ?? null : null;
+  const tabsState = useDocumentTabsStore.getState();
+  const sourceName = project?.name ?? null;
+  const title = project?.documents.find(ref => ref.id === link?.refId)?.title
+    ?? tabsState.tabs.find(tab => tab.id === tabsState.activeTabId)?.title ?? document.name;
+  // Reuse the catalogue's SKU grouping. Co-membership in a mixed project does not identify peers.
+  const fileName = (name: string) => name.split('/').at(-1) ?? name;
+  const group = productToneGroup(fileName(title));
+  const noPeers = { status: 'no-peers', sourceName } as const;
+  if (!group) return noPeers;
+  const groupName = fileName(title).slice(0, group.length - 'sku:'.length);
+  const groupInfo = { sourceName, groupName };
+  const matchesGroup = (name: string) => productToneGroup(fileName(name)) === group;
   const sampleCurrent = async (): Promise<{ readonly width: number; readonly height: number; readonly data: Uint8Array } | null> => {
     if (actions.sampleAskSetDocument) {
       try { return await actions.sampleAskSetDocument(document, MATCH_SAMPLE_MAX_EDGE); } catch { /* fall through */ }
@@ -201,7 +234,7 @@ export async function planMatchPhotoToOthers(
   };
 
   const currentPixels = await sampleCurrent();
-  if (!currentPixels) return { status: 'no-peers', sourceName: null };
+  if (!currentPixels) return noPeers;
   const currentSample = measureProductToneSample({
     id: 'current',
     width: currentPixels.width,
@@ -209,21 +242,16 @@ export async function planMatchPhotoToOthers(
     rgba: currentPixels.data,
     includeInSetMedian: false,
   });
+  if (currentSample.subjectLuminance === null) return noPeers;
   const currentStats = analysePhotoStatistics(currentPixels.data, undefined, {
     width: currentPixels.width,
     height: currentPixels.height,
   });
 
   const peerSamples: ProductToneSample[] = [];
-  let sourceName: string | null = null;
-  const link = getProjectDocumentLink(document.id);
-  const project = link ? useLibraryStore.getState().projects.find(item => item.id === link.projectId) ?? null : null;
-  const tabsState = useDocumentTabsStore.getState();
 
   if (project && link) {
-    sourceName = project.name;
-    const others = project.documents.filter(ref => ref.id !== link.refId && ref.source.kind !== 'placeholder');
-    if (others.length === 0) return { status: 'no-peers', sourceName };
+    const others = project.documents.filter(ref => ref.id !== link.refId && ref.source.kind !== 'placeholder' && matchesGroup(ref.title));
     const step = others.length > MATCH_MAX_PEERS ? others.length / MATCH_MAX_PEERS : 1;
     const picked = Array.from(
       { length: Math.min(MATCH_MAX_PEERS, others.length) },
@@ -261,11 +289,9 @@ export async function planMatchPhotoToOthers(
     }
   } else {
     const otherTabs = tabsState.tabs.filter(
-      tab => tab.kind === 'document' && tab.id !== tabsState.activeTabId && tab.session?.document,
+      tab => tab.kind === 'document' && tab.id !== tabsState.activeTabId && tab.session?.document && matchesGroup(tab.title),
     );
-    if (otherTabs.length === 0 || !actions.sampleAskSetDocument) {
-      return { status: 'no-peers', sourceName: null };
-    }
+    if (!actions.sampleAskSetDocument) return noPeers;
     for (const tab of otherTabs.slice(0, MATCH_MAX_PEERS)) {
       const peerDoc = tab.session?.document;
       if (!peerDoc) continue;
@@ -286,15 +312,15 @@ export async function planMatchPhotoToOthers(
     }
   }
 
-  if (peerSamples.length === 0) return { status: 'no-peers', sourceName };
-
-  const plan = planSetToneMatch([...peerSamples, currentSample], {
-    matchWhiteBalance: true,
+  const measuredPeers = peerSamples.filter(peer => peer.subjectLuminance !== null);
+  if (measuredPeers.length === 0) return noPeers;
+  const plan = planSetToneMatch([...measuredPeers, currentSample], {
+    matchWhiteBalance: currentSample.neutralSource !== 'identity' && measuredPeers.every(peer => peer.neutralSource !== 'identity'),
     scope: 'whole-set',
   });
   const adjustment = plan.adjustments.get('current');
   if (!adjustment || adjustment.identity) {
-    return { status: 'already-matched', sourceName };
+    return { status: 'already-matched', ...groupInfo };
   }
 
   const controls = toneAdjustmentToShaderControls(adjustment);
@@ -331,7 +357,7 @@ export async function planMatchPhotoToOthers(
   }
 
   if (operations.length === 0) {
-    return { status: 'already-matched', sourceName };
+    return { status: 'limited', ...groupInfo };
   }
-  return { status: 'ready', sourceName, operations: Object.freeze(operations) };
+  return { status: 'ready', ...groupInfo, operations: Object.freeze(operations) };
 }

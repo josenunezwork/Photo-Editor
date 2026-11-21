@@ -24,7 +24,7 @@ export function AskSetRuntime(props: {
   readonly getReplyHandler?: () => AskSetReplyHandler | undefined;
   readonly bind: (controller: Controller | null) => void;
   readonly onOpenChange: (open: boolean) => void;
-  readonly onStatusChange: (status: string) => void;
+  readonly onStatusChange: (status: string, preparing: boolean) => void;
   readonly onScopeLabelChange: (label: string) => void;
 }) {
   const controller = useAskSetController({ actions: props.actions, onReply: props.onReply, getReplyHandler: props.getReplyHandler });
@@ -53,7 +53,7 @@ export function AskSetRuntime(props: {
   const effectiveOpen = view.open && targetMatches;
   useEffect(() => { onOpenChange(effectiveOpen); }, [effectiveOpen, onOpenChange]);
   const status = askSetProgress(view);
-  useEffect(() => { onStatusChange(status); }, [status, onStatusChange]);
+  useEffect(() => { onStatusChange(status, view.preparing); }, [status, view.preparing, onStatusChange]);
   const scopeLabel = view.scope === 'selection' ? COPY.selectionScopeHint(view.projectName ?? '', view.tiles.length)
     : view.scope === 'project' ? COPY.projectScopeHint(view.projectName ?? '', view.tiles.length) : COPY.openTabsScopeHint(view.tiles.length);
   const { onScopeLabelChange } = props;

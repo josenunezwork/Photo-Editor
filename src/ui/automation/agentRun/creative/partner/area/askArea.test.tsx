@@ -298,6 +298,26 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
     unsubscribe();
   });
 
+  it('points at a local lighting area without asking a subject finder to select it', () => {
+    const doc = createBlankDocument(200, 150, 'Room');
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    act(() => useEditorStore.getState().setDocument(doc));
+    const sample = vi.fn(() => null);
+    const completed = vi.fn();
+    const unsubscribe = subscribeAskAreaPendingRequestComplete(completed);
+    render(<AskAreaCanvasOverlay active sampleMergedPixels={sample} />);
+    act(() => beginAskAreaPendingRequest({ key: 'cast', text: 'fix the colour cast', prompt: '', mode: 'point', pointTarget: 'area' }));
+    const surface = workspace.querySelector<HTMLElement>('[data-ask-area-surface="point"]')!;
+    fireEvent(surface, new MouseEvent('pointerdown', { button: 0, clientX: 50, clientY: 40, bubbles: true }));
+    expect(sample).not.toHaveBeenCalled();
+    expect(completed).toHaveBeenCalledOnce();
+    const mask = resolveActiveAskArea(doc).featheredMask!;
+    expect(mask[40 * doc.width + 50]).toBe(1);
+    expect(mask[90 * doc.width + 150]).toBe(0);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    unsubscribe();
+  });
+
   it('completes a pending part request in one drag gesture and cancels back to Ask on Escape', () => {
     const w = 200;
     const h = 150;

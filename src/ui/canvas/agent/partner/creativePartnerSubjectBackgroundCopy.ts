@@ -9,5 +9,3 @@ export const SUBJECT_BACKGROUND_REFUSAL_COPY = Object.freeze({
   'needs-draft': 'Show a draft before choosing a subject or background region.',
   'stale-source': 'The photo changed. Ask again to find its subject.',
 });
-
-export const RETAINED_ASK_DRAFT_COPY = 'I couldn’t make that change. The previous draft is still on the photo and ready to keep.';

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  analysePhotoStatistics, analysePhotoRegionStatistics, autoCorrection,
+  analysePhotoStatistics, analysePhotoRegionStatistics, autoCorrection, estimateWhiteBalance,
   safeNegativeExposureMilliEv, safeTintPermille, solveSafeContrast,
 } from './photoStatistics';
 import { autoCorrectionKind } from './autoCorrectionRequest';
@@ -17,6 +17,26 @@ const ramp = (low: number, high: number) => image(i => {
 const correction = (data: Uint8Array) => autoCorrection(analysePhotoStatistics(data)!);
 
 describe('local photo estimates and conservative correction', () => {
+  it('distinguishes conflicting patches and missing evidence from measured neutral colour', () => {
+    const size = { width: 40, height: 24 };
+    const estimate = (pixel: (x: number) => readonly number[]) => estimateWhiteBalance(
+      analysePhotoStatistics(image(i => pixel(i % size.width), size.width * size.height), undefined, size)!,
+      'colour',
+    );
+    expect(estimate(x => x < 20 ? [132, 140, 150, 255] : [150, 140, 132, 255]).status).toBe('uncertain');
+    expect(estimate(() => [200, 50, 30, 255]).status).toBe('uncertain');
+    expect(estimate(() => [140, 140, 140, 255]).status).toBe('balanced');
+    expect(estimate(() => [132, 140, 150, 255])).toMatchObject({
+      status: 'correction', operation: { kind: 'temperature', temperaturePermille: expect.any(Number) },
+    });
+  });
+  it('drafts a mild measurable warmth change inside a deliberately marked lighting area', () => {
+    const stats = analysePhotoStatistics(image(() => [188, 197, 200, 255]))!;
+    expect(estimateWhiteBalance(stats, 'colour')).toEqual({ status: 'balanced' });
+    expect(estimateWhiteBalance(stats, 'colour', true)).toMatchObject({
+      status: 'correction', operation: { kind: 'temperature', temperaturePermille: 52, tintPermille: 0 },
+    });
+  });
   it('brightens dark midtones within one stop but never brightens a balanced ramp', () => {
     expect(correction(ramp(15, 100))).toContainEqual({ kind: 'exposure', exposureMilliEv: 1000 });
     expect(correction(ramp(15, 235))).toEqual([]);

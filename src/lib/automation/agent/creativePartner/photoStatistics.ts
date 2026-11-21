@@ -17,6 +17,7 @@ export interface PhotoStatistics {
   readonly neutralCount: number;
   readonly neutralMean: readonly [number, number, number];
   readonly hasCleanNeutralReference?: boolean;
+  readonly conflictingWhiteBalance?: boolean;
   readonly nearWhiteNeutralFraction?: number;
   readonly borderNeutralFraction?: number;
   readonly borderLightNeutralFraction?: number;
@@ -34,6 +35,10 @@ export interface PhotoStatistics {
 }
 export type AutoCorrectionKind = 'all' | 'light' | 'colour';
 export type PhotoSampleDimensions = Readonly<{ width: number; height: number }>;
+
+type WhiteBalanceOperation = Extract<CreativeAssignmentOperationValueV1, { kind: 'temperature' }>;
+type WhiteBalanceEstimate = Readonly<{ status: 'balanced' | 'uncertain' }>
+  | Readonly<{ status: 'correction'; operation: WhiteBalanceOperation }>;
 
 const linear = (value: number): number => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
 const srgb = (value: number): number => value <= 0.0031308 ? 12.92 * value : 1.055 * value ** (1 / 2.4) - 0.055;
@@ -172,6 +177,7 @@ export function analysePhotoStatistics(
   if (!Number.isInteger(pixels) || pixels < 1 || pixels > 256 * 256 || coverage && coverage.length !== pixels) return null;
   const hasBorder = !coverage && !!dimensions && Number.isInteger(dimensions.width) && Number.isInteger(dimensions.height)
     && dimensions.width > 0 && dimensions.height > 0 && dimensions.width * dimensions.height === pixels;
+  const neutralTiles = hasBorder ? Array.from({ length: 16 }, () => ({ pixels: 0, count: 0, r: 0, g: 0, b: 0 })) : null;
   const luminance = new Uint32Array(4096), nonBackdropLuminance = new Uint32Array(4096), maximum = new Uint32Array(256), saturation = new Uint32Array(256);
   const maxNonClipped = new Uint32Array(256), minNonClipped = new Uint32Array(256);
   const redNonClipped = new Uint32Array(256), blueNonClipped = new Uint32Array(256), blueShadowNonClipped = new Uint32Array(256);
@@ -231,6 +237,11 @@ export function analysePhotoStatistics(
     if (hasBorder) {
       const w = dimensions.width, h = dimensions.height;
       const x = i % w, y = Math.floor(i / w);
+      const tile = neutralTiles![Math.floor(y * 4 / h) * 4 + Math.floor(x * 4 / w)]!;
+      tile.pixels++;
+      if (light >= 0.08 && sat <= 0.23 && max < 250) {
+        tile.count++; tile.r += r; tile.g += g; tile.b += b;
+      }
       if (x < w * 0.1 || x >= w * 0.9 || y < h * 0.1 || y >= h * 0.9) {
         borderTotal++;
         borderLightSum += light;
@@ -279,6 +290,14 @@ export function analysePhotoStatistics(
   const subjectMedianLuminance = lightBackdrop && nonBackdropCount >= Math.max(8, Math.floor(sampleCount * 0.01))
     ? percentile(nonBackdropLuminance, nonBackdropCount, 0.5)
     : undefined;
+  // Compare broad patches of near-neutral evidence. Pooling the patches first can hide a competing
+  // cast, while requiring support in each patch keeps tiny coloured details from driving the result.
+  const tileCasts = neutralTiles?.filter(tile => tile.count >= Math.max(16, tile.pixels * 0.5)).map(({ r, g, b }) => ({
+    temperature: (r - b) / (r + b),
+    tint: (2 * g - r - b) / (2 * g + r + b),
+  })) ?? [];
+  const conflictingWhiteBalance = tileCasts.some((a, i) => tileCasts.slice(i + 1).some(b =>
+    Math.abs(a.temperature - b.temperature) >= 0.045 || Math.abs(a.tint - b.tint) >= 0.035));
   return Object.freeze({
     sampleCount,
     ...(subjectMedianLuminance !== undefined ? { subjectMedianLuminance } : {}),
@@ -292,6 +311,7 @@ export function analysePhotoStatistics(
     neutralCount,
     neutralMean: Object.freeze(neutralMean),
     hasCleanNeutralReference,
+    ...(conflictingWhiteBalance ? { conflictingWhiteBalance } : {}),
     nearWhiteNeutralFraction: nearWhiteNeutral / sampleCount,
     borderNeutralFraction: borderTotal > 0 ? borderStrictNeutral / borderTotal : 0,
     borderLightNeutralFraction: borderTotal > 0 ? borderLightNeutral / borderTotal : 0,
@@ -307,6 +327,37 @@ export function analysePhotoStatistics(
     safeVibranceFloorPermille: vibranceFloorCeilings.length > singleTail ? Math.floor(vibranceFloorCeilings[singleTail]! * 1000) : 1000,
     gamutEdgeShadowFraction: gamutEdgeShadowCount / sampleCount,
   });
+}
+
+/** Estimates cast from measured neutral evidence. An empty operation alone does not certify balance. */
+export function estimateWhiteBalance(stats: PhotoStatistics, kind: 'all' | 'colour', temperatureOnly = false): WhiteBalanceEstimate {
+  const cleanRef = stats.hasCleanNeutralReference === true;
+  const uncertain = { status: 'uncertain' } as const;
+  // Explicit correction can use a wider neutral sample in a tungsten interior than general Enhance.
+  const explicit = kind === 'colour';
+  if (explicit && stats.conflictingWhiteBalance) return uncertain;
+  const [r, g, b] = stats.neutralMean;
+  if (![r, g, b, stats.sampleCount, stats.neutralCount, stats.colourfulFraction, stats.medianSaturation].every(Number.isFinite)) return uncertain;
+  const eligible = cleanRef
+    ? stats.neutralCount >= Math.max(8, stats.sampleCount * 0.08)
+    : stats.colourfulFraction < (explicit ? 0.55 : 0.25)
+      && stats.medianSaturation < (explicit ? 0.55 : 0.45)
+      && stats.neutralCount >= Math.max(8, stats.sampleCount * (explicit ? 0.25 : 0.35));
+  if (!eligible || r + g + b <= 0) return uncertain;
+
+  const rb = (r + b) / 2;
+  const warmth = r + b > 0 ? clamp((b - r) / (0.3 * (r + b)) * 0.5, -0.3, 0.3) : 0;
+  const tint = g + rb > 0 ? clamp((g - rb) / (0.12 * g + 0.06 * rb) * 0.5, -0.15, 0.15) : 0;
+  // A person marking one lighting area has chosen the reference. A smaller draft can help there
+  // without applying a marginal change to the whole frame.
+  const conservative = cleanRef && !temperatureOnly;
+  if (Math.hypot(warmth, tint) < (conservative ? 0.075 : 0.032)) {
+    return cleanRef ? { status: 'balanced' } : uncertain;
+  }
+  const tintPermille = temperatureOnly ? 0 : safeTintPermille(stats, Math.round(tint * 1000));
+  const temperaturePermille = safeTemperaturePermille(stats, Math.round(warmth * 1000), tintPermille);
+  if (Math.hypot(temperaturePermille, tintPermille) < (conservative ? 65 : 30)) return uncertain;
+  return { status: 'correction', operation: { kind: 'temperature', temperaturePermille, tintPermille } };
 }
 
 /** Conservative native values; estimates choose amounts, never new execution authority. */
@@ -373,33 +424,9 @@ export function autoCorrection(stats: PhotoStatistics, kind: AutoCorrectionKind 
     }
   }
 
-  const cleanRef = stats.hasCleanNeutralReference === true;
-  // Explicit white-balance requests admit warm tungsten interiors whose lamp light pushes wooden
-  // surfaces above the conservative 25% colourful ceiling used by general Enhance.
-  const maxColourful = kind === 'colour' ? 0.55 : 0.25;
-  const maxMedianSat = kind === 'colour' ? 0.55 : 0.45;
-  const minNeutralFraction = kind === 'colour' ? 0.25 : 0.35;
-  const eligibleForWhiteBalance = kind !== 'light' && (
-    cleanRef
-      ? stats.neutralCount >= Math.max(8, stats.sampleCount * 0.08)
-      : stats.colourfulFraction < maxColourful && stats.medianSaturation < maxMedianSat && stats.neutralCount >= Math.max(8, stats.sampleCount * minNeutralFraction)
-  );
-  if (eligibleForWhiteBalance) {
-    const [r, g, b] = stats.neutralMean, rb = (r + b) / 2;
-    const warmth = r + b > 0 ? clamp((b - r) / (0.3 * (r + b)) * 0.5, -0.3, 0.3) : 0;
-    const tint = g + rb > 0 ? clamp((g - rb) / (0.12 * g + 0.06 * rb) * 0.5, -0.15, 0.15) : 0;
-    // Gate cast detection on combined 2D warmth+tint magnitude so a marginal warm-green vector
-    // on an off-white studio backdrop never zeroes warmth and applies a false green tint alone.
-    const castMagnitude = Math.hypot(warmth, tint);
-    if (castMagnitude >= (cleanRef ? 0.075 : 0.032)) {
-      const rawTemperature = Math.round(warmth * 1000);
-      const rawTint = Math.round(tint * 1000);
-      const tintPermille = safeTintPermille(stats, rawTint);
-      const temperaturePermille = safeTemperaturePermille(stats, rawTemperature, tintPermille);
-      if (Math.hypot(temperaturePermille, tintPermille) >= (cleanRef ? 65 : 30)) {
-        operations.push({ kind: 'temperature', temperaturePermille, tintPermille });
-      }
-    }
+  if (kind !== 'light') {
+    const balance = estimateWhiteBalance(stats, kind);
+    if (balance.status === 'correction') operations.push(balance.operation);
   }
 
   if (kind === 'all') {
