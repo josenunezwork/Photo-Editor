@@ -316,10 +316,10 @@ export async function encodeDeepPixelsToBlob(
   );
 }
 
-export async function decodeBlobToImageData(blob: Blob): Promise<ImageData> {
+export async function decodeBlobToImageData(blob: Blob, options?: Pick<ImageBitmapOptions, 'colorSpaceConversion'>): Promise<ImageData> {
   const source = typeof createImageBitmap === 'function'
     ? await createImageBitmap(blob, {
-        colorSpaceConversion: 'none',
+        colorSpaceConversion: options?.colorSpaceConversion ?? 'none',
         imageOrientation: 'from-image',
         premultiplyAlpha: 'none',
       })

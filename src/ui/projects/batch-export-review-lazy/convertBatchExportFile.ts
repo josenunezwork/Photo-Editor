@@ -1,4 +1,4 @@
-import { encodePixelsToBlob, exportMimeType, type PixelBuffer } from '@/lib/export/encode';
+import { decodeBlobToImageData, encodePixelsToBlob, exportMimeType, type PixelBuffer } from '@/lib/export/encode';
 import { PNG_SIGNATURE } from '@/lib/image/encodedDimensions';
 import {
   resolveBatchExportLongEdgePx,
@@ -13,19 +13,33 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import { projectExportOriginalHandle, readProjectExportOriginal } from '@/ui/projects/projectEditExport';
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 
-async function decodeFileToPixelBuffer(file: File, png: boolean): Promise<PixelBuffer> {
+async function decodeFileToPixelBuffer(file: File, signature: Uint8Array, png: boolean): Promise<PixelBuffer> {
   if (png) {
     const { canDecodePngWithoutColorConversion, decodePngPixels } = await import('@/lib/image/pngDecoder');
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (canDecodePngWithoutColorConversion(bytes)) return decodePngPixels(bytes);
   }
+  if (signature[0] === 0xff && signature[1] === 0xd8 && signature[2] === 0xff) {
+    // JPEG is opaque, so an sRGB canvas can normalize its profile without losing straight alpha.
+    const { width, height, data } = await decodeBlobToImageData(file, { colorSpaceConversion: 'default' });
+    return { width, height, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) };
+  }
   // The browser handles profiles, higher sample depths and EXIF. Read the
   // straight-alpha bitmap without putting it through premultiplied Canvas2D.
-  const bitmap = await createImageBitmap(file, {
-    colorSpaceConversion: 'default',
-    imageOrientation: 'from-image',
-    premultiplyAlpha: 'none',
-  });
+  let bitmap: ImageBitmap;
+  try {
+    bitmap = await createImageBitmap(file, {
+      colorSpaceConversion: 'default',
+      imageOrientation: 'from-image',
+      premultiplyAlpha: 'none',
+    });
+  } catch (error) {
+    const { readLinkedLayeredFileComposite } = await import('@/lib/library/bulkIngest');
+    const pixels = await readLinkedLayeredFileComposite(file);
+    if (pixels === undefined) throw error;
+    if (pixels === null) throw new Error(COPY.linkedCompositeMissing);
+    return pixels;
+  }
   try {
     const { readExportBitmapPixels } = await import('@/engine/readExportBitmapPixels');
     return readExportBitmapPixels(bitmap);
@@ -70,7 +84,7 @@ export async function exportConfiguredProjectPhotoDetailed(
     if (!sourceFile) return null;
     const signature = new Uint8Array(await sourceFile.slice(0, PNG_SIGNATURE.length).arrayBuffer());
     const png = PNG_SIGNATURE.every((byte, index) => signature[index] === byte);
-    const decoded = await decodeFileToPixelBuffer(sourceFile, png).catch((error: unknown) => {
+    const decoded = await decodeFileToPixelBuffer(sourceFile, signature, png).catch((error: unknown) => {
       const detail = error instanceof Error ? error.message : '';
       throw new Error(COPY.couldNotDecode(detail), { cause: error });
     });

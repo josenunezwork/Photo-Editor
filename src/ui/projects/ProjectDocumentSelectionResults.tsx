@@ -80,7 +80,7 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
   const renderOutcome = (target: ProjectDocumentTarget) => {
     const outcome = projection.outcomes.get(target.id);
     const label = outcome
-      ? result?.exportDelivery && outcome.status === 'unconfirmed' ? COPY.exportFailed : COPY[outcome.status]
+      ? result?.operation.kind === 'export' && outcome.status === 'unconfirmed' ? COPY.exportFailed : COPY[outcome.status]
       : COPY.unconfirmed;
     return <><span className="font-medium text-primary">“{target.title}”</span> · {label}
       {outcome?.reason ? <p className="mt-1 break-words">{outcome.reason}</p> : null}</>;

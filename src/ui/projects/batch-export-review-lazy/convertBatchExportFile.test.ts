@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PNG } from 'pngjs';
+import { strToU8, zipSync } from 'fflate';
 
 import { readExportBitmapPixels } from '@/engine/readExportBitmapPixels';
 import * as encoding from '@/lib/export/encode';
@@ -68,6 +69,38 @@ describe('exportConfiguredProjectPhotoDetailed', () => {
     });
     expect(encode).toHaveBeenCalledWith(pixels, expect.objectContaining({ format: 'jpeg' }), true);
     expect(bitmap.close).toHaveBeenCalledOnce();
+  });
+
+  it('asks the browser to normalize JPEG color', async () => {
+    const data = new Uint8ClampedArray([100, 110, 120, 255]);
+    const decode = vi.spyOn(encoding, 'decodeBlobToImageData').mockResolvedValue({ width: 1, height: 1, data } as ImageData);
+    const encode = vi.spyOn(encoding, 'encodePixelsToBlob').mockResolvedValue(new Blob(['jpeg'], { type: 'image/jpeg' }));
+    const source = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'photo.jpg', { type: 'image/jpeg' });
+
+    await exportConfiguredProjectPhotoDetailed(linkedRef, 'photo.jpg', DEFAULT_BATCH_EXPORT_SETTINGS, async () => source);
+
+    expect(decode).toHaveBeenCalledWith(source, { colorSpaceConversion: 'default' });
+    expect(encode).toHaveBeenCalledWith({ width: 1, height: 1, data: new Uint8Array(data) },
+      expect.objectContaining({ format: 'jpeg' }), true);
+  });
+
+  it('converts a linked OpenRaster file from its stored full-size composite', async () => {
+    vi.stubGlobal('createImageBitmap', vi.fn(async () => { throw new Error('No browser decoder'); }));
+    const pixels = { width: 2, height: 1, data: new Uint8Array([102, 124, 41, 255, 4, 8, 12, 7]) };
+    const png = encodeRgba8PngFastBytes(pixels);
+    const archive = zipSync({
+      mimetype: strToU8('image/openraster'),
+      'stack.xml': strToU8('<image version="0.0.6" w="2" h="1"><stack><layer name="Layer" src="data/layer.png"/></stack></image>'),
+      'data/layer.png': png,
+      'mergedimage.png': png,
+      'Thumbnails/thumbnail.png': png,
+    });
+    const source = new File([new Uint8Array(archive)], 'photo.ora');
+    const result = await exportConfiguredProjectPhotoDetailed(linkedRef, 'photo.png',
+      { ...DEFAULT_BATCH_EXPORT_SETTINGS, format: 'png' }, async () => source);
+
+    expect(result).toMatchObject({ width: 2, height: 1, file: { name: 'photo.png', type: 'image/png' } });
+    expect((await decodeRgba8Png(new Uint8Array(await result!.file.arrayBuffer()))).data).toEqual(pixels.data);
   });
 
   it('reports a corrupt PNG with its decode reason even for full-size PNG export', async () => {
