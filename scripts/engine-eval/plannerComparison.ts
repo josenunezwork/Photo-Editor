@@ -78,6 +78,10 @@ export function summarizeObservedProcesses(samples: ProcessSamples | null) {
 function summarizeFailures(receipts: readonly EvalTaskRunRecord[], log: string) {
   const errors = receipts.flatMap(receipt => receipt.plannerTurns.flatMap(turn => turn.error ?? []));
   const matches = (pattern: RegExp) => errors.filter(error => pattern.test(error)).length;
+  const workerDetails: Record<string, number> = {};
+  for (const [, detail] of log.matchAll(/\bmodel-turn-refused [^\r\n]+?: ((?:agy|codex)-cli:[a-z-]+(?::[a-z-]+)?)/g)) {
+    if (detail) workerDetails[detail] = (workerDetails[detail] ?? 0) + 1;
+  }
   return {
     modelErrors: errors.length,
     protocol: matches(/invalid-json|invalid-proposal|invalid-model-receipt|wrong-role|output-incomplete|binding-refused|protocol-error/),
@@ -86,6 +90,7 @@ function summarizeFailures(receipts: readonly EvalTaskRunRecord[], log: string) 
     judgeErrors: receipts.filter(receipt => receipt.judge?.error).length,
     codexAppServerFailures: [...log.matchAll(/Codex app-server attempt failed /g)].length,
     workerFailures: [...log.matchAll(/\[eval\] Worker slot \d+ failed/g)].length,
+    workerDetails,
   };
 }
 
@@ -198,6 +203,7 @@ async function main() {
     ['Critic input and cache', arm => usage(arm.critic)],
     ['Last critic verdict vs judge', arm => `${arm.agreement.criticAcceptJudgeFail} accept / judge fail · ${arm.agreement.criticOtherJudgePass} other verdict / judge pass · n=${arm.agreement.judgedWithCriticVerdict}`],
     ['Failures', arm => `${arm.failures.modelErrors} model errors (${arm.failures.protocol} protocol, ${arm.failures.transport} transport, ${arm.failures.deadline} deadlines separately visible) · ${arm.failures.codexAppServerFailures} Codex app-server attempts failed · ${arm.failures.workerFailures} worker failures · ${arm.failures.judgeErrors} judge errors`],
+    ['Worker model refusal diagnostics', arm => Object.entries(arm.failures.workerDetails).map(([detail, count]) => `${detail} ×${count}`).join(' · ') || '—'],
     ['Sampled process starts / restarts', arm => arm.processes ? `${arm.processes.warmStarts} warm starts · ≥${arm.processes.warmRestarts} warm restarts · ≥${arm.processes.fallbackExecs} worker execs · ${arm.processes.samples} samples, ${arm.processes.sampleErrors} sample errors` : '—'],
     ['Image calls and spending', arm => `${arm.imageCalls} calls · ${usd(arm.settledMicros)} accounted · ${arm.quality.recorded ? `${fixed(arm.imageCalls / arm.quality.recorded)} calls and ${usd(arm.settledMicros / arm.quality.recorded)}` : '—'} / recorded trial`],
     ['Early stop', arm => arm.stopReason?.replaceAll('|', '\\|') ?? '—'],
