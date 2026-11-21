@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 import { pickGatePassingBatchWinner } from './generalImageMultiPlan';
@@ -167,54 +168,57 @@ function twoPlans(): GeneralImageMultiPlanProposal {
 }
 
 describe('generalImage multi-plan hard-task controller flow', () => {
-  it('keeps easy tasks on the single-plan path with identical request/turn count', async () => {
+  it.each([
+    ['experiment', 'person'],
+    ['experiment', 'engine'],
+    ['image-edit', 'person'],
+  ] as const)('keeps easy %s requests byte-identical to main (%s area)', async (kind, areaOrigin) => {
     const source: GeneralImageAsset = { id: 'source', name: 'Source', role: 'source', ...makeRgba(8, 8, [30, 30, 30, 255]) };
     const mask = makeLeftHalfMask(8, 8);
-    const seenRequests: GeneralImageModelRequest[] = [];
-    let plannerTurn = 0;
-
+    const requests: Array<readonly [string, unknown]> = [];
+    const pixels = makeMaskedEditPixels(8, 8, [30, 30, 30, 255], [20, 40, 120, 255]);
     const worker: GeneralImageWorkerPort = {
-      status: vi.fn(async () => makeStatus(false)),
-      propose: vi.fn(async (req: GeneralImageModelRequest) => {
-        seenRequests.push(req);
-        if (req.role === 'planner') {
-          plannerTurn += 1;
-          return generalImageTestTurn(req, {
-            kind: 'experiment',
-            program: 'def edit(images, context):\n    return recolor_to_target(images["source"], images["mask"][..., 3] > 0)',
-            explanation: 'Recolor locker to navy blue.',
-          });
-        }
-        return generalImageTestTurn(req, {
-          kind: 'critique',
-          verdict: 'accept',
-          summary: 'Recolored the locker cleanly to navy blue.',
-          issues: [],
-        });
+      status: vi.fn(async () => makeStatus(kind === 'image-edit')),
+      propose: vi.fn(async req => {
+        requests.push(['turn', req]);
+        if (req.role === 'critic') return generalImageTestTurn(req, { kind: 'critique', verdict: 'accept', summary: 'Recolored the locker.', issues: [] });
+        return generalImageTestTurn(req, kind === 'experiment'
+          ? { kind, program: 'recolor()', explanation: 'Recolor the locker.' }
+          : { kind, prompt: 'Recolor the locker.', sourceAssetId: 'source', maskAssetId: 'mask', explanation: 'Recolor the locker.' });
       }),
-      experiment: vi.fn(async () => ({
-        kind: 'candidate' as const,
-        pixels: makeMaskedEditPixels(8, 8, [30, 30, 30, 255], [20, 40, 120, 255]),
-        report: { summary: 'Recolored locker.', measurements: {} },
-      })),
-      imageEdit: vi.fn(),
+      experiment: vi.fn(async req => {
+        requests.push(['experiment', req]);
+        return { kind: 'candidate', pixels, report: { summary: 'Recolored the locker.', measurements: {} } };
+      }),
+      experimentBatch: vi.fn(),
+      imageEdit: vi.fn(async req => {
+        requests.push(['image-edit', req]);
+        return { pixels, summary: 'Recolored the locker.', measurements: {}, chargedMicros: 1, costStatus: 'actual' };
+      }),
       cancel: vi.fn(async () => undefined),
     };
-
-    const controller = makeController(worker, makeCanvas(source, mask));
-    await controller.start(makeTaskInput('Recolor the metal locker to navy blue.', source, mask));
-
-    // Easy task: exact same 2 model turns (1 planner + 1 critic), wire-identical to single-plan (zero multiPlan, batchReview, or planDifficultyAllowed).
-    expect(seenRequests).toHaveLength(2);
-    expect(plannerTurn).toBe(1);
-    expect(seenRequests[0]!.role).toBe('planner');
-    expect(seenRequests[0]!.multiPlan).toBeUndefined();
-    expect(seenRequests[0]!.planDifficultyAllowed).toBeUndefined();
-    expect('planDifficultyAllowed' in seenRequests[0]!).toBe(false);
-    expect(seenRequests[1]!.role).toBe('critic');
-    expect(seenRequests[1]!.batchReview).toBeUndefined();
-    expect(controller.getSnapshot().phase).toBe('ready');
-    expect(controller.getSnapshot().terminalReason).toBe('accepted');
+    const controller = makeController(worker, makeCanvas(source, mask), { now: () => 1234 });
+    await controller.start(makeTaskInput('Recolor the metal locker to navy blue.', source, mask, {
+      areaOrigin, maxImageCostMicros: kind === 'image-edit' ? 100_000 : 0,
+    }));
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', terminalReason: 'accepted' });
+    expect(worker.experimentBatch).not.toHaveBeenCalled();
+    expect(requests.map(([path]) => path)).toEqual(['turn', kind, 'turn']);
+    // Captured by replaying this fixture against main's controller at dffcf55d19cfa42912df21dd1ce5bba0cb4b1083.
+    const mainDigests = {
+      'experiment': [
+        '6fd2ec764fa59ec9424aa0cca1859b3b2e813399b9d462dbe43a1760264e50a2',
+        'f649006d8cc5e820fff3e591a6612bb09ad912f05fc15a2c860ab29cd1f912cd',
+        '0336ca6cd8c5a9d4a9776c219a07b84425e81b339cf1d026deb6535d655c8a40',
+      ],
+      'image-edit': [
+        '0a8d3eb249251c8b2de8840d92a050b33dd3e81d46bcdc638b7c41e976f49b7d',
+        '0fe99792a6052326592518c7df60c85400408f65848f43777786fdc9d0f6403c',
+        '4cbd366b4a30b55a1d4634373dd3c73b040939dae3c35028cc00c8727267d36c',
+      ],
+    };
+    const wireDigests = requests.map(([, request]) => createHash('sha256').update(JSON.stringify(request)).digest('hex'));
+    expect(wireDigests).toEqual(mainDigests[kind]);
     controller.dispose();
   });
 
