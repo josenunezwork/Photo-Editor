@@ -70,6 +70,7 @@ import type {
   GeneralImageSourceBinding,
 } from '@/lib/automation/generalImage/types';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
+import { awaitPendingFullResolutionUpgrade, fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { createAdjustmentNode } from '@/engine/ops/registry';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import { sanitizeFileName } from '@/lib/project/projectFileKinds';
@@ -1116,14 +1117,19 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
     // ── 4. Source Capture ─────────────────────────────────────────────────────
     capture: async (signal: AbortSignal, options?: GeneralImageCaptureOptions) => {
       if (!generalImageSignalIsLive(signal)) return null;
+      const source = useEditorStore.getState().document;
+      if (!source) return null;
+      if (fullResolutionBlockReason(source.id) !== null) {
+        try { await awaitPendingFullResolutionUpgrade(source.id); } catch { return null; }
+        if (!generalImageSignalIsLive(signal)) return null;
+      }
       const before = useEditorStore.getState();
-      const source = before.document;
       const selectionMode = options?.selection ?? 'ignore';
       const explicitMask = options?.areaMask ?? null;
       const selection = selectionMode === 'ignore' || explicitMask !== null ? null : source?.selection ?? null;
       const compositor = environment.compositor();
       const generation = environment.generation();
-      if (!source || !compositor || !before.resourceBridge) return null;
+      if (before.document !== source || !compositor || !before.resourceBridge) return null;
       if (explicitMask !== null && explicitMask.length !== source.width * source.height) return null;
       if (selection && (selection.width !== source.width || selection.height !== source.height || selection.data.length !== source.width * source.height)) return null;
 

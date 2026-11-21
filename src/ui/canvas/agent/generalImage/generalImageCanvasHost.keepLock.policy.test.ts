@@ -12,6 +12,7 @@ import {
   verifyCanonicalApprovedRegion,
 } from '@/lib/automation/generalImage/pixelLock';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
+import { forgetFullResolutionUpgrade, registerPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer, type Layer } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
@@ -115,6 +116,25 @@ function createTestHost(docWidth: number, docHeight: number, baseRgba: Uint8Arra
 describe('GeneralImageCanvasHost Keep pixel lock', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it('captures the decoded original instead of the progressive opening preview', async () => {
+    const base = Uint8Array.of(10, 20, 30, 255);
+    const { port, doc } = createTestHost(1, 1, base);
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    registerPendingFullResolutionUpgrade(doc.id, pending);
+    try {
+      const result = port.capture(new AbortController().signal);
+      base.set([91, 93, 95, 255]);
+      finish();
+      const capture = await result;
+      expect(decodeGeneralImagePixels(capture!.asset)).toEqual(base);
+      expect(capture?.binding).toMatchObject({ documentId: doc.id, revision: doc.revision });
+    } finally {
+      finish();
+      forgetFullResolutionUpgrade(doc.id);
+    }
   });
 
   it('restores the exact canonical mask across a fresh binding and refuses another source', async () => {
