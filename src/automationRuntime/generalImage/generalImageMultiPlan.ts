@@ -172,6 +172,41 @@ export function enforceBatchInspectTop2Cap(
   return Object.freeze({ ok: true, nextInspectedIds: Object.freeze([...next]) });
 }
 
+/**
+ * Enforces the top-2 crop cap against the final batch ranking: every candidate for which
+ * close-up crops were requested MUST appear within the critic's final top-2 shortlist
+ * (`ranking.slice(0, maxCropCandidates)`).
+ */
+export function verifyBatchInspectedWithinTopRanking(
+  batchCandidates: readonly Readonly<{ label: GeneralImageMultiPlanLabel; candidateId: string }>[],
+  inspectedCandidateIds: readonly string[],
+  ranking: readonly GeneralImageMultiPlanLabel[],
+  maxCropCandidates = GENERAL_IMAGE_MULTI_PLAN_LIMITS.maxCropCandidates,
+): Readonly<{ ok: true }> | Readonly<{ ok: false; offendingCandidateIds: readonly string[]; message: string }> {
+  if (inspectedCandidateIds.length === 0) return Object.freeze({ ok: true });
+  if (inspectedCandidateIds.length > maxCropCandidates) {
+    return Object.freeze({
+      ok: false,
+      offendingCandidateIds: Object.freeze([...inspectedCandidateIds]),
+      message: `Batch review inspected ${inspectedCandidateIds.length} candidates, exceeding the top-${maxCropCandidates} crop cap.`,
+    });
+  }
+  const topLabels = new Set(ranking.slice(0, maxCropCandidates));
+  const idToLabel = new Map(batchCandidates.map(entry => [entry.candidateId, entry.label]));
+  const offending = inspectedCandidateIds.filter(cid => {
+    const label = idToLabel.get(cid);
+    return !label || !topLabels.has(label);
+  });
+  if (offending.length > 0) {
+    return Object.freeze({
+      ok: false,
+      offendingCandidateIds: Object.freeze(offending),
+      message: `Batch review close-up crops were requested for candidate(s) outside the final top-${maxCropCandidates} ranking (${offending.join(', ')}).`,
+    });
+  }
+  return Object.freeze({ ok: true });
+}
+
 export interface BatchWinnerSelection {
   readonly winnerLabel: GeneralImageMultiPlanLabel;
   readonly winnerCandidate: GeneralImageCandidate;

@@ -315,6 +315,27 @@ describe('modelContract multi-plan and batch-review contracts', () => {
       },
     }, request);
     expect(ranked.kind).toBe('batch-critique');
+
+    // Enforces top-2 crop cap against final ranking: inspecting C (candidate-3) then ranking A, B, C puts C outside top 2 -> rejected!
+    const inspectedCOnly = makeBatchCriticRequest({
+      batchReview: {
+        ...request.batchReview!,
+        inspectedCandidateIds: ['candidate-3'],
+      },
+    });
+    expect(() => validateGeneralImageModelProposal({
+      proposal: {
+        kind: 'batch-critique',
+        ranking: ['A', 'B', 'C'],
+        winnerLabel: 'A',
+        summary: 'A and B ranked ahead of inspected C.',
+        candidates: [
+          { label: 'A', verdict: 'accept', uncertainReason: null, summary: 'Good A.', issues: [], metRequirementIds: ['req-1', 'req-2'], unmetRequirementIds: [], findings: [] },
+          { label: 'B', verdict: 'revise', uncertainReason: null, summary: 'Okay B.', issues: ['Minor'], metRequirementIds: ['req-2'], unmetRequirementIds: ['req-1'], findings: [] },
+          { label: 'C', verdict: 'revise', uncertainReason: null, summary: 'Weak C.', issues: ['Weak'], metRequirementIds: ['req-2'], unmetRequirementIds: ['req-1'], findings: [] },
+        ],
+      },
+    }, inspectedCOnly)).toThrow(expect.objectContaining({ reason: 'invalid-proposal' }));
   });
 
   it('offers strict OpenAI-compatible planWithDifficulty when planDifficultyAllowed is set while preserving legacy plan schema', () => {

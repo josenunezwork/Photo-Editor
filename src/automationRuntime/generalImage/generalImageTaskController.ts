@@ -57,6 +57,7 @@ import {
   enforceBatchInspectTop2Cap,
   pickGatePassingBatchWinner,
   runBoundedConcurrent,
+  verifyBatchInspectedWithinTopRanking,
 } from './generalImageMultiPlan';
 import {
   detectComplementaryCandidates,
@@ -2768,7 +2769,8 @@ export function createGeneralImageTaskController(
     if (!live(run) || revision !== view.intentRevision) return 'stale';
 
     let extraFeedback = '';
-    for (let turn = 0; turn < 2; turn += 1) {
+    let rankingRepairUsed = false;
+    for (let turn = 0; turn < 3; turn += 1) {
       const remainingInspections = cropsRequested || generalImageWithinDeadlineReserve(deadline, now())
         ? 0
         : Math.min(1, criticInspectionCapacity(useExpert, true));
@@ -2822,6 +2824,21 @@ export function createGeneralImageTaskController(
       if (!live(run)) return null;
       if (revision !== view.intentRevision) return 'stale';
       if (proposal.kind === 'batch-critique') {
+        const rankCapCheck = verifyBatchInspectedWithinTopRanking(
+          batchInfos,
+          [...inspectedCandidateIds],
+          proposal.ranking,
+          GENERAL_IMAGE_MULTI_PLAN_LIMITS.maxCropCandidates,
+        );
+        if (!rankCapCheck.ok) {
+          if (!rankingRepairUsed && view.modelCalls < modelCallCap && !generalImageWithinDeadlineReserve(deadline, now())) {
+            rankingRepairUsed = true;
+            extraFeedback = `${rankCapCheck.message} Ensure inspected shortlisted candidates are ranked in the top ${GENERAL_IMAGE_MULTI_PLAN_LIMITS.maxCropCandidates} and return batch-critique now.`;
+            continue;
+          }
+          fail(run, 'inspection-limit', rankCapCheck.message, hasDeliverable() ? 'partial' : 'failed');
+          return null;
+        }
         return Object.freeze({ critique: proposal, revision, viewSetDigest });
       }
       if (proposal.kind === 'inspect' && !cropsRequested && remainingInspections > 0) {

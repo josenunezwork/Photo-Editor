@@ -2056,6 +2056,13 @@ export function validateGeneralImageModelProposal(value: unknown, request: Gener
       if (proposal.ranking.length !== expectedLabels.length || proposal.ranking.some(label => !labelSet.has(label)) || proposal.winnerLabel !== proposal.ranking[0]) {
         throw new GeneralImageModelTurnError('invalid-proposal', null, 'batch-critique ranking must list every batch candidate label exactly once');
       }
+      if (batchReview.inspectedCandidateIds && batchReview.inspectedCandidateIds.length > 0) {
+        const topShortlist = new Set(proposal.ranking.slice(0, batchReview.maxCropCandidates));
+        const idToLabel = new Map(batchReview.candidates.map(candidate => [candidate.candidateId, candidate.label]));
+        if (batchReview.inspectedCandidateIds.some(cid => { const label = idToLabel.get(cid); return !label || !topShortlist.has(label); })) {
+          throw new GeneralImageModelTurnError('invalid-proposal', null, `batch-critique final ranking must place inspected candidates within the top ${batchReview.maxCropCandidates} shortlist`);
+        }
+      }
       const visualReqIds = new Set(request.requirements.filter(requirement => !requirement.proof || requirement.proof.kind === 'visual').map(requirement => requirement.id));
       for (const entry of proposal.candidates) {
         if (!labelSet.has(entry.label)) throw new GeneralImageModelTurnError('invalid-proposal', null, 'batch-critique cites an unknown candidate label');

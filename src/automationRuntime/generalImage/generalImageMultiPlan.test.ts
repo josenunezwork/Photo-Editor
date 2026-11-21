@@ -688,6 +688,61 @@ describe('generalImage multi-plan hard-task controller flow', () => {
     expect(criticRequests[1]!.batchReview?.inspectedCandidateIds).toEqual(['candidate-1', 'candidate-3']);
     expect(controller.getSnapshot().selectedCandidateId).toBe('candidate-3');
     controller.dispose();
+
+    // Post-ranking enforcement: inspecting C (candidate-3) and then ranking ['A', 'B', 'C'] puts C outside the top 2 -> rejected!
+    let inconsistentCriticTurn = 0;
+    const inconsistentWorker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => makeStatus(false)),
+      propose: vi.fn(async (req: GeneralImageModelRequest) => {
+        if (req.role === 'planner') {
+          return generalImageTestTurn(req, {
+            kind: 'multi-plan',
+            explanation: 'Run 3 distinct Python plans.',
+            plans: [
+              { id: 'a', strategy: 'glass-recess', base: 'source', helpers: ['glass_recess'], action: { kind: 'experiment', program: '# A\ndef edit(images, context):\n    return glass_recess(images["source"], images["mask"][..., 3] > 0)', explanation: 'A' } },
+              { id: 'b', strategy: 'harmonize', base: 'source', helpers: ['harmonize_subject_to_scene'], action: { kind: 'experiment', program: '# B\ndef edit(images, context):\n    return harmonize_subject_to_scene(images["source"], images["mask"][..., 3] > 0)', explanation: 'B' } },
+              { id: 'c', strategy: 'contact-shadow', base: 'source', helpers: ['add_contact_shadow'], action: { kind: 'experiment', program: '# C\ndef edit(images, context):\n    return add_contact_shadow(images["source"], images["mask"][..., 3] > 0)', explanation: 'C' } },
+            ],
+          });
+        }
+        inconsistentCriticTurn += 1;
+        if (inconsistentCriticTurn === 1) {
+          return generalImageTestTurn(req, {
+            kind: 'inspect',
+            views: [{ assetId: 'candidate-3', rect: { x: 0, y: 0, width: 4, height: 4 }, zoom: 2 }],
+          });
+        }
+        // Always returns C ranked 3rd (outside top-2 shortlist) even after repair -> controller must refuse to accept it!
+        return generalImageTestTurn(req, {
+          kind: 'batch-critique',
+          ranking: ['A', 'B', 'C'],
+          winnerLabel: 'A',
+          summary: 'A and B ranked ahead of inspected C.',
+          candidates: [
+            { label: 'A', verdict: 'accept', summary: 'Best A.', issues: [], metRequirementIds: [], unmetRequirementIds: [], findings: [] },
+            { label: 'B', verdict: 'revise', summary: 'Second B.', issues: ['Minor'], metRequirementIds: [], unmetRequirementIds: [], findings: [] },
+            { label: 'C', verdict: 'revise', summary: 'Third C.', issues: ['Flat'], metRequirementIds: [], unmetRequirementIds: [], findings: [] },
+          ],
+        });
+      }),
+      experiment: vi.fn(async req => ({
+        kind: 'candidate' as const,
+        pixels: makeMaskedEditPixels(8, 8, [30, 30, 30, 255], req.program.includes('# A') ? [70, 70, 70, 255] : req.program.includes('# B') ? [90, 90, 90, 255] : [120, 120, 120, 255]),
+        report: { summary: 'Done.', measurements: {} },
+      })),
+      imageEdit: vi.fn(),
+      cancel: vi.fn(async () => undefined),
+    };
+    const inconsistentController = makeController(inconsistentWorker, makeCanvas(source, mask));
+    await inconsistentController.start(makeTaskInput(
+      'Make what you see through the locker glass look real.',
+      source,
+      mask,
+    ));
+    // Must NEVER reach 'ready' / 'accepted' when inspected candidate C falls outside the final top-2 ranking!
+    expect(inconsistentController.getSnapshot().phase).not.toBe('ready');
+    expect(inconsistentController.getSnapshot().terminalReason).not.toBe('accepted');
+    inconsistentController.dispose();
   });
 
   it('offers merge_candidate_regions with both complementary candidates as inputs on the next planner turn', async () => {
