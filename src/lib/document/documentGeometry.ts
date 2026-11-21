@@ -12,7 +12,7 @@ import { materializeSelectionGeometry, planSelectionGeometry, type SelectionGeom
 
 export type DocumentGeometryOperation =
   | { readonly kind: 'resize-canvas'; readonly width: number; readonly height: number; readonly anchor: CanvasAnchor }
-  | { readonly kind: 'crop'; readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly angle?: number }
+  | { readonly kind: 'crop'; readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly angle?: number; readonly outputSquarePixels?: number }
   | { readonly kind: 'scale-image'; readonly width: number; readonly height: number; readonly sampling?: 'bilinear' | 'nearest' }
   | { readonly kind: 'flip-horizontal' }
   | { readonly kind: 'flip-vertical' }
@@ -55,6 +55,18 @@ const ANCHOR_FACTORS: Record<CanvasAnchor, readonly [number, number]> = {
 
 type DocumentPointMap = (point: Point) => Point;
 
+function scaleGeometryLayoutFrames(frames: Document['layoutFrames'], from: Size, to: Size): Document['layoutFrames'] {
+  const sx = to.w / from.w;
+  const sy = to.h / from.h;
+  const scaleInsets = (insets: { top: number; right: number; bottom: number; left: number }) => ({
+    top: insets.top * sy, right: insets.right * sx, bottom: insets.bottom * sy, left: insets.left * sx,
+  });
+  return normalizeLayoutFrames(frames.map(frame => ({
+    ...frame, x: frame.x * sx, y: frame.y * sy, width: frame.width * sx, height: frame.height * sy,
+    gutter: frame.gutter * sx, margin: scaleInsets(frame.margin), safeArea: scaleInsets(frame.safeArea),
+  })), to);
+}
+
 function validDimension(value: number): boolean {
   return Number.isSafeInteger(value) && value > 0;
 }
@@ -70,7 +82,9 @@ function validComputedLayerGeometry(layer: Layer): boolean {
 function canonicalOperation(input: DocumentGeometryOperation): DocumentGeometryOperation | null {
   switch (input?.kind) {
     case 'resize-canvas': return Object.freeze({ kind: 'resize-canvas', width: input.width, height: input.height, anchor: input.anchor });
-    case 'crop': return Object.freeze({ kind: 'crop', x: input.x, y: input.y, width: input.width, height: input.height, ...(input.angle === undefined ? {} : { angle: input.angle }) });
+    case 'crop': return Object.freeze({ kind: 'crop', x: input.x, y: input.y, width: input.width, height: input.height,
+      ...(input.angle === undefined ? {} : { angle: input.angle }),
+      ...(input.outputSquarePixels === undefined ? {} : { outputSquarePixels: input.outputSquarePixels }) });
     case 'scale-image': return Object.freeze({ kind: 'scale-image', width: input.width, height: input.height, ...(input.sampling === undefined ? {} : { sampling: input.sampling }) });
     case 'flip-horizontal': return Object.freeze({ kind: 'flip-horizontal' });
     case 'flip-vertical': return Object.freeze({ kind: 'flip-vertical' });
@@ -170,6 +184,7 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
   let layoutFrames = before.layoutFrames;
   let annotations = before.annotations;
   let isIdentity = false;
+  let cropScale = 1;
   if (operation.kind === 'resize-canvas') {
     if (!validDimension(operation.width) || !validDimension(operation.height) || !Object.prototype.hasOwnProperty.call(ANCHOR_FACTORS, operation.anchor)) return { kind: 'refused', reason: 'invalid-operation' };
     output = { w: operation.width, h: operation.height };
@@ -186,17 +201,27 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
       || (operation.angle !== undefined && (!Number.isFinite(operation.angle) || Math.abs(operation.angle) > Math.PI / 4))
       || (operation.angle && before.layers.some(layer => layer.type !== 'raster' && layer.hasMask))
       || operation.x < 0 || operation.y < 0 || operation.x + operation.width > before.width || operation.y + operation.height > before.height) return { kind: 'refused', reason: 'invalid-operation' };
-    output = { w: operation.width, h: operation.height };
-    isIdentity = !operation.angle && operation.x === 0 && operation.y === 0 && sameSize(output, { w: before.width, h: before.height });
+    const frame = { w: operation.width, h: operation.height };
+    const square = operation.outputSquarePixels;
+    if (square !== undefined && (!validDimension(square) || frame.w !== frame.h)) return { kind: 'refused', reason: 'invalid-operation' };
+    output = square === undefined ? frame : { w: square, h: square };
+    cropScale = output.w / frame.w;
+    isIdentity = !operation.angle && cropScale === 1 && operation.x === 0 && operation.y === 0 && sameSize(frame, { w: before.width, h: before.height });
     map = (point) => {
       const rotated = rotatePointAround(point, { x: before.width / 2, y: before.height / 2 }, operation.angle ?? 0);
-      return { x: rotated.x - operation.x, y: rotated.y - operation.y };
+      return { x: (rotated.x - operation.x) * cropScale, y: (rotated.y - operation.y) * cropScale };
     };
-    guides = cropGuides(before.guides, { x: operation.x, y: operation.y, w: output.w, h: output.h });
-    layoutFrames = cropLayoutFrames(before.layoutFrames, { x: operation.x, y: operation.y, w: output.w, h: output.h });
+    const crop = { x: operation.x, y: operation.y, ...frame };
+    guides = cropGuides(before.guides, crop);
+    layoutFrames = cropLayoutFrames(before.layoutFrames, crop);
+    if (cropScale !== 1) {
+      guides = scaleGuides(guides, { width: frame.w, height: frame.h }, { width: output.w, height: output.h });
+      layoutFrames = scaleGeometryLayoutFrames(layoutFrames, frame, output);
+    }
     // SelectionGeometry's destination sampler reads source at destination minus
     // offset, so crop's source origin is represented by the negative shift.
-    selectionOperation = { kind: 'crop', width: output.w, height: output.h, offset: { x: -operation.x, y: -operation.y }, ...(operation.angle ? { angle: operation.angle } : {}) };
+    selectionOperation = { kind: 'crop', width: output.w, height: output.h, offset: { x: -operation.x, y: -operation.y },
+      ...(operation.angle ? { angle: operation.angle } : {}), ...(cropScale !== 1 ? { scale: cropScale } : {}) };
     annotations = mappedAnnotations(before, map, output, true);
   } else if (operation.kind === 'scale-image') {
     if (!validDimension(operation.width) || !validDimension(operation.height) || (operation.sampling !== undefined && operation.sampling !== 'bilinear' && operation.sampling !== 'nearest')) return { kind: 'refused', reason: 'invalid-operation' };
@@ -206,16 +231,7 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
     const sy = output.h / before.height;
     map = (point) => ({ x: point.x * sx, y: point.y * sy });
     guides = scaleGuides(before.guides, { width: before.width, height: before.height }, { width: output.w, height: output.h });
-    layoutFrames = normalizeLayoutFrames(before.layoutFrames.map((frame) => ({
-      ...frame,
-      x: frame.x * sx,
-      y: frame.y * sy,
-      width: frame.width * sx,
-      height: frame.height * sy,
-      gutter: frame.gutter * sx,
-      margin: { top: frame.margin.top * sy, right: frame.margin.right * sx, bottom: frame.margin.bottom * sy, left: frame.margin.left * sx },
-      safeArea: { top: frame.safeArea.top * sy, right: frame.safeArea.right * sx, bottom: frame.safeArea.bottom * sy, left: frame.safeArea.left * sx },
-    })), output);
+    layoutFrames = scaleGeometryLayoutFrames(before.layoutFrames, { w: before.width, h: before.height }, output);
     selectionOperation = { kind: 'scale', width: output.w, height: output.h, sampling: operation.sampling };
     annotations = mappedAnnotations(before, map, output, false);
   } else {
@@ -268,7 +284,17 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
       ? { w: layer.size.w * scaleX, h: layer.size.h * scaleY }
       : physical && (operation.kind === 'rotate-90-cw' || operation.kind === 'rotate-90-ccw') ? { w: layer.size.h, h: layer.size.w } : layer.size;
     let next: Layer;
-    if (editable) {
+    if (operation.kind === 'crop' && cropScale !== 1) {
+      // Scale the placed photo with the crop instead of replacing the source texture.
+      if (layer.quad) {
+        const quad = quadForMappedCorners(layer, map);
+        if (!quad) return { kind: 'refused', reason: 'unrepresentable-quad' };
+        next = { ...layer, quad };
+      } else {
+        const size = { w: layer.size.w * cropScale, h: layer.size.h * cropScale };
+        next = { ...layer, ...affineAtMappedCenter(map(layerRotationCenter(layer)), size, layer.rotation + (operation.angle ?? 0)), size };
+      }
+    } else if (editable) {
       const needsQuad = Boolean(layer.quad) || operation.kind === 'flip-horizontal' || operation.kind === 'flip-vertical'
         || (operation.kind === 'scale-image' && scaleX !== scaleY && Math.abs(layer.rotation) > 1e-12);
       if (needsQuad) {

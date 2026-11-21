@@ -83,7 +83,14 @@ describe('composite realism planning guidance', () => {
     expect(contract.turnGuidance).toContain('the people as protect_mask');
     expect(contract.turnGuidance).toContain('Name the subject and floor with maskRegionIds so the host does not clip the bridged seam');
     expect(contract.turnGuidance).toContain('The helper fills small floor-mask dropouts by default');
-    expect(contract.turnGuidance).toContain('Leave cast_strength and softness_px unset for a wide standing object');
+    expect(contract.turnGuidance).toContain('For a whole-photo task without an original mask, pass edit_mask=None.');
+    expect(contract.turnGuidance).toContain('clipping to their union leaves the source plinth and the adjoining floor gap unedited');
+    expect(contract.turnGuidance).toContain('Use cast_strength=0 under diffuse light');
+    expect(contract.turnGuidance).toContain('with defringe_subject_edges on the shaded pixels and the returned subjectMask');
+    expect(contract.turnGuidance).toContain('narrow strip along the source-confirmed exterior within task permission');
+    expect(contract.turnGuidance).toContain('resegment the exterior with foreground and background points');
+    expect(contract.turnGuidance).toContain('Keep windows, hardware and other interior contours outside this strip');
+    expect(contract.turnGuidance).toContain('use the floor and person masks together as attached_mask');
     expect(contract.turnGuidance).toContain('composite_floor_shadow');
     expect(contract.turnGuidance).toContain('images["previous-candidate"]');
     expect(contract.turnGuidance).toContain('subject_mask=subject_mask');

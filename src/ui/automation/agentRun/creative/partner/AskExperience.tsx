@@ -305,9 +305,11 @@ export function AskExperience(props: AskExperienceProps) {
   // UX10 A4: the on-device route has said it cannot make this change as asked. With an engine offered or connected the
   // reply is one sentence and one button that opens the engine with the person's words; nothing is sent by it.
   const onDeviceCannot = !offTopic && !needsAnswer && !specificLocalHint && (subjectBackgroundFailure !== null || refusedUnsupported);
-  const retouchTarget = latestMessage?.replyDrafted || latestMessage?.discarded ? null : readRetouchRemoveTarget(latestWords);
+  const retouchFinished = latestMessage?.replyDrafted || latestMessage?.discarded;
+  const markRemovalRequest = retouchFinished ? null : readMarkRemovalRequest(latestWords);
+  const retouchTarget = retouchFinished ? null : readRetouchRemoveTarget(latestWords)
+    ?? (markRemovalRequest ? { target: markRemovalRequest.target, toolsOnly: markRemovalRequest.cornerOnly } : null);
   const retouchRequest = retouchTarget !== null;
-  const markRemovalRequest = retouchRequest ? readMarkRemovalRequest(latestWords) : null;
   const markRemovalWorking = markRemovalRequest !== null && (view.execution !== 'idle' || view.successor !== null);
   const engineWords = !retouchTarget && draft.text.trim().length > 0 ? draft.text : latestWords;
   const needsAreaClauses = view.brief?.clauses.filter(clause => clause.support === 'needs-target') ?? [];
@@ -316,13 +318,15 @@ export function AskExperience(props: AskExperienceProps) {
   const regionDraftWords = needsAreaClauses.length > 0
     ? needsAreaClauses.map(clause => clause.wording)
     : (latestWords.trim().length > 0 ? [latestWords] : []);
-  const needsSubjectPointConfirm = needsAreaHint && regionDraftWords.length > 0
+  const needsLetteringProtection = needsAreaHint && regionDraftWords.some(words =>
+    readSubjectBackgroundRequest(words, 'local')?.some(request => request.protectMarkedLettering));
+  const needsSubjectPointConfirm = !needsLetteringProtection && needsAreaHint && regionDraftWords.length > 0
     && regionDraftWords.every(words => readSubjectBackgroundRequest(words, 'local')?.some(r => r.target === 'subject' || r.target === 'background') === true);
   const needsLightingPoint = needsAreaHint && autoCorrectionKind(latestWords) === 'colour';
   const areaMode = needsLightingPoint || needsSubjectPointConfirm ? 'point' : 'brush';
   const lightingAreaPrompt = needsLightingPoint ? ASK_COPY.pointAtLightingAreaHint : null;
-  const canDraftInRegion = needsLightingPoint || needsSubjectPointConfirm || (needsAreaHint && regionDraftWords.length > 0
-    && regionDraftWords.every(words => canDraftCreativeAssignmentInRegionV1(words, view.source ?? undefined)));
+  const canDraftInRegion = !needsLetteringProtection && (needsLightingPoint || needsSubjectPointConfirm || (needsAreaHint && regionDraftWords.length > 0
+    && regionDraftWords.every(words => canDraftCreativeAssignmentInRegionV1(words, view.source ?? undefined))));
   const toolWords = view.brief?.clauses.filter(clause => (clause.support === 'unsupported' || clause.support === 'guided'
     || clause.support === 'needs-clarification'
     || (clause.support === 'needs-target' && !canDraftCreativeAssignmentInRegionV1(clause.wording, view.source ?? undefined)
@@ -1069,7 +1073,7 @@ export function AskExperience(props: AskExperienceProps) {
               if (draft.text.trim().length === 0 && latestWords.trim().length > 0) onDraftChange({ text: latestWords, context: view.inputContext });
               setAskAreaToolMode(areaMode);
             }
-          }}>{needsLightingPoint ? ASK_COPY.pointAtLightingArea : needsSubjectPointConfirm ? ASK_COPY.pointSubjectOnPhoto : ASK_COPY.brushAreaOnPhoto}</button></div> : null}{props.getEditorCommands ? <AskEditorTools onSpotComplete={onReconcileSource} spotRequestKey={nativeSpotRequest && latestMessage && view.execution === 'idle' ? `${view.sessionId}:${latestMessage.id}` : undefined} commands={hasTools ? toolCommands : []} getCommands={props.getEditorCommands} composerRef={inputRef} alternative={Boolean(onSendToEngine) || needsAreaHint || noStraightenLineHint} introduced={retouchReply !== null} /> : null}{retouchEngineAction ? <div className="px-1">{retouchEngineAction}</div> : null}</>} /> : null}
+          }}>{needsLetteringProtection ? ASK_COPY.brushOverLettering : needsLightingPoint ? ASK_COPY.pointAtLightingArea : needsSubjectPointConfirm ? ASK_COPY.pointSubjectOnPhoto : ASK_COPY.brushAreaOnPhoto}</button></div> : null}{props.getEditorCommands ? <AskEditorTools onSpotComplete={onReconcileSource} spotRequestKey={nativeSpotRequest && latestMessage && view.execution === 'idle' ? `${view.sessionId}:${latestMessage.id}` : undefined} commands={hasTools ? toolCommands : []} getCommands={props.getEditorCommands} composerRef={inputRef} alternative={Boolean(onSendToEngine) || needsAreaHint || noStraightenLineHint} introduced={retouchReply !== null} /> : null}{retouchEngineAction ? <div className="px-1">{retouchEngineAction}</div> : null}</>} /> : null}
         {hasTools && engineReply && !onSendToEngine && !retouchReply ? <div className="mt-2" data-ask-help="engine"><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button></div> : null}
         {!taskWorkspaceActive ? slots?.engineSetup : null}
         <div data-ask-engine-entry="true" hidden={!engineEntryShown} className={engineEntryShown ? 'contents' : 'hidden'}>{slots?.workspaceSwitch}</div>

@@ -61,6 +61,9 @@ describe('Ask photo conversations', () => {
   it('distinguishes the explicit set request from an ordinary edit', () => {
     expect(askPhotoReuseRequest('apply this to all open photos')).toBe('all');
     expect(askPhotoReuseRequest('do the same to the other photos')).toBe('others');
+    expect(askPhotoReuseRequest('Do the same to the others.')).toBe('others');
+    expect(askPhotoReuseRequest('apply that to the others')).toBe('others');
+    expect(askPhotoReuseRequest('do the same to the others and remove a person')).toBeNull();
     expect(askPhotoReuseRequest('make it warmer')).toBeNull();
     expect(askPhotoReuseRequest('do the same here and remove a person')).toBeNull();
   });

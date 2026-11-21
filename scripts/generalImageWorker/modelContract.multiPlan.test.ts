@@ -150,8 +150,17 @@ describe('modelContract multi-plan and batch-review contracts', () => {
     const response = { proposal: { kind: 'multi-plan', explanation: 'Compare two local grounding approaches.', plans } };
     expect(codex.prompt).toContain('"targetRegionIds":["region_2_4","region_1_1"]');
     expect(codex.prompt).toContain('These extra masks never enlarge the edit footprint.');
-    expect(codex.prompt).toContain('derive a bounded target that includes both before comparing edits');
+    expect(codex.prompt).toContain('Respect any original task edit mask, including where it excludes part of the seam');
+    expect(codex.prompt).toContain('derive a bounded target that includes the subject and its contact seam before comparing edits');
+    expect(codex.prompt).toContain('dilate the union enough to include the verified gap before using it as targetRegionId');
     expect(codex.prompt).toContain('the floor in scene_mask and nearby people in protect_mask');
+    expect(codex.prompt).toContain('Keep the fitted base in every branch');
+    expect(codex.prompt).toContain('For a different lighting technique, call it with strength=0 to fit the base');
+    expect(codex.prompt).toContain('lit["subjectMatte"] as subject_matte');
+    expect(codex.prompt).toContain('Use the admitted branch write mask as edit_mask');
+    expect(codex.prompt).toContain('Leave softness_px and fill_floor_holes_px unset for a wide standing object');
+    expect(codex.prompt).toContain('only in a narrow strip along the source-confirmed exterior');
+    expect(codex.prompt).toContain('resegment the exterior with foreground and background points');
     expect(codex.prompt).toContain('For single experiments only: An experiment may also set maskRegionIds');
     expect(ajv.validate(schema, response)).toBe(true);
     const finalMessage = JSON.stringify(response);

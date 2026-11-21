@@ -17,6 +17,22 @@ export interface CompositeQualityFinding extends GeneralImageCollateralPlace {
   readonly strength: number;
 }
 
+interface CompositeInspectionOptions {
+  readonly expectAddedContactShadow?: boolean;
+}
+
+/** A lighting match can legitimately keep an existing shadow. Measure an added shadow only when requested. */
+export function requestsAddedContactShadow(goal: string, directions: readonly string[]): boolean {
+  const phrases = [goal, ...directions].flatMap(text => text.split(/[.!?;\n]/u));
+  for (let index = phrases.length - 1; index >= 0; index--) {
+    const text = phrases[index]!;
+    if (!/\b(?:floor )?contact shadows?\b/iu.test(text)) continue;
+    if (/\b(?:do not|don['’]t|never|without|avoid|no)\b[^,.]{0,48}\b(?:floor )?contact shadows?\b/iu.test(text)) return false;
+    if (/\b(?:add|create|put in)\s+(?:(?:a|some)\s+)?(?:\w+\s+){0,2}(?:floor )?contact shadows?\b/iu.test(text)) return true;
+  }
+  return false;
+}
+
 function maskBounds(mask: Uint8Array, width: number, height: number, pad = 0): GeneralImageInspectionRect | null {
   if (mask.length !== width * height) return null;
   let left = width, right = -1, top = height, bottom = -1;
@@ -78,11 +94,35 @@ function floorSamples(frame: CompositeFrame, mask: Uint8Array, box: GeneralImage
   return samples;
 }
 
-function seamFinding(frame: CompositeFrame, mask: Uint8Array, box: GeneralImageInspectionRect, people: readonly Uint8Array[]): CompositeQualityFinding | null {
+/** A union that covers the floor can hide all seam evidence even when the subject mask is available. */
+export function compositeContactSubject(
+  sourcePixels: GeneralImagePixels,
+  candidates: readonly Readonly<{ id: string; mask: Uint8Array }>[],
+  people: readonly Uint8Array[],
+): string | null {
+  const source = decodeGeneralImagePixels(sourcePixels);
+  if (!source) return null;
+  const { width, height } = sourcePixels;
+  const frame = { width, height, source, candidate: source };
+  let best: string | null = null;
+  let bestSamples = 11;
+  for (const { id, mask } of candidates) {
+    const bounds = maskBounds(mask, width, height);
+    if (!bounds) continue;
+    const samples = floorSamples(frame, mask, bounds, people).length;
+    if (samples <= bestSamples) continue;
+    bestSamples = samples;
+    best = id;
+  }
+  return best;
+}
+
+function seamFinding(frame: CompositeFrame, mask: Uint8Array, box: GeneralImageInspectionRect, people: readonly Uint8Array[], expectAddedContactShadow: boolean): CompositeQualityFinding | null {
   const samples = floorSamples(frame, mask, box, people);
   if (samples.length < 12) return null;
   const sorted = samples.map(sample => sample.attenuation).sort((a, b) => a - b);
   const reference = sorted[Math.floor(sorted.length * 0.65)]!;
+  const missingShadow = expectAddedContactShadow && reference < 5;
   // Work in short spans so a single grout line or pixel does not set the base verdict.
   let found: CompositeQualityFinding | null = null;
   for (let i = 0; i + 5 < samples.length; i++) {
@@ -92,11 +132,13 @@ function seamFinding(frame: CompositeFrame, mask: Uint8Array, box: GeneralImageI
     const near = group.reduce((sum, sample) => sum + sample.attenuation, 0) / group.length;
     const sharp = group.reduce((sum, sample) => sum + sample.abruptDrop, 0) / group.length;
     const gap = reference >= 14 && near < reference * 0.46 ? reference - near : 0;
-    const strength = Math.max(gap, sharp >= 9 ? sharp : 0);
+    const missing = missingShadow && near < 5 ? 5 - Math.max(0, near) : 0;
+    const uneven = Math.max(gap, sharp >= 9 ? sharp : 0);
+    const strength = Math.max(missing, uneven);
     if (strength <= (found?.strength ?? 0)) continue;
     found = {
       kind: 'base-seam', strength,
-      reason: 'uneven shadow along the subject’s base',
+      reason: missing > uneven ? 'no visible added contact shadow on the floor below the subject' : 'uneven shadow along the subject’s base',
       box: cropBounds(frame.width, frame.height, left.x - 8, Math.min(left.y, right.y) - 7, right.x + 8, Math.max(left.y, right.y) + 23),
     };
   }
@@ -232,7 +274,7 @@ function personHaloFinding(frame: CompositeFrame, mask: Uint8Array): CompositeQu
 }
 
 /** Local evidence for the visual critic. The source supplies the material and edge reference for every comparison. */
-export function inspectCompositeQuality(frame: CompositeFrame, subject: Uint8Array | null, personMasks: readonly Uint8Array[]): CompositeQualityFinding[] {
+export function inspectCompositeQuality(frame: CompositeFrame, subject: Uint8Array | null, personMasks: readonly Uint8Array[], options: CompositeInspectionOptions = {}): CompositeQualityFinding[] {
   const { width, height, source, candidate } = frame;
   const count = width * height;
   if (source.length !== count * 4 || candidate.length !== source.length) return [];
@@ -240,7 +282,7 @@ export function inspectCompositeQuality(frame: CompositeFrame, subject: Uint8Arr
   const findings: CompositeQualityFinding[] = [];
   const bounds = subject ? maskBounds(subject, width, height) : null;
   if (subject && bounds) {
-    const seam = seamFinding(frame, subject, bounds, people);
+    const seam = seamFinding(frame, subject, bounds, people, options.expectAddedContactShadow === true);
     const panel = panelFinding(frame, subject, bounds, people);
     if (seam) findings.push(seam);
     if (panel) findings.push(panel);
@@ -250,12 +292,12 @@ export function inspectCompositeQuality(frame: CompositeFrame, subject: Uint8Arr
   return findings;
 }
 
-export function compositeQualitySummary(summary: string, sourcePixels: GeneralImagePixels, candidatePixels: GeneralImagePixels, subject: Uint8Array | null, people: readonly Uint8Array[]): string {
+export function compositeQualitySummary(summary: string, sourcePixels: GeneralImagePixels, candidatePixels: GeneralImagePixels, subject: Uint8Array | null, people: readonly Uint8Array[], options?: CompositeInspectionOptions): string {
   if ((!subject && people.length === 0) || sourcePixels.width !== candidatePixels.width || sourcePixels.height !== candidatePixels.height) return summary;
   const source = decodeGeneralImagePixels(sourcePixels), candidate = decodeGeneralImagePixels(candidatePixels);
   if (!source || !candidate) return summary;
   const { width, height } = sourcePixels;
-  const findings = inspectCompositeQuality({ width, height, source, candidate }, subject, people);
+  const findings = inspectCompositeQuality({ width, height, source, candidate }, subject, people, options);
   if (findings.length === 0) return summary;
   const evidence = formatGeneralImageCollateralFact('composite', findings);
   return `${summary.slice(0, 3999 - evidence.length)} ${evidence}`;

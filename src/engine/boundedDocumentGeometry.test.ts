@@ -225,6 +225,7 @@ function createSoftwareGlHarness() {
     uniform1i: (loc: unknown, v: number) => { uniforms.set(String(loc), v); },
     uniform1f: (loc: unknown, v: number) => { uniforms.set(String(loc), v); },
     uniform2f: (loc: unknown, x: number, y: number) => { uniforms.set(String(loc), [x, y]); },
+    uniform4f: (loc: unknown, x: number, y: number, z: number, w: number) => { uniforms.set(String(loc), [x, y, z, w]); },
     createVertexArray: () => ({}),
     deleteVertexArray: () => {},
     bindVertexArray: () => {},

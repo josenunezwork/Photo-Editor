@@ -8,19 +8,31 @@
 
 const ERASE_BACKGROUND_RE = /\b(?:remove|erase|delete|strip|clear)\s+(?:the\s+|all\s+)?(?:white\s+|grey\s+|gray\s+)?background\b/i;
 const OVERLAY_TEXT_REMOVAL_RE = /\b(?:remove|erase|delete|strip|wipe|clear)\b.{0,80}\b(?:text|lettering|words?|letters?|promo(?:tional)?|watermark|overlay|caption|typography)\b/i;
+const SURFACE_TEXT_REMOVAL_RE = /^(?:(?:please|actually),? +)*(?:remove|erase|delete|strip|wipe|clear) +(?:all +)?(?:the +)?(?:(?:original|printed|painted|embossed) +)?(?:text|lettering|words?|letters?|numbers?) +(?:from|on|off) +(?:the |this |that )?(?:(?:front|back|left|right|upper|lower|locker|cabinet|mailbox|product) +){0,3}(?:doors?|panels?|plates?|faces?|painted surfaces?)\b/iu;
 
 export const POST_EDIT_UNMIX_OVERLAY_TEXT_FEEDBACK =
   'After a successful image edit on an overlay-text removal task, unmix_overlay_text may only be called with mode="plates" and base_rgba set to the edited result (never mode="auto", mode="unmix", or omitted mode). Use unmix_overlay_text(src, mask, mode="plates", base_rgba=images["REPAIR"], clean_white_backdrop=True) for plates, or level_flat_panels(...) for flat-panel tonal shifts.';
 
-/** True when the task goal, user directions, or edit prompt requests removing overlay/promotional text or a watermark. */
-export function isOverlayTextRemovalIntent(texts: readonly (string | null | undefined)[]): boolean {
-  for (const raw of texts) {
-    if (typeof raw !== 'string') continue;
-    const trimmed = raw.trim();
-    if (!trimmed) continue;
-    if (OVERLAY_TEXT_REMOVAL_RE.test(trimmed) && !ERASE_BACKGROUND_RE.test(trimmed)) return true;
+export function isProductSurfaceTextRemovalIntent(text: string): boolean {
+  return SURFACE_TEXT_REMOVAL_RE.test(text.trim());
+}
+
+function isOverlayTextRequest(text: string): boolean {
+  return OVERLAY_TEXT_REMOVAL_RE.test(text) && !ERASE_BACKGROUND_RE.test(text);
+}
+
+/** The newest authored text request determines whether restoring original lettering is part of the task. */
+export function isOverlayTextRemovalIntent(
+  texts: readonly (string | null | undefined)[],
+  proposedEdits: readonly string[] = [],
+): boolean {
+  for (let index = texts.length - 1; index >= 0; index -= 1) {
+    const text = texts[index];
+    if (typeof text !== 'string') continue;
+    if (isProductSurfaceTextRemovalIntent(text)) return false;
+    if (isOverlayTextRequest(text)) return true;
   }
-  return false;
+  return proposedEdits.some(text => !isProductSurfaceTextRemovalIntent(text) && isOverlayTextRequest(text));
 }
 
 export interface DisallowedPostEditUnmixCall {

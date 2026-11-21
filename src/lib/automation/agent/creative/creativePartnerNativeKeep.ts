@@ -3,6 +3,7 @@ import { useEditorStore, commandPublishedForDocument } from '@/state/editorStore
 import { EXACT_AGENT_DOCUMENT_FINGERPRINT_MAX_BYTES } from '@/lib/automation/agent/execution/agentExactDocumentFingerprintBudget';
 import { admitDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { executeExactAgentDocumentCommand, type ExactAgentPublication } from '@/lib/automation/agent/execution/agentExactStoreCommand';
+import { isCanonicalAgentDocumentAfter } from '@/lib/automation/agent/execution/agentCanonicalDocumentAfter';
 import { captureAgentMutationCheckpoint, type AgentMutationCheckpoint } from '@/lib/automation/agent/run/agentMutationCheckpoint';
 import { AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE, automationExecutionGate, type AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import type { CreativeAssignmentCompilerPortV1, CreativeAssignmentCompiledV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
@@ -26,6 +27,8 @@ export interface CreativePartnerNativeKeepPortsV1 {
   readonly releasePreview: (preparation: CreativePartnerKeepPreparationV1) => boolean;
   /** Null means this exact transition needs no native allocation/deletion. */
   readonly resources: (preparation: CreativePartnerKeepPreparationV1, compiled: CreativeAssignmentCompiledV1) => CreativePartnerResourceOwnerV1 | null;
+  /** After matching the checked graph, the local geometry host may map that graph onto its planned crop. */
+  readonly materializeForKeep?: (preparation: CreativePartnerKeepPreparationV1, compiled: CreativeAssignmentCompiledV1) => Document | null;
   readonly verifyKept?: (preparation: CreativePartnerKeepPreparationV1, compiled: CreativeAssignmentCompiledV1) => Promise<boolean>;
   readonly onRecovery: () => void;
   readonly onPublication: (preparation: CreativePartnerKeepPreparationV1, publication: ExactAgentPublication) => void;
@@ -69,9 +72,14 @@ export function createCreativePartnerNativeKeepV1(ports: CreativePartnerNativeKe
             anchorDocument: documentModel(p.compileInput.anchorDocument) },
           preview: { ...p.preview, document: documentModel(p.preview.document) }, previewIds: p.previewIds, commitIds: p.commitIds });
         const original = data();
-        const built = ports.compiler.compile({ ...p.compileInput, ownedIds: p.commitIds });
-        if (built.code !== 'compiled') return built;
-        if (!ports.compiler.matchesPreparedGraph(p.preview, built, { from: p.previewIds, to: p.commitIds })) return refuse('stale-frame');
+        const compiled = ports.compiler.compile({ ...p.compileInput, ownedIds: p.commitIds });
+        if (compiled.code !== 'compiled') return compiled;
+        if (!ports.compiler.matchesPreparedGraph(p.preview, compiled, { from: p.previewIds, to: p.commitIds })) return refuse('stale-frame');
+        const document = p.attempt.origin === 'local' && ports.materializeForKeep
+          ? ports.materializeForKeep(p, compiled) : compiled.document;
+        if (!document) return refuse('unsupported');
+        const mapped = document !== compiled.document;
+        const built = mapped ? { ...compiled, document } : compiled;
         const model = documentModel(built.document);
         owner = ports.resources(p, built);
         if (!admitDocumentByteGrowth({ beforeDocument: p.anchor.document, afterDocument: built.document,
@@ -91,6 +99,10 @@ export function createCreativePartnerNativeKeepV1(ports: CreativePartnerNativeKe
             maximumFingerprintBytes: EXACT_AGENT_DOCUMENT_FINGERPRINT_MAX_BYTES + p.anchor.document.selection.data.byteLength,
           } : {}),
           label: creativeAssignmentHistoryLabelV1(p.draft.graph), executionAuthority: AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE,
+          ...(mapped ? {
+            validateAfter: (before, after) => after === built.document
+              && isCanonicalAgentDocumentAfter({ ...before, width: built.document.width, height: built.document.height }, after),
+          } : {}),
           signal: p.signal, assertActive: active,
           async withPublication(action) {
             let reentered = false;
