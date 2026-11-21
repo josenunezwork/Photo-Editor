@@ -41,6 +41,7 @@ import {
   classifyExperimentStart,
   classifyImagePricingBasis,
   createLoopbackPortRouter,
+  createOpenAIImageQuotaStop,
   detectAgyQuotaBlock,
   extractImageEditUpstreamFailure,
   formatModelTurnError,
@@ -1348,6 +1349,29 @@ describe('eval runner flags and planner matrix comparison', () => {
     expect(extractImageEditUpstreamFailure(err)).toEqual(upstreamFailure);
     expect(extractImageEditUpstreamFailure(new GeneralImageImageServiceError('unknown', 'sent'))).toBeNull();
     expect(extractImageEditUpstreamFailure(new Error('plain'))).toBeNull();
+  });
+
+  it('stops new OpenAI sends on sent HTTP 402 or 429 and releases reservations caught before dispatch', async () => {
+    for (const [kind, status] of [['billing', 402], ['rate', 429]] as const) {
+      const quota = createOpenAIImageQuotaStop();
+      const tracker = new EvalBudgetTracker({ budgetMicros: 6_000_000 });
+      const reservation = { taskRunId: 'T1-glass', kind: 'image-edit' as const, holdMicros: 500_000, taskImageCap: 3 };
+      quota.observe('unsent', new GeneralImageImageServiceError(kind, 'notSent'));
+      quota.observe('unknown', new GeneralImageImageServiceError(kind, 'unknown'));
+      quota.observe('server-error', new GeneralImageImageServiceError('unknown', 'sent', undefined, 'upstream-temporary'));
+      expect(quota.block()).toBeNull();
+
+      const dispatched = await quota.reserve(tracker, reservation, false);
+      const racing = quota.reserve(tracker, { ...reservation, taskRunId: 'T2-composite' }, true);
+      quota.observe('T1-glass', new GeneralImageImageServiceError(kind, 'sent'));
+      quota.observe('later', new GeneralImageImageServiceError(kind, 'sent'));
+      await expect(racing).rejects.toThrow(`HTTP ${status}`);
+      await expect(quota.reserve(tracker, reservation, false)).rejects.toThrow(`HTTP ${status}`);
+      expect(quota.block()).toMatchObject({ runKey: 'T1-glass', status });
+      expect(tracker.heldMicros()).toBe(500_000);
+      await tracker.settleFailClosedAtomic(dispatched);
+      expect(tracker.settledMicros()).toBe(500_000);
+    }
   });
 });
 

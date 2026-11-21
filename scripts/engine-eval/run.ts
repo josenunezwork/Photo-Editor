@@ -132,6 +132,42 @@ export function detectAgyQuotaBlock(record: Pick<EvalTaskRunRecord, 'runKey' | '
   return null;
 }
 
+/** Stops new work across slots while dispatched calls finish settlement and write their evidence. */
+export function createOpenAIImageQuotaStop() {
+  const stop = new AbortController();
+  let blocked: { readonly runKey: string; readonly status: 402 | 429; readonly reason: string } | null = null;
+  return {
+    signal: stop.signal,
+    block: () => blocked,
+    observe(runKey: string, failure: Pick<GeneralImageImageServiceError, 'kind' | 'dispatch'>): void {
+      if (blocked || failure.dispatch !== 'sent') return;
+      // The OpenAI adapter maps sent billing and rate failures to HTTP 402 and 429 respectively.
+      const status = failure.kind === 'billing' ? 402 : failure.kind === 'rate' ? 429 : null;
+      if (status === null) return;
+      const reason = `OpenAI Images HTTP ${status} on ${runKey}`;
+      blocked = Object.freeze({ runKey, status, reason });
+      stop.abort(new Error(reason));
+    },
+    async reserve(
+      budget: EvalBudgetTracker,
+      reservation: Parameters<EvalBudgetTracker['reserveAtomic']>[0],
+      parallel: boolean,
+      signal?: AbortSignal,
+    ): Promise<string> {
+      const holdSignal = signal ? AbortSignal.any([signal, stop.signal]) : stop.signal;
+      holdSignal.throwIfAborted();
+      const id = parallel
+        ? await budget.reserveAtomicWaiting(reservation, { signal: holdSignal })
+        : await budget.reserveAtomic(reservation);
+      if (holdSignal.aborted) {
+        await budget.releaseUnsentAtomic(id, 'Stopped before dispatch');
+        holdSignal.throwIfAborted();
+      }
+      return id;
+    },
+  };
+}
+
 /** Builds disclosed approvedImageReferences matching the app's Send card after the person ticks each reference (ADR 0164). */
 export function buildDisclosedEvalReferences(
   referenceAssets: readonly GeneralImageAsset[],
@@ -919,12 +955,19 @@ async function runSingleTask(input: {
   readonly modelServiceTier: 'default' | 'fast' | null;
   readonly budgetScope: string | null;
   readonly concurrency?: number;
+  readonly openAIQuotaStop?: ReturnType<typeof createOpenAIImageQuotaStop>;
   readonly retireTask?: (taskId: string) => Promise<void>;
   readonly signal?: AbortSignal;
   readonly isWorkerAlive?: () => boolean;
   readonly registerController?: (controller: { stop: () => void | Promise<void> }) => () => void;
 }): Promise<EvalTaskRunRecord> {
   const { task, runKey, outRoot, baseWorker, status, budget, dryRun } = input;
+  const quotaStop = input.openAIQuotaStop;
+  const parallel = (input.concurrency ?? 1) > 1;
+  const reserveImage = (reservation: Parameters<EvalBudgetTracker['reserveAtomic']>[0]) =>
+    quotaStop ? quotaStop.reserve(budget, reservation, parallel, input.signal)
+      : parallel ? budget.reserveAtomicWaiting(reservation, { signal: input.signal })
+        : budget.reserveAtomic(reservation);
   const budgetTaskKey = input.budgetScope ? `${input.budgetScope}/${runKey}` : runKey;
   const runDir = join(outRoot, 'runs', runKey);
   const masksDir = join(runDir, 'masks');
@@ -1054,6 +1097,7 @@ async function runSingleTask(input: {
           const turnIndex = plannerTurns.length + 1;
           const t0 = relMs();
           try {
+            quotaStop?.signal.throwIfAborted();
             const turn = await target.propose(...callArgs);
             const result = turn.proposal;
             const p = result.kind === 'round-forecast' && result.decision === 'continue' ? result.action : result;
@@ -1271,9 +1315,7 @@ async function runSingleTask(input: {
               note: `${budgetTaskKey} call #${callIndex}`,
             };
             const reserveStart = relMs();
-            budgetCallId = (input.concurrency ?? 1) > 1
-              ? await budget.reserveAtomicWaiting(reserveInput, { maxWaitMs: 120_000, signal: input.signal })
-              : await budget.reserveAtomic(reserveInput);
+            budgetCallId = await reserveImage(reserveInput);
             budgetWaitMs = relMs() - reserveStart;
           } catch (error) {
             const reason = error instanceof EvalBudgetExceededError
@@ -1313,6 +1355,7 @@ async function runSingleTask(input: {
 
           paidImageCalls += 1;
           try {
+            if (quotaStop?.signal.aborted) throw new GeneralImageImageServiceError('billing', 'notSent');
             const res = await target.imageEdit(...callArgs);
             const pricingBasis = classifyImagePricingBasis(res);
             if (res.costStatus === 'actual' || res.costStatus === 'reported' || res.costStatus === 'upper-bound') {
@@ -1354,6 +1397,7 @@ async function runSingleTask(input: {
             return res;
           } catch (error) {
             const classified = error instanceof GeneralImageImageServiceError ? error : null;
+            if (classified) quotaStop?.observe(runKey, classified);
             const upstreamFailure = extractImageEditUpstreamFailure(error);
             const pricingBasis = classifyImagePricingBasis(classified?.receipt, classified?.dispatch);
             if (classified?.dispatch === 'notSent') {
@@ -1422,17 +1466,26 @@ async function runSingleTask(input: {
               callWeight: count,
               note: `${budgetTaskKey} variants #${callIndex}`,
             };
-            budgetCallId = (input.concurrency ?? 1) > 1
-              ? await budget.reserveAtomicWaiting(reserveInput, { maxWaitMs: 120_000, signal: input.signal })
-              : await budget.reserveAtomic(reserveInput);
+            budgetCallId = await reserveImage(reserveInput);
           } catch (error) {
             const reason = error instanceof Error ? error.message : String(error);
             cappedReason = reason;
             throw new GeneralImageImageServiceError('billing', 'notSent', undefined, undefined, undefined);
           }
+          if (quotaStop?.signal.aborted) {
+            await budget.releaseUnsentAtomic(budgetCallId, 'Stopped before variant dispatch');
+            throw new GeneralImageImageServiceError('billing', 'notSent');
+          }
           paidImageCalls += count;
           try {
-            const res = await origVariants(...callArgs);
+            const [, signal, onOutcome, onPartial] = callArgs;
+            const res = await origVariants(request, signal, async outcome => {
+              if (outcome.kind === 'failed') quotaStop?.observe(runKey, outcome.failure);
+              await onOutcome?.(outcome);
+            }, onPartial);
+            for (const outcome of res.outcomes) {
+              if (outcome.kind === 'failed') quotaStop?.observe(runKey, outcome.failure);
+            }
             const settled = res.outcomes.reduce(
               (sum, outcome) => sum + (outcome.receipt.actual?.chargedMicros ?? outcome.receipt.retainedMicros),
               0,
@@ -1464,6 +1517,7 @@ async function runSingleTask(input: {
             });
             return res;
           } catch (error) {
+            if (error instanceof GeneralImageImageServiceError) quotaStop?.observe(runKey, error);
             await budget.settleFailClosedAtomic(budgetCallId, `${task.id} variants error`);
             heldImageMicros += hold;
             throw error;
@@ -1726,7 +1780,7 @@ async function runSingleTask(input: {
     : null;
 
   let judgeResult = null;
-  if (!dryRun && !input.skipJudge && resultImage) {
+  if (!dryRun && !input.skipJudge && !quotaStop?.signal.aborted && resultImage) {
     const apiKey = (process.env.GEMINI_API_KEY ?? process.env.GOOGLE_API_KEY ?? '').trim();
     if (input.judgeProvider === 'codex-cli') {
       judgeResult = await runCodexCliJudge({ task, runKey, source: nativeSource, result: resultImage, signal: input.signal });
@@ -2162,6 +2216,7 @@ async function main(): Promise<void> {
 
   const router = createLoopbackPortRouter();
   const concurrency = options.inFlight ?? options.concurrency;
+  const openAIQuotaStop = createOpenAIImageQuotaStop();
   let closeSharedWorker: (() => Promise<void>) | undefined;
 
   try {
@@ -2204,6 +2259,9 @@ async function main(): Promise<void> {
           const baseWorker = createGeneralImageWorkerClient(canonical);
           process.stdout.write(`[eval] ${slotTag(slot)}Waiting for image engine (port ${String(port)})${options.dryRun ? '' : ' and SAM 3.1'} readiness...\n`);
           const status = await waitForEngineReady(baseWorker, options.dryRun, signal);
+          if (!options.dryRun && managed && status.imageService?.provider !== options.imageProvider) {
+            throw new Error(`Managed engine did not advertise the requested ${options.imageProvider} image service.`);
+          }
           const criticProvider = status.modelRouting.critic.provider ?? status.provider;
           const criticModel = status.modelRouting.critic.model;
           const criticSummary = criticProvider !== status.provider || criticModel !== status.model
@@ -2257,6 +2315,7 @@ async function main(): Promise<void> {
         beforeItem: async item => {
           if (options.dryRun) return 'continue';
           await budget.refresh();
+          if (openAIQuotaStop.signal.aborted) return 'stop';
           const blocked = concurrency === 1
             ? !budget.canReserve(options.imageCostMicros)
             : budget.settledMicros() + options.imageCostMicros > budget.capMicros;
@@ -2289,6 +2348,7 @@ async function main(): Promise<void> {
             modelServiceTier: options.modelServiceTier,
             budgetScope: options.budgetScope,
             concurrency,
+            openAIQuotaStop: worker.status.imageService?.provider === 'openai' ? openAIQuotaStop : undefined,
             retireTask,
             signal,
             isWorkerAlive: worker.managed ? worker.managed.isAlive : undefined,
@@ -2319,8 +2379,19 @@ async function main(): Promise<void> {
         },
       });
 
+      const openAIBlock = openAIQuotaStop.block();
+      if (openAIBlock) {
+        process.stdout.write(`[eval] QUOTA-BLOCKED STOP: ${openAIBlock.reason}\n`);
+        await writeFile(
+          join(options.outRoot, 'quota-blocked.json'),
+          JSON.stringify({ ...openAIBlock, recordedAt: new Date().toISOString() }, null, 2) + '\n',
+          'utf8',
+        );
+        process.exitCode = 2;
+      }
       // Record quota-blocked marker deterministically from the first quota-blocked task in canonical order.
       for (const record of queueResult.results) {
+        if (openAIBlock) break;
         if (!record) continue;
         const quotaBlock = detectAgyQuotaBlock(record);
         if (quotaBlock) {
