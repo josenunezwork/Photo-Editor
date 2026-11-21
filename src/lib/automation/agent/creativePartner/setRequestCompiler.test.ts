@@ -88,6 +88,17 @@ describe('setRequestCompiler', () => {
     expect(readAskSetRequest('put this on white', { hasOpenDocument: true, availableSetCount: 15 })).toBeNull();
   });
 
+  it('uses a batch for explicit photo targets and leaves anaphoric objects on the open photo', () => {
+    const options = { hasOpenDocument: true, availableSetCount: 10 };
+    expect(readAskSetRequest(
+      'The lockers look pasted onto the floor. Make them sit in the room: shadow where they touch the floor, light that matches the warehouse.',
+      options,
+    )).toBeNull();
+    expect(readAskSetRequest('Select the two jackets and make them cooler', options)).toBeNull();
+    expect(readAskSetRequest('Make them sharper', options)?.directAdjustmentWords).toBe('make it sharper');
+    expect(readAskSetRequest('The shadows look harsh. Make all the photos softer', options)?.scope).toBe('project');
+  });
+
   it('flags engine-only steps cleanly so cost can be shown before sending', () => {
     const engineSet = readAskSetRequest('put every product on a marble cafe table', {
       hasOpenDocument: true,
