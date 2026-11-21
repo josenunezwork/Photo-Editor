@@ -100,7 +100,7 @@ describe('refine_mask_edges and recolor_to_target catalog entries', () => {
 
   it('tells the planner to pass the kept details as protect_mask instead of cutting them out of the mask by hand', () => {
     const recolor = catalog.recolorToTarget!;
-    expect(recolor.revision).toBe('recolor-to-target-v10');
+    expect(recolor.revision).toBe('recolor-to-target-v11');
     expect(recolor.call).toContain('refine_edges=True, protect_mask=None, unmix_edges=True, texture=1.0, exclude_white_holes=True, protect_hardware=True) [global]');
     expect(recolor.inputs).toContain('protect_hardware True (default)');
     expect(recolor.useWhen).toContain('the parts to keep (a label, logo, handles, piping, legs) as protect_mask, rather than thresholding colours or cutting kept parts out of the mask by hand');
