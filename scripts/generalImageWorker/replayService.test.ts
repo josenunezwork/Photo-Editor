@@ -112,7 +112,9 @@ it('replays a protected background edit in one planner turn', async () => {
   const turn = await call(`turn?features=${GENERAL_IMAGE_REGION_CHAIN_FEATURE}`, token, request);
   const proposal = parseGeneralImageModelTurnResult(await turn.json())?.proposal;
   expect(proposal).toMatchObject({ kind: 'chain', edit: { stepId: '$2' } });
-  if (proposal?.kind !== 'chain' || !proposal.edit) throw new Error('Expected a replay chain with an image edit.');
+  if (proposal?.kind !== 'chain' || !proposal.edit || !('prompt' in proposal.edit)) {
+    throw new Error('Expected a replay chain with an image edit.');
+  }
   const chainRequest = await call('region-chain', token, { version: GENERAL_IMAGE_PROTOCOL, taskId: planner.taskId, intentEpoch: 0, assets: [photo] });
   expect(chainRequest.status).toBe(200);
   const result = parseGeneralImageRegionChainResult(await chainRequest.json());

@@ -74,7 +74,7 @@ async function setup(proposal: GeneralImageRegionChainProposal | Readonly<{ kind
       detectedCount: request.mode === 'text' && request.text === 'person' ? 0 : 1, hasMore: false, elapsedMs: { encode: 1, decode: 1 },
     })),
   };
-  const experiment = vi.fn(async () => ({ kind: 'observation', report: { summary: 'Fixture', measurements: {} } }));
+  const experiment = vi.fn(async () => ({ kind: 'observation' as const, report: { summary: 'Fixture', measurements: {} } }));
   service = createGeneralImageWorkerService({
     port, origin, token, backend, sam31, runner: { available: async () => true, experiment, cancel: async () => undefined },
   });
