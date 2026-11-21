@@ -411,6 +411,7 @@ describe('Agy warm ACP server runner', () => {
           const mode = msg.params.prompt[0].text;
           if (mode === 'hang-abort') {
             activePrompt = { id: msg.id, sid: msg.params.sessionId };
+            require('node:fs').writeFileSync(__filename + '.prompt-entered', '');
           } else if (mode === 'proto-error') {
             console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: 'internal failure' } }));
           } else {
@@ -426,8 +427,7 @@ describe('Agy warm ACP server runner', () => {
     try {
       // 1. Abort an active prompt -> session/cancel + session/close keep the warm server healthy (same pid).
       const abortCtrl = new AbortController();
-      setTimeout(() => abortCtrl.abort(), 150);
-      const aborted = await runner.runTurn({
+      const activeTurn = runner.runTurn({
         executable,
         model: 'gemini-4-neon-low',
         effort: 'low',
@@ -435,8 +435,13 @@ describe('Agy warm ACP server runner', () => {
         promptBlocks: [{ type: 'text', text: 'hang-abort' }],
         deadline: performance.now() + 8000,
       }, abortCtrl.signal);
+      const [aborted] = await Promise.all([
+        activeTurn,
+        vi.waitFor(() => stat(`${executable.path}.prompt-entered`), { timeout: 6000 }).finally(() => abortCtrl.abort()),
+      ]);
       expect(aborted.receipt).toMatchObject({ failure: 'aborted', workspaceRemoved: true, groupAbsent: true });
       const pidBeforeError = aborted.receipt.pid!;
+      expect(pidBeforeError).toBeGreaterThan(0);
 
       const afterAbort = await runner.runTurn({
         executable,
