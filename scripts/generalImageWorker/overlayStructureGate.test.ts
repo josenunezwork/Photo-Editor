@@ -55,17 +55,17 @@ sys.stdout.buffer.write(result["pixels"].tobytes())
         const offset = ((y + row) * width + x) * 4;
         return pixels.subarray(offset, offset + w * 4);
       }));
-    const medianLuma = (pixels: Buffer) => {
-      const luma = Array.from({ length: pixels.length / 4 }, (_, i) =>
-        0.299 * pixels[i * 4]! + 0.587 * pixels[i * 4 + 1]! + 0.114 * pixels[i * 4 + 2]!);
-      return luma.sort((a, b) => a - b)[Math.floor(luma.length / 2)]!;
-    };
+    const lumaOf = (pixels: Buffer) => Array.from({ length: pixels.length / 4 }, (_, i) =>
+      0.299 * pixels[i * 4]! + 0.587 * pixels[i * 4 + 1]! + 0.114 * pixels[i * 4 + 2]!);
+    const medianLuma = (pixels: Buffer) => lumaOf(pixels).sort((a, b) => a - b)[Math.floor(pixels.length / 8)]!;
     // These shadow-only samples sit between letters, below the outgoing slot and above the plate.
     const shadow = (pixels: Buffer) => medianLuma(crop(pixels, 534, 409, 7, 4));
     const panelLuma = medianLuma(crop(source, 635, 409, 12, 4));
     expect(panelLuma - shadow(source)).toBeGreaterThan(50);
     expect(Math.abs(shadow(result) - panelLuma)).toBeLessThan(10);
     expect(crop(result, 455, 366, 162, 3)).toEqual(crop(source, 455, 366, 162, 3));
+    expect(Math.min(...lumaOf(crop(result, 478, 374, 54, 1)))).toBeGreaterThan(100);
+    expect(Math.min(...lumaOf(crop(result, 518, 447, 47, 1)))).toBeGreaterThan(120);
     expect(crop(result, 510, 457, 55, 16)).toEqual(crop(source, 510, 457, 55, 16));
     const structure = checkOverlayStructure(source, result, width, height, { colour: 'red' }, null);
     expect(structure.pass).toBe(true);

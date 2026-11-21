@@ -552,11 +552,9 @@ def _uot_recover_shadowed_detail(rgb, seed, fringe, est, studio_white):
     # under its uncertain antialiased edge so inversion cannot amplify JPEG noise indefinitely.
     cover = np.minimum(cover, 0.65) * (1 - glyph)
     tint = opacity * glyph
-    # Untinted dark ink and cavities already read as hardware. Avoid changing their
-    # recorded values based on small errors in the neutral shadow's fitted tone.
     dark_hardware = (glyph == 0) & (luma < 48)
-    cover[dark_hardware] = 0
-    direct = (luma - tint * ink_luma - cover * shade) / np.maximum(1 - tint - cover, 0.2)
+    transmitted = luma - tint * ink_luma - cover * shade
+    direct = transmitted / np.maximum(1 - tint - cover, 0.2)
     recovered = rgb + (direct - luma)[..., None]
     recovered[yy, xx] = direct[yy, xx, None] + reference
     del yy, xx, reference
@@ -569,10 +567,10 @@ def _uot_recover_shadowed_detail(rgb, seed, fringe, est, studio_white):
 
     # Interpolate only between agreeing endpoints on the same surface. Favor rays along
     # rails and preserve a strong negative residual, such as dark recessed metal or print.
-    rim = near & ~dark_hardware
-    uncertain = (rim | (cover > 0.045)) & ~core
+    uncertain = (near | (cover > 0.045)) & ~core
     y, x = np.nonzero(uncertain)
     observed = direct[y, x]
+    min_luma = transmitted[y, x] - 8
     values = recovered[y, x]
     best = np.full(y.size, 21, dtype=np.float32)
     for dy, dx in ((0, 1), (1, 0), (1, 1), (1, -1), (1, 3), (1, -3), (3, 1), (3, -1)):
@@ -580,8 +578,11 @@ def _uot_recover_shadowed_detail(rgb, seed, fringe, est, studio_white):
         after_dist, after = _uot_rim_endpoint(y, x, dy, dx, uncertain, recovered)
         span = before_dist + after_dist
         error = np.max(np.abs(before - after), axis=1) + 0.18 * span * math.hypot(dy, dx)
-        error += 0.18 * np.maximum(0, (before + after) @ (_UOT_JPEG_LUMA * 0.5) - observed - 6)
-        take = (before_dist > 0) & (after_dist > 0) & (error < best)
+        reference_luma = (before + after) @ (_UOT_JPEG_LUMA * 0.5)
+        error += 0.18 * np.maximum(0, reference_luma - observed - 6)
+        # Even at full transmission, the recorded signal rules out copying a dark recess
+        # into much brighter metal next to it.
+        take = (before_dist > 0) & (after_dist > 0) & (error < best) & (reference_luma >= min_luma)
         best[take] = error[take]
         ratio = (before_dist[take] / span[take]).astype(np.float32)
         color = before[take] + (after[take] - before[take]) * ratio[:, None]
@@ -596,11 +597,13 @@ def _uot_recover_shadowed_detail(rgb, seed, fringe, est, studio_white):
         if not np.any(best == 21):
             break
         tone, variance, weight = _uot_flat_luma_reference(guide, ~uncertain, size)
-        cap = (best == 21) & (weight[y, x] > 0.20) & (variance[y, x] < 55)
+        cap = (best == 21) & (weight[y, x] > 0.20) & (variance[y, x] < 55) & (tone[y, x] >= min_luma)
         values[cap] -= np.maximum(0, observed[cap] - tone[y[cap], x[cap]] - 5)[:, None]
         best[cap] = 20.9
     recovered[y, x] = values
-    supported = rim | (cover > 0.01)
+    # Spare untinted dark ink and cavities at writeback. They remain excluded from
+    # the ray endpoints while their surface is uncertain, so we never extend them.
+    supported = (near | (cover > 0.01)) & ~dark_hardware
     white = np.zeros_like(supported)
     if studio_white:
         lines, backdrop, clean_product = _ror_detect_straight_silhouettes(rgb, supported, supported, fringe)
