@@ -5,6 +5,10 @@ import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
 import type { ProjectDocumentBatchResult, ProjectDocumentOutcome, ProjectDocumentTarget } from './projectDocumentBatch';
 
+function wasExported(outcome: ProjectDocumentOutcome): boolean {
+  return outcome.status === 'written' || outcome.status === 'download-requested';
+}
+
 function TargetPages({ items, render }: { items: readonly ProjectDocumentTarget[]; render: (target: ProjectDocumentTarget) => ReactNode }) {
   const [navigation, setNavigation] = useState<{ items: typeof items; page: number } | null>(null);
   const pages = Math.max(1, Math.ceil(items.length / 50));
@@ -54,7 +58,10 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
   }, [result, removal, isCurrentView, triggerRef]);
   const projection = useMemo(() => {
     const outcomes = new Map<string, ProjectDocumentOutcome>(result?.outcomes.map(outcome => [outcome.target.id, outcome]) ?? []);
-    const targets = result?.outcomes.map(outcome => outcome.target) ?? [];
+    const entries = result?.outcomes ?? [];
+    const targets = (result?.operation.kind === 'export'
+      ? [...entries.filter(outcome => !wasExported(outcome)), ...entries.filter(wasExported)]
+      : entries).map(outcome => outcome.target);
     const count = (status: ProjectDocumentOutcome['status']) => result?.outcomes.filter(outcome => outcome.status === status).length ?? 0;
     const written = count('written');
     const summary = result?.exportDelivery
@@ -63,7 +70,7 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
     return { outcomes, targets, written, summary };
   }, [result]);
   const compactExport = result?.operation.kind === 'export' && result.outcomes.length > 0
-    && result.outcomes.every(outcome => outcome.status === 'download-requested' || outcome.status === 'written');
+    && result.outcomes.every(wasExported);
   const exportScope = result?.operation.kind === 'export'
     ? PROJECT_BATCH_EXPORT_COPY.photoScopeCount(result.operation.scope, result.outcomes.length)
     : null;

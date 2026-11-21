@@ -1,10 +1,16 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { PNG } from 'pngjs';
 
+import { readExportBitmapPixels } from '@/engine/readExportBitmapPixels';
+import * as encoding from '@/lib/export/encode';
 import { encodeRgba8PngFastBytes } from '@/lib/export/pngWriter';
 import { DEFAULT_BATCH_EXPORT_SETTINGS } from '@/lib/library/batchExportSettings';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { decodeRgba8Png } from '@/lib/image/pngDecoder';
 import { loadProjectDocumentComposite } from '@/lib/library/projectDocuments';
+import { buildPng, type PngFixture } from '@/test/pngFixtures';
+
+vi.mock('@/engine/readExportBitmapPixels', () => ({ readExportBitmapPixels: vi.fn() }));
 
 vi.mock('@/lib/library/projectDocuments', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/library/projectDocuments')>(),
@@ -12,8 +18,68 @@ vi.mock('@/lib/library/projectDocuments', async importOriginal => ({
 }));
 
 import { exportConfiguredProjectPhotoDetailed } from './convertBatchExportFile';
+import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
+
+const linkedRef: LibraryDocumentRef = {
+  id: 'linked', title: 'Linked photo', width: 2, height: 1, layerCount: 1, thumbnail: null, addedAt: 0,
+  source: { kind: 'handle', handle: {} as FileSystemFileHandle },
+};
 
 describe('exportConfiguredProjectPhotoDetailed', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    [
+      { width: 2, height: 1, bitDepth: 1, colorType: 3, palette: [200, 100, 37, 40, 50, 60], transparency: [1], sample: (x: number) => x },
+      [200, 100, 37, 1, 40, 50, 60, 255],
+    ],
+    [
+      { width: 2, height: 1, bitDepth: 8, colorType: 4, sample: (x: number, _y: number, channel: number) => x * 30 + channel + 100 },
+      [100, 100, 100, 101, 130, 130, 130, 131],
+    ],
+  ] satisfies [PngFixture, number[]][])('converts a supported PNG variant to JPEG with straight-alpha pixels', async (fixture, expected) => {
+    const encode = vi.spyOn(encoding, 'encodePixelsToBlob').mockResolvedValue(new Blob(['jpeg'], { type: 'image/jpeg' }));
+    const source = new File([new Uint8Array(buildPng(fixture))], 'photo.png', { type: 'image/png' });
+    const result = await exportConfiguredProjectPhotoDetailed(linkedRef, 'photo.jpg',
+      DEFAULT_BATCH_EXPORT_SETTINGS, async () => source);
+
+    expect(result).toMatchObject({ width: 2, height: 1, file: { name: 'photo.jpg', type: 'image/jpeg' } });
+    expect(encode).toHaveBeenCalledWith({ width: 2, height: 1, data: new Uint8Array(expected) },
+      expect.objectContaining({ format: 'jpeg' }), true);
+  });
+
+  it('uses color-managed browser decoding for 16-bit PNG and closes the bitmap', async () => {
+    const png = new PNG({ width: 1, height: 1 });
+    const source = new File([new Uint8Array(PNG.sync.write(png, { bitDepth: 16, colorType: 6 }))], 'deep.png', { type: 'image/png' });
+    const bitmap = { close: vi.fn() };
+    const decode = vi.fn(async () => bitmap);
+    vi.stubGlobal('createImageBitmap', decode);
+    const pixels = { width: 1, height: 1, data: new Uint8Array([17, 23, 39, 255]) };
+    vi.mocked(readExportBitmapPixels).mockReturnValueOnce(pixels);
+    const encode = vi.spyOn(encoding, 'encodePixelsToBlob').mockResolvedValue(new Blob(['jpeg'], { type: 'image/jpeg' }));
+
+    await exportConfiguredProjectPhotoDetailed(linkedRef, 'deep.jpg', DEFAULT_BATCH_EXPORT_SETTINGS, async () => source);
+
+    expect(decode).toHaveBeenCalledExactlyOnceWith(source, {
+      colorSpaceConversion: 'default', imageOrientation: 'from-image', premultiplyAlpha: 'none',
+    });
+    expect(encode).toHaveBeenCalledWith(pixels, expect.objectContaining({ format: 'jpeg' }), true);
+    expect(bitmap.close).toHaveBeenCalledOnce();
+  });
+
+  it('reports a corrupt PNG with its decode reason even for full-size PNG export', async () => {
+    const bytes = buildPng({
+      width: 2, height: 1, bitDepth: 1, colorType: 3, palette: [1, 2, 3], sample: x => x,
+    });
+    const source = new File([new Uint8Array(bytes)], 'broken.png', { type: 'image/png' });
+    await expect(exportConfiguredProjectPhotoDetailed(linkedRef, 'broken.png', {
+      ...DEFAULT_BATCH_EXPORT_SETTINGS, format: 'png', longEdgePreset: 'full',
+    }, async () => source)).rejects.toThrow(COPY.couldNotDecode('PNG palette index is out of range.'));
+  });
+
   it('records measured pixel dimensions from passed-through PNG files rather than stale Library record dimensions', async () => {
     const actualWidth = 320;
     const actualHeight = 180;
