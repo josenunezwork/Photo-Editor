@@ -1065,6 +1065,8 @@ async function runSingleTask(input: {
               prompt: 'prompt' in p && typeof p.prompt === 'string' ? p.prompt : null,
               program: 'program' in p && typeof p.program === 'string' ? p.program : null,
               verdict: p.kind === 'critique' ? p.verdict : null,
+              ...(p.kind === 'critique' && p.preservationChecks ? { preservationChecks: p.preservationChecks } : {}),
+              ...(request.role === 'critic' ? { reviewedCandidateIds: request.previews.filter(preview => preview.role === 'candidate' && preview.crop === undefined).map(preview => preview.assetId) } : {}),
               issues: p.kind === 'critique' ? [...p.issues] : [],
               metRequirementIds: p.kind === 'critique' ? [...(p.metRequirementIds ?? [])] : [],
               unmetRequirementIds: p.kind === 'critique' ? [...(p.unmetRequirementIds ?? [])] : [],
@@ -1509,6 +1511,7 @@ async function runSingleTask(input: {
   const controller = createGeneralImageTaskController(wrappedWorker, canvasStub.port, {
     createTaskId: () => `eval-${runKey}-${Date.now()}`,
     taskTimeoutMs: controllerTaskTimeoutMs,
+    ...(task.preservationCrops && workingWidth === nativeSource.width && workingHeight === nativeSource.height ? { preservationCrops: task.preservationCrops } : {}),
     ...(localUpscale ? { upscale: (await import('./localUpscale')).upscaleGeneralImageForEval } : {}),
     ...(deliveryPolicy ? { deliveryPolicy } : {}),
   });

@@ -1,3 +1,4 @@
+import type { GeneralImagePreservationCheckResult } from '@/lib/automation/generalImage/preservationRubric';
 import type { GeneralImageRoundTrajectory } from '@/lib/automation/generalImage/types';
 import type { GeneralImageUpstreamFailureReason } from '@/lib/automation/generalImage/types';
 
@@ -99,6 +100,8 @@ export interface RecordedPlannerTurn {
   readonly summary: string | null;
   readonly prompt: string | null;
   readonly program: string | null;
+  readonly preservationChecks?: readonly GeneralImagePreservationCheckResult[];
+  readonly reviewedCandidateIds?: readonly string[];
   readonly verdict: string | null;
   readonly issues: readonly string[];
   readonly metRequirementIds: readonly string[];
