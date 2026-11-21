@@ -1055,6 +1055,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/pixelStringCache.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/pixels.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/types.ts': ['agent-pixel-math', 'agent-image-task'],
+  'src/lib/automation/generalImage/upscaleLiteRt.ts': ['local-upscale', 'agent-image-task'],
   'src/lib/automation/generalImage/wholePhotoScale.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/guards.ts': ['worker-codec-core', 'AutomationRoot'],
   'src/lib/document/documentTabs.ts': ['worker-codec-core', 'editor-core'],
