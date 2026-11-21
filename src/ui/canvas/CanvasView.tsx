@@ -9199,7 +9199,7 @@ export function CanvasView() {
         showToast(`Imported “${importedName}”.`, 'success');
       }
     } catch {
-      showToast(EDITOR_ERROR.importArchive(file.name), 'error');
+      showToast(EDITOR_ERROR.importArchive, 'error');
     }
   }, [showToast]);
 
