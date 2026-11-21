@@ -106,7 +106,9 @@ test('CP18 public intent: an ambiguous phrase, an unsupported request and a shor
   // 1. Ambiguous: one clause naming two opposite directions of the same axis.
   //    The attempt as a whole is refused for an answer; the clause says why.
   await submitAskWords(host, 'Make it warmer or cooler');
-  await expect(host.getByText(ASK_REFUSAL_COPY['needs-clarification'], { exact: true })).toBeVisible();
+  await expect(host.getByText(ASK_COPY.temperatureQuestion, { exact: true })).toBeVisible();
+  await expect(host.getByRole('button', { name: ASK_COPY.warmerAnswer.label, exact: true })).toBeEnabled();
+  await expect(host.getByRole('button', { name: ASK_COPY.coolerAnswer.label, exact: true })).toBeEnabled();
   await expect(host.getByRole('button', { name: ASK_COPY.keep, exact: true })).toHaveCount(0);
   await expect(host.getByRole('button', { name: ASK_COPY.keepPartial, exact: true })).toHaveCount(0);
   expect(await readCcDocument(page)).toEqual(original);
@@ -248,7 +250,7 @@ test('CP18 public intent: an unsupported-only request announces that, never a qu
   await expect(clauses).toHaveCount(1);
   await expect(clauses.first()).toContainText(ASK_SUPPORT_COPY.unsupported);
   await expect(host.getByText(ASK_REFUSAL_COPY.unsupported, { exact: true })).toBeVisible();
-  await expect(host.getByText(ASK_REFUSAL_COPY['needs-clarification'], { exact: true })).toHaveCount(0);
+  await expect(host.locator('[data-ask-clarification-actions]')).toHaveCount(0);
   await expect(host.getByRole('button', { name: ASK_COPY.keep, exact: true })).toHaveCount(0);
   await expect(host.getByRole('button', { name: ASK_COPY.keepPartial, exact: true })).toHaveCount(0);
   expect(await readCcDocument(page)).toEqual(original);
@@ -259,7 +261,7 @@ test('CP18 public intent: an unsupported-only request announces that, never a qu
   await expect(clauses).toHaveCount(2);
   await expect(clauses.nth(1)).toContainText(ASK_SUPPORT_COPY.guided);
   await expect(host.getByText(ASK_REFUSAL_COPY.unsupported, { exact: true })).toBeVisible();
-  await expect(host.getByText(ASK_REFUSAL_COPY['needs-clarification'], { exact: true })).toHaveCount(0);
+  await expect(host.locator('[data-ask-clarification-actions]')).toHaveCount(0);
   expect(await readCcDocument(page)).toEqual(original);
   expect((await cpCanvasArtifact(page, testInfo, 'cp-intent-unsupported-after')).hash).toBe(before.hash);
 
@@ -268,8 +270,13 @@ test('CP18 public intent: an unsupported-only request announces that, never a qu
   await submitAskWords(host, 'Make it warmer or cooler');
   await expect(clauses).toHaveCount(3);
   await expect(clauses.nth(2)).toContainText(ASK_SUPPORT_COPY['needs-clarification']);
-  await expect(host.getByText(ASK_REFUSAL_COPY['needs-clarification'], { exact: true })).toBeVisible();
+  await expect(host.getByText(ASK_COPY.temperatureQuestion, { exact: true })).toBeVisible();
   await expect(host.getByText(ASK_REFUSAL_COPY.unsupported, { exact: true })).toHaveCount(0);
+  expect(await readCcDocument(page)).toEqual(original);
+  const answer = host.getByRole('button', { name: ASK_COPY.coolerAnswer.label, exact: true });
+  await expectCcHitTarget(answer);
+  await answer.click();
+  await expect(host.getByRole('button', { name: ASK_COPY.keep, exact: true })).toBeEnabled();
   expect(await readCcDocument(page)).toEqual(original);
 
   expect(external).toEqual([]);

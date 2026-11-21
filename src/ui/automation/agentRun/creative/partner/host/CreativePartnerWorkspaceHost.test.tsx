@@ -444,8 +444,8 @@ describe('Ask production workspace host', () => {
     expect(registerPeek).toHaveBeenCalledWith(expect.objectContaining({ kind: 'creative-partner', active: true }));
     // The card keeps its one announcement: the status sentence, as a polite status region.
     const status = within(peekHost).getByRole('status');
-    expect(status.textContent).toBe(ASK_REFUSAL_COPY['needs-clarification']);
-    expect(within(peekHost).getByRole('button', { name: ASK_COPY.openAsk })).toBeTruthy();
+    expect(status.textContent).toBe(ASK_COPY.clarification(''));
+    expect(within(peekHost).getByRole('button', { name: ASK_COPY.answerInAsk })).toBeTruthy();
     peekHost.remove();
   });
 
@@ -1689,16 +1689,13 @@ describe('Ask production workspace host', () => {
   });
 
   /**
-   * UX10 A4, measured: with the engine offered by its link and not yet used, "Make the glass card a solid dark navy
-   * blue" was answered on-device ("needs your answer") and the engine's request box opened empty. MAGIC1 addition B:
-   * the reply IS the engine — its panel opens at once with those words: with only an offered link it is the one-card
-   * send (not express: the person's own send is still the first engine request, ADR 0097); with choices kept for the
-   * tab the request goes straight through (express), as Ask's own box sends one.
+   * The engine panel carries the person's unavailable edit. An offered link opens a review before the first send;
+   * choices kept for the tab allow the existing express route.
    */
   it.each(['offered', 'kept'] as const)('carries the refused words into the engine panel it opens (%s engine)', async (engine) => {
     const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
     const request = 'Make the glass card a solid dark navy blue';
-    const { dispatch } = sessionFixture(null, creativeAssignmentViewFixtureV1({ refusal: 'needs-clarification' }));
+    const { dispatch } = sessionFixture(null, creativeAssignmentViewFixtureV1({ refusal: 'unsupported' }));
     useEditorStore.setState({ document: createBlankDocument(9, 5, 'Sample') });
     try {
       if (engine === 'offered') {
@@ -1725,7 +1722,7 @@ describe('Ask production workspace host', () => {
   });
 
   it('offers one disconnected-engine reply and probes on click without re-stuffing the composer', async () => {
-    const { dispatch } = sessionFixture(null, creativeAssignmentViewFixtureV1({ refusal: 'needs-clarification' }));
+    const { dispatch } = sessionFixture(null, creativeAssignmentViewFixtureV1({ refusal: 'unsupported' }));
     useEditorStore.setState({ document: createBlankDocument(9, 5, 'Sample') });
     render(<CreativePartnerWorkspaceHost active presentation="column" />);
     const composer = await screen.findByRole('textbox', { name: ASK_COPY.correctionLabel });
@@ -1733,7 +1730,7 @@ describe('Ask production workspace host', () => {
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.steer }));
     expect(dispatch).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.getAllByText(ASK_COPY.enginePromptForRequest('Make the glass card navy')).length).toBeGreaterThan(0));
-    expect(screen.queryByText(ASK_REFUSAL_COPY['needs-clarification'])).toBeNull();
+    expect(screen.queryByText(ASK_REFUSAL_COPY.unsupported)).toBeNull();
     expect(screen.queryByTestId('engine-task')).toBeNull();
     engineConnection.connect.mockImplementationOnce(async () => { engineConnection.state = { phase: 'absent', worker: null }; });
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.connectEngine }));
@@ -1742,7 +1739,7 @@ describe('Ask production workspace host', () => {
     expect((composer as HTMLTextAreaElement).value).toBe('');
     expect(dispatch).toHaveBeenCalledTimes(1);
     expect(screen.getByText(ENGINE_CONNECTION_COPY.setup)).toBeTruthy();
-    expect(screen.queryByText(ASK_REFUSAL_COPY['needs-clarification'])).toBeNull();
+    expect(screen.queryByText(ASK_REFUSAL_COPY.unsupported)).toBeNull();
     expect(screen.queryByText(ASK_COPY.staleDraft)).toBeNull();
     const dismiss = screen.getByRole('button', { name: ENGINE_CONNECTION_COPY.dismissAriaLabel });
     expect(dismiss.textContent).toBe(ENGINE_CONNECTION_COPY.dismiss);
@@ -2941,7 +2938,7 @@ it('retains the submitted request through connection setup when the composer cha
   generalImageSessionSetup.clear();
   engineConnection.state = { phase: 'absent', worker: null };
   const words = 'Replace the background with a kitchen; preserve the bottle and printed label.';
-  sessionFixture(null, creativeAssignmentViewFixtureV1({ refusal: 'needs-clarification' }));
+  sessionFixture(null, creativeAssignmentViewFixtureV1({ refusal: 'unsupported' }));
   useEditorStore.setState({ document: createBlankDocument(9, 5, 'Sample') });
   const rendered = render(<CreativePartnerWorkspaceHost active presentation="column" />);
   const composer = await screen.findByRole('textbox', { name: ASK_COPY.correctionLabel });

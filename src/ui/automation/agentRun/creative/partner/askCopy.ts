@@ -113,7 +113,20 @@ export const ASK_COPY = Object.freeze({
   activityUnavailable: 'No activity yet.',
   seriesUnavailable: 'No series yet.',
   decisionUnavailable: 'Your request and draft are saved. This review is not ready.',
-  clarification: 'Which part would you change? Your answer stays with this request.',
+  clarification: (words: string) => words ? `How would you like to revise “${words}”?` : 'What change would you like to make to this photo?',
+  constraintQuestion: (words: readonly string[]) => words.length > 0
+    ? `Which direction should this draft follow? ${words.map(text => `“${text}”`).join(' or ')}`
+    : 'Which requirement should this draft follow?',
+  temperatureQuestion: 'Would you like the photo warmer or cooler?',
+  warmerAnswer: { label: 'Warmer', words: 'Make it warmer' },
+  coolerAnswer: { label: 'Cooler', words: 'Make it cooler' },
+  brightnessQuestion: 'Would you like the photo brighter or darker?',
+  brighterAnswer: { label: 'Brighter', words: 'Make it brighter' },
+  darkerAnswer: { label: 'Darker', words: 'Make it darker' },
+  setRequestAside: 'Set It Aside',
+  requestSetAside: 'Set aside.',
+  discardQuestionedDraft: 'Discard Draft',
+  answerInAsk: 'Answer in Ask',
   noChange: 'This request needs no change. Your photo stays as it is.',
   noChangeAction: 'Use Current Photo',
   pendingMode: 'Applies after this step', involvement: 'How Ask Works With You',
@@ -244,6 +257,13 @@ export function askStageCopy(view: CreativeAssignmentViewV1): string {
  * runtime's own statement about this exact request.
  */
 export function askCanvasStatusLine(view: CreativeAssignmentViewV1, canAdmitCurrentPhoto: boolean): string {
+  if (view.decision?.kind === 'constraint') {
+    const ids = view.decision.clauseIds;
+    return ASK_COPY.constraintQuestion(view.brief?.clauses.filter(clause => ids.includes(clause.clauseId)).map(clause => clause.wording) ?? []);
+  }
+  if (view.refusal === 'needs-clarification' || view.decision?.kind === 'clarification') {
+    return ASK_COPY.clarification(view.brief?.clauses.find(clause => clause.support === 'needs-clarification')?.wording ?? view.brief?.originalText ?? '');
+  }
   if (view.refusal) return ASK_REFUSAL_COPY[view.refusal];
   if (!view.source && canAdmitCurrentPhoto) return ASK_COPY.readyToAdmit;
   return askStageCopy(view);

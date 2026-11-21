@@ -43,7 +43,7 @@ export function askOnDeviceGraphV1(text: string, photo: AskOnDevicePhotoV1, phot
   return result.brief.clauses.every(clause => clause.support === 'executable') ? result.graph : null;
 }
 
-/** True when the on-device planner handles `text` completely, including by asking to drag over a named part. */
+/** True when the device can draft the request or ask for the information it needs to draft. */
 export function askOnDeviceServesV1(text: string, photo: AskOnDevicePhotoV1, photoStatistics: PhotoStatistics | null = null, earlierKeep?: CreativeAssignmentEarlierKeepV1 | null): boolean {
   const result = interpretOnDevice(text, photo, photoStatistics, earlierKeep);
   const source = sourceOf(photo);
@@ -51,5 +51,6 @@ export function askOnDeviceServesV1(text: string, photo: AskOnDevicePhotoV1, pho
     && result.brief.clauses.every(clause =>
       clause.support === 'executable'
       || clause.support === 'already-satisfied'
+      || clause.support === 'needs-clarification'
       || (clause.support === 'needs-target' && canDraftCreativeAssignmentInRegionV1(clause.wording, source)));
 }
