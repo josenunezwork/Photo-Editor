@@ -12,12 +12,13 @@ export interface AskEditorToolsProps {
   readonly getCommands: () => readonly PaletteCommand[];
   readonly composerRef: RefObject<HTMLTextAreaElement>;
   readonly alternative: boolean;
+  readonly introduced?: boolean;
   readonly spotRequestKey?: string;
   readonly onSpotComplete?: () => void;
 }
 
 /** The human click invokes the same live menu closure as Search Commands. */
-export function AskEditorTools({ commands, getCommands, composerRef, alternative, spotRequestKey, onSpotComplete }: AskEditorToolsProps) {
+export function AskEditorTools({ commands, getCommands, composerRef, alternative, introduced, spotRequestKey, onSpotComplete }: AskEditorToolsProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const documentId = useEditorStore(state => state.document?.id ?? null);
   const layerId = useEditorStore(state => state.activeLayerId);
@@ -70,7 +71,7 @@ export function AskEditorTools({ commands, getCommands, composerRef, alternative
   if (uniqueCommands.length === 0 && !applied && !failed && !spotArmed && !(spotReceipt && newestCommand === spotReceipt)) return null;
   return <div ref={rootRef} className="grid min-w-0 gap-2" data-ask-editor-tools="true">
     {spotArmed ? <p role="status" className="text-[12px] leading-5 text-primary">{ASK_COPY.clickSpot}</p> : uniqueCommands.length > 0 ? <>
-      <p className="text-[12px] leading-5 text-secondary">{alternative ? ASK_COPY.editorToolsAlternative : ASK_COPY.editorTools}</p>
+      {!introduced ? <p className="text-[12px] leading-5 text-secondary">{alternative ? ASK_COPY.editorToolsAlternative : ASK_COPY.editorTools}</p> : null}
       <div className="flex min-w-0 flex-wrap gap-2">
         {uniqueCommands.map(command => <div key={command.id} className="grid max-w-full gap-1">
           <button type="button" className={`${ASK_CONTROL_CLASS} max-w-full whitespace-normal break-words text-left`}

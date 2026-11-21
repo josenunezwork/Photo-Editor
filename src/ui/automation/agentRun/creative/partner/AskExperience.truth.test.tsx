@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { creativeAssignmentCheckedViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { AskExperience, type AskExperienceProps } from './AskExperience';
@@ -49,6 +49,54 @@ it('answers the latest failure even when an earlier request retains an editor to
   const line = ASK_COPY.requestNotApplied(ASK_REFUSAL_COPY.capacity);
   expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(line);
   expect(screen.getByRole('status').textContent).toBe(line);
+});
+
+it.each([
+  ['remove the red promotional text', 'text', true],
+  ['remove the logo in the corner', 'logo', false],
+] as const)('hands off “%s” without taking ownership of the previous draft', async (text, target, offerEngine) => {
+  const canvas = document.createElement('div'); canvas.id = 'canvas-workspace'; document.body.append(canvas);
+  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  const description = 'Sharper, +90 %';
+  const initial = { ...checked, reply: { kind: 'draft' as const, text: description, parts: [] } };
+  const priorRequest = { ...request, text: 'make it sharper', replyDrafted: true, reply: description };
+  const failedRequest = { id: 'retouch', role: 'user' as const, text, replyDrafted: false };
+  const tools = [
+    { id: 'tool:heal', title: 'Healing Brush', group: 'Tools', enabled: true, run: vi.fn() },
+    { id: 'tool:clone', title: 'Clone', group: 'Tools', enabled: true, run: vi.fn() },
+  ];
+  const onConnectEngine = vi.fn();
+  const onKeep = vi.fn();
+  const props = { ...input(initial), onConnectEngine, editorCommands: tools, getEditorCommands: () => tools, onKeep };
+  const mounted = render(<AskExperience {...props} messages={[priorRequest]} />);
+  const clause = { ...checked.brief!.clauses[0]!, wording: text, support: 'unsupported' as const, operation: null };
+  const failure = { ...initial, reply: null, refusal: 'unsupported' as const,
+    brief: { ...checked.brief!, clauses: [clause] }, viewRevision: initial.viewRevision + 1 };
+  mounted.rerender(<AskExperience {...props} view={failure} messages={[priorRequest, failedRequest]} />);
+  const line = ASK_COPY.retouchTools(target, offerEngine);
+  expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(line);
+  expect(screen.getByRole('status').textContent).toBe(line);
+  expect(document.querySelector('[data-ask-full-draft-name]')?.textContent).toBe(description);
+  expect((document.querySelector('[data-ask-keep="bar"]') as HTMLButtonElement).disabled).toBe(false);
+  expect(document.querySelector('[data-ask-keep="panel"]')).toBeNull();
+  expect(onConnectEngine).not.toHaveBeenCalled();
+  for (const tool of tools) {
+    fireEvent.click(screen.getByRole('button', { name: tool.title }));
+    expect(tool.run).toHaveBeenCalledOnce();
+  }
+  expect(onKeep).not.toHaveBeenCalled();
+  if (offerEngine) {
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.connectEngine }));
+    expect(onConnectEngine).toHaveBeenCalledWith(text);
+    mounted.rerender(<AskExperience {...props} onConnectEngine={undefined} engineSetupOpen view={failure} messages={[priorRequest, failedRequest]} />);
+    expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(line);
+    expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
+  } else {
+    expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
+  }
+  mounted.rerender(<AskExperience {...props} view={{ ...initial, brief: failure.brief, viewRevision: failure.viewRevision + 1 }}
+    messages={[priorRequest, failedRequest, { id: 'next', role: 'user', text: 'brighten it', replyDrafted: true }]} />);
+  for (const tool of tools) expect(screen.queryByRole('button', { name: tool.title })).toBeNull();
 });
 
 it('names a draft Ask has not described yet with the words that asked for it, never with a later failed request', async () => {

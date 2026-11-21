@@ -164,7 +164,7 @@ it.each([
   }
 });
 
-it('keeps the image engine offer visible beside Heal and Clone tool offers on text or logo erasure', () => {
+it('offers the engine beside retouch tools for promotional text and leaves a corner logo with the tools', () => {
   const first = decideAskEnginePrompt({
     canConnect: true,
     requestText: 'remove the red promotional text',
@@ -187,10 +187,5 @@ it('keeps the image engine offer visible beside Heal and Clone tool offers on te
     onDeviceCannot: true,
     alreadyPrompted: true,
   });
-  expect(second).toEqual({
-    kind: 'one-line',
-    words: 'remove the logo in the corner',
-    linkLabel: ASK_COPY.engineOneLineLink('remove the logo in the corner'),
-    forCompoundRemainder: false,
-  });
+  expect(second).toEqual({ kind: 'none' });
 });

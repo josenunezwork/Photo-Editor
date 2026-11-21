@@ -1,7 +1,7 @@
 import { ASK_COPY } from './askCopy';
 import { isCompositeIntegrationRequestV1 } from '@/lib/automation/agent/creativePartner/compositeRequest';
 import { imageEngineFallbackKind } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
-import { isRetouchRemoveRequest } from '@/lib/command/spotHealRequest';
+import { isRetouchRemoveRequest, readRetouchRemoveTarget } from '@/lib/command/spotHealRequest';
 
 export interface AskEnginePromptInput {
   readonly canConnect: boolean;
@@ -62,6 +62,7 @@ export function decideAskEnginePrompt(input: AskEnginePromptInput): AskEnginePro
   const requestText = input.requestText.trim();
   // The engine keeps the photo's size, so it cannot extend one; Ask's on-device extension is the whole answer.
   if (imageEngineFallbackKind(requestText) === 'extension') return { kind: 'none' };
+  if (input.hasTools && readRetouchRemoveTarget(requestText)?.toolsOnly) return { kind: 'none' };
   if (!input.canConnect || !requestText || input.hasTools && (input.hasDraft || imageEngineFallbackKind(requestText) === null && !isRetouchRemoveRequest(requestText))) return { kind: 'none' };
 
   if (input.hasDraft) {

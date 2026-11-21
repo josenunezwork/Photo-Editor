@@ -107,6 +107,9 @@ test('reveals the command on setup, hides offline engine starters, and offers di
   await composer.fill('Remove the red promotional text');
   await composer.press('Enter');
   await expect(composer).toHaveValue('');
+  await expect(host.locator('[data-ask-reply]')).toHaveText(ASK_COPY.retouchTools('text', true));
+  await expect(host.getByRole('button', { name: 'Healing Brush', exact: true })).toBeEnabled();
+  await expect(host.getByRole('button', { name: 'Clone', exact: true })).toBeEnabled();
   await host.getByRole('button', { name: ASK_COPY.connectEngine, exact: true }).click();
   // Clicking Connect Image Engine… opens inline dismissible setup without re-stuffing the composer.
   const setup = host.locator('[data-engine-setup]');
@@ -121,6 +124,7 @@ test('reveals the command on setup, hides offline engine starters, and offers di
   await expect(composer).toHaveValue('');
   await setup.getByRole('button', { name: COPY.dismissAriaLabel, exact: true }).click();
   await expect(setup).toHaveCount(0);
+  await expect(composer).toHaveValue('');
   await expect(host.getByRole('button', { name: ASK_COPY.connectEngine, exact: true })).toBeVisible();
   expect(writes).toEqual([]);
   await expect(host.getByText(ASK_COPY.staleDraft, { exact: true })).toHaveCount(0);
