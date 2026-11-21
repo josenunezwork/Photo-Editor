@@ -6,7 +6,7 @@
 // first use from the pinned revision below, checked against its SHA-256 and byte length, and cached on the device.
 // Nothing about the photograph is sent anywhere; the request carries only the fixed model URL.
 
-const SALIENT_OBJECT_SIZE = 1024;
+export const SALIENT_OBJECT_SIZE = 1024;
 
 export const SALIENT_OBJECT_MODEL = /* @__PURE__ */ Object.freeze({
   id: 'isnet-general-use-1024-f32-v1',
