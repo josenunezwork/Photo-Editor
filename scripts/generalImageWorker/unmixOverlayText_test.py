@@ -96,7 +96,9 @@ class UnmixOverlayTextTests(unittest.TestCase):
         ), 0, 255)).astype(np.uint8)
         # A few dark JPEG samples around a letter can survive chroma removal on an otherwise white margin.
         stroke_distance = np.abs(y + 0.30 * x - 289)
-        white_ringing = (x > 60) & (x < 130) & (x % 13 == 0) & (stroke_distance > 24) & (stroke_distance < 26)
+        open_margin = (x > 60) & (x < 130) & (x % 13 == 0)
+        beside_cabinet = (x == 153) | (x == 156)
+        white_ringing = (open_margin | beside_cabinet) & (stroke_distance > 24) & (stroke_distance < 26)
         source[white_ringing, :3] -= 72
         footprint = ndimage.binary_dilation(amount > 0, iterations=10)
         allowed = footprint & (x != 309)

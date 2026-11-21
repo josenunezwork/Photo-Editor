@@ -564,6 +564,12 @@ def _uot_recover_source_detail(rgb, seed, fringe, est, studio_white):
             collar = ndimage.maximum_filter(fringe, size=17)
             luma_floor = 255 + opacity * (ink_luma - 255) - 42
             white = collar & ((white & (recovered_luma >= 224)) | (clear_margin & ~core & (luma >= luma_floor)))
+            # Clean samples on either side of a crossed silhouette can resolve which pixels belong to
+            # the backdrop. Use the fitted line only on its white side and stop at observed content.
+            lines, backdrop_rgb, exposed_product = _ror_detect_straight_silhouettes(rgb, fringe, collar, nearby)
+            if float(backdrop_rgb.min()) >= 252:
+                for line in lines:
+                    white |= _ror_silhouette_backdrop_mask(line, collar, content, exposed_product, 48)
             recovered[white] = 255
     return recovered, outer | core | white, white
 
