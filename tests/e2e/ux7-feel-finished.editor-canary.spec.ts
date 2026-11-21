@@ -568,7 +568,7 @@ test.describe('UX7 at 1440 x 900 on a fine pointer', () => {
       // Put the top edge under the former toast band while leaving space for the crop controls below.
       await page.evaluate(async () => {
         const { useEditorStore } = await import('/src/state/editorStore.ts');
-        useEditorStore.getState().setViewport({ panY: 20 });
+        useEditorStore.getState().setViewport({ panY: 28 });
       });
       const before = await workspace.boundingBox();
       const beforeView = (await getStatus(page)).viewport;
@@ -598,6 +598,7 @@ test.describe('UX7 at 1440 x 900 on a fine pointer', () => {
 
       const top = handles[1]!;
       await page.mouse.move(top.x, top.y);
+      await expect(workspace).toHaveClass(/\bcursor-crop-ns\b/);
       await page.mouse.down();
       await page.mouse.move(top.x, top.y + 14, { steps: 3 });
       await page.mouse.up();
