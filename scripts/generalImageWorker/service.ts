@@ -3484,7 +3484,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         const dispatchPolicy=await routingPolicy(controller.signal);
         if (!dispatchPolicy || grant.modelPolicy!==JSON.stringify(dispatchPolicy.policy) || JSON.stringify(grant.imageService)!==JSON.stringify(dispatchPolicy.imageService) || !beforeDeadline(grant) || liveGrant(parsed.taskId)!==grant) { send(response,409,{code:'task-unavailable'},origin); return; }
       }
-      const letteringRequest = [grant.workingContext?.goal, ...(grant.workingContext?.userDirections ?? [])];
+      const letteringRequest = [grant.workingContext?.goal ?? '', ...(grant.workingContext?.userDirections ?? [])];
       const overlayTexts = [...letteringRequest, parsed.prompt];
       const overlayEdit = isOverlayTextRemovalTask(letteringRequest, [parsed.prompt]);
       // The working-input token binds the admitted scope. Narrow only the provider write mask, and keep

@@ -901,11 +901,14 @@ function overlayLocalFirst(request: GeneralImageModelRequest, pythonTools: Gener
     && (!request.imageServicesAllowed || imageServicePrefersLocalOverlay(request.imageService));
 }
 
-const LOCAL_FIRST_OVERLAY_GUIDANCE = [
-  ' Preserve doors, locks and original labels with the local overlay helpers. Locate the text strokes with a standalone text region or a region-only chain (edit: null).',
+const LOCAL_OVERLAY_RECOVERY_GUIDANCE = [
   ' Try the on-device route first: call unmix_overlay_text(src, mask, mode="auto").',
   ' If measurements report sourceDetailRecovered == 1, return those pixels for native-scale review. Check the original lettering, locks, and seams before doing any further work. Refine only specific reviewed defects.',
   ' Otherwise, use refine_overlay_residue(unmixed["pixels"], src, mask, edit_mask=mask) in the same experiment for shadows and outlines. Return the refined pixels for the first review so the intermediate with visible ghosts never spends its own review turn. Restore plates later only from a specific review finding.',
+].join('');
+const LOCAL_FIRST_OVERLAY_GUIDANCE = [
+  ' Preserve doors, locks and original labels with the local overlay helpers. Locate the text strokes with a standalone text region or a region-only chain (edit: null).',
+  LOCAL_OVERLAY_RECOVERY_GUIDANCE,
   ' Review that draft at native scale, especially where strokes cross seams and plates. Keep recovered detail when a shadow is present. If recovery is uncertain, leave those pixels for a focused refinement.',
   ' Only if the reviewed draft leaves visible lettering, use an authorized REPAIR image edit on those remaining strokes. The worker intersects that finding with source-derived strokes and shadow and composites onto the reviewed draft.',
 ].join('');
@@ -921,7 +924,10 @@ function plannerIntentGuidance(request: GeneralImageModelRequest, pythonTools: G
   switch (intent) {
     case 'erase-reconstruct': {
       if (isProductSurfaceTextRemovalIntent(activeIntentText(request.goal, request.userDirections))) {
-        return ' Intent: remove lettering from a product surface. Inspect every target at native size to locate its printed or embossed glyphs, including numbers and original words on the requested surface. Admit a tight editable region around those glyphs and their antialiasing. Keep the door seams, locks and plate borders in place and preserve markings on other surfaces. Reconstruct each glyph from clean samples of the same surface or plate on device when the texture is simple. For complex texture, use a bounded image edit only if already authorized. Inspect the cleared lettering and each adjacent structural edge before finishing.';
+        const overprint = hasToolkit
+          ? ` If the source shows a translucent overprint crossing the requested surface, recover the underlying seams and paint before removing the product's own glyphs. Apply the following recovery steps only to the verified overprint strokes on the requested surface.${LOCAL_OVERLAY_RECOVERY_GUIDANCE} Use the reviewed recovery as the base for removing any remaining glyphs on that surface.`
+          : '';
+        return ` Intent: remove lettering from a product surface. Inspect every target at native size to locate its printed or embossed glyphs, including numbers and original words on the requested surface. Admit a tight editable region around those glyphs and their antialiasing. Keep the door seams, locks and plate borders in place and preserve markings on other surfaces.${overprint} Reconstruct each requested glyph area from clean samples of the same surface or plate on device when the texture is simple. For complex texture, use a bounded image edit only if already authorized. Inspect the cleared lettering and each adjacent structural edge before finishing.`;
       }
       const badgeGuidance = ` Intent: erase and reconstruct. For a corner badge, logo, seal, sticker or caption on a near-uniform backdrop, start with an on-device fill sampled from the clean surroundings. Protect the product and grow small fleck repairs 4–6 px away from it. Use image-edit only if the on-device result fails the gate or requires textured reconstruction.${badgeFleckLocalOnlyNote}`;
       if (!isOverlayTextRemovalTask([activeIntentText(request.goal, request.userDirections)])) return badgeGuidance;
