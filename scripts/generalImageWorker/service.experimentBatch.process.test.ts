@@ -190,24 +190,20 @@ describe('worker /v1/experiment-batch parallel execution and per-branch pixel lo
     }
   });
 
-  it('runs 3 Python branches concurrently in a bounded pool and clamps every branch to the approved mask', async () => {
+  it('shares three sandbox slots with ordinary experiments and clamps every branch to the approved mask', async () => {
     const source = { id: 'source', name: 'Source', role: 'source' as const, ...makePixels(4, 4, [20, 40, 60, 255]) };
     const mask = { id: 'mask', name: 'Mask', role: 'mask' as const, ...makeLeftHalfMask(4, 4) };
     let active = 0;
     let peak = 0;
-    const resolvers: Array<() => void> = [];
+    let releaseRuns!: () => void;
+    const holdRuns = new Promise<void>(resolve => { releaseRuns = resolve; });
 
     const runner = {
       available: vi.fn(async () => true),
       experiment: vi.fn(async (req: GeneralImageExperimentRequest) => {
         active += 1;
         peak = Math.max(peak, active);
-        await new Promise<void>(resolve => {
-          resolvers.push(resolve);
-          if (resolvers.length === 3) {
-            for (const release of resolvers.splice(0)) release();
-          }
-        });
+        await holdRuns;
         active -= 1;
         // Every branch deliberately writes the WHOLE image (including outside the approved mask).
         const color: readonly [number, number, number, number] = req.program.includes('branch_a')
@@ -252,7 +248,8 @@ describe('worker /v1/experiment-batch parallel execution and per-branch pixel lo
     };
 
     const port = await freePort();
-    service = createGeneralImageWorkerService({ port, origin: ORIGIN, token: TOKEN, runner, backend, sam31: noProtectedSubjects() });
+    computePool = new WorkerComputePool({ slots: 4 });
+    service = createGeneralImageWorkerService({ port, origin: ORIGIN, token: TOKEN, runner, backend, sam31: noProtectedSubjects(), computePool });
     await service.listen();
 
     const post = (path: string, body: unknown) => fetch(`http://127.0.0.1:${port}/v1/${path}`, {
@@ -261,8 +258,7 @@ describe('worker /v1/experiment-batch parallel execution and per-branch pixel lo
       body: JSON.stringify(body),
     });
 
-    // Seed task grant via one planner turn.
-    const turnRes = await post('turn', {
+    const turn = {
       version: GENERAL_IMAGE_PROTOCOL,
       taskId: 'task-batch-1',
       intentEpoch: 0,
@@ -289,21 +285,37 @@ describe('worker /v1/experiment-batch parallel execution and per-branch pixel lo
       maxImageCostMicros: 0,
       requirements: [{ id: 'req-1', text: 'Realistic glass.', status: 'open' }],
       step: 1,
-    });
-    expect(turnRes.status).toBe(200);
+    };
+    expect((await post('turn', turn)).status).toBe(200);
+    const ordinaryTask = 'task-ordinary';
+    expect((await post('turn', { ...turn, taskId: ordinaryTask })).status).toBe(200);
 
-    const batchRes = await post('experiment-batch', {
-      version: GENERAL_IMAGE_PROTOCOL,
-      taskId: 'task-batch-1',
-      intentEpoch: 0,
-      experiments: [
-        { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-batch-1', intentEpoch: 0, program: '# branch_a\ndef edit(images, context): pass', assets: [source, mask] },
-        { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-batch-1', intentEpoch: 0, program: '# branch_b\ndef edit(images, context): pass', assets: [source, mask] },
-        { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-batch-1', intentEpoch: 0, program: '# branch_c\ndef edit(images, context): pass', assets: [source, mask] },
-      ],
+    const ordinary = post('experiment', {
+      version: GENERAL_IMAGE_PROTOCOL, taskId: ordinaryTask, intentEpoch: 0,
+      program: 'def edit(images, context): pass', assets: [source, mask],
     });
-    expect(batchRes.status).toBe(200);
-    const batchResult = await batchRes.json() as GeneralImageExperimentBatchResult;
+    let batch: Promise<Response> | undefined;
+    try {
+      await vi.waitFor(() => expect(active).toBe(1));
+      batch = post('experiment-batch', {
+        version: GENERAL_IMAGE_PROTOCOL,
+        taskId: 'task-batch-1',
+        intentEpoch: 0,
+        experiments: [
+          { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-batch-1', intentEpoch: 0, program: '# branch_a\ndef edit(images, context): pass', assets: [source, mask] },
+          { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-batch-1', intentEpoch: 0, program: '# branch_b\ndef edit(images, context): pass', assets: [source, mask] },
+          { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-batch-1', intentEpoch: 0, program: '# branch_c\ndef edit(images, context): pass', assets: [source, mask] },
+        ],
+      });
+      await vi.waitFor(() => expect(active).toBe(3));
+    } finally {
+      releaseRuns();
+      await Promise.allSettled([ordinary, batch]);
+    }
+    expect((await ordinary).status).toBe(200);
+    const batchRes = await batch;
+    expect(batchRes?.status).toBe(200);
+    const batchResult = await batchRes!.json() as GeneralImageExperimentBatchResult;
 
     expect(peak).toBe(3);
     expect(batchResult.outcomes).toHaveLength(3);
