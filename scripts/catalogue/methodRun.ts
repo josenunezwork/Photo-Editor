@@ -40,6 +40,7 @@ export interface MethodRunRow {
   readonly execution?: unknown;
   readonly thresholdDistance?: number | null;
 }
+
 export function assertMethodDestination(input: string, destination: string) {
   if (destination === input || destination.startsWith(input + sep) || input.startsWith(destination + sep)) throw new Error('Input and output must be separate.');
 }
@@ -243,6 +244,62 @@ async function reduceRunCapabilitySet(
   }
   return summaries;
 }
+
+async function resolveMethodPaths(options: MethodRunOptions) {
+  if ((await lstat(options.input)).isSymbolicLink()) throw new Error('Input directory must not be a symlink.');
+  const input = await realpath(options.input);
+  if (!(await lstat(input)).isDirectory()) throw new Error('Input must be a directory.');
+  const destination = await canonicalDestination(resolve(options.out));
+  assertMethodDestination(input, destination);
+  return { input, destination, existing: await exists(destination) };
+}
+
+async function resolveMethodInputs(options: MethodRunOptions, input: string) {
+  const invocation = await resolveLocalMethodInvocation(options.method, options.parameters).catch(error => {
+    if (error instanceof Error && error.message === LOCAL_CAPABILITY_MISMATCH) throw new Error(STALE_METHOD_FILE);
+    throw error;
+  });
+  const entries = await sourceEntries(input);
+  const maximumBytes = invocation.method.artifact.limits.bytes;
+  const subjects = options.subjectMap
+    ? await readSubjectMap(options.subjectMap, input, options.input, entries, maximumBytes) : undefined;
+  if (options.brandMarks !== undefined && options.brandMarks !== 'auto' && options.brandMarks !== 'off') {
+    throw new Error('--brand-marks accepts only "auto" or "off". Brand marks are learned from the input set (at least three different photos).');
+  }
+  const matteDirectory = options.mattes ? await realpath(options.mattes) : undefined;
+  if (matteDirectory && !(await lstat(matteDirectory)).isDirectory()) throw new Error('--mattes must be a directory.');
+  return { invocation, entries, maximumBytes, subjects, matteDirectory };
+}
+
+export async function planMethodFiles(options: MethodRunOptions) {
+  methodWorkerCount(options.jobs);
+  const { input, existing } = await resolveMethodPaths(options);
+  if (existing) throw new Error('Dry run requires a new --out directory.');
+  const { invocation, entries, maximumBytes } = await resolveMethodInputs(options, input);
+  const photos = [];
+  for (const source of entries) {
+    let reason: string | null = null;
+    if (!isSupportedInput(source)) {
+      reason = 'unsupported-input-format';
+    } else {
+      const info = await exists(join(input, source));
+      if (!info?.isFile()) reason = 'source-not-a-regular-file';
+      else if (info.size > maximumBytes) reason = 'source-exceeds-byte-limit';
+    }
+    photos.push({ source, status: reason ? 'needs-check' : 'planned', reason, outputPath: null });
+  }
+  const needsCheck = photos.filter(photo => photo.status === 'needs-check').length;
+  return {
+    methodDigest: invocation.methodDigest,
+    parameters: invocation.parameters,
+    count: photos.length,
+    planned: photos.length - needsCheck,
+    written: 0,
+    needsCheck,
+    photos,
+  };
+}
+
 export async function runMethodFiles(options: MethodRunOptions) {
   const jobs = methodWorkerCount(options.jobs);
   const workers: readonly MethodWorkerSlot[] = Array.from({ length: jobs }, () =>
@@ -257,12 +314,7 @@ export async function runMethodFiles(options: MethodRunOptions) {
 
 /** The journal is synced before progress is published. Output files are immutable across interrupted runs. */
 async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: readonly MethodWorkerSlot[]) {
-  if ((await lstat(options.input)).isSymbolicLink()) throw new Error('Input directory must not be a symlink.');
-  const input = await realpath(options.input);
-  if (!(await lstat(input)).isDirectory()) throw new Error('Input must be a directory.');
-  const destination = await canonicalDestination(resolve(options.out));
-  assertMethodDestination(input, destination);
-  const existing = await exists(destination);
+  const { input, destination, existing } = await resolveMethodPaths(options);
   if (existing && !options.resume) throw new Error('Destination exists. Use --resume to verify and continue.');
   const bindingPath = join(destination, 'run.json');
   let savedBinding: Uint8Array | undefined;
@@ -280,22 +332,12 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
   await subject?.close();
   // An upgraded implementation can also invalidate the saved method. Explain the run mismatch first.
   if (savedAdmission) assertMethodSubjectAdmission(savedAdmission, subjectAdmission);
-  const invocation = await resolveLocalMethodInvocation(options.method, options.parameters).catch(error => {
-    if (error instanceof Error && error.message === LOCAL_CAPABILITY_MISMATCH) throw new Error(STALE_METHOD_FILE);
-    throw error;
-  });
-  const entries = await sourceEntries(input);
-  const subjects = options.subjectMap
-    ? await readSubjectMap(options.subjectMap, input, options.input, entries, invocation.method.artifact.limits.bytes) : undefined;
+  const { invocation, entries, maximumBytes, subjects, matteDirectory } = await resolveMethodInputs(options, input);
   const subjectMapDigest = subjects && hash(new TextEncoder().encode(JSON.stringify([...subjects].sort(([a], [b]) => a.localeCompare(b)))));
-  if (options.brandMarks !== undefined && options.brandMarks !== 'auto' && options.brandMarks !== 'off') {
-    throw new Error('--brand-marks accepts only "auto" or "off". Brand marks are learned from the input set (at least three different photos).');
-  }
   const learnBrandMarks = options.brandMarks !== 'off';
   const setCapabilities = (invocation.method.artifact.capabilities ?? []).filter(
     binding => binding.inputKind === 'photo-and-set-summary',
   );
-  const maximumBytes = invocation.method.artifact.limits.bytes;
   let preparedSet: Awaited<ReturnType<typeof prepareRunSet>>;
   try {
     preparedSet = await prepareRunSet(learnBrandMarks, setCapabilities.length > 0, maximumBytes, input, entries, workers);
@@ -349,7 +391,6 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
           .map(([id, bytes]) => [id, hash(bytes)]),
       )))
     : undefined;
-  const matteDirectory = options.mattes ? await realpath(options.mattes) : undefined;
   const binding = { schema: 'local-method-journal-v1', methodDigest: invocation.methodDigest,
     parameters: Object.fromEntries(Object.entries(invocation.parameters).sort(([a], [b]) => a.localeCompare(b))), input,
     ...(subjectMapDigest ? { subjectMapDigest } : {}),
