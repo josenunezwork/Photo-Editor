@@ -396,9 +396,11 @@ test('opens the cull overlay over a live document, closes it by real click, and 
   await expect(removal).toBeHidden();
   await expect(selectionCount).toContainText(PROJECT_DOCUMENT_SELECTION_COPY.selected(3, 0));
 
-  // Un-paced marking keys in Cull queue in order without dropping the second mark.
+  // Reopen at the remembered photo, then move to the first one to test the mark queue.
   await page.locator('[data-cull-open]').click();
   await expect(overlay).toBeVisible();
+  await expect(page.locator('[data-cull-counter]')).toContainText('3 of 3');
+  await overlay.locator(`[data-cull-film-item="${gridOrder[0]}"]`).click();
   await expect(page.locator('[data-cull-counter]')).toContainText('1 of 3');
   await page.keyboard.press('5');
   await page.keyboard.press('p');
