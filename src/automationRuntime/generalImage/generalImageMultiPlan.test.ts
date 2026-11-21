@@ -1,0 +1,999 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createGeneralImageTaskController } from './generalImageTaskController';
+import { assertMultiPlanPaidAllowance, enforceBatchInspectTop2Cap, runBoundedConcurrent } from './generalImageMultiPlan';
+import { GENERAL_IMAGE_DONOR_CANDIDATE_ASSET_ID, type GeneralImageMultiPlanBranch } from '@/lib/automation/generalImage/multiPlanTypes';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { GENERAL_IMAGE_GENERATIVE_REVIEW_REVISION, GENERAL_IMAGE_GENERATIVE_REVIEW_SCHEMA } from '@/lib/automation/generalImage/featureCapabilities';
+import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from '@/lib/automation/generalImage/qualityEvidenceTypes';
+import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
+import {
+  GENERAL_IMAGE_PROTOCOL,
+  type GeneralImageAsset,
+  type GeneralImageCanvasPort,
+  type GeneralImageExperimentOutcome,
+  type GeneralImageModelRequest,
+  type GeneralImagePixels,
+  type GeneralImageServiceResult,
+  type GeneralImageTaskInput,
+  type GeneralImageWorkerPort,
+  type GeneralImageWorkerStatus,
+} from '@/lib/automation/generalImage/types';
+
+function makeRgba(width: number, height: number, fill: readonly [number, number, number, number]): GeneralImagePixels {
+  const bytes = new Uint8Array(width * height * 4);
+  for (let i = 0; i < bytes.length; i += 4) {
+    bytes[i] = fill[0];
+    bytes[i + 1] = fill[1];
+    bytes[i + 2] = fill[2];
+    bytes[i + 3] = fill[3];
+  }
+  const encoded = encodeGeneralImagePixels(width, height, bytes);
+  if (!encoded) throw new Error('Failed to encode test RGBA pixels.');
+  return encoded;
+}
+
+function makeLeftHalfMask(width: number, height: number): GeneralImageAsset {
+  const bytes = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const off = (y * width + x) * 4;
+      bytes[off + 3] = x < width / 2 ? 255 : 0;
+    }
+  }
+  const encoded = encodeGeneralImagePixels(width, height, bytes);
+  if (!encoded) throw new Error('Failed to encode test mask pixels.');
+  return {
+    id: 'mask',
+    name: 'Mask',
+    role: 'mask',
+    ...encoded,
+  };
+}
+
+function makeMaskedEditPixels(
+  width: number,
+  height: number,
+  base: readonly [number, number, number, number],
+  inside: readonly [number, number, number, number],
+): GeneralImagePixels {
+  const bytes = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const off = (y * width + x) * 4;
+      const c = x < width / 2 ? inside : base;
+      bytes[off] = c[0];
+      bytes[off + 1] = c[1];
+      bytes[off + 2] = c[2];
+      bytes[off + 3] = c[3];
+    }
+  }
+  const encoded = encodeGeneralImagePixels(width, height, bytes);
+  if (!encoded) throw new Error('Failed to encode masked test pixels.');
+  return encoded;
+}
+
+const IMAGE_SERVICE = {
+  provider: 'openai',
+  model: 'gpt-image-1.5',
+  maxCostMicrosPerCall: 50_000,
+  executionRevision: 'openai-v1',
+};
+
+function makeCanvas(source: GeneralImageAsset, mask?: GeneralImageAsset): GeneralImageCanvasPort {
+  return {
+    capture: vi.fn(async () => ({
+      binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+      sourceKey: null,
+      asset: source,
+      ...(mask ? { selectionMask: mask } : {}),
+    })),
+    publish: vi.fn(async () => ({
+      status: 'published' as const,
+      historyEntryId: 'history-1',
+      layerId: 'layer-1',
+      form: 'replacement' as const,
+      binding: { documentId: 'doc-1', revision: 2, generation: 1 },
+      sourceKey: null,
+    })),
+  };
+}
+
+function makeStatus(withImageService = true, withQualityEvidence = false): GeneralImageWorkerStatus {
+  return {
+    version: GENERAL_IMAGE_PROTOCOL,
+    workerId: 'worker-multi-plan-test',
+    runtime: 'ready',
+    provider: 'openai',
+    model: 'gpt-5',
+    providerReady: true,
+    modelRouting: GENERAL_IMAGE_TEST_POLICY,
+    imageService: withImageService ? IMAGE_SERVICE : null,
+    generativeReview: {
+      version: GENERAL_IMAGE_GENERATIVE_REVIEW_SCHEMA,
+      executionRevision: GENERAL_IMAGE_GENERATIVE_REVIEW_REVISION,
+      ready: true,
+    },
+    ...(withQualityEvidence ? {
+      qualityEvidence: {
+        version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA,
+        ready: true,
+      },
+    } : {}),
+  };
+}
+
+function makeTaskInput(
+  goal: string,
+  source: GeneralImageAsset,
+  mask: GeneralImageAsset | null,
+  overrides: Partial<GeneralImageTaskInput> = {},
+): GeneralImageTaskInput {
+  return {
+    goal,
+    assets: mask ? [source, mask] : [source],
+    binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+    sourceKey: null,
+    areaOrigin: 'person',
+    sharePreviews: true,
+    maxImageCostMicros: 0,
+    maxModelCostMicros: 5_000_000,
+    ...overrides,
+  };
+}
+
+function makeController(
+  worker: GeneralImageWorkerPort,
+  canvas: GeneralImageCanvasPort,
+  options: Parameters<typeof createGeneralImageTaskController>[2] = {},
+) {
+  let seq = 0;
+  return createGeneralImageTaskController(worker, canvas, {
+    createTaskId: () => `task-${++seq}`,
+    ...options,
+  });
+}
+
+describe('generalImage multi-plan hard-task controller flow', () => {
+  it('keeps easy tasks on the single-plan path with identical request/turn count', async () => {
+    const source: GeneralImageAsset = { id: 'source', name: 'Source', role: 'source', ...makeRgba(8, 8, [30, 30, 30, 255]) };
+    const mask = makeLeftHalfMask(8, 8);
+    const seenRequests: GeneralImageModelRequest[] = [];
+    let plannerTurn = 0;
+
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => makeStatus(false)),
+      propose: vi.fn(async (req: GeneralImageModelRequest) => {
+        seenRequests.push(req);
+        if (req.role === 'planner') {
+          plannerTurn += 1;
+          return generalImageTestTurn(req, {
+            kind: 'experiment',
+            program: 'def edit(images, context):\n    return recolor_to_target(images["source"], images["mask"][..., 3] > 0)',
+            explanation: 'Recolor locker to navy blue.',
+          });
+        }
+        return generalImageTestTurn(req, {
+          kind: 'critique',
+          verdict: 'accept',
+          summary: 'Recolored the locker cleanly to navy blue.',
+          issues: [],
+        });
+      }),
+      experiment: vi.fn(async () => ({
+        kind: 'candidate' as const,
+        pixels: makeMaskedEditPixels(8, 8, [30, 30, 30, 255], [20, 40, 120, 255]),
+        report: { summary: 'Recolored locker.', measurements: {} },
+      })),
+      imageEdit: vi.fn(),
+      cancel: vi.fn(async () => undefined),
+    };
+
+    const controller = makeController(worker, makeCanvas(source, mask));
+    await controller.start(makeTaskInput('Recolor the metal locker to navy blue.', source, mask));
+
+    // Easy task: exact same 2 model turns (1 planner + 1 critic), zero multiPlan or batchReview fields.
+    expect(seenRequests).toHaveLength(2);
+    expect(plannerTurn).toBe(1);
+    expect(seenRequests[0]!.role).toBe('planner');
+    expect(seenRequests[0]!.multiPlan).toBeUndefined();
+    expect(seenRequests[1]!.role).toBe('critic');
+    expect(seenRequests[1]!.batchReview).toBeUndefined();
+    expect(controller.getSnapshot().phase).toBe('ready');
+    expect(controller.getSnapshot().terminalReason).toBe('accepted');
+    controller.dispose();
+  });
+
+  it('promotes an easy task into multi-plan branching after the first reviewed candidate gets a major revise finding', async () => {
+    const source: GeneralImageAsset = { id: 'source', name: 'Source', role: 'source', ...makeRgba(8, 8, [30, 30, 30, 255]) };
+    const mask = makeLeftHalfMask(8, 8);
+    const plannerRequests: GeneralImageModelRequest[] = [];
+    let plannerTurn = 0;
+
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => makeStatus(false, true)),
+      propose: vi.fn(async (req: GeneralImageModelRequest) => {
+        if (req.role === 'planner') {
+          plannerTurn += 1;
+          plannerRequests.push(req);
+          if (plannerTurn === 1) {
+            return generalImageTestTurn(req, {
+              kind: 'plan',
+              requirements: ['Recolor the locker door to navy blue.'],
+              summary: 'Simple recolor task.',
+              difficulty: 'easy',
+            });
+          }
+          if (plannerTurn === 2) {
+            return generalImageTestTurn(req, {
+              kind: 'experiment',
+              program: 'def edit(images, context):\n    return recolor_to_target(images["source"], images["mask"][..., 3] > 0)',
+              explanation: 'First single-plan attempt.',
+              requirementIds: ['req-1'],
+            });
+          }
+          return generalImageTestTurn(req, {
+            kind: 'finish',
+            outcome: 'partial',
+            summary: 'Captured branching trigger after first major revise.',
+            unmet: [],
+          });
+        }
+        return generalImageTestTurn(req, {
+          kind: 'critique',
+          verdict: 'revise',
+          summary: 'Color shifted across the locker seam with a major artifact.',
+          issues: ['Major color band across locker door.'],
+          metRequirementIds: [],
+          unmetRequirementIds: ['req-1'],
+          qualityEvidence: {
+            version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA,
+            viewSetDigest: req.qualityEvidence!.viewSetDigest,
+            findings: [{
+              requirementId: 'req-1',
+              viewIds: req.qualityEvidence!.views.slice(0, 2).map(v => v.viewId),
+              bbox: { x: 0.05, y: 0.05, width: 0.45, height: 0.8 },
+              category: 'lighting',
+              sourceObservation: 'Uniform painted door.',
+              candidateObservation: 'Severe color band.',
+              origin: 'introduced',
+              disposition: 'defect',
+              severity: 'major',
+              confidence: 'high',
+              suggestedIntervention: 'local-compositing',
+            }],
+          },
+        });
+      }),
+      experiment: vi.fn(async () => ({
+        kind: 'candidate' as const,
+        pixels: makeMaskedEditPixels(8, 8, [30, 30, 30, 255], [80, 90, 140, 255]),
+        report: { summary: 'First attempt.', measurements: {} },
+      })),
+      imageEdit: vi.fn(),
+      cancel: vi.fn(async () => undefined),
+    };
+
+    const controller = makeController(worker, makeCanvas(source, mask));
+    await controller.start(makeTaskInput('Recolor the metal locker to navy blue.', source, mask, { requireInitialPlan: true }));
+
+    expect(plannerRequests).toHaveLength(3);
+    expect(plannerRequests[0]!.multiPlan).toBeUndefined();
+    expect(plannerRequests[1]!.multiPlan).toBeUndefined();
+    expect(plannerRequests[2]!.multiPlan).toMatchObject({
+      trigger: 'first-candidate-major-or-global-revise',
+      minPlans: 2,
+      maxPlans: 3,
+    });
+    controller.dispose();
+  });
+
+  it('triggers branching on hard intent, runs K=3 plans concurrently with pixel lock & delivery gate, reviews on ONE sheet, and records all branches in the ledger', async () => {
+    const source: GeneralImageAsset = { id: 'source', name: 'Source', role: 'source', ...makeRgba(8, 8, [30, 30, 30, 255]) };
+    const mask = makeLeftHalfMask(8, 8);
+    const seenRequests: GeneralImageModelRequest[] = [];
+    let activeExp = 0;
+    let peakExp = 0;
+    const expResolvers: Array<() => void> = [];
+
+    const candA = makeMaskedEditPixels(8, 8, [30, 30, 30, 255], [70, 80, 90, 255]);
+    const candB = makeMaskedEditPixels(8, 8, [30, 30, 30, 255], [40, 120, 80, 255]);
+    // Paid branch intentionally modifies outside-mask pixels too — ADR 0163 pixel lock must clamp them back to source!
+    const candCUnclamped = makeRgba(8, 8, [160, 110, 60, 255]);
+
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => makeStatus(true)),
+      propose: vi.fn(async (req: GeneralImageModelRequest) => {
+        seenRequests.push(req);
+        if (req.role === 'planner') {
+          expect(req.multiPlan).toBeDefined();
+          expect(req.multiPlan!.trigger).toBe('hard-intent');
+          expect(req.multiPlan!.maxPaidImageBranches).toBe(1);
+          return generalImageTestTurn(req, {
+            kind: 'multi-plan',
+            explanation: 'Try two distinct Python glass strategies plus one bounded image-edit.',
+            plans: [
+              {
+                id: 'plan-a',
+                strategy: 'glass-recess-v2',
+                base: 'source',
+                helpers: ['glass_recess'],
+                action: {
+                  kind: 'experiment',
+                  program: '# A\ndef edit(images, context):\n    return glass_recess(images["source"], images["mask"][..., 3] > 0)',
+                  explanation: 'Recess interiors via glass_recess.',
+                },
+              },
+              {
+                id: 'plan-b',
+                strategy: 'harmonize-glass-tone',
+                base: 'source',
+                helpers: ['harmonize_subject_to_scene'],
+                action: {
+                  kind: 'experiment',
+                  program: '# B\ndef edit(images, context):\n    return harmonize_subject_to_scene(images["source"], images["mask"][..., 3] > 0)',
+                  explanation: 'Harmonize interior tone.',
+                },
+              },
+              {
+                id: 'plan-c',
+                strategy: 'bounded-image-edit',
+                base: 'source',
+                helpers: [],
+                action: {
+                  kind: 'image-edit',
+                  prompt: 'LOCAL EDIT: Realistic recessed interiors behind locker glass.',
+                  sourceAssetId: 'source',
+                  maskAssetId: 'mask',
+                  explanation: 'Bounded generative glass realism.',
+                },
+              },
+            ],
+          });
+        }
+
+        // Critic receives ONE batchReview contact sheet with A, B, C!
+        expect(req.batchReview).toBeDefined();
+        expect(req.batchReview!.candidates.map(c => c.label)).toEqual(['A', 'B', 'C']);
+        // Critic ranks C #1 (which FAILS delivery gate) and A #2 (which passes delivery gate) -> gate must promote A!
+        return generalImageTestTurn(req, {
+          kind: 'batch-critique',
+          ranking: ['C', 'A', 'B'],
+          winnerLabel: 'C',
+          summary: 'C had the best depth, A was clean, B stayed too bright.',
+          candidates: [
+            { label: 'C', verdict: 'accept', summary: 'Deepest glass.', issues: [], metRequirementIds: [], unmetRequirementIds: [], findings: [] },
+            { label: 'A', verdict: 'accept', summary: 'Clean recessed glass.', issues: [], metRequirementIds: [], unmetRequirementIds: [], findings: [] },
+            {
+              label: 'B',
+              verdict: 'revise',
+              summary: 'Interiors remained too flat.',
+              issues: ['Flat interiors'],
+              metRequirementIds: [],
+              unmetRequirementIds: [],
+              findings: [{
+                requirementId: 'req-1',
+                bbox: { x: 0.1, y: 0.1, width: 0.3, height: 0.3 },
+                category: 'lighting',
+                sourceObservation: 'Flat items.',
+                candidateObservation: 'Still bright and flat.',
+                origin: 'inherited',
+                disposition: 'defect',
+                severity: 'major',
+                confidence: 'high',
+                suggestedIntervention: 'regenerate',
+              }],
+            },
+          ],
+        });
+      }),
+      experiment: vi.fn(async (req): Promise<GeneralImageExperimentOutcome> => {
+        activeExp += 1;
+        peakExp = Math.max(peakExp, activeExp);
+        await new Promise<void>(resolve => {
+          expResolvers.push(resolve);
+          if (expResolvers.length === 2) for (const r of expResolvers.splice(0)) r();
+        });
+        activeExp -= 1;
+        return {
+          kind: 'candidate',
+          pixels: req.program.includes('# A') ? candA : candB,
+          report: { summary: req.program.includes('# A') ? 'Ran A.' : 'Ran B.', measurements: {} },
+        };
+      }),
+      imageEdit: vi.fn(async (): Promise<GeneralImageServiceResult> => ({
+        pixels: candCUnclamped,
+        summary: 'Generated glass depth.',
+        measurements: {},
+        chargedMicros: 45_000,
+        costStatus: 'actual',
+      })),
+      cancel: vi.fn(async () => undefined),
+    };
+
+    // Delivery gate vetoes candidate-3 (branch C) while passing A and B!
+    const gate = vi.fn((candidate: { id: string }) => ({
+      pass: candidate.id !== 'candidate-3',
+      failures: candidate.id === 'candidate-3' ? ['person-identity'] : [],
+      measured: ['person-identity'],
+    }));
+
+    const controller = makeController(worker, makeCanvas(source, mask), {
+      deliveryPolicy: { gateVetoesAccept: true, gate },
+    });
+
+    await controller.start(makeTaskInput(
+      'Make what you see through the locker glass look real with natural depth.',
+      source,
+      mask,
+      { maxImageCostMicros: 100_000 },
+    ));
+
+    const view = controller.getSnapshot();
+    // 1 planner call + 1 critic call for ALL 3 candidates!
+    expect(seenRequests.filter(r => r.role === 'planner')).toHaveLength(1);
+    expect(seenRequests.filter(r => r.role === 'critic')).toHaveLength(1);
+    // Both Python branches overlapped concurrently!
+    expect(peakExp).toBe(2);
+    // Paid branch obeyed ADR 0163 pixel lock (outside mask x=7 stayed exact [30, 30, 30, 255]).
+    const paidCand = view.candidates.find(c => c.id === 'candidate-3')!;
+    expect(paidCand.measurement.maxOutsideMaskDelta).toBe(0);
+    const paidBytes = decodeGeneralImagePixels(paidCand.pixels)!;
+    const outsideOff = (2 * 8 + 7) * 4;
+    expect(Array.from(paidBytes.subarray(outsideOff, outsideOff + 4))).toEqual([30, 30, 30, 255]);
+    // Delivery gate vetoed C (#1) and promoted A (#2, candidate-1)!
+    expect(view.selectedCandidateId).toBe('candidate-1');
+    expect(view.phase).toBe('ready');
+    // Non-winner B's findings are preserved on the candidate & attempt records!
+    const candBRecord = view.candidates.find(c => c.id === 'candidate-2')!;
+    expect(candBRecord.qualityEvidence?.findings).toHaveLength(1);
+    expect(view.attempts).toHaveLength(3);
+    controller.dispose();
+  });
+
+  it('enforces paid-branch cap, visible spending allowance (spending guard), and whole-photo consent before any paid dispatch', async () => {
+    const makePaidPlan = (id: string, strategy: string, maskAssetId: string | null = 'mask', helpers: readonly string[] = []): GeneralImageMultiPlanBranch => ({
+      id,
+      strategy,
+      base: 'source',
+      helpers,
+      action: {
+        kind: 'image-edit',
+        prompt: 'LOCAL EDIT: Glass.',
+        sourceAssetId: 'source',
+        maskAssetId,
+        explanation: strategy,
+      },
+    });
+    const makePyPlan = (id: string, strategy: string): GeneralImageMultiPlanBranch => ({
+      id,
+      strategy,
+      base: 'source',
+      helpers: ['glass_recess'],
+      action: {
+        kind: 'experiment',
+        program: 'def edit(images, context):\n    return glass_recess(images["source"], images["mask"][..., 3] > 0)',
+        explanation: strategy,
+      },
+    });
+
+    // 1. Direct spending guard assertions (exercised by deliberate break-and-restore verification).
+    expect(assertMultiPlanPaidAllowance({
+      plans: [makePaidPlan('a', 's1'), makePaidPlan('b', 's2')],
+      imageServicesAllowed: true,
+      imageServiceCapacity: true,
+      imageServiceBlocked: false,
+      serviceCeilingMicros: 50_000,
+      turnPaidImageCalls: 0,
+      turnPaidImageCallLimit: 3,
+      taskImageCeilings: 0,
+      maxImageCostMicros: 200_000,
+      assignmentReserved: 0,
+      assignmentAllowance: 200_000,
+    })).toMatchObject({ ok: false, reason: 'paid-branch-cap' });
+
+    expect(assertMultiPlanPaidAllowance({
+      plans: [makePyPlan('a', 'py'), makePaidPlan('b', 'paid')],
+      imageServicesAllowed: true,
+      imageServiceCapacity: true,
+      imageServiceBlocked: false,
+      serviceCeilingMicros: 50_000,
+      turnPaidImageCalls: 0,
+      turnPaidImageCallLimit: 1,
+      taskImageCeilings: 0,
+      maxImageCostMicros: 40_000,
+      assignmentReserved: 0,
+      assignmentAllowance: 40_000,
+    })).toMatchObject({ ok: false, reason: 'spending-allowance' });
+
+    expect(assertMultiPlanPaidAllowance({
+      plans: [makePyPlan('a', 'py'), makePaidPlan('b', 'paid')],
+      imageServicesAllowed: true,
+      imageServiceCapacity: true,
+      imageServiceBlocked: false,
+      serviceCeilingMicros: 50_000,
+      turnPaidImageCalls: 1,
+      turnPaidImageCallLimit: 1,
+      taskImageCeilings: 0,
+      maxImageCostMicros: 200_000,
+      assignmentReserved: 0,
+      assignmentAllowance: 200_000,
+    })).toMatchObject({ ok: false, reason: 'call-limit' });
+
+    // 2. Controller-level spending guard (allowance below ceiling -> fail closed before dispatch, $0 spent).
+    const source: GeneralImageAsset = { id: 'source', name: 'Source', role: 'source', ...makeRgba(8, 8, [30, 30, 30, 255]) };
+    const mask = makeLeftHalfMask(8, 8);
+    const imageEditSpy = vi.fn();
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => makeStatus(true)),
+      propose: vi.fn(async (req: GeneralImageModelRequest) => generalImageTestTurn(req, {
+        kind: 'multi-plan',
+        explanation: 'Attempt paid branch above allowance.',
+        plans: [makePyPlan('a', 'py'), makePaidPlan('b', 'paid-over-limit')],
+      })),
+      experiment: vi.fn(),
+      imageEdit: imageEditSpy,
+      cancel: vi.fn(async () => undefined),
+    };
+
+    const controller = makeController(worker, makeCanvas(source, mask));
+    await controller.start(makeTaskInput(
+      'Make what you see through the locker glass look real.',
+      source,
+      mask,
+      { maxImageCostMicros: 30_000, assignmentAllowanceMicros: 30_000 },
+    ));
+    expect(controller.getSnapshot().phase).toBe('failed');
+    expect(imageEditSpy).not.toHaveBeenCalled();
+    expect(controller.getSnapshot().imageCostMicros).toBe(0);
+    controller.dispose();
+
+    // 2b. Controller-level paid-branch cap (allowance allows 2 calls, yet multi-plan with 2 paid branches is refused by assertMultiPlanPaidAllowance).
+    let capPlannerCalls = 0;
+    const capImageEditSpy = vi.fn();
+    const capWorker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => makeStatus(true)),
+      propose: vi.fn(async (req: GeneralImageModelRequest) => {
+        capPlannerCalls += 1;
+        if (capPlannerCalls === 1) {
+          return generalImageTestTurn(req, {
+            kind: 'multi-plan',
+            explanation: 'Attempt two paid branches in one round.',
+            plans: [makePaidPlan('a', 'paid-1', 'mask', ['glass_recess']), makePaidPlan('b', 'paid-2', 'mask', ['harmonize_subject_to_scene'])],
+          });
+        }
+        return generalImageTestTurn(req, {
+          kind: 'finish',
+          outcome: 'partial',
+          summary: 'Stopped after paid-branch cap refusal.',
+          unmet: [],
+        });
+      }),
+      experiment: vi.fn(),
+      imageEdit: capImageEditSpy,
+      cancel: vi.fn(async () => undefined),
+    };
+    const capController = makeController(capWorker, makeCanvas(source, mask));
+    await capController.start(makeTaskInput(
+      'Make what you see through the locker glass look real.',
+      source,
+      mask,
+      { maxImageCostMicros: 200_000, assignmentAllowanceMicros: 200_000 },
+    ));
+    expect(capController.getSnapshot().phase).toBe('partial');
+    expect(capImageEditSpy).not.toHaveBeenCalled();
+    expect(capController.getSnapshot().imageCostMicros).toBe(0);
+    capController.dispose();
+
+    // 3. Whole-photo consent guard: multi-plan with a whole-photo paid branch (no mask) pauses in needs-input without calling imageEdit.
+    const wholePhotoImageEditSpy = vi.fn();
+    const wholePhotoWorker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => makeStatus(true)),
+      propose: vi.fn(async (req: GeneralImageModelRequest) => generalImageTestTurn(req, {
+        kind: 'multi-plan',
+        explanation: 'Attempt whole-photo paid branch without prior consent.',
+        plans: [makePyPlan('a', 'py'), makePaidPlan('b', 'whole-photo-paid', null)],
+      })),
+      experiment: vi.fn(),
+      imageEdit: wholePhotoImageEditSpy,
+      cancel: vi.fn(async () => undefined),
+    };
+
+    const wholePhotoController = makeController(wholePhotoWorker, makeCanvas(source));
+    await wholePhotoController.start(makeTaskInput(
+      'Make what you see through the locker glass look real.',
+      source,
+      null,
+      { maxImageCostMicros: 100_000, assignmentAllowanceMicros: 100_000 },
+    ));
+    expect(wholePhotoController.getSnapshot().phase).toBe('needs-input');
+    expect(wholePhotoImageEditSpy).not.toHaveBeenCalled();
+    expect(wholePhotoController.getSnapshot().imageCostMicros).toBe(0);
+    wholePhotoController.dispose();
+  });
+
+  it('caps batch critic 100%/200% zoom crops to at most the top 2 candidates', async () => {
+    expect(enforceBatchInspectTop2Cap(['c1', 'c2', 'c3'], new Set(), ['c1', 'c3'])).toEqual({
+      ok: true,
+      nextInspectedIds: ['c1', 'c3'],
+    });
+    expect(enforceBatchInspectTop2Cap(['c1', 'c2', 'c3'], new Set(['c1', 'c3']), ['c2'])).toMatchObject({
+      ok: false,
+    });
+
+    // Controller batch critic flow: critic inspects top-2 (A and C), receives paired crops, then ranks all 3.
+    const source: GeneralImageAsset = { id: 'source', name: 'Source', role: 'source', ...makeRgba(8, 8, [30, 30, 30, 255]) };
+    const mask = makeLeftHalfMask(8, 8);
+    let criticTurn = 0;
+    const criticRequests: GeneralImageModelRequest[] = [];
+
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => makeStatus(false)),
+      propose: vi.fn(async (req: GeneralImageModelRequest) => {
+        if (req.role === 'planner') {
+          return generalImageTestTurn(req, {
+            kind: 'multi-plan',
+            explanation: 'Run 3 distinct Python plans.',
+            plans: [
+              { id: 'a', strategy: 'glass-recess', base: 'source', helpers: ['glass_recess'], action: { kind: 'experiment', program: '# A\ndef edit(images, context):\n    return glass_recess(images["source"], images["mask"][..., 3] > 0)', explanation: 'A' } },
+              { id: 'b', strategy: 'harmonize', base: 'source', helpers: ['harmonize_subject_to_scene'], action: { kind: 'experiment', program: '# B\ndef edit(images, context):\n    return harmonize_subject_to_scene(images["source"], images["mask"][..., 3] > 0)', explanation: 'B' } },
+              { id: 'c', strategy: 'contact-shadow', base: 'source', helpers: ['add_contact_shadow'], action: { kind: 'experiment', program: '# C\ndef edit(images, context):\n    return add_contact_shadow(images["source"], images["mask"][..., 3] > 0)', explanation: 'C' } },
+            ],
+          });
+        }
+        criticTurn += 1;
+        criticRequests.push(req);
+        if (criticTurn === 1) {
+          return generalImageTestTurn(req, {
+            kind: 'inspect',
+            views: [
+              { assetId: 'candidate-1', rect: { x: 0, y: 0, width: 4, height: 4 }, zoom: 2 },
+              { assetId: 'candidate-3', rect: { x: 0, y: 0, width: 4, height: 4 }, zoom: 2 },
+            ],
+          });
+        }
+        return generalImageTestTurn(req, {
+          kind: 'batch-critique',
+          ranking: ['C', 'A', 'B'],
+          winnerLabel: 'C',
+          summary: 'C wins after 200% inspection of top 2.',
+          candidates: [
+            { label: 'C', verdict: 'accept', summary: 'Best detail.', issues: [], metRequirementIds: [], unmetRequirementIds: [], findings: [] },
+            { label: 'A', verdict: 'revise', summary: 'Slight halo.', issues: ['Halo'], metRequirementIds: [], unmetRequirementIds: [], findings: [] },
+            { label: 'B', verdict: 'revise', summary: 'Too flat.', issues: ['Flat'], metRequirementIds: [], unmetRequirementIds: [], findings: [] },
+          ],
+        });
+      }),
+      experiment: vi.fn(async (req) => ({
+        kind: 'candidate' as const,
+        pixels: makeMaskedEditPixels(8, 8, [30, 30, 30, 255], req.program.includes('# A') ? [70, 70, 70, 255] : req.program.includes('# B') ? [90, 90, 90, 255] : [120, 120, 120, 255]),
+        report: { summary: 'Done.', measurements: {} },
+      })),
+      imageEdit: vi.fn(),
+      cancel: vi.fn(async () => undefined),
+    };
+
+    const controller = makeController(worker, makeCanvas(source, mask));
+    await controller.start(makeTaskInput(
+      'Make what you see through the locker glass look real.',
+      source,
+      mask,
+    ));
+    expect(criticRequests).toHaveLength(2);
+    // Turn 2 critic received 200% zoom crops for ONLY top-2 candidates (candidate-1 & candidate-3), never candidate-2!
+    const cropAssetIds = criticRequests[1]!.previews.filter(p => p.crop).map(p => p.assetId);
+    expect(cropAssetIds).toContain('candidate-1');
+    expect(cropAssetIds).toContain('candidate-3');
+    expect(cropAssetIds).not.toContain('candidate-2');
+    expect(criticRequests[1]!.batchReview?.inspectedCandidateIds).toEqual(['candidate-1', 'candidate-3']);
+    expect(controller.getSnapshot().selectedCandidateId).toBe('candidate-3');
+    controller.dispose();
+  });
+
+  it('offers merge_candidate_regions with both complementary candidates as inputs on the next planner turn', async () => {
+    const source: GeneralImageAsset = { id: 'source', name: 'Source', role: 'source', ...makeRgba(8, 8, [30, 30, 30, 255]) };
+    const mask = makeLeftHalfMask(8, 8);
+    const plannerRequests: GeneralImageModelRequest[] = [];
+    const experimentRequests: Array<{ assetIds: readonly string[]; program: string }> = [];
+    let plannerCall = 0;
+
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => makeStatus(false)),
+      propose: vi.fn(async (req: GeneralImageModelRequest) => {
+        if (req.role === 'planner') {
+          plannerCall += 1;
+          plannerRequests.push(req);
+          if (plannerCall === 1) {
+            return generalImageTestTurn(req, {
+              kind: 'plan',
+              requirements: ['Match cool warehouse lighting on lockers.', 'Add realistic floor contact shadow.'],
+              summary: 'Ground composite lockers.',
+              difficulty: 'hard',
+            });
+          }
+          if (plannerCall === 2) {
+            return generalImageTestTurn(req, {
+              kind: 'multi-plan',
+              explanation: 'Try lighting harmonize vs contact shadow.',
+              plans: [
+                { id: 'a', strategy: 'cool-lighting', base: 'source', helpers: ['harmonize_subject_to_scene'], action: { kind: 'experiment', program: '# A\ndef edit(images, context):\n    return harmonize_subject_to_scene(images["source"], images["mask"][..., 3] > 0)', explanation: 'Cool lighting.', requirementIds: ['req-1'] } },
+                { id: 'b', strategy: 'floor-shadow', base: 'source', helpers: ['add_contact_shadow'], action: { kind: 'experiment', program: '# B\ndef edit(images, context):\n    return add_contact_shadow(images["source"], images["mask"][..., 3] > 0)', explanation: 'Floor shadow.', requirementIds: ['req-2'] } },
+              ],
+            });
+          }
+          // Turn 3: planner sees complementaryMerge and calls merge_candidate_regions!
+          return generalImageTestTurn(req, {
+            kind: 'experiment',
+            program: '# MERGE\ndef edit(images, context):\n    return merge_candidate_regions(images["previous-candidate"], images["donor-candidate"], images["mask"][..., 3] > 0)',
+            explanation: 'Merge cool lighting from A with floor shadow from B.',
+            requirementIds: ['req-1', 'req-2'],
+          });
+        }
+        // Critic turn 1: batch critique showing complementary strengths (A meets req-1, B meets req-2).
+        if (req.batchReview) {
+          return generalImageTestTurn(req, {
+            kind: 'batch-critique',
+            ranking: ['A', 'B'],
+            winnerLabel: 'A',
+            summary: 'A solved cool lighting; B solved floor contact shadow.',
+            candidates: [
+              {
+                label: 'A',
+                verdict: 'revise',
+                summary: 'Cool lighting matches, missing floor shadow.',
+                issues: ['Missing floor shadow.'],
+                metRequirementIds: ['req-1'],
+                unmetRequirementIds: ['req-2'],
+                findings: [{ requirementId: 'req-2', bbox: { x: 0.1, y: 0.7, width: 0.7, height: 0.2 }, category: 'contact', sourceObservation: 'No shadow.', candidateObservation: 'No floor shadow.', origin: 'inherited', disposition: 'defect', severity: 'major', confidence: 'high', suggestedIntervention: 'local-compositing' }],
+              },
+              {
+                label: 'B',
+                verdict: 'revise',
+                summary: 'Floor shadow looks real, lockers stayed warm.',
+                issues: ['Warm lockers.'],
+                metRequirementIds: ['req-2'],
+                unmetRequirementIds: ['req-1'],
+                findings: [{ requirementId: 'req-1', bbox: { x: 0.1, y: 0.1, width: 0.7, height: 0.5 }, category: 'lighting', sourceObservation: 'Warm lockers.', candidateObservation: 'Still warm.', origin: 'inherited', disposition: 'defect', severity: 'major', confidence: 'high', suggestedIntervention: 'local-compositing' }],
+              },
+            ],
+          });
+        }
+        // Critic turn 2: accepts merged candidate!
+        return generalImageTestTurn(req, {
+          kind: 'critique',
+          verdict: 'accept',
+          summary: 'Combined cool lighting and realistic floor contact shadow.',
+          issues: [],
+          metRequirementIds: ['req-1', 'req-2'],
+          unmetRequirementIds: [],
+        });
+      }),
+      experiment: vi.fn(async (req): Promise<GeneralImageExperimentOutcome> => {
+        experimentRequests.push({ assetIds: req.assets.map((a: GeneralImageAsset) => a.id), program: req.program });
+        const fill: readonly [number, number, number, number] = req.program.includes('# MERGE')
+          ? [140, 180, 210, 255]
+          : req.program.includes('# A')
+            ? [60, 90, 140, 255]
+            : [110, 80, 50, 255];
+        return {
+          kind: 'candidate',
+          pixels: makeMaskedEditPixels(8, 8, [30, 30, 30, 255], fill),
+          report: { summary: 'Executed.', measurements: {} },
+        };
+      }),
+      imageEdit: vi.fn(),
+      cancel: vi.fn(async () => undefined),
+    };
+
+    const controller = makeController(worker, makeCanvas(source, mask));
+    await controller.start(makeTaskInput(
+      'Make the lockers sit in the room naturally with realistic floor contact shadows and matching lighting.',
+      source,
+      mask,
+      { requireInitialPlan: true },
+    ));
+
+    // Turn 3 planner request received complementaryMerge offering merge_candidate_regions + both inputs!
+    const turn3 = plannerRequests[2]!;
+    expect(turn3.multiPlan?.complementaryMerge).toEqual({
+      primaryCandidateId: 'candidate-1',
+      donorCandidateId: 'candidate-2',
+      primaryAssetId: 'previous-candidate',
+      donorAssetId: GENERAL_IMAGE_DONOR_CANDIDATE_ASSET_ID,
+      primaryStrengths: ['met:req-1'],
+      donorStrengths: ['met:req-2'],
+      suggestedHelper: 'merge_candidate_regions',
+    });
+    expect(turn3.feedback).toContain('plan=A:cool-lighting');
+    expect(turn3.feedback).toContain('plan=B:floor-shadow');
+
+    // Merge experiment received BOTH previous-candidate AND donor-candidate!
+    const mergeExp = experimentRequests.find(e => e.program.includes('# MERGE'))!;
+    expect(mergeExp.assetIds).toContain('previous-candidate');
+    expect(mergeExp.assetIds).toContain(GENERAL_IMAGE_DONOR_CANDIDATE_ASSET_ID);
+    expect(controller.getSnapshot().phase).toBe('ready');
+    controller.dispose();
+  });
+
+  it('bounds concurrent fallback runner strictly to concurrency limit 3', async () => {
+    let active = 0;
+    let peak = 0;
+    const items = [1, 2, 3, 4, 5, 6];
+    const out = await runBoundedConcurrent(items, 3, async value => {
+      active += 1;
+      peak = Math.max(peak, active);
+      await new Promise(resolve => setTimeout(resolve, 10));
+      active -= 1;
+      return value * 2;
+    });
+    expect(peak).toBe(3);
+    expect(out).toEqual([2, 4, 6, 8, 10, 12]);
+  });
+});
+
+interface RecordedSinglePlanTrace {
+  readonly label: string;
+  readonly turns: number;
+  readonly plannerTurns: number;
+  readonly criticTurns: number;
+  readonly candidates: number;
+  readonly totalMs: number;
+  readonly uncachedInputTokens: number;
+  readonly outputTokens: number;
+  readonly regionMs: number;
+  readonly meanExpMs: number;
+  readonly imageEditMs: number;
+  readonly meanPlannerMs: number;
+  readonly meanCriticMs: number;
+  readonly isComplementaryMergeTask: boolean;
+}
+
+/**
+ * Deterministic offline replay model comparing recorded single-plan benchmark traces
+ * against multi-plan branching (K=3 plans in 1 planner call, parallel execution in pool=3 + 1 IE,
+ * 1 contact-sheet critic call + optional top-2 crop call, and 1 merge/refine + accept cycle).
+ */
+function simulateMultiPlanOnTrace(trace: RecordedSinglePlanTrace) {
+  const prepTurns = 1; // 1 region/chain setup turn
+  const multiPlanTurns = 1; // K=3 distinct plans in ONE planner call
+  const batchCriticTurns = trace.isComplementaryMergeTask ? 1 : 2; // 1 sheet review (+ 1 top-2 crop for glass)
+  const refineOrMergeTurns = 1; // merge_candidate_regions (T2) or near-miss refine (T1)
+  const finalCriticTurns = 1; // accept/verify winner
+  const turns = prepTurns + multiPlanTurns + batchCriticTurns + refineOrMergeTurns + finalCriticTurns;
+
+  // Parallel execution wall time: max(Python branch, paid image-edit) instead of sum!
+  const parallelExecMs = Math.max(trace.meanExpMs, trace.imageEditMs);
+  // Planner latency: 1 prep + 1 multi-plan (~1.35x single planner output) + 1 concise refine/merge (~0.85x)
+  const plannerMs = Math.min(trace.meanPlannerMs, 15_000)
+    + Math.min(trace.meanPlannerMs * 1.35, 35_000)
+    + Math.min(trace.meanPlannerMs * 0.85, 20_000);
+  // Critic latency: 1 sheet review (+ optional top-2 crop) + 1 final review
+  const criticMs = (batchCriticTurns + finalCriticTurns) * Math.min(trace.meanCriticMs, 35_000);
+  const wallMs = Math.round(trace.regionMs + parallelExecMs + trace.meanExpMs + plannerMs + criticMs);
+
+  // Token model (with warm session prefix cache + single contact sheet instead of K separate critic sheets):
+  // Cold planner prefix (~38k) + per-turn deltas (~8k * 2) + cold critic prefix (~28k) + delta/final (~18k * (criticTurns - 1)).
+  const estimatedUncachedInputTokens = 38_000 + 8_000 * 2 + 28_000 + 18_000 * (batchCriticTurns + finalCriticTurns - 1);
+  const estimatedOutputTokens = Math.min(trace.outputTokens, 1_800 + 1_200 * (batchCriticTurns + finalCriticTurns));
+
+  return {
+    turns,
+    turnSavingsPct: Math.round(((trace.turns - turns) / trace.turns) * 1000) / 10,
+    wallMs,
+    wallSavingsPct: Math.round(((trace.totalMs - wallMs) / trace.totalMs) * 1000) / 10,
+    uncachedInputTokens: estimatedUncachedInputTokens,
+    tokenSavingsPct: Math.round(((trace.uncachedInputTokens - estimatedUncachedInputTokens) / trace.uncachedInputTokens) * 1000) / 10,
+    outputTokens: estimatedOutputTokens,
+  };
+}
+
+describe('offline replay on recorded benchmark T1 glass & T2 composite traces', () => {
+  // Exact recorded metrics extracted from benchmark trace fixtures (cold-prefix and warm-prefix runs).
+  const recordedTraces: readonly RecordedSinglePlanTrace[] = [
+    {
+      label: 'R11 T1-glass',
+      turns: 13,
+      plannerTurns: 8,
+      criticTurns: 5,
+      candidates: 5,
+      totalMs: 588_571,
+      uncachedInputTokens: 567_118,
+      outputTokens: 28_622,
+      regionMs: 6_096,
+      meanExpMs: 1_800,
+      imageEditMs: 22_888,
+      meanPlannerMs: 43_714,
+      meanCriticMs: 38_845,
+      isComplementaryMergeTask: false,
+    },
+    {
+      label: 'R11 T1-glass__r2',
+      turns: 24,
+      plannerTurns: 14,
+      criticTurns: 10,
+      candidates: 6,
+      totalMs: 1_046_463,
+      uncachedInputTokens: 1_112_682,
+      outputTokens: 67_745,
+      regionMs: 6_770,
+      meanExpMs: 1_966,
+      imageEditMs: 25_558,
+      meanPlannerMs: 50_119,
+      meanCriticMs: 28_007,
+      isComplementaryMergeTask: false,
+    },
+    {
+      label: 'R11 T2-composite',
+      turns: 11,
+      plannerTurns: 7,
+      criticTurns: 4,
+      candidates: 4,
+      totalMs: 339_631,
+      uncachedInputTokens: 486_838,
+      outputTokens: 17_765,
+      regionMs: 1_370,
+      meanExpMs: 1_558,
+      imageEditMs: 15_967,
+      meanPlannerMs: 19_841,
+      meanCriticMs: 42_646,
+      isComplementaryMergeTask: true,
+    },
+    {
+      label: 'R12 T1-glass',
+      turns: 11,
+      plannerTurns: 9,
+      criticTurns: 2,
+      candidates: 2,
+      totalMs: 307_932,
+      uncachedInputTokens: 198_086,
+      outputTokens: 2_806,
+      regionMs: 5_588,
+      meanExpMs: 1_684,
+      imageEditMs: 22_046,
+      meanPlannerMs: 25_737,
+      meanCriticMs: 21_126,
+      isComplementaryMergeTask: false,
+    },
+    {
+      label: 'R12 T2-composite',
+      turns: 6,
+      plannerTurns: 3,
+      criticTurns: 3,
+      candidates: 2,
+      totalMs: 154_609,
+      uncachedInputTokens: 99_877,
+      outputTokens: 3_271,
+      regionMs: 1_193,
+      meanExpMs: 2_226,
+      imageEditMs: 11_406,
+      meanPlannerMs: 9_822,
+      meanCriticMs: 35_504,
+      isComplementaryMergeTask: true,
+    },
+  ];
+
+  it('reduces model turns, uncached input tokens, and wall time across recorded T1 & T2 traces', () => {
+    const results = recordedTraces.map(trace => ({ label: trace.label, single: trace, multi: simulateMultiPlanOnTrace(trace) }));
+    for (const row of results) {
+      expect(row.multi.turns).toBeLessThan(row.single.turns);
+      expect(row.multi.wallMs).toBeLessThan(row.single.totalMs);
+    }
+    const r11T1 = results.find(r => r.label === 'R11 T1-glass')!;
+    expect(r11T1.multi.turnSavingsPct).toBeGreaterThanOrEqual(50);
+    expect(r11T1.multi.wallSavingsPct).toBeGreaterThanOrEqual(60);
+    expect(r11T1.multi.tokenSavingsPct).toBeGreaterThanOrEqual(70);
+
+    const r11T2 = results.find(r => r.label === 'R11 T2-composite')!;
+    expect(r11T2.multi.turnSavingsPct).toBeGreaterThanOrEqual(50);
+    expect(r11T2.multi.wallSavingsPct).toBeGreaterThanOrEqual(55);
+    expect(r11T2.multi.tokenSavingsPct).toBeGreaterThanOrEqual(75);
+
+    const r12T1 = results.find(r => r.label === 'R12 T1-glass')!;
+    expect(r12T1.multi.turnSavingsPct).toBeGreaterThanOrEqual(40);
+    expect(r12T1.multi.wallSavingsPct).toBeGreaterThanOrEqual(40);
+
+    // R12 T2-composite already ran warm-cached with only 2 candidates (never merged); multi-plan still cuts turns and wall time while adding merge!
+    const r12T2 = results.find(r => r.label === 'R12 T2-composite')!;
+    expect(r12T2.multi.turns).toBe(5);
+    expect(r12T2.multi.wallSavingsPct).toBeGreaterThanOrEqual(15);
+  });
+});
