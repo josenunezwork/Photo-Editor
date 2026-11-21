@@ -1467,13 +1467,17 @@ describe('GeneralImageTaskPanel', () => {
       expect(document.querySelector('[data-general-image-express="true"]')).toBeNull();
     });
 
-    it('shows what was reserved under progress while running and with the result once finished', async () => {
+    it('keeps the exact spend line in Details while running and once finished', async () => {
       const task = await handStart(serviceWorker, () => fireEvent.click(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent })));
       const line = () => document.querySelectorAll('[data-general-image-spend="true"]');
       expect(line()).toHaveLength(0);
       act(() => task.setView({ ...idle, taskId: 'task-1', phase: 'planning', modelCostMicros: 210_000 }));
       expect(line()).toHaveLength(1);
-      expect(screen.getByLabelText(PROGRESS_COPY.progress).contains(line()[0]!)).toBe(true);
+      expect(screen.getByLabelText(PROGRESS_COPY.progress).contains(line()[0]!)).toBe(false);
+      const details = document.querySelector<HTMLDetailsElement>('details[data-general-image-details="true"]')!;
+      expect(details.open).toBe(false);
+      expect(details.contains(line()[0]!)).toBe(true);
+      expect(line()[0]!.textContent).toBe(generalImageSpendCopy(210000,5000000,0,2000000));
       act(() => task.setView({ ...idle, taskId: 'task-1', phase: 'stopped', modelCostMicros: 210_000, imageCostMicros: 250_000 }));
       expect(line()).toHaveLength(1);
       expect(line()[0]!.textContent).toBe(generalImageSpendCopy(210000,5000000,250000,2000000));

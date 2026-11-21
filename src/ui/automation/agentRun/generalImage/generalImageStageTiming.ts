@@ -1,4 +1,36 @@
-import type { GeneralImageTaskView } from '@/lib/automation/generalImage/types';
+import type { GeneralImageActiveRequest, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
+
+const requestStage = {
+  'worker-status': 'preparing',
+  retire: 'preparing',
+  planner: 'planning',
+  capture: 'preparing',
+  region: 'findingArea',
+  experiment: 'draftingLocally',
+  compose: 'draftingLocally',
+  'image-edit': 'waitingForService',
+  'image-variants-select': 'checking',
+  'image-variants-finish': 'checking',
+  critic: 'checking',
+  publish: 'saving',
+} as const satisfies Record<GeneralImageActiveRequest['kind'], string>;
+
+export type GeneralImageLiveStage = typeof requestStage[keyof typeof requestStage] | 'paused';
+
+export function generalImageLiveStage(view: Pick<GeneralImageTaskView, 'phase' | 'activeRequest' | 'imageVariantsPending'>): GeneralImageLiveStage | null {
+  switch (view.phase) {
+    case 'held': return 'paused';
+    case 'publishing': return 'saving';
+    case 'planning':
+    case 'experimenting':
+    case 'reviewing':
+      if (view.activeRequest) return requestStage[view.activeRequest.kind];
+      if (view.imageVariantsPending) return 'waitingForService';
+      if (view.phase === 'experimenting') return 'draftingLocally';
+      return view.phase === 'reviewing' ? 'checking' : 'preparing';
+    default: return null;
+  }
+}
 
 /** Journal boundaries describe approximate stages, including local work and waiting between entries. */
 export function generalImageStageTiming(view: Pick<GeneralImageTaskView, 'taskId' | 'phase' | 'startedAt' | 'journal'> & { readonly tasks: readonly Pick<GeneralImageTaskView['tasks'][number], 'taskId' | 'outcome' | 'endedAt'>[] }): Readonly<{ preparation: number; checking: number; waiting: number }> | null {
