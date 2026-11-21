@@ -94,6 +94,10 @@ class UnmixOverlayTextTests(unittest.TestCase):
         source[..., :3] = np.rint(np.clip(rgb + luma_added[..., None] + ndimage.gaussian_filter(
             chroma_added, sigma=(0.8, 0.8, 0),
         ), 0, 255)).astype(np.uint8)
+        # A few dark JPEG samples around a letter can survive chroma removal on an otherwise white margin.
+        stroke_distance = np.abs(y + 0.30 * x - 289)
+        white_ringing = (x > 60) & (x < 130) & (x % 13 == 0) & (stroke_distance > 24) & (stroke_distance < 26)
+        source[white_ringing, :3] -= 72
         footprint = ndimage.binary_dilation(amount > 0, iterations=10)
         allowed = footprint & (x != 309)
 
@@ -104,6 +108,7 @@ class UnmixOverlayTextTests(unittest.TestCase):
         self.assertLess(error[allowed & shelf].mean(), 9.0)
         self.assertLess(error[204:217, 240:252].mean(), 8.0)
         self.assertLess(error[allowed & ~cabinet].mean(), 3.0)
+        np.testing.assert_array_equal(restored[white_ringing], clean[white_ringing])
         self.assertEqual(result["measurements"].get("sourceDetailRecovered", 0), 1)
         np.testing.assert_array_equal(restored[~allowed], source[~allowed])
         np.testing.assert_array_equal(restored[..., 3], source[..., 3])

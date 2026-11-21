@@ -539,23 +539,33 @@ def _uot_recover_source_detail(rgb, seed, fringe, est, studio_white):
 
     white = np.zeros(fringe.shape, dtype=bool)
     if studio_white:
-        # Snap only when exposed white is closer than any exposed product and the original could be tinted white.
         darkest = rgb.min(axis=-1)
         exposed_white = ~nearby & (darkest >= 250)
         if np.any(exposed_white):
             white_distance = ndimage.distance_transform_edt(~exposed_white)
-            exposed_product = ~nearby & (darkest < 245)
-            if np.any(exposed_product):
-                white_distance += 5
-                white = white_distance < ndimage.distance_transform_edt(~exposed_product)
+            recovered_luma = np.einsum("...c,c->...", recovered, _UOT_JPEG_LUMA)
+            # Coherent dark samples distinguish real content from isolated JPEG ringing. Recovered
+            # stroke cores provide content evidence even where the tint crosses a cabinet edge.
+            dark = (~nearby & (luma < 232)) | (core & (recovered_luma < 230))
+            dark_density = ndimage.uniform_filter(dark.astype(np.float32), size=5)
+            content = dark & ndimage.binary_dilation(dark_density >= 0.24, iterations=2)
+            if np.any(content):
+                content_distance = ndimage.distance_transform_edt(~content)
+                white = white_distance + 5 < content_distance
+                clear_margin = white_distance + 18 < content_distance
             else:
                 white.fill(True)
+                clear_margin = white.copy()
             for channel in range(3):
                 expected = 255 + matte * (ink[channel] - 255)
                 white &= np.abs(expected - rgb[..., channel]) < 24
-            white &= outer
+            # A wider collar catches JPEG luma ringing that survives the fitted chroma contour.
+            # Allow its darker samples only in clear margins, away from the lightest product edges.
+            collar = ndimage.maximum_filter(fringe, size=17)
+            luma_floor = 255 + opacity * (ink_luma - 255) - 42
+            white = collar & ((white & (recovered_luma >= 224)) | (clear_margin & ~core & (luma >= luma_floor)))
             recovered[white] = 255
-    return recovered, outer | core, white
+    return recovered, outer | core | white, white
 
 
 def unmix_overlay_text(
