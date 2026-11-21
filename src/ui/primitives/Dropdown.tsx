@@ -65,7 +65,6 @@ export interface DropdownItem {
    * body of the menu, where returning focus to the trigger is correct.
    */
   managesFocusOnClose?: boolean;
-  beforeSelect?: () => boolean;
   preview?: { prepare?: () => boolean; show: () => boolean; hide: () => void };
   onSelect?: () => unknown | Promise<unknown>;
 }
@@ -145,11 +144,12 @@ function DropdownItemContent({ item, previewing = false }: { item: DropdownItem;
 
 interface DropdownItemsProps {
   items: DropdownItem[];
+  beforeSelect?: (item: DropdownItem) => boolean;
   /** Called before a `managesFocusOnClose` item's own handler runs. */
   onManagedFocusSelect: () => void;
 }
 
-function DropdownItems({ items, onManagedFocusSelect }: DropdownItemsProps) {
+function DropdownItems({ items, beforeSelect, onManagedFocusSelect }: DropdownItemsProps) {
   return items.map((item, index) => {
     if (item.label === '-') {
       return <DropdownMenu.Separator className="my-1 h-px bg-border" key={`separator-${index}`} />;
@@ -174,18 +174,18 @@ function DropdownItems({ items, onManagedFocusSelect }: DropdownItemsProps) {
               data-gimpshop-focus-layer="true"
               sideOffset={2}
             >
-              <DropdownItems items={item.children} onManagedFocusSelect={onManagedFocusSelect} />
+              <DropdownItems beforeSelect={beforeSelect} items={item.children} onManagedFocusSelect={onManagedFocusSelect} />
             </DropdownMenu.SubContent>
           </DropdownMenu.Portal>
         </DropdownMenu.Sub>
       );
     }
 
-    return <PreviewableDropdownItem item={item} key={`${item.label}-${index}`} onManagedFocusSelect={onManagedFocusSelect} />;
+    return <PreviewableDropdownItem beforeSelect={beforeSelect} item={item} key={`${item.label}-${index}`} onManagedFocusSelect={onManagedFocusSelect} />;
   });
 }
 
-function PreviewableDropdownItem({ item, onManagedFocusSelect }: { item: DropdownItem; onManagedFocusSelect: () => void }) {
+function PreviewableDropdownItem({ item, beforeSelect, onManagedFocusSelect }: Omit<DropdownItemsProps, 'items'> & { item: DropdownItem }) {
   const [previewing, setPreviewing] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>();
   const idle = useRef<number>();
@@ -243,7 +243,7 @@ function PreviewableDropdownItem({ item, onManagedFocusSelect }: { item: Dropdow
       onPointerLeave={end}
       onSelect={() => {
         end();
-        if (item.beforeSelect?.() === false) return;
+        if (beforeSelect?.(item) === false) return;
         if (item.managesFocusOnClose) onManagedFocusSelect();
         return item.onSelect?.();
       }}
@@ -257,6 +257,7 @@ function PreviewableDropdownItem({ item, onManagedFocusSelect }: { item: Dropdow
 interface DropdownProps {
   trigger: ReactNode;
   items: DropdownItem[];
+  beforeSelect?: DropdownItemsProps['beforeSelect'];
   align?: 'start' | 'center' | 'end';
   side?: 'top' | 'right' | 'bottom' | 'left';
   triggerDisabled?: boolean;
@@ -268,6 +269,7 @@ interface DropdownProps {
 export function Dropdown({
   trigger,
   items,
+  beforeSelect,
   align = 'start',
   side = 'bottom',
   triggerDisabled = false,
@@ -331,6 +333,7 @@ export function Dropdown({
           sideOffset={4}
         >
           <DropdownItems
+            beforeSelect={beforeSelect}
             items={items}
             onManagedFocusSelect={() => {
               suppressCloseAutoFocusRef.current = true;

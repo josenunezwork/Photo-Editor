@@ -124,6 +124,19 @@ async function openMenuAndSelect(
 }
 
 describe('Dropdown close-auto-focus', () => {
+  it('restores focus to the trigger when an action that would transfer focus is refused', async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    const beforeSelect = vi.fn(() => false);
+    render(<Dropdown beforeSelect={beforeSelect} items={[{ label: 'Edit…', managesFocusOnClose: true, onSelect }]}
+      trigger={<button type="button">Window</button>} />);
+
+    await openMenuAndSelect(user, 'Edit…');
+    expect(beforeSelect).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ label: 'Edit…' }));
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Window' }));
+  });
+
   it('leaves focus on the surface an item opened instead of collapsing to <body>', async () => {
     const user = userEvent.setup();
     render(<InertingWorkspaceHarness managesFocusOnClose />);

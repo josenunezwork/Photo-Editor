@@ -469,13 +469,6 @@ function runDocumentGeometryEdit(apply: () => void, actions: CanvasActions | nul
 export function MenuBar() {
   const legacyRunActive = useAgentWorkspaceStore(state => state.liveRunGuard);
   const actions = useCanvasActions();
-  const admitPhotoCommand = useCallback((group: string, id: string, sideEffect?: ReturnType<typeof editorCommandAutomationMeta>['sideEffect']) => {
-    if (!commandNeedsFullPhoto(group, id, sideEffect)) return true;
-    const blocked = fullResolutionBlockReason(useEditorStore.getState().document?.id);
-    if (!blocked) return true;
-    actions?.showToast(blocked, 'info');
-    return false;
-  }, [actions]);
   const menuEffectPreview = useMenuEffectPreviewBindings((request) => actions?.previewLookPreset(request) ?? false);
   const commandRegistry = useEditorCommandRegistry();
   const document = useEditorStore((state) => state.document);
@@ -3618,21 +3611,18 @@ export function MenuBar() {
           ? item
           : { ...item, onSelect: withRememberedDialogOpener(item.onSelect) };
 
-        if (recorded.label === '-' || !recorded.onSelect) return recorded;
-        const title = menuCommandTitle(recorded);
-        const command = editorCommandAutomationMeta(menu.label, title, { id: recorded.commandId, sideEffect: recorded.sideEffect });
+        if (recorded.label === '-' || !recorded.disabled || !recorded.onSelect || recorded.disabledReason) {
+          return recorded;
+        }
 
         return {
           ...recorded,
-          ...(recorded.disabled && !recorded.disabledReason
-            ? { disabledReason: paletteDisabledReason(menu.label, title) }
-            : {}),
-          beforeSelect: () => admitPhotoCommand(menu.label, command.id, command.sideEffect),
+          disabledReason: paletteDisabledReason(menu.label, menuCommandTitle(recorded)),
         };
       }),
     }));
   }, [
-    actions, admitPhotoCommand, document, activeEssentialPanel, activeGroup, activeLayer, activeLayerCanClip, activeLayerParentIsGroup,
+    actions, document, activeEssentialPanel, activeGroup, activeLayer, activeLayerCanClip, activeLayerParentIsGroup,
     menuEffectPreview, addAdjustmentLayer, addEffectToActiveLayer, addLayerMask, alignLayer, allPanelsCollapsed,
     allPanelsExpanded, appearance, setAppearanceTheme, applyAutoColor, applyAutoContrast, applyAutoLevels, applyAutoWhiteBalance,
     automationPanelCollapsed, automationPanelFocused, legacyRunActive, canAddEffect,
@@ -3865,7 +3855,19 @@ export function MenuBar() {
     zenMode,
   }).visible;
 
-  const admitPaletteCommand = (command: PaletteCommand) => admitPhotoCommand(command.group, command.id, command.automation?.sideEffect);
+  const admitPhotoCommand = (needsFullPhoto: () => boolean) => {
+    const blocked = fullResolutionBlockReason(useEditorStore.getState().document?.id);
+    if (!blocked || !needsFullPhoto()) return true;
+    actions?.showToast(blocked, 'info');
+    return false;
+  };
+  const admitMenuItem = (group: string, item: DropdownItem) => admitPhotoCommand(() => {
+    const command = editorCommandAutomationMeta(group, menuCommandTitle(item), { id: item.commandId, sideEffect: item.sideEffect });
+    return commandNeedsFullPhoto(group, command.id, command.sideEffect);
+  });
+  const admitPaletteCommand = (command: PaletteCommand) => admitPhotoCommand(
+    () => commandNeedsFullPhoto(command.group, command.id, command.automation?.sideEffect),
+  );
   const runContextualAction = (suggestion: (typeof contextualSuggestions)[number]) => {
     if (admitPaletteCommand(suggestion.command)) runContextualActionBarSuggestion(suggestion);
   };
@@ -4078,6 +4080,7 @@ export function MenuBar() {
           <div className="flex min-w-max items-center">
             {visibleMenus.map((menu) => (
               <Dropdown
+                beforeSelect={(item) => admitMenuItem(menu.label, item)}
                 items={menu.items}
                 key={menu.label}
                 trigger={
