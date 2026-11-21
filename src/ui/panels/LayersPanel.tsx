@@ -45,7 +45,7 @@ import { isGimpshopProjectFile, isOpenRasterFile } from '@/lib/project/projectFi
 import { groupCollapseActionMeta } from '@/lib/shell/groupCollapse';
 import { layerClipboardPayload, type LayerClipboardFormat } from '@/lib/layer/layerCss';
 import { clippingReleaseNoteForRemoval, layerDeleteSummary } from '@/lib/layer/layerDelete';
-import { layerMaskCreateOptions } from '@/lib/layer/layerMaskActions';
+import { canCreateLayerMask, hasVisibleLayerBelowMask, LAYER_MASK_TARGET_COPY, layerMaskCreateOptions } from '@/lib/layer/layerMaskActions';
 import { activeLayerWorkflowFilterCount, DEFAULT_LAYER_WORKFLOW_FILTERS, layerWorkflowFilterKey, type LayerWorkflowFilters as WorkflowFilters } from '@/lib/layer/layerWorkflowFilters';
 import { layerMergeDownActionMeta, layerMergeDownSummary } from '@/lib/layer/layerMerge';
 import { layerStackStatusMeta, layerStackSummaryCopyMeta, layerStackSummaryPayload, type LayerStackStatusChipId } from '@/lib/layer/layerStackSummary';
@@ -1330,6 +1330,12 @@ export function LayersPanel() {
     [activeLayer, hasSelection],
   );
   const canCreateMask = maskCreateOptions.some((option) => !option.disabled);
+  const showSelectionMaskAction = activeLayer && filteredLayerIdSet.has(activeLayer.id)
+    && hasSelection && canCreateLayerMask(activeLayer);
+  const showMaskBackdropHint = useMemo(
+    () => Boolean(document && activeLayer && hasVisibleLayerBelowMask(document.layers, activeLayer)),
+    [activeLayer, document],
+  );
   const opacity = opacityPercent(activeLayer);
   const activeLayerCanClip = Boolean(
     document
@@ -2459,6 +2465,24 @@ export function LayersPanel() {
       </details>
       </div>
 
+      {showSelectionMaskAction ? (
+        <button
+          className="focus-ring min-h-7 self-start rounded border border-control bg-panel px-2 text-[11px] font-medium text-primary hover:bg-hover"
+          onClick={() => {
+            const state = useEditorStore.getState();
+            if (state.document !== document || !activeLayer || state.activeLayerId !== activeLayer.id) return;
+            addLayerMask('selection');
+            if (useEditorStore.getState().activeEditTarget?.kind === 'mask') focusLayerRow(activeLayer.id);
+          }}
+          type="button"
+        >
+          {LAYER_MASK_TARGET_COPY.fromSelection}
+        </button>
+      ) : null}
+      {showMaskBackdropHint ? (
+        <p className="px-1 text-[11px] leading-4 text-secondary">{LAYER_MASK_TARGET_COPY.backdrop}</p>
+      ) : null}
+
       <ScrollArea.Root
         className={clsx(
           'relative min-h-[53px] flex-1 overflow-hidden rounded border bg-input transition-colors duration-150 ease-pro',
@@ -2986,6 +3010,8 @@ function LayerRow({
     : visibilityMeta;
   const targetMeta = layerTargetActionMeta(layer, pixelActive);
   const maskMeta = layerMaskActionMeta(layer, maskActive);
+  const editTargetLabel = maskActive ? LAYER_MASK_TARGET_COPY.editingMask
+    : pixelActive && layer.type === 'raster' ? LAYER_MASK_TARGET_COPY.editingPixels : null;
   const clippingBase = layer.clipToBelow ? clippingBaseForLayer(document.layers, layer.id) : null;
 
   return (
@@ -3241,7 +3267,12 @@ function LayerRow({
                 `bg-active`); a resting row takes `text-secondary` (6.24 on
                 panel, 5.11 on hover).
               */}
-              <div className={clsx('mt-0.5 -mr-2 truncate pl-1 text-[10px]', !active && !selected && 'text-secondary')}>{rowMeta}</div>
+              <div className={clsx('mt-0.5 -mr-2 truncate pl-1 text-[10px]', !active && !selected && 'text-secondary')}>
+                {editTargetLabel ? (
+                  <><span className="font-medium">{editTargetLabel}</span><span aria-hidden="true">{' · '}</span></>
+                ) : null}
+                {rowMeta}
+              </div>
             </Tooltip>
           </div>
           <span className="grid place-items-center" role="gridcell">
