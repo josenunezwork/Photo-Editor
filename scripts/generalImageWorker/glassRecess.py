@@ -4,7 +4,7 @@ import math as _glr_math
 import numpy as _glr_np
 from scipy import ndimage as _glr_ndi
 
-GLASS_RECESS_REVISION = "glass-recess-v3"
+GLASS_RECESS_REVISION = "glass-recess-v4"
 _glr_LUMA = _glr_np.array([0.2126, 0.7152, 0.0722], dtype=_glr_np.float32)
 _glr_NAMED_DIRS = {
     "top": (0.0, -1.0),
@@ -525,6 +525,56 @@ def _glr_confirm_item_contours(rgb, colour_contrast, item, distance, pane_pixels
     return _glr_ndi.binary_fill_holes(keep[labels])
 
 
+def _glr_reference_light(reference_rgba, rect):
+    """Fit a smooth RGB field to an empty reference aperture, without transporting its pixels."""
+    ref = _glr_np.asarray(reference_rgba)
+    if ref.dtype != _glr_np.uint8 or ref.ndim != 3 or ref.shape[2] != 4 or ref.shape[0] * ref.shape[1] > 4_194_304:
+        raise ValueError("reference_rgba must be a bounded uint8 HxWx4 image")
+    x, y, w, h = map(float, rect)
+    if not (0 <= x < x + w <= 1 and 0 <= y < y + h <= 1):
+        raise ValueError("reference_pane must be a normalized interior rectangle")
+    rh, rw = ref.shape[:2]
+    sample = ref[round(y * rh):round((y + h) * rh), round(x * rw):round((x + w) * rw)]
+    if min(sample.shape[:2]) < 12:
+        raise ValueError("reference_pane must cover at least 12 by 12 pixels")
+
+    anchors = []
+    for row in _glr_np.array_split(sample, 3, axis=0):
+        for cell in _glr_np.array_split(row, 3, axis=1):
+            opaque = cell[..., 3] >= 250
+            if opaque.mean() < 0.75:
+                raise ValueError("reference_pane must show an opaque photo of a cubby")
+            anchors.append(_glr_np.median(cell[opaque, :3], axis=0))
+    rgb = _glr_np.asarray(anchors, dtype=_glr_np.float32)
+    if _glr_np.max(rgb @ _glr_LUMA) > 150:
+        raise ValueError("reference_pane must stay inside a dim, empty cubby")
+    u, v = _glr_np.meshgrid([-2 / 3, 0, 2 / 3], [-2 / 3, 0, 2 / 3])
+    u, v = u.ravel(), v.ravel()
+    design = _glr_np.stack([_glr_np.ones_like(u), u, v, u * v, u * u, v * v], axis=-1)
+    fit = _glr_np.linalg.lstsq(design, rgb, rcond=None)[0].astype(_glr_np.float32)
+    return fit, rgb.min(axis=0), rgb.max(axis=0), _glr_np.median(rgb, axis=0)
+
+
+def _glr_match_reference_light(work, ambient, reference_light):
+    # Map only the fitted tonal field in normalized pane coordinates. The source
+    # still supplies texture, contours and all item colours.
+    fit, floor, ceiling, median = reference_light
+    h, w = work.shape[:2]
+    u = _glr_np.linspace(-1, 1, w, dtype=_glr_np.float32)[None, :, None]
+    v = _glr_np.linspace(-1, 1, h, dtype=_glr_np.float32)[:, None, None]
+    rgb = _glr_np.clip(fit[0] + u * (fit[1] + u * fit[4]) + v * (fit[2] + v * fit[5]) + u * v * fit[3], floor, ceiling)
+    shade = _glr_np.clip(((rgb - median) @ _glr_LUMA) / (float(median @ _glr_LUMA) + 24.0), -0.25, 0.25)
+    # Apply the dark reference colour mainly to recesses and the broad light
+    # falloff to the relit contents. This keeps bright and colourful items legible.
+    dark = 0.025 / (0.025 + work @ _glr_LUMA)
+    delta = rgb - ambient
+    # Compress the entire RGB vector smoothly so the bound keeps both tint and falloff.
+    contrast = _glr_np.max(_glr_np.abs(delta), axis=-1, keepdims=True)
+    shadow_rgb = ambient + delta / (1.0 + contrast / 48.0)
+    offset = _glr_linear(shadow_rgb / 255.0) - _glr_linear(ambient / 255.0)
+    return _glr_np.maximum(0.0, work * (1.0 + 0.55 * shade[..., None]) + 0.85 * dark[..., None] * offset)
+
+
 def _glr_relight_contents(srgb, m, distance, lx, ly, depth, contact, attenuation, feather, frame_rgb):
     """Relight, remove matte fringes and seat each detected object into the cubby."""
     h, w = m.shape
@@ -547,7 +597,7 @@ def _glr_relight_contents(srgb, m, distance, lx, ly, depth, contact, attenuation
     item = _glr_confirm_item_contours(rgb, chroma, item, distance, int(m.sum()), frame_rgb) & m
     lin = _glr_linear(srgb)
     if not item.any():
-        return lin, 0
+        return lin, 0, ambient
 
     edge_distance = _glr_ndi.distance_transform_edt(item)
     core = edge_distance > 1.5
@@ -595,7 +645,7 @@ def _glr_relight_contents(srgb, m, distance, lx, ly, depth, contact, attenuation
     alpha = _glr_np.clip(1.0 - softness * (2.15 - edge_distance), 0.0, 1.0)
     alpha = _glr_np.where((distance <= 2) | (nearby_back <= 0.06), 1.0, alpha)
     work = _glr_np.where(item[..., None], bg + alpha[..., None] * (lin_item - bg), back)
-    return work, int((shelf[m] > 0.08).sum())
+    return work, int((shelf[m] > 0.08).sum()), ambient
 
 
 def _glr_relight_legacy(srgb, m, dist_orig, dist_edge, dist_indent, lx, ly, depth_strength, contact_strength, glass_attenuation, reflection):
@@ -674,8 +724,10 @@ def glass_recess(
     feather_px=0.5,
     edit_mask=None,
     mode="legacy",
+    reference_rgba=None,
+    reference_pane=None,
 ):
-    """Use mode="contents" to relight items and soften their silhouettes without adding glass effects.
+    """Relight items in contents mode, optionally guided by a normalized empty reference pane (x, y, width, height).
 
     Returns dict: revision, pixels (uint8 HxWx4, source alpha unchanged, pixels outside
     pane_mask & edit_mask bit-exact), panes (per-pane bbox and luma stats), and
@@ -687,6 +739,11 @@ def glass_recess(
     contents = mode == "contents"
     if img.dtype != _glr_np.uint8 or img.ndim != 3 or img.shape[2] != 4:
         raise ValueError("glass_recess image must be uint8 HxWx4 RGBA")
+    reference_light = None
+    if reference_rgba is not None or reference_pane is not None:
+        if not contents or reference_rgba is None or reference_pane is None:
+            raise ValueError("reference_rgba and reference_pane require contents mode and must be supplied together")
+        reference_light = _glr_reference_light(reference_rgba, reference_pane)
     h, w = img.shape[:2]
     if h < 8 or w < 8 or h * w > 4_194_304:
         raise ValueError("glass_recess image size is out of bounds")
@@ -803,7 +860,9 @@ def glass_recess(
         src_patch = img[sl][..., :3].astype(_glr_np.float32) / 255.0
         dist_indent = None
         if contents:
-            work, contact_px = _glr_relight_contents(src_patch, m, dist_edge, lx, ly, depth_strength, contact_strength, glass_attenuation, feather_f, frame_rgb)
+            work, contact_px, ambient = _glr_relight_contents(src_patch, m, dist_edge, lx, ly, depth_strength, contact_strength, glass_attenuation, feather_f, frame_rgb)
+            if reference_light is not None:
+                work = _glr_match_reference_light(work, ambient, reference_light)
             contact_panes += int(contact_px > 0 and contact_strength > 0)
             contact_px_total += contact_px if contact_strength > 0 else 0
         else:
