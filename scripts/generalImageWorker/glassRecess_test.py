@@ -708,6 +708,34 @@ class GlassRecessTests(unittest.TestCase):
         # Upper row panes across the whole bank share a faint continuous Fresnel sheen (> 0.5 sRGB even off-peak).
         self.assertGreater(min(pane_lifts[:4]), 0.5)
 
+    def test_contents_contact_tracks_each_shelf_with_a_clear_gap_between_items(self):
+        glass_recess, _ = load_helper()
+        src, mask, [(x0, y0, x1, y1)] = make_pane_bank(rows=1, cols=1, pw=140, ph=110)
+        src[y0:y1, x0:x1, :3] = (65, 67, 71)
+        # The shelves under the two items are at different heights. The
+        # rounded bottom edges have higher sides than their bearing points.
+        for x, y in ((x0 + 33, y0 + 66), (x0 + 108, y0 + 87)):
+            src[y:y + 9, x - 21:x + 22, :3] = (114, 115, 117)
+            src[y - 26:y - 5, x - 14:x + 15, :3] = (211, 147, 64)
+            src[y - 5:y, x - 7:x + 8, :3] = (211, 147, 64)
+        with_contact = glass_recess(src, mask, mode="contents", reflection_strength=0)
+        without = glass_recess(src, mask, mode="contents", reflection_strength=0, contact_strength=0)
+        darkening = luma(without["pixels"]) - luma(with_contact["pixels"])
+        for x, y in ((x0 + 33, y0 + 66), (x0 + 108, y0 + 87)):
+            self.assertGreater(darkening[y + 1, x], 18)
+            self.assertGreater(darkening[y + 1, x], darkening[y - 5, x - 12] + 12)
+            self.assertGreater(darkening[y + 1, x], darkening[y + 7, x] + 12)
+        self.assertLess(darkening[y0 + 76, x0 + 71], 2)
+        self.assertEqual(with_contact["measurements"]["contactPanes"], 1)
+
+    def test_contents_does_not_project_a_hanging_item_onto_a_remote_shelf(self):
+        glass_recess, _ = load_helper()
+        src, mask, [(x0, y0, x1, y1)] = make_pane_bank(rows=1, cols=1, pw=74, ph=110)
+        src[y0:y1, x0:x1, :3] = (65, 67, 71)
+        src[y0 + 25:y0 + 62, x0 + 21:x0 + 50, :3] = (211, 147, 64)
+        src[y0 + 88:y1, x0:x1, :3] = (96, 97, 99)
+        result = glass_recess(src, mask, mode="contents", reflection_strength=0)
+        self.assertEqual(result["measurements"]["contactPixels"], 0)
 
 if __name__ == "__main__":
     unittest.main()

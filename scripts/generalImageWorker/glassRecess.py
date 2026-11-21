@@ -588,6 +588,55 @@ def _glr_confirm_item_contours(rgb, colour_contrast, item, distance, pane_pixels
     return _glr_ndi.binary_fill_holes(keep[labels])
 
 
+def _glr_shelf_contact(item, luma, m):
+    h, w = m.shape
+    labels, _ = _glr_ndi.label(item)
+    shelf = _glr_np.zeros((h, w), dtype=_glr_np.float32)
+    for label, (ys, xs) in enumerate(_glr_ndi.find_objects(labels), 1):
+        component = labels[ys, xs] == label
+        height, width = component.shape
+        occupied = component.any(axis=0)
+        bottom = ys.stop - 1 - _glr_np.argmax(component[::-1], axis=0)
+        base = int(_glr_np.percentile(bottom[occupied], 80))
+        tolerance = max(2, round(min(height * 0.16, w * 0.13)))
+        if base < 0.50 * h:
+            continue
+
+        # A shelf edge spans several columns outside the item's silhouette.
+        # Look only near the base so a remote shelf or a wall seam casts no shadow.
+        spread = max(3, round(width * 0.32))
+        left, right = max(0, xs.start - spread), min(w, xs.stop + spread)
+        top, stop = max(2, base - 1), min(h - 2, base + tolerance + 2)
+        shelf_y = base + 1
+        if top < stop:
+            flank = m[:, left:right] & ~item[:, left:right]
+            valid = flank[top - 2:stop - 2] & flank[top + 1:stop + 1]
+            step = luma[top + 1:stop + 1, left:right] - luma[top - 2:stop - 2, left:right]
+            lights = ((step >= 9) & valid).sum(axis=1)
+            darks = ((step <= -9) & valid).sum(axis=1)
+            matches = _glr_np.maximum(lights, darks)
+            supported = matches >= _glr_np.maximum(4, 0.58 * valid.sum(axis=1))
+            if supported.any():
+                score = _glr_np.where(supported, matches / (1.0 + 0.32 * _glr_np.abs(_glr_np.arange(top, stop) - shelf_y)), 0.0)
+                shelf_y = int(top + _glr_np.argmax(score))
+            elif base < 0.70 * h:
+                continue
+        # Project the weight-bearing part of this item onto one shelf line.
+        # Tall side contours and higher item edges do not make contact.
+        feet = occupied & (bottom >= base - tolerance)
+        footprint = _glr_np.zeros(right - left, dtype=_glr_np.float32)
+        footprint[xs.start - left:xs.stop - left] = feet
+        footprint = _glr_ndi.gaussian_filter1d(footprint, max(0.9, 0.09 * width), mode="constant")
+        sigma = max(1.25, min(0.04 * h, 0.08 * width))
+        y_start, y_stop = max(0, shelf_y - round(2 * sigma)), min(h, shelf_y + round(4 * sigma) + 1)
+        dy = _glr_np.arange(y_start, y_stop, dtype=_glr_np.float32) - shelf_y
+        fade = _glr_np.exp(-0.5 * (dy / _glr_np.where(dy < 0, 0.55 * sigma, sigma)) ** 2)
+        shadow = fade[:, None] * footprint
+        area = shelf[y_start:y_stop, left:right]
+        _glr_np.maximum(area, shadow, out=area)
+    return shelf * m
+
+
 def _glr_relight_contents(srgb, m, distance, lx, ly, depth, contact, attenuation, feather, frame_rgb):
     """Relight, remove matte fringes and seat each detected object into the cubby."""
     h, w = m.shape
@@ -637,12 +686,7 @@ def _glr_relight_contents(srgb, m, distance, lx, ly, depth, contact, attenuation
     lin_item *= (_glr_np.exp(-1.45 * depth * shade) * (1.0 - 0.28 * attenuation * item_y / (item_y + 0.1)))[..., None]
     lin_item *= 1.0 + depth * tint
 
-    # Shadow follows the detected item instead of painting a band across every pane.
-    column_bottom = h - 1 - _glr_np.argmax(item[::-1], axis=0)
-    supported = item.any(axis=0) & (column_bottom >= 0.54 * h)
-    dy = _glr_np.arange(h, dtype=_glr_np.float32)[:, None] - column_bottom[None, :]
-    shelf = _glr_np.exp(-0.5 * (dy / max(1.5, h * 0.05)) ** 2) * supported
-    shelf = _glr_ndi.gaussian_filter1d(shelf, max(1.0, w * 0.06), axis=1)
+    shelf = _glr_shelf_contact(item, luma, m) if contact > 0.0 else 0.0
     wall = _glr_ndi.gaussian_filter(item.astype(_glr_np.float32), max(2.0, 0.10 * w))
     back = lin * _glr_np.exp(-depth * (0.20 * wall) - contact * (1.3 * shelf + 0.6 * wall))[..., None]
     lin_item *= _glr_np.exp(-0.50 * contact * shelf)[..., None]
@@ -658,7 +702,7 @@ def _glr_relight_contents(srgb, m, distance, lx, ly, depth, contact, attenuation
     alpha = _glr_np.clip(1.0 - softness * (2.15 - edge_distance), 0.0, 1.0)
     alpha = _glr_np.where((distance <= 2) | (nearby_back <= 0.06), 1.0, alpha)
     work = _glr_np.where(item[..., None], bg + alpha[..., None] * (lin_item - bg), back)
-    return work, int((shelf[m] > 0.08).sum())
+    return work, int((shelf > 0.08).sum()) if contact > 0.0 else 0
 
 
 def _glr_relight_legacy(srgb, m, dist_orig, dist_edge, dist_indent, lx, ly, depth_strength, contact_strength, glass_attenuation, reflection):
