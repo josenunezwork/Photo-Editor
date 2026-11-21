@@ -1,22 +1,70 @@
 // @vitest-environment jsdom
 import { ENGINE_CONNECTION_COPY } from './generalImageConnectionCopy';
 import { createRef } from 'react';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import type { SetupProps } from './generalImageWorkspaceTypes';
 import { GeneralImageSetup } from './GeneralImageSetup';
 import { GENERAL_IMAGE_PROGRESS_COPY as PROGRESS_COPY, GENERAL_IMAGE_SETUP_COPY as COPY, generalImageRoutingSummary, generalImageWorkerSummary } from './generalImageSetupCopy';
 import { GENERAL_IMAGE_COPY as SHARED_COPY } from './generalImageCopy';
+import { generalImageConnection, generalImageSessionAddress } from './generalImageConnection';
+import { generalImageSessionSetup } from './generalImageSessionSetup';
 
 const props = (): SetupProps => ({ mode: 'edit', goal: 'Replace the old sign.', onGoalChange: vi.fn(), pairingAddress: '', onPairingAddressChange: vi.fn(), onPair: vi.fn(), pairing: false, worker: null, assets: [], onCapture: vi.fn(), selectionChoice: 'editable', onSelectionChoiceChange: vi.fn(), capturedSelection: null, onAddFile: vi.fn(), onRemoveAsset: vi.fn(), loadingAsset: false, sharePreviews: false, onSharePreviewsChange: vi.fn(), allowImageServices: false, onAllowImageServicesChange: vi.fn(), maxModelCostMicros: 5_000_000, onMaxModelCostMicrosChange: vi.fn(), maxCostMicros: 0, onMaxCostMicrosChange: vi.fn(), costDisclosure: '$0.00 total image-service allowance.', pace: 'until-accepted', onPaceChange: vi.fn(), locked: false, goalInputRef: { current: null } });
 const worker: GeneralImageWorkerStatus = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'routine-model', providerReady: true, modelRouting: { policyId: 'a'.repeat(64), plannerProvider: 'openai' as const, plannerAdapterRevision: 'openai-responses-v1' as const, routine: { model: 'routine-model', maxCostMicrosPerCall: 21_000 }, repair: { model: 'repair-model', maxCostMicrosPerCall: 210_000 }, critic: { model: 'critic-model', maxCostMicrosPerCall: 21_000 }, 'expert-critic': { model: 'expert-model', maxCostMicrosPerCall: 210_000 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64_000, maxOutputTokens: 8_192 }, imageService: null };
 const serviceWorker: GeneralImageWorkerStatus = { ...worker, imageService: { provider: 'gemini', model: 'image-model', maxCostMicrosPerCall: 250_000, executionRevision: 'gemini-image-v1' } };
 const source: GeneralImageAsset = { id: 'source', name: 'Original photo', role: 'source', width: 1, height: 1, rgbaBase64: 'AAAA/w==' };
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  generalImageSessionSetup.clear();
+  generalImageConnection.paired(worker);
+});
 
 describe('GeneralImageSetup', () => {
+  it.each([false, true])('reconnects without capturing or granting sharing when the previous engine is still listed: %s', async listed => {
+    generalImageConnection.paired(serviceWorker);
+    generalImageConnection.transportFailed();
+    const input = { ...props(), pairingAddress: 'expired-address', worker: listed ? serviceWorker : null, sharePreviews: true, allowImageServices: true };
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    const connect = vi.spyOn(generalImageConnection, 'connect').mockImplementation(async () => {
+      await pending;
+      generalImageSessionSetup.offer('b'.repeat(64));
+      generalImageConnection.paired(serviceWorker);
+    });
+    const rendered = render(<GeneralImageSetup {...input} />);
+    const button = screen.getByRole('button', { name: COPY.engineReconnect });
+    expect(screen.getByText(COPY.engineStart.command)).toBeTruthy();
+    expect(connect).not.toHaveBeenCalled();
+    expect(input.onPair).not.toHaveBeenCalled();
+    button.focus();
+    fireEvent.click(button);
+    if (listed) {
+      expect(input.onPairingAddressChange).toHaveBeenCalledWith('');
+      rendered.rerender(<GeneralImageSetup {...input} pairingAddress="" worker={null} />);
+    }
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement).toBe(button);
+    expect(screen.getByText(COPY.engineReconnecting)).toBeTruthy();
+    await act(async () => finish());
+    const address = generalImageSessionAddress()!;
+    expect(input.onPairingAddressChange).toHaveBeenCalledWith(address);
+    expect(input.onPair).not.toHaveBeenCalled();
+    rendered.rerender(<GeneralImageSetup {...input} pairingAddress={address} worker={null} sharePreviews={false} allowImageServices={false} />);
+    expect(input.onPair).toHaveBeenCalledOnce();
+    expect(input.onSharePreviewsChange).toHaveBeenCalledWith(false);
+    expect(input.onAllowImageServicesChange).toHaveBeenCalledWith(false);
+    expect(input.onMaxCostMicrosChange).toHaveBeenCalledWith(0);
+    expect(input.onCapture).not.toHaveBeenCalled();
+    expect(input.onGoalChange).not.toHaveBeenCalled();
+    rendered.rerender(<GeneralImageSetup {...input} pairingAddress={address} sharePreviews={false} allowImageServices={false} worker={serviceWorker} />);
+    expect(screen.getByRole('status').textContent).toBe(COPY.workerReady);
+    expect(document.activeElement).toBe(screen.getByRole('status'));
+  });
+
   it('shows one engine line, the request with its attach row, a closed Limits row and the sharing sentence, with no numbered steps', () => { const input = props(); const rendered = render(<GeneralImageSetup {...input} assets={[source]} />);
     const steps = [...rendered.container.querySelectorAll('[data-general-image-step]')].map(step => step.getAttribute('data-general-image-step'));
     expect(steps).toEqual(['connect', 'request', 'share']);

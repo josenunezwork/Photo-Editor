@@ -59,6 +59,7 @@ type AskSubstitute = { sessionId: string; requestId: string; request: string; pl
 export type AskExperienceProps = BaseAskExperienceProps & Readonly<{
   onReviewCompoundEngine?: (words: string) => void;
   onOpenCompoundUpscale?: (words: string) => void;
+  engineNeedsReconnect?: boolean;
   canReviewProject?: boolean; subjectBackgroundFailure?: string | null; subjectBackgroundDraft?: boolean; subjectBackgroundEligible?: boolean; engineConnected?: boolean; engineSetupOpen?: boolean; onOpenEngineStarter?: (text: string) => void; canAdmitProjectSet?: boolean; projectSetLabel?: string | null; projectScopeLabel?: string | null; setReviewOpen?: boolean; setReviewStatus?: string | null; setReviewPreparing?: boolean; onMakeConsistent?: () => void; hideEditorPanels?: boolean }>;
 
 function assignRef<T>(ref: Ref<T> | undefined, value: T | null): void {
@@ -875,7 +876,7 @@ export function AskExperience(props: AskExperienceProps) {
   // The engine entry stays mounted in one place (it owns the open task). It is shown while More Options is open, while
   // its task owns the body, or as the answer to a request the quick edits cannot serve when no engine is offered (its
   // one line says how to start one). With an engine offered or connected the answer is the engine reply instead.
-  const engineEntryShown = taskWorkspaceActive || optionsOpen
+  const engineEntryShown = taskWorkspaceActive || optionsOpen || props.engineNeedsReconnect
     || !props.engineSetupOpen && enginePrompt.kind === 'none' && onConnectEngine === undefined && !subjectBackgroundFailure && !engineReply && !hasTools && !currentRequestDrafted && (sentOnce || !simplifiedEmpty) && onDeviceCannot;
   // A demonstration review is the pending decision, and Follow This Edit lives in More Options: keep that open for it.
   const demonstrationPending = !taskWorkspaceActive && view.decision?.kind === 'demonstration';

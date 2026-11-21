@@ -1,9 +1,11 @@
 import { ENGINE_CONNECTION_COPY, REPLAY_ENGINE_WORKER_ID } from './generalImageConnectionCopy';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { GeneralImagePreviewImage, generalImagePreviewStyle } from './GeneralImagePreviewImage';
 import { GeneralImagePaceControl } from './GeneralImagePaceControl';
+import { GeneralImageReconnect, useGeneralImageReconnect } from './GeneralImageReconnect';
+import { generalImageConnection, generalImageSessionAddress } from './generalImageConnection';
 import { GENERAL_IMAGE_COPY as SHARED_COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_SETUP_COPY as COPY, generalImageAssetSummary, generalImageModelMoney, generalImageRoutingSummary, generalImageServiceName, generalImageWorkerSummary } from './generalImageSetupCopy';
 import type { SetupProps } from './generalImageWorkspaceTypes';
@@ -32,13 +34,43 @@ export function GeneralImageSetup(props: Readonly<SetupProps>) {
     if (requestOpen && focusRequest.current) { focusRequest.current = false; goalRef.current?.focus(); }
   }, [requestOpen, goalRef]);
   const [addressOpen, setAddressOpen] = useState(props.addressOpen ?? false);
+  const connection = useSyncExternalStore(generalImageConnection.subscribe, generalImageConnection.get);
+  const { reconnect, reconnecting } = useGeneralImageReconnect();
+  const [reconnectAddress, setReconnectAddress] = useState<string | null>(null);
+  const connectStatus = useRef<HTMLParagraphElement>(null);
+  const focusConnection = useRef(false);
+  const localReady = props.worker?.runtime === 'ready' && props.worker.providerReady;
+  const showReconnect = reconnecting || connection.needsReconnect === true || (reconnectAddress !== null && (props.pairing || !props.worker));
+  const pairAfterAddressChange = useRef(false);
+  const { onPair, pairing, pairingAddress } = props;
+  useEffect(() => {
+    if (!pairAfterAddressChange.current || reconnectAddress !== pairingAddress || reconnecting || pairing) return;
+    pairAfterAddressChange.current = false;
+    onPair();
+  }, [onPair, pairing, pairingAddress, reconnectAddress, reconnecting]);
+  useEffect(() => {
+    if (showReconnect || !focusConnection.current) return;
+    focusConnection.current = false;
+    if (document.activeElement === document.body) connectStatus.current?.focus({ preventScroll: true });
+  }, [showReconnect]);
+  function reconnectEngine() {
+    focusConnection.current = true;
+    if (props.worker) props.onPairingAddressChange('');
+    void reconnect(() => {
+      const address = generalImageSessionAddress();
+      if (!address) return;
+      // Rebinding only pairs the worker. The form keeps the request and shows sharing choices before Start.
+      props.onSharePreviewsChange(false);
+      props.onAllowImageServicesChange(false);
+      props.onMaxCostMicrosChange(0);
+      pairAfterAddressChange.current = true;
+      setReconnectAddress(address);
+      if (props.worker || address !== pairingAddress) props.onPairingAddressChange(address);
+    });
+  }
   if (!visible) return <section aria-label={COPY.summary} className="grid gap-1 border-t border-border py-2 animate-pop-in"><div className="flex flex-wrap items-center justify-between gap-2"><div className="min-w-0"><p className="text-[12px] font-medium text-primary">{COPY.summary}</p><p className="mt-1 break-words text-[11px] leading-4 text-secondary">{props.goal || COPY.goal} · {source ? dimensionText(source.width, source.height) : COPY.noPhoto}</p></div><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} onClick={() => setExpanded(true)}>{COPY.showSetup}</button></div><div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] leading-4 text-secondary"><span>{generalImageWorkerSummary(props.worker)}</span><span>{COPY.modelAllowance(generalImageModelMoney(props.maxModelCostMicros))}</span><span>{props.sharePreviews ? COPY.visualEvidenceOn : COPY.visualEvidenceOff}</span><span>{props.allowImageServices ? COPY.imageServicesOn : COPY.imageServicesOff}</span></div></section>;
-  // Before a task exists: one engine status line, the request with its attach row, a closed Limits row, and the
-  // sharing sentence with its toggles. Every control is the same control; what is shared, when, and every default are
-  // unchanged, and the full sharing wording is one step away under What Is Shared. The task record below keeps the
-  // full layout.
   if (!record) {
-    const connected = props.worker?.runtime === 'ready' && props.worker.providerReady;
+    const connected = localReady && !showReconnect;
     const engineState = props.worker?.workerId === REPLAY_ENGINE_WORKER_ID ? 'replay' : connected ? 'connected' : props.pairing ? 'connecting' : props.worker?.runtime === 'ready' && !props.worker.providerReady ? 'model-missing' : props.worker ? 'unavailable' : 'not-running';
     const selectionLabel = props.selectionChoice === 'protected' ? COPY.selectionProtected : props.selectionChoice === 'ignore' ? COPY.selectionIgnore : COPY.selectionEditable;
     const paceLabel = props.pace === 'until-complete' ? SHARED_COPY.paceUntilComplete : props.pace === 'each-candidate' ? SHARED_COPY.paceEachCandidate : SHARED_COPY.paceUntilAccepted;
@@ -46,15 +78,17 @@ export function GeneralImageSetup(props: Readonly<SetupProps>) {
     return <section aria-labelledby={`${id}-title`} className="grid gap-3 animate-pop-in">
       <h4 id={`${id}-title`} className="sr-only">{COPY.setup}</h4>
       <section aria-label={COPY.stepConnect} data-general-image-step="connect" className="grid gap-1 border-b border-border pb-3">
-        <p role="status" data-general-image-engine-status={engineState} className="flex items-start gap-2 text-[12px] leading-5 text-primary">
+        {showReconnect ? <GeneralImageReconnect reconnecting={reconnecting || pairing || pairAfterAddressChange.current}
+          disabled={props.locked || props.loadingAsset} onReconnect={reconnectEngine} /> :
+        <p ref={connectStatus} tabIndex={-1} role="status" data-general-image-engine-status={engineState} className="flex items-start gap-2 text-[12px] leading-5 text-primary">
           <span aria-hidden="true" className={`mt-1.5 inline-block h-2 w-2 shrink-0 rounded-full ${connected ? 'bg-success' : props.pairing ? 'bg-accent' : 'bg-muted'}`} />
           {engineState === 'replay' ? <span>{ENGINE_CONNECTION_COPY.replay}</span> : engineState === 'connected' ? <span>{COPY.workerReady}</span> : engineState === 'connecting' ? <span>{COPY.engineConnecting}</span> : engineState === 'model-missing' ? <span>{ENGINE_CONNECTION_COPY.modelMissing} {ENGINE_CONNECTION_COPY.providerSetup}</span> : engineState === 'unavailable' ? <span>{COPY.workerUnavailable}</span>
-            : <span><span>{COPY.engineNotRunning}</span> <span className="text-secondary">{COPY.engineStart.before}<code className="rounded bg-panel-raised px-1 font-mono text-[11px] text-primary">{COPY.engineStart.command}</code>{COPY.engineStart.after}</span></span>}
-        </p>
+            : <span><span>{COPY.engineNotRunning}</span> <span className="text-secondary">{COPY.engineStart.before}<code className="whitespace-nowrap rounded bg-panel-raised px-1 font-mono text-[11px] text-primary">{COPY.engineStart.command}</code>{COPY.engineStart.after}</span></span>}
+        </p>}
         {/* ADR 0097: the engine's own link is the way in; pasting its address is the fallback, one step away. */}
         <details data-general-image-address="true" open={addressOpen} onToggle={event => setAddressOpen(event.currentTarget.open)}>
           <summary className="focus-ring inline-flex min-h-11 cursor-pointer items-center text-[12px] text-secondary">{COPY.enterAddress}</summary>
-          <section aria-label={COPY.pairing} className="flex flex-wrap items-end gap-2"><label className="grid min-w-0 flex-1 gap-1 text-[12px] text-primary" htmlFor={`${id}-pairing`}>{COPY.pairingAddress}<input id={`${id}-pairing`} aria-label={COPY.pairingAddress} className="focus-ring min-h-11 rounded border border-control bg-input px-2 text-[12px] text-primary" type="password" autoComplete="off" value={props.pairingAddress} onChange={event => props.onPairingAddressChange(event.target.value)} disabled={props.locked} /><span className="text-[11px] leading-4 text-secondary">{COPY.pairingMeaning}</span></label><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={props.locked || props.pairing} onClick={props.onPair}>{props.pairing ? COPY.checkingWorker : COPY.checkWorker}</button></section>
+          <section aria-label={COPY.pairing} className="flex flex-wrap items-end gap-2"><label className="grid min-w-0 flex-1 gap-1 text-[12px] text-primary" htmlFor={`${id}-pairing`}>{COPY.pairingAddress}<input id={`${id}-pairing`} aria-label={COPY.pairingAddress} className="focus-ring min-h-11 rounded border border-control bg-input px-2 text-[12px] text-primary" type="password" autoComplete="off" value={props.pairingAddress} onChange={event => { setReconnectAddress(null); props.onPairingAddressChange(event.target.value); }} disabled={props.locked || reconnecting} /><span className="text-[11px] leading-4 text-secondary">{COPY.pairingMeaning}</span></label><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={props.locked || props.pairing || reconnecting} onClick={props.onPair}>{props.pairing ? COPY.checkingWorker : COPY.checkWorker}</button></section>
         </details>
       </section>
       <section aria-label={COPY.stepRequest} data-general-image-step="request" className="grid gap-2 border-b border-border pb-3">

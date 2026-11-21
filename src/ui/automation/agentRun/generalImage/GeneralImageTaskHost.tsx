@@ -1,4 +1,4 @@
-import { generalImageConnection } from './generalImageConnection';
+import { generalImageConnection, generalImageSessionAddress } from './generalImageConnection';
 import type { GeneralImageTaskCompletion } from './generalImageTaskCompletion';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { Suspense, useEffect, useRef, useState } from 'react';
@@ -125,7 +125,10 @@ export function GeneralImageTaskHost({ initialGoal, express = false, autoStartLo
     pairWorker={async (pairingAddress, signal) => {
       if (!actions?.generalImage) return null;
       const worker = createGeneralImageWorkerClient(pairingAddress, () => generalImageConnection.transportFailed());
-      const status = await worker.status(signal);
+      const status = await worker.status(signal).catch((error: unknown) => {
+        if (!signal.aborted && pairingAddress === generalImageSessionAddress()) generalImageConnection.transportFailed();
+        throw error;
+      });
       const gateStatus = await worker.deliveryGateStatus?.(signal);
       signal.throwIfAborted();
       if (gateStatus === undefined) throw new GeneralImageDeliveryGateStatusError('invalid-response');

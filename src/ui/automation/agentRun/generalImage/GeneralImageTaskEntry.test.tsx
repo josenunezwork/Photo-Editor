@@ -10,8 +10,24 @@ import { GeneralImageTaskEntry } from './GeneralImageTaskEntry';
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
+import type { EngineConnection } from './generalImageConnection';
 
-vi.mock('./generalImageConnection', () => ({ generalImageConnection: { discover: vi.fn(async () => {}) } }));
+const connection = vi.hoisted(() => ({
+  state: { phase: 'checking', worker: null } as EngineConnection,
+  listeners: new Set<() => void>(),
+  connect: vi.fn<() => Promise<void>>(),
+}));
+vi.mock('./generalImageConnection', () => ({ generalImageConnection: {
+  get: () => connection.state,
+  subscribe: (listener: () => void) => { connection.listeners.add(listener); return () => connection.listeners.delete(listener); },
+  connect: connection.connect,
+  disconnect: vi.fn(async () => generalImageSessionSetup.clear()),
+} }));
+
+function setConnection(state: EngineConnection) {
+  connection.state = state;
+  for (const listener of connection.listeners) listener();
+}
 
 vi.mock('./GeneralImageTaskHost', () => ({
   GeneralImageTaskHost: ({ initialGoal, express, autoStartLocalUpscale, revealAddress, confirmFromAsk, reviewBeforeSend, onClose, onComplete }: { initialGoal: string; express?: boolean; autoStartLocalUpscale?: boolean; revealAddress?: boolean; confirmFromAsk?: boolean; reviewBeforeSend?: boolean; onClose: () => void; onComplete?: (result: GeneralImageTaskCompletion) => void }) =>
@@ -26,9 +42,48 @@ vi.mock('./GeneralImageTaskHost', () => ({
 const setup = { pairingAddress: 'pair', sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-accepted' as const, allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null };
 const base = { initialGoal: 'Draft words', actions: null, projectId: null, projects: [] };
 
-afterEach(() => { cleanup(); generalImageSessionSetup.clear(); });
+afterEach(() => {
+  cleanup();
+  generalImageSessionSetup.clear();
+  setConnection({ phase: 'checking', worker: null });
+  connection.connect.mockReset();
+});
 
 describe('GeneralImageTaskEntry (ASK2)', () => {
+  it('tries reconnect once and opens explicit Send review while keeping the request words', async () => {
+    setConnection({ phase: 'absent', worker: null, needsReconnect: true });
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    connection.connect.mockImplementation(async () => {
+      await pending;
+      generalImageSessionSetup.offer('e'.repeat(64));
+      setConnection({ phase: 'connected', worker: null });
+    });
+    const capture = vi.fn();
+    render(<GeneralImageTaskEntry {...base} actions={{ generalImage: { capture } } as unknown as CanvasActions} />);
+    const reconnect = screen.getByRole('button', { name: SETUP_COPY.engineReconnect });
+    expect(screen.getByText(SETUP_COPY.engineStart.command)).toBeTruthy();
+    expect(connection.connect).not.toHaveBeenCalled();
+    fireEvent.click(reconnect);
+    fireEvent.click(reconnect);
+    expect(connection.connect).toHaveBeenCalledOnce();
+    expect(screen.getByRole('status').textContent).toBe(SETUP_COPY.engineReconnecting);
+    expect(screen.queryByTestId('task-host')).toBeNull();
+    await act(async () => finish());
+    const host = await screen.findByTestId('task-host');
+    expect(host.dataset).toMatchObject({ express: 'false', confirm: 'true', reviewBeforeSend: 'true' });
+    expect(host.querySelector('textarea')!.value).toBe(base.initialGoal);
+    expect(capture).not.toHaveBeenCalled();
+  });
+
+  it('blocks the express route for an interrupted remembered connection', async () => {
+    generalImageSessionSetup.set({ ...setup, allowImageServices: true, maxImageCostMicros: 1_000_000, imageServiceName: 'provider / model' });
+    setConnection({ phase: 'interrupted', worker: null, needsReconnect: true });
+    render(<GeneralImageTaskEntry {...base} expressRequest={{ id: 1, goal: 'Edit the sign' }} />);
+    expect((await screen.findByTestId('task-host')).dataset).toMatchObject({ express: 'false', confirm: 'true', reviewBeforeSend: 'true' });
+    expect(connection.connect).not.toHaveBeenCalled();
+  });
+
   it('requires a first-request confirmation when only discovery offered a connection, even for express ingress', async () => {
     act(() => generalImageSessionSetup.offer('e'.repeat(64)));
     render(<GeneralImageTaskEntry {...base} expressRequest={{ id: 1, goal: 'Add a shadow' }} />);

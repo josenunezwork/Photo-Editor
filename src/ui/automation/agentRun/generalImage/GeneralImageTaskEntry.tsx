@@ -2,6 +2,7 @@ import { findLayerById } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { generalImageMoney } from './generalImageMoney';
 import { generalImageConnection } from './generalImageConnection';
+import { GeneralImageReconnect, useGeneralImageReconnect } from './GeneralImageReconnect';
 import type { GeneralImageTaskCompletion } from './generalImageTaskCompletion';
 import { useGeneralImageKeptUndo } from './useGeneralImageKeptUndo';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageCanvasResultCopy';
@@ -46,6 +47,8 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
   openRequest?: Readonly<{ id: number; goal: string; localUpscale?: true }> | null }>) {
   const setup = useSyncExternalStore(generalImageSessionSetup.subscribe, generalImageSessionSetup.get, generalImageSessionSetup.get);
   const offered = useSyncExternalStore(generalImageSessionSetup.subscribe, generalImageSessionSetup.getOffer, generalImageSessionSetup.getOffer);
+  const connection = useSyncExternalStore(generalImageConnection.subscribe, generalImageConnection.get);
+  const { reconnect, reconnecting } = useGeneralImageReconnect();
   const [request, setRequest] = useState<Readonly<{ key: string; goal: string; express: boolean; confirm?: boolean; localUpscale?: true }> | null>(null);
   const [revealAddress, setRevealAddress] = useState(false);
   const servedRequest = useRef<number | null>(null);
@@ -76,13 +79,14 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
       target?.focus({ preventScroll: target.matches('[data-general-image-send-card]') });
     }
     else if (restoreFocus.current) { (askRoot.current?.querySelector<HTMLElement>('[data-ask-composer]') ?? launch.current)?.focus(); restoreFocus.current = false; }
-  // Only a newly mounted host moves focus; `revealAddress` is set in the same gesture that mounts it.
+  // A new host moves focus; closing or reconnecting can return it to the composer or launch button.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [Host, hostVisible]);
+  }, [Host, hostVisible, reconnecting]);
   useEffect(() => {
     if (!expressRequest || servedRequest.current === expressRequest.id) return;
     servedRequest.current = expressRequest.id;
-    open({ key: `express-${expressRequest.id}`, goal: expressRequest.goal, express: setup !== null, confirm: setup === null });
+    const express = setup !== null && !generalImageConnection.get().needsReconnect;
+    open({ key: `express-${expressRequest.id}`, goal: expressRequest.goal, express, confirm: !express });
   // The request id is the trigger; `open` reads only refs and setters.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [expressRequest]);
@@ -91,7 +95,7 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
     servedOpenRequest.current = openRequest.id;
     // As the launch control would: the address field is revealed only when nothing is kept or offered to prefill it.
     const localUpscale = openRequest.localUpscale;
-    open({ key: `open-${openRequest.id}`, goal: openRequest.goal, express: false, confirm: !localUpscale && !!(setup || offered), localUpscale }, !localUpscale && !setup && !offered);
+    open({ key: `open-${openRequest.id}`, goal: openRequest.goal, express: false, confirm: !localUpscale && !!(setup || offered), localUpscale }, !localUpscale && !setup && !offered && !generalImageConnection.get().needsReconnect);
   // The request id is the trigger; `setup` and `offered` are read at that moment, as a click would read them.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openRequest]);
@@ -117,6 +121,12 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
     setHostVisible(false);
     if (result.outcome === 'discarded') { setHost(null); setRequest(null); }
   }
+  function reconnectEngine() {
+    void reconnect(() => {
+      if (initialGoal.trim()) open({ key: 'reconnected', goal: initialGoal, express: false, confirm: true });
+      else restoreFocus.current = true;
+    });
+  }
   const notice = completion ? <p ref={completionNotice} role="status" data-general-image-completion={completion.outcome} className="flex items-center gap-2 px-1 py-2 text-[12px] text-secondary">
     {completion.outcome === 'kept' ? completionUndone ? COPY.keptUndone : RESULT_COPY.kept : RESULT_COPY.discarded}
     {completion.outcome === 'kept' && keptUndo.available ? <><span aria-hidden="true">·</span><button type="button" className={ASK_CONTROL_CLASS} onClick={keptUndo.undo}>{RESULT_COPY.undo}</button></> : null}
@@ -125,22 +135,24 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
   const host = Host ? <div ref={task} hidden={!hostVisible} className={hostVisible ? 'flex h-full min-h-0 flex-1 flex-col' : 'hidden'}><Host key={request?.key ?? 'manual'} initialGoal={request?.goal ?? initialGoal} express={request?.express ?? false} autoStartLocalUpscale={request?.localUpscale === true} onLocalUpscaleChange={active => { if (active) onOpenChange?.(true, true); else onOpenChange?.(true); }} revealAddress={revealAddress} confirmFromAsk={request?.confirm ?? false} reviewBeforeSend={request?.confirm ?? false} actions={actions} projectId={projectId} projects={projects} renderQuickVersion={renderQuickVersion} onComplete={complete} onTryOnDevice={onTryOnDevice ? goalText => { restoreFocus.current = true; onOpenChange?.(false); setHost(null); setHostVisible(false); setRequest(null); onTryOnDevice(goalText); } : undefined} onClose={() => { restoreFocus.current = true; onOpenChange?.(false); setHost(null); setHostVisible(false); setRequest(null); }} /></div> : null;
   return <>{host}{!hostVisible ? <>{notice && conversation ? createPortal(notice, conversation) : notice}<section className="grid gap-1 border-b border-ask-muted pb-3" aria-label={COPY.launch}>
     {/* The limits a person agreed to at setup, said before they send: the honest answer to how long and how much. */}
-    {setup ? <p className="text-[11px] leading-4 text-secondary" data-general-image-engine-bounds="true">{COPY.engineBounds(Math.round(GENERAL_IMAGE_LIMITS.taskTimeoutMs / 60_000), generalImageMoney(setup.maxModelCostMicros, 'left'), setup.allowImageServices ? generalImageMoney(setup.maxImageCostMicros, 'left') : null)}</p> : null}
+    {setup && !connection.needsReconnect && !reconnecting ? <p className="text-[11px] leading-4 text-secondary" data-general-image-engine-bounds="true">{COPY.engineBounds(Math.round(GENERAL_IMAGE_LIMITS.taskTimeoutMs / 60_000), generalImageMoney(setup.maxModelCostMicros, 'left'), setup.allowImageServices ? generalImageMoney(setup.maxImageCostMicros, 'left') : null)}</p> : null}
     {failed ? <p role="status" className="text-[12px] leading-5 text-secondary">{COPY.unavailable}</p> : null}
-    <div className="flex flex-wrap gap-2">
+    {reconnecting || connection.needsReconnect ? <GeneralImageReconnect reconnecting={reconnecting} onReconnect={reconnectEngine} /> : <div className="flex flex-wrap gap-2">
       {setup || offered ? <button ref={launch} type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => open()}>{setup ? COPY.engineOptions : COPY.launch}</button>
         : <button ref={launch} type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => open(null, true)}>{SETUP_COPY.enterAddress}</button>}
-      {setup ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => { generalImageSessionSetup.clear(); void generalImageConnection.discover(); }}>{COPY.engineDisconnect}</button> : null}
-    </div>
+      {setup ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => void generalImageConnection.disconnect()}>{COPY.engineDisconnect}</button> : null}
+    </div>}
   </section></> : null}</>;
 }
 
-/** A new task focuses its address when requested, then its send card, request box or first available control. */
+/** Focus the address when requested, then the send card, reconnect control, request box or first available control. */
 function firstStep(root: HTMLElement | null, address: boolean): HTMLElement | null {
   if (!root) return null;
   if (address) { const field = root.querySelector<HTMLInputElement>('[data-general-image-address] input'); if (field) return field; }
   const card = root.querySelector<HTMLElement>('[data-general-image-send-card]');
   if (card) return card;
+  const reconnect = root.querySelector<HTMLElement>('[data-general-image-reconnect] button');
+  if (reconnect) return reconnect;
   const box = [...root.querySelectorAll<HTMLTextAreaElement>('textarea')].find(element => !element.closest('[hidden]'));
   return box ?? root.querySelector<HTMLElement>('[data-general-image-body="true"] button:not(:disabled)');
 }

@@ -29,6 +29,29 @@ it('reports an absent worker and drops an expired connection without assuming co
   expect(connection.get().phase).toBe('absent');
 });
 
+it('remembers the lost connection across discovery and clears sharing choices before offering a restarted engine', async () => {
+  const fetcher = vi.fn(async (url: string) => new Response(JSON.stringify(url.endsWith('/discover')
+    ? { version: 'engine-connect-v1', challenge: 'b'.repeat(64) } : { version: 'engine-connect-v1', token: 'd'.repeat(64) })));
+  vi.stubGlobal('fetch', fetcher);
+  status.mockRejectedValueOnce(Error('expired'));
+  const { generalImageConnection: connection } = await import('./generalImageConnection');
+  const { generalImageSessionSetup: setup } = await import('./generalImageSessionSetup');
+  setup.set({ pairingAddress: 'http://127.0.0.1:48732#' + 'c'.repeat(64), sharePreviews: true, maxModelCostMicros: 1_000_000,
+    pace: 'until-accepted', allowImageServices: true, maxImageCostMicros: 1_000_000, imageServiceName: 'fixture / image' });
+  await connection.discover();
+  expect(connection.get()).toMatchObject({ phase: 'found', needsReconnect: true });
+  expect(setup.get()).toBeNull();
+  expect(setup.getOffer()).toBeNull();
+  await connection.discover();
+  expect(connection.get().needsReconnect).toBe(true);
+  expect(fetcher.mock.calls.every(([url]) => url.endsWith('/discover'))).toBe(true);
+  await connection.connect();
+  expect(connection.get()).toMatchObject({ phase: 'connected', needsReconnect: false });
+  expect(setup.get()).toBeNull();
+  expect(setup.getOffer()).toBe('d'.repeat(64));
+  expect(fetcher.mock.calls.filter(([url]) => url.endsWith('/connect'))).toHaveLength(1);
+});
+
 it('qualifies a failed transport immediately and confirms recovery through polling', async () => {
   const { generalImageConnection: connection } = await import('./generalImageConnection');
   const { generalImageSessionSetup: setup } = await import('./generalImageSessionSetup');

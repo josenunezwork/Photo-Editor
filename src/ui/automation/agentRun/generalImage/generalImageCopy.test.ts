@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_COPY, GENERAL_IMAGE_REQUEST_COPY, GENERAL_IMAGE_STATUS_COPY, generalImageCostDisclosure, generalImageProgramFindingCopy } from './generalImageCopy';
 
 it('uses plain language in the engine labels and statuses', () => {
-  const copy = { ...GENERAL_IMAGE_COPY, ...GENERAL_IMAGE_REQUEST_COPY, ...GENERAL_IMAGE_STATUS_COPY };
-  for (const value of Object.values(copy)) {
+  const copy = [GENERAL_IMAGE_COPY, GENERAL_IMAGE_REQUEST_COPY, GENERAL_IMAGE_STATUS_COPY].flatMap(values => Object.values(values));
+  for (const value of copy) {
     if (typeof value === 'string') expect(value).not.toMatch(/\b(?:candidates?|critics?|tasks?)\b|\.{3}/i);
   }
   expect(GENERAL_IMAGE_COPY.engineBounds(20, '$1.00', '$0.50')).not.toMatch(/\b(?:candidates?|critics?|tasks?)\b/i);
