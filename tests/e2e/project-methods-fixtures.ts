@@ -58,8 +58,9 @@ export async function useOnDeviceMethodFixture(page: Page) {
 }
 
 export async function saveCatalogueLook(dialog: Locator, name: string, margin: number) {
-  await expect(dialog.getByText(COPY.oneSizeForGroupCount(40))).toBeVisible();
-  await dialog.getByRole('button', { name: COPY.useOneSizeForAll, exact: true }).click();
+  const oneSize = dialog.getByRole('button', { name: COPY.useOneSizeForPhotos(40), exact: true });
+  await expect(oneSize).toBeVisible();
+  await oneSize.click();
   const readiness = dialog.locator('[data-project-method-sample-readiness]');
   await expect(readiness).toContainText(COPY.sampleCheckProgress(3, 3), { timeout: 120_000 });
   await expect(dialog.getByText(COPY.includedSizeMix(31, 9, 1000, 1000))).toBeVisible();

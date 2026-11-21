@@ -565,12 +565,15 @@ it('prompts before sample selection on mixed sizes, scopes to the chosen group, 
     },
   ];
   render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...project, documents }} selectedIds={[]} /></TooltipProvider>);
-  await screen.findByText('These photos come in two sizes: 43 at 1000 × 1000 and 75 at 320 × 320. Make a look for each.');
+  await screen.findByText(COPY.mixedSizesLead(2));
   expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(0);
   expect(screen.getByText(COPY.mixedSizesOthers(1))).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Start with the 75' })).toBeTruthy();
 
-  fireEvent.click(screen.getByRole('button', { name: COPY.useOneSizeForAll }));
+  const oneSize = screen.getByRole('button', { name: COPY.useOneSizeForPhotos(118) });
+  const sizeChoice = within(oneSize.closest<HTMLElement>('[data-project-method-size-split]')!);
+  expect(sizeChoice.getAllByRole('button')[0]).toBe(oneSize);
+  fireEvent.click(oneSize);
   await waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(118));
   expect(document.querySelector('[data-project-method-sample-option="room-1"]')).toBeNull();
   expect(screen.getByText(COPY.smallerThanOriginalPhotos(43, 1000, 1000, 320, 320))).toBeTruthy();
@@ -638,7 +641,7 @@ it('defaults Use One Size for All to the majority size, suggests modal samples, 
   vi.stubGlobal('ImageData', class {});
   try {
     render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...project, documents }} selectedIds={[]} /></TooltipProvider>);
-    fireEvent.click(await screen.findByRole('button', { name: COPY.useOneSizeForAll }));
+    fireEvent.click(await screen.findByRole('button', { name: COPY.useOneSizeForPhotos(40) }));
     await waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(40));
     await waitFor(() => expect(chosen().length).toBeGreaterThanOrEqual(3));
     for (const id of chosen()) expect(id.startsWith('m-')).toBe(true);
@@ -679,7 +682,7 @@ it.each([false, true])('uses the chosen photo IDs from setup through Apply (incl
   mocks.submit.mockResolvedValue({ status: 'created', job: { id: 'scoped-run' } });
 
   render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...project, documents }} selectedIds={[]} /></TooltipProvider>);
-  fireEvent.click(await screen.findByRole('button', { name: COPY.useOneSizeForAll }));
+  fireEvent.click(await screen.findByRole('button', { name: COPY.useOneSizeForPhotos(40) }));
   const continueButton = await screen.findByRole('button', { name: COPY.continue });
   await waitFor(() => expect(continueButton).toHaveProperty('disabled', false));
   expect(screen.getByText(COPY.includedSizeMix(31, 9, 1000, 1000))).toBeTruthy();
@@ -830,7 +833,7 @@ it('counts what the person sees on Samples with one sentence and crop per learne
     ],
   });
   render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...project, documents: mixedDocs }} selectedIds={[]} /></TooltipProvider>);
-  fireEvent.click(await screen.findByRole('button', { name: COPY.useOneSizeForAll }));
+  fireEvent.click(await screen.findByRole('button', { name: COPY.useOneSizeForPhotos(86) }));
   const oneSizeBanner = await waitFor(() => {
     const el = document.querySelector('[data-project-method-brand-marks="found"]');
     expect(el).not.toBeNull();
