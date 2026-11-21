@@ -478,10 +478,8 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
             if (retired?.jobId === jobId && retired.ordinal === ordinal) await requestResult(publications.delete(retired.id));
           }
           // A detached result already has both tile reservations. Recover its intent and preimage together.
-          await Promise.all([
-            requestResult(items.put({ ...item, methodKeep: journal })),
-            marker ? requestResult(publications.add(marker)) : undefined,
-          ]);
+          if (marker) await requestResult(publications.add(marker));
+          await requestResult(items.put({ ...item, methodKeep: journal }));
           return journal;
         }));
         if (!updated.some(Boolean)) return writes.map(() => invalid);

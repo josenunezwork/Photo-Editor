@@ -35,7 +35,7 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
   }],
   ['src/lib/automation/project/jobs/projectMethodStorage.ts', {
     qualified: '4a7f220ebe8a9716b3db294843aa2883198dc042cb14bcf5618037d352d9bb9d',
-    equivalent: '2cef9be8ffdb13e164095c06957bda62ba7c6b933ecf64862476399be822e06c',
+    equivalent: '3b6e5893fb045363aae152dbc7bd20be1da67b35e22e05a27337d3acc1f721b1',
   }],
   ['src/lib/library/projectDocuments.ts', {
     qualified: '4f1583a338514c9261022c42f66853117bf65c9c6be486bc55f65dc62e90e1b4',
