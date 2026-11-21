@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "9067508bd283a28d22b59e01af26f5a603a5ddf6",
-  "editorRevision": "9067508bd283a28d22b59e01af26f5a603a5ddf6",
+  "qualifiedBase": "0f7aad960856099a430fe881850965a0ad62e011",
+  "editorRevision": "0f7aad960856099a430fe881850965a0ad62e011",
   "files": [
     {
       "path": "index.html",
@@ -2996,8 +2996,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageTaskController.ts",
-      "sha256": "f8547bee073c0cfc9ad1f177a68c56bd96f89e12990692d79a84d643fe2abfc4",
-      "bytes": 616738
+      "sha256": "9d220f4c53d271b8d306937b8a2b07691a2ccd1c22673d87b09a40b96905b71c",
+      "bytes": 617121
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageVariants.ts",
@@ -5428,6 +5428,11 @@
       "path": "src/lib/automation/generalImage/glassContentsIntent.ts",
       "sha256": "c9cb11ae9cdebca5c7c7f73eedb33a836e56dfe54d528c8aa9d93daab9197246",
       "bytes": 1430
+    },
+    {
+      "path": "src/lib/automation/generalImage/glassPaneMask.ts",
+      "sha256": "a4208c12fc0a7ca05fc0c801909173abbe9a50bd7c831b237bffd8344bc3624e",
+      "bytes": 1357
     },
     {
       "path": "src/lib/automation/generalImage/imageProviderRefusal.ts",
