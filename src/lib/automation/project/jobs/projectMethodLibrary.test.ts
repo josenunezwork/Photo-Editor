@@ -257,6 +257,24 @@ it('stops after a ready photo settles and leaves earlier, slower selections unto
   expect((await s.database.loadItemWithJob('method-job', 0)).item?.methodKeep).toBeUndefined();
 });
 
+it('does not try publication if Stop arrives while the publisher waits for a worker', async () => {
+  const s = await setup(false, true);
+  s.setOpen(false);
+  const { original, bundles } = await detachedPreparation(s);
+  const stop = new AbortController();
+  const publishPrepared = vi.spyOn(s.ports, 'publishPrepared');
+  const prepareKeep = () => ({
+    async takeNext() {
+      stop.abort();
+      return { index: 0, result: bundles[0]! };
+    },
+    dispose: vi.fn(),
+  });
+  expect(await keepProjectMethodResults('method-job', [0], { ...s.ports, prepareKeep }, undefined, 'ready-only', stop.signal)).toEqual([]);
+  expect(publishPrepared).not.toHaveBeenCalled();
+  expect(await loadProject(s.project.id)).toEqual(original);
+});
+
 it('refuses publication when the prepared photo is renamed after the marker is written', async () => {
   const s = await setup(false, true);
   s.setOpen(false);

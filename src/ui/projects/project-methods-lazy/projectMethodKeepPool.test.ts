@@ -14,7 +14,7 @@ class FakeWorker {
   onmessage: ((event: { data: ProjectMethodKeepWorkResult | null }) => void) | null = null;
   finish(byteLength = 0) {
     const ordinal = this.postMessage.mock.lastCall![0].ordinal;
-    this.onmessage?.({ data: { ordinal, snapshot: { casWrites: [{ byteLength }] } } as ProjectMethodKeepWorkResult });
+    this.onmessage?.({ data: { ordinal, snapshot: { casWrites: [{ byteLength }] } } as unknown as ProjectMethodKeepWorkResult });
   }
 }
 
