@@ -1,7 +1,7 @@
 # Apply a saved look from the command line
 
 Run these commands from the GIMPshop Web checkout with its npm dependencies installed.
-Use **Make These Consistent → Saved Looks → Save Look to a File…** to get a
+Use **Make These Consistent → Saved Looks → More → Save Look to a File…** to get a
 `.look.json` from the current editor. Use a folder containing only the source photos.
 Nested product folders are supported. Choose a new output directory outside the input tree
 and put the redirected logs beside it.
@@ -49,5 +49,7 @@ To continue an interrupted run, use the same command, input and output with
 `--resume`. Keep the look, parameters, auxiliary inputs and runtime settings
 the same. The CLI verifies already journaled sources and outputs, retains their
 verdicts and continues unfinished photos. `resumed` counts the journaled
-photos reused. To retry photos after changing inputs or settings, use a new
-`--out` without `--resume`. Run one writer at a time against an output directory.
+photos reused. A file written before its journal row is reused if its bytes
+match the regenerated output. If bytes conflict, start a new `--out` without
+`--resume`. Use a new directory when changing inputs or settings, too. Run one
+writer at a time against an output directory.
