@@ -740,7 +740,7 @@ export function ToolOptionsBar() {
           {activeTool === 'brush' ? group('paint-pressure', (
             <div className="flex items-center gap-1.5">
               <span className="whitespace-nowrap text-[11px] text-muted">{toolOptionsBarCopy.brushPressure}</span>
-              <Select label={toolOptionsBarCopy.brushPressure} options={toolOptionsBarCopy.brushPressureModes}
+              <Select label={toolOptionsBarCopy.brushPressure} options={[...toolOptionsBarCopy.brushPressureModes]}
                 value={options.brushPressure ?? 'size-and-flow'}
                 onChange={value => updateToolOptions({ brushPressure: value as BrushPressureMode })} />
             </div>
