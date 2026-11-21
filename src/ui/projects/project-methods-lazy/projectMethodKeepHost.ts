@@ -26,7 +26,8 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 export type ProjectMethodKeepEstimate = number | ProjectMethodKeepRefusal | null;
 export type ProjectMethodRekeepRefusal = 'stale-source' | 'storage-refused' | 'unavailable';
 
-let ports: (ReturnType<typeof createProjectMethodLibraryPorts> & ProjectMethodKeepPorts & { estimatePublication: typeof estimatePublication; checkRekeepSource: typeof checkRekeepSource }) | null = null;
+let ports: (ReturnType<typeof createProjectMethodLibraryPorts> & Pick<ProjectMethodKeepPorts, 'refusePublication'>
+  & { estimatePublication: typeof estimatePublication; checkRekeepSource: typeof checkRekeepSource }) | null = null;
 let probedLimit: number | null | undefined;
 /** Before the editor's renderer exists, the same WebGL2 limit is read from a throwaway context. */
 function probedTextureLimit(): number | null {
@@ -124,7 +125,7 @@ export async function withBulkProjectMethodKeepPorts<T>(current: CanvasActions, 
   try {
     return await run({ ...immediate, publish: (request, start) => immediate.publish(request, start, project => {
       // Each closed photo already has a durable head. Show the latest project once when the loop stops.
-      pending = project;
+      pending = { id: project.id, createdAt: project.createdAt };
     }) });
   } finally {
     if (pending) await refreshKeptProjectView(pending.id, pending.createdAt);
