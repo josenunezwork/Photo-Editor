@@ -3,7 +3,7 @@ export const GENERAL_IMAGE_GLASS_RELIGHT_HEADER = 'X-Gimpshop-Glass-Relight';
 
 const THROUGH_GLASS = /\b(?:through|behind)\s+(?:(?:the|clear|locker|cabinet|display case|window)\s+)*glass\b/i;
 const GLASS_CUBBY = /\b(?:locker|cabinet|cubby|display case|showcase)\b.{0,45}\b(?:glass|see-through|contents?|items?)\b/i;
-const GLASS_SURFACE_REALISM = /\b(?:make|help make) (?:the |this |these )?(?:glass|glazing|window panes?)\b[^.!?;\n]{0,100}\b(?:look|feel) (?:more )?(?:real(?:istic)?|natural|believable|photorealistic)\b/i;
+const GLASS_SURFACE_REALISM = /\b(?:make|help make) (?:the |this |these )?(?:glass|glazing|window panes?)\b[^.!?;\n]{0,45}\b(?:lockers?|cabinets?|cubby|cubbies|display cases?|showcases?)\b[^.!?;\n]{0,45}\b(?:look|feel) (?:more )?(?:real(?:istic)?|natural|believable|photorealistic)\b/i;
 const CONTENTS_REALISM = /\b(?:real(?:istic|ism)?|natural(?:ly)?|pasted|cutouts?|cut[- ]out|relight|ground(?:ed|ing)?|sitting|seated|lighting|shadows?|depth|interior|soften)\b/i;
 const REQUEST_GLASS_EFFECT = /\b(?:add|create|paint|increase|give|introduce|show|make)\b.{0,25}\b(?:\w+\s+){0,2}(?:reflections?|sheen|frost|frosted|haze|streaks?)\b/i;
 const WITH_GLASS_EFFECT = /\bwith\s+(?:(?:a|some)\s+)?(?:(?:subtle|faint|gentle|soft|light|visible|natural|clear)\s+)?(?:reflections?|sheen)\b/i;
