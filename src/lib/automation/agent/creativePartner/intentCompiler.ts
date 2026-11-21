@@ -1745,6 +1745,20 @@ export function creativeAssignmentNamedTreatmentV1(wording: string): Readonly<{ 
 const HELD = '\u0000';
 const SPLIT = /\s+(?:and|with|plus|but|then)\s+|[;,\n]+/iu;
 const ANAPHORIC_CLAUSE_RE = /^(?:(?:the )?same(?: (?:look|thing|edit|one|draft|photo))?|(?:keep|leave) (?:that|this|it)(?: as(?: it)? is)?|like (?:this|that)|as (?:it|this) is)$/u;
+const TONE_COMPARATIVE = '(?:brighter|lighter|darker|warmer|cooler|colder)';
+const GENTLE_TONE_CHAIN = new RegExp(
+  '\\b(a (?:bit|little|touch|tad)|slightly)\\s+' + TONE_COMPARATIVE
+  + '(?:\\s+and\\s+' + TONE_COMPARATIVE + ')+(?=\\s*(?:$|[.!?,;\\n])|\\s+(?:and|then|but|plus|with)\\b)',
+  'giu',
+);
+
+export function splitLocalCreativeAssignmentSubmissionV1(text: string, hasDraftContext = false): readonly string[] {
+  // A leading amount governs bare comparative siblings. An explicit amount, new target, or "then" starts its own step.
+  const qualified = text.replace(GENTLE_TONE_CHAIN, (phrase, amount: string) =>
+    phrase.replace(/\s+and\s+/giu, conjunction => conjunction + amount + ' '));
+  return splitCreativeAssignmentSubmissionV1(qualified, hasDraftContext);
+}
+
 export function splitCreativeAssignmentSubmissionV1(text: string, hasDraftContext = false): readonly string[] {
   if (readProductFramingIntentV1(text) || readContactShadowIntentV1(text)
     || SHADOW_LIFT_WITH_HIGHLIGHTS.test(stripClauseEdges(text))
@@ -1955,7 +1969,9 @@ function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | '
   const scopeProbe = parseCreativeAssignmentBriefV1({ ...brief, clauses: [{ clauseId: 'scope-probe', wording: 'scope', required: true, acceptanceMethod: 'human', operation: null,
     scope: input.scope, support: 'needs-clarification', assessment: 'unserved', dependsOn: [], conflictsWith: [] }] });
   if (!scopeProbe || (route === 'model' && attempt.origin !== 'model')) return refuse('invalid-input');
-  const words = splitCreativeAssignmentSubmissionV1(route === 'local' ? readWholeFrameLook(input.text).text : input.text, route === 'local');
+  const words = route === 'local'
+    ? splitLocalCreativeAssignmentSubmissionV1(readWholeFrameLook(input.text).text, true)
+    : splitCreativeAssignmentSubmissionV1(input.text);
   if (route === 'local' && attempt.origin === 'local' && words[0]) {
     const direction = creativeAssignmentFollowUpV1(words[0])?.kind;
     const previous = direction === 'undo' ? input.conversation?.lastStep?.before

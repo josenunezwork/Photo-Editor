@@ -1,7 +1,7 @@
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { resolveBackgroundColourName } from '@/lib/selection/subjectBackgroundColours';
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
-import { interpretCreativeAssignmentLocallyV1, splitCreativeAssignmentSubmissionV1 } from './intentCompiler';
+import { interpretCreativeAssignmentLocallyV1, splitLocalCreativeAssignmentSubmissionV1 } from './intentCompiler';
 import { photoComplaintCorrectionWords } from './namedProblems';
 import { SET_FRAMING_COPY } from './setFramingCopy';
 import { readBackgroundReplacementRequestV1 } from './regions/backgroundReplacement';
@@ -437,7 +437,7 @@ export function readAskSetRequest(
   const referenceLook = refParsed?.reference ?? null;
   if (refParsed) working = refParsed.remainder;
 
-  const rawParts = working ? splitCreativeAssignmentSubmissionV1(working) : [];
+  const rawParts = working ? splitLocalCreativeAssignmentSubmissionV1(working) : [];
 
   let backgroundFill: AskSetBackgroundFillIntent | null = null;
   let toneMatch: AskSetToneMatchMode = 'none';
@@ -526,7 +526,8 @@ export function readAskSetRequest(
     toneMatch = 'full';
   }
 
-  const directAdjustmentWords = directParts.length > 0 ? directParts.join(' and ') : null;
+  // Each clause already has its own amount. A comma avoids implying new coordination after dropping set framing.
+  const directAdjustmentWords = directParts.length > 0 ? directParts.join(', ') : null;
   const engineStepWords = engineParts.length > 0 ? engineParts.join(', ') : null;
 
   if (!backgroundFill && toneMatch === 'none' && !referenceLook && !directAdjustmentWords && !engineStepWords) {

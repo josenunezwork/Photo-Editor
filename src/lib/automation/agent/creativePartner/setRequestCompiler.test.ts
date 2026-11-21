@@ -35,6 +35,21 @@ describe('setRequestCompiler', () => {
     expect(operations.map(operation => operation.kind)).toEqual(['temperature', 'exposure']);
   });
 
+  it.each([
+    ['Make all the open photos a little brighter and warmer', 160],
+    ['Make all the open photos slightly lighter and cooler', -160],
+    ['Make all the open photos a little brighter, then warmer', 480],
+    ['Make all the open photos a little brighter and warmer by 30%', 300],
+  ])('honours the amount and scope of a compound adjustment in “%s”', (text, temperaturePermille) => {
+    const intent = readAskSetRequest(text, { hasOpenDocument: true, availableSetCount: 3 })!;
+    expect(intent).toMatchObject({ originalText: text, scope: 'tabs', engineStepWords: null });
+    const operations = compileSetPhotoOperations({ intent, statistics: null, size: { width: 1000, height: 1000 } });
+    expect(operations).toEqual([
+      { kind: 'exposure', exposureMilliEv: 120 },
+      { kind: 'temperature', temperaturePermille, tintPermille: 0 },
+    ]);
+  });
+
   it('compiles all canonical whole-set prompts and leaves single-photo requests to the single-photo compiler', () => {
     const consistent = readAskSetRequest('make all of these consistent: white background, same brightness', {
       hasOpenDocument: true,
