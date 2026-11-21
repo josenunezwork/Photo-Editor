@@ -178,21 +178,20 @@ describe('crop commit controls', () => {
   it('raises both crop exits to the 44 px floor on a coarse pointer', () => {
     const strip = cropActionStrip();
 
-    expect(strip).toContain('label={cropActionStripCopy.apply}');
-    expect(strip).toContain('label={cropActionStripCopy.cancel}');
-    // One per control, height and width, and nothing else in the strip grew.
+    expect(strip).toContain('aria-label={cropActionStripCopy.apply}');
+    expect(strip).toContain('aria-label={cropActionStripCopy.cancel}');
+    // The visible labels can grow wider than the minimum touch target.
     expect(strip.match(/\[@media\(pointer:coarse\)\]:h-11(?![\w-])/gu) ?? []).toHaveLength(2);
-    expect(strip.match(/\[@media\(pointer:coarse\)\]:w-11(?![\w-])/gu) ?? []).toHaveLength(2);
+    expect(strip.match(/\[@media\(pointer:coarse\)\]:min-w-11(?![\w-])/gu) ?? []).toHaveLength(2);
   });
 
   it('leaves fine-pointer density and the overflow route unchanged', () => {
     const strip = cropActionStrip();
 
-    // `sm` is the shipped 28 px step; the coarse-pointer classes override only
-    // inside the media query, so a mouse user sees the density round 3 set.
-    expect(strip.match(/size="sm"/gu) ?? []).toHaveLength(2);
+    // Keep the 28 px height for a fine pointer.
+    expect(strip.match(/className="focus-ring h-7 shrink-0/gu) ?? []).toHaveLength(2);
     // Geometry scrolls while the crop exits remain outside that scroller.
-    expect(strip).toContain('max-w-[calc(100%-12px)]');
+    expect(strip).toContain('min-w-0 flex-1 overflow-x-auto');
     expect(strip).toContain('overflow-x-auto');
     expect(strip).toContain('data-crop-geometry-scroll="true"');
     expect(strip).toContain('onWheel={(event) => event.stopPropagation()}');
