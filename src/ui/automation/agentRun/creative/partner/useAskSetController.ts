@@ -1093,6 +1093,7 @@ export function useAskSetController(options: {
               const candidatePixels = candidate?.pixels.rgbaBase64 ?? '';
               const changedCandidate = lastCandidate !== candidateId || lastCandidatePixels !== candidatePixels;
               if (changedCandidate) {
+                internal.revision += 1;
                 lastCandidate = candidateId;
                 lastCandidatePixels = candidatePixels;
                 internal.enginePresentedCandidateId = undefined;
@@ -1118,7 +1119,8 @@ export function useAskSetController(options: {
                   if (witnessCurrent() && internalMapRef.current.get(tile.id) === internal
                     && selected?.id === candidate.id && selected.pixels.rgbaBase64 === candidatePixels) {
                     internal.enginePreviewPixels = candidatePixels;
-                    commitTiles(existing => existing.map(item => item.id === tile.id ? { ...item, afterUrl: preview.dataUrl } : item));
+                    commitTiles(existing => existing.map(item => item.id === tile.id
+                      ? { ...item, afterUrl: preview.dataUrl, enginePreviewCandidateId: candidate.id } : item));
                   }
                 }).catch(() => undefined);
               }
@@ -1901,7 +1903,7 @@ export function useAskSetController(options: {
       commitTiles(current =>
         current.map(item => (item.id === tileId ? { ...item, busyAction: 'keeping' } : item)),
       );
-      internal.revision += 1;
+      const keptRevision = ++internal.revision;
 
       const isStillCurrent = () =>
         reviewRevisionRef.current === targetReviewRevision && internalMapRef.current.get(tileId) === internal;
@@ -1922,7 +1924,7 @@ export function useAskSetController(options: {
       };
       let engineUndoCommand: unknown = null;
       const applyDraft = async (expectedDocument = useEditorStore.getState().document) => {
-        if (!isStillCurrent()) throw new Error(ASK_SET_COPY.changed);
+        if (!isStillCurrent() || internal.revision !== keptRevision) throw new Error(ASK_SET_COPY.changed);
         if (!internal.engineController) return actions.applyAskSetFullSize!({ ...applyRequest, expectedDocument: expectedDocument ?? undefined });
         const task = internal.engineController.getSnapshot();
         const selected = task.candidates.find(candidate => candidate.id === task.selectedCandidateId);
@@ -2133,6 +2135,7 @@ export function useAskSetController(options: {
                 : item,
             ),
           );
+          if (internal.revision !== keptRevision) internal.refreshEngineTile?.();
         }
         return false;
       } finally {
@@ -2159,7 +2162,8 @@ export function useAskSetController(options: {
     [commitTiles, currentTargetProjectId, resolveLiveTileSource, retire],
   );
 
-  const undoSingleTileInternal = useCallback(async (tileId: string): Promise<boolean> => {
+  const undoSingleTileInternal = useCallback(async (tileId: string, reviewRevision = reviewRevisionRef.current): Promise<boolean> => withEngineSourceGate(async () => {
+    if (reviewRevisionRef.current !== reviewRevision) return false;
     const actions = actionsRef.current;
     const internal = internalMapRef.current.get(tileId);
     const receipt = internal?.undoReceipt;
@@ -2273,7 +2277,7 @@ export function useAskSetController(options: {
         }
       }
     }
-  }, [commitTiles, resolveLiveTileSource]);
+  }), [commitTiles, resolveLiveTileSource, withEngineSourceGate]);
 
   const savedPhotosForTiles = useCallback((ids: readonly string[]): readonly StoredAskSavedPhoto[] =>
     tilesRef.current.flatMap(tile => ids.includes(tile.id) && tile.status === 'kept' && tile.projectId && tile.projectRefId
@@ -2286,6 +2290,7 @@ export function useAskSetController(options: {
       const tile = tilesRef.current.find(t => t.id === tileId);
       if (!internal || !tile) return;
       const capturedReviewRevision = reviewRevisionRef.current;
+      const tileRevision = internal.revision;
       followUpStateRef.current = {
         ...followUpStateRef.current,
         lastFocusedOrdinals: [tile.ordinal],
@@ -2295,7 +2300,7 @@ export function useAskSetController(options: {
         await withEngineSourceGate(() => keepSingleTileInternal(tileId, intent, fidelity, Boolean(tile.smallerVersionAvailable), {
           reviewRevision: capturedReviewRevision,
           internal,
-          tileRevision: internal.revision,
+          tileRevision,
         }))
         && reviewRevisionRef.current === capturedReviewRevision
       ) {
