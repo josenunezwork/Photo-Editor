@@ -66,7 +66,6 @@ export function judgeHoldMicros(model: string = GEMINI_LATEST_MODEL): number {
 }
 
 interface JudgeInput {
-  readonly quota?: { readonly signal: AbortSignal; readonly onRefusal: (status: 402 | 429 | null) => void };
   readonly task: EvalTaskDefinition;
   readonly runKey: string;
   readonly source: RgbaImage;
