@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { countAskSetOutcomes } from './askSetProgress';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
@@ -232,7 +233,7 @@ describe('AskSetReviewSurface', () => {
     });
     const { container } = render(<AskSetReviewSurface {...surfaceProps(view)} />);
     expect(screen.getAllByText(ASK_SET_REVIEW_COPY.engineUnavailableInBuild)).toHaveLength(1);
-    expect(screen.getByText(ASK_SET_REVIEW_COPY.readyCounts(0, 0, 0, 0))).toBeTruthy();
+    expect(screen.getByText(ASK_SET_REVIEW_COPY.outcomeCounts(countAskSetOutcomes(view.tiles)))).toBeTruthy();
     const keepButtons = [...container.querySelectorAll<HTMLButtonElement>('[data-ask-set-keep], [data-ask-set-keep-all]')];
     expect(keepButtons).toHaveLength(2);
     expect(keepButtons.every(button => button.disabled)).toBe(true);
@@ -585,4 +586,24 @@ it('switches between Results and an on-demand Compare view without leaving the r
   fireEvent.click(results);
   expect(mounted.container.querySelectorAll('[data-ask-set-tile]')).toHaveLength(3);
   expect(mounted.container.querySelector('[data-ask-set-compare]')).toBeNull();
+});
+
+it('routes K from the focused tile and Keep All control to their respective actions', () => {
+  const props = surfaceProps(makeView());
+  const { container } = render(<AskSetReviewSurface {...props} />);
+  const title = screen.getByRole('heading', { name: ASK_SET_REVIEW_COPY.title });
+  const tileOne = container.querySelector('[data-ask-set-tile="1"]') as HTMLElement;
+  const tileTwo = container.querySelector('[data-ask-set-tile="2"]') as HTMLElement;
+  fireEvent.keyDown(title, { key: 'k' });
+  expect(props.onKeepAll).not.toHaveBeenCalled();
+  expect(props.onKeepTile).not.toHaveBeenCalled();
+
+  fireEvent.keyDown(within(tileOne).getByRole('checkbox'), { key: 'k' });
+  expect(props.onKeepTile).toHaveBeenCalledExactlyOnceWith('t-1');
+  fireEvent.keyDown(within(tileTwo).getByRole('checkbox'), { key: 'k', repeat: true });
+  expect(props.onKeepTile).toHaveBeenCalledTimes(1);
+
+  fireEvent.keyDown(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.keepAll(2) }), { key: 'k' });
+  expect(props.onKeepAll).toHaveBeenCalledOnce();
+  expect(props.onKeepTile).toHaveBeenCalledTimes(1);
 });

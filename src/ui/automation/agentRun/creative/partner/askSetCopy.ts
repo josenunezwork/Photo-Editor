@@ -1,3 +1,4 @@
+import type { AskSetReviewCounts } from './askSetProgress';
 import { arrowText, countNoun, dimensionText } from '@/lib/shell/copyFormat';
 
 export const ASK_SET_COPY = {
@@ -30,6 +31,10 @@ export const ASK_SET_COPY = {
   summary: (applied: number, skipped: number) => `${countNoun(applied, 'photo')} changed; ${countNoun(skipped, 'photo')} skipped.`,
 };
 
+function keepAllOutcome(count: number): string {
+  return count ? `Keep All initially included ${countNoun(count, 'photo')}.` : 'No drafts were initially checked for Keep All.';
+}
+
 export const ASK_SET_REVIEW_COPY = {
   title: 'Set Draft Review',
   projectAskButton: 'Ask Set…',
@@ -38,13 +43,20 @@ export const ASK_SET_REVIEW_COPY = {
   openTabsScopeHint: (count: number) => `Ready for ${countNoun(count, 'open photo')}.`,
   photoCount: (total: number) => countNoun(total, 'photo'),
   preparingProgress: (done: number, total: number) => `Preparing drafts: ${done} of ${total}…`,
-  readyCounts: (ready: number, needsCheck: number, skipped: number, kept: number) => {
-    const parts = [`${countNoun(ready, 'draft')} ready`];
-    if (needsCheck > 0) parts.push(`${needsCheck} need${needsCheck === 1 ? 's' : ''} a check`);
-    if (skipped > 0) parts.push(`${skipped} skipped`);
-    if (kept > 0) parts.push(`${kept} kept`);
-    return parts.join(' · ');
-  },
+  outcomeCounts: (counts: AskSetReviewCounts) => [
+    countNoun(counts.drafts, 'draft'),
+    `${counts.eligible} in Keep All`,
+    ...(counts.edgeChecks ? [countNoun(counts.edgeChecks, 'edge check')] : []),
+    ...(counts.subjectChoices ? [`${counts.subjectChoices} need${counts.subjectChoices === 1 ? 's' : ''} a product choice`] : []),
+    ...(counts.scenes ? [countNoun(counts.scenes, 'scene photo')] : []),
+    ...(counts.skipped ? [`${counts.skipped} skipped`] : []),
+    ...(counts.kept ? [`${counts.kept} kept`] : []),
+    ...(counts.unchanged ? [`${counts.unchanged} unchanged`] : []),
+    ...(counts.unavailable ? [`${counts.unavailable} unavailable`] : []),
+  ].join(' · '),
+  projectTarget: (name: string | null) => name ?? ASK_SET_COPY.project,
+  selectionTarget: (name: string | null) => name ? `Selected photos in ${name}` : ASK_SET_COPY.selection,
+  unchangedBadge: 'Unchanged',
   keepAll: (count: number) => count > 0 ? `Keep All (${count})` : 'Keep All',
   keepingAll: (done: number, total: number) => `Keeping ${done} of ${total}…`,
   keepOne: 'Keep',
@@ -85,17 +97,18 @@ export const ASK_SET_REVIEW_COPY = {
   includeCheckboxLabel: (ordinal: number, name: string) => `Include #${ordinal} ${name} in Keep All`,
   notePreparing: 'Measuring photo…',
   noteBackgroundReplaced: (label: string) => `${label} background replaced`,
-  noteBackgroundAndTone: (label: string) => `${label} background · brightness matched`,
   noteMatteUncertain: 'Check the edges against the original before keeping.',
   noteMoreThanOneProduct: 'Needs a check: more than one product',
-  noteToneMatched: 'Brightness matched to set',
+  noteToneMatched: 'Tone matched to the set',
   noteProductToneMatched: 'Tone matched within this product group',
   noteBackdropToneMatched: 'Backdrop matched',
-  noteProductToneAlreadyMatches: 'Tone already matches this product group',
+  toneMatchedCount: (photos: number) => `Tone matched on ${countNoun(photos, 'photo')}`,
+  toneKeptNoPeersCount: (photos: number) => `Tone stayed as-is on ${countNoun(photos, 'photo')} with no comparable photos`,
   matchedProductGroups: (groups: number) => `matched within ${countNoun(groups, 'product group')}`,
   toneLayerName: { subject: 'Product Tone', backdrop: 'Backdrop Tone' },
   noteLookMatched: 'Matched to reference look',
   noteAdjusted: (summary: string) => summary,
+  noteNoToneChange: 'Tone stayed as-is.',
   noteReferenceSource: 'Reference photo — unchanged',
   noteSkippedPortrait: 'Portrait — skipped for product request',
   noteSkippedNotPortrait: 'Portrait uncertain — skipped',
@@ -139,10 +152,20 @@ export const ASK_SET_REVIEW_COPY = {
   savedPhotosMeaning: 'Open a saved photo to review its versions. Restore a version there to change it.',
   replyPreparationStopped: 'Draft preparation stopped.',
   replyKeptSet: (kept: number, total: number) => `Kept ${kept} of ${countNoun(total, 'photo')}.`,
-  replyDraftedSet: (summary: string, total: number, needsCheck: number) =>
-    needsCheck > 0
-      ? `Prepared ${summary} across ${countNoun(total, 'photo')}. ${countNoun(needsCheck, 'photo')} need${needsCheck === 1 ? 's' : ''} an edge check and stay${needsCheck === 1 ? 's' : ''} unticked for Keep All.`
-      : `Prepared ${summary} across ${countNoun(total, 'photo')}. Review Before and After tiles, then Keep or Keep All.`,
+  replyPreparedSet: (counts: AskSetReviewCounts, tone: string) => {
+    const parts = [`Prepared ${countNoun(counts.drafts, 'draft')} for ${countNoun(counts.total, 'photo')}.`];
+    if (counts.edgeChecks) parts.push(`${countNoun(counts.edgeChecks, 'photo')} needed an edge check.`);
+    if (counts.subjectChoices) parts.push(`${countNoun(counts.subjectChoices, 'photo')} needed a product choice.`);
+    if (counts.scenes) parts.push(`${countNoun(counts.scenes, 'scene photo')} showed their original images.`);
+    if (counts.skipped) parts.push(`Skipped ${countNoun(counts.skipped, 'photo')}.`);
+    if (counts.kept) parts.push(`${countNoun(counts.kept, 'photo')} already kept.`);
+    if (counts.unchanged) parts.push(`${countNoun(counts.unchanged, 'photo')} stayed unchanged.`);
+    if (counts.unavailable) parts.push(`${countNoun(counts.unavailable, 'photo')} couldn’t be prepared.`);
+    if (tone) parts.push(`${tone}.`);
+    if (counts.drafts) parts.push(keepAllOutcome(counts.eligible));
+    return parts.join(' ');
+  },
+  replyNoAdjustments: 'That request made no changes to the drafts.',
   replyAdjustedTiles: (ordinals: readonly number[], words: string) =>
     `Updated ${ordinals.map(n => `#${n}`).join(', ')} (${words}).`,
   replyKeptUnchanged: (ordinals: readonly number[]) =>

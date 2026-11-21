@@ -1692,8 +1692,10 @@ it('replaces the project scope hint with live set progress and a ready count', (
   expect(status.textContent).toBe(ASK_SET_REVIEW_COPY.preparingProgress(2, 15));
   expect(screen.queryByText('Project scope hint')).toBeNull();
   mounted.rerender(<AskExperience {...input} setReviewOpen projectSetLabel="Project scope hint"
-    setReviewStatus={ASK_SET_REVIEW_COPY.readyCounts(15, 0, 0, 0)} />);
-  expect(status.textContent).toBe(ASK_SET_REVIEW_COPY.readyCounts(15, 0, 0, 0));
+    setReviewStatus={ASK_SET_REVIEW_COPY.outcomeCounts({ total: 15, drafts: 15, eligible: 15, edgeChecks: 0,
+      subjectChoices: 0, scenes: 0, skipped: 0, kept: 0, unchanged: 0, unavailable: 0 })} />);
+  expect(status.textContent).toBe(ASK_SET_REVIEW_COPY.outcomeCounts({ total: 15, drafts: 15, eligible: 15, edgeChecks: 0,
+      subjectChoices: 0, scenes: 0, skipped: 0, kept: 0, unchanged: 0, unavailable: 0 }));
   expect(screen.queryByText(ASK_SET_REVIEW_COPY.preparingProgress(2, 15))).toBeNull();
 });
 

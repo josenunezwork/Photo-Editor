@@ -355,7 +355,7 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
       if (!projectConversation.update(messages => [...messages, { id: `ask-export-result-${Date.now()}`, role: 'assistant', text, photoIds: ids }])) setStorageFailed(true);
     }} /></Suspense></div> : null}
     {/* Linking an open photo to a project changes its context, not the lifetime of its Ask session or review. */}
-    <div className={inlineSetReviewOpen ? 'hidden' : 'min-h-0 flex-1'}><AskDocumentWorkspace>{binding => <CreativePartnerDocumentWorkspaceHost key={documentId ? `photo:${documentId}` : `project:${projectKey ?? ''}`} {...props} projectWorkspace={projectWorkspace} documentWorkspace={binding} askSetLook={askSetLook} askSet={askSet} setReplyBridgeRef={setReplyBridgeRef} openSetEngineRef={openSetEngineRef} onEnginePanelOpenChange={setEnginePanelOpen} />}</AskDocumentWorkspace></div>
+    <div className={inlineSetReviewOpen ? 'min-h-0 h-[42%] shrink-0 overflow-hidden' : 'min-h-0 flex-1'}><AskDocumentWorkspace>{binding => <CreativePartnerDocumentWorkspaceHost key={documentId ? `photo:${documentId}` : `project:${projectKey ?? ''}`} {...props} projectWorkspace={projectWorkspace} documentWorkspace={binding} askSetLook={askSetLook} askSet={askSet} setReplyBridgeRef={setReplyBridgeRef} openSetEngineRef={openSetEngineRef} onEnginePanelOpenChange={setEnginePanelOpen} />}</AskDocumentWorkspace></div>
     {setSheetOpen && kept.look && actions ? <Suspense fallback={null}><AskSetSheet look={kept.look} actions={actions} onClose={() => setSetSheetOpen(false)} /></Suspense> : null}
     {setReviewSurface}
   </div>;
@@ -1821,7 +1821,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   };
   const keepPhotoDraft = async (review: Parameters<CreativePartnerCanvasSessionV1['keep']>[0]): Promise<boolean> => {
     const live = sessionRef.current;
-    if (!live) return false;
+    if (!live || askSet.view.open) return false;
     const keepingView = live.client.getView();
     const keptGraph = keepingView.displayedFrame?.attempt.origin === 'local' ? keepingView.currentDraft?.graph : null;
     const lookName = keepingView.brief?.originalText ?? '';

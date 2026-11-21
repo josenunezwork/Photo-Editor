@@ -26,7 +26,7 @@ import type { AskSetProjectRevertReceipt } from './askSetProjectRevert';
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
 import { projectPhotoSelection, projectPhotoSelectionRevision, subscribeProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import type { LibraryDocumentRef, LibraryProject, SnapshotFidelity } from '@/lib/library/types';
-import type { ImageToneAdjustment, ProductToneSample } from '@/lib/marketplace/toneMatch';
+import { TONE_KEPT_NO_PEERS, type ImageToneAdjustment, type ProductToneSample } from '@/lib/marketplace/toneMatch';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { createId } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -43,7 +43,7 @@ import { saveProjectEdit } from '@/ui/projects/saveProjectEdit';
 import { peekReusablePhotoLook } from './host/askDocumentConversations';
 import { askSetStorageFit } from './askSetStorage';
 import type { AskSetReplyHandler } from './askSetReplies';
-import { canKeepSetTile, canKeepSetTileInBatch, needsSetProductChoice } from './askSetProgress';
+import { askSetToneSummary, canKeepSetTile, canKeepSetTileInBatch, countAskSetOutcomes, needsSetProductChoice } from './askSetProgress';
 import { ASK_SET_COPY, ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -91,6 +91,8 @@ export interface AskSetTileView {
   readonly matteConfidence: 'high' | 'low' | 'none';
   readonly subjectReview?: AskSetSubjectReview | null;
   readonly productChosen?: boolean;
+  readonly noChange?: boolean;
+  readonly toneOutcome?: { readonly matched: boolean; readonly noPeers: boolean; readonly matchedGroup: string | null };
   /** A click can redo this draft's cutout: a plain backdrop and no person or pet. */
   readonly pointRepairable?: boolean;
   readonly warmthScore: number;
@@ -359,19 +361,11 @@ export async function replanSetToneAdjustments(input: {
     const internal = input.internalMap.get(id);
     if (!internal || !internal.workingRgba || input.isTileFrozen(id)) continue;
     const prevAdj = input.provisionalAdjustments.get(id);
-    const evDiff = Math.abs((prevAdj?.exposureEv ?? 0) - finalAdj.exposureEv);
-    const wbDiff = prevAdj
-      ? Math.max(
-          Math.abs(prevAdj.wbGains[0] - finalAdj.wbGains[0]),
-          Math.abs(prevAdj.wbGains[1] - finalAdj.wbGains[1]),
-          Math.abs(prevAdj.wbGains[2] - finalAdj.wbGains[2]),
-        )
-      : 0;
-    const unchanged = finalAdj.regional
-      ? evDiff === 0 && wbDiff === 0
-        && (prevAdj?.backdrop?.exposureEv ?? 0) === (finalAdj.backdrop?.exposureEv ?? 0)
-        && finalAdj.wbGains.every((_, i) => (prevAdj?.backdrop?.wbGains[i] ?? 1) === (finalAdj.backdrop?.wbGains[i] ?? 1))
-      : evDiff < 0.025 && wbDiff < 0.015;
+    const unchanged = (prevAdj?.exposureEv ?? 0) === finalAdj.exposureEv
+      && finalAdj.wbGains.every((gain, i) => (prevAdj?.wbGains[i] ?? 1) === gain)
+      && (prevAdj?.backdrop?.exposureEv ?? 0) === (finalAdj.backdrop?.exposureEv ?? 0)
+      && (finalAdj.backdrop?.wbGains.every((gain, i) => (prevAdj?.backdrop?.wbGains[i] ?? 1) === gain) ?? !prevAdj?.backdrop)
+      && prevAdj?.regional === finalAdj.regional;
     if (unchanged) {
       internal.toneAdjustment = finalAdj;
       continue;
@@ -534,12 +528,45 @@ function describeDefaultTileNote(
   if (intent.backgroundFill) {
     if (matteConfidence === 'low') return COPY.noteMatteUncertain;
     if (intent.backgroundFill.preserveBackground) return SET_FRAMING_COPY.framed;
-    if (intent.toneMatch !== 'none') return COPY.noteBackgroundAndTone(intent.backgroundFill.label);
     return COPY.noteBackgroundReplaced(intent.backgroundFill.label);
   }
   if (intent.referenceLook) return COPY.noteLookMatched;
-  if (intent.toneMatch !== 'none' && !intent.directAdjustmentWords) return COPY.noteToneMatched;
+  if (intent.toneMatch !== 'none' && !intent.directAdjustmentWords) return '';
   return COPY.noteAdjusted(intent.summaryLabel);
+}
+
+function deliveredTileTone(
+  internal: InternalTileData,
+  intent: AskSetCompiledIntent,
+  reference: ReferenceLookProfile | null,
+) {
+  const adjustment = internal.toneAdjustment;
+  const productChanged = Boolean(adjustment && !adjustment.identity && (
+    adjustment.regional || intent.backgroundFill
+    || JSON.stringify(internal.operations) !== JSON.stringify(compileSetPhotoOperations({
+      intent,
+      size: { width: internal.workingWidth, height: internal.workingHeight },
+      statistics: internal.statistics,
+      sample: internal.statsSample,
+      referenceProfile: reference,
+    }))
+  ));
+  const backdropChanged = Boolean(adjustment?.backdrop && !adjustment.backdrop.identity
+    && (!intent.backgroundFill || (intent.backgroundFill.preserveBackground && !intent.backgroundFill.transparent)));
+  const noPeers = adjustment?.notes?.includes(TONE_KEPT_NO_PEERS) ?? false;
+  const note = productChanged ? (adjustment?.regional ? COPY.noteProductToneMatched : COPY.noteToneMatched)
+    : noPeers ? TONE_KEPT_NO_PEERS : intent.backgroundFill ? null : COPY.noteNoToneChange;
+  return {
+    notes: [...(adjustment?.notes ?? []).filter(item => item !== TONE_KEPT_NO_PEERS), note,
+      backdropChanged ? COPY.noteBackdropToneMatched : null].filter(Boolean),
+    outcome: {
+      matched: productChanged || backdropChanged,
+      noPeers,
+      matchedGroup: productChanged && intent.toneScope !== 'whole-set' ? internal.toneSample?.productGroup ?? null : null,
+    },
+    hasChanges: Boolean(intent.backgroundFill && internal.cutout) || internal.operations.length > 0
+      || productChanged || backdropChanged,
+  };
 }
 
 // ── 2. Set Controller Hook ───────────────────────────────────────────────────
@@ -570,7 +597,6 @@ export function useAskSetController(options: {
   const [keepProgress, setKeepProgress] = useState<{ readonly done: number; readonly total: number } | null>(null);
   const [firstPreviewMs, setFirstPreviewMs] = useState<number | null>(null);
   const [allPreviewsMs, setAllPreviewsMs] = useState<number | null>(null);
-  const [toneReviewLine, setToneReviewLine] = useState<string | null>(null);
   const [tiles, setTiles] = useState<readonly AskSetTileView[]>([]);
   const [inspection, setInspection] = useState<AskSetInspectionView | null>(null);
   const inspectionRef = useRef<AskSetInspectionView | null>(null);
@@ -675,7 +701,6 @@ export function useAskSetController(options: {
     setStorageNotice(null);
     setFirstPreviewMs(null);
     setAllPreviewsMs(null);
-    setToneReviewLine(null);
     setInspection(null);
   }, [commitTiles, revokeAllUrls]);
 
@@ -1061,8 +1086,7 @@ export function useAskSetController(options: {
       setPreparedCount(rawTargets.length - unkeptTargetCount);
       setFirstPreviewMs(null);
       setAllPreviewsMs(null);
-      setToneReviewLine(null);
-      commitTiles(initialViews);
+        commitTiles(initialViews);
 
       if (rawTargets.length === 0 || unkeptTargetCount === 0 || engineOnly) {
         markPreparing(false);
@@ -1336,20 +1360,22 @@ export function useAskSetController(options: {
             setFirstPreviewMs(recordedFirstMs);
           }
 
-          const afterUrl = rendered.framingIssue ? null : makePngUrl(rendered.afterPng);
+          const noChange = compiled.toneMatch === 'none' && !compiled.backgroundFill && operations.length === 0;
+          const afterUrl = rendered.framingIssue || noChange ? null : makePngUrl(rendered.afterPng);
           const framingConfidence = rendered.framingIssue ? 'low' : analyzed.matteConfidence;
           if (rendered.framingIssue && internal.cutout) internal.cutout = { ...internal.cutout, matteConfidence: 'low' };
           const defaultNote = analyzed.matteReason === 'more-than-one-product'
             ? COPY.noteMoreThanOneProduct
             : rendered.framingIssue ?? describeDefaultTileNote(compiled, framingConfidence);
-          internal.defaultNote = defaultNote;
+          internal.defaultNote = noChange ? ASK_SET_COPY.noChange : defaultNote;
 
           patchTile(entry.id, prev => ({
             ...prev,
             status: 'ready',
             beforeUrl,
             afterUrl,
-            checked: framingConfidence !== 'low',
+            checked: Boolean(afterUrl) && framingConfidence !== 'low',
+            noChange,
             skipped: false,
             hasFace,
             matteConfidence: framingConfidence,
@@ -1358,7 +1384,7 @@ export function useAskSetController(options: {
             warmthScore: rendered.warmthScore,
             brightnessScore: rendered.brightnessScore,
             colorRangeFractions: analyzed.statistics?.colorRangeFractions,
-            note: defaultNote,
+            note: internal.defaultNote,
           }));
         } catch (error) {
           if (abort.signal.aborted) return;
@@ -1398,24 +1424,22 @@ export function useAskSetController(options: {
           patchTile,
         });
         if (abort.signal.aborted) return;
-        if (compiled.toneScope !== 'whole-set') {
-          setToneReviewLine(COPY.matchedProductGroups(finalPlan.groups.size));
-          commitTiles(current => current.map(tile => {
-            if (tile.status !== 'ready' || tile.skipped || tile.isReferenceSource || isTileFrozen(tile.id)) return tile;
-            const notes = finalPlan.adjustments.get(tile.id)?.notes;
-            const adjustment = finalPlan.adjustments.get(tile.id);
-            const baseNote = tile.note === COPY.noteToneMatched
-              ? adjustment && !adjustment.identity ? COPY.noteProductToneMatched
-                : adjustment?.backdrop && !adjustment.backdrop.identity ? COPY.noteBackdropToneMatched
-                  : notes?.length ? null : COPY.noteProductToneAlreadyMatches
-              : tile.note;
-            const note = [...(notes ?? []), baseNote].filter(Boolean).join(' · ');
-            const internal = internalMapRef.current.get(tile.id);
-            if (internal) internal.defaultNote = note;
-            const checked = tile.checked && Boolean(compiled.backgroundFill || internal?.operations.length || hasRegionalTone(adjustment));
-            return note === tile.note && checked === tile.checked ? tile : { ...tile, note, checked };
-          }));
-        }
+        commitTiles(current => current.map(tile => {
+          if (tile.status !== 'ready' || tile.skipped || tile.isReferenceSource || isTileFrozen(tile.id)) return tile;
+          const internal = internalMapRef.current.get(tile.id);
+          if (!internal || !tile.afterUrl) return tile;
+          const delivered = deliveredTileTone(internal, compiled, referenceProfile);
+          const note = [...delivered.notes, tile.note].filter(Boolean).join(' · ');
+          internal.defaultNote = note;
+          return {
+            ...tile,
+            note,
+            toneOutcome: delivered.outcome,
+            checked: tile.checked && delivered.hasChanges,
+            noChange: !delivered.hasChanges,
+            afterUrl: delivered.hasChanges ? tile.afterUrl : null,
+          };
+        }));
       }
 
       if (abort.signal.aborted) return;
@@ -1431,14 +1455,8 @@ export function useAskSetController(options: {
           return blurry === tile.isBlurry ? tile : { ...tile, isBlurry: blurry };
         }),
       );
-      let needsCheckCount = 0;
-      let activeCount = 0;
-      for (const tile of settledTiles) {
-        if (!tile.skipped && !tile.isReferenceSource && tile.status === 'ready') {
-          activeCount += 1;
-          if (tile.matteConfidence === 'low') needsCheckCount += 1;
-        }
-      }
+      const outcomes = countAskSetOutcomes(settledTiles);
+      const toneSummary = askSetToneSummary(settledTiles);
 
       const readyMs = Math.round(performance.now() - t0);
       if (recordedFirstMs === null) setFirstPreviewMs(readyMs);
@@ -1446,7 +1464,7 @@ export function useAskSetController(options: {
       markPreparing(false);
 
       replyPending = false;
-      reply?.(COPY.replyDraftedSet(compiled.summaryLabel, activeCount || rawTargets.length, needsCheckCount), true);
+      reply?.(COPY.replyPreparedSet(outcomes, toneSummary), outcomes.drafts > 0);
     },
     [captureReply, commitTiles, isTileFrozen, makePngUrl, markPreparing, readWorkingPixelsForTarget, revokeAllUrls],
   );
@@ -1478,10 +1496,12 @@ export function useAskSetController(options: {
       if (!nextDraft) return 'stale';
       const baseTileRevision = internal.revision;
       const candidate: AskSetReplanTileData = { ...internal, operations: nextDraft.operations };
-      const rendered = await askPreparationWorkerClient.renderSetTilePreview(
-        tilePreviewInput(candidate, activeIntent, internal.workingRgba),
-      );
-      if (!rendered || rendered.framingIssue || reviewRevisionRef.current !== expectedReviewRevision) return 'stale';
+      const hasChanges = nextDraft.operations.length > 0 || Boolean(activeIntent.backgroundFill && internal.cutout)
+        || Boolean(internal.toneAdjustment?.regional && hasRegionalTone(internal.toneAdjustment));
+      const rendered = hasChanges
+        ? await askPreparationWorkerClient.renderSetTilePreview(tilePreviewInput(candidate, activeIntent, internal.workingRgba))
+        : null;
+      if ((hasChanges && (!rendered || rendered.framingIssue)) || reviewRevisionRef.current !== expectedReviewRevision) return 'stale';
       const currentInternal = internalMapRef.current.get(tileId);
       const liveAfter = tilesRef.current.find(item => item.id === tileId);
       if (currentInternal !== internal || internal.revision !== baseTileRevision || !liveAfter) {
@@ -1490,7 +1510,7 @@ export function useAskSetController(options: {
       if (isTileFrozen(tileId) || liveAfter.busyAction !== null || liveAfter.status !== 'ready') {
         return isTileFrozen(tileId) ? 'frozen' : 'stale';
       }
-      const nextUrl = makePngUrl(rendered.afterPng);
+      const nextUrl = rendered ? makePngUrl(rendered.afterPng) : null;
       internal.operations = nextDraft.operations;
       internal.undoDraftStack = nextDraft.undoDraftStack;
       internal.steerWords = nextDraft.steerWords;
@@ -1502,9 +1522,10 @@ export function useAskSetController(options: {
                 ...item,
                 status: 'ready',
                 afterUrl: nextUrl,
-                warmthScore: rendered.warmthScore,
-                brightnessScore: rendered.brightnessScore,
+                warmthScore: rendered?.warmthScore ?? item.warmthScore,
+                brightnessScore: rendered?.brightnessScore ?? item.brightnessScore,
                 ...(nextDraft.patchView ? nextDraft.patchView(item) : {}),
+                ...(!nextUrl ? { checked: false, noChange: true } : { noChange: false }),
               }
             : item,
         ),
@@ -1569,20 +1590,38 @@ export function useAskSetController(options: {
       const releaseHubLease = wasHubOpen ? acquireHubAskTransientLease() : null;
       transientLeaseDepthRef.current += 1;
       const subjectNote = tileView.productChosen ? COPY.chosenProductBadge : null;
+      const deliveredLabel = activeIntent.backgroundFill && activeIntent.toneMatch !== 'none'
+        ? COPY.noteBackgroundReplaced(activeIntent.backgroundFill.label) : activeIntent.summaryLabel;
       const applyRequest = {
-        label: subjectNote ? COPY.noteWithSubject(activeIntent.summaryLabel, subjectNote) : activeIntent.summaryLabel,
+        label: COPY.noteWithSubject(deliveredLabel, subjectNote),
         operations: internal.operations,
         backgroundFill: activeIntent.backgroundFill,
         toneAdjustment: internal.toneAdjustment?.regional || (activeIntent.backgroundFill && internal.cutout) ? internal.toneAdjustment : null,
         cutout: internal.cutout,
       };
 
+      const reviewedSource = async () => {
+        const source = await resolveLiveTileSource(internal);
+        if (!isStillCurrent() || !internal.sourceStamp || source.stamp !== internal.sourceStamp) {
+          throw new Error(ASK_SET_COPY.changed);
+        }
+        return source;
+      };
+      const applyReviewed = (expectedDocument = useEditorStore.getState().document) => {
+        if (!isStillCurrent()) throw new Error(ASK_SET_COPY.changed);
+        return actions.applyAskSetFullSize!({
+          ...applyRequest,
+          expectedDocument: expectedDocument ?? undefined,
+        });
+      };
       try {
         if (!internal.projectId || !internal.projectRefId) {
           // Open-tab Keep: one History command on that tab.
           if (!internal.tabId) throw new Error('Tab unavailable.');
           await actions.switchDocumentTab(internal.tabId);
-          const published = await actions.applyAskSetFullSize(applyRequest);
+          const source = await reviewedSource();
+          if (source.kind !== 'document') throw new Error(ASK_SET_COPY.changed);
+          const published = await applyReviewed(source.doc);
           if (!published) throw new Error(COPY.noteSaveFailed);
           internal.undoReceipt = {
             tabUndo: { tabId: internal.tabId, command: useEditorStore.getState().history.undoStack.at(-1) ?? null },
@@ -1634,12 +1673,14 @@ export function useAskSetController(options: {
 
         // Undo writes this thumbnail back after the save below has replaced its stored record, so keep its bytes.
         const beforeThumbnail = await libraryThumbnailDataUrl(beforeRef.thumbnail);
+        const boundSource = await reviewedSource();
         let savedRef: LibraryDocumentRef;
         let tabUndoReceipt: AskSetUndoReceipt['tabUndo'] | undefined;
 
         if (existingOpen) {
           await actions.switchDocumentTab(existingOpen.tabId);
-          const published = await actions.applyAskSetFullSize(applyRequest);
+          const source = await reviewedSource();
+          const published = await applyReviewed(source.kind === 'document' ? source.doc : existingOpen.document);
           if (!published) throw new Error(COPY.noteSaveFailed);
           savedRef = await saveProjectEdit(project.id, beforeRef, published, actions, currentFidelity);
           tabUndoReceipt = { tabId: existingOpen.tabId, command: useEditorStore.getState().history.undoStack.at(-1) ?? null };
@@ -1648,7 +1689,7 @@ export function useAskSetController(options: {
           const file = await projectDocumentToFile(beforeRef);
           if (!file) throw new Error(COPY.noteSaveFailed);
           savedRef = await actions.withTransientImageDocument(file, async () => {
-            const published = await actions.applyAskSetFullSize!(applyRequest);
+            const published = await applyReviewed();
             if (!published) throw new Error(COPY.noteSaveFailed);
             return saveProjectEdit(project.id, beforeRef, published, actions, currentFidelity);
           }, { allowTextureLimitResize: true });
@@ -1657,21 +1698,18 @@ export function useAskSetController(options: {
           savedRef = await actions.withTransientLibrarySnapshotDocument(
             { tileDocumentId: snapshotSource.tileDocumentId, title: beforeRef.title },
             async () => {
-              const published = await actions.applyAskSetFullSize!(applyRequest);
+              const published = await applyReviewed();
               if (!published) throw new Error(COPY.noteSaveFailed);
               return saveProjectEdit(project.id, beforeRef, published, actions, currentFidelity);
             },
           );
         } else {
-          const handleSource = beforeRef.source;
-          if (!(await ensureReadPermission(handleSource.handle))) {
-            throw new Error(COPY.noteSaveFailed);
-          }
-          const file = await handleSource.handle.getFile();
+          if (boundSource.kind !== 'handle') throw new Error(ASK_SET_COPY.changed);
+          const file = boundSource.file;
           savedRef = await actions.withTransientImageDocument(
             file,
             async () => {
-              const published = await actions.applyAskSetFullSize!(applyRequest);
+              const published = await applyReviewed();
               if (!published) throw new Error(COPY.noteSaveFailed);
               return saveProjectEdit(project.id, beforeRef, published, actions, currentFidelity);
             },
@@ -1774,7 +1812,7 @@ export function useAskSetController(options: {
         transientLeaseDepthRef.current = Math.max(0, transientLeaseDepthRef.current - 1);
       }
     },
-    [commitTiles, currentTargetProjectId, retire],
+    [commitTiles, currentTargetProjectId, resolveLiveTileSource, retire],
   );
 
   const undoSingleTileInternal = useCallback(async (tileId: string): Promise<boolean> => {
@@ -2267,6 +2305,8 @@ export function useAskSetController(options: {
           defaultNote: COPY.notePointFixed(describeDefaultTileNote(activeIntent, 'high')),
         };
         compileTileOperations(candidate, activeIntent, referenceProfileRef.current);
+        const delivered = activeIntent.toneMatch !== 'none' ? deliveredTileTone(candidate, activeIntent, referenceProfileRef.current) : null;
+        if (delivered) candidate.defaultNote = [...delivered.notes, candidate.defaultNote].filter(Boolean).join(' · ');
         const rendered = await askPreparationWorkerClient.renderSetTilePreview(tilePreviewInput(candidate, activeIntent, rgba), signal);
         if (!rendered || rendered.framingIssue || !isCurrent()) return;
         if (internal.sourceStamp) {
@@ -2292,6 +2332,7 @@ export function useAskSetController(options: {
           matteConfidence: 'high',
           subjectReview: null,
           productChosen: true,
+          toneOutcome: delivered?.outcome,
           checked: true,
           hasFace: cut.hasFace,
           warmthScore: rendered.warmthScore,
@@ -2387,17 +2428,24 @@ export function useAskSetController(options: {
         internal: InternalTileData,
         words: string,
         patchView?: (prev: AskSetTileView) => Partial<AskSetTileView>,
-      ) => ({
-        operations: appendSetPhotoFollowUpWords(
+      ) => {
+        const operations = appendSetPhotoFollowUpWords(
           internal.operations,
           words,
           { width: internal.workingWidth, height: internal.workingHeight },
           internal.statistics,
-        ),
-        undoDraftStack: [...internal.undoDraftStack, internal.operations],
-        steerWords: [...internal.steerWords, words],
-        ...(patchView ? { patchView } : {}),
-      });
+        );
+        if (operations === internal.operations) return null;
+        return {
+          operations,
+          undoDraftStack: [...internal.undoDraftStack, internal.operations],
+          steerWords: [...internal.steerWords, words],
+          patchView: (tile: AskSetTileView) => ({
+            ...(tile.noChange ? { checked: true, note: words } : {}),
+            ...patchView?.(tile),
+          }),
+        };
+      };
 
       if (resolved.kind === 'whole-set-adjust') {
         followUpStateRef.current = { ...followUpStateRef.current, pendingClarification: null };
@@ -2413,9 +2461,8 @@ export function useAskSetController(options: {
           if (outcome === 'updated') updatedOrdinals.push(tile.ordinal);
         }
         if (reviewRevisionRef.current !== activeReviewRevision) return true;
-        if (updatedOrdinals.length > 0) {
-          reply?.(COPY.replyAdjustedTiles(updatedOrdinals, resolved.words), true);
-        }
+        reply?.(updatedOrdinals.length > 0 ? COPY.replyAdjustedTiles(updatedOrdinals, resolved.words) : COPY.replyNoAdjustments,
+          updatedOrdinals.length > 0);
         return true;
       }
 
@@ -2505,7 +2552,7 @@ export function useAskSetController(options: {
           ...(updatedOrdinals.length > 0 ? [COPY.replyAdjustedTiles(updatedOrdinals, action.words)] : []),
           ...(heldOrdinals.length > 0 ? [COPY.replyKeptUnchanged(heldOrdinals)] : []),
         ];
-        reply?.(parts.join(' '), updatedOrdinals.length > 0);
+        reply?.(parts.join(' ') || COPY.replyNoAdjustments, updatedOrdinals.length > 0);
         return true;
       }
 
@@ -2644,7 +2691,7 @@ export function useAskSetController(options: {
     keepProgress,
     firstPreviewMs,
     allPreviewsMs,
-    toneReviewLine,
+    toneReviewLine: askSetToneSummary(tiles),
     tiles,
     inspection,
   };

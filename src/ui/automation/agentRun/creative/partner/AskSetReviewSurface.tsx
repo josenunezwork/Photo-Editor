@@ -2,12 +2,13 @@ import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 
 import { useScrollViewportPan } from '@/ui/hooks/useScrollViewportPan';
 import { createPortal } from 'react-dom';
 import type { SnapshotFidelity } from '@/lib/library/types';
+import { ASK_ARIA_KEYS, askKeyAction } from '@/lib/shell/askKeys';
 import { shortenName } from '@/lib/shell/copyFormat';
 import { GeneralImageConnectionStatus } from '@/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { ENGINE_CONNECTION_COPY, ENGINE_CONNECTION_STATES, type EngineConnectionState } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
 import { generalImageMoney } from '@/ui/automation/agentRun/generalImage/generalImageMoney';
-import { askSetProgress, canKeepSetTile, canKeepSetTileInBatch, isReadySetDraft, needsSetProductChoice } from './askSetProgress';
+import { askSetProgress, canKeepSetTile, countAskSetOutcomes, needsSetProductChoice } from './askSetProgress';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
 import { ASK_SET_COMPARE_COPY, ASK_SET_COPY, ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
 import type {
@@ -294,7 +295,7 @@ function SetTileCard({
   const beforeLoaded = Boolean(tile.beforeUrl && loadedBeforeUrl === tile.beforeUrl);
   const needsEngine = tile.status === 'needs-engine';
   const reviewLabel = !tile.skipped && tile.status !== 'kept' ? subjectReviewLabel(tile) : null;
-  const originalOnly = needsSetProductChoice(tile) || (tile.matteConfidence === 'low' && !tile.afterUrl);
+  const originalOnly = tile.noChange || needsSetProductChoice(tile) || (tile.matteConfidence === 'low' && !tile.afterUrl);
   const keepLabel = tile.smallerVersionAvailable ? COPY.keepSmallerVersion
     : tile.productChosen ? COPY.keepChosenProduct : reviewLabel === COPY.needsCheckBadge ? COPY.keepAfterEdgeCheck : COPY.keepOne;
   const inspectButton = tile.status === 'ready' || tile.status === 'kept' ? (
@@ -360,6 +361,8 @@ function SetTileCard({
           <span className="shrink-0 rounded bg-input px-1.5 py-0.5 text-[10px] text-secondary">
             {COPY.skippedBadge}
           </span>
+        ) : tile.noChange ? (
+          <span className="shrink-0 rounded bg-input px-1.5 py-0.5 text-[10px] text-secondary">{COPY.unchangedBadge}</span>
         ) : null}
       </div>
 
@@ -442,6 +445,7 @@ function SetTileCard({
             {!originalOnly ? <button
               type="button"
               data-ask-set-keep={tile.ordinal}
+              aria-keyshortcuts={ASK_ARIA_KEYS.keep}
               aria-label={`${keepLabel} #${tile.ordinal} ${tile.name}`}
               disabled={disabled || keepLocked || !canKeepSetTile(tile)}
               onClick={onKeep}
@@ -515,9 +519,11 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
 
   if (!view.open || !view.intent) return null;
 
-  const readyTiles = view.tiles.filter(isReadySetDraft);
-  const keepAllCount = readyTiles.filter(canKeepSetTileInBatch).length;
-  const awaitingEngineDrafts = readyTiles.length === 0 && view.tiles.some(tile => tile.status === 'needs-engine');
+  const counts = countAskSetOutcomes(view.tiles);
+  const keepAllCount = counts.eligible;
+  const target = view.scope === 'tabs' ? ASK_SET_COPY.tabs
+    : view.scope === 'selection' ? COPY.selectionTarget(view.projectName) : COPY.projectTarget(view.projectName);
+  const awaitingEngineDrafts = counts.drafts === 0 && view.tiles.some(tile => tile.status === 'needs-engine');
 
   const activeEnginePhotos = Math.max(1, view.tiles.filter(t => !t.skipped).length);
   const totalEngineMicros =
@@ -535,11 +541,22 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   const surface = (
     <section
       aria-labelledby={headingId}
+      data-automation-workspace-host="true"
       data-ask-set-review="true"
       data-ask-set-first-ms={view.firstPreviewMs !== null ? String(view.firstPreviewMs) : ''}
       data-ask-set-ready-ms={view.allPreviewsMs !== null ? String(view.allPreviewsMs) : ''}
       onKeyDown={event => {
-        if (event.key === 'Escape' && !event.defaultPrevented && !view.keepingAll) {
+        if (event.defaultPrevented || view.inspection || view.keepingAll) return;
+        const action = askKeyAction({ key: event.key, metaKey: event.metaKey, ctrlKey: event.ctrlKey, altKey: event.altKey,
+          target: event.target, isComposing: event.nativeEvent.isComposing, keyCode: event.nativeEvent.keyCode }, event.currentTarget);
+        if (action === 'keep' && event.target instanceof Element) {
+          const keep = event.target.closest<HTMLButtonElement>('[data-ask-set-keep-all]')
+            ?? event.target.closest('[data-ask-set-tile]')?.querySelector<HTMLButtonElement>('[data-ask-set-keep]');
+          if (!keep) return;
+          event.preventDefault();
+          event.stopPropagation();
+          if (!event.repeat && !keep.disabled) keep.click();
+        } else if (event.key === 'Escape') {
           event.preventDefault();
           event.stopPropagation();
           onClose();
@@ -554,29 +571,18 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
           : 'flex min-h-0 flex-1 flex-col overflow-hidden rounded border border-border bg-app text-primary'
       }
     >
-      <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-panel px-3 py-2.5">
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 id={headingId} className="text-[13px] font-semibold text-primary">
-              {COPY.title}
-            </h2>
-            <span
-              data-ask-set-photo-count="true"
-              className="rounded-full border border-border bg-input px-2 py-0.5 text-[11px] text-secondary"
-            >
-              {COPY.photoCount(view.tiles.length)}
-            </span>
-            <span className="truncate text-[12px] text-secondary">
-              {view.intent.summaryLabel}
-            </span>
+      <header className="grid shrink-0 gap-2 border-b border-border bg-panel px-3 py-2.5">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+            <h2 id={headingId} className="text-[13px] font-semibold text-primary">{COPY.title}</h2>
+            <p className="min-w-0 break-words text-[12px] text-secondary" data-ask-set-target="true">{target}</p>
+            <span data-ask-set-photo-count="true" className="text-[12px] text-secondary">{COPY.photoCount(counts.total)}</span>
           </div>
-          <p role="status" className="mt-0.5 text-[11px] leading-4 text-secondary">
-            {askSetProgress(view)}
-          </p>
-          {view.toneReviewLine && <p className="text-[11px] leading-4 text-secondary">{view.toneReviewLine}</p>}
+          <p role="status" className="mt-0.5 text-[11px] leading-4 text-secondary">{askSetProgress(view)}</p>
+          {view.toneReviewLine ? <p className="text-[11px] leading-4 text-secondary">{view.toneReviewLine}</p> : null}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div data-ask-set-toolbar="true" className="flex min-w-0 flex-wrap items-center gap-1.5">
           <select
             aria-label={ASK_SET_COPY.targets}
             value={view.scope}
@@ -631,6 +637,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             <button
               type="button"
               data-ask-set-keep-all="true"
+              aria-keyshortcuts={ASK_ARIA_KEYS.keep}
               disabled={keepAllCount === 0}
               onClick={onKeepAll}
               className={ASK_PRIMARY_CLASS}
@@ -651,7 +658,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
         </div>
       </header>
 
-      {!awaitingEngineDrafts && view.scope !== 'tabs' ? <p id={`${headingId}-fidelity`} className="shrink-0 border-b border-border bg-panel px-3 py-1.5 text-[11px] leading-4 text-secondary">{ASK_SET_COPY.renderedMeaning}</p> : null}
+      {!awaitingEngineDrafts && view.scope !== 'tabs' ? <p id={`${headingId}-fidelity`} className={view.fidelity === 'flattened' ? 'shrink-0 border-b border-border bg-panel px-3 py-1.5 text-[11px] leading-4 text-secondary' : 'sr-only'}>{ASK_SET_COPY.renderedMeaning}</p> : null}
 
       {view.storageNotice ? <p role="status" data-ask-set-storage-notice="true" className="shrink-0 border-b border-border bg-panel px-3 py-2 text-[12px] text-primary">{view.storageNotice}</p> : null}
 
