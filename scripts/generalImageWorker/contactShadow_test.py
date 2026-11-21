@@ -320,7 +320,7 @@ class ContactShadowTest(unittest.TestCase):
         default = shadow(img, inside)["measurements"]
         self.assertAlmostEqual(default["maxDarkening"], 0.5, delta=0.02)
         self.assertGreater(default["maxDarkening"], shadow(img, inside, contact_strength=0.45)["measurements"]["maxDarkening"])
-        self.assertEqual(NS["CONTACT_SHADOW_REVISION"], "add-contact-shadow-v9")
+        self.assertEqual(NS["CONTACT_SHADOW_REVISION"], "add-contact-shadow-v10")
 
     def test_q_grounds_diagonal_edge_touching_base_and_staggered_feet_and_reports_ungrounded(self):
         # Perspective locker bank whose left corner touches the bottom edge while its diagonal base sits on the floor,
