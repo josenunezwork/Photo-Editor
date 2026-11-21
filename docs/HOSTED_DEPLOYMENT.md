@@ -886,6 +886,7 @@ Run all repository checks from a clean install:
 
 ```bash
 npm ci
+npx playwright install chromium
 npm run typecheck
 npm run test:coverage
 npm run build
