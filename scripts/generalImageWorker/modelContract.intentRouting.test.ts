@@ -249,6 +249,31 @@ describe('intent-split planner and critic guidance', () => {
     expect(preserve.turnGuidance).not.toContain('one faint continuous reflection');
   });
 
+  it('uses the visible attached reference in local glass experiments and pane review with image sharing off', () => {
+    const reference = { id: 'reference-1', name: 'lockers.png', role: 'reference' as const, width: 1000, height: 1000 };
+    const preview = { ...sourcePreview, assetId: reference.id, role: reference.role, height: 512 };
+    const request = makePlannerRequest(BENCH_PROMPTS[0]!.prompt, {
+      assets: [source, reference],
+      previews: [sourcePreview, preview],
+      imageServicesAllowed: false,
+    });
+
+    const planner = prepareGeneralImageModelContract(request);
+    expect(planner.turnGuidance).toContain('Use the attached image in the first local experiment');
+    expect(planner.turnGuidance).toContain('reference_pane=(x, y, width, height)');
+    expect(planner.turnGuidance).toContain('fractions of the full reference width and height');
+    expect(planner.turnGuidance).toContain('Keep the frame, keypad, nameplate and people outside the mask');
+    expect(JSON.parse(planner.turnMetadata).pythonInputs.defaultImagesKeys).toContain(reference.id);
+
+    const critic = { ...request, role: 'critic' as const, routing: { route: 'critic' as const, reason: 'critic' as const } };
+    expect(prepareGeneralImageModelContract(critic).turnGuidance)
+      .toContain('Use the attached reference to check the recess colour and broad light falloff in each pane');
+    expect(prepareGeneralImageModelContract({ ...critic, shareEvidence: false }).turnGuidance)
+      .not.toContain('Use the attached reference to check');
+    expect(prepareGeneralImageModelContract({ ...critic, previews: [sourcePreview] }).turnGuidance)
+      .not.toContain('Use the attached reference to check');
+  });
+
   it('steers overlay-text residue repairs to refine the reviewed candidate with original as the map and states the general rule across intents', () => {
     const repairOverlay = prepareGeneralImageModelContract(makePlannerRequest(BENCH_PROMPTS[4]!.prompt, {
       step: 2,

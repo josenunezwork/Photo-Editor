@@ -234,6 +234,59 @@ class GlassRecessTests(unittest.TestCase):
             self.assertLessEqual(abs(lift[y, x1 - 10] - lift[y, next_x + 10]), 4.0)
         self.assertLessEqual(abs(np.diff(lift[boxes[0][1] + 40, boxes[0][0] + 10:boxes[0][2] - 10])).max(), 2.0)
 
+    def test_reference_matches_light_and_colour_in_each_pane_without_copying_pixels(self):
+        glass_recess, _ = load_helper()
+        src, mask, boxes = make_pane_bank(rows=1, cols=2, pw=72, ph=100)
+        src[..., 3] = 213
+        for x0, y0, x1, _ in boxes:
+            src[y0:y0 + 20, x0:x1, :3] = (16, 16, 16)
+        allowed = mask.copy()
+        allowed[40:46, 42:48] = False
+        ref = np.full((120, 100, 4), 255, dtype=np.uint8)
+        x = np.linspace(0, 1, 60)[None, :]
+        light = np.broadcast_to(18 + 34 * x, (96, 60))
+        patch = np.stack((light + 9, light, light - 5), axis=-1)
+        ref[12:108, 20:80, :3] = patch
+        mirrored = ref[:, ::-1].copy()
+        plain = glass_recess(src, mask, mode="contents", edit_mask=allowed)["pixels"]
+        params = dict(mode="contents", edit_mask=allowed, reference_pane=(0.2, 0.1, 0.6, 0.8))
+        out = glass_recess(src, mask, reference_rgba=ref, **params)["pixels"]
+        reversed_out = glass_recess(src, mask, reference_rgba=mirrored, **params)["pixels"]
+
+        for x0, y0, x1, _ in boxes:
+            row = y0 + 13
+            left, right = x0 + 13, x1 - 14
+            self.assertEqual(luma(plain[row, left]), luma(plain[row, right]))
+            self.assertGreater(luma(out[row, right]) - luma(out[row, left]), 7)
+            self.assertGreater(luma(reversed_out[row, left]) - luma(reversed_out[row, right]), 7)
+            self.assertGreater(int(out[row, right, 0]) - int(out[row, right, 2]), 5)
+            item = out[y0 + 48, x0 + 35, :3]
+            self.assertGreater(luma(item), 0.85 * luma(plain[y0 + 48, x0 + 35]))
+            self.assertGreater(luma(item) - luma(out[row, right]), 32)
+            self.assertGreater(int(item[0]) - int(item[2]), 65)
+        self.assertTrue(np.array_equal(out[~allowed], src[~allowed]))
+        self.assertTrue(np.array_equal(out[..., 3], src[..., 3]))
+
+        # A small white mark within the reference and arbitrary pixels outside
+        # the sampled aperture do not change its robust light fit.
+        marked = ref.copy()
+        marked[:12, :, :3] = 0
+        marked[45:49, 50:54, :3] = 255
+        self.assertLessEqual(np.abs(glass_recess(src, mask, reference_rgba=marked, **params)["pixels"].astype(int) - out).max(), 1)
+
+    def test_reference_requires_a_dim_opaque_interior_patch_in_contents_mode(self):
+        glass_recess, _ = load_helper()
+        src, mask, _ = make_pane_bank(rows=1, cols=1)
+        ref = np.full((32, 32, 4), 255, dtype=np.uint8)
+        with self.assertRaisesRegex(ValueError, "supplied together"):
+            glass_recess(src, mask, mode="contents", reference_rgba=ref)
+        with self.assertRaisesRegex(ValueError, "require contents mode"):
+            glass_recess(src, mask, reference_rgba=ref, reference_pane=(0, 0, 1, 1))
+        with self.assertRaisesRegex(ValueError, "normalized"):
+            glass_recess(src, mask, mode="contents", reference_rgba=ref, reference_pane=(0.5, 0, 1, 1))
+        with self.assertRaisesRegex(ValueError, "dim, empty cubby"):
+            glass_recess(src, mask, mode="contents", reference_rgba=ref, reference_pane=(0, 0, 1, 1))
+
     def test_contents_leaves_smooth_empty_cubby_with_shelf_unchanged(self):
         glass_recess, _ = load_helper()
         src, mask, [(x0, y0, x1, y1)] = make_pane_bank(rows=1, cols=1, pw=80, ph=140)
