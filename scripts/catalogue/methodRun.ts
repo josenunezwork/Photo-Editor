@@ -45,7 +45,8 @@ export function assertMethodDestination(input: string, destination: string) {
   if (destination === input || destination.startsWith(input + sep) || input.startsWith(destination + sep)) throw new Error('Input and output must be separate.');
 }
 async function readOriginal(path: string, maximumBytes: number): Promise<Uint8Array> {
-  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  // Inspect the open descriptor without blocking on a named pipe in the input folder.
+  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const info = await file.stat();
     if (!info.isFile() || info.size > maximumBytes) throw new Error('Source must be a regular file within the method byte limit.');

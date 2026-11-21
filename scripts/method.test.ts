@@ -37,6 +37,7 @@ async function cli(args: string[], settings?: string) {
   try {
     const result = await exec(process.execPath, ['node_modules/vite-node/vite-node.mjs', 'scripts/method.ts', ...args], {
       env: { ...process.env, GIMPSHOP_ENGINE_SETTINGS: settings, GIMPSHOP_LOCAL_OBJECT_MODEL: 'off' },
+      timeout: 20_000,
     });
     return { ...result, code: 0 };
   } catch (error) {
@@ -87,4 +88,21 @@ it('writes a single JSON summary with verified output paths on partial failure',
     ],
   });
   await expect(access(join(out, summary.photos[1].outputPath))).resolves.toBeUndefined();
+});
+
+it.skipIf(process.platform === 'win32')('reports a named pipe and continues without waiting for a writer', async () => {
+  const { input, run } = await setup();
+  await exec('mkfifo', [join(input, 'a-pipe.png')]);
+
+  const result = await run('--json', '--jobs', '1', '--brand-marks', 'off');
+
+  expect(result.code, result.stderr).toBe(2);
+  expect(JSON.parse(result.stdout)).toMatchObject({
+    count: 3, written: 1, needsCheck: 2,
+    photos: [
+      { source: 'a-pipe.png', status: 'needs-check', reason: expect.stringMatching(/regular file/), outputPath: null },
+      { source: 'broken.png', status: 'needs-check' },
+      { source: 'product/good.png', status: 'written' },
+    ],
+  });
 });
