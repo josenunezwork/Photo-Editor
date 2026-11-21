@@ -9281,8 +9281,9 @@ export function CanvasView() {
     showToast,
     snapshotRgbaToMask,
   });
-  const projectSavePorts = useMemo(() => ({ captureLibrarySnapshot, snapshotComposite, showToast, saveProject: projectSaveFeedback.save }),
-    [captureLibrarySnapshot, snapshotComposite, showToast, projectSaveFeedback.save]);
+  const projectSavePorts = useMemo(() => ({ captureLibrarySnapshot, snapshotComposite, showToast,
+    saveProject: projectSaveFeedback.save, readProjectSaveDestination }),
+  [captureLibrarySnapshot, snapshotComposite, showToast, projectSaveFeedback.save, readProjectSaveDestination]);
   const projectSaveReady = useCallback(() => !sourceDocumentEditIsActive() && !tabOperationBusyRef.current && deferHeavyWorkRef.current.size === 0,
     [sourceDocumentEditIsActive, tabOperationBusyRef]);
   saveLinkedProjectRef.current = (doc, link) => saveLinkedProjectDocument(doc, link, projectSavePorts, projectSaveReady);

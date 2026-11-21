@@ -188,6 +188,25 @@ it('routes operator Save to the project while registering the file writer under 
     forgetProjectDocumentLink(document.id);
   }
 });
+
+it('offers a standalone photo a primary Projects save and a separate file download', async () => {
+  useEditorStore.setState({ document: createBlankDocument(64, 48, 'Photo'), hubOpen: false });
+  const saveProject = vi.fn().mockResolvedValue(true);
+  const saveCurrentDocument = vi.fn().mockResolvedValue(true);
+  canvasActionsMock.current = { saveProject, saveCurrentDocument };
+  render(<MenuBar />);
+
+  const projects = screen.getByRole('button', { name: PROJECT_LINKED_COPY.saveToProjects, exact: true });
+  const file = screen.getByRole('button', { name: PROJECT_LINKED_COPY.saveProjectFile, exact: true });
+  expect(projects.getAttribute('data-shortcut')).toBeTruthy();
+  expect(file.hasAttribute('data-shortcut')).toBe(false);
+  fireEvent.click(projects);
+  expect(saveCurrentDocument).toHaveBeenCalledOnce();
+  expect(saveProject).not.toHaveBeenCalled();
+  fireEvent.click(file);
+  expect(saveProject).toHaveBeenCalledExactlyOnceWith();
+  expect(saveCurrentDocument).toHaveBeenCalledOnce();
+});
 vi.mock('@/ui/layout/CommandPalette', () => ({
   CommandPalette: ({ onOpenChange, onReturnFocus }: { onOpenChange: (open: boolean) => void; onReturnFocus?: () => void }) => (
     <div>

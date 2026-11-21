@@ -1,16 +1,17 @@
 import { IDBFactory, IDBKeyRange, IDBObjectStore } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MAX_DOCUMENT_VERSIONS, saveProject, loadProject, loadTileMaintenanceRecords, mutateProject, refsWithLibraryThumbnailDataUrls, removeProjectDocumentWithTileIntegrity } from '@/lib/library/libraryDb';
+import { MAX_DOCUMENT_VERSIONS, saveProject, loadProject, loadProjectsStrict, loadTileMaintenanceRecords, mutateProject, refsWithLibraryThumbnailDataUrls, removeProjectDocumentWithTileIntegrity } from '@/lib/library/libraryDb';
 import { askPhotoConversationKey } from '@/lib/library/askPhotoConversations';
 import { askLiveBakeScope, clearAskPhotoEditMemory, recordAskPhotoKeep, unmarkAskPhotoKeepsBaked } from '@/lib/library/askPhotoEditMemory';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
-import { loadProjectDocumentSnapshotHeader, saveProjectDocumentSnapshotAtIdV1 } from '@/lib/library/projectDocuments';
+import { loadProjectDocumentSnapshot, loadProjectDocumentSnapshotHeader, saveProjectDocumentSnapshotAtIdV1 } from '@/lib/library/projectDocuments';
 import { projectPhotoHead } from '@/lib/library/projectPhotoHead';
-import { makeSingleLayerDocument } from '@/test/factories';
+import { makeAdjustmentLayer, makeRasterLayer, makeSingleLayerDocument } from '@/test/factories';
+import { createDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { readAskEarlierKeep } from '@/ui/automation/agentRun/creative/partner/host/askDocumentConversations';
-import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import type { CanvasActions, LibrarySnapshotCaptureRequest } from '@/ui/canvas/CanvasActionsContext';
 import { retainProjectBatchResult } from './retainProjectBatchResult';
 import { saveProjectEdit } from './saveProjectEdit';
 import { addCurrentDocument } from './addCurrentDocument';
@@ -135,13 +136,107 @@ describe('save a project photo edit', () => {
     expect(ports.saveProject).not.toHaveBeenCalled();
   });
 
-  it('delegates an unlinked editor Save to the existing file writer', async () => {
+  it('keeps native Save for a document with an opened project file', async () => {
     const ports = { ...actions, saveProject: vi.fn().mockResolvedValue(true) };
+    ports.readProjectSaveDestination = () => ({ tabId: 'tab', documentId: document.id, documentEpoch: 0,
+      kind: 'opened-file', fileName: 'photo.gimpshop', openedFileName: 'photo.gimpshop' });
     const before = await loadProject(project.id);
     await expect(saveCurrentDocument(ports)).resolves.toBe(true);
     expect(ports.saveProject).toHaveBeenCalledExactlyOnceWith();
     expect(ports.captureLibrarySnapshot).not.toHaveBeenCalled();
     expect(await loadProject(project.id)).toEqual(before);
+  });
+
+  it('creates one editable project, then saves the next revision to the same photo and reopens it exactly', async () => {
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+    const base = makeRasterLayer({ name: 'Original', width: 2, height: 2 });
+    const overlay = makeRasterLayer({ name: 'Overlay', width: 2, height: 2, hasMask: true, opacity: 0.75 });
+    const adjustment = makeAdjustmentLayer({ name: 'Exposure', width: 2, height: 2,
+      effects: [{ id: 'exposure', type: 'exposure', params: { exposure: 0.5 }, enabled: true }] });
+    const first = createDocument({ name: 'Photos', width: 2, height: 2, layers: [base, overlay, adjustment], activeLayerId: overlay.id });
+    useEditorStore.setState({ document: first, hubOpen: false });
+    const pixels = (seed: number) => ({ width: 2, height: 2, data: Uint8Array.from({ length: 16 }, (_, index) => seed + index) });
+    const basePixels = pixels(20);
+    const overlayPixels = pixels(40);
+    const maskData = new Uint8Array([0, 0, 0, 255, 64, 64, 64, 255, 128, 128, 128, 255, 255, 255, 255, 255]);
+    const mask = { width: 2, height: 2, data: maskData };
+    const capture = vi.fn(async (fidelity: 'editable', request: LibrarySnapshotCaptureRequest) => {
+      const source = useEditorStore.getState().document!;
+      expect(request).toEqual({ documentId: source.id, expectedDocument: source, expectedRevision: source.revision, ownedFresh: true });
+      return saveProjectDocumentSnapshotAtIdV1({ document: source, fidelity, composite: pixels(60),
+        readLayerPixels: layer => layer.id === base.id ? basePixels : overlayPixels,
+        readMaskPixels: () => mask }, `standalone-${source.revision.toString()}`);
+    });
+    const ports = { ...actions, saveProject: vi.fn().mockResolvedValue(true), showToast: vi.fn(), captureLibrarySnapshot: capture };
+
+    const saving = saveCurrentDocument(ports);
+    await expect(saveCurrentDocument(ports)).resolves.toBe(false);
+    await expect(saving).resolves.toBe(true);
+    const created = (await loadProjectsStrict()).find(item => item.id !== project.id)!;
+    expect(created.name).toBe('Photos (2)');
+    expect(created.documents).toHaveLength(1);
+    expect(getProjectDocumentLink(first.id)).toMatchObject({ projectId: created.id, refId: created.documents[0].id });
+    expect(resolveProjectCollectionSaveStatus(first, useLibraryStore.getState().projects)).toMatchObject({ state: 'saved' });
+    expect(documentTabHasUnsavedWork({ dirty: true, session: { document: first } }, useLibraryStore.getState().projects)).toBe(false);
+
+    const edited = { ...first, revision: first.revision + 1, layers: [base, { ...overlay, opacity: 0.5 }, adjustment] };
+    useEditorStore.setState({ document: edited });
+    await expect(saveCurrentDocument(ports)).resolves.toBe(true);
+    await expect(saveCurrentDocument(ports)).resolves.toBe(true);
+    expect(capture).toHaveBeenCalledTimes(2);
+    expect(ports.saveProject).not.toHaveBeenCalled();
+    expect(await loadProjectsStrict()).toHaveLength(2);
+
+    clearProjectDocumentLinks();
+    useLibraryStore.setState({ projects: [], hydrated: false });
+    const persisted = (await loadProject(created.id))!;
+    expect(persisted.documents).toEqual([expect.objectContaining({ id: created.documents[0].id,
+      source: { kind: 'snapshot', tileDocumentId: `standalone-${edited.revision.toString()}`, fidelity: 'editable' },
+      versions: [expect.objectContaining({ tileDocumentId: `standalone-${first.revision.toString()}` })],
+    })]);
+    const reopened = await loadProjectDocumentSnapshot(`standalone-${edited.revision.toString()}`);
+    expect(reopened?.document.layers).toEqual(edited.layers);
+    expect(reopened?.document.activeLayerId).toBe(overlay.id);
+    expect(reopened?.layerPixels).toEqual(new Map([[base.id, basePixels], [overlay.id, overlayPixels]]));
+    expect(reopened?.maskPixels).toEqual(new Map([[overlay.id, mask]]));
+  });
+
+  it.each(['document changed', 'project write aborted'])('leaves Projects and the tab unlinked when the first save is refused (%s)', async failure => {
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+    useEditorStore.setState({ document, hubOpen: false });
+    const before = await loadProjectsStrict();
+    const put = IDBObjectStore.prototype.put;
+    let aborted = false;
+    const write = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, value, key) {
+      const request = put.call(this, value, key);
+      if (failure === 'project write aborted' && typeof value === 'object' && value?.id?.startsWith('library-project-')) {
+        request.addEventListener('success', () => {
+          aborted = true;
+          this.transaction.abort();
+        }, { once: true });
+      }
+      return request;
+    });
+    const capture = vi.fn(async () => {
+      const pixels = { width: document.width, height: document.height, data: new Uint8Array(document.width * document.height * 4) };
+      const saved = await saveProjectDocumentSnapshotAtIdV1({ document, fidelity: 'editable', composite: pixels,
+        readLayerPixels: () => pixels }, 'refused-first-save');
+      if (failure === 'document changed') useEditorStore.setState({ document: { ...document } });
+      return saved;
+    });
+    const ports = { ...actions, saveProject: vi.fn().mockResolvedValue(true), showToast: vi.fn(), captureLibrarySnapshot: capture };
+    try {
+      await expect(saveCurrentDocument(ports)).resolves.toBe(false);
+      expect(capture).toHaveBeenCalledOnce();
+      expect(aborted).toBe(failure === 'project write aborted');
+      expect(ports.saveProject).not.toHaveBeenCalled();
+      expect(ports.showToast).toHaveBeenCalledWith(expect.any(String), 'error');
+      expect(getProjectDocumentLink(document.id)).toBeUndefined();
+      expect(await loadProjectsStrict()).toEqual(before);
+      expect(await loadProjectDocumentSnapshotHeader('refused-first-save')).toBeNull();
+    } finally {
+      write.mockRestore();
+    }
   });
 
   it('reports a peer head conflict, preserves the winner and removes the refused staged snapshot', async () => {
