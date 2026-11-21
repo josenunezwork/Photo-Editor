@@ -24,3 +24,20 @@ configured pair.
 See the [standalone image adapter](../../scripts/generalImageWorker/openAIImageService.ts),
 [reference capability check](../../src/lib/automation/generalImage/approvedReferences.ts) and
 [judge](../../scripts/engine-eval/judge.ts).
+
+## Benchmark follow-ups
+
+At `00fbaf41d`, dry runs use the offline fixture worker and simulated model waits.
+They can exercise the runner without dispatching to a configured planner. Two separate
+follow-ups were decided by the planning session under the owner's delegation.
+
+- At `a25093f76`, both judges receive up to five labelled preservation crop pairs in
+  addition to whole-photo evidence. If the sizes differ, bounds map by relative position
+  and each crop keeps its native pixels. The receipt records the sent rectangles. Gemini
+  requests are checked for inline size before dispatch under the existing reservation.
+  This change awaits integration. The benchmark's earlier contact-sheet crops were
+  display evidence only, and the effect on live scores remains unverified.
+- At `a9e9f36c6`, a sent OpenAI image billing or rate refusal stops new benchmark
+  dispatch and releases reservations caught before dispatch. This change also awaits
+  integration. The baseline recorded no such refusals. The branch verified the stop with
+  a mocked refusal.

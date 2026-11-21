@@ -49,6 +49,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Dropping a photo over the app header or Ask now uses the same import path as the canvas, with a window-wide drop hint that clears after dropping or cancelling.
 
 ### Changed
+- **Pending integration — Engine evaluation** sends native-scale preservation crops to the selected judge and stops new dispatch after an OpenAI Images billing or rate-limit refusal.
 - **Pending integration — Project photos** can be prepared on this device while the grid is idle. Keeping a look across several photos prepares results in the background and updates Review as each Keep settles.
 - **Pending integration — Image engine** can finish a parallel round after one locally prepared draft passes its checks, and offers **Keep Going** when it stops because another approach is needed.
 - **Pending integration — Project looks** carry the chosen samples and size group into Proof and Apply. Review links jump to the matching result group, and older checks remain available by batch.
