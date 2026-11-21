@@ -541,9 +541,24 @@ test.describe('UX7 at 1440 x 900 on a fine pointer', () => {
   for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }]) {
     test(`notices leave all eight crop handles reachable at ${viewport.width} × ${viewport.height}`, async ({ page }) => {
       await page.setViewportSize(viewport);
+      await page.addInitScript(() => {
+        Object.defineProperty(window, 'showSaveFilePicker', { value: undefined, configurable: true });
+      });
       await openFreshEditor(page);
       await createCropDocument(page, 600, 400, 'White');
       await page.getByRole('button', { name: 'Crop tool, shortcut C', exact: true }).click();
+      const workspace = page.locator('#canvas-workspace');
+      const beforeSave = await workspace.boundingBox();
+      const viewBeforeSave = (await getStatus(page)).viewport;
+      await page.getByRole('button', { name: 'File', exact: true }).click();
+      const downloaded = page.waitForEvent('download', { timeout: 15_000 });
+      await page.getByRole('menuitem', { name: /^Save Project(?! As)/ }).click();
+      await downloaded;
+      const toast = page.getByRole('button', { name: /^Dismiss notification: Sent .* to your browser downloads/u });
+      await expect(toast).toBeVisible();
+      expect(await workspace.boundingBox()).toEqual(beforeSave);
+      expect((await getStatus(page)).viewport).toEqual(viewBeforeSave);
+
       await page.getByRole('button', { name: toolOptionsBarCopy.cropStartCanvas, exact: true }).click();
       const crop = page.getByRole('group', { name: cropActionStripCopy.preview, exact: true });
       const height = crop.getByRole('spinbutton', { name: cropActionStripCopy.height, exact: true });
@@ -555,15 +570,9 @@ test.describe('UX7 at 1440 x 900 on a fine pointer', () => {
         const { useEditorStore } = await import('/src/state/editorStore.ts');
         useEditorStore.getState().setViewport({ panY: 20 });
       });
-      const workspace = page.locator('#canvas-workspace');
       const before = await workspace.boundingBox();
       const beforeView = (await getStatus(page)).viewport;
 
-      await page.getByRole('button', { name: 'File', exact: true }).click();
-      await page.getByRole('menuitem', { name: /^Save Project(?! As)/ }).click();
-      const toast = page.getByRole('button', { name: 'Dismiss notification: Finish the active raster edit before saving.' });
-      await expect(toast).toBeVisible();
-      await expect(crop).toBeVisible();
       await page.evaluate(async () => {
         const { markServiceWorkerUpdateReady } = await import('/src/lib/platform/swUpdate.ts');
         markServiceWorkerUpdateReady(() => undefined);
