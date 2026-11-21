@@ -127,8 +127,10 @@ test('samples → proof → saved method → run → review → Keep → Undo �
   await expect(dialog.locator('[data-project-methods-view="samples"]')).toBeVisible({ timeout: 30_000 });
   const options = dialog.locator('[data-project-method-sample-option]');
   await expect(options).toHaveCount(8);
-  await expect(dialog.locator('[data-project-method-sample-check-progress]')).toHaveCount(0, { timeout: 90_000 });
-  const chosen = () => dialog.locator('[data-project-method-sample-option][aria-pressed="true"]').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-project-method-sample-option')!));
+  const selectedOptions = dialog.locator('[data-project-method-sample-option][aria-pressed="true"]');
+  const checkingOptions = selectedOptions.filter({ has: page.getByText(COPY.sampleChecking, { exact: true }) });
+  await expect(checkingOptions).toHaveCount(0, { timeout: 90_000 });
+  const chosen = () => selectedOptions.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-project-method-sample-option')!));
   const allIds = await options.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-project-method-sample-option')!));
   const tried = new Set<string>();
   let proven = false;
@@ -139,6 +141,7 @@ test('samples → proof → saved method → run → review → Keep → Undo �
       if (picks.length >= 3) break;
       if (!picks.includes(id) && !tried.has(id)) { await dialog.locator(`[data-project-method-sample-option="${id}"]`).click(); picks.push(id); tried.add(id); }
     }
+    await expect(checkingOptions).toHaveCount(0, { timeout: 90_000 });
     const tryNew = dialog.locator('[data-project-method-try-new]');
     if (await tryNew.count()) {
       // A replaced sample: the samples that already have results keep them and only the newcomers are tried.
