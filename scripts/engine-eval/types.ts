@@ -77,6 +77,7 @@ export interface BudgetLedgerEntry {
   readonly callId: string;
   readonly taskRunId: string;
   readonly kind: 'image-edit' | 'image-variants' | 'judge';
+  readonly callWeight?: number;
   readonly holdMicros: number;
   readonly settledMicros: number | null;
   readonly status: 'held' | 'settled' | 'fail-closed' | 'released';

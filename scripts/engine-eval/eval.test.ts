@@ -114,6 +114,26 @@ describe('EvalBudgetTracker', () => {
     ).toThrow(EvalTaskCallCapError);
   });
 
+  it('counts each reserved image in a variant batch after reloading the ledger', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'engine-eval-variant-cap-'));
+    try {
+      const path = join(dir, 'budget-ledger.json');
+      const first = await EvalBudgetTracker.open(path);
+      const variants = { taskRunId: 'run-a/T1', kind: 'image-variants' as const, holdMicros: 1_500_000, taskImageCap: 3, callWeight: 3 };
+      const unsent = await first.reserveAtomic(variants);
+      await first.releaseUnsentAtomic(unsent);
+      const sent = await first.reserveAtomic(variants);
+      await first.settleAtomic(sent, 150_000);
+      const second = await EvalBudgetTracker.open(path);
+      expect(second.taskImageCalls('run-a/T1')).toBe(3);
+      await expect(second.reserveAtomic({
+        taskRunId: 'run-a/T1', kind: 'image-edit', holdMicros: 500_000, taskImageCap: 3,
+      })).rejects.toThrow(EvalTaskCallCapError);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it('persists and reloads settled spend across resumable runs', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'engine-eval-budget-'));
     try {
