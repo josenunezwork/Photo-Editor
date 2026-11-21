@@ -33,6 +33,39 @@ export const SPOT_HEAL_MAX_RADIUS = 96;
 /** A 96px brush stays inside the bounded regional readback budget. */
 export const SPOT_HEAL_AUTOMATIC_MAX_RADIUS = 48;
 export const SPOT_HEAL_AUTOMATIC_MAX_SEARCH_RADIUS = 192;
+const SPOT_HEAL_MAX_REGION_PIXELS = 512 * 512;
+
+interface SpotHealSpace {
+  width: number;
+  height: number;
+  center: Readonly<{ x: number; y: number }>;
+}
+
+function spotHealBoundary(radius: number): number {
+  return Math.max(2, Math.min(12, Math.ceil(radius * 0.25)));
+}
+
+/** The full read rectangle, including the unpainted Poisson boundary. */
+export function spotHealDabRect({ center, width, height }: SpotHealSpace, diameter: number) {
+  const pad = diameter / 2 + spotHealBoundary(diameter / 2);
+  const x = Math.floor(center.x - pad);
+  const y = Math.floor(center.y - pad);
+  const side = 2 * pad + 1;
+  if (x < 0 || y < 0 || x + side > width || y + side > height || side * side > SPOT_HEAL_MAX_REGION_PIXELS) return null;
+  return { x, y, w: side, h: side };
+}
+
+/** Footprints grow monotonically, so hover can find the last fitting size without reading pixels. */
+export function largestFittingHealDiameter(maxDiameter: number, fits: (diameter: number) => boolean): number {
+  let low = 0;
+  let high = Math.floor(maxDiameter);
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (fits(mid)) low = mid;
+    else high = mid - 1;
+  }
+  return low;
+}
 
 export interface SpotHealSearchPlan {
   radius: number;
@@ -46,7 +79,7 @@ export interface SpotHealSearchPlan {
 export function spotHealAutomaticSearchPlan(radiusInput: number): SpotHealSearchPlan | null {
   const radius = Math.max(1, Math.min(SPOT_HEAL_MAX_RADIUS, Math.round(radiusInput)));
   if (radius > SPOT_HEAL_AUTOMATIC_MAX_RADIUS) return null;
-  const boundary = Math.max(2, Math.min(12, Math.ceil(radius * 0.25)));
+  const boundary = spotHealBoundary(radius);
   const exclusion = radius * 2 + 1;
   const maxSearchRadius = Math.max(exclusion, Math.min(SPOT_HEAL_AUTOMATIC_MAX_SEARCH_RADIUS, radius * 6));
   return { radius, boundary, exclusion, maxSearchRadius, searchPad: maxSearchRadius + radius + boundary };
@@ -60,6 +93,20 @@ export function spotHealSourceRegionIsOpaque(image: SpotHealImage): boolean {
 
 function inBounds(x: number, y: number, width: number, height: number, edge: number): boolean {
   return x - edge >= 0 && y - edge >= 0 && x + edge < width && y + edge < height;
+}
+
+/** The bounded search may clip at an edge, but its target comparison ring still has to fit. */
+export function spotHealSearchRect({ center, width, height }: SpotHealSpace, plan: SpotHealSearchPlan) {
+  const left = Math.floor(center.x - plan.searchPad);
+  const top = Math.floor(center.y - plan.searchPad);
+  const side = plan.searchPad * 2 + 1;
+  const x = Math.max(0, left);
+  const y = Math.max(0, top);
+  const w = Math.min(width, left + side) - x;
+  const h = Math.min(height, top + side) - y;
+  if (w * h > SPOT_HEAL_MAX_REGION_PIXELS
+    || !inBounds(Math.round(center.x - x), Math.round(center.y - y), w, h, plan.radius + plan.boundary)) return null;
+  return { x, y, w, h };
 }
 
 /**
@@ -79,7 +126,7 @@ export function findSpotHealSource(
   // The comparison ring sits immediately outside the *full brush footprint*.
   // Sampling a smaller proxy admits sources that only fit a small centre while
   // the actual dab later reads off-edge or through transparency.
-  const boundaryMargin = Math.max(2, Math.min(12, Math.ceil(radius * 0.25)));
+  const boundaryMargin = spotHealBoundary(radius);
   const sampleRadius = radius + boundaryMargin;
   // Centre separation needs to exclude the two painted footprints; the extra
   // comparison boundary must fit in the drawable but does not enlarge either
