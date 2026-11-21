@@ -178,17 +178,20 @@ describe('projectMethodNeedCheckModel', () => {
     }
   });
 
-  it('offers a wider margin without repeating logo removal or replacement already set on the look', async () => {
+  it('uses overlap advice suited to the look’s logo setting', async () => {
     const rows = [checkRow(0, 'locker', { failure: { failures: ['mark-overlap'] } })];
     const mark = await encodeReplacementMarkPng({ width: 4, height: 2, rgba: new Uint8Array(32).fill(255) });
     const policies: readonly GeneralImageMethodLogos[] = [{ policy: 'remove' }, { policy: 'replace', mark }, { policy: 'keep' }];
+    const advice = {
+      remove: PROJECT_METHODS_COPY.logoOverlapInspectOriginal,
+      replace: PROJECT_METHODS_COPY.logoOverlapWiderMargin,
+      keep: PROJECT_METHOD_NEED_CHECK_GROUPS['logo-overlap'].fix,
+    };
     for (const logos of policies) {
       const version = await handBuiltMethodVersion({ ...HAND_BUILT_DEFAULTS, name: 'Catalogue', request: 'White', logos });
       const [group] = groupNeedCheckRows(rows, { lookDefinition: version.definition });
       expect(group?.kind).toBe('logo-overlap');
-      expect(group?.fix).toBe(logos.policy === 'keep'
-        ? PROJECT_METHOD_NEED_CHECK_GROUPS['logo-overlap'].fix
-        : PROJECT_METHODS_COPY.logoOverlapWiderMargin);
+      expect(group?.fix).toBe(advice[logos.policy]);
     }
     expect(groupNeedCheckRows(rows)[0]?.fix).toBe(PROJECT_METHOD_NEED_CHECK_GROUPS['logo-overlap'].fix);
   });
