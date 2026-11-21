@@ -232,6 +232,70 @@ it('refuses added inputs when resuming a finalized run before doing more work', 
   expect(execute).not.toHaveBeenCalled();
   expect(await readdir(fixture.out)).toEqual(before);
 });
+
+it('writes an audited smaller frame only on opt-in and skips completed results and holds on resume', async () => {
+  const fixture = await setup();
+  const method = { ...fixture.method, artifact: { ...fixture.method.artifact,
+    targetProfile: { ...fixture.method.artifact.targetProfile, width: 400, height: 320 },
+    maxEnlargement: 1.3, whenTooSmall: 'needs-check' as const,
+  } };
+  const multi = { ...fixture.source, rgba: new Uint8Array(fixture.source.rgba.length) };
+  for (let y = 30; y < 130; y++) {
+    for (let x = 15; x < 185; x++) {
+      if (x < 70 || x >= 130) multi.rgba.set([80, 100, 120, 255], 4 * (y * multi.width + x));
+    }
+  }
+  const multiBytes = encodeRgba8Png({ ...multi, data: multi.rgba });
+  await writeFile(join(fixture.input, 'two.png'), multiBytes);
+  const strictOptions = { ...fixture, method };
+  const strict = await runMethodFiles(strictOptions);
+  expect(strict).toMatchObject({ written: 0, needsCheck: 2, rows: [
+    { failures: ['source-enlargement-required'], outputs: [] },
+    { failures: ['more-than-one-product'], outputs: [] },
+  ] });
+  expect(strict.rows[0]).not.toHaveProperty('fallback');
+  expect(await readFile(join(fixture.out, 'run.json'), 'utf8')).not.toContain('allowSmaller');
+  await expect(runMethodFiles({ ...strictOptions, allowSmaller: true, resume: true })).rejects.toThrow('existing-output-hash-mismatch');
+
+  const options = { ...strictOptions, out: join(fixture.root, 'smaller'), allowSmaller: true };
+  const first = await runMethodFiles(options);
+  expect(first).toMatchObject({ written: 1, needsCheck: 1, rows: [
+    { fallback: 'smaller-frame', outputWidth: 200, outputHeight: 160, originalUnchanged: true, sourceSha256: hash(fixture.bytes) },
+    strict.rows[1],
+  ] });
+  const [result] = first.rows;
+  const png = await decodeRgba8Png(await readFile(join(options.out, result!.outputs[0]!.path)));
+  expect(png).toMatchObject({ width: 200, height: 160 });
+  const native = unzipSync(await readFile(join(options.out, result!.outputs[1]!.path)));
+  const applied = JSON.parse(new TextDecoder().decode(native['method.json']));
+  expect(applied.artifact.targetProfile).toMatchObject({ width: 200, height: 160 });
+  expect(applied.artifact.maxEnlargement).toBe(1.3);
+  expect(hash(await readFile(join(fixture.input, 'product.png')))).toBe(hash(fixture.bytes));
+  expect(hash(await readFile(join(fixture.input, 'two.png')))).toBe(hash(multiBytes));
+  const journalPath = join(options.out, 'rows.ndjson');
+  const journal = await readFile(journalPath, 'utf8');
+  expect(journal.trimEnd().split('\n').map(line => JSON.parse(line))).toEqual(first.rows);
+  const execute = vi.fn(executeMethodWork), onProgress = vi.fn();
+  expect(await runMethodFiles({ ...options, resume: true, execute, onProgress })).toEqual(first);
+  expect(execute).not.toHaveBeenCalled();
+  expect(onProgress.mock.calls.map(([item]) => item.skipped)).toEqual([true, true]);
+  expect(await readFile(journalPath, 'utf8')).toBe(journal);
+  await expect(runMethodFiles({ ...options, resume: true, allowSmaller: false })).rejects.toThrow('existing-output-hash-mismatch');
+});
+
+it('keeps a smaller retry held when its own required proof check fails', async () => {
+  const fixture = await setup();
+  const { localMethodIdentity } = await import('@/lib/automation/generalImage/methodLocalCatalog');
+  const method = { ...fixture.method, artifact: { ...fixture.method.artifact,
+    targetProfile: { ...fixture.method.artifact.targetProfile, width: 400, height: 400 },
+    maxEnlargement: 1.3,
+    checks: [...fixture.method.artifact.checks,
+      { ...await localMethodIdentity('subject-fill'), scope: 'subject' as const, unit: 'fraction' as const, required: true, tolerance: 0 }],
+  } };
+  const run = await runMethodFiles({ ...fixture, method, allowSmaller: true, parameters: { margin: 0.11 } });
+  expect(run).toMatchObject({ written: 0, needsCheck: 1, rows: [{ failures: [expect.stringMatching(/^subject-fill:/)], outputs: [] }] });
+  expect(run.rows[0]).not.toHaveProperty('fallback');
+});
 it.each([1, 2])('syncs each photo before progress and resumes after a torn journal tail with %i jobs', async jobs => {
   const concurrency = vi.spyOn(methodWorker, 'methodWorkerCount').mockReturnValue(jobs);
   try {
@@ -421,11 +485,87 @@ it('writes failed-check drafts only into needs-check and includes them in a sort
   expect(await readdir(fixture.out)).not.toContain('0001-product.png-result.png');
   const sheet = await readFile(join(fixture.out, 'needs-check.html'), 'utf8');
   expect(sheet).toContain('needs-check/0001-product.png-result.png');
-  const { methodContactSheet } = await import('./methodRun');
+  const { methodContactSheet } = await import('./proofSheet');
+  const { methodExceptionReport } = await import('./report');
   const row = result.rows[0]!;
-  const sorted = methodContactSheet([{ ...row, source: 'far.png', thresholdDistance: 0.8 }, { ...row, source: 'near.png', thresholdDistance: 0.1 }]);
+  const rows = [{ ...row, source: 'far.png', thresholdDistance: 0.8 }, { ...row, source: 'near.png', thresholdDistance: 0.1 }];
+  const sorted = methodContactSheet(rows, methodExceptionReport(result.methodDigest, rows), fixture.input, fixture.out);
   expect(sorted.indexOf('near.png')).toBeLessThan(sorted.indexOf('far.png'));
 });
+
+it('verifies earlier reports on resume without rewriting them or appending a duplicate completed hold', async () => {
+  const fixture = await setup();
+  const { legacyMethodContactSheet } = await import('./proofSheet');
+  const { legacyMethodExceptionReport } = await import('./report');
+  const method = { ...fixture.method, artifact: { ...fixture.method.artifact,
+    targetProfile: { ...fixture.method.artifact.targetProfile, width: 400, height: 400 },
+    maxEnlargement: 1.3,
+  } };
+  const options = { ...fixture, method };
+  const receipt = await runMethodFiles(options);
+  expect(receipt.rows[0]).toMatchObject({ failures: ['source-enlargement-required'], outputs: [] });
+  const sheet = legacyMethodContactSheet(receipt.rows);
+  const exceptions = JSON.stringify(legacyMethodExceptionReport(receipt.methodDigest, receipt.rows), null, 2) + '\n';
+  const sheetPath = join(fixture.out, 'needs-check.html'), exceptionsPath = join(fixture.out, 'exceptions.json');
+  const journalPath = join(fixture.out, 'rows.ndjson'), journal = await readFile(journalPath, 'utf8');
+  await writeFile(sheetPath, sheet);
+  await writeFile(exceptionsPath, exceptions);
+  const execute = vi.fn(executeMethodWork);
+  expect(await runMethodFiles({ ...options, execute, resume: true })).toEqual(receipt);
+  expect(execute).not.toHaveBeenCalled();
+  expect(await readFile(sheetPath, 'utf8')).toBe(sheet);
+  expect(await readFile(exceptionsPath, 'utf8')).toBe(exceptions);
+  expect(await readFile(journalPath, 'utf8')).toBe(journal);
+  await writeFile(exceptionsPath, exceptions + '\n');
+  await expect(runMethodFiles({ ...options, resume: true })).rejects.toThrow('existing-output-hash-mismatch');
+});
+
+it('retries a hold when a local subject model was unavailable', async () => {
+  const fixture = await setup();
+  const execute = vi.fn(async (work: Parameters<typeof executeMethodWork>[0]) => {
+    const prepared = await executeMethodWork(work);
+    return { status: 'needs-check' as const, outputs: [],
+      receipt: { ...prepared.receipt, failures: ['local-segmenter-unavailable; local-object-model-unavailable'] } };
+  });
+  const options = { ...fixture, execute, allowSmaller: true };
+  const first = await runMethodFiles(options);
+  const journalPath = join(fixture.out, 'rows.ndjson'), journal = await readFile(journalPath, 'utf8');
+  expect(first).toMatchObject({ written: 0, needsCheck: 1 });
+  expect(await runMethodFiles({ ...options, resume: true })).toEqual(first);
+  expect(execute).toHaveBeenCalledTimes(2);
+  expect(await readFile(journalPath, 'utf8')).toBe(journal);
+});
+it('recovers a report update interrupted after a retry delivers a formerly held photo', async () => {
+  const fixture = await setup();
+  const first = await runMethodFiles({ ...fixture, execute: async work => {
+    const checked = await executeMethodWork(work);
+    return { status: 'needs-check', outputs: [], receipt: { ...checked.receipt, failures: ['local-object-model-unavailable'] } };
+  } });
+  expect(first).toMatchObject({ written: 0, needsCheck: 1 });
+  const reportPath = join(fixture.out, 'receipt.json');
+  const checkPath = join(fixture.out, 'exceptions.json');
+  const before = await readFile(reportPath, 'utf8');
+  const beforeChecks = await readFile(checkPath, 'utf8');
+  await writeFile(checkPath, beforeChecks + '\n');
+  const execute = vi.fn(executeMethodWork);
+  await expect(runMethodFiles({ ...fixture, resume: true, execute })).rejects.toThrow('A report does not match the journal');
+  expect(execute).not.toHaveBeenCalled();
+  await writeFile(checkPath, beforeChecks);
+
+  await expect(runMethodFiles({ ...fixture, resume: true, onProgress: () => { throw new Error('interrupted after journal sync'); } }))
+    .rejects.toThrow('interrupted after journal sync');
+  expect(await readFile(reportPath, 'utf8')).toBe(before);
+  const deliveredPath = join(fixture.out, '0001-product.png-result.png');
+  const delivered = await readFile(deliveredPath);
+  const final = await runMethodFiles({ ...fixture, resume: true, execute });
+  expect(final).toMatchObject({ written: 1, needsCheck: 0 });
+  expect(execute).not.toHaveBeenCalled();
+  expect(JSON.parse(await readFile(reportPath, 'utf8'))).toEqual(final);
+  expect(JSON.parse(await readFile(checkPath, 'utf8'))).toMatchObject({ count: 0, groups: [] });
+  expect(await readFile(deliveredPath)).toEqual(delivered);
+  expect(await readFile(join(fixture.input, 'product.png'))).toEqual(Buffer.from(fixture.bytes));
+});
+
 it('does not deliver a candidate when the original changes during execution', async () => {
   const fixture = await setup();
   const result = await runMethodFiles({ ...fixture, execute: async work => {
@@ -596,6 +736,7 @@ it('round-trips a look with logos, maxEnlargement and whenTooSmall and supports 
     '--help',
   ], { cwd: process.cwd() });
   expect(helpResult.stdout).toContain('--brand-marks auto|off]');
+  expect(helpResult.stdout).toContain('[--allow-smaller]');
   expect(helpResult.stdout).not.toContain('auto|off|FILE');
   expect(helpResult.stdout).toMatch(/at least three different photos/i);
 

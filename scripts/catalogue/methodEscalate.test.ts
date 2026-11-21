@@ -34,28 +34,46 @@ it('lists every photo that failed a proof check, with the check and its measured
   expect(ledger).toMatchObject({ schema: 'local-method-exceptions-v1', methodDigest: receipt.methodDigest, count: 2 });
   expect(ledger.exceptions.map((e: { photo: string }) => e.photo)).toEqual(['a.png', 'b.png']);
   for (const exception of ledger.exceptions) {
-    expect(exception.check).toBe('subject-fill');
+    expect(exception).toMatchObject({ check: 'subject-fill', reason: 'subject-fill', recommendedNextStep: 'manual-crop' });
     expect(typeof exception.value).toBe('number');
     expect(exception.value).toBeGreaterThan(0);
   }
+  expect(ledger.groups).toEqual([{ reason: 'subject-fill', recommendedNextStep: 'manual-crop', count: 2, photos: ['a.png', 'b.png'] }]);
 });
 
-it('plans one engine request per exception at the per-photo cap and sends nothing without confirmation', async () => {
+it('plans one engine request per overlay at the per-photo cap and queues only overlays on confirmation', async () => {
   const fetch = vi.fn(() => { throw new Error('No network'); }); vi.stubGlobal('fetch', fetch);
-  const { input, out, receipt } = await failingRun();
+  const { input, out, receipt: localRun } = await failingRun();
+  const held = localRun.rows[0]!;
+  const receipt = { ...localRun, rows: [
+    ...localRun.rows,
+    { ...held, source: 'c.png', execution: undefined, failures: ['overlay-text'] },
+    { ...held, source: 'd.png', execution: undefined, failures: ['possible-overlay-text'] },
+    { ...held, source: 'e.png', execution: undefined, failures: ['source-enlargement-required'] },
+    { ...held, source: 'f.png', execution: undefined, failures: ['more-than-one-product'] },
+  ] };
   const planned = await escalateMethodRun({ input, out, receipt, goal: 'White background', perPhotoCapMicros: 410_000, yes: false });
   expect(planned.plan).toMatchObject({ recipient: 'engine', perPhotoCapMicros: 410_000, totalCapMicros: 2 * 410_000 });
-  expect(planned.plan!.requests.map(r => [r.photo, r.check, r.capMicros])).toEqual([['a.png', 'subject-fill', 410_000], ['b.png', 'subject-fill', 410_000]]);
+  expect(planned.plan!.requests.map(r => [r.photo, r.check, r.capMicros])).toEqual([['c.png', 'overlay-text', 410_000], ['d.png', 'possible-overlay-text', 410_000]]);
+  expect(planned.groups.map(group => group.reason)).toContain('source-enlargement-required');
   expect(planned.queue).toBeNull();
   expect(await readdir(out)).not.toContain('engine-queue.json');
 
   const confirmed = await escalateMethodRun({ input, out, receipt, goal: 'White background', perPhotoCapMicros: 410_000, yes: true });
   const queue = JSON.parse(await readFile(confirmed.queue!, 'utf8'));
   expect(queue).toMatchObject({ schema: 'method-engine-queue-v1', totalCapMicros: 820_000, sent: 0 });
-  expect(queue.requests.map((r: { image: string }) => r.image)).toEqual([join(input, 'a.png'), join(input, 'b.png')]);
+  expect(queue.requests.map((r: { image: string }) => r.image)).toEqual([join(input, 'c.png'), join(input, 'd.png')]);
+  expect(queue.requests[0].goal).toContain('Remove the overlay text while preserving the product and its original labels.');
   // Confirming twice never replaces a queue already written.
   await expect(escalateMethodRun({ input, out, receipt, goal: 'White background', perPhotoCapMicros: 410_000, yes: true })).rejects.toThrow();
   expect(fetch).not.toHaveBeenCalled();
+});
+
+it('does not write an engine queue for a run with only local review suggestions', async () => {
+  const { input, out, receipt } = await failingRun();
+  expect(await escalateMethodRun({ input, out, receipt, goal: 'White background', perPhotoCapMicros: 410_000, yes: true }))
+    .toMatchObject({ plan: null, queue: null, groups: [{ reason: 'subject-fill', count: 2 }] });
+  expect(await readdir(out)).not.toContain('engine-queue.json');
 });
 
 it('plans nothing without a valid cap or without exceptions', () => {

@@ -15,6 +15,7 @@ import { decodeSourceSrgb, startBrowserColorDecoder, type BrowserColorDecoder } 
 interface MethodWorkContext {
   readonly method: unknown;
   readonly parameters: LocalMethodParameters;
+  readonly allowSmaller?: boolean;
   readonly matteDirectory?: string;
   readonly markSet?: BrandMarkSet;
   readonly capabilitySetSummaries?: Readonly<Record<string, Uint8Array>>;
@@ -38,8 +39,11 @@ export async function executeMethodWork(work: MethodWork, colorDecoder?: () => P
     ...(sessions ? { capabilitySessions: sessions } : {}),
   });
   const candidate = result.status === 'checks-passed' ? result.candidate : 'draft' in result ? result.draft : undefined;
+  const { smallerFrame } = result;
+  const method = smallerFrame?.method ?? work.method as Parameters<typeof encodeLocalMethodOutputs>[1];
   return { status: result.status, receipt: result.receipt,
-    outputs: candidate && 'methodDigest' in result.receipt ? await encodeLocalMethodOutputs(candidate, work.method as Parameters<typeof encodeLocalMethodOutputs>[1], result.receipt) : [] };
+    outputs: candidate && 'methodDigest' in result.receipt ? await encodeLocalMethodOutputs(candidate, method, result.receipt) : [],
+    ...(smallerFrame ? { fallback: 'smaller-frame' as const, outputWidth: smallerFrame.outputWidth, outputHeight: smallerFrame.outputHeight } : {}) };
 }
 export type MethodWorkResult = Awaited<ReturnType<typeof executeMethodWork>>;
 

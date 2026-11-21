@@ -40,6 +40,61 @@ import {
 } from '@/ui/projects/project-methods-lazy/projectMethodProofSheet';
 import { decodeSource } from '../marketplaceBatch/decode';
 import type { MethodRunRow } from './methodRun';
+import { METHOD_EXCEPTION_ACTION_TEXT, type MethodExceptionGroup, type MethodRunException } from './report';
+
+const escapeHtml = (value: string) => value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
+const htmlPath = (path: string) => path.split(sep).map(encodeURIComponent).join('/');
+const byThresholdDistance = (a: MethodRunRow, b: MethodRunRow) =>
+  (a.thresholdDistance ?? Infinity) - (b.thresholdDistance ?? Infinity) || a.source.localeCompare(b.source);
+
+/** Build one card per held photo, using the original if execution stopped before rendering a draft. */
+export function methodContactSheet(
+  rows: readonly MethodRunRow[],
+  report: { readonly groups: readonly MethodExceptionGroup[]; readonly exceptions: readonly MethodRunException[] },
+  input: string,
+  out: string,
+): string {
+  const byPhoto = new Map(rows.map(row => [row.source, row]));
+  const exceptions = new Map(report.exceptions.map(exception => [exception.photo, exception]));
+  const sections = report.groups.map(group => {
+    const advice = group.recommendedNextStep ? METHOD_EXCEPTION_ACTION_TEXT[group.recommendedNextStep] : 'Review the reported failure.';
+    const cards = group.photos.map(photo => byPhoto.get(photo)!).sort(byThresholdDistance).map(row => {
+      const exception = exceptions.get(row.source)!;
+      const draft = row.outputs.find(output => output.path.endsWith('.png'));
+      const source = join(input, row.source);
+      const original = row.originalUnchanged === true && row.sourceSha256 && inside(input, source) && /\.(png|jpe?g|webp)$/iu.test(source);
+      const originalHref = original ? htmlPath(relative(out, source)) : null;
+      const href = draft ? htmlPath(draft.path) : originalHref;
+      const label = draft ? 'Draft' : 'Original';
+      const name = escapeHtml(row.source);
+      const image = href
+        ? `<a href="${href}"><img loading="lazy" src="${href}" alt="${label} for ${name}"></a>`
+        : '<div class="unavailable">Preview unavailable</div>';
+      const measurement = exception.value === null ? '' : `<p>${escapeHtml(exception.check)}: ${exception.value}</p>`;
+      const originalLink = draft && originalHref ? `<a href="${originalHref}" aria-label="Open original for ${name}">Open original</a>` : '';
+      return `<figure>${image}<figcaption><strong>${name}</strong><p>${escapeHtml(exception.failures.join('; ') || exception.reason)}</p>${measurement}${originalLink}</figcaption></figure>`;
+    });
+    return `<section><h2>${escapeHtml(group.reason)} (${group.count})</h2><p>${escapeHtml(advice)}</p><div class="photos">${cards.join('')}</div></section>`;
+  });
+  return '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Photos to check</title>'
+    + '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src \'self\' file:">'
+    + '<style>body{font:16px system-ui;margin:clamp(16px,4vw,48px);background:#efefed;color:#222}section{margin:24px 0 40px}.photos{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(240px,100%),1fr));gap:16px}figure{margin:0;padding:12px;background:white;border-radius:8px}img,.unavailable{width:100%;height:220px;object-fit:contain;background:#f7f7f6}.unavailable{display:grid;place-items:center}figcaption{overflow-wrap:anywhere;padding:8px 0}h2,p{margin:0 0 8px}</style>'
+    + `<h1>Photos to check (${report.exceptions.length})</h1><p>Open a photo to inspect the draft or original.</p><main>`
+    + (sections.length ? sections.join('') : '<p>No photos need a check.</p>') + '</main></html>\n';
+}
+
+/** Rebuild the earlier sheet byte for byte so an existing run can verify its report on resume. */
+export function legacyMethodContactSheet(rows: readonly MethodRunRow[]): string {
+  const drafts = rows.filter(row => row.status === 'needs-check' && row.outputs.some(output => output.path.endsWith('.png')))
+    .sort(byThresholdDistance);
+  return '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Photos to check</title>'
+    + '<style>body{font:16px system-ui;margin:32px;background:#eee;color:#222}main{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:20px}figure{margin:0;padding:16px;background:white}img{width:100%;height:220px;object-fit:contain}figcaption{overflow-wrap:anywhere}p{margin:8px 0}</style>'
+    + '<h1>Photos to check</h1><p>Drafts, closest to the method’s threshold first. Originals are preserved. These drafts are separate from the accepted output.</p><main>'
+    + drafts.map(row => { const png = row.outputs.find(output => output.path.endsWith('.png'))!;
+      const href = htmlPath(png.path);
+      return `<figure><a href="${href}"><img src="${href}" alt="Draft for ${escapeHtml(row.source)}"></a><figcaption>${escapeHtml(row.source)}<p>${escapeHtml(row.failures.join('; '))}</p><p>Threshold distance: ${row.thresholdDistance ?? 'unavailable'}</p></figcaption></figure>`;
+    }).join('') + '</main>';
+}
 
 export interface WriteMethodProofSheetOptions {
   readonly method: unknown;
