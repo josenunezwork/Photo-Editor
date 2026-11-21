@@ -2,8 +2,8 @@
  * Runs a sequence of planner/critic configurations through `scripts/engine-eval/run.ts` into separate sub-folders
  * and writes one cross-config comparison table (`matrix-comparison.md` and `matrix-comparison.json`).
  */
-import { spawn } from 'node:child_process';
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { access, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import {
   GENERAL_IMAGE_PLANNER_PROVIDERS,
@@ -11,6 +11,7 @@ import {
   type GeneralImagePlannerProvider,
 } from '../generalImageWorker/launcherBackend';
 import type { CriticJudgeAgreement, CriticVerdictKind } from './compare';
+import { DEFAULT_EVAL_CONCURRENCY, MAX_EVAL_CONCURRENCY } from './run';
 import type { EvalTaskRunRecord } from './types';
 
 function computeCriticJudgeAgreement(input: {
@@ -584,15 +585,41 @@ export async function buildMatrixComparisonReport(options: {
   return report;
 }
 
-async function runSingleConfig(args: readonly string[]): Promise<number> {
+async function resolveViteNodeEntry(): Promise<string | null> {
+  const candidate = resolve(process.cwd(), 'node_modules/vite-node/vite-node.mjs');
+  try {
+    await access(candidate);
+    return candidate;
+  } catch {
+    return null;
+  }
+}
+
+async function runSingleConfig(
+  args: readonly string[],
+  onSpawn?: (child: ChildProcess) => () => void,
+): Promise<number> {
+  const viteNodeEntry = await resolveViteNodeEntry();
+  const cmd = viteNodeEntry ? process.execPath : 'npx';
+  const spawnArgs = viteNodeEntry
+    ? [viteNodeEntry, 'scripts/engine-eval/run.ts', '--', ...args]
+    : ['vite-node', 'scripts/engine-eval/run.ts', '--', ...args];
   return await new Promise<number>(resolveCode => {
-    const child = spawn('npx', ['vite-node', 'scripts/engine-eval/run.ts', '--', ...args], {
+    const child = spawn(cmd, spawnArgs, {
       cwd: process.cwd(),
       env: process.env,
       stdio: 'inherit',
     });
-    child.once('close', code => resolveCode(code ?? 1));
-    child.once('error', () => resolveCode(1));
+    const unregister = onSpawn?.(child);
+    let settled = false;
+    const finish = (code: number) => {
+      if (settled) return;
+      settled = true;
+      unregister?.();
+      resolveCode(code);
+    };
+    child.once('close', code => finish(code ?? 1));
+    child.once('error', () => finish(1));
   });
 }
 
@@ -605,7 +632,7 @@ async function main(): Promise<void> {
   const outRootRaw = val('--out');
   if (!outRootRaw) {
     throw new Error(
-      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/matrix.ts -- --out <dir> [--preset default | --configs <file.json> | --config <provider[:model[:tier]]|planner=...,critic=...>] [--tasks <tasks.json>] [--only id1,id2] [--run-tag <tag>] [--dry-run] [--force] [--skip-judge] [--report-only] [--port 48750] [--budget-micros 8000000] [--image-cost-micros 1500000] [--task-timeout-sec 300]',
+      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/matrix.ts -- --out <dir> [--preset default | --configs <file.json> | --config <provider[:model[:tier]]|planner=...,critic=...>] [--tasks <tasks.json>] [--only id1,id2] [--run-tag <tag>] [--repeat-only id1,id2] [--repeat-tag r2] [--concurrency 1] [--dry-run] [--force] [--skip-judge] [--report-only] [--port 48750] [--budget-micros 8000000] [--image-cost-micros 1500000] [--task-timeout-sec 300]',
     );
   }
   const outRoot = resolve(outRootRaw);
@@ -666,11 +693,22 @@ async function main(): Promise<void> {
   const reportOnly = args.includes('--report-only');
   const basePort = Number(val('--port') ?? '48750');
   if (!Number.isSafeInteger(basePort) || basePort < 1024 || basePort > 65000) throw new Error('Invalid --port value.');
+  const rawConcurrency = val('--concurrency');
+  const concurrency = rawConcurrency === null ? DEFAULT_EVAL_CONCURRENCY : Number(rawConcurrency);
+  if (!Number.isSafeInteger(concurrency) || concurrency < 1 || concurrency > MAX_EVAL_CONCURRENCY) {
+    throw new Error(`Invalid --concurrency value; integer 1..${String(MAX_EVAL_CONCURRENCY)} expected.`);
+  }
+  if (basePort + configs.length * concurrency > 65536) {
+    throw new Error(`--port ${String(basePort)} with ${String(configs.length)} config(s) and --concurrency ${String(concurrency)} exceeds port 65535.`);
+  }
 
   const passthrough: string[] = [];
   for (const flag of ['--tasks', '--only', '--run-tag', '--budget-micros', '--image-cost-micros', '--task-timeout-sec', '--planner-turn-timeout-sec']) {
     const value = val(flag);
     if (value !== null) passthrough.push(flag, value);
+  }
+  if (rawConcurrency !== null) {
+    passthrough.push('--concurrency', String(concurrency));
   }
   for (const boolFlag of ['--dry-run', '--force', '--skip-judge']) {
     if (args.includes(boolFlag)) passthrough.push(boolFlag);
@@ -678,52 +716,79 @@ async function main(): Promise<void> {
   const sharedBudgetLedger = join(outRoot, 'budget-ledger.json');
   const repeatOnly = val('--repeat-only');
   const repeatTag = val('--repeat-tag') ?? 'r2';
-
-  const exitCodes: Record<string, number | null> = {};
-  if (!reportOnly) {
-    for (let index = 0; index < configs.length; index += 1) {
-      const config = configs[index]!;
-      if (config.blockedReason) {
-        process.stdout.write(`\n[matrix] === (${index + 1}/${configs.length}) Skipping ${config.id}: ${config.blockedReason} ===\n`);
-        exitCodes[config.id] = null;
-        continue;
-      }
-      const subDir = join(outRoot, config.id);
-      process.stdout.write(`\n[matrix] === (${index + 1}/${configs.length}) Running ${config.id}: ${config.label} ===\n`);
-      const commonRunArgs = [
-        '--out', subDir,
-        '--port', String(basePort + index),
-        '--budget-ledger', sharedBudgetLedger,
-        '--budget-scope', config.id,
-        '--planner-provider', config.plannerProvider,
-        ...(config.plannerModel ? ['--planner-model', config.plannerModel] : []),
-        ...(config.criticProvider ? ['--critic-provider', config.criticProvider] : []),
-        ...(config.criticModel ? ['--critic-model', config.criticModel] : []),
-        ...(config.criticExecutable ? ['--critic-executable', config.criticExecutable] : []),
-        ...(config.modelServiceTier ? ['--model-service-tier', config.modelServiceTier] : []),
-        ...(config.plannerExecutable ? ['--planner-executable', config.plannerExecutable] : []),
-      ];
-      const code = await runSingleConfig([...commonRunArgs, ...passthrough]);
-      exitCodes[config.id] = code;
-      if (code === 0 && repeatOnly) {
-        const repeatPassthrough = passthrough.filter((_, i, arr) =>
-          arr[i] !== '--only' && arr[i - 1] !== '--only' && arr[i] !== '--run-tag' && arr[i - 1] !== '--run-tag');
-        process.stdout.write(`[matrix] --- Running repeats (${repeatTag}: ${repeatOnly}) for ${config.id} ---\n`);
-        const repeatCode = await runSingleConfig([
-          ...commonRunArgs,
-          ...repeatPassthrough,
-          '--only', repeatOnly,
-          '--run-tag', repeatTag,
-        ]);
-        if (repeatCode !== 0) exitCodes[config.id] = repeatCode;
-      }
-      process.stdout.write(`[matrix] === Finished ${config.id} (exit=${String(exitCodes[config.id])}) ===\n`);
-    }
+  if (repeatOnly) {
+    passthrough.push('--repeat-only', repeatOnly, '--repeat-tag', repeatTag);
   }
 
-  const report = await buildMatrixComparisonReport({ outRoot, configs, exitCodes });
-  process.stdout.write(`\n${formatMatrixMarkdown(report)}`);
-  process.stdout.write(`[matrix] Wrote ${join(outRoot, 'matrix-comparison.md')} and matrix-comparison.json\n`);
+  let activeChild: ChildProcess | null = null;
+  let shutdownSignal: NodeJS.Signals | null = null;
+  const handleSignal = (sig: NodeJS.Signals) => {
+    if (shutdownSignal !== null) {
+      if (activeChild && activeChild.exitCode === null) {
+        try { activeChild.kill('SIGKILL'); } catch { /* Already exited. */ }
+      }
+      process.exit(sig === 'SIGINT' ? 130 : 143);
+    }
+    shutdownSignal = sig;
+    process.stderr.write(`\n[matrix] Received ${sig}; forwarding to active eval run and stopping...\n`);
+    if (activeChild && activeChild.exitCode === null) {
+      try { activeChild.kill(sig); } catch { /* Already exited. */ }
+    }
+  };
+  const onSigint = () => handleSignal('SIGINT');
+  const onSigterm = () => handleSignal('SIGTERM');
+  process.on('SIGINT', onSigint);
+  process.on('SIGTERM', onSigterm);
+
+  const exitCodes: Record<string, number | null> = {};
+  try {
+    if (!reportOnly) {
+      for (let index = 0; index < configs.length; index += 1) {
+        if (shutdownSignal !== null) break;
+        const config = configs[index]!;
+        if (config.blockedReason) {
+          process.stdout.write(`\n[matrix] === (${index + 1}/${configs.length}) Skipping ${config.id}: ${config.blockedReason} ===\n`);
+          exitCodes[config.id] = null;
+          continue;
+        }
+        const subDir = join(outRoot, config.id);
+        const configPort = basePort + index * concurrency;
+        process.stdout.write(`\n[matrix] === (${index + 1}/${configs.length}) Running ${config.id}: ${config.label} (concurrency=${String(concurrency)}, port=${String(configPort)}) ===\n`);
+        const commonRunArgs = [
+          '--out', subDir,
+          '--port', String(configPort),
+          '--budget-ledger', sharedBudgetLedger,
+          '--budget-scope', config.id,
+          '--planner-provider', config.plannerProvider,
+          ...(config.plannerModel ? ['--planner-model', config.plannerModel] : []),
+          ...(config.criticProvider ? ['--critic-provider', config.criticProvider] : []),
+          ...(config.criticModel ? ['--critic-model', config.criticModel] : []),
+          ...(config.criticExecutable ? ['--critic-executable', config.criticExecutable] : []),
+          ...(config.modelServiceTier ? ['--model-service-tier', config.modelServiceTier] : []),
+          ...(config.plannerExecutable ? ['--planner-executable', config.plannerExecutable] : []),
+        ];
+        const code = await runSingleConfig([...commonRunArgs, ...passthrough], child => {
+          activeChild = child;
+          return () => {
+            if (activeChild === child) activeChild = null;
+          };
+        });
+        exitCodes[config.id] = code;
+        process.stdout.write(`[matrix] === Finished ${config.id} (exit=${String(exitCodes[config.id])}) ===\n`);
+      }
+    }
+
+    if (shutdownSignal === null) {
+      const report = await buildMatrixComparisonReport({ outRoot, configs, exitCodes });
+      process.stdout.write(`\n${formatMatrixMarkdown(report)}`);
+      process.stdout.write(`[matrix] Wrote ${join(outRoot, 'matrix-comparison.md')} and matrix-comparison.json\n`);
+    } else {
+      process.exitCode = shutdownSignal === 'SIGINT' ? 130 : 143;
+    }
+  } finally {
+    process.off('SIGINT', onSigint);
+    process.off('SIGTERM', onSigterm);
+  }
 }
 
 if (!process.env.VITEST) {

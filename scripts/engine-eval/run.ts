@@ -1,7 +1,7 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
-import { access, mkdir, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
@@ -71,10 +71,10 @@ import type {
 } from './types';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
-//   1. CLI Defaults and Options              — Defaults, error formatting, disclosed references, pricing basis and argument parsing.
-//   2. Managed Engine and Loopback Transport — Starting the worker, pairing, and the loopback fetch the controller uses.
-//   3. Single Task Run                       — One bench task end to end: controller, budget, receipts, judge and records.
-//   4. Entry Point                           — Task selection, repeats, ledger and report writing.
+//   1. CLI Defaults and Options              — Defaults, port allocation, error formatting, disclosed references, pricing basis and argument parsing.
+//   2. Managed Engine and Loopback Transport — Starting isolated workers, pairing, token-keyed loopback routing, and graceful teardown.
+//   3. Single Task Run and Queue Pool        — One bench task end to end and the concurrent worker pool with failure recovery.
+//   4. Entry Point                           — Task selection, repeats, signal handling, ledger and post-run report writing.
 // Search for "── N." to jump.
 
 // ── 1. CLI Defaults and Options ──────────────────────────────────────────────
@@ -82,6 +82,31 @@ const DEFAULT_WORKER_PORT = 48732;
 const DEFAULT_ORIGIN = 'http://127.0.0.1:5173';
 const DEFAULT_TASK_TIMEOUT_SEC = 300;
 const DEFAULT_MAX_MODEL_COST_MICROS = 5_000_000;
+export const DEFAULT_EVAL_CONCURRENCY = 1;
+export const MAX_EVAL_CONCURRENCY = 16;
+
+/** Allocates distinct loopback ports for managed workers, skipping the default app worker port when running in parallel. */
+export function allocateWorkerPorts(basePort: number, count: number): readonly number[] {
+  if (!Number.isSafeInteger(basePort) || basePort < 1024 || basePort > 65535) {
+    throw new Error('Invalid --port value.');
+  }
+  if (!Number.isSafeInteger(count) || count < 1 || count > MAX_EVAL_CONCURRENCY) {
+    throw new Error(`Invalid --concurrency value; integer 1..${String(MAX_EVAL_CONCURRENCY)} expected.`);
+  }
+  if (count === 1) return Object.freeze([basePort]);
+  const ports: number[] = [];
+  let candidate = basePort;
+  while (ports.length < count) {
+    if (candidate > 65535) {
+      throw new Error(`--port ${String(basePort)} with --concurrency ${String(count)} exceeds port 65535.`);
+    }
+    if (candidate !== DEFAULT_WORKER_PORT) {
+      ports.push(candidate);
+    }
+    candidate += 1;
+  }
+  return Object.freeze(ports);
+}
 
 /** Formats a model-turn error with its closed reason, refusal cause, and diagnostic detail so quota blocks remain visible. */
 export function formatModelTurnError(error: unknown): string {
@@ -145,11 +170,14 @@ export interface CliOptions {
   readonly outRoot: string;
   readonly only: readonly string[] | null;
   readonly runTag: string | null;
+  readonly repeatOnly: readonly string[] | null;
+  readonly repeatTag: string;
   readonly dryRun: boolean;
   readonly force: boolean;
   readonly skipJudge: boolean;
   readonly attachUri: string | null;
   readonly port: number;
+  readonly concurrency: number;
   readonly budgetMicros: number;
   readonly budgetLedgerPath: string;
   readonly budgetScope: string | null;
@@ -173,21 +201,30 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   const outRoot = val('--out');
   if (!outRoot) {
     throw new Error(
-      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--tasks <tasks.json>] [--only id1,id2] [--run-tag r2] [--dry-run] [--force] [--skip-judge] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--budget-ledger <path>] [--budget-scope <id>] [--image-cost-micros 1500000] [--task-timeout-sec 300] [--planner-turn-timeout-sec 300] [--planner-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--planner-model <model>] [--planner-executable <abs-path>] [--critic-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--critic-model <model>] [--critic-executable <abs-path>] [--model-service-tier default|fast]',
+      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--tasks <tasks.json>] [--only id1,id2] [--run-tag r2] [--repeat-only id1,id2] [--repeat-tag r2] [--concurrency 1] [--dry-run] [--force] [--skip-judge] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--budget-ledger <path>] [--budget-scope <id>] [--image-cost-micros 1500000] [--task-timeout-sec 300] [--planner-turn-timeout-sec 300] [--planner-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--planner-model <model>] [--planner-executable <abs-path>] [--critic-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--critic-model <model>] [--critic-executable <abs-path>] [--model-service-tier default|fast]',
     );
   }
   const resolvedOutRoot = resolve(outRoot);
   const tasksPath = resolve(val('--tasks') ?? join(process.cwd(), 'scripts/engine-eval/tasks.json'));
-  const onlyRaw: string[] = [];
-  for (let i = 0; i < args.length; i += 1) {
-    if (args[i] === '--only' && args[i + 1]) {
-      for (const part of args[i + 1]!.split(',')) {
-        const trimmed = part.trim();
-        if (trimmed) onlyRaw.push(trimmed);
+  const collectCsv = (flag: string): string[] => {
+    const collected: string[] = [];
+    for (let i = 0; i < args.length; i += 1) {
+      if (args[i] === flag && args[i + 1]) {
+        for (const part of args[i + 1]!.split(',')) {
+          const trimmed = part.trim();
+          if (trimmed) collected.push(trimmed);
+        }
       }
     }
-  }
+    return collected;
+  };
+  const onlyRaw = collectCsv('--only');
+  const repeatOnlyRaw = collectCsv('--repeat-only');
+  const repeatTag = val('--repeat-tag') ?? 'r2';
   const port = Number(val('--port') ?? '48742');
+  const rawConcurrency = val('--concurrency');
+  const concurrency = rawConcurrency === null ? DEFAULT_EVAL_CONCURRENCY : Number(rawConcurrency);
+  const attachUri = val('--attach');
   const budgetMicros = Number(val('--budget-micros') ?? String(DEFAULT_EVAL_BUDGET_MICROS));
   const rawBudgetLedger = val('--budget-ledger');
   const budgetLedgerPath = rawBudgetLedger ? resolve(rawBudgetLedger) : join(resolvedOutRoot, 'budget-ledger.json');
@@ -218,7 +255,10 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   if (rawServiceTier !== null && rawServiceTier !== 'default' && rawServiceTier !== 'fast') {
     throw new Error('Invalid --model-service-tier value; select default or fast.');
   }
-  if (!Number.isSafeInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid --port value.');
+  allocateWorkerPorts(port, concurrency);
+  if (attachUri !== null && concurrency > 1) {
+    throw new Error('--concurrency > 1 cannot be combined with --attach; each parallel worker requires its own managed engine.');
+  }
   if (!Number.isSafeInteger(budgetMicros) || budgetMicros < 0) throw new Error('Invalid --budget-micros value.');
   if (!Number.isSafeInteger(imageCostMicros) || imageCostMicros < 1) throw new Error('Invalid --image-cost-micros value.');
   if (!Number.isSafeInteger(taskTimeoutSec) || taskTimeoutSec < 10 || taskTimeoutSec > 7200) throw new Error('Invalid --task-timeout-sec value.');
@@ -238,11 +278,14 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     outRoot: resolvedOutRoot,
     only: onlyRaw.length > 0 ? Object.freeze(onlyRaw) : null,
     runTag: val('--run-tag'),
+    repeatOnly: repeatOnlyRaw.length > 0 ? Object.freeze(repeatOnlyRaw) : null,
+    repeatTag,
     dryRun: args.includes('--dry-run'),
     force: args.includes('--force'),
     skipJudge: args.includes('--skip-judge'),
-    attachUri: val('--attach'),
+    attachUri,
     port,
+    concurrency,
     budgetMicros,
     budgetLedgerPath,
     budgetScope,
@@ -322,14 +365,51 @@ function redactPairLine(text: string): string {
     .replace(/sk-[0-9A-Za-z_-]{16,}/g, '••••');
 }
 
-interface ManagedEngine {
+export interface ManagedEngine {
   readonly pairUri: string;
   readonly workerPort: number;
+  readonly tempDir: string;
+  readonly pid: number | null;
+  readonly isAlive: () => boolean;
   readonly close: () => Promise<void>;
+  readonly forceKill: () => void;
+}
+
+function isProcessGroupAlive(pid: number): boolean {
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException | undefined)?.code !== 'ESRCH';
+  }
+}
+
+function signalProcessGroup(child: ChildProcess, signal: NodeJS.Signals): void {
+  const pid = child.pid;
+  if (pid !== undefined) {
+    try {
+      process.kill(-pid, signal);
+      return;
+    } catch {
+      // Fall back to signaling the direct child if process-group signaling fails.
+    }
+  }
+  try {
+    child.kill(signal);
+  } catch {
+    // Already exited.
+  }
+}
+
+async function resolveViteNodeEntry(): Promise<string | null> {
+  const candidate = resolve(process.cwd(), 'node_modules/vite-node/vite-node.mjs');
+  return (await fileExists(candidate)) ? candidate : null;
 }
 
 async function startManagedEngine(options: {
   readonly port: number;
+  readonly slotIndex?: number;
+  readonly concurrency?: number;
   readonly dryRun: boolean;
   readonly imageCostMicros: number;
   readonly plannerProvider: GeneralImagePlannerProvider | null;
@@ -341,84 +421,149 @@ async function startManagedEngine(options: {
   readonly modelServiceTier: 'default' | 'fast' | null;
   readonly plannerTurnTimeoutSec: number | null;
   readonly taskTimeoutSec: number;
+  readonly signal?: AbortSignal;
 }): Promise<ManagedEngine> {
+  if (options.signal?.aborted) {
+    throw options.signal.reason ?? new Error('Aborted before starting managed image engine.');
+  }
+  const slotIndex = options.slotIndex ?? 0;
+  const logPrefix = (options.concurrency ?? 1) > 1 ? `engine:w${String(slotIndex)}` : 'engine';
   const plannerExecutable = options.plannerExecutable
     ?? (options.plannerProvider === 'claude-cli' ? await resolveClaudeExecutableFallback() : null);
   const criticExecutable = options.criticExecutable
     ?? (options.criticProvider === 'claude-cli' ? await resolveClaudeExecutableFallback() : null);
   const args = buildManagedEngineArgs({ ...options, plannerExecutable, criticExecutable });
+  // Give every worker its own TMPDIR so helper bundles and CLI/ACP workspaces remain isolated across workers.
+  const tempDir = await mkdtemp(join(tmpdir(), `gimpshop-eval-w${String(slotIndex)}-${String(options.port)}-`));
+  const viteNodeEntry = await resolveViteNodeEntry();
+  const spawnCmd = viteNodeEntry ? process.execPath : 'npx';
+  const spawnArgs = viteNodeEntry ? [viteNodeEntry, ...args.slice(1)] : args;
 
-  const child: ChildProcess = spawn('npx', args, {
+  const child: ChildProcess = spawn(spawnCmd, spawnArgs, {
     cwd: process.cwd(),
-    env: process.env,
+    env: { ...process.env, TMPDIR: tempDir },
+    detached: true,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
 
-  const pairUri = await new Promise<string>((resolvePair, rejectPair) => {
-    let buffer = '';
-    let settled = false;
-    const timeout = setTimeout(() => {
-      if (!settled) {
-        settled = true;
-        rejectPair(new Error('Timed out waiting for image engine to print pairing URI.'));
-      }
-    }, 120_000);
-
-    const handleChunk = (chunk: Buffer, stream: 'stdout' | 'stderr') => {
-      const text = chunk.toString('utf8');
-      buffer += text;
-      const lines = buffer.split('\n');
-      buffer = lines.pop() ?? '';
-      for (const line of lines) {
-        const match = /General Image worker paired at (http:\/\/127\.0\.0\.1:(\d+)#[a-f0-9]{64})/.exec(line);
-        if (match && !settled) {
-          settled = true;
-          clearTimeout(timeout);
-          process.stdout.write(`[engine] ${redactPairLine(line)}\n`);
-          resolvePair(match[1]!);
-          continue;
-        }
-        if (stream === 'stderr' || line.startsWith('ok') || line.startsWith('fail') || line.startsWith('PROBLEM') || line.startsWith('         Fix:') || line.startsWith('Using ') || line.startsWith('Named ')) {
-          process.stdout.write(`[engine:${stream}] ${redactPairLine(line)}\n`);
-        }
-      }
-    };
-
-    child.stdout?.on('data', chunk => handleChunk(chunk as Buffer, 'stdout'));
-    child.stderr?.on('data', chunk => handleChunk(chunk as Buffer, 'stderr'));
-    child.once('exit', (code, signal) => {
-      if (!settled) {
-        settled = true;
-        clearTimeout(timeout);
-        rejectPair(new Error(`Engine exited before pairing (code=${String(code)}, signal=${String(signal)}).`));
-      }
-    });
+  let exited = false;
+  let resolveChildExit!: () => void;
+  const childExited = new Promise<void>(resolveWait => {
+    resolveChildExit = resolveWait;
+  });
+  child.once('exit', () => {
+    exited = true;
+    resolveChildExit();
+  });
+  child.once('error', () => {
+    exited = true;
+    resolveChildExit();
   });
 
-  const close = async (): Promise<void> => {
-    if (child.exitCode !== null || child.killed) return;
-    await new Promise<void>(resolveExit => {
-      const killTimer = setTimeout(() => {
-        try {
-          child.kill('SIGKILL');
-        } catch {
-          // Already exited.
-        }
-      }, 10_000);
-      child.once('exit', () => {
-        clearTimeout(killTimer);
-        resolveExit();
-      });
-      try {
-        child.kill('SIGTERM');
-      } catch {
-        clearTimeout(killTimer);
-        resolveExit();
-      }
-    });
+  const forceKill = (): void => {
+    signalProcessGroup(child, 'SIGKILL');
   };
 
-  return { pairUri, workerPort: options.port, close };
+  let closePromise: Promise<void> | null = null;
+  const close = (): Promise<void> => {
+    if (closePromise) return closePromise;
+    closePromise = (async () => {
+      const pid = child.pid;
+      if (!exited || (pid !== undefined && isProcessGroupAlive(pid))) {
+        signalProcessGroup(child, 'SIGTERM');
+        const deadline = Date.now() + 10_000;
+        await Promise.race([
+          childExited,
+          new Promise<void>(resolveWait => setTimeout(resolveWait, 10_000)),
+        ]);
+        while (pid !== undefined && isProcessGroupAlive(pid) && Date.now() < deadline) {
+          await new Promise<void>(resolveWait => setTimeout(resolveWait, 50));
+        }
+        if (!exited || (pid !== undefined && isProcessGroupAlive(pid))) {
+          signalProcessGroup(child, 'SIGKILL');
+          await Promise.race([
+            childExited,
+            new Promise<void>(resolveWait => setTimeout(resolveWait, 2_000)),
+          ]);
+        }
+      }
+      await rm(tempDir, { recursive: true, force: true }).catch(() => undefined);
+    })();
+    return closePromise;
+  };
+
+  let pairUri: string;
+  try {
+    pairUri = await new Promise<string>((resolvePair, rejectPair) => {
+      let buffer = '';
+      let settled = false;
+      const cleanupListeners = () => {
+        clearTimeout(timeout);
+        options.signal?.removeEventListener('abort', onAbort);
+      };
+      const finishReject = (error: Error) => {
+        if (settled) return;
+        settled = true;
+        cleanupListeners();
+        rejectPair(error);
+      };
+      const onAbort = () => {
+        finishReject(new Error(`Aborted waiting for image engine (${logPrefix}) to pair.`));
+      };
+      if (options.signal) {
+        if (options.signal.aborted) {
+          onAbort();
+          return;
+        }
+        options.signal.addEventListener('abort', onAbort, { once: true });
+      }
+      const timeout = setTimeout(() => {
+        finishReject(new Error(`Timed out waiting for image engine (${logPrefix}) to print pairing URI.`));
+      }, 120_000);
+
+      const handleChunk = (chunk: Buffer, stream: 'stdout' | 'stderr') => {
+        const text = chunk.toString('utf8');
+        buffer += text;
+        const lines = buffer.split('\n');
+        buffer = lines.pop() ?? '';
+        for (const line of lines) {
+          const match = /General Image worker paired at (http:\/\/127\.0\.0\.1:(\d+)#[a-f0-9]{64})/.exec(line);
+          if (match && !settled) {
+            settled = true;
+            cleanupListeners();
+            process.stdout.write(`[${logPrefix}] ${redactPairLine(line)}\n`);
+            resolvePair(match[1]!);
+            continue;
+          }
+          if (stream === 'stderr' || line.startsWith('ok') || line.startsWith('fail') || line.startsWith('PROBLEM') || line.startsWith('         Fix:') || line.startsWith('Using ') || line.startsWith('Named ')) {
+            process.stdout.write(`[${logPrefix}:${stream}] ${redactPairLine(line)}\n`);
+          }
+        }
+      };
+
+      child.stdout?.on('data', chunk => handleChunk(chunk as Buffer, 'stdout'));
+      child.stderr?.on('data', chunk => handleChunk(chunk as Buffer, 'stderr'));
+      child.once('exit', (code, signal) => {
+        finishReject(new Error(`Engine (${logPrefix}) exited before pairing (code=${String(code)}, signal=${String(signal)}).`));
+      });
+      child.once('error', error => {
+        finishReject(new Error(`Failed to spawn engine (${logPrefix}): ${error.message}`));
+      });
+    });
+  } catch (error) {
+    await close();
+    throw error;
+  }
+
+  return {
+    pairUri,
+    workerPort: options.port,
+    tempDir,
+    pid: child.pid ?? null,
+    isAlive: () => !exited && child.exitCode === null && !child.killed,
+    close,
+    forceKill,
+  };
 }
 
 async function bodyToBuffer(body: BodyInit | null | undefined): Promise<Buffer | null> {
@@ -546,52 +691,109 @@ export async function loopbackHttpFetch(url: string, init?: RequestInit): Promis
   });
 }
 
-function installLoopbackRedirect(targetPort: number): () => void {
+export interface LoopbackPortRouter {
+  readonly register: (token: string, port: number) => void;
+  readonly unregister: (token: string) => void;
+  readonly restore: () => void;
+}
+
+/**
+ * Routes canonical-origin worker requests (`http://127.0.0.1:48732`) to each parallel worker's
+ * distinct loopback port keyed by its 64-hex Bearer pairing token, without relaxing the client's
+ * strict origin validation in `src/lib/automation/generalImage/discovery.ts`.
+ */
+export function createLoopbackPortRouter(): LoopbackPortRouter {
   const original = globalThis.fetch;
   const canonicalOrigin = `http://127.0.0.1:${DEFAULT_WORKER_PORT}`;
-  const targetOrigin = `http://127.0.0.1:${targetPort}`;
+  const tokenToPort = new Map<string, number>();
+
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     let url = String(input instanceof Request ? input.url : input);
     const isWorker = url.startsWith('http://127.0.0.1');
-    if (isWorker && targetPort !== DEFAULT_WORKER_PORT && url.startsWith(canonicalOrigin)) {
-      url = targetOrigin + url.slice(canonicalOrigin.length);
-    }
     const headers = new Headers(init?.headers);
+    if (input instanceof Request) {
+      input.headers.forEach((value, key) => {
+        if (!headers.has(key)) headers.set(key, value);
+      });
+    }
+    if (isWorker && url.startsWith(canonicalOrigin)) {
+      const auth = headers.get('authorization') ?? '';
+      const tokenMatch = /^Bearer\s+([a-f0-9]{64})$/i.exec(auth.trim());
+      let targetPort: number | undefined;
+      if (tokenMatch) {
+        targetPort = tokenToPort.get(tokenMatch[1]!.toLowerCase());
+      } else if (tokenToPort.size === 1) {
+        targetPort = tokenToPort.values().next().value;
+      }
+      if (targetPort === undefined) {
+        throw new Error('No managed image worker port registered for loopback request token.');
+      }
+      if (targetPort !== DEFAULT_WORKER_PORT) {
+        url = `http://127.0.0.1:${String(targetPort)}${url.slice(canonicalOrigin.length)}`;
+      }
+    }
     if (isWorker) {
       headers.set('Origin', DEFAULT_ORIGIN);
       return loopbackHttpFetch(url, { ...init, headers });
     }
     return original(url, { ...init, headers });
   }) as typeof fetch;
-  return () => {
-    globalThis.fetch = original;
-  };
+
+  return Object.freeze({
+    register(token: string, port: number): void {
+      tokenToPort.set(token.trim().toLowerCase(), port);
+    },
+    unregister(token: string): void {
+      tokenToPort.delete(token.trim().toLowerCase());
+    },
+    restore(): void {
+      tokenToPort.clear();
+      globalThis.fetch = original;
+    },
+  });
 }
 
-function canonicalPairUri(pairUri: string): { readonly canonical: string; readonly port: number } {
+export function canonicalPairUri(pairUri: string): { readonly canonical: string; readonly port: number; readonly token: string } {
   const parsed = new URL(pairUri.trim());
   const port = parsed.port ? Number(parsed.port) : DEFAULT_WORKER_PORT;
-  return { canonical: `http://127.0.0.1:${DEFAULT_WORKER_PORT}${parsed.hash}`, port };
+  const token = parsed.hash.replace(/^#/, '').toLowerCase();
+  if (!/^[a-f0-9]{64}$/.test(token)) {
+    throw new Error('Invalid managed worker pairing URI token.');
+  }
+  return { canonical: `http://127.0.0.1:${DEFAULT_WORKER_PORT}#${token}`, port, token };
 }
 
-async function waitForEngineReady(worker: GeneralImageWorkerPort): Promise<GeneralImageWorkerStatus> {
+async function waitForEngineReady(worker: GeneralImageWorkerPort, signal?: AbortSignal): Promise<GeneralImageWorkerStatus> {
   const deadline = Date.now() + 180_000;
   let lastStatus: GeneralImageWorkerStatus | null = null;
   while (Date.now() < deadline) {
-    const status = await worker.status(AbortSignal.timeout(15_000));
+    if (signal?.aborted) throw signal.reason ?? new Error('Aborted waiting for image engine readiness.');
+    const probeSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000);
+    const status = await worker.status(probeSignal);
     lastStatus = status;
     const samReady = (status.regionCapabilities?.length ?? 0) > 0;
-    const gate = await worker.deliveryGateStatus?.(AbortSignal.timeout(15_000)).catch(() => null);
+    const gateSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000);
+    const gate = await worker.deliveryGateStatus?.(gateSignal).catch(() => null);
     if (status.runtime === 'ready' && samReady && (!gate || gate.ready)) {
       return status;
     }
-    await new Promise(resolveWait => setTimeout(resolveWait, 1000));
+    await new Promise<void>((resolveWait, rejectWait) => {
+      const onAbort = () => {
+        clearTimeout(timer);
+        rejectWait(signal?.reason ?? new Error('Aborted waiting for image engine readiness.'));
+      };
+      const timer = setTimeout(() => {
+        signal?.removeEventListener('abort', onAbort);
+        resolveWait();
+      }, 1000);
+      signal?.addEventListener('abort', onAbort, { once: true });
+    });
   }
   if (lastStatus && lastStatus.runtime === 'ready') return lastStatus;
   throw new Error('Timed out waiting for image engine runtime and SAM 3.1 readiness.');
 }
 
-// ── 3. Single Task Run ───────────────────────────────────────────────────────
+// ── 3. Single Task Run and Queue Pool ────────────────────────────────────────
 async function fileExists(path: string): Promise<boolean> {
   try {
     await access(path);
@@ -629,6 +831,10 @@ async function runSingleTask(input: {
   readonly plannerTurnTimeoutSec: number | null;
   readonly modelServiceTier: 'default' | 'fast' | null;
   readonly budgetScope: string | null;
+  readonly concurrency?: number;
+  readonly signal?: AbortSignal;
+  readonly isWorkerAlive?: () => boolean;
+  readonly registerController?: (controller: { stop: () => Promise<void> }) => () => void;
 }): Promise<EvalTaskRunRecord> {
   const { task, runKey, outRoot, baseWorker, status, budget, dryRun } = input;
   const budgetTaskKey = input.budgetScope ? `${input.budgetScope}/${runKey}` : runKey;
@@ -927,14 +1133,13 @@ async function runSingleTask(input: {
           const t0 = relMs();
           let budgetCallId: string | null = null;
           try {
-            budgetCallId = budget.reserve({
+            budgetCallId = await budget.reserveAtomic({
               taskRunId: budgetTaskKey,
               kind: 'image-edit',
               holdMicros: request.maxCostMicros,
               taskImageCap: task.paidCallCap,
               note: `${budgetTaskKey} call #${callIndex}`,
             });
-            await budget.persist();
           } catch (error) {
             const reason = error instanceof EvalBudgetExceededError
               ? `budget-exceeded: ${error.message}`
@@ -977,13 +1182,12 @@ async function runSingleTask(input: {
             const pricingBasis = classifyImagePricingBasis(res);
             if (res.costStatus === 'actual' || res.costStatus === 'reported' || res.costStatus === 'upper-bound') {
               const statusNote = res.usageStatus ? `${res.costStatus}/${res.usageStatus}` : res.costStatus;
-              budget.settle(budgetCallId, res.chargedMicros, `${task.id} call #${callIndex} (${statusNote}, ${pricingBasis})`);
+              await budget.settleAtomic(budgetCallId, res.chargedMicros, `${task.id} call #${callIndex} (${statusNote}, ${pricingBasis})`);
               settledImageMicros += res.chargedMicros;
             } else {
-              budget.settleFailClosed(budgetCallId, `${task.id} call #${callIndex} unknown costStatus`);
+              await budget.settleFailClosedAtomic(budgetCallId, `${task.id} call #${callIndex} unknown costStatus`);
               heldImageMicros += request.maxCostMicros;
             }
-            await budget.persist();
             imageEdits.push({
               callIndex,
               kind: 'image-edit',
@@ -1016,19 +1220,18 @@ async function runSingleTask(input: {
             const upstreamFailure = extractImageEditUpstreamFailure(error);
             const pricingBasis = classifyImagePricingBasis(classified?.receipt, classified?.dispatch);
             if (classified?.dispatch === 'notSent') {
-              budget.releaseUnsent(budgetCallId, `${task.id} call #${callIndex} notSent`);
+              await budget.releaseUnsentAtomic(budgetCallId, `${task.id} call #${callIndex} notSent`);
               paidImageCalls -= 1;
             } else if (classified?.receipt) {
               const statusNote = classified.receipt.usageStatus
                 ? `${classified.receipt.costStatus}/${classified.receipt.usageStatus}`
                 : classified.receipt.costStatus;
-              budget.settle(budgetCallId, classified.receipt.chargedMicros, `${task.id} call #${callIndex} error receipt (${statusNote}, ${pricingBasis})`);
+              await budget.settleAtomic(budgetCallId, classified.receipt.chargedMicros, `${task.id} call #${callIndex} error receipt (${statusNote}, ${pricingBasis})`);
               settledImageMicros += classified.receipt.chargedMicros;
             } else {
-              budget.settleFailClosed(budgetCallId, `${task.id} call #${callIndex} error fail-closed`);
+              await budget.settleFailClosedAtomic(budgetCallId, `${task.id} call #${callIndex} error fail-closed`);
               heldImageMicros += request.maxCostMicros;
             }
-            await budget.persist();
             imageEdits.push({
               callIndex,
               kind: 'image-edit',
@@ -1073,7 +1276,7 @@ async function runSingleTask(input: {
           const hold = request.maxCostMicrosPerCall * count;
           let budgetCallId: string | null = null;
           try {
-            budgetCallId = budget.reserve({
+            budgetCallId = await budget.reserveAtomic({
               taskRunId: budgetTaskKey,
               kind: 'image-variants',
               holdMicros: hold,
@@ -1081,7 +1284,6 @@ async function runSingleTask(input: {
               callWeight: count,
               note: `${budgetTaskKey} variants #${callIndex}`,
             });
-            await budget.persist();
           } catch (error) {
             const reason = error instanceof Error ? error.message : String(error);
             cappedReason = reason;
@@ -1094,9 +1296,8 @@ async function runSingleTask(input: {
               (sum, outcome) => sum + (outcome.receipt.actual?.chargedMicros ?? outcome.receipt.retainedMicros),
               0,
             );
-            budget.settle(budgetCallId, settled, `${task.id} variants #${callIndex}`);
+            await budget.settleAtomic(budgetCallId, settled, `${task.id} variants #${callIndex}`);
             settledImageMicros += settled;
-            await budget.persist();
             imageEdits.push({
               callIndex,
               kind: 'image-variants',
@@ -1122,9 +1323,8 @@ async function runSingleTask(input: {
             });
             return res;
           } catch (error) {
-            budget.settleFailClosed(budgetCallId, `${task.id} variants error`);
+            await budget.settleFailClosedAtomic(budgetCallId, `${task.id} variants error`);
             heldImageMicros += hold;
-            await budget.persist();
             throw error;
           }
         };
@@ -1193,12 +1393,27 @@ async function runSingleTask(input: {
     cappedReason ??= `task-timeout-${input.taskTimeoutSec}s`;
     void controller.stop();
   }, input.taskTimeoutSec * 1000);
+  const unregisterController = input.registerController?.(controller);
+  const onAbortSignal = () => {
+    void controller.stop();
+  };
+  input.signal?.addEventListener('abort', onAbortSignal, { once: true });
 
   let runError: string | null = null;
   try {
+    if (input.signal?.aborted) {
+      throw input.signal.reason ?? new Error('Task aborted before start.');
+    }
+    await budget.refresh();
+    const isParallel = (input.concurrency ?? 1) > 1;
+    // In parallel runs, sibling workers may temporarily hold upper-bound reservations while settling;
+    // every paid call still enforces settled + held + hold <= cap atomically inside reserveAtomic.
+    const availableForStart = isParallel
+      ? Math.max(0, budget.capMicros - budget.settledMicros())
+      : budget.remainingMicros();
     const allowedImageMicros = dryRun
       ? 0
-      : Math.min(task.paidCallCap * input.imageCostMicros, budget.remainingMicros());
+      : Math.min(task.paidCallCap * input.imageCostMicros, availableForStart);
     if (!dryRun && status.imageService && allowedImageMicros < input.imageCostMicros) {
       throw new EvalBudgetExceededError(budget.settledMicros(), budget.heldMicros(), input.imageCostMicros, budget.capMicros);
     }
@@ -1220,6 +1435,7 @@ async function runSingleTask(input: {
     });
 
     for (let guard = 0; guard < 8; guard += 1) {
+      if (input.signal?.aborted) break;
       const snap = controller.getSnapshot();
       if (snap.phase !== 'needs-input') break;
       if (snap.question?.canAuthorizeWholePhoto) {
@@ -1237,11 +1453,22 @@ async function runSingleTask(input: {
     runError = error instanceof Error ? error.message : String(error);
   } finally {
     clearTimeout(timeoutTimer);
+    input.signal?.removeEventListener('abort', onAbortSignal);
+    unregisterController?.();
     unsub();
   }
 
-  const totalMs = relMs();
+  if (input.signal?.aborted) {
+    controller.dispose();
+    throw input.signal.reason ?? new Error(`Task ${runKey} aborted.`);
+  }
   const view = controller.getSnapshot();
+  if (input.isWorkerAlive && !input.isWorkerAlive() && (runError !== null || view.phase === 'failed')) {
+    controller.dispose();
+    throw new Error(`Managed worker exited during ${runKey}: ${runError ?? view.terminalReason ?? view.phase}`);
+  }
+
+  const totalMs = relMs();
 
   // Save all candidates and reconstruct full-size result if whole-photo scaling applied.
   const recordedCandidates: RecordedCandidate[] = [];
@@ -1474,7 +1701,212 @@ async function runSingleTask(input: {
   return record;
 }
 
+export interface TaskQueueWorkerFailure {
+  readonly slot: number;
+  readonly stage: 'startup' | 'task';
+  readonly itemIndex?: number;
+  readonly error: unknown;
+}
+
+export interface TaskQueueResult<TResult> {
+  /** Completed results indexed in canonical input item order (undefined for items skipped or failed). */
+  readonly results: readonly (TResult | undefined)[];
+  /** Terminal errors per item index when an item could not be recovered by a surviving worker. */
+  readonly itemErrors: ReadonlyMap<number, unknown>;
+  /** Worker failures observed during startup or task execution. */
+  readonly workerFailures: readonly TaskQueueWorkerFailure[];
+  /** Number of items completed. */
+  readonly completedCount: number;
+  /** Whether dispatch stopped early due to budget, quota, or signal abort. */
+  readonly stoppedEarly: boolean;
+}
+
+/**
+ * Dispatches items from a shared FIFO queue across up to `concurrency` isolated workers.
+ * If a worker fails at startup or mid-task, it is retired and cleaned up while surviving healthy workers
+ * finish the queue (retrying an interrupted item up to `maxRetriesOnWorkerFailure` times).
+ */
+export async function runTaskQueue<TItem, TWorker, TResult>(options: {
+  readonly items: readonly TItem[];
+  readonly concurrency: number;
+  readonly startWorker: (slot: number, signal: AbortSignal) => Promise<TWorker>;
+  readonly closeWorker: (worker: TWorker, slot: number) => Promise<void>;
+  readonly runItem: (worker: TWorker, item: TItem, slot: number, signal: AbortSignal) => Promise<TResult>;
+  readonly isWorkerHealthy?: (worker: TWorker) => boolean;
+  readonly beforeItem?: (item: TItem, index: number) => Promise<'continue' | 'stop'>;
+  readonly onItemComplete?: (result: TResult, item: TItem, index: number, slot: number) => Promise<'continue' | 'stop' | void> | 'continue' | 'stop' | void;
+  readonly onWorkerFailure?: (failure: TaskQueueWorkerFailure) => void;
+  readonly maxRetriesOnWorkerFailure?: number;
+  readonly signal?: AbortSignal;
+}): Promise<TaskQueueResult<TResult>> {
+  const results: Array<TResult | undefined> = new Array(options.items.length).fill(undefined);
+  const itemErrors = new Map<number, unknown>();
+  const workerFailures: TaskQueueWorkerFailure[] = [];
+  if (options.items.length === 0) {
+    return Object.freeze({
+      results: Object.freeze(results),
+      itemErrors,
+      workerFailures: Object.freeze(workerFailures),
+      completedCount: 0,
+      stoppedEarly: false,
+    });
+  }
+
+  const workerCount = Math.max(1, Math.min(options.concurrency, options.items.length));
+  const maxRetries = options.maxRetriesOnWorkerFailure ?? 1;
+  const signal = options.signal ?? new AbortController().signal;
+  const queue: Array<{ readonly item: TItem; readonly index: number; readonly attempt: number }> = options.items.map(
+    (item, index) => ({ item, index, attempt: 0 }),
+  );
+  let inFlightCount = 0;
+  let activeSlots = workerCount;
+  let completedCount = 0;
+  let stoppedEarly = false;
+
+  const waiters: Array<() => void> = [];
+  const notifyAll = () => {
+    while (waiters.length > 0) {
+      waiters.pop()!();
+    }
+  };
+  const onAbort = () => {
+    stoppedEarly = true;
+    notifyAll();
+  };
+  if (signal.aborted) {
+    stoppedEarly = true;
+  } else {
+    signal.addEventListener('abort', onAbort, { once: true });
+  }
+
+  const runSlot = async (slot: number): Promise<void> => {
+    let worker: TWorker | null = null;
+    try {
+      if (stoppedEarly || signal.aborted) return;
+      try {
+        worker = await options.startWorker(slot, signal);
+      } catch (error) {
+        if (!signal.aborted) {
+          const failure: TaskQueueWorkerFailure = Object.freeze({ slot, stage: 'startup', error });
+          workerFailures.push(failure);
+          options.onWorkerFailure?.(failure);
+        }
+        return;
+      }
+
+      while (!stoppedEarly && !signal.aborted) {
+        const next = queue.shift();
+        if (!next) {
+          // Stay alive while peer workers still hold in-flight items that may be re-queued on a crash.
+          if (inFlightCount === 0) break;
+          await new Promise<void>(resolveWait => {
+            waiters.push(resolveWait);
+          });
+          continue;
+        }
+        if (options.beforeItem) {
+          const decision = await options.beforeItem(next.item, next.index);
+          if (decision === 'stop') {
+            stoppedEarly = true;
+            notifyAll();
+            break;
+          }
+        }
+        if (stoppedEarly || signal.aborted) break;
+
+        inFlightCount += 1;
+        try {
+          const result = await options.runItem(worker, next.item, slot, signal);
+          inFlightCount -= 1;
+          results[next.index] = result;
+          completedCount += 1;
+          const after = await options.onItemComplete?.(result, next.item, next.index, slot);
+          if (after === 'stop') {
+            stoppedEarly = true;
+          }
+          notifyAll();
+          if (options.isWorkerHealthy && !options.isWorkerHealthy(worker)) {
+            const failure: TaskQueueWorkerFailure = Object.freeze({
+              slot,
+              stage: 'task',
+              itemIndex: next.index,
+              error: new Error(`Worker slot ${String(slot)} exited unexpectedly after completing item ${String(next.index)}.`),
+            });
+            workerFailures.push(failure);
+            options.onWorkerFailure?.(failure);
+            break;
+          }
+        } catch (error) {
+          inFlightCount -= 1;
+          if (signal.aborted) {
+            stoppedEarly = true;
+            notifyAll();
+            break;
+          }
+          const failure: TaskQueueWorkerFailure = Object.freeze({
+            slot,
+            stage: 'task',
+            itemIndex: next.index,
+            error,
+          });
+          workerFailures.push(failure);
+          options.onWorkerFailure?.(failure);
+          const hasSurvivingPeer = activeSlots > 1;
+          if (!stoppedEarly && next.attempt < maxRetries && hasSurvivingPeer) {
+            queue.unshift({ item: next.item, index: next.index, attempt: next.attempt + 1 });
+          } else {
+            itemErrors.set(next.index, error);
+          }
+          notifyAll();
+          break;
+        }
+      }
+    } finally {
+      activeSlots -= 1;
+      notifyAll();
+      if (worker !== null) {
+        await options.closeWorker(worker, slot).catch(() => undefined);
+      }
+    }
+  };
+
+  try {
+    await Promise.all(Array.from({ length: workerCount }, (_, slot) => runSlot(slot)));
+  } finally {
+    signal.removeEventListener('abort', onAbort);
+  }
+
+  if (!stoppedEarly && !signal.aborted && queue.length > 0) {
+    const firstErr = workerFailures[0]?.error;
+    const detail = firstErr instanceof Error ? firstErr.message : String(firstErr ?? 'unknown worker failure');
+    throw new Error(`All ${String(workerCount)} worker(s) failed; ${String(queue.length)} task(s) did not run (${detail}).`);
+  }
+
+  return Object.freeze({
+    results: Object.freeze(results),
+    itemErrors,
+    workerFailures: Object.freeze(workerFailures),
+    completedCount,
+    stoppedEarly,
+  });
+}
+
 // ── 4. Entry Point ───────────────────────────────────────────────────────────
+interface EvalQueueItem {
+  readonly task: EvalTaskDefinition;
+  readonly runKey: string;
+  readonly runTag: string | null;
+}
+
+interface PoolWorkerHandle {
+  readonly slot: number;
+  readonly port: number;
+  readonly token: string;
+  readonly managed: ManagedEngine | null;
+  readonly baseWorker: GeneralImageWorkerPort;
+  readonly status: GeneralImageWorkerStatus;
+}
+
 async function main(): Promise<void> {
   const options = parseCliArgs(process.argv.slice(2));
   const taskFile = await loadEvalTasks(options.tasksPath);
@@ -1488,114 +1920,246 @@ async function main(): Promise<void> {
     throw new Error(`No tasks matched --only ${options.only?.join(', ') ?? ''}.`);
   }
 
-  const budget = await EvalBudgetTracker.open(options.budgetLedgerPath, options.budgetMicros);
-  process.stdout.write(
-    `[eval] Loaded ${selectedTasks.length} task(s). Mode: ${options.dryRun ? 'DRY-RUN (on-device only)' : 'LIVE PAID'}. Budget: $${(budget.settledMicros() / 1_000_000).toFixed(4)} settled + $${(budget.heldMicros() / 1_000_000).toFixed(4)} held / $${(budget.capMicros / 1_000_000).toFixed(2)} cap.\n`,
-  );
-
-  // Check if all selected tasks are already completed before starting the engine.
-  const pendingTasks: Array<{ task: EvalTaskDefinition; runKey: string }> = [];
+  const plannedItems: EvalQueueItem[] = [];
+  const seenRunKeys = new Set<string>();
   for (const task of selectedTasks) {
     const runKey = options.runTag ? `${task.id}__${options.runTag}` : task.id;
-    const recordPath = join(options.outRoot, 'runs', `${runKey}.json`);
-    if (!options.force && await fileExists(recordPath)) {
-      process.stdout.write(`[eval] Skipping already-completed ${runKey} (use --force to re-run).\n`);
-      continue;
+    if (seenRunKeys.has(runKey)) continue;
+    seenRunKeys.add(runKey);
+    plannedItems.push({ task, runKey, runTag: options.runTag });
+  }
+  if (options.repeatOnly) {
+    const repeatTasks = taskFile.tasks.filter(t => options.repeatOnly!.includes(t.id));
+    if (repeatTasks.length === 0) {
+      throw new Error(`No tasks matched --repeat-only ${options.repeatOnly.join(', ')}.`);
     }
-    pendingTasks.push({ task, runKey });
+    for (const task of repeatTasks) {
+      const runKey = `${task.id}__${options.repeatTag}`;
+      if (seenRunKeys.has(runKey)) continue;
+      seenRunKeys.add(runKey);
+      plannedItems.push({ task, runKey, runTag: options.repeatTag });
+    }
   }
 
-  let managed: ManagedEngine | null = null;
-  let restoreFetch: (() => void) | null = null;
+  const budget = await EvalBudgetTracker.open(options.budgetLedgerPath, options.budgetMicros);
+  process.stdout.write(
+    `[eval] Loaded ${plannedItems.length} run(s) (concurrency=${String(options.concurrency)}). Mode: ${options.dryRun ? 'DRY-RUN (on-device only)' : 'LIVE PAID'}. Budget: $${(budget.settledMicros() / 1_000_000).toFixed(4)} settled + $${(budget.heldMicros() / 1_000_000).toFixed(4)} held / $${(budget.capMicros / 1_000_000).toFixed(2)} cap.\n`,
+  );
+
+  // Check if all planned runs are already completed before starting any worker.
+  const pendingTasks: EvalQueueItem[] = [];
+  for (const item of plannedItems) {
+    const recordPath = join(options.outRoot, 'runs', `${item.runKey}.json`);
+    if (!options.force && await fileExists(recordPath)) {
+      process.stdout.write(`[eval] Skipping already-completed ${item.runKey} (use --force to re-run).\n`);
+      continue;
+    }
+    pendingTasks.push(item);
+  }
+
+  const runAbort = new AbortController();
+  const activeWorkers = new Set<ManagedEngine>();
+  const activeControllers = new Set<{ stop: () => Promise<void> }>();
+  let shutdownSignal: NodeJS.Signals | null = null;
+  let signalClosePromise: Promise<void> | null = null;
+
+  const handleSignal = (sig: NodeJS.Signals) => {
+    if (shutdownSignal !== null) {
+      process.stderr.write(`\n[eval] Second ${sig} received; force-killing all managed image workers...\n`);
+      for (const worker of activeWorkers) {
+        worker.forceKill();
+      }
+      process.exit(sig === 'SIGINT' ? 130 : 143);
+    }
+    shutdownSignal = sig;
+    process.stderr.write(`\n[eval] Received ${sig}; stopping active tasks and all managed image workers...\n`);
+    runAbort.abort(new Error(`Interrupted by ${sig}`));
+    for (const ctrl of activeControllers) {
+      void ctrl.stop().catch(() => undefined);
+    }
+    signalClosePromise = Promise.allSettled([...activeWorkers].map(worker => worker.close())).then(() => undefined);
+  };
+  const onSigint = () => handleSignal('SIGINT');
+  const onSigterm = () => handleSignal('SIGTERM');
+  process.on('SIGINT', onSigint);
+  process.on('SIGTERM', onSigterm);
+
+  const router = createLoopbackPortRouter();
 
   try {
     if (pendingTasks.length > 0) {
-      let rawPairUri = options.attachUri;
-      if (!rawPairUri) {
-        managed = await startManagedEngine({
-          port: options.port,
-          dryRun: options.dryRun,
-          imageCostMicros: options.imageCostMicros,
-          plannerProvider: options.plannerProvider,
-          plannerModel: options.plannerModel,
-          plannerExecutable: options.plannerExecutable,
-          criticProvider: options.criticProvider,
-          criticModel: options.criticModel,
-          criticExecutable: options.criticExecutable,
-          modelServiceTier: options.modelServiceTier,
-          plannerTurnTimeoutSec: options.plannerTurnTimeoutSec,
-          taskTimeoutSec: options.taskTimeoutSec,
-        });
-        rawPairUri = managed.pairUri;
-      }
-      const { canonical, port } = canonicalPairUri(rawPairUri);
-      restoreFetch = installLoopbackRedirect(port);
-      const baseWorker = createGeneralImageWorkerClient(canonical);
-      process.stdout.write('[eval] Waiting for image engine and SAM 3.1 readiness...\n');
-      const status = await waitForEngineReady(baseWorker);
-      const criticProvider = status.modelRouting.critic.provider ?? status.provider;
-      const criticModel = status.modelRouting.critic.model;
-      const criticSummary = criticProvider !== status.provider || criticModel !== status.model
-        ? ` critic=${criticProvider}/${criticModel}`
-        : '';
-      process.stdout.write(
-        `[eval] Engine ready: planner=${status.provider}/${status.model}${criticSummary} imageService=${status.imageService ? `${status.imageService.provider}/${status.imageService.model}` : 'off'} sam=${status.regionCapabilities?.length ?? 0}\n`,
-      );
+      const workerCount = Math.min(options.concurrency, pendingTasks.length);
+      const workerPorts = allocateWorkerPorts(options.port, workerCount);
+      const slotTag = (slot: number): string => (options.concurrency > 1 ? `[w${String(slot)}] ` : '');
 
-      for (const { task, runKey } of pendingTasks) {
-        if (!options.dryRun && !budget.canReserve(options.imageCostMicros)) {
-          process.stdout.write(
-            `[eval] HARD BUDGET STOP before ${runKey}: settled=$${(budget.settledMicros() / 1_000_000).toFixed(4)} held=$${(budget.heldMicros() / 1_000_000).toFixed(4)} remaining=$${(budget.remainingMicros() / 1_000_000).toFixed(4)} < hold $${(options.imageCostMicros / 1_000_000).toFixed(2)}.\n`,
+      const queueResult = await runTaskQueue<EvalQueueItem, PoolWorkerHandle, EvalTaskRunRecord>({
+        items: pendingTasks,
+        concurrency: workerCount,
+        signal: runAbort.signal,
+        startWorker: async (slot, signal) => {
+          let managed: ManagedEngine | null = null;
+          let rawPairUri = options.attachUri;
+          if (!rawPairUri) {
+            managed = await startManagedEngine({
+              port: workerPorts[slot]!,
+              slotIndex: slot,
+              concurrency: options.concurrency,
+              dryRun: options.dryRun,
+              imageCostMicros: options.imageCostMicros,
+              plannerProvider: options.plannerProvider,
+              plannerModel: options.plannerModel,
+              plannerExecutable: options.plannerExecutable,
+              criticProvider: options.criticProvider,
+              criticModel: options.criticModel,
+              criticExecutable: options.criticExecutable,
+              modelServiceTier: options.modelServiceTier,
+              plannerTurnTimeoutSec: options.plannerTurnTimeoutSec,
+              taskTimeoutSec: options.taskTimeoutSec,
+              signal,
+            });
+            activeWorkers.add(managed);
+            rawPairUri = managed.pairUri;
+          }
+          const { canonical, port, token } = canonicalPairUri(rawPairUri);
+          router.register(token, port);
+          try {
+            const baseWorker = createGeneralImageWorkerClient(canonical);
+            process.stdout.write(`[eval] ${slotTag(slot)}Waiting for image engine (port ${String(port)}) and SAM 3.1 readiness...\n`);
+            const status = await waitForEngineReady(baseWorker, signal);
+            const criticProvider = status.modelRouting.critic.provider ?? status.provider;
+            const criticModel = status.modelRouting.critic.model;
+            const criticSummary = criticProvider !== status.provider || criticModel !== status.model
+              ? ` critic=${criticProvider}/${criticModel}`
+              : '';
+            process.stdout.write(
+              `[eval] ${slotTag(slot)}Engine ready (port ${String(port)}): planner=${status.provider}/${status.model}${criticSummary} imageService=${status.imageService ? `${status.imageService.provider}/${status.imageService.model}` : 'off'} sam=${status.regionCapabilities?.length ?? 0}\n`,
+            );
+            return { slot, port, token, managed, baseWorker, status };
+          } catch (error) {
+            router.unregister(token);
+            if (managed) {
+              activeWorkers.delete(managed);
+              await managed.close();
+            }
+            throw error;
+          }
+        },
+        closeWorker: async worker => {
+          router.unregister(worker.token);
+          if (worker.managed) {
+            process.stdout.write(`[eval] ${slotTag(worker.slot)}Stopping managed image engine (port ${String(worker.port)})...\n`);
+            await worker.managed.close();
+            activeWorkers.delete(worker.managed);
+          }
+        },
+        isWorkerHealthy: worker => (worker.managed ? worker.managed.isAlive() : true),
+        onWorkerFailure: failure => {
+          const msg = failure.error instanceof Error ? failure.error.message : String(failure.error);
+          process.stderr.write(
+            `[eval] Worker slot ${String(failure.slot)} failed (${failure.stage}): ${msg}\n`,
           );
-          break;
-        }
-        process.stdout.write(`[eval] >>> Starting ${runKey} (${task.category}): "${task.prompt}"\n`);
-        const record = await runSingleTask({
-          task,
-          photoRoot: taskFile.defaultPhotoRoot,
-          runKey,
-          runTag: options.runTag,
-          outRoot: options.outRoot,
-          baseWorker,
-          status,
-          budget,
-          dryRun: options.dryRun,
-          skipJudge: options.skipJudge,
-          imageCostMicros: options.imageCostMicros,
-          taskTimeoutSec: options.taskTimeoutSec,
-          plannerTurnTimeoutSec: options.plannerTurnTimeoutSec,
-          modelServiceTier: options.modelServiceTier,
-          budgetScope: options.budgetScope,
-        });
-        const imgUsd = (record.settledImageMicros / 1_000_000).toFixed(4);
-        const judgeUsd = ((record.judge?.settledMicros ?? 0) / 1_000_000).toFixed(4);
-        const judgeLabel = record.judge ? `${record.judge.overallPass ? 'PASS' : 'FAIL'} (${record.judge.checks.filter(c => c.pass).length}/${record.judge.checks.length})` : 'none';
-        process.stdout.write(
-          `[eval] <<< Finished ${runKey}: phase=${record.finalPhase} time=${(record.totalMs / 1000).toFixed(1)}s calls=${record.paidImageCalls} spend=$${imgUsd}+judge$${judgeUsd} judge=${judgeLabel} cumulative=$${(budget.settledMicros() / 1_000_000).toFixed(4)}/$${(budget.capMicros / 1_000_000).toFixed(2)}\n`,
-        );
+        },
+        beforeItem: async item => {
+          if (options.dryRun) return 'continue';
+          await budget.refresh();
+          const blocked = options.concurrency === 1
+            ? !budget.canReserve(options.imageCostMicros)
+            : budget.settledMicros() + options.imageCostMicros > budget.capMicros;
+          if (blocked) {
+            process.stdout.write(
+              `[eval] HARD BUDGET STOP before ${item.runKey}: settled=$${(budget.settledMicros() / 1_000_000).toFixed(4)} held=$${(budget.heldMicros() / 1_000_000).toFixed(4)} remaining=$${(budget.remainingMicros() / 1_000_000).toFixed(4)} < hold $${(options.imageCostMicros / 1_000_000).toFixed(2)}.\n`,
+            );
+            return 'stop';
+          }
+          return 'continue';
+        },
+        runItem: async (worker, item, slot, signal) => {
+          process.stdout.write(`[eval] ${slotTag(slot)}>>> Starting ${item.runKey} (${item.task.category}): "${item.task.prompt}"\n`);
+          return await runSingleTask({
+            task: item.task,
+            photoRoot: taskFile.defaultPhotoRoot,
+            runKey: item.runKey,
+            runTag: item.runTag,
+            outRoot: options.outRoot,
+            baseWorker: worker.baseWorker,
+            status: worker.status,
+            budget,
+            dryRun: options.dryRun,
+            skipJudge: options.skipJudge,
+            imageCostMicros: options.imageCostMicros,
+            taskTimeoutSec: options.taskTimeoutSec,
+            plannerTurnTimeoutSec: options.plannerTurnTimeoutSec,
+            modelServiceTier: options.modelServiceTier,
+            budgetScope: options.budgetScope,
+            concurrency: options.concurrency,
+            signal,
+            isWorkerAlive: worker.managed ? worker.managed.isAlive : undefined,
+            registerController: ctrl => {
+              activeControllers.add(ctrl);
+              return () => {
+                activeControllers.delete(ctrl);
+              };
+            },
+          });
+        },
+        onItemComplete: async (record, item, _index, slot) => {
+          await budget.refresh();
+          const imgUsd = (record.settledImageMicros / 1_000_000).toFixed(4);
+          const judgeUsd = ((record.judge?.settledMicros ?? 0) / 1_000_000).toFixed(4);
+          const judgeLabel = record.judge
+            ? `${record.judge.overallPass ? 'PASS' : 'FAIL'} (${record.judge.checks.filter(c => c.pass).length}/${record.judge.checks.length})`
+            : 'none';
+          process.stdout.write(
+            `[eval] ${slotTag(slot)}<<< Finished ${item.runKey}: phase=${record.finalPhase} time=${(record.totalMs / 1000).toFixed(1)}s calls=${record.paidImageCalls} spend=$${imgUsd}+judge$${judgeUsd} judge=${judgeLabel} cumulative=$${(budget.settledMicros() / 1_000_000).toFixed(4)}/$${(budget.capMicros / 1_000_000).toFixed(2)}\n`,
+          );
+          const quotaBlock = detectAgyQuotaBlock(record);
+          if (quotaBlock) {
+            process.stdout.write(`[eval] QUOTA-BLOCKED STOP after ${item.runKey}: ${quotaBlock}\n`);
+            return 'stop';
+          }
+          return 'continue';
+        },
+      });
+
+      // Record quota-blocked marker deterministically from the first quota-blocked task in canonical order.
+      for (const record of queueResult.results) {
+        if (!record) continue;
         const quotaBlock = detectAgyQuotaBlock(record);
         if (quotaBlock) {
           await writeFile(
             join(options.outRoot, 'quota-blocked.json'),
-            JSON.stringify({ runKey, reason: quotaBlock, recordedAt: new Date().toISOString() }, null, 2) + '\n',
+            JSON.stringify({ runKey: record.runKey, reason: quotaBlock, recordedAt: new Date().toISOString() }, null, 2) + '\n',
             'utf8',
           );
-          process.stdout.write(`[eval] QUOTA-BLOCKED STOP after ${runKey}: ${quotaBlock}\n`);
           process.exitCode = 2;
           break;
         }
       }
+      if (queueResult.itemErrors.size > 0 && process.exitCode === undefined) {
+        process.exitCode = 1;
+      }
     }
 
-    const rows = await buildAllSheetsAndSummary({ outRoot: options.outRoot, tasksPath: options.tasksPath });
-    process.stdout.write(
-      `[eval] Generated ${rows.length} contact sheet(s) and summary table under ${join(options.outRoot, 'sheets')}.\n`,
-    );
+    if (shutdownSignal === null) {
+      // Order-dependent outputs (contact sheets and summary tables) are built once after all tasks finish, in task order.
+      const rows = await buildAllSheetsAndSummary({ outRoot: options.outRoot, tasksPath: options.tasksPath });
+      process.stdout.write(
+        `[eval] Generated ${rows.length} contact sheet(s) and summary table under ${join(options.outRoot, 'sheets')}.\n`,
+      );
+    }
   } finally {
-    restoreFetch?.();
-    if (managed) {
-      process.stdout.write('[eval] Stopping managed image engine...\n');
-      await managed.close();
+    process.off('SIGINT', onSigint);
+    process.off('SIGTERM', onSigterm);
+    if (signalClosePromise) {
+      await signalClosePromise;
+    }
+    if (activeWorkers.size > 0) {
+      await Promise.allSettled([...activeWorkers].map(worker => worker.close()));
+      activeWorkers.clear();
+    }
+    router.restore();
+    if (shutdownSignal !== null) {
+      process.exitCode = shutdownSignal === 'SIGINT' ? 130 : 143;
     }
   }
 }
