@@ -291,6 +291,42 @@ it('stages a later snapshot before publication and discards it when Stop leaves 
   save.mockRestore();
 });
 
+it('recovers a kept head and leaves an unlinked staged photo intact after a lost bulk acknowledgement', async () => {
+  const s = await setup(false, true);
+  s.setOpen(false);
+  const { original, bundles, prepareKeep } = await detachedPreparation(s, [0, 1]);
+  const orphan = await stageProjectMethodSnapshot(bundles[1]!.snapshot, async () => null).take();
+  expect(orphan).not.toBeNull();
+  const stopped = new AbortController();
+  const pending = { operationId: crypto.randomUUID(), state: 'intent', retryFrom: null } as const;
+  const loseSettlement = vi.spyOn(s.database, 'settleMethodKeepJournals').mockImplementationOnce(async (jobId, writes) => {
+    expect(writes.map(write => write.ordinal)).toEqual([0]);
+    // The next photo crossed the intent boundary before the process could record its publication.
+    expect((await s.database.writeMethodKeepJournal(jobId, 1, null, pending)).status).toBe('updated');
+    throw new Error('Connection lost before settlement');
+  });
+  try {
+    expect(await keepProjectMethodResults('method-job', [0, 1], { ...s.ports, prepareKeep }, undefined, 'ready-only',
+      stopped.signal, () => stopped.abort())).toEqual(['uncertain']);
+    const reopened = { ...s.ports, database: new AutomationJobsDatabase({ indexedDb: s.indexedDb, databaseName: s.databaseName }) };
+    const reloaded = (await loadProject(s.project.id))!;
+    const published = reloaded.documents[0]!.source;
+    expect(published.kind).toBe('snapshot');
+    if (published.kind !== 'snapshot') throw new Error('Keep needs an editable snapshot');
+    expect((await snapshots.loadProjectDocumentSnapshotHeader(published.tileDocumentId))?.fidelity).toBe('editable');
+    expect(reloaded.documents[0]!.versions).toEqual([expect.objectContaining({ tileDocumentId: 'head-0' })]);
+    expect(reloaded.documents[1]).toEqual(original.documents[1]);
+    expect((await reopened.database.loadItemWithJob('method-job', 1)).item?.methodKeep).toEqual(pending);
+    expect(await reconcileProjectMethodKeep('method-job', 0, reopened, 'review')).toBe('kept');
+    expect(await reconcileProjectMethodKeep('method-job', 1, reopened, 'review')).toBe('prepared');
+    expect((await reopened.database.loadItemWithJob('method-job', 1)).item?.methodKeep).toBeUndefined();
+    expect((await loadTileMaintenanceRecords()).find(row => row.tileDocumentId === orphan!.tileDocumentId)?.phase).toBe('provisioning');
+    expect(await loadProject(s.project.id)).toEqual(reloaded);
+  } finally {
+    loseSettlement.mockRestore();
+  }
+});
+
 it('refuses a staged snapshot whose provisioning reservation is lost before the Library commit', async () => {
   const s = await setup(false, true);
   s.setOpen(false);
