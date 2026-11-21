@@ -6,6 +6,7 @@ import { GeometryProgressDialog, type GeometryProgressWork } from './GeometryPro
 import { afterImagePaint } from '@/lib/image/afterImagePaint';
 import { useSubjectSelectionCommand } from './hooks/useSubjectSelectionCommand';
 import { useNotificationLifetimes } from './hooks/useNotificationLifetimes';
+import { showDocumentEditSuccess } from './documentEditNotifications';
 import { isCanvasToolTarget, useCanvasPointerBoundary } from './hooks/useCanvasPointerBoundary';
 import type { Command } from '@/state/history';
 import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/workspaceSlice';
@@ -219,6 +220,7 @@ import {
   appendActiveNotification,
   conditionNotificationPolicy,
   operationNotificationPolicy,
+  notificationWasUndone,
   retireNotificationCondition,
   appendNotificationHistory,
   notificationAutoDismissDelay,
@@ -4719,7 +4721,9 @@ export function CanvasView() {
     if (tone === 'error') {
       recordDiagnostic({ kind: 'notification', code: 'editor-notification', message: 'editor-notification-error' });
     }
-    setToasts((current) => appendActiveNotification(current, notification));
+    if (!notificationWasUndone(notification, useEditorStore.getState().history.redoStack)) {
+      setToasts((current) => appendActiveNotification(current, notification));
+    }
     setNotificationHistory((current) => appendNotificationHistory(current, notification));
     const delay = notificationAutoDismissDelay(notification.ending);
 
@@ -5043,14 +5047,14 @@ export function CanvasView() {
       setInlineTextEdit(null);
       return { kind: 'settled', status };
     }
-    const storeDocument = useEditorStore.getState().document;
-    const layer = findLayerById(storeDocument?.layers, edit.layerId) ?? null;
+    const beforeEdit = useEditorStore.getState();
+    const layer = findLayerById(beforeEdit.document?.layers, edit.layerId) ?? null;
     if (!layer?.text || layer.locked) {
       showInlineTextToast(textCommitRefusalMessage('target-unavailable'), 'error');
       return { kind: 'retained', status: 'target-unavailable' };
     }
 
-    const status = useEditorStore.getState().commitTextSplices(edit.layerId, {
+    const status = beforeEdit.commitTextSplices(edit.layerId, {
       baseContent: edit.baseContent,
       baseRevision: edit.baseRevision,
       documentId: edit.documentId,
@@ -5064,7 +5068,7 @@ export function CanvasView() {
       return { kind: 'retained', status };
     }
     setInlineTextEdit(null);
-    showToast(textEditUpdatedMessage(layer.name), 'success');
+    if (status === 'committed') showDocumentEditSuccess(showToast, textEditUpdatedMessage(layer.name), beforeEdit);
     return { kind: 'settled', status };
   }, [setInlineTextEdit, showToast, showInlineTextToast]);
 
@@ -6458,15 +6462,16 @@ export function CanvasView() {
       const erasedRect = coverageBytesDirtyRect(eraseCoverage, sourceSize.w, sourceSize.h);
       const plan = planLayerTileHistory(layer.id, backupId, erasedRect, sourceSize.w, sourceSize.h);
 
+      let witness: DocumentCommitWitness | null;
       if (plan.status === 'tiles') {
-        commitLayerTileCommand('Cut pixels', layer.id, plan.diff);
+        witness = commitLayerTileCommand('Cut pixels', layer.id, plan.diff);
         resourceBridge.disposeBackup(backupId);
       } else {
         // A byte-identical erase keeps the existing full-layer command so the
         // cut still publishes exactly one history state.
         const finalId = createId('cut-final');
         resourceBridge.copyLayer(layer.id, finalId);
-        commitCompletedResourceCommand(
+        witness = commitCompletedResourceCommand(
           'Cut pixels',
           () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, layer.id),
           () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id),
@@ -6475,7 +6480,7 @@ export function CanvasView() {
         );
       }
 
-      showToast(clipboardImageSuccessMessage('cut-pixels', scale), 'success');
+      showDocumentEditSuccess(showToast, clipboardImageSuccessMessage('cut-pixels', scale), witness);
     } catch (error) {
       showToast(errorMessage(error, 'Cut failed.'), 'error');
     }
@@ -6765,15 +6770,16 @@ export function CanvasView() {
           ? planLayerTileHistory(layer.id, backupId, result.rect, sourcePixels.width, sourcePixels.height)
           : ({ status: 'unavailable' } as const);
 
+        let witness: DocumentCommitWitness | null;
         if (plan.status === 'tiles') {
-          commitLayerTileCommand(label, layer.id, plan.diff, isolation);
+          witness = commitLayerTileCommand(label, layer.id, plan.diff, isolation);
           resourceBridge.disposeBackup(backupId);
         } else {
           // A byte-identical result keeps the existing full-layer command so the
           // action still publishes exactly one history state and commit witness.
           const finalId = createId('fill-final');
           resourceBridge.copyLayer(layer.id, finalId);
-          commitCompletedResourceCommand(
+          witness = commitCompletedResourceCommand(
             label,
             () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, layer.id),
             () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id),
@@ -6783,7 +6789,7 @@ export function CanvasView() {
           );
         }
 
-        showToast(messages.success, 'success');
+        showDocumentEditSuccess(showToast, messages.success, witness);
       });
 
       return noOpReason
@@ -7340,7 +7346,7 @@ export function CanvasView() {
         },
       });
       dirtyRef.current = true;
-      showToast('Red-eye removal applied', 'success');
+      showDocumentEditSuccess(showToast, 'Red-eye removal applied', live);
       return canvasActionAppliedAtRevision('Red-eye removal', document.revision, commitWitness.revision);
     } catch (error) {
       // A failed rollback means the pixel state is uncertain. Do not convert
@@ -7682,7 +7688,7 @@ export function CanvasView() {
           }
           try { options?.onCheckedDocumentSuccessor?.(publication.published); } catch { /* publication is already proven */ }
 
-          showToast(successMsg, 'success');
+          showDocumentEditSuccess(showToast, successMsg, commitWitness);
           dirtyRef.current = true;
           return canvasActionAppliedAtRevision(label, revisionBefore, commitWitness.revision);
         } finally {
@@ -8011,7 +8017,7 @@ export function CanvasView() {
         try { options?.onCheckedDocumentSuccessor?.(publication.published); } catch { /* publication is already proven */ }
 
         dirtyRef.current = true;
-        showToast(`Matched colour to ${referenceLayer.name}`, 'success');
+        showDocumentEditSuccess(showToast, `Matched colour to ${referenceLayer.name}`, commitWitness);
         return canvasActionAppliedAtRevision(label, revisionBefore, commitWitness.revision);
       } finally {
         if (preparedUpload && !historyOwnsSnapshots) {
@@ -8056,6 +8062,7 @@ export function CanvasView() {
     fitViewportOnAspectChange = false,
   ): Promise<DocumentCommitWitness | undefined> => {
     const operation = Object.freeze({ ...operationInput }) as DocumentGeometryOperation;
+    const fitViewportOnSizeChange = operation.kind === 'scale-image';
     return (async (): Promise<DocumentCommitWitness | undefined> => {
       const initial = useEditorStore.getState();
       const beforeDocument = initial.document;
@@ -8214,13 +8221,13 @@ export function CanvasView() {
             () => {},
             undefined,
             0,
-            { isolationToken: token, fitViewportOnAspectChange },
+            { isolationToken: token, fitViewportOnAspectChange, fitViewportOnSizeChange },
           );
           const published = useEditorStore.getState().document;
           publicationStarted = witness !== null || published !== beforeDocument || useEditorStore.getState().history !== initial.history;
           if (!witness || !published || published.revision !== beforeDocument.revision + 1) throw new Error('Geometry publication could not be verified.');
           release(() => useEditorStore.getState().document === published);
-          showToast(geometryEditSuccessMessage(operation), 'success');
+          showDocumentEditSuccess(showToast, geometryEditSuccessMessage(operation), witness);
           return witness;
         }
         beforeBundle = runtime.captureAgentDocumentGeometryResources(work.beforePlan, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
@@ -8283,6 +8290,7 @@ export function CanvasView() {
           {
             isolationToken: token,
             fitViewportOnAspectChange,
+            fitViewportOnSizeChange,
             disposeRetainedSnapshots: retire,
             resourceReplayRecovery: {
               compensateRedo: () => compensate(work.beforePlan, retainedBefore),
@@ -8308,7 +8316,7 @@ export function CanvasView() {
         release(() => useEditorStore.getState().document === committedAfter && compositorRef.current === liveRuntime
           && useEditorStore.getState().resourceBridge === liveBridge && !liveRuntime.isContextLost()
           && captureEquals(liveRuntime, work.afterPlan, retainedAfter));
-        showToast(geometryEditSuccessMessage(operation), 'success');
+        showDocumentEditSuccess(showToast, geometryEditSuccessMessage(operation), witness);
         return witness;
       } catch {
         const state = useEditorStore.getState();
@@ -8510,6 +8518,7 @@ export function CanvasView() {
             () => compositorRef.current?.invalidate(),
             undefined,
             pixels.byteLength,
+            { fitViewportOnSizeChange: true },
           );
           if (!witness) {
             compositor.disposeLayerResource(layer.id);
@@ -8534,7 +8543,7 @@ export function CanvasView() {
             return;
           }
           try {
-            showToast(contentAwareScaleSuccessMessage(safeWidth, safeHeight), 'success');
+            showDocumentEditSuccess(showToast, contentAwareScaleSuccessMessage(safeWidth, safeHeight), witness);
           } catch {
             // Publication already owns the resource; a toast subscriber cannot undo it.
           }
@@ -9074,13 +9083,13 @@ export function CanvasView() {
    * ordinary selection with a named History entry.
    */
   const publishCircleItSelection = useCallback((selection: Selection, label: string): boolean => {
-    const live = useEditorStore.getState().document;
+    const state = useEditorStore.getState();
+    const live = state.document;
     if (!live || live !== circleItRegion?.document || live.width !== selection.width || live.height !== selection.height) {
       showToast('The document changed. Draw or review a fresh region.', 'info');
       return false;
     }
     try {
-      const state = useEditorStore.getState();
       state.assertDocumentTransitionIdle();
       state.setSelectionDirect(selection, label);
     } catch {
@@ -9089,7 +9098,7 @@ export function CanvasView() {
     }
     setCircleItRegion(null);
     setCircleItArmed(false);
-    showToast(`${label} applied as an editable selection.`, 'success');
+    showDocumentEditSuccess(showToast, `${label} applied as an editable selection.`, state);
     return true;
   }, [circleItRegion, showToast]);
   /* ── end CR7 Cut 2 ─────────────────────────────────────────────────────── */
@@ -10782,13 +10791,13 @@ export function CanvasView() {
           onClose={() => { localSegmentationCaptureSequenceRef.current += 1; setLocalSegmentationSelection(null); }}
           onPreparationFailure={() => showToast('The local selection source is unavailable for this document.', 'error')}
           publishAcceptedSelection={(expected: import('@/lib/automation/spatial/localSegmentation').LocalSegmentationSourceBinding, coverage, label, next) => {
-              const live = useEditorStore.getState().document;
+              const state = useEditorStore.getState();
+              const live = state.document;
               if (live !== expected.document || live?.id !== expected.documentId || live.revision !== expected.revision || canvasGeneration !== expected.generation) {
                 showToast('The document changed. Generate and review a fresh local candidate.', 'info');
                 return false;
               }
               try {
-                const state = useEditorStore.getState();
                 // Save and tab-switch flows own this exclusive transition gate.
                 // Preflight before attempting the editor mutation so the dialog
                 // stays open and its reviewed candidate can be used once the
@@ -10806,7 +10815,7 @@ export function CanvasView() {
                 }
                 return false;
               }
-              showToast(`${label} applied as an editable selection.`, 'success');
+              showDocumentEditSuccess(showToast, `${label} applied as an editable selection.`, state);
               if (next === 'remove-background') {
                 const prepared = prepareRemoveBackgroundReview(useEditorStore.getState().document, canvasGeneration, useEditorStore.getState().resourceBridge);
                 if (prepared.status === 'ready') {
@@ -10826,13 +10835,14 @@ export function CanvasView() {
           onClose={() => setSamSelectionOpen(false)}
           onPreparationFailure={() => showToast(samSelectionEntryCopy.sourceUnavailable, 'error')}
           publishAcceptedSelection={(expected, coverage, label) => {
-            const live = useEditorStore.getState().document;
+            const state = useEditorStore.getState();
+            const live = state.document;
             if (live !== expected.document || live?.id !== expected.documentId || live.revision !== expected.revision || canvasGeneration !== expected.generation) {
               showToast(samSelectionEntryCopy.changed, 'info'); return false;
             }
-            try { const state = useEditorStore.getState(); state.assertDocumentTransitionIdle(); state.setSelectionDirect(createSelectionFromMask(expected.width, expected.height, coverage), label); }
+            try { state.assertDocumentTransitionIdle(); state.setSelectionDirect(createSelectionFromMask(expected.width, expected.height, coverage), label); }
             catch { showToast(samSelectionEntryCopy.busy, 'info'); return false; }
-            showToast(samSelectionEntryCopy.applied, 'success'); return true;
+            showDocumentEditSuccess(showToast, samSelectionEntryCopy.applied, state); return true;
           }}
         />
       ) : null}
@@ -10871,7 +10881,7 @@ export function CanvasView() {
               const published = useEditorStore.getState().document;
               if (published?.layers.some((layer) => layer.id === binding.layer.id && layer.hasMask)) {
                 setRemoveBackgroundReview(null);
-                showToast('Added a reversible background-removal mask from the reviewed Subject selection.', 'success');
+                showDocumentEditSuccess(showToast, 'Added a reversible background-removal mask from the reviewed Subject selection.', state);
               } else {
                 setRemoveBackgroundReview(null);
                 showToast('The reviewed selection could not be turned into a layer mask.', 'error');

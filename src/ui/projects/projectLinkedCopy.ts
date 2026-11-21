@@ -8,7 +8,6 @@ export const PROJECT_LINKED_COPY = {
   project: 'Project',
   saveMenu: 'Save',
   saveCopy: 'Save a Copy as File…',
-  exportMenu: 'Export…',
   saveTo: (name: string) => `Save to ${name}`,
   finishEditing: 'Finish the current editing action before saving to the project.',
   saveBusy: 'Another project save is in progress. Try again when it finishes.',

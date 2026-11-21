@@ -1,3 +1,4 @@
+import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
 import { CLOSE_DOCUMENT_DIALOG_COPY } from '@/ui/dialogs/CloseDocumentDialog.copy';
 import { EXPORT_COMPLETION_COPY } from '@/ui/dialogs/exportCompletionCopy';
 import { readFile } from 'node:fs/promises';
@@ -318,10 +319,10 @@ test('successful PNG delivery stays open, requires deliberate fresh configuratio
   page.on('download', () => { downloadCount += 1; });
   const openExport = async () => {
     await page.getByRole('button', { name: 'File', exact: true }).click();
-    await page.getByRole('menuitem', { name: /^Export for Web…/ }).click();
+    await page.getByRole('menuitem', { name: new RegExp(`^${EXPORT_IMAGE_COPY.menu}`, 'u') }).click();
   };
   await openExport();
-  const dialog = page.getByRole('dialog', { name: 'Export for Web', exact: true });
+  const dialog = page.getByRole('dialog', { name: EXPORT_IMAGE_COPY.title, exact: true });
   const scale = dialog.getByRole('spinbutton', { name: EXPORT.scale, exact: true });
   await expect(scale).toBeFocused();
   // Essentials' simple form with one file names its primary plain Export.

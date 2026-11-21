@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { LAYER_DUPLICATE_REQUEST } from '@/lib/layer/layerDuplicateRequest';
+import { undoableNotificationPolicy } from '@/lib/platform/notifications';
 import { clippingBaseForLayer } from '@/model/LayerClipping';
 import { expandedLayerTreeIds, operationLayerIdsForRequestedLayer } from '@/state/layerStateHelpers';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -298,7 +299,7 @@ export function useLayerDuplicateWorkflow() {
           && !live.automationDocumentIsolationActive && !live.automationIsolationQuarantine
           && !live.studioPublicationTransitionQuarantine) live.undo();
       },
-    });
+    }, undefined, undoableNotificationPolicy(document.id, command));
   }, [actions]);
 
   const confirm = useCallback((visit: object, inspect: LayerDuplicateSettlementInspector) => {

@@ -1032,11 +1032,12 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     ),
   );
   const subjectBackgroundEligible = askSubjectStartersEligible(currentDocumentRevision);
+  // The visible looks use a small local sample. Preparing the editing session and subject cutouts still waits for interaction.
   const { starterThumbnails, onMoreMoodsOpenChange } = useAskStarterThumbnails({
-    active: active && preparationEnabled,
+    active,
     startersVisible,
     area: areaStarters,
-    subjectBackgroundEligible,
+    subjectBackgroundEligible: preparationEnabled && subjectBackgroundEligible,
     measuredEnhance,
     session,
   });

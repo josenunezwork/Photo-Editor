@@ -754,6 +754,7 @@ export interface DocumentMutationOptions {
 export interface CompletedDocumentResourceCommandOptions extends DocumentMutationOptions {
   /** Refit when reorienting an image between portrait and landscape. */
   readonly fitViewportOnAspectChange?: boolean;
+  readonly fitViewportOnSizeChange?: boolean;
   readonly spillController?: CommandSpillController;
   /** Preferred explicit name for releasing retained Agent/raw-CPU snapshots. */
   readonly disposeRetainedSnapshots?: () => void;
@@ -4520,8 +4521,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       return pushCompletedCommand(command, options, after, before, afterSelectedLayerIds);
     },
     commitCompletedDocumentResourceCommand: (label, before, after, redo, undo, backupIds, memoryBytes, options) => {
-      const refitViewport = options?.fitViewportOnAspectChange === true
-        && before.width * after.height !== after.width * before.height;
+      const refitViewport = (options?.fitViewportOnSizeChange === true && (before.width !== after.width || before.height !== after.height))
+        || (options?.fitViewportOnAspectChange === true && before.width * after.height !== after.width * before.height);
       const replayRecovery = options?.resourceReplayRecovery
         ? Object.freeze({
           compensateRedo: options.resourceReplayRecovery.compensateRedo,

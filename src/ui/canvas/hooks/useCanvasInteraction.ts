@@ -43,6 +43,7 @@ import {
 } from '@/engine/gl/rawTextureTileSnapshot';
 import { errorMessage } from '@/lib/platform/errors';
 import { operationNotificationPolicy, type ShowNotification } from '@/lib/platform/notifications';
+import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
 import {
   DEFAULT_GUIDE_SNAP_THRESHOLD_PX,
@@ -4516,12 +4517,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       ? { ...style.stroke, enabled: true, width: Math.max(1, style.stroke.width) }
       : style.stroke;
 
-    useEditorStore.getState().addShapeLayer(
+    const before = useEditorStore.getState();
+    before.addShapeLayer(
       toolOptions.shapeKind,
       { x: rect.x, y: rect.y, w: rect.w, h: rect.h },
       { sides: toolOptions.shapeSides, cornerRadius: toolOptions.shapeCornerRadius, fill: style.fill, stroke },
     );
-    showToast('Shape layer added', 'success');
+    showDocumentEditSuccess(showToast, 'Shape layer added', before);
   }, [showToast, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, vectorStyleFromToolOptions]);
 
   const commitPenPath = useCallback((session: PenInteraction) => {
@@ -4542,9 +4544,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       ? style.stroke
       : { ...style.stroke, enabled: true, width: Math.max(1, style.stroke.width) };
 
-    useEditorStore.getState().addPathLayer(path, { fill: style.fill, stroke });
+    const before = useEditorStore.getState();
+    before.addPathLayer(path, { fill: style.fill, stroke });
     setInteraction(null);
-    showToast('Path layer added', 'success');
+    showDocumentEditSuccess(showToast, 'Path layer added', before);
   }, [setInteraction, showToast, vectorStyleFromToolOptions]);
 
   // Abandons an unfinished path on a tool or document switch, exactly as the
