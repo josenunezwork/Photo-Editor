@@ -389,6 +389,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   }, [scopedRunIds, effectiveRunScope, runNewPhotoIds, runMatchingGroupIds, selectedRunIds, documentById]);
   const runProgress = start?.state === 'reading' ? start : null;
   const runWaitingScope = newPhotos?.waitingToTry ? PROJECT_CARD_COPY.tryPhotoScope : COPY.runNew;
+  const applyWaitingScope = newPhotos?.waitingToTry ? PROJECT_CARD_COPY.applyToPhotos : COPY.applyNew;
   const [jobId, setJobId] = useState<string | null>(reviewJobId);
   const allJobs = useAutomationJobsStore(state => state.jobs);
   const methodJobs = useMemo(() => projectMethodJobs(allJobs, project), [allJobs, project]);
@@ -1508,7 +1509,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                       ? ` · ${COPY.lookUpdatedRelative(formatRecentRelativeTime(latest.savedAt))}`
                       : ''}
                   </p>
-                  {progress ? <p className="text-[11px] text-secondary">{COPY.coverage(progress.kept, progress.total, progress.prepared, newPhotoIds?.length ?? 0)}</p> : null}
+                  {progress ? <p className="text-[11px] text-secondary">{COPY.coverage(progress.kept, progress.total, progress.prepared,
+                    newPhotos?.waitingToTry ? 0 : newPhotoIds?.length ?? 0)}</p> : null}
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {latest.stale ? !fixedScope && <button aria-describedby={titleId} className={PRIMARY} onClick={() => void retryStale(method, latest)} type="button">{COPY.retryStaleLook}</button> : fixedScope ? (
@@ -1518,7 +1520,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                       if (newPhotoLimit) { pendingAutoNewScope.current = false; setRunTarget({ ...latest, newPhotoIds }); setView('run'); }
                       else openRun(method.methodId, latest, 'new');
                     }} type="button">
-                      {COPY.applyNew(newPhotoIds.length)}
+                      {applyWaitingScope(newPhotoIds.length)}
                     </button> : null}
                     {!newPhotoLimit ? <button aria-describedby={titleId} className={BUTTON} onClick={() => openRun(method.methodId, latest)} type="button">{COPY.apply}</button> : null}
                   </>}

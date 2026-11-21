@@ -114,9 +114,16 @@ it('opens directly at Apply, uses exactly the notice photos even with an unrelat
   expect(ports.readSource.mock.calls.map(([, id]) => id)).toEqual(photoIds);
 });
 
-it('describes first-run notice photos as waiting to try the look in the confirmation', async () => {
+it.each([true, false])('describes first-run notice photos as waiting to try the look (preselected look: %s)', async preselected => {
   const { ids, method, project } = await catalogue();
-  mount({ project, selectedIds: [], newPhotos: { methodId: method.methodId, photoIds: ids.slice(3), waitingToTry: true } });
+  mount({ project, selectedIds: [], newPhotos: {
+    ...(preselected && { methodId: method.methodId }), photoIds: ids.slice(3), waitingToTry: true,
+  } });
+  if (!preselected) {
+    await screen.findByText(COPY.coverage(2, 5, 1, 0));
+    expect(screen.queryByText(COPY.coverage(2, 5, 1, 2))).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: PROJECT_CARD_COPY.applyToPhotos(2) }));
+  }
   await screen.findByText(PROJECT_CARD_COPY.tryPhotoScope(2));
   expect(screen.queryByText(COPY.runNew(2))).toBeNull();
 });
