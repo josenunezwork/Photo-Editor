@@ -776,6 +776,9 @@ describe('Ask production workspace host', () => {
     }));
     const { dispatch } = sessionFixture(null, {
       ...base,
+      execution: 'awaiting-choice',
+      decision: { kind: 'partial', decisionId: 'partial-review', attempt: base.displayedFrame!.attempt,
+        branchIds: [base.currentDraft!.branchId], clauseIds: missing.map(clause => clause.clauseId), delegatedResolutionAllowed: false },
       brief: { ...base.brief!, originalText: words, clauses: [...base.brief!.clauses, ...missing] },
       reply: { kind: 'draft', text: 'Warmer', parts: [], skipped: missing.map(clause => clause.wording) },
     });

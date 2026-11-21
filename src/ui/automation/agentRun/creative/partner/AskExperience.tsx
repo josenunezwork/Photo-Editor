@@ -349,7 +349,8 @@ export function AskExperience(props: AskExperienceProps) {
   const projectReply = latestMessage && props.projectRequest?.matches(latestMessage.text) ? latestMessage.reply ?? null : null;
   const canOfferEngine = !offTopic && !needsAnswer && !setReviewOpen && projectReply === null && !nativeSpotRequest && subjectBackgroundFailure === null && !taskWorkspaceActive
     && !(retouchTarget?.toolsOnly && hasRetouchTools);
-  const compoundHandoff = (props.onReviewCompoundEngine || props.onOpenCompoundUpscale) && canOfferEngine && view.sourceStatus === 'current' && view.execution === 'idle'
+  const canReviewRemainder = view.execution === 'idle' || view.execution === 'awaiting-choice' && view.decision?.kind === 'partial';
+  const compoundHandoff = (props.onReviewCompoundEngine || props.onOpenCompoundUpscale) && canOfferEngine && view.sourceStatus === 'current' && canReviewRemainder
     ? messages.filter(message => message.role === 'user' && !message.discarded).map(message =>
       askCompoundHandoffs(message.text, view.brief?.clauses ?? [])).reverse().find(handoff => handoff?.engineWords || handoff?.upscaleWords) ?? null
     : null;
