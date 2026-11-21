@@ -13,7 +13,8 @@ import type { ProjectSampleSubjectRequest } from './projectMethodSampleSubject.w
 import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText } from './projectMethodsCopy';
 import { HAND_BUILT_DEFAULTS, HAND_BUILT_MAX_EDGE, handBuiltMethodVersion } from './projectMethodHandBuilt';
 
-const mocks = vi.hoisted(() => ({ tryOnSamples: vi.fn(), readSaved: vi.fn(), readSource: vi.fn(), accept: vi.fn(), prove: vi.fn(), save: vi.fn(), learnBrandMarks: vi.fn(), connection: { phase: 'absent' } }));
+const mocks = vi.hoisted(() => ({ tryOnSamples: vi.fn(), readSaved: vi.fn(), readSource: vi.fn(), accept: vi.fn(), prove: vi.fn(), save: vi.fn(),
+  learnBrandMarks: vi.fn(), runSubmission: vi.fn(), submit: vi.fn(), connection: { phase: 'absent' } }));
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ generalImageConnection: {
   get: () => mocks.connection, subscribe: () => () => undefined, discover: vi.fn(), connect: vi.fn(),
 } }));
@@ -24,12 +25,13 @@ vi.mock('./projectMethodBrandMarks', async importOriginal => ({
 vi.mock('./projectMethodFlow', async importOriginal => ({
   ...await importOriginal<typeof import('./projectMethodFlow')>(), readSavedProjectMethods: mocks.readSaved, tryProjectMethodOnSamples: mocks.tryOnSamples,
   acceptProjectSample: mocks.accept, proveProjectMethod: mocks.prove, saveProvenProjectMethod: mocks.save,
+  projectMethodRunSubmission: mocks.runSubmission,
 }));
 vi.mock('@/lib/automation/project/jobs/projectMethodSourceReader', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/automation/project/jobs/projectMethodSourceReader')>(),
   readProjectMethodSource: mocks.readSource,
 }));
-vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({ useAutomationJobCoordinator: () => ({}) }));
+vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({ useAutomationJobCoordinator: () => ({ submitProjectMethod: mocks.submit }) }));
 
 const ids = ['a', 'b', 'c', 'd'];
 const project = { id: 'catalogue', documents: ids.map(id => ({ id, title: `Photo ${id}`, width: 2, height: 2,
@@ -575,9 +577,8 @@ it('prompts before sample selection on mixed sizes, scopes to the chosen group, 
   expect(screen.getByRole('option', { name: COPY.sameAsPhotos(1000, 1000) })).toHaveProperty('selected', true);
 });
 
-it('defaults Use One Size for All to the majority size, suggests modal samples, labels Most photos here, and offers Remove Logo and Try Again on mark-overlap', async () => {
-  stubPickerChecks();
-  const documents = [
+function mixedSizeDocuments() {
+  return [
     ...Array.from({ length: 31 }, (_, index) => ({
       id: `m-${index}`, title: `Locker ${index}`, width: 1000, height: 1000, layerCount: 1,
       thumbnail: 'data:image/png;base64,AAAa', addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: `m-${index}` },
@@ -590,7 +591,16 @@ it('defaults Use One Size for All to the majority size, suggests modal samples, 
       id: `d-${index}`, title: `Diagram ${index}`, width: 525, height: 639, layerCount: 1,
       thumbnail: 'data:image/png;base64,AAAb', addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: `d-${index}` },
     })),
+    ...Array.from({ length: 2 }, (_, index) => ({
+      id: `room-${index}`, title: `Room ${index}`, width: 900, height: 500, layerCount: 1,
+      thumbnail: 'data:image/png;base64,AAAb', addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: `room-${index}` },
+    })),
   ];
+}
+
+it('defaults Use One Size for All to the majority size, suggests modal samples, labels Most photos here, and offers Remove Logo and Try Again on mark-overlap', async () => {
+  stubPickerChecks();
+  const documents = mixedSizeDocuments();
   const overlapReason = projectMethodReasonText(['mark-overlap']);
   mocks.tryOnSamples.mockImplementation(async (_project, version, _parameters, refIds: readonly string[], _read, onProgress) => {
     const keepingLogo = version.definition.artifact.logos?.policy !== 'remove';
@@ -646,6 +656,50 @@ it('defaults Use One Size for All to the majority size, suggests modal samples, 
   } finally {
     canvas.mockRestore();
   }
+});
+
+it.each([false, true])('uses the chosen photo IDs from setup through Apply (include outside sizes: %s)', async includeOutside => {
+  stubPickerChecks();
+  const documents = mixedSizeDocuments();
+  mocks.tryOnSamples.mockImplementation(async (_project, _version, _parameters, refIds: readonly string[], _read, onProgress) => {
+    refIds.forEach((refId, index) => onProgress(index + 1, {
+      refId, witness: null, reason: null, trial: { sample: { id: refId }, result: { status: 'checks-passed', receipt: { checks: [] } } },
+    }));
+  });
+  mocks.accept.mockResolvedValue(true);
+  mocks.prove.mockImplementation(async (version, parameters) => ({ context: { version, parameters }, proof: { trials: [] } }));
+  mocks.save.mockResolvedValue('saved');
+  const submission = {};
+  mocks.runSubmission.mockResolvedValue({ submission, unreadable: [] });
+  mocks.submit.mockResolvedValue({ status: 'created', job: { id: 'scoped-run' } });
+
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...project, documents }} selectedIds={[]} /></TooltipProvider>);
+  fireEvent.click(await screen.findByRole('button', { name: COPY.useOneSizeForAll }));
+  const continueButton = await screen.findByRole('button', { name: COPY.continue });
+  await waitFor(() => expect(continueButton).toHaveProperty('disabled', false));
+  expect(screen.getByText(COPY.includedSizeMix(31, 9, 1000, 1000))).toBeTruthy();
+  expect(screen.getByText(COPY.mixedSizesOthers(2))).toBeTruthy();
+  expect(screen.getByText(COPY.smallerPhotos(9, 1000, 1000))).toBeTruthy();
+  fireEvent.click(continueButton);
+  fireEvent.click(screen.getByRole('button', { name: COPY.tryOnSamples }));
+  const acceptRemaining = await screen.findByRole('button', { name: COPY.acceptRemaining });
+  await waitFor(() => expect(acceptRemaining).toHaveProperty('disabled', false));
+  fireEvent.click(acceptRemaining);
+  const saveButton = screen.getByRole('button', { name: COPY.saveLook });
+  await waitFor(() => expect(saveButton).toHaveProperty('disabled', false));
+  fireEvent.click(saveButton);
+  const included = await screen.findByRole('radio', { name: COPY.runSizeChoice(40) });
+  const all = screen.getByRole('radio', { name: COPY.runProjectIncludingOutside(42, 2) });
+  expect(included).toHaveProperty('checked', true);
+  expect(all).toHaveProperty('checked', false);
+  expect(screen.getByText(COPY.includedSizeMix(31, 9, 1000, 1000))).toBeTruthy();
+  expect(screen.getByText(COPY.mixedSizesOthers(2))).toBeTruthy();
+  expect(screen.getByText(COPY.smallerPhotos(9, 1000, 1000))).toBeTruthy();
+  if (includeOutside) fireEvent.click(all);
+  expect(all).toHaveProperty('checked', includeOutside);
+  fireEvent.click(screen.getByRole('button', { name: COPY.run }));
+  await waitFor(() => expect(mocks.submit).toHaveBeenCalledExactlyOnceWith(submission));
+  expect(mocks.runSubmission.mock.calls[0]![3]).toEqual(documents.slice(0, includeOutside ? 42 : 40).map(doc => doc.id));
 });
 
 it('shows the detected logo crop on Samples, reports fewer than 3 different photos, and builds logos: keep when none is found', async () => {

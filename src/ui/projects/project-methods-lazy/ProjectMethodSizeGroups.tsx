@@ -31,6 +31,7 @@ export function ProjectMethodMixedSizesPrompt({ split, documentById, onChooseGro
 }) {
   const counts = new Map<number, number>();
   for (const group of split.groups) counts.set(group.photoIds.length, (counts.get(group.photoIds.length) ?? 0) + 1);
+  const includedCount = split.groups.reduce((sum, group) => sum + group.photoIds.length, 0);
   return <div className="grid gap-3" data-project-method-size-split="true">
     <p className="text-[12px] text-primary">
       {COPY.mixedSizesLead(split.groups.map(group => ({
@@ -60,8 +61,9 @@ export function ProjectMethodMixedSizesPrompt({ split, documentById, onChooseGro
       <ThumbnailStrip documentById={documentById} heightClass="h-10 w-12" ids={split.otherIds} limit={OTHERS_EVIDENCE_LIMIT} />
       <p className="text-[11px] text-secondary">{COPY.mixedSizesOthers(split.otherIds.length)}</p>
     </div> : null}
-    <div>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
       <button className={BUTTON} onClick={onUseOneSize} type="button">{COPY.useOneSizeForAll}</button>
+      <p className="text-[11px] text-secondary">{COPY.oneSizeForGroupCount(includedCount)}</p>
     </div>
   </div>;
 }

@@ -94,7 +94,10 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   useOneSizeForAll: 'Use One Size for All',
   makeLookForEachSize: 'Make a Look for Each Size',
   mixedSizesOthers: (count: number) =>
-    `${countNoun(count, 'room or differently shaped photo')} ${count === 1 ? 'is' : 'are'} left as ${count === 1 ? 'it is' : 'they are'}.`,
+    `${countNoun(count, 'room or differently shaped photo')} ${count === 1 ? 'is' : 'are'} outside this size choice.`,
+  includedSizeMix: (modalCount: number, otherCount: number, width: number, height: number) =>
+    `${modalCount} at ${dimensionText(width, height)} and ${countNoun(otherCount, 'photo')} at other included sizes.`,
+  oneSizeForGroupCount: (count: number) => `${countNoun(count, 'photo')} in the size groups will use one look.`,
   applyLookToSmaller: (count: number) => `Apply a look to the ${countNoun(count, 'smaller photo')}…`,
   applyLookToLarger: (count: number) => `Apply a look to the ${countNoun(count, 'larger photo')}…`,
   applyLookToSizeGroup: (count: number, width: number, height: number) =>
@@ -346,6 +349,9 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   loadingSavedLook: 'Loading the saved look…',
   runSelection: (count: number) => `The ${countNoun(count, 'selected photo')}`,
   runProject: (count: number) => `All ${countNoun(count, 'photo')} in the project`,
+  runProjectIncludingOutside: (count: number, extra: number) => `All ${countNoun(count, 'photo')} in the project, including the ${extra} outside this size choice`,
+  runSizeChoice: (count: number) => `The ${countNoun(count, 'photo')} included in the size choice`,
+  runWaiting: (count: number) => `${countNoun(count, 'photo')} waiting to try this look`,
   runNew: (count: number) => countNoun(count, 'new photo'),
   run: 'Apply Look',
   runHelp: 'Results are prepared on this device and wait for you. No photo changes until you keep it.',
@@ -506,11 +512,12 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   version: (n: number) => `Version ${n}`,
   versions: 'Versions',
   provenOn: (count: number) => `Checked on ${countNoun(count, 'sample')}`,
-  coverage: (kept: number, total: number, prepared: number, fresh: number) =>
-    [`Kept on ${kept} of ${countNoun(total, 'photo')}`, prepared ? `${prepared} prepared` : '', fresh ? `${fresh} new` : ''].filter(Boolean).join(' · '),
+  coverage: (kept: number, total: number, prepared: number, fresh: number, waiting = 0) =>
+    [`Kept on ${kept} of ${countNoun(total, 'photo')}`, prepared ? `${prepared} prepared` : '', fresh ? `${fresh} new` : '', waiting ? `${waiting} waiting to try` : ''].filter(Boolean).join(' · '),
   apply: 'Apply…',
   applySelected: 'Apply to Selection',
   applyNew: (count: number) => `Apply to ${countNoun(count, 'New Photo')}`,
+  applyWaiting: (count: number) => `Apply to ${countNoun(count, 'Photo')}`,
   newScopeUnavailable: 'These photos or their saved look are no longer available.',
   rerun: 'Run…',
   rename: 'Rename…',
@@ -532,7 +539,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   // Shared looks
   useOtherProjectLook: 'Use a Look from Another Project…',
   otherProjectsTitle: 'Use a Look from Another Project',
-  otherProjectsHelp: 'Choose a saved look to try its settings on sample photos from this project.',
+  otherProjectsHelp: 'Copy a saved look’s settings, such as size, framing, background and logo handling. Try the look on samples from this project before applying it.',
   otherProjectsLoading: 'Loading saved looks from your other projects…',
   otherProjectsEmpty: 'No saved looks in your other projects on this device yet.',
   otherProjectsFailed: 'The editor couldn’t read saved looks from your other projects.',
@@ -542,6 +549,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   otherLookPlaceholderAlt: (name: string, projectName: string) => `Placeholder for ${name} in ${projectName}`,
   changeImportedSettings: 'Change Settings…',
   importedLookBanner: (name: string, fromProject?: string) => fromProject ? `“${name}” · From “${fromProject}”` : `“${name}”`,
+  importedSamplesNeeded: 'Try these settings on samples from this project.',
   importedEnlargementDefault: 'Small products may be enlarged up to 1.25× (default for looks without an enlargement limit).',
   saveLookFile: 'Save Look to a File…',
   openLookFile: 'Open a Look File…',

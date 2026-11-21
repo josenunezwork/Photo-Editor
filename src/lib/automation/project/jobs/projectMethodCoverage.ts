@@ -1,4 +1,4 @@
-import { matchesProjectPhotoHead, photoReplacementEpoch, postReplaceTileDocumentIds } from '@/lib/library/projectPhotoHead';
+import { matchesProjectPhotoHead, photoReplacementEpoch, postReplaceTileDocumentIds, readPhotoReplacement } from '@/lib/library/projectPhotoHead';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { installedLocalMethodCatalog, localMethodCapabilitiesMatch } from '@/lib/automation/generalImage/methodLocalCompatibility';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
@@ -52,6 +52,33 @@ export function projectMethodPhotos(project: LibraryProject): LibraryDocumentRef
 export function projectMethodJobs(jobs: readonly AutomationJobRecord[], project: Pick<LibraryProject, 'id' | 'createdAt'>): AutomationJobRecord[] {
   return jobs.filter(({ plan }) => plan.kind === PROJECT_METHOD_JOB_KIND && plan.target.kind === 'project'
     && plan.target.projectId === project.id && plan.projectMethod?.projectCreatedAt === project.createdAt);
+}
+
+/** Coverage leaves untried and changed heads eligible. Arrival copy also needs evidence that a photo arrived after a run. */
+export function projectMethodArrivalPhotoIds(
+  photos: readonly LibraryDocumentRef[],
+  jobs: readonly AutomationJobRecord[],
+  methodId?: string,
+): ReadonlySet<string> {
+  let firstRunAt = Infinity;
+  for (const job of jobs) {
+    if (methodId === undefined || job.plan.recipeId === methodId) firstRunAt = Math.min(firstRunAt, job.createdAt);
+  }
+  const arrivals = new Set<string>();
+  if (!Number.isFinite(firstRunAt)) return arrivals;
+  for (const photo of photos) {
+    if (photo.addedAt > firstRunAt) {
+      arrivals.add(photo.id);
+      continue;
+    }
+    const replacement = readPhotoReplacement(photo);
+    // The replacement archives the prior head at the time the new original is installed.
+    if (replacement && (replacement.lineage?.activeEpoch ?? 1) > 0
+      && photo.versions?.some(version => version.id === replacement.archivedVersionId && version.savedAt > firstRunAt)) {
+      arrivals.add(photo.id);
+    }
+  }
+  return arrivals;
 }
 
 const ATTEMPTED = 1, PREPARED = 2, KEPT = 3;
