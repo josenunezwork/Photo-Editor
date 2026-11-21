@@ -76,7 +76,11 @@ interface ProjectMethodReviewProps {
   readonly savedMethod?: SavedProjectMethod | null;
   readonly onLookSaved?: () => void;
   readonly staleLookUnavailable?: boolean;
-  readonly onTeachStep?: (input: { readonly group: ProjectMethodNeedCheckGroup; readonly readyPhotoIds: readonly string[] }) => void;
+  readonly onTeachStep?: (input: {
+    readonly group: ProjectMethodNeedCheckGroup;
+    readonly readyPhotoIds: readonly string[];
+    readonly opener: HTMLButtonElement;
+  }) => void;
 }
 
 export function ProjectMethodReview(props: ProjectMethodReviewProps) {
@@ -877,7 +881,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
         onOpenInAsk={onOpenInAsk ? documentRefId => { if (engineConnected()) onOpenInAsk(documentRefId); } : undefined}
         onOpenInEditor={onOpenInEditor}
         onSelectInProject={onSelectInProject}
-        onTeachStep={__AGENTIC_PROVIDERS__ && onTeachStep ? group => onTeachStep({ group, readyPhotoIds: prepared.map(row => row.documentRefId) }) : undefined}
+        onTeachStep={__AGENTIC_PROVIDERS__ && onTeachStep ? (group, opener) => onTeachStep({ group, opener, readyPhotoIds: prepared.map(row => row.documentRefId) }) : undefined}
         onTryGroupAgain={onTryGroupAgain}
         onTurnOffStep={onTurnOffStep}
         parameters={proofParameters}

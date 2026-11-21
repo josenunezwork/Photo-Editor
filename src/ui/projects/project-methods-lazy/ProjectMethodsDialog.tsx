@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { BRAND_MARK_RULES, type BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import {
@@ -319,6 +319,15 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     readonly group: ProjectMethodNeedCheckGroup;
     readonly readyPhotoIds: readonly string[];
   } | null>(null);
+  const teachStepOpener = useRef<HTMLButtonElement | null>(null);
+  useLayoutEffect(() => {
+    if (view !== 'review' || !teachStepOpener.current) return;
+    const opener = teachStepOpener.current;
+    teachStepOpener.current = null;
+    if (!opener.isConnected) return;
+    opener.focus({ preventScroll: true });
+    opener.scrollIntoView?.({ block: 'nearest' });
+  }, [view]);
   const [engineReceipt, setEngineReceipt] = useState(() => ({ projectId: project.id, run: __AGENTIC_PROVIDERS__ ? readLastProjectMethodRun(project.id) : null }));
   const lastEngineRun = engineReceipt.projectId === project.id ? engineReceipt.run : null;
   const setLastEngineRun = useCallback((run: LastProjectMethodRun | null) => setEngineReceipt({ projectId: project.id, run }), [project.id]);
@@ -627,6 +636,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
             : COPY.stepToggleNeedsSampleCheck(outcome.stepName, outcome.failedCount),
         );
         if (view === 'review') onReviewJob?.(null);
+        if (view === 'teach-step') setTeachStepContext(null);
         setView('proof');
       } else if (outcome.status !== 'already-set') {
         setStepUpdateError({
@@ -1941,34 +1951,38 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         </>}
       </section> : null}
 
-      {view === 'review' && jobId ? <ProjectMethodReview actions={actions} footerHost={reviewFooterHost} initialSection={jobId === reviewJobId ? reviewSection : undefined} jobId={jobId} onDone={onClose} onExportKept={onExportKept} onOpenInAsk={onOpenInAsk} onOpenInEditor={onOpenInEditor} project={project}
-        onApplyAgain={reviewedPlan?.projectMethod ? (id, operationId) => void applyAgain(id, operationId) : undefined}
-        onApplyUpdatedLook={
-          !fixedScope && reviewedMethod && reviewedMethod.versions.at(-1) && !reviewedMethod.versions.at(-1)!.stale
-            ? () => {
-                const latestEntry = reviewedMethod.versions.at(-1)!;
-                onReviewJob?.(null);
-                openRun(reviewedMethod.methodId, latestEntry);
-              }
-            : undefined
-        }
-        onLookSaved={() => { onLooksChanged?.(); void rereadSaved(true); }}
-        onRetryStaleLook={!fixedScope && !reviewedPlan?.projectMethod?.offlineOnly && reviewedMethod && reviewedVersion ? () => void retryStale(reviewedMethod, reviewedVersion) : undefined}
-        onTurnOffStep={
-          reviewedMethod && !reviewedMethod.versions.at(-1)?.stale
-            ? capabilityId => void updateSavedCapability(reviewedMethod, capabilityId, { kind: 'toggle', enabled: false })
-            : undefined
-        }
-        savedMethod={reviewedMethod ?? null}
-        staleLookUnavailable={saved !== null && !reviewedVersion}
-        turningOffCapabilityId={updatingStep && reviewedMethod && updatingStep.methodId === reviewedMethod.methodId ? updatingStep.capabilityId : null}
-        onSelectInProject={selectSmaller}
-        onTeachStep={__AGENTIC_PROVIDERS__ && !newPhotos && reviewedMethod ? ({ group, readyPhotoIds }) => {
-          setTeachStepContext({ savedMethod: reviewedMethod, group, readyPhotoIds });
-          setView('teach-step');
-        } : undefined}
-        onTryGroupAgain={!newPhotos ? tryGroupWithOtherSettings : undefined}
-        onChangeSettings={!newPhotos && !scopedRunIds && (!scoped || reviewedVersion?.version.provenance.model === 'on-device') && reviewedVersion && handBuiltSettingsOf(reviewedVersion.version) ? editReviewedSettings : undefined} /> : null}
+      {/* Teach temporarily hides Review so comparisons and expanded groups are still there on return. */}
+      {(view === 'review' || view === 'teach-step') && jobId ? <div hidden={view !== 'review'}>
+        <ProjectMethodReview actions={actions} footerHost={view === 'review' ? reviewFooterHost : null} initialSection={jobId === reviewJobId ? reviewSection : undefined} jobId={jobId} onDone={onClose} onExportKept={onExportKept} onOpenInAsk={onOpenInAsk} onOpenInEditor={onOpenInEditor} project={project}
+          onApplyAgain={reviewedPlan?.projectMethod ? (id, operationId) => void applyAgain(id, operationId) : undefined}
+          onApplyUpdatedLook={
+            !fixedScope && reviewedMethod && reviewedMethod.versions.at(-1) && !reviewedMethod.versions.at(-1)!.stale
+              ? () => {
+                  const latestEntry = reviewedMethod.versions.at(-1)!;
+                  onReviewJob?.(null);
+                  openRun(reviewedMethod.methodId, latestEntry);
+                }
+              : undefined
+          }
+          onLookSaved={() => { onLooksChanged?.(); void rereadSaved(true); }}
+          onRetryStaleLook={!fixedScope && !reviewedPlan?.projectMethod?.offlineOnly && reviewedMethod && reviewedVersion ? () => void retryStale(reviewedMethod, reviewedVersion) : undefined}
+          onTurnOffStep={
+            reviewedMethod && !reviewedMethod.versions.at(-1)?.stale
+              ? capabilityId => void updateSavedCapability(reviewedMethod, capabilityId, { kind: 'toggle', enabled: false })
+              : undefined
+          }
+          savedMethod={reviewedMethod ?? null}
+          staleLookUnavailable={saved !== null && !reviewedVersion}
+          turningOffCapabilityId={updatingStep && reviewedMethod && updatingStep.methodId === reviewedMethod.methodId ? updatingStep.capabilityId : null}
+          onSelectInProject={selectSmaller}
+          onTeachStep={__AGENTIC_PROVIDERS__ && !newPhotos && reviewedMethod ? ({ group, readyPhotoIds, opener }) => {
+            teachStepOpener.current = opener;
+            setTeachStepContext({ savedMethod: reviewedMethod, group, readyPhotoIds });
+            setView('teach-step');
+          } : undefined}
+          onTryGroupAgain={!newPhotos ? tryGroupWithOtherSettings : undefined}
+          onChangeSettings={!newPhotos && !scopedRunIds && (!scoped || reviewedVersion?.version.provenance.model === 'on-device') && reviewedVersion && handBuiltSettingsOf(reviewedVersion.version) ? editReviewedSettings : undefined} />
+      </div> : null}
 
       {__AGENTIC_PROVIDERS__ && view === 'teach-step' && teachStepContext && LazyProjectMethodTeachStep ? (
         <Suspense fallback={<p className="text-[12px] text-secondary" role="status">{COPY.loadingSavedLook}</p>}>

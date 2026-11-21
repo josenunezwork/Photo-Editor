@@ -103,7 +103,7 @@ export interface ProjectMethodNeedCheckGroupsProps {
   readonly onLeaveOutMarginText?: (ordinals: readonly number[], marks: readonly GeneralImageMethodApprovedMarginMark[]) => void;
   readonly onFindLargerOriginals?: (rows: readonly ProjectMethodResultRow[]) => void;
   readonly onKeepOwnSize?: (ordinals: readonly number[]) => void;
-  readonly onTeachStep?: (group: ProjectMethodNeedCheckGroup) => void;
+  readonly onTeachStep?: (group: ProjectMethodNeedCheckGroup, opener: HTMLButtonElement) => void;
   readonly onTurnOffStep?: (capabilityId: string, stepName: string) => void;
   readonly enabledCapabilityIds?: ReadonlySet<string>;
   readonly turningOffCapabilityId?: string | null;
@@ -785,8 +785,8 @@ export function ProjectMethodNeedCheckGroups({
                       className={`${BUTTON}${!teachStepHasEnoughPhotos ? ' cursor-not-allowed opacity-50' : ''}`}
                       data-project-method-group-action="teach-step"
                       disabled={busy}
-                      onClick={() => {
-                        if (!busy && teachStepHasEnoughPhotos) onTeachStep?.(group);
+                      onClick={event => {
+                        if (!busy && teachStepHasEnoughPhotos) onTeachStep?.(group, event.currentTarget);
                       }}
                       title={teachStepHasEnoughPhotos ? undefined : TEACH_COPY.teachStepNeedsPhotosHint}
                       type="button"

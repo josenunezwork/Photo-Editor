@@ -20,6 +20,8 @@ import { handBuiltMethodVersion } from './projectMethodHandBuilt';
 import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMethodProofSheetCopy';
 import { serializeProjectLookFile } from './projectMethodShare';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
+import { PROJECT_METHOD_TEACH_STEP_COPY as TEACH } from './projectMethodTeachStepCopy';
+import type { ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 
 const ports = vi.hoisted(() => ({ saved: vi.fn(), saveLook: vi.fn(), coverage: vi.fn(), submit: vi.fn(), readSource: vi.fn(), repeatState: vi.fn() }));
 vi.mock('./projectMethodFlow', async importOriginal => ({
@@ -33,16 +35,24 @@ vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({ useAutomat
 vi.mock('./projectMethodKeepHost', async importOriginal => ({
   ...await importOriginal<typeof import('./projectMethodKeepHost')>(), projectMethodRepeatEditorState: ports.repeatState,
 }));
-vi.mock('./ProjectMethodReview', () => ({ ProjectMethodReview: ({ jobId, onApplyAgain, onTryGroupAgain, onSelectInProject }: {
+vi.mock('./ProjectMethodTeachStep', () => ({
+  default: ({ onCancel }: { onCancel: () => void }) => <button onClick={onCancel} type="button">{TEACH.cancel}</button>,
+}));
+vi.mock('./ProjectMethodReview', () => ({ ProjectMethodReview: ({ jobId, onApplyAgain, onTryGroupAgain, onSelectInProject, onTeachStep }: {
   jobId: string;
   onApplyAgain?: (id: string, undoneOperationId: string) => void;
   onTryGroupAgain?: (photoIds: readonly string[]) => void;
   onSelectInProject?: (photoIds: readonly string[]) => void;
+  onTeachStep?: (input: { group: ProjectMethodNeedCheckGroup; readyPhotoIds: readonly string[]; opener: HTMLButtonElement }) => void;
 }) => (
   <div data-review-job={jobId}>
     {onApplyAgain ? <button onClick={() => onApplyAgain('photo-3', 'undone-operation')} type="button">{COPY.applyAgain}</button> : null}
     {onTryGroupAgain ? <button onClick={() => onTryGroupAgain(['photo-1', 'photo-2', 'photo-3'])} type="button">{COPY.tryGroupAgain(3)}</button> : null}
     {onSelectInProject ? <button onClick={() => onSelectInProject(['photo-2', 'photo-4'])} type="button">{COPY.selectGroupInProject(2)}</button> : null}
+    {onTeachStep ? <button onClick={event => onTeachStep({
+      group: { groupKey: 'margin-text', kind: 'margin-text', title: '', fix: '', canRetryWithSettings: false, rows: [] },
+      readyPhotoIds: [], opener: event.currentTarget,
+    })} type="button">{TEACH.teachStepAction}</button> : null}
   </div>
 ) }));
 
@@ -78,6 +88,21 @@ function withArrivals(project: LibraryProject, methodId: string, photoIds: reado
 function mount(props: Pick<ProjectMethodsDialogProps, 'newPhotos' | 'project' | 'selectedIds' | 'reviewJobId' | 'staleLookId' | 'onExportKept' | 'targetPhotoIds'>) {
   return render(<TooltipProvider><ProjectMethodsDialog {...props} actions={null} onClose={vi.fn()} /></TooltipProvider>);
 }
+
+it.each([COPY.back, TEACH.cancel])('preserves review controls and restores the Teach opener on %s', async returnLabel => {
+  const { project, method } = await catalogue();
+  const withReview = withArrivals(project, method.methodId, []);
+  mount({ project: withReview, reviewJobId: 'previous-run', selectedIds: [] });
+  const user = userEvent.setup();
+  const opener = await screen.findByRole('button', { name: TEACH.teachStepAction });
+  await user.click(opener);
+  await screen.findByRole('button', { name: TEACH.cancel });
+  expect(screen.queryByRole('button', { name: TEACH.teachStepAction })).toBeNull();
+
+  await user.click(screen.getByRole('button', { name: returnLabel }));
+  expect(await screen.findByRole('button', { name: TEACH.teachStepAction })).toBe(opener);
+  expect(document.activeElement).toBe(opener);
+});
 
 it('refreshes saved looks from a scoped peer hint and keeps an unsaved rename available', async () => {
   const { project, method } = await catalogue();
