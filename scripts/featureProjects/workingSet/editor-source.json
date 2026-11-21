@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "60ad0a82d69729905880dd3849ed53407d48b182",
-  "editorRevision": "60ad0a82d69729905880dd3849ed53407d48b182",
+  "qualifiedBase": "5cc0fff9aa5df6b5370d70d34672d703f199dc86",
+  "editorRevision": "5cc0fff9aa5df6b5370d70d34672d703f199dc86",
   "files": [
     {
       "path": "index.html",
@@ -731,8 +731,8 @@
     },
     {
       "path": "scripts/check-segmentation-lazy-boundary.ts",
-      "sha256": "98285a3dbf9a18cf61654f79d16034bf8bdb478c6919584e938031f766aaa6b3",
-      "bytes": 14693
+      "sha256": "902022049e56122f583abf355f7a655844ef54fe13d3843ec41117502f935f62",
+      "bytes": 14716
     },
     {
       "path": "scripts/check-ui-contract.ts",
@@ -746,8 +746,8 @@
     },
     {
       "path": "scripts/chunk-policy.ts",
-      "sha256": "76f5725eb7d5773a1bf76415c264d0ec2b09f42489e2a369f7caa785de057db1",
-      "bytes": 58430
+      "sha256": "1ba364f6c5c5da11be83eb73970c52863da3e921d3bdb650c6f9c721e7d2fca7",
+      "bytes": 58461
     },
     {
       "path": "scripts/ci-browser-proof.ts",
@@ -5536,7 +5536,7 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "93e29e4028f296991cc3f802af9453321947bb2c926cd335c112ec9b767c88bb",
+      "sha256": "eb2c7ba8097fcda9f9864af4ae789726d45c6abe4994eabee07030a40fdc44f8",
       "bytes": 11215
     },
     {
@@ -8816,8 +8816,8 @@
     },
     {
       "path": "src/lib/segmentation/localObjectSubject.ts",
-      "sha256": "173d621eb0d260fa7311cae026ed5cc619bfbcbd1a9b8a5ea90ca3d2f34726c8",
-      "bytes": 4833
+      "sha256": "c625b6d8985ac4f8ac07f6bd904383edd382f4596175db02305efc01507d4c36",
+      "bytes": 4820
     },
     {
       "path": "src/lib/segmentation/localSamIdentity.ts",
@@ -8836,8 +8836,8 @@
     },
     {
       "path": "src/lib/segmentation/salientObjectModel.ts",
-      "sha256": "ab2d52c9af00500b8710805735fa03c0db7cf4db9cb229dc10d8c2346d08cd5c",
-      "bytes": 4646
+      "sha256": "5698ed9c4df3b3bb5e291b877ce71521355412eb2753da74040dc93a73fb715a",
+      "bytes": 4707
     },
     {
       "path": "src/lib/segmentation/sam31Protocol.ts",
@@ -16466,8 +16466,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "8e5cfecafd73d13935ff2110e92b551daa2ac6e21eecf82008b5eb04d4d72dee",
-      "bytes": 129019
+      "sha256": "a895a8056cc8b7fee55f97d6c53982cb69178c34d8609868bb7df5e91796dda9",
+      "bytes": 129137
     }
   ]
 }
