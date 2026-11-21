@@ -172,8 +172,10 @@ of it, staying sharp during background blur or coloured during colour pop. Fine 
 similar foreground/background colours can also be missed. Blur uses one background radius;
 it does not model depth or reconstruct the hidden background.
 
-Subject/background drafts have a **3 megapixel** limit and need a supported opaque source. Complex
-layer stacks supported for whole-photo edits do not automatically support these area edits.
+Subject/background drafts need a supported photo. Ask also accepts a single unlocked,
+unmasked cutout layer at full opacity with normal blending and enough visible content. It uses
+the cutout's transparency as the subject boundary. Complex layer stacks supported for whole-photo
+edits do not automatically support these area edits.
 A subject mask does not identify “the sky”, “the grass”, a particular garment or a second car.
 Use a reviewed selection or the offered editor tool for a more specific target. An image-engine
 alternative appears only when connected; no failed subject request sends your photo automatically.
@@ -207,11 +209,11 @@ areas or protection. Adding existing edits can move a photo back to the 3 MP pat
 2000 × 1500 fits the ordinary limit; 6000 × 4000 fits only the restricted large-photo path.
 Memory and renderer limits can still refuse a photo within these dimensions.
 
-Whole-photo edits can sit above a supported opaque layer stack without flattening its text,
-groups, masks or existing effects. Completely locked stacks, unsupported structures and
-transparency can require another workflow. Read Ask's explanation, then choose whether to make
-a smaller copy, use the editor's own tools, or prepare an opaque source. Flattening is always an
-explicit editor action, never something Ask does to get around a refusal.
+Whole-photo edits can sit above a supported opaque layer stack while preserving its text,
+groups, masks and existing effects. Single-layer cutouts are eligible within the ordinary source
+limits. Completely locked stacks, unsupported structures and other transparent sources can
+require another workflow. Ask can explain when to use a smaller copy, an editor tool or an
+opaque source. Flattening is an explicit editor action.
 
 ## When Ask cannot make the change
 
@@ -223,7 +225,9 @@ centred crop frame for you to adjust; nothing is cropped until **Apply crop**. S
 A tool button runs its named editor action when you click it. Unlike an Ask draft, some editor
 commands apply immediately and are marked **Applies** in Search Commands. Inspect that label.
 
-Unsupported parts stay under **Still to Address**. If only part of a request can be drafted,
+If your first request asks for one change that Ask cannot make, its reply stays in the
+conversation and you can start a separate edit. Unsupported parts of a compound request stay
+under **Still to Address**. If only part of a request can be drafted,
 **Partial Draft → Keep Supported Changes** tells you exactly what you are keeping. The unmade
 parts remain listed until you use their **Remove** control; removing a request does not undo an
 edit. **What I Understood** in **More Options** shows the interpretation and checks. A check

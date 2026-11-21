@@ -3,6 +3,9 @@
 Status: Accepted. Decided by the planning session under the owner's delegation on 2026-11-18.
 Number 0160 is reserved for the brand-mark change to the on-device look, which lands separately.
 
+[ADR 0172](0172-saved-looks-carry-proven-steps-on-this-device.md) records the later authoring
+and saved-look integration. The sandbox requirements below still apply.
+
 ## Decision
 
 A saved look will be able to carry a small program written by the image engine for a project's

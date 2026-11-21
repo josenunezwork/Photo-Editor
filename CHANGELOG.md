@@ -15,6 +15,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
+- **Pending integration — Image engine sets** can prepare separate raster drafts across photos under one confirmed allowance. A Collection starts with one test photo and can work on up to four at once after you continue.
+- In the agentic build, **Teach a Step** can use the optional image engine to write a step for a saved look. The editor checks sample and held-out photos on this device before you can save the step. Saved steps run locally, and portable look files leave out photo-specific proofs.
+- The optional **image engine** can use OpenAI Images with any supported planner. Its standalone image service can use reference photos explicitly selected for sending. The evaluation bench can select its image service and rubric judge separately.
+- **Ask** can edit single-layer transparent cutout PNGs on this device, using their own transparency as the subject boundary. Ask can also add a grounded product shadow and extend cutouts or simple studio backdrops to a square.
 - **Make These Consistent** recognises shared corner logos across a photo set on this device so a look can keep, remove, or replace them, and puts the logo on its own editable **Logo** layer when you **Keep** a result.
 - On-device look settings support modest enlargement up to a cap and a **keep at its own size** option for smaller photos.
 - **Group by product** in project **View** arranges product angles and detail shots into product rows on this device, flags rows whose photos are framed differently, starts **Make These Consistent…** for one product, and lets you drag photos between rows or adjust grouping from each photo’s **More** menu (**Not This Product**, **Move to…**, and **Group Automatically**) with **Undo**.
@@ -45,6 +49,17 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Dropping a photo over the app header or Ask now uses the same import path as the canvas, with a window-wide drop hint that clears after dropping or cancelling.
 
 ### Changed
+- **Pending integration — Engine evaluation** sends native-scale preservation crops to the selected judge and stops new dispatch after an OpenAI Images billing or rate-limit refusal.
+- **Pending integration — Project photos** can be prepared on this device while the grid is idle. Keeping a look across several photos prepares results in the background and updates Review as each Keep settles.
+- **Pending integration — Image engine** can finish a parallel round after one locally prepared draft passes its checks, and offers **Keep Going** when it stops because another approach is needed.
+- **Pending integration — Project looks** carry the chosen samples and size group into Proof and Apply. Review links jump to the matching result group, and older checks remain available by batch.
+- **Pending integration — Teach a Step** asks again before sharing when the sample list or engine recipient changes. **Export Photos** uses the confirmed photo scope and saved appearance, and retries confirm only the files that failed.
+- The **image engine** can compare several local approaches for difficult glass and composite edits. It retains the best checked draft through a stalled repair and limits suitable local repairs to the area where the reviewer found a problem.
+- **Ask** follows the requested set when you say “every photo” and carries the displayed or kept edit to other photos when you ask for the same change. **Match to Others** names the matching product group and what it adjusted. Set review distinguishes edge checks, photos that need you to choose the product, and scene photos you can skip.
+- Returning to the **Project Hub** keeps unsaved photo tabs open. Dropping multiple photos into the Hub opens the full project grid with **Make These Consistent** available.
+- **Pending integration — Image engine** tries local relighting for items behind glass. An automatic paid fallback on a worker that supports local relighting waits for two failed local attempts and sends a single masked cubby crop under the approved allowance.
+- **Pending integration — Apply Look** prepares photos in parallel on this device. Existing Jobs are retained through the local database upgrade. Reload an older editor tab to use Jobs after the upgrade.
+- In **Ask**, “pure white” requests a solid white backdrop. If a square crop would clip the product, Ask can warn and offer a full-product framing draft alongside the requested crop.
 - On-device looks send photos with overlay text, clipped captions at the frame edge, or stray fragments to **Need a check**, and older saved looks are retried on samples before applying.
 - Each saved look row has one **Apply…** button that opens the scope step with the most useful scope preselected, an **Apply to N New Photos** shortcut when newly added or replaced photos need that look, and secondary look actions under **More**.
 - **Need a check** in look review groups photos by plain-word reason with the closest misses first, labels originals when no draft was prepared, and offers group actions to try again with other settings or select those photos in the project.
@@ -94,6 +109,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - **Ask moods protect bright skies, studio sweeps and dark interiors.** Cinematic, Moody and Noir adapt their contrast and exposure to the photo’s highlight and shadow headroom so skies, sunlit faces and off-white paper stay unbleached and dim shadows keep detail unless stark contrast or darkness is explicitly asked for.
 
 ### Fixed
+- Local image-engine edits keep glass reflections coherent across panes, carry floor shadows through small gaps in floor masks, and protect metal fittings when recolouring with detail preservation.
+- **Pending integration — Image engine** checks that overlay text removal preserves underlying seams, locks and original plates before a result can be delivered or kept.
+- An initial, standalone request **Ask** cannot fulfil stays in the conversation without leaving an unrelated **Still to Address** item on the next draft. Inline **Undo** reopens the draft for refinement, and keyboard or menu Undo restores the photo and opens Ask ready for a new edit.
+- **Ask** shows engine starting points only while connected. A small corner mark leads straight to **Healing Brush** and **Clone**. Larger retouch requests can also open a fresh Send review.
 - The project title and its actions stay on one row with Ask open. The compact **Add Photos** button meets the touch target minimum on phones.
 - Saving an edited photo checks the version you opened. If another tab saved it first, the editor shows **Reload Latest** and **Save as New Version** above the canvas. Changes to other photos no longer block the save.
 - Look Keep, Undo, and Restore Version protect a photo open in another tab. Two open reviews can follow the same Undo, and an interrupted Keep that saved nothing returns the result to its previous state.
@@ -2474,7 +2493,7 @@ This round is committed with testing deferred at the owner's request.
 - On the model route, **Stop** and cancelling a sharing review now keep the settled draft on screen: **Continue** lets you correct that very draft, and the correction is what is sent. When the three model draft attempts are spent, Ask says the allowance is spent instead of offering a sharing review it could not fund.
 - Ask now accepts a pristine 12 MP or 24 MP photo (up to 6000 px on an edge) for whole-photo exposure, brightness/contrast, temperature and vibrance requests. The draft streams over bounded tiles behind the labelled **Draft Preview**, and Keep waits for the exact frame, which takes several seconds at these sizes. Regions, protected areas, clarity/sharpen/blur and already-edited photos keep the 3 MP limit and say so.
 - After keeping a reviewed local correction, **Protect This Area** keeps that area’s kept appearance as an ongoing constraint: later whole-photo and local corrections are compiled and checked against it, a newer proposed appearance is shown before it can be adopted, and the protection is released only explicitly. Up to three reviewed areas can be kept on one photo, each as its own masked adjustment, with native Undo and Redo restoring byte-identical canvases.
-- A request you make after one Ask could not fulfil is no longer demoted by it: the earlier clause stays listed as still to address, and the new draft is complete and keepable. Each listed clause offers **Withdraw**, which removes only that clause and says so; carried clauses no longer count against a request’s eight-clause limit.
+- When Ask carries an unmet clause from an existing brief, the earlier clause stays listed under **Still to Address** and the new draft is keepable. **Withdraw** removes just that clause. Carried clauses do not count against a request’s eight-clause limit.
 - On short desktop windows (640 px tall or less) Ask presents as a sheet over the canvas, so its header controls stay pressable instead of scrolling away.
 - Releasing a protected area — with **Release Protection**, or through a native Undo that removes the appearance it names — is announced in the protection block, as is adopting a newer protected appearance. **View Photo** is offered only where Ask covers the canvas.
 - The Jobs inbox now closes from its header control while a batch is running. Icon-only controls inside automation surfaces no longer lose a click during the batch runner’s tab transitions.

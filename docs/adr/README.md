@@ -171,3 +171,17 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0162 | [Bundle Guards Protect Start-Up Time, First-Open Pause and Offline Storage](0162-experience-tied-bundle-guards.md) — supersedes 0153's constant aggregate budget amendments |
 | 0163 | [An Image-Model Edit Is Locked to the Area the Person Approved](0163-an-image-model-edit-is-locked-to-the-approved-area.md) |
 | 0164 | [Person-Attached Reference Photos for Engine Edits](0164-person-attached-reference-photos.md) |
+| 0165 | [Ask Uses the Alpha of Cutout Photos](0165-ask-uses-the-alpha-of-cutout-photos.md) |
+| 0166 | [Ask Keeps an Initial Refusal in the Conversation](0166-ask-keeps-an-initial-refusal-in-the-conversation.md) |
+| 0167 | [Configure the Image Service and Benchmark Judge Independently](0167-configure-the-image-service-and-benchmark-judge-independently.md) |
+| 0168 | [Upgrade the Local Jobs Database to v7](0168-upgrade-the-local-jobs-database-to-v7.md) |
+| 0169 | [Relight the Contents Before a Paid Glass Fallback](0169-relight-the-contents-before-a-paid-glass-fallback.md) |
+| 0170 | [Check Photo Structure When Removing Overlay Text](0170-check-photo-structure-when-removing-overlay-text.md) |
+| 0171 | [Ask Sets Follow the Requested Photos and Review](0171-ask-sets-follow-the-requested-photos-and-review.md) |
+| 0172 | [Saved Looks Carry Proven Steps on This Device](0172-saved-looks-carry-proven-steps-on-this-device.md) |
+| 0173 | [Branch Local Plans and Retain the Best Checked Draft](0173-branch-local-plans-and-retain-the-best-checked-draft.md) |
+| 0174 | [Local Finishing Preserves Photo Details](0174-local-finishing-preserves-photo-details.md) |
+| 0175 | [Project Look Choices Carry Through Review and Export](0175-project-look-choices-carry-through-review-and-export.md) |
+| 0176 | [Stop Local Branches When the Result Is Ready](0176-stop-local-branches-when-the-result-is-ready.md) |
+| 0177 | [Image Sets Share One Approved Allowance](0177-image-sets-share-one-approved-allowance.md) |
+| 0178 | [Prepare Project Photos Off-Thread and Publish in Order](0178-prepare-project-photos-off-thread-and-publish-in-order.md) |

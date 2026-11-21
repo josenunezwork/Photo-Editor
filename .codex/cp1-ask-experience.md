@@ -78,6 +78,8 @@ For “Editorial summer evening, natural skin, remove the car,” show a compact
 
 Do not make every clause an approval checkbox. Display only uncertainty that changes the result. One specific question is preferable to a generic “clarify” dialog. If useful independent work exists, present a supported partial draft with the unmet clause visible; do not claim the whole request complete.
 
+Before an on-device brief exists, a refused single-clause request stays in the conversation. It does not carry an unmet clause into a later, independent draft. A compound request still records unmet clauses in its brief so they can be seen and withdrawn. [ADR 0166](../docs/adr/0166-ask-keeps-an-initial-refusal-in-the-conversation.md) records the decision.
+
 Local unknown wording remains in Ask. Offer relevant bounded controls or **Use a Model…** with reviewed sharing. Never map an unknown aesthetic adjective to the only available warming operation. Never make a provider request because local parsing failed.
 
 Provider preparation must show recipient, selected text/images/references, derived-image sharing scope and bounded request allowance. Details can expand, but the recipient/content/consequence cannot be hidden solely in Advanced. Cancelling leaves the original request/local draft intact. See CP0/CP2 for exact covered-request admission.
