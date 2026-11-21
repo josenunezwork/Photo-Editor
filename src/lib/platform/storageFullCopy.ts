@@ -1,16 +1,19 @@
 import { formatBytes } from '@/lib/document/documentStats';
+import { isQuotaExceededError } from './errorLog';
 
 export const OPEN_PROJECTS_FOR_STORAGE = 'Open Projects';
 
 export const STORAGE_FULL_OPERATION = {
   importPhoto: 'Adding this photo',
   saveThumbnail: 'Saving the thumbnail',
+  savePhoto: 'Saving this photo',
   draft: 'Saving this draft',
   keep: 'Keeping this photo',
   undo: 'Saving Undo',
   geometryUndo: 'Preparing Undo',
   recovery: 'Crash recovery',
   exportFile: 'Exporting this file',
+  exportArchive: 'Exporting this ZIP',
 } as const;
 
 export function storageFullMessage(
@@ -32,4 +35,12 @@ export class StorageFullError extends Error {
   constructor(operation: string, readonly requiredBytes?: number, freeBytes?: number, destination?: 'browser' | 'drive') {
     super(storageFullMessage(operation, requiredBytes, freeBytes, destination));
   }
+}
+
+export function storageFullErrorFor(
+  error: unknown, operation: string, requiredBytes?: number, destination?: 'browser' | 'drive',
+): StorageFullError | null {
+  return isQuotaExceededError(error)
+    ? new StorageFullError(operation, error instanceof StorageFullError ? error.requiredBytes ?? requiredBytes : requiredBytes, undefined, destination)
+    : null;
 }

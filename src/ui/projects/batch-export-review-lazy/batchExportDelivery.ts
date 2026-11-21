@@ -9,6 +9,7 @@ import {
   type BatchExportSettings,
 } from '@/lib/library/batchExportSettings';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { STORAGE_FULL_OPERATION, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
 import type { ProjectBatchExportOutcome, ProjectExportReservation } from '@/ui/projects/useProjectBatchExportWorkflow';
 
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
@@ -162,7 +163,11 @@ export async function createFolderDelivery(
       return false;
     };
     // The picker has no create-if-absent operation. Serialize the lookup and write across app tabs.
-    return navigator.locks ? navigator.locks.request(FOLDER_LOCK, write) : write();
+    try {
+      return await (navigator.locks ? navigator.locks.request(FOLDER_LOCK, write) : write());
+    } catch (error) {
+      throw storageFullErrorFor(error, STORAGE_FULL_OPERATION.exportFile, file.size, 'drive') ?? error;
+    }
   };
   return {
     write: (file, fileName, current) => writeToDirectory(file, fileName, current, true),
@@ -196,37 +201,53 @@ export async function createZipDelivery(
   options?: BatchExportDeliveryOptions,
 ): Promise<ProjectExportWriter> {
   if (typeof navigator.storage?.getDirectory !== 'function') throw new Error(COPY.zipStorageUnavailable);
-  const root = await navigator.storage.getDirectory().catch(() => {
-    throw new Error(COPY.zipStorageUnavailable);
+  const root = await navigator.storage.getDirectory().catch((error: unknown) => {
+    throw storageFullErrorFor(error, STORAGE_FULL_OPERATION.exportArchive) ?? new Error(COPY.zipStorageUnavailable);
   });
-  const directory = await root.getDirectoryHandle(ZIP_STAGING_DIRECTORY, { create: true });
+  const directory = await root.getDirectoryHandle(ZIP_STAGING_DIRECTORY, { create: true }).catch((error: unknown) => {
+    throw storageFullErrorFor(error, STORAGE_FULL_OPERATION.exportArchive) ?? error;
+  });
   await pruneStagedZips(directory);
   const tempName = `${Date.now()}-${crypto.randomUUID()}.zip`;
-  const handle = await directory.getFileHandle(tempName, { create: true });
   const remove = () => directory.removeEntry(tempName).catch(() => {});
-  const writer = await (async () => {
+  const { handle, writer } = await (async () => {
     try {
+      const handle = await directory.getFileHandle(tempName, { create: true });
       if (!handle.createWritable) throw new Error(COPY.zipStorageUnavailable);
-      return await handle.createWritable();
+      return { handle, writer: await handle.createWritable() };
     } catch (error) {
       await remove();
-      throw error;
+      throw storageFullErrorFor(error, STORAGE_FULL_OPERATION.exportArchive) ?? error;
     }
   })();
   let closed = false;
   let requested = false;
+  let stagedBytes = 0;
+  let attemptedBytes = 0;
   const writtenNames = new Set<string>();
   const zip = createStoredZip({
-    write: bytes => writer.write(bytes),
+    write: async bytes => {
+      attemptedBytes = stagedBytes + bytes.byteLength;
+      await writer.write(bytes);
+      stagedBytes = attemptedBytes;
+    },
     rewind: async offset => {
       await writer.truncate(offset);
       await writer.seek(offset);
+      stagedBytes = offset;
     },
   });
+  const add = async (name: string, file: File, current: () => boolean) => {
+    const estimatedBytes = stagedBytes + file.size;
+    try { return await zip.add(name, file, current); }
+    catch (error) {
+      throw storageFullErrorFor(error, STORAGE_FULL_OPERATION.exportArchive, Math.max(estimatedBytes, attemptedBytes)) ?? error;
+    }
+  };
   return {
     async write(file, name, current) {
       const actualName = reserveUniqueName(name, writtenNames);
-      const ok = await zip.add(actualName, file, current);
+      const ok = await add(actualName, file, current);
       if (ok) {
         options?.onFileWritten?.(name, actualName, file);
       } else {
@@ -239,17 +260,21 @@ export async function createZipDelivery(
       const manifest = options?.buildManifest?.();
       if (manifest) {
         const manifestName = reserveUniqueName(manifest.name, writtenNames);
-        if (!await zip.add(manifestName, manifest, current)) return false;
+        if (!await add(manifestName, manifest, current)) return false;
       }
-      await zip.finish();
-      if (!current()) return false;
-      await writer.close();
-      closed = true;
-      const archive = await handle.getFile();
-      if (!current()) return false;
-      downloadBlob(archive, `${batchExportBaseName(projectName)}.zip`);
-      requested = true;
-      return true;
+      try {
+        await zip.finish();
+        if (!current()) return false;
+        await writer.close();
+        closed = true;
+        const archive = await handle.getFile();
+        if (!current()) return false;
+        downloadBlob(archive, `${batchExportBaseName(projectName)}.zip`);
+        requested = true;
+        return true;
+      } catch (error) {
+        throw storageFullErrorFor(error, STORAGE_FULL_OPERATION.exportArchive, attemptedBytes) ?? error;
+      }
     },
     async dispose() {
       if (!closed) await writer.abort?.().catch(() => {});

@@ -16,6 +16,7 @@ import { photoReplacementEpoch } from './projectPhotoHead';
 import type { LibraryDocumentProductMetadata, LibraryDocumentRef } from './types';
 import { batchExportFirstFailureDetail, PROJECT_EXPORT_DELIVERY_COPY as DELIVERY_COPY } from './batchExportCopy';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { STORAGE_FULL_OPERATION, StorageFullError, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
 
 const PNG_EXTENSION = '.png';
 
@@ -305,6 +306,7 @@ async function executeProjectExport(
       };
 
       let handoffStarted = false;
+      let fileBytes: number | undefined;
       try {
         if (!sourceCurrent()) { stopped = true; break; }
         const file = await deps.resolveFile(ref);
@@ -313,6 +315,7 @@ async function executeProjectExport(
           if (writer) skip(entry, DELIVERY_COPY.unreadable);
           else failed.push({ id: ref.id, title: ref.title, reason: DELIVERY_COPY.unreadable });
         } else {
+          fileBytes = file.size;
           const hasLinkedOriginal = ref.source.kind === 'handle'
             || (Boolean(ref.originalHandle) && photoReplacementEpoch(ref) === 0);
           const fileName = !deps.extension && !deps.planFileNames && hasLinkedOriginal
@@ -331,7 +334,17 @@ async function executeProjectExport(
       } catch (error) {
         // A preparation rejected after revocation has no handoff outcome to report.
         if (!handoffStarted && !current()) { stopped = true; break; }
-        failed.push({ id: ref.id, title: ref.title, reason: reason(error) });
+        const quota = error instanceof StorageFullError ? error : storageFullErrorFor(error, STORAGE_FULL_OPERATION.exportFile, fileBytes);
+        const detail = quota?.message ?? reason(error);
+        failed.push({ id: ref.id, title: ref.title, reason: detail });
+        if (quota && deps.delivery?.kind === 'zip') {
+          for (const previous of written) failed.push({ id: previous.id, title: previous.title, reason: detail });
+          written.length = 0;
+          processed += 1;
+          for (const remaining of plan.slice(processed)) skip(remaining, detail);
+          publish(null);
+          break;
+        }
       }
       processed += 1;
       publish(null);
