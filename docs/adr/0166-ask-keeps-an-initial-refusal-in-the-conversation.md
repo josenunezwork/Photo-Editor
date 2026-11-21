@@ -15,7 +15,6 @@ Ask offers Healing Brush and Clone directly. For larger retouch requests such as
 text removal, it can also open a fresh Send review even when setup was remembered.
 
 The [workspace host](../../src/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.tsx)
-and [Ask browser journey](../../tests/e2e/cp-ask-experience.agent-run.browser.spec.ts)
-cover the first refusal, the later Keep and Undo. The
-[engine connection journey](../../tests/e2e/engine-connect.agent-run.agentic.browser.spec.ts)
-covers setup and retouch handoff.
+covers the first refusal, the later Keep and Undo. The former Ask and engine connection browser
+journeys also covered setup and retouch handoff. [ADR 0142](0142-concurrent-landing-gate.md)
+identifies the archived suite sources.

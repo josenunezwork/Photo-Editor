@@ -26,8 +26,6 @@ The detail behind the short rules in [AGENTS.md](../../AGENTS.md). Binding for e
   - `.parity` — pins reference behavior against an alternate implementation or its source;
     real-GPU proof uses the paired `.parity.browser` spec.
   - `.authority` — reads source statically to enforce authority or capability boundaries.
-  - `tests/e2e/*.spec.ts` files are Playwright specs; their routing suffixes are defined in
-    [`docs/agents/e2e-discipline.md`](e2e-discipline.md#1b-spec-suffixes).
 - **Growth in an ADR 0068 §2 file.** A new feature in one of the seven deliberately large files
   lands as a satellite — a hook, region component or slice whose closure reads ≤ 12 identifiers by
   `npx vite-node --script scripts/measure-closure-ports.ts <file> <closure-start> <closure-end>
@@ -60,7 +58,7 @@ proven by a pair from the tree in `docs/plan/17-comment-audit-2026-09-16.md` § 
 7. Open work lives in PLAN.md. A comment states what is true now, and what fails if it stops being true.
 
 A module header says what the module is, the one contract a reader cannot infer, the fail direction,
-and one pointer — about 24 lines. A measurement lives in the spec or the e2e file that re-measures it,
+and one pointer — about 24 lines. A measurement lives in the test or measurement script,
 not beside the constant it produced. A negative ban over a whole module reads `codeOnly(source)` (`src/test/sourceText.ts`), so comments
 are exempt from it. Comments some tests read as text, `SECTION MAP` banners,
 `eslint-disable … -- reason` lines and the `pixelOps` algorithm headers are load-bearing: see
@@ -98,7 +96,7 @@ in [`docs/plan/16-agents-md-decision-history.md`](../plan/16-agents-md-decision-
 - **Never end a session with `main` red.** `npm run verify:quick` must be green before you
   stop — typecheck, lint, and the unit tests Vitest attributes to your uncommitted changes. The
   scoped landing gate (`npm run gate`) runs once on the combined frozen tree, not per session
-  or per lane; the full corpus and all browser groups run nightly and through `npm run gate:full`.
+  or per lane. Nightly and `npm run gate:full` run the full unit corpus.
   Run the full corpus earlier when your change touches shared state, a test runner, a store, or a contract
   that other tests read. If you cannot get green, say so explicitly in your final message —
   do not leave it silently broken.
@@ -106,10 +104,9 @@ in [`docs/plan/16-agents-md-decision-history.md`](../plan/16-agents-md-decision-
   land each verified slice. The last known-good state is tagged (`baseline-green-*`,
   `release-*`) — never rewrite or delete those tags.
 - **npm scripts are additive-only.** Never wrap, rename, or re-plumb an existing script:
-  fail-closed guard tests assert exact credential-absence behavior, and Playwright configs
-  pass `--port`/`--strictPort` through `npm run` argument forwarding. Both break silently
+  fail-closed guard tests assert exact credential-absence behavior and can break silently
   when a script becomes an indirection. Add a new `:live`/`:x` sibling instead. A new script
-  file also needs a row in `scripts/README.md` (`docs:check` gates it); the three duplicate
+  file also needs a row in `scripts/README.md` (`docs:check` gates it); the duplicate
   aliases documented there are deliberate.
 - **Never weaken a fail-closed test to make it pass.** Tests asserting
   `provider-unavailable`, consent, budget, witness, or quarantine behavior are the safety

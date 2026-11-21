@@ -256,7 +256,6 @@ export const CITATION_BACKLOG: Readonly<Record<string, number>> = {
   'scripts/check-bundle-budget.ts': 1,
   'scripts/provider-cassette-io.ts': 1,
   'scripts/smoke-hosted-deployment.ts': 1,
-  'scripts/ui-census.mjs': 1,
   'src/engine/blendReference.ts': 1,
   'src/lib/automation/provider/providerCassette.ts': 4,
   'src/lib/automation/studio/council/designCouncilRoles.ts': 1,

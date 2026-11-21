@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -6,6 +7,7 @@ import {
   containsRepositorySecret,
   exposesServerOnlySecret,
   validateBrowserSupabaseKey,
+  validateHostedCiWorkflows,
   validateHostedProductionEnvironment,
 } from './check-hosted-readiness';
 
@@ -78,6 +80,24 @@ describe('hosted production readiness', () => {
     expect(errors.join('\n')).toContain('main');
     expect(errors.join('\n')).toContain('completed main CI run');
     expect(errors.join('\n')).toContain('FRESH_ORIGIN');
+  });
+});
+
+describe('hosted CI release requirements', () => {
+  const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  const nightly = readFileSync(new URL('../.github/workflows/nightly.yml', import.meta.url), 'utf8');
+
+  it('accepts the direct production build and unit coverage without a browser suite', () => {
+    expect(validateHostedCiWorkflows(ci, nightly)).toEqual([]);
+  });
+
+  it('requires an actual build and coverage step in automatic workflows', () => {
+    const missingChecks = nightly.replaceAll('run: npm run build', 'run: npm run test:e2e:agent-run:shipped')
+      .replace('run: npm run test:coverage:ci', '# run: npm run test:coverage:ci');
+    expect(validateHostedCiWorkflows(ci, missingChecks)).toEqual([
+      'CI is missing a production release gate: npm run test:coverage',
+      'CI is missing a production release gate: npm run build',
+    ]);
   });
 });
 

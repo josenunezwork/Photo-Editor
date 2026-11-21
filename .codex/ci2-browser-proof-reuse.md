@@ -1,5 +1,8 @@
 # CI2 — recent explicit browser proof for narrow prose pushes
 
+Superseded on 2026-11-21 by the [browser-retirement decision](../docs/adr/0142-concurrent-landing-gate.md#browser-retirement-2026-11-21).
+This specification records the former CI policy and its evidence.
+
 ## READ FIRST
 
 Read `AGENTS.md`, `PLAN.md` (wave CI notes and both 2026-09-10 corrections),

@@ -211,9 +211,9 @@ const HISTORICAL_LIVE_EVALUATOR_SOURCE_SHA256 = Object.freeze({
   'tests/e2e/live-gemini-evidence-publication.ts': '0a9d0985652a7a1e52081206ab03307e9d74e98e40b2f27b6f12ee53b4341e6d',
 });
 const CURRENT_LIVE_EVALUATOR_SOURCE_SHA256 = Object.freeze({
-  'tests/e2e/agent-run-live-fixtures.ts': '2e0502c26c328fbec031997c32379b2cafc62d627ec7ecfdc37a6a384e16eeae',
-  'tests/e2e/agent-run-live-score.ts': '351b7b99c8169b1a21e36386dccd7df7c5a46dadeb84eafafdeb66118cdf5b5a',
-  'tests/e2e/live-gemini-evidence-publication.ts': 'aa218258539cd08b9fe89f7e0ef5d90476ee37c8163ba33e96c8f2d1e3cd9f93',
+  'tests/unit/agent-run-live-fixtures.ts': '2e0502c26c328fbec031997c32379b2cafc62d627ec7ecfdc37a6a384e16eeae',
+  'tests/unit/agent-run-live-score.ts': 'd1f645b29eace7edd897315c66d68bfc736f2b87fe4d2d312ce2e5848dda767c',
+  'tests/unit/live-gemini-evidence-publication.ts': 'cecedcb6ba80cc4cc52e412e6b6e987c79e78f88a6a860f183385eff98585eb7',
 });
 const PINNED_HISTORICAL_EVIDENCE_SHA256 = Object.freeze({
   'docs/evidence/agent-run-live-gemini-ledger.md': '82600fea034dd8903d227285253cff843ec5d065d5b7d71cdc0e23483d18b99b',
@@ -1034,7 +1034,7 @@ export function citedSourcePaths(markdown: string): string[] {
 export const DANGLING_SOURCE_CITATION_BACKLOG: Readonly<Record<string, number>> = {
   '.codex/ax11-decision-surfaces.md': 1,
   '.codex/ax13-reference-attachments.md': 7,
-  '.codex/ax14-region-briefs.md': 4,
+  '.codex/ax14-region-briefs.md': 5,
   '.codex/ax15-standing-project-brief.md': 5,
   '.codex/ax16-scope-pill.md': 7,
   '.codex/ax17-project-fanout.md': 4,
@@ -1057,7 +1057,7 @@ export const DANGLING_SOURCE_CITATION_BACKLOG: Readonly<Record<string, number>> 
   '.codex/fa1a-deadline.md': 3,
   '.codex/fa7-task-success-benchmark.md': 1,
   '.codex/fa7a-benchmark.md': 4,
-  '.codex/imp13-a-automation-unpin.md': 1,
+  '.codex/imp13-a-automation-unpin.md': 2,
   '.codex/imp13-c-retinex-surround.md': 1,
   '.codex/imp16-a-tonal-brushes.md': 1,
   '.codex/imp16-b-brush-engine.md': 1,
@@ -1096,15 +1096,15 @@ export const DANGLING_SOURCE_CITATION_BACKLOG: Readonly<Record<string, number>> 
   // Historical specs that cite the old file are not rewritten, so the four
   // entries below carry one dangling citation each for it (north-star's one
   // on top of its thirty).
-  '.codex/north-star-ux-agent-improvements.md': 32,
-  '.codex/rh1-consumer-audit/verify-docs-tests.md': 12,
-  '.codex/ux5-20260914-finish-what-you-start.md': 1,
+  '.codex/north-star-ux-agent-improvements.md': 33,
+  '.codex/rh1-consumer-audit/verify-docs-tests.md': 33,
+  '.codex/ux5-20260914-finish-what-you-start.md': 3,
   '.codex/ux6-20260914-check-the-thing-itself.md': 2,
   // OAS M2 (ADR 0088): this RH1 audit file pins seven citations to commit
   // ff15e7f8's tree, where the region rung still lived at
   // `src/ui/automation/localRegion/`. Historical audit evidence is not
   // repointed, so it is recorded here rather than rewritten.
-  '.codex/rh1-consumer-audit/baseline-candidates.txt': 13,
+  '.codex/rh1-consumer-audit/baseline-candidates.txt': 25,
   '.codex/tsp5-source-worker-scaling-and-browser-hardware.md': 2,
   'docs/adr/0056-bounded-transport-retry-on-rate-limit.md': 4,
   'docs/adr/0058-agent-assignment-record.md': 5,
@@ -1125,15 +1125,15 @@ export const DANGLING_SOURCE_CITATION_BACKLOG: Readonly<Record<string, number>> 
   '.codex/cr4-undo-is-the-consent.md': 17,
   '.codex/cr5-the-fan.md': 14,
   '.codex/cr6-marks-on-the-photo.md': 29,
-  '.codex/cr7-circle-it.md': 10,
-  '.codex/cr8-the-critics-speak.md': 14,
+  '.codex/cr7-circle-it.md': 11,
+  '.codex/cr8-the-critics-speak.md': 15,
   '.codex/north-star-canvas-reply.md': 1,
   '.codex/north-star-frontier-agency-plan.md': 1,
-  '.codex/rh1-consumer-audit/REPORT.md': 1,
-  '.codex/rh1-consumer-audit/service-worker.md': 1,
+  '.codex/rh1-consumer-audit/REPORT.md': 6,
+  '.codex/rh1-consumer-audit/service-worker.md': 7,
   '.codex/rh1-consumer-audit/scripts.md': 1,
-  '.codex/rh1-consumer-audit/verify-scripts-sw.md': 1,
-  '.codex/rh1-consumer-audit/tests.md': 2,
+  '.codex/rh1-consumer-audit/verify-scripts-sw.md': 3,
+  '.codex/rh1-consumer-audit/tests.md': 9,
   '.codex/rh1-consumer-audit/verify-package-dotfiles.md': 1,
   // Historical citations retain their pre-retirement source revision in the retirement import map.
   '.codex/cc3-continuous-canvas-experience.md': 1,
@@ -1141,12 +1141,18 @@ export const DANGLING_SOURCE_CITATION_BACKLOG: Readonly<Record<string, number>> 
   '.codex/cr9-do-this-to-the-rest.md': 3,
   '.codex/north-star-creative-continuity.md': 2,
   '.codex/ux7-20260915-feel-finished.md': 1,
-  '.codex/ux9-20260916-close-the-census.md': 1,
+  '.codex/ux9-20260916-close-the-census.md': 2,
   // Historical citations retain their pre-retirement source revision in the retirement import map.
   '.codex/cc0-contracts-and-authority.md': 1,
   '.codex/cc4-instruments-and-directions.md': 1,
   '.codex/cc9-integration-and-wave-execution.md': 1,
   '.codex/ns1-namespaced-process-globals.md': 1,
+  // Earlier reports retain the Playwright and census citations from ADR 0142’s pre-removal tree.
+  '.codex/gia-multitask-assignments.md': 1,
+  '.codex/gia-steerable-assignment.md': 1,
+  '.codex/mkt2-marketplace-editor-ui.md': 7,
+  '.codex/ux166-delayed-review-presentation-ownership.md': 1,
+  '.codex/ux4-20260914-name-the-thing.md': 1,
 };
 
 export interface DanglingCitation {

@@ -43,7 +43,7 @@ or adjustment masks. The document model retains source pixels but has no stored 
 pre-crop frame: Undo restores the earlier frame; reopening Crop starts from the current canvas.
 See [ADR 0134](adr/0134-crop-straighten-geometry.md),
 [geometry tests](../src/tools/cropGeometry.test.ts) and the
-[crop browser spec](../tests/e2e/cropfeel.editor-canary.spec.ts).
+historical crop browser spec (see [ADR 0142](adr/0142-concurrent-landing-gate.md) for its archived tree).
 
 ### Raster Export Preview
 

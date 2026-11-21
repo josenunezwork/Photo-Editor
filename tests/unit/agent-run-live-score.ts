@@ -1,4 +1,4 @@
-import { AGENT_RUN_DEFAULT_BUDGET_V1 } from '../../src/lib/automation/agent/agentRunProtocol';
+import { AGENT_RUN_DEFAULT_BUDGET_V1 } from '@/lib/automation/agent/agentRunProtocol';
 
 export interface LiveReceiptScore {
   clean: boolean;
@@ -46,7 +46,7 @@ function boundedInteger(
   minimum: number,
   maximum: number,
 ): value is number {
-  return Number.isSafeInteger(value) && value >= minimum && value <= maximum;
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= minimum && value <= maximum;
 }
 
 /** Parses the local receipt and returns only compact, provider-safe metrics. */

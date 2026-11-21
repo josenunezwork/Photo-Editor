@@ -95,7 +95,7 @@ function fixtureChannels(color: string): [number, number, number] {
  * Fixture swatches are encoded in-process with pngjs rather than through a real
  * browser canvas. These are opaque 1x1 PNGs — nothing about them needs a render
  * engine, so the Chromium launch this used to do per fixture bought only
- * wall-clock. `tests/e2e/agent-run-live-fixtures.ts` already builds its fixtures
+ * wall-clock. `tests/unit/agent-run-live-fixtures.ts` already builds its fixtures
  * this way. The live-browser test further down still drives a real Chromium,
  * because there the browser *is* the thing under test.
  */

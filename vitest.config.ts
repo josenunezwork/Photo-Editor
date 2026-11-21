@@ -43,8 +43,7 @@ export default defineConfig(withIsolatedSerialProjects({
       'src/**/*.test.ts',
       'src/**/*.test.tsx',
       'scripts/**/*.test.ts',
-      'tests/e2e/agent-run-live-score.test.ts',
-      'tests/e2e/live-gemini-evidence-publication.test.ts',
+      'tests/unit/**/*.test.ts',
     ],
     // Vitest's default `exclude` ends with a tool-config glob,
     // `**/{karma,rollup,webpack,vite,vitest,…}.config.*` — and `vite.config.*`
@@ -235,10 +234,8 @@ export default defineConfig(withIsolatedSerialProjects({
         // `src/engine/**` reads low and is not: the uncovered half is the code
         // that needs a real GL context — Compositor 43%, ops/executor 18.8%,
         // LayerStyleRenderer 17.4% — which a Node runner cannot execute at all.
-        // What proves that half is `blend.parity.browser.spec.ts`,
-        // `lut3d.parity.browser.spec.ts`, and the editor canaries, on a real
-        // GPU. Do not chase this number with jsdom stubs; a stub that returns
-        // plausible pixels is worse than an honest 64.
+        // The retained WebGL Vitest tests request an actual Chromium context.
+        // A jsdom stub cannot establish pixel parity.
         'src/engine/**': {
           statements: 64,
           branches: 82,

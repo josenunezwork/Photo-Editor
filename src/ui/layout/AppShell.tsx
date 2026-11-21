@@ -125,8 +125,7 @@ const AutomationWorkspaceHost = retryableSurface(async () => ({
 // including boots that never touch automation. They mount unconditionally and
 // immediately, so `window.gimpshopAutomation` still appears and queued jobs
 // still resume without user interaction — the deferral is a chunk boundary, not
-// a behaviour change. Every e2e path already polls for the global before using
-// it (see `openFreshEditor` in tests/e2e/helpers.ts).
+// a behaviour change. Browser automation clients wait for the global before using it.
 const AutomationRoot = retryableSurface(async () => ({
   default: (await import('@/automationRuntime/AutomationRoot')).AutomationRoot,
 }), 'Automation', 'inline');

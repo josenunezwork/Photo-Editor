@@ -63,9 +63,9 @@ guards ([ADR 0162](../adr/0162-experience-tied-bundle-guards.md)):
   reasons (`n/a`, `todo`, `wip`), and requests exceeding the remaining distance to the hard ceiling
   fail closed. Once `origin/main` advances past `baseCommit`, the entry grants `0 B` and
   `npm run pins` prunes it.
-- **Nightly timed browser check:** `scripts/check-startup-timing.ts` runs in
-  `.github/workflows/nightly.yml` only (5 cold loads under Profile (b), asserting median usable Hub
-  `<= 1,400 ms` CI estimate / `<= 950 ms` local) and never runs in the ordinary landing gate.
+- **Manual browser timing.** With a standalone build, run
+  `npx vite-node scripts/check-startup-timing.ts` for 5 cold loads under Profile (b).
+  The median usable Hub thresholds are `<= 950 ms` locally and `<= 1,400 ms` with `--ci`.
 - **Structural guards (unchanged, never waivable):** entry/boot/shipped source-shape prefixes,
   modulepreload lazy-prefix bans, startup-residency accounting (`AutomationRoot`, `EditorChrome`),
   precache manifest exclusions, precache -> first-use static-import fence, worker routing, WASM
@@ -146,8 +146,7 @@ ships every piece:
 Byte and import-shape checks do not evaluate JavaScript. A top-level read of an imported
 constant can pass them and still throw before that constant initializes in a chunk cycle.
 After building, run `npx vite-node scripts/check-chunk-evaluation.ts` (or pass `dist-agentic`
-for the engine artifact). The bundle gate and build-backed engine browser suite run it
-against their existing build; it does not rebuild.
+for the engine artifact). The landing gate and nightly agentic artifact checks run it against their existing build.
 
 Vite's manifest supplies every application JavaScript chunk, including shared chunks. Each
 is imported first on a fresh Chromium page and again after the application entry on another
@@ -156,7 +155,7 @@ contexts isolate local data, and requests outside the probe's origin are blocked
 rejections and page errors fail the check, including temporal-dead-zone errors in cycles.
 The script prints elapsed time and import-order count. This checks module evaluation,
 not rendered behavior, separate worker builds, or every permutation of feature interactions.
-Browser journeys remain necessary for those paths.
+Use manual browser verification for visible interaction changes.
 
 ### 1.3 Baseline pin refresh, timing, and verification tolerances
 

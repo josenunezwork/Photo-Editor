@@ -11,8 +11,6 @@ import { describe, expect, it } from 'vitest';
  * neighbours (`protectedLayerGesture.test.ts`, `useCanvasInteraction.pressure.test.ts`)
  * both read it as TEXT for exactly that reason. This file follows them, and
  * pins the one fact the whole cut rests on: the ring branch reaches NO mutation.
- * Behaviour in a real browser is proven by
- * `tests/e2e/circle-it.agent-run.browser.spec.ts`.
  */
 
 const source = readFileSync(

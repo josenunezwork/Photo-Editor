@@ -1,23 +1,6 @@
 name: Nightly
 
-# CI10 (2026-09-17): the whole-tree checks that cannot fit a fifteen-minute
-# push. Each was a step of ci.yml's single serial job until CI10; none was
-# dropped, and none was weakened — the same npm scripts, the same thresholds,
-# the same inspections, once a night on `main` and on demand. The per-push
-# workflow (ci.yml) keeps every fence that decides a merge; this file keeps the
-# measurements that need the whole corpus or a full production build.
-#
-# CI11 (2026-09-17): the two dev-server browser suites — the default Playwright
-# suite (`browser`) and the Agent Run suite (`agent-run`) — moved here from
-# ci.yml with every lane, artifact name and diagnostics upload they had there.
-# On the two-core software-GL runner they take 4–6× the Mac's time and their
-# remaining reds were runner timing states, so per push they proved little that
-# the Mac's `npm run gate` (which runs both suites on the frozen tree before
-# every landing) had not already proved. Here they run nightly against `main`
-# and on demand: `workflow_dispatch` with `suite` set to one job name runs just
-# that job. None of these jobs is browser proof for the digest-pinned helper in
-# ci.yml (it accepts only `push` runs of `ci.yml`, and this workflow never runs
-# on push); they are the Linux canaries, read by a person.
+# Full unit coverage and production artifact checks run on main and on demand.
 on:
   schedule:
     # 03:17 UTC daily: after the day's pushes, before the next morning's.
@@ -28,11 +11,10 @@ on:
         description: Which job to run (all, or one job id)
         type: choice
         default: all
-        options: [all, unit-coverage, ui-census, artifacts, browser, agent-run]
+        options: [all, unit-coverage, artifacts]
 
 permissions:
   contents: read
-  actions: read
 
 # One nightly at a time; a manual dispatch of everything supersedes a stale
 # scheduled run, while a single-suite dispatch runs beside it instead of
@@ -101,66 +83,6 @@ jobs:
             .artifacts/vitest-run.log
             .artifacts/coverage/coverage-summary.json
 
-  # UX8: the five-viewport UI census. Round 7's two regressions — the view bar's
-  # zoom field at x = -9 at 375 px, and the Edit menu growing past the fold at
-  # 1280x720 — were geometry no unit test or Playwright spec looked at, and were
-  # caught only by a hand-run tour. This is that tour, gated against
-  # `scripts/ui-census.baseline.<platform>.json`. It starts its own Vite server on
-  # 4299. Deliberately NOT registered in `scripts/ci-browser-proof.ts`'s
-  # BROWSER_STEPS (that helper is digest-pinned). Until a Linux baseline is
-  # committed, the script prints a `::warning::` and exits 0. To commit one from
-  # this job: download the `ui-census` artifact of a green run, then on any desk
-  #   node scripts/ui-census.mjs --update --from-report <artifact>/report.json
-  # which writes `scripts/ui-census.baseline.linux.json` (the platform and commit
-  # come from the report; docs/agents/ui-census.md § Committing a baseline).
-  ui-census:
-    if: github.event_name != 'workflow_dispatch' || inputs.suite == 'all' || inputs.suite == 'ui-census'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Use Node.js 24
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Cache Playwright browsers
-        id: playwright-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-
-      - name: Install browser canary (cached)
-        if: steps.playwright-cache.outputs.cache-hit == 'true'
-        run: npx playwright install-deps chromium
-
-      - name: Install browser canary
-        if: steps.playwright-cache.outputs.cache-hit != 'true'
-        run: npx playwright install --with-deps chromium
-
-      - name: UI census
-        # `--shots key` keeps one screenshot per context (~2 MB) out of the ~77 MB a full
-        # tour writes; a FAIL names its surface and rects in report.json, and the full
-        # tour reproduces locally in four minutes (`npm run ui:census`).
-        run: npm run ui:census -- --shots key
-
-      - name: Upload UI census
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          if-no-files-found: ignore
-          name: ui-census
-          include-hidden-files: true
-          path: .artifacts/ui-census
-
-  # The two emitted artifacts, their privacy inspections, the feature stats and
-  # the bundle budget — in the exact order ci.yml ran them before CI10, in one
-  # job, because the agentic build must follow every reader of `dist/`.
   artifacts:
     if: github.event_name != 'workflow_dispatch' || inputs.suite == 'all' || inputs.suite == 'artifacts'
     runs-on: ubuntu-latest
@@ -178,35 +100,17 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Cache Playwright browsers
-        id: playwright-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-
-      - name: Install browser canary (cached)
-        if: steps.playwright-cache.outputs.cache-hit == 'true'
-        run: npx playwright install-deps chromium
-
-      - name: Install browser canary
-        if: steps.playwright-cache.outputs.cache-hit != 'true'
-        run: npx playwright install --with-deps chromium
-
       # The counts themselves are gated by `npm run docs:check` in ci.yml's static
       # job, which derives them from OP_DEFINITIONS/BLEND_MODES and fails on any
       # doc drift. This step prints the live table into the build log for humans.
       - name: Feature stats
         run: npm run stats
 
-      # Always qualify the emitted standalone bundle. This suite builds dist and
-      # previews those exact bytes; the inspections below must follow it.
-      - name: Build and qualify the shipped standalone artifact
-        id: shipped-browser
+      - name: Build the standalone artifact
         env:
           VITE_HOSTED_ACCESS_ENABLED: ''
           VITE_AGENTIC_BUILD: ''
-        run: npm run test:e2e:agent-run:shipped
+        run: npm run build
 
       - name: Inspect standalone client privacy boundary
         run: npm run privacy:inspect:dist
@@ -214,38 +118,24 @@ jobs:
       - name: Bundle-size budget
         run: npx vite-node scripts/check-bundle-budget.ts
 
-      # Nightly-only cold startup timing check (ADR 0162): 5 cold loads under
-      # Profile (b) (4x CPU, 20 Mbps / 40 ms RTT). Never runs in the ordinary gate.
-      - name: Cold startup timing (nightly only)
-        run: npx vite-node scripts/check-startup-timing.ts
-
-      # GR1: the OTHER emitted artifact. ADR 0046 ships two builds — the standalone bundle
-      # qualified above, and the agentic bundle whose CSP names two provider origins and whose
-      # chunks carry the BYO-key transports. Only the standalone one had continuous browser proof,
-      # so every build-mode-specific provider behaviour was gated by unit tests and string
-      # inspection alone. This runs the suite exactly as it stands; no spec is edited to fit CI.
-      #
-      # Unconditional, like the standalone qualification above: a prose push still ships these
-      # bytes. Deliberately NOT registered in `scripts/ci-browser-proof.ts`'s BROWSER_STEPS — that
-      # helper is digest-pinned in ci.yml, and an always-run step needs no reuse bookkeeping.
-      #
-      # The suite builds into `dist-agentic` (playwright.agentic.config.ts) and reports into
-      # `.artifacts/test-results/agentic`, so it cannot race the `dist/` the three steps above
-      # read — which is why it is sequenced after them rather than beside the shipped suite.
-      # It needs no provider credential: the agentic specs make no network call and read no secret.
-      - name: Build and qualify the emitted agentic artifact
-        id: agentic-browser
+      - name: Build the agentic artifact
         env:
           VITE_HOSTED_ACCESS_ENABLED: ''
-        run: npm run test:e2e:agent-run:agentic
+          VITE_AGENTIC_BUILD: 'true'
+          GIMPSHOP_BUILD_OUT_DIR: dist-agentic
+        run: npm run build
 
-      # The same privacy boundary, evaluated under the agentic policy against the agentic bytes.
-      # `GIMPSHOP_PRIVACY_DIST` points the inspector at the suite's out dir; the script's own
-      # `VITE_AGENTIC_BUILD=true` selects the policy that PERMITS the two approved provider
-      # transports while still failing on embedded credentials, source-embedding maps, remote model
-      # or CDN fallbacks, and local-companion internals. Not redundant with the standalone
-      # inspection above: different policy, different bytes.
-      #
+      - name: Install Chromium for chunk evaluation
+        run: npx playwright install --with-deps chromium
+
+      - name: Check the agentic segmentation and chunk boundaries
+        env:
+          VITE_AGENTIC_BUILD: 'true'
+          GIMPSHOP_BUILD_OUT_DIR: dist-agentic
+        run: |
+          npx vite-node scripts/check-segmentation-lazy-boundary.ts dist-agentic
+          npx vite-node scripts/check-chunk-evaluation.ts dist-agentic
+
       # `GIMPSHOP_BUILD_OUT_DIR` is set for a second, non-obvious reason, and removing it
       # reintroduces a measured artifact-corruption bug. `vite.config.ts`'s `closeBundle()` hook
       # rewrites `<GIMPSHOP_BUILD_OUT_DIR>/_headers` with the CSP for the CURRENT mode — and Vite
@@ -265,173 +155,3 @@ jobs:
         env:
           GIMPSHOP_BUILD_OUT_DIR: dist-agentic
         run: npx vite-node scripts/check-bundle-budget.ts dist-agentic
-
-      - name: Upload artifact-suite diagnostics
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          if-no-files-found: ignore
-          name: artifact-suite-diagnostics
-          include-hidden-files: true
-          path: |
-            .artifacts/playwright-report
-            .artifacts/test-results
-
-      - name: Record actual artifact step outcomes
-        if: always()
-        uses: actions/github-script@v8
-        env:
-          SHIPPED_BROWSER_OUTCOME: ${{ steps.shipped-browser.outcome }}
-          AGENTIC_BROWSER_OUTCOME: ${{ steps.agentic-browser.outcome }}
-        with:
-          script: |
-            const outcomes = {
-              shippedBrowser: process.env.SHIPPED_BROWSER_OUTCOME || 'not-observed',
-              agenticBrowser: process.env.AGENTIC_BROWSER_OUTCOME || 'not-observed',
-            };
-            core.info(`artifact-step-outcomes=${JSON.stringify(outcomes)}`);
-            await core.summary.addHeading('Actual artifact step outcomes')
-              .addCodeBlock(JSON.stringify(outcomes, null, 2), 'json').write();
-
-  # The default Playwright suite (`playwright.config.ts`), one job per project
-  # and, for the desktop project, per shard. Recorded on the healthy Linux run
-  # (35208424979, when it still ran per push): chromium-desktop 47 min on one worker, chromium-narrow
-  # 4.3 min, chromium-hosted 0.9 min. Playwright shards whole files here — the
-  # server helper (`playwright.agent.servers.mjs`) refuses `--fully-parallel`,
-  # whose test-level shards could cut a file — and balances them by test count,
-  # not by time. The former `editor-canary.spec.ts` (25 tests, 18.9 of those
-  # 47 min, eight tests of 57–153 s) was the floor of this matrix; SPLIT
-  # (2026-09-17) cut it into three files of about 6.3 min each, partitioned by
-  # the per-test Linux seconds from that run with the three slowest tests
-  # (153 s, 130 s, 129 s) in different files:
-  #   session.editor-canary.spec.ts     6 tests  384.5 s
-  #   paint-warp.editor-canary.spec.ts  8 tests  373.8 s
-  #   vector-io.editor-canary.spec.ts  11 tests  378.7 s
-  # Each gets a lane by path; `--grep-invert` drops exactly those three from
-  # the sharded lanes (the pattern anchors on the path separator and names the
-  # three topics, so the other `*.editor-canary.spec.ts` files stay). Folding
-  # them into the pool instead was replayed against the recorded per-file times
-  # and loses: 5 shards → 18.8 min max, 6 → 15.8, 8 → 18.9 (a 380 s file lands
-  # next to `ux7-feel-finished`, 9.4 min, whichever way the count-balanced
-  # boundaries fall). The other 30 files (28 min) still split five ways:
-  # 3 shards → 15.0 min max, 4 → 14.2, 5 → 12.6. Each shard still runs its
-  # files serially on one worker, exactly as the config's CI rule says; only
-  # the split across runners changes.
-  #
-  # The floor of this matrix on ubuntu-latest is the desktop-5 pool shard,
-  # 12.6 min of tests plus about a minute of install and server start
-  # (run 35242012258 measured desktop-4 at 6.4 min and narrow at 8.3 min).
-  # CI11 moved the matrix here from ci.yml unchanged; the browser-proof reuse
-  # gate it carried there is gone because nothing here is per-push proof.
-  browser:
-    if: github.event_name != 'workflow_dispatch' || inputs.suite == 'all' || inputs.suite == 'browser'
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: desktop-canary-session
-            args: "--project=chromium-desktop tests/e2e/session.editor-canary.spec.ts"
-          - name: desktop-canary-paint-warp
-            args: "--project=chromium-desktop tests/e2e/paint-warp.editor-canary.spec.ts"
-          - name: desktop-canary-vector-io
-            args: "--project=chromium-desktop tests/e2e/vector-io.editor-canary.spec.ts"
-          - name: desktop-1
-            args: "--project=chromium-desktop --grep-invert '(^|[\\s/])(session|paint-warp|vector-io)\\.editor-canary\\.spec\\.ts' --shard=1/5"
-          - name: desktop-2
-            args: "--project=chromium-desktop --grep-invert '(^|[\\s/])(session|paint-warp|vector-io)\\.editor-canary\\.spec\\.ts' --shard=2/5"
-          - name: desktop-3
-            args: "--project=chromium-desktop --grep-invert '(^|[\\s/])(session|paint-warp|vector-io)\\.editor-canary\\.spec\\.ts' --shard=3/5"
-          - name: desktop-4
-            args: "--project=chromium-desktop --grep-invert '(^|[\\s/])(session|paint-warp|vector-io)\\.editor-canary\\.spec\\.ts' --shard=4/5"
-          - name: desktop-5
-            args: "--project=chromium-desktop --grep-invert '(^|[\\s/])(session|paint-warp|vector-io)\\.editor-canary\\.spec\\.ts' --shard=5/5"
-          - name: narrow
-            args: "--project=chromium-narrow"
-          - name: hosted
-            args: "--project=chromium-hosted"
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Use Node.js 24
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Cache Playwright browsers
-        id: playwright-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-
-      - name: Install browser canary (cached)
-        if: steps.playwright-cache.outputs.cache-hit == 'true'
-        run: npx playwright install-deps chromium
-
-      - name: Install browser canary
-        if: steps.playwright-cache.outputs.cache-hit != 'true'
-        run: npx playwright install --with-deps chromium
-
-      - name: Browser canaries (${{ matrix.name }})
-        run: npm run test:e2e -- ${{ matrix.args }}
-
-      - name: Upload browser diagnostics
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          if-no-files-found: ignore
-          name: browser-diagnostics-${{ matrix.name }}
-          # The owned diagnostic roots live beneath a hidden directory.
-          include-hidden-files: true
-          path: |
-            .artifacts/playwright-report
-            .artifacts/test-results
-
-  # The retained Ask and image-engine journeys share the existing agent project.
-  # A single collection avoids hard-coded shards pointing at absent specs.
-  agent-run:
-    if: github.event_name != 'workflow_dispatch' || inputs.suite == 'all' || inputs.suite == 'agent-run'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Use Node.js 24
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Cache Playwright browsers
-        id: playwright-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-
-      - name: Install browser canary (cached)
-        if: steps.playwright-cache.outputs.cache-hit == 'true'
-        run: npx playwright install-deps chromium
-
-      - name: Install browser canary
-        if: steps.playwright-cache.outputs.cache-hit != 'true'
-        run: npx playwright install --with-deps chromium
-
-      - name: Ask and image-engine browser canaries
-        run: npm run test:e2e:agent-run -- --project=chromium-agent-run
-
-      - name: Upload Ask and image-engine diagnostics
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          if-no-files-found: ignore
-          name: agent-run-diagnostics
-          include-hidden-files: true
-          path: .artifacts/test-results

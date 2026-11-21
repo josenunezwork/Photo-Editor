@@ -7,7 +7,9 @@ using them to choose an implementation.
 
 ## Reproduction
 
-From the isolated checkout root:
+The Playwright entry points were removed with the main browser suites. The commands below
+are from the pre-removal tree at `6685b3a8812c3ced098f7f7f7bee2f25f210e595`. Use that revision
+to inspect the harness and the reports' recorded revisions for matched measurements.
 
 ```sh
 npx playwright test --config=experiments/cp10/playwright.cp10.config.ts --list

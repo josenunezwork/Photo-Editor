@@ -4,6 +4,9 @@ Status: Accepted. Decided by the owner and recorded by the planning session on 2
 Supersedes the constant JavaScript aggregate budget amendments in ADR 0145, ADR 0146, ADR 0147,
 ADR 0148, ADR 0149 and ADR 0153. Number 0160 is reserved; 0161 is the capability sandbox.
 
+The [browser-retirement decision](0142-concurrent-landing-gate.md#browser-retirement-2026-11-21)
+moved the cold startup timing check to manual runs on 2026-11-21.
+
 ## Decision
 
 `scripts/check-bundle-budget.ts` stops gating the build on five tight constant JavaScript byte sums
@@ -121,12 +124,12 @@ medians and slopes, not direct runs at ceiling weight:
 
 ### Estimates (not yet measured on GitHub Actions hardware)
 
-- **CI nightly cold startup timing threshold (`scripts/check-startup-timing.ts` in
-  `.github/workflows/nightly.yml` only):** `1,400 ms` median usable Hub (`1,150 ms` FCP) across
+- **CI-profile cold startup timing threshold (`scripts/check-startup-timing.ts --ci`):**
+  `1,400 ms` median usable Hub (`1,150 ms` FCP) across
   5 cold loads under Profile (b). This figure is an **estimate** applying a `~1.4×` CPU/paint
   multiplier plus jitter margin for shared 2-vCPU `ubuntu-latest` runners with SwiftShader software
-  WebGL over the local `765.3 ms` median. It must not run in the ordinary landing gate; tighten it
-  from logged nightly medians once CI runs accumulate.
+  WebGL over the local `765.3 ms` median. Keep it out of the ordinary landing gate and
+  recalibrate it with measured CI-profile runs.
 
 ## How to change a number in future
 

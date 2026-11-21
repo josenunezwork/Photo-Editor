@@ -92,7 +92,7 @@ diff that adds one is wrong regardless of how it's gated.
 npm run automation:check             # manifest + validation
 npm run automation:artifacts:check   # generated artifacts match source
 npx vitest run src/lib/automation src/ui/layout/MenuBar.commandCatalogPin.test.tsx
-npm run test:e2e:agent-run           # when runtime/bridge behavior changed
+# For visible runtime or bridge changes, follow the browser verification playbook.
 ```
 
 ## 7. Review checklist (for a diff touching this subsystem)

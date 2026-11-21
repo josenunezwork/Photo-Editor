@@ -101,7 +101,6 @@ describe('the artifact boundary only writes after a real build', () => {
   it('leaves an emitted artifact byte-identical when a hosted dev server shuts down', () => {
     // The hosted mode of the same hook is the destructive one: it deletes the
     // web manifest and overwrites the offline worker with the kill switch.
-    // `playwright.agent.servers.mjs` starts exactly this process on :4187.
     const artifact = seedArtifact();
 
     const run = runViteNode(artifact, { VITE_HOSTED_ACCESS_ENABLED: 'true' });

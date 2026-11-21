@@ -1,14 +1,6 @@
 /**
- * The Node half of the Blend If parity canary.
- *
- * The case table, the epsilon model and the runner live in `blendIfParityHarness.ts`; the pixel
- * assertions run in `tests/e2e/blend.parity.browser.spec.ts` on a real GPU. They used to sit here
- * behind `describe.skipIf(parityGl === null)` in a suite that runs under `environment: 'node'`,
- * which has no WebGL — so they had never executed. A skipped proof is not a proof.
- *
- * What remains here is everything that does not need a GPU: the epsilon is inside its designed
- * window, the reference behaves as GIMP_ALGORITHMS.md describes, and the shipped GLSL still
- * computes the formula `blendReference.ts` mirrors.
+ * Checks the epsilon model, the GIMP reference and the shipped GLSL formula.
+ * A Node runner has no WebGL context for pixel assertions.
  */
 
 import { describe, expect, it } from 'vitest';

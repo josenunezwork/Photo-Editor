@@ -503,7 +503,7 @@ export async function publishLiveEvidenceScenario(
             bytes: frame.bytes.length,
             sha256: createHash('sha256').update(frame.bytes).digest('hex'),
           },
-        ])
+        ] as const)
         .sort(([left], [right]) => left.localeCompare(right)),
     );
     const captureBytes = Buffer.from(

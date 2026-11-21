@@ -51,10 +51,11 @@ the mechanism directly (an open dialog, a disabled control):
 
 The scoped landing gate (`npm run gate`) runs Vitest-related units plus fixed guards on the parallel runner;
 `npm run gate:full` runs the complete corpus and is required before a release tag. Infrastructure changes fall back to all units
-in the scoped gate. Nightly covers all groups. An unknown merge base or changed
-shared test infrastructure selects every group. A `package.json` edit is compared with the merge base by
+in the scoped gate. Nightly runs full unit coverage and production artifact checks. The browser
+suites and UI census were removed on 2026-11-21. An unknown merge base or changed shared test infrastructure
+selects every eligible group. A `package.json` edit is compared with the merge base by
 meaning: any key other than `scripts` (dependencies, devDependencies, overrides, engines, `type` and the
-rest) counts as infrastructure; a `scripts` entry counts only when the gate, Vitest or Playwright reach it
+rest) counts as infrastructure; a `scripts` entry counts only when the gate or Vitest reaches it
 by name (from `gate`, `gate:full` and `verify`, from the gate's own modules, test configs, runners and
 tests, through `npm run` chains, pre/post hooks and the script files those run). A new alias for people
 keeps the scoped selection; `npm run gate -- --plan` prints which case applied. A test that passes serially and fails in the
@@ -70,18 +71,10 @@ npx vitest run <path> --sequence.shuffle --sequence.seed=<N>
 
 Run several seeds red before the fix and the same seeds green after.
 
-## 4. Playwright-specific ground rules
+## 4. Browser verification
 
-- The default and Agent Run suites start their own Vite dev servers from `globalSetup`
-  (`playwright.default.servers.mjs` / `playwright.agent.servers.mjs`), and `npm run docs:screenshots`
-  uses a `webServer` of `npm run dev` — **editing the tree while one of those runs lets HMR
-  reload the app mid-suite and manufactures phantom failures.** Hold all edits until the run
-  finishes; discard any baseline captured while the tree was being edited. The built-preview
-  suites (`:shipped`, `:agentic`, colocation) serve `dist/` and do not hot-reload.
-- A failure that reproduces on clean `main` under *new timing* is a **latent prior bug
-  surfacing**, not noise — fix it at its root (IMP13: a spec booting outside the shared bridge
-  gate failed only once a lazy chunk changed arrival timing).
-- See [e2e-discipline.md](e2e-discipline.md) for suite names, ports, and wait rules.
+Use the same browser, build mode, and input sequence when reproducing a user-visible issue.
+Finish edits before starting the reproduction so HMR cannot interrupt it. See [browser verification](e2e-discipline.md).
 
 ## 5. Reporting
 
@@ -101,17 +94,16 @@ The source refresh records HEAD in both revision fields. Check mode tolerates a 
 with identical source bytes, because a pin cannot contain the hash of its own committing change.
 
 `gate` continues after failures and prints their reasons together; `--fail-fast` restores early
-exit. A step that fails while overlapped always runs again alone before it counts as red, but only
-its failures run again: a unit shard reruns the files its Vitest JSON report did not mark passed, and
-a browser suite reruns the `file:line` of each failed test in the failed projects. A step that cannot
-name its failures (no report, an interrupted run, `did not run` tests, a static check) reruns whole. Only bundle consumers are skipped after a failed build. `--check-jobs` performs the same
-foreign-process check without starting work. The final scope line identifies selected unit
-counts and successful browser/census/bundle steps. The released source assertion runs in
+exit. A step that fails while overlapped runs again alone. A unit shard retries only the files its
+Vitest JSON report failed to mark as passed. A step without a usable report retries in full. Only
+build consumers are skipped after a failed build. `--check-jobs` performs the same foreign-process
+check without starting work. The final scope line identifies selected unit
+counts and successful bundle checks. The released source assertion runs in
 full/nightly proof; all other native-entry admission tests remain mandatory in scoped proof.
 
-Owner-supplied pre-change observations: static 80 s; units 520–550 s; default browser 250 s;
-Ask/engine 115–200 s; census 103 s; bundle 1 s. These are contextual observations, not a matched
-benchmark. Do not claim a measured improvement without fresh complete-command evidence.
+Before browser retirement, the owner reported about 80 s for static checks, 520–550 s for units,
+250 s for the default browser suite, 115–200 s for Ask and image-engine journeys, 103 s for the
+census and 1 s for the bundle check. These observations provide context for the historical runs.
 
 
 Collection measurements on Darwin arm64, Node 24.20.0 (1,977 total / 1,778 editor files):
@@ -183,7 +175,7 @@ serial control. Ordinary source edits can omit unrelated units; their complete g
 are not asserted from these collection-only samples.
 
 
-## Concurrent landing-gate measurements (2026-11-15)
+## Historical concurrent landing-gate measurements (2026-11-15)
 
 **The under-ten-minute target is not qualified.** The implementation preserves the selected
 proof, but the measured one-worker browser path exceeds ten minutes by itself. The Agent bundle

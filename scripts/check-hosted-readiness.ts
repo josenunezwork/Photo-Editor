@@ -291,6 +291,32 @@ export function validateHostedProductionEnvironment(environment: Environment): s
   return errors;
 }
 
+export function validateHostedCiWorkflows(ciWorkflow: string, nightlyWorkflow: string): string[] {
+  const errors: string[] = [];
+  for (const requiredGate of [
+    'npm audit --audit-level=high',
+    'npm run docs:check',
+    'npm run hosted:check',
+    'npm run hosted:functions:verify',
+    'supabase test db',
+    'npm run hosted:test:capacity',
+  ]) {
+    if (!ciWorkflow.includes(requiredGate)) {
+      errors.push(`CI is missing a production release gate: ${requiredGate}`);
+    }
+  }
+
+  // Coverage and the production build can run nightly. Each needs its own workflow step.
+  const workflows = `${ciWorkflow}\n${nightlyWorkflow}`;
+  if (!/^\s*run: npm run test:coverage(?::ci)?\s*$/m.test(workflows)) {
+    errors.push('CI is missing a production release gate: npm run test:coverage');
+  }
+  if (!/^\s*run: npm run build\s*$/m.test(workflows)) {
+    errors.push('CI is missing a production release gate: npm run build');
+  }
+  return errors;
+}
+
 function run(): void {
   const deployMode = process.argv.includes('--deploy');
   const errors: string[] = [];
@@ -418,47 +444,9 @@ function run(): void {
     previousReleaseStep = stepIndex;
   }
 
-  // The per-push workflow decides a merge; since CI10 the nightly workflow carries the
-  // whole-corpus coverage run and the production-build qualification, and since CI11 the
-  // browser suites (the Mac's `npm run gate` runs them before every landing). A gate may
-  // live in either file, but the ones that must precede every merge are required in ci.yml
-  // itself.
   const ciWorkflow = readFileSync(resolve(root, '.github/workflows/ci.yml'), 'utf8');
   const nightlyWorkflow = readFileSync(resolve(root, '.github/workflows/nightly.yml'), 'utf8');
-  for (const requiredGate of [
-    'npm audit --audit-level=high',
-    'npm run docs:check',
-    'npm run hosted:check',
-    'npm run hosted:functions:verify',
-    'supabase test db',
-    'npm run hosted:test:capacity',
-  ]) {
-    if (!ciWorkflow.includes(requiredGate)) {
-      errors.push(`CI is missing a production release gate: ${requiredGate}`);
-    }
-  }
-  for (const nightlyGate of ['npm run test:coverage', 'npm run test:e2e']) {
-    if (!ciWorkflow.includes(nightlyGate) && !nightlyWorkflow.includes(nightlyGate)) {
-      errors.push(`CI is missing a production release gate: ${nightlyGate}`);
-    }
-  }
-
-  // The production-build gate may be satisfied either by an explicit build step or by the
-  // shipped-artifact suite, which builds dist and then previews those exact bytes -- a strictly
-  // stronger qualification. Accept that substitute ONLY while its config provably still builds,
-  // so silently dropping the build from the suite cannot silently drop it from CI.
-  const buildWorkflows = `${ciWorkflow}\n${nightlyWorkflow}`;
-  if (!buildWorkflows.includes('npm run build')) {
-    const shippedSuite = 'npm run test:e2e:agent-run:shipped';
-    if (!buildWorkflows.includes(shippedSuite)) {
-      errors.push('CI is missing a production release gate: npm run build');
-    } else {
-      const shippedConfig = readFileSync(resolve(root, 'playwright.shipped-agent-run.config.ts'), 'utf8');
-      if (!/command:[^\n]*npm run build/.test(shippedConfig)) {
-        errors.push('CI delegates the production-build gate to the shipped-artifact suite, but playwright.shipped-agent-run.config.ts no longer builds dist before previewing it.');
-      }
-    }
-  }
+  errors.push(...validateHostedCiWorkflows(ciWorkflow, nightlyWorkflow));
 
   const functionConfig = readFileSync(resolve(root, 'supabase/config.toml'), 'utf8');
   if (!/verify_jwt\s*=\s*false/.test(functionConfigSection(functionConfig, 'stripe-webhook'))) {

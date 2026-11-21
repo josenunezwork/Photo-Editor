@@ -10,12 +10,9 @@ import { ASK_COPY } from './askCopy';
 afterEach(() => { cleanup(); useAgentWorkspaceStore.setState({ sharedRowAvailable: false, askDockExpanded: true }); });
 
 /**
- * R94. jsdom has no layout and evaluates no media query, so what the header can
- * be held to here is where its compaction rules come from — the one shared
- * `ASK_SHORT_CHROME` threshold rather than a private copy of a number, which is
- * exactly the drift that left 1440 × 660 with a scrolling header band and an
- * unpressable Show Editor Panels. The geometry itself is proven at real
- * viewports in `tests/e2e/cp-ui.editor-canary.spec.ts`.
+ * jsdom has no layout and evaluates no media queries. This test checks that the
+ * header uses the shared `ASK_SHORT_CHROME` threshold, since a separate threshold
+ * can leave Show Editor Panels under overlapping chrome.
  */
 function props(overrides: Partial<AskHeaderProps> = {}): AskHeaderProps {
   return {

@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -91,14 +89,4 @@ describe('check-startup-timing', () => {
     expect(() => parseStartupTimingArgs(['--port', '80'])).toThrow('--port');
   });
 
-  it('is wired into nightly.yml only and never into the ordinary landing gate or per-push ci.yml', () => {
-    const root = resolve(import.meta.dirname, '..');
-    const nightly = readFileSync(resolve(root, '.github/workflows/nightly.yml'), 'utf8');
-    const ci = readFileSync(resolve(root, '.github/workflows/ci.yml'), 'utf8');
-    const gate = readFileSync(resolve(root, 'scripts/gate.mjs'), 'utf8');
-
-    expect(nightly).toContain('run: npx vite-node scripts/check-startup-timing.ts');
-    expect(ci).not.toContain('check-startup-timing');
-    expect(gate).not.toContain('scripts/check-startup-timing.ts');
-  });
 });

@@ -724,14 +724,9 @@ Branch protection rules** (or a ruleset) for the `main` branch:
    - `hosted-database` — the local-Supabase pgTAP suite and the 20-client
      ten-seat concurrency race.
 
-   `build-and-test` is the display name of the `verdict` job (kept so this
-   rule and the digest-pinned browser-proof helper stay valid); both must be
-   green before a merge, and `deploy.yml`'s `workflow_run` gate keys on that
-   same CI run's conclusion. Coverage thresholds, the production-build
-   qualification and the bundle budget run nightly (`nightly.yml`), not per
-   push, since CI10; both Playwright suites run there too since CI11, so the
-   browser proof behind a merge is the Mac's `npm run gate` on the frozen
-   tree, not a Linux job of the required check.
+   `build-and-test` is the display name of the `verdict` job. Both required
+   checks must be green before a merge. `deploy.yml` uses the conclusion of
+   that CI run. Nightly runs full coverage and production artifact checks.
 2. **Require branches to be up to date before merging** so a merge cannot land
    against a stale base that CI never tested.
 3. **Do not allow force pushes** and **do not allow deletions** on `main`. A
@@ -829,10 +824,9 @@ builds for untrusted branches.
 Push a reviewed commit to `main`. The entire CI workflow must finish first,
 including dependency audit, documentation validation, hosted wiring, Edge
 Function verification, the sharded unit corpus, and the local-Supabase pgTAP
-and 20-client capacity-race jobs (coverage thresholds, browser E2E and the
-production-build qualification run nightly; the Mac gate runs the browser
-suites before the push, and `deploy.yml` itself builds, budgets and inspects
-the release bytes). Only a successful `push` run can trigger production;
+and 20-client capacity-race jobs. Full coverage and production artifact checks
+run nightly. `deploy.yml` builds, budgets and inspects the release bytes.
+Only a successful `push` run can trigger production;
 there is no `workflow_dispatch` or direct push deploy path. The release job then:
 
 1. validates all production release inputs, then builds and inspects the exact
@@ -892,10 +886,10 @@ Run all repository checks from a clean install:
 
 ```bash
 npm ci
+npx playwright install chromium
 npm run typecheck
 npm run test:coverage
 npm run build
-npm run test:e2e
 npm run docs:check
 npm run hosted:check
 npm run hosted:functions:verify
