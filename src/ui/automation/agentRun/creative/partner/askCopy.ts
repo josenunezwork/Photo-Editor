@@ -245,6 +245,13 @@ export function askStageCopy(view: CreativeAssignmentViewV1): string {
   return phases[view.execution];
 }
 
+export function askUnavailableFollowUpHint(view: CreativeAssignmentViewV1): string | null {
+  const reply = view.reply;
+  if (view.refusal !== 'needs-clarification' || reply?.kind !== 'hint') return null;
+  return reply.reason === 'nothing-to-undo' || reply.reason === 'already-kept' || reply.reason === 'no-last-change'
+    ? reply.text : null;
+}
+
 /**
  * The canvas strip's one sentence, which differs from the column's only in what
  * the strip can know. `askStageCopy` answers `ASK_COPY.noSource` for any view
@@ -262,6 +269,8 @@ export function askCanvasStatusLine(view: CreativeAssignmentViewV1, canAdmitCurr
     return ASK_COPY.constraintQuestion(view.brief?.clauses.filter(clause => ids.includes(clause.clauseId)).map(clause => clause.wording) ?? []);
   }
   if (view.refusal === 'needs-clarification' || view.decision?.kind === 'clarification') {
+    const followUpHint = askUnavailableFollowUpHint(view);
+    if (followUpHint !== null && view.decision?.kind !== 'clarification') return followUpHint;
     return ASK_COPY.clarification(view.brief?.clauses.find(clause => clause.support === 'needs-clarification')?.wording ?? view.brief?.originalText ?? '');
   }
   if (view.refusal) return ASK_REFUSAL_COPY[view.refusal];

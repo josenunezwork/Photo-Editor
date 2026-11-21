@@ -2,7 +2,7 @@ import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePa
 import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS } from '@/ui/layout/EditorNoticeSeat';
 
 import type { AskExperienceProps } from './askPresentationTypes';
-import { ASK_COPY, askCanvasStatusLine } from './askCopy';
+import { ASK_COPY, askCanvasStatusLine, askUnavailableFollowUpHint } from './askCopy';
 
 export type AskCanvasStatusProps = Pick<AskExperienceProps, 'view' | 'onInput' | 'onRequestReview' | 'canAdmitCurrentPhoto'>;
 
@@ -38,7 +38,8 @@ export function askCanvasStatusNeedsPersonV1(view: CreativeAssignmentViewV1): bo
 const STATUS_BUTTON_CLASS = 'focus-ring pointer-events-auto h-8 shrink-0 rounded border border-border bg-input px-2.5 text-[12px] text-primary hover:bg-hover [@media(pointer:coarse)]:h-11';
 
 export function AskCanvasStatus({ view, onInput, onRequestReview, canAdmitCurrentPhoto = false }: AskCanvasStatusProps) {
-  const needsAnswer = view.refusal === 'needs-clarification' || view.decision?.kind === 'clarification' || view.decision?.kind === 'constraint';
+  const needsAnswer = view.decision?.kind === 'clarification' || view.decision?.kind === 'constraint'
+    || (view.refusal === 'needs-clarification' && askUnavailableFollowUpHint(view) === null);
   return <section aria-label={ASK_COPY.title} data-ask-canvas-status="true" data-automation-workspace-host="true"
     className={EDITOR_NOTICE_CLASS + ' border-ask bg-panel'}>
     <p className={EDITOR_NOTICE_MESSAGE_CLASS} role="status" aria-atomic="true">{askCanvasStatusLine(view, canAdmitCurrentPhoto)}</p>

@@ -664,6 +664,18 @@ describe('Ask controlled continuity and admission', () => {
     expect(onRequestReview).toHaveBeenCalledOnce();
   });
 
+  it('shows the undo hint beside the editor panels when there is no change to undo', () => {
+    const text = CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nothingToUndo;
+    const view = creativeAssignmentViewFixtureV1({
+      refusal: 'needs-clarification',
+      reply: { kind: 'hint', reason: 'nothing-to-undo', text },
+    });
+    render(<AskCanvasStatus view={view} onInput={vi.fn()} onRequestReview={vi.fn()} />);
+    expect(screen.getByRole('status').textContent).toBe(text);
+    expect(screen.getByRole('button', { name: ASK_COPY.openAsk })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: ASK_COPY.answerInAsk })).toBeNull();
+  });
+
   it('UX10 F1: the editor-panels card is owed only while Ask needs the person', () => {
     const idle = creativeAssignmentViewFixtureV1();
     // Idle, ready for words — and the same with nothing bound yet, or after a Keep or a Stop.
