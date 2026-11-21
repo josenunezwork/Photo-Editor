@@ -132,6 +132,42 @@ export function detectAgyQuotaBlock(record: Pick<EvalTaskRunRecord, 'runKey' | '
   return null;
 }
 
+/** Stops new work across slots while dispatched calls finish settlement and write their evidence. */
+export function createOpenAIImageQuotaStop() {
+  const stop = new AbortController();
+  let blocked: { readonly runKey: string; readonly status: 402 | 429; readonly reason: string } | null = null;
+  return {
+    signal: stop.signal,
+    block: () => blocked,
+    observe(runKey: string, failure: Pick<GeneralImageImageServiceError, 'kind' | 'dispatch'>): void {
+      if (blocked || failure.dispatch !== 'sent') return;
+      // The OpenAI adapter maps sent billing and rate failures to HTTP 402 and 429 respectively.
+      const status = failure.kind === 'billing' ? 402 : failure.kind === 'rate' ? 429 : null;
+      if (status === null) return;
+      const reason = `OpenAI Images HTTP ${status} on ${runKey}`;
+      blocked = Object.freeze({ runKey, status, reason });
+      stop.abort(new Error(reason));
+    },
+    async reserve(
+      budget: EvalBudgetTracker,
+      reservation: Parameters<EvalBudgetTracker['reserveAtomic']>[0],
+      parallel: boolean,
+      signal?: AbortSignal,
+    ): Promise<string> {
+      const holdSignal = signal ? AbortSignal.any([signal, stop.signal]) : stop.signal;
+      holdSignal.throwIfAborted();
+      const id = parallel
+        ? await budget.reserveAtomicWaiting(reservation, { signal: holdSignal })
+        : await budget.reserveAtomic(reservation);
+      if (holdSignal.aborted) {
+        await budget.releaseUnsentAtomic(id, 'Stopped before dispatch');
+        holdSignal.throwIfAborted();
+      }
+      return id;
+    },
+  };
+}
+
 /** Builds disclosed approvedImageReferences matching the app's Send card after the person ticks each reference (ADR 0164). */
 export function buildDisclosedEvalReferences(
   referenceAssets: readonly GeneralImageAsset[],
@@ -219,6 +255,8 @@ export interface CliOptions {
   readonly criticModel: string | null;
   readonly criticExecutable: string | null;
   readonly modelServiceTier: 'default' | 'fast' | null;
+  readonly dockerImage: string | null;
+  readonly requireReadyWorkers: boolean;
 }
 
 export function parseCliArgs(args: readonly string[]): CliOptions {
@@ -229,7 +267,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   const outRoot = val('--out');
   if (!outRoot) {
     throw new Error(
-      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--tasks <tasks.json>] [--only id1,id2] [--run-tag r2 | --run-tags r1,r2,r3 | --repeats 3] [--repeat-only id1,id2] [--repeat-tag r2] [--concurrency 1 | --in-flight 20] [--compute-slots 12] [--dry-run] [--force] [--skip-judge] [--judge-provider gemini|codex-cli] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--budget-ledger <path>] [--budget-scope <id>] [--image-cost-micros 1500000] [--image-provider gemini|openai] [--task-timeout-sec 300] [--planner-turn-timeout-sec 300] [--planner-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--planner-model <model>] [--planner-executable <abs-path>] [--critic-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--critic-model <model>] [--critic-executable <abs-path>] [--model-service-tier default|fast]',
+      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--tasks <tasks.json>] [--only id1,id2] [--run-tag r2 | --run-tags r1,r2,r3 | --repeats 3] [--repeat-only id1,id2] [--repeat-tag r2] [--concurrency 1 | --in-flight 20] [--compute-slots 12] [--dry-run] [--force] [--skip-judge] [--judge-provider gemini|codex-cli] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--budget-ledger <path>] [--budget-scope <id>] [--image-cost-micros 1500000] [--image-provider gemini|openai] [--task-timeout-sec 300] [--planner-turn-timeout-sec 300] [--planner-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--planner-model <model>] [--planner-executable <abs-path>] [--critic-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--critic-model <model>] [--critic-executable <abs-path>] [--model-service-tier default|fast] [--docker-image <tag-or-id>] [--require-ready-workers]',
     );
   }
   const resolvedOutRoot = resolve(outRoot);
@@ -308,6 +346,15 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   if (rawServiceTier !== null && rawServiceTier !== 'default' && rawServiceTier !== 'fast') {
     throw new Error('Invalid --model-service-tier value; select default or fast.');
   }
+  const dockerImage = val('--docker-image')?.trim() ?? null;
+  if (args.includes('--docker-image') && (!dockerImage || dockerImage.startsWith('-'))) {
+    throw new Error('Invalid --docker-image value; non-empty image tag or id expected.');
+  }
+  if (dockerImage !== null && attachUri !== null) throw new Error('--docker-image requires a managed engine.');
+  const requireReadyWorkers = args.includes('--require-ready-workers');
+  if (requireReadyWorkers && (dryRun || attachUri !== null || inFlight !== null)) {
+    throw new Error('--require-ready-workers requires a live managed worker pool.');
+  }
   allocateWorkerPorts(port, concurrency);
   if (inFlight !== null && args.includes('--concurrency')) throw new Error('Choose --in-flight or --concurrency.');
   if (attachUri !== null && (inFlight !== null || computeSlots !== null || dryRun)) {
@@ -362,6 +409,8 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     criticModel,
     criticExecutable,
     modelServiceTier: rawServiceTier,
+    dockerImage,
+    requireReadyWorkers,
   });
 }
 
@@ -396,6 +445,7 @@ export function buildManagedEngineArgs(options: {
   readonly criticModel?: string | null;
   readonly criticExecutable?: string | null;
   readonly modelServiceTier: 'default' | 'fast' | null;
+  readonly dockerImage?: string | null;
   readonly plannerTurnTimeoutSec?: number | null;
   readonly taskTimeoutSec?: number | null;
 }): string[] {
@@ -410,6 +460,7 @@ export function buildManagedEngineArgs(options: {
     String(options.port),
     '--origin',
     DEFAULT_ORIGIN,
+    ...(options.dockerImage ? ['--docker-image', options.dockerImage] : []),
     ...(options.plannerProvider ? ['--planner-provider', options.plannerProvider] : []),
     ...(options.plannerModel ? ['--planner-model', options.plannerModel] : []),
     ...(options.plannerExecutable ? ['--planner-executable', options.plannerExecutable] : []),
@@ -491,6 +542,7 @@ async function startManagedEngine(options: {
   readonly criticModel: string | null;
   readonly criticExecutable: string | null;
   readonly modelServiceTier: 'default' | 'fast' | null;
+  readonly dockerImage: string | null;
   readonly plannerTurnTimeoutSec: number | null;
   readonly taskTimeoutSec: number;
   readonly signal?: AbortSignal;
@@ -837,7 +889,12 @@ export function canonicalPairUri(pairUri: string): { readonly canonical: string;
   return { canonical: `http://127.0.0.1:${DEFAULT_WORKER_PORT}#${token}`, port, token };
 }
 
-async function waitForEngineReady(worker: GeneralImageWorkerPort, dryRun: boolean, signal?: AbortSignal): Promise<GeneralImageWorkerStatus> {
+async function waitForEngineReady(
+  worker: GeneralImageWorkerPort,
+  dryRun: boolean,
+  requireReady: boolean,
+  signal?: AbortSignal,
+): Promise<GeneralImageWorkerStatus> {
   const deadline = Date.now() + 180_000;
   let lastStatus: GeneralImageWorkerStatus | null = null;
   while (Date.now() < deadline) {
@@ -849,7 +906,8 @@ async function waitForEngineReady(worker: GeneralImageWorkerPort, dryRun: boolea
     const samReady = (status.regionCapabilities?.length ?? 0) > 0;
     const gateSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000);
     const gate = await worker.deliveryGateStatus?.(gateSignal).catch(() => null);
-    if (status.runtime === 'ready' && samReady && (!gate || gate.ready)) {
+    const gateReady = requireReady ? status.providerReady && gate?.ready === true : !gate || gate.ready;
+    if (status.runtime === 'ready' && samReady && gateReady) {
       return status;
     }
     await new Promise<void>((resolveWait, rejectWait) => {
@@ -864,8 +922,10 @@ async function waitForEngineReady(worker: GeneralImageWorkerPort, dryRun: boolea
       signal?.addEventListener('abort', onAbort, { once: true });
     });
   }
-  if (lastStatus && lastStatus.runtime === 'ready') return lastStatus;
-  throw new Error('Timed out waiting for image engine runtime and SAM 3.1 readiness.');
+  if (!requireReady && lastStatus?.runtime === 'ready') return lastStatus;
+  throw new Error(requireReady
+    ? 'Timed out waiting for the image engine, planner, SAM 3.1, and delivery gate.'
+    : 'Timed out waiting for image engine runtime and SAM 3.1 readiness.');
 }
 
 // ── 3. Single Task Run and Queue Pool ────────────────────────────────────────
@@ -909,12 +969,19 @@ async function runSingleTask(input: {
   readonly modelServiceTier: 'default' | 'fast' | null;
   readonly budgetScope: string | null;
   readonly concurrency?: number;
+  readonly openAIQuotaStop?: ReturnType<typeof createOpenAIImageQuotaStop>;
   readonly retireTask?: (taskId: string) => Promise<void>;
   readonly signal?: AbortSignal;
   readonly isWorkerAlive?: () => boolean;
   readonly registerController?: (controller: { stop: () => void | Promise<void> }) => () => void;
 }): Promise<EvalTaskRunRecord> {
   const { task, runKey, outRoot, baseWorker, status, budget, dryRun } = input;
+  const quotaStop = input.openAIQuotaStop;
+  const parallel = (input.concurrency ?? 1) > 1;
+  const reserveImage = (reservation: Parameters<EvalBudgetTracker['reserveAtomic']>[0]) =>
+    quotaStop ? quotaStop.reserve(budget, reservation, parallel, input.signal)
+      : parallel ? budget.reserveAtomicWaiting(reservation, { signal: input.signal })
+        : budget.reserveAtomic(reservation);
   const budgetTaskKey = input.budgetScope ? `${input.budgetScope}/${runKey}` : runKey;
   const runDir = join(outRoot, 'runs', runKey);
   const masksDir = join(runDir, 'masks');
@@ -1044,6 +1111,7 @@ async function runSingleTask(input: {
           const turnIndex = plannerTurns.length + 1;
           const t0 = relMs();
           try {
+            quotaStop?.signal.throwIfAborted();
             const turn = await target.propose(...callArgs);
             const result = turn.proposal;
             const p = result.kind === 'round-forecast' && result.decision === 'continue' ? result.action : result;
@@ -1261,9 +1329,7 @@ async function runSingleTask(input: {
               note: `${budgetTaskKey} call #${callIndex}`,
             };
             const reserveStart = relMs();
-            budgetCallId = (input.concurrency ?? 1) > 1
-              ? await budget.reserveAtomicWaiting(reserveInput, { maxWaitMs: 120_000, signal: input.signal })
-              : await budget.reserveAtomic(reserveInput);
+            budgetCallId = await reserveImage(reserveInput);
             budgetWaitMs = relMs() - reserveStart;
           } catch (error) {
             const reason = error instanceof EvalBudgetExceededError
@@ -1303,6 +1369,7 @@ async function runSingleTask(input: {
 
           paidImageCalls += 1;
           try {
+            if (quotaStop?.signal.aborted) throw new GeneralImageImageServiceError('billing', 'notSent');
             const res = await target.imageEdit(...callArgs);
             const pricingBasis = classifyImagePricingBasis(res);
             if (res.costStatus === 'actual' || res.costStatus === 'reported' || res.costStatus === 'upper-bound') {
@@ -1344,6 +1411,7 @@ async function runSingleTask(input: {
             return res;
           } catch (error) {
             const classified = error instanceof GeneralImageImageServiceError ? error : null;
+            if (classified) quotaStop?.observe(runKey, classified);
             const upstreamFailure = extractImageEditUpstreamFailure(error);
             const pricingBasis = classifyImagePricingBasis(classified?.receipt, classified?.dispatch);
             if (classified?.dispatch === 'notSent') {
@@ -1412,17 +1480,26 @@ async function runSingleTask(input: {
               callWeight: count,
               note: `${budgetTaskKey} variants #${callIndex}`,
             };
-            budgetCallId = (input.concurrency ?? 1) > 1
-              ? await budget.reserveAtomicWaiting(reserveInput, { maxWaitMs: 120_000, signal: input.signal })
-              : await budget.reserveAtomic(reserveInput);
+            budgetCallId = await reserveImage(reserveInput);
           } catch (error) {
             const reason = error instanceof Error ? error.message : String(error);
             cappedReason = reason;
             throw new GeneralImageImageServiceError('billing', 'notSent', undefined, undefined, undefined);
           }
+          if (quotaStop?.signal.aborted) {
+            await budget.releaseUnsentAtomic(budgetCallId, 'Stopped before variant dispatch');
+            throw new GeneralImageImageServiceError('billing', 'notSent');
+          }
           paidImageCalls += count;
           try {
-            const res = await origVariants(...callArgs);
+            const [, signal, onOutcome, onPartial] = callArgs;
+            const res = await origVariants(request, signal, async outcome => {
+              if (outcome.kind === 'failed') quotaStop?.observe(runKey, outcome.failure);
+              await onOutcome?.(outcome);
+            }, onPartial);
+            for (const outcome of res.outcomes) {
+              if (outcome.kind === 'failed') quotaStop?.observe(runKey, outcome.failure);
+            }
             const settled = res.outcomes.reduce(
               (sum, outcome) => sum + (outcome.receipt.actual?.chargedMicros ?? outcome.receipt.retainedMicros),
               0,
@@ -1454,6 +1531,7 @@ async function runSingleTask(input: {
             });
             return res;
           } catch (error) {
+            if (error instanceof GeneralImageImageServiceError) quotaStop?.observe(runKey, error);
             await budget.settleFailClosedAtomic(budgetCallId, `${task.id} variants error`);
             heldImageMicros += hold;
             throw error;
@@ -1716,7 +1794,7 @@ async function runSingleTask(input: {
     : null;
 
   let judgeResult = null;
-  if (!dryRun && !input.skipJudge && resultImage) {
+  if (!dryRun && !input.skipJudge && !quotaStop?.signal.aborted && resultImage) {
     const apiKey = (process.env.GEMINI_API_KEY ?? process.env.GOOGLE_API_KEY ?? '').trim();
     if (input.judgeProvider === 'codex-cli') {
       judgeResult = await runCodexCliJudge({ task, runKey, source: nativeSource, result: resultImage, signal: input.signal });
@@ -1883,6 +1961,7 @@ export async function runTaskQueue<TItem, TWorker, TResult>(options: {
   readonly onItemComplete?: (result: TResult, item: TItem, index: number, slot: number) => Promise<'continue' | 'stop' | void> | 'continue' | 'stop' | void;
   readonly onWorkerFailure?: (failure: TaskQueueWorkerFailure) => void;
   readonly maxRetriesOnWorkerFailure?: number;
+  readonly requireAllWorkers?: boolean;
   readonly signal?: AbortSignal;
 }): Promise<TaskQueueResult<TResult>> {
   const results: Array<TResult | undefined> = new Array(options.items.length).fill(undefined);
@@ -1925,20 +2004,27 @@ export async function runTaskQueue<TItem, TWorker, TResult>(options: {
     signal.addEventListener('abort', onAbort, { once: true });
   }
 
+  const startSlot = async (slot: number): Promise<TWorker | null> => {
+    try {
+      return await options.startWorker(slot, signal);
+    } catch (error) {
+      if (!signal.aborted) {
+        const failure: TaskQueueWorkerFailure = Object.freeze({ slot, stage: 'startup', error });
+        workerFailures.push(failure);
+        options.onWorkerFailure?.(failure);
+      }
+      return null;
+    }
+  };
+  const readyWorkers = new Map<number, TWorker>();
+
   const runSlot = async (slot: number): Promise<void> => {
     let worker: TWorker | null = null;
     try {
       if (stoppedEarly || signal.aborted) return;
-      try {
-        worker = await options.startWorker(slot, signal);
-      } catch (error) {
-        if (!signal.aborted) {
-          const failure: TaskQueueWorkerFailure = Object.freeze({ slot, stage: 'startup', error });
-          workerFailures.push(failure);
-          options.onWorkerFailure?.(failure);
-        }
-        return;
-      }
+      worker = readyWorkers.get(slot) ?? await startSlot(slot);
+      readyWorkers.delete(slot);
+      if (worker === null) return;
 
       while (!stoppedEarly && !signal.aborted) {
         const next = queue.shift();
@@ -2017,9 +2103,22 @@ export async function runTaskQueue<TItem, TWorker, TResult>(options: {
   };
 
   try {
+    if (options.requireAllWorkers) {
+      // Warm the native models one at a time to limit memory pressure during worker startup.
+      for (let slot = 0; slot < workerCount && !signal.aborted; slot += 1) {
+        const worker = await startSlot(slot);
+        if (worker === null) {
+          if (signal.aborted) break;
+          const failure = workerFailures.at(-1)?.error;
+          throw new Error(`Worker slot ${String(slot)} failed readiness before task dispatch: ${String(failure)}`, { cause: failure });
+        }
+        readyWorkers.set(slot, worker);
+      }
+    }
     await Promise.all(Array.from({ length: workerCount }, (_, slot) => runSlot(slot)));
   } finally {
     signal.removeEventListener('abort', onAbort);
+    await Promise.allSettled([...readyWorkers].map(([slot, worker]) => options.closeWorker(worker, slot)));
   }
 
   if (!stoppedEarly && !signal.aborted && queue.length > 0) {
@@ -2152,6 +2251,7 @@ async function main(): Promise<void> {
 
   const router = createLoopbackPortRouter();
   const concurrency = options.inFlight ?? options.concurrency;
+  const openAIQuotaStop = createOpenAIImageQuotaStop();
   let closeSharedWorker: (() => Promise<void>) | undefined;
 
   try {
@@ -2180,6 +2280,7 @@ async function main(): Promise<void> {
             criticModel: options.criticModel,
             criticExecutable: options.criticExecutable,
             modelServiceTier: options.modelServiceTier,
+            dockerImage: options.dockerImage,
             plannerTurnTimeoutSec: options.plannerTurnTimeoutSec,
             taskTimeoutSec: options.taskTimeoutSec,
             signal,
@@ -2192,7 +2293,10 @@ async function main(): Promise<void> {
         try {
           const baseWorker = createGeneralImageWorkerClient(canonical);
           process.stdout.write(`[eval] ${slotTag(slot)}Waiting for image engine (port ${String(port)})${options.dryRun ? '' : ' and SAM 3.1'} readiness...\n`);
-          const status = await waitForEngineReady(baseWorker, options.dryRun, signal);
+          const status = await waitForEngineReady(baseWorker, options.dryRun, options.requireReadyWorkers, signal);
+          if (!options.dryRun && managed && status.imageService?.provider !== options.imageProvider) {
+            throw new Error(`Managed engine did not advertise the requested ${options.imageProvider} image service.`);
+          }
           const criticProvider = status.modelRouting.critic.provider ?? status.provider;
           const criticModel = status.modelRouting.critic.model;
           const criticSummary = criticProvider !== status.provider || criticModel !== status.model
@@ -2232,6 +2336,7 @@ async function main(): Promise<void> {
       const queueResult = await runTaskQueue<EvalQueueItem, PoolWorkerHandle, EvalTaskRunRecord>({
         items: pendingTasks,
         concurrency: workerCount,
+        requireAllWorkers: options.requireReadyWorkers,
         signal: runAbort.signal,
         startWorker: shared ? async () => shared : startWorker,
         closeWorker: shared ? async () => {} : closeWorker,
@@ -2246,6 +2351,7 @@ async function main(): Promise<void> {
         beforeItem: async item => {
           if (options.dryRun) return 'continue';
           await budget.refresh();
+          if (openAIQuotaStop.signal.aborted) return 'stop';
           const blocked = concurrency === 1
             ? !budget.canReserve(options.imageCostMicros)
             : budget.settledMicros() + options.imageCostMicros > budget.capMicros;
@@ -2278,6 +2384,7 @@ async function main(): Promise<void> {
             modelServiceTier: options.modelServiceTier,
             budgetScope: options.budgetScope,
             concurrency,
+            openAIQuotaStop: worker.status.imageService?.provider === 'openai' ? openAIQuotaStop : undefined,
             retireTask,
             signal,
             isWorkerAlive: worker.managed ? worker.managed.isAlive : undefined,
@@ -2308,8 +2415,19 @@ async function main(): Promise<void> {
         },
       });
 
+      const openAIBlock = openAIQuotaStop.block();
+      if (openAIBlock) {
+        process.stdout.write(`[eval] QUOTA-BLOCKED STOP: ${openAIBlock.reason}\n`);
+        await writeFile(
+          join(options.outRoot, 'quota-blocked.json'),
+          JSON.stringify({ ...openAIBlock, recordedAt: new Date().toISOString() }, null, 2) + '\n',
+          'utf8',
+        );
+        process.exitCode = 2;
+      }
       // Record quota-blocked marker deterministically from the first quota-blocked task in canonical order.
       for (const record of queueResult.results) {
+        if (openAIBlock) break;
         if (!record) continue;
         const quotaBlock = detectAgyQuotaBlock(record);
         if (quotaBlock) {
