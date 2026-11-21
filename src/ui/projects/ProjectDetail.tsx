@@ -2154,11 +2154,9 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
                   data-cull-open="true"
                   onClick={() => {
                     if (visibleDocuments.length === 0) return;
-                    if (grid.scope.groupByProduct && groupedOrderRef.current?.length === visibleDocuments.length) {
-                      openCull(project.id, 0, groupedOrderRef.current.map((ref) => ref.id));
-                      return;
-                    }
-                    openCull(project.id, 0, visibleDocuments.map((ref) => ref.id));
+                    const ordered = grid.scope.groupByProduct && groupedOrderRef.current?.length === visibleDocuments.length
+                      ? groupedOrderRef.current : visibleDocuments;
+                    openCull(project.id, 0, ordered.map(ref => ref.id), true);
                   }}
                   type="button"
                 >

@@ -9,6 +9,7 @@ import { useLibraryStore, type CullRequest } from '@/state/libraryStore';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 import { documentFlag, documentRating, orderCullDocuments } from './browserModel';
+import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
 import { useCullPreviewCache, useCullPreviewPrefetch, useCullPreviewWorkflow } from './useCullPreviewWorkflow';
 import { CullPreviewPane } from './CullPreviewPane';
 import { LibraryThumbnailImage } from './LibraryThumbnailImage';
@@ -186,7 +187,7 @@ export function CullMode() {
   );
   const documentsRef = useRef(documents);
   documentsRef.current = documents;
-  const initialIndex = cullRequest?.initialIndex ?? 0;
+  const rememberPosition = cullRequest?.source === 'library' && cullRequest.rememberPosition === true;
 
   const count = documents.length;
   const rootRef = useRef<HTMLDivElement>(null);
@@ -197,13 +198,23 @@ export function CullMode() {
   // once so focus can be restored to it on close/unmount.
   const restoreFocusRef = useRef<HTMLElement | null>(null);
 
-  const [selection, setSelection] = useState<CullSelection>(() => ({
-    index: Math.max(0, Math.min(Math.floor(initialIndex), count - 1)), comparison: null,
-  }));
+  const [selection, setSelection] = useState<CullSelection>(() => {
+    const savedId = rememberPosition && projectId ? readProjectGridView(projectId).cullPhotoId : undefined;
+    const savedIndex = savedId === undefined ? -1 : documents.findIndex(ref => ref.id === savedId);
+    const index = savedIndex >= 0 ? savedIndex : cullRequest?.initialIndex ?? 0;
+    return { index: Math.max(0, Math.min(Math.floor(index), count - 1)), comparison: null };
+  });
   const { comparison, referenceIndex, challengerIndex, focusedIndex: safeIndex } = resolveCullSelection(selection, documents);
   const current = documents[safeIndex] ?? null;
   const reference = documents[referenceIndex] ?? null;
   const challenger = documents[challengerIndex] ?? null;
+
+  const currentPhotoId = current?.id;
+  useLayoutEffect(() => {
+    if (rememberPosition && projectId && currentPhotoId) {
+      writeProjectGridView(projectId, { cullPhotoId: currentPhotoId });
+    }
+  }, [rememberPosition, projectId, currentPhotoId]);
 
   const arrivalHighlighted = useCullArrivalHighlight(current?.id ?? null);
 

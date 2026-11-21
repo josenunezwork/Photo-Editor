@@ -22,6 +22,7 @@ vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useOptionalCanvasActions: (
 
 import { CullMode } from './CullMode';
 import { CULL_KEY_LEGEND } from './cullModeCopy';
+import { PROJECT_GRID_VIEW_STORAGE_PREFIX } from './projectGridScrollState';
 
 Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { value: () => undefined, configurable: true });
 
@@ -68,6 +69,7 @@ afterEach(() => {
   cleanup();
   canvasActions.current = null;
   useLibraryStore.setState(initialLibrary);
+  localStorage.removeItem(PROJECT_GRID_VIEW_STORAGE_PREFIX + 'project');
 });
 
 function open(
@@ -89,6 +91,31 @@ function currentId(): string | null {
 }
 
 describe('CullMode persistence', () => {
+  it('resumes grid culling by photo after remount and preserves the position through a separate selection review', () => {
+    const documents = ['first', 'second', 'third'].map(documentRef);
+    const { openCull } = useLibraryStore.getState();
+    useLibraryStore.setState({ projects: [project(documents)] });
+    openCull('project', 0, ['first', 'second', 'third'], true);
+    const firstView = render(<CullMode />);
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(currentId()).toBe('second');
+    firstView.unmount();
+
+    openCull('project', 0, ['third', 'second']);
+    const selectedView = render(<CullMode />);
+    expect(currentId()).toBe('third');
+    selectedView.unmount();
+
+    openCull('project', 0, ['third', 'first', 'second'], true);
+    const resumed = render(<CullMode />);
+    expect(currentId()).toBe('second');
+    resumed.unmount();
+
+    openCull('project', 0, ['third', 'first'], true);
+    render(<CullMode />);
+    expect(currentId()).toBe('third');
+  });
+
   it('rates and flags the focused comparison side without moving either photo', async () => {
     const rate = vi.fn(async () => changed());
     const flag = vi.fn(async () => changed());
