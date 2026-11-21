@@ -1,8 +1,8 @@
 import math
 import numpy as np
-from scipy import ndimage
+from scipy import ndimage, optimize
 
-UNMIX_OVERLAY_TEXT_REVISION = "unmix-overlay-text-v4"
+UNMIX_OVERLAY_TEXT_REVISION = "unmix-overlay-text-v5"
 _UOT_MAX_PIXELS = 4194304
 _UOT_SRGB_LUT = np.where(
     np.arange(256, dtype=np.float32) / 255.0 <= 0.04045,
@@ -637,6 +637,156 @@ def _uot_rim_endpoint(y, x, dy, dx, rim, recovered):
     return distance, color
 
 
+def _uot_flat_luma_reference(luma, known, size):
+    weight = ndimage.uniform_filter(known.astype(np.float32), size=size)
+    samples = np.where(known, luma, 0)
+    denom = np.maximum(weight, 1e-4)
+    tone = ndimage.uniform_filter(samples, size=size) / denom
+    variance = ndimage.uniform_filter(samples * samples, size=size) / denom - tone * tone
+    return tone, variance, weight
+
+
+def _uot_fit_dark_shadow(luma, glyph, distance):
+    # Fit only exposed shadow on flat surfaces. A rail or a dark plate can contribute an
+    # outlier, but it cannot explain the same displaced outline across the lettering.
+    tone, variance, weight = _uot_flat_luma_reference(luma, distance >= 23, 65)
+    samples = (distance > 2.5) & (distance < 22) & (glyph == 0) & (weight > 0.13) & (variance < 36) & (tone > 95)
+    y, x = np.nonzero(samples)
+    step = max(1, math.ceil(y.size / 4000))
+    y, x = y[::step], x[::step]
+    if y.size < 128:
+        return None
+    background = tone[y, x]
+    deficit = background - luma[y, x]
+    if np.count_nonzero(deficit > 8) < 64:
+        return None
+    del samples, tone, variance, weight
+
+    blur_sigma, blurred = None, None
+
+    def blur(sigma):
+        nonlocal blur_sigma, blurred
+        if sigma != blur_sigma:
+            blurred = ndimage.gaussian_filter(glyph, sigma, mode="constant")
+            blur_sigma = sigma
+        return blurred
+
+    def residual(parameters):
+        dy, dx, sigma, opacity, shade = parameters
+        coverage = ndimage.map_coordinates(blur(sigma), [y - dy, x - dx], order=1)
+        return deficit - coverage * opacity * (background - shade)
+
+    fit = optimize.least_squares(
+        residual, (1, 1, 4, 0.5, 32), loss="cauchy", f_scale=3, diff_step=0.02,
+        bounds=((-15, -15, 0.6, 0.05, 0), (15, 15, 10, 1, 170)), max_nfev=45,
+    )
+    dy, dx, sigma, opacity, shade = fit.x
+    error = np.abs(fit.fun)
+    expected = deficit - fit.fun
+    supported = expected > 6
+    agrees = supported & (error <= np.maximum(4, expected * 0.22))
+    if (math.hypot(dx, dy) < 1.5 or np.count_nonzero(supported) < 64
+            or np.count_nonzero(agrees) < 0.7 * np.count_nonzero(supported)
+            or np.unique(np.stack((y[agrees] // 24, x[agrees] // 24), axis=1), axis=0).shape[0] < 4):
+        return None
+    return ndimage.shift(blur(sigma), (dy, dx), order=1, prefilter=False) * np.float32(opacity), np.float32(shade)
+
+
+def _uot_recover_shadowed_detail(rgb, seed, fringe, est, studio_white):
+    """Undo the tint and a fitted dark companion using the photo's luminance."""
+    luma = np.einsum("...c,c->...", rgb, _UOT_JPEG_LUMA)
+    ink = est["overlay"]
+    ink_luma = ink @ _UOT_JPEG_LUMA
+    opacity = np.float32(est["alpha"])
+    distance = ndimage.distance_transform_edt(~fringe).astype(np.float32)
+    near = distance <= 3
+    if np.all(near):
+        return None
+    nearest = ndimage.distance_transform_edt(near, return_distances=False, return_indices=True)
+    yy, xx = np.nonzero(near)
+    ny, nx = nearest[:, yy, xx]
+    reference = rgb[ny, nx] - luma[ny, nx, None]
+    # A neutral shadow changes the luma more than the tint's chroma direction.
+    axis = ink - ink_luma
+    chroma = rgb[yy, xx] - luma[yy, xx, None]
+    projection = (chroma - reference) @ axis
+    glyph = np.zeros(fringe.shape, dtype=np.float32)
+    glyph[yy, xx] = np.clip(projection / max(1, float(axis @ axis)) / opacity, 0, 1)
+    glyph = np.clip(glyph + 0.85 * (glyph - ndimage.gaussian_filter(glyph, 1.25)), 0, 1)
+    glyph[(glyph < 0.035) | ~near] = 0
+    glyph[ndimage.binary_erosion(seed, iterations=3)] = 1
+    shadow = _uot_fit_dark_shadow(luma, glyph, distance)
+    del distance, projection, chroma, nearest, ny, nx
+    if shadow is None:
+        return None
+
+    cover, shade = shadow
+    # The fitted tint describes the solid glyph. Limit the extrapolation of the shadow
+    # under its uncertain antialiased edge so inversion cannot amplify JPEG noise indefinitely.
+    cover = np.minimum(cover, 0.65) * (1 - glyph)
+    tint = opacity * glyph
+    dark_hardware = (glyph == 0) & (luma < 48)
+    transmitted = luma - tint * ink_luma - cover * shade
+    direct = transmitted / np.maximum(1 - tint - cover, 0.2)
+    recovered = rgb + (direct - luma)[..., None]
+    recovered[yy, xx] = direct[yy, xx, None] + reference
+    del yy, xx, reference
+    core = ndimage.binary_erosion(seed, iterations=4)
+    core_luma = (luma - opacity * ink_luma) / (1 - opacity)
+    for channel in range(3):
+        chroma = (rgb[..., channel] - opacity * ink[channel]) / (1 - opacity) - core_luma
+        recovered[core, channel] = core_luma[core] + ndimage.median_filter(chroma, size=5)[core]
+    del chroma, core_luma, tint, luma, glyph
+
+    # Interpolate only between agreeing endpoints on the same surface. Favor rays along
+    # rails and preserve a strong negative residual, such as dark recessed metal or print.
+    uncertain = (near | (cover > 0.045)) & ~core
+    y, x = np.nonzero(uncertain)
+    observed = direct[y, x]
+    min_luma = transmitted[y, x] - 8
+    values = recovered[y, x]
+    best = np.full(y.size, 21, dtype=np.float32)
+    for dy, dx in ((0, 1), (1, 0), (1, 1), (1, -1), (1, 3), (1, -3), (3, 1), (3, -1)):
+        before_dist, before = _uot_rim_endpoint(y, x, -dy, -dx, uncertain, recovered)
+        after_dist, after = _uot_rim_endpoint(y, x, dy, dx, uncertain, recovered)
+        span = before_dist + after_dist
+        error = np.max(np.abs(before - after), axis=1) + 0.18 * span * math.hypot(dy, dx)
+        reference_luma = (before + after) @ (_UOT_JPEG_LUMA * 0.5)
+        error += 0.18 * np.maximum(0, reference_luma - observed - 6)
+        # Even at full transmission, the recorded signal rules out copying a dark recess
+        # into much brighter metal next to it.
+        take = (before_dist > 0) & (after_dist > 0) & (error < best) & (reference_luma >= min_luma)
+        best[take] = error[take]
+        ratio = (before_dist[take] / span[take]).astype(np.float32)
+        color = before[take] + (after[take] - before[take]) * ratio[:, None]
+        detail = observed[take] - color @ _UOT_JPEG_LUMA
+        detail = np.clip(detail, -4, 4) * 0.6 + np.minimum(0, detail + 22)
+        values[take] = color + detail[:, None]
+
+    # When no two rays agree, only cap bright overshoot against corroborated nearby
+    # flat pixels. Leave dark real details to the direct luminance inversion.
+    guide = np.einsum("...c,c->...", recovered, _UOT_JPEG_LUMA)
+    for size in (5, 9, 15, 25):
+        if not np.any(best == 21):
+            break
+        tone, variance, weight = _uot_flat_luma_reference(guide, ~uncertain, size)
+        cap = (best == 21) & (weight[y, x] > 0.20) & (variance[y, x] < 55) & (tone[y, x] >= min_luma)
+        values[cap] -= np.maximum(0, observed[cap] - tone[y[cap], x[cap]] - 5)[:, None]
+        best[cap] = 20.9
+    recovered[y, x] = values
+    # Spare untinted dark ink and cavities at writeback. They remain excluded from
+    # the ray endpoints while their surface is uncertain, so we never extend them.
+    supported = (near | (cover > 0.01)) & ~dark_hardware
+    white = np.zeros_like(supported)
+    if studio_white:
+        lines, backdrop, clean_product = _ror_detect_straight_silhouettes(rgb, supported, supported, fringe)
+        if float(backdrop.min()) >= 252:
+            for line in lines:
+                white |= _ror_silhouette_backdrop_mask(line, supported, dark_hardware, clean_product, 48)
+            recovered[white] = 255
+    return recovered, supported, white
+
+
 def _uot_recover_source_detail(rgb, seed, fringe, est, studio_white):
     """Invert the tint in the core and recover the antialiased rim from the same photo."""
     opacity = np.float32(est["alpha"])
@@ -763,11 +913,11 @@ def unmix_overlay_text(
     Estimates the overlay colour O and opacity alpha from eroded strokes over nearby plain backgrounds, detects
     dark/light drop-shadow companions (hasDropShadow / unmixFirstAllowed), solves
     U = (C - alpha * O) / (1 - alpha), detects overlapped small white/light nameplates and printed/embossed labels
-    (plateRects), and in mode='plates' composites them onto base_rgba within overlay_mask and edit_mask while
+    (plateRects). In mode='plates' it composites the nameplates onto base_rgba within overlay_mask and edit_mask while
     snapping studio-white exteriors to pure white when clean_white_backdrop=True. Plate detection reads across
-    the full overlay even if a repair is scoped to a small finding. In auto and unmix modes, a fitted soft shadow
-    is inverted inside the permitted glyph and shadow footprint. Returns dict with revision, uint8 RGBA pixels,
-    plates, plateRects, and flat numeric measurements (<= 20 keys).
+    the full overlay even if a repair is scoped to a small finding. In auto and unmix modes, fitted shadow
+    recovery writes within the permitted glyph and shadow footprint. Returns dict with revision, uint8 RGBA
+    pixels, plates, plateRects, and flat numeric measurements (<= 20 keys).
     """
     if mode not in ("auto", "plates", "unmix"):
         raise ValueError("mode must be 'auto', 'plates', or 'unmix'")
@@ -903,13 +1053,13 @@ def unmix_overlay_text(
     white_cleaned_px = 0
     source_detail_recovered = 0
     out_c = base[cy0:cy1, cx0:cx1, :3].astype(np.float32, copy=True)
-    # Keep the existing cleanup for uncertain opacity fits and shadowed text, which requires a second
-    # layer to explain the source pixels.
-    source_detail = (
-        _uot_recover_source_detail(rgb, stroke_seed, stroke_fringe, est, clean_white_backdrop and _uot_has_studio_white_border(src_c, ov_c))
-        if mode == "auto" and unmix_first_allowed and est["hasOpacityAnchor"] and est["pairs"] >= 12 and est["fitMae"] <= 3.0
-        else None
-    )
+    source_detail = None
+    if mode == "auto" and est["isTranslucent"] and est["hasOpacityAnchor"] and est["pairs"] >= 12 and est["fitMae"] <= 3.0:
+        studio_white = clean_white_backdrop and _uot_has_studio_white_border(src_c, ov_c)
+        if has_drop_shadow:
+            source_detail = _uot_recover_shadowed_detail(rgb, stroke_seed, stroke_fringe, est, studio_white)
+        else:
+            source_detail = _uot_recover_source_detail(rgb, stroke_seed, stroke_fringe, est, studio_white)
     if mode == "plates":
         pm_active = det_plates & ov_perm
         if np.any(pm_active):
