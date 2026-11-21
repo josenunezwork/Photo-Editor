@@ -9,6 +9,7 @@ import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleP
 import { readProjectMethods } from '@/lib/automation/generalImage/methodLibrary';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import type { AutomationJobsDatabase } from './database';
+import type { MethodJournalWrite } from './projectMethodStorage';
 import type { ProjectMethodExecutionPorts } from './projectMethodExecutor';
 import type { ProjectMethodCandidateRecord, ProjectMethodKeepJournal, ProjectMethodPublicationReceipt, ProjectMethodRekeepEditorRefusal, ProjectMethodScope, ProjectMethodTarget } from './projectMethodTypes';
 import { decodeProjectMethodKeep, ProjectMethodEditorConflictError, ProjectMethodNotPublishedError } from './projectMethodTypes';
@@ -113,7 +114,8 @@ const canKeepJob = (job: AutomationJobRecord | null) =>
 export async function keepProjectMethodResults(jobId: string, ordinals: readonly number[], ports: ProjectMethodKeepPorts,
   onResult?: (ordinal: number, outcome: ProjectMethodKeepOutcome, done: number) => Promise<void>,
   mode: 'card' | 'ready-only' = 'card',
-  stop?: (() => boolean) | AbortSignal): Promise<(ProjectMethodKeepOutcome | undefined)[]> {
+  stop?: (() => boolean) | AbortSignal,
+  onProgress?: (done: number) => void): Promise<(ProjectMethodKeepOutcome | undefined)[]> {
   const selected = [...ordinals];
   if (!selected.length || selected.length > 256 || selected.some(n => !Number.isSafeInteger(n) || n < 0) || new Set(selected).size !== selected.length) return ['unavailable'];
   markProjectMethodTiming('keep.start');
@@ -145,6 +147,9 @@ export async function keepProjectMethodResults(jobId: string, ordinals: readonly
   let firstCommitted = false;
   let done = 0;
   const remaining = new Set(selected.keys());
+  const batch = onProgress && selected.length > 1 ? createProjectMethodJournalBatch(jobId, ports.database, 'keep.journal-commit') : null;
+  const tried: number[] = [];
+  let refused: ReadonlySet<number> | undefined;
   try {
     while (remaining.size) {
       if (stopping()) break;
@@ -154,25 +159,34 @@ export async function keepProjectMethodResults(jobId: string, ordinals: readonly
       remaining.delete(index);
       done++;
       const ordinal = selected[index]!;
-      const outcome = await withMethodKeepItem(jobId, ordinal, 'action', 'editor-busy' as const,
-        () => keepOne(jobId, ordinal, ports, mode === 'ready-only', loadPlan, checkLook, stopping,
-          detached && preparationPlan ? { detached, plan: preparationPlan } : undefined));
+      const run = (settle?: DeferJournalSettlement) => keepOne(jobId, ordinal, ports, mode === 'ready-only', loadPlan, checkLook, stopping,
+        detached && preparationPlan ? { detached, plan: preparationPlan } : undefined, settle);
+      const outcome = batch ? await batch.run(ordinal, run) : await withMethodKeepItem(jobId, ordinal, 'action', 'editor-busy' as const, run);
       outcomes[index] = outcome;
       if (outcome === 'kept' && !firstCommitted) {
         firstCommitted = true;
         markProjectMethodTiming('keep.first-committed');
       }
-      await onResult?.(ordinal, outcome, done);
+      if (batch) tried.push(index);
+      else await onResult?.(ordinal, outcome, done);
+      onProgress?.(done);
     }
   } finally {
-    preparation?.dispose();
+    try { refused = await batch?.flush(); }
+    finally { await preparation?.dispose(); }
+  }
+  for (const [position, index] of tried.entries()) {
+    const ordinal = selected[index]!;
+    if (refused?.has(ordinal)) outcomes[index] = 'uncertain';
+    await onResult?.(ordinal, outcomes[index]!, position + 1);
   }
   markProjectMethodTiming('keep.complete');
   return outcomes;
 }
 async function keepOne(jobId: string, ordinal: number, ports: ProjectMethodKeepPorts, readyOnly: boolean,
   loadPlan: typeof readProjectMethodPlan, checkLook: (version: GeneralImageMethodVersion) => Promise<void>,
-  stopping: () => boolean, prepared?: { detached: PreparedProjectMethodKeep; plan: Awaited<ReturnType<typeof readProjectMethodPlan>> }): Promise<ProjectMethodKeepOutcome> {
+  stopping: () => boolean, prepared?: { detached: PreparedProjectMethodKeep; plan: Awaited<ReturnType<typeof readProjectMethodPlan>> },
+  settle?: DeferJournalSettlement): Promise<ProjectMethodKeepOutcome> {
   try {
     const live = await measureProjectMethodTiming('keep.item-with-job-read', () => ports.database.loadItemWithJob(jobId, ordinal));
     const job = canKeepJob(live.job);
@@ -264,6 +278,10 @@ async function keepOne(jobId: string, ordinal: number, ports: ProjectMethodKeepP
           || after?.createdAt !== scope.projectCreatedAt || ref?.source.kind !== 'snapshot'
           || !matchesProjectPhotoHead(ref, { tileDocumentId: publication.headTileDocumentId, revisionAtAdd: publication.documentRevision }) || ref.versions?.length !== target.versionCount + 1
           || !ref.versions.some(v => v.id === publication.versionId && v.tileDocumentId === publication.priorHeadTileDocumentId)) throw new Error(COPY.uncertainPublication);
+        if (settle) {
+          settle({ ordinal, expected: journalIntent, journal });
+          return 'kept';
+        }
         if ((await measureProjectMethodTiming('keep.journal-commit',
           () => ports.database.writeMethodKeepJournal(jobId, ordinal, journalIntent, journal))).status !== 'updated') return 'uncertain';
         return 'kept';
@@ -304,6 +322,49 @@ async function withMethodKeepItem<T, R>(jobId: string, ordinal: number, mode: 'a
   } catch { return failed; }
 }
 
+type DeferJournalSettlement = (write: MethodJournalWrite) => void;
+
+export function createProjectMethodJournalBatch(jobId: string, database: AutomationJobsDatabase,
+  timing: 'keep.journal-commit' | 'undo.journal-commit') {
+  const writes: MethodJournalWrite[] = [];
+  const held: Promise<unknown>[] = [];
+  let release!: () => void;
+  const flushed = new Promise<void>(resolve => { release = resolve; });
+  return {
+    run<T>(ordinal: number, work: (settle: DeferJournalSettlement) => Promise<T>): Promise<T | 'editor-busy'> {
+      return new Promise(resolve => {
+        const locked = withMethodKeepItem(jobId, ordinal, 'action', 'editor-busy' as const, async () => {
+          const before = writes.length;
+          const outcome = await work(write => { writes.push(write); });
+          resolve(outcome);
+          // Recovery and duplicate actions must wait while our durable intent still owns this photo.
+          if (writes.length !== before) await flushed;
+          return outcome;
+        });
+        held.push(locked);
+        void locked.then(resolve);
+      });
+    },
+    async flush(): Promise<ReadonlySet<number>> {
+      const refused = new Set<number>();
+      try {
+        if (writes.length) {
+          const results = await measureProjectMethodTiming(timing, () => database.settleMethodKeepJournals(jobId, writes));
+          for (const [index, write] of writes.entries()) {
+            if (results[index]?.status !== 'updated') refused.add(write.ordinal);
+          }
+        }
+      } catch {
+        for (const write of writes) refused.add(write.ordinal);
+      } finally {
+        release();
+        await Promise.all(held);
+      }
+      return refused;
+    },
+  };
+}
+
 function matchesKeptHead(ref: LibraryDocumentRef | undefined, target: ProjectMethodTarget, receipt: ProjectMethodPublicationReceipt): boolean {
   return ref?.source.kind === 'snapshot' && matchesProjectPhotoHead(ref, { tileDocumentId: receipt.headTileDocumentId, revisionAtAdd: receipt.documentRevision }) && ref.versions?.length === target.versionCount + 1
     && ref.versions.some(version => version.id === receipt.versionId && version.tileDocumentId === receipt.priorHeadTileDocumentId);
@@ -315,14 +376,17 @@ export function undoProjectMethodResult(jobId: string, ordinal: number, ports: P
 
 type UndoRead = Awaited<ReturnType<AutomationJobsDatabase['loadItemsWithJob']>>;
 
-export function createProjectMethodUndo(jobId: string, ports: ProjectMethodKeepPorts, prefetched?: UndoRead) {
+export function createProjectMethodUndo(jobId: string, ports: ProjectMethodKeepPorts, prefetched?: UndoRead,
+  batch?: ReturnType<typeof createProjectMethodJournalBatch>) {
   const loadPlan = projectMethodPlanReader();
-  return (ordinal: number): Promise<ProjectMethodUndoOutcome> =>
-    withMethodKeepItem(jobId, ordinal, 'action', 'editor-busy', () => undoOne(jobId, ordinal, ports, loadPlan, prefetched));
+  return (ordinal: number): Promise<ProjectMethodUndoOutcome> => {
+    const run = (settle?: DeferJournalSettlement) => undoOne(jobId, ordinal, ports, loadPlan, prefetched, settle);
+    return batch ? batch.run(ordinal, run) : withMethodKeepItem(jobId, ordinal, 'action', 'editor-busy', run);
+  };
 }
 
 async function undoOne(jobId: string, ordinal: number, ports: ProjectMethodKeepPorts,
-  loadPlan: typeof readProjectMethodPlan, prefetched?: UndoRead): Promise<ProjectMethodUndoOutcome> {
+  loadPlan: typeof readProjectMethodPlan, prefetched?: UndoRead, settle?: DeferJournalSettlement): Promise<ProjectMethodUndoOutcome> {
   let intentAttempted = false;
   try {
     const { job, item } = prefetched ? { job: prefetched.job, item: prefetched.items.get(ordinal) }
@@ -357,8 +421,13 @@ async function undoOne(jobId: string, ordinal: number, ports: ProjectMethodKeepP
       }
       const restored = await measureProjectMethodTiming('undo.head-read', () => ports.getProject(projectId));
       if (!started || !projectMethodTargetCurrent(restored, scope, target)) return 'uncertain';
+      const undone = { ...intent, state: 'undone' } as const;
+      if (settle) {
+        settle({ ordinal, expected: intent, journal: undone });
+        return 'undone';
+      }
       return (await measureProjectMethodTiming('undo.journal-commit',
-        () => ports.database.writeMethodKeepJournal(jobId, ordinal, intent, { ...intent, state: 'undone' }))).status === 'updated' ? 'undone' : 'uncertain';
+        () => ports.database.writeMethodKeepJournal(jobId, ordinal, intent, undone))).status === 'updated' ? 'undone' : 'uncertain';
     });
   } catch { return intentAttempted ? 'uncertain' : 'unavailable'; }
 }

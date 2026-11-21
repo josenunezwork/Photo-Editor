@@ -1,6 +1,6 @@
 import type { ProjectMethodPublicationData } from './projectMethodLibrary';
 import { PROJECT_METHOD_JOB_KIND, decodeProjectMethodKeep, type ProjectMethodCandidateRecord, type ProjectMethodKeepJournal, type ProjectMethodMarkLearningOutcome, type ProjectMethodReviewOverride } from './projectMethodTypes';
-import type { PrefetchedMethodUndoTarget } from './projectMethodStorage';
+import type { CapturedMethodJournalWrite, MethodJournalWrite, PrefetchedMethodUndoTarget } from './projectMethodStorage';
 import type { LibraryProject } from '@/lib/library/types';
 import type { AutomationProjectResultReceipt } from '@/lib/automation/recipe/runtime';
 import {
@@ -666,6 +666,13 @@ function quarantineCorruptRunning(value: unknown): Record<string, unknown> | nul
 }
 
 // ── 4. Automation Jobs Database ───────────────────────────────────────────────
+
+function captureMethodJournalWrite({ ordinal, expected, journal, undoTarget }: MethodJournalWrite): CapturedMethodJournalWrite | null {
+  const parsed = decodeProjectMethodKeep(journal);
+  if (!parsed) return null;
+  assertDurableAutomationMetadataSafe(parsed);
+  return { ordinal, expectedJson: canonicalJson(expected), journal: JSON.parse(canonicalJson(parsed)) as ProjectMethodKeepJournal, undoTarget };
+}
 
 export class AutomationJobsDatabase {
   readonly policy: AutomationJobsPolicy;
@@ -1461,12 +1468,21 @@ export class AutomationJobsDatabase {
 
   async writeMethodKeepJournal(jobId: string, ordinal: number, expected: ProjectMethodKeepJournal | null,
     journal: ProjectMethodKeepJournal, undoTarget?: PrefetchedMethodUndoTarget): Promise<AutomationJobMutationResult> {
-    const parsed = decodeProjectMethodKeep(journal);
-    if (!parsed) return { status: 'invalid-transition' };
-    assertDurableAutomationMetadataSafe(parsed);
-    const captured = JSON.parse(canonicalJson(parsed)) as ProjectMethodKeepJournal;
-    const expectedJson = canonicalJson(expected);
-    return (await this.loadMethodStorage()).writeMethodKeepJournal(jobId, ordinal, expectedJson, captured, undoTarget);
+    const write = captureMethodJournalWrite({ ordinal, expected, journal, undoTarget });
+    if (!write) return { status: 'invalid-transition' };
+    return (await (await this.loadMethodStorage()).writeMethodKeepJournals(jobId, [write]))[0]!;
+  }
+
+  /** Settles finished photo actions together; an update that loses its compare-and-set leaves its row alone. */
+  async settleMethodKeepJournals(jobId: string, writes: readonly MethodJournalWrite[]): Promise<AutomationJobMutationResult[]> {
+    if (!writes.length) return [];
+    if (new Set(writes.map(write => write.ordinal)).size !== writes.length) return writes.map(() => ({ status: 'invalid-transition' }));
+    const captured = writes.map(write => write.journal.state === 'kept' || write.journal.state === 'undone'
+      ? captureMethodJournalWrite(write) : null);
+    const valid = captured.filter(write => write !== null);
+    const results = valid.length ? await (await this.loadMethodStorage()).writeMethodKeepJournals(jobId, valid) : [];
+    let index = 0;
+    return captured.map(write => write ? results[index++]! : { status: 'invalid-transition' });
   }
 
   async recordProjectMethodMarkLearning(

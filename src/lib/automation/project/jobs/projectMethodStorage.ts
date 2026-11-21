@@ -58,6 +58,17 @@ export interface PrefetchedMethodUndoTarget {
   readonly target: ProjectMethodTarget;
 }
 
+export interface MethodJournalWrite {
+  readonly ordinal: number;
+  readonly expected: ProjectMethodKeepJournal | null;
+  readonly journal: ProjectMethodKeepJournal;
+  readonly undoTarget?: PrefetchedMethodUndoTarget;
+}
+
+export interface CapturedMethodJournalWrite extends Omit<MethodJournalWrite, 'expected'> {
+  readonly expectedJson: string;
+}
+
 function nextMarginTextRevealedFailureValid(nextFailureJson: string, expectedPixelDigest: string): boolean {
   try {
     const parsed = JSON.parse(nextFailureJson) as { failures?: unknown; pixelDigest?: unknown };
@@ -298,53 +309,58 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
       return result;
     },
 
-    /** Compare-and-set journals fence duplicate clicks and uncertain cross-database publication. */
-    async writeMethodKeepJournal(jobId: string, ordinal: number, expectedJson: string,
-      captured: ProjectMethodKeepJournal, undoTarget?: PrefetchedMethodUndoTarget): Promise<AutomationJobMutationResult> {
-      const result = await ports.transact<AutomationJobMutationResult>([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE, AUTOMATION_METHOD_PUBLICATIONS_STORE], 'readwrite', async ({ store }) => {
+    /** Compare-and-set each journal against the live job and item in one transaction. */
+    async writeMethodKeepJournals(jobId: string, writes: readonly CapturedMethodJournalWrite[]): Promise<AutomationJobMutationResult[]> {
+      const result = await ports.transact<AutomationJobMutationResult[]>([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE, AUTOMATION_METHOD_PUBLICATIONS_STORE], 'readwrite', async ({ store }) => {
         const jobs = store(AUTOMATION_JOBS_STORE);
         const items = store(AUTOMATION_JOB_ITEMS_STORE);
-        const [rawJob, rawItem] = await Promise.all([
+        const [rawJob, rawItems] = await Promise.all([
           requestResult(jobs.get(jobId)),
-          requestResult(items.get([jobId, ordinal])),
+          Promise.all(writes.map(({ ordinal }) => requestResult(items.get([jobId, ordinal])))),
         ]);
         const record = decodeAutomationJobRecord(rawJob);
-        const item = decodeAutomationJobItem(rawItem);
-        if (!record || record.plan.kind !== PROJECT_METHOD_JOB_KIND || record.lease || !['succeeded', 'interrupted', 'cancelled', 'failed', 'paused'].includes(record.status)
-          || !item?.methodResult || item.status !== 'succeeded' || canonicalJson(item.methodKeep ?? null) !== expectedJson) return { status: 'invalid-transition' };
-        // A batch read schedules work. Only the current job and row authorize one restore.
-        if (undoTarget && (captured.state !== 'undo-intent' || record.id !== jobId || item.jobId !== jobId || item.ordinal !== ordinal
-          || record.plan.target.kind !== 'project' || record.plan.target.projectId !== undoTarget.projectId
-          || record.plan.projectMethod?.projectCreatedAt !== undoTarget.projectCreatedAt || item.documentRefId !== undoTarget.target.documentRefId
-          || canonicalJson(record.plan.projectMethod.targets[ordinal]) !== canonicalJson(undoTarget.target))) return { status: 'invalid-transition' };
-        if (!await requestResult(store(AUTOMATION_METHOD_CANDIDATES_STORE).getKey(item.methodResult.candidateId))) return { status: 'invalid-transition' };
-        const from = item.methodKeep;
-        const startsKeep = captured.state === 'intent' && captured.retryFrom !== undefined
-          && (!from || from.state === 'undone' && from.operationId !== captured.operationId)
-          && canonicalJson(captured.retryFrom) === canonicalJson(from?.publication ?? null);
-        const sameRetryBase = captured.retryFrom === from?.retryFrom || captured.retryFrom != null && from?.retryFrom != null
-          && canonicalJson(captured.retryFrom) === canonicalJson(from.retryFrom);
-        const continuesAttempt = from && from.operationId === captured.operationId && (
-          from.state === 'intent' && (captured.state === 'kept' || captured.state === 'uncertain' && sameRetryBase)
-          || from.state === 'uncertain' && !from.publication && captured.state === 'kept'
-          || from.state === 'kept' && captured.state === 'undo-intent'
-          || from.state === 'undo-intent' && ['kept', 'undone', 'uncertain'].includes(captured.state));
-        if (!startsKeep && (!continuesAttempt || from?.publication && canonicalJson(from.publication) !== canonicalJson(captured.publication))) return { status: 'invalid-transition' };
-        // A settled Undo needs only its journal. Retire this attempt's marker in the same transaction.
-        if (captured.state === 'undone') {
-          const publications = store(AUTOMATION_METHOD_PUBLICATIONS_STORE);
-          const marker = await requestResult(publications.get(projectMethodPublicationId(captured.operationId))) as ProjectMethodPublicationData | undefined;
-          if (marker?.jobId === jobId && marker.ordinal === ordinal) await requestResult(publications.delete(marker.id));
-        }
+        const invalid = { status: 'invalid-transition' } as const;
+        if (!record || record.plan.kind !== PROJECT_METHOD_JOB_KIND || record.lease
+          || !['succeeded', 'interrupted', 'cancelled', 'failed', 'paused'].includes(record.status)) return writes.map(() => invalid);
+        const updated = await Promise.all(writes.map(async ({ ordinal, expectedJson, journal, undoTarget }, index) => {
+          const rawItem = rawItems[index];
+          const item = decodeAutomationJobItem(rawItem);
+          if (!item?.methodResult || item.status !== 'succeeded' || canonicalJson(item.methodKeep ?? null) !== expectedJson) return null;
+          // A batch read schedules work. Only the current job and row authorize one restore.
+          if (undoTarget && (journal.state !== 'undo-intent' || record.id !== jobId || item.jobId !== jobId || item.ordinal !== ordinal
+            || record.plan.target.kind !== 'project' || record.plan.target.projectId !== undoTarget.projectId
+            || record.plan.projectMethod?.projectCreatedAt !== undoTarget.projectCreatedAt || item.documentRefId !== undoTarget.target.documentRefId
+            || canonicalJson(record.plan.projectMethod.targets[ordinal]) !== canonicalJson(undoTarget.target))) return null;
+          if (!await requestResult(store(AUTOMATION_METHOD_CANDIDATES_STORE).getKey(item.methodResult.candidateId))) return null;
+          const from = item.methodKeep;
+          const startsKeep = journal.state === 'intent' && journal.retryFrom !== undefined
+            && (!from || from.state === 'undone' && from.operationId !== journal.operationId)
+            && canonicalJson(journal.retryFrom) === canonicalJson(from?.publication ?? null);
+          const sameRetryBase = journal.retryFrom === from?.retryFrom || journal.retryFrom != null && from?.retryFrom != null
+            && canonicalJson(journal.retryFrom) === canonicalJson(from.retryFrom);
+          const continuesAttempt = from && from.operationId === journal.operationId && (
+            from.state === 'intent' && (journal.state === 'kept' || journal.state === 'uncertain' && sameRetryBase)
+            || from.state === 'uncertain' && !from.publication && journal.state === 'kept'
+            || from.state === 'kept' && journal.state === 'undo-intent'
+            || from.state === 'undo-intent' && ['kept', 'undone', 'uncertain'].includes(journal.state));
+          if (!startsKeep && (!continuesAttempt || from?.publication && canonicalJson(from.publication) !== canonicalJson(journal.publication))) return null;
+          // A settled Undo needs only its journal. Retire this attempt's marker in the same transaction.
+          if (journal.state === 'undone') {
+            const publications = store(AUTOMATION_METHOD_PUBLICATIONS_STORE);
+            const marker = await requestResult(publications.get(projectMethodPublicationId(journal.operationId))) as ProjectMethodPublicationData | undefined;
+            if (marker?.jobId === jobId && marker.ordinal === ordinal) await requestResult(publications.delete(marker.id));
+          }
+          await requestResult(items.put({ ...item, methodKeep: journal }));
+          return journal;
+        }));
+        if (!updated.some(Boolean)) return writes.map(() => invalid);
         const next = ports.advanceJournalRevision(record);
-        await Promise.all([
-          requestResult(items.put({ ...item, methodKeep: captured })),
-          requestResult(jobs.put(next)),
-        ]);
-        return { status: 'updated', job: next };
+        await requestResult(jobs.put(next));
+        return updated.map(journal => journal ? { status: 'updated', job: next } : invalid);
       });
       // Intent is still in flight across two databases. Peers show the settled transition.
-      if (result.status === 'updated' && captured.state !== 'intent' && captured.state !== 'undo-intent') {
+      if (result.some((row, index) => row.status === 'updated'
+        && writes[index]?.journal.state !== 'intent' && writes[index]?.journal.state !== 'undo-intent')) {
         publishLibraryChange({ kind: 'look-results-changed', jobId });
       }
       return result;

@@ -369,8 +369,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     setUndoAllSummary(null);
     setShowOnly(null);
     try {
-      const onResult = async (ordinal: number, outcome: ProjectMethodKeepOutcome, done: number) => {
-        setActivity(current => current?.kind === 'keep' ? { ...current, done } : current);
+      const onProgress = (done: number) => setActivity(current => current?.kind === 'keep' ? { ...current, done } : current);
+      const onResult = async (ordinal: number, outcome: ProjectMethodKeepOutcome) => {
         // These outcomes acknowledge a settled journal. Review can move the card without reopening the ledger.
         if (outcome === 'kept' || outcome === 'already-kept') setRows(current => current.map(row => {
           if (row.ordinal !== ordinal) return row;
@@ -380,8 +380,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
       };
       const outcomes = ordinals.length > 1
         ? await measureProjectMethodTiming('review.bulk-keep', () => withBulkProjectMethodKeepPorts(actions,
-          ports => keepProjectMethodResults(jobId, ordinals, ports, onResult, mode, controller.signal), () => warmKeep.current?.take()))
-        : await keepProjectMethodResults(jobId, ordinals, projectMethodKeepPorts(actions), onResult, mode, controller.signal);
+          ports => keepProjectMethodResults(jobId, ordinals, ports, onResult, mode, controller.signal, onProgress), () => warmKeep.current?.take()))
+        : await keepProjectMethodResults(jobId, ordinals, projectMethodKeepPorts(actions), onResult, mode, controller.signal, onProgress);
       setMessages(current => {
         const next = new Map(current);
         for (let i = 0; i < outcomes.length; i++) {
@@ -443,10 +443,12 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     try {
       await withBulkProjectMethodKeepPorts(actions, ports => undoProjectMethodResults(jobId, ordinals, ports, {
         shouldStop: () => stopUndoAll.current,
-        onResult: async ({ ordinal, outcome }, done, total) => {
-          outcomes.set(ordinal, outcome);
+        onProgress: (done, total) => {
           setActivity({ kind: 'undo-all', done, total });
           setUndoAllPhase(phase => phase?.kind === 'running' ? { ...phase, done } : phase);
+        },
+        onResult: async ({ ordinal, outcome }) => {
+          outcomes.set(ordinal, outcome);
           if (outcome === 'undone') setRows(current => current.map(row =>
             row.ordinal === ordinal ? { ...row, state: 'undone' } : row));
         },
