@@ -1115,7 +1115,7 @@ export function CullMode() {
         documents={documents}
         currentIndex={safeIndex}
         interactionBlocked={interactionBlocked}
-        persistencePending={persistencePending}
+        persistencePending={persistencePending !== null}
         selectIndex={selectIndex}
       />
     </div>
