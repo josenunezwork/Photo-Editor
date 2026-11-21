@@ -558,14 +558,16 @@ def _rct_hardware_coverage(rgb, hardware, ring, ys, xs, paint):
     chroma_squared = (chroma * chroma).sum(-1)
     # Project away neutral light. A dark recess and a silver highlight can then contribute the same zero paint.
     usable = chroma_squared > (0.018 * paint_luminance) ** 2
-    coverage = ((x - luminance[:, None]) * chroma).sum(-1) / _rct_np.maximum(chroma_squared, 1e-12)
-    coverage = _rct_np.where(usable, _rct_np.clip(coverage, 0.0, 1.0), ~inside)
+    projected = ((x - luminance[:, None]) * chroma).sum(-1) / _rct_np.maximum(chroma_squared, 1e-12)
+    coverage = _rct_np.where(usable, _rct_np.clip(projected, 0.0, 1.0), ~inside)
     # A few JPEG chroma levels can make grey paint look like silver. At the detected contour,
     # combine local lightness with stronger chroma evidence for pixels the silhouette calls metal.
     weak = chroma_squared < (0.09 * paint_luminance) ** 2
     paint_like = abs(luminance - paint_luminance) < 0.22 * paint_luminance
-    minimum_chroma = _rct_np.where(inside, 0.5, 0.08)
-    coverage[weak & paint_like & (coverage > minimum_chroma)] = 1.0
+    # Neutral paint outside the silhouette can match the paint's lightness with zero chroma.
+    # A tint away from the paint axis is still evidence for metal at the boundary.
+    looks_like_paint = projected > _rct_np.where(inside, 0.5, -0.1)
+    coverage[weak & paint_like & looks_like_paint] = 1.0
     metal = hardware.astype(_rct_np.float32)
     raw = 1.0 - coverage
     metal[ys, xs] = raw
