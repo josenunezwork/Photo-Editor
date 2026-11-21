@@ -36,6 +36,18 @@ import type {
 } from './agentDocumentGeometryResources';
 import type { AgentDocumentGeometryResourceCodec } from './agentDocumentGeometryResourceCodec';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Resource Types and Paging — Texture ownership, exact History identity, and local resource pages.
+//   2. Layer Textures and Masks — Allocation, replacement, and mask lifecycle.
+//   3. Tile Replay and Selection — Checked raster tile replay, mask uploads, and selection texture updates.
+//   4. Snapshots and Geometry — Checked single-layer and document-wide capture and restoration.
+//   5. Release and Restore Helpers — Resource retirement, allocation accounting, and texture restoration.
+//   6. Snapshot Validation — Byte budgets, format checks, and pixel encoding helpers.
+// Search for "── N." to jump. Readers that parse this file as text: ResourceManager.agentDocumentGeometryPreparation.test.ts.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Resource Types and Paging ─────────────────────────────────────────────
+
 type AgentDocumentGeometryResourceCodecFactory =
   typeof import('./agentDocumentGeometryResourceCodec')['createAgentDocumentGeometryResourceCodec'];
 
@@ -258,6 +270,8 @@ export class ResourceManager {
   private assertResourceResident(id: string): void {
     if (this.pagedResources.has(id)) throw new Error('Load the local photo page before reading its pixels.');
   }
+  // ── 2. Layer Textures and Masks ────────────────────────────────────────────
+
   private selection: Texture | null = null;
   private nextMaskGeneration = 0;
   /**
@@ -423,6 +437,8 @@ export class ResourceManager {
   getMaskGeneration(layerId: string): number {
     return this.maskGenerations.get(layerId) ?? 0;
   }
+
+  // ── 3. Tile Replay and Selection ───────────────────────────────────────────
 
   captureDrawableTiles(
     layerId: string,
@@ -618,6 +634,8 @@ export class ResourceManager {
   getSelectionTexture(): Texture | null {
     return this.selection;
   }
+
+  // ── 4. Snapshots and Geometry ──────────────────────────────────────────────
 
   captureLayerResourceSnapshot(layerId: string, maxBytes: number): LayerResourceSnapshot | null {
     this.assertResourceResident(layerId);
@@ -1103,6 +1121,8 @@ export class ResourceManager {
     this.selection = nextSelection;
   }
 
+  // ── 5. Release and Restore Helpers ─────────────────────────────────────────
+
   dispose(layerId: string, retainPageOwner = false): void {
     if (!retainPageOwner) {
       this.pageSourceRevisions.delete(layerId);
@@ -1293,6 +1313,8 @@ export class ResourceManager {
     }
   }
 }
+
+// ── 6. Snapshot Validation ───────────────────────────────────────────────────
 
 function textureSnapshotRoleForResource(isMask: boolean): RawTextureSnapshotRole {
   return isMask ? 'resource-mask' : 'resource-color';
