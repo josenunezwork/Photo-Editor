@@ -3,6 +3,7 @@ import type { CompositeExportPorts, CompositeExportActions } from './useComposit
 import { sha256Blob } from '@/lib/automation/core/digest';
 import {
   checkedClipboardImageTargetDimensions,
+  CLIPBOARD_SELECTION_COPY,
   clipboardImageSuccessMessage,
   type ClipboardImageScale,
 } from '@/lib/clipboard/clipboardImage';
@@ -342,7 +343,7 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
     }
   };
 
-  const copyCompositeToClipboard = async (requestedScale?: ClipboardImageScale) => {
+  const copyCompositeToClipboard = async (requestedScale?: ClipboardImageScale, scope: 'document' | 'selection' = 'document') => {
     const compositor = compositorRef.current;
     const currentDocument = useEditorStore.getState().document;
 
@@ -351,19 +352,27 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
     }
 
     try {
+      const selectionBounds = currentDocument.selection?.bounds;
+      if (scope === 'selection' && !selectionBounds) {
+        showToast(CLIPBOARD_SELECTION_COPY.empty, 'info');
+        return;
+      }
+      const selected = scope === 'selection' ? selectionBounds : null;
       const { scale } = checkedClipboardImageTargetDimensions(
-        currentDocument.width,
-        currentDocument.height,
-        requestedScale,
+        selected?.w ?? currentDocument.width,
+        selected?.h ?? currentDocument.height,
+        selected ? undefined : requestedScale,
       );
-      const pixels = readPixelOnlyDocumentOutput(
-        'clipboard-copy',
-        currentDocument,
-        (target) => compositor.readCompositePixelsSrgb(target),
-      );
+      const pixels = selected
+        ? scopedExportPixels(compositor, currentDocument, 'selection')
+        : readPixelOnlyDocumentOutput(
+          'clipboard-copy',
+          currentDocument,
+          (target) => compositor.readCompositePixelsSrgb(target),
+        );
       const blob = await encodePixelsToBlob(pixels, { format: 'png', scale });
       await copyImageBlobToClipboard(blob);
-      showToast(clipboardImageSuccessMessage('copy-image', scale), 'success');
+      showToast(selected ? CLIPBOARD_SELECTION_COPY.copied : clipboardImageSuccessMessage('copy-image', scale), 'success');
     } catch (error) {
       showToast(errorMessage(error, 'Copy to clipboard failed.'), 'error');
     }

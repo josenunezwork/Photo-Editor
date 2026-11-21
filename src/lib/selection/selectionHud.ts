@@ -1,5 +1,6 @@
 import type { Selection, SelectionBounds } from '@/model/Selection';
 import { dimensionText } from '@/lib/shell/copyFormat';
+import { CLIPBOARD_SELECTION_COPY } from '@/lib/clipboard/clipboardImage';
 
 export type SelectionHudAction = 'copy' | 'deselect' | 'fit' | 'invert';
 
@@ -9,7 +10,7 @@ export interface SelectionCanvasDimensions {
 }
 
 const ACTION_LABELS: Record<SelectionHudAction, string> = {
-  copy: 'Copy selection status',
+  copy: CLIPBOARD_SELECTION_COPY.action,
   deselect: 'Deselect',
   fit: 'Fit selection in view',
   invert: 'Invert selection',
@@ -40,9 +41,8 @@ export function selectionHudSummary(
 ): string {
   const size = dimensionText(bounds.w, bounds.h);
   // `box`, because the figure is the bounding box's share of the canvas, not the
-  // selection's. For anything that is not a rectangle — a wand pick, a lasso, a
-  // Color Range or Subject result — the two differ by a lot, and the weighted
-  // coverage one button away in Copy Selection Status is the other number.
+  // selection's. A wand pick or lasso can cover far less than the box; Copy
+  // Selection Status in Edit → Handoff & Status reports weighted coverage.
   const footprint = dimensions ? ' · box ' + selectionBoundsFootprintPercent(bounds, dimensions) + ' of canvas' : '';
   const featherLabel = feather > 0 ? ' · feather ' + Math.round(feather).toString() + ' px' : '';
   return size + footprint + featherLabel;

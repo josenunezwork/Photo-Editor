@@ -173,7 +173,6 @@ import {
   retireRecentCapture,
 } from './snapshot/recentCaptureTokens';
 import { assertDocumentFitsTextureLimit } from '@/lib/platform/gpuTextureLimits';
-import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
 import {
   checkedClipboardImageTargetDimensions,
   clipboardImageSuccessMessage,
@@ -213,7 +212,7 @@ import {
   DEFAULT_GUIDE_SNAP_THRESHOLD_PX,
   scaleGuides,
 } from '@/lib/shell/guides';
-import { selectionHudActionLabel, selectionHudActionTooltip, selectionHudEmptySummary, selectionHudSummary, selectionStatusCopyText } from '@/lib/selection/selectionHud';
+import { selectionHudActionLabel, selectionHudActionTooltip, selectionHudEmptySummary, selectionHudSummary } from '@/lib/selection/selectionHud';
 import { isAutomationWorkspaceTarget, SHORTCUTS, isLocalShortcutBoundary } from '@/lib/shell/keymap';
 import {
   appendActiveNotification,
@@ -6371,22 +6370,6 @@ export function CanvasView() {
   }, [putRecentAsset, snapshotComposite]);
   captureRecentAssetRef.current = captureRecentAsset;
 
-  const copySelectionStatusFromHud = useCallback(async () => {
-    const selection = document?.selection;
-
-    if (!selection?.bounds) {
-      showToast('Make a selection before copying selection status', 'error');
-      return;
-    }
-
-    try {
-      await copyTextToClipboard(selectionStatusCopyText(selection));
-      showToast('Copied selection status', 'success');
-    } catch (error) {
-      showToast(clipboardErrorMessage(error, 'Could not copy selection status.'), 'error');
-    }
-  }, [document?.selection, showToast]);
-
   const fitSelectionFromHud = useCallback(() => {
     const bounds = document?.selection?.bounds;
 
@@ -10748,11 +10731,14 @@ export function CanvasView() {
               </IconButton>
             </Tooltip>
             {selectionBounds ? (
-              <Tooltip content={selectionHudActionTooltip('copy')} side="top">
-                <IconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" label={selectionHudActionLabel('copy')} onClick={() => void copySelectionStatusFromHud()} size="sm">
-                  <Copy aria-hidden="true" className="h-3.5 w-3.5" />
-                </IconButton>
-              </Tooltip>
+              <button
+                className="focus-ring inline-flex h-7 items-center gap-1 rounded border border-border bg-input px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11"
+                onClick={() => void copyCompositeToClipboard(undefined, 'selection')}
+                type="button"
+              >
+                <Copy aria-hidden="true" className="h-3.5 w-3.5" />
+                {selectionHudActionLabel('copy')}
+              </button>
             ) : null}
           </div>
         </div>
