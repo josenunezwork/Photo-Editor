@@ -1,3 +1,4 @@
+import { GENERAL_IMAGE_UPSCALE_COPY, parseGeneralImageUpscaleRequest } from '@/lib/automation/generalImage/upscale';
 import type { GeneralImageAsset, GeneralImageCandidate, GeneralImageCanvasPort, GeneralImagePixels, GeneralImagePublication, GeneralImageTaskController, GeneralImageTaskInput, GeneralImageTaskView, GeneralImageWorkerPort, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 import {
@@ -121,6 +122,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     const cached = changedCounts.get(pixels);
     if (cached !== undefined) return cached;
     if (!publicationBase) return 0;
+    if (stepForPixels?.candidate.upscale) return stepForPixels.candidate.measurement.changedPixels;
     if (publicationBase.width === pixels.width && publicationBase.height === pixels.height && publicationBase.rgbaBase64 === pixels.rgbaBase64) {
       changedCounts.set(pixels, 0);
       return 0;
@@ -191,6 +193,13 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     const action = classifyGeneralImageFollowup(words);
     if (action.kind === 'undo') { if (kept && isNative(steps[selected - 2])) { notice = COPY.nativeUnavailable; emit(); return; } if (await prepareKept()) { selected = Math.max(0, selected - 1); notice = null; emit(); } return; }
     const step = chosen();
+    if (step?.candidate.upscale && !kept) {
+      if (parseGeneralImageUpscaleRequest(words)) {
+        request = words;
+        await active.correct(words);
+      } else { notice = GENERAL_IMAGE_UPSCALE_COPY.first; emit(); }
+      return;
+    }
     if (action.kind === 'blend') { if (isNative(step)) { notice = COPY.native; emit(); return; } if (step && await prepareKept()) applyStrength(Math.max(0, Math.min(1, step.strength + action.delta))); return; }
     if (!step && selected !== 0) return;
     const stepGate = step?.owner.followupCandidateGate?.(step.candidate);
@@ -296,7 +305,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     } catch { if (!disposed && ticket === generation) notice = COPY.closed; return false; }
     finally { if (!disposed && ticket === generation) { pending = false; emit(); } }
   }
-  function isNative(step: Step | null | undefined): boolean { return !!(step?.candidate.composition || step?.candidate.nativeAdjustmentStep); }
+  function isNative(step: Step | null | undefined): boolean { return !!(step?.candidate.upscale || step?.candidate.composition || step?.candidate.nativeAdjustmentStep); }
   function fullPixels(step: Step): GeneralImagePixels {
     if (step.full) return step.full;
     step.full = original ? blendGeneralImageResult(original.assets.find(asset => asset.role === 'source')!, step.candidate.pixels, step.strength) ?? step.candidate.pixels : step.candidate.pixels;
@@ -328,7 +337,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
       const step = chosen() ?? (selected === 0 && steps[0] && original ? { ...steps[0], candidate: { ...steps[0].candidate, composition: undefined, nativeAdjustmentStep: undefined, stagedCompositionId: undefined }, pixels: original.assets.find(asset => asset.role === 'source')!, full: original.assets.find(asset => asset.role === 'source')!, strength: 0 } : null);
       const activeView = active.getSnapshot();
       if (disposed || sourceChanged || uncertain || invalidReceipt || pending || publishing || kept || !step || !original?.binding || step.candidate.hardChecks !== 'passed' || (activeView.imageVariantsPending && !activeView.humanCandidates)) return { status: 'invalid' };
-      if (step.candidate.composition || step.candidate.nativeAdjustmentStep || (step.owner === active && step.strength === 1 && steps.length === 1 && activeView.phase !== 'published')) {
+      if (step.candidate.upscale || step.candidate.composition || step.candidate.nativeAdjustmentStep || (step.owner === active && step.strength === 1 && steps.length === 1 && activeView.phase !== 'published')) {
         publishing = true; const ticket = ++generation; emit();
         try {
           if (step.owner !== active) active.stop();

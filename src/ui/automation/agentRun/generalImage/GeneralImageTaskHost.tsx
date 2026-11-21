@@ -1,3 +1,4 @@
+import type { GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { generalImageConnection } from './generalImageConnection';
 import type { GeneralImageTaskCompletion } from './generalImageTaskCompletion';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
@@ -25,6 +26,7 @@ export interface GeneralImageTaskHostProps {
   readonly initialGoal: string;
   /** Start from Ask's own box with the page session's remembered setup. */
   readonly express?: boolean;
+  readonly autoStartLocalUpscale?: boolean;
   /** The person chose Enter Address: the ordinary panel opens with the address field showing. */
   readonly revealAddress?: boolean;
   /** Words carried from Ask to a kept or offered engine: one send card stands in for the form (MAGIC1 E1). */
@@ -40,8 +42,17 @@ export interface GeneralImageTaskHostProps {
   readonly renderQuickVersion?: (text: string, longEdge: number, signal: AbortSignal) => Promise<string | null>;
 }
 
+const localOnlyWorkerUnavailable = async (): Promise<never> => { throw new Error('This task has no paired worker.'); };
+const localOnlyWorker: GeneralImageWorkerPort = Object.freeze({
+  status: localOnlyWorkerUnavailable,
+  propose: localOnlyWorkerUnavailable,
+  experiment: localOnlyWorkerUnavailable,
+  imageEdit: localOnlyWorkerUnavailable,
+  cancel: async () => undefined,
+});
+
 /** Bridges the optional UI to typed worker and canvas ports after a human gesture. */
-export function GeneralImageTaskHost({ initialGoal, express = false, revealAddress = false, confirmFromAsk = false, reviewBeforeSend = false, actions, projectId, projects, onClose, onComplete, onTryOnDevice, renderQuickVersion }: GeneralImageTaskHostProps) {
+export function GeneralImageTaskHost({ initialGoal, express = false, autoStartLocalUpscale = false, revealAddress = false, confirmFromAsk = false, reviewBeforeSend = false, actions, projectId, projects, onClose, onComplete, onTryOnDevice, renderQuickVersion }: GeneralImageTaskHostProps) {
   useEffect(() => {
     // Loading the optional local encoder here keeps module startup out of the person's Send gesture.
     void import('@/lib/automation/generalImage/pixelPreparationClient').then(({ canPreparePixelsInWorker, preparePixelsInWorker }) => {
@@ -86,11 +97,13 @@ export function GeneralImageTaskHost({ initialGoal, express = false, revealAddre
       }).catch(() => { /* An unavailable optional adapter leaves the collection without a task handoff. */ });
     }} onClose={() => { if (!parkedHandoff.current) setCollection(null); }} /></Suspense></div> : null}
     {!collection || handoff ? <GeneralImageTaskPanel key={handoff?.kind ?? 'single'} express={express && !handoff} revealAddress={revealAddress && !handoff} initialGoal={handoff ? handoff.kind !== 'develop-method' ? handoff.source.context.goal : collectionLearningRequestGoal(handoff.source.context.goal, handoff.source.context.visualRequirements) : singleGoal} initialPairingAddress={handoff ? learningPairingAddress : ''} collectionHandoff={handoff} projectId={handoff?.source.context.projectId ?? projectId} projects={projects} onClose={onClose} onComplete={onComplete} onTryOnDevice={handoff ? undefined : onTryOnDevice} onBackToCollection={handoff ? backToCollection : undefined} onEditCollection={handoff ? undefined : (pairingAddress, selectedProjectId, goal, status) => { setSingleGoal(goal); setCollection({ pairingAddress, projectId: selectedProjectId, goal, status }); }} readAsset={readGeneralImageAsset}
+    autoStartLocalUpscale={autoStartLocalUpscale && !handoff}
+    createLocalUpscaleController={actions?.generalImage && !handoff ? () => createGeneralImageTaskController(localOnlyWorker, actions.generalImage!) : undefined}
     confirmFromAsk={confirmFromAsk && !handoff} reviewBeforeSend={reviewBeforeSend && !handoff}
     renderQuickVersion={handoff ? undefined : renderQuickVersion}
     // The card's picture is Ask's own on-device preview of the open photo: display only, nothing is captured or sent.
     previewPhoto={() => createAskPhotoPreviewUrl(sampleAskPhotoPreviewPixels(actions?.sampleMergedPixels, 240), 240)}
-    captureCurrentPhoto={async (selection, signal) => {
+    captureCurrentPhoto={async (selection, signal, localUpscale) => {
       if (!actions?.generalImage) return null;
       const workerStatus = lastWorkerStatus.current ?? generalImageConnection.get().worker;
       const candidateCount = readGeneralImageCandidateCount();
@@ -104,7 +117,7 @@ export function GeneralImageTaskHost({ initialGoal, express = false, revealAddre
       return actions.generalImage.capture(signal, {
         selection: effectiveSelection,
         areaMask: effectiveSelection !== 'ignore' ? activeArea?.featheredMask ?? null : null,
-        providerTarget,
+        ...(localUpscale ? {} : { providerTarget }),
         areaEdit: effectiveSelection !== 'ignore',
       });
     }}

@@ -1,3 +1,4 @@
+import { GENERAL_IMAGE_UPSCALE_COPY as UPSCALE_COPY, generalImageUpscaleDimensions, generalImageUpscaleRefusal, generalImageUpscaleRequestForSource } from '@/lib/automation/generalImage/upscale';
 import { generalImageSpendCopy, generalImageStopSettlementCopy, generalImageUnconfirmedHoldCopy } from '@/lib/automation/generalImage/imageSpend';
 import { ENGINE_CONNECTION_COPY } from './generalImageConnectionCopy';
 import { findLayerById } from '@/model/Layer';
@@ -104,7 +105,9 @@ export interface GeneralImageTaskPanelProps {
   readonly onEditCollection?: (pairingAddress: string, projectId: string | null, goal: string, worker?: GeneralImageWorkerStatus) => void;
   readonly pairWorker: (address: string, signal: AbortSignal) => Promise<Readonly<{ controller: GeneralImageTaskController; status: GeneralImageWorkerStatus }> | null>;
   readonly readAsset: (file: File, role: GeneralImageAssetRole) => Promise<GeneralImageAsset | null>;
-  readonly captureCurrentPhoto: (selection: 'ignore' | 'editable' | 'protected', signal: AbortSignal) => Promise<GeneralImageCapture | null>;
+  readonly captureCurrentPhoto: (selection: 'ignore' | 'editable' | 'protected', signal: AbortSignal, localUpscale?: boolean) => Promise<GeneralImageCapture | null>;
+  readonly createLocalUpscaleController?: () => GeneralImageTaskController;
+  readonly autoStartLocalUpscale?: boolean;
   /**
    * MAGIC1 E1: the request was carried from Ask to a kept or offered engine. One card with two send buttons stands in
    * for the form until the person sends or chooses More Options.
@@ -180,7 +183,7 @@ function writeTaskDetailsOpen(open: boolean): void {
 
 // ── 2. Task panel ────────────────────────────────────────
 
-export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '', express = false, revealAddress = false, collectionHandoff = null, onBackToCollection, projectId: initialProjectId = null, projects = [], onClose, onComplete, onTryOnDevice, onEditCollection, pairWorker, readAsset, captureCurrentPhoto, confirmFromAsk = false, reviewBeforeSend = false, previewPhoto, renderQuickVersion }: GeneralImageTaskPanelProps) {
+export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '', express = false, revealAddress = false, collectionHandoff = null, onBackToCollection, projectId: initialProjectId = null, projects = [], onClose, onComplete, onTryOnDevice, onEditCollection, pairWorker, readAsset, captureCurrentPhoto, createLocalUpscaleController, autoStartLocalUpscale = false, confirmFromAsk = false, reviewBeforeSend = false, previewPhoto, renderQuickVersion }: GeneralImageTaskPanelProps) {
   const [dismissed, setDismissed] = useState(false);
   const [collectionContextActive, setCollectionContextActive] = useState(true);
   // The working view is the image, one status line and the actions; everything else is one remembered disclosure.
@@ -201,6 +204,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const individualSource = activeCollectionHandoff?.kind === 'edit-individually' ? activeCollectionHandoff.source : null;
   const pairingRequest = useRef<AbortController | null>(null);
   const captureRequest = useRef<AbortController | null>(null);
+  const startedInitialUpscale = useRef(false);
   const currentController = useRef<GeneralImageTaskController | null>(null);
   const confirmationCancel = useRef<HTMLButtonElement>(null);
   const announcedMinuteTask = useRef<string | null>(null);
@@ -1014,7 +1018,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     }
     const outcome = controller.steer(text);
     if (outcome === 'refused') {
-      setError(directionRefusal(controller.getSnapshot()));
+      setError(selected?.upscale ? UPSCALE_COPY.first : directionRefusal(controller.getSnapshot()));
     } else {
       setError(null);
       if (reason === undefined) setDirection('');
@@ -1288,6 +1292,60 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     if (!engineAreaOverlayActive) return undefined;
     return acquireAskAreaEngineOverlay();
   }, [engineAreaOverlayActive]);
+  const localUpscaleGoal = createLocalUpscaleController && editorDocument && generalImageUpscaleRequestForSource(goal, editorDocument) !== null;
+  async function startLocalUpscale(words: string) {
+    if (!createLocalUpscaleController || !editorDocument || captureRequest.current || startingRef.current || pairing || locked) return;
+    const operation = generalImageUpscaleRequestForSource(words, editorDocument);
+    if (!operation) return;
+    if (activeAskArea.hasArea && selectionChoice !== 'ignore' || assets.some(asset => asset.role !== 'source') || selectedMethods.length > 0) {
+      setError(UPSCALE_COPY.scope);
+      return;
+    }
+    const refusal = generalImageUpscaleRefusal(editorDocument, generalImageUpscaleDimensions(editorDocument, operation));
+    if (refusal) { setError(refusal); return; }
+    const request = new AbortController();
+    captureRequest.current = request;
+    setLoadingAsset(true);
+    setCardActive(false);
+    setError(null);
+    try {
+      const capture = await captureCurrentPhoto('ignore', request.signal, true);
+      if (request.signal.aborted || !mounted.current || captureRequest.current !== request) return;
+      if (!capture || capture.binding.documentId !== editorDocument.id || capture.binding.revision !== editorDocument.revision
+        || capture.scaledPhoto?.downscaled || capture.asset.width !== editorDocument.width || capture.asset.height !== editorDocument.height) {
+        setError(COPY.noSource);
+        return;
+      }
+      const controller = createLocalUpscaleController();
+      setSourceCapture(capture);
+      setSelectionNeedsRecapture(false);
+      setAssets([capture.asset]);
+      setAllowance(0);
+      setState({ controller, worker: null, view: controller.getSnapshot(), error: null });
+      const work = controller.start({ goal: words, assets: [capture.asset], binding: capture.binding, sourceKey: capture.sourceKey,
+        sharePreviews: false, maxImageCostMicros: 0, maxModelCostMicros: 0 });
+      captureRequest.current = null;
+      setLoadingAsset(false);
+      await work;
+    } catch {
+      if (mounted.current && !request.signal.aborted) setError(UPSCALE_COPY.unavailable);
+    } finally {
+      if (captureRequest.current === request) {
+        captureRequest.current = null;
+        if (mounted.current) setLoadingAsset(false);
+      }
+    }
+  }
+  const startInitialUpscale = useRef(startLocalUpscale);
+  startInitialUpscale.current = startLocalUpscale;
+  useEffect(() => {
+    if (!autoStartLocalUpscale || startedInitialUpscale.current || !editorDocument) return undefined;
+    const timer = window.setTimeout(() => {
+      startedInitialUpscale.current = true;
+      void startInitialUpscale.current(initialGoal);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [autoStartLocalUpscale, editorDocument, initialGoal]);
   const sendMaskAsset = sourceCapture?.selectionMask ?? mask;
   const [sendRegionOverlayUrl, setSendRegionOverlayUrl] = useState<string | null>(null);
   useEffect(() => {
@@ -1552,7 +1610,8 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
           {settingUp && sourceSeed ? <p role="status" className="text-[12px] text-secondary">{revisionHandoff ? REVISION_COPY.ready : individualSource ? INDIVIDUAL_COPY.ready : LEARNING_COPY.ready}</p> : null}
           {individualSource ? <section aria-label={INDIVIDUAL_COPY.recordedFailure} className="grid gap-1 rounded border border-border bg-panel-raised p-2"><h4 className="text-[12px] font-medium text-primary">{INDIVIDUAL_COPY.recordedFailure}</h4><p className="text-[12px] text-secondary">{INDIVIDUAL_COPY.outcomes[individualSource.context.recordedFailure.outcome]}</p><p className="text-[12px] text-secondary">{INDIVIDUAL_COPY.advisory}</p></section> : null}
           {(launching || expressActive) && !view?.taskId ? <p role="status" data-general-image-preparing="true" className="text-[13px] leading-5 text-primary">{GENERAL_IMAGE_STATUS_COPY.planning}</p> : null}
-          {settingUp && cardActive ? <GeneralImageSendCard goal={goal} worker={state.worker} photoUrl={cardPhotoUrl} maxModelCostMicros={maxModelCostMicros}
+          {settingUp && localUpscaleGoal ? <button type="button" className={`${ASK_PRIMARY_CLASS} min-h-11 w-fit`} disabled={loadingAsset || pairing || !editorDocument} onClick={() => void startLocalUpscale(goal)}>{UPSCALE_COPY.start}</button> : null}
+          {settingUp && cardActive && !localUpscaleGoal ? <GeneralImageSendCard goal={goal} worker={state.worker} photoUrl={cardPhotoUrl} maxModelCostMicros={maxModelCostMicros}
             allowImageServices={allowImageServices}
             onAllowImageServicesChange={changeAllowImageServices}
             maxImageCostMicros={maxCostMicros}
@@ -1586,10 +1645,10 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
             rememberReferencesForProject={rememberReferencesForProject}
             onRememberReferencesForProjectChange={changeRememberReferencesForProject}
             sending={launching || starting || loadingAsset} blockedReason={cardNonImageAllowanceBlockedReason} onSend={launch} onMoreOptions={() => setCardActive(false)} /> : null}
-          {settingUp && !cardActive ? <GeneralImageSetup {...setupProps} mode="edit" requestFromAsk={requestFromAskShown && !collectionHandoff && initialGoal.trim() !== ''} addressOpen={revealAddress || initialPairingAddress !== ''} pace={pace} locked={starting} /> : null}
+          {settingUp && (!cardActive || localUpscaleGoal) && !autoStartLocalUpscale ? <GeneralImageSetup {...setupProps} mode="edit" requestFromAsk={requestFromAskShown && !collectionHandoff && initialGoal.trim() !== ''} addressOpen={revealAddress || initialPairingAddress !== ''} pace={pace} locked={starting} /> : null}
           {settingUp && individualSource ? <section className="grid gap-1 text-[12px] text-primary"><label htmlFor={`${id}-individual-criteria`}>{INDIVIDUAL_COPY.criteria}</label><textarea id={`${id}-individual-criteria`} aria-describedby={`${id}-individual-criteria-meaning`} className="focus-ring min-h-20 rounded border border-control bg-input p-2" value={individualCriteria} maxLength={GENERAL_IMAGE_LIMITS.maxGoalCharacters} disabled={starting} onChange={event => setIndividualCriteria(event.target.value)} /><p id={`${id}-individual-criteria-meaning`} className="text-secondary">{INDIVIDUAL_COPY.criteriaMeaning}</p></section> : null}
           {/* The one closed disclosure for the other routes; it does not follow the remembered task Details choice. */}
-          {settingUp && !cardActive ? <details data-general-image-more-ways="true" className="rounded border border-border">
+          {settingUp && !cardActive && !autoStartLocalUpscale ? <details data-general-image-more-ways="true" className="rounded border border-border">
             <summary className="focus-ring min-h-11 cursor-pointer p-3 text-[12px] text-primary">{COPY.moreWays}</summary>
             <div className="grid gap-3 border-t border-border p-3">
               {settingUp && onEditCollection ? <section className="grid gap-1 border-b border-border pb-2"><p className="text-[11px] leading-4 text-secondary">{COLLECTION_COPY.entryMeaning}</p><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={starting || pairing || loadingAsset} onClick={() => onEditCollection(pairingAddress, projectId, goal, state.worker ?? undefined)}>{COLLECTION_COPY.entry}</button></section> : null}
@@ -1876,7 +1935,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       {view && selected && sourceCapture && (['ready', 'partial', 'held', 'planning', 'experimenting', 'reviewing', 'publishing', 'stopped'].includes(view.phase)) ? <GeneralImageCanvasResult key={`${view.taskId}-${String(followups?.snapshot().selected ?? 0)}`}
         reviewRef={canvasReviewRef}
         options={view.humanCandidates ? <GeneralImageCandidateFilmstrip compact candidates={view.candidates} selectedId={selected.id} busy={loadingAsset || pairing || view.transitionPending} onSelect={id => state.controller?.selectCandidate(id)} onTryMore={() => void state.controller?.tryThreeMore?.()} cost={state.worker?.imageService?.maxCostMicrosPerCall} canTryMore={!ACTIVE.has(view.phase) && generalImageCandidateCostFits(3, state.worker?.imageService?.maxCostMicrosPerCall, (allowance ?? 0) - view.imageCostMicros)} /> : undefined}
-        candidateId={selected.id} pixels={(sourceCapture.areaEdit || sourceCapture.scaledPhoto?.downscaled ? followups?.pixels() : followups?.preview()) ?? selected.pixels} documentId={sourceCapture.binding.documentId}
+        candidateId={selected.id} pixels={selected.upscale ? selected.pixels : (sourceCapture.areaEdit || sourceCapture.scaledPhoto?.downscaled ? followups?.pixels() : followups?.preview()) ?? selected.pixels} documentId={sourceCapture.binding.documentId}
         sourceCapture={sourceCapture}
         holdReveal={holdReveal}
         keeping={view.phase === 'publishing'}

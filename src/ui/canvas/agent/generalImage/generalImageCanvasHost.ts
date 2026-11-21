@@ -1,3 +1,5 @@
+import { materializeDocumentGeometryPlan, planDocumentGeometry } from '@/lib/document/documentGeometry';
+import { verifyGeneralImageUpscaleKeep, type GeneralImageUpscaleKeep } from '@/lib/automation/generalImage/upscale';
 import { rememberGeneralImageInspectionCapture } from '@/lib/automation/generalImage/nativeInspection';
 import type { GeneralImageCapture } from '@/lib/automation/generalImage/types';
 import { Compositor } from '@/engine/Compositor';
@@ -574,11 +576,11 @@ type CompositionLayer = GeneralImageNativeAdjustmentLayer;
 
 /**
  * Closed authorization union required by the single Keep commit boundary.
- * Every publication path (raster Keep and staged composition Keep) must prove EITHER
- * a verified document-resolution canonical region OR an explicit recorded whole-photo grant
- * for that task and turn — there is no third option.
+ * A publication must establish the approved region or an authorized whole-photo operation.
+ * The enlargement receipt binds a gated raster to the original full photo.
  */
 type VerifiedKeepScope =
+  | Readonly<{ kind: 'keep-local-upscale'; receipt: GeneralImageUpscaleKeep }>
   | Readonly<{
       kind: 'canonical-region';
       canonicalRegionKey: string;
@@ -769,6 +771,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
   let nextCanonicalRegion = 1;
   let stagedCompositionBytes = 0;
   const captures = new WeakMap<object, SourceRecord>();
+  const fullPhotoPixels = new WeakMap<GeneralImageSourceBinding, GeneralImagePixels>();
   const canonicalRegionStore = new Map<string, Readonly<{ documentId: string; region: CanonicalApprovedRegion; origin: GeneralImageAreaOrigin }>>();
   const storeCanonicalRegion = (documentId: string, region: CanonicalApprovedRegion, origin: GeneralImageAreaOrigin = 'engine'): string => {
     const resolvedOrigin: GeneralImageAreaOrigin = resolveGeneralImageAreaOrigin(origin);
@@ -816,6 +819,14 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         || verdict.canonicalRegionSha256 !== canonicalRegion.sha256
       ) {
         throw new Error('Keep refused: canonical region verdict is not verified.');
+      }
+    } else if (input.scope.kind === 'keep-local-upscale') {
+      const { receipt } = input.scope;
+      const source = fullPhotoPixels.get(receipt.binding);
+      if (!source || source.width !== input.target.width || source.height !== input.target.height
+        || !verifyGeneralImageUpscaleKeep(receipt, receipt.binding, source, receipt.pixels)
+        || input.draft.width !== receipt.pixels.width || input.draft.height !== receipt.pixels.height) {
+        throw new Error('Keep refused: the local enlargement receipt is invalid.');
       }
     } else if (input.scope.kind === 'keep-local-program') {
       if (!verifyGeneralImageLocalProgramKeepScope(input.scope.localProgramScope, input.scope.localProgramKeep)) {
@@ -1107,6 +1118,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
       if (reusable && preparedWholePhoto?.key === preparationKey) return preparedWholePhoto.capture;
       const rememberCapture = (capture: GeneralImageCapture): GeneralImageCapture => {
         rememberGeneralImageInspectionCapture(capture);
+        if (!capture.areaEdit && !capture.selectionMask && !capture.scaledPhoto?.downscaled) fullPhotoPixels.set(capture.binding, capture.asset);
         if (reusable) preparedWholePhoto = { key: preparationKey, capture };
         return capture;
       };
@@ -1567,7 +1579,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
       return storeCanonicalRegion(target.id, effectiveRegion, resolvedOrigin);
     },
     // ── 5. Full-Resolution Candidate Publication ──────────────────────────────
-    publish: async ({ binding, pixels, name, form, canonicalRegionKey, areaEdit, wholePhotoScope, localProgramKeep, signal }: Parameters<GeneralImageCanvasPort['publish']>[0]): Promise<GeneralImagePublication> => {
+    publish: async ({ binding, pixels, name, form, upscaleKeep, canonicalRegionKey, areaEdit, wholePhotoScope, localProgramKeep, signal }: Parameters<GeneralImageCanvasPort['publish']>[0]): Promise<GeneralImagePublication> => {
       if (!generalImageSignalIsLive(signal) || !generalImagePixelsAreAdmissible(pixels)) {
         return Object.freeze({ status: signal.aborted ? 'cancelled' as const : 'invalid' as const });
       }
@@ -1610,7 +1622,14 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         let resolvedCanonicalKey: string | null = null;
         let verifiedWholePhotoFlag: GeneralImageWholePhotoFlag | null = null;
         let verifiedLocalProgramScope: GeneralImageLocalProgramKeepScope | null = null;
-        if (requiresCanonicalRegion) {
+        if (upscaleKeep !== undefined) {
+          const fullPhoto = fullPhotoPixels.get(binding);
+          if (requiresCanonicalRegion || scaled !== null || form !== 'replacement' || !fullPhoto
+            || wholePhotoScope || localProgramKeep || !verifyGeneralImageUpscaleKeep(upscaleKeep, binding, fullPhoto, pixels)
+            || pixels.width > compositor.caps.maxTextureSize || pixels.height > compositor.caps.maxTextureSize) {
+            return Object.freeze({ status: 'invalid' as const });
+          }
+        } else if (requiresCanonicalRegion) {
           const lookupKey =
             canonicalRegionKey !== undefined
               ? canonicalRegionKey
@@ -1909,8 +1928,8 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           layerOffset = { x: compositeResult.bounds.x, y: compositeResult.bounds.y };
           publishedForm = compositeResult.form;
         } else {
-          if (pixels.width !== target.width || pixels.height !== target.height) return Object.freeze({ status: 'invalid' as const });
-          candidate = decoded.slice();
+          if (!upscaleKeep && (pixels.width !== target.width || pixels.height !== target.height)) return Object.freeze({ status: 'invalid' as const });
+          candidate = upscaleKeep ? decoded : decoded.slice();
           layerWidth = pixels.width;
           layerHeight = pixels.height;
         }
@@ -1963,7 +1982,8 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           }
           pixelLockVerdict = verdict;
         }
-        const keepScope: VerifiedKeepScope = activeCanonicalRegion !== null && resolvedCanonicalKey !== null && pixelLockVerdict !== undefined
+        const keepScope: VerifiedKeepScope = upscaleKeep ? Object.freeze({ kind: 'keep-local-upscale', receipt: upscaleKeep })
+          : activeCanonicalRegion !== null && resolvedCanonicalKey !== null && pixelLockVerdict !== undefined
           ? Object.freeze({
               kind: 'canonical-region' as const,
               canonicalRegionKey: resolvedCanonicalKey,
@@ -1991,14 +2011,27 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         });
         // A full replacement hides source roots so transparent output pixels are not refilled; an area overlay keeps roots visible.
         const hiddenSource = publishedForm === 'replacement' ? { ...target, layers: target.layers.map(sourceLayer => sourceLayer.parentId === null ? { ...sourceLayer, visible: false } : sourceLayer) } : target;
-        const draft = { ...addLayer(hiddenSource, layer), revision: target.revision };
+        // Scale canvas metadata with the regular geometry plan. The hidden source layers retain their native resources.
+        const metadataSource = upscaleKeep ? { ...target, layers: [], activeLayerId: null } : null;
+        const geometry = metadataSource
+          ? planDocumentGeometry(metadataSource, { kind: 'scale-image', width: pixels.width, height: pixels.height })
+          : null;
+        if (geometry && geometry.kind !== 'planned') return Object.freeze({ status: 'invalid' as const });
+        const documentForDraft = geometry ? { ...geometry.after, layers: hiddenSource.layers, activeLayerId: hiddenSource.activeLayerId } : hiddenSource;
+        let draft = { ...addLayer(documentForDraft, layer), revision: target.revision };
+        const selectionGrowth = geometry?.selectionPlan && target.selection ? geometry.selectionPlan.outputBytes - target.selection.data.byteLength : 0;
         const admission = admitPredictedDocumentByteGrowth({
           beforeDocument: target,
-          predictedAfterRetainedBytes: estimateDocumentRetainedBytes(draft),
+          predictedAfterRetainedBytes: estimateDocumentRetainedBytes(draft) + selectionGrowth,
           historyBytes: historyBefore.estimatedMemoryBytes,
           additionalCommandHistoryBytes: candidate.byteLength,
         });
         if (!admission.admitted) return Object.freeze({ status: 'failed' as const });
+        if (geometry && metadataSource) {
+          const resized = materializeDocumentGeometryPlan(geometry, metadataSource);
+          if (!resized) return Object.freeze({ status: 'failed' as const });
+          draft = { ...draft, selection: resized.selection };
+        }
         const installedBridgeRef: { current: LayerResourceBridge | null } = { current: null };
         const dispose = () => {
           try { installedBridgeRef.current?.disposeLayer(layer.id); } catch { /* A refused provisional resource must not publish. */ }
@@ -2050,7 +2083,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           || environment.compositor() !== compositor || environment.generation() !== capture.generation
           || !compositor.layerResourceWitnessMatches(installedResources)
           || !generalImageBindingMatches(binding, beforeCommit.document, environment.generation())) { dispose(); return Object.freeze({ status: 'stale' as const }); }
-        const label = 'Keep general image candidate';
+        const label = upscaleKeep ? 'Keep upscaled photo' : 'Keep general image candidate';
         let commitAttempted = false;
         try {
           commitAttempted = true;

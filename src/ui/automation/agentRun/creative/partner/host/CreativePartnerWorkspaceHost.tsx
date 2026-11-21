@@ -1,3 +1,4 @@
+import { generalImageUpscaleRequestForSource } from '@/lib/automation/generalImage/upscale';
 import { requestProjectVersionInspection } from '@/ui/projects/projectVersionInspectionRequest';
 import { requestProjectMethods } from '@/ui/projects/projectMethodsRequest';
 import { createId } from '@/model/Layer';
@@ -487,7 +488,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   }, [currentDocumentId, onEnginePanelOpenChange]);
   const [engineRequest, setEngineRequest] = useState<Readonly<{ id: number; goal: string }> | null>(null);
   // The words Ask's engine reply carries into the engine's ordinary (non-express) panel; a new id opens it again.
-  const [engineOpenRequest, setEngineOpenRequest] = useState<Readonly<{ id: number; goal: string }> | null>(null);
+  const [engineOpenRequest, setEngineOpenRequest] = useState<Readonly<{ id: number; goal: string; localUpscale?: true }> | null>(null);
   const [seriesRuntime, setSeriesRuntime] = useState<CreativePartnerSeriesRuntimeV1 | null>(null);
   const [savedSeries, setSavedSeries] = useState<readonly SavedSeriesReviewView[]>([]);
   const [savedSeriesStatus, setSavedSeriesStatus] = useState<'idle' | 'loading' | 'ready' | 'partial' | 'unavailable'>('idle');
@@ -1676,6 +1677,13 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           return { code: 'accepted' as const };
         }
       }
+    }
+    const upscaleSource = generalImageTasksAvailable && !generalImageOpen ? useEditorStore.getState().document : null;
+    if (input.type === 'submit' && upscaleSource && upscaleSource.id === currentDocumentId
+      && generalImageUpscaleRequestForSource(input.text, upscaleSource)) {
+      setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: input.text, localUpscale: true }));
+      changeDraft({ text: '', context: null });
+      return { code: 'accepted' as const };
     }
     if (generalImageTasksAvailable && input.type === 'submit' && view?.brief === null && !generalImageOpen && (generalImageSessionSetup.get() !== null || generalImageSessionSetup.getOffer() !== null)
       // The engine keeps the photo's size, so an extension would be paid for and then refused; Ask answers it on the device.

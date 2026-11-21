@@ -70,21 +70,21 @@ export function generalImageUpscaleDimensions(source: Dimensions, request: Reque
 
 export interface GeneralImageUpscaleKeep {
   readonly binding: GeneralImageSourceBinding;
-  readonly sourceWidth: number;
-  readonly sourceHeight: number;
+  readonly source: GeneralImagePixels;
   readonly pixels: GeneralImagePixels;
 }
 
 const issuedKeeps = new WeakSet<GeneralImageUpscaleKeep>();
 
 /** The controller issues this only after delivery passes. Binding and frozen pixel identity survive into the canvas transaction. */
-export function issueGeneralImageUpscaleKeep(binding: GeneralImageSourceBinding, source: Dimensions, pixels: GeneralImagePixels): GeneralImageUpscaleKeep {
-  const keep = Object.freeze({ binding, sourceWidth: source.width, sourceHeight: source.height, pixels });
+export function issueGeneralImageUpscaleKeep(binding: GeneralImageSourceBinding, source: GeneralImagePixels, pixels: GeneralImagePixels): GeneralImageUpscaleKeep {
+  const keep = Object.freeze({ binding, source: Object.freeze({ width: source.width, height: source.height, rgbaBase64: source.rgbaBase64 }), pixels });
   issuedKeeps.add(keep);
   return keep;
 }
 
-export function verifyGeneralImageUpscaleKeep(keep: GeneralImageUpscaleKeep, binding: GeneralImageSourceBinding, source: Dimensions, pixels: GeneralImagePixels): boolean {
-  return issuedKeeps.has(keep) && keep.binding === binding && keep.sourceWidth === source.width
-    && keep.sourceHeight === source.height && keep.pixels === pixels && generalImageUpscaleRefusal(source, pixels) === null;
+export function verifyGeneralImageUpscaleKeep(keep: GeneralImageUpscaleKeep, binding: GeneralImageSourceBinding, source: GeneralImagePixels, pixels: GeneralImagePixels): boolean {
+  return issuedKeeps.has(keep) && keep.binding === binding && keep.source.width === source.width
+    && keep.source.height === source.height && keep.source.rgbaBase64 === source.rgbaBase64
+    && keep.pixels === pixels && generalImageUpscaleRefusal(source, pixels) === null;
 }

@@ -17,6 +17,7 @@ import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 interface HostProps {
   readonly initialGoal: string;
   readonly express?: boolean;
+  readonly autoStartLocalUpscale?: boolean;
   readonly revealAddress?: boolean;
   readonly confirmFromAsk?: boolean;
   readonly reviewBeforeSend?: boolean;
@@ -32,7 +33,7 @@ interface HostProps {
 type TaskHost = ComponentType<HostProps>;
 
 /** A gesture owns the optional import, preserving Ask if the task code cannot load. */
-export function GeneralImageTaskEntry({ initialGoal, actions, projectId, projects, onOpenChange, onTryOnDevice, onKept, renderQuickVersion, expressRequest = null, openRequest = null }: Omit<HostProps, 'onClose' | 'onComplete' | 'express' | 'revealAddress' | 'confirmFromAsk' | 'reviewBeforeSend'> & Readonly<{ onOpenChange?: (open: boolean) => void; onKept?: () => void;
+export function GeneralImageTaskEntry({ initialGoal, actions, projectId, projects, onOpenChange, onTryOnDevice, onKept, renderQuickVersion, expressRequest = null, openRequest = null }: Omit<HostProps, 'onClose' | 'onComplete' | 'express' | 'revealAddress' | 'confirmFromAsk' | 'reviewBeforeSend' | 'autoStartLocalUpscale'> & Readonly<{ onOpenChange?: (open: boolean) => void; onKept?: () => void;
   /** A first request sent from Ask's own box while a setup is remembered; a new `id` is a new request. */
   expressRequest?: Readonly<{ id: number; goal: string }> | null;
   /**
@@ -41,10 +42,10 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
    * two send buttons, which is their own send with the sharing choice in view (ADR 0097). With neither, it is the
    * ordinary form with the address showing. A new `id` opens it again; a re-render with the same `id` does nothing.
    */
-  openRequest?: Readonly<{ id: number; goal: string }> | null }>) {
+  openRequest?: Readonly<{ id: number; goal: string; localUpscale?: true }> | null }>) {
   const setup = useSyncExternalStore(generalImageSessionSetup.subscribe, generalImageSessionSetup.get, generalImageSessionSetup.get);
   const offered = useSyncExternalStore(generalImageSessionSetup.subscribe, generalImageSessionSetup.getOffer, generalImageSessionSetup.getOffer);
-  const [request, setRequest] = useState<Readonly<{ key: string; goal: string; express: boolean; confirm?: boolean }> | null>(null);
+  const [request, setRequest] = useState<Readonly<{ key: string; goal: string; express: boolean; confirm?: boolean; localUpscale?: true }> | null>(null);
   const [revealAddress, setRevealAddress] = useState(false);
   const servedRequest = useRef<number | null>(null);
   const servedOpenRequest = useRef<number | null>(null);
@@ -88,11 +89,12 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
     if (!openRequest || servedOpenRequest.current === openRequest.id) return;
     servedOpenRequest.current = openRequest.id;
     // As the launch control would: the address field is revealed only when nothing is kept or offered to prefill it.
-    open({ key: `open-${openRequest.id}`, goal: openRequest.goal, express: false, confirm: !!(setup || offered) }, !setup && !offered);
+    const localUpscale = openRequest.localUpscale;
+    open({ key: `open-${openRequest.id}`, goal: openRequest.goal, express: false, confirm: !localUpscale && !!(setup || offered), localUpscale }, !localUpscale && !setup && !offered);
   // The request id is the trigger; `setup` and `offered` are read at that moment, as a click would read them.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openRequest]);
-  function open(next: Readonly<{ key: string; goal: string; express: boolean; confirm?: boolean }> | null = null, address = false) {
+  function open(next: Readonly<{ key: string; goal: string; express: boolean; confirm?: boolean; localUpscale?: true }> | null = null, address = false) {
     if (opening.current || Host && hostVisible) return;
     if (Host && !next) { setHostVisible(true); onOpenChange?.(true); return; }
     setCompletion(null);
@@ -119,7 +121,7 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
     {completion.outcome === 'kept' && keptUndo.available ? <><span aria-hidden="true">·</span><button type="button" className={ASK_CONTROL_CLASS} onClick={keptUndo.undo}>{RESULT_COPY.undo}</button></> : null}
     {completion.outcome === 'kept' && !completionUndone ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => open()}>{COPY.refineKept}</button> : null}
   </p> : null;
-  const host = Host ? <div ref={task} hidden={!hostVisible} className={hostVisible ? 'flex h-full min-h-0 flex-1 flex-col' : 'hidden'}><Host key={request?.key ?? 'manual'} initialGoal={request?.goal ?? initialGoal} express={request?.express ?? false} revealAddress={revealAddress} confirmFromAsk={request?.confirm ?? false} reviewBeforeSend={request?.confirm ?? false} actions={actions} projectId={projectId} projects={projects} renderQuickVersion={renderQuickVersion} onComplete={complete} onTryOnDevice={onTryOnDevice ? goalText => { restoreFocus.current = true; onOpenChange?.(false); setHost(null); setHostVisible(false); setRequest(null); onTryOnDevice(goalText); } : undefined} onClose={() => { restoreFocus.current = true; onOpenChange?.(false); setHost(null); setHostVisible(false); setRequest(null); }} /></div> : null;
+  const host = Host ? <div ref={task} hidden={!hostVisible} className={hostVisible ? 'flex h-full min-h-0 flex-1 flex-col' : 'hidden'}><Host key={request?.key ?? 'manual'} initialGoal={request?.goal ?? initialGoal} express={request?.express ?? false} autoStartLocalUpscale={request?.localUpscale === true} revealAddress={revealAddress} confirmFromAsk={request?.confirm ?? false} reviewBeforeSend={request?.confirm ?? false} actions={actions} projectId={projectId} projects={projects} renderQuickVersion={renderQuickVersion} onComplete={complete} onTryOnDevice={onTryOnDevice ? goalText => { restoreFocus.current = true; onOpenChange?.(false); setHost(null); setHostVisible(false); setRequest(null); onTryOnDevice(goalText); } : undefined} onClose={() => { restoreFocus.current = true; onOpenChange?.(false); setHost(null); setHostVisible(false); setRequest(null); }} /></div> : null;
   return <>{host}{!hostVisible ? <>{notice && conversation ? createPortal(notice, conversation) : notice}<section className="grid gap-1 border-b border-ask-muted pb-3" aria-label={COPY.launch}>
     {/* The limits a person agreed to at setup, said before they send: the honest answer to how long and how much. */}
     {setup ? <p className="text-[11px] leading-4 text-secondary" data-general-image-engine-bounds="true">{COPY.engineBounds(Math.round(GENERAL_IMAGE_LIMITS.taskTimeoutMs / 60_000), generalImageMoney(setup.maxModelCostMicros, 'left'), setup.allowImageServices ? generalImageMoney(setup.maxImageCostMicros, 'left') : null)}</p> : null}

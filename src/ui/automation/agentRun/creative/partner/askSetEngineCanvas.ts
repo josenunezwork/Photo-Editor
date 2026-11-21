@@ -1,3 +1,4 @@
+import { issueGeneralImageUpscaleKeep, verifyGeneralImageUpscaleKeep } from '@/lib/automation/generalImage/upscale';
 import type { GeneralImageCanvasPort, GeneralImageCapture, GeneralImageCaptureOptions, GeneralImagePublication } from '@/lib/automation/generalImage/types';
 
 /** Reopens the witnessed source only when Keep publishes and lets the real canvas validate the commit. */
@@ -24,7 +25,13 @@ export function createAskSetEngineCanvas(
             || current.asset.rgbaBase64 !== captured.asset.rgbaBase64 || current.selectionMask || current.canonicalRegionKey) {
             return { status: 'stale' } as GeneralImagePublication;
           }
-          return await canvas.publish({ ...request, binding: current.binding });
+          const receipt = request.upscaleKeep;
+          if (receipt && !verifyGeneralImageUpscaleKeep(receipt, captured.binding, captured.asset, request.pixels)) return { status: 'invalid' } as const;
+          return await canvas.publish({
+            ...request,
+            binding: current.binding,
+            ...(receipt ? { upscaleKeep: issueGeneralImageUpscaleKeep(current.binding, current.asset, request.pixels) } : {}),
+          });
         });
       } catch {
         return { status: 'failed' };
