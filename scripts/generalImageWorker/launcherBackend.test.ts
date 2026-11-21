@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createGeneralImageLauncherBackend, generalImageLauncherBackendConfiguration } from './launcherBackend';
 import { geminiVariantRankerCeilingMicros } from './geminiVariantRanker';
 import { GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
+import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 
 describe('General Image launcher recipient configuration', () => {
   it('preserves OpenAI defaults without enabling an image service', () => {
@@ -140,7 +141,8 @@ describe('General Image launcher recipient configuration', () => {
     const before = await backend.status(signal);
     expect(before.imageService?.provider).toBe('gemini');
     if (!before.imageService) throw new Error('Expected configured image service');
-    const source = { id: 'source', name: 'Photo', role: 'source' as const, width: 1, height: 1, rgbaBase64: 'ChQe/w==' };
+    const pixels = encodeGeneralImagePixels(256, 256, new Uint8Array(256 * 256 * 4).fill(255))!;
+    const source = { id: 'source', name: 'Photo', role: 'source' as const, ...pixels };
     const request = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, source, mask: null, prompt: 'Adjust color', imageService: before.imageService, maxCostMicros: 1_500_000 };
     await expect(backend.imageEdit(request, signal)).rejects.toMatchObject({ kind: 'billing', dispatch: 'sent' });
     expect(await backend.status(signal)).toMatchObject({ imageService: { provider: 'openai' }, imageProviderRefusal: { provider: 'gemini', reason: 'billing' } });
