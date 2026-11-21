@@ -120,6 +120,20 @@ it('reopens Review for version checks when Teach saves a new look version', asyn
   expect(screen.getByText(TEACH.stepAddedNotice('Updated look', COPY.version(2)))).toBeTruthy();
 });
 
+it('opens Teach a Step directly from a saved look before any review run', async () => {
+  const { project, method } = await catalogue();
+  const photo = project.documents[0]!;
+  const extra = { ...photo, id: 'sixth-photo', source: { kind: 'snapshot' as const, tileDocumentId: 'sixth-photo' } };
+  mount({ project: { ...project, documents: [...project.documents, extra] }, selectedIds: [] });
+  const user = userEvent.setup();
+  const opener = await screen.findByRole('button', { name: TEACH.teachStepAction });
+  await user.click(opener);
+  await user.click(await screen.findByRole('button', { name: TEACH.cancel }));
+  expect(screen.getByText(method.name)).toBeTruthy();
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: TEACH.teachStepAction })));
+  expect(ports.submit).not.toHaveBeenCalled();
+});
+
 it('refreshes saved looks from a scoped peer hint and keeps an unsaved rename available', async () => {
   const { project, method } = await catalogue();
   let receive: ((event: MessageEvent<unknown>) => void) | undefined;
@@ -495,7 +509,7 @@ it('offers the remaining smaller size group in Saved Looks and pre-fills the don
   mount({ project: mixedProject, selectedIds: [] });
   await screen.findByRole('button', { name: 'Apply a look to the 75 smaller photos…' });
   const savedRow = document.querySelector(`[data-project-method-saved="${method.methodId}"]`) as HTMLElement;
-  expect(within(savedRow).getAllByRole('button').map(button => button.textContent?.trim())).toEqual([COPY.apply, COPY.reviewMore]);
+  expect(within(savedRow).getAllByRole('button').map(button => button.textContent?.trim())).toEqual([COPY.apply, TEACH.teachStepAction, COPY.reviewMore]);
   fireEvent.click(within(savedRow).getByRole('button', { name: COPY.apply }));
   expect(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runSizeGroup(43, 1000, 1000) }).checked).toBe(true);
   expect(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runProject(118) }).checked).toBe(false);

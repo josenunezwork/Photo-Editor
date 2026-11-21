@@ -1,7 +1,7 @@
 /**
  * Agentic-only `view === 'teach-step'` flow inside `ProjectMethodsDialog`.
  *
- * Lets a person describe a new step for a saved look from a Need-a-check group, label 6–8 project
+ * Lets a person describe a new step for a saved look and label 6–8 project
  * photos split into tuning samples and unseen held-out test photos ($0, on-device), review the
  * actual connected engine recipient and spending limit, explicitly tick consent before sending,
  * watch turn-by-turn progress + browser-sandbox checks, and save ONLY a proven step to Version N+1.
@@ -18,7 +18,7 @@ import {
   type ProjectCapabilityAuthoringStatus,
 } from '@/lib/automation/generalImage/capabilityAuthoringProtocol';
 import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
-import { MAX_METHOD_CAPABILITIES } from '@/lib/automation/generalImage/methodRecipeTypes';
+import { MAX_METHOD_CAPABILITIES, type GeneralImageMethodCapabilityBinding } from '@/lib/automation/generalImage/methodRecipeTypes';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import type { ProjectMethodExecutionPorts } from '@/lib/automation/project/jobs/projectMethodExecutor';
 import { projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethodCoverage';
@@ -78,7 +78,8 @@ const VERDICT_REASON_OPTIONS: readonly { readonly code: number; readonly label: 
 export interface ProjectMethodTeachStepProps {
   readonly project: LibraryProject;
   readonly savedMethod: SavedProjectMethod;
-  readonly group: ProjectMethodNeedCheckGroup;
+  readonly group?: ProjectMethodNeedCheckGroup;
+  readonly editingStep?: GeneralImageMethodCapabilityBinding;
   readonly readyPhotoIds: readonly string[];
   readonly readSource: ProjectMethodSourceReader;
   readonly subjectEvidence?: ProjectMethodExecutionPorts['subjectEvidence'];
@@ -90,6 +91,7 @@ export interface ProjectMethodTeachStepProps {
   /** Optional injectable PNG thumbnail encoder for tests. */
   readonly encodeThumbnailPng?: (rgba: Uint8Array, width: number, height: number) => Promise<string>;
   readonly onBusyChange?: (busy: boolean) => void;
+  readonly onChangeLookSettings?: () => void;
   readonly onSaved: (saved: { readonly name: string; readonly version: number; readonly nextVersion: GeneralImageMethodVersion }) => void;
   readonly onCancel: () => void;
 }
@@ -198,6 +200,7 @@ function ProjectMethodTeachStepBody({
   project,
   savedMethod,
   group,
+  editingStep,
   readyPhotoIds,
   readSource,
   subjectEvidence,
@@ -206,15 +209,21 @@ function ProjectMethodTeachStepBody({
   statusOverride,
   encodeThumbnailPng,
   onBusyChange,
+  onChangeLookSettings,
   onSaved,
   onCancel,
 }: ProjectMethodTeachStepProps) {
   const initialDefaults = useMemo(
-    () => defaultTeachStepKindForGroup(group.kind, group.capability?.outputKind),
-    [group.capability?.outputKind, group.kind],
+    () => defaultTeachStepKindForGroup(group?.kind ?? 'other-check', group?.capability?.outputKind),
+    [group?.capability?.outputKind, group?.kind],
   );
-  const [kind, setKind] = useState<TeachStepKind>(initialDefaults.defaultKind);
+  const [kind, setKind] = useState<TeachStepKind>(() => {
+    const output = editingStep?.outputKind;
+    return output && output !== 'measurement' ? output : initialDefaults.defaultKind;
+  });
   const [stepName, setStepName] = useState(() => {
+    if (editingStep) return editingStep.name;
+    if (!group) return '';
     if (group.kind === 'capability-held' && group.capability?.name) {
       return group.capability.name;
     }
@@ -225,6 +234,8 @@ function ProjectMethodTeachStepBody({
         : `Hold ${group.title.toLowerCase()}`;
   });
   const [sentence, setSentence] = useState(() => {
+    if (editingStep) return editingStep.sentence;
+    if (!group) return '';
     if (initialDefaults.defaultKind === 'exclusion-mask') {
       return 'Clean unwanted marks or text on the plain background without touching the product.';
     }
@@ -242,7 +253,7 @@ function ProjectMethodTeachStepBody({
     () => (latestLook?.version.definition.schema === 'general-image-method-v6' ? (latestLook.version.definition.artifact.capabilities ?? []) : []),
     [latestLook],
   );
-  const needsReplaceChoice = existingCapabilities.length >= MAX_METHOD_CAPABILITIES;
+  const needsReplaceChoice = !editingStep && existingCapabilities.length >= MAX_METHOD_CAPABILITIES;
   const [replaceCapabilityId, setReplaceCapabilityId] = useState<string>(
     () => existingCapabilities[0]?.capabilityId ?? '',
   );
@@ -326,9 +337,9 @@ function ProjectMethodTeachStepBody({
   }, [onBusyChange, progress, saving]);
 
   const exampleLabels = useMemo(() => {
-    const heldPhotoIds = new Set(group.rows.map(row => row.documentRefId));
+    const heldPhotoIds = new Set(group?.rows.map(row => row.documentRefId));
     const recordedReasons = new Map<string, number>();
-    for (const row of group.rows) {
+    for (const row of group?.rows ?? []) {
       const code = row.failure?.failedCapability?.reasonCode
         ?? row.failure?.capabilityVerdicts?.find(v => !v.pass)?.reasonCode;
       if (typeof code === 'number' && Number.isInteger(code) && code >= 1 && code <= 15) {
@@ -338,9 +349,9 @@ function ProjectMethodTeachStepBody({
     const distinctRecorded = new Set(recordedReasons.values());
     // When every held photo in a step-held group shares one recorded reason, carry it as the group fallback.
     const defaultVerdictReasonCode = initialDefaults.defaultVerdictReasonCode
-      ?? (group.kind === 'capability-held' && distinctRecorded.size === 1 ? [...distinctRecorded][0]! : null);
-    return { heldPhotoIds, defaultVerdictReasonCode, groupKind: group.kind, recordedVerdictReasonsByPhotoId: recordedReasons };
-  }, [group.kind, group.rows, initialDefaults.defaultVerdictReasonCode]);
+      ?? (group?.kind === 'capability-held' && distinctRecorded.size === 1 ? [...distinctRecorded][0]! : null);
+    return { heldPhotoIds, defaultVerdictReasonCode, groupKind: group?.kind, recordedVerdictReasonsByPhotoId: recordedReasons };
+  }, [group, initialDefaults.defaultVerdictReasonCode]);
 
   // Load initial 6–8 examples on-device ($0)
   useEffect(() => {
@@ -547,6 +558,7 @@ function ProjectMethodTeachStepBody({
       const result = await runTeachStepAuthoring({
         projectId: project.id,
         kind,
+        capabilityId: editingStep?.capabilityId,
         name: stepName.trim(),
         sentence: sentence.trim(),
         examples,
@@ -597,7 +609,7 @@ function ProjectMethodTeachStepBody({
         name: outcome.name,
         sentence: outcome.sentence,
         verificationBundle: outcome.verificationBundle,
-        replaceCapabilityId: needsReplaceChoice ? replaceCapabilityId : undefined,
+        replaceCapabilityId: editingStep?.capabilityId ?? (needsReplaceChoice ? replaceCapabilityId : undefined),
         readSource,
         subjectEvidence,
         openCapabilitySandbox,
@@ -824,8 +836,17 @@ function ProjectMethodTeachStepBody({
   return (
     <section aria-labelledby="project-methods-teach-step-title" className={SECTION} data-project-method-teach-step="true">
       <div className="grid gap-1">
-        <h3 className="text-[13px] font-semibold text-primary" id="project-methods-teach-step-title" ref={titleRef} tabIndex={-1}>{COPY.title}</h3>
-        <p className="text-[12px] text-secondary">{COPY.intro}</p>
+        <h3 className="text-[13px] font-semibold text-primary" id="project-methods-teach-step-title" ref={titleRef} tabIndex={-1}>{editingStep ? COPY.editTitle : COPY.title}</h3>
+        <p className="text-[12px] text-secondary">{editingStep ? COPY.editIntro : COPY.intro}</p>
+        {!editingStep && !outcome && !progress ? (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            {onChangeLookSettings ? (
+              <button className={BUTTON} data-teach-step-look-settings="true" disabled={editingLocked}
+                onClick={onChangeLookSettings} type="button">{COPY.changeLogoOrMargin}</button>
+            ) : null}
+            <p className="text-[11px] text-secondary">{COPY.letteringHelp}</p>
+          </div>
+        ) : null}
       </div>
       {!outcome && !progress ? (
         <div className="grid gap-1.5 rounded border border-border bg-panel-raised p-3" data-project-method-teach-engine="true">
