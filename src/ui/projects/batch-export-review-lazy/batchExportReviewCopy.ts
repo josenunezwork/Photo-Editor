@@ -42,7 +42,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   customLongEdgeLabel: 'Custom long edge (px)',
   squareEdgeLabel: 'Square side (px)',
   longEdgeHelp: 'Smaller photos keep their original dimensions without upscaling.',
-  squareHelp: 'Centers the whole photo in a square. Smaller photos keep their original pixel size.',
+  squareHelp: 'Centers each photo in a square and pads smaller photos at their original size.',
   qualityLabel: 'Quality',
   qualityValue: (quality: number) => `${quality.toString()}%`,
   losslessNote: 'PNG exports lossless pixels without compression loss.',

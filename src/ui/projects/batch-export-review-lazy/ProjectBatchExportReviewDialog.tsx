@@ -371,16 +371,18 @@ export function ProjectBatchExportReviewDialog({
               {square ? COPY.squareEdgeLabel : COPY.customLongEdgeLabel}
             </label>
             <input
+              aria-describedby={`${formId}-size-help`}
               className={`${FIELD_CLASS} numeric`}
               id={`${formId}-custom-size`}
               max={square ? MAX_BATCH_EXPORT_SQUARE_EDGE_PX : MAX_BATCH_EXPORT_LONG_EDGE_PX}
               min={MIN_BATCH_EXPORT_LONG_EDGE_PX}
-              onBlur={(event) =>
+              onBlur={(event) => {
+                const edge = clampBatchExportLongEdgePx(Number(event.currentTarget.value), square);
                 setDraft((current) => ({
                   ...current,
-                  customLongEdgePx: clampBatchExportLongEdgePx(Number(event.currentTarget.value), square),
-                }))
-              }
+                  customLongEdgePx: edge,
+                }));
+              }}
               onChange={(event) => {
                 const parsed = Number(event.currentTarget.value);
                 if (Number.isFinite(parsed) && parsed > 0) {
@@ -393,7 +395,7 @@ export function ProjectBatchExportReviewDialog({
           </div>
         ) : null}
         {draft.longEdgePreset !== 'full' ? (
-          <p className="-mt-1 text-[11px] text-secondary">{square ? COPY.squareHelp : COPY.longEdgeHelp}</p>
+          <p id={`${formId}-size-help`} className="-mt-1 text-[11px] text-secondary">{square ? COPY.squareHelp : COPY.longEdgeHelp}</p>
         ) : null}
 
         <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">

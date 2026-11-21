@@ -100,8 +100,10 @@ describe('ProjectBatchExportReviewDialog', () => {
     );
 
     await chooseSelectOption(user, COPY.longEdgeLabel, COPY.longEdgePresets.square);
-    fireEvent.change(screen.getByLabelText(COPY.squareEdgeLabel), { target: { value: '640' } });
-    expect(screen.getByText(COPY.squareHelp)).toBeTruthy();
+    const side = screen.getByLabelText(COPY.squareEdgeLabel);
+    fireEvent.change(side, { target: { value: '640' } });
+    const help = screen.getByText(COPY.squareHelp);
+    expect(side.getAttribute('aria-describedby')).toBe(help.id);
     await user.click(screen.getByRole('button', { name: COPY.confirm(2) }));
     const size = { longEdgePreset: 'square', customLongEdgePx: 640 };
     expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ settings: expect.objectContaining(size) }));
