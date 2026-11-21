@@ -43,8 +43,10 @@ describe('GeneralImageTaskEntry (ASK2)', () => {
   it('opens a local upscale directly from Ask even when paid preferences are remembered', async () => {
     act(() => generalImageSessionSetup.set({ ...setup, allowImageServices: true, maxImageCostMicros: 1_000_000, imageServiceName: 'gemini / image-model' }));
     const goal = 'Upscale to 1000 × 1000';
-    render(<GeneralImageTaskEntry {...base} openRequest={{ id: 1, goal, localUpscale: true }} />);
+    const onOpenChange = vi.fn();
+    render(<GeneralImageTaskEntry {...base} openRequest={{ id: 1, goal, localUpscale: true }} onOpenChange={onOpenChange} />);
     const host = await screen.findByTestId('task-host');
+    expect(onOpenChange).toHaveBeenCalledWith(true, true);
     expect(host.dataset).toMatchObject({ localUpscale: 'true', express: 'false', confirm: 'false', revealAddress: 'false' });
     expect(host.querySelector('textarea')!.value).toBe(goal);
   });

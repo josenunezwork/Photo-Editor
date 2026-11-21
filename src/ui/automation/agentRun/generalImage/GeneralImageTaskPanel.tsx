@@ -108,6 +108,7 @@ export interface GeneralImageTaskPanelProps {
   readonly captureCurrentPhoto: (selection: 'ignore' | 'editable' | 'protected', signal: AbortSignal, localUpscale?: boolean) => Promise<GeneralImageCapture | null>;
   readonly createLocalUpscaleController?: () => GeneralImageTaskController;
   readonly autoStartLocalUpscale?: boolean;
+  readonly onLocalUpscaleChange?: (active: boolean) => void;
   /**
    * MAGIC1 E1: the request was carried from Ask to a kept or offered engine. One card with two send buttons stands in
    * for the form until the person sends or chooses More Options.
@@ -183,7 +184,7 @@ function writeTaskDetailsOpen(open: boolean): void {
 
 // ── 2. Task panel ────────────────────────────────────────
 
-export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '', express = false, revealAddress = false, collectionHandoff = null, onBackToCollection, projectId: initialProjectId = null, projects = [], onClose, onComplete, onTryOnDevice, onEditCollection, pairWorker, readAsset, captureCurrentPhoto, createLocalUpscaleController, autoStartLocalUpscale = false, confirmFromAsk = false, reviewBeforeSend = false, previewPhoto, renderQuickVersion }: GeneralImageTaskPanelProps) {
+export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '', express = false, revealAddress = false, collectionHandoff = null, onBackToCollection, projectId: initialProjectId = null, projects = [], onClose, onComplete, onTryOnDevice, onEditCollection, pairWorker, readAsset, captureCurrentPhoto, createLocalUpscaleController, autoStartLocalUpscale = false, onLocalUpscaleChange, confirmFromAsk = false, reviewBeforeSend = false, previewPhoto, renderQuickVersion }: GeneralImageTaskPanelProps) {
   const [dismissed, setDismissed] = useState(false);
   const [collectionContextActive, setCollectionContextActive] = useState(true);
   // The working view is the image, one status line and the actions; everything else is one remembered disclosure.
@@ -350,7 +351,9 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     : null;
   // Avoid duplicating the critic headline when the ready/partial headline already renders that exact review sentence.
   const headlineShowsReview = !!state.view && ['ready', 'partial'].includes(state.view.phase) && selected !== null && !state.view.humanCandidates && selected.review !== 'pending' && selected.review !== 'unreviewed';
-  const resultAdvice = selected
+  const resultAdvice = selected?.upscale
+    ? selected.reviewSummary === selected.summary ? null : selected.reviewSummary
+    : selected
     ? selected.localFallback
       ? state.view && ['ready', 'partial'].includes(state.view.phase) ? null : RESULT_COPY.localFallback
       : selected.review === 'pending'
@@ -790,6 +793,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       if (!pairingAddress.trim()) setError(COPY.noPairing);
       return null;
     }
+    onLocalUpscaleChange?.(false);
     pairingRequest.current?.abort();
     state.controller?.dispose();
     setState({ controller: null, worker: null, view: null, error: null });
@@ -1309,6 +1313,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     }
     const refusal = generalImageUpscaleRefusal(editorDocument, generalImageUpscaleDimensions(editorDocument, operation));
     if (refusal) { setError(refusal); return; }
+    if (!autoStartLocalUpscale) onLocalUpscaleChange?.(true);
     const request = new AbortController();
     captureRequest.current = request;
     setLoadingAsset(true);

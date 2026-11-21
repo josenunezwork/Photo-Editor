@@ -18,6 +18,7 @@ interface HostProps {
   readonly initialGoal: string;
   readonly express?: boolean;
   readonly autoStartLocalUpscale?: boolean;
+  readonly onLocalUpscaleChange?: (active: boolean) => void;
   readonly revealAddress?: boolean;
   readonly confirmFromAsk?: boolean;
   readonly reviewBeforeSend?: boolean;
@@ -33,7 +34,7 @@ interface HostProps {
 type TaskHost = ComponentType<HostProps>;
 
 /** A gesture owns the optional import, preserving Ask if the task code cannot load. */
-export function GeneralImageTaskEntry({ initialGoal, actions, projectId, projects, onOpenChange, onTryOnDevice, onKept, renderQuickVersion, expressRequest = null, openRequest = null }: Omit<HostProps, 'onClose' | 'onComplete' | 'express' | 'revealAddress' | 'confirmFromAsk' | 'reviewBeforeSend' | 'autoStartLocalUpscale'> & Readonly<{ onOpenChange?: (open: boolean) => void; onKept?: () => void;
+export function GeneralImageTaskEntry({ initialGoal, actions, projectId, projects, onOpenChange, onTryOnDevice, onKept, renderQuickVersion, expressRequest = null, openRequest = null }: Omit<HostProps, 'onClose' | 'onComplete' | 'express' | 'revealAddress' | 'confirmFromAsk' | 'reviewBeforeSend' | 'autoStartLocalUpscale' | 'onLocalUpscaleChange'> & Readonly<{ onOpenChange?: (open: boolean, localUpscale?: true) => void; onKept?: () => void;
   /** A first request sent from Ask's own box while a setup is remembered; a new `id` is a new request. */
   expressRequest?: Readonly<{ id: number; goal: string }> | null;
   /**
@@ -103,7 +104,7 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
     setRevealAddress(address);
     opening.current = true;
     // The build flag must guard the import itself so offline builds do not pull the engine's host graph into agent-image-task.
-    void (__AGENTIC_PROVIDERS__ ? import('./GeneralImageTaskHost') : Promise.reject(new Error('Image engine unavailable.'))).then(module => { opening.current = false; setHost(() => module.GeneralImageTaskHost); setHostVisible(true); onOpenChange?.(true); }, () => { opening.current = false; setFailed(true); });
+    void (__AGENTIC_PROVIDERS__ ? import('./GeneralImageTaskHost') : Promise.reject(new Error('Image engine unavailable.'))).then(module => { opening.current = false; setHost(() => module.GeneralImageTaskHost); setHostVisible(true); if (next?.localUpscale) onOpenChange?.(true, true); else onOpenChange?.(true); }, () => { opening.current = false; setFailed(true); });
   }
   function complete(result: GeneralImageTaskCompletion) {
     const root = task.current?.closest<HTMLElement>('[data-creative-partner-host]') ?? null;
@@ -121,7 +122,7 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
     {completion.outcome === 'kept' && keptUndo.available ? <><span aria-hidden="true">·</span><button type="button" className={ASK_CONTROL_CLASS} onClick={keptUndo.undo}>{RESULT_COPY.undo}</button></> : null}
     {completion.outcome === 'kept' && !completionUndone && !completion.upscale ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => open()}>{COPY.refineKept}</button> : null}
   </p> : null;
-  const host = Host ? <div ref={task} hidden={!hostVisible} className={hostVisible ? 'flex h-full min-h-0 flex-1 flex-col' : 'hidden'}><Host key={request?.key ?? 'manual'} initialGoal={request?.goal ?? initialGoal} express={request?.express ?? false} autoStartLocalUpscale={request?.localUpscale === true} revealAddress={revealAddress} confirmFromAsk={request?.confirm ?? false} reviewBeforeSend={request?.confirm ?? false} actions={actions} projectId={projectId} projects={projects} renderQuickVersion={renderQuickVersion} onComplete={complete} onTryOnDevice={onTryOnDevice ? goalText => { restoreFocus.current = true; onOpenChange?.(false); setHost(null); setHostVisible(false); setRequest(null); onTryOnDevice(goalText); } : undefined} onClose={() => { restoreFocus.current = true; onOpenChange?.(false); setHost(null); setHostVisible(false); setRequest(null); }} /></div> : null;
+  const host = Host ? <div ref={task} hidden={!hostVisible} className={hostVisible ? 'flex h-full min-h-0 flex-1 flex-col' : 'hidden'}><Host key={request?.key ?? 'manual'} initialGoal={request?.goal ?? initialGoal} express={request?.express ?? false} autoStartLocalUpscale={request?.localUpscale === true} onLocalUpscaleChange={active => { if (active) onOpenChange?.(true, true); else onOpenChange?.(true); }} revealAddress={revealAddress} confirmFromAsk={request?.confirm ?? false} reviewBeforeSend={request?.confirm ?? false} actions={actions} projectId={projectId} projects={projects} renderQuickVersion={renderQuickVersion} onComplete={complete} onTryOnDevice={onTryOnDevice ? goalText => { restoreFocus.current = true; onOpenChange?.(false); setHost(null); setHostVisible(false); setRequest(null); onTryOnDevice(goalText); } : undefined} onClose={() => { restoreFocus.current = true; onOpenChange?.(false); setHost(null); setHostVisible(false); setRequest(null); }} /></div> : null;
   return <>{host}{!hostVisible ? <>{notice && conversation ? createPortal(notice, conversation) : notice}<section className="grid gap-1 border-b border-ask-muted pb-3" aria-label={COPY.launch}>
     {/* The limits a person agreed to at setup, said before they send: the honest answer to how long and how much. */}
     {setup ? <p className="text-[11px] leading-4 text-secondary" data-general-image-engine-bounds="true">{COPY.engineBounds(Math.round(GENERAL_IMAGE_LIMITS.taskTimeoutMs / 60_000), generalImageMoney(setup.maxModelCostMicros, 'left'), setup.allowImageServices ? generalImageMoney(setup.maxImageCostMicros, 'left') : null)}</p> : null}
