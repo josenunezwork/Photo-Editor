@@ -66,6 +66,9 @@ export const PROJECT_METHOD_TEACH_STEP_COPY = Object.freeze({
   teachStepNeedsPhotosHint: 'Teaching a step needs at least 6 photos in the project so 3 can be held back as an unseen test.',
   title: 'Teach a Step',
   intro: 'Label a few examples from this project so the image engine can write a reusable on-device step for this look.',
+  engineRequired: 'Writing a step requires the image engine. You can label examples on this device while you set it up.',
+  engineReady: 'The image engine is ready to write this step.',
+  engineChecking: 'Checking whether the image engine can write steps…',
   loadingExamples: 'Preparing example photos on this device…',
   loadFailed: 'Couldn’t read enough photos from this project to prepare examples.',
   // Step kind & description
@@ -116,6 +119,7 @@ export const PROJECT_METHOD_TEACH_STEP_COPY = Object.freeze({
   // Consent & spend card
   engineCardTitle: 'Image Engine',
   engineUnavailable: 'This connected image engine doesn’t have step authoring enabled.',
+  checkStepAuthoring: 'Check Step Authoring',
   recipientUnknown: 'Connect the local image engine to see which service will receive your request.',
   recipientDisclosure: (recipientName: string) =>
     `Sends your description, image sizes, and the labels you set to ${recipientName} from this computer’s image engine.`,

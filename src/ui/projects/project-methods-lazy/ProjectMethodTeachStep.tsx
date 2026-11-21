@@ -257,6 +257,7 @@ function ProjectMethodTeachStepBody({
   const [discoveredClient, setDiscoveredClient] = useState<TeachStepClientPort | null>(null);
   const [discoveredStatus, setDiscoveredStatus] = useState<ProjectCapabilityAuthoringStatus | null>(null);
   const [checkingEngine, setCheckingEngine] = useState(false);
+  const [engineCheck, setEngineCheck] = useState(0);
 
   const effectiveClient = clientOverride !== undefined ? clientOverride : discoveredClient;
   const effectiveStatus = statusOverride !== undefined ? statusOverride : discoveredStatus;
@@ -346,9 +347,9 @@ function ProjectMethodTeachStepBody({
   useEffect(() => {
     if (clientOverride !== undefined || statusOverride !== undefined) return;
     if (connection.phase !== 'connected') {
-      void generalImageConnection.discover();
       setDiscoveredClient(null);
       setDiscoveredStatus(null);
+      setCheckingEngine(false);
       return;
     }
     const controller = new AbortController();
@@ -378,7 +379,7 @@ function ProjectMethodTeachStepBody({
       }
     })();
     return () => controller.abort();
-  }, [clientOverride, connection.phase, statusOverride]);
+  }, [clientOverride, connection.phase, engineCheck, statusOverride]);
 
   // Build <= 256 px sample previews ONLY when the person explicitly ticks opt-in and asks to review
   const sampleExamples = useMemo(() => examples.filter(item => item.split === 'sample'), [examples]);
@@ -445,7 +446,9 @@ function ProjectMethodTeachStepBody({
   };
 
   const working = progress !== null || saving;
-  const engineReady = Boolean(effectiveClient && effectiveStatus?.ready && actualRecipient);
+  const engineOverride = clientOverride !== undefined || statusOverride !== undefined;
+  const engineReady = Boolean((engineOverride || connection.phase === 'connected')
+    && effectiveClient && effectiveStatus?.ready && actualRecipient);
   const canSubmit = Boolean(
     !working
     && !loadingExamples
@@ -662,6 +665,31 @@ function ProjectMethodTeachStepBody({
         <h3 className="text-[13px] font-semibold text-primary" id="project-methods-teach-step-title">{COPY.title}</h3>
         <p className="text-[12px] text-secondary">{COPY.intro}</p>
       </div>
+      {!outcome && !progress ? (
+        <div className="grid gap-1.5 rounded border border-border bg-panel-raised p-3" data-project-method-teach-engine="true">
+          <p className="text-[12px] font-semibold text-primary">{COPY.engineCardTitle}</p>
+          {engineReady ? (
+            <p className="text-[11px] text-secondary" role="status">{COPY.engineReady}</p>
+          ) : (
+            <>
+              <p className="text-[11px] text-secondary">{COPY.engineRequired}</p>
+              {!engineOverride ? <ProjectEngineStatusLazy /> : null}
+              {checkingEngine ? (
+                <p className="text-[11px] text-secondary" role="status">{COPY.engineChecking}</p>
+              ) : engineOverride || connection.phase === 'connected' ? (
+                <div className="grid gap-1.5">
+                  <p className="text-[11px] text-secondary" role="status">{COPY.engineUnavailable}</p>
+                  {!engineOverride ? (
+                    <button className={`${BUTTON} w-fit`} onClick={() => setEngineCheck(count => count + 1)} type="button">
+                      {COPY.checkStepAuthoring}
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+            </>
+          )}
+        </div>
+      ) : null}
 
       {/* Progress banner during active authoring */}
       {progressText ? (
@@ -888,25 +916,13 @@ function ProjectMethodTeachStepBody({
           )}
 
           {/* Stage 2: Explicit sharing & spending choice card */}
+          {engineReady ? (
           <div
             className="grid content-start gap-2 rounded border border-border bg-panel-raised p-3"
             data-project-method-teach-step-consent="true"
           >
             <p className="text-[12px] font-semibold text-primary">{COPY.engineCardTitle}</p>
 
-            {!engineReady ? (
-              <>
-                {clientOverride === undefined && statusOverride === undefined ? (
-                  <ProjectEngineStatusLazy
-                    active={false}
-                    methodStatus={checkingEngine ? 'checking' : connection.phase === 'connected' ? 'unavailable' : undefined}
-                  />
-                ) : (
-                  <p className="text-[11px] text-secondary" role="status">{COPY.engineUnavailable}</p>
-                )}
-              </>
-            ) : (
-              <>
                 <p className="text-[11px] text-secondary" data-teach-step-recipient={actualRecipient ?? undefined}>
                   {recipientName ? COPY.recipientDisclosure(recipientName) : COPY.recipientUnknown}
                 </p>
@@ -998,9 +1014,8 @@ function ProjectMethodTeachStepBody({
                     <span className="text-[11px] text-secondary">{COPY.consentRequiredHint}</span>
                   ) : null}
                 </div>
-              </>
-            )}
           </div>
+          ) : null}
         </>
       ) : null}
     </section>

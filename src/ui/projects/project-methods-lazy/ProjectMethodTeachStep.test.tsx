@@ -19,6 +19,8 @@ import {
 import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
 import type { LibraryProject } from '@/lib/library/types';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
+import type { EngineConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
+import { ENGINE_CONNECTION_COPY } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
 import { ProjectMethodNeedCheckGroups } from './ProjectMethodNeedCheckGroups';
 import type { ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 import type { ProjectMethodResultRow, ProjectMethodSourceReader, SavedProjectMethod } from './projectMethodFlow';
@@ -33,7 +35,7 @@ import {
   type TeachStepClientPort,
 } from './projectMethodTeachStepFlow';
 
-let connectionState = { phase: 'connected' as const, worker: candidateFixtureStatus };
+let connectionState: EngineConnection = { phase: 'connected', worker: candidateFixtureStatus };
 const connectionListeners = new Set<() => void>();
 let sessionCapMicros: number | undefined = PROJECT_CAPABILITY_AUTHORING.capMicros;
 const setupListeners = new Set<() => void>();
@@ -289,6 +291,7 @@ describe('ProjectMethodTeachStep & Need-a-check entry', () => {
       />,
     );
     expect(groupsView.queryByRole('button', { name: COPY.teachStepAction })).toBeNull();
+    expect(groupsView.queryByText(COPY.engineRequired)).toBeNull();
     groupsView.unmount();
 
     const teachView = render(
@@ -303,6 +306,41 @@ describe('ProjectMethodTeachStep & Need-a-check entry', () => {
       />,
     );
     expect(teachView.container.firstChild).toBeNull();
+  });
+
+  it('offers engine setup before labeling and keeps labels when authoring becomes available', async () => {
+    const user = userEvent.setup();
+    connectionState = { phase: 'absent', worker: null };
+    const { project, group, readyPhotoIds, readSource, savedMethod, heldRows } = makeFixture();
+    const groupsView = render(
+      <ProjectMethodNeedCheckGroups
+        busy={false} connected={false} jobId="job-offline" onTeachStep={vi.fn()} project={project} rows={heldRows} terminal
+      />,
+    );
+    expect(screen.getByText(COPY.engineRequired)).toBeTruthy();
+    await user.click(await screen.findByRole('button', { name: ENGINE_CONNECTION_COPY.showSetup }));
+    expect(screen.getByText(ENGINE_CONNECTION_COPY.setup)).toBeTruthy();
+    groupsView.unmount();
+
+    const props = { group, onCancel: vi.fn(), onSaved: vi.fn(), project, readSource, readyPhotoIds, savedMethod };
+    const teachView = render(<ProjectMethodTeachStep {...props} />);
+    expect(screen.getByText(COPY.engineRequired)).toBeTruthy();
+    await user.click(await screen.findByRole('button', { name: ENGINE_CONNECTION_COPY.showSetup }));
+    expect(screen.getByText(ENGINE_CONNECTION_COPY.setup)).toBeTruthy();
+    const stepName = screen.getByRole('textbox', { name: COPY.stepNameLabel });
+    await user.clear(stepName);
+    await user.type(stepName, 'Check hardware kits');
+    const hold = (await screen.findAllByRole('button', { name: COPY.labelHold })).find(button => button.getAttribute('aria-pressed') === 'false')!;
+    await user.click(hold);
+
+    teachView.rerender(<ProjectMethodTeachStep
+      {...props}
+      clientOverride={{ status: vi.fn(), authorTurn: vi.fn() }}
+      statusOverride={{ version: PROJECT_CAPABILITY_AUTHORING.version, ready: true, recipient: 'openai', model: 'mock-model' }}
+    />);
+    expect(screen.getByText(COPY.engineReady)).toBeTruthy();
+    expect((stepName as HTMLInputElement).value).toBe('Check hardware kits');
+    expect(hold.getAttribute('aria-pressed')).toBe('true');
   });
 
   it('disables Teach a Step… when project has < 6 photos and enables it at >= 6 photos in agentic builds', async () => {

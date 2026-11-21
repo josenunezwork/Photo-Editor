@@ -40,6 +40,7 @@ import {
 } from './projectMethodReviewResolve';
 import { formatMethodResultCardMarks, PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { PROJECT_METHOD_TEACH_STEP_COPY as TEACH_COPY } from './projectMethodTeachStepCopy';
+import { ProjectEngineStatusLazy } from '@/ui/projects/ProjectEngineStatusLazy';
 import { BUTTON, marginMarkPreviewStyle, PRIMARY, TOGGLE } from './projectMethodsStyles';
 import { ProjectMethodMaskLegend } from './ProjectMethodMaskLegend';
 import { downscaleRgba, RgbaView, type RgbaPixels } from './RgbaView';
@@ -188,6 +189,11 @@ export function ProjectMethodNeedCheckGroups({
     () => groupNeedCheckRows(rows, { lookDefinition, parameters, photoSizes }),
     [rows, lookDefinition, parameters, photoSizes],
   );
+  const teachStepHasEnoughPhotos = eligiblePhotoIds.size >= 6;
+  const canOfferTeachStep = __AGENTIC_PROVIDERS__ && terminal && Boolean(onTeachStep);
+  const showTeachEngine = canOfferTeachStep && teachStepHasEnoughPhotos && groups.some(group => (
+    group.kind !== 'peer-busy' && group.rows.some(row => eligiblePhotoIds.has(row.documentRefId))
+  ));
 
   const hasLeaveOutMarginText = Boolean(onLeaveOutMarginText);
   const marginTextGroupOrdinalsRaw = useMemo(() => {
@@ -528,6 +534,12 @@ export function ProjectMethodNeedCheckGroups({
 
   return (
     <div className="grid gap-3" data-project-method-check-groups="true">
+      {showTeachEngine ? (
+        <div className="grid gap-1.5 rounded border border-border bg-panel p-3" data-project-method-teach-entry-engine="true">
+          <p className="text-[12px] text-primary">{TEACH_COPY.engineRequired}</p>
+          <ProjectEngineStatusLazy />
+        </div>
+      ) : null}
       {groups.map(group => {
         const groupPhotoIds = [...new Set(
           group.rows.map(row => row.documentRefId).filter(id => eligiblePhotoIds.has(id)),
@@ -565,8 +577,7 @@ export function ProjectMethodNeedCheckGroups({
           && (enabledCapabilityIds === undefined || enabledCapabilityIds.has(heldCapability.capabilityId)),
         );
         const isTurningOffThisStep = Boolean(heldCapability && turningOffCapabilityId === heldCapability.capabilityId);
-        const canTeachStep = __AGENTIC_PROVIDERS__ && terminal && Boolean(onTeachStep) && groupPhotoIds.length > 0 && group.kind !== 'peer-busy';
-        const teachStepHasEnoughPhotos = eligiblePhotoIds.size >= 6;
+        const canTeachStep = canOfferTeachStep && groupPhotoIds.length > 0 && group.kind !== 'peer-busy';
 
         return (
           <details
