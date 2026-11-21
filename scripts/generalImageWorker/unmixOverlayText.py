@@ -2,7 +2,7 @@ import math
 import numpy as np
 from scipy import ndimage, optimize
 
-UNMIX_OVERLAY_TEXT_REVISION = "unmix-overlay-text-v6"
+UNMIX_OVERLAY_TEXT_REVISION = "unmix-overlay-text-v7"
 _UOT_MAX_PIXELS = 4194304
 _UOT_SRGB_LUT = np.where(
     np.arange(256, dtype=np.float32) / 255.0 <= 0.04045,

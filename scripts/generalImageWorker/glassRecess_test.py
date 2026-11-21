@@ -467,7 +467,7 @@ class GlassRecessTests(unittest.TestCase):
         src[10:25, 10:25, 3] = 180
         res = glass_recess(src, mask, light_dir="top-right")
         self.assertEqual(res["revision"], rev)
-        self.assertEqual(rev, "glass-recess-v5")
+        self.assertEqual(rev, "glass-recess-v6")
         out = res["pixels"]
         self.assertEqual(out.shape, src.shape)
         self.assertEqual(out.dtype, np.uint8)
@@ -995,17 +995,17 @@ class GlassRecessTests(unittest.TestCase):
         self.assertFalse(streak["repeated"])
         self.assertFalse(streak["uniformHaze"])
 
-    def test_real_locker_crops_remove_hard_hat_rim_and_ground_objects_when_fixtures_present(self):
+    def test_real_locker_crops_remove_hard_hat_rim_and_ground_objects(self):
         glass_recess, _ = load_helper()
+        replay_dir = os.environ.get("GIMPSHOP_GLASS_REPLAY_DIR")
+        if not replay_dir:
+            self.skipTest("Set GIMPSHOP_GLASS_REPLAY_DIR to a retained warehouse photo and pane-mask replay.")
         try:
             from PIL import Image
         except ImportError:
-            return
-        runs_root = "/private/tmp/claude-501/-Users-josenunez--claude-spares-spare-HM34va/9338108a-b2be-4bf6-b52f-720f3f41bf21/scratchpad/codex/out/engbench18b.report/runs"
-        src_path = os.path.join(runs_root, "T1-glass__r1", "source.png")
-        mask_path = os.path.join(runs_root, "T1-glass__r1", "masks", "region_9.png")
-        if not (os.path.exists(src_path) and os.path.exists(mask_path)):
-            return
+            self.skipTest("Pillow is required to read the optional PNG replay.")
+        src_path = os.path.join(replay_dir, "source.png")
+        mask_path = os.path.join(replay_dir, "masks", "region_9.png")
         src = np.array(Image.open(src_path).convert("RGBA"), dtype=np.uint8)
         mask = np.array(Image.open(mask_path))[..., 0] > 127
         out = glass_recess(src, mask, mode="through-glass", light_dir="top", reflection_strength=0.20)["pixels"]
