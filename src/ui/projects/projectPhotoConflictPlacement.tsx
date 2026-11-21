@@ -4,6 +4,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS } from '@/ui/layout/EditorNoticeSeat';
 import { LazySurfaceBoundary } from '@/ui/layout/LazySurfaceBoundary';
 import type { ProjectPhotoConflictNoticeProps } from './ProjectPhotoConflictNotice';
 import { getProjectDocumentLink, projectPhotoConflictOrigin, projectPhotoIsStale, useProjectDocumentLinkStore } from './projectDocumentLinkState';
@@ -40,11 +41,11 @@ const ConflictRecovery = lazy(async () => ({
 const BUTTON = 'focus-ring min-h-8 rounded border border-border bg-input px-2 py-1 text-[11px] text-primary hover:bg-hover disabled:opacity-50';
 
 function ConflictNoticeFallback({ project, photo, document, editor }: Pick<ProjectPhotoConflictNoticeProps, 'project' | 'photo' | 'document' | 'editor'>) {
-  return <p role="alert" data-project-photo-conflict="true"
-    className={editor ? 'shrink-0 border-b border-danger bg-danger-surface px-3 py-2 text-[12px] text-primary' : 'text-[12px]'}
+  return <div role="alert" data-project-photo-conflict="true"
+    className={editor ? EDITOR_NOTICE_CLASS + ' focus-ring border-danger bg-danger-surface' : 'text-[12px]'}
     ref={editor ? setCanvasConflictTarget : undefined} tabIndex={editor ? -1 : undefined}>
-    {projectPhotoConflictMessage(projectPhotoConflictOrigin(project, photo, document))} {COPY.conflictRecoveryUnavailable}
-  </p>;
+    <p className={editor ? EDITOR_NOTICE_MESSAGE_CLASS : undefined}>{projectPhotoConflictMessage(projectPhotoConflictOrigin(project, photo, document))} {COPY.conflictRecoveryUnavailable}</p>
+  </div>;
 }
 
 export function ProjectPhotoConflictNotice(props: ProjectPhotoConflictNoticeProps) {

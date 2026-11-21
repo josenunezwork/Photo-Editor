@@ -1742,7 +1742,8 @@ function HistoryTransitionAnnouncer() {
 }
 
 function CanvasProjectPhotoConflict() {
-  return <ProjectEditorPhotoConflictNotice actions={useOptionalCanvasActions()} />;
+  const actions = useOptionalCanvasActions();
+  return <EditorNotice><ProjectEditorPhotoConflictNotice actions={actions} /></EditorNotice>;
 }
 
 function ServiceWorkerUpdateBanner() {
