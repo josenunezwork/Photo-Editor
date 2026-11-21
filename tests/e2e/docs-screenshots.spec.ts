@@ -183,7 +183,8 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
   const preferencesDialog = page.getByRole('dialog', { name: 'Preferences', exact: true });
   await expect(preferencesDialog).toBeVisible();
   await expect(preferencesDialog.getByRole('button', { name: 'Use Essentials workspace', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await expect(preferencesDialog.getByRole('button', { name: 'dark', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(preferencesDialog.getByRole('button', { name: 'system', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await expect(preferencesDialog.getByRole('checkbox', { name: 'Show rulers', exact: true })).toBeChecked();
   await expect(preferencesDialog.getByRole('checkbox', { name: /Show pixel grid/ })).not.toBeChecked();
   await assertNoViewportOverflow(page);
