@@ -193,7 +193,10 @@ export function interpretSubjectBackgroundRequestV1(
   const regions = [...request.graph.regions];
   const localMatchRegionIds = new Set(regions.filter(r => r.provenance === 'local-match').map(r => r.regionId));
   let operations = [...request.graph.operations];
-  let clauses = [...request.brief.clauses];
+  const wording = stripConversationalEdgesV1(request.text);
+  const clausesForOtherSteps = request.brief.clauses.filter(clause => clause.support !== 'needs-target'
+    || clause.scope.kind !== 'whole-photo' || stripConversationalEdgesV1(clause.wording) !== wording);
+  let clauses = [...clausesForOtherSteps];
   const submittedClauseIds: string[] = [];
   const submittedSlotKeys = new Set<string>();
   let index = 0;
