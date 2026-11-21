@@ -100,6 +100,7 @@ export function createProjectMethodKeepPool(
   limits: { readonly workers: number; readonly window: number; readonly budget: number },
   signal?: AbortSignal,
   makeWorker = createProjectMethodKeepWorker,
+  onReady?: (index: number, result: ProjectMethodKeepWorkResult) => void,
 ): ProjectMethodKeepPreparation {
   const active = new Set<ActiveWorker>();
   const pending = new Map<number, {
@@ -163,6 +164,7 @@ export function createProjectMethodKeepPool(
           reserved += bytes - entry.bytes;
           entry.bytes = bytes;
           entry.result = result;
+          if (result) onReady?.(index, result);
         }
         wakePublisher?.();
       };

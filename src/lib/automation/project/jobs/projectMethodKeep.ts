@@ -17,7 +17,7 @@ import { methodCapabilityBindingsSuperseded, methodJobJson, projectMethodTargetC
 import type { AutomationJobItem, AutomationJobRecord } from './types';
 import type { GeneralImageMethodRecipeArtifact } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { markProjectMethodTiming, measureProjectMethodTiming } from './projectMethodTiming';
-import type { PreparedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
+import type { AuthoritativeSavedProjectDocumentSnapshot, PreparedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
 
 export interface ProjectMethodPublicationAuthority {
   readonly projectId: string;
@@ -41,11 +41,18 @@ export interface PreparedProjectMethodKeep {
   readonly originalSnapshot?: PreparedProjectDocumentSnapshot;
   readonly thumbnail: string | null;
   readonly ref: LibraryDocumentRef;
+  readonly staged?: ProjectMethodStagedSnapshot;
+}
+
+export interface ProjectMethodStagedSnapshot {
+  readonly capacity: Promise<ProjectMethodKeepRefusal | null>;
+  take(): Promise<AuthoritativeSavedProjectDocumentSnapshot | null>;
+  discard(): Promise<void>;
 }
 
 interface ProjectMethodKeepPreparation {
   takeNext(remaining: ReadonlySet<number>): Promise<{ index: number; result: PreparedProjectMethodKeep | null }>;
-  dispose(): void;
+  dispose(): void | Promise<void>;
 }
 
 export interface ProjectMethodUndoRequest {
@@ -236,7 +243,11 @@ async function keepOne(jobId: string, ordinal: number, ports: ProjectMethodKeepP
         if (methodResult.sourceHead && !sameProjectMethodSourceHead(methodResult.sourceHead, expectedHead)) return 'stale-source';
         if (version.definition.schema !== 'general-image-method-v6') return 'unavailable';
         const { targetProfile } = version.definition.artifact;
-        const refusal = await measureProjectMethodTiming('keep.capacity', async () => ports.refusePublication?.(project!, target, targetProfile, previous !== null));
+        const detached = prepared && prepared.plan === plan && prepared.detached.jobId === jobId && prepared.detached.ordinal === ordinal
+          && prepared.detached.candidateId === methodResult.candidateId && prepared.detached.payloadDigest === methodResult.payloadDigest
+          ? prepared.detached : undefined;
+        const refusal = !previous && detached?.staged ? await detached.staged.capacity
+          : await measureProjectMethodTiming('keep.capacity', async () => ports.refusePublication?.(project!, target, targetProfile, previous !== null));
         if (refusal) return refusal;
         const journalIntent = { operationId: crypto.randomUUID(), state: 'intent', retryFrom: previous?.publication ?? null } as const;
         const request: ProjectMethodPublicationAuthority = { projectId, projectCreatedAt: scope.projectCreatedAt, target,
@@ -251,12 +262,14 @@ async function keepOne(jobId: string, ordinal: number, ports: ProjectMethodKeepP
             () => ports.database.writeMethodKeepJournal(jobId, ordinal, previous, journalIntent))).status === 'updated';
           return started;
         };
-        const detached = prepared?.detached;
-        let publication = detached && prepared.plan === plan && detached.jobId === jobId && detached.ordinal === ordinal
-          && detached.candidateId === methodResult.candidateId && detached.payloadDigest === methodResult.payloadDigest
-          ? await ports.publishPrepared?.(request, project!, detached, start) : null;
+        let publication = detached ? await ports.publishPrepared?.(request, project!, detached, start) : null;
         if (!publication) {
           if (stopping()) return 'not-kept';
+          if (!previous && detached?.staged) {
+            await detached.staged.discard();
+            const liveRefusal = await ports.refusePublication?.(project!, target, targetProfile, false);
+            if (liveRefusal) return liveRefusal;
+          }
           const candidate = await measureProjectMethodTiming('keep.candidate-read', () => ports.database.readMethodCandidate(jobId, ordinal));
           if (!candidate) return 'storage-refused';
           if (candidate.sourceHead && !sameProjectMethodSourceHead(candidate.sourceHead, expectedHead)) return 'stale-source';

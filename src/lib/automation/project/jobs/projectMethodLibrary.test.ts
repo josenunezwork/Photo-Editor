@@ -1,6 +1,6 @@
 import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { libraryThumbnailDataUrl, loadProject, saveProject, mutateProject, mutateProjectTileReferences } from '@/lib/library/libraryDb';
+import { cancelFreshTileProvisioningV1, libraryThumbnailDataUrl, loadProject, loadTileMaintenanceRecords, saveProject, mutateProject, mutateProjectTileReferences } from '@/lib/library/libraryDb';
 import { loadProjectDocumentSnapshotResource, PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, saveProjectDocumentSnapshotAtIdV1 } from '@/lib/library/projectDocuments';
 import * as snapshots from '@/lib/library/projectDocuments';
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
@@ -15,7 +15,7 @@ import { IndexedDbTileStore } from '@/lib/platform/tileStore';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
 import { AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_PUBLICATIONS_STORE, AutomationJobsDatabase } from './database';
 import { methodJobTestSetup } from './projectMethodTestFixtures';
-import { createProjectMethodLibraryPorts } from './projectMethodLibrary';
+import { createProjectMethodLibraryPorts, stageProjectMethodSnapshot } from './projectMethodLibrary';
 import { keepProjectMethodResults, undoProjectMethodResult, reconcileProjectMethodKeep, reconcileProjectMethodUndo, type ProjectMethodKeepPorts } from './projectMethodKeep';
 import { ProjectMethodEditorConflictError, projectMethodSource } from './projectMethodTypes';
 
@@ -254,6 +254,65 @@ it('stops after a ready photo settles and leaves earlier, slower selections unto
   expect(result[1]).toBe('kept');
   expect(onResult.mock.calls).toEqual([[1, 'kept', 1]]);
   expect((await loadProject(s.project.id))!.documents[0]).toEqual(original.documents[0]);
+  expect((await s.database.loadItemWithJob('method-job', 0)).item?.methodKeep).toBeUndefined();
+});
+
+it('stages a later snapshot before publication and discards it when Stop leaves that photo untried', async () => {
+  const s = await setup(false, true);
+  s.setOpen(false);
+  const { original, bundles } = await detachedPreparation(s, [0, 1]);
+  const unchangedHistory = useEditorStore.getState().history;
+  const stop = new AbortController();
+  const staged = bundles.map(bundle => stageProjectMethodSnapshot(bundle.snapshot, async () => null));
+  const save = vi.spyOn(snapshots, 'savePreparedProjectDocumentSnapshot');
+  const prepareKeep: NonNullable<ProjectMethodKeepPorts['prepareKeep']> = () => ({
+    async takeNext() {
+      await Promise.all(staged.map(snapshot => snapshot.capacity));
+      await Promise.all(save.mock.results.map(result => result.value));
+      expect((await loadTileMaintenanceRecords()).filter(row => row.phase === 'provisioning')).toHaveLength(2);
+      expect(await loadProject(s.project.id)).toEqual(original);
+      return { index: 0, result: { ...bundles[0]!, staged: staged[0] } };
+    },
+    async dispose() { await Promise.all(staged.map(snapshot => snapshot.discard())); },
+  });
+  const database = new IndexedDbTileStore({ databaseName: snapshots.PROJECT_SNAPSHOT_TILE_DATABASE });
+  const result = await keepProjectMethodResults('method-job', [0, 1], { ...s.ports, prepareKeep }, undefined,
+    'ready-only', stop.signal, done => { if (done === 1) stop.abort(); });
+  expect(result).toEqual(['kept']);
+  const project = (await loadProject(s.project.id))!;
+  expect(project.documents[1]).toEqual(original.documents[1]);
+  expect((await s.database.loadItemWithJob('method-job', 1)).item?.methodKeep).toBeUndefined();
+  const published = project.documents[0]!.source;
+  expect(published.kind).toBe('snapshot');
+  if (published.kind !== 'snapshot') throw new Error('Keep needs an editable snapshot');
+  expect((await database.loadDocuments()).map(tile => tile.documentId).sort()).toEqual(['head-0', published.tileDocumentId].sort());
+  expect((await loadTileMaintenanceRecords()).some(row => !['head-0', published.tileDocumentId].includes(row.tileDocumentId))).toBe(false);
+  expect(useEditorStore.getState().history).toBe(unchangedHistory);
+  save.mockRestore();
+});
+
+it('refuses a staged snapshot whose provisioning reservation is lost before the Library commit', async () => {
+  const s = await setup(false, true);
+  s.setOpen(false);
+  const { original, bundles } = await detachedPreparation(s);
+  const staged = stageProjectMethodSnapshot(bundles[0]!.snapshot, async () => null);
+  const prepareKeep: NonNullable<ProjectMethodKeepPorts['prepareKeep']> = () => ({
+    async takeNext() { return { index: 0, result: { ...bundles[0]!, staged } }; },
+    dispose: staged.discard,
+  });
+  const write = s.database.writeMethodPublicationData.bind(s.database);
+  vi.spyOn(s.database, 'writeMethodPublicationData').mockImplementationOnce(async data => {
+    const recorded = await write(data);
+    const reservation = (await loadTileMaintenanceRecords()).find(row => row.tileDocumentId === data.nextTileDocumentId);
+    expect(reservation?.phase).toBe('provisioning');
+    expect(await cancelFreshTileProvisioningV1(data.nextTileDocumentId, reservation!.fence)).toBe(true);
+    // Repair has reclaimed the bytes, so the still-stale receipt must refuse attachment.
+    const tiles = new IndexedDbTileStore({ databaseName: snapshots.PROJECT_SNAPSHOT_TILE_DATABASE });
+    await tiles.deleteDocument(data.nextTileDocumentId);
+    return recorded;
+  });
+  expect(await keepProjectMethodResults('method-job', [0], { ...s.ports, prepareKeep })).toEqual(['not-kept']);
+  expect(await loadProject(s.project.id)).toEqual(original);
   expect((await s.database.loadItemWithJob('method-job', 0)).item?.methodKeep).toBeUndefined();
 });
 

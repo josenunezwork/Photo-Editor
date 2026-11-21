@@ -1426,6 +1426,7 @@ export async function mutateProjectTileReferences(
   context?: { ticket: import('./creativeContinuityDb').ProjectContextTicketV1; incarnation: string; manifestDigest: string; refused: () => void },
   lifecycle?: { expectedIncarnation: string; refused: () => void },
   settle?: (committed: boolean) => void,
+  freshAttachment?: { readonly tileDocumentId: string; readonly fence: number },
 ): Promise<ProjectMutationResult> {
   const check = context ? (await import('./creativeContinuityDb')).projectContextTicketMatchesStorageV1 : null;
   const write = () => transactProjectRows((rows, store, tx) => {
@@ -1446,6 +1447,13 @@ export async function mutateProjectTileReferences(
     const afterIds = collectProjectTileIds(next);
     const added = new Set([...afterIds].filter((id) => !beforeIds.has(id)));
     const dropped = new Set([...beforeIds].filter((id) => !afterIds.has(id)));
+    if (freshAttachment) {
+      const reservation = rows.maintenance.get(freshAttachment.tileDocumentId);
+      if (!added.has(freshAttachment.tileDocumentId) || reservation?.phase !== 'provisioning'
+        || reservation.reason !== 'snapshot-provision' || reservation.fence !== freshAttachment.fence) {
+        return { status: 'no-op', project } as const;
+      }
+    }
     assertCanAddTileReferences(added, rows.maintenance);
     store.put(next);
     // A Keep archives the old head. Clearing a missing maintenance key for every

@@ -599,6 +599,13 @@ export type AuthoritativeSavedProjectDocumentSnapshot = SavedProjectDocumentSnap
 
 const freshSnapshotReceipts = new WeakMap<AuthoritativeSavedProjectDocumentSnapshot, number>();
 
+/** A delayed publisher can attach its fresh output only while it still owns provisioning. */
+export function freshProjectSnapshotProvisioning(receipt: AuthoritativeSavedProjectDocumentSnapshot):
+  { tileDocumentId: string; fence: number } | null {
+  const fence = freshSnapshotReceipts.get(receipt);
+  return fence === undefined ? null : { tileDocumentId: receipt.tileDocumentId, fence };
+}
+
 /** Discard a definite refused publication's fresh output; a saved/refreshed head is never a target. */
 export async function discardFreshProjectDocumentSnapshotV1(receipt: AuthoritativeSavedProjectDocumentSnapshot): Promise<
   { status: 'deleted' } | { status: 'retained'; reason: 'not-owned' | 'referenced-or-moved' }

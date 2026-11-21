@@ -8,13 +8,13 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { MAX_DOCUMENT_VERSIONS, libraryThumbnailDataUrl, mutateProjectTileReferences } from '@/lib/library/libraryDb';
 import { isValidImportedSnapshotProvenance, matchesProjectPhotoHead, photoReplacementEpoch } from '@/lib/library/projectPhotoHead';
 import { planCapacitySafeProjectDocumentVersionV1 } from '@/lib/library/libraryVersionActions';
-import { discardFreshProjectDocumentSnapshotV1, ProjectSnapshotCapacityError, savePreparedProjectDocumentSnapshot,
-  type AuthoritativeSavedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
+import { discardFreshProjectDocumentSnapshotV1, freshProjectSnapshotProvisioning, ProjectSnapshotCapacityError, savePreparedProjectDocumentSnapshot,
+  type AuthoritativeSavedProjectDocumentSnapshot, type PreparedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
 import type { Document } from '@/model/Document';
 import { hasPendingRasterCommit, matchesDocumentResourceRedo, useEditorStore, type DocumentIsolationToken } from '@/state/editorStore';
 import type { AutomationJobsDatabase } from './database';
 import type { ProjectMethodExecutionPorts } from './projectMethodExecutor';
-import type { PreparedProjectMethodKeep, ProjectMethodPublicationAuthority, ProjectMethodPublicationRequest, ProjectMethodUndoRefusal, ProjectMethodUndoRequest } from './projectMethodKeep';
+import type { PreparedProjectMethodKeep, ProjectMethodKeepRefusal, ProjectMethodPublicationAuthority, ProjectMethodPublicationRequest, ProjectMethodStagedSnapshot, ProjectMethodUndoRefusal, ProjectMethodUndoRequest } from './projectMethodKeep';
 import { applyProjectMethodCandidate, type ProjectMethodResourcePort } from './projectMethodResources';
 import { sameVisibleProjectMethodPixels } from './projectMethodResultResources';
 import { methodJobJson } from './projectMethodPlan';
@@ -77,6 +77,32 @@ interface KeepPublicationState {
   publicationAttempted: boolean;
 }
 
+/** Staged tiles have a repairable reservation until the photo publisher takes ownership. */
+export function stageProjectMethodSnapshot(snapshot: PreparedProjectDocumentSnapshot,
+  checkCapacity: () => Promise<ProjectMethodKeepRefusal | null>, signal?: AbortSignal): ProjectMethodStagedSnapshot {
+  const capacity = measureProjectMethodTiming('keep.capacity', checkCapacity);
+  let taken = false;
+  let discarded = false;
+  const saved = capacity.then(refusal => refusal || discarded || signal?.aborted ? null
+    : measureProjectMethodTiming('keep.editable-snapshot', () => savePreparedProjectDocumentSnapshot(snapshot)));
+  // The publisher can arrive after a rejected write. Its normal error path still receives the rejection.
+  void saved.catch(() => undefined);
+  return {
+    capacity,
+    take() {
+      if (taken || discarded) return Promise.resolve(null);
+      taken = true;
+      return saved;
+    },
+    async discard() {
+      if (taken || discarded) return;
+      discarded = true;
+      const receipt = await saved.catch(() => null);
+      if (receipt) await discardFreshProjectDocumentSnapshotV1(receipt).catch(() => undefined);
+    },
+  };
+}
+
 async function publishLibraryHead(
   host: ProjectMethodLibraryHost,
   request: ProjectMethodPublicationAuthority,
@@ -88,6 +114,7 @@ async function publishLibraryHead(
   priorThumbnail: string | null,
   isCurrent: () => boolean,
   state: KeepPublicationState,
+  freshAttachment?: NonNullable<ReturnType<typeof freshProjectSnapshotProvisioning>>,
 ) {
   const { ref } = source;
   const priorHeadTileDocumentId = ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : originalSnapshot?.tileDocumentId;
@@ -125,7 +152,7 @@ async function publishLibraryHead(
     MAX_DOCUMENT_VERSIONS, { mode: 'archive-head', expectedHeadTileDocumentId: priorHeadTileDocumentId,
       expectedHeadRevisionAtAdd: request.target.revisionAtAdd, expectedVersionCount: request.target.versionCount }).project;
     return planned && thumbnail ? { ...planned, documents: planned.documents.map(row => row.id === ref.id ? { ...row, thumbnail } : row) } : planned;
-  }, 'version-eviction', now, undefined, undefined, committed => { state.publicationAttempted = committed; }));
+  }, 'version-eviction', now, undefined, undefined, committed => { state.publicationAttempted = committed; }, freshAttachment));
   if (changed.status !== 'changed') { state.publicationAttempted = false; throw new Error(COPY.changedDuringKeep); }
   const receipt: ProjectMethodPublicationReceipt = { operationId: request.operationId, commandId: request.operationId, versionId: request.operationId,
     headTileDocumentId: saved.tileDocumentId, priorHeadTileDocumentId, documentRevision: after.revision, replacementEpoch: photoReplacementEpoch(ref) };
@@ -200,7 +227,15 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
           return saved;
         };
         const original = linked && prepared.originalSnapshot ? await capture(prepared.originalSnapshot) : null;
-        const saved = await capture(prepared.snapshot);
+        let freshAttachment: ReturnType<typeof freshProjectSnapshotProvisioning> = null;
+        const saved = await measureProjectMethodTiming('keep.snapshot-wait', async () => {
+          const prefetched = linked ? null : await prepared.staged?.take();
+          if (!prefetched) return capture(prepared.snapshot);
+          staged.push(prefetched);
+          freshAttachment = freshProjectSnapshotProvisioning(prefetched);
+          if (!freshAttachment || prefetched.fidelity !== 'editable' || !isClosed()) throw new Error(COPY.captureRefused);
+          return prefetched;
+        });
         if (linked) {
           // The original file is mutable even while the Library's photo lock is held.
           // Recheck its bytes before the head can advance, without decoding it a second time.
@@ -211,7 +246,7 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
         }
         const revision = prepared.originalSnapshot?.document.revision ?? request.target.revisionAtAdd ?? 0;
         const changed = await publishLibraryHead(host, request, { jobId: prepared.jobId, ordinal: prepared.ordinal, ref, revision },
-          prepared.snapshot.document, saved, original, thumbnail, priorThumbnail, isClosed, state);
+          prepared.snapshot.document, saved, original, thumbnail, priorThumbnail, isClosed, state, freshAttachment ?? undefined);
         host.onProjectChanged(changed.project, undefined, ref.id, 'capture', queueProjectView);
         return changed.receipt;
       } catch (error) {
