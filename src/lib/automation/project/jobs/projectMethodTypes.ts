@@ -65,7 +65,8 @@ export class ProjectMethodNotPublishedError extends Error {
   override readonly name = 'ProjectMethodNotPublishedError';
   /** True when a publication receipt was written and the Library transaction then committed no change. */
   constructor(message: string, readonly markerWritten = false, readonly editorBusy = false, readonly storageFull = false,
-    readonly staleSource = false, readonly rekeepRefusal?: ProjectMethodRekeepEditorRefusal) { super(message); }
+    readonly staleSource = false, readonly rekeepRefusal?: ProjectMethodRekeepEditorRefusal,
+    readonly quotaRefusal?: import('@/lib/platform/storageFullCopy').StorageFullError) { super(message); }
 }
 
 export class ProjectMethodEditorConflictError extends ProjectMethodNotPublishedError {
@@ -127,6 +128,14 @@ export interface ProjectMethodKeepJournal {
   readonly retryFrom?: ProjectMethodPublicationReceipt | null;
   /** Persists the checked full payload across an interrupted Keep intent. */
   readonly rasterPayloadDigest?: string;
+}
+
+export interface ProjectMethodLibrarySettlement {
+  readonly jobId: string;
+  readonly ordinal: number;
+  readonly projectCreatedAt: number;
+  readonly documentRefId: string;
+  readonly journal: ProjectMethodKeepJournal & { readonly state: 'kept' | 'undone' };
 }
 /** Durable run-level mark-learning outcome stored on a project-method job before any photo runs. */
 export type ProjectMethodMarkLearningOutcome =

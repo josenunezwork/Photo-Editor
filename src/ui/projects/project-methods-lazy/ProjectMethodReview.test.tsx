@@ -388,7 +388,7 @@ it('keeps and undoes only the clicked card, and updates the pinned counts', asyn
   expect(await footer.findByRole('button', { name: COPY.keepPassing(1) })).toBeTruthy();
   fireEvent.click(within(screen.getByRole('region', { name: COPY.keptSection(1) })).getByRole('button', { name: COPY.undo }));
   const undone = within(await screen.findByRole('region', { name: REVIEW_COPY.undone(1) }));
-  expect(undo).toHaveBeenCalledWith('job', 2, ports);
+  expect(undo).toHaveBeenCalledWith('job', 2, expect.objectContaining({ ...ports, onStorageRefusal: expect.any(Function) }));
   expect(footer.getByText(COPY.keptCount(0, 2))).toBeTruthy();
   const ready = await screen.findByRole('region', { name: COPY.readySection(1) });
   expect(within(ready).queryByText(COPY.undone)).toBeNull();

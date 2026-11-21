@@ -92,13 +92,15 @@ export function ProjectMethodReview(props: ProjectMethodReviewProps) {
 
 interface ResultMessage {
   text: string;
+  storageDetail?: string;
   state: ProjectMethodResultRow['state'];
   undoneOperationId?: string;
 }
 
-function messageForRow(messages: ReadonlyMap<number, ResultMessage>, row: ProjectMethodResultRow): string | undefined {
+function messageForRow(messages: ReadonlyMap<number, ResultMessage>, row: ProjectMethodResultRow, includeStorageDetail = false): string | undefined {
   const message = messages.get(row.ordinal);
-  return message?.state === row.state && message.undoneOperationId === row.undoneOperationId ? message.text : undefined;
+  return message?.state === row.state && message.undoneOperationId === row.undoneOperationId
+    ? (includeStorageDetail ? message.storageDetail : message.text) : undefined;
 }
 
 function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone, onOpenInAsk, onOpenInEditor, onChangeSettings, onApplyAgain, onRetryStaleLook, onApplyUpdatedLook, onTurnOffStep, turningOffCapabilityId, onExportKept, onTryGroupAgain, onSelectInProject, savedMethod, onLookSaved, staleLookUnavailable, onTeachStep }: ProjectMethodReviewProps) {
@@ -430,10 +432,12 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
           return { ...keptRow, state: 'kept' };
         }));
       };
+      const storageDetails = new Map<number, string>();
+      const onStorageRefusal = (ordinal: number, message: string) => { storageDetails.set(ordinal, message); };
       const outcomes = ordinals.length > 1
         ? await measureProjectMethodTiming('review.bulk-keep', () => withBulkProjectMethodKeepPorts(actions,
-          ports => keepProjectMethodResults(jobId, ordinals, { ...ports, reviewRasters: rasters }, onResult, mode, controller.signal, onProgress), () => warmKeep.current?.take()))
-        : await keepProjectMethodResults(jobId, ordinals, { ...projectMethodKeepPorts(actions), reviewRasters: rasters }, onResult, mode, controller.signal, onProgress);
+          ports => keepProjectMethodResults(jobId, ordinals, { ...ports, reviewRasters: rasters, onStorageRefusal }, onResult, mode, controller.signal, onProgress), () => warmKeep.current?.take()))
+        : await keepProjectMethodResults(jobId, ordinals, { ...projectMethodKeepPorts(actions), reviewRasters: rasters, onStorageRefusal }, onResult, mode, controller.signal, onProgress);
       setMessages(current => {
         const next = new Map(current);
         for (let i = 0; i < outcomes.length; i++) {
@@ -443,7 +447,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
           if (outcome === undefined) continue;
           if (!row || outcome === 'kept') next.delete(ordinal);
           else if (outcome === 'already-kept') next.set(ordinal, { text: COPY.keepOutcome[outcome], state: 'kept' });
-          else next.set(ordinal, { text: COPY.keepOutcome[outcome], state: row.state, undoneOperationId: row.undoneOperationId });
+          else next.set(ordinal, { text: COPY.keepOutcome[outcome], storageDetail: storageDetails.get(ordinal), state: row.state, undoneOperationId: row.undoneOperationId });
         }
         return next;
       });
@@ -466,11 +470,15 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     if (!actions || busy) return;
     setActivity({ kind: 'undo' });
     try {
-      const outcome = await undoProjectMethodResult(jobId, ordinal, projectMethodKeepPorts(actions));
+      let storageDetail: string | undefined;
+      const outcome = await undoProjectMethodResult(jobId, ordinal, {
+        ...projectMethodKeepPorts(actions),
+        onStorageRefusal: (_ordinal, detail) => { storageDetail = detail; },
+      });
       setMessages(current => {
         const next = new Map(current);
         if (outcome === 'undone') next.delete(ordinal);
-        else next.set(ordinal, { text: COPY.undoOutcome[outcome], state: 'kept' });
+        else next.set(ordinal, { text: COPY.undoOutcome[outcome], storageDetail, state: 'kept' });
         return next;
       });
     } finally {
@@ -493,8 +501,11 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     setUndoAllPhase({ kind: 'running', done: 0, total: ordinals.length, stopping: false });
     setActivity({ kind: 'undo-all', done: 0, total: ordinals.length });
     const outcomes = new Map<number, ProjectMethodUndoOutcome>();
+    const storageDetails = new Map<number, string>();
     try {
-      await withBulkProjectMethodKeepPorts(actions, ports => undoProjectMethodResults(jobId, ordinals, ports, {
+      await withBulkProjectMethodKeepPorts(actions, ports => undoProjectMethodResults(jobId, ordinals, {
+        ...ports, onStorageRefusal: (ordinal, detail) => { storageDetails.set(ordinal, detail); },
+      }, {
         shouldStop: () => stopUndoAll.current,
         onProgress: (done, total) => {
           setActivity({ kind: 'undo-all', done, total });
@@ -511,7 +522,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
         const next = new Map(current);
         for (const [ordinal, outcome] of outcomes) {
           if (outcome === 'undone') next.delete(ordinal);
-          else next.set(ordinal, { text: COPY.undoOutcome[outcome], state: 'kept' });
+          else next.set(ordinal, { text: COPY.undoOutcome[outcome], storageDetail: storageDetails.get(ordinal), state: 'kept' });
         }
         return next;
       });
@@ -951,7 +962,9 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
               {needsEditor ? openEditor(row) : null}
             </div>
             {redone && <p className="text-[12px] text-secondary" role="status">{COPY.redoneCanKeep}</p>}
-            {message && message !== COPY.kept && message !== COPY.undone && <p className="text-[12px] text-secondary" role="status">{message}</p>}
+            {message && message !== COPY.kept && message !== COPY.undone && <p className="text-[12px] text-secondary" role="status">
+              {messageForRow(messages, row, true) ?? message}
+            </p>}
             {editorConflict ? <p className="text-[12px] text-secondary">{COPY.editorConflictNext}</p> : null}
           </li>;
         })}

@@ -73,6 +73,7 @@ export interface MethodJournalWrite {
 
 export interface CapturedMethodJournalWrite extends Omit<MethodJournalWrite, 'expected'> {
   readonly expectedJson: string;
+  readonly committedPreimage?: ProjectMethodKeepJournal;
 }
 
 const CANDIDATE_STORAGE_TOTAL_ID = 'method-candidate-storage-total-v1';
@@ -142,6 +143,11 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
         if (await requestResult(publications.get(data.id))) return false;
         await requestResult(publications.add({ ...data, digest }));
         return true;
+      }).catch((error: unknown) => {
+        if (isQuotaExceededError(error)) {
+          throw new StorageFullError(STORAGE_FULL_OPERATION.keep, new Blob([canonicalJson({ ...data, digest })]).size);
+        }
+        throw error;
       });
     },
 
@@ -410,7 +416,7 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
         const invalid = { status: 'invalid-transition' } as const;
         if (!record || record.plan.kind !== PROJECT_METHOD_JOB_KIND || record.lease
           || !['succeeded', 'interrupted', 'cancelled', 'failed', 'paused'].includes(record.status)) return writes.map(() => invalid);
-        const updated = await Promise.all(writes.map(async ({ ordinal, expectedJson, journal, undoTarget, expectedCandidateDigest }, index) => {
+        const updated = await Promise.all(writes.map(async ({ ordinal, expectedJson, journal, undoTarget, expectedCandidateDigest, committedPreimage }, index) => {
           const rawItem = rawItems[index];
           const item = decodeAutomationJobItem(rawItem);
           if (!item?.methodResult || item.status !== 'succeeded' || canonicalJson(item.methodKeep ?? null) !== expectedJson
@@ -421,7 +427,7 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
             || record.plan.projectMethod?.projectCreatedAt !== undoTarget.projectCreatedAt || item.documentRefId !== undoTarget.target.documentRefId
             || canonicalJson(record.plan.projectMethod.targets[ordinal]) !== canonicalJson(undoTarget.target))) return null;
           if (!await requestResult(store(AUTOMATION_METHOD_CANDIDATES_STORE).getKey(item.methodResult.candidateId))) return null;
-          const from = item.methodKeep;
+          const from = committedPreimage ?? item.methodKeep;
           const startsKeep = journal.state === 'intent' && journal.retryFrom !== undefined
             && (!from || from.state === 'undone' && from.operationId !== journal.operationId)
             && canonicalJson(journal.retryFrom) === canonicalJson(from?.publication ?? null);
@@ -438,9 +444,9 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
           if (!startsKeep && (!continuesAttempt || !keepsRasterProof
             || from?.publication && canonicalJson(from.publication) !== canonicalJson(journal.publication))) return null;
           // A settled Undo needs only its journal. Retire this attempt's marker in the same transaction.
-          if (journal.state === 'undone') {
+          if (journal.state === 'undone' || committedPreimage?.state === 'undone' && journal.state === 'intent') {
             const publications = store(AUTOMATION_METHOD_PUBLICATIONS_STORE);
-            const marker = await requestResult(publications.get(projectMethodPublicationId(journal.operationId))) as ProjectMethodPublicationData | undefined;
+            const marker = await requestResult(publications.get(projectMethodPublicationId(committedPreimage?.operationId ?? journal.operationId))) as ProjectMethodPublicationData | undefined;
             if (marker?.jobId === jobId && marker.ordinal === ordinal) await requestResult(publications.delete(marker.id));
           }
           await requestResult(items.put({ ...item, methodKeep: journal }));
@@ -450,6 +456,13 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
         const next = ports.advanceJournalRevision(record);
         await requestResult(jobs.put(next));
         return updated.map(journal => journal ? { status: 'updated', job: next } : invalid);
+      }).catch((error: unknown) => {
+        if (isQuotaExceededError(error)) {
+          const undoing = writes[0]?.journal.state === 'undo-intent' || writes[0]?.journal.state === 'undone';
+          throw new StorageFullError(undoing ? STORAGE_FULL_OPERATION.undo : STORAGE_FULL_OPERATION.keep,
+            new Blob([canonicalJson(writes.map(write => write.journal))]).size);
+        }
+        throw error;
       });
       // Intent is still in flight across two databases. Peers show the settled transition.
       if (result.some((row, index) => row.status === 'updated'

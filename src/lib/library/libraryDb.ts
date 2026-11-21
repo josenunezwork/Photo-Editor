@@ -751,10 +751,11 @@ async function transactProjectRows<T>(
   work: (rows: ProjectRows, store: IDBObjectStore, tx: IDBTransaction) => T,
   deleteCreativeProjectId?: string,
   readContext = false,
+  writeMethodSettlement = false,
 ): Promise<T> {
   requireIdb('maintain Library projects');
   const stores = deleteCreativeProjectId === undefined && !readContext
-    ? [PROJECTS_STORE, DOCUMENT_THUMBNAILS_STORE]
+    ? [PROJECTS_STORE, DOCUMENT_THUMBNAILS_STORE, ...(writeMethodSettlement ? [IMAGE_METHODS_STORE] : [])]
     : [PROJECTS_STORE, DOCUMENT_THUMBNAILS_STORE, CREATIVE_EXAMPLES_STORE, CREATIVE_CONTINUITY_STORE, IMAGE_METHODS_STORE, SHARED_IMAGE_QUOTA_STORE, ...IMAGE_COLLECTION_STORE_NAMES];
   return libraryDb.transact(stores, 'readwrite', async (tx) => {
     const store = tx.objectStore(PROJECTS_STORE);
@@ -789,7 +790,8 @@ async function transactProjectRows<T>(
       )
       : Promise.resolve();
     const methodCleanup = deleteCreativeProjectId !== undefined
-      ? deleteProjectCompanionRows(tx.objectStore(IMAGE_METHODS_STORE), deleteCreativeProjectId, imageMethodProjectId, 'Failed to scan image method keys for project deletion.')
+      ? deleteProjectCompanionRows(tx.objectStore(IMAGE_METHODS_STORE), deleteCreativeProjectId,
+        key => imageMethodProjectId(key) ?? methodSettlementProjectId(key), 'Failed to scan image method keys for project deletion.')
       : Promise.resolve();
     const imageCleanup = deleteCreativeProjectId !== undefined
       ? Promise.all([idbRequestResult(tx.objectStore(SHARED_IMAGE_QUOTA_STORE).getAll(), 'Failed to read shared image capacity for deletion.'), collectionRows(collectionStores(tx))])
@@ -885,6 +887,22 @@ export function imageMethodProjectId(key: IDBValidKey): string | null {
     const parts: unknown = JSON.parse(key);
     return Array.isArray(parts) && ((parts.length === 4 && parts[0] === 'image-method') || (parts.length === 2 && parts[0] === 'image-method-fence')) && typeof parts[1] === 'string' ? parts[1] : null;
   } catch { return null; }
+}
+
+const METHOD_SETTLEMENT_KEY = 'project-method-journal-v1';
+
+function methodSettlementProjectId(key: IDBValidKey): string | null {
+  return Array.isArray(key) && key.length === 5 && key[0] === METHOD_SETTLEMENT_KEY && typeof key[1] === 'string' ? key[1] : null;
+}
+
+/** Terminal journal rows share the photo transaction without changing the saved-look records. */
+export async function readProjectMethodLibrarySettlements(projectId: string, createdAt: number, jobId: string,
+  ordinals: readonly number[]): Promise<unknown[]> {
+  const prefix = [METHOD_SETTLEMENT_KEY, projectId, createdAt, jobId];
+  return libraryDb.transact(IMAGE_METHODS_STORE, 'readonly', tx => {
+    const store = tx.objectStore(IMAGE_METHODS_STORE);
+    return Promise.all(ordinals.map(ordinal => idbRequestResult(store.get([...prefix, ordinal]), 'Failed to read project method journal.')));
+  });
 }
 
 function imageMethodProjectRange(projectId: string): IDBKeyRange {
@@ -1441,6 +1459,7 @@ export async function mutateProjectTileReferences(
   lifecycle?: { expectedIncarnation: string; refused: () => void },
   settle?: (committed: boolean) => void,
   freshAttachments?: readonly FreshTileAttachment[],
+  methodSettlement?: import('@/lib/automation/project/jobs/projectMethodTypes').ProjectMethodLibrarySettlement,
 ): Promise<ProjectMutationResult> {
   const check = context ? (await import('./creativeContinuityDb')).projectContextTicketMatchesStorageV1 : null;
   const write = () => transactProjectRows((rows, store, tx) => {
@@ -1481,8 +1500,15 @@ export async function mutateProjectTileReferences(
       const projectsAfter = replaceProjectInRows(rows.projects, next);
       journalDroppedTiles(store, rows, dropped, collectProjectsTileIds(projectsAfter), reason, now);
     }
+    if (methodSettlement) {
+      if (project.createdAt !== methodSettlement.projectCreatedAt) throw new Error('Project method journal scope changed.');
+      const { jobId, ordinal } = methodSettlement;
+      const id = [METHOD_SETTLEMENT_KEY, projectId, project.createdAt, jobId, ordinal];
+      tx.objectStore(IMAGE_METHODS_STORE).put({ ...methodSettlement, id });
+      publishLibraryChangeOnCommit(tx, { kind: 'look-results-changed', jobId });
+    }
     return { status: 'changed', project: referencedAsWritten(tx, next) } as const;
-  }, undefined, context !== undefined);
+  }, undefined, context !== undefined, methodSettlement !== undefined);
   return withTileIntegrityLock(async () => {
     let committed = false;
     try {

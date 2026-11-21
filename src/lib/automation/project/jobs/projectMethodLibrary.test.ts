@@ -98,6 +98,44 @@ function abortProjectWrite(beforeAbort: () => void = () => undefined, projectId?
   });
 }
 
+it.each(['Keep intent', 'Keep marker', 'Keep photo', 'Keep settlement', 'Undo intent', 'Undo photo', 'Undo settlement'])('reports quota at the %s write without publishing the photo or History', async (stage) => {
+  const s = await setup();
+  const undo = stage.startsWith('Undo');
+  if (undo) expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
+  const before = useEditorStore.getState();
+  const project = await loadProject(s.project.id);
+  const item = (await s.database.listItems('method-job')).items[0];
+  const store = stage.endsWith('settlement') ? 'imageMethods' : stage.endsWith('photo') ? 'projects'
+    : stage === 'Keep marker' ? AUTOMATION_METHOD_PUBLICATIONS_STORE : AUTOMATION_JOB_ITEMS_STORE;
+  const operation = stage === 'Keep marker' ? 'add' : 'put';
+  const write = IDBObjectStore.prototype[operation];
+  const onStorageRefusal = vi.fn();
+  const ports = { ...s.ports, onStorageRefusal };
+  const quota = vi.spyOn(IDBObjectStore.prototype, operation).mockImplementation(function (this: IDBObjectStore, ...args) {
+    const row = args[0] as { id?: unknown; methodKeep?: { state?: string }; journal?: { state?: string } };
+    const targeted = store === 'projects' ? row.id === s.project.id
+      : store === 'imageMethods' ? row.journal?.state === (undo ? 'undone' : 'kept')
+        : operation === 'add' || row.methodKeep?.state === (undo ? 'undo-intent' : 'intent');
+    if (this.name === store && targeted) {
+      throw new DOMException('Injected quota refusal.', 'QuotaExceededError');
+    }
+    return write.apply(this, args);
+  });
+  try {
+    if (undo) expect(await undoProjectMethodResult('method-job', 0, ports)).toBe('undo-storage');
+    else expect(await keepProjectMethodResults('method-job', [0], ports)).toEqual(['keep-storage']);
+  } finally { quota.mockRestore(); }
+  expect(onStorageRefusal).toHaveBeenCalledExactlyOnceWith(0,
+    expect.stringMatching(/Storage is full\..*needs about [\d.]+ [KMG]?B.*Open Projects/u));
+  expect(await loadProject(s.project.id)).toEqual(project);
+  expect((await s.database.listItems('method-job')).items[0]?.methodKeep).toEqual(item?.methodKeep);
+  expect(useEditorStore.getState().document).toBe(before.document);
+  expect(useEditorStore.getState().history).toBe(before.history);
+  expect(useEditorStore.getState().dirty).toBe(before.dirty);
+  if (undo) expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('undone');
+  else expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
+});
+
 it.each(['keep', 'undo', 'repeat Keep'] as const)('refuses cross-tab %s before writing an intent or a photo', async action => {
   const s = await setup();
   if (action !== 'keep') expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
@@ -229,7 +267,8 @@ it('commits a ready detached photo ahead of a slow one, preserves History, and r
   const state = useEditorStore.getState();
   expect(await keepProjectMethodResults('method-job', order, { ...s.ports, prepareKeep }, undefined, 'ready-only')).toEqual(['kept', 'kept', 'kept']);
   expect(write.mock.calls.map(([, ordinal, , journal]) => [ordinal, journal.state]))
-    .toEqual([0, 2, 1].flatMap(ordinal => [[ordinal, 'intent'], [ordinal, 'kept']]));
+    .toEqual([0, 2, 1].map(ordinal => [ordinal, 'intent']));
+  expect((await s.database.listItems('method-job')).items.map(item => item.methodKeep?.state)).toEqual(['kept', 'kept', 'kept']);
   expect(dispose).toHaveBeenCalledOnce();
   expect(s.captureSnapshot).not.toHaveBeenCalled();
   expect(useEditorStore.getState().document).toBe(state.document);
@@ -299,11 +338,14 @@ it('recovers a kept head and leaves an unlinked staged photo intact after a lost
   expect(orphan).not.toBeNull();
   const stopped = new AbortController();
   const pending = { operationId: crypto.randomUUID(), state: 'intent', retryFrom: null } as const;
-  const loseSettlement = vi.spyOn(s.database, 'settleMethodKeepJournals').mockImplementationOnce(async (jobId, writes) => {
-    expect(writes.map(write => write.ordinal)).toEqual([0]);
+  const library = await import('@/lib/library/libraryDb');
+  const mutate = library.mutateProjectTileReferences;
+  const loseSettlement = vi.spyOn(library, 'mutateProjectTileReferences').mockImplementationOnce(async (...args) => {
+    expect((await mutate(...args)).status).toBe('changed');
     // The next photo crossed the intent boundary before the process could record its publication.
-    expect((await s.database.writeMethodKeepJournal(jobId, 1, null, pending)).status).toBe('updated');
-    throw new Error('Connection lost before settlement');
+    expect((await s.database.writeMethodKeepJournal('method-job', 1, null, pending)).status).toBe('updated');
+    stopped.abort();
+    throw new Error('Lost the Library acknowledgement after commit');
   });
   try {
     expect(await keepProjectMethodResults('method-job', [0, 1], { ...s.ports, prepareKeep }, undefined, 'ready-only',
@@ -863,21 +905,18 @@ it.each(['rejects', 'refuses'] as const)('reports and reconciles a rollback that
   expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('undone');
 });
 
-it('reconciles a committed Undo whose acknowledgement failed, and leaves an unrelated head unresolved', async () => {
+it('recovers a committed Undo without a Jobs acknowledgement after the photo changes again', async () => {
   const s = await setup();
   expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
-  const write = s.database.writeMethodKeepJournal.bind(s.database);
-  const journal = vi.spyOn(s.database, 'writeMethodKeepJournal').mockImplementation(async (...args) =>
-    args[3].state === 'undone' ? { status: 'invalid-transition' } : write(...args));
-  try {
-    expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('uncertain');
-  } finally { journal.mockRestore(); }
-  const [item] = (await s.database.listItems('method-job')).items;
-  expect(item?.methodKeep?.state).toBe('undo-intent');
+  const ports = { ...s.ports, async undo(...args: Parameters<ProjectMethodKeepPorts['undo']>) {
+    expect(await s.ports.undo(...args)).toBe(true);
+    throw new Error('Lost the acknowledgement after Undo');
+  } };
+  expect(await undoProjectMethodResult('method-job', 0, ports)).toBe('uncertain');
   await mutateProject(s.project.id, project => ({ ...project, documents: project.documents.map((ref, i) => i ? ref : { ...ref, revisionAtAdd: 999 }) }));
-  expect(await reconcileProjectMethodUndo('method-job', item!, s.ports)).toBe('uncertain');
-  await saveProject(s.project);
-  expect(await reconcileProjectMethodUndo('method-job', item!, s.ports)).toBe('undone');
+  const reopened = new AutomationJobsDatabase({ indexedDb: s.indexedDb, databaseName: s.databaseName });
+  expect((await reopened.listItems('method-job')).items[0]?.methodKeep?.state).toBe('undone');
+  expect((await loadProject(s.project.id))!.documents[0]!.revisionAtAdd).toBe(999);
   expect(useEditorStore.getState().document).toBe(s.before);
 });
 
@@ -994,24 +1033,21 @@ it('reconciles committed repeat Keep and Undo after lost acknowledgements withou
   const s = await setup();
   expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
   expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('undone');
-  const write = s.database.writeMethodKeepJournal.bind(s.database);
-  let rejected = false;
-  const spy = vi.spyOn(s.database, 'writeMethodKeepJournal').mockImplementation(async (...args) => {
-    if (!rejected && args[3].state === 'kept') { rejected = true; return { status: 'invalid-transition' }; }
-    return write(...args);
-  });
-  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['uncertain']);
-  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['uncertain']);
+  const ports = { ...s.ports, async publish(...args: Parameters<ProjectMethodKeepPorts['publish']>) {
+    await s.ports.publish(...args);
+    throw new Error('Lost the acknowledgement after repeat Keep');
+  }, async undo(...args: Parameters<ProjectMethodKeepPorts['undo']>) {
+    expect(await s.ports.undo(...args)).toBe(true);
+    throw new Error('Lost the acknowledgement after repeat Undo');
+  } };
+  expect(await keepProjectMethodResults('method-job', [0], ports)).toEqual(['uncertain']);
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['already-kept']);
   expect(await reconcileProjectMethodKeep('method-job', 0, s.ports)).toBe('kept');
   expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
   expect((await loadProject(s.project.id))!.documents[0]!.versions).toHaveLength(1);
-  spy.mockRestore();
-  const undoAck = vi.spyOn(s.database, 'writeMethodKeepJournal').mockImplementation((...args) =>
-    args[3].state === 'undone' ? Promise.resolve({ status: 'invalid-transition' }) : write(...args));
-  expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('uncertain');
-  undoAck.mockRestore();
+  expect(await undoProjectMethodResult('method-job', 0, ports)).toBe('uncertain');
   const [item] = (await s.database.listItems('method-job')).items;
-  expect(await reconcileProjectMethodUndo('method-job', item!, s.ports)).toBe('undone');
+  expect(item?.methodKeep?.state).toBe('undone');
   expect(useEditorStore.getState().document).toBe(s.before);
   expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
 });
@@ -1035,7 +1071,7 @@ it('reconciles the first Keep on load when the Library write committed before th
     expect(editor.history.undoStack).toHaveLength(1);
     const database = new AutomationJobsDatabase({ indexedDb: s.indexedDb, databaseName: s.databaseName });
     const [interrupted] = (await database.listItems('method-job')).items;
-    expect(interrupted!.methodKeep).toMatchObject({ state: 'uncertain', retryFrom: null });
+    expect(interrupted!.methodKeep).toMatchObject({ state: 'kept', publication: { versionId: row.versions![0]!.id } });
     expect(await reconcileProjectMethodKeep('method-job', 0, { database, getProject: loadProject }, 'review')).toBe('kept');
     const [recovered] = (await database.listItems('method-job')).items;
     expect(recovered!.methodKeep).toMatchObject({
@@ -1083,7 +1119,7 @@ it.each([
     expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('undone');
   }
   const [previous] = (await s.database.listItems('method-job')).items;
-  const active = { ...s.ports, async publish(_request: unknown, start: () => Promise<boolean>): Promise<never> {
+  const active = { ...s.ports, durableLibraryJournal: undefined, async publish(_request: unknown, start: () => Promise<boolean>): Promise<never> {
     expect(await start()).toBe(true);
     const [item] = (await s.database.listItems('method-job')).items;
     expect(item!.methodKeep).toMatchObject({ state: 'intent', retryFrom: previous!.methodKeep?.publication ?? null });
@@ -1118,7 +1154,7 @@ it('keeps the repeat Keep receipt and fence when the Library head did not advanc
     expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['uncertain']);
   } finally { spy.mockRestore(); }
   const [abandoned] = (await s.database.listItems('method-job')).items;
-  expect(abandoned!.methodKeep).toMatchObject({ state: 'uncertain', retryFrom: previous!.methodKeep!.publication });
+  expect(abandoned!.methodKeep).toMatchObject({ state: 'intent', retryFrom: previous!.methodKeep!.publication });
   const operationId = abandoned!.methodKeep!.operationId;
   const receipt = await s.database.readMethodPublicationData(operationId);
   expect(receipt).toMatchObject({ operationId, jobId: 'method-job', ordinal: 0 });
