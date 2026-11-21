@@ -4,7 +4,7 @@ import type { Document } from '@/model/Document';
 import type { DocumentTabSession } from '@/lib/document/documentTabs';
 import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { getProjectDocumentLink } from './projectDocumentLinkage';
-import { documentTabHasUnsavedWork } from './projectCollectionSaveState';
+import { documentTabHasUnsavedWork, readProjectCollectionSaveReceipt } from './projectCollectionSaveState';
 import { linkedProjectPhoto } from './projectDocumentLinkState';
 
 export function projectUnsavedPhotoIds(project: LibraryProject, tabs: readonly DocumentTabSession[], activeTabId: string | null, live: Document | null, liveDirty: boolean): ReadonlySet<string> {
@@ -14,7 +14,12 @@ export function projectUnsavedPhotoIds(project: LibraryProject, tabs: readonly D
     const document = active ? live : tab.session?.document;
     if (!document) continue;
     const link = getProjectDocumentLink(document.id);
-    if (link?.projectId !== project.id || !linkedProjectPhoto(project, link)) continue;
+    if (link?.projectId !== project.id) continue;
+    const ref = linkedProjectPhoto(project, link);
+    if (!ref) continue;
+    const receipt = readProjectCollectionSaveReceipt(document, project.id, ref.id);
+    // A flattened copy can contain the saved appearance while its editable layers are still unsaved.
+    if (ref.source.kind === 'snapshot' && receipt?.tileDocumentId === ref.source.tileDocumentId) continue;
     if (documentTabHasUnsavedWork({ dirty: active ? liveDirty : tab.dirty, session: { document } }, [project])) unsaved.add(link.refId);
   }
   return unsaved;

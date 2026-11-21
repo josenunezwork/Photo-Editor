@@ -5,6 +5,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { clearProjectDocumentLinks, rememberProjectDocumentLink } from './projectDocumentLinkage';
 import { projectEditorSession, projectEditorThumbnail, projectSessionHasUnsavedEdit, projectUnsavedPhotoIds, projectUnsavedSessionPreview } from './projectEditorSession';
 import type { LibraryProject } from '@/lib/library/types';
+import { recordProjectCollectionSave } from './projectCollectionSaveState';
 afterEach(clearProjectDocumentLinks);
 describe('project editor sessions', () => {
   it('uses current editor state for the active tab and its existing thumbnail', () => {
@@ -47,7 +48,7 @@ it('flags the active photo’s live edits and ignores an identically named unlin
   const baseline = useEditorStore.getState();
   const source = makeSingleLayerDocument();
   const unrelated = { ...makeSingleLayerDocument(), name: source.name };
-  const project = { id: 'p', createdAt: 1, documents: [{ id: 'r' }] } as LibraryProject;
+  const project = { id: 'p', createdAt: 1, documents: [{ id: 'r', source: { kind: 'snapshot', tileDocumentId: 'saved' } }] } as LibraryProject;
   try {
     useEditorStore.setState({ document: unrelated });
     const session = useEditorStore.getState().captureDocumentSession();
@@ -56,6 +57,9 @@ it('flags the active photo’s live edits and ignores an identically named unlin
     const tabs = [createEmptyDocumentTab('active'), { ...createEmptyDocumentTab('unrelated'), dirty: true, session }];
     expect(projectUnsavedPhotoIds(project, tabs, 'active', source, false)).toEqual(new Set());
     expect(projectUnsavedPhotoIds(project, tabs, 'active', { ...source }, true)).toEqual(new Set(['r']));
+    const flattened = { ...source };
+    recordProjectCollectionSave(flattened, { projectId: 'p', projectName: 'Project', refId: 'r', tileDocumentId: 'saved', fidelity: 'flattened', savedAt: 1 });
+    expect(projectUnsavedPhotoIds(project, tabs, 'active', flattened, true)).toEqual(new Set());
   } finally { useEditorStore.setState(baseline, true); }
 });
 
