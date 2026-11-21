@@ -264,6 +264,7 @@ function ProjectMethodTeachStepBody({
   const [readingReplacement, setReadingReplacement] = useState(false);
   const replacementAbort = useRef<AbortController | null>(null);
   const replacementChoicesName = useId();
+  const replacementPickerRef = useRef<HTMLDivElement>(null);
   const firstReplacementChoice = useRef<HTMLInputElement>(null);
   const replacementFocusId = useRef<string | null>(null);
   const replacementPhotos = useMemo(() => {
@@ -313,7 +314,11 @@ function ProjectMethodTeachStepBody({
 
   useEffect(() => () => activeAbort.current?.abort(), []);
   useEffect(() => () => replacementAbort.current?.abort(), []);
-  useEffect(() => { if (replacementFor) firstReplacementChoice.current?.focus(); }, [replacementFor]);
+  useEffect(() => {
+    if (!replacementFor) return;
+    replacementPickerRef.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    firstReplacementChoice.current?.focus({ preventScroll: true });
+  }, [replacementFor]);
   useEffect(() => { titleRef.current?.focus(); }, []);
 
   useEffect(() => {
@@ -769,7 +774,7 @@ function ProjectMethodTeachStepBody({
           </button>
         </div>
         {replacing ? (
-          <div className="grid min-w-0 gap-2 rounded border border-border bg-panel p-2">
+          <div className="grid min-w-0 gap-2 rounded border border-border bg-panel p-2" ref={replacementPickerRef}>
             <fieldset className="min-w-0" disabled={editingLocked}>
               <legend className="mb-1 text-[11px] text-secondary">{COPY.replacementPhotoLabel}</legend>
               <div className="grid max-h-52 grid-cols-2 gap-1.5 overflow-y-auto p-1">
