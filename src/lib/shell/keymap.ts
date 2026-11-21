@@ -448,11 +448,16 @@ export function countShortcutRows(sections: ShortcutHelpSection[]): number {
   return sections.reduce((sum, section) => sum + section.rows.length, 0);
 }
 
-// Whole-query aliases let a key's spoken name find its printed abbreviation
-// without broadening an ordinary action or section search.
+// Whole-query aliases match spoken key names and common action names while leaving partial searches literal.
 const SHORTCUT_SEARCH_ALIASES: Record<string, string> = {
   escape: 'esc',
   option: 'alt',
+  resize: 'image size',
+  'resize image': 'image size',
+  'resize photo': 'image size',
+  'scale image': 'image size',
+  'resize canvas': 'canvas size',
+  'export for web': EXPORT_IMAGE_COPY.title.toLowerCase(),
 };
 
 const SHORTCUT_SEARCH_MODIFIER = /^(⌘|⌃|⌥|⇧|command|control|option|shift|meta|cmd|ctrl|alt)/i;
