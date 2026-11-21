@@ -19,6 +19,8 @@ export const GENERAL_IMAGE_UPSCALE_COPY = Object.freeze({
   fidelity: 'The enlargement did not pass the source fidelity check.',
   first: 'Ask for another size, or keep the enlargement before requesting another edit.',
   atLimit: 'This is the closest supported size. The current enlargement is still ready to keep.',
+  wholePhotoOnly: 'Upscaling changes the whole photo. You can still keep this enlargement.',
+  repeatOnOtherPhotos: 'Open another photo to ask for the same enlargement there. You can still keep this one.',
 });
 
 interface Dimensions { readonly width: number; readonly height: number }

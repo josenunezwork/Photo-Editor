@@ -4,6 +4,7 @@ import type { CreativeAssignmentRestorableKeepV1 } from '@/lib/automation/agent/
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { parseCreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import { creativeAssignmentFollowUpV1, creativeAssignmentUndoWordsV1, type CreativeAssignmentEarlierKeepV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { isAskRepeatOnOtherPhotos } from '@/lib/automation/agent/creativePartner/steeringPhrases';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { Document } from '@/model/Document';
 import { readBackgroundReplacementRequestV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
@@ -209,7 +210,7 @@ export function peekReusablePhotoLook(
 export function askPhotoReuseRequest(text: string): 'previous' | 'all' | 'others' | 'next' | null {
   const words = text.toLowerCase().trim().replace(/[.!?]+$/u, '').replace(/\s+/gu, ' ');
   if (/^apply (?:this|that|the same(?: edit)?) to all (?:the )?open photos$/u.test(words)) return 'all';
-  if (/^(?:do|apply|try|use|repeat|copy) (?:this|that|it|the same(?: (?:edit|look|changes?|adjustments?|treatment))?) (?:to|on|for) (?:the )?other (?:open )?(?:photos|images|pictures|tabs)$/u.test(words)) return 'others';
+  if (isAskRepeatOnOtherPhotos(words)) return 'others';
   if (
     /^(?:do|apply|try|use|repeat|copy) (?:this|that|it|the same(?: (?:edit|look|changes?|adjustments?|treatment))?) (?:to|on|for) the next (?:photo|image|picture|shot|tab|one)$/u.test(words)
     || /^next (?:photo|image|tab|one)[,:]?\s*(?:do |apply |try |use )?(?:this|that|it|the same(?: (?:edit|look|changes?))?|same(?: (?:edit|look))?)$/u.test(words)

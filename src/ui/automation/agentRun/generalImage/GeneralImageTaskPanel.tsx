@@ -1,6 +1,7 @@
 import { GENERAL_IMAGE_UPSCALE_COPY as UPSCALE_COPY, generalImageUpscaleDimensions, generalImageUpscaleRefusal, generalImageUpscaleRequestForSource, steerGeneralImageUpscale } from '@/lib/automation/generalImage/upscale';
 import { CREATIVE_ASSIGNMENT_FOLLOW_UP_SCALE_V1, creativeAssignmentFollowUpV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
-import { isAskKeepConfirmation } from '@/lib/automation/agent/creativePartner/steeringPhrases';
+import { isAskKeepConfirmation, isAskRepeatOnOtherPhotos } from '@/lib/automation/agent/creativePartner/steeringPhrases';
+import { readDraftScopeFollowUpV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import { GENERAL_IMAGE_PROVIDER_REFUSAL_COPY as PROVIDER_REFUSAL_COPY } from '@/lib/automation/generalImage/imageProviderRefusalCopy';
 import { generalImageSpendCopy, generalImageStopSettlementCopy, generalImageUnconfirmedHoldCopy } from '@/lib/automation/generalImage/imageSpend';
 import { ENGINE_CONNECTION_COPY } from './generalImageConnectionCopy';
@@ -294,6 +295,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const [allowance, setAllowance] = useState<number | null>(null);
   const [loadingAsset, setLoadingAsset] = useState(false);
   const [direction, setDirection] = useState('');
+  const [upscaleFollowUpNotice, setUpscaleFollowUpNotice] = useState<string | null>(null);
   const [questionReferences, setQuestionReferences] = useState<Readonly<{ taskId: string; revision: number; assets: readonly GeneralImageAsset[] }> | null>(null);
   const [confirmNew, setConfirmNew] = useState(false);
   // Once a person starts over, the words are theirs to edit: the request box opens instead of quoting Ask's words.
@@ -1040,7 +1042,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         if (!previous) { discardResult(); return; }
         if (controller.steer(previous.goal) !== 'refused') {
           upscaleSteps.current = { reference: previous.reference, prior: steps.prior.slice(0, -1) };
-          setError(null);
+          setUpscaleFollowUpNotice(null);
         }
         setDirection('');
         return;
@@ -1054,13 +1056,15 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       const dimensions = requested ? generalImageUpscaleDimensions(current.source, requested)
         : factor === null ? null : steerGeneralImageUpscale(current.source, selected.pixels, steps.reference, factor, follow?.kind === 'half' || follow?.kind === 'double');
       const refusal = dimensions ? generalImageUpscaleRefusal(current.source, dimensions)
-        : factor === null ? UPSCALE_COPY.first : UPSCALE_COPY.atLimit;
-      if (!dimensions || refusal) { setError(refusal); return; }
+        : factor !== null ? UPSCALE_COPY.atLimit
+          : readDraftScopeFollowUpV1(text, 'local') !== null ? UPSCALE_COPY.wholePhotoOnly
+            : isAskRepeatOnOtherPhotos(text) ? UPSCALE_COPY.repeatOnOtherPhotos : UPSCALE_COPY.first;
+      if (!dimensions || refusal) { setUpscaleFollowUpNotice(refusal); return; }
       const goal = `upscale to ${dimensions.width} × ${dimensions.height}`;
       if (controller.steer(goal) !== 'refused') {
         upscaleSteps.current = { reference: requested ? dimensions : steps.reference,
           prior: [...steps.prior, { goal: current.goal ?? initialGoal, reference: steps.reference }].slice(-12) };
-        setError(null);
+        setUpscaleFollowUpNotice(null);
         if (reason === undefined) setDirection('');
       }
       return;
@@ -1379,6 +1383,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       }
       const controller = createLocalUpscaleController();
       upscaleSteps.current = null;
+      setUpscaleFollowUpNotice(null);
       setSourceCapture(capture);
       setSelectionNeedsRecapture(false);
       setAssets([capture.asset]);
@@ -1474,6 +1479,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     .map(generalImageDeliveryGateNoteCopy)
     .filter(Boolean);
   const taskError = state.error ?? view?.error ?? null;
+  const upscaleAdvice = selected?.upscale && view?.phase === 'ready' ? upscaleFollowUpNotice : null;
   function changeAllowImageServices(allowed: boolean) {
     setAllowImageServices(allowed);
     if (!allowed) {
@@ -1809,8 +1815,8 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
               {stageOnPhoto ? selected && view.source ? <p id={`${id}-selected-candidate`} className="sr-only">{COPY.candidate} {candidateNumber(selected.id)}{candidateLabel(selected, view, selected) === LEDGER_COPY.workingResult ? ` · ${LEDGER_COPY.workingResult}` : ''}</p> : null
                 : stageInDetails ? null : stageSection}
               {/* A failure, a refusal and its next step stay in the open; otherwise the task status is detail. */}
-              {needsAttention(view, taskError) ? <div data-general-image-failure-help={failureHelp?.action ?? undefined} className="grid gap-2">
-                <p data-general-image-attention="true" role="status" className="text-[12px] leading-5 text-primary">{view.phase === 'failed' && view.ledgerState === 'locked' && (view.ledgerMessage ?? taskError) ? (view.ledgerMessage ?? taskError) : failureHelp ? failureHelp.sentence : generalImageAttentionSentence(view, selected)}</p>
+              {upscaleAdvice || needsAttention(view, taskError) ? <div data-general-image-failure-help={failureHelp?.action ?? undefined} className="grid gap-2">
+                <p data-general-image-attention="true" role="status" className="text-[12px] leading-5 text-primary">{upscaleAdvice ?? (view.phase === 'failed' && view.ledgerState === 'locked' && (view.ledgerMessage ?? taskError) ? (view.ledgerMessage ?? taskError) : failureHelp ? failureHelp.sentence : generalImageAttentionSentence(view, selected))}</p>
                 {failureHelp && !actionBarOwnsRetry ? (
                   failureHelp.action === 'try-again' ? (
                     <div className="flex flex-wrap items-center gap-2">
