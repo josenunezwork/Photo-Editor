@@ -152,11 +152,11 @@ async function sha256(path: string): Promise<string> {
  * The profile of the planner build that is installed right now, in the `--planner-executable-profile` form. The worker
  * still pins that exact build for the run and refuses it if it changes; what this skips is the reviewed-version pin.
  */
-export async function installedPlannerProfile(provider: string, executable: string): Promise<string> {
+export async function installedPlannerProfile(provider: string, executable: string, env?: NodeJS.ProcessEnv): Promise<string> {
   const target = await realpath(executable);
   const { size } = await stat(target), digest = await sha256(target);
   if (provider !== 'codex-cli' && provider !== 'agy-cli') return `${String(size)}:${digest}`;
-  const { stdout } = await run(target, ['--version'], { timeout: 15_000 });
+  const { stdout } = await run(target, ['--version'], { timeout: 15_000, env });
   return `${String(size)}:${digest}:${stdout.trim().split('\n')[0] ?? ''}`;
 }
 

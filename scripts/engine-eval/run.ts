@@ -54,7 +54,7 @@ import {
   writePngRgba,
   type RgbaImage,
 } from './imageIo';
-import { runMultimodalJudge } from './judge';
+import { CODEX_JUDGE_MODEL, runCodexCliJudge, runMultimodalJudge, type EvalJudgeProvider } from './judge';
 import { buildAllSheetsAndSummary } from './sheet';
 import { loadEvalTasks, resolveEvalPhotoPath } from './tasks';
 import type {
@@ -198,6 +198,7 @@ export interface CliOptions {
   readonly dryRun: boolean;
   readonly force: boolean;
   readonly skipJudge: boolean;
+  readonly judgeProvider: EvalJudgeProvider;
   readonly attachUri: string | null;
   readonly port: number;
   readonly concurrency: number;
@@ -207,6 +208,7 @@ export interface CliOptions {
   readonly budgetLedgerPath: string;
   readonly budgetScope: string | null;
   readonly imageCostMicros: number;
+  readonly imageProvider: 'gemini' | 'openai';
   readonly taskTimeoutSec: number;
   readonly plannerTurnTimeoutSec: number | null;
   readonly plannerProvider: GeneralImagePlannerProvider | null;
@@ -226,7 +228,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   const outRoot = val('--out');
   if (!outRoot) {
     throw new Error(
-      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--tasks <tasks.json>] [--only id1,id2] [--run-tag r2 | --run-tags r1,r2,r3 | --repeats 3] [--repeat-only id1,id2] [--repeat-tag r2] [--concurrency 1 | --in-flight 20] [--compute-slots 12] [--dry-run] [--force] [--skip-judge] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--budget-ledger <path>] [--budget-scope <id>] [--image-cost-micros 1500000] [--task-timeout-sec 300] [--planner-turn-timeout-sec 300] [--planner-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--planner-model <model>] [--planner-executable <abs-path>] [--critic-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--critic-model <model>] [--critic-executable <abs-path>] [--model-service-tier default|fast]',
+      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--tasks <tasks.json>] [--only id1,id2] [--run-tag r2 | --run-tags r1,r2,r3 | --repeats 3] [--repeat-only id1,id2] [--repeat-tag r2] [--concurrency 1 | --in-flight 20] [--compute-slots 12] [--dry-run] [--force] [--skip-judge] [--judge-provider gemini|codex-cli] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--budget-ledger <path>] [--budget-scope <id>] [--image-cost-micros 1500000] [--image-provider gemini|openai] [--task-timeout-sec 300] [--planner-turn-timeout-sec 300] [--planner-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--planner-model <model>] [--planner-executable <abs-path>] [--critic-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--critic-model <model>] [--critic-executable <abs-path>] [--model-service-tier default|fast]',
     );
   }
   const resolvedOutRoot = resolve(outRoot);
@@ -274,6 +276,11 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   const rawBudgetLedger = val('--budget-ledger');
   const budgetLedgerPath = rawBudgetLedger ? resolve(rawBudgetLedger) : join(resolvedOutRoot, 'budget-ledger.json');
   const budgetScope = val('--budget-scope');
+  const judgeProvider = args.includes('--judge-provider') ? val('--judge-provider') : 'gemini';
+  if (judgeProvider !== 'gemini' && judgeProvider !== 'codex-cli') throw new Error('Invalid --judge-provider value; select gemini or codex-cli.');
+  const imageProvider = args.includes('--image-provider') ? val('--image-provider') : 'gemini';
+  if (imageProvider !== 'gemini' && imageProvider !== 'openai') throw new Error('Invalid --image-provider value; select gemini or openai.');
+  if (attachUri !== null && args.includes('--image-provider')) throw new Error('--image-provider requires a managed engine.');
   const imageCostMicros = Number(val('--image-cost-micros') ?? String(GEMINI_IMAGE_MIN_RESERVATION_MICROS));
   const taskTimeoutSec = Number(val('--task-timeout-sec') ?? String(DEFAULT_TASK_TIMEOUT_SEC));
   const rawPlannerTurnTimeoutSec = val('--planner-turn-timeout-sec');
@@ -334,6 +341,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     dryRun,
     force: args.includes('--force'),
     skipJudge: args.includes('--skip-judge'),
+    judgeProvider,
     attachUri,
     port,
     concurrency,
@@ -343,6 +351,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     budgetLedgerPath,
     budgetScope,
     imageCostMicros,
+    imageProvider,
     taskTimeoutSec,
     plannerTurnTimeoutSec,
     plannerProvider: rawPlannerProvider as GeneralImagePlannerProvider | null,
@@ -378,6 +387,7 @@ export function buildManagedEngineArgs(options: {
   readonly maxActiveTasks?: number;
   readonly computeSlots?: number;
   readonly imageCostMicros: number;
+  readonly imageProvider?: 'gemini' | 'openai';
   readonly plannerProvider: GeneralImagePlannerProvider | null;
   readonly plannerModel: string | null;
   readonly plannerExecutable: string | null;
@@ -411,7 +421,7 @@ export function buildManagedEngineArgs(options: {
     ...(options.computeSlots ? ['--compute-slots', String(options.computeSlots)] : []),
     ...(options.dryRun ? ['--bench-dry-run'] : []),
     ...(extendWorkerTaskTimeout ? ['--task-timeout-sec', String(options.taskTimeoutSec)] : []),
-    ...(options.dryRun ? [] : ['--image-provider', 'gemini', '--image-cost-micros', String(options.imageCostMicros)]),
+    ...(options.dryRun ? [] : ['--image-provider', options.imageProvider ?? 'gemini', '--image-cost-micros', String(options.imageCostMicros)]),
   ];
 }
 
@@ -472,6 +482,7 @@ async function startManagedEngine(options: {
   readonly maxActiveTasks?: number;
   readonly computeSlots?: number;
   readonly imageCostMicros: number;
+  readonly imageProvider: 'gemini' | 'openai';
   readonly plannerProvider: GeneralImagePlannerProvider | null;
   readonly plannerModel: string | null;
   readonly plannerExecutable: string | null;
@@ -890,6 +901,7 @@ async function runSingleTask(input: {
   readonly budget: EvalBudgetTracker;
   readonly dryRun: boolean;
   readonly skipJudge: boolean;
+  readonly judgeProvider: EvalJudgeProvider;
   readonly imageCostMicros: number;
   readonly taskTimeoutSec: number;
   readonly plannerTurnTimeoutSec: number | null;
@@ -1302,6 +1314,7 @@ async function runSingleTask(input: {
               costStatus: res.costStatus,
               usageStatus: res.usageStatus ?? null,
               pricingBasis,
+              ...(res.pricingBasis ? { pricingDetails: res.pricingBasis } : {}),
               usage: res.usage ?? null,
               summary: res.summary,
               measurements: res.measurements,
@@ -1348,6 +1361,7 @@ async function runSingleTask(input: {
                 : (classified?.receipt?.costStatus ?? 'failed'),
               usageStatus: classified?.receipt?.usageStatus ?? null,
               pricingBasis,
+              ...(classified?.receipt?.pricingBasis ? { pricingDetails: classified.receipt.pricingBasis } : {}),
               usage: classified?.receipt?.usage ?? null,
               summary: null,
               measurements: null,
@@ -1684,7 +1698,9 @@ async function runSingleTask(input: {
   let judgeResult = null;
   if (!dryRun && !input.skipJudge && resultImage) {
     const apiKey = (process.env.GEMINI_API_KEY ?? process.env.GOOGLE_API_KEY ?? '').trim();
-    if (apiKey) {
+    if (input.judgeProvider === 'codex-cli') {
+      judgeResult = await runCodexCliJudge({ task, runKey, source: nativeSource, result: resultImage, signal: input.signal });
+    } else if (apiKey) {
       try {
         judgeResult = await runMultimodalJudge({
           task,
@@ -1798,6 +1814,10 @@ async function runSingleTask(input: {
     candidates: recordedCandidates,
     outsideChange,
     judge: judgeResult,
+    judgeProvider: input.judgeProvider,
+    ...(input.judgeProvider === 'codex-cli' ? {
+      judgeSharesCriticModel: status.modelRouting.critic.model === CODEX_JUDGE_MODEL,
+    } : {}),
     error: runError,
   };
 
@@ -2130,6 +2150,7 @@ async function main(): Promise<void> {
             ...(options.inFlight === null ? {} : { maxActiveTasks: options.inFlight }),
             ...(options.computeSlots === null ? {} : { computeSlots: options.computeSlots }),
             imageCostMicros: options.imageCostMicros,
+            imageProvider: options.imageProvider,
             plannerProvider: options.plannerProvider,
             plannerModel: options.plannerModel,
             plannerExecutable: options.plannerExecutable,
@@ -2228,6 +2249,7 @@ async function main(): Promise<void> {
             budget,
             dryRun: options.dryRun,
             skipJudge: options.skipJudge,
+            judgeProvider: options.judgeProvider,
             imageCostMicros: options.imageCostMicros,
             taskTimeoutSec: options.taskTimeoutSec,
             plannerTurnTimeoutSec: options.plannerTurnTimeoutSec,
