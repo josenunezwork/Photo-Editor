@@ -216,7 +216,7 @@ describe('layer list overlay scrollbar', () => {
 
 
 it('lets row metadata use the trailing grid gap while preserving its left inset', () => {
-  const metadata = /className=\{clsx\('([^']+)'[^\n]+>\{rowMeta\}/.exec(SOURCE);
+  const metadata = /className=\{clsx\('([^']+)'[^\n]+>[\s\S]{0,320}?\{rowMeta\}/.exec(SOURCE);
   expect(metadata).not.toBeNull();
   expect(metadata![1]).toContain('-mr-2');
   expect(metadata![1]).toContain('pl-1');
