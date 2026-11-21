@@ -457,10 +457,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
         form.append('image[]', pngBlob(carrierWidth, carrierHeight, uploadSource), 'source.png');
         if (uploadMask !== null) form.set('mask', pngBlob(carrierWidth, carrierHeight, uploadMask), 'mask.png');
         return { geometry, sourcePixels, localMask, focus, carrierWidth, carrierHeight, windowSource, windowMask, uploadMask, requestedQuality, streamPartials, form };
-      }).catch(error => {
-        if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent');
-        throw error;
-      });
+      }).catch(error => { throw error instanceof ImageServiceFailure ? error : new ImageServiceFailure('unknown', 'notSent'); });
     if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent');
     const carrierBox = { width: carrierWidth, height: carrierHeight };
     const inputTokens = openAIImageInputTokenBound({ model: String(form.get('model')), prompt: String(form.get('prompt')), images: uploadMask === null ? [carrierBox] : [carrierBox, carrierBox] });
