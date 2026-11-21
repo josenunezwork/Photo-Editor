@@ -92,6 +92,8 @@ The manual and contributor references describe intended current behavior. Check
 implementation claims against the relevant source, configuration, and tests when
 editing them. The [capability matrix](CAPABILITY_MATRIX.md) distinguishes available
 workflows from proposals and records their authority boundaries.
+The [image engine benchmark loop](engine-loop/) records qualification procedures
+and results.
 
 Plans, decision records, specifications, and evaluation reports serve different
 purposes:
