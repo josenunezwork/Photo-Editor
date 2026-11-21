@@ -47,6 +47,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Dropping a photo over the app header or Ask now uses the same import path as the canvas, with a window-wide drop hint that clears after dropping or cancelling.
 
 ### Changed
+- **Ask** follows the requested set when you say “every photo” and carries the displayed or kept edit to other photos when you ask for the same change. **Match to Others** names the matching product group and what it adjusted. Set review distinguishes edge checks, photos that need you to choose the product, and scene photos you can skip.
+- Returning to the **Project Hub** keeps unsaved photo tabs open. Dropping multiple photos into the Hub opens the full project grid with **Make These Consistent** available.
 - **Pending integration — Image engine** tries local relighting for items behind glass. An automatic paid fallback on a worker that supports local relighting waits for two failed local attempts and sends a single masked cubby crop under the approved allowance.
 - **Pending integration — Apply Look** prepares photos in parallel on this device. Existing Jobs are retained through the local database upgrade. Reload an older editor tab to use Jobs after the upgrade.
 - In **Ask**, “pure white” requests a solid white backdrop. If a square crop would clip the product, Ask can warn and offer a full-product framing draft alongside the requested crop.
