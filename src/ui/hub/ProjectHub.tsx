@@ -99,7 +99,7 @@ function highlightRanges(text: string, ranges: readonly MatchRange[]): ReactNode
 
 // Start's project count and Projects destination belong to hub navigation; Recents shares Start's photo picker.
 export interface ProjectHubProps
-  extends Omit<StartSectionProps, 'onOpenProjects' | 'projectCount'>,
+  extends Omit<StartSectionProps, 'onOpenProjects'>,
     Omit<RecentsSectionProps, 'onOpenFilePicker'> {
   /**
    * The Projects pane content, injected by the caller. Kept a slot (rather than
@@ -1048,7 +1048,6 @@ export function ProjectHub(props: ProjectHubProps) {
                 onPasteImage={props.onPasteImage}
                 openMeta={props.openMeta}
                 pasteMeta={props.pasteMeta}
-                projectCount={projectCount}
                 quickCanvasRequest={props.quickCanvasRequest}
                 sampleMeta={props.sampleMeta}
                 sampleTourItems={props.sampleTourItems}

@@ -42,6 +42,7 @@ describe('projectPhotoCardMeta', () => {
     expect(projectPhotoProductLabel({})).toBeNull();
     expect(projectPhotoProductLabel({ product: { handle: 'vertical-mailbox-3-doors' } })).toBe('vertical-mailbox-3-doors');
     expect(projectPhotoProductLabel({ product: { sku: '61362GY-A', handle: 'metal-locker' } })).toBe('61362GY-A');
+    expect(projectPhotoProductLabel({ product: { sku: '  ', handle: ' vertical-mailbox-3-doors ' } })).toBe('vertical-mailbox-3-doors');
     expect(
       projectPhotoCardTooltip({
         title: '01-61362GY-A_f1',

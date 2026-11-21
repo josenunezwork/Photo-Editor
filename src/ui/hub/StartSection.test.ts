@@ -34,7 +34,7 @@ function props(overrides: Partial<StartSectionProps> = {}): StartSectionProps {
   return {
     newMeta: emptyCanvasActionMeta('new'), openMeta: emptyCanvasActionMeta('open'),
     pasteMeta: emptyCanvasActionMeta('paste'), sampleMeta: emptyCanvasActionMeta('sample'), sampleTourItems: emptyCanvasSampleTourItems(),
-    quickCanvasRequest: { width: 1600, height: 1000, dpi: 72, fill: 'transparent' }, projectCount: 0,
+    quickCanvasRequest: { width: 1600, height: 1000, dpi: 72, fill: 'transparent' },
     onOpenNewDocumentSetup: vi.fn(), onOpenFilePicker: vi.fn(), onImportFolder: vi.fn(),
     onPasteImage: vi.fn(), onCreateSample: vi.fn(), onCreateNewDocument: vi.fn(), onOpenSampleTour: vi.fn(), onOpenProjects: vi.fn(), ...overrides,
   };
@@ -212,16 +212,10 @@ describe('StartSection', () => {
     expect(await screen.findByRole('dialog', { name: START_SECTION_COPY.marketplace })).toBeTruthy();
   });
 
-  it('shows the projects line as one quiet row only while the library is empty', async () => {
-    const empty = renderStart();
-    const row = empty.container.querySelector('[data-start-projects-cta="true"]')!;
-    expect(row.textContent).toBe('Projects keep your work organized on this device.Create a project');
-    expect(row.className).not.toContain('border');
-    await userEvent.setup().click(within(row as HTMLElement).getByRole('button', { name: 'Create a project' }));
-    expect(empty.input.onOpenProjects).toHaveBeenCalledTimes(1);
-    cleanup();
-
-    const populated = renderStart(props({ projectCount: 2 }));
-    expect(populated.container.querySelector('[data-start-projects-cta]')).toBeNull();
+  it('uses the single promoted New Project action to open project creation', async () => {
+    const { container, input } = renderStart();
+    expect(container.querySelector('[data-start-projects-cta]')).toBeNull();
+    await userEvent.setup().click(screen.getByRole('button', { name: START_SECTION_COPY.newProject }));
+    expect(input.onOpenProjects).toHaveBeenCalledTimes(1);
   });
 });

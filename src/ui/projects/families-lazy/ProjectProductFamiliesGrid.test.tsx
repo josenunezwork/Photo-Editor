@@ -3,7 +3,6 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { shortenName } from '@/lib/shell/copyFormat';
 import { useLibraryStore } from '@/state/libraryStore';
 import { PROJECT_GRID_COPY } from '@/ui/projects/projectGridCopy';
 import { ProjectProductFamiliesGrid } from './ProjectProductFamiliesGrid';
@@ -131,7 +130,7 @@ it('renders product rows and Not grouped as a read-only view, flags inconsistent
 
   expect(doorRow.getAttribute('data-product-family-framed-differently')).toBe('true');
   expect(lockerRow.getAttribute('data-product-family-framed-differently')).toBeNull();
-  expect(within(notGroupedRow).getByText(shortenName('67-band-room-installation.jpg', 26))).toBeTruthy();
+  expect(within(notGroupedRow).getByText('67-band-room-installation.jpg')).toBeTruthy();
   expect(within(notGroupedRow).getByText('99-lone-custom-item.jpg')).toBeTruthy();
 
   // Make These Consistent… appears on the 3-photo family and is omitted on the 2-photo family.
@@ -301,7 +300,7 @@ it('persists Not This Product from the tile menu, reaches Move to… by keyboard
   expect(outerDropSpy).not.toHaveBeenCalled();
 });
 
-it('reserves the uniform two-line SKU footer slot across grouped tiles when matched product metadata is present', () => {
+it('reserves the uniform two-line SKU footer slot across grouped tiles when matched product metadata is present', async () => {
   const matchedLocker: LibraryDocumentRef = {
     ...makePhoto('l1', '01-61362GY-A_f1.jpg', 1000, 1000),
     product: {
@@ -339,7 +338,15 @@ it('reserves the uniform two-line SKU footer slot across grouped tiles when matc
 
   const skuBadge = document.querySelector<HTMLElement>('[data-project-doc-sku="l1"]')!;
   expect(skuBadge.textContent).toBe('61362GY-A');
-  expect(skuBadge.getAttribute('title')).toBe('61362GY-A · Standard Metal Locker - Single Tier - Gray');
+  const matchedTitle = screen.getByRole('button', {
+    name: PROJECT_GRID_COPY.photoIdentity(matchedLocker.title, '61362GY-A'),
+  });
+  expect(matchedTitle.contains(skuBadge)).toBe(true);
+  expect(matchedTitle.getAttribute('title')).toContain('61362GY-A · Standard Metal Locker - Single Tier - Gray');
+  const user = userEvent.setup();
+  await user.click(within(matchedFooter).getByRole('button', { name: PROJECT_GRID_COPY.details(matchedLocker.title) }));
+  expect((await screen.findByRole('menu')).textContent).toContain(PROJECT_GRID_COPY.photoIdentity(matchedLocker.title, '61362GY-A'));
+  await user.keyboard('{Escape}');
   expect(document.querySelector('[data-project-doc-sku="l2"]')).toBeNull();
 
   rerender(
@@ -640,7 +647,7 @@ it('shows per-photo look state pills, compact dimensions, and middle-truncated t
   expect(document.querySelector('[data-project-doc-meta="k1"]')?.textContent).toBe('1000 × 1000');
   expect(document.querySelector('[data-project-doc-meta="c1"]')?.textContent).toBe('525 × 639');
   const titleButton = document.querySelector<HTMLButtonElement>('[data-project-doc-title="k1"]')!;
-  expect(titleButton.textContent).toBe(shortenName(kept.title, 26));
+  expect(titleButton.textContent).toBe(kept.title);
   expect(titleButton.textContent).toContain('_f2');
   expect(titleButton.getAttribute('title')).toContain(kept.title);
 });

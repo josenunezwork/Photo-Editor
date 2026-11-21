@@ -3,15 +3,16 @@ import { projectTitleRowLayout } from './useProjectTitleRow';
 
 it.each([
   [900, 'full'],
-  [560, 'full'],
-  [559, 'continue-in-options'],
-  [440, 'continue-in-options'],
-  [439, 'icon-import'],
+  [728, 'full'],
+  [727, 'stacked'],
+  [440, 'stacked'],
+  [290, 'stacked'],
 ] as const)('chooses the title row layout for %i available pixels', (width, expected) => {
-  expect(projectTitleRowLayout(width, 440, 120)).toBe(expected);
+  expect(projectTitleRowLayout(width, 440)).toBe(expected);
 });
 
-it('goes directly to the import icon when there is no Continue action to move', () => {
-  expect(projectTitleRowLayout(440, 440, 0)).toBe('full');
-  expect(projectTitleRowLayout(439, 440, 0)).toBe('icon-import');
+it('makes room for the engine status and Continue when those controls are present', () => {
+  expect(projectTitleRowLayout(800, 440)).toBe('full');
+  expect(projectTitleRowLayout(800, 548)).toBe('stacked');
+  expect(projectTitleRowLayout(900, 648)).toBe('stacked');
 });

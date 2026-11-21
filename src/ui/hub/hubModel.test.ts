@@ -11,7 +11,6 @@ import {
   nextHubSection,
   showHubQuickActions,
   showHubSearch,
-  showStartProjectsCta,
 } from './hubModel';
 
 function makeTab(overrides: Partial<DocumentTabSummary> = {}): DocumentTabSummary {
@@ -131,21 +130,6 @@ describe('showHubSearch', () => {
   it('shows search when there is at least one recent entry, even with no projects', () => {
     expect(showHubSearch(0, 1)).toBe(true);
     expect(showHubSearch(0, 4)).toBe(true);
-  });
-});
-
-describe('showStartProjectsCta', () => {
-  it('shows the empty-library Projects CTA when there are no projects', () => {
-    expect(showStartProjectsCta(0)).toBe(true);
-  });
-
-  it('hides the CTA once the user has at least one project', () => {
-    expect(showStartProjectsCta(1)).toBe(false);
-    expect(showStartProjectsCta(12)).toBe(false);
-  });
-
-  it('treats a negative count defensively as no projects', () => {
-    expect(showStartProjectsCta(-1)).toBe(true);
   });
 });
 
