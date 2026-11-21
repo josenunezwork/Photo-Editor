@@ -1,14 +1,10 @@
-# glass_recess: deterministic bank-wide glass realism with per-pane interior depth in one call.
-# Host-shipped experiment prelude (NumPy/SciPy only). Shades recessed interiors
-# top-down with a darker back cavity behind stored items and shelf contact occlusion,
-# softens contrast/saturation through glass, applies ONE continuous low-contrast
-# bank-wide reflection in global image coordinates, and feathers pane edges inward
-# while keeping every pixel outside pane_mask & edit_mask byte-identical (ADR 0163).
+# Host-shipped glass_recess experiment prelude. Contents mode integrates stored
+# items into their cubbies. Legacy mode also shades the glass itself (ADR 0163).
 import math as _glr_math
 import numpy as _glr_np
 from scipy import ndimage as _glr_ndi
 
-GLASS_RECESS_REVISION = "glass-recess-v2"
+GLASS_RECESS_REVISION = "glass-recess-v3"
 _glr_LUMA = _glr_np.array([0.2126, 0.7152, 0.0722], dtype=_glr_np.float32)
 _glr_NAMED_DIRS = {
     "top": (0.0, -1.0),
@@ -97,7 +93,7 @@ def _glr_border_aware_dist(m, y0, y1, x0, x1, h, w):
     return dist[pad:pad + ph, pad:pad + pw]
 
 
-def _glr_erode_frame_keypad_fringe(img, inside_full, m_orig, y0, y1, x0, x1, h, w):
+def _glr_erode_frame_keypad_fringe(img, inside_full, m_orig, y0, y1, x0, x1, h, w, contents=False):
     """Erodes outer mask spillover onto flat door frames or keypads and detects concave keypad notches."""
     ph, pw = m_orig.shape
     pad = 8
@@ -117,6 +113,7 @@ def _glr_erode_frame_keypad_fringe(img, inside_full, m_orig, y0, y1, x0, x1, h, 
     out_neutral = out_ring & (sub_chroma <= 22.0)
     frame_sel = out_neutral if int(out_neutral.sum()) >= 24 else out_ring
     m_clean = m_orig
+    frame_rgb = None
     if int(frame_sel.sum()) >= 12:
         frame_rgb = _glr_np.median(sub_rgb[frame_sel], axis=0)
         frame_luma = float(frame_rgb[0] * _glr_LUMA[0] + frame_rgb[1] * _glr_LUMA[1] + frame_rgb[2] * _glr_LUMA[2])
@@ -135,7 +132,8 @@ def _glr_erode_frame_keypad_fringe(img, inside_full, m_orig, y0, y1, x0, x1, h, 
         patch_chroma = sub_chroma[oy0:oy0 + ph, ox0:ox0 + pw]
         patch_std = local_std[oy0:oy0 + ph, ox0:ox0 + pw]
         dist_in = _glr_border_aware_dist(m_orig, y0, y1, x0, x1, h, w)
-        rim8 = m_orig & (dist_in <= 8.0)
+        spill_width = max(8.0, 0.20 * min(ph, pw)) if contents else 8.0
+        rim8 = m_orig & (dist_in <= spill_width)
         rim4 = m_orig & (dist_in <= 4.0)
         outer1 = m_orig & (dist_in <= 1.2)
 
@@ -164,6 +162,11 @@ def _glr_erode_frame_keypad_fringe(img, inside_full, m_orig, y0, y1, x0, x1, h, 
             )
         )
         spill_cand = frame_spill | keypad_spill
+        if contents:
+            # Light metallic highlights on badges and lock faces can sit
+            # entirely within a connected patch of accidental frame coverage.
+            next_to_frame = _glr_ndi.binary_dilation(frame_spill, iterations=3)
+            spill_cand |= rim8 & next_to_frame & (patch_chroma <= 12) & (patch_luma > frame_luma + 9)
         if spill_cand.any():
             # Restrict erosion to spillover pixels 8-connected to the outer boundary so interior objects never get holes.
             sp_lbl, _ = _glr_ndi.label(spill_cand, structure=_glr_np.ones((3, 3), dtype=bool))
@@ -200,7 +203,7 @@ def _glr_erode_frame_keypad_fringe(img, inside_full, m_orig, y0, y1, x0, x1, h, 
                         indent_edge[r, lx_r] = True
                     if rx_r <= ref_r - 2.5 and rx_r < pw - 1:
                         indent_edge[r, rx_r] = True
-    return m_clean, indent_edge
+    return m_clean, indent_edge, frame_rgb
 
 
 def _glr_back_cavity_depth(lin, y_lin, m, u, v, lx, ly, ph, pw, depth_strength):
@@ -382,6 +385,280 @@ def _glr_bank_reflection(x0, x1, y0, y1, bank_x0, bank_y0, bank_w, bank_h, lx, s
     return (field * peak_lin)[..., None] * tint
 
 
+def _glr_contents_support(m, dist, indent, narrow):
+    # Opening removes thin excursions into latches and trim. Preserve the broad
+    # pane corners and keep a separate inward safety margin around every edge.
+    radius = max(2, min(10, int(round(narrow * 0.12))))
+    xy = _glr_np.arange(-radius, radius + 1)
+    disk = xy[:, None] ** 2 + xy[None, :] ** 2 <= radius ** 2
+    opened = _glr_ndi.binary_dilation(dist > radius, structure=disk)
+    protected = m & _glr_ndi.binary_dilation(opened, iterations=2)
+    if indent.any():
+        protected &= ~indent
+    return protected
+
+
+def _glr_clear_metal_bands(img, m, y0, y1, x0, x1):
+    # An oversized pane mask can include the entire upper or lower rail. Use
+    # the nearby frame as a colour sample and look for the aperture edge across
+    # the middle of the pane. The middle keeps the keypad out of the samples.
+    h, w = m.shape
+    rim = min(36, round(0.30 * h))
+    if rim < 8 or w < 18:
+        return m
+    middle = slice(x0 + w // 3, x1 - w // 4)
+    patch = img[y0:y1, middle, :3].astype(_glr_np.float32)
+    result = m.copy()
+    for edge, external, reverse in (
+        (patch[:rim], img[max(0, y0 - 9):max(0, y0 - 2), middle, :3], False),
+        (patch[-rim:][::-1], img[y1 + 2:y1 + 9, middle, :3], True),
+    ):
+        if external.shape[0] < 3:
+            continue
+        metal = _glr_np.median(external.reshape(-1, 3), axis=0)
+        if metal.max() - metal.min() > 28:
+            continue
+        edge_luma = edge @ _glr_LUMA
+        metal_luma = float(metal @ _glr_LUMA)
+        chroma = edge.max(axis=-1) - edge.min(axis=-1)
+        outer_metal = ((_glr_np.abs(edge_luma - metal_luma) < 19) & (chroma < 20)).mean(axis=1)
+        rail_depth = min(rim - 2, 9)
+        rail = _glr_np.flatnonzero(
+            (outer_metal[:rail_depth] > 0.65)
+            & (outer_metal[1:rail_depth + 1] > 0.65)
+            & (outer_metal[2:rail_depth + 2] > 0.65)
+        )
+        if rail.size == 0:
+            continue
+        interior = (edge_luma < metal_luma - 16) | (chroma > max(19, metal.max() - metal.min() + 10))
+        share = interior.mean(axis=1)
+        transition = _glr_np.flatnonzero((share[:-2] > 0.58) & (share[1:-1] > 0.58) & (share[2:] > 0.58))
+        transition = transition[transition >= max(5, rail[0] + 3)]
+        if not transition.size:
+            continue
+        cutoff = int(transition[0])
+        # Estimate slant across the aperture without following a single item
+        # edge or cutting a diagonal from a high-contrast lock or nameplate.
+        start, stop = max(0, cutoff - 5), min(rim - 2, cutoff + 6)
+        stable = interior[:-2] & interior[1:-1] & interior[2:]
+        near = stable[start:stop]
+        columns = _glr_np.flatnonzero(near.any(axis=0))
+        slope = 0.0
+        if columns.size >= 8:
+            edges = _glr_np.argmax(near[:, columns], axis=0) + start
+            slope = float(_glr_np.clip(_glr_np.polyfit(columns, edges, 1)[0], -0.35, 0.35))
+        cuts = cutoff + _glr_np.clip(slope * (_glr_np.arange(w) - (w - 1) / 2), -5, 5)
+        side_distance = _glr_np.arange(h)[:, None]
+        if reverse:
+            side_distance = side_distance[::-1]
+        result &= side_distance >= cuts[None, :]
+    return result
+
+
+def _glr_cubby_back(rgb, luma, m):
+    # A row can contain shelf material that is lighter than the back wall. Sample
+    # its sides as well as the darkest interior, so the shelf itself is not an item.
+    h, w = m.shape
+    ys, xs = _glr_np.nonzero(m)
+    values = luma[ys, xs]
+    dark = values <= _glr_np.percentile(values, 25)
+    sample = rgb[ys[dark], xs[dark]]
+    ambient = _glr_np.median(sample, axis=0)
+    back = _glr_np.tile(ambient, (h, 1))
+    shelf_rows = _glr_np.zeros(h, dtype=bool)
+    for y in _glr_np.unique(ys):
+        row = _glr_np.flatnonzero(m[y])
+        flank = max(2, min(row.size // 4, round(w * 0.13)))
+        if row.size < 2 * flank:
+            continue
+        left = _glr_np.median(rgb[y, row[:flank]], axis=0)
+        right = _glr_np.median(rgb[y, row[-flank:]], axis=0)
+        # Both flanks can be covered by a wide item. Allow only a small row
+        # correction unless a neutral shelf crosses the bottom of the pane.
+        left_l, right_l = float(left @ _glr_LUMA), float(right @ _glr_LUMA)
+        pick = left if left_l < right_l else right
+        chroma_delta = (pick - pick @ _glr_LUMA) - (ambient - ambient @ _glr_LUMA)
+        if _glr_np.max(_glr_np.abs(chroma_delta)) < 13:
+            shelf = y >= 0.76 * h and abs(left_l - right_l) < 11 and _glr_np.max(_glr_np.abs(left - right)) < 15
+            back[y] = pick if shelf else ambient + _glr_np.clip(pick - ambient, -8, 8)
+            shelf_rows[y] = shelf
+    smoothed = _glr_ndi.gaussian_filter1d(back, 1.5, axis=0)
+    # Blurring a genuine shelf transition into darker back-wall rows makes
+    # the shelf edge look like a bright object and spreads its contact shadow.
+    smoothed[shelf_rows] = back[shelf_rows]
+    return smoothed, ambient
+
+
+def _glr_confirm_item_contours(rgb, colour_contrast, item, distance, pane_pixels, frame_rgb):
+    # A smooth empty cubby can cross the colour threshold without containing
+    # an object. Require a real step at the detected silhouette, clear of the
+    # pane perimeter and with more support than a screw or a horizontal rail.
+    labels, _ = _glr_ndi.label(item)
+    area = _glr_np.bincount(labels.ravel())
+    border = item & ~_glr_ndi.binary_erosion(item, iterations=2) & (distance > 3)
+    gx = _glr_np.max(_glr_ndi.maximum_filter1d(rgb, 3, axis=1) - _glr_ndi.minimum_filter1d(rgb, 3, axis=1), axis=-1)
+    gy = _glr_np.max(_glr_ndi.maximum_filter1d(rgb, 3, axis=0) - _glr_ndi.minimum_filter1d(rgb, 3, axis=0), axis=-1)
+    boundary_count = _glr_np.bincount(labels[border], minlength=area.size)
+    x_steps = _glr_np.bincount(labels[border & (gx > 18)], minlength=area.size)
+    y_steps = _glr_np.bincount(labels[border & (gy > 18)], minlength=area.size)
+    hard_steps = _glr_np.bincount(labels[border & (_glr_np.maximum(gx, gy) > 46)], minlength=area.size)
+    natural_outline = _glr_np.minimum(x_steps, y_steps) >= _glr_np.maximum(4, 0.075 * boundary_count)
+    pasted_outline = hard_steps >= _glr_np.maximum(8, 0.15 * boundary_count)
+    # An item cut off by the pane edge can have little visible contour. Use
+    # coherent colour against the cubby, or colour plus a weaker two-axis edge.
+    hue_pixels = _glr_np.bincount(labels[item & (colour_contrast > 18)], minlength=area.size)
+    colour_boundary = hue_pixels >= _glr_np.maximum(18, 0.18 * area)
+    colour_item = _glr_np.zeros(area.shape, dtype=bool)
+    if frame_rgb is not None:
+        # Compare chromaticity so the sunlit frame and a shaded rear panel
+        # made of the same painted metal don't read as different objects.
+        luma = rgb @ _glr_LUMA
+        frame_luma = float(frame_rgb @ _glr_LUMA)
+        tint = (rgb - luma[..., None]) / (luma[..., None] + 20)
+        frame_tint = (frame_rgb - frame_luma) / (frame_luma + 20)
+        material = (_glr_np.max(_glr_np.abs(tint - frame_tint), axis=-1) > 0.12) & (_glr_np.ptp(rgb, axis=-1) > 23)
+        vivid_pixels = _glr_np.bincount(labels[item & material], minlength=area.size)
+        weak_item_outline = (_glr_np.minimum(x_steps, y_steps) >= 4) & (_glr_np.maximum(x_steps, y_steps) >= 8)
+        colour_item = (vivid_pixels >= _glr_np.maximum(20, 0.34 * area)) & weak_item_outline
+    keep = (area >= max(10, round(pane_pixels * 0.018))) & (natural_outline | pasted_outline | colour_boundary | colour_item)
+    keep[0] = False
+    return _glr_ndi.binary_fill_holes(keep[labels])
+
+
+def _glr_relight_contents(srgb, m, distance, lx, ly, depth, contact, attenuation, feather, frame_rgb):
+    """Relight, remove matte fringes and seat each detected object into the cubby."""
+    h, w = m.shape
+    rgb = srgb * 255.0
+    luma = rgb @ _glr_LUMA
+    back_rgb, ambient = _glr_cubby_back(rgb, luma, m)
+    back_luma = (back_rgb @ _glr_LUMA)[:, None]
+    contrast = rgb - back_rgb[:, None, :]
+    dl = luma - back_luma
+    chroma = _glr_np.max(_glr_np.abs(contrast - dl[..., None]), axis=-1)
+    # A dark item can stand out against a light shelf just as a bright one
+    # stands out against a dark wall. Hue separates saturated items from metal.
+    score = _glr_np.maximum(_glr_np.maximum(dl, -0.65 * dl), 1.28 * chroma)
+    item = (score > 14) & m
+    item = _glr_ndi.binary_closing(item, iterations=1, border_value=0) & m
+    # Closing treats the image edge as exterior. Keep the observed silhouette
+    # there when a pane is partially cropped by the photo.
+    item[[0, -1], :] = (score[[0, -1], :] > 14) & m[[0, -1], :]
+    item[:, [0, -1]] = (score[:, [0, -1]] > 14) & m[:, [0, -1]]
+    item = _glr_confirm_item_contours(rgb, chroma, item, distance, int(m.sum()), frame_rgb) & m
+    lin = _glr_linear(srgb)
+    if not item.any():
+        return lin, 0
+
+    edge_distance = _glr_ndi.distance_transform_edt(item)
+    core = edge_distance > 1.5
+    # Borrow clean foreground colour across a narrow contour. A light matte
+    # may be clipped even when brighter than both the object and the background.
+    clean = core.astype(_glr_np.float32)
+    clean_weight = _glr_ndi.gaussian_filter(clean, 1.3)
+    clean_rgb = _glr_ndi.gaussian_filter(lin * clean[..., None], (1.3, 1.3, 0)) / _glr_np.maximum(clean_weight[..., None], 1e-5)
+    clean_luma = 255.0 * (_glr_srgb(clean_rgb) @ _glr_LUMA)
+    fringe = item & ~core & (clean_weight > 0.04)
+    rim_weight = _glr_np.where(fringe, _glr_np.clip((luma - clean_luma - 5.0) / 25.0, 0.0, 1.0), 0.0)
+    lin_item = lin + rim_weight[..., None] * (clean_rgb - lin)
+
+    u = _glr_np.linspace(0, 1, w, dtype=_glr_np.float32)[None, :]
+    v = _glr_np.linspace(0, 1, h, dtype=_glr_np.float32)[:, None]
+    top_down = 0.6 + 0.4 * max(0.0, -ly)
+    away_from_light = (1 - u) if lx >= 0 else u
+    edge_wrap = _glr_np.exp(-edge_distance / max(1.5, 0.07 * min(w, h)))
+    shade = 0.29 + 0.53 * top_down * v + 0.20 * abs(lx) * away_from_light + 0.12 * edge_wrap
+    # Local ambient hue is bounded so a painted interior does not recolour an item.
+    tint = _glr_np.clip((ambient - ambient @ _glr_LUMA) / 100.0, -0.12, 0.12)
+    item_y = lin_item @ _glr_LUMA
+    lin_item = (lin_item + (item_y[..., None] - lin_item) * (0.27 * attenuation))
+    lin_item *= (_glr_np.exp(-1.45 * depth * shade) * (1.0 - 0.28 * attenuation * item_y / (item_y + 0.1)))[..., None]
+    lin_item *= 1.0 + depth * tint
+
+    # Shadow follows the detected item instead of painting a band across every pane.
+    column_bottom = h - 1 - _glr_np.argmax(item[::-1], axis=0)
+    supported = item.any(axis=0) & (column_bottom >= 0.54 * h)
+    dy = _glr_np.arange(h, dtype=_glr_np.float32)[:, None] - column_bottom[None, :]
+    shelf = _glr_np.exp(-0.5 * (dy / max(1.5, h * 0.05)) ** 2) * supported
+    shelf = _glr_ndi.gaussian_filter1d(shelf, max(1.0, w * 0.06), axis=1)
+    wall = _glr_ndi.gaussian_filter(item.astype(_glr_np.float32), max(2.0, 0.10 * w))
+    back = lin * _glr_np.exp(-depth * (0.20 * wall) - contact * (1.3 * shelf + 0.6 * wall))[..., None]
+    lin_item *= _glr_np.exp(-0.50 * contact * shelf)[..., None]
+
+    # Inner decontamination supplies the item colour. On the very outside of
+    # the contour, mix against adjacent cubby pixels, never the original rim.
+    outside = (m & ~item).astype(_glr_np.float32)
+    softness = max(0.38, min(0.62, 0.47 + 0.14 * (feather - 0.5)))
+    nearby_back = _glr_ndi.gaussian_filter(outside, 1.25)
+    bg = _glr_ndi.gaussian_filter(back * outside[..., None], (1.25, 1.25, 0)) / _glr_np.maximum(nearby_back[..., None], 1e-5)
+    bg = _glr_np.where((nearby_back > 0.06)[..., None], bg, back)
+    # Feather inward only, so the original silhouette never grows into a rim.
+    alpha = _glr_np.clip(1.0 - softness * (2.15 - edge_distance), 0.0, 1.0)
+    alpha = _glr_np.where((distance <= 2) | (nearby_back <= 0.06), 1.0, alpha)
+    work = _glr_np.where(item[..., None], bg + alpha[..., None] * (lin_item - bg), back)
+    return work, int((shelf[m] > 0.08).sum())
+
+
+def _glr_relight_legacy(srgb, m, dist_orig, dist_edge, dist_indent, lx, ly, depth_strength, contact_strength, glass_attenuation, reflection):
+    ph, pw = m.shape
+    lin = _glr_linear(srgb)
+    # Normalized pane coordinates and border-aware interior distance from the active pane boundary.
+    u = _glr_np.linspace(0.0, 1.0, pw, dtype=_glr_np.float32)[None, :]
+    v = _glr_np.linspace(0.0, 1.0, ph, dtype=_glr_np.float32)[:, None]
+    # Keep the outer 2 px bezel jamb free of additive reflection and channel lift so inner bezels never show a bright rim halo.
+    refl_rim_t = _glr_np.clip((dist_orig - 2.0) / 3.0, 0.0, 1.0)
+    refl_rim = (refl_rim_t * refl_rim_t * (3.0 - 2.0 * refl_rim_t)).astype(_glr_np.float32)
+
+    # 1. Per-pane interior depth: top-down shading, directional inner frame jamb, and back-cavity + wall/corner AO.
+    if ly <= 0.25:
+        vert_depth = (1.0 - v) ** 1.45
+        vert_w = max(0.45, min(1.0, -ly if ly < 0.0 else 0.65))
+    else:
+        vert_depth = v ** 1.45
+        vert_w = min(1.0, ly)
+    side_dir = max(0.0, lx) * (u ** 1.95) + max(0.0, -lx) * ((1.0 - u) ** 1.95)
+    sym_side = 0.20 * ((2.0 * u - 1.0) ** 4)
+    rim_px = max(3.0, 0.20 * float(min(pw, ph)))
+    rim_ao = _glr_np.exp(-dist_edge / rim_px) * (0.50 + 0.50 * (1.0 - v))
+    if dist_indent is not None:
+        # Suppress false bezel-jamb darkening along concave keypad cutouts while keeping true straight bezels crisp.
+        rim_ao = rim_ao * _glr_np.clip((dist_indent - 0.5) / 3.5, 0.25, 1.0)
+    recess_att = depth_strength * (0.28 + 0.66 * vert_w * vert_depth + 0.28 * side_dir + sym_side + 0.24 * rim_ao)
+    recess_gain = _glr_np.exp(-1.68 * recess_att).astype(_glr_np.float32)
+
+    y_lin = lin[..., 0] * _glr_LUMA[0] + lin[..., 1] * _glr_LUMA[1] + lin[..., 2] * _glr_LUMA[2]
+    cavity_gain, item_prob = _glr_back_cavity_depth(lin, y_lin, m, u, v, lx, ly, ph, pw, depth_strength)
+    total_depth_gain = recess_gain * cavity_gain
+
+    # Subtle cool interior ambient shift inside deeper shadow cavities; suppress blue lift inside the outer 2 px bezel jamb.
+    cool_t = _glr_np.clip(1.0 - total_depth_gain, 0.0, 1.0) * 0.055
+    cool_rgb = _glr_np.stack([1.0 - 0.55 * cool_t, _glr_np.ones_like(cool_t), 1.0 + 0.75 * cool_t * refl_rim], axis=-1)
+    work = lin * total_depth_gain[..., None] * cool_rgb
+
+    # 2. Contact occlusion where items meet the cubby floor and directly beneath the lowest bright objects.
+    occ_cols, contact_px = 0, 0
+    if contact_strength > 0.0:
+        occ, occ_cols = _glr_contact_occlusion(y_lin, m, item_prob, v, lx, ph, pw)
+        if occ_cols > 0:
+            contact_px = int((occ > 0.08).sum())
+            contact_gain = _glr_np.exp(-1.65 * contact_strength * occ).astype(_glr_np.float32)
+            work = work * contact_gain[..., None]
+
+    # 3. Slight contrast and saturation reduction of contents viewed through glass.
+    # Compress bright highlights gently without lifting dark interior recesses into a milky veil.
+    if glass_attenuation > 0.0:
+        yw = work[..., 0] * _glr_LUMA[0] + work[..., 1] * _glr_LUMA[1] + work[..., 2] * _glr_LUMA[2]
+        sat_keep = 1.0 - 0.44 * glass_attenuation
+        work = yw[..., None] + sat_keep * (work - yw[..., None])
+        hi_rolloff = 1.0 - (0.36 * glass_attenuation) * (yw / (yw + 0.12))
+        work = _glr_np.maximum(0.0, work * hi_rolloff[..., None])
+
+    # 4. ONE continuous low-contrast bank-wide reflection sampled in global image coordinates, occluded in the outer 2 px jamb.
+    refl = _glr_bank_reflection(*reflection)
+    work = work + refl * refl_rim[..., None]
+
+    return work, occ_cols, contact_px
+
+
 def glass_recess(
     image_rgba,
     pane_mask,
@@ -396,14 +673,18 @@ def glass_recess(
     erode_px=0,
     feather_px=0.5,
     edit_mask=None,
+    mode="legacy",
 ):
-    """Shade each glass pane component as a recessed interior behind real glass in one call.
+    """Use mode="contents" to relight items and soften their silhouettes without adding glass effects.
 
     Returns dict: revision, pixels (uint8 HxWx4, source alpha unchanged, pixels outside
     pane_mask & edit_mask bit-exact), panes (per-pane bbox and luma stats), and
     measurements (flat numeric dict, <= 20 keys).
     """
     img = _glr_np.asarray(image_rgba)
+    if mode not in ("legacy", "contents"):
+        raise ValueError("mode must be legacy or contents")
+    contents = mode == "contents"
     if img.dtype != _glr_np.uint8 or img.ndim != 3 or img.shape[2] != 4:
         raise ValueError("glass_recess image must be uint8 HxWx4 RGBA")
     h, w = img.shape[:2]
@@ -430,7 +711,7 @@ def glass_recess(
     depth_strength = float(depth_strength)
     contact_strength = float(contact_strength)
     glass_attenuation = float(glass_attenuation)
-    reflection_strength = float(reflection_strength)
+    reflection_strength = 0.0 if contents else float(reflection_strength)
     seed_i = int(seed)
     min_px = max(1, int(min_pane_px))
     erode_i = int(erode_px)
@@ -440,7 +721,7 @@ def glass_recess(
     if not (_glr_math.isfinite(feather_f) and 0.0 <= feather_f <= 8.0):
         raise ValueError("feather_px must be in 0..8")
 
-    lbl, n_comp = _glr_ndi.label(inside)
+    lbl, _ = _glr_ndi.label(inside)
     slices = _glr_ndi.find_objects(lbl)
     # Sort pane components deterministically top-to-bottom, left-to-right.
     components = []
@@ -483,7 +764,11 @@ def glass_recess(
         # Border-aware distance from the original pane bezel boundary drives reflection rim occlusion and zero-brightening guards.
         dist_orig = _glr_border_aware_dist(m_orig, y0, y1, x0, x1, h, w)
         # Erode outer 1-3 px spillover onto adjacent door frames or keypads before shading, and flag concave keypad notches.
-        m, indent_edge = _glr_erode_frame_keypad_fringe(img, inside, m_orig, y0, y1, x0, x1, h, w)
+        m, indent_edge, frame_rgb = _glr_erode_frame_keypad_fringe(img, inside, m_orig, y0, y1, x0, x1, h, w, contents)
+        if contents:
+            m = _glr_clear_metal_bands(img, m, y0, y1, x0, x1)
+            dist_clean = _glr_border_aware_dist(m, y0, y1, x0, x1, h, w)
+            m = _glr_contents_support(m, dist_clean, indent_edge, min(ph, pw))
         # Optional inward erosion when a caller passes erode_px > 0 for loose masks; default is 0 so bright items near inner bezels leave no unshaded rim halo.
         eff_erode = min(erode_i, max(0, (min(ph, pw) - 8) // 4))
         if eff_erode > 0:
@@ -502,71 +787,32 @@ def glass_recess(
             if m_inner.any():
                 m = m_inner
         blend = pane_cov[sl] * allow_cov[sl]
+        dist_edge = dist_orig if m is m_orig else _glr_border_aware_dist(m, y0, y1, x0, x1, h, w)
+        if contents:
+            safety_px = max(1.0, min(6.0, round(0.030 * min(ph, pw))))
+            # The original mask can include the outer frame even after trimming
+            # a protrusion. Leave an inward margin before changing any pixel.
+            blend *= _glr_np.clip((dist_edge - safety_px) / 1.75, 0.0, 1.0)
         active = m & (blend > 0.0)
         if not active.any():
             continue
 
         src_patch = img[sl][..., :3].astype(_glr_np.float32) / 255.0
-        lin = _glr_linear(src_patch)
-
-        # Normalized pane coordinates and border-aware interior distance from the active pane boundary.
-        u = _glr_np.linspace(0.0, 1.0, pw, dtype=_glr_np.float32)[None, :]
-        v = _glr_np.linspace(0.0, 1.0, ph, dtype=_glr_np.float32)[:, None]
-        dist_edge = dist_orig if m is m_orig else _glr_border_aware_dist(m, y0, y1, x0, x1, h, w)
-        # Keep the outer 2 px bezel jamb free of additive reflection and channel lift so inner bezels never show a bright rim halo.
-        refl_rim_t = _glr_np.clip((dist_orig - 2.0) / 3.0, 0.0, 1.0)
-        refl_rim = (refl_rim_t * refl_rim_t * (3.0 - 2.0 * refl_rim_t)).astype(_glr_np.float32)
-
-        # 1. Per-pane interior depth: top-down shading, directional inner frame jamb, and back-cavity + wall/corner AO.
-        if ly <= 0.25:
-            vert_depth = (1.0 - v) ** 1.45
-            vert_w = max(0.45, min(1.0, -ly if ly < 0.0 else 0.65))
+        dist_indent = None
+        if contents:
+            work, contact_px = _glr_relight_contents(src_patch, m, dist_edge, lx, ly, depth_strength, contact_strength, glass_attenuation, feather_f, frame_rgb)
+            contact_panes += int(contact_px > 0 and contact_strength > 0)
+            contact_px_total += contact_px if contact_strength > 0 else 0
         else:
-            vert_depth = v ** 1.45
-            vert_w = min(1.0, ly)
-        side_dir = max(0.0, lx) * (u ** 1.95) + max(0.0, -lx) * ((1.0 - u) ** 1.95)
-        sym_side = 0.20 * ((2.0 * u - 1.0) ** 4)
-        rim_px = max(3.0, 0.20 * float(min(pw, ph)))
-        rim_ao = _glr_np.exp(-dist_edge / rim_px) * (0.50 + 0.50 * (1.0 - v))
-        if indent_edge.any():
-            dist_indent = _glr_ndi.distance_transform_edt(~indent_edge).astype(_glr_np.float32)
-            # Suppress false bezel-jamb darkening along concave keypad cutouts while keeping true straight bezels crisp.
-            rim_ao = rim_ao * _glr_np.clip((dist_indent - 0.5) / 3.5, 0.25, 1.0)
-        else:
-            dist_indent = None
-        recess_att = depth_strength * (0.28 + 0.66 * vert_w * vert_depth + 0.28 * side_dir + sym_side + 0.24 * rim_ao)
-        recess_gain = _glr_np.exp(-1.68 * recess_att).astype(_glr_np.float32)
-
-        y_lin = lin[..., 0] * _glr_LUMA[0] + lin[..., 1] * _glr_LUMA[1] + lin[..., 2] * _glr_LUMA[2]
-        cavity_gain, item_prob = _glr_back_cavity_depth(lin, y_lin, m, u, v, lx, ly, ph, pw, depth_strength)
-        total_depth_gain = recess_gain * cavity_gain
-
-        # Subtle cool interior ambient shift inside deeper shadow cavities; suppress blue lift inside the outer 2 px bezel jamb.
-        cool_t = _glr_np.clip(1.0 - total_depth_gain, 0.0, 1.0) * 0.055
-        cool_rgb = _glr_np.stack([1.0 - 0.55 * cool_t, _glr_np.ones_like(cool_t), 1.0 + 0.75 * cool_t * refl_rim], axis=-1)
-        work = lin * total_depth_gain[..., None] * cool_rgb
-
-        # 2. Contact occlusion where items meet the cubby floor and directly beneath the lowest bright objects.
-        if contact_strength > 0.0:
-            occ, occ_cols = _glr_contact_occlusion(y_lin, m, item_prob, v, lx, ph, pw)
-            if occ_cols > 0:
-                contact_panes += 1
-                contact_px_total += int((occ > 0.08).sum())
-                contact_gain = _glr_np.exp(-1.65 * contact_strength * occ).astype(_glr_np.float32)
-                work = work * contact_gain[..., None]
-
-        # 3. Slight contrast and saturation reduction of contents viewed through glass.
-        # Compress bright highlights gently without lifting dark interior recesses into a milky veil.
-        if glass_attenuation > 0.0:
-            yw = work[..., 0] * _glr_LUMA[0] + work[..., 1] * _glr_LUMA[1] + work[..., 2] * _glr_LUMA[2]
-            sat_keep = 1.0 - 0.44 * glass_attenuation
-            work = yw[..., None] + sat_keep * (work - yw[..., None])
-            hi_rolloff = 1.0 - (0.36 * glass_attenuation) * (yw / (yw + 0.12))
-            work = _glr_np.maximum(0.0, work * hi_rolloff[..., None])
-
-        # 4. ONE continuous low-contrast bank-wide reflection sampled in global image coordinates, occluded in the outer 2 px jamb.
-        refl = _glr_bank_reflection(x0, x1, y0, y1, bank_x0, bank_y0, bank_w, bank_h, lx, seed_i, reflection_strength)
-        work = work + refl * refl_rim[..., None]
+            if indent_edge.any():
+                dist_indent = _glr_ndi.distance_transform_edt(~indent_edge).astype(_glr_np.float32)
+            work, occ_cols, contact_px = _glr_relight_legacy(
+                src_patch, m, dist_orig, dist_edge, dist_indent, lx, ly,
+                depth_strength, contact_strength, glass_attenuation,
+                (x0, x1, y0, y1, bank_x0, bank_y0, bank_w, bank_h, lx, seed_i, reflection_strength),
+            )
+            contact_panes += int(occ_cols > 0)
+            contact_px_total += contact_px
 
         # 5. Smooth inward edge feathering strictly inside active pane support without double-retreating from the bezel.
         if feather_f > 0.0:
