@@ -32,7 +32,7 @@ function reply(windowed: boolean, mask: Uint8Array): Buffer {
   const sent = window ? prepareGeminiFullFrame(cropGeminiFocusWindow(edited, window), window.mapping) : prepareGeminiFullFrame(edited, createGeminiFrameMapping(width, height, carrier, carrier)!);
   return jpeg.encode({ width: carrier, height: carrier, data: sent }, 100).data;
 }
-async function run(focusWindow: 'off' | 'auto' | undefined, mask: Uint8Array | null, replyBytes: Buffer) {
+async function run(focusWindow: 'off' | 'auto' | undefined, mask: Uint8Array | null, replyBytes: Buffer, singlePaneCrop?: true) {
   const sent: string[] = [];
   const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
     if (init?.method !== 'POST') return catalog();
@@ -41,7 +41,7 @@ async function run(focusWindow: 'off' | 'auto' | undefined, mask: Uint8Array | n
   });
   const adapter = createExperimentalGeminiFullFrameImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher, focusWindow });
   const identity = await adapter.status(signal());
-  const result = await adapter.imageEdit({ ...base, mask: mask ? asset('mask', mask) : null, imageService: identity }, signal());
+  const result = await adapter.imageEdit({ ...base, mask: mask ? asset('mask', mask) : null, imageService: identity, ...(singlePaneCrop ? { singlePaneCrop } : {}) }, signal());
   expect(sent).toHaveLength(1);
   return { identity, result, pixels: decodeGeneralImagePixels(result.pixels)!, body: JSON.parse(sent[0]!) as { input: Array<{ type: string; text?: string; data?: string }>; response_format: { aspect_ratio: string } }, raw: sent[0]! };
 }
@@ -63,6 +63,18 @@ describe('Gemini focus window service option', () => {
 });
 
 describe('Gemini focus window edits', () => {
+  it('requires the focus carrier for a single-cubby edit and never falls back to the full frame', async () => {
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      if (init?.method === 'POST') throw new Error('A whole-frame send is forbidden.');
+      return catalog();
+    });
+    const adapter = createExperimentalGeminiFullFrameImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher, focusWindow: 'off' });
+    const identity = await adapter.status(signal());
+    await expect(adapter.imageEdit({ ...base, imageService: identity, singlePaneCrop: true }, signal()))
+      .rejects.toMatchObject({ kind: 'input', dispatch: 'notSent' });
+    expect(fetcher.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+  });
+
   it('sends only the magnified window on the same carrier with a crop disclosure, in one call', async () => {
     const window = planGeminiFocusWindow(stripMask, width, height, carrier, carrier)!;
     const { body } = await run('auto', stripMask, reply(true, stripMask));
@@ -85,7 +97,7 @@ describe('Gemini focus window edits', () => {
   });
   it('recolors a thin strip, keeps every byte outside the window and the mask, and preserves alpha', async () => {
     const window = planGeminiFocusWindow(stripMask, width, height, carrier, carrier)!;
-    const { result, pixels } = await run('auto', stripMask, reply(true, stripMask));
+    const { result, pixels } = await run('auto', stripMask, reply(true, stripMask), true);
     const weights = geminiPasteWeights(stripMask, width, height);
     let red = 0, strip = 0;
     for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {

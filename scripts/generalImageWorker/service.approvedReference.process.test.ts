@@ -7,6 +7,7 @@ import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import {
   GENERAL_IMAGE_PROTOCOL,
   type GeneralImageAsset,
+  type GeneralImageModelRequest,
   type GeneralImageServiceRequest,
 } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
@@ -78,13 +79,13 @@ describe('generalImageWorker /v1/image-edit approvedReference verification (ADR 
         imageService: descriptor,
       })),
       propose: vi.fn<GeneralImageWorkerBackend['propose']>(async req => ({
-        ...generalImageTestTurn(req, {
+        ...generalImageTestTurn(req, req.imageServicesAllowed ? {
           kind: 'image-edit',
           prompt: 'Make glass look real.',
           sourceAssetId: 'source',
           maskAssetId: 'mask',
           explanation: 'Edit glass.',
-        }),
+        } : { kind: 'experiment', program: 'def edit(images, context):\n    return images["source"]', explanation: 'Try the local relight.' }),
         receipt: {
           taskId: req.taskId,
           intentEpoch: req.intentEpoch,
@@ -136,7 +137,7 @@ describe('generalImageWorker /v1/image-edit approvedReference verification (ADR 
     });
 
     // Open a task grant via /v1/turn first.
-    const turnRes = await call('turn', {
+    const modelRequest = {
       version: GENERAL_IMAGE_PROTOCOL,
       taskId: 'task-ref-1',
       intentEpoch: 0,
@@ -165,8 +166,22 @@ describe('generalImageWorker /v1/image-edit approvedReference verification (ADR 
       maxImageCostMicros: 4_500_000,
       requirements: [{ id: 'req-1', text: 'Make glass look real', status: 'open' }],
       step: 1,
-    });
+    } satisfies GeneralImageModelRequest;
+    const turnRes = await call('turn', { ...modelRequest, glassFallbackPending: true });
     expect(turnRes.status).toBe(200);
+    expect(vi.mocked(backend.propose).mock.calls.at(-1)?.[0].imageServicesAllowed).toBe(false);
+
+    const earlyPaneRes = await call('image-edit', {
+      version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-ref-1', intentEpoch: 0,
+      prompt: 'Relight the contents.', source, mask, maskOrigin: 'person',
+      imageService: descriptor, maxCostMicros: 1_500_000,
+    });
+    expect(earlyPaneRes.status).toBe(422);
+    expect(await earlyPaneRes.json()).toMatchObject({ dispatch: 'notSent' });
+    expect(received).toHaveLength(0);
+
+    expect((await call('turn', modelRequest)).status).toBe(200);
+    expect(vi.mocked(backend.propose).mock.calls.at(-1)?.[0].imageServicesAllowed).toBe(true);
 
     // 1. Disclosed approvedReference with matching digest succeeds and reaches backend intact.
     const okRes = await call('image-edit', {
@@ -237,6 +252,15 @@ describe('generalImageWorker /v1/image-edit approvedReference verification (ADR 
     });
     expect(tamperedRes.status).toBe(422);
     expect(await tamperedRes.json()).toMatchObject({ kind: 'input', dispatch: 'notSent' });
+    expect(received).toHaveLength(1);
+
+    const broadPaneRes = await call('image-edit', {
+      version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-ref-1', intentEpoch: 0,
+      prompt: 'Relight the contents of one cubby.', source, mask, maskOrigin: 'person',
+      singlePaneCrop: true, imageService: descriptor, maxCostMicros: 1_500_000,
+    });
+    expect(broadPaneRes.status).toBe(422);
+    expect(await broadPaneRes.json()).toMatchObject({ kind: 'input', dispatch: 'notSent' });
     expect(received).toHaveLength(1);
   });
 });

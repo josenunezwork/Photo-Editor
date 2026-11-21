@@ -552,7 +552,7 @@ describe('generalImage multi-plan hard-task controller flow', () => {
       status: vi.fn(async () => makeStatus()),
       propose: vi.fn(async req => {
         expect(req.multiPlan).toBeUndefined();
-        return generalImageTestTurn(req, { kind: 'image-edit', prompt: 'Replace the glass.', sourceAssetId: 'source', maskAssetId: null, explanation: 'Edit glass.' });
+        return generalImageTestTurn(req, { kind: 'image-edit', prompt: 'Ground the locker bank in the warehouse.', sourceAssetId: 'source', maskAssetId: null, explanation: 'Add contact shadows.' });
       }),
       experiment: vi.fn(),
       experimentBatch: vi.fn(),
@@ -560,7 +560,7 @@ describe('generalImage multi-plan hard-task controller flow', () => {
       cancel: vi.fn(async () => undefined),
     };
     const controller = makeController(worker, makeCanvas(source));
-    await controller.start(makeTaskInput('Make what you see through the locker glass look real.', source, null, { maxImageCostMicros: 150_000 }));
+    await controller.start(makeTaskInput('Make the lockers sit in the room with contact shadows.', source, null, { maxImageCostMicros: 150_000 }));
     expect(worker.experimentBatch).not.toHaveBeenCalled();
     expect(worker.imageEdit).not.toHaveBeenCalled();
     expect(controller.getSnapshot()).toMatchObject({ phase: 'needs-input', imageCostMicros: 0 });

@@ -134,36 +134,24 @@ describe('intent-split planner and critic guidance', () => {
     expect(erase.turnGuidance).toContain('Do NOT tell the image model to preserve marks, lettering, logos');
     expect(erase.turnGuidance).not.toContain('explicitly preserve relevant internal landmarks and structure');
 
-    // Glass composite realism routes to deterministic glass_recess first, using the image service only if the critic says it is not enough, while retaining fallback image-edit guidance requesting a single coherent bank-wide reflection and real interior depth and forbidding per-pane diagonal stripes.
     expect(glass.turnGuidance).toContain('Intent: composite and glass realism.');
-    expect(glass.turnGuidance).toContain('glass_recess FIRST before calling the image service');
-    expect(glass.turnGuidance).toContain('light_dir=');
-    expect(glass.turnGuidance).toContain('one continuous low-contrast bank-wide reflection in global image coordinates');
-    expect(glass.turnGuidance).toContain('Call the image service ONLY if the critic reviews the deterministic glass_recess candidate and says it is not enough.');
-    expect(glass.turnGuidance).toContain('Do NOT tell the image model to preserve the flat pasted-cutout lighting');
-    expect(glass.turnGuidance).toContain('real interior depth');
-    expect(glass.turnGuidance).toContain('darker recessed interiors');
-    expect(glass.turnGuidance).toContain('darker back cavity behind stored items');
-    expect(glass.turnGuidance).toContain('falloff toward the back');
-    expect(glass.turnGuidance).toContain('shelf contact occlusion');
-    expect(glass.turnGuidance).toContain('single coherent bank-wide reflection');
-    expect(glass.turnGuidance).toContain('forbid per-pane diagonal stripes');
-    expect(glass.turnGuidance).toContain('no per-pane diagonal stripes');
-    expect(glass.turnGuidance).toContain('repeated diagonal streaks');
-    expect(glass.turnGuidance).toContain('no uniform haze');
-    expect(glass.turnGuidance).not.toContain('match the reference’s glass treatment');
-    expect(glass.turnGuidance).not.toContain('explicitly preserve relevant internal landmarks and structure');
+    expect(glass.turnGuidance).toContain('glass_recess FIRST on device');
+    expect(glass.turnGuidance).toContain('mode="contents"');
+    expect(glass.turnGuidance).toContain('after two on-device attempts fail');
+    expect(glass.turnGuidance).toContain('cropped single cubby');
+    expect(glass.turnGuidance).toContain('remove bright matte fringes');
+    expect(glass.turnGuidance).toContain('forbid added haze, frost, streaks, sheen, and reflections');
+    expect(glass.turnGuidance).not.toContain('single coherent bank-wide reflection');
     expect(glass.turnGuidance).not.toContain('add_contact_shadow across all grounded subjects');
 
-    // Without the Python toolkit, glass realism omits the glass_recess route and keeps the fallback image-edit guidance.
     const glassNoToolkit = prepareGeneralImageModelContract({
       ...makePlannerRequest(BENCH_PROMPTS[0]!.prompt),
       remainingExperiments: 0,
     });
     expect(glassNoToolkit.turnGuidance).toContain('Intent: composite and glass realism.');
     expect(glassNoToolkit.turnGuidance).not.toContain('glass_recess FIRST');
-    expect(glassNoToolkit.turnGuidance).toContain('single coherent bank-wide reflection');
-    expect(glassNoToolkit.turnGuidance).toContain('forbid per-pane diagonal stripes');
+    expect(glassNoToolkit.turnGuidance).toContain('another admitted on-device experiment');
+    expect(glassNoToolkit.turnGuidance).toContain('after two on-device attempts fail');
 
     // Upscale and general retain internal landmark preservation.
     expect(upscale.turnGuidance).toContain('Intent: upscale and sharpen detail.');
@@ -230,38 +218,28 @@ describe('intent-split planner and critic guidance', () => {
     expect(imageOffContract.turnGuidance).not.toContain('never to copy the reference photo’s layout or logo');
   });
 
-  it('builds see-through glass image-edit prompt guidance for bank-wide reflection, interior depth, no per-pane diagonal stripes, and reference glass treatment', () => {
+  it('directs fallback edits to one cubby and uses a reference only for interior appearance', () => {
     const plain = buildSeeThroughGlassImageEditPromptGuidance({ hasApprovedReference: false });
-    expect(plain).toContain('single coherent bank-wide reflection');
-    expect(plain).toContain('real interior depth');
-    expect(plain).toContain('darker back cavity behind stored items');
-    expect(plain).toContain('forbid per-pane diagonal stripes');
-    expect(plain).toContain('no per-pane diagonal stripes');
-    expect(plain).not.toContain('match the reference’s glass treatment');
+    expect(plain).toContain('one eroded interior mask');
+    expect(plain).toContain('composite the result back through only that pane mask');
+    expect(plain).toContain('relight the existing items to match the dim cubby');
+    expect(plain).toContain('soften the cut-out edges by 1–2 pixels');
+    expect(plain).toContain('close shelf contact and soft back-wall occlusion');
+    expect(plain).toContain('Preserve the existing clear glass exactly');
+    expect(plain).not.toContain('approved reference');
 
-    const withRefPrompt = buildSeeThroughGlassImageEditPromptGuidance({ hasApprovedReference: true });
-    expect(withRefPrompt).toContain('single coherent bank-wide reflection');
-    expect(withRefPrompt).toContain('real interior depth');
-    expect(withRefPrompt).toContain('forbid per-pane diagonal stripes');
-    expect(withRefPrompt).toContain('match the reference’s glass treatment');
-    expect(withRefPrompt).toContain('never copying the reference photo’s layout, empty compartments, or logo');
-
-    // End-to-end planner contract on a see-through glass request with an attached approved reference photo.
-    const glassWithRef = prepareGeneralImageModelContract(makePlannerRequest(BENCH_PROMPTS[0]!.prompt, {
+    const withRef = prepareGeneralImageModelContract(makePlannerRequest(BENCH_PROMPTS[0]!.prompt, {
       assets: [source, { id: 'ref-locker', name: 'lockers-see-through-4tier-3wide-new-logo.png', role: 'reference', width: 1000, height: 1000 }],
       imageServicesAllowed: true,
     }));
-    expect(glassWithRef.turnGuidance).toContain('single coherent bank-wide reflection');
-    expect(glassWithRef.turnGuidance).toContain('real interior depth');
-    expect(glassWithRef.turnGuidance).toContain('forbid per-pane diagonal stripes');
-    expect(glassWithRef.turnGuidance).toContain('match the reference’s glass treatment');
+    expect(withRef.turnGuidance).toContain('approved reference for the recessed interior lighting and dark material colour only');
+    expect(withRef.turnGuidance).toContain('never copy the reference photo’s layout, empty compartments, or logo');
+    expect(withRef.turnGuidance).toContain('forbid added haze, frost, streaks, sheen, and reflections');
 
-    // When image services are disabled, the approved-reference glass treatment clause is omitted.
-    const glassWithRefImageOff = prepareGeneralImageModelContract(makePlannerRequest(BENCH_PROMPTS[0]!.prompt, {
-      assets: [source, { id: 'ref-locker', name: 'lockers-see-through-4tier-3wide-new-logo.png', role: 'reference', width: 1000, height: 1000 }],
-      imageServicesAllowed: false,
-    }));
-    expect(glassWithRefImageOff.turnGuidance).not.toContain('match the reference’s glass treatment');
+    const requestedEffect = prepareGeneralImageModelContract(makePlannerRequest(BENCH_PROMPTS[0]!.prompt + ' Add a subtle reflection.'));
+    expect(requestedEffect.turnGuidance).toContain('Add only the glass effect the person explicitly requested.');
+    const forbiddenEffect = prepareGeneralImageModelContract(makePlannerRequest(BENCH_PROMPTS[0]!.prompt + ' Do not add a reflection.'));
+    expect(forbiddenEffect.turnGuidance).toContain('Preserve the existing clear glass exactly');
   });
 
   it('steers overlay-text residue repairs to refine the reviewed candidate with original as the map and states the general rule across intents', () => {

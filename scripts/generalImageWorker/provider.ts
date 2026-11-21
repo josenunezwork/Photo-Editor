@@ -429,6 +429,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
     const localMask = request.mask === null ? null : decodeGeneralImagePixels(request.mask);
     if (geometry === null || sourcePixels === null || (request.mask !== null && localMask === null)) throw new ImageServiceFailure('input', 'notSent', 'The image service cannot admit these source dimensions.', undefined, 'invalid-input');
     const focus = localMask !== null ? planOpenAIFocusWindow(localMask, request.source.width, request.source.height, geometry) : null;
+    if (request.singlePaneCrop && !focus) throw new ImageServiceFailure('input', 'notSent', 'A registered single-cubby crop is unavailable.');
     const carrierWidth = focus ? focus.mapping.carrierWidth : geometry.width;
     const carrierHeight = focus ? focus.mapping.carrierHeight : geometry.height;
     const windowSource = focus ? cropGeminiFocusWindow(sourcePixels, focus) : null;

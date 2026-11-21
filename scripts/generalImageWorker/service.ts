@@ -1,4 +1,6 @@
+import { isGeneralImageGlassContentsIntent } from '@/lib/automation/generalImage/glassContentsIntent';
 import { PROJECT_METHOD_AUTHORING } from '@/lib/automation/generalImage/methodAuthoringProtocol';
+import { prepareSinglePaneImageMask } from './glassPaneImageEdit';
 import { PROJECT_CAPABILITY_AUTHORING } from '@/lib/automation/generalImage/capabilityAuthoringProtocol';
 import type { MethodAuthorTransport } from './methodAuthoring';
 import { createMethodAuthoringRoute } from './methodAuthoringRoute';
@@ -2662,14 +2664,14 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           if (variantRecord?.revoked) { send(response,409,{code:'image-variants-unavailable'},origin); return; }
           if (!dispatchPolicy || grant.modelPolicy!==JSON.stringify(dispatchPolicy.policy) || (!localContinuation||dispatchPolicy.imageService!==null)&&JSON.stringify(grant.imageService)!==JSON.stringify(dispatchPolicy.imageService) || !beforeDeadline(grant) || liveGrant(parsed.taskId)!==grant) { send(response,409,{code:'routing-policy-changed'},origin); return; }
         }
-        const {repairReviewVersion:_repairReviewVersion,...withoutRepairReviewVersion}=providerRequest;
+        const {repairReviewVersion:_repairReviewVersion,glassFallbackPending:_glassFallbackPending,...withoutRepairReviewVersion}=providerRequest;
         const projectedRequest: GeneralImageModelRequest={...withoutRepairReviewVersion};
         copyVerifiedContinuationReview(providerRequest,projectedRequest);
-        let backendRequest=grant.imageBlocked ? { ...projectedRequest, imageServicesAllowed: false } : projectedRequest;
+        let backendRequest=grant.imageBlocked || parsed.glassFallbackPending ? { ...projectedRequest, imageServicesAllowed: false } : projectedRequest;
         copyVerifiedContinuationReview(projectedRequest,backendRequest);
         const {imageVariants:_submittedVariantsCapacity,...withoutVariants}=backendRequest;
         const variantsSource=grant.assets.find(asset=>asset.role==='source');
-        const variantsCapacity=parsed.imageVariants&&parsed.role==='planner'&&!child&&!grant.imageBlocked&&!grant.variants?.active&&grant.images&&grant.sharing&&currentImageService&&variantsSource&&typeof options.backend.selectImageVariant==='function'&&!grant.assets.some(asset=>asset.role==='reference')
+        const variantsCapacity=!parsed.glassFallbackPending&&parsed.imageVariants&&parsed.role==='planner'&&!child&&!grant.imageBlocked&&!grant.variants?.active&&grant.images&&grant.sharing&&currentImageService&&variantsSource&&typeof options.backend.selectImageVariant==='function'&&!grant.assets.some(asset=>asset.role==='reference')
           ? imageVariantsCapacity({...grant,calls:grant.calls+1,modelCost:grant.modelCost+admittedPolicy[parsed.routing.route].maxCostMicrosPerCall},admittedPolicy,currentImageService.maxCostMicrosPerCall,grant.working?.variantCandidateSlots()??GENERAL_IMAGE_LIMITS.maxCandidates,variantsSource.width,variantsSource.height,grant.assets.some(asset=>asset.role==='mask'),false,reservationLedger.remainingMicros(grant.assignmentId)) : null;
         const variantsProjection:GeneralImageModelRequest={...withoutVariants,...(variantsCapacity?{imageVariants:variantsCapacity}:{})};
         copyVerifiedContinuationReview(backendRequest,variantsProjection);backendRequest=variantsProjection;
@@ -3217,6 +3219,12 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       }
       const parsed = parseGeneralImageServiceRequest(value,preparedReferenceCap,supportSetCap); const grant = parsed ? liveGrant(parsed.taskId) : null;
       if (!parsed || !grant || parsed.collectionBinding&&child?.kind!=='collection' || !grant.images || grant.imageBlocked || grant.imageCalls >= GENERAL_IMAGE_LIMITS.maxExperiments) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
+      const plan = grant.workingContext;
+      const glassContents = plan && [plan.goal, ...plan.userDirections].some(isGeneralImageGlassContentsIntent);
+      if (plan?.glassFallbackPending || glassContents && (!parsed.singlePaneCrop || plan.intentEpoch !== parsed.intentEpoch)) {
+        send(response, 422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent' }, origin);
+        return;
+      }
       if (child && (!await child.allowImage(parsed) || !beforeDeadline(grant) || !child.current())) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
       if(parsed.reference&&(!requestsOriginalReference||child||!grant.originalReferenceAdmission||parsed.method||(!parsed.workingInput&&!parsed.repairInput)||!options.backend.imageEditWithOriginalReference)){send(response,422,{code:'image-service-failed',kind:'input',dispatch:'notSent'},origin);return;}
       const approvedRefs = approvedReferencesOf(parsed);
@@ -3362,6 +3370,13 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         send(response, 422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent', reason: 'local-mask-required' }, origin);
         return;
       }
+      if (parsed.singlePaneCrop) {
+        effectiveMask = prepareSinglePaneImageMask(effectiveMask);
+        if (effectiveMask === null) {
+          send(response, 422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent' }, origin);
+          return;
+        }
+      }
       if ((parsed.workingInput||parsed.repairInput) && (!currentPixels || child || grant.working!==inputRegistry || !beforeDeadline(grant) || liveGrant(parsed.taskId)!==grant)) { send(response,409,{code:'working-input-unavailable'},origin); return; }
       if (parsed.workingInput||parsed.repairInput) {
         const dispatchPolicy=await routingPolicy(controller.signal);
@@ -3393,7 +3408,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       if (grant.regionChain) grant.regionChain.targetRegionId = null;
       syncGrantCost(grant, parsed.taskId);
       grant.imageCalls += 1; operation!.taskId = parsed.taskId; armTaskDeadline(grant);
-      const restoreMask=repairInput?effectiveMask:(targetMask ?? (finalizedMask !== parsed.mask ? finalizedMask : null));
+      const restoreMask=repairInput||parsed.singlePaneCrop?effectiveMask:(targetMask ?? (finalizedMask !== parsed.mask ? finalizedMask : null));
       const restoreSource=repairInput?{...parsed.source,...repairInput.pixels}:registry.sourceAsset();
       const acceptsNdjson = typeof request.headers.accept === 'string' && request.headers.accept.includes('application/x-ndjson') && !referenceCall && !child;
       let ndjsonStarted = false;
