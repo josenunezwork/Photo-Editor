@@ -8,7 +8,7 @@ import type { LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubjec
 import { bytesToBase64, decodeGeneralImageBytes } from './pixels';
 import {
   admittedMatteConfidence, applyApprovedMarginMarks, applyCapabilityExclusionMask, applyCapabilityExclusionToMarkOutcome, assessCapabilitySubjectMatte, assessSubjectMatte, CAPABILITY_MAX_PRODUCT_SET_PIECES, CAPABILITY_SUBJECT_ROUTE, clearMarkFromAlpha, consolidateCapabilitySubjectMatte, consolidateSubjectMatte, decodeApprovedMarginMarkSpecs, decodeReplacementMarkSpec,
-  deriveClassicalSubject, LOCAL_OBJECT_ROUTE, localObjectModelMayAnswer, resampleAlphaArea, subjectMaskOverlap,
+  countSubjectMattePieces, deriveClassicalSubject, LOCAL_OBJECT_ROUTE, localObjectModelMayAnswer, resampleAlphaArea, subjectMaskOverlap,
   SUBJECT_MATTE_ADMISSION, validateLocalMethodMarkEvidence, type CapabilityExclusionMaskOutcome, type PreparedClassicalReader, type SubjectMatteMeasures,
 } from './methodLocalSubject';
 import {
@@ -450,7 +450,7 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
         // A closely matching source contour can restore parts that SAM shaved off the clipped product.
         if (anchoring && contour && measures.frameContact > 0.01 && subjectMaskOverlap(coarse, contour).iou >= 0.95) {
           const joined = unionMasks(coarse, contour);
-          const { pieces } = consolidateSubjectMatte(joined, working.width, working.height);
+          const pieces = countSubjectMattePieces(joined, working.width, working.height);
           const checked = assessSubjectMatte(working, joined, { ...admission, pieces });
           const joinedRoute = route + '+source-contour';
           attempts.push({ route: joinedRoute, prompt: noun, ...checked });
