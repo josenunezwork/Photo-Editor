@@ -1,3 +1,4 @@
+import { PROJECT_METHOD_COPY } from '@/lib/automation/project/jobs/projectMethodCopy';
 import { PROJECT_METHOD_AUTHORING } from '@/lib/automation/generalImage/methodAuthoringLimits';
 import type { ProjectMethodAuthoringRefusal, ProjectMethodAuthoringSpend } from '@/lib/automation/generalImage/methodAuthoringProtocol';
 import { arrowText, countNoun, dimensionText } from '@/lib/shell/copyFormat';
@@ -300,7 +301,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   proofHelp: 'Compare Before and After. Accept the results you’d be happy to keep.',
   trying: (done: number, total: number) => `Trying the look on this device… ${done} of ${total}`,
   before: 'Before', after: 'After',
-  whole: 'Whole Photo', actual: '100%',
+  whole: 'Whole Photo', actual: '100%', draftDetail: 'Detail',
   viewLabel: (title: string) => `${title} view`,
   accept: 'Accept', accepted: 'Accepted', reject: 'Reject', rejected: 'Rejected',
   replace: 'Replace Sample',
@@ -487,6 +488,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
     'rekeep-fresh': 'Close this photo in the editor, then apply the look again.',
     'redone-undo-first': 'This result is redone in the editor but not saved. Undo it in the editor.',
     'keep-storage': 'This photo is too large to keep here. Free up space or open it in the editor.',
+    'full-size-check-failed': PROJECT_METHOD_COPY.fullSizeCheckFailed,
     'keep-check-unavailable': 'The editor couldn’t check available space for this photo.',
     'versions-full': 'This photo has no room for another saved version. Open it in the editor to manage its versions.', ...PROJECT_PHOTO_TAB_COPY },
   undoOutcome: { undone: 'Undone', edited: 'Undo the edits made after Keep in the editor, then try Undo again here.', unavailable: 'This photo could not be undone here. It stayed as it was.',

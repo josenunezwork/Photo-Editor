@@ -95,21 +95,36 @@ export function resampleSubjectExcludedMasks(
   }
   return { ok: true, masks };
 }
-export function localMethodWorkingSource(source: { width: number; height: number; rgba: Uint8Array }, maxEdge = 768) {
+function localMethodWorkingGeometry(source: { width: number; height: number }, maxEdge = 768) {
   const scale = Math.min(1, maxEdge / Math.max(source.width, source.height));
   const width = Math.max(1, Math.round(source.width * scale)), height = Math.max(1, Math.round(source.height * scale));
+  return { width, height, scale };
+}
+
+export function localMethodWorkingSource(source: { width: number; height: number; rgba: Uint8Array }, maxEdge = 768) {
+  const { width, height, scale } = localMethodWorkingGeometry(source, maxEdge);
   if (scale === 1) return { width, height, data: source.rgba };
+  const xStarts = new Uint32Array(width);
+  const xEnds = new Uint32Array(width);
+  for (let x = 0; x < width; x++) {
+    xStarts[x] = Math.floor(x * source.width / width);
+    xEnds[x] = Math.ceil((x + 1) * source.width / width);
+  }
   const data = new Uint8Array(width * height * 4);
-  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-    const x0 = Math.floor(x * source.width / width), x1 = Math.ceil((x + 1) * source.width / width);
+  for (let y = 0; y < height; y++) {
     const y0 = Math.floor(y * source.height / height), y1 = Math.ceil((y + 1) * source.height / height);
-    let r = 0, g = 0, b = 0, a = 0;
-    for (let sy = y0; sy < y1; sy++) for (let sx = x0; sx < x1; sx++) {
-      const p = (sy * source.width + sx) * 4;
-      r += source.rgba[p]!; g += source.rgba[p + 1]!; b += source.rgba[p + 2]!; a += source.rgba[p + 3]!;
+    for (let x = 0; x < width; x++) {
+      const x0 = xStarts[x]!, x1 = xEnds[x]!;
+      let r = 0, g = 0, b = 0, a = 0;
+      for (let sy = y0; sy < y1; sy++) {
+        const row = sy * source.width * 4;
+        for (let p = row + x0 * 4, end = row + x1 * 4; p < end; p += 4) {
+          r += source.rgba[p]!; g += source.rgba[p + 1]!; b += source.rgba[p + 2]!; a += source.rgba[p + 3]!;
+        }
+      }
+      const count = (x1 - x0) * (y1 - y0), p = (y * width + x) * 4;
+      data[p] = Math.round(r / count); data[p + 1] = Math.round(g / count); data[p + 2] = Math.round(b / count); data[p + 3] = Math.round(a / count);
     }
-    const count = (x1 - x0) * (y1 - y0), p = (y * width + x) * 4;
-    data[p] = Math.round(r / count); data[p + 1] = Math.round(g / count); data[p + 2] = Math.round(b / count); data[p + 3] = Math.round(a / count);
   }
   return { width, height, data };
 }
@@ -120,8 +135,7 @@ export type PreparedClassicalReader = (
 ) => Promise<ReturnType<typeof deriveClassicalSubject> | undefined>;
 
 /** The classical routes on the working grid. Their refusal is kept, and so is any mask they had, for the model route to be compared against. */
-export function deriveClassicalSubject(source: { width: number; height: number; rgba: Uint8Array }, anchorClipped = false): { evidence: LocalSubjectEvidence; working: ReturnType<typeof localMethodWorkingSource>; workingAlpha: Uint8Array | null; hasAlpha: boolean; busy: boolean } {
-  const working = localMethodWorkingSource(source);
+export function deriveClassicalSubject(source: { width: number; height: number; rgba: Uint8Array }, anchorClipped = false, working = localMethodWorkingSource(source)): { evidence: LocalSubjectEvidence; working: ReturnType<typeof localMethodWorkingSource>; workingAlpha: Uint8Array | null; hasAlpha: boolean; busy: boolean } {
   const { width, height, data: rgba } = working;
   let alpha: Uint8Array | null = null, method: SubjectCutoutMethod = 'plain-background', route = 'source-alpha';
   let hasAlpha = false, busy = false;
@@ -162,10 +176,10 @@ export function deriveClassicalSubject(source: { width: number; height: number; 
   // The source's own matte explicitly supplies the product. An opaque clipped scene still needs product evidence.
   let reason: string | null = !sanity.sane ? sanity.reason ?? 'mask-sanity-failed'
     : clipped && !(anchorClipped && hasAlpha) ? 'cropped-at-source-frame' : null;
-  if (!reason && clipped && consolidateSubjectMatte(alpha, width, height).pieces > 1) reason = 'more-than-one-product';
+  if (!reason && clipped && countSubjectMattePieces(alpha, width, height) > 1) reason = 'more-than-one-product';
   const assess = route === STUDIO_GLASS_SUBJECT_ROUTE ? assessSubjectMattePlacementV1 : assessSubjectMatteConfidenceV1;
   if (!reason && !hasAlpha && assess({ width, height, rgba, subjectAlpha: alpha, method, hasFace: false }) === 'low') reason = 'not-separated';
-  if (!reason && consolidateSubjectMatte(alpha, width, height).pieces > 1) reason = 'more-than-one-product';
+  if (!reason && !clipped && countSubjectMattePieces(alpha, width, height) > 1) reason = 'more-than-one-product';
   return result({ alpha: reason ? null : hasAlpha ? Uint8Array.from({ length: source.width * source.height }, (_, i) => source.rgba[i * 4 + 3]!)
     : upsampleAlpha8Bilinear(alpha, width, height, source.width, source.height),
   confidence: reason ? 0 : route === 'source-alpha' ? 1 : 0.95, reason, route, borderContact });
@@ -182,10 +196,10 @@ export function localObjectModelMayAnswer(classical: ReturnType<typeof deriveCla
 export function deriveLocalSubjectEvidence(source: { width: number; height: number; rgba: Uint8Array }, admitted?: LocalSubjectEvidence, anchorClipped = false): LocalSubjectEvidence {
   if (admitted?.reason) return { ...admitted, alpha: null };
   if (!admitted?.alpha) return deriveClassicalSubject(source, anchorClipped).evidence;
-  const working = localMethodWorkingSource(source);
-  const { width, height } = working;
   if (admitted.alpha.length !== source.width * source.height || !Number.isFinite(admitted.confidence) || admitted.confidence < 0.95) return { alpha: null, confidence: 0, reason: 'matte-confidence-unavailable', route: admitted.route, borderContact: 1 };
   if (admitted.route === CAPABILITY_SUBJECT_ROUTE) {
+    const working = localMethodWorkingSource(source);
+    const { width, height } = working;
     const resampledExcluded = resampleSubjectExcludedMasks(admitted.excludedMasks, width, height);
     if (!resampledExcluded.ok) {
       return {
@@ -222,6 +236,7 @@ export function deriveLocalSubjectEvidence(source: { width: number; height: numb
       allowedPieces: consolidated.pieces,
     };
   }
+  const { width, height } = localMethodWorkingGeometry(source);
   const alpha = upsampleAlpha8Bilinear(admitted.alpha, source.width, source.height, width, height);
   const sanity = maskSanity(alpha, { width, height });
   const borderContact = Math.max(sanity.borderContact, measureMaxSourceEdgeContact(alpha, { width, height }));
@@ -229,7 +244,7 @@ export function deriveLocalSubjectEvidence(source: { width: number; height: numb
   const verifiedPair = admitted.route === 'sam31-text' || admitted.route === 'sam31-text+source-contour';
   const reason: string | null = !sanity.sane ? sanity.reason ?? 'mask-sanity-failed'
     : clipped && !anchorClipped ? 'cropped-at-source-frame'
-    : (clipped || !verifiedPair) && consolidateSubjectMatte(alpha, width, height).pieces > 1 ? 'more-than-one-product' : null;
+    : (clipped || !verifiedPair) && countSubjectMattePieces(alpha, width, height) > 1 ? 'more-than-one-product' : null;
   return { alpha: reason ? null : admitted.alpha.slice(), confidence: reason ? 0 : admitted.confidence, reason, route: admitted.route, borderContact };
 }
 
@@ -295,6 +310,22 @@ export function resampleAlphaArea(src: Uint8Array, sw: number, sh: number, dw: n
   return out;
 }
 
+function significantSubjectMatte(mask: Uint8Array, width: number, height: number) {
+  const on = new Uint8Array(mask.length);
+  for (let i = 0; i < on.length; i++) on[i] = mask[i]! >= 128 ? 1 : 0;
+  const { labels, components } = labelComponents(on, width, height, 8);
+  const largest = components.reduce<(typeof components)[number] | undefined>((a, b) => !a || b.pixels > a.pixels ? b : a, undefined);
+  const significant = largest
+    ? components.filter(c => c.pixels >= largest.pixels * SUBJECT_MATTE_ADMISSION.significantPiece)
+    : [];
+  return { labels, largest, significant };
+}
+
+/** Admission can count the same pieces without building a new mask or labelling its background. */
+export function countSubjectMattePieces(mask: Uint8Array, width: number, height: number): number {
+  return significantSubjectMatte(mask, width, height).significant.length;
+}
+
 /**
  * Keeps the largest piece of a binary matte, or both significant pieces of a verified pair, and fills pinholes.
  * Returns how many pieces were large enough to count, so a split subject is still refused.
@@ -303,11 +334,8 @@ export function resampleAlphaArea(src: Uint8Array, sw: number, sh: number, dw: n
  * the review step is the check for touching multi-item shots, and an engine-written capability is the planned route.
  */
 export function consolidateSubjectMatte(mask: Uint8Array, width: number, height: number, pair = false): { mask: Uint8Array; pieces: number } {
-  const on = Uint8Array.from(mask, v => (v >= 128 ? 1 : 0));
-  const { labels, components } = labelComponents(on, width, height, 8);
-  if (!components.length) return { mask: new Uint8Array(mask.length), pieces: 0 };
-  const largest = components.reduce((a, b) => (b.pixels > a.pixels ? b : a));
-  const significant = components.filter(c => c.pixels >= largest.pixels * SUBJECT_MATTE_ADMISSION.significantPiece);
+  const { labels, largest, significant } = significantSubjectMatte(mask, width, height);
+  if (!largest) return { mask: new Uint8Array(mask.length), pieces: 0 };
   const pieces = significant.length;
   const keep = new Set(pair && pieces === 2 ? significant.map(c => c.id) : [largest.id]);
   const out = new Uint8Array(mask.length);
@@ -1158,6 +1186,56 @@ export function applyApprovedMarginMarks(
     cleanedRgba: mt.cleanedRgba,
     marginTextLeftOut: true,
   };
+}
+
+export async function analyzeLocalMethodPhotoMarks(
+  artifact: Pick<GeneralImageMethodRecipeArtifact, 'logos' | 'marginText'>,
+  source: Parameters<typeof validateLocalMethodMarkEvidence>[0],
+  pixelDigest: string,
+  raw: LocalMethodMarkEvidence | undefined,
+) {
+  const replacement = artifact.logos?.policy === 'replace' ? await decodeReplacementMarkSpec(artifact.logos.mark) : null;
+  const approved = await decodeApprovedMarginMarkSpecs(artifact.marginText);
+  if (approved.status === 'invalid') return { ok: false, reason: 'invalid-margin-marks' } as const;
+  const validatedMark = validateLocalMethodMarkEvidence(source, pixelDigest, raw, replacement);
+  if (!validatedMark.ok) return validatedMark;
+  const marginTextOutcome = applyApprovedMarginMarks(source, validatedMark, approved.status === 'approved' ? approved.marks : []);
+  return { ok: true, replacement, validatedMark, marginTextOutcome } as const;
+}
+
+type MarkAnalysis = typeof analyzeLocalMethodPhotoMarks;
+type WorkingSource = Parameters<typeof localMethodWorkingSource>[0];
+
+/** Owned by a single Apply task after source witness verification. Its inputs are detached from the editor. */
+export class LocalMethodPhotoAnalysis {
+  private markResult?: ReturnType<MarkAnalysis>;
+  private markPolicy?: string;
+  private markEvidence?: LocalMethodMarkEvidence;
+  private workingResult?: ReturnType<typeof localMethodWorkingSource>;
+  private cleanedPixels?: Uint8Array | null;
+
+  constructor(private readonly witness: { readonly width: number; readonly height: number; readonly pixelDigest: string }) {}
+
+  private matches(source: WorkingSource, pixelDigest: string): boolean {
+    return pixelDigest === this.witness.pixelDigest && source.width === this.witness.width && source.height === this.witness.height;
+  }
+
+  marks(...args: Parameters<MarkAnalysis>): ReturnType<MarkAnalysis> {
+    const [artifact, source, pixelDigest, evidence] = args;
+    if (!this.matches(source, pixelDigest)) return analyzeLocalMethodPhotoMarks(...args);
+    const policy = JSON.stringify([artifact.logos, artifact.marginText]);
+    if (this.markPolicy === policy && this.markEvidence === evidence && this.markResult) return this.markResult;
+    this.markPolicy = policy;
+    this.markEvidence = evidence;
+    return this.markResult = analyzeLocalMethodPhotoMarks(...args);
+  }
+
+  working(source: WorkingSource, pixelDigest: string, cleanedPixels: Uint8Array | null) {
+    if (!this.matches(source, pixelDigest)) return localMethodWorkingSource(source);
+    if (this.cleanedPixels === cleanedPixels && this.workingResult) return this.workingResult;
+    this.cleanedPixels = cleanedPixels;
+    return this.workingResult = localMethodWorkingSource(source);
+  }
 }
 
 // ── 5. Capability Exclusion-Mask Guards ────────────────────────────────────────

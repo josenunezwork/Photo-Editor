@@ -312,6 +312,7 @@ export class AutomationJobCoordinator {
   private changeObserver: AutomationJobCoordinatorOptions['onChanged'];
   private changeObserverGeneration = 0;
   private lastGarbageCollectionAt: number | null = null;
+  private methodPreparation: { jobId: string; fence: AutomationJobFence; controller: AbortController } | null = null;
 
   constructor(private readonly options: AutomationJobCoordinatorOptions) {
     if (!options.ownerId)
@@ -410,6 +411,13 @@ export class AutomationJobCoordinator {
     this.pendingChangedJobIds.clear();
   }
 
+  observeProjectMethodControl(job: AutomationJobRecord): void {
+    const active = this.methodPreparation;
+    if (!active || active.jobId !== job.id || job.status !== 'running'
+      || job.lease.ownerId !== active.fence.ownerId || job.lease.fencingEpoch !== active.fence.fencingEpoch) return;
+    if (job.control.kind === 'pause' || job.control.kind === 'cancel') active.controller.abort();
+  }
+
   private deliverChange(
     jobId: string,
     urgent: boolean,
@@ -427,6 +435,7 @@ export class AutomationJobCoordinator {
   private changed(
     jobId: string,
     urgency: 'urgent' | 'coalesced' = 'urgent',
+    delayMs = 75,
   ): void {
     if (!this.changeObserver) return;
     if (urgency === 'urgent') {
@@ -444,7 +453,7 @@ export class AutomationJobCoordinator {
       this.pendingChangedJobIds.clear();
       for (const pendingJobId of pending)
         this.deliverChange(pendingJobId, false, generation);
-    }, 75);
+    }, delayMs);
   }
 
   private async finalizeCheckpointedCancellation(
@@ -470,6 +479,9 @@ export class AutomationJobCoordinator {
     if (!job.batchSummary) return { status: 'ineligible', jobId: job.id };
     let stop: 'cancelled' | 'lost-fence' | null = null;
     const methodStop = job.plan.kind === PROJECT_METHOD_JOB_KIND ? new AbortController() : null;
+    const methodPreparation = methodStop ? new AbortController() : null;
+    let methodLeaseDeadline = job.lease.expiresAt;
+    if (methodPreparation) this.methodPreparation = { jobId: job.id, fence, controller: methodPreparation };
     let renewalInFlight: Promise<
       Extract<AutomationJobRecord, { status: 'running' }>
     > | null = null;
@@ -507,6 +519,8 @@ export class AutomationJobCoordinator {
             stop = 'lost-fence';
             throw new Error('The automation job lease was lost.');
           }
+          methodLeaseDeadline = renewed.job.lease.expiresAt;
+          if (methodPreparation) this.observeProjectMethodControl(renewed.job);
           return renewed.job;
         } catch (error) {
           // Storage trouble means we can no longer prove our fence. Never let
@@ -569,9 +583,16 @@ export class AutomationJobCoordinator {
       if (job.plan.kind === PROJECT_METHOD_JOB_KIND) {
         if (!this.options.projectMethod) throw new Error('Local method execution is unavailable.');
         const { runProjectMethodJob } = await import('./projectMethodExecutor');
-        await runProjectMethodJob(job, fence, this.options.database, this.options.projectMethod, this.options.getProject, {
+        const projectMethod = this.options.projectMethod;
+        await runProjectMethodJob(job, fence, this.options.database, projectMethod, this.options.getProject, {
           ...guard, signal: methodStop?.signal,
-        });
+          // The write transaction checks the live fence and control. With a recent lease, a second lease write
+          // beside every candidate adds contention without giving the commit any further authority.
+          checkpoint: projectMethod.browserWorker ? async () => {
+            guard.assertActive();
+            if (methodLeaseDeadline - this.now() <= this.heartbeatMs) await guard.checkpoint();
+          } : guard.checkpoint,
+        }, methodPreparation ? { signal: methodPreparation.signal, onProgress: () => this.changed(job.id, 'coalesced', 150) } : undefined);
         this.changed(job.id);
         return { status: 'ran', jobId: job.id };
       }
@@ -1300,6 +1321,7 @@ export class AutomationJobCoordinator {
       return { status: 'ran', jobId: job.id };
     } finally {
       clearInterval(heartbeat);
+      if (methodPreparation) this.methodPreparation = null;
     }
   }
 

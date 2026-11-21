@@ -1254,9 +1254,10 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         {
           browserOnly,
           offlineOnly,
+          reviewDrafts: true,
           ...(runTarget.markLearningDocumentIds?.length ? { markLearningDocumentIds: runTarget.markLearningDocumentIds } : {}),
           ...(runTarget.provedWithLearnedMarks ? { provedWithLearnedMarks: true } : {}),
-        }, undefined, readValidPhotoPreps);
+        }, undefined, readValidPhotoPreps, ensureReadPermission);
       const result = await coordinator.submitProjectMethod(submission);
       if (result.status === 'conflict') throw new Error('conflict');
       return { jobId: result.job.id, unreadable };

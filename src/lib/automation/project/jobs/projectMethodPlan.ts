@@ -20,6 +20,7 @@ export interface ProjectMethodEnqueueRequest {
   readonly targets: readonly { readonly documentRefId: string; readonly source: MethodSampleWitness }[];
   readonly browserOnly?: true;
   readonly offlineOnly?: true;
+  readonly reviewDrafts?: true;
   readonly markLearningDocumentIds?: readonly string[];
   readonly provedWithLearnedMarks?: true;
 }
@@ -152,6 +153,7 @@ export async function createProjectMethodSubmission(request: ProjectMethodEnqueu
     steps: [{ id: 'run-batch', label: COPY.prepareLabel, sideEffect: 'none' }, { id: 'record-report', label: COPY.recordLabel, sideEffect: 'none' }],
     projectMethod: { versionJson, proofJson, projectCreatedAt: project.createdAt, targets,
       ...(request.browserOnly ? { browserOnly: true } : {}), ...(request.offlineOnly ? { offlineOnly: true } : {}),
+      ...(request.reviewDrafts ? { reviewDrafts: true } : {}),
       ...(request.markLearningDocumentIds?.length ? { markLearningDocumentIds: [...request.markLearningDocumentIds] } : {}),
       ...(request.provedWithLearnedMarks ? { provedWithLearnedMarks: true } : {}) } });
   if (!plan) throw new Error(COPY.invalidSelection);

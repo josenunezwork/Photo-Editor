@@ -546,6 +546,12 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
       adaptiveExecutionCapability: true,
       // Saved local methods read each photo on this device without a permission prompt and stage results detached.
       projectMethod: {
+        browserWorker: {
+          ensureReadPermission: queryOnlyReadPermission,
+          getPairedSam: __AGENTIC_PROVIDERS__
+            ? async () => (await import('@/ui/projects/project-methods-lazy/projectMethodSamConnection')).pairedProjectMethodSam()
+            : undefined,
+        },
         readSource: async (project, documentRefId) => (await import('@/lib/automation/project/jobs/projectMethodSourceReader'))
           .readProjectMethodSource(project, documentRefId, { ensureReadPermission: queryOnlyReadPermission }),
         subjectEvidence: async (definition, source, signal, options) => (await import('@/ui/projects/project-methods-lazy/projectMethodSamConnection'))
@@ -570,6 +576,7 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
             (proj, docId) => readProjectMethodSource(proj, docId, { ensureReadPermission: queryOnlyReadPermission }),
             signal,
             photoSetDigest,
+            { useWorkers: true },
           );
         },
       },
@@ -661,6 +668,11 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
     });
     // Already-open editor versions publish on this wire until their next reload.
     const unsubscribeLegacy = subscribeLegacyAutomationJobNotifications(onJobChange);
+    const unsubscribeControl = useAutomationJobsStore.subscribe(state => {
+      for (const job of state.jobs) {
+        if (job.control.kind === 'pause' || job.control.kind === 'cancel') coordinator.observeProjectMethodControl(job);
+      }
+    });
 
     return () => {
       active = false;
@@ -675,6 +687,7 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
       window.clearInterval(pollId);
       unsubscribe();
       unsubscribeLegacy();
+      unsubscribeControl();
     };
   }, [publishJobChange, schedulePump]);
 

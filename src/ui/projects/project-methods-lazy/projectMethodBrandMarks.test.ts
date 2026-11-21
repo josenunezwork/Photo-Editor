@@ -4,6 +4,8 @@ import { join, resolve } from 'node:path';
 import jpeg from 'jpeg-js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BRAND_MARK_LEARN_MAX_EDGE, createBrandMarkLearner, type BrandMarkRaster } from '@/lib/automation/generalImage/methodBrandMarks';
+import { ProjectMethodBatchPool, takeProjectMethodBatchPool } from '@/lib/automation/project/jobs/projectMethodBatchPool';
+import { summarizePhotoForBrandMarks } from '@/lib/marketplace/brandMarks';
 import * as projectDocuments from '@/lib/library/projectDocuments';
 import type { LibraryProject } from '@/lib/library/types';
 import { clearLearnedBrandMarkCache, learnProjectBrandMarks } from './projectMethodBrandMarks';
@@ -187,6 +189,19 @@ describe('projectMethodBrandMarks shared learner', () => {
     expect(jobSet.templates.map(t => ({ id: t.id, corner: t.corner, members: t.members, witnesses: t.witnesses }))).toEqual(
       sampleSet.templates.map(t => ({ id: t.id, corner: t.corner, members: t.members, witnesses: t.witnesses })),
     );
+
+    vi.stubGlobal('Worker', class {});
+    vi.stubGlobal('OffscreenCanvas', class {});
+    const workerRead = vi.spyOn(ProjectMethodBatchPool.prototype, 'brandSummary')
+      .mockImplementation(async source => summarizePhotoForBrandMarks(byTile.get(source.tileDocumentId)!));
+    try {
+      const parallelSet = await learnProjectBrandMarks(project, readSource, undefined, '3'.repeat(64), { useWorkers: true });
+      expect(parallelSet).toEqual(sampleSet);
+      expect(workerRead).toHaveBeenCalledTimes(photos.length);
+      expect(fittedSpy).toHaveBeenCalledTimes(photos.length * 2);
+    } finally {
+      takeProjectMethodBatchPool(project.id, 1).dispose();
+    }
   });
 
   it('learns the SALSBURY badge on the sixteen 320 px lockers identically across the sample and job paths', async () => {

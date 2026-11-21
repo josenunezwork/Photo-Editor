@@ -3,6 +3,8 @@ import {
   applyCapabilityExclusionMask,
   assessCapabilitySubjectMatte,
   CAPABILITY_SUBJECT_ROUTE,
+  consolidateSubjectMatte,
+  countSubjectMattePieces,
   deriveLocalSubjectEvidence,
   localMethodWorkingSource,
 } from './methodLocalSubject';
@@ -47,6 +49,20 @@ function maskRect(width: number, height: number, x0: number, y0: number, w: numb
   }
   return out;
 }
+
+it('counts only significant subjects independently of holes or which pieces are retained', () => {
+  const size = 80;
+  const mask = maskRect(size, size, 4, 4, 38, 38);
+  expect(countSubjectMattePieces(new Uint8Array(mask.length), size, size)).toBe(0);
+  mask.fill(0, size * 10 + 10, size * 10 + 12);
+  mask[size * 55 + 22] = 255;
+  expect(countSubjectMattePieces(mask, size, size)).toBe(1);
+  maskRect(size, size, 50, 50, 12, 12, mask);
+  expect(countSubjectMattePieces(mask, size, size)).toBe(2);
+  for (const pair of [false, true]) {
+    expect(consolidateSubjectMatte(mask, size, size, pair).pieces).toBe(countSubjectMattePieces(mask, size, size));
+  }
+});
 
 describe('applyCapabilityExclusionMask host guards', () => {
   it('Claim 1a: refuses a mask shaving a light product 6-px rim (including very pale [238,238,238])', () => {

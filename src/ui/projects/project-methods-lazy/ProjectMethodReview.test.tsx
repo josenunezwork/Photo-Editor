@@ -23,6 +23,7 @@ import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReview
 
 const items = vi.hoisted(() => ({ value: [] as unknown[] }));
 const listItems = vi.hoisted(() => vi.fn(async () => ({ items: items.value, corruptCount: 0 })));
+const listItemsSince = vi.hoisted(() => vi.fn(async (_id: string, from: number, to: number) => ({ items: items.value.slice(from, to), corruptCount: 0 })));
 const keep = vi.hoisted(() => vi.fn(async (_jobId: string, ordinals: readonly number[], ..._options: unknown[]) => ordinals.map(() => 'kept')));
 const undo = vi.hoisted(() => vi.fn());
 const reconcileUndo = vi.hoisted(() => vi.fn());
@@ -32,6 +33,7 @@ const readMarkSetJson = vi.hoisted(() => vi.fn(async (): Promise<string | null> 
 const ports = vi.hoisted(() => ({ publish: vi.fn(), undo: vi.fn(), readSource: vi.fn(), estimatePublication: vi.fn(), checkRekeepSource: vi.fn(), rekeepCardState: vi.fn() }));
 vi.mock('@/lib/automation/project/jobs/database', () => ({ automationJobsDatabase: {
   listItems,
+  listItemsSince,
   readMethodCandidate: candidate,
   readProjectMethodMarkSetJson: readMarkSetJson,
 } }));
@@ -88,6 +90,7 @@ const renderReview = (props: Partial<ComponentProps<typeof ProjectMethodReview>>
 
 beforeEach(() => {
   listItems.mockClear();
+  listItemsSince.mockClear();
   candidate.mockResolvedValue(null);
   readMarkSetJson.mockReset().mockResolvedValue(null);
   ports.estimatePublication.mockReset().mockResolvedValue(40);
@@ -182,6 +185,30 @@ it('refreshes the Review ledger once when the running job poll finds progress', 
   } finally {
     vi.useRealTimers();
   }
+});
+
+it('reads only newly settled Apply rows and reloads a prefix when mark learning withdraws it', async () => {
+  let job = { ...await capacityJob(), status: 'running', fencingEpoch: 1,
+    lease: { ownerId: 'tab', fencingEpoch: 1, expiresAt: 99 }, outcome: null,
+    batchSummary: { total: 3, completed: 1, processed: 1, skipped: 0, exported: 0, nextOrdinal: 1,
+      activeOrdinal: null, activeTimeMs: null, resumeSafety: 'safe', candidateStorageBytes: 100 },
+  } satisfies AutomationJobRecord;
+  useAutomationJobsStore.setState({ jobs: [job] });
+  renderReview();
+  expect(await screen.findByText(COPY.preparing(1, 3))).toBeTruthy();
+  expect(listItemsSince.mock.calls).toEqual([['job', 0, 1]]);
+  job = { ...job, updatedAt: 2, batchSummary: { ...job.batchSummary, nextOrdinal: 2, completed: 2, skipped: 1 } };
+  act(() => useAutomationJobsStore.setState({ jobs: [job] }));
+  expect(await screen.findByText(COPY.preparing(2, 3))).toBeTruthy();
+  expect(listItemsSince.mock.calls.at(-1)).toEqual(['job', 1, 2]);
+  expect(listItems).not.toHaveBeenCalled();
+
+  items.value[0] = item(0, 'skipped', { needsCheck: true });
+  act(() => useAutomationJobsStore.setState({ jobs: [{ ...job, updatedAt: 3,
+    methodMarkLearning: { status: 'failed', photoSetDigest: '0'.repeat(64), error: 'Unavailable' },
+  }] }));
+  await waitFor(() => expect(listItemsSince.mock.calls.at(-1)).toEqual(['job', 0, 2]));
+  await waitFor(() => expect(screen.queryByRole('region', { name: COPY.readySection(1) })).toBeNull());
 });
 
 it('shows the look’s result size and excludes a known storage refusal from bulk Keep before a click', async () => {

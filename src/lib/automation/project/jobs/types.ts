@@ -452,6 +452,8 @@ export interface AutomationJobBatchSummary {
   completed: number;
   processed: number;
   skipped: number;
+  /** Total staged candidate bytes, absent on jobs written before the counter. */
+  candidateStorageBytes?: number;
   /** Subset of skipped targets; absent in older records. */
   needsCheck?: number;
   exported: number;
@@ -1415,11 +1417,13 @@ export function decodeAutomationJobItem(value: unknown): AutomationJobItem | nul
 }
 
 function decodeAutomationJobBatchSummary(value: unknown): AutomationJobBatchSummary | null {
-  if (!isObject(value) || !hasOnlyKeys(value, ['total', 'completed', 'processed', 'skipped', 'needsCheck', 'exported', 'nextOrdinal', 'activeOrdinal', 'activeTimeMs', 'resumeSafety'])
+  if (!isObject(value) || !hasOnlyKeys(value, ['total', 'completed', 'processed', 'skipped', 'needsCheck', 'exported', 'nextOrdinal', 'activeOrdinal', 'activeTimeMs', 'resumeSafety', 'candidateStorageBytes'])
     || ![value.total, value.completed, value.processed, value.skipped, value.exported, value.nextOrdinal].every(isNonNegativeInteger)
     || !((): boolean => { const s = value as unknown as AutomationJobBatchSummary; return s.total <= 10_000 && s.completed <= s.total && s.processed <= s.total && s.skipped <= s.total && s.processed + s.skipped === s.completed && s.nextOrdinal <= s.total && (s.activeOrdinal === null || (isNonNegativeInteger(s.activeOrdinal) && s.activeOrdinal < s.total)) && (s.activeTimeMs === null || isFiniteNumber(s.activeTimeMs) && s.activeTimeMs >= 0); })()
     || !['safe', 'uncertain'].includes(String(value.resumeSafety))) return null;
   if (value.needsCheck !== undefined && (!isNonNegativeInteger(value.needsCheck) || value.needsCheck > Number(value.skipped))) return null;
+  if (value.candidateStorageBytes !== undefined && (!isNonNegativeInteger(value.candidateStorageBytes)
+    || value.candidateStorageBytes > 4 * 1024 ** 3)) return null;
   const summary = value as unknown as AutomationJobBatchSummary;
   if ((summary.activeOrdinal === null) !== (summary.activeTimeMs === null)) return null;
   if (summary.activeOrdinal !== null && summary.resumeSafety !== 'safe') return null;

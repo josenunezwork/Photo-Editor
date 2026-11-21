@@ -7,9 +7,10 @@ import { runLocalMethod, type LocalMethodSource } from '@/lib/automation/general
 import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import { sampleTestSources, sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { loadProjectStrict, mutateProjectTileReferences, saveProject } from './libraryDb';
-import { readPreparedProjectClassical } from './projectPhotoPrepClassical';
+import { readPreparedProjectClassical, unpackPreparedProjectClassical } from './projectPhotoPrepClassical';
 import {
-  deleteProjectPrep, invalidateProjectPhotoPrep, pruneProjectPhotoPrep, readValidPhotoPrep, writeProjectPhotoPrep,
+  deleteProjectPrep, invalidateProjectPhotoPrep, projectPhotoPrepKey, pruneProjectPhotoPrep, readValidPhotoPrep,
+  readVerifiedPhotoPrepClassical, writeProjectPhotoPrep,
   type ProjectPhotoPreparation,
 } from './projectPhotoPrepStore';
 import type { LibraryDocumentRef, LibraryProject } from './types';
@@ -107,6 +108,17 @@ describe('disposable prep bound to a stored photo head', () => {
     expect(expected.status).toBe('checks-passed');
     expect(actual).toEqual(expected);
     expect(await readPreparedProjectClassical(project, ref.id, source, { ...witness, pixelDigest: '1'.repeat(64) }, false)).toBeUndefined();
+  });
+
+  it('gives Apply workers the exact matte only after the current witness and cache incarnation match', async () => {
+    const { source, witness, classical } = await cacheFor(ref);
+    const locator = { prepKey: projectPhotoPrepKey(project.id, ref)!, projectCreatedAt: project.createdAt };
+    const cached = await readVerifiedPhotoPrepClassical(locator, witness);
+    expect(unpackPreparedProjectClassical(cached, source, false)).toEqual(classical);
+    expect(await readVerifiedPhotoPrepClassical(locator, { ...witness, revision: 'changed-revision' })).toBeUndefined();
+    expect(await readVerifiedPhotoPrepClassical(locator, { ...witness, originalByteDigest: '1'.repeat(64) })).toBeUndefined();
+    expect(await readVerifiedPhotoPrepClassical(locator, { ...witness, pixelDigest: '2'.repeat(64) })).toBeUndefined();
+    expect(await readVerifiedPhotoPrepClassical({ ...locator, projectCreatedAt: 2 }, witness)).toBeUndefined();
   });
 
   it('evicts oldest entries against current storage headroom, keeping a recently touched entry', async () => {

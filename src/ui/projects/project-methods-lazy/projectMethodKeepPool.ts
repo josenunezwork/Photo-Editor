@@ -101,6 +101,7 @@ export function createProjectMethodKeepPool(
   signal?: AbortSignal,
   makeWorker = createProjectMethodKeepWorker,
   onReady?: (index: number, result: ProjectMethodKeepWorkResult) => void,
+  getReviewRaster?: (request: ProjectMethodKeepWork) => Promise<ProjectMethodKeepWork['reviewRaster']>,
 ): ProjectMethodKeepPreparation {
   const active = new Set<ActiveWorker>();
   const pending = new Map<number, {
@@ -182,7 +183,12 @@ export function createProjectMethodKeepPool(
       };
       worker.onerror = failed;
       worker.onmessageerror = failed;
-      try { worker.postMessage(request); } catch { failed(); }
+      const post = (reviewRaster?: ProjectMethodKeepWork['reviewRaster']) => {
+        if (stopped) return;
+        try { worker.postMessage(reviewRaster ? { ...request, reviewRaster } : request); } catch { failed(); }
+      };
+      if (getReviewRaster) void getReviewRaster(request).then(post, () => post());
+      else post();
     }
   };
 

@@ -32,7 +32,7 @@ import { createProjectMethodSubmission, projectMethodHeadCurrent, requireCurrent
 import { MAX_PROJECT_METHOD_TARGETS, type ProjectMethodScope, type ProjectMethodSourceHead, type ProjectMethodTarget } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { PROJECT_METHOD_COPY } from '@/lib/automation/project/jobs/projectMethodCopy';
 import { projectMethodItemHasStaleLook } from '@/lib/automation/project/jobs/projectMethodStaleResult';
-import { ProjectMethodSourceError } from '@/lib/automation/project/jobs/projectMethodSourceReader';
+import { ProjectMethodSourceError, type ProjectMethodReadPermission } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import type { AutomationJobItem, AutomationJobSubmission } from '@/lib/automation/project/jobs/types';
 import { projectMethodReviewItemMissing, projectMethodReviewItemState } from '@/ui/projects/projectMethodReviewModel';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
@@ -380,33 +380,45 @@ export async function startProjectMethodRun(projectId: string, total: number,
  */
 export async function projectMethodRunSubmission(project: LibraryProject, version: GeneralImageMethodVersion, proof: MethodSampleProof,
   refIds: readonly string[], readSource: ProjectMethodSourceReader, onProgress?: (done: number) => void,
-  subjectPolicy?: Pick<ProjectMethodEnqueueRequest, 'browserOnly' | 'offlineOnly' | 'markLearningDocumentIds' | 'provedWithLearnedMarks'>,
+  runPolicy?: Pick<ProjectMethodEnqueueRequest, 'browserOnly' | 'offlineOnly' | 'reviewDrafts' | 'markLearningDocumentIds' | 'provedWithLearnedMarks'>,
   signal?: AbortSignal, readPrepared?: typeof import('@/lib/library/projectPhotoPrepStore').readValidPhotoPreps,
+  workerReadPermission?: ProjectMethodReadPermission,
 ): Promise<{ submission: AutomationJobSubmission; unreadable: readonly string[] }> {
   await requireCurrentProjectLook(version);
   if (refIds.length > MAX_PROJECT_METHOD_TARGETS) throw new Error(PROJECT_METHOD_COPY.invalidSelection);
   const targets: { documentRefId: string; source: MethodSampleWitness }[] = [];
   const unreadable: string[] = [];
   const prepared = await readPrepared?.(project, refIds, { signal }).catch(() => undefined);
+  signal?.throwIfAborted();
+  const missing = refIds.filter(refId => !prepared?.has(refId));
+  let witnesses: readonly (MethodSampleWitness | null)[] | undefined;
+  if (missing.length && workerReadPermission && typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined') {
+    const { computeTargetWitnessesParallel } = await import('@/lib/automation/project/jobs/projectMethodBatchPool');
+    witnesses = await computeTargetWitnessesParallel(project, missing, workerReadPermission,
+      onProgress && (done => onProgress(refIds.length - missing.length + done)), signal).catch(() => undefined);
+    signal?.throwIfAborted();
+  }
+  let missingOrdinal = 0;
   for (const refId of refIds) {
     signal?.throwIfAborted();
     const cached = prepared?.get(refId);
-    if (cached) {
-      targets.push({ documentRefId: refId, source: cached.witness });
-      onProgress?.(targets.length + unreadable.length);
-      continue;
+    let witness: MethodSampleWitness | null | undefined = cached?.witness;
+    if (!cached) {
+      if (witnesses) witness = witnesses[missingOrdinal++];
+      else {
+        try { witness = await methodSampleWitness(refId, await readSource(project, refId)); }
+        catch { /* An unreadable photo is reported with the other intake failures. */ }
+        await yieldPixelSlice();
+      }
     }
-    try {
-      const witness = await methodSampleWitness(refId, await readSource(project, refId));
-      if (witness) targets.push({ documentRefId: refId, source: witness }); else unreadable.push(refId);
-    } catch { unreadable.push(refId); }
-    onProgress?.(targets.length + unreadable.length);
-    await yieldPixelSlice();
+    if (witness) targets.push({ documentRefId: refId, source: witness });
+    else unreadable.push(refId);
+    if (!witnesses) onProgress?.(targets.length + unreadable.length);
   }
   signal?.throwIfAborted();
   if (!targets.length) throw new Error(PROJECT_METHOD_COPY.noReadablePhotos);
   const submission = await createProjectMethodSubmission({ dedupeKey: `project-method:${project.id}:${version.methodId}:${version.version}:${crypto.randomUUID()}`,
-    project, version, proof, targets, ...subjectPolicy });
+    project, version, proof, targets, ...runPolicy });
   return { submission, unreadable };
 }
 

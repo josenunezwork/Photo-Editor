@@ -157,20 +157,21 @@ async function collectProjectBrandMarks(
   learner: ProjectBrandMarkLearner,
   docs: readonly LibraryDocumentRef[],
   project: LibraryProject,
+  prepared: Awaited<ReturnType<typeof readValidPhotoPreps>>,
+  workerSummaries: ReadonlyMap<LibraryDocumentRef, BrandMarkPhotoSummary | null> | undefined,
   signal?: AbortSignal,
   readSource?: ProjectMethodSourceReader,
 ): Promise<BrandMarkSet> {
   let unreadablePhotos = 0;
-  const prepared = await readValidPhotoPreps(project, docs.map(ref => ref.id), { brandSummary: true, signal });
   for (let i = 0; i < docs.length; i++) {
     signal?.throwIfAborted();
     const ref = docs[i]!;
-    const summary = prepared.get(ref.id)?.brandSummary;
+    const summary = prepared.get(ref.id)?.brandSummary ?? workerSummaries?.get(ref);
     if (summary) {
       await learner.addSummary(summary);
       continue;
     }
-    const fitted = await decodeProjectPhotoForBrandMarks(ref);
+    const fitted = workerSummaries?.has(ref) ? null : await decodeProjectPhotoForBrandMarks(ref);
     signal?.throwIfAborted();
     if (fitted) {
       await learner.add(fitted, true);
@@ -197,6 +198,7 @@ export async function learnProjectBrandMarks(
   readSource?: ProjectMethodSourceReader,
   signal?: AbortSignal,
   photoSetDigest?: string,
+  options?: { readonly useWorkers?: boolean },
 ): Promise<BrandMarkSet> {
   signal?.throwIfAborted();
   const docs = project.documents.slice(0, MAX_PROJECT_METHOD_TARGETS);
@@ -211,12 +213,22 @@ export async function learnProjectBrandMarks(
     return existing;
   }
 
+  const prepared = await readValidPhotoPreps(project, docs.map(ref => ref.id), { brandSummary: true, signal });
+  let workerSummaries: ReadonlyMap<LibraryDocumentRef, BrandMarkPhotoSummary | null> | undefined;
+  if (options?.useWorkers && typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined') {
+    const missing = docs.filter(ref => ref.source.kind === 'snapshot' && !prepared.get(ref.id)?.brandSummary);
+    if (missing.length) {
+      const { computeSnapshotBrandSummaries } = await import('@/lib/automation/project/jobs/projectMethodBatchPool');
+      workerSummaries = await computeSnapshotBrandSummaries(project.id, missing, signal).catch(() => undefined);
+      signal?.throwIfAborted();
+    }
+  }
   // Clustering compares photos pairwise and can hold the main thread even though each input is fitted.
   const worker = browserBrandMarkLearner(signal);
   let result: BrandMarkSet | undefined;
   if (worker) {
     try {
-      result = await collectProjectBrandMarks(worker, docs, project, signal, readSource);
+      result = await collectProjectBrandMarks(worker, docs, project, prepared, workerSummaries, signal, readSource);
     } catch {
       signal?.throwIfAborted();
     } finally {
@@ -229,7 +241,7 @@ export async function learnProjectBrandMarks(
       add: image => { summaries.push(summarizePhotoForBrandMarks(image)); },
       addSummary: summary => { summaries.push(summary); },
       finish: () => assembleBrandMarkSetFromSummaries(summaries),
-    }, docs, project, signal, readSource);
+    }, docs, project, prepared, workerSummaries, signal, readSource);
   }
 
   if (isCacheableBrandMarkSet(result)) {

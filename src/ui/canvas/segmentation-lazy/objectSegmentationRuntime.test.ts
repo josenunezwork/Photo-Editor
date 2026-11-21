@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
+import { preprocessForSalientObject, SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
 import { LOCAL_MODEL_CACHE, LocalObjectModelCorruptError, ObjectSegmentationRuntime, loadSalientObjectModelBytes } from './objectSegmentationRuntime';
 
 function fakeCaches(entry?: Uint8Array<ArrayBuffer>) {
@@ -81,5 +81,18 @@ describe('the browser object model runtime', () => {
     expect(compiled).toEqual(['webgpu', 'wasm']);
     const gpuModel = await module.loadAndCompile.mock.results[0]!.value;
     expect(gpuModel.run).toHaveBeenCalledTimes(2);
+  });
+
+  it('accepts the same preprocessed tensor over the worker port and releases the verified model file', async () => {
+    const { module } = fakeLiteRt(1 / (1 + Math.exp(-1)));
+    const bytes = new Uint8Array([1, 2, 3]);
+    const runtime = new ObjectSegmentationRuntime({ loadModule: async () => module as never, wasmUrl: 'litert-wasm/', loadModelBytes: async () => bytes });
+    const input = preprocessForSalientObject(photo.rgba, photo.width, photo.height);
+    const result = await runtime.segmentPrepared(input);
+    expect(result).toEqual(await runtime.segment(photo));
+    const state = await (runtime as unknown as { compiled: Promise<{ bytes: Uint8Array | null }> }).compiled;
+    expect(state.bytes).toBeNull();
+    expect(module.loadAndCompile.mock.calls.map(([modelBytes]) => modelBytes)).toEqual([bytes, bytes]);
+    await expect(runtime.segmentPrepared(new Float32Array(2))).rejects.toThrow('Invalid input');
   });
 });

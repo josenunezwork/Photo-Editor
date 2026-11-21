@@ -967,11 +967,17 @@ function isValidSnapshotResourceRef(value: unknown): value is ProjectDocumentSna
     && candidate.height > 0;
 }
 
+export interface ProjectSnapshotResourceCache {
+  take(contentHash: string): PixelBuffer | undefined;
+  remember(contentHash: string, pixels: PixelBuffer): void;
+}
+
 async function loadResourceBuffer(
   tileDocumentId: string,
   resourceId: string,
   knownRecord?: TileDocumentRecord<ProjectDocumentSnapshotPayload> | null,
   maxPixels = Infinity,
+  cache?: ProjectSnapshotResourceCache,
 ): Promise<PixelBuffer | null> {
   const record = knownRecord === undefined
     ? await snapshotStore.loadDocument<ProjectDocumentSnapshotPayload>(tileDocumentId)
@@ -982,6 +988,9 @@ async function loadResourceBuffer(
     if (!isValidSnapshotResourceRef(ref) || ref.width * ref.height > maxPixels) {
       return null;
     }
+    // Resolve the live manifest even on a cache hit; a tile ID by itself can refer to a refreshed snapshot.
+    const cached = cache?.take(ref.contentHash);
+    if (cached?.width === ref.width && cached.height === ref.height) return cached;
     const loaded = await snapshotStore.loadCasResource(ref.contentHash);
     if (!loaded || loaded.format !== ref.format || loaded.width !== ref.width || loaded.height !== ref.height) {
       return null;
@@ -991,7 +1000,9 @@ async function loadResourceBuffer(
       return null;
     }
     const rgba = decoded.format === 'mask8' ? expandMask8ToRgba8(decoded.data) : decoded.data;
-    return { width: decoded.width, height: decoded.height, data: rgba };
+    const pixels = { width: decoded.width, height: decoded.height, data: rgba };
+    cache?.remember(ref.contentHash, pixels);
+    return pixels;
   }
 
   const loaded = await snapshotStore.loadLayer(tileDocumentId, resourceId);
@@ -1012,10 +1023,11 @@ export async function loadProjectDocumentSnapshotResource(
   tileDocumentId: string,
   resourceId: string,
   maxPixels?: number,
+  cache?: ProjectSnapshotResourceCache,
 ): Promise<PixelBuffer | null> {
   if (!idbAvailable()) return null;
   await snapshotMutationQueue;
-  return loadResourceBuffer(tileDocumentId, resourceId, undefined, maxPixels);
+  return loadResourceBuffer(tileDocumentId, resourceId, undefined, maxPixels, cache);
 }
 
 /**
@@ -1260,6 +1272,7 @@ export function downsamplePixelBuffer(source: PixelBuffer, maxEdge: number): Pix
 export async function loadProjectDocumentFittedComposite(
   tileDocumentId: string,
   maxEdge: number,
+  cache?: ProjectSnapshotResourceCache,
 ): Promise<FittedCompositeResult | null> {
   if (!idbAvailable()) {
     return null;
@@ -1269,8 +1282,15 @@ export async function loadProjectDocumentFittedComposite(
     await snapshotMutationQueue;
     const record = await snapshotStore.loadDocument<ProjectDocumentSnapshotPayload>(tileDocumentId);
     if (record?.payload?.resourceRefs !== undefined) {
-      const composite = await loadResourceBuffer(tileDocumentId, PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, record);
+      let remembered = false;
+      const fittedCache = cache ? {
+        take: (hash: string) => cache.take(hash),
+        remember: (hash: string, pixels: PixelBuffer) => { remembered = true; cache.remember(hash, pixels); },
+      } : undefined;
+      const composite = await loadResourceBuffer(tileDocumentId, PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, record, undefined, fittedCache);
       if (!composite) return null;
+      const ref = record.payload.resourceRefs[PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID];
+      if (!remembered && isValidSnapshotResourceRef(ref)) cache?.remember(ref.contentHash, composite);
       return {
         pixels: downsamplePixelBuffer(composite, maxEdge),
         sourceWidth: composite.width,

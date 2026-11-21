@@ -14,22 +14,28 @@ interface PhotoPair {
 interface ComparisonPixels {
   readonly whole: PhotoPair;
   readonly detail: PhotoPair | null;
+  readonly detailLabel: string;
 }
 
 export function prepareMethodComparison(candidate: LocalMethodCandidate, maxEdge: number, bounds?: { x: number; y: number; width: number; height: number }, zoom = true): ComparisonPixels {
   const { source, preview, transform } = candidate;
   const whole = { before: downscaleRgba(source, maxEdge), after: downscaleRgba(preview, maxEdge) };
-  if (!zoom) return { whole, detail: null };
+  const detailLabel = candidate.deferredRaster ? COPY.draftDetail : COPY.actual;
+  if (!zoom) return { whole, detail: null, detailLabel };
   const x = bounds ? bounds.x + bounds.width / 2 : source.width / 2;
   const y = bounds ? bounds.y + bounds.height / 2 : source.height / 2;
-  // Centre both 100% patches on the same point without retaining either full-size raster.
+  // The editable transform lands on the output grid. A detached draft uses a smaller grid.
+  const previewScale = candidate.deferredRaster
+    ? Math.max(preview.width, preview.height) / Math.max(candidate.width, candidate.height) : 1;
   const patch = (pixels: RgbaPixels, cx: number, cy: number) => {
     const width = Math.min(240, pixels.width), height = Math.min(240, pixels.height);
     return cropRgba(pixels, { width, height, x: Math.min(pixels.width - width, cx - width / 2), y: Math.min(pixels.height - height, cy - height / 2) });
   };
-  return { whole, detail: {
+  return { whole, detailLabel, detail: {
     before: patch(source, x, y),
-    after: patch(preview, x * transform.scale + transform.translateX, y * transform.scale + transform.translateY),
+    after: patch(preview,
+      (x * transform.scale + transform.translateX) * previewScale,
+      (y * transform.scale + transform.translateY) * previewScale),
   } };
 }
 
@@ -47,13 +53,13 @@ export function ProjectMethodComparison({ title, comparison, thumbnail, afterFal
   const [zoom, setZoom] = useState(false);
   const actual = zoom && comparison?.detail;
   const pair = actual || comparison?.whole;
-  const photoLabel = (side: string) => `${title} ${side}${actual ? ` ${COPY.actual}` : ''}`;
+  const photoLabel = (side: string) => `${title} ${side}${actual ? ` ${comparison.detailLabel}` : ''}`;
   return <>
     <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
       <h4 className="min-w-0 flex-1 truncate text-[12px] font-medium text-primary" title={title}>{title}</h4>
       {comparison?.detail ? <div aria-label={COPY.viewLabel(title)} className="flex gap-1" role="group">
         <button aria-pressed={!zoom} className={TOGGLE} onClick={() => setZoom(false)} type="button">{COPY.whole}</button>
-        <button aria-pressed={zoom} className={TOGGLE} onClick={() => setZoom(true)} type="button">{COPY.actual}</button>
+        <button aria-pressed={zoom} className={TOGGLE} onClick={() => setZoom(true)} type="button">{comparison.detailLabel}</button>
       </div> : null}
     </div>
     <div className="grid min-w-0 grid-cols-2 gap-2">

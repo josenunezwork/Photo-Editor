@@ -5,6 +5,7 @@ import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { createProjectMethodLibraryPorts, stageProjectMethodSnapshot, type ProjectMethodPhotoContext, type ProjectMethodRekeepEditorState } from '@/lib/automation/project/jobs/projectMethodLibrary';
 import { projectMethodTargetCurrent, type readProjectMethodPlan } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
+import type { ProjectMethodReviewRasters } from '@/lib/automation/project/jobs/projectMethodReviewRasters';
 import { checkUndoneProjectMethodSource, type ProjectMethodKeepPorts, type ProjectMethodKeepRefusal, type ProjectMethodStagedSnapshot } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { ProjectMethodEditorConflictError, ProjectMethodNotPublishedError, projectMethodSource, type ProjectMethodScope, type ProjectMethodTarget } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { PROJECT_METHOD_COPY as COPY } from '@/lib/automation/project/jobs/projectMethodCopy';
@@ -24,13 +25,14 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { projectEditorSession, projectSessionHasUnsavedEdit } from '@/ui/projects/projectEditorSession';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { createProjectMethodKeepPool, createProjectMethodKeepWorker, projectMethodKeepPoolLimits, projectMethodKeepWorkingBytes } from './projectMethodKeepPool';
-import type { ProjectMethodKeepWorkResult } from './projectMethodKeep.worker';
+import type { ProjectMethodKeepWork, ProjectMethodKeepWorkResult } from './projectMethodKeep.worker';
 
 export type ProjectMethodKeepEstimate = number | ProjectMethodKeepRefusal | null;
 export type ProjectMethodRekeepRefusal = 'stale-source' | 'storage-refused' | 'unavailable';
 
 let ports: (ReturnType<typeof createProjectMethodLibraryPorts> & Pick<ProjectMethodKeepPorts, 'refusePublication'>
-  & { estimatePublication: typeof estimatePublication; checkRekeepSource: typeof checkRekeepSource; prepareKeep: typeof prepareKeep }) | null = null;
+  & { estimatePublication: typeof estimatePublication; checkRekeepSource: typeof checkRekeepSource;
+    prepareKeep: NonNullable<ProjectMethodKeepPorts['prepareKeep']> }) | null = null;
 let probedLimit: number | null | undefined;
 /** Before the editor's renderer exists, the same WebGL2 limit is read from a throwaway context. */
 function probedTextureLimit(): number | null {
@@ -141,8 +143,8 @@ export async function withBulkProjectMethodKeepPorts<T>(current: CanvasActions, 
   try {
     return await run({
       ...immediate,
-      prepareKeep: (jobId, ordinals, project, plan, signal) =>
-        prepareKeep(jobId, ordinals, project, plan, signal, () => takeWarmWorker?.() ?? createProjectMethodKeepWorker(), true),
+      prepareKeep: (jobId, ordinals, project, plan, signal, reviewRasters) =>
+        prepareKeep(jobId, ordinals, project, plan, signal, () => takeWarmWorker?.() ?? createProjectMethodKeepWorker(), true, reviewRasters),
       publish: (request, start) => immediate.publish(request, start, queueProject),
       publishPrepared: (request, project, prepared, start) => immediate.publishPrepared(request, project, prepared, start, queueProject),
       undo: (request, start) => immediate.undo(request, start, queueProject),
@@ -154,7 +156,7 @@ export async function withBulkProjectMethodKeepPorts<T>(current: CanvasActions, 
 
 function prepareKeep(jobId: string, ordinals: readonly number[], project: LibraryProject,
   plan: Awaited<ReturnType<typeof readProjectMethodPlan>>, signal?: AbortSignal, makeWorker?: () => Worker,
-  stageSnapshots = false) {
+  stageSnapshots = false, reviewRasters?: ProjectMethodReviewRasters) {
   if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined'
     || plan.version.definition.schema !== 'general-image-method-v6'
     || projectSyncAuthorityProjection(useLibraryStore.getState(), project.id) !== 'local-only') return null;
@@ -196,13 +198,20 @@ function prepareKeep(jobId: string, ordinals: readonly number[], project: Librar
         () => refusePublication(project, request.target, profile, false, 'committed-only'), signal, result.originalSnapshot));
     }
   };
+  const getReviewRaster = reviewRasters && (async ({ ordinal }: ProjectMethodKeepWork) => {
+    const { job, item } = await automationJobsDatabase.loadItemWithJob(jobId, ordinal);
+    const draftDigest = item?.methodResult?.payloadDigest;
+    if (!job || !draftDigest || signal?.aborted) return undefined;
+    const prepared = await reviewRasters.take(job.plan, { jobId, ordinal, payloadDigest: draftDigest });
+    return prepared?.kind === 'full' ? { draftDigest, record: prepared.record } : undefined;
+  });
   const pool = createProjectMethodKeepPool(work, limits, signal, makeWorker, stageSnapshots ? (index, result) => {
     const request = work[index];
     if (request?.jobId !== result.jobId || request.ordinal !== result.ordinal
       || !!request.sourceHandle !== !!result.originalSnapshot) return;
     ready.set(index, result);
     stageReady();
-  } : undefined);
+  } : undefined, getReviewRaster);
   return {
     async takeNext(remaining: ReadonlySet<number>) {
       if (lastTaken !== undefined) {
@@ -280,6 +289,8 @@ export function projectMethodKeepPorts(current: CanvasActions) {
     },
     cloudBackupEnabled: projectId => projectSyncAuthorityProjection(useLibraryStore.getState(), projectId) !== 'local-only',
   });
-  ports = { ...created, estimatePublication, checkRekeepSource, prepareKeep, refusePublication };
+  ports = { ...created, estimatePublication, checkRekeepSource, refusePublication,
+    prepareKeep: (jobId, ordinals, project, plan, signal, reviewRasters) =>
+      prepareKeep(jobId, ordinals, project, plan, signal, undefined, false, reviewRasters) };
   return ports;
 }

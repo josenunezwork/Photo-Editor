@@ -6,10 +6,12 @@ import { keepProjectMethodResults, reconcileProjectMethodKeep, reconcileProjectM
   type ProjectMethodKeepRefusal, type ProjectMethodUndoOutcome } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { methodCapabilityBindingsSuperseded, requireCurrentProjectLook } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { markProjectMethodTiming, measureProjectMethodTiming } from '@/lib/automation/project/jobs/projectMethodTiming';
+import { ProjectMethodReviewRasters } from '@/lib/automation/project/jobs/projectMethodReviewRasters';
 import { buildApprovedMarginTextSetting, deserializeBrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import { isMethodCapabilityBindingEnabled, type GeneralImageMethodApprovedMarginMark } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
 import { parseStoredMethodSampleProof } from '@/lib/automation/generalImage/methodSampleProof';
+import { LOCAL_METHOD_REVIEW_EDGE } from '@/lib/automation/generalImage/methodLocalRunner';
 import { isTransparentLookBackground } from '@/lib/library/batchExportSettings';
 import { loadProjectStrict } from '@/lib/library/libraryDb';
 import { subscribeLibraryChanges } from '@/lib/library/libraryNotifications';
@@ -33,7 +35,7 @@ import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/ge
 import { browserProjectMethodSubjectEvidence } from './projectMethodBrowserSubject';
 import { FindLargerOriginalsDialog, type LargerOriginalFileItem } from './FindLargerOriginalsDialog';
 import { prepareMethodComparison, ProjectMethodComparison } from './ProjectMethodComparison';
-import { deriveProjectMethodRowFreshness, passingOrdinals, projectMethodResultRows, type ProjectMethodResultRow, type SavedProjectMethod } from './projectMethodFlow';
+import { deriveProjectMethodRowFreshness, passingOrdinals, projectMethodResultRows, projectMethodRowsFromItems, type ProjectMethodResultRow, type SavedProjectMethod } from './projectMethodFlow';
 import { projectMethodKeepPorts, projectMethodRekeepCardState, withBulkProjectMethodKeepPorts, type ProjectMethodKeepEstimate, type ProjectMethodRekeepRefusal } from './projectMethodKeepHost';
 import { warmProjectMethodKeepWorker } from './projectMethodKeepPool';
 import {
@@ -123,12 +125,19 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   const [undoAllPhase, setUndoAllPhase] = useState<ProjectMethodUndoAllPhase | null>(null);
   const keepAbort = useRef<AbortController | null>(null);
   const reviewMutationInProgress = useRef(false);
+  const reviewRasters = useRef<ProjectMethodReviewRasters | null>(null);
   const stopUndoAll = useRef(false);
   // The photos of the last Undo All, and those it left kept; counts are read from the rows so they stay true afterwards.
   const [undoAllSummary, setUndoAllSummary] = useState<{ ordinals: readonly number[]; leftKept: ReadonlySet<number> } | null>(null);
   const [showOnly, setShowOnly] = useState<ReadonlySet<number> | null>(null);
   // Leaving the review stops before the next photo; the photo under way finishes through its own fences.
-  useEffect(() => () => { keepAbort.current?.abort(); stopUndoAll.current = true; groupResolveAbort.current?.abort(); }, []);
+  useEffect(() => () => {
+    keepAbort.current?.abort();
+    stopUndoAll.current = true;
+    groupResolveAbort.current?.abort();
+    reviewRasters.current?.dispose();
+    reviewRasters.current = null;
+  }, []);
   const [messages, setMessages] = useState<ReadonlyMap<number, ResultMessage>>(new Map());
   const [keepChecks, setKeepChecks] = useState<ReadonlyMap<number, ProjectMethodKeepEstimate>>(new Map());
   const [undoneChecks, setUndoneChecks] = useState<ReadonlyMap<number, {
@@ -144,6 +153,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   const headroomRequest = useRef<Promise<number | null> | null>(null);
   const loading = useRef(false);
   const refreshVersion = useRef(0);
+  const applyRows = useRef<{ key: string; rows: readonly ProjectMethodResultRow[] }>();
   const lastRefresh = useRef<{ terminal: boolean; updatedAt: number | undefined }>();
   const terminal = job ? !projectMethodReviewIsLive(job) : false;
   const sectionTarget = useRef<HTMLElement | null>(null);
@@ -183,6 +193,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     } catch { return undefined; }
   }, [proofJson]);
   const profile = lookDefinition?.schema === 'general-image-method-v6' ? lookDefinition.artifact.targetProfile : null;
+  const reviewPlan = scope?.reviewDrafts && profile && Math.max(profile.width, profile.height) > LOCAL_METHOD_REVIEW_EDGE
+    && typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined' ? job?.plan : undefined;
   const logoPolicy = lookDefinition?.schema === 'general-image-method-v6' ? lookDefinition.artifact.logos?.policy : undefined;
   const wantsLogoRemoval = logoPolicy === 'remove' || logoPolicy === 'replace';
   const markSetDigest = job?.methodMarkLearning?.status === 'ok' ? job.methodMarkLearning.markSetDigest : null;
@@ -211,6 +223,29 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     const latest = useAutomationJobsStore.getState().jobs.find(item => item.id === jobId);
     const finished = latest && !projectMethodReviewIsLive(latest);
     try {
+      const summary = latest?.batchSummary;
+      const targets = latest?.plan.projectMethod?.targets;
+      if (latest && !finished && targets && summary?.candidateStorageBytes !== undefined) {
+        const key = JSON.stringify([jobId, latest.fencingEpoch, latest.methodMarkLearning]);
+        const prior = applyRows.current;
+        const prefix = prior?.key === key && prior.rows.length <= summary.nextOrdinal ? prior.rows : [];
+        const patch = await measureProjectMethodTiming('review.ledger-refresh',
+          () => automationJobsDatabase.listItemsSince(jobId, prefix.length, summary.nextOrdinal));
+        if (patch.corruptCount || patch.items.length !== summary.nextOrdinal - prefix.length
+          || patch.items.some((item, index) => item.documentRefId !== targets[prefix.length + index]?.documentRefId)) {
+          throw new Error('The staged result ledger is incomplete.');
+        }
+        const rows = [...prefix, ...await projectMethodRowsFromItems(patch.items)];
+        if (version === refreshVersion.current) {
+          applyRows.current = { key, rows };
+          setRows([...rows, ...targets.slice(rows.length).map((target, index): ProjectMethodResultRow => ({
+            ordinal: rows.length + index, documentRefId: target.documentRefId,
+            state: summary.activeOrdinal === rows.length + index ? 'running' : 'pending', reason: null,
+          }))]);
+        }
+        return;
+      }
+      applyRows.current = undefined;
       const next = await measureProjectMethodTiming('review.ledger-refresh', () => projectMethodResultRows(automationJobsDatabase, jobId, {
         finishedTargets: finished ? latest.plan.projectMethod?.targets : undefined,
         project,
@@ -363,6 +398,10 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     const controller = new AbortController();
     keepAbort.current = controller;
     reviewMutationInProgress.current = true;
+    const rasters = reviewRasters.current ?? (reviewPlan && profile
+      ? new ProjectMethodReviewRasters(reviewPlan, jobId, automationJobsDatabase, profile.width * profile.height) : undefined);
+    // A Keep owns its selected work until the loop stops, even as completed cards leave the Ready section.
+    reviewRasters.current = null;
     refreshVersion.current += 1;
     setActivity({ kind: 'keep', done: 0, total: ordinals.length, stopping: false });
     // A Keep changes what the last Undo All summary counted.
@@ -380,8 +419,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
       };
       const outcomes = ordinals.length > 1
         ? await measureProjectMethodTiming('review.bulk-keep', () => withBulkProjectMethodKeepPorts(actions,
-          ports => keepProjectMethodResults(jobId, ordinals, ports, onResult, mode, controller.signal, onProgress), () => warmKeep.current?.take()))
-        : await keepProjectMethodResults(jobId, ordinals, projectMethodKeepPorts(actions), onResult, mode, controller.signal, onProgress);
+          ports => keepProjectMethodResults(jobId, ordinals, { ...ports, reviewRasters: rasters }, onResult, mode, controller.signal, onProgress), () => warmKeep.current?.take()))
+        : await keepProjectMethodResults(jobId, ordinals, { ...projectMethodKeepPorts(actions), reviewRasters: rasters }, onResult, mode, controller.signal, onProgress);
       setMessages(current => {
         const next = new Map(current);
         for (let i = 0; i < outcomes.length; i++) {
@@ -396,6 +435,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
         return next;
       });
     } finally {
+      rasters?.dispose();
       await Promise.all([
         measureProjectMethodTiming('review.jobs-refresh', () => useAutomationJobsStore.getState().refresh().catch(() => undefined)),
         measureProjectMethodTiming('review.capacity-refresh', refreshHeadroom),
@@ -642,6 +682,19 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   const blockedByStaleLook = blockedByStaleRun || (job?.outcome?.kind === 'failed' && job.outcome.error === COPY.staleLook);
   const staleBecauseStepsChanged = supersededCapabilityProof && !staleJobVersion && !blockedByStaleLook;
   const staleLook = blockedByStaleLook || staleJobVersion || supersededCapabilityProof || rows.some(row => row.staleLook);
+  const rasterOrdinals = (terminal ? changed : passingOrdinals(rows)).filter(ordinal => !showOnly || showOnly.has(ordinal)).join(',');
+  useEffect(() => {
+    if (!reviewPlan || !actions || !profile || !rasterOrdinals || busy || staleLook || reviewMutationInProgress.current) {
+      reviewRasters.current?.dispose();
+      reviewRasters.current = null;
+      return;
+    }
+    if (!reviewRasters.current?.matches(reviewPlan, jobId)) {
+      reviewRasters.current?.dispose();
+      reviewRasters.current = new ProjectMethodReviewRasters(reviewPlan, jobId, automationJobsDatabase, profile.width * profile.height);
+    }
+    reviewRasters.current.updateReview(rasterOrdinals.split(',').map(Number), terminal);
+  }, [actions, busy, jobId, profile, rasterOrdinals, reviewPlan, staleLook, terminal]);
   const enabledLatestCapabilityIds = useMemo(() => {
     if (!latestSavedArtifact) return undefined;
     const caps = latestSavedArtifact.capabilities ?? [];

@@ -334,14 +334,12 @@ export class ImageDecodeError extends Error {}
  * Node test seam has no DOM and keeps the synthetic bitmap unchanged.
  */
 function normalizeBitmapToSrgbSurface(bitmap: ImageBitmap, width: number, height: number): TexImageSource {
-  if (typeof document === 'undefined') {
-    return bitmap;
-  }
+  if (typeof document === 'undefined' && typeof OffscreenCanvas === 'undefined') return bitmap;
 
-  const canvas = document.createElement('canvas');
+  const canvas = typeof document === 'undefined' ? new OffscreenCanvas(width, height) : document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
-  const context = canvas.getContext('2d', { alpha: true, colorSpace: 'srgb' });
+  const context = canvas.getContext('2d', { alpha: true, colorSpace: 'srgb' }) as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
 
   if (!context) {
     bitmap.close();

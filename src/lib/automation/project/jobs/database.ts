@@ -25,6 +25,7 @@ import {
   type AutomationJobArtifact,
   type AutomationJobFence,
   type AutomationJobOutcome,
+  type AutomationJobPlan,
   type AutomationJobRecord,
   type AutomationJobItem,
   type AutomationJobResolvedDecision,
@@ -67,7 +68,8 @@ import {
 // ── 1. Schema and Public Contracts ────────────────────────────────────────────
 
 export const AUTOMATION_JOBS_DB_NAME = 'gimpshop-automation-jobs';
-export const AUTOMATION_JOBS_DB_VERSION = 6;
+// Older clients reject the added batch summary field and do not update detached candidate counters.
+export const AUTOMATION_JOBS_DB_VERSION = 7;
 export const AUTOMATION_METHOD_CANDIDATES_STORE = 'methodCandidates';
 export const AUTOMATION_METHOD_PUBLICATIONS_STORE = 'methodPublications';
 export const AUTOMATION_JOBS_STORE = 'jobs';
@@ -614,6 +616,18 @@ function interruptActiveBatchSummary(record: AutomationJobRecord): AutomationJob
   return { ...record, batchSummary: { ...record.batchSummary, activeOrdinal: null, activeTimeMs: null, resumeSafety: 'uncertain' } } as AutomationJobRecord;
 }
 
+/** Apply settles only the exact pending row at the contiguous boundary. */
+export function isNextPendingMethodItem(record: AutomationJobRecord, item: AutomationJobItem, ordinal: number, allowStopped = false): boolean {
+  const summary = record.batchSummary;
+  const target = record.plan.projectMethod?.targets[ordinal];
+  return record.plan.kind === PROJECT_METHOD_JOB_KIND && !!target && !!summary
+    && summary.resumeSafety === 'safe' && summary.activeOrdinal === null
+    && summary.nextOrdinal === ordinal && summary.completed === ordinal
+    && (allowStopped || record.control.kind === 'none')
+    && item.jobId === record.id && item.ordinal === ordinal && item.status === 'pending'
+    && item.documentRefId === target.documentRefId && item.attachmentId === record.plan.attachments[ordinal]?.id;
+}
+
 function isLeaseCurrent(
   record: AutomationJobRecord,
   fence: AutomationJobFence,
@@ -667,11 +681,12 @@ function quarantineCorruptRunning(value: unknown): Record<string, unknown> | nul
 
 // ── 4. Automation Jobs Database ───────────────────────────────────────────────
 
-function captureMethodJournalWrite({ ordinal, expected, journal, undoTarget }: MethodJournalWrite): CapturedMethodJournalWrite | null {
+function captureMethodJournalWrite({ ordinal, expected, journal, undoTarget, expectedCandidateDigest }: MethodJournalWrite): CapturedMethodJournalWrite | null {
   const parsed = decodeProjectMethodKeep(journal);
   if (!parsed) return null;
   assertDurableAutomationMetadataSafe(parsed);
-  return { ordinal, expectedJson: canonicalJson(expected), journal: JSON.parse(canonicalJson(parsed)) as ProjectMethodKeepJournal, undoTarget };
+  return { ordinal, expectedJson: canonicalJson(expected), journal: JSON.parse(canonicalJson(parsed)) as ProjectMethodKeepJournal,
+    undoTarget, expectedCandidateDigest };
 }
 
 export class AutomationJobsDatabase {
@@ -784,6 +799,7 @@ export class AutomationJobsDatabase {
         ...(isCheckpointedProjectJobKind(valid.plan.kind) ? { batchSummary: {
           total: valid.plan.attachments.length, completed: 0, processed: 0, skipped: 0, exported: 0,
           nextOrdinal: 0, activeOrdinal: null, activeTimeMs: null, resumeSafety: 'safe' as const,
+          ...(valid.plan.kind === PROJECT_METHOD_JOB_KIND ? { candidateStorageBytes: 0 } : {}),
         } } : {}),
         status: 'queued',
         lease: null,
@@ -1111,10 +1127,17 @@ export class AutomationJobsDatabase {
         }
         return { status: 'blocked', job: record, blockingJobId: candidate.id };
       }
+      let batchSummary = record.batchSummary;
+      if (record.plan.kind === PROJECT_METHOD_JOB_KIND && batchSummary?.candidateStorageBytes === undefined) {
+        const ledger = await this.loadTransactionItems(store(AUTOMATION_JOB_ITEMS_STORE), jobId);
+        if (!batchSummary || ledger.corruptCount > 0 || ledger.items.length !== batchSummary.total) return { status: 'corrupt' };
+        batchSummary = { ...batchSummary, candidateStorageBytes: ledger.items.reduce((sum, item) => sum + (item.methodResult?.storageBytes ?? 0), 0) };
+      }
       const fencingEpoch = record.fencingEpoch + 1;
       const fence = { ownerId, fencingEpoch };
       const next: AutomationJobRecord = {
         ...record,
+        ...(batchSummary ? { batchSummary } : {}),
         status: 'running',
         updatedAt: bumpedTime(record, now),
         lease: { ...fence, expiresAt: now + leaseMs },
@@ -1361,13 +1384,20 @@ export class AutomationJobsDatabase {
   }
 
   async listItems(jobId: string): Promise<AutomationJobItemsResult> {
+    return this.transact(AUTOMATION_JOB_ITEMS_STORE, 'readonly', ({ store }) =>
+      this.loadTransactionItems(store(AUTOMATION_JOB_ITEMS_STORE), jobId));
+  }
+
+  async listItemsSince(jobId: string, ordinal: number, endOrdinal: number): Promise<AutomationJobItemsResult> {
+    if (!Number.isSafeInteger(ordinal) || !Number.isSafeInteger(endOrdinal) || ordinal < 0 || ordinal >= endOrdinal || endOrdinal - ordinal > 10_000) {
+      return { items: [], corruptCount: 0 };
+    }
     return this.transact(AUTOMATION_JOB_ITEMS_STORE, 'readonly', async ({ store }) => {
-      const raw = await requestResult(store(AUTOMATION_JOB_ITEMS_STORE).index('byJobId').getAll(jobId));
-      const items: AutomationJobItem[] = [];
-      let corruptCount = 0;
-      for (const value of raw) { const item = decodeAutomationJobItem(value); if (item) items.push(item); else corruptCount += 1; }
-      items.sort((a, b) => a.ordinal - b.ordinal);
-      return { items, corruptCount };
+      const storeItems = store(AUTOMATION_JOB_ITEMS_STORE);
+      const raw = await Promise.all(Array.from({ length: endOrdinal - ordinal },
+        (_, index) => requestResult(storeItems.get([jobId, ordinal + index]))));
+      const items = raw.map(decodeAutomationJobItem).filter((item): item is AutomationJobItem => item !== null);
+      return { items, corruptCount: raw.length - items.length };
     });
   }
 
@@ -1437,6 +1467,11 @@ export class AutomationJobsDatabase {
     return (await this.loadMethodStorage()).stageMethodCandidate(jobId, fence, candidate);
   }
 
+  /** The private method worker verifies the candidate against this plan before transferring ownership. */
+  async stageNextMethodItem(jobId: string, fence: AutomationJobFence, candidate: ProjectMethodCandidateRecord, verifiedWorkerPlan: AutomationJobPlan): Promise<AutomationJobMutationResult> {
+    return (await this.loadMethodStorage()).stageMethodCandidate(jobId, fence, candidate, verifiedWorkerPlan);
+  }
+
   async stageReviewedMethodCandidate(jobId: string, reviewFailure: string, input: ProjectMethodCandidateRecord): Promise<AutomationJobMutationResult> {
     const candidate = structuredClone(input);
     return (await this.loadMethodStorage()).stageMethodCandidate(jobId, { reviewFailure }, candidate);
@@ -1453,6 +1488,10 @@ export class AutomationJobsDatabase {
     return (await this.loadMethodStorage()).updateReviewedMethodFailure(jobId, ordinal, override, expectedFailureJson, nextFailureJson, nextReason);
   }
 
+  async recordMethodRasterFailure(...args: Parameters<ReturnType<typeof import('./projectMethodStorage')['createProjectMethodStorage']>['recordMethodRasterFailure']>): Promise<AutomationJobMutationResult> {
+    return (await this.loadMethodStorage()).recordMethodRasterFailure(...args);
+  }
+
   async readMethodCandidate(jobId: string, ordinal: number): Promise<ProjectMethodCandidateRecord | null> {
     return (await this.loadMethodStorage()).readMethodCandidate(jobId, ordinal);
   }
@@ -1467,8 +1506,8 @@ export class AutomationJobsDatabase {
   }
 
   async writeMethodKeepJournal(jobId: string, ordinal: number, expected: ProjectMethodKeepJournal | null,
-    journal: ProjectMethodKeepJournal, undoTarget?: PrefetchedMethodUndoTarget): Promise<AutomationJobMutationResult> {
-    const write = captureMethodJournalWrite({ ordinal, expected, journal, undoTarget });
+    journal: ProjectMethodKeepJournal, undoTarget?: PrefetchedMethodUndoTarget, expectedCandidateDigest?: string): Promise<AutomationJobMutationResult> {
+    const write = captureMethodJournalWrite({ ordinal, expected, journal, undoTarget, expectedCandidateDigest });
     if (!write) return { status: 'invalid-transition' };
     return (await (await this.loadMethodStorage()).writeMethodKeepJournals(jobId, [write]))[0]!;
   }
@@ -1506,8 +1545,9 @@ export class AutomationJobsDatabase {
     error: string,
     skipReason: string,
     methodFailureJson: string,
+    pendingOrdinal?: number,
   ): Promise<AutomationJobMutationResult> {
-    return (await this.loadMethodStorage()).failProjectMethodMarkLearning(jobId, fence, photoSetDigest, error, skipReason, methodFailureJson);
+    return (await this.loadMethodStorage()).failProjectMethodMarkLearning(jobId, fence, photoSetDigest, error, skipReason, methodFailureJson, pendingOrdinal);
   }
 
   /** Atomically claims the next pending target and records its durable boundary. */
@@ -1798,10 +1838,17 @@ export class AutomationJobsDatabase {
     if (methodFailureJson !== undefined) assertTextSafe(methodFailureJson, 'method failure receipt', 32768);
     assertTextSafe(reason, 'item skip reason', 2_000); return this.settleItem(jobId, fence, ordinal, 'skipped', 0, reason, undefined, undefined, undefined, needsCheck, methodFailureJson);
   }
-  async markItemUncertain(jobId: string, fence: AutomationJobFence, ordinal: number, reason: string): Promise<AutomationJobMutationResult> {
-    assertTextSafe(reason, 'item uncertainty reason', 2_000); return this.settleItem(jobId, fence, ordinal, 'uncertain', 0, reason);
+  async skipNextMethodItem(jobId: string, fence: AutomationJobFence, ordinal: number, reason: string, methodFailureJson?: string): Promise<AutomationJobMutationResult> {
+    if (methodFailureJson !== undefined) assertTextSafe(methodFailureJson, 'method failure receipt', 32768);
+    assertTextSafe(reason, 'item skip reason', 2_000);
+    return this.settleItem(jobId, fence, ordinal, 'skipped', 0, reason, undefined, undefined, undefined, true, methodFailureJson, true);
   }
-  private async settleItem(jobId: string, fence: AutomationJobFence, ordinal: number, status: 'succeeded' | 'skipped' | 'uncertain', exportCount: number, reason: string | null, criticReceipt?: AutomationJobCriticReceipt, libraryVersion?: AutomationJobLibraryVersionReceiptV1, projectResult?: AutomationProjectResultReceipt, needsCheck = false, methodFailureJson?: string): Promise<AutomationJobMutationResult> {
+
+  async markItemUncertain(jobId: string, fence: AutomationJobFence, ordinal: number, reason: string, pendingMethod = false): Promise<AutomationJobMutationResult> {
+    assertTextSafe(reason, 'item uncertainty reason', 2_000);
+    return this.settleItem(jobId, fence, ordinal, 'uncertain', 0, reason, undefined, undefined, undefined, false, undefined, pendingMethod);
+  }
+  private async settleItem(jobId: string, fence: AutomationJobFence, ordinal: number, status: 'succeeded' | 'skipped' | 'uncertain', exportCount: number, reason: string | null, criticReceipt?: AutomationJobCriticReceipt, libraryVersion?: AutomationJobLibraryVersionReceiptV1, projectResult?: AutomationProjectResultReceipt, needsCheck = false, methodFailureJson?: string, pendingMethod = false): Promise<AutomationJobMutationResult> {
     // Canonical replay uses WebCrypto and therefore cannot run inside the
     // short-lived IDB write transaction. Capture the complete adaptive state,
     // validate it before opening that transaction, then require those exact
@@ -1826,8 +1873,12 @@ export class AutomationJobsDatabase {
     return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE], 'readwrite', async ({ store }) => {
       const jobs = store(AUTOMATION_JOBS_STORE); const raw = await requestResult(jobs.get(jobId)); const record = decodeAutomationJobRecord(raw); const now = this.now;
       if (!record) return raw === undefined ? { status: 'missing' } : { status: 'corrupt' }; if (!isLeaseCurrent(record, fence, now)) return { status: 'fenced' };
-      const summary = record.batchSummary; if (!summary || summary.activeOrdinal !== ordinal) return { status: 'invalid-transition' };
-      const itemStore = store(AUTOMATION_JOB_ITEMS_STORE); const item = decodeAutomationJobItem(await requestResult(itemStore.get([jobId, ordinal]))); if (!item || item.status !== 'running') return { status: 'invalid-transition' };
+      const summary = record.batchSummary;
+      if (!summary) return { status: 'invalid-transition' };
+      const itemStore = store(AUTOMATION_JOB_ITEMS_STORE);
+      const item = decodeAutomationJobItem(await requestResult(itemStore.get([jobId, ordinal])));
+      if (!item || (pendingMethod ? !isNextPendingMethodItem(record, item, ordinal, status === 'uncertain')
+        : summary.activeOrdinal !== ordinal || item.status !== 'running')) return { status: 'invalid-transition' };
       // Streaming observers commit exports as they happen. A final result can
       // only fill in exports the observer did not expose; it must never erase
       // an already confirmed receipt from a later failure/uncertainty path.
@@ -1860,7 +1911,7 @@ export class AutomationJobsDatabase {
             versionCount: methodTarget.versionCount,
           }
         : undefined;
-      const nextItem: AutomationJobItem = { ...item, ...(methodFailureJson ? { methodFailureJson } : {}), ...(methodFailureSourceHead ? { methodFailureSourceHead } : {}), status, endedAt: now, exportCount: nextExportCount, skipReason: reason, ...(needsCheck ? { needsCheck: true as const } : {}), ...(status === 'succeeded' && criticReceipt ? { criticReceipt } : {}), ...(status === 'succeeded' && libraryVersion ? { libraryVersion } : {}), ...(status === 'succeeded' && projectResult ? { projectResult } : {}) };
+      const nextItem: AutomationJobItem = { ...item, startedAt: item.startedAt ?? now, ...(methodFailureJson ? { methodFailureJson } : {}), ...(methodFailureSourceHead ? { methodFailureSourceHead } : {}), status, endedAt: now, exportCount: nextExportCount, skipReason: reason, ...(needsCheck ? { needsCheck: true as const } : {}), ...(status === 'succeeded' && criticReceipt ? { criticReceipt } : {}), ...(status === 'succeeded' && libraryVersion ? { libraryVersion } : {}), ...(status === 'succeeded' && projectResult ? { projectResult } : {}) };
       if (!decodeAutomationJobItem(nextItem)) return { status: 'invalid-transition' };
       const completed = status === 'uncertain' ? summary.completed : summary.completed + 1;
       const next = assertRecordStorable({ ...record, updatedAt: bumpedTime(record, now), batchSummary: { ...summary, completed, processed: summary.processed + (status === 'succeeded' ? 1 : 0), skipped: summary.skipped + (status === 'skipped' ? 1 : 0), ...(summary.needsCheck !== undefined || needsCheck ? { needsCheck: (summary.needsCheck ?? 0) + (needsCheck ? 1 : 0) } : {}), exported: summary.exported + additionalExports, nextOrdinal: status === 'uncertain' ? summary.nextOrdinal : ordinal + 1, activeOrdinal: null, activeTimeMs: null, resumeSafety: status === 'uncertain' ? 'uncertain' as const : summary.resumeSafety } }, this.policy);
