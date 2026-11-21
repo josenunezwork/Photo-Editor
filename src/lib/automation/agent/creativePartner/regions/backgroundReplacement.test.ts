@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { describeColorFillLabelV1, readBackgroundReplacementRequestV1 } from './backgroundReplacement';
+import {
+  describeColorFillLabelV1,
+  readBackgroundReplacementRequestV1,
+  readFloorShadowRequestV1,
+  readProductFramingRequestV1,
+} from './backgroundReplacement';
 
 describe('backgroundReplacement', () => {
   it.each([
@@ -33,5 +38,21 @@ describe('backgroundReplacement', () => {
     expect(describeColorFillLabelV1(255, 255, 255, 0)).toBe('White');
     expect(describeColorFillLabelV1(226, 228, 231, 0)).toBe('Light grey');
     expect(describeColorFillLabelV1(0, 0, 0, 1000)).toBe('Transparent');
+  });
+
+  it('parses product framing, square extension, and grounded floor shadow requests', () => {
+    expect(readProductFramingRequestV1('centre the product with an even margin')).toEqual({ kind: 'frame-subject', marginPermille: 75, square: 0 });
+    expect(readProductFramingRequestV1('center the subject with even margins')).toEqual({ kind: 'frame-subject', marginPermille: 75, square: 0 });
+    expect(readProductFramingRequestV1('product fills 80% of the frame')).toEqual({ kind: 'frame-subject', marginPermille: 100, square: 0 });
+    expect(readProductFramingRequestV1('extend to square')).toEqual({ kind: 'frame-subject', marginPermille: 75, square: 1 });
+    expect(readProductFramingRequestV1('pad to square')).toEqual({ kind: 'frame-subject', marginPermille: 75, square: 1 });
+    expect(readProductFramingRequestV1('fit in a square')).toEqual({ kind: 'frame-subject', marginPermille: 75, square: 1 });
+    expect(readProductFramingRequestV1('crop to square')).toBeNull();
+
+    expect(readFloorShadowRequestV1('add a soft floor shadow')).toEqual({ kind: 'floor-shadow', strengthPermille: 500 });
+    expect(readFloorShadowRequestV1('add a subtle contact shadow')).toEqual({ kind: 'floor-shadow', strengthPermille: 300 });
+    expect(readFloorShadowRequestV1('add a strong ground shadow')).toEqual({ kind: 'floor-shadow', strengthPermille: 750 });
+    expect(readFloorShadowRequestV1('cast a dramatic sunset shadow across the wall')).toBeNull();
+    expect(readFloorShadowRequestV1('lift the shadows')).toBeNull();
   });
 });

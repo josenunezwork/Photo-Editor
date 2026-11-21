@@ -90,6 +90,9 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   cropRemoved: 'Full photo restored',
   straightened: (angle: string) => `Straightened, ${angle}`,
   cropQuality: 'framing',
+  framedEvenMargin: 'Centred with an even margin.',
+  extendedSquareBackdrop: 'Extended to 1:1 from the backdrop.',
+  addedFloorShadow: 'Added a soft floor shadow.',
   alreadySoftBackground: (amountText: string) => `Blurred the background (${amountText}); it was already soft.`,
   corrected: (details: string) => `Balanced the light and colour: ${details}`,
   correctedLight: (details: string) => `Balanced the light: ${details}`,
@@ -156,6 +159,8 @@ const FIELD_WORDS: Readonly<Record<string, Words>> = Object.freeze({
   scalePermille: fw('sharpness', 'Sharper', 'Less sharp', 'less sharp', 'sharper'),
   angleMillidegrees: fw('straightening', 'Straightened', 'Straightened', 'less straightening', 'less straightening'),
   denoisePermille: fw('noise reduction', 'Reduced noise', 'Less noise reduction', 'less noise reduction', 'more noise reduction'),
+  marginPermille: fwl('margin', 'More margin', 'Less margin', 'margin', 'tight'),
+  strengthPermille: fwl('floor shadow', 'Stronger floor shadow', 'Softer floor shadow', 'shadow', 'soft'),
   opacityPermille: fw('background fill', 'Filled'),
 });
 const REVERSED_RECIPES: Readonly<Record<string, string>> = Object.freeze({
@@ -402,6 +407,14 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   if (changes.length === 1 && changes[0]!.kind === 'straighten') {
     const toAngle = changes[0]!.to;
     return reply(toAngle === 0 ? copy.backToPhoto : copy.straightened(formatStraightenDegreesV1(toAngle)));
+  }
+  const frameOp = after.operations.find(op => op.kind === 'frame-subject');
+  if (frameOp && frameOp.kind === 'frame-subject' && changes.some(change => change.kind === 'frame-subject')) {
+    return reply(frameOp.square === 1 ? copy.extendedSquareBackdrop : copy.framedEvenMargin, false);
+  }
+  const shadowOp = after.operations.find(op => op.kind === 'floor-shadow');
+  if (shadowOp && shadowOp.kind === 'floor-shadow' && changes.some(change => change.kind === 'floor-shadow')) {
+    return reply(copy.addedFloorShadow, false);
   }
   const cropChanges = changes.filter(change => change.kind === 'crop');
   if (cropChanges.length > 0) {
@@ -831,6 +844,12 @@ export function describeCreativeAssignmentGraphSummaryV1(
         break;
       case 'denoise':
         if (op.denoisePermille > 0) record('reduced noise', op.denoisePermille * 0.65);
+        break;
+      case 'frame-subject':
+        record(op.square === 1 ? 'extended to 1:1' : 'centred with an even margin', 860);
+        break;
+      case 'floor-shadow':
+        record('added a soft floor shadow', 850);
         break;
       case 'vignette':
         if (op.vignettePermille !== 0) {

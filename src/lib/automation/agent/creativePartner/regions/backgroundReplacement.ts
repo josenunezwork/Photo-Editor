@@ -8,6 +8,74 @@ import { nearestBackgroundColourLabel, resolveBackgroundColourName, type NamedBa
  */
 export type BackgroundReplacementIntentV1 = NamedBackgroundColour;
 
+export interface ProductFramingIntentV1 {
+  readonly kind: 'frame-subject';
+  readonly marginPermille: number;
+  readonly square: 0 | 1;
+}
+
+export interface FloorShadowIntentV1 {
+  readonly kind: 'floor-shadow';
+  readonly strengthPermille: number;
+}
+
+const PRODUCT_NOUN = '(?:(?:the )?(?:product|subject|item|shoe|shoes|sneaker|sneakers|bottle|watch|bag|locker|mailbox)|it)';
+
+/** Recognizes single-photo product centring, even-margin framing, and 1:1 backdrop extension requests. */
+export function readProductFramingRequestV1(wording: string): ProductFramingIntentV1 | null {
+  if (typeof wording !== 'string' || wording.length > 2000) return null;
+  const text = stripConversationalEdgesV1(repairAskSpellingV1(wording).text);
+  if (!text || /\b(?:crop|remove|erase|delete|rotate|straighten)\b/u.test(text)) return null;
+
+  const fillMatch = /^(?:(?:make |set |frame )?(?:the )?(?:product|subject|item|it) )?(?:fills?|filling|occupies?|occupying) (\d{1,2})\s*%(?: of (?:the )?(?:shorter side|frame|canvas|photo|image))?$/u.exec(text);
+  if (fillMatch) {
+    const ratio = Number(fillMatch[1]) / 100;
+    if (ratio >= 0.3 && ratio <= 0.96) {
+      const marginPermille = Math.max(20, Math.min(350, Math.round(((1 - ratio) / 2) * 1000)));
+      return Object.freeze({ kind: 'frame-subject', marginPermille, square: 0 });
+    }
+    return null;
+  }
+
+  const marginMatch = /(\d{1,2})\s*%\s*margins?/u.exec(text);
+  const explicitMargin = marginMatch
+    ? Math.max(20, Math.min(350, Math.round(Number(marginMatch[1]) * 10)))
+    : null;
+
+  if (
+    /^(?:(?:extend|pad|expand)(?: (?:it|this|that|the (?:photo|image|picture|canvas|frame|background|backdrop|product|subject)))? (?:to|into) (?:a )?(?:square|1\s*:\s*1)|fit(?: (?:it|this|that|the (?:photo|image|product|subject|item)))? (?:in|into) (?:a )?(?:square|1\s*:\s*1)(?: frame| canvas)?)$/u.test(text)
+  ) {
+    return Object.freeze({ kind: 'frame-subject', marginPermille: explicitMargin ?? 75, square: 1 });
+  }
+
+  const centrePattern = new RegExp(
+    `^(?:(?:neatly |evenly )?cent(?:er|re) ${PRODUCT_NOUN}(?: (?:with|on) (?:an? )?(?:even|equal|uniform|balanced|\\d{1,2}\\s*%)(?: margins?)?)?|(?:give|add) (?:an? )?(?:even|equal|uniform|balanced|\\d{1,2}\\s*%) margins?(?: around ${PRODUCT_NOUN})?|(?:even|equal|uniform) margins?(?: around ${PRODUCT_NOUN})?|cent(?:er|re) ${PRODUCT_NOUN} and (?:give|add) (?:an? )?(?:even|equal|uniform) margins?)$`,
+    'u',
+  );
+  if (centrePattern.test(text)) {
+    return Object.freeze({ kind: 'frame-subject', marginPermille: explicitMargin ?? 75, square: 0 });
+  }
+
+  return null;
+}
+
+/** Recognizes on-device grounded product floor/contact shadow synthesis requests. */
+export function readFloorShadowRequestV1(wording: string): FloorShadowIntentV1 | null {
+  if (typeof wording !== 'string' || wording.length > 2000) return null;
+  const text = stripConversationalEdgesV1(repairAskSpellingV1(wording).text);
+  if (!text || /\b(?:wall|sunset|sun|directional|dramatic|scene|room|hall|matching|blend|composite|lighting|lift|brighten|lighten|open|deepen|darken|recover|remove|erase)\b/u.test(text)) {
+    return null;
+  }
+  const shadowPattern = /^(?:(?:add|put|give(?: (?:it|the (?:product|subject|item)))?|create|render) )?(?:(?:a|an|some) )?(?:(soft|subtle|natural|gentle|light|strong|darker|deeper) )?(?:(floor|ground|contact|drop|underneath) )?shadow(?: (?:underneath|under(?: (?:it|the (?:product|subject|item)))?|beneath(?: (?:it|the (?:product|subject|item)))?|on the (?:floor|ground)))?$/u;
+  const match = shadowPattern.exec(text);
+  if (!match) return null;
+  const hasActionOrQualifier = /^(?:add|put|give|create|render)\b/u.test(text) || Boolean(match[2]) || /\b(?:underneath|under|beneath|floor|ground)\b/u.test(text);
+  if (!hasActionOrQualifier) return null;
+  const mod = match[1] ?? '';
+  const strengthPermille = /subtle|gentle|light/u.test(mod) ? 300 : /strong|darker|deeper/u.test(mod) ? 750 : 500;
+  return Object.freeze({ kind: 'floor-shadow', strengthPermille });
+}
+
 /** Recognizes solid colour, plain/clean-studio, and transparent background replacement requests. */
 export function readBackgroundReplacementRequestV1(wording: string): BackgroundReplacementIntentV1 | null {
   if (typeof wording !== 'string' || wording.length > 2000) return null;
