@@ -1116,7 +1116,7 @@ describe('eval runner flags and planner matrix comparison', () => {
       // Confirm app default GENERAL_IMAGE_LIMITS.taskTimeoutMs was not changed.
       expect(GENERAL_IMAGE_LIMITS.taskTimeoutMs).toBe(1_200_000);
       const startPromise = controller.start({
-        goal: 'Make this a sharp 1000x1000 photo.',
+        goal: 'Make the locker darker.',
         assets: [sourceAsset],
         binding: { documentId: 'doc-1', revision: 1, generation: 1 },
         sourceKey: null,
