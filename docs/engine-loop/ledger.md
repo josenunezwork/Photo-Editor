@@ -1,0 +1,50 @@
+# Image engine improvement ledger
+
+Iterate on dev receipts and native crops. Freeze the candidate before the benchmark operator runs the complete score and shares held-out family totals. Keep the benchmark fixture bytes, routes, settings and judge fixed while comparing a candidate with main.
+
+## Accept rule
+
+A change qualifies when the relevant fresh-photo family’s visual pass gain over main exceeds the absolute A-to-B change on main. Use the same rule for the mean rubric to check that the pass gain reflects improved results across repeats. Check the full held-out cohort for quality regressions beyond the main-to-main differences, and check measured preservation, coverage, draft latency and spend alongside the visual scores. A change that only improves dev, or improves older held-out tasks on previously used photos, remains unproven. An incomplete or provider-refused run cannot qualify a candidate. Review visual quality on the intended evidence before making product claims.
+
+## Split
+
+| Set | Dev tasks | Held-out tasks from the existing benchmark | New held-out tasks |
+| --- | ---: | ---: | ---: |
+| Hard | 13 | 0 | 0 |
+| Everyday | 10 | 5 | 10 |
+| Difficulty ladder | 6 | 3 | 0 |
+| Follow-up | 2 | 1 | 0 |
+| Total | 31 | 9 | 10 |
+
+The catalogue task adds nine photo trials to each dev repeat. Three repeats give 120 dev and 57 held-out photo trials per score. The ladder and follow-up reuse some hard-set photos. The fresh-photo family breakdown is therefore required for acceptance. The ten added sources are distinct from all earlier manifest sources and references.
+
+## Main baseline and repeatability
+
+| Run | Engine revision | Status | Image spend |
+| --- | --- | --- | ---: |
+| Main A | `06114bb6772c85c94471fb29f0bebb1fe2f2edb9` | Pending a confirmed upstream charge bound | $0.00 |
+| Main B | Same revision | Pending Main A | $0.00 |
+
+| Family coverage | Pass count difference | Mean rubric difference | Measured-check differences | First-draft median difference | USD/task difference |
+| --- | --- | --- | --- | --- | --- |
+| All dev and held-out families | Pending | Pending | Pending | Pending | Pending |
+
+The Codex subscription probe succeeded on `gpt-6.2-sol` at ultrafast. The evaluator’s shared ledger enforces a pre-dispatch cap on settled plus reserved spend. The current OpenAI adapter estimates input tokens and can receive a charge above the authorized reservation after dispatch. OpenAI’s project stop also takes effect after spend is tracked. A provable $8.00 total requires a provider-enforced per-call price bound or an equivalent authorization mechanism. [Image pricing and usage](https://developers.openai.com/api/docs/guides/image-generation#cost-and-latency) · [OpenAI project spend enforcement](https://help.openai.com/en/articles/9186755-managing-projects-in-the-api-platform)
+
+Historical evidence for context. The hard set fell from 9/39 Sol visual passes in round 16 to 7/39 in round 18b. All seven passes in round 18b were badge removals. The earlier everyday, ladder and follow-up run judged 63 delivered images with 15 passes from 72 trials. It logged eight Codex planner or critic rate refusals and is ineligible as a baseline. Neither historical run used the full split and three-repeat scoring protocol. Sources are `engbench18b-report.md` and `benchset2-report.md` in the experiment report archive.
+
+## Rejected or unproven
+
+- **Glass, `engglass4`** — Both live T1 repeats scored 2/4. The subsequent lighting change was tested offline.
+- **Glass, `glassreal2`** — T1 and T13 each scored 2/4 on both repeats. Four pane-scoped paid drafts passed structure, and all four selected drafts still failed interior realism and plausible glass.
+- **Glass, `glassground1`** — Round 18b offline crops showed stronger shelf contact and fewer bright rims. No new Sol verdict.
+- **Mailbox, `engmailbox45`** — All six T4/T5 first drafts from the previous benchmark failed structural replay even with the stroke-only mask. All six historical trials scored 0/4. No fresh judge run.
+- **Mailbox, `engt3shadow`** — T3 replay flagged 16 edges versus 86 before the change, with pixel identity outside the mask. T4 and T5 were unchanged. No fresh judge run.
+- **Mailbox, `engmailbox6`** — T3/T4/T5 passed the offline structure gate, with zero changes outside the mask and every alpha byte preserved. Some T4 rail traces remained. No fresh judge run.
+- **Mailbox, `mailboxhw1`** — T3 replay reduced damaged edges from 19 to 3, or from 22 to 4 in refinement. Native crops still showed some specks around hardware. No fresh judge run.
+- **Upscale, `engupscale1`** — T9/T10 delivered 1000 × 1000 local drafts with sharper handles than bicubic and visible softness in small lettering. No new Sol verdict.
+- **Upscale, `engupscale2`** — All six repeats failed Sol’s sharpness check. Mean rubric fell from 2.67 to 2.33 on T9 and from 2.00 to 1.33 on T10.
+- **Upscale, `engupscale3`** — All four paid OpenAI drafts failed structure. The four delivered local fallbacks were byte-identical to their bases and failed Sol’s sharpness check.
+- **Composite, `compseam1`** — All three revised local replays cleared the base-seam check. R2 and R3 still had separate panel findings. No new Sol verdict.
+- **Composite, `engcomp3`** — Offline replay reduced the sampled under-relit metal from 1,044 to 2 pixels versus the starting replay and bright floor columns from 46 to zero. The edit preserved protected pixels. No new Sol verdict.
+- **Recolor, `recolorrims1`** — Offline 200% crops improved T11/T12 handle rims. All three historical T12 drafts had already reached ready with visible rim damage. The technique still missed eyelets in a native shoe-photo crop. No new Sol verdict.
