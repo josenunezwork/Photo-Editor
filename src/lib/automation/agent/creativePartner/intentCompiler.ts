@@ -457,6 +457,11 @@ export function creativeAssignmentGraphsLookAlikeV1(left: CreativeAssignmentGrap
   // Region bindings and a held protection are part of what Keep records, even where no pixel moves.
   const bindings = (graph: CreativeAssignmentGraphV1) => canonicalStableJson({ regions: graph.regions, protection: graph.protection }, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1);
   if (bindings(left) !== bindings(right)) return false;
+  if (left.operationOrder === 'request' || right.operationOrder === 'request') {
+    const active = (graph: CreativeAssignmentGraphV1) => graph.operations.filter(op => !isNeutralOperationValue(op))
+      .map(op => `${scopeKey(op.scope)}:${op.kind}`).join('|');
+    if (active(left) !== active(right)) return false;
+  }
   for (const operation of [...left.operations, ...right.operations]) {
     if (operation.kind === 'invert' && inversionEnabled(left, operation.scope) !== inversionEnabled(right, operation.scope)) return false;
     const a = valuesOf(findOperation(left, operation.kind, operation.scope)) ?? NEUTRAL[operation.kind];

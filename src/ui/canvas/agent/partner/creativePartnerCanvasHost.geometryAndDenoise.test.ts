@@ -339,6 +339,47 @@ function createTiltedHorizonPixels(width: number, height: number, tiltDegrees: n
 }
 
 describe('Ask crop, straighten and denoise end-to-end through the canvas host', () => {
+  it('renders and keeps the effect before the crop on the source and the effects after it on the framed backdrop', async () => {
+    const h = createRealSessionHarness({ width: 400, height: 300 });
+    const before = useEditorStore.getState();
+    const document = before.document!;
+    expect(await h.session.admitSource(document)).toEqual({ code: 'admitted' });
+    const send = async (text: string) => {
+      expect(h.session.client.dispatch({ type: 'submit', text, context: h.session.client.getView().inputContext }).code).toBe('accepted');
+      await vi.waitFor(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
+    };
+    await send('Brighten it, crop to square and warm it a little');
+    const preview = h.shownPreview();
+    expect(preview).toMatchObject({ width: 300, height: 300,
+      layers: [{ type: 'raster', effects: [{ type: 'exposure' }] }, { type: 'adjustment', effects: [{ type: 'color-temperature' }] }],
+    });
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(useEditorStore.getState().history).toBe(before.history);
+    const pixels = h.layerStore.get('base')!.data.slice();
+    expect(await h.session.keep(h.session.client.getView().publicationReview!)).toMatchObject({ code: 'committed' });
+    const kept = useEditorStore.getState();
+    expect(kept.history.undoStack).toHaveLength(before.history.undoStack.length + 1);
+    expect(kept.document?.layers.map(layer => layer.effects.map(effect => effect.type))).toEqual([['exposure'], ['color-temperature']]);
+    expect(kept.document?.layers[1]?.sourceSize).toEqual({ w: 300, h: 300 });
+    kept.undo();
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(h.layerStore.get('base')?.data).toEqual(pixels);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(before.history.undoStack.length);
+  });
+
+  it('keeps the unserved step eligible for review after a compound crop changes the live pixel source', async () => {
+    const h = createRealSessionHarness({ width: 400, height: 300 });
+    await h.session.admitSource(useEditorStore.getState().document!);
+    const text = 'Crop to square and erase the shipping label';
+    h.session.client.dispatch({ type: 'submit', text, context: h.session.client.getView().inputContext });
+    await vi.waitFor(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
+    expect(await h.session.keep(h.session.client.getView().publicationReview!)).toMatchObject({ code: 'committed' });
+    const view = h.session.client.getView();
+    expect(view.publication).toBe('committed');
+    expect(view.currentDraft).toBeNull();
+    expect(view.brief?.clauses).toMatchObject([{ wording: 'erase the shipping label', operation: null, support: 'guided' }]);
+  });
+
   it('places crop around available subject bounds, repositions and steers follow-ups without History, and commits 1 Undoable History command on Keep', async () => {
     const h = createRealSessionHarness({ width: 400, height: 300 });
     // Subject sits near the right side of the frame (x in [250, 350], y in [60, 240]).

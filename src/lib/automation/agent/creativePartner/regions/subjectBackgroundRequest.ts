@@ -207,7 +207,7 @@ export function interpretSubjectBackgroundRequestV1(
       candidateId === regionId
       || (request.supersededBackgroundRegionIds?.has(candidateId) ?? false);
     const replacingBackground = description.target === 'background' && description.operations.some(op => op.kind === 'color-fill');
-    if (replacingBackground) {
+    if (request.stepOffset === undefined && replacingBackground) {
       operations = operations.filter(op => !(
         op.scope.kind === 'region'
         && (isBackgroundRegion(op.scope.regionId) || (localMatchRegionIds.has(op.scope.regionId) && op.kind === 'gaussian-blur'))
@@ -218,7 +218,7 @@ export function interpretSubjectBackgroundRequestV1(
         && (isBackgroundRegion(c.scope.regionId) || (localMatchRegionIds.has(c.scope.regionId) && c.operation?.kind === 'gaussian-blur'))
         && c.operation?.kind !== 'color-fill'
       ));
-    } else if (description.target === 'background') {
+    } else if (request.stepOffset === undefined && description.target === 'background') {
       operations = operations.filter(op => !(
         op.scope.kind === 'region'
         && (isBackgroundRegion(op.scope.regionId) || localMatchRegionIds.has(op.scope.regionId))

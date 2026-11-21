@@ -18,6 +18,7 @@ import { creativeSourcePixelsAreOpaqueV1 } from '@/lib/automation/agent/creative
 import type { CreativePartnerProviderImageV1, CreativePartnerProviderCaptureV1 } from '@/lib/automation/agent/creativePartner/providerTypes';
 import { CREATIVE_PARTNER_PROVIDER_LIMITS_V1 } from '@/lib/automation/agent/creativePartner/providerTypes';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { orderedCreativeAssignmentFrameV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import { createId } from '@/model/Layer';
 import { useEditorStore, commandPublishedForDocument, commandPublishedForWitness, type DocumentCommitWitness, type LayerResourceBridge } from '@/state/editorStore';
 import type { Command } from '@/state/history';
@@ -41,13 +42,14 @@ import { digestCreativePartnerNativeFrameV1, proveCreativePartnerMaskedGraphV1, 
 import { createReviewedRegionInspectionV1, type AcceptedRegionInspectionV1 } from './creativePartnerReviewedRegionInspection';
 import { createCreativePartnerSelectionNeutralCompilerV1, creativePartnerDocumentModelV1, creativePartnerDocumentWithoutSelectionV1 } from './creativePartnerSelectionContext';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
-import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
+import { materializeDocumentGeometryPlan, planDocumentGeometry, type DocumentGeometryOperation } from '@/lib/document/documentGeometry';
 import {
   applyStraightenPreviewTransformV1,
   buildGeometryKeepOperationV1,
   commitFullSizeDenoiseKeepV1,
   commitFullSizeSubjectFrameOrShadowKeepV1,
   createSessionDenoiseRunnerV1,
+  installOrderedFrameEffectsV1,
   prepareDenoisePreviewDocumentV1,
   prepareSubjectFrameOrShadowPreviewDocumentV1,
   splitCreativeAssignmentGraphV1,
@@ -181,6 +183,7 @@ interface Candidate {
   readonly attempt: CreativeAssignmentAttemptV1;
   readonly draft: CreativeAssignmentDraftV1;
   readonly split: SplitCreativeAssignmentGraphV1;
+  readonly frameEffectLayerId: string | null;
   readonly subjectFrameContext: SubjectFrameRenderContextV1 | null;
   readonly ids: CreativeAssignmentNativeIdsV1;
   readonly compiled: CreativeAssignmentCompiledV1;
@@ -549,7 +552,14 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         preparedLayerId = framedPreview.previewLayerId;
         previewDocument = framedPreview.document;
       }
-      if (c.split.straighten) {
+      if (c.frameEffectLayerId) {
+        const base = creativePartnerDocumentWithoutSelectionV1(anchor.document);
+        const geometry = buildGeometryKeepOperationV1(base, c.split.crop, c.split.straighten);
+        const plan = planDocumentGeometry(base, geometry);
+        const after = plan.kind === 'planned' ? materializeDocumentGeometryPlan(plan, base) : null;
+        if (!after) return refused('proof-unavailable');
+        previewDocument = installOrderedFrameEffectsV1(after, c.compiled.document, c.draft.graph, c.ids.globalEffects, c.frameEffectLayerId);
+      } else if (c.split.straighten) {
         previewDocument = applyStraightenPreviewTransformV1(previewDocument, c.split.straighten, c.split.crop !== null);
       }
       // Prepare the replacement document while the checked preview still owns the canvas.
@@ -871,7 +881,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         const replaced = candidates.get(draft.branchId);
         if (replaced) release(replaced);
         const controller = new AbortController();
-        const c: Candidate = { inputAttempt, publicationContext, protection: frozenProtection, previewOwners: [], attempt, draft, split, subjectFrameContext, ids: nativeIds, compiled, documentUnitInstanceIds, anchor, masks: accepted as Mask[], keepMasks: null, controller,
+        const frameEffectLayerId = orderedCreativeAssignmentFrameV1(draft.graph) ? createId('cp-frame-effects') : null;
+        const c: Candidate = { inputAttempt, publicationContext, protection: frozenProtection, previewOwners: [], attempt, draft, split, frameEffectLayerId, subjectFrameContext, ids: nativeIds, compiled, documentUnitInstanceIds, anchor, masks: accepted as Mask[], keepMasks: null, controller,
           detach: () => signal.removeEventListener('abort', abort), epoch, model: creativePartnerDocumentModelV1(compiled.document),
           lease: null, displayed: null, frame: null, proof: null, releasedForKeep: false, suspended: false, visit: 0, resourceWitnesses: [] };
         const abort = () => { controller.abort(); clear(c); if (candidates.get(c.draft.branchId) === c) candidates.delete(c.draft.branchId); };
@@ -1206,7 +1217,10 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
             if (c.split.crop !== null || c.split.straighten !== null) {
               if (!ports.commitDocumentGeometry) return { code: 'refused' as const, reason: 'unsupported' as const };
               const geomOp = buildGeometryKeepOperationV1(claimed.anchor.document, c.split.crop, c.split.straighten);
-              const afterTransform = hasModelAdjustments ? (after: Document): Document => {
+              const frameEffectLayerId = c.frameEffectLayerId;
+              const afterTransform = frameEffectLayerId ? (after: Document) => installOrderedFrameEffectsV1(
+                after, built.document, c.draft.graph, claimed.commitIds.globalEffects, frameEffectLayerId,
+              ) : hasModelAdjustments ? (after: Document): Document => {
                 const extraLayers = built.document.layers.slice(claimed.anchor.document.layers.length).map(layer => ({
                   ...layer,
                   size: { w: after.width, h: after.height },

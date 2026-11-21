@@ -11,7 +11,10 @@ export function creativeAssignmentOperationStagesV1(graph: CreativeAssignmentGra
   for (const operation of graph.operations) {
     const regionId = operation.scope.kind === 'region' ? operation.scope.regionId : null;
     const previous = stages.at(-1);
-    if (previous?.regionId === regionId) previous.operations.push(operation);
+    // The compositor places an opaque fill behind its matte. A later treatment must sample that result.
+    if (previous?.regionId === regionId && operation.kind !== 'color-fill' && previous.operations[0]?.kind !== 'color-fill') {
+      previous.operations.push(operation);
+    }
     else stages.push({ regionId, operations: [operation] });
   }
   return stages;
