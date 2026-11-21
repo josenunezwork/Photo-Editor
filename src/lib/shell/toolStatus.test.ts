@@ -1578,6 +1578,13 @@ describe('directSelectToolGuideText', () => {
     expect(directSelectToolGuideText({ locked: false, name: 'Outline', vector: openPath }, null))
       .toBe('Edit anchors · Path layer · Outline · 3 anchors · none selected');
   });
+
+  it('retains a numbered copy suffix within the direct selection guide', () => {
+    const name = 'An extremely long name for a product outline copy 2';
+    const text = directSelectToolGuideText({ locked: false, name, vector: closedShape }, null);
+    expect(text).toMatch(/….* copy 2 ·/);
+    expect(text).not.toContain(name);
+  });
 });
 
 /**

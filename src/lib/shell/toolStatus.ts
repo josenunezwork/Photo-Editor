@@ -1550,7 +1550,7 @@ export function directSelectToolGuideText(
   return [
     DIRECT_SELECT_ACTION,
     vectorLayerKindLabel(content),
-    layer.name,
+    shortenName(layer.name),
     vectorSelectionSummary(content, selection),
   ].join(' · ');
 }

@@ -34,6 +34,7 @@ import {
 import { EXPORT_AVIF_PENDING_COPY, EXPORT_FORMAT_TOOLTIP, exportPreviewAssetLabel, type ExportPreviewFallbackReason } from './exportPreviewCopy';
 import { EXPORT_SCOPE_COPY } from './exportScopeCopy';
 import { IconButton, Select, Slider, ToggleGroup, Tooltip } from '@/ui/primitives';
+import { LayerName } from '@/ui/primitives/LayerName';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_HEADER_CLASS, DIALOG_TITLE_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 import { useCanvasActions, type CompositeSnapshot, type ExportScope } from '@/ui/canvas/CanvasActionsContext';
@@ -1533,9 +1534,16 @@ export function ExportDialog({
                 <header className="flex h-10 shrink-0 items-center justify-between gap-3 border-b border-border bg-panel-raised px-3">
                   <div className="min-w-0">
                     <div className="truncate text-[12px] font-semibold text-primary">{documentName ?? 'Document'} preview</div>
-                    <div className="truncate text-[10px] text-secondary">
-                      {exportScope === 'selection' ? 'Selection' : exportScope === 'active-layer' ? activeLayerName ?? 'Active layer' : 'Document composite'} · {summary.encodingText}
-                    </div>
+                    {exportScope === 'active-layer' && activeLayerName ? (
+                      <div className="flex min-w-0 text-[10px] text-secondary" title={activeLayerName}>
+                        <LayerName name={activeLayerName} />
+                        <span className="min-w-0 truncate whitespace-pre">{' · ' + summary.encodingText}</span>
+                      </div>
+                    ) : (
+                      <div className="truncate text-[10px] text-secondary">
+                        {exportScope === 'selection' ? 'Selection' : exportScope === 'active-layer' ? 'Active layer' : 'Document composite'} · {summary.encodingText}
+                      </div>
+                    )}
                   </div>
                   <span className="numeric shrink-0 rounded border border-border bg-input px-2 py-1 text-[10px] text-secondary">
                     {summary.sizeText}
