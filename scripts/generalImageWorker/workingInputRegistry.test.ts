@@ -264,4 +264,54 @@ describe('image execution witness and diagnostic cursor preservation', () => {
     expect(getDiagnosticOutputReadIdentity(newer.witness)).toBeNull();
     expect(await f.registry.resolveDiagnosticOutput(selection, 'task', 0, signal)).toBeNull();
   });
+
+  it('records both python primary and donor parents in lineage and inherits expert-review requirement from a generative donor', async () => {
+    const f = await fixture();
+    const pyPixels = pixels([120, 20, 30, 255, 40, 50, 60, 255, 80, 90, 100, 1]);
+    const paidPixels = pixels([150, 20, 30, 255, 40, 50, 60, 255, 80, 90, 100, 1]);
+    const mergedPixels = pixels([135, 20, 30, 255, 40, 50, 60, 255, 80, 90, 100, 1]);
+
+    const pyPrimary = (await f.registry.registerOutput({ kind: 'python', pixels: pyPixels, input: f.source, effectiveMask: f.mask }, signal))!;
+    const paidDonor = (await f.registry.registerOutput({ kind: 'image-service', pixels: paidPixels, input: f.source, effectiveMask: f.mask }, signal))!;
+    expect(pyPrimary).not.toBeNull();
+    expect(paidDonor).not.toBeNull();
+
+    const primaryRef = (await f.registry.validatePythonReference({ id: 'previous-candidate', name: 'Previous candidate', role: 'reference', ...pyPixels }, signal))!;
+    const donorRef = (await f.registry.validatePythonReference({ id: 'donor-candidate', name: 'Donor candidate', role: 'reference', ...paidPixels }, signal))!;
+    expect(primaryRef).not.toBeNull();
+    expect(donorRef).not.toBeNull();
+
+    const merged = (await f.registry.registerOutput({
+      kind: 'python',
+      pixels: mergedPixels,
+      input: f.source,
+      effectiveMask: f.mask,
+      pythonReference: primaryRef.asset,
+      pythonReferenceToken: primaryRef.token,
+      donorReference: donorRef.asset,
+      donorReferenceToken: donorRef.token,
+    }, signal))!;
+    expect(merged).not.toBeNull();
+    expect(f.registry.outputLineage(merged)).toMatchObject({
+      pythonReferenceOutputId: pyPrimary.outputId,
+      pythonReferencePixelDigest: pyPrimary.candidatePixelDigest,
+      donorReferenceOutputId: paidDonor.outputId,
+      donorReferencePixelDigest: paidDonor.candidatePixelDigest,
+    });
+
+    // Accept the merged candidate, then verify resolveCurrentRegionInput marks requiresExpertReview === true
+    // because the donor parent is generative ('image-service').
+    const accepted = (await f.review(merged, mergedPixels)).accepted!;
+    expect(accepted).not.toBeNull();
+    const resolved = await f.registry.resolveCurrentRegionInput({
+      purpose: 'accepted-current-region',
+      outputId: merged.outputId,
+      acceptedReviewId: accepted.acceptedReviewId,
+      selectionRevision: 1,
+      scopeDigest: merged.scopeDigest,
+      pixels: mergedPixels,
+    }, 'task', 0, signal);
+    expect(resolved).not.toBeNull();
+    expect(resolved!.requiresExpertReview).toBe(true);
+  });
 });

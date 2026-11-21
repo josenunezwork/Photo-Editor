@@ -1677,7 +1677,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     let workingExecution:{registry:WorkingInputRegistry;token:WorkingInputExecutionToken}|null=null;
     let pendingWorkingReview:{registry:WorkingInputRegistry;token:WorkingInputReviewToken}|null=null;
     let pendingBatchWorkingReview:{registry:WorkingInputRegistry;token:WorkingInputReviewToken}|null=null;
-    let workingPythonReference:{registry:WorkingInputRegistry;token:WorkingInputPythonReferenceToken}|null=null;
+    const workingPythonReferences: Array<{ registry: WorkingInputRegistry; token: WorkingInputPythonReferenceToken }> = [];
     let requestDeadline = Date.now() + 90_000;
     const controller = new AbortController();
     const attachVariantRecord = (record: VariantRequestRecord) => {
@@ -3033,6 +3033,8 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
               }
               const references = parsed.assets.filter(asset => asset.role === 'reference');
               const validatedRefs = new Map<typeof references[number], GeneralImageAsset>();
+              let branchPrimaryRef: Awaited<ReturnType<WorkingInputRegistry['validatePythonReference']>> = null;
+              let branchDonorRef: Awaited<ReturnType<WorkingInputRegistry['validatePythonReference']>> = null;
               if (references.length > 0 && references.length <= 2) {
                 const refReg = await outputRegistry(grant, parsed.taskId, registry.sourceAsset(), permissionMaskAsset);
                 if (refReg) {
@@ -3041,6 +3043,8 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
                     if (validated) {
                       branchRefTokens.push({ registry: refReg, token: validated.token });
                       validatedRefs.set(ref, validated.asset);
+                      if (validated.asset.id === 'previous-candidate' && !branchPrimaryRef) branchPrimaryRef = validated;
+                      else if (validated.asset.id === 'donor-candidate' && !branchDonorRef) branchDonorRef = validated;
                     }
                   }
                 }
@@ -3154,14 +3158,14 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
               const working = enforced.kind === 'candidate' && (references.length === 0 || validatedRefs.size === references.length)
                 ? await outputRegistry(grant, parsed.taskId, registry.sourceAsset(), permissionMaskAsset)
                 : null;
-              const primaryRef = branchRefTokens[0];
               const workingOutput = enforced.kind === 'candidate' && working
                 ? await working.registerOutput({
                     kind: 'python',
                     pixels: enforced.pixels,
                     input: currentRegion?.pixels ?? localRepair?.pixels ?? registry.sourceAsset(),
                     ...(currentRegion ? { inputToken: currentRegion.token } : localRepair ? { inputToken: localRepair.token, ...(localRepair.findingScoped ? { findingScopedProposal: localRepair.proposal } : {}) } : {}),
-                    ...(primaryRef && validatedRefs.size > 0 ? { pythonReference: [...validatedRefs.values()][0]!, pythonReferenceToken: primaryRef.token } : {}),
+                    ...(branchPrimaryRef ? { pythonReference: branchPrimaryRef.asset, pythonReferenceToken: branchPrimaryRef.token } : {}),
+                    ...(branchDonorRef ? { donorReference: branchDonorRef.asset, donorReferenceToken: branchDonorRef.token } : {}),
                     effectiveMask: currentRegion ? currentRegion.effectiveMask : localRepair ? localRepair.effectiveMask : targetMask ?? finalizedPermissionMask,
                   }, batchAbort.signal)
                 : null;
@@ -3254,20 +3258,17 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         if (!authorized||v4&&!authorizationCurrent()) { if(child) child.finish(); send(response,409,{code:'task-unavailable'},origin); return; }
         const references=parsed.assets.filter(asset=>asset.role==='reference');
         const referenceRegistry=!child&&!parsed.method&&references.length>=1&&references.length<=2?await outputRegistry(grant,parsed.taskId,registry.sourceAsset(),parsed.assets.find(asset=>asset.role==='mask')??null):null;
-        const extraPythonReferences: WorkingInputPythonReferenceToken[] = [];
         const validatedPythonRefs = new Map<typeof references[number], GeneralImageAsset>();
         let pythonReference: Awaited<ReturnType<WorkingInputRegistry['validatePythonReference']>> = null;
+        let donorReference: Awaited<ReturnType<WorkingInputRegistry['validatePythonReference']>> = null;
         if (referenceRegistry) {
           for (const ref of references) {
             const validated = await referenceRegistry.validatePythonReference(ref, controller.signal);
             if (validated) {
               validatedPythonRefs.set(ref, validated.asset);
-              if (!pythonReference) {
-                pythonReference = validated;
-                workingPythonReference = { registry: referenceRegistry, token: validated.token };
-              } else {
-                extraPythonReferences.push(validated.token);
-              }
+              workingPythonReferences.push({ registry: referenceRegistry, token: validated.token });
+              if (validated.asset.id === 'previous-candidate' && !pythonReference) pythonReference = validated;
+              else if (validated.asset.id === 'donor-candidate' && !donorReference) donorReference = validated;
             }
           }
         }
@@ -3343,8 +3344,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           } else child.finish();
         }
         const working=enforced?.kind==='candidate'&&!child&&!parsed.method&&(references.length===0||validatedPythonRefs.size===references.length)?await outputRegistry(grant,parsed.taskId,registry.sourceAsset(),permissionMaskAsset):null;
-        const workingOutput=enforced?.kind==='candidate'&&working?await working.registerOutput({kind:'python',pixels:enforced.pixels,input:currentRegion?.pixels??localRepair?.pixels??registry.sourceAsset(),...(currentRegion?{inputToken:currentRegion.token}:localRepair?{inputToken:localRepair.token,...(localRepair.findingScoped?{findingScopedProposal:localRepair.proposal}:{})}:{}),...(pythonReference?{pythonReference:pythonReference.asset,pythonReferenceToken:pythonReference.token}:{}),effectiveMask:currentRegion?currentRegion.effectiveMask:localRepair?localRepair.effectiveMask:targetMask??finalizedSinglePermissionMask},controller.signal):null;
-        if (referenceRegistry) for (const extraToken of extraPythonReferences) referenceRegistry.discardPythonReference(extraToken);
+        const workingOutput=enforced?.kind==='candidate'&&working?await working.registerOutput({kind:'python',pixels:enforced.pixels,input:currentRegion?.pixels??localRepair?.pixels??registry.sourceAsset(),...(currentRegion?{inputToken:currentRegion.token}:localRepair?{inputToken:localRepair.token,...(localRepair.findingScoped?{findingScopedProposal:localRepair.proposal}:{})}:{}),...(pythonReference?{pythonReference:pythonReference.asset,pythonReferenceToken:pythonReference.token}:{}),...(donorReference?{donorReference:donorReference.asset,donorReferenceToken:donorReference.token}:{}),effectiveMask:currentRegion?currentRegion.effectiveMask:localRepair?localRepair.effectiveMask:targetMask??finalizedSinglePermissionMask},controller.signal):null;
         if((localRepair||currentRegion)&&(!authorizationCurrent()||enforced?.kind==='candidate'&&working!==grant.working)){send(response,409,{code:'task-unavailable'},origin);return;}
         if((localRepair||currentRegion)&&enforced?.kind==='candidate'&&!workingOutput){send(response,502,{code:'invalid-worker-result'},origin);return;}
         if (beforeDeadline(grant) && liveGrant(parsed.taskId) === grant && grant.intentEpoch === parsed.intentEpoch && (!child || child.current() && (enforced?.kind !== 'candidate' || !child.terminal))) {
@@ -3832,7 +3832,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       if(pendingWorkingReview)pendingWorkingReview.registry.abandonReview(pendingWorkingReview.token);
       if(pendingBatchWorkingReview)pendingBatchWorkingReview.registry.abandonBatchReview(pendingBatchWorkingReview.token);
       if(workingExecution)workingExecution.registry.discardInput(workingExecution.token);
-      if(workingPythonReference)workingPythonReference.registry.discardPythonReference(workingPythonReference.token);
+      for (const ref of workingPythonReferences) ref.registry.discardPythonReference(ref.token);
       if (controller.signal.aborted) send(response, 409, { code: 'task-cancelled' }, origin);
       if (timer) clearTimeout(timer); request.off('aborted', disconnect); response.off('close', disconnect);
       if (operation) {

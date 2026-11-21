@@ -1208,4 +1208,236 @@ describe('worker /v1/experiment-batch parallel execution and per-branch pixel lo
     });
     expect(activateLocalRepair.status).toBe(200);
   });
+
+  it('always releases donor reference tokens when /v1/experiment fails and preserves generative donor lineage', async () => {
+    const source = { id: 'source', name: 'Source', role: 'source' as const, ...makePixels(4, 4, [20, 40, 60, 255]) };
+    const mask = { id: 'mask', name: 'Mask', role: 'mask' as const, ...makeLeftHalfMask(4, 4) };
+    const imageService = { provider: 'openai', model: 'gpt-image-1.5', maxCostMicrosPerCall: 50_000, executionRevision: 'openai-v1' };
+    const makeMasked = (inside: readonly [number, number, number, number]) => {
+      const bytes = new Uint8Array(4 * 4 * 4);
+      for (let y = 0; y < 4; y += 1) {
+        for (let x = 0; x < 4; x += 1) {
+          const off = (y * 4 + x) * 4;
+          const c = x < 2 ? inside : [20, 40, 60, 255];
+          bytes[off] = c[0]!;
+          bytes[off + 1] = c[1]!;
+          bytes[off + 2] = c[2]!;
+          bytes[off + 3] = c[3]!;
+        }
+      }
+      return encodeGeneralImagePixels(4, 4, bytes);
+    };
+    const pyPixels = makeMasked([180, 40, 40, 255]);
+    const paidPixels = makeMasked([40, 180, 40, 255]);
+    const mergedPixels = makeMasked([120, 120, 40, 255]);
+    let shouldThrow = false;
+
+    const runner = {
+      available: vi.fn(async () => true),
+      experiment: vi.fn(async (req: GeneralImageExperimentRequest) => {
+        if (shouldThrow) throw new Error('sandbox-boom');
+        return {
+          kind: 'candidate' as const,
+          pixels: req.program.includes('merge') ? mergedPixels : pyPixels,
+          report: { summary: 'Ran.', measurements: {} },
+        };
+      }),
+      cancel: vi.fn(async () => undefined),
+      drain: vi.fn(async () => undefined),
+    };
+    const backend = {
+      status: vi.fn(async () => ({
+        version: GENERAL_IMAGE_PROTOCOL,
+        workerId: 'worker-donor-cleanup',
+        runtime: 'ready' as const,
+        provider: 'openai',
+        model: 'gpt-5',
+        providerReady: true,
+        modelRouting: ROUTING_POLICY,
+        imageService,
+      })),
+      propose: vi.fn(async (req: GeneralImageModelRequest) => ({
+        proposal: req.role === 'planner'
+          ? { kind: 'finish' as const, outcome: 'partial' as const, summary: 'Seeded.', unmet: [] }
+          : {
+              kind: 'batch-critique' as const,
+              ranking: ['A', 'B'] as const,
+              winnerLabel: 'A' as const,
+              summary: 'Reviewed.',
+              candidates: [
+                { label: 'A' as const, verdict: 'accept' as const, summary: 'Good.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: [], findings: [] },
+                { label: 'B' as const, verdict: 'revise' as const, summary: 'Rough.', issues: ['Rough'], metRequirementIds: [], unmetRequirementIds: ['req-1'], findings: [] },
+              ],
+            },
+        receipt: {
+          taskId: req.taskId,
+          intentEpoch: req.intentEpoch,
+          policyId: ROUTING_POLICY.policyId,
+          route: req.routing.route,
+          model: 'gpt-5',
+          reservedMicros: 1000,
+          usage: { inputTokens: 100, outputTokens: 20, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 100 },
+        },
+      })),
+      imageEdit: vi.fn(async () => ({
+        pixels: paidPixels,
+        summary: 'Paid edit.',
+        measurements: {},
+        chargedMicros: 50_000,
+        costStatus: 'upper-bound' as const,
+      })),
+    };
+
+    const port = await freePort();
+    service = createGeneralImageWorkerService({ port, origin: ORIGIN, token: TOKEN, runner, backend });
+    await service.listen();
+    const post = (path: string, body: unknown) => fetch(`http://127.0.0.1:${port}/v1/${path}`, {
+      method: 'POST',
+      headers: { Origin: ORIGIN, Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+    // Seed task with planner turn.
+    expect((await post('turn', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-donor-leak',
+      intentEpoch: 0,
+      role: 'planner',
+      routingPolicyId: ROUTING_POLICY.policyId,
+      routing: { route: 'routine', reason: 'routine' },
+      maxModelCostMicros: 100_000,
+      planAllowed: true,
+      goal: 'Merge Python and paid candidates.',
+      assets: [
+        { id: 'source', name: 'Source', role: 'source', width: 4, height: 4 },
+        { id: 'mask', name: 'Mask', role: 'mask', width: 4, height: 4 },
+      ],
+      journal: [],
+      previews: [],
+      feedback: '',
+      previousProgram: null,
+      shareEvidence: true,
+      remainingExperiments: 16,
+      remainingInspections: 4,
+      observations: [],
+      userDirections: [],
+      imageServicesAllowed: true,
+      imageService,
+      maxImageCostMicros: 100_000,
+      requirements: [{ id: 'req-1', text: 'Realistic composite.', status: 'open' }],
+      step: 1,
+    })).status).toBe(200);
+
+    // Register 1 Python primary + 1 paid donor.
+    const pyRes = await post('experiment', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-donor-leak',
+      intentEpoch: 0,
+      program: '# primary\ndef edit(images, context): pass',
+      assets: [source, mask],
+      maskOrigin: 'person',
+    });
+    expect(pyRes.status).toBe(200);
+    const pyOut = await pyRes.json() as { kind: 'candidate'; pixels: typeof pyPixels; workingOutput: GeneralImageWorkingOutputProof };
+    expect(pyOut.workingOutput?.kind).toBe('python');
+
+    const paidRes = await post('image-edit', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-donor-leak',
+      intentEpoch: 0,
+      prompt: 'LOCAL EDIT: Ground composite.',
+      source,
+      mask,
+      maskOrigin: 'person',
+      maxCostMicros: 50_000,
+      imageService,
+      editScope: { kind: 'region' },
+    });
+    expect(paidRes.status).toBe(200);
+    const paidOut = await paidRes.json() as { pixels: typeof paidPixels; workingOutput: GeneralImageWorkingOutputProof };
+    expect(paidOut.workingOutput?.kind).toBe('image-service');
+
+    // Now fail 14 merge experiments that attach BOTH previous-candidate and donor-candidate.
+    // If donor tokens leaked on throw, #pythonReferences would fill (cap 16) and the subsequent merge would lose its workingOutput!
+    const primaryAsset = { id: 'previous-candidate', name: 'Previous candidate', role: 'reference' as const, ...pyOut.pixels };
+    const donorAsset = { id: 'donor-candidate', name: 'Donor candidate', role: 'reference' as const, ...paidOut.pixels };
+    shouldThrow = true;
+    for (let i = 0; i < 14; i += 1) {
+      const failed = await post('experiment', {
+        version: GENERAL_IMAGE_PROTOCOL,
+        taskId: 'task-donor-leak',
+        intentEpoch: 0,
+        program: '# merge_fail\ndef edit(images, context): pass',
+        assets: [source, mask, primaryAsset, donorAsset],
+        maskOrigin: 'person',
+      });
+      expect(failed.status).toBe(502);
+    }
+
+    // 15th experiment succeeds: MUST still validate both references and register workingOutput!
+    shouldThrow = false;
+    const mergeRes = await post('experiment', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-donor-leak',
+      intentEpoch: 0,
+      program: '# merge_ok\ndef edit(images, context): pass',
+      assets: [source, mask, primaryAsset, donorAsset],
+      maskOrigin: 'person',
+    });
+    expect(mergeRes.status).toBe(200);
+    const mergeOut = await mergeRes.json() as { kind: 'candidate'; pixels: typeof mergedPixels; workingOutput?: GeneralImageWorkingOutputProof };
+    expect(mergeOut.workingOutput).toBeDefined();
+
+    // Verify generative donor lineage is enforced: batch review on route 'critic' (non-expert) MUST be refused (409),
+    // while 'expert-critic' with reason 'generative-review' MUST succeed (200)!
+    const [srcPrev, mergePrev, pyPrev] = await Promise.all([
+      createGeneralImagePreview(source, 'source', 'source'),
+      createGeneralImagePreview(mergeOut.pixels, 'candidate-merge', 'candidate'),
+      createGeneralImagePreview(pyOut.pixels, 'candidate-py', 'candidate'),
+    ]);
+    const makeReviewBody = (route: 'critic' | 'expert-critic') => ({
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-donor-leak',
+      intentEpoch: 0,
+      role: 'critic',
+      routingPolicyId: ROUTING_POLICY.policyId,
+      routing: route === 'expert-critic' ? { route, reason: 'generative-review' } : { route, reason: 'critic' },
+      maxModelCostMicros: 100_000,
+      planAllowed: false,
+      goal: 'Merge Python and paid candidates.',
+      assets: [
+        { id: 'source', name: 'Source', role: 'source', width: 4, height: 4 },
+        { id: 'mask', name: 'Mask', role: 'mask', width: 4, height: 4 },
+      ],
+      journal: [],
+      previews: [srcPrev, mergePrev, pyPrev],
+      feedback: 'Compare.',
+      previousProgram: null,
+      shareEvidence: true,
+      remainingExperiments: 0,
+      remainingInspections: 0,
+      observations: [],
+      userDirections: [],
+      imageServicesAllowed: false,
+      imageService,
+      maxImageCostMicros: 100_000,
+      requirements: [{ id: 'req-1', text: 'Realistic composite.' }],
+      step: 1,
+      browserMeasurement: null,
+      batchReview: {
+        version: GENERAL_IMAGE_BATCH_REVIEW_SCHEMA,
+        candidates: [
+          { label: 'A', candidateId: 'candidate-merge', strategy: 'merge', base: 'source', helpers: ['merge_candidate_regions'], changedPixels: 8, meanAbsoluteDelta: 20, maxOutsideMaskDelta: 0, gateSummary: 'PASS' },
+          { label: 'B', candidateId: 'candidate-py', strategy: 'py', base: 'source', helpers: [], changedPixels: 8, meanAbsoluteDelta: 20, maxOutsideMaskDelta: 0, gateSummary: 'PASS' },
+        ],
+        maxCropCandidates: 2,
+      },
+      batchWorkingReviews: [
+        { label: 'A', candidateId: 'candidate-merge', outputId: mergeOut.workingOutput!.outputId, scopeDigest: mergeOut.workingOutput!.scopeDigest, candidate: mergeOut.pixels },
+        { label: 'B', candidateId: 'candidate-py', outputId: pyOut.workingOutput.outputId, scopeDigest: pyOut.workingOutput.scopeDigest, candidate: pyOut.pixels },
+      ],
+    });
+    expect((await post('turn', makeReviewBody('critic'))).status).toBe(409);
+    expect((await post('turn', makeReviewBody('expert-critic'))).status).toBe(200);
+  });
 });

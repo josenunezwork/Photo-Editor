@@ -1756,6 +1756,138 @@ describe('generalImage multi-plan hard-task controller flow', () => {
     }
     controllerB.dispose();
   });
+
+  it('inherits generative lineage when merging a Python primary with a paid image-service donor so review routes to expert-critic', async () => {
+    const source: GeneralImageAsset = { id: 'source', name: 'Source', role: 'source', ...makeRgba(8, 8, [30, 30, 30, 255]) };
+    const mask = makeLeftHalfMask(8, 8);
+    const candPy = makeMaskedEditPixels(8, 8, [30, 30, 30, 255], [70, 90, 120, 255]);
+    const candPaid = makeMaskedEditPixels(8, 8, [30, 30, 30, 255], [140, 100, 70, 255]);
+    const candMerged = makeMaskedEditPixels(8, 8, [30, 30, 30, 255], [110, 130, 150, 255]);
+    const goal = 'Make the lockers sit in the room naturally with realistic floor contact shadows.';
+
+    const sourceSha256 = (await generalImageWorkingPixelDigest(source))!;
+    const maskSha256 = (await generalImageWorkingPixelDigest(mask))!;
+    const serviceContextDigest = await digestGeneralImageImageServiceContext(IMAGE_SERVICE);
+    const pyDigest = (await generalImageWorkingPixelDigest(candPy))!;
+    const paidDigest = (await generalImageWorkingPixelDigest(candPaid))!;
+    const mergedDigest = (await generalImageWorkingPixelDigest(candMerged))!;
+
+    let reqs: readonly { id: string; text: string; proof?: GeneralImageModelRequest['requirements'][number]['proof'] }[] = [];
+    const makeProof = async (outputId: string, kind: 'python' | 'image-service', pixelsDigest: string, taskId: string, intentEpoch: number) => {
+      const scopeDigest = await digestGeneralImageWorkingScope({
+        taskId,
+        intentEpoch,
+        width: 8,
+        height: 8,
+        sourceSha256,
+        protectionMaskSha256: maskSha256,
+        serviceContextDigest,
+        goal,
+        userDirections: [],
+        requirements: reqs,
+      });
+      return {
+        version: GENERAL_IMAGE_WORKING_INPUT_SCHEMA,
+        taskId,
+        intentEpoch,
+        outputId,
+        kind,
+        sourceSha256,
+        protectionMaskSha256: maskSha256,
+        scopeDigest,
+        serviceContextDigest,
+        width: 8,
+        height: 8,
+        candidatePixelDigest: pixelsDigest,
+        candidatePngDigest: 'a'.repeat(64),
+        effectiveMaskSha256: maskSha256,
+      };
+    };
+
+    let plannerTurn = 0;
+    const seenCriticRequests: GeneralImageModelRequest[] = [];
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => ({
+        ...makeStatus(true),
+        workingInput: { version: GENERAL_IMAGE_WORKING_INPUT_SCHEMA, ready: true },
+        repairInput: { version: GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, ready: true },
+        localRepairInput: { version: GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA, ready: true },
+      })),
+      propose: vi.fn(async (req: GeneralImageModelRequest) => {
+        if (req.role === 'planner') {
+          plannerTurn += 1;
+          if (plannerTurn === 1) {
+            return generalImageTestTurn(req, {
+              kind: 'plan',
+              requirements: ['Match cool warehouse lighting.', 'Add realistic floor contact shadow.'],
+              summary: 'Ground composite.',
+              difficulty: 'hard',
+            });
+          }
+          reqs = req.requirements.map(({ id, text, proof }) => ({ id, text, ...(proof ? { proof } : {}) }));
+          if (plannerTurn === 2) {
+            return generalImageTestTurn(req, {
+              kind: 'multi-plan',
+              explanation: 'Run local Python lighting + paid shadow branch.',
+              plans: [
+                { id: 'py-a', strategy: 'py-lighting', base: 'source', helpers: ['harmonize_subject_to_scene'], action: { kind: 'experiment', program: '# A\ndef edit(images, context):\n    return harmonize_subject_to_scene(images["source"], images["mask"][..., 3] > 0)', explanation: 'Py lighting.' } },
+                { id: 'paid-b', strategy: 'paid-shadow', base: 'source', helpers: [], action: { kind: 'image-edit', prompt: 'LOCAL EDIT: Add realistic floor contact shadow.', sourceAssetId: 'source', maskAssetId: 'mask', explanation: 'Paid shadow.' } },
+              ],
+            });
+          }
+          return generalImageTestTurn(req, {
+            kind: 'experiment',
+            program: '# MERGE\ndef edit(images, context):\n    return merge_candidate_regions(images["previous-candidate"], images["donor-candidate"], images["mask"][..., 3] > 0)',
+            explanation: 'Merge Python primary with paid donor.',
+          });
+        }
+        seenCriticRequests.push(req);
+        if (req.batchReview) {
+          return generalImageTestTurn(req, {
+            kind: 'batch-critique',
+            ranking: ['A', 'B'],
+            winnerLabel: 'A',
+            summary: 'A solved lighting, B solved shadow.',
+            candidates: [
+              { label: 'A', verdict: 'revise', summary: 'Good lighting.', issues: ['Missing shadow'], metRequirementIds: ['req-1'], unmetRequirementIds: ['req-2'], findings: [] },
+              { label: 'B', verdict: 'revise', summary: 'Good shadow.', issues: ['Warm lighting'], metRequirementIds: ['req-2'], unmetRequirementIds: ['req-1'], findings: [] },
+            ],
+          });
+        }
+        return generalImageTestTurn(req, {
+          kind: 'critique',
+          verdict: 'accept',
+          summary: 'Merged candidate accepted.',
+          issues: [],
+          metRequirementIds: ['req-1', 'req-2'],
+          unmetRequirementIds: [],
+        });
+      }),
+      experiment: vi.fn(async req => {
+        const isMerge = req.program.includes('# MERGE');
+        const pixels = isMerge ? candMerged : candPy;
+        const workingOutput = await makeProof(isMerge ? 'out-merge' : 'out-py', 'python', isMerge ? mergedDigest : pyDigest, req.taskId, req.intentEpoch);
+        return { kind: 'candidate' as const, pixels, workingOutput, report: { summary: 'Done.', measurements: {} } };
+      }),
+      imageEdit: vi.fn(async req => ({
+        pixels: candPaid,
+        workingOutput: await makeProof('out-paid', 'image-service', paidDigest, req.taskId, req.intentEpoch),
+        summary: 'Paid edit.',
+        measurements: {},
+        chargedMicros: 40_000,
+        costStatus: 'actual' as const,
+      })),
+      cancel: vi.fn(async () => undefined),
+    };
+
+    const controller = makeController(worker, makeCanvas(source, mask));
+    await controller.start(makeTaskInput(goal, source, mask, { maxImageCostMicros: 100_000, assignmentAllowanceMicros: 100_000 }));
+    // Second critic call reviews the merged candidate (candidate-3): MUST route to 'expert-critic' because donor was paid image-service!
+    expect(seenCriticRequests).toHaveLength(2);
+    expect(seenCriticRequests[1]!.routing.route).toBe('expert-critic');
+    expect(controller.followupCandidateLineage?.('candidate-3')).toEqual({ isPaidImageCandidate: false, isGenerativeDerived: true });
+    controller.dispose();
+  });
 });
 
 interface RecordedSinglePlanTrace {

@@ -655,12 +655,14 @@ function resolveRetainedOutputImageDerived(params: Readonly<{
   localSelection: GeneralImageLocalRepairSelection | null;
   localRepairCandidate: GeneralImageCandidate | null;
   regionSelection: GeneralImageCurrentRegionSelection | null;
+  referenceCandidates?: readonly GeneralImageCandidate[];
   isGenerativeCandidate: (candidate: GeneralImageCandidate) => boolean;
 }>): boolean {
-  const { outputProof, localSelection, localRepairCandidate, regionSelection, isGenerativeCandidate } = params;
+  const { outputProof, localSelection, localRepairCandidate, regionSelection, referenceCandidates, isGenerativeCandidate } = params;
   if (outputProof?.kind === 'image-service') return true;
   if (regionSelection !== null) return regionSelection.imageDerived;
   if (localSelection !== null) return localRepairCandidate !== null ? isGenerativeCandidate(localRepairCandidate) : true;
+  if (referenceCandidates && referenceCandidates.some(isGenerativeCandidate)) return true;
   return false;
 }
 
@@ -2189,6 +2191,22 @@ export function createGeneralImageTaskController(
   const programRequestsDonorCandidate = (program: string | undefined): boolean =>
     typeof program === 'string'
     && (program.includes(GENERAL_IMAGE_DONOR_CANDIDATE_ASSET_ID) || /\bmerge_candidate_regions\b/.test(program));
+
+  const experimentReferenceCandidates = (program: string | undefined, assets: readonly GeneralImageAsset[]): readonly GeneralImageCandidate[] => {
+    const out: GeneralImageCandidate[] = [];
+    const hasDonor = assets.some(asset => asset.id === GENERAL_IMAGE_DONOR_CANDIDATE_ASSET_ID);
+    const hasPrimary = assets.some(asset => asset.id === PREVIOUS_CANDIDATE_ID);
+    if (hasDonor && complementaryPair !== null) {
+      const primary = view.candidates.find(candidate => candidate.id === complementaryPair!.primaryCandidateId);
+      const donor = view.candidates.find(candidate => candidate.id === complementaryPair!.donorCandidateId);
+      if (primary) out.push(primary);
+      if (donor && donor.id !== primary?.id) out.push(donor);
+    } else if (hasPrimary && typeof program === 'string' && program.includes(PREVIOUS_CANDIDATE_ID)) {
+      const ref = referenceCandidate();
+      if (ref) out.push(ref);
+    }
+    return Object.freeze(out);
+  };
 
   const experimentAssets = (program?: string): readonly GeneralImageAsset[] => {
     const reference = referenceCandidate();
@@ -5915,6 +5933,7 @@ export function createGeneralImageTaskController(
               localSelection: entry.localSelection ?? null,
               localRepairCandidate: entry.localRepairCandidate ?? null,
               regionSelection: entry.regionSelection ?? null,
+              referenceCandidates: entry.paid ? undefined : experimentReferenceCandidates(entry.program ?? undefined, preparedPythonBranches.find(b => b.item.index === entry.index)?.req.assets ?? []),
               isGenerativeCandidate: item => paidImageCandidateIds.has(item.id) || workingInputs.generativeDerived(item),
             });
             const resourceCurrent = () => input !== null && view.taskId === heldTask && view.intentRevision === heldIntent && maskAsset(input.assets) === heldMask && (targetReg === null || regionState.resources.get(targetReg.id) === targetReg);
@@ -6134,6 +6153,7 @@ export function createGeneralImageTaskController(
       let editTargetRects: readonly GeneralImageInspectionRect[] | null = null;
       let dispatchedEditScope: GeneralImageEditScope | undefined = undefined;
       let dispatchedApprovedReferenceDigests: readonly string[] | undefined = undefined;
+      let dispatchedExperimentReferences: readonly GeneralImageCandidate[] = [];
       let localSelection: GeneralImageLocalRepairSelection | null = null;
       let regionSelection: GeneralImageCurrentRegionSelection | null = null;
       let localRepairCandidate: GeneralImageCandidate | null = null;
@@ -6211,6 +6231,7 @@ export function createGeneralImageTaskController(
             })()
           : {};
         const experiment = { version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: requestRevision, program: proposal.program, assets: localSelection || regionSelection ? input!.assets : pendingMethod ? methodAssets(pendingMethod.execution) : experimentAssets(proposal.program), ...(mask !== null ? { maskOrigin: resolveGeneralImageAreaOrigin(input!.areaOrigin) } : {}), ...(localSelection ? { localRepairInput: localSelection.input, ...(proposal.repairScope ? { repairScope: proposal.repairScope } : {}) } : {}), ...(regionSelection ? { currentRegionInput: regionSelection.input } : {}), ...(pendingMethod ? { method: pendingMethod.execution } : {}), ...(proposal.targetRegionId === undefined ? {} : { targetRegionId: proposal.targetRegionId }), ...(experimentMaskIds ? { maskRegionIds: experimentMaskIds } : {}), ...findingScopeFields };
+        dispatchedExperimentReferences = localSelection || regionSelection || pendingMethod ? [] : experimentReferenceCandidates(proposal.program, experiment.assets);
         if ((localSelection || regionSelection) && (!parseGeneralImageExperimentRequest(experiment) || localSelection && !localSelection.isCurrent() || regionSelection && !regionSelection.isCurrent())) { feedback = CONTINUATION_COPY.capacity; continue; }
         if (deliveryDue()) { deliverWithinDeadlineReserve(runEpoch); return; }
         candidateProgram = proposal.program.slice(0, GENERAL_IMAGE_LIMITS.maxProgramCharacters);
@@ -6729,7 +6750,7 @@ export function createGeneralImageTaskController(
         const heldTask = view.taskId; const heldIntent = view.intentRevision; const heldMask = mask;
         const outputProof = parseGeneralImageWorkingOutputProof(result.workingOutput);
         const outputParent = resolveLocalRepairOutputParent({ attemptKind, outputProof, localSelection, continuationParent, workingBase, source, mask, taskId: view.taskId!, intentEpoch: requestRevision });
-        const outputImageDerived = resolveRetainedOutputImageDerived({ outputProof, localSelection, localRepairCandidate, regionSelection, isGenerativeCandidate: item => paidImageCandidateIds.has(item.id) || workingInputs.generativeDerived(item) });
+        const outputImageDerived = resolveRetainedOutputImageDerived({ outputProof, localSelection, localRepairCandidate, regionSelection, referenceCandidates: dispatchedExperimentReferences, isGenerativeCandidate: item => paidImageCandidateIds.has(item.id) || workingInputs.generativeDerived(item) });
         const resourceCurrent = () => input !== null && view.taskId === heldTask && view.intentRevision === heldIntent && maskAsset(input.assets) === heldMask && (targetRegion === null || regionState.resources.get(targetRegion.id) === targetRegion);
         const retainedOutput = await workingInputs.retain(candidate, result.workingOutput, contextForOutput, () => live(runEpoch) && requestRevision === view.intentRevision && pendingDirection === null, localSelection ? localSelection.heldFootprint : repairSelection ? repairSelection.heldFootprint : targetRegion === null ? { kind: 'original-permission', permission: mask, isCurrent: resourceCurrent } : { kind: 'region-resource', region: targetRegion, permission: mask, isCurrent: resourceCurrent }, outputParent, outputImageDerived).catch((error: unknown) => { if (continuationParent) return false; throw error; });
         if (!live(runEpoch)) return;
