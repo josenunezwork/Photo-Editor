@@ -564,6 +564,7 @@ const LOCAL_SHORTCUT_BOUNDARY_SELECTOR = '[role="listbox"], [role="option"], [ro
 const EDITABLE_SHORTCUT_BOUNDARY_SELECTOR = '[role="combobox"], ' + LOCAL_SHORTCUT_BOUNDARY_SELECTOR;
 /** The grid roles whose keyboard model claims bare keys and arrows, but no command chord. */
 const GRID_NAVIGATION_BOUNDARY_SELECTOR = '[role="treegrid"], [role="row"]';
+const DOCUMENT_NAVIGATION_BOUNDARY_SELECTOR = GRID_NAVIGATION_BOUNDARY_SELECTOR + ', [role="option"][data-history-index]';
 /** Layered surfaces that own the WHOLE event, command chords included. */
 const OVERLAY_SHORTCUT_BOUNDARY_SELECTOR = '[role="dialog"], [role="alertdialog"], [role="menu"]';
 
@@ -647,30 +648,28 @@ export function isEditableTarget(target: EventTarget | null): boolean {
  * whole event and a Cmd+Z escaping one would undo the document behind it.
  */
 export function isGridNavigationBoundary(target: EventTarget | null): boolean {
+  return isDocumentNavigationBoundary(target, GRID_NAVIGATION_BOUNDARY_SELECTOR);
+}
+
+function isDocumentNavigationBoundary(target: EventTarget | null, selector: string): boolean {
   if (isTextEntryTarget(target) || !(target instanceof HTMLElement)) {
     return false;
   }
 
-  return Boolean(target.closest?.(GRID_NAVIGATION_BOUNDARY_SELECTOR))
+  return Boolean(target.closest?.(selector))
     && !target.closest?.(OVERLAY_SHORTCUT_BOUNDARY_SELECTOR);
 }
 
 /**
- * Whether a command chord must still reach the editor even though its target is a
- * shortcut boundary.
- *
- * Clicking a Layers row — the most common gesture in the editor — focuses a
- * `role="row"` div, and `isEditableTarget` reports that as a boundary. For bare
- * keys and arrows that is right: the treegrid owns Up/Down/Home/End, Left/Right
- * collapse, and Cmd+Space to extend the selection. It also disarmed Cmd+Z, Cmd+K
- * and Cmd+S until the user clicked the canvas again, and the Layers panel has no
- * undo, save or palette branch of its own to justify the silence. Only the grid
- * boundary moves; dialogs, menus, comboboxes and text entry are untouched.
+ * Layers and History own row navigation. Their focused rows still route common
+ * document commands such as Undo and Save through the editor keymap. Use the
+ * History row marker so other listboxes retain their local shortcuts.
  */
 function commandChordSurvivesBoundary(
   event: Pick<KeyboardEvent, 'ctrlKey' | 'metaKey' | 'target'>,
 ): boolean {
-  return (event.metaKey || event.ctrlKey) && isGridNavigationBoundary(event.target);
+  return (event.metaKey || event.ctrlKey)
+    && isDocumentNavigationBoundary(event.target, DOCUMENT_NAVIGATION_BOUNDARY_SELECTOR);
 }
 
 interface CommandPaletteKeyboardEvent {

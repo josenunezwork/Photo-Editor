@@ -39,8 +39,17 @@ function Harness({ dialogs }: { dialogs: ReturnType<typeof makeDialogs> }) {
       <div role="treegrid" aria-label="Layers">
         <div data-testid="layer-row" role="row" tabIndex={0} />
       </div>
+      <div role="listbox" aria-label="History timeline">
+        <button aria-selected="true" data-history-index={0} role="option" type="button">Current history state</button>
+      </div>
+      <div role="listbox" aria-label="Blend modes">
+        <button aria-selected="true" role="option" type="button">Normal</button>
+      </div>
       <div role="dialog" aria-label="Export">
         <div data-testid="dialog-row" role="row" tabIndex={-1} />
+        <div role="listbox" aria-label="History states">
+          <button aria-selected="true" data-history-index={0} role="option" type="button">Review history state</button>
+        </div>
       </div>
     </div>
   );
@@ -49,6 +58,7 @@ function Harness({ dialogs }: { dialogs: ReturnType<typeof makeDialogs> }) {
 const initial = useEditorStore.getState();
 const restore = {
   hubOpen: initial.hubOpen,
+  redo: initial.redo,
   setActiveTool: initial.setActiveTool,
   undo: initial.undo,
 };
@@ -125,6 +135,45 @@ describe('command chords inside the Layers treegrid', () => {
     render(<Harness dialogs={dialogs} />);
 
     fireEvent.keyDown(screen.getByTestId('dialog-row'), { key: 'z', metaKey: true });
+
+    expect(undo).not.toHaveBeenCalled();
+  });
+});
+
+describe('command chords inside the History timeline', () => {
+  it('routes editor command chords from a focused history entry and leaves bare keys to the timeline', () => {
+    const undo = vi.fn();
+    const redo = vi.fn();
+    const setActiveTool = vi.fn();
+    useEditorStore.setState({ hubOpen: false, undo, redo, setActiveTool });
+    const dialogs = makeDialogs();
+    render(<Harness dialogs={dialogs} />);
+    const entry = screen.getByRole('option', { name: 'Current history state' });
+    entry.focus();
+
+    fireEvent.keyDown(entry, { key: 'z', metaKey: true });
+    fireEvent.keyDown(entry, { key: 'Z', metaKey: true, shiftKey: true });
+    fireEvent.keyDown(entry, { key: 'y', ctrlKey: true });
+    fireEvent.keyDown(entry, { key: 'k', ctrlKey: true });
+    fireEvent.keyDown(entry, { key: 'b' });
+
+    expect(undo).toHaveBeenCalledOnce();
+    expect(redo).toHaveBeenCalledTimes(2);
+    expect(dialogs.toggleCommandPalette).toHaveBeenCalledOnce();
+    expect(setActiveTool).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(entry);
+  });
+
+  it('leaves Undo with other listboxes and with history options inside dialogs', () => {
+    const undo = vi.fn();
+    useEditorStore.setState({ hubOpen: false, undo });
+    render(<Harness dialogs={makeDialogs()} />);
+
+    for (const name of ['Normal', 'Review history state']) {
+      const option = screen.getByRole('option', { name });
+      option.focus();
+      fireEvent.keyDown(option, { key: 'z', ctrlKey: true });
+    }
 
     expect(undo).not.toHaveBeenCalled();
   });
