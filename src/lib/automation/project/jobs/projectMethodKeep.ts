@@ -3,7 +3,7 @@ import { withProjectPhotoWrite, type ProjectPhotoWriteRefusal } from '@/lib/libr
 import { anotherProjectTabDetected } from '@/lib/library/libraryNotifications';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
-import { projectMethodResultSize, projectMethodSource } from './projectMethodTypes';
+import { MAX_PROJECT_METHOD_RUN_TARGETS, projectMethodResultSize, projectMethodSource } from './projectMethodTypes';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import { readProjectMethods } from '@/lib/automation/generalImage/methodLibrary';
@@ -22,6 +22,7 @@ import { materializeProjectMethodCandidate, validateMethodCandidate, type Projec
 import { markProjectMethodTiming, measureProjectMethodTiming } from './projectMethodTiming';
 import type { AuthoritativeSavedProjectDocumentSnapshot, PreparedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
 import type { ProjectMethodReviewRasters } from './projectMethodReviewRasters';
+import { STORAGE_FULL_OPERATION, StorageFullError, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
 
 export interface ProjectMethodPublicationAuthority {
   readonly projectId: string;
@@ -29,6 +30,7 @@ export interface ProjectMethodPublicationAuthority {
   readonly target: ProjectMethodTarget;
   readonly operationId: string;
   readonly undoneOperationId?: string;
+  readonly rasterPayloadDigest?: string;
   /** Rechecked synchronously in the Library transaction immediately before the head changes. */
   readonly assertCurrent: (project: LibraryProject) => boolean;
 }
@@ -68,12 +70,16 @@ export interface ProjectMethodUndoRequest {
   readonly projectCreatedAt: number;
   readonly documentRefId: string;
   readonly receipt: ProjectMethodPublicationReceipt;
+  readonly reportStorageRefusal?: (detail: string) => void;
 }
-export type ProjectMethodUndoRefusal = 'edited' | 'close-editor' | 'unavailable' | 'storage-refused' | 'editor-check' | ProjectPhotoWriteRefusal;
+export type ProjectMethodUndoRefusal = 'edited' | 'close-editor' | 'unavailable' | 'storage-refused' | 'undo-storage' | 'editor-check' | ProjectPhotoWriteRefusal;
 export type ProjectMethodUndoOutcome = 'undone' | 'uncertain' | 'journal-check' | ProjectMethodUndoRefusal;
 export interface ProjectMethodKeepPorts extends ProjectMethodExecutionPorts {
   readonly database: AutomationJobsDatabase;
   readonly getProject: (projectId: string) => Promise<LibraryProject | null>;
+  readonly onStorageRefusal?: (ordinal: number, message: string) => void;
+  /** The Library adapter commits the terminal journal with the photo head. */
+  readonly durableLibraryJournal?: true;
   /** One resource History command and one guarded Library version for this exact detached candidate. */
   readonly publish: (request: ProjectMethodPublicationRequest, start: () => Promise<boolean>) => Promise<ProjectMethodPublicationReceipt>;
   readonly prepareKeep?: (jobId: string, ordinals: readonly number[], project: LibraryProject,
@@ -136,7 +142,8 @@ export async function keepProjectMethodResults(jobId: string, ordinals: readonly
   stop?: (() => boolean) | AbortSignal,
   onProgress?: (done: number) => void): Promise<(ProjectMethodKeepOutcome | undefined)[]> {
   const selected = [...ordinals];
-  if (!selected.length || selected.length > 256 || selected.some(n => !Number.isSafeInteger(n) || n < 0) || new Set(selected).size !== selected.length) return ['unavailable'];
+  if (!selected.length || selected.length > MAX_PROJECT_METHOD_RUN_TARGETS
+    || selected.some(n => !Number.isSafeInteger(n) || n < 0) || new Set(selected).size !== selected.length) return ['unavailable'];
   markProjectMethodTiming('keep.start');
   const outcomes: (ProjectMethodKeepOutcome | undefined)[] = [];
   const loadPlan = projectMethodPlanReader('keep.plan');
@@ -187,7 +194,8 @@ export async function keepProjectMethodResults(jobId: string, ordinals: readonly
   let firstCommitted = false;
   let done = 0;
   const remaining = new Set(selected.keys());
-  const batch = onProgress && selected.length > 1 ? createProjectMethodJournalBatch(jobId, ports.database, 'keep.journal-commit') : null;
+  const batch = !ports.durableLibraryJournal && onProgress && selected.length > 1
+    ? createProjectMethodJournalBatch(jobId, ports.database, 'keep.journal-commit', ports.onStorageRefusal) : null;
   const tried: number[] = [];
   let refused: ReadonlySet<number> | undefined;
   try {
@@ -316,7 +324,7 @@ async function keepOne(jobId: string, ordinal: number, ports: ActiveProjectMetho
             () => ports.database.writeMethodKeepJournal(jobId, ordinal, previous, journalIntent, undefined, methodResult.payloadDigest))).status === 'updated';
           return started;
         };
-        let publication = detached ? await ports.publishPrepared?.(request, project!, detached, start) : null;
+        let publication = detached ? await ports.publishPrepared?.({ ...request, rasterPayloadDigest }, project!, detached, start) : null;
         if (!publication) {
           if (stopping()) return 'not-kept';
           if (!previous && detached?.staged) {
@@ -365,7 +373,7 @@ async function keepOne(jobId: string, ordinal: number, ports: ActiveProjectMetho
           const latest = await measureProjectMethodTiming('keep.head-read', () => ports.getProject(projectId));
           if (!projectMethodTargetCurrent(latest, scope, target)) return 'stale-source';
           attempt = intent();
-          publication = await ports.publish({ ...request, candidate: publishable }, start);
+          publication = await ports.publish({ ...request, rasterPayloadDigest, candidate: publishable }, start);
         }
         if (!started) return 'uncertain';
         const journalIntent = intent();
@@ -381,6 +389,7 @@ async function keepOne(jobId: string, ordinal: number, ports: ActiveProjectMetho
           || after?.createdAt !== scope.projectCreatedAt || ref?.source.kind !== 'snapshot'
           || !matchesProjectPhotoHead(ref, { tileDocumentId: publication.headTileDocumentId, revisionAtAdd: publication.documentRevision }) || ref.versions?.length !== target.versionCount + 1
           || !ref.versions.some(v => v.id === publication.versionId && v.tileDocumentId === publication.priorHeadTileDocumentId)) throw new Error(COPY.uncertainPublication);
+        if (ports.durableLibraryJournal) return 'kept';
         if (settle) {
           settle({ ordinal, expected: journalIntent, journal });
           return 'kept';
@@ -390,6 +399,11 @@ async function keepOne(jobId: string, ordinal: number, ports: ActiveProjectMetho
         return 'kept';
       } catch (error) {
         if (error instanceof ProjectMethodNotPublishedError) {
+          if (error.quotaRefusal) {
+            ports.onStorageRefusal?.(ordinal, error.quotaRefusal.message);
+            // The quota abort refused the intent transaction itself.
+            if (!started) return 'keep-storage';
+          }
           try {
             if (!startAttempted || attempt && started && (await ports.database.releaseMethodKeepIntent(jobId, ordinal, attempt, error.markerWritten)).status === 'updated') {
               if (error instanceof ProjectMethodEditorConflictError) return `editor-conflict-${error.origin}`;
@@ -397,8 +411,14 @@ async function keepOne(jobId: string, ordinal: number, ports: ActiveProjectMetho
             }
           } catch { /* A failed withdrawal leaves the intent fenced. */ }
         }
+        if (error instanceof StorageFullError) {
+          ports.onStorageRefusal?.(ordinal, error.message);
+          if (!started) return 'keep-storage';
+        }
         if (attempt && startAttempted) {
-          try { await ports.database.writeMethodKeepJournal(jobId, ordinal, attempt, { ...attempt, state: 'uncertain' }); } catch { /* The intent remains the no-replay fence. */ }
+          if (!ports.durableLibraryJournal) {
+            try { await ports.database.writeMethodKeepJournal(jobId, ordinal, attempt, { ...attempt, state: 'uncertain' }); } catch { /* The intent remains the no-replay fence. */ }
+          }
           return 'uncertain';
         }
         return 'storage-refused';
@@ -428,7 +448,7 @@ async function withMethodKeepItem<T, R>(jobId: string, ordinal: number, mode: 'a
 type DeferJournalSettlement = (write: MethodJournalWrite) => void;
 
 export function createProjectMethodJournalBatch(jobId: string, database: AutomationJobsDatabase,
-  timing: 'keep.journal-commit' | 'undo.journal-commit') {
+  timing: 'keep.journal-commit' | 'undo.journal-commit', onStorageRefusal?: ProjectMethodKeepPorts['onStorageRefusal']) {
   const writes: MethodJournalWrite[] = [];
   const held: Promise<unknown>[] = [];
   let release!: () => void;
@@ -457,8 +477,11 @@ export function createProjectMethodJournalBatch(jobId: string, database: Automat
             if (results[index]?.status !== 'updated') refused.add(write.ordinal);
           }
         }
-      } catch {
-        for (const write of writes) refused.add(write.ordinal);
+      } catch (error) {
+        for (const write of writes) {
+          refused.add(write.ordinal);
+          if (error instanceof StorageFullError) onStorageRefusal?.(write.ordinal, error.message);
+        }
       } finally {
         release();
         await Promise.all(held);
@@ -491,6 +514,7 @@ export function createProjectMethodUndo(jobId: string, ports: ProjectMethodKeepP
 async function undoOne(jobId: string, ordinal: number, ports: ProjectMethodKeepPorts,
   loadPlan: typeof readProjectMethodPlan, prefetched?: UndoRead, settle?: DeferJournalSettlement): Promise<ProjectMethodUndoOutcome> {
   let intentAttempted = false;
+  let intentWritten = false;
   try {
     const { job, item } = prefetched ? { job: prefetched.job, item: prefetched.items.get(ordinal) }
       : await ports.database.loadItemWithJob(jobId, ordinal);
@@ -504,13 +528,15 @@ async function undoOne(jobId: string, ordinal: number, ports: ProjectMethodKeepP
       const project = await measureProjectMethodTiming('undo.head-read', () => ports.getProject(projectId));
       const refs = project?.documents.filter(row => row.id === item.documentRefId) ?? [];
       if (project?.createdAt !== scope.projectCreatedAt || refs.length !== 1 || !matchesKeptHead(refs[0], target, receipt)) return 'unavailable';
-      const request = { projectId, projectCreatedAt: scope.projectCreatedAt, documentRefId: item.documentRefId, receipt };
+      const request = { projectId, projectCreatedAt: scope.projectCreatedAt, documentRefId: item.documentRefId, receipt,
+        reportStorageRefusal: (detail: string) => ports.onStorageRefusal?.(ordinal, detail) };
       const intent = { ...journal, state: 'undo-intent' } as const;
       let started = false;
       const outcome = await ports.undo(request, async () => {
         intentAttempted = true;
         started = (await measureProjectMethodTiming('undo.journal-intent', () => ports.database.writeMethodKeepJournal(jobId, ordinal,
           journal, intent, prefetched && { projectId, projectCreatedAt: scope.projectCreatedAt, target }))).status === 'updated';
+        intentWritten = started;
         return started;
       });
       if (outcome !== true) {
@@ -524,6 +550,7 @@ async function undoOne(jobId: string, ordinal: number, ports: ProjectMethodKeepP
       }
       const restored = await measureProjectMethodTiming('undo.head-read', () => ports.getProject(projectId));
       if (!started || !projectMethodTargetCurrent(restored, scope, target)) return 'uncertain';
+      if (ports.durableLibraryJournal) return 'undone';
       const undone = { ...intent, state: 'undone' } as const;
       if (settle) {
         settle({ ordinal, expected: intent, journal: undone });
@@ -532,7 +559,14 @@ async function undoOne(jobId: string, ordinal: number, ports: ProjectMethodKeepP
       return (await measureProjectMethodTiming('undo.journal-commit',
         () => ports.database.writeMethodKeepJournal(jobId, ordinal, intent, undone))).status === 'updated' ? 'undone' : 'uncertain';
     });
-  } catch { return intentAttempted ? 'uncertain' : 'unavailable'; }
+  } catch (error) {
+    const quota = storageFullErrorFor(error, STORAGE_FULL_OPERATION.undo);
+    if (quota) {
+      ports.onStorageRefusal?.(ordinal, quota.message);
+      if (!intentWritten) return 'undo-storage';
+    }
+    return intentAttempted ? 'uncertain' : 'unavailable';
+  }
 }
 
 export type ProjectMethodUndoReconciliation = 'kept' | 'undone' | 'uncertain' | 'peer-busy';

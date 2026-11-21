@@ -345,4 +345,21 @@ describe('native export handoff evidence and byte limits', () => {
       expect(native.showToast).toHaveBeenCalledWith(failure.message, 'error');
     } finally { encode.mockRestore(); }
   });
+
+  it('reports the encoded size and skips download when a storage write refuses the export', async () => {
+    const native = nativePorts();
+    const encode = vi.spyOn(exportEncode, 'encodePixelsToBlob').mockResolvedValue(new Blob(['1234']));
+    const beforeDownload = vi.fn().mockRejectedValue(new DOMException('Injected quota refusal.', 'QuotaExceededError'));
+    downloadBlob.mockReset();
+    const before = useEditorStore.getState();
+    const { result } = renderHook(() => useCompositeExport(native.ports));
+    try {
+      const receipt = await result.current.exportCompositeWithMetadata({ format: 'png', fileName: 'final', quality: 0.82, beforeDownload });
+      expect(receipt).toMatchObject({ status: 'not-requested', reason: expect.stringMatching(/Exporting this file needs about 4 B.*Projects/u) });
+      expect(downloadBlob).not.toHaveBeenCalled();
+      expect(native.rememberRecentFile).not.toHaveBeenCalled();
+      expect(useEditorStore.getState().document).toBe(before.document);
+      expect(useEditorStore.getState().history).toBe(before.history);
+    } finally { encode.mockRestore(); }
+  });
 });

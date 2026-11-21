@@ -2,6 +2,8 @@ import { resampleBilinearUncached } from '@/lib/bilinearResample';
 import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
 import { layerQuadFromCorners } from '@/lib/layer/layerQuad';
 import { layerRotationCenter } from '@/lib/layer/layerTransform';
+import type { AdjustmentNode } from '@/model/AdjustmentNode';
+import type { CreativeAssignmentNativeEffectIdV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import type { Compositor, ReadbackPixels } from '@/engine/Compositor';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import {
@@ -17,7 +19,7 @@ import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 import { addSubjectContactShadow, frameSubjectOnBackground, replaceSubjectBackground, upsampleAlpha8Bilinear, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import type { Document } from '@/model/Document';
-import { createId, createRasterLayer } from '@/model/Layer';
+import { createAdjustmentLayer, createId, createRasterLayer } from '@/model/Layer';
 import { commandPublishedForDocument, commandPublishedForWitness, useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import type { Command, HistoryState } from '@/state/history';
 import { constrainRotatedCrop, cropOutputRect, documentForCropRotation } from '@/tools/cropGeometry';
@@ -349,6 +351,39 @@ export function buildGeometryKeepOperationV1(
     height: out.h,
     ...(angle !== 0 ? { angle } : {}),
   };
+}
+
+/**
+ * Raster effects ahead of the frame stay on the source raster. Later effects need the
+ * cropped backdrop, where a spatial filter can no longer sample pixels outside the frame.
+ */
+export function installOrderedFrameEffectsV1(
+  after: Document,
+  compiled: Document,
+  graph: CreativeAssignmentGraphV1,
+  effectIds: readonly CreativeAssignmentNativeEffectIdV1[],
+  adjustmentLayerId: string,
+): Document {
+  const border = graph.operations.findIndex(op => op.kind === 'crop' || op.kind === 'straighten');
+  const trailingInstances = new Set(graph.operations.slice(border + 1).map(op => op.instanceId));
+  const trailingIds = new Set(effectIds.filter(effect => trailingInstances.has(effect.instanceId)).map(effect => effect.effectId));
+  const trailing: AdjustmentNode[] = [];
+  const beforeOnly = (effects: readonly AdjustmentNode[]) => effects.filter(effect => {
+    if (!trailingIds.has(effect.id)) return true;
+    trailing.push(effect);
+    return false;
+  });
+  const layers = after.layers.map((layer, index) =>
+    index === 0 ? { ...layer, effects: beforeOnly(compiled.layers[0]?.effects ?? layer.effects) } : layer);
+  const size = { w: after.width, h: after.height };
+  for (const layer of compiled.layers.slice(after.layers.length)) {
+    const effects = beforeOnly(layer.effects);
+    if (effects.length) layers.push({ ...layer, effects, size, sourceSize: size });
+  }
+  if (trailing.length) layers.push(createAdjustmentLayer({
+    id: adjustmentLayerId, name: after.name, width: after.width, height: after.height, effects: trailing,
+  }));
+  return { ...after, layers };
 }
 
 export async function commitFullSizeDenoiseKeepV1(input: Readonly<{

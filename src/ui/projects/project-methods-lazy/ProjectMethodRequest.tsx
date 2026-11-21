@@ -28,6 +28,7 @@ interface Props extends Omit<ProjectMethodEngineCardProps, 'engine' | 'request' 
   readonly onUseOnDevice: () => void;
   readonly onReturnToResults?: () => void;
   readonly localOnly?: boolean;
+  readonly showLogoSettings?: boolean;
   readonly photoSize?: Size;
   readonly exactPhotoSize?: boolean;
   readonly measuredMargin?: boolean;
@@ -87,7 +88,7 @@ export function projectMethodSettingsName(settings: HandBuiltMethodSettings): st
 const INPUT = 'focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary';
 const SIZE_PRESETS = Object.entries(HAND_BUILT_SIZES);
 
-export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSettingsChange, onTry, onUseOnDevice, onReturnToResults, localOnly, photoSize, exactPhotoSize, measuredMargin, measuringMargin, sampleCheckStatus, sizeScope, onUsePhotoSize, markSet, markScopeLabel, firstSample, capabilityProofs, capabilityUpdatedAt, lookVersion, proofSampleCount, ...engineProps }: Props) {
+export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSettingsChange, onTry, onUseOnDevice, onReturnToResults, localOnly, showLogoSettings, photoSize, exactPhotoSize, measuredMargin, measuringMargin, sampleCheckStatus, sizeScope, onUsePhotoSize, markSet, markScopeLabel, firstSample, capabilityProofs, capabilityUpdatedAt, lookVersion, proofSampleCount, ...engineProps }: Props) {
   const engine = useProjectMethodAuthoringConnection(!localOnly);
   const canWrite = !localOnly && engine.client !== null && engine.canReserve;
   const blockedReasonId = useId();
@@ -114,7 +115,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
   const [logoSectionOpened, setLogoSectionOpened] = useState(hasExplicitLogoPolicy);
   const [replaceOpen, setReplaceOpen] = useState(settings.logos?.policy === 'replace');
   const [logoErrorId, setLogoErrorId] = useState<string | undefined>(undefined);
-  const showLogoControl = hasDetectedMark || hasExplicitLogoPolicy || logoSectionOpened;
+  const showLogoControl = showLogoSettings || hasDetectedMark || hasExplicitLogoPolicy || logoSectionOpened;
   useEffect(() => {
     if (hasExplicitLogoPolicy) setLogoSectionOpened(true);
   }, [hasExplicitLogoPolicy]);
@@ -177,6 +178,10 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
   const tryDescription = blockedReason ? blockedReasonId : sizeError ? sizeErrorId : !backgroundValid ? backgroundErrorId : showLogoControl ? logoErrorId : undefined;
   const onDeviceDetails = useRef<HTMLDetailsElement>(null);
   const marginSlider = useRef<HTMLInputElement>(null);
+  const settingsTitle = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (showLogoSettings) settingsTitle.current?.focus();
+  }, [showLogoSettings]);
   const useOnDevice = () => {
     if (onDeviceDetails.current) onDeviceDetails.current.open = true;
     marginSlider.current?.focus();
@@ -357,7 +362,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
   </div>;
   return <section aria-labelledby="project-methods-request" className={SECTION}>
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h3 className="text-sm font-semibold text-primary" id="project-methods-request">{COPY.requestTitle}</h3>
+      <h3 className="text-sm font-semibold text-primary" id="project-methods-request" ref={settingsTitle} tabIndex={-1}>{showLogoSettings ? COPY.handTitle : COPY.requestTitle}</h3>
       {!canWrite ? tryAction : null}
     </div>
     {sampleCheckStatus ? <p className="text-[12px] text-secondary" data-project-method-sample-readiness="true" id={marginMeasuringId} role="status">{sampleCheckStatus}</p> : null}

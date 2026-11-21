@@ -45,6 +45,32 @@ function compile(value: CreativeAssignmentCompileInputV1): CreativeAssignmentCom
 }
 
 describe('Creative Partner owned graph compiler', () => {
+  it('keeps an ordered local region between two whole-photo steps through the publication remap', () => {
+    const request = input(true);
+    const [first, last, middle] = request.graph.operations;
+    const ordered = { ...request.graph, operationOrder: 'request' as const, operations: [first!, middle!, last!] };
+    const orderedIds = (prefix: string): CreativeAssignmentNativeIdsV1 => ({
+      ...ids(), globalEffects: [], orderedAdjustments: ordered.operations.map((operation, index) => ({
+        regionId: operation.scope.kind === 'region' ? operation.scope.regionId : null,
+        layerId: `${prefix}-layer-${index}`, effects: [{ instanceId: operation.instanceId, effectId: `${prefix}-effect-${index}` }],
+      })),
+    });
+    const from = orderedIds('preview'), to = orderedIds('kept');
+    const preview = compile({ ...request, ownedIds: from, graph: ordered, attemptOrigin: 'local' });
+    const kept = compile({ ...request, ownedIds: to, graph: ordered, attemptOrigin: 'local' });
+    expect(preview.document.layers.map(layer => [layer.id, layer.hasMask])).toEqual([
+      ['base', false], ['preview-layer-0', false], ['preview-layer-1', true], ['preview-layer-2', false],
+    ]);
+    expect(preview.proofStages).toEqual([{ regionId: 'area', adjustmentLayerId: 'preview-layer-1' }]);
+    expect(creativeAssignmentPreparedGraphsMatchV1(preview, kept, { from, to })).toBe(true);
+    const layers = kept.document.layers;
+    [layers[1], layers[2]] = [layers[2]!, layers[1]!];
+    expect(creativeAssignmentPreparedGraphsMatchV1(preview, kept, { from, to })).toBe(false);
+    expect(compileCreativeAssignmentGraphV1({ ...request, ownedIds: from, graph: ordered, attemptOrigin: 'model' })).toEqual({
+      code: 'refused', reason: 'unsupported',
+    });
+  });
+
   it('appends exactly one S4 adjustment and remaps only owned IDs above all seven baseline layers', () => {
     const document = layeredBackdropFixture(), original = structuredClone(document);
     const request = { ...input(), sourceDocument: document, anchorDocument: document,

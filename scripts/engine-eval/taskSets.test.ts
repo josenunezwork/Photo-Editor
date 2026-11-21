@@ -1,0 +1,58 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { expect, it } from 'vitest';
+import { writePngRgba } from './imageIo';
+import { summarizeEvalBatches, summarizeEvalSets } from './report';
+import { parseCliArgs, planEvalQueueItems } from './run';
+import { evalTaskSet } from './taskSets';
+import { loadEvalTaskSelection, verifyEvalTaskFixtures } from './tasks';
+
+const path = resolve('scripts/engine-eval/tasks.json');
+
+it('keeps the legacy hard set as the default and selects the three new sets without it', async () => {
+  const legacy = parseCliArgs(['--out', '/tmp/eval']);
+  expect((await loadEvalTaskSelection(path, legacy.sets)).tasks).toHaveLength(13);
+  const options = parseCliArgs(['--out', '/tmp/eval', '--set', 'everyday', '--set', 'ladder', '--set', 'followup', '--repeats', '2']);
+  const selected = await loadEvalTaskSelection(path, options.sets);
+  expect(selected.tasks.filter(task => evalTaskSet(task) === 'hard')).toHaveLength(0);
+  expect(selected.tasks.filter(task => task.set === 'everyday')).toHaveLength(15);
+  expect(selected.tasks.filter(task => task.set === 'ladder')).toHaveLength(9);
+  expect(selected.tasks.filter(task => task.set === 'followup')).toHaveLength(3);
+  const all = parseCliArgs(['--out', '/tmp/eval', '--set', 'all']);
+  expect((await loadEvalTaskSelection(path, all.sets)).tasks).toHaveLength(40);
+  expect(() => parseCliArgs(['--out', '/tmp/eval', '--set'])).toThrow('--set');
+  expect(() => parseCliArgs(['--out', '/tmp/eval', '--set', 'moon'])).toThrow('--set');
+  const planned = planEvalQueueItems(selected.tasks, options);
+  expect(planned).toHaveLength(72);
+  expect(new Set(planned.map(item => item.runKey)).size).toBe(72);
+  const batch = planned.filter(item => item.task.category === 'catalogue');
+  expect(batch).toHaveLength(20);
+  expect(batch.slice(0, 10).map(item => item.photoIndex)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  expect(batch.at(-1)).toMatchObject({ runTag: 'r2', photoIndex: 9, runKey: 'E15-ten-photo-catalogue__r2__p10' });
+  const rows = planned.map(item => ({ item, record: null }));
+  expect(summarizeEvalSets(rows)).toMatchObject([
+    { set: 'everyday', tasks: 15, planned: 48, recorded: 0 },
+    { set: 'ladder', tasks: 9, planned: 18, outputs: 0 },
+    { set: 'followup', tasks: 3, planned: 6, improved: 0 },
+  ]);
+  expect(summarizeEvalBatches(rows)).toMatchObject([
+    { planned: 10, outputs: 0, layoutScore: null, consistent: false },
+    { planned: 10, outputs: 0, layoutScore: null, consistent: false },
+  ]);
+});
+
+it('rejects the wrong bytes for a saved near miss before worker dispatch', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'engine-eval-verify-'));
+  try {
+    const { tasks } = await loadEvalTaskSelection(path, ['followup']);
+    const task = tasks[0]!;
+    const raster = { width: 1, height: 1, data: Uint8Array.of(255, 255, 255, 255) };
+    await writePngRgba(join(dir, 'saved.png'), raster);
+    await expect(verifyEvalTaskFixtures([{
+      ...task, followup: { ...task.followup!, resultPath: 'saved.png' },
+    }], dir, dir)).rejects.toThrow('checksum mismatch');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

@@ -1,4 +1,6 @@
 import { hashBytes, hashText, type Outcome } from './contract';
+import { isQuotaExceededError } from '@/lib/platform/errorLog';
+import { STORAGE_FULL_OPERATION, storageFullMessage } from '@/lib/platform/storageFullCopy';
 
 export interface DeliveryFile { filename: string; bytes: Uint8Array<ArrayBuffer>; hash: string }
 export interface DeliveryIntent { generation: string; id: string; files: DeliveryFile[]; digest: string }
@@ -37,6 +39,7 @@ export async function deliverDirectory(intent: DeliveryIntent, parent: Directory
   const receipt: DeliveryReceipt = { directory: `image-sizes-${intent.id}`, digest: intent.digest,
     files: intent.files.map(f => ({ filename: f.filename, state: 'unwritten' })) };
   const report = () => progress({ ...receipt, files: receipt.files.map(f => ({ ...f })) });
+  let requiredBytes = intent.files.reduce((total, file) => total + file.bytes.byteLength, 0);
   try {
     alive(isLive);
     await absent(() => parent.getDirectoryHandle(receipt.directory)); alive(isLive);
@@ -45,6 +48,7 @@ export async function deliverDirectory(intent: DeliveryIntent, parent: Directory
     for (let index = 0; index < intent.files.length; index++) {
       alive(isLive);
       const file = intent.files[index]!, result = receipt.files[index]!;
+      requiredBytes = file.bytes.byteLength;
       if (await hashBytes(file.bytes) !== file.hash) throw new Error('output-changed'); alive(isLive);
       await absent(() => directory.getFileHandle(file.filename)); alive(isLive);
       // Creation can become visible even when its promise fails, so uncertainty
@@ -62,7 +66,9 @@ export async function deliverDirectory(intent: DeliveryIntent, parent: Directory
       result.state = 'saved'; report(); alive(isLive);
     }
   } catch (error) {
-    receipt.error = error instanceof Error ? error.message : 'delivery-failed';
+    receipt.error = isQuotaExceededError(error)
+      ? storageFullMessage(STORAGE_FULL_OPERATION.exportFile, requiredBytes, undefined, 'drive')
+      : error instanceof Error ? error.message : 'delivery-failed';
     const uncertain = receipt.files.find(f => f.state === 'uncertain');
     if (uncertain) uncertain.detail = receipt.error;
   }

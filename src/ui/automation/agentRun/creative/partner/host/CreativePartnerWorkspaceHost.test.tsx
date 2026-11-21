@@ -746,36 +746,72 @@ describe('Ask production workspace host', () => {
     } finally { generalImageSessionSetup.clear(); }
   });
 
-  it.each([
-    ['Warmer', 'device'], ['Make it warmer and brighter', 'device'], ['Enhance', 'device'], ['Fix the lighting', 'device'], ['Enhance and add a balloon', 'engine'],
-    // On-device background replacement serves "Remove the background" whole (a transparent cut-out); a compound with it does not.
-    ['Remove the background', 'device'], ['warmer and remove the background', 'engine'],
-  ] as const)('MAGIC1 addition A: with an engine kept, "%s" goes to the %s', async (words, route) => {
+  it.each(['Warmer', 'Make it warmer and brighter', 'Enhance', 'Fix the lighting', 'Enhance and add a balloon',
+    'Remove the background', 'warmer and remove the background'])('reads local steps before opening a remembered engine for %s', async words => {
     const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
     const { dispatch, admitSource } = sessionFixture();
     render(<CreativePartnerWorkspaceHost active presentation="column" />);
-    let composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
     try {
       act(() => generalImageSessionSetup.set({ pairingAddress: 'pair', sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-accepted', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null }));
       act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Product') }));
-      composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+      const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
       fireEvent.change(composer, { target: { value: words } });
       fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
-      if (route === 'device') {
-        // The on-device route admits the photo and receives the whole request; nothing reaches the engine.
-        await waitFor(() => expect(dispatch).toHaveBeenCalledTimes(1));
-        expect(admitSource).toHaveBeenCalledTimes(1);
-        expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'submit', text: words }));
-        expect(screen.queryByTestId('engine-task')).toBeNull();
-        expect(engineConnection.discover).not.toHaveBeenCalled();
-      } else {
-        // A request the device cannot serve whole goes to the engine whole, and the device is not asked.
-        const task = await screen.findByTestId('engine-task');
-        expect(task.dataset.express).toBe('true');
-        expect(task.textContent).toBe(words);
-        expect(dispatch).not.toHaveBeenCalled();
-        expect(admitSource).not.toHaveBeenCalled();
+      await waitFor(() => expect(dispatch).toHaveBeenCalledTimes(1));
+      expect(admitSource).toHaveBeenCalledTimes(1);
+      expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'submit', text: words }));
+      expect(screen.queryByTestId('engine-task')).toBeNull();
+      expect(engineConnection.discover).not.toHaveBeenCalled();
+    } finally { generalImageSessionSetup.clear(); }
+  });
+
+  it.each([false, true])('opens a send review with only unsupported words after an explicit click (kept: %s)', async afterKeep => {
+    const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
+    const base = await creativeAssignmentCheckedViewFixtureV1();
+    const words = 'Warm it and add a plant and replace the floor with marble';
+    const remainder = 'add a plant. replace the floor with marble';
+    const missing = ['add a plant', 'replace the floor with marble'].map((wording, index) => ({
+      ...base.brief!.clauses[0]!, clauseId: `missing-${index}`, wording, support: 'unsupported' as const,
+      assessment: 'unserved' as const, operation: null,
+    }));
+    const { dispatch, session, publish } = liveSessionFixture();
+    const partial: CreativeAssignmentViewV1 = {
+      ...base,
+      execution: 'awaiting-choice',
+      decision: { kind: 'partial', decisionId: 'partial-review', attempt: base.displayedFrame!.attempt,
+        branchIds: [base.currentDraft!.branchId], clauseIds: missing.map(clause => clause.clauseId), delegatedResolutionAllowed: false },
+      brief: { ...base.brief!, originalText: words, clauses: [...base.brief!.clauses, ...missing] },
+      reply: { kind: 'draft', text: 'Warmer', parts: [], skipped: missing.map(clause => clause.wording) },
+    };
+    vi.mocked(session.keep).mockImplementation(async review => {
+      const historyCommand = commitAskTestLayer();
+      publish({ ...partial, viewRevision: partial.viewRevision + 1, execution: 'idle', decision: null,
+        publication: 'committed', publicationReview: null, displayedFrame: null, currentDraft: null,
+        presentation: 'live-document', brief: { ...partial.brief!, clauses: missing },
+        announcement: { id: 'kept-compound', code: 'committed' } });
+      return { code: 'committed', reviewId: review.reviewId, branchId: review.branchId, anchor: {} as never, historyCommand };
+    });
+    useEditorStore.setState({ document: createBlankDocument(9, 5, 'Product') });
+    generalImageSessionSetup.set({ pairingAddress: 'pair', sharePreviews: true, maxModelCostMicros: 900_000,
+      pace: 'until-accepted', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null });
+    try {
+      render(<CreativePartnerWorkspaceHost active presentation="column" />);
+      const composer = await screen.findByRole('textbox');
+      fireEvent.change(composer, { target: { value: words } });
+      fireEvent.keyDown(composer, { key: 'Enter' });
+      await waitFor(() => expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ text: words })));
+      act(() => publish(partial));
+      await screen.findByRole('button', { name: ASK_COPY.engineOneLineLink(remainder) });
+      if (afterKeep) {
+        fireEvent.click(screen.getByRole('button', { name: ASK_COPY.keepPartial }));
+        await screen.findByText(ASK_COPY.keptReceipt);
       }
+      expect(screen.queryByTestId('engine-task')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: ASK_COPY.engineOneLineLink(remainder) }));
+      const task = await screen.findByTestId('engine-task');
+      expect(task.textContent).toBe(remainder);
+      expect(task.dataset.express).toBe('false');
+      expect(task.dataset.reviewBeforeSend).toBe('true');
     } finally { generalImageSessionSetup.clear(); }
   });
 

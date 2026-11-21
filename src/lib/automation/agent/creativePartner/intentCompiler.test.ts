@@ -70,22 +70,35 @@ describe('bounded local assignment interpretation', () => {
     expect(result.brief.clauses.every(clause => clause.support === 'executable')).toBe(true);
     expect(result.graph.operations).toMatchObject([{ kind: 'vibrance', vibrancePermille: 300, saturationPermille: 270 }]);
   });
-  it('compiles natural compound wording into canonical native order without mutating input', () => {
+  it('compiles natural compound wording into the requested order without mutating input', () => {
     const input = request('Please make this photo warmer and a little brighter'); const before = structuredClone(input);
     const result = interpret(input);
-    expect(result.graph.operations.map(op => op.kind)).toEqual(['exposure', 'temperature']);
-    expect(result.graph.operations).toMatchObject([{ exposureMilliEv: 120 }, { temperaturePermille: 480, tintPermille: 0 }]);
+    expect(result.graph.operations.map(op => op.kind)).toEqual(['temperature', 'exposure']);
+    expect(result.graph.operations).toMatchObject([{ temperaturePermille: 480, tintPermille: 0 }, { exposureMilliEv: 120 }]);
     expect(result.brief.clauses.map(clause => clause.support)).toEqual(['executable', 'executable']);
     expect(input).toEqual(before);
   });
   it('retains semantic slots and original words while relative steering changes absolute values', () => {
     const first = interpret(request('Warm the photo and brighten it'));
     const second = interpret(steer(first, 'A little less warm'));
-    expect(second.graph.operations).toMatchObject([{ kind: 'exposure', exposureMilliEv: 350 }, { kind: 'temperature', temperaturePermille: 320 }]);
+    expect(second.graph.operations).toMatchObject([{ kind: 'temperature', temperaturePermille: 320 }, { kind: 'exposure', exposureMilliEv: 350 }]);
     expect(second.graph.operations.map(op => op.instanceId)).toEqual(first.graph.operations.map(op => op.instanceId));
     expect(second.brief.originalText).toBe(first.brief.originalText);
     expect(second.brief.clauses).toHaveLength(2);
   });
+  it('targets a named field of the compound while preserving every other amount and the order', () => {
+    const first = interpret(request('Cool it, then brighten it and add a little pink tint'));
+    const initial = request('Cool it').graph;
+    const second = interpret({
+      ...steer(first, 'less on the warmth'),
+      conversation: { lastStep: null, lastChange: { before: initial, after: first.graph, wordings: ['Cool it', 'brighten it', 'add a little pink tint'] } },
+    });
+    expect(first.graph.operations[0]).toMatchObject({ kind: 'temperature', temperaturePermille: -480, tintPermille: 50 });
+    expect(second.graph.operations[0]).toMatchObject({ kind: 'temperature', temperaturePermille: -320, tintPermille: 50 });
+    expect(second.graph.operations.slice(1)).toEqual(first.graph.operations.slice(1));
+    expect(second.graph.operations.map(op => op.instanceId)).toEqual(first.graph.operations.map(op => op.instanceId));
+  });
+
   it('keeps explicit zero temperature distinct from a missing operation', () => {
     const result = interpret(request('Set temperature to 0'));
     expect(result.graph.operations).toMatchObject([{ kind: 'temperature', temperaturePermille: 0 }]);

@@ -31,11 +31,8 @@ export function geometryCheckpointControllers(checkpoints: readonly GeometryChec
   );
 }
 
-export function disposeGeometryCheckpoint(checkpoint: GeometryCheckpoint): void {
-  for (const layer of checkpoint) {
-    layer.source?.dispose();
-    layer.mask?.dispose();
-  }
+export async function disposeGeometryCheckpoint(checkpoint: GeometryCheckpoint): Promise<void> {
+  await Promise.all(checkpoint.flatMap(layer => [layer.source?.dispose(), layer.mask?.dispose()]));
 }
 
 /** Worst live GPU footprint when each verified layer replaces its predecessor before the next allocation. */
@@ -430,7 +427,7 @@ export class BoundedDocumentGeometry {
       }
       return layers;
     } catch (error) {
-      disposeGeometryCheckpoint(layers);
+      await disposeGeometryCheckpoint(layers);
       throw error;
     } finally {
       gl.deleteFramebuffer(framebuffer);

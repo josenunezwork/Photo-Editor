@@ -42,6 +42,8 @@ import {
 
 import type { LibraryDocumentRef, SnapshotFidelity } from './types';
 import { estimateBrowserStorage } from './storageUsage';
+import { isQuotaExceededError } from '@/lib/platform/errorLog';
+import { STORAGE_FULL_OPERATION, StorageFullError } from '@/lib/platform/storageFullCopy';
 import {
   claimTileDeletion,
   completeTileDeletion,
@@ -802,6 +804,7 @@ async function persistPreparedProjectDocumentSnapshot(snapshot: PreparedProjectD
   }
   const compressedPixelBytes = uniqueHashes.reduce((sum, hash) => sum + (byteLengthByHash.get(hash) ?? 0), 0);
   const estimatedBytes = compressedPixelBytes + metaBytes;
+  const incrementalWriteBytes = [...casWrites.values()].reduce((sum, entry) => sum + entry.byteLength, 0) + metaBytes;
   const releasePin = snapshotStore.pinInFlightResources(uniqueHashes);
 
   let reservation: number | null = null;
@@ -814,7 +817,6 @@ async function persistPreparedProjectDocumentSnapshot(snapshot: PreparedProjectD
     if (!createOnly) await reserveTileProvisioning(tileDocumentId, savedAt);
 
     return await enqueueSnapshotMutation(async () => {
-      const incrementalWriteBytes = [...casWrites.values()].reduce((sum, entry) => sum + entry.byteLength, 0) + metaBytes;
       const originEstimate = await estimateBrowserStorage();
 
       const hasOriginQuota = Boolean(originEstimate && originEstimate.quotaBytes > 0);
@@ -886,11 +888,14 @@ async function persistPreparedProjectDocumentSnapshot(snapshot: PreparedProjectD
       return receipt;
     });
   } catch (error) {
+    const quota = isQuotaExceededError(error) ? new StorageFullError(STORAGE_FULL_OPERATION.savePhoto, incrementalWriteBytes) : null;
     if (reservation !== null) {
       try { await cancelFreshTileProvisioningV1(tileDocumentId, reservation); }
-      catch (cleanupCause) { throw Object.assign(new Error('Snapshot creation failed and its provisioning cleanup needs a retry.'), { creationCause: error, cleanupCause }); }
+      catch (cleanupCause) {
+        throw Object.assign(quota ?? new Error('Snapshot creation failed and its provisioning cleanup needs a retry.'), { creationCause: error, cleanupCause });
+      }
     }
-    throw error;
+    throw quota ?? error;
   } finally {
     releasePin();
   }

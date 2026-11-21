@@ -17,6 +17,7 @@ import type { AskSetCompiledIntent } from './setRequestCompiler';
 function mergeOperationList(
   lists: readonly (readonly CreativeAssignmentOperationValueV1[])[],
   stats: PhotoStatistics | null,
+  preserveOrder = false,
 ): readonly CreativeAssignmentOperationValueV1[] {
   const byKind = new Map<CreativeAssignmentOperationValueV1['kind'], CreativeAssignmentOperationValueV1>();
 
@@ -71,9 +72,9 @@ function mergeOperationList(
   }
 
   const order = CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1;
-  return Object.freeze(
-    [...byKind.values()].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind)),
-  );
+  const operations = [...byKind.values()];
+  if (!preserveOrder) operations.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
+  return Object.freeze(operations);
 }
 
 export function compileMeasuredDirectWordsForPhoto(
@@ -114,6 +115,7 @@ function compileDirectWords(
   const graph = (operations: Operations = []): CreativeAssignmentGraphV1 => ({
     version: 'creative-assignment-graph-v1', sourceDigest: digest, regions: [], protection: null,
     operations: operations.map(value => ({ ...value, instanceId: value.kind, scope: { kind: 'whole-photo' } })),
+    ...(operations.length > 1 ? { operationOrder: 'request' } : {}),
   });
   try {
     const interpreted = interpretCreativeAssignmentLocallyV1({
@@ -244,7 +246,7 @@ export function compileSetPhotoOperations(
     lists.push(input.followUpOperations);
   }
 
-  return mergeOperationList(lists, input.statistics);
+  return mergeOperationList(lists, input.statistics, Boolean(input.intent.directAdjustmentWords || input.intent.reusedOperations?.length));
 }
 
 /** Merges an incremental follow-up adjustment onto an existing per-tile operation list. */
@@ -268,5 +270,5 @@ export function appendSetPhotoFollowUpWords(
   }
   const delta = compileMeasuredDirectWordsForPhoto(words, size, statistics);
   if (delta.length === 0) return currentOperations;
-  return mergeOperationList([currentOperations, delta], statistics);
+  return mergeOperationList([currentOperations, delta], statistics, true);
 }

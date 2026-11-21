@@ -1,5 +1,7 @@
 import { strToU8, ZipPassThrough } from 'fflate';
 
+import type { ProjectExportFence } from '@/lib/library/batchExport';
+
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 
 const MAX_16 = 0xffff;
@@ -117,8 +119,8 @@ export function createStoredZip(sink: ZipSink) {
   let offset = 0;
   let damaged = false;
   return {
-    async add(name: string, blob: Blob, current: () => boolean): Promise<boolean> {
-      if (!current()) return false;
+    async add(name: string, blob: Blob, current: ProjectExportFence): Promise<boolean> {
+      if (!await current()) return false;
       if (damaged) throw new Error(COPY.zipWriteFailed);
       const entry: ZipEntry = { name: strToU8(name), size: blob.size, offset, crc: 0 };
       if (entry.name.length > MAX_16) throw new Error(COPY.zipFileNameTooLong);
@@ -130,9 +132,9 @@ export function createStoredZip(sink: ZipSink) {
         await sink.write(header);
         // Wait for disk before reading another slice. Completed entries retain only their directory metadata.
         for (let start = 0; start < blob.size; start += READ_CHUNK_BYTES) {
-          if (!current()) return false;
+          if (!await current()) return false;
           const chunk = new Uint8Array(await blob.slice(start, start + READ_CHUNK_BYTES).arrayBuffer());
-          if (!current()) return false;
+          if (!await current()) return false;
           checksum.push(chunk);
           await sink.write(chunk);
         }
@@ -140,7 +142,7 @@ export function createStoredZip(sink: ZipSink) {
         entry.crc = checksum.crc;
         const descriptor = dataDescriptor(entry);
         await sink.write(descriptor);
-        if (!current()) return false;
+        if (!await current()) return false;
         offset += header.length + entry.size + descriptor.length;
         entries.push(entry);
         accepted = true;

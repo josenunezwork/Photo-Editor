@@ -1,5 +1,6 @@
 import type { GeneralImageRoundTrajectory } from '@/lib/automation/generalImage/types';
 import type { GeneralImageUpstreamFailureReason } from '@/lib/automation/generalImage/types';
+import type { EvalFollowupDelta, EvalMeasure, EvalMeasureResult } from './measures';
 
 export interface EvalBox {
   readonly x: number;
@@ -30,9 +31,24 @@ export interface EvalRubricCheck {
   readonly check: string;
 }
 
+export const EVAL_TASK_SETS = ['hard', 'everyday', 'ladder', 'followup'] as const;
+export type EvalTaskSet = typeof EVAL_TASK_SETS[number];
+
+export interface EvalFollowupFixture {
+  readonly resultPath: string;
+  readonly sha256: string;
+  readonly originalGoal: string;
+  readonly primaryMeasure: string;
+}
+
 export interface EvalTaskDefinition {
   readonly id: string;
-  readonly category: 'glass' | 'composite' | 'overlay-text' | 'old-badge' | 'upscale' | 'color-variant';
+  readonly category: 'glass' | 'composite' | 'overlay-text' | 'old-badge' | 'upscale' | 'color-variant'
+    | 'background' | 'framing' | 'exposure' | 'straighten' | 'catalogue';
+  readonly set?: EvalTaskSet;
+  readonly difficulty?: 'easy' | 'medium' | 'hard';
+  readonly measures?: readonly EvalMeasure[];
+  readonly followup?: EvalFollowupFixture;
   readonly photoPaths: readonly string[];
   /** Optional local reference photos attached and disclosed to the image service (ADR 0164). */
   readonly referencePhotoPaths?: readonly string[];
@@ -254,6 +270,19 @@ export interface EvalTaskRunRecord {
   readonly taskId: string;
   readonly runTag: string | null;
   readonly category: EvalTaskDefinition['category'];
+  readonly set?: EvalTaskSet;
+  readonly difficulty?: EvalTaskDefinition['difficulty'];
+  readonly batchMember?: number;
+  readonly batchSize?: number;
+  readonly measures?: readonly EvalMeasureResult[];
+  readonly followup?: Readonly<{
+    readonly originalPhoto: string;
+    readonly originalFile: string;
+    readonly firstResultSha256: string;
+    readonly scores: EvalFollowupDelta | null;
+  }>;
+  readonly firstDraftMs?: number | null;
+  readonly firstDraftKind?: 'progressive' | 'selected' | null;
   readonly dryRun: boolean;
   readonly startedAt: string;
   readonly finishedAt: string;

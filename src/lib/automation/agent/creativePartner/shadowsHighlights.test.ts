@@ -93,7 +93,14 @@ describe('native on-device shadows and highlights', () => {
   });
   it('rejects model changes, deletion and movement of carried tone values', () => {
     const graph = draft('warmer and hdr').graph;
-    expect(creativeAssignmentGraphWithinCp2BoundsV1(graph, graph)).toBe(true);
+    const { operationOrder, ...canonical } = graph;
+    expect(operationOrder).toBe('request');
+    expect(creativeAssignmentGraphWithinCp2BoundsV1(structuredClone(graph), graph)).toBe(true);
+    expect(creativeAssignmentGraphWithinCp2BoundsV1(graph, canonical)).toBe(false);
+    expect(creativeAssignmentGraphWithinCp2BoundsV1(canonical, graph)).toBe(false);
+    const changedWarmth = graph.operations.map(operation => operation.kind === 'temperature'
+      ? { ...operation, temperaturePermille: 100 } : operation);
+    expect(creativeAssignmentGraphWithinCp2BoundsV1({ ...graph, operations: changedWarmth }, graph)).toBe(false);
     expect(creativeAssignmentGraphWithinCp2BoundsV1(draft('hdr', graph).graph, graph)).toBe(false);
     expect(creativeAssignmentGraphWithinCp2BoundsV1({ ...graph, operations: graph.operations.slice(0, 1) }, graph)).toBe(false);
     expect(creativeAssignmentGraphWithinCp2BoundsV1({ ...graph, operations: [...graph.operations].reverse() }, graph)).toBe(false);

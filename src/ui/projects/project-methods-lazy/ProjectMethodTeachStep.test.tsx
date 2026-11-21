@@ -344,6 +344,27 @@ describe('ProjectMethodTeachStep & Need-a-check entry', () => {
     expect(hold.getAttribute('aria-pressed')).toBe('true');
   });
 
+  it('offers an on-device route to logo and margin settings even with no image engine', async () => {
+    const user = userEvent.setup();
+    connectionState = { phase: 'absent', worker: null };
+    const { project, group, readyPhotoIds, readSource, savedMethod } = makeFixture();
+    const onChangeLookSettings = vi.fn();
+    const { container } = render(<ProjectMethodTeachStep
+      group={group}
+      onCancel={vi.fn()}
+      onChangeLookSettings={onChangeLookSettings}
+      onSaved={vi.fn()}
+      project={project}
+      readSource={readSource}
+      readyPhotoIds={readyPhotoIds}
+      savedMethod={savedMethod}
+    />);
+    const shortcut = container.querySelector<HTMLButtonElement>('[data-teach-step-look-settings]');
+    expect(shortcut).toBeTruthy();
+    await user.click(shortcut!);
+    expect(onChangeLookSettings).toHaveBeenCalledOnce();
+  });
+
   it('disables Teach a Step… when project has < 6 photos and enables it at >= 6 photos in agentic builds', async () => {
     const user = userEvent.setup();
     const small = makeFixture(5);

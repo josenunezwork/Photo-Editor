@@ -1,3 +1,14 @@
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+// 1. Adapter Contracts — host ports, draft witnesses, and retained resources.
+// 2. Source Admission and Ownership — native source binding and candidate lifetimes.
+// 3. Draft Display and Proof — resource IDs, preview presentation, and evidence.
+// 4. Publication Resources — adjustment publication and History resource ownership.
+// 5. Host Routes and Masks — native preparation, captures, and accepted regions.
+// 6. Keep Review and Publication — review claims and full-size document changes.
+// 7. Preview Cleanup — audition leases, dismissal, and disposal.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+
+import { creativeAssignmentOperationStagesV1, usesOrderedAdjustmentStagesV1 } from '@/lib/automation/agent/creativePartner/orderedOperations';
 import { expandLightBackgroundMask, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
 import { creativeAssignmentGraphsLookAlikeV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { compileAskLightBackgroundGraphDocumentV1 } from '@/ui/canvas/agent/partner/askStarterThumbnails';
@@ -21,6 +32,7 @@ import { creativeSourcePixelsAreOpaqueV1 } from '@/lib/automation/agent/creative
 import type { CreativePartnerProviderImageV1, CreativePartnerProviderCaptureV1 } from '@/lib/automation/agent/creativePartner/providerTypes';
 import { CREATIVE_PARTNER_PROVIDER_LIMITS_V1 } from '@/lib/automation/agent/creativePartner/providerTypes';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { orderedCreativeAssignmentFrameV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import { createId } from '@/model/Layer';
 import { useEditorStore, commandPublishedForDocument, commandPublishedForWitness, type DocumentCommitWitness, type LayerResourceBridge } from '@/state/editorStore';
 import type { Command } from '@/state/history';
@@ -44,13 +56,14 @@ import { digestCreativePartnerNativeFrameV1, proveCreativePartnerMaskedGraphV1, 
 import { createReviewedRegionInspectionV1, type AcceptedRegionInspectionV1 } from './creativePartnerReviewedRegionInspection';
 import { createCreativePartnerSelectionNeutralCompilerV1, creativePartnerDocumentModelV1, creativePartnerDocumentWithoutSelectionV1 } from './creativePartnerSelectionContext';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
-import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
+import { materializeDocumentGeometryPlan, planDocumentGeometry, type DocumentGeometryOperation } from '@/lib/document/documentGeometry';
 import {
   applyStraightenPreviewTransformV1,
   buildGeometryKeepOperationV1,
   commitFullSizeDenoiseKeepV1,
   commitFullSizeSubjectFrameOrShadowKeepV1,
   createSessionDenoiseRunnerV1,
+  installOrderedFrameEffectsV1,
   prepareDenoisePreviewDocumentV1,
   prepareSubjectFrameOrShadowPreviewDocumentV1,
   splitCreativeAssignmentGraphV1,
@@ -58,6 +71,8 @@ import {
   type SplitCreativeAssignmentGraphV1,
   type SubjectFrameRenderContextV1,
 } from './creativePartnerGeometryAndDenoise';
+
+// ── 1. Adapter Contracts ────────────────────────────────────────────────────
 
 /** Host-only closure over the actual accepted project context ticket; never a serializable grant. */
 export interface CreativePartnerPublicationContextV1 {
@@ -186,6 +201,7 @@ interface Candidate {
   readonly attempt: CreativeAssignmentAttemptV1;
   readonly draft: CreativeAssignmentDraftV1;
   readonly split: SplitCreativeAssignmentGraphV1;
+  readonly frameEffectLayerId: string | null;
   readonly subjectFrameContext: SubjectFrameRenderContextV1 | null;
   readonly markRepair: Readonly<{ patch: MarkRemovalPatch; pixels: Uint8Array; digest: string }> | null;
   readonly ids: CreativeAssignmentNativeIdsV1;
@@ -223,6 +239,8 @@ const same = (left: unknown, right: unknown) => {
 };
 
 /** Native S0 and whole-photo S2/S3/S4 adapter. The immutable source, live anchor and reviewed region reference have independent lifetimes. */
+// ── 2. Source Admission and Ownership ───────────────────────────────────────
+
 export async function createCreativePartnerCandidateAdapterV1(ports: CreativePartnerCandidateAdapterDependenciesV1): Promise<CreativePartnerCandidateAdapterV1 | null> {
   const initial = ports.readEnvironment();
   if (!initial || initial.document !== ports.expectedDocument) return null;
@@ -442,8 +460,25 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     auditionLease(); audition = null;
     if (resume && active !== resume.c) clear(resume.c);
   };
+  // ── 3. Draft Display and Proof ─────────────────────────────────────────────
+
   function ids(graph: CreativeAssignmentGraphV1, commit: boolean): CreativeAssignmentNativeIdsV1 {
     const prior = commit ? committedIds : null;
+    const ordered = usesOrderedAdjustmentStagesV1(graph);
+    const orderedAdjustments = ordered ? creativeAssignmentOperationStagesV1(graph).map(stage => {
+      const previous = prior?.orderedAdjustments?.find(value => value.regionId === stage.regionId
+        && value.effects[0]?.instanceId === stage.operations[0]?.instanceId);
+      const region = graph.regions.find(region => region.regionId === stage.regionId);
+      const reusableLayer = previous && (!region || committedResources.get(previous.layerId)?.acceptanceId === region.acceptanceId);
+      return {
+        regionId: stage.regionId,
+        layerId: reusableLayer ? previous.layerId : createId('cp-ordered-adjustment'),
+        effects: stage.operations.map(op => ({
+          instanceId: op.instanceId,
+          effectId: previous?.effects.find(effect => effect.instanceId === op.instanceId)?.effectId ?? createId('cp-effect'),
+        })),
+      };
+    }) : undefined;
     const globals = graph.operations.filter(op => op.scope.kind === 'whole-photo');
     const regions = graph.regions.filter(r => graph.operations.some(op => op.scope.kind === 'region' && op.scope.regionId === r.regionId));
     return { strategy: 'masked-adjustment-v1',
@@ -453,9 +488,10 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         return retained && retained.acceptanceId === mask?.acceptanceId && retained.referenceKey === JSON.stringify(graph.protection)
           ? priorLayerId! : createId('cp-protection');
       })() : null,
-      adjustmentLayerId: tier === 'S3' || tier === 'S4' ? prior?.adjustmentLayerId ?? createId('cp-adjustment') : null, baseLayerId: baseId,
-      globalEffects: globals.map(op => ({ instanceId: op.instanceId, effectId: prior?.globalEffects.find(e => e.instanceId === op.instanceId)?.effectId ?? createId('cp-global') })),
-      regionAdjustments: regions.map(region => {
+      adjustmentLayerId: !ordered && (tier === 'S3' || tier === 'S4') ? prior?.adjustmentLayerId ?? createId('cp-adjustment') : null, baseLayerId: baseId,
+      globalEffects: (ordered ? [] : globals).map(op => ({ instanceId: op.instanceId, effectId: prior?.globalEffects.find(e => e.instanceId === op.instanceId)?.effectId ?? createId('cp-global') })),
+      ...(orderedAdjustments ? { orderedAdjustments } : {}),
+      regionAdjustments: (ordered ? [] : regions).map(region => {
         const previous = prior?.regionAdjustments.find(value => value.regionId === region.regionId);
         const retained = previous && committedResources.get(previous.layerId);
         return { regionId: region.regionId, layerId: retained?.acceptanceId === region.acceptanceId ? previous!.layerId : createId('cp-region-adjustment'),
@@ -551,7 +587,14 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         preparedLayerId = framedPreview.previewLayerId;
         previewDocument = framedPreview.document;
       }
-      if (c.split.straighten) {
+      if (c.frameEffectLayerId) {
+        const base = creativePartnerDocumentWithoutSelectionV1(anchor.document);
+        const geometry = buildGeometryKeepOperationV1(base, c.split.crop, c.split.straighten);
+        const plan = planDocumentGeometry(base, geometry);
+        const after = plan.kind === 'planned' ? materializeDocumentGeometryPlan(plan, base) : null;
+        if (!after) return refused('proof-unavailable');
+        previewDocument = installOrderedFrameEffectsV1(after, c.compiled.document, c.draft.graph, c.ids.globalEffects, c.frameEffectLayerId);
+      } else if (c.split.straighten) {
         previewDocument = applyStraightenPreviewTransformV1(previewDocument, c.split.straighten, c.split.crop !== null);
       }
       // Prepare the replacement document while the checked preview still owns the canvas.
@@ -653,6 +696,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       ports.markDirty();
     }
   }
+  // ── 4. Publication Resources ──────────────────────────────────────────────
+
   const executeKeep = createCreativePartnerNativeKeepV1({ compiler, documentModel: creativePartnerDocumentModelV1,
     withPublication(p, action) {
       const c = claimCandidates.get(p); if (!c) return undefined;
@@ -743,6 +788,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       source = Object.freeze({ ...source, revision: publication.published.revision, historyEpoch: source.historyEpoch + 1, sourceDigest: c.proof!.nativeDigest ?? source.sourceDigest });
     },
   });
+  // ── 5. Host Routes and Masks ───────────────────────────────────────────────
+
   function capturePixels(document: Document, edge: number) {
     renderer.invalidate();
     const captured = renderer.captureCompositeSample(document, edge);
@@ -913,7 +960,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         const replaced = candidates.get(draft.branchId);
         if (replaced) release(replaced);
         const controller = new AbortController();
-        const c: Candidate = { inputAttempt, publicationContext, protection: frozenProtection, previewOwners: [], attempt, draft, split, subjectFrameContext, markRepair, ids: nativeIds, compiled, documentUnitInstanceIds, anchor, masks: accepted as Mask[], keepMasks: null, controller,
+        const frameEffectLayerId = orderedCreativeAssignmentFrameV1(draft.graph) ? createId('cp-frame-effects') : null;
+        const c: Candidate = { inputAttempt, publicationContext, protection: frozenProtection, previewOwners: [], attempt, draft, split, frameEffectLayerId, subjectFrameContext, markRepair, ids: nativeIds, compiled, documentUnitInstanceIds, anchor, masks: accepted as Mask[], keepMasks: null, controller,
           detach: () => signal.removeEventListener('abort', abort), epoch, model: creativePartnerDocumentModelV1(compiled.document),
           lease: null, displayed: null, frame: null, proof: null, releasedForKeep: false, suspended: false, visit: 0, resourceWitnesses: [] };
         const abort = () => { controller.abort(); clear(c); if (candidates.get(c.draft.branchId) === c) candidates.delete(c.draft.branchId); };
@@ -935,7 +983,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     async prepareManualDemonstration(count, signal) {
       if (signal.aborted || !runtimeCurrent() || pendingResources || !committedDraft || !committedIds || !committedBranchId
         || committedDraft.graph.regions.length || committedDraft.graph.protection
-        || committedIds.regionAdjustments.length || committedIds.protectionLayerId !== null) return refused('unsupported');
+        || committedIds.regionAdjustments.length || committedIds.orderedAdjustments || committedIds.protectionLayerId !== null) return refused('unsupported');
       // Both halves of the manual anchor capture a full native frame and hash a detached copy of it,
       // so both are charged `single-frame-capture` before anything is read.
       if (!creativePreservationAllocationBudgetV1(sourceDocument.width, sourceDocument.height, storage,
@@ -1103,7 +1151,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       if (!anchorCurrent() || !committedDraft || !committedPublicationId || !committedCommand) return null;
       const draft = committedDraft; const currentSource = source; const command = committedCommand;
       const publicationId = committedPublicationId;
-      const nativeEffects = committedIds?.globalEffects.map(({ effectId }) => anchor.document.layers.flatMap(layer => layer.effects).find(effect => effect.id === effectId));
+      const nativeEffects = (committedIds?.orderedAdjustments?.filter(adjustment => adjustment.regionId === null)
+        .flatMap(adjustment => adjustment.effects) ?? committedIds?.globalEffects)?.map(({ effectId }) => anchor.document.layers.flatMap(layer => layer.effects).find(effect => effect.id === effectId));
       return Object.freeze({ draft, currentSource, publicationId, commandId: publicationId,
         nativeEffects: nativeEffects?.every(effect => effect !== undefined) ? structuredClone(nativeEffects) : undefined,
         isCurrent: () => anchorCurrent() && source === currentSource && committedDraft === draft
@@ -1192,6 +1241,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         && !committedDraft?.graph.regions.some(value => value.acceptanceId === region.acceptanceId)
         && frozenProtection?.binding.regionId !== region.regionId) masks.delete(region.acceptanceId);
     },
+    // ── 6. Keep Review and Publication ──────────────────────────────────────
+
     preparePublicationReview(attempt, branchId) {
       const c = candidates.get(branchId);
       if (!c || c.inputAttempt !== attempt || !c.frame || !c.proof || !displayedCurrent(c)) return refused('stale-frame');
@@ -1261,7 +1312,10 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
             if (c.split.crop !== null || c.split.straighten !== null) {
               if (!ports.commitDocumentGeometry) return { code: 'refused' as const, reason: 'unsupported' as const };
               const geomOp = buildGeometryKeepOperationV1(claimed.anchor.document, c.split.crop, c.split.straighten);
-              const afterTransform = hasModelAdjustments ? (after: Document): Document => {
+              const frameEffectLayerId = c.frameEffectLayerId;
+              const afterTransform = frameEffectLayerId ? (after: Document) => installOrderedFrameEffectsV1(
+                after, built.document, c.draft.graph, claimed.commitIds.globalEffects, frameEffectLayerId,
+              ) : hasModelAdjustments ? (after: Document): Document => {
                 const extraLayers = built.document.layers.slice(claimed.anchor.document.layers.length).map(layer => ({
                   ...layer,
                   size: { w: after.width, h: after.height },
@@ -1408,6 +1462,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         pendingResources = null; pendingOwner = null;
       }
     },
+    // ── 7. Preview Cleanup ───────────────────────────────────────────────────
+
     dismissPreview() { dropAudition(); return !active || clear(active); },
     recoveryRequired: () => recovery,
     sourceIsCurrent: () => anchorCurrent(),

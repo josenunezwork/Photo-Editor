@@ -376,15 +376,17 @@ export function oneRoundForecastCalibration(trajectory: EvalTaskRunRecord['round
 export async function buildAllSheetsAndSummary(options: {
   readonly outRoot: string;
   readonly tasksPath: string;
+  readonly tasks?: readonly EvalTaskDefinition[];
+  readonly runKeys?: ReadonlySet<string>;
 }): Promise<readonly SummaryRow[]> {
-  const taskFile = await loadEvalTasks(options.tasksPath);
-  const taskMap = new Map(taskFile.tasks.map(t => [t.id, t] as const));
+  const tasks = options.tasks ?? (await loadEvalTasks(options.tasksPath)).tasks;
+  const taskMap = new Map(tasks.map(t => [t.id, t] as const));
   const runsDir = join(options.outRoot, 'runs');
   const sheetsDir = join(options.outRoot, 'sheets');
   await mkdir(sheetsDir, { recursive: true });
 
-  const taskOrder = new Map(taskFile.tasks.map((t, index) => [t.id, index] as const));
-  const entries = (await readdir(runsDir)).filter(name => name.endsWith('.json')).sort((a, b) => {
+  const taskOrder = new Map(tasks.map((t, index) => [t.id, index] as const));
+  const entries = (await readdir(runsDir)).filter(name => name.endsWith('.json') && (!options.runKeys || options.runKeys.has(name.slice(0, -5)))).sort((a, b) => {
     const ka = a.replace(/\.json$/, '');
     const kb = b.replace(/\.json$/, '');
     const [ta, tagA = ''] = ka.split('__');
@@ -392,7 +394,7 @@ export async function buildAllSheetsAndSummary(options: {
     const oa = taskOrder.get(ta!) ?? 9999;
     const ob = taskOrder.get(tb!) ?? 9999;
     if (oa !== ob) return oa - ob;
-    return tagA.localeCompare(tagB);
+    return tagA.localeCompare(tagB) || ka.localeCompare(kb);
   });
   const rows: SummaryRow[] = [];
 

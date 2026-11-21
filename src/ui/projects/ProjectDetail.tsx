@@ -18,8 +18,9 @@ import { ProjectEditSaveDialog, useProjectExportChoice } from './ProjectEditDial
 import { projectEditorSession, projectSessionHasUnsavedEdit, projectUnsavedPhotoIds, projectUnsavedSessionPreview } from './projectEditorSession';
 import { projectDocumentHasEdits, projectEditExportFile } from './projectEditExport';
 import { useProjectBatchExportReview } from './useProjectBatchExportReview';
-import type { BatchExportReviewRequest } from './batch-export-review-lazy/ProjectBatchExportReviewDialog';
-import type { BatchExportDestination, BatchExportSettings } from '@/lib/library/batchExportSettings';
+import type { BatchExportReviewRequest, ConfirmedBatchExportReview } from './batch-export-review-lazy/ProjectBatchExportReviewDialog';
+import type { BatchExportSettings } from '@/lib/library/batchExportSettings';
+import { isRetryableProjectDocumentOutcome } from './projectDocumentBatch';
 import { PROJECT_LINKED_COPY } from './projectLinkedCopy';
 import { hasProjectContinueHistory, projectContinueTarget, projectContinueSources, reopenProjectSources } from './projectContinueModel';
 import { useProjectEditingSession } from './useProjectEditingSession';
@@ -501,7 +502,6 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
   }, [triageResult, photoQuery.visibleDocuments]);
   const batchExport = useProjectBatchExportWorkflow('detail', project.id);
   const batchExportReview = useProjectBatchExportReview(project.id, project.name);
-  const lastBatchExportSettingsRef = useRef<BatchExportSettings | null>(null);
   const selection = useProjectDocumentSelection(project.id, project.documents, {
     claim: () => {
       if (documentWorkRef.current) return false;
@@ -1348,9 +1348,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
     return selection.capture(ordered);
   };
   const runSelectedExportWithSettings = (
-    settings: BatchExportSettings,
-    destination: BatchExportDestination,
-    scope: string,
+    { settings, destination, scope, names }: ConfirmedBatchExportReview,
   ): ProjectSelectionExport => async (refs, request, progress) => {
     if (!actions || !request.current()) return null;
     // Export settings, naming and conversion load with the first export, not with Projects (ADR 0148).
@@ -1359,6 +1357,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
       project,
       scope,
       refs,
+      names,
       settings,
       destination,
       resolveDocumentFile,
@@ -1374,9 +1373,11 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
     const unsavedPhotoIds = projectUnsavedPhotoIds(project, tabs.tabs, tabs.activeTabId, editor.document, editor.dirty);
     void batchExportReview.review({ ...request, unsavedPhotoIds }).then(review => {
       if (!review || !selection.isCurrentView()) return;
-      lastBatchExportSettingsRef.current = review.settings;
-      selection.run({ kind: 'export', scope: review.scope }, review.documents,
-        runSelectedExportWithSettings(review.settings, review.destination, review.scope));
+      selection.run({
+        kind: 'export',
+        scope: review.scope,
+        resume: { settings: review.settings, names: review.names, destination: review.destination.kind },
+      }, review.documents, runSelectedExportWithSettings(review));
     });
   };
   const reviewSelectedExport = (
@@ -1417,10 +1418,13 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
       scopeOptions,
     });
   };
-  const retrySelectedAvailable = !selection.result?.outcomes.some(outcome => outcome.target.removalGuard)
-    && (selection.result?.operation.kind !== 'export' || actions !== null)
-    && (selection.result?.outcomes.some(outcome => outcome.status === 'unconfirmed'
-      && project.documents.some(ref => ref.id === outcome.target.id)) ?? false);
+  const retryResult = selection.result;
+  const retrySelectedAvailable = retryResult !== null
+    && !retryResult.outcomes.some(outcome => outcome.target.removalGuard)
+    && (retryResult.operation.kind !== 'export' || actions !== null)
+    && retryResult.outcomes.some(outcome => isRetryableProjectDocumentOutcome(retryResult.operation, outcome)
+      && project.documents.some(ref => ref.id === outcome.target.id
+        && (retryResult.operation.kind !== 'export' || ref.source.kind !== 'placeholder')));
 
   // --- IMP9 pillar 1: CPU-only bulk ingest (no tabs, one aggregate toast) ---
   const isCurrentIngest = useCallback((owner: DetailIngestOwner) => (
@@ -2370,10 +2374,14 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
         ? <Suspense fallback={null}><ProjectDocumentSelectionResults result={selection.result} removal={selection.removal} projectName={project.name} progress={selection.progress}
           busy={working} retryAvailable={retrySelectedAvailable} triggerRef={selectionTriggerRef} isCurrentView={selection.isCurrentView}
           onRetry={() => {
-            if (selection.result?.operation.kind === 'export') {
-              if (!actions) return;
-              selection.retry(refs => reviewSelectedExport(refs, lastBatchExportSettingsRef.current ?? undefined,
-                undefined, PROJECT_BATCH_EXPORT_COPY.retryScope));
+            const operation = selection.result?.operation;
+            if (operation?.kind === 'export') {
+              selection.retry(refs => reviewExport({
+                documents: refs,
+                lookStates: photoLookStates,
+                scope: PROJECT_BATCH_EXPORT_COPY.retryScope,
+                resume: operation.resume,
+              }));
             } else selection.retry();
           }}
           onDismiss={() => { selection.dismiss(); batchExport.dismiss(); }} onConfirm={selection.confirmRemoval} onClose={selection.closeRemoval}

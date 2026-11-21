@@ -10,7 +10,8 @@ import type { GeneralImageNativeAdjustmentStep, GeneralImageNativeAdjustmentBase
 import type { GeneralImageRegionResource } from '@/lib/automation/generalImage/regionTypes';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer, type Layer } from '@/model/Layer';
-import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
+import { commandPublishedForDocument, useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
+import { deferProjectPhotoKeepHistory } from '@/state/projectPhotoKeepHistory';
 import { createGeneralImageCanvasPort } from './generalImageCanvasHost';
 
 const original = new Uint8Array([10, 20, 30, 1, 40, 50, 60, 255, 70, 80, 90, 255]);
@@ -70,6 +71,28 @@ beforeEach(() => { useEditorStore.getState().setDocument(null); useEditorStore.s
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe('checked editable native adjustment staging', () => {
+  it('can withdraw a native project Keep and release its masks after a refused save', async () => {
+    const h = harness(), signal = new AbortController().signal, capture = await h.port.capture(signal);
+    if (!capture) throw new Error('Missing capture.');
+    h.render(nativeResult);
+    const staged = await h.port.stageNativeAdjustmentStep!({ binding: capture.binding, source: capture.asset,
+      step: { base: 'ORIGINAL', operations: [{ ...tone, kind: 'masked-adjustment', regionId: 'region' }] },
+      regions: [await region(capture.asset)], protectionMask: null, base: null, signal });
+    if (!staged) throw new Error('Missing stage.');
+    const before = useEditorStore.getState();
+    const token = before.acquireDocumentIsolation(h.document.id);
+    const tentative = deferProjectPhotoKeepHistory(token);
+    try {
+      expect(await h.port.publishComposition!({ stagedId: staged.stagedId, signal }, tentative.options)).toMatchObject({ status: 'published' });
+      const command = commandPublishedForDocument(useEditorStore.getState().document!);
+      if (!command) throw new Error('Missing Keep command.');
+      tentative.rollback(command);
+      expect(useEditorStore.getState().document).toBe(before.document);
+      expect(useEditorStore.getState().history).toBe(before.history);
+      expect(useEditorStore.getState().dirty).toBe(before.dirty);
+      expect(h.resources.size).toBe(0);
+    } finally { before.releaseDocumentIsolation(token, () => true); }
+  });
   it('refuses a foreign wrong-size resource ID without adopting or disposing it', async () => {
     const h = harness(), signal = new AbortController().signal, capture = await h.port.capture(signal);
     if (!capture) throw new Error('Missing capture');

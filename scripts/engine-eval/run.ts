@@ -57,11 +57,14 @@ import {
 } from './imageIo';
 import { CODEX_JUDGE_MODEL, runCodexCliJudge, runMultimodalJudge, type EvalJudgeProvider } from './judge';
 import { buildAllSheetsAndSummary } from './sheet';
-import { loadEvalTasks, resolveEvalPhotoPath } from './tasks';
+import { buildEvalReport } from './report';
+import { compareFollowupMeasures, scoreEvalMeasures } from './measures';
+import { loadEvalTaskSelection, nearMissPath, parseEvalTaskSets, resolveEvalPhotoPath, verifyEvalTaskFixtures } from './tasks';
 import type {
   EvalBox,
   EvalTaskDefinition,
   EvalTaskRunRecord,
+  EvalTaskSet,
   RecordedCandidate,
   RecordedDeliveryGateCall,
   RecordedExperimentCall,
@@ -132,6 +135,56 @@ export function detectAgyQuotaBlock(record: Pick<EvalTaskRunRecord, 'runKey' | '
   return null;
 }
 
+/** Stops new work across slots while dispatched calls finish settlement and write their evidence. */
+export function createEvalQuotaStop() {
+  const stop = new AbortController();
+  let blocked: { readonly runKey: string; readonly status: 402 | 429 | null; readonly reason: string } | null = null;
+  const record = (runKey: string, status: 402 | 429 | null, reason: string) => {
+    if (blocked) return;
+    blocked = Object.freeze({ runKey, status, reason });
+    stop.abort(new Error(reason));
+  };
+  return {
+    signal: stop.signal,
+    block: () => blocked,
+    observeImage(runKey: string, provider: string | undefined, failure: Pick<GeneralImageImageServiceError, 'kind' | 'dispatch'> & { readonly receipt?: GeneralImageImageServiceError['receipt'] }): void {
+      if (failure.dispatch !== 'sent') return;
+      const upstream = failure.receipt?.upstreamFailure?.httpStatus;
+      // OpenAI exposes some HTTP 429 billing responses only through a fixed billing category.
+      const status = upstream === 402 || upstream === 429 ? upstream
+        : provider !== 'openai' ? null : failure.kind === 'billing' ? 402 : failure.kind === 'rate' ? 429 : null;
+      if (status === null) return;
+      record(runKey, status, `${provider ?? 'Image service'} HTTP ${status}${upstream === status ? '' : ' (inferred from refusal category)'} on ${runKey}`);
+    },
+    observeModel(runKey: string, provider: string, error: unknown): void {
+      if (error instanceof GeneralImageModelTurnError && error.refusalCause === 'provider-rate-limited') {
+        record(runKey, null, `${provider} reported a model usage or rate limit on ${runKey}`);
+      }
+    },
+    observeJudge(runKey: string, provider: EvalJudgeProvider, status: 402 | 429 | null): void {
+      const label = status === null ? 'reported a subscription usage limit' : `returned HTTP ${status}`;
+      record(runKey, status, `${provider} judge ${label} on ${runKey}`);
+    },
+    async reserve(
+      budget: EvalBudgetTracker,
+      reservation: Parameters<EvalBudgetTracker['reserveAtomic']>[0],
+      parallel: boolean,
+      signal?: AbortSignal,
+    ): Promise<string> {
+      const holdSignal = signal ? AbortSignal.any([signal, stop.signal]) : stop.signal;
+      holdSignal.throwIfAborted();
+      const id = parallel
+        ? await budget.reserveAtomicWaiting(reservation, { signal: holdSignal })
+        : await budget.reserveAtomic(reservation);
+      if (holdSignal.aborted) {
+        await budget.releaseUnsentAtomic(id, 'Stopped before dispatch');
+        holdSignal.throwIfAborted();
+      }
+      return id;
+    },
+  };
+}
+
 /** Builds disclosed approvedImageReferences matching the app's Send card after the person ticks each reference (ADR 0164). */
 export function buildDisclosedEvalReferences(
   referenceAssets: readonly GeneralImageAsset[],
@@ -189,6 +242,8 @@ export function classifyExperimentStart(request: {
 
 export interface CliOptions {
   readonly tasksPath: string;
+  readonly sets: readonly EvalTaskSet[];
+  readonly nearMissRoot: string | null;
   readonly outRoot: string;
   readonly only: readonly string[] | null;
   readonly runTag: string | null;
@@ -219,6 +274,8 @@ export interface CliOptions {
   readonly criticModel: string | null;
   readonly criticExecutable: string | null;
   readonly modelServiceTier: 'default' | 'fast' | null;
+  readonly dockerImage: string | null;
+  readonly requireReadyWorkers: boolean;
 }
 
 export function parseCliArgs(args: readonly string[]): CliOptions {
@@ -229,7 +286,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   const outRoot = val('--out');
   if (!outRoot) {
     throw new Error(
-      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--tasks <tasks.json>] [--only id1,id2] [--run-tag r2 | --run-tags r1,r2,r3 | --repeats 3] [--repeat-only id1,id2] [--repeat-tag r2] [--concurrency 1 | --in-flight 20] [--compute-slots 12] [--dry-run] [--force] [--skip-judge] [--judge-provider gemini|codex-cli] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--budget-ledger <path>] [--budget-scope <id>] [--image-cost-micros 1500000] [--image-provider gemini|openai] [--task-timeout-sec 300] [--planner-turn-timeout-sec 300] [--planner-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--planner-model <model>] [--planner-executable <abs-path>] [--critic-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--critic-model <model>] [--critic-executable <abs-path>] [--model-service-tier default|fast]',
+      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--tasks <tasks.json> | --set hard|everyday|ladder|followup|all] [--near-miss-root <prior report directory>] [--only id1,id2] [--run-tag r2 | --run-tags r1,r2,r3 | --repeats 3] [--repeat-only id1,id2] [--repeat-tag r2] [--concurrency 1 | --in-flight 20] [--compute-slots 12] [--dry-run] [--force] [--skip-judge] [--judge-provider gemini|codex-cli] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--budget-ledger <path>] [--budget-scope <id>] [--image-cost-micros 1500000] [--image-provider gemini|openai] [--task-timeout-sec 300] [--planner-turn-timeout-sec 300] [--planner-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--planner-model <model>] [--planner-executable <abs-path>] [--critic-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--critic-model <model>] [--critic-executable <abs-path>] [--model-service-tier default|fast] [--docker-image <tag-or-id>] [--require-ready-workers]',
     );
   }
   const resolvedOutRoot = resolve(outRoot);
@@ -246,6 +303,10 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     }
     return collected;
   };
+  const sets = parseEvalTaskSets(args.flatMap((argument, i) => argument === '--set' ? [args[i + 1] ?? ''] : []));
+  if (args.includes('--tasks') && sets.some(set => set !== 'hard')) throw new Error('--tasks is only supported with the hard set.');
+  const nearMissRoot = val('--near-miss-root');
+  if (args.includes('--near-miss-root') && !nearMissRoot) throw new Error('--near-miss-root requires a prior report directory.');
   const onlyRaw = collectCsv('--only');
   const runTag = val('--run-tag');
   const runTagsRaw = collectCsv('--run-tags');
@@ -308,6 +369,15 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   if (rawServiceTier !== null && rawServiceTier !== 'default' && rawServiceTier !== 'fast') {
     throw new Error('Invalid --model-service-tier value; select default or fast.');
   }
+  const dockerImage = val('--docker-image')?.trim() ?? null;
+  if (args.includes('--docker-image') && (!dockerImage || dockerImage.startsWith('-'))) {
+    throw new Error('Invalid --docker-image value; non-empty image tag or id expected.');
+  }
+  if (dockerImage !== null && attachUri !== null) throw new Error('--docker-image requires a managed engine.');
+  const requireReadyWorkers = args.includes('--require-ready-workers');
+  if (requireReadyWorkers && (dryRun || attachUri !== null || inFlight !== null)) {
+    throw new Error('--require-ready-workers requires a live managed worker pool.');
+  }
   allocateWorkerPorts(port, concurrency);
   if (inFlight !== null && args.includes('--concurrency')) throw new Error('Choose --in-flight or --concurrency.');
   if (attachUri !== null && (inFlight !== null || computeSlots !== null || dryRun)) {
@@ -332,6 +402,8 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
 
   return Object.freeze({
     tasksPath,
+    sets,
+    nearMissRoot: nearMissRoot ? resolve(nearMissRoot) : null,
     outRoot: resolvedOutRoot,
     only: onlyRaw.length > 0 ? Object.freeze(onlyRaw) : null,
     runTag,
@@ -362,6 +434,8 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     criticModel,
     criticExecutable,
     modelServiceTier: rawServiceTier,
+    dockerImage,
+    requireReadyWorkers,
   });
 }
 
@@ -396,6 +470,7 @@ export function buildManagedEngineArgs(options: {
   readonly criticModel?: string | null;
   readonly criticExecutable?: string | null;
   readonly modelServiceTier: 'default' | 'fast' | null;
+  readonly dockerImage?: string | null;
   readonly plannerTurnTimeoutSec?: number | null;
   readonly taskTimeoutSec?: number | null;
 }): string[] {
@@ -410,6 +485,7 @@ export function buildManagedEngineArgs(options: {
     String(options.port),
     '--origin',
     DEFAULT_ORIGIN,
+    ...(options.dockerImage ? ['--docker-image', options.dockerImage] : []),
     ...(options.plannerProvider ? ['--planner-provider', options.plannerProvider] : []),
     ...(options.plannerModel ? ['--planner-model', options.plannerModel] : []),
     ...(options.plannerExecutable ? ['--planner-executable', options.plannerExecutable] : []),
@@ -491,6 +567,7 @@ async function startManagedEngine(options: {
   readonly criticModel: string | null;
   readonly criticExecutable: string | null;
   readonly modelServiceTier: 'default' | 'fast' | null;
+  readonly dockerImage: string | null;
   readonly plannerTurnTimeoutSec: number | null;
   readonly taskTimeoutSec: number;
   readonly signal?: AbortSignal;
@@ -837,7 +914,12 @@ export function canonicalPairUri(pairUri: string): { readonly canonical: string;
   return { canonical: `http://127.0.0.1:${DEFAULT_WORKER_PORT}#${token}`, port, token };
 }
 
-async function waitForEngineReady(worker: GeneralImageWorkerPort, dryRun: boolean, signal?: AbortSignal): Promise<GeneralImageWorkerStatus> {
+async function waitForEngineReady(
+  worker: GeneralImageWorkerPort,
+  dryRun: boolean,
+  requireReady: boolean,
+  signal?: AbortSignal,
+): Promise<GeneralImageWorkerStatus> {
   const deadline = Date.now() + 180_000;
   let lastStatus: GeneralImageWorkerStatus | null = null;
   while (Date.now() < deadline) {
@@ -849,7 +931,8 @@ async function waitForEngineReady(worker: GeneralImageWorkerPort, dryRun: boolea
     const samReady = (status.regionCapabilities?.length ?? 0) > 0;
     const gateSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000);
     const gate = await worker.deliveryGateStatus?.(gateSignal).catch(() => null);
-    if (status.runtime === 'ready' && samReady && (!gate || gate.ready)) {
+    const gateReady = requireReady ? status.providerReady && gate?.ready === true : !gate || gate.ready;
+    if (status.runtime === 'ready' && samReady && gateReady) {
       return status;
     }
     await new Promise<void>((resolveWait, rejectWait) => {
@@ -864,8 +947,10 @@ async function waitForEngineReady(worker: GeneralImageWorkerPort, dryRun: boolea
       signal?.addEventListener('abort', onAbort, { once: true });
     });
   }
-  if (lastStatus && lastStatus.runtime === 'ready') return lastStatus;
-  throw new Error('Timed out waiting for image engine runtime and SAM 3.1 readiness.');
+  if (!requireReady && lastStatus?.runtime === 'ready') return lastStatus;
+  throw new Error(requireReady
+    ? 'Timed out waiting for the image engine, planner, SAM 3.1, and delivery gate.'
+    : 'Timed out waiting for image engine runtime and SAM 3.1 readiness.');
 }
 
 // ── 3. Single Task Run and Queue Pool ────────────────────────────────────────
@@ -893,6 +978,8 @@ function scaleBoxes(boxes: readonly EvalBox[], srcW: number, srcH: number, dstW:
 async function runSingleTask(input: {
   readonly task: EvalTaskDefinition;
   readonly photoRoot: string;
+  readonly nearMissRoot: string | null;
+  readonly photoIndex: number;
   readonly runKey: string;
   readonly runTag: string | null;
   readonly outRoot: string;
@@ -909,12 +996,19 @@ async function runSingleTask(input: {
   readonly modelServiceTier: 'default' | 'fast' | null;
   readonly budgetScope: string | null;
   readonly concurrency?: number;
+  readonly quotaStop?: ReturnType<typeof createEvalQuotaStop>;
   readonly retireTask?: (taskId: string) => Promise<void>;
   readonly signal?: AbortSignal;
   readonly isWorkerAlive?: () => boolean;
   readonly registerController?: (controller: { stop: () => void | Promise<void> }) => () => void;
 }): Promise<EvalTaskRunRecord> {
   const { task, runKey, outRoot, baseWorker, status, budget, dryRun } = input;
+  const quotaStop = input.quotaStop;
+  const parallel = (input.concurrency ?? 1) > 1;
+  const reserveImage = (reservation: Parameters<EvalBudgetTracker['reserveAtomic']>[0]) =>
+    quotaStop ? quotaStop.reserve(budget, reservation, parallel, input.signal)
+      : parallel ? budget.reserveAtomicWaiting(reservation, { signal: input.signal })
+        : budget.reserveAtomic(reservation);
   const budgetTaskKey = input.budgetScope ? `${input.budgetScope}/${runKey}` : runKey;
   const runDir = join(outRoot, 'runs', runKey);
   const masksDir = join(runDir, 'masks');
@@ -926,10 +1020,18 @@ async function runSingleTask(input: {
   const startedMs = Date.now();
   const relMs = (): number => Date.now() - startedMs;
 
-  const sourcePhotoPath = resolveEvalPhotoPath(task.photoPaths[0]!, input.photoRoot);
-  const nativeSource = await readImageRgba(sourcePhotoPath);
+  const originalPath = resolveEvalPhotoPath(task.photoPaths[input.photoIndex]!, input.photoRoot);
+  const firstResultPath = nearMissPath(task, input.nearMissRoot);
+  const sourcePhotoPath = firstResultPath ?? originalPath;
+  const nativeSource = await readImageRgba(sourcePhotoPath, task.followup?.sha256);
   const sourceRelFile = `runs/${runKey}/source.png`;
   await writePngRgba(join(outRoot, sourceRelFile), nativeSource);
+  const original = firstResultPath ? await readImageRgba(originalPath) : null;
+  const originalFile = original ? `runs/${runKey}/original.png` : null;
+  if (original && originalFile) await writePngRgba(join(outRoot, originalFile), original);
+  const goal = task.followup
+    ? `The input shows the first draft of this request: "${task.followup.originalGoal}" The user's follow-up on that draft: "${task.prompt}"`
+    : task.prompt;
 
   const localUpscale = generalImageUpscaleRequestForSource(task.prompt, nativeSource) !== null;
   const hasApprovedBoxes = task.approvedArea !== 'engine-finds-it';
@@ -1044,6 +1146,7 @@ async function runSingleTask(input: {
           const turnIndex = plannerTurns.length + 1;
           const t0 = relMs();
           try {
+            quotaStop?.signal.throwIfAborted();
             const turn = await target.propose(...callArgs);
             const result = turn.proposal;
             const p = result.kind === 'round-forecast' && result.decision === 'continue' ? result.action : result;
@@ -1080,13 +1183,15 @@ async function runSingleTask(input: {
             });
             return turn;
           } catch (error) {
+            const routeProvider = status.modelRouting[request.routing.route].provider ?? status.provider;
+            quotaStop?.observeModel(runKey, routeProvider, error);
             plannerTurns.push({
               turnIndex,
               role: request.role,
               route: request.routing.route,
               startedAtMs: t0,
               durationMs: relMs() - t0,
-              provider: status.modelRouting[request.routing.route].provider ?? status.provider,
+              provider: routeProvider,
               model: null,
               usage: null,
               proposalKind: null,
@@ -1261,9 +1366,7 @@ async function runSingleTask(input: {
               note: `${budgetTaskKey} call #${callIndex}`,
             };
             const reserveStart = relMs();
-            budgetCallId = (input.concurrency ?? 1) > 1
-              ? await budget.reserveAtomicWaiting(reserveInput, { maxWaitMs: 120_000, signal: input.signal })
-              : await budget.reserveAtomic(reserveInput);
+            budgetCallId = await reserveImage(reserveInput);
             budgetWaitMs = relMs() - reserveStart;
           } catch (error) {
             const reason = error instanceof EvalBudgetExceededError
@@ -1303,6 +1406,7 @@ async function runSingleTask(input: {
 
           paidImageCalls += 1;
           try {
+            if (quotaStop?.signal.aborted) throw new GeneralImageImageServiceError('billing', 'notSent');
             const res = await target.imageEdit(...callArgs);
             const pricingBasis = classifyImagePricingBasis(res);
             if (res.costStatus === 'actual' || res.costStatus === 'reported' || res.costStatus === 'upper-bound') {
@@ -1344,6 +1448,7 @@ async function runSingleTask(input: {
             return res;
           } catch (error) {
             const classified = error instanceof GeneralImageImageServiceError ? error : null;
+            if (classified) quotaStop?.observeImage(runKey, status.imageService?.provider, classified);
             const upstreamFailure = extractImageEditUpstreamFailure(error);
             const pricingBasis = classifyImagePricingBasis(classified?.receipt, classified?.dispatch);
             if (classified?.dispatch === 'notSent') {
@@ -1412,17 +1517,26 @@ async function runSingleTask(input: {
               callWeight: count,
               note: `${budgetTaskKey} variants #${callIndex}`,
             };
-            budgetCallId = (input.concurrency ?? 1) > 1
-              ? await budget.reserveAtomicWaiting(reserveInput, { maxWaitMs: 120_000, signal: input.signal })
-              : await budget.reserveAtomic(reserveInput);
+            budgetCallId = await reserveImage(reserveInput);
           } catch (error) {
             const reason = error instanceof Error ? error.message : String(error);
             cappedReason = reason;
             throw new GeneralImageImageServiceError('billing', 'notSent', undefined, undefined, undefined);
           }
+          if (quotaStop?.signal.aborted) {
+            await budget.releaseUnsentAtomic(budgetCallId, 'Stopped before variant dispatch');
+            throw new GeneralImageImageServiceError('billing', 'notSent');
+          }
           paidImageCalls += count;
           try {
-            const res = await origVariants(...callArgs);
+            const [, signal, onOutcome, onPartial] = callArgs;
+            const res = await origVariants(request, signal, async outcome => {
+              if (outcome.kind === 'failed') quotaStop?.observeImage(runKey, status.imageService?.provider, outcome.failure);
+              await onOutcome?.(outcome);
+            }, onPartial);
+            for (const outcome of res.outcomes) {
+              if (outcome.kind === 'failed') quotaStop?.observeImage(runKey, status.imageService?.provider, outcome.failure);
+            }
             const settled = res.outcomes.reduce(
               (sum, outcome) => sum + (outcome.receipt.actual?.chargedMicros ?? outcome.receipt.retainedMicros),
               0,
@@ -1454,6 +1568,7 @@ async function runSingleTask(input: {
             });
             return res;
           } catch (error) {
+            if (error instanceof GeneralImageImageServiceError) quotaStop?.observeImage(runKey, status.imageService?.provider, error);
             await budget.settleFailClosedAtomic(budgetCallId, `${task.id} variants error`);
             heldImageMicros += hold;
             throw error;
@@ -1514,10 +1629,18 @@ async function runSingleTask(input: {
   });
 
   let firstResultMs: number | null = null;
+  let submissionMs: number | null = null;
+  let firstDraftMs: number | null = null;
+  let firstDraftKind: EvalTaskRunRecord['firstDraftKind'] = null;
   const unsub = controller.subscribe(() => {
-    if (firstResultMs === null && controller.getSnapshot().candidates.length > 0) {
-      firstResultMs = relMs();
+    const view = controller.getSnapshot();
+    if (firstResultMs === null && view.candidates.length > 0) firstResultMs = relMs();
+    if (firstDraftMs !== null || submissionMs === null) return;
+    if (view.partialPreview) firstDraftKind = 'progressive';
+    else if (view.candidates.some(candidate => candidate.id === view.selectedCandidateId && candidate.hardChecks === 'passed')) {
+      firstDraftKind = 'selected';
     }
+    if (firstDraftKind !== null) firstDraftMs = Math.round(performance.now() - submissionMs);
   });
 
   const timeoutTimer = setTimeout(() => {
@@ -1553,8 +1676,10 @@ async function runSingleTask(input: {
       ...(maskAsset ? [maskAsset] : []),
       ...referenceAssets,
     ];
+    quotaStop?.signal.throwIfAborted();
+    submissionMs = performance.now();
     await controller.start({
-      goal: task.prompt,
+      goal,
       assets: taskAssets,
       ...(approvedImageReferences.length > 0 ? { approvedImageReferences } : {}),
       binding: { documentId: `eval-${runKey}`, revision: 1, generation: 1 },
@@ -1707,19 +1832,28 @@ async function runSingleTask(input: {
     }
   }
 
-  const outsideChange = resultImage
-    ? computeOutsideChangeReport(nativeSource, resultImage, {
-        approvedBoxes: task.approvedArea === 'engine-finds-it' ? null : task.approvedArea.boxes,
-        evaluationTargetBoxes: task.evaluationTargetBoxes ?? null,
-        engineMaskAlpha8: engineMaskUnion,
-      })
+  const diffOptions = {
+    approvedBoxes: task.approvedArea === 'engine-finds-it' ? null : task.approvedArea.boxes,
+    evaluationTargetBoxes: task.evaluationTargetBoxes ?? null,
+    engineMaskAlpha8: engineMaskUnion,
+  };
+  const outsideChange = resultImage ? computeOutsideChangeReport(nativeSource, resultImage, diffOptions) : null;
+  const measures = resultImage && task.measures?.length ? scoreEvalMeasures(task, nativeSource, resultImage, outsideChange) : undefined;
+  const followupScores = task.followup && measures
+    ? compareFollowupMeasures(task.followup.primaryMeasure,
+        scoreEvalMeasures(task, nativeSource, nativeSource, computeOutsideChangeReport(nativeSource, nativeSource, diffOptions)),
+        measures)
     : null;
 
+  const judgeQuota = quotaStop ? {
+    signal: quotaStop.signal,
+    onRefusal: (status: 402 | 429 | null) => quotaStop.observeJudge(runKey, input.judgeProvider, status),
+  } : undefined;
   let judgeResult = null;
-  if (!dryRun && !input.skipJudge && resultImage) {
+  if (!dryRun && !input.skipJudge && !quotaStop?.signal.aborted && resultImage) {
     const apiKey = (process.env.GEMINI_API_KEY ?? process.env.GOOGLE_API_KEY ?? '').trim();
     if (input.judgeProvider === 'codex-cli') {
-      judgeResult = await runCodexCliJudge({ task, runKey, source: nativeSource, result: resultImage, signal: input.signal });
+      judgeResult = await runCodexCliJudge({ task, runKey, source: nativeSource, result: resultImage, ...(original ? { original } : {}), signal: input.signal, quota: judgeQuota });
     } else if (apiKey) {
       try {
         judgeResult = await runMultimodalJudge({
@@ -1728,14 +1862,18 @@ async function runSingleTask(input: {
           budgetTaskRunId: budgetTaskKey,
           source: nativeSource,
           result: resultImage,
+          ...(original ? { original } : {}),
           budget,
           apiKey,
           waitForCapacityMs: (input.concurrency ?? 1) > 1 ? 120_000 : 0,
           signal: input.signal,
+          quota: judgeQuota,
         });
       } catch (error) {
         if (error instanceof EvalBudgetExceededError) {
           cappedReason ??= `judge-budget-exceeded: ${error.message}`;
+        } else if (quotaStop?.signal.aborted) {
+          cappedReason ??= quotaStop.block()?.reason ?? 'Judge stopped before dispatch.';
         }
       }
     }
@@ -1780,6 +1918,13 @@ async function runSingleTask(input: {
     taskId: task.id,
     runTag: input.runTag,
     category: task.category,
+    ...(task.set ? { set: task.set } : {}),
+    ...(task.difficulty ? { difficulty: task.difficulty } : {}),
+    ...(task.photoPaths.length > 1 && task.set ? { batchMember: input.photoIndex + 1, batchSize: task.photoPaths.length } : {}),
+    ...(measures ? { measures } : {}),
+    ...(task.followup && originalFile ? { followup: { originalPhoto: originalPath, originalFile, firstResultSha256: task.followup.sha256, scores: followupScores } } : {}),
+    firstDraftMs,
+    firstDraftKind,
     dryRun,
     startedAt: startedIso,
     finishedAt: new Date().toISOString(),
@@ -1883,6 +2028,7 @@ export async function runTaskQueue<TItem, TWorker, TResult>(options: {
   readonly onItemComplete?: (result: TResult, item: TItem, index: number, slot: number) => Promise<'continue' | 'stop' | void> | 'continue' | 'stop' | void;
   readonly onWorkerFailure?: (failure: TaskQueueWorkerFailure) => void;
   readonly maxRetriesOnWorkerFailure?: number;
+  readonly requireAllWorkers?: boolean;
   readonly signal?: AbortSignal;
 }): Promise<TaskQueueResult<TResult>> {
   const results: Array<TResult | undefined> = new Array(options.items.length).fill(undefined);
@@ -1925,20 +2071,27 @@ export async function runTaskQueue<TItem, TWorker, TResult>(options: {
     signal.addEventListener('abort', onAbort, { once: true });
   }
 
+  const startSlot = async (slot: number): Promise<TWorker | null> => {
+    try {
+      return await options.startWorker(slot, signal);
+    } catch (error) {
+      if (!signal.aborted) {
+        const failure: TaskQueueWorkerFailure = Object.freeze({ slot, stage: 'startup', error });
+        workerFailures.push(failure);
+        options.onWorkerFailure?.(failure);
+      }
+      return null;
+    }
+  };
+  const readyWorkers = new Map<number, TWorker>();
+
   const runSlot = async (slot: number): Promise<void> => {
     let worker: TWorker | null = null;
     try {
       if (stoppedEarly || signal.aborted) return;
-      try {
-        worker = await options.startWorker(slot, signal);
-      } catch (error) {
-        if (!signal.aborted) {
-          const failure: TaskQueueWorkerFailure = Object.freeze({ slot, stage: 'startup', error });
-          workerFailures.push(failure);
-          options.onWorkerFailure?.(failure);
-        }
-        return;
-      }
+      worker = readyWorkers.get(slot) ?? await startSlot(slot);
+      readyWorkers.delete(slot);
+      if (worker === null) return;
 
       while (!stoppedEarly && !signal.aborted) {
         const next = queue.shift();
@@ -2017,9 +2170,22 @@ export async function runTaskQueue<TItem, TWorker, TResult>(options: {
   };
 
   try {
+    if (options.requireAllWorkers) {
+      // Warm the native models one at a time to limit memory pressure during worker startup.
+      for (let slot = 0; slot < workerCount && !signal.aborted; slot += 1) {
+        const worker = await startSlot(slot);
+        if (worker === null) {
+          if (signal.aborted) break;
+          const failure = workerFailures.at(-1)?.error;
+          throw new Error(`Worker slot ${String(slot)} failed readiness before task dispatch: ${String(failure)}`, { cause: failure });
+        }
+        readyWorkers.set(slot, worker);
+      }
+    }
     await Promise.all(Array.from({ length: workerCount }, (_, slot) => runSlot(slot)));
   } finally {
     signal.removeEventListener('abort', onAbort);
+    await Promise.allSettled([...readyWorkers].map(([slot, worker]) => options.closeWorker(worker, slot)));
   }
 
   if (!stoppedEarly && !signal.aborted && queue.length > 0) {
@@ -2040,6 +2206,7 @@ export async function runTaskQueue<TItem, TWorker, TResult>(options: {
 // ── 4. Entry Point ───────────────────────────────────────────────────────────
 export interface EvalQueueItem {
   readonly task: EvalTaskDefinition;
+  readonly photoIndex: number;
   readonly runKey: string;
   readonly runTag: string | null;
 }
@@ -2066,25 +2233,25 @@ export function planEvalQueueItems(
 
   const plannedItems: EvalQueueItem[] = [];
   const seenRunKeys = new Set<string>();
-  for (const tag of baseTags) {
-    for (const task of selectedTasks) {
-      const runKey = tag ? `${task.id}__${tag}` : task.id;
+  const enqueue = (task: EvalTaskDefinition, tag: string | null) => {
+    const count = task.set ? task.photoPaths.length : 1;
+    for (let photoIndex = 0; photoIndex < count; photoIndex += 1) {
+      const member = count > 1 ? `__p${String(photoIndex + 1).padStart(2, '0')}` : '';
+      const runKey = `${task.id}${tag ? `__${tag}` : ''}${member}`;
       if (seenRunKeys.has(runKey)) continue;
       seenRunKeys.add(runKey);
-      plannedItems.push(Object.freeze({ task, runKey, runTag: tag }));
+      plannedItems.push(Object.freeze({ task, photoIndex, runKey, runTag: tag }));
     }
+  };
+  for (const tag of baseTags) {
+    for (const task of selectedTasks) enqueue(task, tag);
   }
   if (options.repeatOnly) {
     const repeatTasks = allTasks.filter(t => options.repeatOnly!.includes(t.id));
     if (repeatTasks.length === 0) {
       throw new Error(`No tasks matched --repeat-only ${options.repeatOnly.join(', ')}.`);
     }
-    for (const task of repeatTasks) {
-      const runKey = `${task.id}__${options.repeatTag}`;
-      if (seenRunKeys.has(runKey)) continue;
-      seenRunKeys.add(runKey);
-      plannedItems.push(Object.freeze({ task, runKey, runTag: options.repeatTag }));
-    }
+    for (const task of repeatTasks) enqueue(task, options.repeatTag);
   }
   return Object.freeze(plannedItems);
 }
@@ -2101,11 +2268,12 @@ interface PoolWorkerHandle {
 
 async function main(): Promise<void> {
   const options = parseCliArgs(process.argv.slice(2));
-  const taskFile = await loadEvalTasks(options.tasksPath);
+  const taskFile = await loadEvalTaskSelection(options.tasksPath, options.sets);
   await mkdir(join(options.outRoot, 'runs'), { recursive: true });
   await mkdir(join(options.outRoot, 'sheets'), { recursive: true });
 
   const plannedItems = planEvalQueueItems(taskFile.tasks, options);
+  await verifyEvalTaskFixtures([...new Set(plannedItems.map(item => item.task))], taskFile.defaultPhotoRoot, options.nearMissRoot);
 
   const budget = await EvalBudgetTracker.open(options.budgetLedgerPath, options.budgetMicros);
   process.stdout.write(
@@ -2152,7 +2320,9 @@ async function main(): Promise<void> {
 
   const router = createLoopbackPortRouter();
   const concurrency = options.inFlight ?? options.concurrency;
+  const quotaStop = createEvalQuotaStop();
   let closeSharedWorker: (() => Promise<void>) | undefined;
+  let stopReason: string | null = null;
 
   try {
     if (pendingTasks.length > 0) {
@@ -2180,6 +2350,7 @@ async function main(): Promise<void> {
             criticModel: options.criticModel,
             criticExecutable: options.criticExecutable,
             modelServiceTier: options.modelServiceTier,
+            dockerImage: options.dockerImage,
             plannerTurnTimeoutSec: options.plannerTurnTimeoutSec,
             taskTimeoutSec: options.taskTimeoutSec,
             signal,
@@ -2192,9 +2363,19 @@ async function main(): Promise<void> {
         try {
           const baseWorker = createGeneralImageWorkerClient(canonical);
           process.stdout.write(`[eval] ${slotTag(slot)}Waiting for image engine (port ${String(port)})${options.dryRun ? '' : ' and SAM 3.1'} readiness...\n`);
-          const status = await waitForEngineReady(baseWorker, options.dryRun, signal);
+          const status = await waitForEngineReady(baseWorker, options.dryRun, options.requireReadyWorkers, signal);
+          if (!options.dryRun && managed && status.imageService?.provider !== options.imageProvider) {
+            throw new Error(`Managed engine did not advertise the requested ${options.imageProvider} image service.`);
+          }
           const criticProvider = status.modelRouting.critic.provider ?? status.provider;
           const criticModel = status.modelRouting.critic.model;
+          if (options.requireReadyWorkers && (
+            status.imageService?.provider !== options.imageProvider
+            || (options.plannerProvider !== null && status.provider !== options.plannerProvider)
+            || (options.plannerModel !== null && status.model !== options.plannerModel)
+            || (options.criticProvider !== null && criticProvider !== options.criticProvider)
+            || (options.criticModel !== null && criticModel !== options.criticModel)
+          )) throw new Error(`Worker ${slot} reported a different provider or model route than the benchmark requested.`);
           const criticSummary = criticProvider !== status.provider || criticModel !== status.model
             ? ` critic=${criticProvider}/${criticModel}`
             : '';
@@ -2232,6 +2413,7 @@ async function main(): Promise<void> {
       const queueResult = await runTaskQueue<EvalQueueItem, PoolWorkerHandle, EvalTaskRunRecord>({
         items: pendingTasks,
         concurrency: workerCount,
+        requireAllWorkers: options.requireReadyWorkers,
         signal: runAbort.signal,
         startWorker: shared ? async () => shared : startWorker,
         closeWorker: shared ? async () => {} : closeWorker,
@@ -2246,10 +2428,12 @@ async function main(): Promise<void> {
         beforeItem: async item => {
           if (options.dryRun) return 'continue';
           await budget.refresh();
+          if (quotaStop.signal.aborted) return 'stop';
           const blocked = concurrency === 1
             ? !budget.canReserve(options.imageCostMicros)
             : budget.settledMicros() + options.imageCostMicros > budget.capMicros;
           if (blocked) {
+            stopReason ??= `Budget prevented dispatch of ${item.runKey}. Remaining settled capacity was below the per-call reservation.`;
             process.stdout.write(
               `[eval] HARD BUDGET STOP before ${item.runKey}: settled=$${(budget.settledMicros() / 1_000_000).toFixed(4)} held=$${(budget.heldMicros() / 1_000_000).toFixed(4)} remaining=$${(budget.remainingMicros() / 1_000_000).toFixed(4)} < hold $${(options.imageCostMicros / 1_000_000).toFixed(2)}.\n`,
             );
@@ -2262,6 +2446,8 @@ async function main(): Promise<void> {
           return await runSingleTask({
             task: item.task,
             photoRoot: taskFile.defaultPhotoRoot,
+            nearMissRoot: options.nearMissRoot,
+            photoIndex: item.photoIndex,
             runKey: item.runKey,
             runTag: item.runTag,
             outRoot: options.outRoot,
@@ -2278,6 +2464,7 @@ async function main(): Promise<void> {
             modelServiceTier: options.modelServiceTier,
             budgetScope: options.budgetScope,
             concurrency,
+            quotaStop,
             retireTask,
             signal,
             isWorkerAlive: worker.managed ? worker.managed.isAlive : undefined,
@@ -2308,11 +2495,24 @@ async function main(): Promise<void> {
         },
       });
 
+      const refusal = quotaStop.block();
+      if (refusal) {
+        stopReason = refusal.reason;
+        process.stdout.write(`[eval] QUOTA-BLOCKED STOP: ${refusal.reason}\n`);
+        await writeFile(
+          join(options.outRoot, 'quota-blocked.json'),
+          JSON.stringify({ ...refusal, recordedAt: new Date().toISOString() }, null, 2) + '\n',
+          'utf8',
+        );
+        process.exitCode = 2;
+      }
       // Record quota-blocked marker deterministically from the first quota-blocked task in canonical order.
       for (const record of queueResult.results) {
+        if (refusal) break;
         if (!record) continue;
         const quotaBlock = detectAgyQuotaBlock(record);
         if (quotaBlock) {
+          stopReason = quotaBlock;
           await writeFile(
             join(options.outRoot, 'quota-blocked.json'),
             JSON.stringify({ runKey: record.runKey, reason: quotaBlock, recordedAt: new Date().toISOString() }, null, 2) + '\n',
@@ -2322,18 +2522,18 @@ async function main(): Promise<void> {
           break;
         }
       }
-      if (queueResult.itemErrors.size > 0 && process.exitCode === undefined) {
+      if (queueResult.stoppedEarly || queueResult.itemErrors.size > 0) {
+        stopReason ??= queueResult.itemErrors.size > 0 ? `${queueResult.itemErrors.size} trials failed before writing a receipt.` : 'Dispatch stopped early.';
+      }
+      if ((queueResult.stoppedEarly || queueResult.itemErrors.size > 0) && process.exitCode === undefined) {
         process.exitCode = 1;
       }
     }
 
-    if (shutdownSignal === null) {
-      // Order-dependent outputs (contact sheets and summary tables) are built once after all tasks finish, in task order.
-      const rows = await buildAllSheetsAndSummary({ outRoot: options.outRoot, tasksPath: options.tasksPath });
-      process.stdout.write(
-        `[eval] Generated ${rows.length} contact sheet(s) and summary table under ${join(options.outRoot, 'sheets')}.\n`,
-      );
-    }
+  } catch (error) {
+    stopReason = error instanceof Error ? error.message : String(error);
+    process.stderr.write(`[eval] Failed: ${stopReason}\n`);
+    process.exitCode = 1;
   } finally {
     process.off('SIGINT', onSigint);
     process.off('SIGTERM', onSigterm);
@@ -2347,9 +2547,19 @@ async function main(): Promise<void> {
     }
     router.restore();
     if (shutdownSignal !== null) {
+      stopReason = `Interrupted by ${shutdownSignal}.`;
       process.exitCode = shutdownSignal === 'SIGINT' ? 130 : 143;
     }
   }
+
+  await buildEvalReport({ outRoot: options.outRoot, items: plannedItems, budget: await budget.refresh(), dryRun: options.dryRun, stopReason });
+  const rows = await buildAllSheetsAndSummary({
+    outRoot: options.outRoot,
+    tasksPath: options.tasksPath,
+    tasks: taskFile.tasks,
+    runKeys: new Set(plannedItems.map(item => item.runKey)),
+  });
+  process.stdout.write(`[eval] Generated ${rows.length} contact sheet(s) and report.md under ${options.outRoot}.\n`);
 }
 
 if (!process.env.VITEST) {

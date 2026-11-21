@@ -81,7 +81,7 @@ import { useAskOpenQuestionsNavigation } from '@/ui/automation/agentRun/creative
 import { projectAssignmentActivity } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
 import { AskCanvasStatus, askCanvasStatusNeedsPersonV1 } from '@/ui/automation/agentRun/creative/partner/AskCanvasStatus';
 import { ASK_CONTROL_CLASS, ASK_COPY, ASK_REFUSAL_COPY, askSourceRefusalCopy } from '@/ui/automation/agentRun/creative/partner/askCopy';
-import { isExplicitImageEngineRequest, isGlassRealismEdit, isNonPhotoRequest } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
+import { askCompoundHandoffs, isExplicitImageEngineRequest, isGlassRealismEdit, isNonPhotoRequest } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
 import { AskOptionAction } from '@/ui/automation/agentRun/creative/partner/askOptionsClose';
 import type { AskBodyView, AskDraft, AskDraftFocusHandoff, AskMessage, AskPhotoPorts, AskPresentation, AskProgressiveDisplay, AskRequestDraftRefusal, AskRequestDraftResult } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import { askOnDeviceGraphV1, askOnDeviceServesV1, type AskOnDevicePhotoV1 } from '@/ui/automation/agentRun/creative/partner/askOnDevice';
@@ -875,10 +875,13 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     : null;
   const latestUserMessage = useMemo(() => [...messages].reverse().find(message => message.role === 'user') ?? null, [messages]);
   const [clearedUnmetIds, setClearedUnmetIds] = useState<ReadonlySet<string>>(() => new Set());
-  const retireUnmetClauses = (sourceView: CreativeAssignmentViewV1 | null | undefined) => {
-    const ids = sourceView?.brief?.clauses
-      .filter(clause => clause.support !== 'executable' && clause.support !== 'already-satisfied')
-      .map(clause => clause.clauseId) ?? [];
+  const retireUnmetClauses = (sourceView: CreativeAssignmentViewV1 | null | undefined, keepHandoffs = false) => {
+    const clauses = sourceView?.brief?.clauses ?? [];
+    const handoffs = new Set(keepHandoffs ? messages.flatMap(message => message.role === 'user' && !message.discarded
+      ? askCompoundHandoffs(message.text, clauses)?.clauseIds ?? [] : []) : []);
+    const ids = clauses
+      .filter(clause => clause.support !== 'executable' && clause.support !== 'already-satisfied' && !handoffs.has(clause.clauseId))
+      .map(clause => clause.clauseId);
     if (!ids.length) return;
     setClearedUnmetIds(previous => {
       const next = new Set(previous);
@@ -1506,8 +1509,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     } });
   // ASK2: once this person has set up one engine task in this page session, a first request from Ask's own box
   // goes to the engine with that same setup. Everything else is the ordinary Ask input.
-  // MAGIC1 addition A: quick edits stay on the device. The on-device planner reads the words first; only a request it
-  // cannot serve whole (any part unsupported, needing an area or an answer) goes to the engine.
+  // Ask reads a compound request locally whenever it can serve a step or needs a person's answer.
   const onDeviceServes = (text: string): boolean => {
     if (askPhotoReuseRequest(text) !== null || isMatchPhotoToOthersRequest(text)) return true;
     const set = detectAvailableAskSetContext();
@@ -1967,7 +1969,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       recordAskKeepCommand(outcome.historyCommand);
       rememberKeep(keepingView, beforeKeep);
       if (!mounted.current) return !batch;
-      retireUnmetClauses(keepingView);
+      retireUnmetClauses(keepingView, true);
       clearAskMarkedArea();
       const keptRequests = conversation.pending;
       conversation.draftLook = null;
@@ -2116,6 +2118,12 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           setEngineSetupRequest(value => value + 1);
           if (connection.phase === 'found') void generalImageConnection.connect().then(() => { if (generalImageConnection.get().phase === 'connected') { setEngineSetupRequest(0); openEngine(text); } });
           else void generalImageConnection.discover();
+        } : undefined}
+        onReviewCompoundEngine={generalImageTasksAvailable && !generalImageOpen ? text => {
+          setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text }));
+        } : undefined}
+        onOpenCompoundUpscale={generalImageTasksAvailable && !generalImageOpen ? text => {
+          setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text, localUpscale: true }));
         } : undefined}
         onOpenEngine={engineOffered && (!subjectFailure || engineSetup !== null) ? text => openEngine(readRetouchRemoveTarget(text) ? text : connectionGoal ?? text) : undefined}
         onSendToEngine={generalImageTasksAvailable && engineSetup !== null && !generalImageOpen ? text => { setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text })); changeDraft({ text: '', context: null }); } : undefined}

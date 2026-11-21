@@ -126,6 +126,19 @@ describe('askSetWorkerOps', () => {
     expect(result.matteReason).toBe('not-separated');
   });
 
+  it('previews the requested output aspect instead of the input dimensions', async () => {
+    const { rgba, alpha } = createProductScene(120, 80, false);
+    const rendered = await renderSetTilePreviewInWorker({
+      width: 120, height: 80, rgba, cutoutAlpha: alpha, cutoutWidth: 120, cutoutHeight: 80,
+      hasFace: false, matteConfidence: 'high', sourceBorderContact: 0, previewMaxEdge: 80, operations: [],
+      backgroundFill: {
+        rgb: [255, 255, 255], hex: '#ffffff', label: 'White', transparent: false,
+        frameSubject: true, frameToShorterSide: true, frameSize: { width: 1000, height: 1000 }, margin: 0.1, shadow: 'none',
+      },
+    });
+    expect(rendered).toMatchObject({ previewWidth: 80, previewHeight: 80 });
+  });
+
   it('renders background replacement and linear-light adjustments for set preview tiles', async () => {
     const scene = createProductScene(80, 80, false);
     const operations = [

@@ -688,6 +688,7 @@ async function wrapExclusionMaskSandbox(
 export async function runTeachStepAuthoring(input: {
   readonly projectId: string;
   readonly kind: TeachStepKind;
+  readonly capabilityId?: string;
   readonly name: string;
   readonly sentence: string;
   readonly examples: readonly TeachStepPhotoExample[];
@@ -719,7 +720,7 @@ export async function runTeachStepAuthoring(input: {
     import('@/lib/automation/generalImage/capability/capabilityBrowserSandbox'),
   ]);
 
-  const capabilityId = slugifyCapabilityId(input.name);
+  const capabilityId = input.capabilityId ?? slugifyCapabilityId(input.name);
   const sampleExamples = input.examples.filter(e => e.split === 'sample');
   const heldOutExamples = input.examples.filter(e => e.split === 'heldOut');
 
@@ -987,26 +988,28 @@ export async function saveProvenCapabilityToLook(input: {
     return { status: 'failed' };
   }
 
-  const [{ buildMethodCapabilityBindingFromSaved }, { digestGeneralImageMethodDefinition }] = await Promise.all([
+  const [{ buildMethodCapabilityBindingFromSaved, setMethodCapabilityBindingEnabled }, { digestGeneralImageMethodDefinition }] = await Promise.all([
     import('@/lib/automation/generalImage/methodRecipeProtocol'),
     import('@/lib/automation/generalImage/methodProtocol'),
   ]);
 
-  const binding = await buildMethodCapabilityBindingFromSaved(input.saved, {
+  const existingCaps = latest.version.definition.artifact.capabilities ?? [];
+  const targetId = input.replaceCapabilityId ?? input.capabilityId;
+  const target = existingCaps.find(item => item.capabilityId === targetId);
+  if ((!target && (input.replaceCapabilityId || existingCaps.length >= MAX_METHOD_CAPABILITIES))
+    || existingCaps.some(item => item !== target && item.capabilityId === input.capabilityId)) {
+    return { status: 'failed' };
+  }
+  let binding = await buildMethodCapabilityBindingFromSaved(input.saved, {
     capabilityId: input.capabilityId,
     name: input.name,
     sentence: input.sentence,
   });
 
-  const existingCaps = latest.version.definition.artifact.capabilities ?? [];
-  let nextCaps = existingCaps.filter(item => item.capabilityId !== input.capabilityId);
-  if (input.replaceCapabilityId) {
-    nextCaps = nextCaps.filter(item => item.capabilityId !== input.replaceCapabilityId);
+  if (input.replaceCapabilityId === input.capabilityId && target?.enabled === false) {
+    binding = await setMethodCapabilityBindingEnabled(binding, false);
   }
-  if (nextCaps.length >= MAX_METHOD_CAPABILITIES) {
-    return { status: 'failed' };
-  }
-  nextCaps = [...nextCaps, binding];
+  const nextCaps = target ? existingCaps.map(item => item === target ? binding : item) : [...existingCaps, binding];
 
   const nextDefinition = {
     ...latest.version.definition,

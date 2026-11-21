@@ -164,7 +164,7 @@ const combinations = [
   ['noir with vignette', ['brightness-contrast', 'vibrance', 'vignette'], 'Noir, with a vignette'],
   ['golden hour with grain', ['exposure', 'temperature', 'vibrance', 'film-grain'], 'Golden hour, with grain'],
   ['black and white with grain', ['vibrance', 'film-grain'], 'Black and white, with grain'],
-  ['sepia and vignette', ['vignette', 'sepia'], 'Sepia, with a vignette'],
+  ['sepia and vignette', ['sepia', 'vignette'], 'Sepia, with a vignette'],
   ['warmer with a soft glow', ['temperature', 'glow'], 'Warmer, with a soft glow'],
   ['vintage plus grain', ['brightness-contrast', 'temperature', 'vibrance', 'film-grain'], 'Vintage feel, with grain'],
   ['cinematic and vignette', ['curves', 'temperature', 'vibrance', 'vignette', 'split-tone'], 'Cinematic feel, with a vignette'],

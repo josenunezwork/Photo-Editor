@@ -193,7 +193,7 @@ import { HISTORY_THUMBNAIL_MAX_EDGE, historyThumbnailKey } from '@/lib/history/h
 import { activeTabSavepointMatches, useDocumentTabsStore } from '@/state/documentTabsStore';
 import { subscribeLibraryProjectRefresh, useLibraryStore } from '@/state/libraryStore';
 import { isCompositeChannelView } from '@/model/EditorValueTypes';
-import { openProjectHub } from '@/lib/shell/projectHub';
+import { openProjectHub, openProjectsForStorage } from '@/lib/shell/projectHub';
 import { documentTabHasUnsavedWork } from '@/ui/projects/projectCollectionSaveState';
 import { canSaveCurrentDocumentInHub, saveCurrentDocument, saveLinkedProjectDocument, type LinkedProjectSaveAction } from '@/ui/projects/saveLinkedProjectDocument';
 import {
@@ -228,6 +228,7 @@ import {
   type NotificationPolicy,
 } from '@/lib/platform/notifications';
 import { recordDiagnostic } from '@/lib/platform/errorLog';
+import { OPEN_PROJECTS_FOR_STORAGE } from '@/lib/platform/storageFullCopy';
 import { brushCursorMetrics } from '@/lib/shell/brushCursor';
 import { toolHasFamily } from '@/model/toolRegistry';
 import { strokeCoverageSource, strokeDirtyRect } from '@/tools/paint/brush';
@@ -657,13 +658,13 @@ export function createLazyGeneralImageCanvasPort(
       if (signal.aborted || !isCurrent()) return null;
       return resolved.capture(signal, options);
     },
-    publish: async (input) => (await resolvePort()).publish(input),
+    publish: async (input, mutation) => (await resolvePort()).publish(input, mutation),
     registerCanonicalRegion: async (input) => (await resolvePort()).registerCanonicalRegion?.(input) ?? null,
     deferCanonicalRegion: async (binding, key) => (await resolvePort()).deferCanonicalRegion?.(binding, key) ?? null,
     stageNativeAdjustmentStep: async (input) => input.signal.aborted ? null : (await resolvePort()).stageNativeAdjustmentStep?.(input) ?? null,
     stageComposition: async (input) => (await resolvePort()).stageComposition?.(input) ?? null,
     deferComposition: async (stagedId, signal) => signal.aborted ? null : (await resolvePort()).deferComposition?.(stagedId, signal) ?? null,
-    publishComposition: async (input) => (await resolvePort()).publishComposition?.(input) ?? { status: 'unavailable' as const },
+    publishComposition: async (input, mutation) => (await resolvePort()).publishComposition?.(input, mutation) ?? { status: 'unavailable' as const },
     releaseComposition: async (stagedId) => { if (port) await (await port).releaseComposition?.(stagedId); },
   });
 }
@@ -4904,12 +4905,17 @@ export function CanvasView() {
 
       if (shown) retire(shown.documentId);
       toasted.set(entry.tabId, { code: entry.code, documentId });
-      showToast(autosaveDocumentProtectionMessage(entry.code, entry.documentName), 'error', {
+      const action = entry.code === 'quota' ? {
+        label: OPEN_PROJECTS_FOR_STORAGE,
+        run: openProjectsForStorage,
+      } : {
         label: AUTOSAVE_SAVE_PROJECT_ACTION_LABEL,
         run: () => {
           autosaveSaveProjectActionRef.current(entry.tabId);
         },
-      }, undefined, conditionNotificationPolicy(documentId, 'autosave-protection'));
+      };
+      showToast(autosaveDocumentProtectionMessage(entry.code, entry.documentName, entry.requiredBytes), 'error', action,
+        undefined, conditionNotificationPolicy(documentId, 'autosave-protection'));
     }
   }, [activeDocumentTabId, autosaveUnprotectedTabs, document?.id, documentTabsRef, showToast]);
 
@@ -5292,7 +5298,7 @@ export function CanvasView() {
   const autosaveRecovery = useCallback(async (): Promise<RecoveryCheckpointResult> => {
     const compositor = compositorRef.current;
 
-    if (tabTransitionRef.current || !compositor || compositor.isContextLost()) {
+    if (tabTransitionRef.current || useEditorStore.getState().automationDocumentIsolationActive || !compositor || compositor.isContextLost()) {
       return { ok: false, saved: 0, failed: documentTabsRef.current.filter((tab) => tab.session?.dirty).map((tab) => tab.title) };
     }
 
@@ -5573,6 +5579,7 @@ export function CanvasView() {
         canvasInteractionState.panRef.current !== null
         || pinchRef.current !== null
         || sourceDocumentEditIsActive()
+        || useEditorStore.getState().automationDocumentIsolationActive
         || Date.now() - lastViewportActivityAtRef.current < 1200
       ) {
         timer = window.setTimeout(runOrDefer, 1000);

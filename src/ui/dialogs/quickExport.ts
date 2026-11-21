@@ -1,4 +1,6 @@
 import { loadLastExportPreset, quickExportScale } from '@/lib/export/quickPresets';
+import { OPEN_PROJECTS_FOR_STORAGE } from '@/lib/platform/storageFullCopy';
+import { openProjectsForStorage } from '@/lib/shell/projectHub';
 import { useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { QUICK_EXPORT_COPY } from './quickExportCopy';
@@ -26,7 +28,12 @@ export async function runQuickExport(actions: CanvasActions, openSettings: () =>
       signal: controller.signal,
       sourceExpectation: { document: new WeakRef(document), replacementEpoch: documentReplacementEpoch, retired: false },
     });
-    if (result.status !== 'download-requested') actions.showToast(controller.signal.aborted ? QUICK_EXPORT_COPY.canceled : result.reason ?? QUICK_EXPORT_COPY.failed, 'error');
+    if (result.status !== 'download-requested') {
+      const message = controller.signal.aborted ? QUICK_EXPORT_COPY.canceled : result.reason ?? QUICK_EXPORT_COPY.failed;
+      if (!controller.signal.aborted && result.storageFull) {
+        actions.showToast(message, 'error', { label: OPEN_PROJECTS_FOR_STORAGE, run: openProjectsForStorage });
+      } else actions.showToast(message, 'error');
+    }
   } catch (error) { actions.showToast(error instanceof Error ? error.message : QUICK_EXPORT_COPY.failed, 'error');
   } finally { window.clearTimeout(timer); active = false; }
 }
