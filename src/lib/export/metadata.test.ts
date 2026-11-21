@@ -306,4 +306,40 @@ describe('flat export sRGB profiles', () => {
     expect(iccp.crc).toBe(independentCrc32(new Uint8Array([...encoder.encode('iCCP'), ...iccp.data])));
     expect(unzlibSync(iccp.data.subarray(6))).toEqual(srgbIccProfile());
   });
+
+  it('replaces all WebP ICCP chunks and preserves padded image and alpha chunks', async () => {
+    const { embedExportSrgbProfile } = await import('./metadata');
+    const { srgbIccProfile } = await import('./srgbProfile');
+    const chunks = [
+      ['VP8X', Uint8Array.of(0x30, 0, 0, 0, 8, 0, 0, 5, 0, 0)],
+      ['ICCP', Uint8Array.of(10, 20, 30)],
+      ['ICCP', Uint8Array.of(40, 50)],
+      ['ALPH', Uint8Array.of(0, 64, 255)],
+      ['VP8 ', Uint8Array.of(1, 2, 3, 4)],
+    ] as const;
+    const source = new Uint8Array(12 + chunks.reduce((size, [, data]) => size + 8 + data.length + data.length % 2, 0));
+    const inputView = new DataView(source.buffer);
+    source.set(encoder.encode('RIFF'), 0);
+    inputView.setUint32(4, source.length - 8, true);
+    source.set(encoder.encode('WEBP'), 8);
+    let offset = 12;
+    for (const [type, data] of chunks) {
+      source.set(encoder.encode(type), offset);
+      inputView.setUint32(offset + 4, data.length, true);
+      source.set(data, offset + 8);
+      offset += 8 + data.length + data.length % 2;
+    }
+
+    const tagged = await embedExportSrgbProfile(source, 'webp');
+    const view = new DataView(tagged.buffer);
+    expect(view.getUint32(4, true)).toBe(tagged.length - 8);
+    const found: Array<[string, Uint8Array]> = [];
+    for (let at = 12; at < tagged.length;) {
+      const length = view.getUint32(at + 4, true);
+      found.push([decoder.decode(tagged.subarray(at, at + 4)), tagged.slice(at + 8, at + 8 + length)]);
+      at += 8 + length + length % 2;
+    }
+    expect(found).toEqual([chunks[0], ['ICCP', srgbIccProfile()], chunks[3], chunks[4]]);
+    expect(await embedExportSrgbProfile(tagged, 'webp')).toEqual(tagged);
+  });
 });
