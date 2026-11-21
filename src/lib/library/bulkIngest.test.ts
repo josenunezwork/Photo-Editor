@@ -1798,6 +1798,8 @@ describe('photos already read when storage runs out', () => {
     const seedA = captureRefs();
     await ingestFilesToProject([{ file: new File([bytesA], 'same-name.png', { type: 'image/png' }) }], 'p1', seedA.deps);
     const refA = seedA.refs[0]!;
+    expect(refA.title).toBe('same-name');
+    expect(refA.importedSnapshot?.sourceFilename).toBe('same-name.png');
 
     // Compute file B's SHA-256 by seeding B into an isolated project.
     const seedB = captureRefs();

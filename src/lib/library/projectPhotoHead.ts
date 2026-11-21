@@ -165,12 +165,18 @@ export function matchesProjectPhotoHead(ref: LibraryDocumentRef | undefined, exp
 
 const IMPORTED_SNAPSHOT_HASH_PATTERN = /^[0-9a-f]{64}$/u;
 
+export function isValidImportedSourceFilename(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0 && value.length <= 1024;
+}
+
 export function isValidImportedSnapshotProvenance(value: unknown): value is LibraryImportedSnapshotProvenance {
   if (!isRecord(value)) return false;
   const proto: unknown = Object.getPrototypeOf(value);
   if (proto !== Object.prototype && proto !== null) return false;
   const descriptors = Object.getOwnPropertyDescriptors(value);
-  if (Reflect.ownKeys(value).length !== 5) return false;
+  const filename = descriptors.sourceFilename;
+  if (Reflect.ownKeys(value).length !== (filename ? 6 : 5)
+    || (filename && (!filename.enumerable || !('value' in filename) || !isValidImportedSourceFilename(filename.value)))) return false;
   for (const key of ['tileDocumentId', 'revision', 'sourceByteHash', 'byteLength', 'compositeHash'] as const) {
     const desc = descriptors[key];
     if (!desc || !desc.enumerable || !('value' in desc)) return false;

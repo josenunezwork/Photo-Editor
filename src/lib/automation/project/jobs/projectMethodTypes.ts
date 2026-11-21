@@ -29,11 +29,30 @@ export function projectMethodChunkEnd(ordinal: number, total: number): number {
   return Math.min(total, (Math.floor(ordinal / PROJECT_METHOD_APPLY_CHUNK_SIZE) + 1) * PROJECT_METHOD_APPLY_CHUNK_SIZE);
 }
 
+const POINT_CUTOUT_FAILURES = new Set([
+  'more-than-one-product', 'not-separated', 'matte-confidence-unavailable', 'matte-confidence-too-low',
+  'edge-disagreement', 'model-unsure', 'split-subject', 'contradicts-classical-mask',
+  'implausible-subject-size', 'admitted-matte-required', 'subject-evidence-unavailable', 'subject-prompt-not-found',
+]);
+const POINT_CUTOUT_DETAILS = new Set(['local-object-model-unavailable']);
+
+/** A point can disambiguate a product outline. Other holds require their own review action. */
+export function isMethodPointCutoutFailure(failures: readonly string[]): boolean {
+  if (failures.length !== 1) return false;
+  const [reason, ...details] = failures[0]!.split('; ');
+  return POINT_CUTOUT_FAILURES.has(reason!)
+    && details.every(token => POINT_CUTOUT_FAILURES.has(token) || POINT_CUTOUT_DETAILS.has(token));
+}
+
 export function methodProductPointDigest(receipt: string | undefined): string | null {
   if (!receipt) return null;
   try {
-    const { failures, pixelDigest } = JSON.parse(receipt) as { failures: unknown; pixelDigest: unknown };
-    return Array.isArray(failures) && failures.length === 1 && failures[0] === 'more-than-one-product'
+    const { failures, pixelDigest, failedCapability, capabilityVerdicts } = JSON.parse(receipt) as {
+      failures: unknown; pixelDigest: unknown; failedCapability?: LocalMethodFailedCapability;
+      capabilityVerdicts?: readonly LocalMethodCapabilityVerdictRecord[];
+    };
+    return !failedCapability && !capabilityVerdicts?.some(verdict => !verdict.pass)
+      && Array.isArray(failures) && typeof failures[0] === 'string' && isMethodPointCutoutFailure(failures)
       && typeof pixelDigest === 'string' && /^[0-9a-f]{64}$/.test(pixelDigest) ? pixelDigest : null;
   } catch { return null; }
 }
