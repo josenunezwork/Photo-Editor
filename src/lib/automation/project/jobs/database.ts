@@ -1388,7 +1388,7 @@ export class AutomationJobsDatabase {
       const selected = new Map<number, AutomationJobItem>();
       for (const [index, row] of rows.entries()) {
         const item = decodeAutomationJobItem(row);
-        if (item?.ordinal === ordinals[index] && item.jobId === jobId) selected.set(item.ordinal, item);
+        if (item && item.ordinal === ordinals[index] && item.jobId === jobId) selected.set(item.ordinal, item);
       }
       return { job: decodeAutomationJobRecord(job), items: selected };
     });
