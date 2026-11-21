@@ -440,7 +440,7 @@ export function ProjectMethodNeedCheckGroups({
     return () => { active = false; };
   }, [activeCapabilities, boundCapabilities, capabilitySessionKey, drafts, ensureCapabilitySessions, jobId, lookDefinition, openCapabilitySandbox, parameters, project, readCandidate, readDraftSource, rows, terminal]);
 
-  const renderCard = (row: ProjectMethodResultRow, group: ProjectMethodNeedCheckGroup) => {
+  const renderCard = (row: ProjectMethodResultRow, group: ProjectMethodNeedCheckGroup, marginMarksHeld: boolean) => {
     const ref = refs.get(row.documentRefId);
     const title = ref?.title ?? row.documentRefId;
     const draft = drafts.get(row.ordinal) ?? null;
@@ -539,6 +539,7 @@ export function ProjectMethodNeedCheckGroups({
         {detail ? (
           <p className="text-[12px] text-secondary" role={row.peerBusy ? 'status' : undefined}>{detail}</p>
         ) : null}
+        {marginMarksHeld ? <p className="text-[12px] text-secondary">{COPY.marginMarksUnavailable}</p> : null}
         {terminal ? (
           <div className="flex flex-wrap gap-2">
             <button
@@ -589,6 +590,9 @@ export function ProjectMethodNeedCheckGroups({
         const isMarginTextGroup = group.kind === 'margin-text' && terminal && Boolean(onLeaveOutMarginText) && marginTextGroupOrdinals.length > 0;
         const currentMarginScan = isMarginTextGroup && marginScan.key === marginScanKey ? marginScan : null;
         const scannedMarginMarks = currentMarginScan?.result ?? null;
+        const heldMarginOrdinals = scannedMarginMarks?.marks.length
+          ? new Set([...scannedMarginMarks.markIdsByOrdinal].filter(([, ids]) => !ids?.length).map(([ordinal]) => ordinal))
+          : null;
         const eligibleMarginOrdinals = scannedMarginMarks
           ? eligibleMarginTextOrdinals(scannedMarginMarks, tickedMarginMarks)
           : [];
@@ -683,6 +687,7 @@ export function ProjectMethodNeedCheckGroups({
                           </div>
                         ) : null}
                       </div>
+                      {heldMarginOrdinals?.size ? <p className="text-[12px] text-secondary">{COPY.marginMarksHeld(heldMarginOrdinals.size)}</p> : null}
                       <ul className="flex flex-wrap gap-2" data-project-method-margin-marks-list="true">
                         {scannedMarginMarks.marks.map((option, index) => {
                           if (option.ambiguous) {
@@ -858,7 +863,7 @@ export function ProjectMethodNeedCheckGroups({
                 </p>
               ) : null}
               <ul className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-                {group.rows.map(row => renderCard(row, group))}
+                {group.rows.map(row => renderCard(row, group, heldMarginOrdinals?.has(row.ordinal) ?? false))}
               </ul>
             </div>
           </details>

@@ -391,6 +391,10 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   clearMarginMarks: 'Clear',
   tooManyMarginMarks: 'Too many different marks to review here',
   noReviewableMarginMarks: 'No detachable marks could be grouped here. Open these photos in the editor to clean them up.',
+  marginMarksUnavailable: 'No complete set of marks is available to select for this photo. Its text still needs a check.',
+  marginMarksHeld: (count: number) => count === 1
+    ? 'One photo still needs a check because it has no complete set of marks to select.'
+    : `${countNoun(count, 'photo')} still need a check because they have no complete set of marks to select.`,
   marginMarkOnPhotos: (count: number) => `on ${countNoun(count, 'photo')}`,
   cantSeparateMarginMark: 'Can’t separate this mark',
   marginMarkCropAlt: (index: number, count: number) => `Detached mark ${index + 1} found on ${countNoun(count, 'photo')}`,

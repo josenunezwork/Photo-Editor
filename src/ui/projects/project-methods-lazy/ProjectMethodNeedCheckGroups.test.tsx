@@ -298,7 +298,7 @@ describe('ProjectMethodNeedCheckGroups', () => {
   });
 
   it('offers grouped mark approval on margin-text, Find Larger Originals… on would-enlarge, and Keep at Their Own Size only when eligible', async () => {
-    const project = makeProject(['m1', 'm2', 'tiny1', 'tiny2', 'mb1', 'mb2']);
+    const project = makeProject(['m1', 'm2', 'tiny1', 'tiny2', 'mb1', 'mb2', 'm3']);
     const rows: ProjectMethodResultRow[] = [
       row(0, 'm1', { failure: { failures: ['margin-text'] } }),
       row(1, 'm2', { failure: { failures: ['margin-text'] } }),
@@ -306,6 +306,7 @@ describe('ProjectMethodNeedCheckGroups', () => {
       row(3, 'tiny2', { failure: { failures: ['source-enlargement-required'], sourceSize: { width: 320, height: 320 }, keepSizeEligible: false } }),
       row(4, 'mb1', { failure: { failures: ['source-enlargement-required'], sourceSize: { width: 1000, height: 1000 }, keepSizeEligible: true } }),
       row(5, 'mb2', { failure: { failures: ['source-enlargement-required'], sourceSize: { width: 1000, height: 1000 }, keepSizeEligible: true } }),
+      row(6, 'm3', { failure: { failures: ['margin-text'] } }),
     ];
     const onLeaveOutMarginText = vi.fn();
     const onFindLargerOriginals = vi.fn();
@@ -336,6 +337,7 @@ describe('ProjectMethodNeedCheckGroups', () => {
       markIdsByOrdinal: new Map<number, readonly string[] | null>([
         [0, [markA.sha256]],
         [1, [markA.sha256, markB.sha256]],
+        [6, null],
       ]),
     });
 
@@ -359,6 +361,9 @@ describe('ProjectMethodNeedCheckGroups', () => {
     const marginGroup = within(container.querySelector<HTMLDetailsElement>('[data-project-method-check-group="margin-text"]')!);
     const checkboxA = await marginGroup.findByRole<HTMLInputElement>('checkbox', { name: COPY.marginMarkCheckboxLabel(0, 2) });
     const checkboxB = marginGroup.getByRole<HTMLInputElement>('checkbox', { name: COPY.marginMarkCheckboxLabel(1, 1) });
+    const heldPhoto = within(marginGroup.getByRole('heading', { name: 'Photo m3' }).closest('li')!);
+    expect(heldPhoto.getByText(COPY.marginMarksUnavailable)).toBeTruthy();
+    expect(marginGroup.getByText(COPY.marginMarksHeld(1))).toBeTruthy();
     // Default unticked: zero eligible photos and button disabled.
     expect(checkboxA.checked).toBe(false);
     expect(checkboxB.checked).toBe(false);
