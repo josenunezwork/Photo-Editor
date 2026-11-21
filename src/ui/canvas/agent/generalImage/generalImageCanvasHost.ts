@@ -2554,23 +2554,28 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           ...(prepared ? { prepared } : {}),
         }));
         stagedCompositionBytes += allocationBytes;
-        let retained = false;
-        try {
-          if (!(prepared ? prepared.prepare() : installCompositionResources(bridge, layers)) || !isCurrent()) return null;
+        const retainReviewedDraft = (): boolean => {
+          if (!(prepared ? prepared.prepare() : installCompositionResources(bridge, layers)) || !isCurrent()) return false;
           for (const { layer } of layers) {
             const witness = compositor.captureLayerResourceWitness(layer.id, layer.sourceSize.w, layer.sourceSize.h);
-            if (!witness) return null;
+            if (!witness) return false;
             witnesses.push(witness);
           }
           const preview = readPixelOnlyDocumentOutput('general-image-capture', prepared?.renderDocument ?? draft,
             document => compositor.readCompositePixelsSrgb(document));
           const reviewed = decodeGeneralImagePixels(pixels);
-          if (!reviewed || preview.width !== pixels.width || preview.height !== pixels.height || !sameBytes(preview.data, reviewed)) return null;
-          retained = isCurrent();
-          return retained ? retainedId : null;
+          return reviewed !== null && preview.width === pixels.width && preview.height === pixels.height
+            && sameBytes(preview.data, reviewed) && isCurrent();
+        };
+        let retained = false;
+        let released = true;
+        try {
+          retained = retainReviewedDraft();
         } finally {
-          if (!retained && !releaseStagedInsideGate(retainedId)) throw new Error('Native composition resources could not be released.');
+          if (!retained) released = releaseStagedInsideGate(retainedId);
         }
+        if (!released) throw new Error('Native composition resources could not be released.');
+        return retained ? retainedId : null;
       }, { signal: resumeSignal });
     }, { signal }),
     publishComposition: async ({ stagedId, signal }: Parameters<NonNullable<GeneralImageCanvasPort['publishComposition']>>[0]): Promise<GeneralImagePublication> => {
