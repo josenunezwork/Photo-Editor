@@ -400,19 +400,20 @@ live in that space**. They are not used to render, convert, or proof anything.
 | `.gimpshop` project | Round-trips. The bytes are stored as the archive asset `profiles/source.icc` and the summary lives in the manifest's colour settings. |
 | PSD export | Omitted, with the warning *"The source ICC profile cannot be written through ag-psd and was omitted."* |
 | OpenRaster | No profile handling. |
-| Raster exports | The source profile is **never** embedded — it would mislabel sRGB pixels. |
+| Encoded raster exports | The writer uses sRGB for the converted pixels. |
+| Project Export Photos | A source PNG with **Full size (native dimensions)** and **Automatic** background is copied byte for byte, including its embedded profile and any source metadata. |
 
-**What exports carry.** Per [ADR 0017](../adr/0017-color-managed-output.md), sRGB
-is the only truthful output tag, so:
+**What encoded exports carry.** The raster writers use a generated sRGB profile for converted pixels.
 
 - **TIFF** embeds a generated sRGB ICC v2.1 profile as tag 34675. **PDF** embeds
   the same profile as `/ICCBased`. The profile is assembled in code from D50-
   adapted sRGB primaries, the Bradford adaptation matrix, and a 1024-entry curve
   sampled from the exact sRGB transfer function — it is byte-identical on every
   run, with no timestamp or machine identity in it.
-- **PNG, JPEG, and WebP** exports are **untagged**. Browsers treat untagged
-  content as sRGB, so the output is not wrong — it is unlabelled. Tagging these
-  formats is recorded as future work.
+- **PNG, JPEG, and WebP** embed an sRGB profile by default. The export settings can omit the profile.
+
+The editor and project batch export resample in linear light. The batch long-edge setting caps the
+largest dimension for saved composites and linked files, and keeps smaller images at their original size.
 
 **16-bit TIFF.** In **File ▸ Export for Web**'s full form (Pro, or **More export
 options** in Essentials), choosing TIFF reveals a **Bit depth** control (8-bit default; the choice is dialog-local and resets to 8-bit
