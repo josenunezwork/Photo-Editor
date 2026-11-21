@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ba0541d178a5862cd800c38c7f19fc0eed7a6194",
-  "editorRevision": "ba0541d178a5862cd800c38c7f19fc0eed7a6194",
+  "qualifiedBase": "77fcab1735aaa59d083055f728fb6541b9dc115d",
+  "editorRevision": "77fcab1735aaa59d083055f728fb6541b9dc115d",
   "files": [
     {
       "path": "index.html",
@@ -3861,8 +3861,8 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/intentCompiler.ts",
-      "sha256": "3202a25a0320d7c95670cc279f30d3c242e7392eb5cf2ae00d5f981756d89316",
-      "bytes": 149560
+      "sha256": "368bf23f583d9c197b3d1b6230e3da18b5f452de953e3222cc7ea012cedd8ccf",
+      "bytes": 150137
     },
     {
       "path": "src/lib/automation/agent/creativePartner/layeredBackdrop.testFixture.ts",
@@ -9496,8 +9496,8 @@
     },
     {
       "path": "src/state/editorStore.publicSurface.json",
-      "sha256": "d45df9cbcb7cbb496f22145e7941d0e1d5a8853a169493f080952730c14d8493",
-      "bytes": 7555
+      "sha256": "71edcae16dd63bcc28d3eeee3d3778f419f903521ba5717a99d248f15daa2835",
+      "bytes": 7592
     },
     {
       "path": "src/state/editorStore.ts",
@@ -13646,8 +13646,8 @@
     },
     {
       "path": "src/ui/layout/MenuBar.menuTreePin.json",
-      "sha256": "a1d777cce80ce0fd685e3fa2ab2ff6b279accdef9b989fe09518f754026d2a08",
-      "bytes": 263668
+      "sha256": "03b68dce84457d35b435c5b242ee88523cc1d10a045731fef740fa9c65981074",
+      "bytes": 263770
     },
     {
       "path": "src/ui/layout/MenuBar.tsx",

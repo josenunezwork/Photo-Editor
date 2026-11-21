@@ -2033,7 +2033,8 @@
                 "label": "Denoise (Non-Local Means)…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               }
             ]
           },
@@ -4582,7 +4583,8 @@
                 "label": "Denoise (Non-Local Means)…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               }
             ]
           },
@@ -7088,7 +7090,8 @@
                 "label": "Denoise (Non-Local Means)…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               }
             ]
           },
