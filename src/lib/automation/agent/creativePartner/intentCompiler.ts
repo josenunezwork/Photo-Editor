@@ -1209,7 +1209,8 @@ const SHADOW_LIFT_WITH_HIGHLIGHTS = /^(?<lift>(?:lift|open(?: up)?|brighten|ligh
 function readNamedExposureRequest(text: string): string | null {
   const match = NAMED_EXPOSURE_REQUEST.exec(text);
   // An unqualified scene name may be new to Ask. Explicit parts and modifiers still use their own scope.
-  if (!match || /\b(?:only|without|except|with|by|in|on|from|of|less|more|down|up|or|and|but|stops?|ev)\b/u.test(match[2]!)) return null;
+  if (!match || /\b(?:only|without|except|excluding|while|with|by|in|on|from|less|more|down|up|or|and|but|stops?|ev)\b/u.test(match[2]!)
+    || /^(?:(?:whole|entire) )?(?:left|right|upper|lower|top|bottom|front|back|edges?|corners?)\b/u.test(match[2]!)) return null;
   return [match[1], 'it', match[3]].filter(Boolean).join(' ');
 }
 

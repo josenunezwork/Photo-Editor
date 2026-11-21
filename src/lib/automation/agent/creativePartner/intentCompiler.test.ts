@@ -28,11 +28,16 @@ function steer(previous: { brief: CreativeAssignmentBriefV1; graph: CreativeAssi
 }
 
 describe('bounded local assignment interpretation', () => {
-  it.each(['brighten the pottery studio', 'lighten the mezzanine a little', 'brighten the winter market'])(
+  it.each(['brighten the pottery studio', 'lighten the mezzanine a little', 'brighten the winter market', 'brighten the hall of mirrors'])(
     'reads a plain exposure request about a named scene: %s', text => {
       const result = interpret(request(text));
       expect(result.graph.operations).toMatchObject([{ kind: 'exposure', scope: { kind: 'whole-photo' } }]);
       expect(result.brief.clauses.map(clause => clause.support)).toEqual(['executable']);
+    },
+  );
+  it.each(['brighten the left side', 'brighten the hall excluding the display'])(
+    'keeps an explicit scope out of the named-scene fallback: %s', text => {
+      expect(interpret(request(text)).graph.operations).toHaveLength(0);
     },
   );
   it.each([
