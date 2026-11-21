@@ -1,12 +1,13 @@
-import { lstat, mkdir, mkdtemp, rm, symlink } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { lstat, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { expect, it } from 'vitest';
 import { EvalBudgetTracker } from './budget';
-import { createEvalQuotaStop, parseCliArgs, planEvalQueueItems, projectDevBudget } from './run';
+import { buildManagedEngineArgs, createEvalQuotaStop, parseCliArgs, planEvalQueueItems, projectDevBudget } from './run';
 import { formatFamilyScores, parseScoreBaseline, summarizeFamilyScores } from './score';
-import { artifactRootFor, assertPrivateEvalLedger, prepareEvalArtifactRoots } from './splitArtifacts';
+import { artifactRootFor, assertPrivateEvalLedger, installPrivateEvalDocker, prepareEvalArtifactRoots } from './splitArtifacts';
 import { loadEvalTaskSelection } from './tasks';
 
 it('requires complete cohorts, a known provider recipe and a declared score budget', () => {
@@ -48,6 +49,26 @@ it('keeps held-out writes and shared ledgers in private real directories', async
     await expect(assertPrivateEvalLedger(join(unsafe, 'heldout', 'ledger.json'))).rejects.toThrow('private heldout');
     await symlink(join(dir, 'escape'), join(privateRoot, 'ledger.json'));
     await expect(assertPrivateEvalLedger(join(privateRoot, 'ledger.json'))).rejects.toThrow('private regular file');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+it('keeps Docker experiment output in the attached stream for private runs', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'engine-eval-docker-'));
+  try {
+    const client = join(dir, "Test's docker");
+    await writeFile(client, '#!/bin/sh\nprintf "%s\\n" "$@"\n', { mode: 0o700 });
+    await installPrivateEvalDocker(dir, client);
+    const launch = join(dir, 'docker');
+    const host = 'unix:///private/test.sock';
+    expect(execFileSync(launch, ['--host', host, 'create', '--name', 'photo', 'engine'], { encoding: 'utf8' }).trim().split('\n'))
+      .toEqual(['--host', host, 'create', '--log-driver', 'none', '--name', 'photo', 'engine']);
+    expect(execFileSync(launch, ['--host', host, 'start', '--attach', 'photo'], { encoding: 'utf8' }).trim().split('\n'))
+      .toEqual(['--host', host, 'start', '--attach', 'photo']);
+    const args = parseCliArgs(['--out', dir]);
+    expect(buildManagedEngineArgs({ ...args, computeSlots: undefined, dockerSocket: '/private/test.sock' }))
+      .toEqual(expect.arrayContaining(['--docker-socket', '/private/test.sock']));
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

@@ -60,7 +60,7 @@ import { CODEX_JUDGE_MODEL, runCodexCliJudge, runMultimodalJudge, type EvalJudge
 import { buildAllSheetsAndSummary } from './sheet';
 import { buildEvalReport, type EvalReportTrial } from './report';
 import { evalScoreMeasures, formatFamilyScores, parseScoreBaseline, scoreCohortDigest, summarizeFamilyScores, type EvalScore } from './score';
-import { artifactRootFor, assertPrivateEvalLedger, prepareEvalArtifactRoots } from './splitArtifacts';
+import { artifactRootFor, assertPrivateEvalLedger, installPrivateEvalDocker, prepareEvalArtifactRoots } from './splitArtifacts';
 import { evalTaskSplit } from './taskSets';
 import { compareFollowupMeasures, scoreEvalMeasures } from './measures';
 import { loadEvalTaskSelection, nearMissPath, parseEvalTaskSets, resolveEvalPhotoPath, verifyEvalTaskFixtures } from './tasks';
@@ -529,6 +529,7 @@ export function buildManagedEngineArgs(options: {
   readonly criticExecutable?: string | null;
   readonly modelServiceTier: 'default' | 'fast' | null;
   readonly dockerImage?: string | null;
+  readonly dockerSocket?: string;
   readonly plannerTurnTimeoutSec?: number | null;
   readonly taskTimeoutSec?: number | null;
 }): string[] {
@@ -544,6 +545,7 @@ export function buildManagedEngineArgs(options: {
     '--origin',
     DEFAULT_ORIGIN,
     ...(options.dockerImage ? ['--docker-image', options.dockerImage] : []),
+    ...(options.dockerSocket ? ['--docker-socket', options.dockerSocket] : []),
     ...(options.plannerProvider ? ['--planner-provider', options.plannerProvider] : []),
     ...(options.plannerModel ? ['--planner-model', options.plannerModel] : []),
     ...(options.plannerExecutable ? ['--planner-executable', options.plannerExecutable] : []),
@@ -640,9 +642,22 @@ async function startManagedEngine(options: {
     ?? (!options.dryRun && options.plannerProvider === 'claude-cli' ? await resolveClaudeExecutableFallback() : null);
   const criticExecutable = options.criticExecutable
     ?? (!options.dryRun && options.criticProvider === 'claude-cli' ? await resolveClaudeExecutableFallback() : null);
-  const args = buildManagedEngineArgs({ ...options, plannerExecutable, criticExecutable });
+  const dockerHost = process.env.DOCKER_HOST;
+  const socket = dockerHost?.startsWith('unix:///') ? dockerHost.slice('unix://'.length) : undefined;
+  const args = buildManagedEngineArgs({ ...options, plannerExecutable, criticExecutable, dockerSocket: socket });
   // Give every worker its own TMPDIR so helper bundles and CLI/ACP workspaces remain isolated across workers.
   const tempDir = await mkdtemp(join(options.privateScratch ?? tmpdir(), `gimpshop-eval-w${String(slotIndex)}-${String(options.port)}-`));
+  let workerPath = process.env.PATH;
+  if (options.privateScratch && !options.dryRun) {
+    try {
+      const { stdout } = await runExecFile('which', ['docker']);
+      await installPrivateEvalDocker(tempDir, stdout.trim());
+      workerPath = [tempDir, workerPath].filter(Boolean).join(':');
+    } catch (error) {
+      await rm(tempDir, { recursive: true, force: true });
+      throw error;
+    }
+  }
   const viteNodeEntry = await resolveViteNodeEntry();
   const spawnCmd = viteNodeEntry ? process.execPath : 'npx';
   const spawnArgs = viteNodeEntry ? [viteNodeEntry, ...args.slice(1)] : args;
@@ -651,7 +666,7 @@ async function startManagedEngine(options: {
     cwd: process.cwd(),
     env: options.dryRun
       ? { PATH: process.env.PATH, TMPDIR: tempDir, VITE_AGENTIC_BUILD: 'true' }
-      : { ...process.env, TMPDIR: tempDir },
+      : { ...process.env, PATH: workerPath, TMPDIR: tempDir },
     detached: true,
     stdio: ['ignore', 'pipe', 'pipe'],
   });

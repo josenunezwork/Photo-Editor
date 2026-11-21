@@ -1,5 +1,5 @@
-import { lstat, mkdir, realpath, stat } from 'node:fs/promises';
-import { basename, dirname, join, parse } from 'node:path';
+import { lstat, mkdir, realpath, stat, writeFile } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join, parse } from 'node:path';
 import type { EvalSplitSelection, EvalTaskSplit } from './types';
 
 export interface EvalArtifactRoots {
@@ -51,4 +51,21 @@ export async function assertPrivateEvalLedger(requestedPath: string): Promise<st
     throw new Error('--budget-ledger must be a private regular file.');
   }
   return path;
+}
+
+/** Docker attaches experiment rasters on stdout. A private worker uses attach without a daemon log copy. */
+export async function installPrivateEvalDocker(dir: string, executable: string): Promise<void> {
+  if (!isAbsolute(executable) || /[\r\n\0]/.test(executable)) throw new Error('Cannot locate the Docker client for the held-out worker.');
+  const command = "'" + executable.replaceAll("'", "'\\''") + "'";
+  const script = [
+    '#!/bin/sh',
+    'if [ "$1" = "--host" ] && [ "$3" = "create" ]; then',
+    '  eval_socket="$2"',
+    '  shift 3',
+    `  exec ${command} --host "$eval_socket" create --log-driver none "$@"`,
+    'fi',
+    `exec ${command} "$@"`,
+    '',
+  ].join('\n');
+  await writeFile(join(dir, 'docker'), script, { flag: 'wx', mode: 0o700 });
 }
