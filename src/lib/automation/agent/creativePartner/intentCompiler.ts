@@ -1916,12 +1916,13 @@ function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | '
     const item = parsed[index]!;
     const duplicate = item.operation !== null && (counts.get(`${scopeKey(item.scope)}:${item.operation.kind}`) ?? 0) > 1;
     const support = duplicate ? 'needs-clarification' : item.support;
-    const previous = item.operation
-      ? clauses.findIndex(clause =>
-        (clause.operation?.kind === item.operation!.kind && sameScope(clause.scope, item.scope))
-        || (route === 'local' && clause.support === 'needs-target' && clause.operation === null
-          && stripClauseEdges(clause.wording.toLowerCase()) === stripClauseEdges(item.wording.toLowerCase())))
-      : -1;
+    // “Fix” and “remove” can ask the same colour question before the person supplies an area.
+    const answersColourQuestion = route === 'local' && autoCorrectionKind(item.wording) === 'colour';
+    const previous = clauses.findIndex(clause =>
+      (item.operation !== null && clause.operation?.kind === item.operation.kind && sameScope(clause.scope, item.scope))
+      || (route === 'local' && clause.support === 'needs-target' && clause.operation === null
+        && ((item.operation !== null && stripClauseEdges(clause.wording.toLowerCase()) === stripClauseEdges(item.wording.toLowerCase()))
+          || (answersColourQuestion && autoCorrectionKind(clause.wording) === 'colour'))));
     const clauseId = previous >= 0 && !duplicate ? clauses[previous]!.clauseId : `intent-${attempt.intentRevision}-${index}`;
     const acceptanceMethod = route === 'model' && (item.operation === null || !/[0-9]/u.test(item.wording)) ? 'semantic-advisory' as const : 'mechanical' as const;
     const dropNonVignetteRemoval = route === 'local' && item.remove === true && support === 'executable' && item.operation !== null

@@ -288,6 +288,7 @@ export function AskExperience(props: AskExperienceProps) {
     && regionDraftWords.every(words => readSubjectBackgroundRequest(words, 'local')?.some(r => r.target === 'subject' || r.target === 'background') === true);
   const needsLightingPoint = needsAreaHint && autoCorrectionKind(latestWords) === 'colour';
   const areaMode = needsLightingPoint || needsSubjectPointConfirm ? 'point' : 'brush';
+  const lightingAreaPrompt = needsLightingPoint ? ASK_COPY.pointAtLightingAreaHint : null;
   const canDraftInRegion = needsLightingPoint || needsSubjectPointConfirm || (needsAreaHint && regionDraftWords.length > 0
     && regionDraftWords.every(words => canDraftCreativeAssignmentInRegionV1(words, view.source ?? undefined)));
   const toolWords = view.brief?.clauses.filter(clause => (clause.support === 'unsupported' || clause.support === 'guided'
@@ -797,13 +798,13 @@ export function AskExperience(props: AskExperienceProps) {
       beginAskAreaPendingRequest({
         key: replyRequestKey,
         text: latestWords,
-        prompt: subjectBackgroundFailure === SUBJECT_BACKGROUND_REFUSAL_COPY['more-than-one-product']
-          ? subjectBackgroundFailure : replyLine ?? CREATIVE_ASSIGNMENT_REPLY_COPY_V1.needsArea,
+        prompt: lightingAreaPrompt ?? (subjectBackgroundFailure === SUBJECT_BACKGROUND_REFUSAL_COPY['more-than-one-product']
+          ? subjectBackgroundFailure : replyLine ?? CREATIVE_ASSIGNMENT_REPLY_COPY_V1.needsArea),
         mode: areaMode,
         ...(needsLightingPoint ? { pointTarget: 'area' as const } : {}),
       });
     }
-  }, [areaMode, canDraftInRegion, hasOpenPhoto, latestWords, needsLightingPoint, presentation, replyLine, replyRequestKey, replySettled, setReviewOpen, subjectBackgroundFailure, taskWorkspaceActive]);
+  }, [areaMode, canDraftInRegion, hasOpenPhoto, latestWords, lightingAreaPrompt, needsLightingPoint, presentation, replyLine, replyRequestKey, replySettled, setReviewOpen, subjectBackgroundFailure, taskWorkspaceActive]);
 
   const discardDisabled = !view.actions['dismiss-preview'].enabled || view.publication === 'committing' || keepControl.pending;
   const discardDraft = () => { setHolding(false); emit({ type: 'dismiss-preview' }); inputRef.current?.focus({ preventScroll: true }); };
@@ -930,7 +931,7 @@ export function AskExperience(props: AskExperienceProps) {
               beginAskAreaPendingRequest({
                 key: replyRequestKey,
                 text: latestWords,
-                prompt: replyLine ?? CREATIVE_ASSIGNMENT_REPLY_COPY_V1.needsArea,
+                prompt: lightingAreaPrompt ?? replyLine ?? CREATIVE_ASSIGNMENT_REPLY_COPY_V1.needsArea,
                 mode: areaMode,
                 ...(needsLightingPoint ? { pointTarget: 'area' as const } : {}),
               });
