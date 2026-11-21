@@ -15,6 +15,7 @@ import { ASK_ASSESSMENT_COPY, ASK_COPY, ASK_REFUSAL_COPY, ASK_SUPPORT_COPY } fro
 import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
 import { PROVIDER_KEY_CONTROL_COPY } from '@/ui/automation/agentRun/provider/providerKeyControlCopy';
 import { studioExitCopy } from '@/ui/creativeStudio/creativeStudioCopy';
+import { CAPABILITY_SANDBOX_FRAME_SCRIPT_HASH } from '@/lib/security/cspPolicy';
 
 /* -------------------------------------------------------------------------- *
  * FA1 stage F — the `agentic` artifact (ADR 0046).
@@ -350,11 +351,12 @@ test('serves a CSP naming exactly two provider origins and the fixed paired work
     // every host on the web, and agent web fetch is a separate, later decision.
     expect(connect).not.toContain('https:');
     expect(connect).not.toContain('*');
-    // The agentic artifact inherits standalone's script policy verbatim: no
-    // `unsafe-eval`, no Turnstile frame-src, no Supabase.
+    // The agentic artifact inherits standalone's script policy, including the
+    // exact bootstrap script for the local capability sandbox.
     expect(cspDirective(policy, 'script-src')).toEqual([
       "'self'",
       "'wasm-unsafe-eval'",
+      CAPABILITY_SANDBOX_FRAME_SCRIPT_HASH,
     ]);
     expect(policy).not.toContain('supabase.co');
     expect(policy).not.toContain('challenges.cloudflare.com');
