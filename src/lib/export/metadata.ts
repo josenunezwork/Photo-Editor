@@ -484,7 +484,24 @@ export async function embedExportSrgbProfile(source: Uint8Array, format: 'jpeg' 
   return embedWebpSrgbProfile(source, profile);
 }
 
-async function embedWebpSrgbProfile(source: Uint8Array, profile: Uint8Array): Promise<Uint8Array> {
+function simpleWebpFrame(source: Uint8Array, view: DataView): { width: number; height: number; alpha: boolean } {
+  const length = view.getUint32(16, true);
+  if (length > source.length - 20) throw new Error('Invalid WebP export frame.');
+  if (bytesStartWith(source, textEncoder.encode('VP8L'), 12) && length >= 5 && source[20] === 0x2f) {
+    const fields = view.getUint32(21, true);
+    if (fields >>> 29) throw new Error('Invalid WebP export frame.');
+    return { width: (fields & 0x3fff) + 1, height: ((fields >>> 14) & 0x3fff) + 1, alpha: Boolean(fields & (1 << 28)) };
+  }
+  if (bytesStartWith(source, textEncoder.encode('VP8 '), 12) && length >= 10
+    && bytesStartWith(source, [0x9d, 0x01, 0x2a], 23)) {
+    const width = view.getUint16(26, true) & 0x3fff;
+    const height = view.getUint16(28, true) & 0x3fff;
+    if (width > 0 && height > 0) return { width, height, alpha: false };
+  }
+  throw new Error('Invalid WebP export frame.');
+}
+
+function embedWebpSrgbProfile(source: Uint8Array, profile: Uint8Array): Uint8Array {
   const view = new DataView(source.buffer, source.byteOffset, source.byteLength);
   if (source.length < 20 || !bytesStartWith(source, textEncoder.encode('RIFF'))
     || !bytesStartWith(source, textEncoder.encode('WEBP'), 8)
@@ -503,14 +520,16 @@ async function embedWebpSrgbProfile(source: Uint8Array, profile: Uint8Array): Pr
     extended = source.slice(12, 30);
     offset = 30;
   } else {
-    // Browser WebP encoders may use the simple VP8/VP8L container. Resolve its dimensions first.
-    const { probeAiExampleEncodedDimensions } = await import('@/lib/image/encodedDimensions');
-    const dimensions = await probeAiExampleEncodedDimensions(new Blob([new Uint8Array(source).buffer]), 'image/webp');
-    if (!dimensions) throw new Error('Invalid WebP export.');
+    // Read the encoder's frame geometry without applying AI input size limits to exports.
+    const { width, height, alpha } = simpleWebpFrame(source, view);
     extended = new Uint8Array(18);
-    extended.set(textEncoder.encode('VP8X')); new DataView(extended.buffer).setUint32(4, 10, true);
-    extended[8] = bytesStartWith(source, textEncoder.encode('VP8L'), offset) && (source[24]! & 16) ? 0x10 : 0;
-    for (let i = 0; i < 3; i++) { extended[12 + i] = ((dimensions.width - 1) >>> (8 * i)) & 255; extended[15 + i] = ((dimensions.height - 1) >>> (8 * i)) & 255; }
+    extended.set(textEncoder.encode('VP8X'));
+    new DataView(extended.buffer).setUint32(4, 10, true);
+    extended[8] = alpha ? 0x10 : 0;
+    for (let byte = 0; byte < 3; byte++) {
+      extended[12 + byte] = ((width - 1) >>> (8 * byte)) & 255;
+      extended[15 + byte] = ((height - 1) >>> (8 * byte)) & 255;
+    }
   }
   extended[8]! |= 0x20;
 

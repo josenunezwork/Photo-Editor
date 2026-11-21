@@ -342,4 +342,24 @@ describe('flat export sRGB profiles', () => {
     expect(found).toEqual([chunks[0], ['ICCP', srgbIccProfile()], chunks[3], chunks[4]]);
     expect(await embedExportSrgbProfile(tagged, 'webp')).toEqual(tagged);
   });
+
+  it('tags simple WebP frames above the AI-example pixel limit without changing the frame', async () => {
+    const { embedExportSrgbProfile } = await import('./metadata');
+    const source = new Uint8Array(26);
+    const view = new DataView(source.buffer);
+    source.set(encoder.encode('RIFF'), 0);
+    view.setUint32(4, source.length - 8, true);
+    source.set(encoder.encode('WEBPVP8L'), 8);
+    view.setUint32(16, 5, true);
+    source[20] = 0x2f;
+    view.setUint32(21, 8_000 | (7_999 << 14) | (1 << 28), true);
+
+    const tagged = await embedExportSrgbProfile(source, 'webp');
+    expect(decoder.decode(tagged.subarray(12, 16))).toBe('VP8X');
+    expect(tagged[20]).toBe(0x30);
+    const header = new DataView(tagged.buffer);
+    expect((header.getUint32(24, true) & 0xffffff) + 1).toBe(8_001);
+    expect((header.getUint32(27, true) & 0xffffff) + 1).toBe(8_000);
+    expect(tagged.slice(-14)).toEqual(source.slice(12));
+  });
 });

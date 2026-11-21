@@ -400,6 +400,13 @@ describe('encodePixelsToBlob lossless WebP', () => {
     installCanvasMocks(new Uint8ClampedArray(), TEST_PNG);
     const local = await encodePixelsToBlob(source, options);
     expect(await local.text()).toContain('WEBPVP8L');
+
+    vi.unstubAllGlobals();
+    const wrongDimensions = nativeLossless.slice();
+    wrongDimensions[21] = 2;
+    installCanvasMocks(new Uint8ClampedArray(), wrongDimensions);
+    const fitted = await encodePixelsToBlob(source, options);
+    expect(new Uint8Array(await fitted.arrayBuffer())).toEqual(new Uint8Array(await local.arrayBuffer()));
   });
 });
 
