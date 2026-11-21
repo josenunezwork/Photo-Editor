@@ -282,6 +282,11 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const methodJobs = useMemo(() => projectMethodJobs(allJobs, project), [allJobs, project]);
   const arrivalIdsByMethod = useMemo(() => new Map([...new Set(methodJobs.map(job => job.plan.recipeId))].map(id =>
     [id, projectMethodArrivalPhotoIds(projectPhotos, methodJobs, id)])), [methodJobs, projectPhotos]);
+  const noticeArrivalIds = useMemo(
+    () => newPhotos && !newPhotos.waitingToTry ? projectMethodArrivalPhotoIds(projectPhotos, methodJobs, newPhotos.methodId) : undefined,
+    [methodJobs, newPhotos, projectPhotos],
+  );
+  const arrivalsFor = useCallback((methodId: string) => noticeArrivalIds ?? arrivalIdsByMethod.get(methodId), [arrivalIdsByMethod, noticeArrivalIds]);
   const newPhotoLimit = useMemo(() => newPhotos && new Set(newPhotos.photoIds), [newPhotos]);
   const initialMethodId = useRef(newPhotos?.methodId);
   const initialStaleLookId = useRef(staleLookId);
@@ -341,19 +346,19 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     if (fixedScope || newPhotos?.waitingToTry) return undefined;
     const raw = coverage?.get(methodId)?.newPhotoIds;
     if (!raw?.length) return undefined;
-    const arrivals = arrivalIdsByMethod.get(methodId);
+    const arrivals = arrivalsFor(methodId);
     const ids = raw.filter(id => arrivals?.has(id) && (!newPhotoLimit || newPhotoLimit.has(id)));
     return ids.length ? ids : undefined;
-  }, [arrivalIdsByMethod, coverage, fixedScope, newPhotoLimit, newPhotos?.waitingToTry]);
+  }, [arrivalsFor, coverage, fixedScope, newPhotoLimit, newPhotos?.waitingToTry]);
   const runNewPhotoIds = useMemo(
     () => runTarget ? newPhotoIdsFor(runTarget.version.methodId) : undefined,
     [newPhotoIdsFor, runTarget],
   );
   const waitingPhotoIdsFor = useCallback((methodId: string): readonly string[] => {
     if (fixedScope) return [];
-    const arrivals = arrivalIdsByMethod.get(methodId);
+    const arrivals = arrivalsFor(methodId);
     return coverage?.get(methodId)?.newPhotoIds.filter(id => (newPhotos?.waitingToTry || !arrivals?.has(id)) && (!newPhotoLimit || newPhotoLimit.has(id))) ?? [];
-  }, [arrivalIdsByMethod, coverage, fixedScope, newPhotoLimit, newPhotos?.waitingToTry]);
+  }, [arrivalsFor, coverage, fixedScope, newPhotoLimit, newPhotos?.waitingToTry]);
   const runWaitingIds = useMemo(
     () => runTarget ? waitingPhotoIdsFor(runTarget.version.methodId) : [],
     [waitingPhotoIdsFor, runTarget],
@@ -417,7 +422,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     return projectPhotoIds.filter(id => requested.has(id));
   }, [fixedScope, projectPhotoIds, runTarget]);
   const scopedArrivals = !newPhotos?.waitingToTry && runTarget?.newPhotoIds && scopedRunIds
-    ? scopedRunIds.filter(id => arrivalIdsByMethod.get(runTarget.version.methodId)?.has(id)).length : 0;
+    ? scopedRunIds.filter(id => arrivalsFor(runTarget.version.methodId)?.has(id)).length : 0;
   const runIds = useMemo(() => {
     if (scopedRunIds) return scopedRunIds;
     if (effectiveRunScope === 'new' && runNewPhotoIds?.length) return runNewPhotoIds;

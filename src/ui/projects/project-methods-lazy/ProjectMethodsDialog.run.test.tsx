@@ -138,6 +138,20 @@ it.each([true, false])('describes first-run notice photos as waiting to try the 
   expect(screen.queryByText(COPY.runNew(2))).toBeNull();
 });
 
+it('keeps the arrival wording when the notice opens a chooser and the chosen look has never run', async () => {
+  const { ids, project, method } = await catalogue();
+  const arrivals = ids.slice(3);
+  mount({ project: withArrivals(project, 'another-look', arrivals), selectedIds: [], newPhotos: { photoIds: arrivals } });
+  await screen.findByText(COPY.coverage(2, 5, 1, 2));
+  fireEvent.click(await screen.findByRole('button', { name: COPY.applyNew(arrivals.length) }));
+  await screen.findByText(COPY.runNew(arrivals.length));
+  fireEvent.click(screen.getByRole('button', { name: COPY.run }));
+  await waitFor(() => expect(ports.submit).toHaveBeenCalledTimes(1));
+  const submission: AutomationJobSubmission = ports.submit.mock.calls[0]![0];
+  expect(submission.plan.recipeId).toBe(method.methodId);
+  expect(submission.plan.projectMethod).toMatchObject({ browserOnly: true, targets: arrivals.map(documentRefId => ({ documentRefId })) });
+});
+
 it('keeps a two-photo finding on-device and scoped through applying a saved look', async () => {
   const { ids, method, project } = await catalogue();
   const targetPhotoIds = ids.slice(3);

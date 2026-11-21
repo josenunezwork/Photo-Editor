@@ -537,18 +537,18 @@ export function ProjectMethodNeedCheckGroups({
   return (
     <div className="grid gap-3" data-project-method-check-groups="true">
       {groups.length > 1 ? <nav aria-label={REVIEW_COPY.reasons} className="flex flex-wrap gap-2">
-        {showTeachEngine ? (
-        <div className="grid gap-1.5 rounded border border-border bg-panel p-3" data-project-method-teach-entry-engine="true">
-          <p className="text-[12px] text-primary">{TEACH_COPY.engineRequired}</p>
-          <ProjectEngineStatusLazy />
-        </div>
-      ) : null}
-      {groups.map((group, index) => <button className={BUTTON} key={group.groupKey} onClick={() => {
+        {groups.map((group, index) => <button className={BUTTON} key={group.groupKey} onClick={() => {
           const summary = document.getElementById(`${groupId}-${index}`);
           summary?.focus({ preventScroll: true });
           summary?.scrollIntoView?.({ block: 'start' });
         }} type="button">{REVIEW_COPY.reason(COPY.needCheckGroupHeading(group.title, group.rows.length))}</button>)}
       </nav> : null}
+      {showTeachEngine ? (
+        <div className="grid gap-1.5 rounded border border-border bg-panel p-3" data-project-method-teach-entry-engine="true">
+          <p className="text-[12px] text-primary">{TEACH_COPY.engineRequired}</p>
+          <ProjectEngineStatusLazy />
+        </div>
+      ) : null}
       {groups.map((group, index) => {
         const groupPhotoIds = [...new Set(
           group.rows.map(row => row.documentRefId).filter(id => eligiblePhotoIds.has(id)),
