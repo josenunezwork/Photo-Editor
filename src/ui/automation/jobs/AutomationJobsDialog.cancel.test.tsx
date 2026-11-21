@@ -137,6 +137,16 @@ function openArtifacts(): void {
   fireEvent.click(document.querySelector('[data-automation-artifact-heading]')!);
 }
 
+it('does not show a stored exception as the reason for a failed job', async () => {
+  const failed = batch('failed');
+  useAutomationJobsStore.setState({ jobs: [{ ...failed, outcome: { kind: 'failed', completedAt: 3, error: 'RAW_PRIVATE_PATH 409' } }] });
+  render(<AutomationJobsDialog open onOpenChange={() => undefined} />);
+  await screen.findByText(ACTIVITY_COPY.more);
+  fireEvent.click(screen.getByText(ACTIVITY_COPY.more));
+  expect(document.body.textContent).not.toContain('RAW_PRIVATE_PATH 409');
+  expect(screen.getByText(ACTIVITY_COPY.jobFailed)).toBeTruthy();
+});
+
 describe('cancelling a live batch', () => {
   it.each(['succeeded', 'failed', 'cancelled'] as const)(
     'announces a mounted running batch once when it moves to %s',
