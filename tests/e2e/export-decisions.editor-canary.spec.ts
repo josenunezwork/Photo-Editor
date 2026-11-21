@@ -136,6 +136,9 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
     };
 
     const firstSource = await openSource(2_000, 1_341, 'First export source');
+    await page.getByRole('button', { name: 'Continue editing First export source (unsaved changes)', exact: true }).click();
+    await expect(page.locator('.app-chrome')).toHaveAttribute('data-hub-open', 'false');
+    await expect(page.locator('[data-document-state="ready"]').first()).toBeVisible();
     const dialog = await openExport(page);
     await dialog.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets, exact: true }).selectOption('jpeg');
     const longEdge = dialog.getByRole('spinbutton', { name: EXPORT_FLOW_COPY.longEdge, exact: true });
