@@ -828,9 +828,11 @@ function planPhotoAwareValues(
   const studio = isStudioLightBackground(stats);
   const boost = strong || complaint && large ? 2 : 1;
 
+  const effectiveMedianLuminance = stats.subjectMedianLuminance ?? stats.medianLuminance;
+
   if (singleClause) {
     if ((property === 'exposure' || property === 'brightness') && direction > 0
-      && stats.medianLuminance >= 0.78 && stats.lowLuminance >= 0.14
+      && effectiveMedianLuminance >= 0.78 && stats.lowLuminance >= 0.14
       && (stats.darkFraction ?? 0) < 0.025 && (stats.safeHighlightByte ?? 0) >= 238) {
       return 'already-satisfied';
     }
@@ -861,7 +863,10 @@ function planPhotoAwareValues(
   if (property === 'exposure' && direction > 0) {
     const wanted = small ? 120 : 350 * boost;
     const ev = safePositiveExposureMilliEv(stats.safeHighlightByte, wanted);
-    if (ev >= wanted) return null;
+    const studioWhiteLift = singleClause && !small && studio
+      && effectiveMedianLuminance < 0.35
+      && (stats.gamutEdgeShadowFraction ?? 0) < 0.012;
+    if (ev >= wanted) return studioWhiteLift ? [opEx(Math.min(wanted, 180 * boost)), opSh(200)] : null;
     if (!singleClause) {
       return ev >= (small ? 80 : 180)
         ? [opEx(ev)]

@@ -248,4 +248,28 @@ describe('studio product backgrounds and neutral white-balance references', () =
     expect(safeNegativeExposureMilliEv(2, -250)).toBe(-250);
     expect(safeNegativeExposureMilliEv(2, -250, 1.8)).toBeGreaterThan(-250);
   });
+
+  it('records subjectMedianLuminance over non-backdrop pixels on white studio canvases', () => {
+    // 100×100 #ffffff canvas with a 25×25 #3a3a3a product (same 250×250 in 1000×1000 area ratio).
+    const darkProduct = analysePhotoStatistics(image(i => {
+      const x = i % 100, y = Math.floor(i / 100);
+      return x >= 37 && x < 62 && y >= 37 && y < 62 ? [0x3a, 0x3a, 0x3a, 255] : [255, 255, 255, 255];
+    }, 100 * 100), undefined, { width: 100, height: 100 })!;
+    expect(darkProduct.medianLuminance).toBe(1);
+    expect(darkProduct.subjectMedianLuminance).toBeDefined();
+    expect(darkProduct.subjectMedianLuminance!).toBeLessThan(0.1);
+
+    // Medium-grey product on pure white also stays well below the high-key ceiling.
+    const greyProduct = analysePhotoStatistics(image(i => {
+      const x = i % 100, y = Math.floor(i / 100);
+      return x >= 37 && x < 62 && y >= 37 && y < 62 ? [150, 150, 150, 255] : [255, 255, 255, 255];
+    }, 100 * 100), undefined, { width: 100, height: 100 })!;
+    expect(greyProduct.subjectMedianLuminance).toBeDefined();
+    expect(greyProduct.subjectMedianLuminance!).toBeLessThan(0.5);
+
+    // High-key white product on pure white retains a high subject median luminance.
+    const whiteProduct = studioProduct([255, 255, 255], [238, 238, 238]);
+    expect(whiteProduct.subjectMedianLuminance).toBeDefined();
+    expect(whiteProduct.subjectMedianLuminance!).toBeGreaterThanOrEqual(0.82);
+  });
 });

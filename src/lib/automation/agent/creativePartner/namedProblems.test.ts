@@ -15,6 +15,9 @@ describe('problem wording preserves intent', () => {
   it.each(['remove the blue car', 'remove blue cast and crop', 'less yellow in the sky', 'more red', 'less reds', 'make the sky blue'])('leaves additional or different meaning in %s', text => {
     expect(readColourCastRequest(text)).toBeNull();
   });
+  it.each(['has a colour cast', 'it has a color cast', 'colour cast', 'weird tint', 'this photo has a weird tint', 'fluorescent cast'])('routes unnamed cast complaint "%s" to neutral white balance', text => {
+    expect(readColourCastRequest(text)).toBe('neutral');
+  });
 });
 
 it('holds highlight headroom for an explicit cast step on bright whites', () => {

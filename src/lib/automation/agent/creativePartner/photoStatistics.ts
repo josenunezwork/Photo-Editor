@@ -5,6 +5,7 @@ export interface PhotoStatistics {
   readonly subjectBounds?: Readonly<{ x: number; y: number; width: number; height: number }>;
   readonly subjectDarkFraction?: number;
   readonly subjectLowLuminance?: number;
+  readonly subjectMedianLuminance?: number;
   readonly sampleCount: number;
   readonly colorRangeFractions?: readonly number[];
   readonly medianLuminance: number;
@@ -171,13 +172,13 @@ export function analysePhotoStatistics(
   if (!Number.isInteger(pixels) || pixels < 1 || pixels > 256 * 256 || coverage && coverage.length !== pixels) return null;
   const hasBorder = !coverage && !!dimensions && Number.isInteger(dimensions.width) && Number.isInteger(dimensions.height)
     && dimensions.width > 0 && dimensions.height > 0 && dimensions.width * dimensions.height === pixels;
-  const luminance = new Uint32Array(4096), maximum = new Uint32Array(256), saturation = new Uint32Array(256);
+  const luminance = new Uint32Array(4096), nonBackdropLuminance = new Uint32Array(4096), maximum = new Uint32Array(256), saturation = new Uint32Array(256);
   const maxNonClipped = new Uint32Array(256), minNonClipped = new Uint32Array(256);
   const redNonClipped = new Uint32Array(256), blueNonClipped = new Uint32Array(256), blueShadowNonClipped = new Uint32Array(256);
   const vibranceCeilings: number[] = [], vibranceFloorCeilings: number[] = [];
   const colorCounts = [0, 0, 0, 0, 0, 0];
-  let sampleCount = 0, colourful = 0, nearWhiteNeutral = 0, darkCount = 0, chromaSum = 0, gamutEdgeShadowCount = 0;
-  let borderTotal = 0, borderStrictNeutral = 0, borderLightNeutral = 0, borderHighKey = 0;
+  let sampleCount = 0, nonBackdropCount = 0, colourful = 0, nearWhiteNeutral = 0, darkCount = 0, chromaSum = 0, gamutEdgeShadowCount = 0;
+  let borderTotal = 0, borderStrictNeutral = 0, borderLightNeutral = 0, borderHighKey = 0, borderLightSum = 0;
   let borderNeutralCount = 0, borderR = 0, borderG = 0, borderB = 0;
   let cleanNeutralCount = 0, cleanR = 0, cleanG = 0, cleanB = 0;
   let wideNeutralCount = 0, wideR = 0, wideG = 0, wideB = 0;
@@ -191,7 +192,9 @@ export function analysePhotoStatistics(
     const sat = max === 0 ? 0 : range / max;
     const rl = LINEAR[r]!, gl = LINEAR[g]!, bl = LINEAR[b]!;
     const light = 0.2126 * rl + 0.7152 * gl + 0.0722 * bl;
-    luminance[Math.round(light * 4095)]!++;
+    const lightBin = Math.round(light * 4095);
+    luminance[lightBin]!++;
+    if (light < 0.94) { nonBackdropLuminance[lightBin]!++; nonBackdropCount++; }
     maximum[max]!++; saturation[Math.round(sat * 255)]!++; sampleCount++;
     chromaSum += range / 255;
     if (light < 0.18) darkCount++;
@@ -230,6 +233,7 @@ export function analysePhotoStatistics(
       const x = i % w, y = Math.floor(i / w);
       if (x < w * 0.1 || x >= w * 0.9 || y < h * 0.1 || y >= h * 0.9) {
         borderTotal++;
+        borderLightSum += light;
         if (mean >= 100 && range <= 15) borderStrictNeutral++;
         if (mean >= 200 && range <= 18) borderLightNeutral++;
         if (mean >= 195 && sat <= 0.16) borderHighKey++;
@@ -268,8 +272,16 @@ export function analysePhotoStatistics(
     neutralMean = [cleanR / cleanNeutralCount, cleanG / cleanNeutralCount, cleanB / cleanNeutralCount];
     hasCleanNeutralReference = true;
   }
+  const borderLuminance = borderTotal > 0 ? borderLightSum / borderTotal : 0;
+  const lightBackdrop = hasBorder
+    ? borderLuminance >= 0.9 || borderHighKey / borderTotal >= 0.6
+    : !coverage && nearWhiteNeutral / sampleCount >= 0.45;
+  const subjectMedianLuminance = lightBackdrop && nonBackdropCount >= Math.max(8, Math.floor(sampleCount * 0.01))
+    ? percentile(nonBackdropLuminance, nonBackdropCount, 0.5)
+    : undefined;
   return Object.freeze({
     sampleCount,
+    ...(subjectMedianLuminance !== undefined ? { subjectMedianLuminance } : {}),
     colorRangeFractions: Object.freeze(colorCounts.map(count => count / sampleCount)),
     medianLuminance: percentile(luminance, sampleCount, 0.5),
     lowLuminance: percentile(luminance, sampleCount, 0.01),
