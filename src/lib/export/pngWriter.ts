@@ -28,7 +28,7 @@ import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
  * Colour type 6 (truecolour with alpha), bit depth 8, no interlacing — exactly
  * the profile both project writers already emit and both readers already
  * accept. It is deliberately not a general PNG library: no palettes, no 16-bit,
- * no ancillary chunks. `finalizeBrowserExport` remains the place metadata and
+ * no ancillary chunks. `finalizeRasterExport` remains the place metadata and
  * pixel density are attached.
  */
 

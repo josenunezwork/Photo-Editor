@@ -1,6 +1,8 @@
 import { decodeBlobToImageData, encodePixelsToBlob, exportMimeType, type EncodeOptions, type PixelBuffer } from '@/lib/export/encode';
 import { exportResizeDimensions } from '@/lib/export/exportOptions';
+import { MAX_IMAGE_DATA_DIMENSION } from '@/lib/dimensions';
 import { PNG_SIGNATURE } from '@/lib/image/encodedDimensions';
+import { inspectPlainPngBytes } from '@/lib/image/plainPng';
 import type { ProjectExportFence } from '@/lib/library/batchExport';
 import {
   resolveBatchExportLongEdgePx,
@@ -11,16 +13,26 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import { projectExportOriginalHandle, readProjectExportOriginal } from '@/ui/projects/projectEditExport';
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 
-async function decodeFileToPixelBuffer(file: File, signature: Uint8Array, png: boolean): Promise<PixelBuffer> {
+async function decodeProjectPhoto(
+  file: File, signature: Uint8Array, png: boolean, allowPngCopy: boolean,
+): Promise<{ pixels: PixelBuffer; copyOriginal?: true }> {
   if (png) {
     const { canDecodePngWithoutColorConversion, decodePngPixels } = await import('@/lib/image/pngDecoder');
     const bytes = new Uint8Array(await file.arrayBuffer());
-    if (canDecodePngWithoutColorConversion(bytes)) return decodePngPixels(bytes);
+    if (canDecodePngWithoutColorConversion(bytes)) {
+      const pixels = await decodePngPixels(bytes);
+      // Only the structurally plain PNG allowlist rules out source text,
+      // profiles, and unknown ancillary chunks in the copied file.
+      if (allowPngCopy && inspectPlainPngBytes(bytes, { maxBytes: file.size, maxDimension: MAX_IMAGE_DATA_DIMENSION })) {
+        return { pixels, copyOriginal: true };
+      }
+      return { pixels };
+    }
   }
   if (signature[0] === 0xff && signature[1] === 0xd8 && signature[2] === 0xff) {
     // JPEG is opaque, so an sRGB canvas can normalize its profile without losing straight alpha.
     const { width, height, data } = await decodeBlobToImageData(file, { colorSpaceConversion: 'default' });
-    return { width, height, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) };
+    return { pixels: { width, height, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) } };
   }
   // The browser handles profiles, higher sample depths and EXIF. Read the
   // straight-alpha bitmap without putting it through premultiplied Canvas2D.
@@ -36,11 +48,11 @@ async function decodeFileToPixelBuffer(file: File, signature: Uint8Array, png: b
     const pixels = await readLinkedLayeredFileComposite(file);
     if (pixels === undefined) throw error;
     if (pixels === null) throw new Error(COPY.linkedCompositeMissing);
-    return pixels;
+    return { pixels };
   }
   try {
     const { readExportBitmapPixels } = await import('@/engine/readExportBitmapPixels');
-    return readExportBitmapPixels(bitmap);
+    return { pixels: readExportBitmapPixels(bitmap) };
   } finally {
     bitmap.close();
   }
@@ -67,6 +79,7 @@ export async function exportConfiguredProjectPhotoDetailed(
 ): Promise<DetailedConfiguredExportPhoto | null> {
   if (!await current()) return null;
   const targetLongEdge = resolveBatchExportLongEdgePx(settings);
+  const squareEdge = settings.longEdgePreset === 'square' ? targetLongEdge : null;
   const original = settings.sourceChoice === 'originals' ? projectExportOriginalHandle(ref) : undefined;
   const matte: EncodeOptions['matte'] = settings.background === 'black' ? [0, 0, 0]
     : settings.background === 'white' ? [255, 255, 255] : undefined;
@@ -82,19 +95,20 @@ export async function exportConfiguredProjectPhotoDetailed(
     const signature = new Uint8Array(await sourceFile.slice(0, PNG_SIGNATURE.length).arrayBuffer());
     if (!await current()) return null;
     const png = PNG_SIGNATURE.every((byte, index) => signature[index] === byte);
-    const decoded = await decodeFileToPixelBuffer(sourceFile, signature, png).catch((error: unknown) => {
+    const allowPngCopy = targetLongEdge === null && settings.format === 'png' && !matte;
+    const decoded = await decodeProjectPhoto(sourceFile, signature, png, allowPngCopy).catch((error: unknown) => {
       const detail = error instanceof Error ? error.message : '';
       throw new Error(COPY.couldNotDecode(detail), { cause: error });
     });
     if (!await current()) return null;
-    if (targetLongEdge === null && settings.format === 'png' && png && !matte) {
+    if (decoded.copyOriginal) {
       return {
         file: new File([sourceFile], fileName, { type: 'image/png' }),
-        width: decoded.width,
-        height: decoded.height,
+        width: decoded.pixels.width,
+        height: decoded.pixels.height,
       };
     }
-    pixels = decoded;
+    pixels = decoded.pixels;
   }
 
   if (!pixels || !await current()) return null;
@@ -104,12 +118,14 @@ export async function exportConfiguredProjectPhotoDetailed(
     targetLongEdge !== null && Math.max(pixels.width, pixels.height) > targetLongEdge
       ? { mode: 'long-edge', value: targetLongEdge }
       : undefined;
-  const { width, height } = resize ? exportResizeDimensions(pixels.width, pixels.height, resize) : pixels;
+  const { width, height } = squareEdge !== null ? { width: squareEdge, height: squareEdge }
+    : resize ? exportResizeDimensions(pixels.width, pixels.height, resize) : pixels;
   const encoded = await encodePixelsToBlob(
     pixels,
     {
       format: settings.format,
       ...(resize ? { resize } : {}),
+      ...(squareEdge !== null ? { padToSquare: squareEdge } : {}),
       ...(settings.format === 'png' ? {} : { quality: settings.quality / 100 }),
       ...(matte ? { matte, flattenAlpha: true } : {}),
     },

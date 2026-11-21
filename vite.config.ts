@@ -77,6 +77,7 @@ import { localAiCompanionPlugin } from './scripts/local-ai-companion-plugin';
 import { resolveAgentRunBuildFlags } from './scripts/agent-run-build-flags';
 import { AG_PSD_SOURCE_ALIAS, PAKO_CODEC_ALIAS } from './scripts/psd-package-aliases';
 import { minifyLiteRtRuntime } from './scripts/minify-litert-runtime';
+import { exportJpegEncoderModuleId, exportJpegEncoderPlugin, exportJpegEncoderSpecifier } from './scripts/jpeg-encoder-plugin';
 
 // Vite evaluates this config in Node, where `process` is defined. Declared
 // locally so we can read an env override without depending on @types/node.
@@ -524,6 +525,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/encoding.ts' },
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/exportOptions.ts' },
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/pngWriter.ts' },
+  { chunk: 'export-webp-lossless', match: 'exact', path: 'src/lib/export/webpLossless.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/export/metadata.ts' },
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/srgbProfile.ts' },
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/tiff.ts' },
@@ -1431,7 +1433,9 @@ export function emittedChunkFileName(chunkName: string): string {
   if (cullPreviewRoot) return `${cullPreviewRoot}/[name]-[hash].js`;
   if (chunkName === 'native-selection') return 'native-selection-lazy/[name]-[hash].js';
   if (chunkName === 'photo-action-preview') return 'photo-action-preview-lazy/[name]-[hash].js';
-  if (chunkName === 'image-codecs') return 'image-codecs-lazy/[name]-[hash].js';
+  if (chunkName === 'image-codecs' || chunkName === 'export-jpeg-encoder' || chunkName === 'export-webp-lossless') {
+    return 'image-codecs-lazy/[name]-[hash].js';
+  }
   if (chunkName === 'codec-worker-export' || chunkName === 'codec-worker-decode' || chunkName === 'codec-worker-recovery') return 'worker-lazy/[name]-[hash].js';
   if (chunkName === 'codec-worker-pack') return 'worker-lazy/[name]-[hash].js';
   if (chunkName === 'image-size-pack') return 'image-size-pack-lazy/[name]-[hash].js';
@@ -1535,7 +1539,7 @@ export default defineConfig(({ command }) => {
   return {
   base: './',
   // Export and size-pack workers share this decoder; first use must not trigger a dev-page reload.
-  optimizeDeps: { include: ['jpeg-js/lib/decoder.js'] },
+  optimizeDeps: { include: ['jpeg-js/lib/decoder.js'], exclude: [exportJpegEncoderSpecifier] },
   define: {
     __APP_VERSION__: JSON.stringify(appVersion),
     __BUILD_SHA__: JSON.stringify(buildSha),
@@ -1593,6 +1597,7 @@ export default defineConfig(({ command }) => {
         // too creates a vendor<->react import cycle for no caching win. PSD
         // parsing stays isolated so its on-demand import does not inflate startup.
         manualChunks(id, { getModuleInfo }) {
+          if (id === exportJpegEncoderModuleId) return 'export-jpeg-encoder';
           // Workers also decode images; the interop helper must not pull the DOM-owning vendor bundle into them.
           if (id === '\0commonjsHelpers.js') return 'worker-codec-core';
           // Source pins are ordered. `manualChunkForPinnedSource` returns the
@@ -1671,7 +1676,7 @@ export default defineConfig(({ command }) => {
   // routes are in place and gated either way.
   worker: {
     // A worker graph that reaches a reviewed photo worker must not build its own unreferenced IIFE copy of it.
-    plugins: () => [sharedCodecWorkersInWorkerPass(resolve(import.meta.dirname))],
+    plugins: () => [exportJpegEncoderPlugin(), sharedCodecWorkersInWorkerPass(resolve(import.meta.dirname))],
     rollupOptions: {
       output: {
         // Worker builds use a separate Rollup pass, so they must independently
@@ -1686,7 +1691,7 @@ export default defineConfig(({ command }) => {
       },
     },
   },
-  plugins: [sharedCodecWorkers(resolve(import.meta.dirname)), react(), offlinePreloadPlugin(), cspMetaInjection(), hostedArtifactBoundary(), hostedArtifactPostBuild(), minifyLiteRtRuntime(resolve(import.meta.dirname, buildOutDir)), ...(localAiCompanionEnabled ? [localAiCompanionPlugin()] : [])],
+  plugins: [exportJpegEncoderPlugin(), sharedCodecWorkers(resolve(import.meta.dirname)), react(), offlinePreloadPlugin(), cspMetaInjection(), hostedArtifactBoundary(), hostedArtifactPostBuild(), minifyLiteRtRuntime(resolve(import.meta.dirname, buildOutDir)), ...(localAiCompanionEnabled ? [localAiCompanionPlugin()] : [])],
   resolve: {
     alias: [
       AG_PSD_SOURCE_ALIAS,

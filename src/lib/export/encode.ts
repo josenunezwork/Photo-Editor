@@ -17,6 +17,8 @@ export interface EncodeOptions {
   resize?: ExportResize;
   /** Fit the scaled image inside a square, preserving all content on the chosen matte. */
   squareSize?: number;
+  /** Center the prepared pixels on a square canvas without resampling them. */
+  padToSquare?: number;
   /** Internal nested streams use their enclosing container’s profile. */
   omitColorProfile?: boolean;
   preset?: ExportPreset;
@@ -180,6 +182,7 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     format: options.format,
     resize: options.resize,
     squareSize: options.squareSize,
+    padToSquare: options.padToSquare,
     omitColorProfile: options.omitColorProfile,
     preset: options.preset,
     metadataPolicy: options.metadataPolicy,

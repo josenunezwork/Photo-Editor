@@ -80,6 +80,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { loadQuickExportPresets, loadLastExportPreset, saveQuickExportPreset, quickExportScale, type QuickExportPreset } from '@/lib/export/quickPresets';
 import { EXPORT_FLOW_COPY } from './exportFlowCopy';
+import { EXPORT_CODEC_COPY } from '@/lib/export/exportCodecCopy';
 import { loadExportFlowSettings, saveExportFlowSettings, type ExportMetadataPolicy } from '@/lib/export/exportFlowSettings';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -327,6 +328,11 @@ export function ExportDialog({
   const activeTarget = deepColor ? DEEP_SIZE_TARGETS[0]! : queue.items.find((item) => item.id === queue.activeId) ?? queue.items[0]!;
   const opaqueMatteRequired = exportFormat === 'jpeg' || exportFormat === 'bmp';
   const backgroundForFormat: ExportBackground = opaqueMatteRequired && exportBackground === 'transparent' ? 'white' : exportBackground;
+  const losslessWebp = exportFormat === 'webp' && exportQuality === 1;
+  const lossyWebp = exportFormat === 'webp' && !losslessWebp;
+  const offerExactWhite = deliveryFormats.length === 1 && backgroundForFormat === 'white'
+    && (exportFormat === 'jpeg' || lossyWebp);
+  const offerLosslessWebp = deliveryFormats.length === 1 && lossyWebp && !offerExactWhite;
   const metadataSupported = formatCarriesExportMetadata(exportFormat);
   const deliveryMetadataSupported = deliveryFormats.some(formatCarriesExportMetadata);
   const deliveryQualitySupported = deliveryFormats.some((format) => exportFormatUsesQuality(format, exportBackground));
@@ -1753,7 +1759,7 @@ export function ExportDialog({
                     </div>
                   ) : null}
                   {deliveryQualitySupported ? (
-                    <div className="grid grid-cols-[54px_1fr_36px] items-center gap-2 pt-1">
+                    <div className="grid grid-cols-[54px_1fr_auto] items-center gap-2 pt-1">
                       <span className="text-[10px] text-muted">Quality</span>
                       <Slider
                         label="Export quality"
@@ -1761,11 +1767,28 @@ export function ExportDialog({
                         min={1}
                         onChange={(value) => onQualityChange(value / 100)}
                         value={Math.round(exportQuality * 100)}
+                        valueText={losslessWebp ? EXPORT_CODEC_COPY.losslessQuality : undefined}
                       />
-                      <span className="numeric text-right text-[10px] text-secondary">{Math.round(exportQuality * 100)}%</span>
+                      <span className="numeric min-w-9 text-right text-[10px] text-secondary">
+                        {losslessWebp ? EXPORT_CODEC_COPY.losslessQuality : `${Math.round(exportQuality * 100)}%`}
+                      </span>
                     </div>
                   ) : null}
                   {deliveryFormats.length > 1 && deliveryQualitySupported && !simple ? <p className="text-[10px] leading-4 text-secondary">{EXPORT_FORMAT_SET_COPY.quality}</p> : null}
+                  {offerExactWhite ? <div className="text-[11px] leading-4 text-secondary">
+                    <p>{EXPORT_CODEC_COPY.lossyWhite}</p>
+                    <button type="button" className="focus-ring min-h-8 rounded text-primary underline underline-offset-2"
+                      onClick={() => {
+                        rememberSettings();
+                        onFormatChange('png');
+                        onBackgroundChange('white');
+                      }}>{EXPORT_CODEC_COPY.useWhitePng}</button>
+                  </div> : null}
+                  {offerLosslessWebp ? <div className="text-[11px] leading-4 text-secondary">
+                    <p>{EXPORT_CODEC_COPY.lossyTones}</p>
+                    <button type="button" className="focus-ring min-h-8 rounded text-primary underline underline-offset-2"
+                      onClick={() => onQualityChange(1)}>{EXPORT_CODEC_COPY.useLosslessWebp}</button>
+                  </div> : null}
                 </section>
 
                 <ExportQueuePanel {...queuePanel} simple />

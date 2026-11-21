@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createHash } from 'node:crypto';
 
 import { extractImageDensityFromBytes } from '@/lib/image/density';
 
@@ -250,12 +251,29 @@ describe('encodePixelsToBlob JPEG raster preparation', () => {
     vi.unstubAllGlobals();
   });
 
+  it('keeps full chroma resolution for high-quality JPEG exports', async () => {
+    const subsampledFrame = Uint8Array.of(
+      255, 216, 255, 192, 0, 17, 8, 0, 8, 0, 8, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1, 255, 217,
+    );
+    const { convertCalls } = installCanvasMocks(new Uint8ClampedArray(), subsampledFrame);
+    const data = Uint8Array.from({ length: 8 * 8 * 4 }, (_, index) => index % 4 === 3 ? 255 : index % 251);
+    const high = await encodePixelsToBlob({ data, width: 8, height: 8 }, { format: 'jpeg', quality: 0.90 });
+    const bytes = new Uint8Array(await high.arrayBuffer());
+    const frame = byteSequenceOffset(bytes, Uint8Array.of(255, 192, 0, 17));
+    expect(frame).toBeGreaterThanOrEqual(0);
+    expect([bytes[frame + 11], bytes[frame + 14], bytes[frame + 17]]).toEqual([0x11, 0x11, 0x11]);
+    expect(convertCalls).toEqual([]);
+
+    await encodePixelsToBlob({ data, width: 8, height: 8 }, { format: 'jpeg', quality: 0.89 });
+    expect(convertCalls).toEqual([{ quality: 0.89, type: 'image/jpeg' }]);
+  });
+
   it('hands an opaque RGBA subarray to ImageData without copying its backing buffer', async () => {
     const { records } = installCanvasMocks(new Uint8ClampedArray());
     const bytes = Uint8Array.from([19, 0, 0, 0, 20, 40, 60, 255, 30, 50, 70, 255, 42]);
     const source = bytes.subarray(4, 12);
 
-    await encodePixelsToBlob({ data: source, width: 2, height: 1 }, { format: 'jpeg' });
+    await encodePixelsToBlob({ data: source, width: 2, height: 1 }, { format: 'jpeg', quality: 0.89 });
 
     const putImageData = vi.mocked(records[0]!.context.putImageData);
     const prepared = putImageData.mock.calls[0]![0].data;
@@ -268,7 +286,7 @@ describe('encodePixelsToBlob JPEG raster preparation', () => {
     const { records } = installCanvasMocks(new Uint8ClampedArray());
     const source = Uint8Array.from([20, 40, 60, 255, 200, 100, 50, 128, 90, 80, 70, 255]);
 
-    await encodePixelsToBlob({ data: source, width: 3, height: 1 }, { format: 'jpeg', matte: [0, 0, 0] });
+    await encodePixelsToBlob({ data: source, width: 3, height: 1 }, { format: 'jpeg', matte: [0, 0, 0], quality: 0.89 });
 
     const putImageData = vi.mocked(records[0]!.context.putImageData);
     const prepared = putImageData.mock.calls[0]![0].data;
@@ -281,7 +299,7 @@ describe('encodePixelsToBlob JPEG raster preparation', () => {
     await encodePixelsToBlob({
       width: 3, height: 1,
       data: Uint8Array.of(0, 0, 0, 128, 40, 90, 170, 0, 15, 25, 35, 255),
-    }, { format: 'jpeg' });
+    }, { format: 'jpeg', quality: 0.89 });
 
     const prepared = vi.mocked(records[0]!.context.putImageData).mock.calls[0]![0];
     expect([...prepared.data]).toEqual([187, 187, 187, 255, 255, 255, 255, 255, 15, 25, 35, 255]);
@@ -345,6 +363,50 @@ describe('encodePixelsToBlob PDF browser integration', () => {
     expect(Array.from(pdfObjectStream(bytes, 6))).toEqual([255, 191, 64, 0, 255, 191, 64, 0]);
     expect(mocks.convertCalls).toEqual([]);
     expect(mocks.records).toEqual([]);
+  });
+});
+
+describe('encodePixelsToBlob lossless WebP', () => {
+  const nativeLossless = Uint8Array.of(
+    82, 73, 70, 70, 18, 0, 0, 0, 87, 69, 66, 80, 86, 80, 56, 76, 5, 0, 0, 0, 47, 1, 64, 0, 16, 0,
+  );
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('keeps straight RGBA out of the canvas at 100% and retains the browser path below 100%', async () => {
+    const { convertCalls } = installCanvasMocks(new Uint8ClampedArray(), nativeLossless);
+    const source = Uint8Array.of(201, 13, 237, 1, 108, 221, 70, 127, 251, 47, 88, 0, 89, 18, 129, 255);
+    const pixels = { data: source, width: 2, height: 2 };
+    const exact = await encodePixelsToBlob(pixels, { format: 'webp', quality: 1, omitColorProfile: true });
+
+    expect(convertCalls).toEqual([]);
+    expect(exact.type).toBe('image/webp');
+    const bytes = new Uint8Array(await exact.arrayBuffer());
+    // Decoded independently with libwebp: every RGB and alpha byte matches, including the hidden RGB.
+    expect(createHash('sha256').update(bytes).digest('hex'))
+      .toBe('ee8fc48c6301e0623d31e1b318f2b38f3c4a9338b6aeef419b8cdb6cf5621837');
+    await encodePixelsToBlob(pixels, { format: 'webp', quality: 0.90 });
+    expect(convertCalls).toEqual([{ quality: 0.90, type: 'image/webp' }]);
+  });
+
+  it('keeps the browser stream for opaque lossless data and falls back from the wrong format', async () => {
+    const source = { width: 2, height: 2, data: new Uint8Array(16).fill(255) };
+    const options = { format: 'webp', quality: 1, omitColorProfile: true } as const;
+    const { convertCalls } = installCanvasMocks(new Uint8ClampedArray(), nativeLossless);
+    const native = await encodePixelsToBlob(source, options);
+    expect(new Uint8Array(await native.arrayBuffer())).toEqual(nativeLossless);
+    expect(convertCalls).toEqual([{ quality: 1, type: 'image/webp' }]);
+
+    vi.unstubAllGlobals();
+    installCanvasMocks(new Uint8ClampedArray(), TEST_PNG);
+    const local = await encodePixelsToBlob(source, options);
+    expect(await local.text()).toContain('WEBPVP8L');
+
+    vi.unstubAllGlobals();
+    const wrongDimensions = nativeLossless.slice();
+    wrongDimensions[21] = 2;
+    installCanvasMocks(new Uint8ClampedArray(), wrongDimensions);
+    const fitted = await encodePixelsToBlob(source, options);
+    expect(new Uint8Array(await fitted.arrayBuffer())).toEqual(new Uint8Array(await local.arrayBuffer()));
   });
 });
 

@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { EXPORT_CODEC_COPY } from '@/lib/export/exportCodecCopy';
 
 import {
   batchExportFormatSupportsQuality,
@@ -8,6 +9,7 @@ import {
   clampBatchExportQuality,
   MAX_BATCH_EXPORT_LONG_EDGE_PX,
   MAX_BATCH_EXPORT_QUALITY,
+  MAX_BATCH_EXPORT_SQUARE_EDGE_PX,
   MIN_BATCH_EXPORT_LONG_EDGE_PX,
   MIN_BATCH_EXPORT_QUALITY,
   normalizeBatchExportSettings,
@@ -164,6 +166,12 @@ export function ProjectBatchExportReviewDialog({
   }, [activeDocuments, draft.namingPattern, previewNames]);
 
   const supportsQuality = batchExportFormatSupportsQuality(draft.format);
+  const square = draft.longEdgePreset === 'square';
+  const losslessWebp = draft.format === 'webp' && draft.quality === MAX_BATCH_EXPORT_QUALITY;
+  const lossyWebp = draft.format === 'webp' && !losslessWebp;
+  const offerExactWhite = draft.format === 'jpeg' && draft.background !== 'black'
+    || lossyWebp && draft.background === 'white';
+  const qualityValue = losslessWebp ? EXPORT_CODEC_COPY.losslessQuality : COPY.qualityValue(draft.quality);
   const usesPrefix = batchExportUsesPrefix(draft.namingPattern);
 
   const submit = (destination: BatchExportDestination) => {
@@ -354,25 +362,27 @@ export function ProjectBatchExportReviewDialog({
           </div>
         </div>
 
-        {draft.longEdgePreset === 'custom' ? (
+        {draft.longEdgePreset === 'custom' || square ? (
           <div className="grid gap-1">
             <label
               className="text-[11px] font-medium text-secondary"
               htmlFor={`${formId}-custom-size`}
             >
-              {COPY.customLongEdgeLabel}
+              {square ? COPY.squareEdgeLabel : COPY.customLongEdgeLabel}
             </label>
             <input
+              aria-describedby={`${formId}-size-help`}
               className={`${FIELD_CLASS} numeric`}
               id={`${formId}-custom-size`}
-              max={MAX_BATCH_EXPORT_LONG_EDGE_PX}
+              max={square ? MAX_BATCH_EXPORT_SQUARE_EDGE_PX : MAX_BATCH_EXPORT_LONG_EDGE_PX}
               min={MIN_BATCH_EXPORT_LONG_EDGE_PX}
-              onBlur={(event) =>
+              onBlur={(event) => {
+                const edge = clampBatchExportLongEdgePx(Number(event.currentTarget.value), square);
                 setDraft((current) => ({
                   ...current,
-                  customLongEdgePx: clampBatchExportLongEdgePx(Number(event.currentTarget.value)),
-                }))
-              }
+                  customLongEdgePx: edge,
+                }));
+              }}
               onChange={(event) => {
                 const parsed = Number(event.currentTarget.value);
                 if (Number.isFinite(parsed) && parsed > 0) {
@@ -385,7 +395,7 @@ export function ProjectBatchExportReviewDialog({
           </div>
         ) : null}
         {draft.longEdgePreset !== 'full' ? (
-          <p className="-mt-1 text-[11px] text-secondary">{COPY.longEdgeHelp}</p>
+          <p id={`${formId}-size-help`} className="-mt-1 text-[11px] text-secondary">{square ? COPY.squareHelp : COPY.longEdgeHelp}</p>
         ) : null}
 
         <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
@@ -396,13 +406,13 @@ export function ProjectBatchExportReviewDialog({
               </label>
               {supportsQuality ? (
                 <span className="numeric text-[11px] font-medium text-primary">
-                  {COPY.qualityValue(draft.quality)}
+                  {qualityValue}
                 </span>
               ) : null}
             </div>
             {supportsQuality ? (
               <input
-                aria-valuetext={COPY.qualityValue(draft.quality)}
+                aria-valuetext={qualityValue}
                 className="focus-ring h-7 w-full accent-accent"
                 id={`${formId}-quality`}
                 max={MAX_BATCH_EXPORT_QUALITY}
@@ -436,6 +446,21 @@ export function ProjectBatchExportReviewDialog({
             </p>
           </div>
         </div>
+
+        {offerExactWhite ? <div className="-mt-1 text-[11px] leading-4 text-secondary">
+          <p>{EXPORT_CODEC_COPY.lossyWhite}</p>
+          <button type="button" className="focus-ring min-h-8 rounded text-primary underline underline-offset-2"
+            onClick={() => setDraft(current => ({ ...current, format: 'png', background: 'white' }))}>
+            {EXPORT_CODEC_COPY.useWhitePng}
+          </button>
+        </div> : null}
+        {lossyWebp && !offerExactWhite ? <div className="-mt-1 text-[11px] leading-4 text-secondary">
+          <p>{EXPORT_CODEC_COPY.lossyTones}</p>
+          <button type="button" className="focus-ring min-h-8 rounded text-primary underline underline-offset-2"
+            onClick={() => setDraft(current => ({ ...current, quality: MAX_BATCH_EXPORT_QUALITY }))}>
+            {EXPORT_CODEC_COPY.useLosslessWebp}
+          </button>
+        </div> : null}
 
         <div className="grid gap-1">
           <span className="text-[11px] font-medium text-secondary">

@@ -481,23 +481,69 @@ export async function embedExportSrgbProfile(source: Uint8Array, format: 'jpeg' 
     const payload = concatenate([textEncoder.encode('sRGB\0\0'), zlibSync(profile)]);
     return concatenate([source.subarray(0, 33), pngChunk('iCCP', payload), source.subarray(33)]);
   }
-  // WebP requires the extended header's ICC bit and an ICCP chunk before the image payload.
-  const iccp = new Uint8Array(8 + profile.length + profile.length % 2);
-  iccp.set(textEncoder.encode('ICCP'));
-  new DataView(iccp.buffer).setUint32(4, profile.length, true); iccp.set(profile, 8);
-  if (String.fromCharCode(...source.subarray(12, 16)) !== 'VP8X') {
-    // Browser WebP encoders may use the simple VP8/VP8L container. Resolve its dimensions first.
-    const { probeAiExampleEncodedDimensions } = await import('@/lib/image/encodedDimensions');
-    const dimensions = await probeAiExampleEncodedDimensions(new Blob([new Uint8Array(source).buffer]), 'image/webp');
-    if (!dimensions) throw new Error('Invalid WebP export.');
-    const extended = new Uint8Array(18);
-    extended.set(textEncoder.encode('VP8X')); new DataView(extended.buffer).setUint32(4, 10, true);
-    extended[8] = 0x20 | (String.fromCharCode(...source.subarray(12, 16)) === 'VP8L' && (source[24]! & 16) ? 0x10 : 0);
-    for (let i = 0; i < 3; i++) { extended[12 + i] = ((dimensions.width - 1) >>> (8 * i)) & 255; extended[15 + i] = ((dimensions.height - 1) >>> (8 * i)) & 255; }
-    source = concatenate([source.subarray(0, 12), extended, source.subarray(12)]);
+  return embedWebpSrgbProfile(source, profile);
+}
+
+function simpleWebpFrame(source: Uint8Array, view: DataView): { width: number; height: number; alpha: boolean } {
+  const length = view.getUint32(16, true);
+  if (length > source.length - 20) throw new Error('Invalid WebP export frame.');
+  if (bytesStartWith(source, textEncoder.encode('VP8L'), 12) && length >= 5 && source[20] === 0x2f) {
+    const fields = view.getUint32(21, true);
+    if (fields >>> 29) throw new Error('Invalid WebP export frame.');
+    return { width: (fields & 0x3fff) + 1, height: ((fields >>> 14) & 0x3fff) + 1, alpha: Boolean(fields & (1 << 28)) };
   }
-  const result = concatenate([source.subarray(0, 30), iccp, source.subarray(30)]);
-  result[20] = result[20]! | 0x20;
+  if (bytesStartWith(source, textEncoder.encode('VP8 '), 12) && length >= 10
+    && bytesStartWith(source, [0x9d, 0x01, 0x2a], 23)) {
+    const width = view.getUint16(26, true) & 0x3fff;
+    const height = view.getUint16(28, true) & 0x3fff;
+    if (width > 0 && height > 0) return { width, height, alpha: false };
+  }
+  throw new Error('Invalid WebP export frame.');
+}
+
+function embedWebpSrgbProfile(source: Uint8Array, profile: Uint8Array): Uint8Array {
+  const view = new DataView(source.buffer, source.byteOffset, source.byteLength);
+  if (source.length < 20 || !bytesStartWith(source, textEncoder.encode('RIFF'))
+    || !bytesStartWith(source, textEncoder.encode('WEBP'), 8)
+    || view.getUint32(4, true) + 8 !== source.length) throw new Error('Invalid WebP export.');
+
+  const profileType = textEncoder.encode('ICCP');
+  const iccp = new Uint8Array(8 + profile.length + profile.length % 2);
+  iccp.set(profileType);
+  new DataView(iccp.buffer).setUint32(4, profile.length, true);
+  iccp.set(profile, 8);
+
+  let offset = 12;
+  let extended: Uint8Array;
+  if (bytesStartWith(source, textEncoder.encode('VP8X'), offset)) {
+    if (source.length < 30 || view.getUint32(16, true) !== 10) throw new Error('Invalid WebP extended header.');
+    extended = source.slice(12, 30);
+    offset = 30;
+  } else {
+    // Read the encoder's frame geometry without applying AI input size limits to exports.
+    const { width, height, alpha } = simpleWebpFrame(source, view);
+    extended = new Uint8Array(18);
+    extended.set(textEncoder.encode('VP8X'));
+    new DataView(extended.buffer).setUint32(4, 10, true);
+    extended[8] = alpha ? 0x10 : 0;
+    for (let byte = 0; byte < 3; byte++) {
+      extended[12 + byte] = ((width - 1) >>> (8 * byte)) & 255;
+      extended[15 + byte] = ((height - 1) >>> (8 * byte)) & 255;
+    }
+  }
+  extended[8]! |= 0x20;
+
+  // A reader may pick the first duplicate ICCP. Replace the browser's tag so every reader sees one profile.
+  const chunks = [source.subarray(0, 12), extended, iccp];
+  while (offset < source.length) {
+    if (offset + 8 > source.length) throw new Error('Invalid WebP export chunk.');
+    const length = view.getUint32(offset + 4, true);
+    const end = offset + 8 + length + length % 2;
+    if (end > source.length) throw new Error('Invalid WebP export chunk.');
+    if (!bytesStartWith(source, profileType, offset)) chunks.push(source.subarray(offset, end));
+    offset = end;
+  }
+  const result = concatenate(chunks);
   new DataView(result.buffer).setUint32(4, result.length - 8, true);
   return result;
 }

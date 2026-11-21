@@ -5,11 +5,11 @@ import { strToU8, zipSync } from 'fflate';
 import { readExportBitmapPixels } from '@/engine/readExportBitmapPixels';
 import * as encoding from '@/lib/export/encode';
 import { encodeRgba8PngFastBytes } from '@/lib/export/pngWriter';
-import { DEFAULT_BATCH_EXPORT_SETTINGS } from '@/lib/library/batchExportSettings';
+import { DEFAULT_BATCH_EXPORT_SETTINGS, normalizeBatchExportSettings } from '@/lib/library/batchExportSettings';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { decodeRgba8Png } from '@/lib/image/pngDecoder';
 import { downsamplePixelBuffer, loadProjectDocumentComposite, loadProjectDocumentFittedComposite } from '@/lib/library/projectDocuments';
-import { buildPng, type PngFixture } from '@/test/pngFixtures';
+import { buildPng, pngChunk, type PngFixture } from '@/test/pngFixtures';
 
 vi.mock('@/engine/readExportBitmapPixels', () => ({ readExportBitmapPixels: vi.fn() }));
 
@@ -66,7 +66,41 @@ describe('exportConfiguredProjectPhotoDetailed', () => {
     expect(result).toMatchObject({ width: 64, height: 1 });
     const decoded = await decodeRgba8Png(new Uint8Array(await result!.file.arrayBuffer()));
     expect(decoded).toMatchObject({ width: 64, height: 1 });
-    expect(Array.from(decoded.data.subarray(4, 8))).toEqual([188, 188, 188, 255]);
+    expect(Array.from(decoded.data.subarray(16, 20))).toEqual([188, 188, 188, 255]);
+  });
+
+  it.each([
+    { kind: 'snapshot', inputWidth: 128, inputHeight: 32, fitWidth: 64, fitHeight: 16, background: 'white' },
+    { kind: 'handle', inputWidth: 4, inputHeight: 2, fitWidth: 4, fitHeight: 2, background: 'auto' },
+  ] as const)('centers a $kind in a 64 × 64 square without cropping or upscaling', async ({
+    kind, inputWidth, inputHeight, fitWidth, fitHeight, background,
+  }) => {
+    const color = Uint8Array.of(28, 90, 143, 255);
+    const data = new Uint8Array(inputWidth * inputHeight * 4);
+    for (let offset = 0; offset < data.length; offset += 4) data.set(color, offset);
+    const pixels = { width: inputWidth, height: inputHeight, data };
+    const source = new File([encodeRgba8PngFastBytes(pixels)], 'photo.png', { type: 'image/png' });
+    const ref: LibraryDocumentRef = kind === 'handle' ? linkedRef : {
+      ...linkedRef, source: { kind: 'snapshot', tileDocumentId: 'saved-head' },
+    };
+    vi.mocked(loadProjectDocumentComposite).mockResolvedValue(pixels);
+    const settings = normalizeBatchExportSettings({
+      ...DEFAULT_BATCH_EXPORT_SETTINGS, format: 'png', longEdgePreset: 'square', customLongEdgePx: 64, background,
+    });
+    const result = await exportConfiguredProjectPhotoDetailed(ref, 'square.png', settings, async () => source);
+
+    expect(result).toMatchObject({ width: 64, height: 64 });
+    const decoded = await decodeRgba8Png(new Uint8Array(await result!.file.arrayBuffer()));
+    expect(decoded).toMatchObject({ width: 64, height: 64 });
+    const left = (64 - fitWidth) / 2;
+    const top = (64 - fitHeight) / 2;
+    const at = (x: number, y: number) => decoded.data.subarray((y * 64 + x) * 4, (y * 64 + x) * 4 + 4);
+    const padding = background === 'white' ? Uint8Array.of(255, 255, 255, 255) : new Uint8Array(4);
+    expect(at(left, top - 1)).toEqual(padding);
+    expect(at(left, top)).toEqual(color);
+    expect(at(left + fitWidth - 1, top + fitHeight - 1)).toEqual(color);
+    expect(at(left, top + fitHeight)).toEqual(padding);
+    if (left > 0) expect(at(left - 1, top)).toEqual(padding);
   });
 
   it('stops a prepared photo before decoding when the source read completes after Stop', async () => {
@@ -161,6 +195,20 @@ describe('exportConfiguredProjectPhotoDetailed', () => {
     await expect(exportConfiguredProjectPhotoDetailed(linkedRef, 'broken.png', {
       ...DEFAULT_BATCH_EXPORT_SETTINGS, format: 'png', longEdgePreset: 'full',
     }, async () => source)).rejects.toThrow(COPY.couldNotDecode('PNG palette index is out of range.'));
+  });
+
+  it('omits source metadata from a full-size Automatic PNG and preserves its straight pixels', async () => {
+    const data = Uint8Array.of(97, 23, 57, 0, 15, 234, 142, 71);
+    const png = encodeRgba8PngFastBytes({ width: 2, height: 1, data });
+    const sourceText = pngChunk('tEXt', new TextEncoder().encode('Comment\0Private product note'));
+    const source = new File([png.slice(0, 33), Uint8Array.from(sourceText), png.slice(33)], 'product.png', { type: 'image/png' });
+    const result = await exportConfiguredProjectPhotoDetailed(linkedRef, 'product.png', {
+      ...DEFAULT_BATCH_EXPORT_SETTINGS, format: 'png',
+    }, async () => source);
+
+    expect(await result!.file.text()).not.toContain('Private product note');
+    expect(await result!.file.text()).toContain('iCCP');
+    expect((await decodeRgba8Png(new Uint8Array(await result!.file.arrayBuffer()))).data).toEqual(data);
   });
 
   it('records measured pixel dimensions from passed-through PNG files rather than stale Library record dimensions', async () => {
