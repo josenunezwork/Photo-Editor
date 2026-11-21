@@ -61,6 +61,7 @@ import { CODEX_JUDGE_MODEL, runCodexCliJudge, runMultimodalJudge, type EvalJudge
 import { classifyEvalModelRefusal, EVAL_MODEL_RETRY_BACKOFF_MS, runEvalModelTurn, type EvalModelRefusal } from './modelRefusals';
 import { buildAllSheetsAndSummary } from './sheet';
 import { buildEvalReport, type EvalReportTrial } from './report';
+import { observeEvalCliProcesses } from './processObservation';
 import { evalScoreMeasures, formatFamilyScores, MAX_SCORE_REFUSAL_PERCENT, parseScoreBaseline, scoreCohortDigest, scoreRefusalSummary, summarizeFamilyScores, type EvalScore } from './score';
 import { artifactRootFor, assertPrivateEvalLedger, installPrivateEvalDocker, prepareEvalArtifactRoots } from './splitArtifacts';
 import { evalTaskSplit } from './taskSets';
@@ -144,12 +145,12 @@ export function detectAgyQuotaBlock(record: Pick<EvalTaskRunRecord, 'runKey' | '
 }
 
 /** Stops new work across slots while dispatched calls finish settlement and write their evidence. */
-export function createEvalQuotaStop(strictScoring = false) {
+export function createEvalQuotaStop(strictScoring = false, stopOnProviderRefusal = false) {
   const stop = new AbortController();
-  let blocked: { readonly runKey: string; readonly status: 402 | 429 | null; readonly reason: string } | null = null;
-  const record = (runKey: string, status: 402 | 429 | null, reason: string) => {
+  let blocked: { readonly runKey: string; readonly status: number | null; readonly reason: string; readonly kind: 'quota' | 'provider-refusal' } | null = null;
+  const record = (runKey: string, status: number | null, reason: string, kind: 'quota' | 'provider-refusal' = 'quota') => {
     if (blocked) return;
-    blocked = Object.freeze({ runKey, status, reason });
+    blocked = Object.freeze({ runKey, status, reason, kind });
     stop.abort(new Error(reason));
   };
   const observeCharge = (runKey: string, chargedMicros: number, holdMicros: number): void => {
@@ -171,6 +172,8 @@ export function createEvalQuotaStop(strictScoring = false) {
         : provider !== 'openai' ? null : failure.kind === 'billing' ? 402 : failure.kind === 'rate' ? 429 : null;
       if (status !== null) {
         record(runKey, status, `${provider ?? 'Image service'} HTTP ${status}${upstream === status ? '' : ' (inferred from refusal category)'} on ${runKey}`);
+      } else if (stopOnProviderRefusal && (upstream !== undefined || ['auth', 'model-unavailable', 'content', 'input'].includes(failure.kind))) {
+        record(runKey, upstream ?? null, `${provider ?? 'Image service'} refused ${runKey} (${upstream ?? failure.kind})`, 'provider-refusal');
       } else if (strictScoring && (upstream !== undefined
         || ['auth', 'model-unavailable', 'input', 'content', 'unknown'].includes(failure.kind))) {
         record(runKey, null, `${provider ?? 'Image service'} refused a sent request (${failure.kind}) on ${runKey}`);
@@ -179,6 +182,12 @@ export function createEvalQuotaStop(strictScoring = false) {
     observeModel(runKey: string, provider: string, error: unknown): void {
       if (classifyEvalModelRefusal(error) === 'quota') {
         record(runKey, null, `${provider} reported a model usage, billing or rate limit on ${runKey}`);
+      } else if (stopOnProviderRefusal && error instanceof GeneralImageModelTurnError
+        && (error.reason === 'model-provider-unavailable' || (
+          error.reason === 'provider-refused'
+          && !['request-too-large', 'call-over-limit', 'allowance-exhausted', 'turn-deadline'].includes(error.refusalCause ?? '')
+        ))) {
+        record(runKey, null, `${provider} refused a model turn on ${runKey} (${formatModelTurnError(error)})`, 'provider-refusal');
       }
     },
     observeBudget(runKey: string, error: unknown): void {
@@ -191,6 +200,9 @@ export function createEvalQuotaStop(strictScoring = false) {
     observeJudge(runKey: string, provider: EvalJudgeProvider, status: 402 | 429 | null): void {
       const label = status === null ? 'reported a subscription usage limit' : `returned HTTP ${status}`;
       record(runKey, status, `${provider} judge ${label} on ${runKey}`);
+    },
+    observeJudgeProcessFailure(runKey: string, provider: EvalJudgeProvider, label: string): void {
+      if (stopOnProviderRefusal) record(runKey, null, `${provider} judge could not complete its provider turn on ${runKey} (${label})`, 'provider-refusal');
     },
     async reserve(
       budget: EvalBudgetTracker,
@@ -306,6 +318,9 @@ export interface CliOptions {
   readonly modelServiceTier: 'default' | 'fast' | null;
   readonly dockerImage: string | null;
   readonly requireReadyWorkers: boolean;
+  readonly stopOnProviderRefusal: boolean;
+  readonly observeCliProcesses: boolean;
+  readonly requireExactModelRoutes: boolean;
 }
 
 export function parseCliArgs(args: readonly string[]): CliOptions {
@@ -494,6 +509,9 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     modelServiceTier: rawServiceTier,
     dockerImage,
     requireReadyWorkers,
+    stopOnProviderRefusal: args.includes('--stop-on-provider-refusal'),
+    observeCliProcesses: args.includes('--observe-cli-processes'),
+    requireExactModelRoutes: args.includes('--require-exact-model-routes'),
   });
 }
 
@@ -1307,7 +1325,7 @@ async function runSingleTask(input: {
             retry: input.scoreMeasures === true && routeProvider === 'codex-cli',
             signal: quotaStop ? AbortSignal.any([signal, quotaStop.signal]) : signal,
             onFailure: (error, refusal, willRetry) => {
-              quotaStop?.observeModel(runKey, routeProvider, error);
+              if (!willRetry) quotaStop?.observeModel(runKey, routeProvider, error);
               if (refusal || retried) observeTrialModelRefusal(request.role, refusal ?? 'transient', willRetry);
               retried = willRetry;
             },
@@ -1833,6 +1851,8 @@ async function runSingleTask(input: {
     throw input.signal.reason ?? new Error(`Task ${runKey} aborted.`);
   }
   const view = controller.getSnapshot();
+  const finalMs = submissionMs !== null && view.phase === 'ready'
+    ? Math.round(performance.now() - submissionMs) : null;
   // A completed benchmark run no longer needs its grant. Wait for retirement before dispatching its replacement.
   if (retireTask && view.taskId) {
     try { await retireTask(view.taskId); }
@@ -1964,6 +1984,7 @@ async function runSingleTask(input: {
   const judgeQuota = quotaStop ? {
     signal: quotaStop.signal,
     onRefusal: (status: 402 | 429 | null) => quotaStop.observeJudge(runKey, input.judgeProvider, status),
+    onProcessFailure: (label: string) => quotaStop.observeJudgeProcessFailure(runKey, input.judgeProvider, label),
   } : undefined;
   let judgeResult = null;
   if (!dryRun && !input.skipJudge && !quotaStop?.signal.aborted && !modelRefusal && resultImage) {
@@ -2045,6 +2066,7 @@ async function runSingleTask(input: {
     ...(task.followup && originalFile ? { followup: { originalPhoto: originalPath, originalFile, firstResultSha256: task.followup.sha256, scores: followupScores } } : {}),
     firstDraftMs,
     firstDraftKind,
+    finalMs: resultFile ? finalMs : null,
     dryRun,
     startedAt: startedIso,
     finishedAt: new Date().toISOString(),
@@ -2397,6 +2419,25 @@ export function projectDevBudget(snapshot: BudgetLedgerSnapshot, keys: ReadonlyS
   };
 }
 
+/** Verifies the managed worker resolved explicit model names before any trial can dispatch. */
+export function requireExactEvalRoutes(
+  status: GeneralImageWorkerStatus,
+  options: Pick<CliOptions, 'plannerProvider' | 'plannerModel' | 'criticProvider' | 'criticModel' | 'imageProvider'>,
+): void {
+  for (const route of ['routine', 'repair', 'critic', 'expert-critic'] as const) {
+    const isCritic = route === 'critic' || route === 'expert-critic';
+    const model = isCritic ? options.criticModel ?? options.plannerModel : options.plannerModel;
+    const provider = isCritic ? options.criticProvider ?? options.plannerProvider : options.plannerProvider;
+    const observed = status.modelRouting[route];
+    if (!model || model !== observed.model || !provider || provider !== (observed.provider ?? status.provider)) {
+      throw new Error(`Bench route ${route} resolved to ${observed.provider ?? status.provider}/${observed.model}; expected ${provider ?? '(explicit provider)'}/${model ?? '(explicit model)'}.`);
+    }
+  }
+  if (status.imageService?.provider !== options.imageProvider) {
+    throw new Error(`Bench requires image service ${options.imageProvider}; observed ${status.imageService?.provider ?? 'none'}.`);
+  }
+}
+
 async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof prepareEvalArtifactRoots>>): Promise<void> {
   const taskFile = await loadEvalTaskSelection(options.tasksPath, options.sets, options.split);
   const plannedItems = planEvalQueueItems(taskFile.tasks, options);
@@ -2452,6 +2493,7 @@ async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof pre
   for (const root of new Set(plannedItems.map(outputFor))) await mkdir(join(root, 'runs'), { recursive: true });
   const runAbort = new AbortController();
   const activeWorkers = new Set<ManagedEngine>();
+  const processObservation = options.observeCliProcesses ? observeEvalCliProcesses(activeWorkers) : null;
   const activeControllers = new Set<{ stop: () => void | Promise<void> }>();
   let shutdownSignal: NodeJS.Signals | null = null;
   let signalClosePromise: Promise<void> | null = null;
@@ -2479,7 +2521,7 @@ async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof pre
 
   const router = createLoopbackPortRouter();
   const concurrency = options.inFlight ?? options.concurrency;
-  const quotaStop = createEvalQuotaStop(options.score);
+  const quotaStop = createEvalQuotaStop(options.score, options.stopOnProviderRefusal);
   const workerErrors: { slot: number; stage: string; message: string }[] = [];
   let closeSharedWorker: (() => Promise<void>) | undefined;
   let stopReason: string | null = null;
@@ -2540,6 +2582,7 @@ async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof pre
           if (options.score && status.imageService?.model !== OPENAI_IMAGE_MODELS[0]) {
             throw new Error(`Worker ${slot} reported an unexpected OpenAI image model.`);
           }
+          if (options.requireExactModelRoutes) requireExactEvalRoutes(status, options);
           const criticSummary = criticProvider !== status.provider || criticModel !== status.model
             ? ` critic=${criticProvider}/${criticModel}`
             : '';
@@ -2663,10 +2706,12 @@ async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof pre
 
       const refusal = quotaStop.block();
       if (refusal) {
-        stopReason = roots.heldout ? refusal.reason.replace(` on ${refusal.runKey}`, '') : refusal.reason;
-        process.stdout.write(`[eval] STOP: ${stopReason}\n`);
+        const marker = refusal.kind === 'quota' ? 'quota-blocked' : 'provider-refused';
+        stopReason = !roots.heldout ? refusal.reason : refusal.kind === 'provider-refusal'
+          ? 'A provider refused a benchmark request.' : refusal.reason.replace(` on ${refusal.runKey}`, '');
+        process.stdout.write(`[eval] ${marker.toUpperCase()} STOP: ${stopReason}\n`);
         await writeFile(
-          join(ledgerRoot, 'quota-blocked.json'),
+          join(ledgerRoot, `${marker}.json`),
           JSON.stringify({ ...refusal, recordedAt: new Date().toISOString() }, null, 2) + '\n',
           'utf8',
         );
@@ -2705,6 +2750,11 @@ async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof pre
     process.stderr.write(`[eval] Failed: ${stopReason}\n`);
     process.exitCode = 1;
   } finally {
+    if (processObservation) {
+      const observation = await processObservation.stop();
+      await writeFile(join(ledgerRoot, 'cli-processes.json'), JSON.stringify(observation, null, 2) + '\n', { mode: 0o600 })
+        .catch(() => { process.stderr.write('[eval] Could not write CLI process observations.\n'); });
+    }
     process.off('SIGINT', onSigint);
     process.off('SIGTERM', onSigterm);
     if (signalClosePromise) {

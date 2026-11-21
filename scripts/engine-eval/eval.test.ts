@@ -48,11 +48,38 @@ import {
   loopbackHttpFetch,
   parseCliArgs,
   planEvalQueueItems,
+  requireExactEvalRoutes,
   runTaskQueue,
 } from './run';
+import { classifyEvalCliProcess } from './processObservation';
 import { buildAllSheetsAndSummary, oneRoundForecastCalibration } from './sheet';
 import { loadEvalTasks, parseEvalTaskFile } from './tasks';
 import type { EvalTaskRunRecord } from './types';
+
+it('rejects a worker that silently lowers the requested critic model effort', () => {
+  const options = parseCliArgs([
+    '--out', '/tmp/eval', '--planner-provider', 'codex-cli', '--planner-model', 'gpt-6.2-sol', '--image-provider', 'openai',
+  ]);
+  const policy = createCodexCliRoutingPolicy();
+  const status = {
+    version: GENERAL_IMAGE_PROTOCOL, workerId: 'bench', runtime: 'ready', provider: 'codex-cli',
+    model: policy.routine.model, providerReady: true, modelRouting: policy, imageService: null,
+  } as const;
+  expect(() => requireExactEvalRoutes({
+    ...status,
+    modelRouting: { ...policy, 'expert-critic': { ...policy['expert-critic'], model: 'different-model' } },
+  }, options)).toThrow('Bench route expert-critic');
+  expect(() => requireExactEvalRoutes(status, {
+    ...options, plannerModel: policy.routine.model, criticModel: policy.critic.model,
+  })).toThrow('Bench requires image service openai');
+});
+
+it('distinguishes long-lived CLI servers and fallback exec from version probes', () => {
+  expect(classifyEvalCliProcess('/some/path/agy acp --stdio --sandbox')).toBe('agy-acp');
+  expect(classifyEvalCliProcess('/some/path/codex app-server --stdio --strict-config')).toBe('codex-app-server');
+  expect(classifyEvalCliProcess('/some/path/codex exec --ephemeral')).toBe('codex-exec');
+  expect(classifyEvalCliProcess('/some/path/agy --version')).toBeNull();
+});
 
 it('reports one-round forecast closures only when the next review evaluated them', () => {
   const forecast = {
@@ -1424,6 +1451,33 @@ describe('eval runner flags and planner matrix comparison', () => {
     await expect(quota.reserve(tracker, batch, true)).rejects.toThrow('charge above its reservation');
     await tracker.settleAtomic(active, 600_001);
     expect(tracker.settledMicros()).toBe(600_001);
+  });
+
+  it('stops the opt-in comparison on the first provider refusal without treating a repair or local limit as a refusal', async () => {
+    const flag = parseCliArgs(['--out', '/tmp/eval', '--stop-on-provider-refusal']).stopOnProviderRefusal;
+    const stop = createEvalQuotaStop(false, flag);
+    stop.observeModel('repair', 'agy-cli', new GeneralImageModelTurnError('invalid-proposal'));
+    stop.observeModel('local', 'agy-cli', new GeneralImageModelTurnError('provider-refused', null, null, 'call-over-limit'));
+    stop.observeImage('local-image', 'openai', new GeneralImageImageServiceError('input', 'notSent'));
+    expect(stop.block()).toBeNull();
+    stop.observeModel('first', 'agy-cli', new GeneralImageModelTurnError('provider-refused', null, null, 'provider-auth'));
+    stop.observeJudgeProcessFailure('later', 'codex-cli', 'exit');
+    expect(stop.block()).toMatchObject({ runKey: 'first', status: null, kind: 'provider-refusal' });
+    await expect(stop.reserve(new EvalBudgetTracker({ budgetMicros: 6_000_000 }), {
+      taskRunId: 'next', kind: 'image-edit', holdMicros: 500_000,
+    }, true)).rejects.toThrow('agy-cli refused a model turn on first');
+  });
+
+  it('stops the opt-in comparison on a sent image rejection or judge process failure', () => {
+    const image = createEvalQuotaStop(false, true);
+    image.observeImage('image', 'openai', new GeneralImageImageServiceError('input', 'sent'));
+    expect(image.block()).toMatchObject({ runKey: 'image', kind: 'provider-refusal' });
+    const judge = createEvalQuotaStop(false, true);
+    judge.observeJudgeProcessFailure('judge', 'codex-cli', 'exit');
+    expect(judge.block()).toMatchObject({ runKey: 'judge', kind: 'provider-refusal' });
+    const unavailable = createEvalQuotaStop(false, true);
+    unavailable.observeModel('planner', 'agy-cli', new GeneralImageModelTurnError('model-provider-unavailable'));
+    expect(unavailable.block()).toMatchObject({ runKey: 'planner', kind: 'provider-refusal' });
   });
 });
 

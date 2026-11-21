@@ -73,7 +73,11 @@ interface JudgeInput {
   readonly source: RgbaImage;
   readonly result: RgbaImage;
   readonly original?: RgbaImage;
-  readonly quota?: { readonly signal: AbortSignal; readonly onRefusal: (status: 402 | 429 | null) => void };
+  readonly quota?: {
+    readonly signal: AbortSignal;
+    readonly onRefusal: (status: 402 | 429 | null) => void;
+    readonly onProcessFailure?: (label: string) => void;
+  };
   readonly scoreModelFailure?: (refusal: EvalModelRefusal, willRetry: boolean) => void;
   readonly signal?: AbortSignal;
 }
@@ -202,13 +206,16 @@ export async function runCodexCliJudge(input: JudgeInput): Promise<JudgeResult> 
     if (!bytes || !sha256 || !versionLine || !/^codex-cli [0-9.]+$/.test(versionLine)) throw new Error('Invalid Codex CLI version.');
     const executable = await verifyCodexExecutable(path, signal, deadline, { bytes: Number(bytes), sha256, versionLine, version: versionLine.slice('codex-cli '.length) });
     const dispatchSignal = AbortSignal.any([input.signal, input.quota?.signal].filter(value => value !== undefined));
+    let processFailure: string | undefined;
     const processResult = await runEvalModelTurn({
       signal: dispatchSignal,
       retry: input.scoreModelFailure !== undefined,
       onFailure: (_, refusal, willRetry) => {
         if (refusal) input.scoreModelFailure?.(refusal, willRetry);
+        if (!willRetry && processFailure !== undefined) input.quota?.onProcessFailure?.(processFailure);
       },
       call: async () => {
+        processFailure = undefined;
         const attemptSignal = judgeSignal(input.signal);
         const result = await runCodexCliProcess({
           executable,
@@ -229,7 +236,9 @@ export async function runCodexCliJudge(input: JudgeInput): Promise<JudgeResult> 
           input.quota?.onRefusal(result.providerHttpStatus === 402 || result.providerHttpStatus === 429 ? result.providerHttpStatus : null);
           throw new Error('Codex CLI subscription usage limit reached.');
         }
-        const detail = `Codex CLI judge failed (${result.receipt.failure ?? result.providerHttpStatus ?? 'exit'}).`;
+        const failure = result.receipt.failure ?? String(result.providerHttpStatus ?? 'exit');
+        if (!attemptSignal.aborted) processFailure = failure;
+        const detail = `Codex CLI judge failed (${failure}).`;
         if (result.receipt.failure === 'cleanup-uncertain') throw new Error(detail);
         throw new GeneralImageModelTurnError('provider-refused', null, detail, refusal);
       },
