@@ -854,8 +854,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
       <h3 className="text-[13px] font-semibold text-primary" id="project-method-review-title" ref={initialSection === 'progress' ? setSectionTarget : undefined} tabIndex={-1}>{COPY.reviewTitle}</h3>
       {!terminal ? <p className="text-[12px] text-secondary" role="status">{total ? COPY.preparing(done, total) : COPY.starting}</p> : null}
     </div>
-    {/* Pull flush into DIALOG_BODY_CLASS's p-4 padding so scrolled cards cannot bleed above the sticky bar. */}
-    {(prepared.length > 0 || checks.length > 0) && !activeShowOnly ? <nav aria-label={REVIEW_COPY.navigation} className="sticky -top-4 z-10 -mx-4 flex flex-wrap gap-2 border-b border-border bg-panel px-4 py-2" data-project-method-review-navigation="true">
+    {/* Pull flush into DIALOG_BODY_CLASS's top p-4 padding without negative x-margins that widen the scroll grid. */}
+    {(prepared.length > 0 || checks.length > 0) && !activeShowOnly ? <nav aria-label={REVIEW_COPY.navigation} className="sticky -top-4 z-10 flex flex-wrap gap-2 border-b border-border bg-panel py-2" data-project-method-review-navigation="true">
       {readySection.count > 0 ? sectionLink(readySection.id, readySection.label) : null}
       {checks.length > 0 ? sectionLink('method-review-checks', REVIEW_COPY.checks(checks.length)) : null}
       {otherSections.filter(section => section.count > 0).map(section => sectionLink(section.id, section.label))}

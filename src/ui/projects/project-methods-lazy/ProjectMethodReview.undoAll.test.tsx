@@ -192,7 +192,7 @@ it('keeps the sticky review bar flush against the dialog body and scrolls the Un
     const footer = renderReview();
     const nav = await screen.findByRole('navigation');
     expect(nav.className).toContain('-top-4');
-    expect(nav.className).toContain('-mx-4');
+    expect(nav.className).not.toContain('-mx-4');
     expect(screen.getByRole('heading', { name: COPY.checksSection(1) }).className).toContain('scroll-mt-16');
 
     const { user, dialog } = await openUndoAll(footer, 4);
