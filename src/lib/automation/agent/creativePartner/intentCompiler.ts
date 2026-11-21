@@ -477,6 +477,10 @@ const NUMBER = /[+-]?(?:\d+(?:\.\d+)?|\.\d+)\s*%?/gu;
 const CLEAN_UP_TARGET_RE = /\b(?:clean (?:(?:it|this|that|(?:the|this|that|my) (?:photo|image|picture|shot)) )?up|clean up(?: (?:it|this|that|(?:the|this|that|my) (?:photo|image|picture|shot)))?)\b/gu;
 const FOR_SHOP_SUFFIX_RE = / for (?:(?:my|the|our|a|an) )?(?:(?:online|web|product|e-?commerce) )?(?:shop|store|listings?|website|site|catalog(?:ue)?)\b/gu;
 
+export function namesCreativeAssignmentSelectedAreaV1(text: string): boolean {
+  return /\b(?:this (?:selected )?|selected )(?:area|region|selection)\b/iu.test(text);
+}
+
 function read(wording: string): Reading {
   const repaired = repairAskSpellingV1(wording).text;
   let cleaned = stripClauseEdges(repaired.toLowerCase().replace(/[’‘]/gu, "'").replace(/\s+/gu, ' ').trim());
@@ -1408,7 +1412,7 @@ function parseClause(wording: string, request: InterpretInput, singleClause = tr
   }
   // CP1 § 5: "keep" is a wish about the photo, never the Keep gesture; it stays guided.
   if (/\b(?:keep|protect|preserve|unchanged|remove|erase|replace|crop|rotate|straighten)\b/u.test(text)) return failure('guided');
-  if (/\b(?:this|selected) (?:area|region|selection)\b/u.test(text) && scope.kind !== 'region' && !explicitWhole) return failure('needs-target');
+  if (namesCreativeAssignmentSelectedAreaV1(text) && scope.kind !== 'region' && !explicitWhole) return failure('needs-target');
   let targetScope = scope;
   let targetReady = hasTarget;
   if (!explicitWhole && targetScope.kind === 'whole-photo' && /\bthem\b/u.test(text)) {

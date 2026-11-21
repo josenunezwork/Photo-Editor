@@ -27,7 +27,7 @@ import { creativeAssignmentPartialPublicationSupportedV1 } from '@/lib/automatio
 import { createAskStarterAudition } from './askStarterAudition';
 import { createCreativePartnerPhotoStatistics } from './creativePartnerPhotoStatistics';
 import { isStudioLightBackground } from '@/lib/automation/agent/creativePartner/photoStatistics';
-import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1, interpretCreativeAssignmentLocallyV1, type CreativeAssignmentConversationV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1, interpretCreativeAssignmentLocallyV1, namesCreativeAssignmentSelectedAreaV1, type CreativeAssignmentConversationV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import {
   cropOperationFromRectV1,
   cropRectFromOperationV1,
@@ -930,19 +930,27 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       } else if (!interpreted) {
         let markedAreaRegion: CreativeAssignmentRegionV1 | null = null;
         const adoptMarked = native?.adoptLocalMarkedRegion;
-        if (hasMarkedAskArea && request.scope.kind === 'whole-photo' && native && adoptMarked && activeAskArea?.featheredMask) {
-          const feathered = activeAskArea.featheredMask;
+        // An explicitly named marquee uses the editor's exact coverage so Ask cannot widen the selection.
+        const selection = activeAskArea?.source === 'selection' && namesCreativeAssignmentSelectedAreaV1(request.text)
+          ? liveDoc?.selection ?? null : null;
+        const markedMask = hasMarkedAskArea ? activeAskArea.featheredMask : selection?.data;
+        if (markedMask && request.scope.kind === 'whole-photo' && native && adoptMarked) {
           if (
             markedAreaCache
-            && markedAreaCache.mask === feathered
+            && markedAreaCache.mask === markedMask
             && markedAreaCache.sourceDigest === request.attempt.source.sourceDigest
             && markedAreaCache.revision === request.attempt.source.revision
           ) {
             markedAreaRegion = markedAreaCache.region;
           } else {
-            const alpha8 = new Uint8Array(feathered.length);
-            for (let index = 0; index < feathered.length; index += 1) {
-              alpha8[index] = Math.max(0, Math.min(255, Math.round(feathered[index]! * 255)));
+            const alpha8 = selection
+              ? regionSelectionMaskV1(selection, request.attempt.source.width, request.attempt.source.height, Number.MAX_SAFE_INTEGER)
+              : new Uint8Array(markedMask.length);
+            if (!alpha8) return refused('needs-target');
+            if (!selection) {
+              for (let index = 0; index < markedMask.length; index += 1) {
+                alpha8[index] = Math.max(0, Math.min(255, Math.round(markedMask[index]! * 255)));
+              }
             }
             const adapterForMark = native;
             const adopted = await adoptMarked.call(adapterForMark, { attempt: request.attempt, alpha8 }, signal);
@@ -951,7 +959,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             markedAreaRegion = adopted.region;
             markedAreaAcceptanceIds.add(markedAreaRegion.acceptanceId);
             markedAreaCache = Object.freeze({
-              mask: feathered,
+              mask: markedMask,
               sourceDigest: request.attempt.source.sourceDigest,
               revision: request.attempt.source.revision,
               region: markedAreaRegion,
@@ -1528,7 +1536,13 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     const live = read();
     const document = live?.document ?? useEditorStore.getState().document;
     const scopeRegion = view.scope.kind === 'region' ? view.scope.regionId : null;
-    const regionId = selectedRegion && scopeRegion === selectedRegion.regionId ? selectedRegion.regionId : null;
+    const graph = view.currentDraft?.graph;
+    const marked = markedAreaCache;
+    const draftedSelection = marked && document?.selection?.data === marked.mask && document.revision === marked.revision
+      && graph?.sourceDigest === marked.sourceDigest && graph.operations.length > 0
+      && graph.operations.every(({ scope }) => scope.kind === 'region' && scope.regionId === marked.region.regionId)
+      ? marked.region.regionId : null;
+    const regionId = selectedRegion && scopeRegion === selectedRegion.regionId ? selectedRegion.regionId : draftedSelection;
     const coverage = document ? coverageOf(document) : null;
     // The live document is the bound one here, so a coverage is the bound selection's.
     const clipsDraft = !!native && !!bound && environmentCurrent()

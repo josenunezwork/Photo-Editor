@@ -1604,3 +1604,40 @@ it('does not turn an ordinary editor marquee into a confirmed subject', async ()
   expect(f.session.client.getView().currentDraft).toBeNull();
   expect(useEditorStore.getState().document?.selection).toBe(selection);
 });
+
+it('drafts an edit inside the existing marquee when the request names the selected area', async () => {
+  const f = fixture(20, 12);
+  const selection = rasterizeRectangle({ x: 5, y: 3, w: 10, h: 4 }, { width: 20, height: 12, antialias: false });
+  const document = { ...f.document, selection };
+  f.environment.document = document;
+  useEditorStore.setState({ document });
+  const adopt = vi.fn<NonNullable<CreativePartnerCandidateAdapterV1['adoptLocalMarkedRegion']>>(async ({ attempt, alpha8 }) => {
+    const region: CreativeAssignmentRegionV1 = {
+      regionId: 'marquee-region', acceptanceId: 'marquee-acceptance', source: attempt.source,
+      referenceBranchId: 'source-branch', referenceFrameId: 'source-frame',
+      width: 20, height: 12, mapping: 'identity-v1', maskGeneration: 0,
+      maskDigest: reviewedSelectionAlpha8DigestV1(20, 12, alpha8)!,
+      provenance: 'drawn', polarity: 'edit-inside',
+    };
+    return { code: 'accepted', region, capability: issueSubjectBackgroundCapabilityV1(attempt, [region])! };
+  });
+  f.adapter.adoptLocalMarkedRegion = adopt;
+
+  expect(await f.session.admitSource(document)).toEqual({ code: 'admitted' });
+  expect(f.session.client.dispatch({
+    type: 'submit', text: 'Brighten just this selected area', context: f.session.client.getView().inputContext,
+  }).code).toBe('accepted');
+  await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
+
+  expect(adopt).toHaveBeenCalledOnce();
+  expect(adopt.mock.calls[0]?.[0].alpha8)
+    .toEqual(Uint8Array.from(selection.data, value => value * 255));
+  expect(f.session.client.getView().currentDraft?.graph.operations).toMatchObject([
+    { kind: 'exposure', exposureMilliEv: 350, scope: { kind: 'region', regionId: 'marquee-region' } },
+  ]);
+  expect(f.session.selectedArea.getView()).toMatchObject({ regionId: 'marquee-region', target: 'selected-area' });
+  expect(f.session.client.getView().publicationReview).not.toBeNull();
+  expect(f.adapter.keep).not.toHaveBeenCalled();
+  expect(f.environment.history.undoStack).toHaveLength(0);
+  expect(useEditorStore.getState().document).toBe(document);
+});
