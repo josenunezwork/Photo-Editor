@@ -3306,9 +3306,14 @@ export function createGeneralImageTaskController(
       void pending.then(result => {
         if (gateResults.get(candidate.pixels) === pending) {
           gateResults.set(candidate.pixels, result);
-          if (!disposed && (!batchCandidate || live(gateEpoch) && gateTask === view.taskId && gateRevision === view.intentRevision)) {
-            const current = view.candidates.find(entry => entry.pixels === candidate.pixels);
-            if (current && current.review !== 'pending') recordRunningBest(current);
+          if (disposed) return;
+          const current = view.candidates.find(entry => entry.pixels === candidate.pixels);
+          if (!current) return;
+          if (!batchCandidate || live(gateEpoch) && gateTask === view.taskId && gateRevision === view.intentRevision) {
+            if (current.review !== 'pending') recordRunningBest(current);
+          } else if (gateTask === view.taskId) {
+            // Ask may still show this step after Stop clears the controller's selection.
+            emit();
           }
         }
       });

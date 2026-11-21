@@ -1088,6 +1088,57 @@ describe('generalImage multi-plan hard-task controller flow', () => {
     }
   });
 
+  it('notifies Ask to drop a draft whose delivery gate fails after Stop and retirement', async () => {
+    const source: GeneralImageAsset = { id: 'source', name: 'Source', role: 'source', ...makeRgba(8, 8, [30, 30, 30, 255]) };
+    const mask = makeLeftHalfMask(8, 8);
+    const pixels = makeMaskedEditPixels(8, 8, [30, 30, 30, 255], [90, 110, 140, 255]);
+    const gateStarted = deferred<void>();
+    const gateResult = deferred<{ pass: boolean; failures: string[]; measured: string[] }>();
+    const gate = vi.fn(() => {
+      gateStarted.resolve();
+      return gateResult.promise;
+    });
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => makeStatus(false)),
+      propose: vi.fn(async req => generalImageTestTurn(req, twoPlans())),
+      experiment: vi.fn(async () => ({ kind: 'candidate' as const, pixels, report: { summary: 'Draft.', measurements: {} } })),
+      imageEdit: vi.fn(),
+      cancel: vi.fn(async () => undefined),
+    };
+    const canvas = makeCanvas(source, mask);
+    const ask = createGeneralImageFollowupController(
+      () => makeController(worker, canvas, { deliveryPolicy: { gate } }), canvas,
+    );
+    const followups = generalImageFollowups(ask)!;
+    const onChange = vi.fn(() => ask.getSnapshot().selectedCandidateId);
+    const unsubscribe = ask.subscribe(onChange);
+    const running = ask.start(makeTaskInput('Make what you see through the locker glass look real.', source, mask));
+    const failure = { pass: false, failures: ['person-identity'], measured: ['person-identity'] };
+    try {
+      await gateStarted.promise;
+      expect(followups.snapshot().count).toBe(1);
+      expect(followups.preview()).toMatchObject(pixels);
+      ask.stop();
+      await vi.waitFor(() => expect(ask.getSnapshot()).toMatchObject({ phase: 'stopped', activeRequest: null }));
+      expect(worker.cancel).toHaveBeenCalledTimes(1);
+      expect(followups.snapshot().count).toBe(1);
+      onChange.mockClear();
+      gateResult.resolve(failure);
+      await running;
+      expect(onChange).toHaveReturnedWith(null);
+      expect(followups.snapshot()).toMatchObject({ count: 0, selected: 0 });
+      expect(followups.preview()).toMatchObject(source);
+      expect(followups.pixels()).toBe(source);
+      expect(ask.getSnapshot().selectedCandidateId).toBeNull();
+      expect(await ask.keep('human')).toEqual({ status: 'invalid' });
+      expect(canvas.publish).not.toHaveBeenCalled();
+    } finally {
+      gateResult.resolve(failure);
+      unsubscribe();
+      ask.dispose();
+    }
+  });
+
   it.each(['stops', 'changes direction'])('refunds an unsent batch review after the person %s', async action => {
     const source: GeneralImageAsset = { id: 'source', name: 'Source', role: 'source', ...makeRgba(8, 8, [30, 30, 30, 255]) };
     const mask = makeLeftHalfMask(8, 8);
