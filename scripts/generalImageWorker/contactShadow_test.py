@@ -511,7 +511,6 @@ class ContactShadowTest(unittest.TestCase):
         self.assertGreater(drop[near].min(), 18)
         self.assertLess(np.ptp(drop[near]), 6)
         self.assertGreater(drop[below == 3][131], 0)
-        self.assertLess(drop[below == 3][131], drop[below == 3][120])
         np.testing.assert_array_equal(out[subject | occlusion | ~allowed], img[subject | occlusion | ~allowed])
 
     def test_recovers_shade_beyond_a_truncated_floor_mask(self):

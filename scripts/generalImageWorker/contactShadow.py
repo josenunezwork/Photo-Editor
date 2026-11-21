@@ -340,9 +340,13 @@ def _shd_fill_floor_holes(ground, excluded, limit):
     deep_labels = _shd_np.bincount(holes[:-shallow].ravel(), minlength=count + 1) > 0
     keep[holes[-1]] &= ~deep_labels[holes[-1]]
     # One excluded pixel makes the entire hole ambiguous, even if the remainder is editable.
-    keep[holes[excluded]] = False
+    protected_holes = _shd_np.zeros_like(keep)
+    protected_holes[holes[excluded]] = True
+    protected_holes[0] = False
+    keep[protected_holes] = False
     keep[0] = False
     ground[keep[holes]] = 1.0
+    return protected_holes[holes] if protected_holes.any() else None
 
 
 def _shd_remove_floor_fringe(img, shadow, scene, contact, floor_contacts, gap, strength, lut, *, broad_base):
@@ -462,11 +466,12 @@ def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_
     floor_hole_limit = None if fill_floor_holes_px is None else int(fill_floor_holes_px)
     if floor_hole_limit is not None and (not 0 <= floor_hole_limit <= 4096 or floor_hole_limit != fill_floor_holes_px):
         raise ValueError("fill_floor_holes_px must be None or an integer 0..4096")
+    protected_floor_holes = None
     if floor_hole_limit != 0 and ground_mask is not None:
         excluded = (cover > 0) | protected | ~visible
         if allowed is not None:
             excluded |= ~allowed
-        _shd_fill_floor_holes(ground, excluded, floor_hole_limit)
+        protected_floor_holes = _shd_fill_floor_holes(ground, excluded, floor_hole_limit)
         del excluded
     yy = _shd_np.arange(h, dtype=_shd_np.float32)[:, None]
     contact = _shd_np.zeros((h, w), _shd_np.float32)
@@ -534,6 +539,8 @@ def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_
             blocked = (cover > 0) | protected | ~visible
             if allowed is not None:
                 blocked |= ~allowed
+            if protected_floor_holes is not None:
+                blocked |= protected_floor_holes
             _shd_recover_floor_at_base(img, ground, contours, blocked, bridge_gap, main["soft"])
         floor_contacts = _shd_bridge_floor(ground, contours, bridge_gap)
     scene = (1.0 - cover) * (cover < 0.5)
