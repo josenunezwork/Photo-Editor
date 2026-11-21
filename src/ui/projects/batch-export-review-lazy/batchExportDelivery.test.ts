@@ -1,7 +1,7 @@
 import { strFromU8, unzipSync } from 'fflate';
 import { describe, expect, it, vi } from 'vitest';
 
-import { runControlledProjectExport } from '@/lib/library/batchExport';
+import { runControlledProjectExport, type ProjectExportFence } from '@/lib/library/batchExport';
 import { PROJECT_EXPORT_DELIVERY_COPY } from '@/lib/library/batchExportCopy';
 import { DEFAULT_BATCH_EXPORT_SETTINGS } from '@/lib/library/batchExportSettings';
 import * as encoding from '@/lib/export/encode';
@@ -227,13 +227,13 @@ it('accounts for skipped and failed photos while publishing one ZIP with the res
     const sink = memorySink();
     const zip = createStoredZip(sink);
     return {
-      write: async (file: File, name: string, current: () => boolean) => {
+      write: async (file: File, name: string, current: ProjectExportFence) => {
         if (name === 'broken.png') throw new Error('Read failed');
         return zip.add(name, file, current);
       },
-      finish: async (current: () => boolean) => {
+      finish: async (current: ProjectExportFence) => {
         await zip.finish();
-        if (!current()) return false;
+        if (!await current()) return false;
         download(Object.keys(unzipSync(sink.bytes())));
         return true;
       },
@@ -267,7 +267,7 @@ it('discards the staged ZIP when Stop revokes the final download', async () => {
       write: async () => true,
       finish: async current => {
         running = false;
-        if (!current()) return false;
+        if (!await current()) return false;
         download();
         return true;
       },
