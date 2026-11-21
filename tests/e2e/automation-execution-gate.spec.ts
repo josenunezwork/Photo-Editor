@@ -156,7 +156,10 @@ test('refuses editor, direct, DOM and recipe edits until a large photo reaches f
     await expectNotice();
 
     await page.getByRole('button', { name: 'Image', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Equalize', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Repair & Detail', exact: true }).click();
+    const equalize = page.getByRole('menu', { name: 'Repair & Detail', exact: true }).getByRole('menuitem', { name: 'Equalize', exact: true });
+    await expect(equalize).toBeVisible();
+    await equalize.click();
     await expectNotice();
 
     const failures = await page.evaluate(async () => {
@@ -196,7 +199,7 @@ test('refuses editor, direct, DOM and recipe edits until a large photo reaches f
     await page.keyboard.press('ControlOrMeta+z');
     await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(before.history.undoCount);
   } finally {
-    await page.evaluate(() => (window as Window & { __releaseFullDecode?: () => void }).__releaseFullDecode?.());
+    if (!page.isClosed()) await page.evaluate(() => (window as Window & { __releaseFullDecode?: () => void }).__releaseFullDecode?.());
     browserErrors.assertClean();
   }
 });
