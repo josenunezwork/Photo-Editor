@@ -741,6 +741,8 @@ export interface DocumentMutationOptions {
    * document is isolated. Normal editor work deliberately does not need one.
    */
   readonly isolationToken?: DocumentIsolationToken;
+  /** A project Keep can still roll back until the Library transaction settles. */
+  readonly deferHistoryCleanup?: (cleanup: () => void) => void;
   /** Trusted local metadata for the History → recipe recorder; never provider input. */
   readonly recipeMintWitness?: HistoryRecipeMintWitnessV1;
 }
@@ -1505,6 +1507,7 @@ interface CommandDocumentPublicationAttempt {
 interface IsolatedHistoryReplay {
   readonly token: DocumentIsolationToken;
   readonly command: Command;
+  readonly deferHistoryCleanup?: DocumentMutationOptions['deferHistoryCleanup'];
 }
 
 interface ActiveHistoryReplay {
@@ -2083,7 +2086,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         || publication.direction !== direction
         || state.document !== publication.target
         || state.history !== settledHistory
-        || activeDocumentIsolation !== null) {
+        || (replay.isolationToken ? !isActiveIsolationToken(replay.isolationToken) : activeDocumentIsolation !== null)) {
         throw new Error('Document resource replay lost its verified publication boundary.');
       }
     };
@@ -2572,6 +2575,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     }
   };
 
+  const settleHistoryCleanup = (plan: HistoryPushPlan, defer?: DocumentMutationOptions['deferHistoryCleanup']): void => {
+    if (defer) defer(() => disposeRetiredHistoryAfterPublish(plan));
+    else disposeRetiredHistoryAfterPublish(plan);
+  };
+
   let pendingHistoryHydrationEpoch = 0;
   const latestHydrationRequestByCommand = new WeakMap<Command, number>();
   const scheduleSpilledReplayContinuation = (
@@ -2756,6 +2764,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     assertHistoryTransactionIdle();
     flushPendingRasterCommit();
     assertDocumentMutationAllowed(options?.isolationToken);
+    if (options?.deferHistoryCleanup && !isActiveIsolationToken(options.isolationToken)) {
+      throw new Error('Only an isolated document can defer History cleanup.');
+    }
     if (savedSelectionMetadata) assertSavedSelectionMetadataAllowed();
     const contextual = commandWithFreshCanvasLifecycle(command, options);
     if (savedSelectionMetadata && contextual.command !== command) {
@@ -2851,10 +2862,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
             }
             return plan.history;
           })(),
-          historyThumbnailCaptureTarget: planRef.value
+          historyThumbnailCaptureTarget: options?.deferHistoryCleanup ? state.historyThumbnailCaptureTarget : planRef.value
             ? historyThumbnailTarget(document, planRef.value.history, contextual.command)
             : null,
-          historyMemoryWarning: warningRef.warning ?? state.historyMemoryWarning,
+          historyMemoryWarning: options?.deferHistoryCleanup ? state.historyMemoryWarning : warningRef.warning ?? state.historyMemoryWarning,
           pendingInitialFit: false,
           dirty: document !== null,
         };
@@ -2890,7 +2901,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       // history ownership. Its plan's retired commands are already detached and
       // must still be released below; the exact-document resolver intentionally
       // remains unset unless the outer document is still current.
-        if (commandRemainsReachable && !metadataPublished && plan) disposeRetiredHistoryAfterPublish(plan);
+        if (commandRemainsReachable && !metadataPublished && plan) settleHistoryCleanup(plan, options?.deferHistoryCleanup);
         if (!commandRemainsReachable || !metadataPublished) {
           throw error;
         }
@@ -2922,7 +2933,14 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           });
           settledOpacityTokens.add(completedOpacityDraft.token);
         }
-        disposeRetiredHistoryAfterPublish(plan);
+        settleHistoryCleanup(plan, options?.deferHistoryCleanup);
+        options?.deferHistoryCleanup?.(() => {
+          if (get().history !== plan.history || get().document !== publishedDocumentRef.value) return;
+          set(state => ({
+            historyThumbnailCaptureTarget: historyThumbnailTarget(state.document, plan.history, contextual.command),
+            historyMemoryWarning: warningRef.warning ?? state.historyMemoryWarning,
+          }));
+        });
         if (savedSelectionMetadata) {
           const current = get();
           if (current.document !== publishedDocumentRef.value || current.history !== plan.history
@@ -4543,7 +4561,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         before,
         after: committedAfter,
         refitViewport,
-        supportsIsolatedResourceReplay: options?.isolationToken !== undefined && !replayRecovery,
+        supportsIsolatedResourceReplay: options?.isolationToken !== undefined && (!replayRecovery || options.deferHistoryCleanup !== undefined),
         initialPublishedAfter: null,
         resourceReplayPublication: null,
       };
@@ -4637,7 +4655,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
                   || replayDirection !== direction
                   || state.document !== target
                   || state.history !== modelHistory
-                  || activeDocumentIsolation !== null) {
+                  || (replayToken ? !isActiveIsolationToken(replayToken) : activeDocumentIsolation !== null)) {
                   throw new Error('Document resource replay lost its model publication boundary.');
                 }
               };
@@ -5241,21 +5259,15 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
                 publishHistoryCleanupWarning();
               }
             }
-            initiateHistorySpills(result.spilledCommands);
             // Redo can push the far end of the undo stack past the depth/memory
             // bound. Release those commands here, after publication, so the
             // helper's re-check sees the timeline they were detached from;
             // dropping one without running its disposer strands its memory.
-            if (result.retiredCommands.length > 0) {
-              try {
-                disposeCommandsThatRemainDetached(result.retiredCommands);
-              } catch {
-                publishHistoryCleanupWarning();
-              }
-            }
+            settleHistoryCleanup(result, replay?.deferHistoryCleanup);
             // Redo-side memory eviction is spent work too; name it where the user is.
             if (result.trimSignal && result.trimSignal.evictedForMemory > 0) {
-              publishHistoryEvictionWarning();
+              if (replay?.deferHistoryCleanup) replay.deferHistoryCleanup(publishHistoryEvictionWarning);
+              else publishHistoryEvictionWarning();
             }
           }
         } finally {
