@@ -59,7 +59,8 @@ test('discovers a fake worker, connects once, confirms the first send and sends 
   await expect(host.locator('[data-engine-estimate]')).toHaveCount(0);
   await expect(host.locator('[data-ask-starter="engine"]').first()).toBeVisible();
   const composer = host.locator('[data-ask-composer]');
-  await composer.fill('Make the tote forest green');
+  // Relighting exercises the first sharing review after connection.
+  await composer.fill('Relight the tote with directional light from the right');
   await expect(host.locator('[data-engine-estimate]')).toHaveCount(0);
   await composer.press('Enter');
   const card = host.locator('[data-general-image-send-card]');
