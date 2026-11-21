@@ -1,11 +1,42 @@
 import { describe, expect, it } from 'vitest';
-import { isSpotHealRequest } from './spotHealRequest';
+import { isRetouchRemoveRequest, isSpotHealRequest } from './spotHealRequest';
 
 describe('spot repair requests', () => {
   it.each(['remove the spot', 'remove this blemish', 'clean up the dust', 'Please remove these spots.'])('recognizes %s', words => {
     expect(isSpotHealRequest(words)).toBe(true);
+    expect(isRetouchRemoveRequest(words)).toBe(false);
   });
   it.each(['remove the background', 'remove the spot and make it warmer', 'add a spot', 'do not remove the spot', 'remove the car'])('leaves %s in Ask', words => {
     expect(isSpotHealRequest(words)).toBe(false);
+  });
+});
+
+describe('retouch text, logo, and object removal requests', () => {
+  it.each([
+    'remove the red promotional text',
+    'remove the logo in the corner',
+    'erase the watermark',
+    'delete the stamp',
+    'remove the label',
+    'clean up the lettering',
+    'get rid of the promo words',
+    'remove this object',
+    'erase the mark',
+  ])('matches "%s" for Heal and Clone offers', words => {
+    expect(isRetouchRemoveRequest(words)).toBe(true);
+    expect(isSpotHealRequest(words)).toBe(false);
+  });
+
+  it.each([
+    'remove the background',
+    'remove the car',
+    'remove the person',
+    'delete the sky',
+    'add text',
+    'add the text and remove the car',
+    'remove the colour cast',
+    'remove the vignette',
+  ])('does not misclassify "%s" as retouch removal', words => {
+    expect(isRetouchRemoveRequest(words)).toBe(false);
   });
 });
