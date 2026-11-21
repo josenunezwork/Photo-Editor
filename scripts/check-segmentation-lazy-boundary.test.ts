@@ -186,14 +186,14 @@ describe('segmentation built artifact evaluator', () => {
     ]);
   });
 
-  it('rejects a segmentation worker entry that imports an editor component', () => {
+  it.each(['worker-lazy', 'segmentation-lazy'])('rejects a segmentation worker entry in %s that imports an editor component', directory => {
     const dist = artifact();
-    mkdirSync(resolve(dist, 'worker-lazy'));
-    writeFileSync(resolve(dist, 'worker-lazy/objectSegmentation.worker-test.js'), 'import "../assets/ui.js";');
+    if (directory === 'worker-lazy') mkdirSync(resolve(dist, directory));
+    writeFileSync(resolve(dist, directory, 'objectSegmentation.worker-test.js'), 'import "../assets/ui.js";');
     writeFileSync(resolve(dist, 'assets/ui.js'), 'export {};');
     writeFileSync(resolve(dist, 'assets/ui.js.map'), JSON.stringify({ sources: ['../../src/ui/Editor.tsx'] }));
     expect(evaluateSegmentationLazyArtifact(dist)).toEqual([
-      'Worker module boundary: worker-lazy/objectSegmentation.worker-test.js statically imports UI initialization',
+      `Worker module boundary: ${directory}/objectSegmentation.worker-test.js statically imports UI initialization`,
     ]);
   });
 

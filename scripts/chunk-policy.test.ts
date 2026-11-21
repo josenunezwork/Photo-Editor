@@ -102,10 +102,12 @@ describe('reviewed non-agent on-demand roots', () => {
       'local-segmentation',
       'local-upscale',
       'segmentation-worker-math',
+      'objectSegmentation.worker',
       'litert-runtime',
     ]);
     expect(isLocalSegmentationOnDemandChunkName('local-segmentation')).toBe(true);
     expect(isLocalSegmentationOnDemandChunkName('litert-runtime')).toBe(true);
+    expect(isLocalSegmentationOnDemandChunkName('objectSegmentation.worker')).toBe(true);
     expect(isLocalSegmentationOnDemandChunkName('local-segmentation-future')).toBe(false);
     expect(isLocalSegmentationOnDemandChunkName('assets/segmentation-lazy')).toBe(false);
   });
