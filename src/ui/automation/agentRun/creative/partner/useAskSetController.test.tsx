@@ -430,6 +430,31 @@ function snapshotKeepActions() {
   return { apply, actions: { applyAskSetFullSize: apply, withTransientLibrarySnapshotDocument: visit } as unknown as CanvasActions };
 }
 
+it('offers a project look only from compatible kept settings and retires the offer with the review', async () => {
+  storage.available = Infinity;
+  storage.composite = () => {
+    const pixels = new Uint8Array(20 * 20 * 4);
+    for (let y = 4; y < 16; y++) for (let x = 5; x < 14; x++) pixels.set([70, 80, 90, 255], (y * 20 + x) * 4);
+    return pixels;
+  };
+  const { actions } = snapshotKeepActions();
+  const save = await import('@/ui/projects/saveProjectEdit');
+  vi.spyOn(save, 'saveProjectEdit').mockImplementation(async (_id, ref) => ({ ...ref, width: 20, height: 20 }));
+  const { result } = renderHook(() => useAskSetController({ actions }));
+  await act(() => result.current.startSetDraft(compile('put all products on white, fill 88% of the frame, 20 × 20')));
+  expect(result.current.view.projectLook).toBeUndefined();
+  await act(() => result.current.keepTile('photo-1'));
+  expect(result.current.view.tiles[0]?.status).toBe('kept');
+  const offer = result.current.view.projectLook;
+  expect(offer?.settings).toMatchObject({ size: { width: 20, height: 20 }, background: '#ffffff', shadow: 'keep' });
+  expect(offer?.settings.margin).toBeCloseTo(0.06);
+  expect(offer?.samples.map(({ photo }) => photo.id)).toEqual(['photo-1', 'photo-2', 'photo-3']);
+  expect(offer?.isCurrent()).toBe(true);
+  await act(() => result.current.startSetDraft(compile('make all photos warmer')));
+  expect(offer?.isCurrent()).toBe(false);
+  expect(result.current.view.projectLook).toBeUndefined();
+});
+
 it('refuses Keep until the set’s tone target is frozen, then keeps exactly the settled draft', async () => {
   storage.available = Infinity;
   storage.composite = id => texturedPhoto(id === 'tile-1' ? 50 : id === 'tile-2' ? 140 : 205);

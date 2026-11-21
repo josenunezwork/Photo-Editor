@@ -1,6 +1,7 @@
 import type { AskSetReviewCounts } from './askSetProgress';
 import { arrowText, countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import { ASK_DOCUMENT_COPY } from './host/askDocumentCopy';
+import type { Size } from '@/lib/marketplace/types';
 
 export const ASK_SET_COPY = {
   action: 'Apply to other photos…', title: 'Apply to Other Photos',
@@ -215,6 +216,24 @@ export const ASK_SET_REVIEW_COPY = {
 };
 
 const percent = (share: number) => `${Math.round(share * 100)}%`;
+
+export const ASK_SET_PROJECT_LOOK_COPY = {
+  action: 'Save as Project Look…',
+  title: 'Save as Project Look',
+  name: 'Look name',
+  review: (size: Size) => `Review the look at ${dimensionText(size.width, size.height)} on three stored project photos.`,
+  preparing: 'Trying the look on three photos…',
+  sampleUnavailable: 'No preview is available for this photo.',
+  acceptAndSave: 'Accept Samples and Save Look',
+  saving: 'Saving look…',
+  cancel: 'Cancel',
+  checksFailed: 'The look needs three passing samples before it can be saved.',
+  changed: 'The set or project changed. Open Save as Project Look again to review it.',
+  readFailed: 'Couldn’t prepare the look for review. Close this window and try again.',
+  failed: 'The look could not be saved. Try again.',
+  quota: 'This project has reached its saved look limit.',
+  saved: (name: string) => `“${name}” is in this project’s Saved Looks.`,
+};
 
 export const ASK_SET_COMPARE_COPY = {
   modeLabel: 'Review layout',

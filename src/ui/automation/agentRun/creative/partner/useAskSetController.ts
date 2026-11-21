@@ -29,6 +29,7 @@ import { projectPhotoSelection, projectPhotoSelectionRevision, subscribeProjectP
 import type { LibraryDocumentRef, LibraryProject, SnapshotFidelity } from '@/lib/library/types';
 import { TONE_KEPT_NO_PEERS, type ImageToneAdjustment, type ProductToneSample } from '@/lib/marketplace/toneMatch';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
+import { METHOD_CLIPPED_CONTACT } from '@/lib/automation/generalImage/methodLocalFraming';
 import { createId } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore';
@@ -51,6 +52,10 @@ import type { GeneralImageCanvasPort, GeneralImageSourceBinding, GeneralImageTas
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { askSetEngineConsentKey } from './askSetEngineConsent';
+import {
+  askSetProjectLookSamples, askSetProjectLookSettings, sameAskSetProjectLookSettings,
+  type AskSetProjectLookOffer, type AskSetProjectLookSample, type AskSetProjectLookSettings,
+} from './askSetToProjectLook';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Types and Pure Helpers       — Tile/session views, working-pixel decode and tile notes.
@@ -155,6 +160,7 @@ export interface AskSetSessionView {
   readonly engineSpend?: GeneralImageSpendLedgerSnapshot | null;
   readonly engineSpendUnavailable?: boolean;
   readonly engineStarted?: boolean;
+  readonly projectLook?: AskSetProjectLookOffer;
 }
 
 interface InternalTileData {
@@ -180,6 +186,8 @@ interface InternalTileData {
   /** Follow-up words in the order the person gave them; replayed whenever the base draft is recompiled. */
   steerWords: string[];
   undoReceipt: AskSetUndoReceipt | null;
+  originalProjectPhoto?: AskSetProjectLookSample;
+  keptProjectLook?: AskSetProjectLookSettings;
   engineController?: GeneralImageTaskController;
   refreshEngineTile?: () => void;
   engineDispatchCurrent?: () => Promise<boolean>;
@@ -2117,6 +2125,13 @@ export function useAskSetController(options: {
         };
 
         if (isStillCurrent()) {
+          internal.originalProjectPhoto = { photo: beforeRef, ...(boundSource.kind === 'handle' ? { file: boundSource.file } : {}) };
+          const mask = applyRequest.cutout;
+          const lookSettings = mask?.matteConfidence === 'high' && !mask.hasFace && mask.sourceBorderContact <= METHOD_CLIPPED_CONTACT
+            && !tileView.productChosen && !tileView.smallerVersionAvailable && !internal.engineController
+            && !applyRequest.operations.length && !internal.steerWords.length && !hasRegionalTone(applyRequest.toneAdjustment)
+            ? askSetProjectLookSettings(activeIntent, savedRef) : null;
+          internal.keptProjectLook = lookSettings ?? undefined;
           const nextTiles = commitTiles(current =>
             current.map(item =>
               item.id === tileId
@@ -2236,6 +2251,8 @@ export function useAskSetController(options: {
       }
 
       internal.undoReceipt = null;
+      internal.originalProjectPhoto = undefined;
+      internal.keptProjectLook = undefined;
       if (internal.engineController) {
         internal.engineController.dispose();
         engineControllersRef.current.delete(internal.engineController);
@@ -3115,6 +3132,35 @@ export function useAskSetController(options: {
   useSyncExternalStore(subscribeProjectPhotoSelection, projectPhotoSelectionRevision, projectPhotoSelectionRevision);
   const hasSelection = Boolean(projectObj && projectPhotoSelection(projectObj.id).length > 0);
 
+  let projectLook: AskSetProjectLookOffer | undefined;
+  if (open && projectObj && scope !== 'tabs' && !preparing && !keepingAll && !tiles.some(tile => tile.busyAction !== null)) {
+    const kept = tiles.filter(tile => tile.status === 'kept');
+    const records = kept.map(tile => internalMapRef.current.get(tile.id));
+    const settings = records[0]?.keptProjectLook;
+    if (settings && records.every(record => record?.keptProjectLook && sameAskSetProjectLookSettings(settings, record.keptProjectLook))) {
+      const originals = new Map<string, AskSetProjectLookSample>();
+      for (const { internal } of keptRecordsRef.current.values()) {
+        if (internal.projectId === projectObj.id && internal.originalProjectPhoto) {
+          originals.set(internal.originalProjectPhoto.photo.id, internal.originalProjectPhoto);
+        }
+      }
+      const samples = askSetProjectLookSamples(projectObj, originals);
+      const revision = reviewRevisionRef.current;
+      const preparation = prepAbortRef.current;
+      if (samples.length === 3) projectLook = {
+        project: projectObj, settings, samples,
+        isCurrent: () => {
+          const liveProject = useLibraryStore.getState().projects.find(project => project.id === projectObj.id);
+          return liveProject?.createdAt === projectObj.createdAt && liveProject.updatedAt === projectObj.updatedAt
+            && liveProject.deletedAt === undefined && currentTargetProjectId() === projectObj.id
+            && revision === reviewRevisionRef.current && preparation === prepAbortRef.current
+            && kept.every((tile, i) => internalMapRef.current.get(tile.id) === records[i] && Boolean(records[i]?.keptProjectLook))
+            && !tilesRef.current.some(tile => tile.busyAction !== null);
+        },
+      };
+    }
+  }
+
   const view: AskSetSessionView = {
     open,
     intent,
@@ -3137,6 +3183,7 @@ export function useAskSetController(options: {
     inspection,
     engineRunning: engineRunning || engineRepliesRunning > 0,
     engineStarted,
+    ...(projectLook ? { projectLook } : {}),
     engineSpend,
     engineSpendUnavailable,
   };
