@@ -57,6 +57,7 @@ import { createReviewedRegionInspectionV1, type AcceptedRegionInspectionV1 } fro
 import { createCreativePartnerSelectionNeutralCompilerV1, creativePartnerDocumentModelV1, creativePartnerDocumentWithoutSelectionV1 } from './creativePartnerSelectionContext';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import { materializeDocumentGeometryPlan, planDocumentGeometry, type DocumentGeometryOperation } from '@/lib/document/documentGeometry';
+import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectMattePreparation';
 import {
   applyStraightenPreviewTransformV1,
@@ -776,6 +777,14 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       if (!crop) return null;
       const plan = planDocumentGeometry(built.document, crop);
       if (plan.kind !== 'planned') return null;
+      const { w: width, h: height } = plan.outputSize;
+      if (Math.max(width, height) > renderer.caps.maxTextureSize
+        || !admitPredictedDocumentByteGrowth({
+          beforeDocument: p.anchor.document,
+          predictedAfterRetainedBytes: plan.predictedRetainedBytes,
+          historyBytes: p.anchor.history.estimatedMemoryBytes,
+          additionalCommandHistoryBytes: width * height * built.resourcePlan.length,
+        }).admitted) return null;
       const after = materializeDocumentGeometryPlan(plan, built.document);
       if (!after) return null;
       const outputMasks: Mask[] = [];
@@ -785,7 +794,6 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
           const start = (crop.y + y) * mask.region.width + crop.x;
           frame.set(mask.alpha8.subarray(start, start + crop.width), y * crop.width);
         }
-        const { width, height } = after;
         const alpha8 = width === crop.width && height === crop.height
           ? frame : upsampleAlpha8Bilinear(frame, crop.width, crop.height, width, height);
         const maskDigest = reviewedSelectionAlpha8DigestV1(width, height, alpha8);

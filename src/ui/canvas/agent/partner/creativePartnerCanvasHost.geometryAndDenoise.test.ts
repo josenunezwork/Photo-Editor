@@ -79,6 +79,7 @@ function createRealSessionHarness(options: {
   width: number;
   height: number;
   pixels?: Uint8Array;
+  maxTextureSize?: number;
 }) {
   const { width, height } = options;
   const initialPixels = new Uint8Array(width * height * 4);
@@ -120,6 +121,7 @@ function createRealSessionHarness(options: {
   };
 
   const renderer = {
+    caps: { maxTextureSize: options.maxTextureSize ?? 16_384 },
     resources: { getMask: (id: string) => maskStore.get(id) ?? null, isLayerResourcePaged: () => false },
     deepColorReadbackSupported: () => false,
     captureLayerResourceWitness: () => ({}),
@@ -514,8 +516,9 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(useEditorStore.getState().history.undoStack.length).toBe(historyBefore);
   });
 
-  it.each([false, true])('keeps a square crop with source-bound listing masks only after readback (missing = %s)', async missingReadback => {
-    const h = createRealSessionHarness({ width: 80, height: 60 });
+  it.each(['verified', 'unreadable', 'oversized'])('checks publication of a square crop with source-bound listing masks (%s)', async scenario => {
+    const h = createRealSessionHarness({ width: 80, height: 60, maxTextureSize: 90 });
+    const edge = scenario === 'oversized' ? 100 : 30;
     const before = useEditorStore.getState().document!;
     const beforeHistory = useEditorStore.getState().history;
     const raster = h.layerStore.get('base');
@@ -523,7 +526,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     setAskMarkedArea({ documentId: before.id, revision: before.revision, width: 80, height: 60 },
       Float32Array.from({ length: 80 * 60 }, (_, index) => index % 80 >= 31 && index % 80 < 51 && Math.floor(index / 80) > 20 ? 1 : 0));
     expect(h.session.client.dispatch({
-      type: 'submit', text: 'Make it a 30 × 30 square, turn the background white, and brighten the locker a little.',
+      type: 'submit', text: `Make it a ${edge} × ${edge} square, turn the background white, and brighten the locker a little.`,
       context: h.session.client.getView().inputContext,
     }).code).toBe('accepted');
     await vi.waitFor(() => expect(h.session.client.getView().currentDraft?.graph.operations.map(op => op.kind))
@@ -531,10 +534,11 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(useEditorStore.getState().document).toBe(before);
     expect(useEditorStore.getState().history).toBe(beforeHistory);
 
-    if (missingReadback) h.readMaskPixels.mockReturnValueOnce(null);
+    if (scenario === 'unreadable') h.readMaskPixels.mockReturnValueOnce(null);
     const result = await h.session.keep(h.session.client.getView().publicationReview!);
-    if (missingReadback) {
-      expect(result).toMatchObject({ code: 'refused', reason: 'publication-refused' });
+    if (scenario !== 'verified') {
+      expect(result).toMatchObject({ code: 'refused', reason: scenario === 'oversized' ? 'unsupported' : 'publication-refused' });
+      if (scenario === 'oversized') expect(h.readMaskPixels).not.toHaveBeenCalled();
       expect(useEditorStore.getState().document).toBe(before);
       expect(useEditorStore.getState().history).toBe(beforeHistory);
       expect(useEditorStore.getState().automationIsolationQuarantine).toBeNull();
