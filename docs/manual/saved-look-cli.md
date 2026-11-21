@@ -79,6 +79,40 @@ back to its source and includes the ZIP's SHA-256. Exit 2 means the ZIP was
 written with the successful subset. If nothing was written or verification
 fails, exit 1 means no new ZIP was delivered.
 
+## Open the run as a review project
+
+```sh
+npm --silent run method -- review-project --in /shop/photos --out /shop/studio-results \
+  --file /shop/studio-review.gimpshoproj --name "Shop catalogue review"
+```
+
+Open the `.gimpshoproj` with **Open File** in the editor. It imports as a fresh
+Local project. In its photo filters, search for **Needs check**. A **Draft** has
+the rendered result and the editable source. An **Original** is the unchanged
+input when the look could not make a draft. The title gives the first failed
+check. Written photos also retain Result and Original layers. Importing this
+project does not apply the look to an existing project or mark any photo as
+approved.
+
+The CLI reports what it packed. Exit 2 means the archive was written with
+exclusions. The editor reports separately what it could import from the archive.
+
+## Keep different brands in one delivery
+
+A look's replacement logo applies to the entire input folder, including nested
+photos. For a catalogue with different marks, run each direct child folder with
+its own look and output directory. Put a map like this in `/shop/runs.json`.
+Relative run paths are resolved beside that file.
+
+```json
+{"lockers":"lockers-results","mailboxes":"mailboxes-results"}
+```
+
+Use `--in /shop/photos --runs /shop/runs.json` in place of the single-run
+`--in` and `--out` arguments when packaging either artifact. The SKU map uses
+paths rooted at `/shop/photos`, such as `lockers/front.jpg`. The receipt
+identifies each folder and its look digest.
+
 ## Continue a run
 
 To continue an interrupted run, use the same command, input and output with

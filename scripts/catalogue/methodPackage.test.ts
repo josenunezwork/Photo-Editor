@@ -82,3 +82,36 @@ it('refuses an empty package for an entirely held run', async () => {
     await rm(root, { recursive: true, force: true });
   }
 });
+
+it('keeps two different looks scoped to their photo folders in one catalogue ZIP', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'method-package-scoped-'));
+  try {
+    const input = join(root, 'input'), file = join(root, 'catalogue.zip'), skuMap = join(root, 'sku.json');
+    const runs = join(root, 'runs.json');
+    const pixels = localMethodPixels();
+    const source = encodeRgba8Png({ ...pixels, data: pixels.rgba });
+    const method = await localMethodFixture();
+    for (const folder of ['lockers', 'mailboxes']) {
+      const group = join(input, folder);
+      await mkdir(group, { recursive: true });
+      await writeFile(join(group, 'same-filename.png'), source);
+      await runMethodFiles({ input: group, out: join(root, folder + '-run'),
+        method: { ...method, name: folder }, execute: executeMethodWork, brandMarks: 'off' });
+    }
+    await writeFile(skuMap, JSON.stringify({ 'lockers/same-filename.png': 'LKR-001', 'mailboxes/same-filename.png': 'MBX-001' }));
+    await writeFile(runs, JSON.stringify({ lockers: 'mailboxes-run', mailboxes: 'lockers-run' }));
+    await expect(packageMethodCatalogue({ input, runs, file, skuMap })).rejects.toThrow('does not match');
+    await writeFile(runs, JSON.stringify({ lockers: 'lockers-run', LOCKERS: 'lockers-run' }));
+    await expect(packageMethodCatalogue({ input, runs, file, skuMap })).rejects.toThrow('distinct without case');
+    await writeFile(runs, JSON.stringify({ lockers: 'lockers-run', mailboxes: 'mailboxes-run' }));
+    const result = await packageMethodCatalogue({ input, runs, file, skuMap });
+    expect(result.photos.map(photo => [photo.source, photo.name])).toEqual([
+      ['lockers/same-filename.png', 'LKR-001.png'], ['mailboxes/same-filename.png', 'MBX-001.png'],
+    ]);
+    expect(result.methods?.map(row => row.folder)).toEqual(['lockers', 'mailboxes']);
+    expect(new Set(result.methods?.map(row => row.methodDigest)).size).toBe(2);
+    expect(Object.keys(unzipSync(await readFile(file)))).toEqual(['LKR-001.png', 'MBX-001.png']);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
