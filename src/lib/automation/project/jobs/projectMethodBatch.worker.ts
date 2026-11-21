@@ -1,5 +1,5 @@
 import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
-import { methodRequiresSubject, type PreparedClassicalReader } from '@/lib/automation/generalImage/methodLocalSubject';
+import { LocalMethodPhotoAnalysis, methodRequiresSubject, type PreparedClassicalReader } from '@/lib/automation/generalImage/methodLocalSubject';
 import { resolveMethodSubject, type MethodSamPort } from '@/lib/automation/generalImage/methodLocalSam';
 import type { LocalMethodCapabilitySessionHandle } from '@/lib/automation/generalImage/methodLocalRunner';
 import type { ProjectSnapshotResourceCache } from '@/lib/library/projectDocuments';
@@ -14,7 +14,8 @@ import type {
   ProjectMethodWorkerCall, ProjectMethodWorkerCallValue, ProjectMethodWorkerConfig,
   ProjectMethodWorkerRequest, ProjectMethodWorkerResponse, ProjectMethodWorkerResult, ProjectMethodWorkerTask,
 } from './projectMethodBatchProtocol';
-import { createMethodCandidateRecord, validateMethodCandidate } from './projectMethodCandidate';
+import { projectMethodCandidateTransfers } from './projectMethodBatchProtocol';
+import { createMethodCandidateRecord, materializeProjectMethodCandidate, validateMethodCandidate } from './projectMethodCandidate';
 import { projectMethodTargetHead, readProjectMethodPlan } from './projectMethodPlan';
 import { prepareProjectMethodItem } from './projectMethodPrepareItem';
 import { ProjectMethodSourceError, readProjectMethodPixels } from './projectMethodSourceReader';
@@ -123,9 +124,10 @@ async function prepare(task: Extract<ProjectMethodWorkerTask, { kind: 'prepare' 
       return result;
     });
   } : undefined;
+  const photoAnalysis = new LocalMethodPhotoAnalysis(expected);
   const subjectEvidence = config.useBrowserSubject && artifact && methodRequiresSubject(artifact)
     ? async (photo: typeof source) => (await resolveMethodSubject(artifact, photo, {
-      capabilitySessions, segmenter, readClassical,
+      capabilitySessions, segmenter, readClassical, photoAnalysis,
       getObjectModel: async () => {
         const port = await request<MessagePort>({ service: 'model' });
         model = new ObjectSegmentationPort(port);
@@ -135,7 +137,8 @@ async function prepare(task: Extract<ProjectMethodWorkerTask, { kind: 'prepare' 
     })).evidence : undefined;
   const prepared = await prepareProjectMethodItem({ source, expected, definition, parameters: proof.parameters,
     markSet: config.markSet, subjectEvidence,
-    assertActive: () => undefined, runOptions: { capabilitySessions, readClassical } });
+    assertActive: () => undefined, reviewDraft: config.reviewDrafts,
+    runOptions: { capabilitySessions, readClassical, photoAnalysis } });
   reply({ kind: 'ports-done', id: activeId });
   if (prepared.kind !== 'passed') return prepared;
   try {
@@ -165,16 +168,14 @@ async function runTask(id: number, task: ProjectMethodWorkerTask): Promise<void>
     } else if (task.kind === 'brand-summary') {
       const raster = await decodeProjectPhotoForBrandMarks({ source: task.source }, undefined, snapshotCache(task.cacheBytes));
       result = { kind: 'brand-summary', summary: raster ? summarizePhotoForBrandMarks(raster) : null };
+    } else if (task.kind === 'materialize') {
+      result = { kind: 'materialized', result: await materializeProjectMethodCandidate(task.plan, task.record) };
     } else {
       result = await prepare(task);
     }
-    let transfer: Transferable[] = [];
-    if (result.kind === 'candidate') {
-      const { candidate, nativePixels } = result.record;
-      const buffers = [candidate.source.rgba, candidate.mask, candidate.shadowAlpha, candidate.logo?.rgba,
-        candidate.preview.rgba, nativePixels.foreground, nativePixels.alpha].map(view => view?.buffer);
-      transfer = [...new Set(buffers)].filter((buffer): buffer is ArrayBuffer => buffer instanceof ArrayBuffer);
-    }
+    const transferredRecord = result.kind === 'candidate' ? result.record
+      : result.kind === 'materialized' && result.result.kind === 'full' ? result.result.record : null;
+    const transfer = transferredRecord ? projectMethodCandidateTransfers(transferredRecord) : [];
     reply({ kind: 'result', id, result }, transfer);
   } catch (error) {
     reply({ kind: 'failed', id, error: error instanceof Error ? error.message : 'The method worker could not prepare a photo.' });

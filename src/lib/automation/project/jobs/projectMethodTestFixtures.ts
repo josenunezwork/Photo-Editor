@@ -7,9 +7,10 @@ import type { LibraryProject } from '@/lib/library/types';
 import { AutomationJobsDatabase } from './database';
 import { AutomationJobCoordinator } from './coordinator';
 import { createProjectMethodSubmission } from './projectMethodPlan';
-export async function methodJobTestSetup(now?: () => number, handleSource = false, extraSources: readonly LocalMethodSource[] = []) {
-  const version = await sampleTestVersion();
-  const { proof, sources: samples } = await sampleTestProof(version);
+export async function methodJobTestSetup(now?: () => number, handleSource = false, extraSources: readonly LocalMethodSource[] = [],
+  dimensions?: { readonly targetEdge: number; readonly sourceScale: number }) {
+  const version = await sampleTestVersion(dimensions?.targetEdge);
+  const { proof, sources: samples } = await sampleTestProof(version, 3, undefined, dimensions?.sourceScale);
   const sources = [...samples, ...extraSources];
   const project: LibraryProject = { id: 'project', name: 'Photos', createdAt: 1, updatedAt: 1, documents: sources.map((source, index) => ({
     thumbnail: null, id: source.identity, title: `Photo ${index}`, addedAt: 1, width: source.width, height: source.height, layerCount: 1,

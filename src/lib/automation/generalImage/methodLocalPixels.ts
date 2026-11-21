@@ -10,11 +10,12 @@ export async function renderLocalBackground(input: Omit<SubjectBackgroundFillOpt
   readonly sourceBorderContact: number;
   readonly matteConfidence: 'high' | 'low' | 'none';
   readonly backgroundSample?: { width: number; height: number; rgba: Uint8Array };
+  readonly includeResampledSource?: false;
   readonly targetSize?: { width: number; height: number };
   readonly transform?: LayoutTransform;
 }) {
   const { decontaminateSubjectForeground, frameSubjectOnBackground, replaceSubjectBackground } = await import('@/lib/selection/subjectBackgroundFill');
-  const { fill, hasFace, sourceBorderContact, matteConfidence, backgroundSample, targetSize, transform, ...pixels } = input;
+  const { fill, hasFace, sourceBorderContact, matteConfidence, backgroundSample, includeResampledSource, targetSize, transform, ...pixels } = input;
   const sample = backgroundSample ?? pixels;
   const background = askSetBackgroundRgb(fill, sample.width, sample.height, sample.rgba, pixels.sweep ?? null);
   if (fill.transparent) {
@@ -27,7 +28,8 @@ export async function renderLocalBackground(input: Omit<SubjectBackgroundFillOpt
   if (askSetCanFrame(fill, hasFace, sourceBorderContact)) {
     try {
       const layout = askSetFrameLayout(pixels.width, pixels.height, fill, pixels.subjectAlpha);
-      return frameSubjectOnBackground({ ...options, ...layout, ...(targetSize ? { targetSize } : {}), ...(transform ? { transform } : {}) });
+      const frame = { ...options, ...layout, ...(targetSize ? { targetSize } : {}), ...(transform ? { transform } : {}) };
+      return includeResampledSource === false ? frameSubjectOnBackground(frame, false) : frameSubjectOnBackground(frame);
     } catch (error) {
       if (fill.frameToShorterSide || fill.frameShape || fill.preserveBackground || targetSize || transform) throw error;
     }

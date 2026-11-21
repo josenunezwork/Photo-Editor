@@ -1450,6 +1450,10 @@ export class AutomationJobsDatabase {
     return (await this.loadMethodStorage()).updateReviewedMethodFailure(jobId, ordinal, override, expectedFailureJson, nextFailureJson, nextReason);
   }
 
+  async recordMethodRasterFailure(...args: Parameters<ReturnType<typeof import('./projectMethodStorage')['createProjectMethodStorage']>['recordMethodRasterFailure']>): Promise<AutomationJobMutationResult> {
+    return (await this.loadMethodStorage()).recordMethodRasterFailure(...args);
+  }
+
   async readMethodCandidate(jobId: string, ordinal: number): Promise<ProjectMethodCandidateRecord | null> {
     return (await this.loadMethodStorage()).readMethodCandidate(jobId, ordinal);
   }
@@ -1463,13 +1467,14 @@ export class AutomationJobsDatabase {
     return (await this.loadMethodStorage()).releaseMethodKeepIntent(jobId, ordinal, canonicalJson(intent), intent.operationId, confirmedNoOp, previous);
   }
 
-  async writeMethodKeepJournal(jobId: string, ordinal: number, expected: ProjectMethodKeepJournal | null, journal: ProjectMethodKeepJournal): Promise<AutomationJobMutationResult> {
+  async writeMethodKeepJournal(jobId: string, ordinal: number, expected: ProjectMethodKeepJournal | null, journal: ProjectMethodKeepJournal,
+    expectedCandidateDigest?: string): Promise<AutomationJobMutationResult> {
     const parsed = decodeProjectMethodKeep(journal);
     if (!parsed) return { status: 'invalid-transition' };
     assertDurableAutomationMetadataSafe(parsed);
     const captured = JSON.parse(canonicalJson(parsed)) as ProjectMethodKeepJournal;
     const expectedJson = canonicalJson(expected);
-    return (await this.loadMethodStorage()).writeMethodKeepJournal(jobId, ordinal, expectedJson, captured);
+    return (await this.loadMethodStorage()).writeMethodKeepJournal(jobId, ordinal, expectedJson, captured, expectedCandidateDigest);
   }
 
   async recordProjectMethodMarkLearning(

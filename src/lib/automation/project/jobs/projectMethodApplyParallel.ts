@@ -85,6 +85,7 @@ export async function applyProjectMethodItems(input: {
       const refs = new Map(sourceProject?.documents.map(ref => [ref.id, ref]));
       signal?.throwIfAborted();
       pool.configure({ jobId: job.id, plan: job.plan, markSet: effectiveMarkSet, useBrowserSubject: !scope.offlineOnly,
+        reviewDrafts: !scope.browserOnly && !scope.offlineOnly,
         capabilitySummaries: [...capabilitySessions].map(([id, { setSummary }]) => ({ id, setSummary })) }, start);
       markProjectMethodTiming('prepare.first-progress');
       await runOrderedProjectMethodWindow<ProjectMethodWorkerOutcome>({

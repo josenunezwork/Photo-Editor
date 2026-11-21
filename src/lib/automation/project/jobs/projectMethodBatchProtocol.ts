@@ -6,6 +6,7 @@ import type { ProjectPhotoPrepLocator } from '@/lib/library/projectPhotoPrepStor
 import type { BrandMarkPhotoSummary } from '@/lib/marketplace/brandMarks';
 import type { ProjectMethodMarkError, ProjectMethodSkip } from './projectMethodPrepareItem';
 import type { ProjectMethodSourceInput } from './projectMethodSourceReader';
+import type { ProjectMethodMaterialization } from './projectMethodCandidate';
 import type { ProjectMethodCandidateRecord } from './projectMethodTypes';
 import type { AutomationJobPlan } from './types';
 
@@ -14,6 +15,7 @@ export interface ProjectMethodWorkerConfig {
   readonly plan: AutomationJobPlan;
   readonly markSet: BrandMarkSet | null;
   readonly useBrowserSubject: boolean;
+  readonly reviewDrafts?: boolean;
   readonly capabilitySummaries: readonly { readonly id: string; readonly setSummary?: Uint8Array }[];
 }
 
@@ -24,11 +26,13 @@ export type ProjectMethodWorkerTask =
   | { readonly kind: 'witness'; readonly source: ProjectMethodSourceInput; readonly cacheBytes: number }
   | { readonly kind: 'brand-summary'; readonly source: Extract<ProjectMethodSourceInput, { kind: 'snapshot' }>; readonly cacheBytes: number }
   | { readonly kind: 'prepare'; readonly source: ProjectMethodSourceInput; readonly ordinal: number; readonly usePairedSam: boolean;
-      readonly preparedPhoto?: ProjectPhotoPrepLocator };
+      readonly preparedPhoto?: ProjectPhotoPrepLocator }
+  | { readonly kind: 'materialize'; readonly plan: AutomationJobPlan; readonly record: ProjectMethodCandidateRecord };
 
 export type ProjectMethodWorkerResult = ProjectMethodWorkerOutcome
   | { readonly kind: 'brand-summary'; readonly summary: BrandMarkPhotoSummary | null }
-  | { readonly kind: 'witness'; readonly witness: MethodSampleWitness | null };
+  | { readonly kind: 'witness'; readonly witness: MethodSampleWitness | null }
+  | { readonly kind: 'materialized'; readonly result: ProjectMethodMaterialization };
 
 type CapabilityPhoto = Parameters<CapabilitySandboxSession['executePhoto']>[0];
 type CapabilityResult = Awaited<ReturnType<CapabilitySandboxSession['executePhoto']>>;
@@ -53,3 +57,10 @@ export type ProjectMethodWorkerResponse =
   | { readonly kind: 'call'; readonly id: number; readonly callId: number; readonly call: ProjectMethodWorkerCall }
   | { readonly kind: 'call-abort'; readonly id: number; readonly callId: number }
   | { readonly kind: 'ports-done'; readonly id: number };
+
+export function projectMethodCandidateTransfers(record: ProjectMethodCandidateRecord): ArrayBuffer[] {
+  const { candidate, nativePixels } = record;
+  const buffers = [candidate.source.rgba, candidate.mask, candidate.shadowAlpha, candidate.logo?.rgba, candidate.preview.rgba,
+    candidate.deferredRaster?.cleanedRgba, nativePixels?.foreground, nativePixels?.alpha].map(view => view?.buffer);
+  return [...new Set(buffers)].filter((buffer): buffer is ArrayBuffer => buffer instanceof ArrayBuffer);
+}

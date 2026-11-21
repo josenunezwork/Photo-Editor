@@ -8,6 +8,9 @@ import type {
   ProjectMethodWorkerCall, ProjectMethodWorkerConfig, ProjectMethodWorkerOutcome, ProjectMethodWorkerRequest,
   ProjectMethodWorkerCallValue, ProjectMethodWorkerResponse, ProjectMethodWorkerResult, ProjectMethodWorkerTask,
 } from './projectMethodBatchProtocol';
+import { projectMethodCandidateTransfers } from './projectMethodBatchProtocol';
+import type { ProjectMethodCandidateRecord } from './projectMethodTypes';
+import type { AutomationJobPlan } from './types';
 import { projectMethodSourceInput, type ProjectMethodReadPermission, type ProjectMethodSourceInput } from './projectMethodSourceReader';
 
 const MIB = 1024 ** 2;
@@ -189,7 +192,7 @@ export class ProjectMethodBatchPool {
     readonly portsDone?: () => void;
   } = {}): Promise<ProjectMethodWorkerResult> {
     if (this.closed) return Promise.reject(this.aborter.signal.reason);
-    const slot = this.acquire(task.source.id);
+    const slot = this.acquire(task.kind === 'materialize' ? task.record.id : task.source.id);
     if (task.kind === 'witness' || task.kind === 'brand-summary') this.affinity.set(task.source.id, slot);
     const id = ++this.nextId;
     const { worker } = slot;
@@ -234,7 +237,9 @@ export class ProjectMethodBatchPool {
           } }),
         ).catch(fail).finally(() => calls.delete(callId));
       };
-      try { post({ kind: 'task', id, task }); }
+      try {
+        post({ kind: 'task', id, task }, task.kind === 'materialize' ? projectMethodCandidateTransfers(task.record) : undefined);
+      }
       catch (error) { fail(error); }
     });
   }
@@ -281,8 +286,14 @@ export class ProjectMethodBatchPool {
         connection = undefined;
       },
     });
-    if (result.kind === 'witness' || result.kind === 'brand-summary') throw new Error('The method worker returned the wrong response.');
+    if (result.kind === 'witness' || result.kind === 'brand-summary' || result.kind === 'materialized') throw new Error('The method worker returned the wrong response.');
     return result;
+  }
+
+  async materialize(plan: AutomationJobPlan, record: ProjectMethodCandidateRecord) {
+    const result = await this.send({ kind: 'materialize', plan, record });
+    if (result.kind !== 'materialized') throw new Error('The method worker returned the wrong response.');
+    return result.result;
   }
 
   dispose(reason?: unknown): void {

@@ -741,7 +741,9 @@ export function wholeProductBounds(subjectAlpha: Uint8Array, size: Size): Rect |
  * Centres and scales the whole decontaminated product onto `targetSize` at `targetFill` (default 85%)
  * in linear light over `background`, preserving or rebuilding soft contact shadow without cropping.
  */
-export function frameSubjectOnBackground(input: FramedSubjectInput): FramedSubjectResult {
+export function frameSubjectOnBackground(input: FramedSubjectInput, includeResampledSource: false): Omit<FramedSubjectResult, 'resampledSource'>;
+export function frameSubjectOnBackground(input: FramedSubjectInput): FramedSubjectResult;
+export function frameSubjectOnBackground(input: FramedSubjectInput, includeResampledSource = true): Omit<FramedSubjectResult, 'resampledSource'> & Partial<Pick<FramedSubjectResult, 'resampledSource'>> {
   const { width: sw, height: sh, rgba, subjectAlpha, targetSize, shadow = 'keep', sweep = null } = input;
   const background = input.background ?? [255, 255, 255];
   const targetFill = input.targetFill ?? 0.85;
@@ -917,6 +919,18 @@ export function frameSubjectOnBackground(input: FramedSubjectInput): FramedSubje
     shadowFootprint = applyShadowToBackground(outRgba, outAlpha, outFg, darkening, background, dw, dh);
   }
 
+  const result = {
+    width: dw,
+    height: dh,
+    rgba: outRgba,
+    alpha: outAlpha,
+    shadowFootprint,
+    ...(shadowStrokeDetected ? { shadowStrokeDetected: true } : {}),
+    transform,
+    sourceBbox,
+  };
+  if (!includeResampledSource) return result;
+
   let sourceForResample = rgba;
   if (input.toneLuts || glassModified) {
     const [lutR, lutG, lutB] = input.toneLuts ?? [null, null, null];
@@ -936,15 +950,5 @@ export function frameSubjectOnBackground(input: FramedSubjectInput): FramedSubje
     sourceForResample = toned;
   }
   const resampledSource = resampleSourceOpaque({ width: sw, height: sh, data: sourceForResample }, transform);
-  return {
-    width: dw,
-    height: dh,
-    rgba: outRgba,
-    alpha: outAlpha,
-    shadowFootprint,
-    ...(shadowStrokeDetected ? { shadowStrokeDetected: true } : {}),
-    resampledSource,
-    transform,
-    sourceBbox,
-  };
+  return { ...result, resampledSource };
 }

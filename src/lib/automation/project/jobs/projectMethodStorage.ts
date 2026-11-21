@@ -1,3 +1,4 @@
+import type { LocalMethodReceipt } from '@/lib/automation/generalImage/methodLocalRunner';
 import { sha256Text } from '@/lib/automation/core/digest';
 import { loadProjectStrict } from '@/lib/library/libraryDb';
 import { publishLibraryChange } from '@/lib/library/libraryNotifications';
@@ -22,6 +23,7 @@ import {
   methodProductPointDigest,
   methodReviewFailureDigest,
   PROJECT_METHOD_JOB_KIND,
+  projectMethodSource,
   type ProjectMethodCandidateRecord,
   type ProjectMethodKeepJournal,
   type ProjectMethodMarkLearningOutcome,
@@ -277,6 +279,50 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
       return result;
     },
 
+    /** Called under the photo write lock. A full-raster refusal has no publication intent to reconcile. */
+    async recordMethodRasterFailure(plan: AutomationJobPlan, jobId: string, ordinal: number, payloadDigest: string,
+      receipt: LocalMethodReceipt, reason: string): Promise<AutomationJobMutationResult> {
+      const planJson = canonicalJson(plan);
+      const failureJson = canonicalJson(receipt);
+      const result = await ports.transact<AutomationJobMutationResult>(
+        [AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE], 'readwrite', async ({ store }) => {
+          const jobs = store(AUTOMATION_JOBS_STORE);
+          const items = store(AUTOMATION_JOB_ITEMS_STORE);
+          const candidates = store(AUTOMATION_METHOD_CANDIDATES_STORE);
+          const job = decodeAutomationJobRecord(await requestResult(jobs.get(jobId)));
+          const item = decodeAutomationJobItem(await requestResult(items.get([jobId, ordinal])));
+          const target = job?.plan.projectMethod?.targets[ordinal];
+          const summary = job?.batchSummary;
+          if (!job || job.lease || canonicalJson(job.plan) !== planJson || !summary || !target || item?.status !== 'succeeded'
+            || item.methodKeep || !item.methodResult || item.methodResult.payloadDigest !== payloadDigest
+            || !receipt.failures.length || receipt.pixelDigest !== projectMethodSource(target).pixelDigest
+            || !await requestResult(candidates.getKey(item.methodResult.candidateId))) return { status: 'invalid-transition' };
+          const bytes = item.methodResult.storageBytes;
+          const storedBytes = await readCandidateStorageTotal(items, candidates, requestResult);
+          const jobBytes = summary.candidateStorageBytes ?? sumCandidateBytes(await requestResult(items.index('byJobId').getAll(jobId)));
+          if (bytes > storedBytes || bytes > jobBytes || summary.processed < 1) return { status: 'invalid-transition' };
+          const { methodResult: _result, ...previous } = item;
+          const now = ports.now();
+          const nextItem: AutomationJobItem = { ...previous, status: 'skipped', endedAt: now, skipReason: reason, needsCheck: true,
+            methodFailureJson: failureJson, methodFailureSourceHead: projectMethodTargetHead(target) };
+          if (!decodeAutomationJobItem(nextItem)) return { status: 'invalid-transition' };
+          const nextSummary = { ...summary, candidateStorageBytes: jobBytes - bytes, processed: summary.processed - 1,
+            skipped: summary.skipped + 1, needsCheck: (summary.needsCheck ?? 0) + 1 };
+          const artifacts = job.artifacts.map(artifact => artifact.kind === 'report' && artifact.id === `report:${jobId}`
+            ? { ...artifact, summary: automationJobPhotoCountsLabel(nextSummary, 'prepared'),
+              metrics: { processed: nextSummary.processed, skipped: nextSummary.skipped, exported: nextSummary.exported } }
+            : artifact);
+          const next = validateRecord({ ...job, updatedAt: bumpedTime(job, now), batchSummary: nextSummary, artifacts });
+          await requestResult(candidates.delete(item.methodResult.candidateId));
+          await requestResult(candidates.put({ id: CANDIDATE_STORAGE_TOTAL_ID, bytes: storedBytes - bytes }));
+          await requestResult(items.put(nextItem));
+          await requestResult(jobs.put(next));
+          return { status: 'updated', job: next };
+        });
+      if (result.status === 'updated') publishLibraryChange({ kind: 'look-results-changed', jobId });
+      return result;
+    },
+
     async readMethodCandidate(jobId: string, ordinal: number): Promise<ProjectMethodCandidateRecord | null> {
       const snapshot = await ports.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE], 'readonly', async ({ store }) => ({
         job: decodeAutomationJobRecord(await requestResult(store(AUTOMATION_JOBS_STORE).get(jobId))),
@@ -321,14 +367,16 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
     },
 
     /** Compare-and-set journals fence duplicate clicks and uncertain cross-database publication. */
-    async writeMethodKeepJournal(jobId: string, ordinal: number, expectedJson: string, captured: ProjectMethodKeepJournal): Promise<AutomationJobMutationResult> {
+    async writeMethodKeepJournal(jobId: string, ordinal: number, expectedJson: string, captured: ProjectMethodKeepJournal,
+      expectedCandidateDigest?: string): Promise<AutomationJobMutationResult> {
       const result = await ports.transact<AutomationJobMutationResult>([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE, AUTOMATION_METHOD_PUBLICATIONS_STORE], 'readwrite', async ({ store }) => {
         const jobs = store(AUTOMATION_JOBS_STORE);
         const items = store(AUTOMATION_JOB_ITEMS_STORE);
         const record = decodeAutomationJobRecord(await requestResult(jobs.get(jobId)));
         const item = decodeAutomationJobItem(await requestResult(items.get([jobId, ordinal])));
         if (!record || record.plan.kind !== PROJECT_METHOD_JOB_KIND || record.lease || !['succeeded', 'interrupted', 'cancelled', 'failed', 'paused'].includes(record.status)
-          || !item?.methodResult || item.status !== 'succeeded' || canonicalJson(item.methodKeep ?? null) !== expectedJson) return { status: 'invalid-transition' };
+          || !item?.methodResult || item.status !== 'succeeded' || canonicalJson(item.methodKeep ?? null) !== expectedJson
+          || expectedCandidateDigest !== undefined && item.methodResult.payloadDigest !== expectedCandidateDigest) return { status: 'invalid-transition' };
         if (!await requestResult(store(AUTOMATION_METHOD_CANDIDATES_STORE).getKey(item.methodResult.candidateId))) return { status: 'invalid-transition' };
         const from = item.methodKeep;
         const startsKeep = captured.state === 'intent' && captured.retryFrom !== undefined
@@ -341,7 +389,10 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
           || from.state === 'uncertain' && !from.publication && captured.state === 'kept'
           || from.state === 'kept' && captured.state === 'undo-intent'
           || from.state === 'undo-intent' && ['kept', 'undone', 'uncertain'].includes(captured.state));
-        if (!startsKeep && (!continuesAttempt || from?.publication && canonicalJson(from.publication) !== canonicalJson(captured.publication))) return { status: 'invalid-transition' };
+        const keepsRasterProof = !from?.rasterPayloadDigest || (captured.state === 'kept'
+          ? captured.publication?.rasterPayloadDigest === from.rasterPayloadDigest
+          : captured.rasterPayloadDigest === from.rasterPayloadDigest);
+        if (!startsKeep && (!continuesAttempt || !keepsRasterProof || from?.publication && canonicalJson(from.publication) !== canonicalJson(captured.publication))) return { status: 'invalid-transition' };
         // A settled Undo needs only its journal. Retire this attempt's marker in the same transaction.
         if (captured.state === 'undone') {
           const publications = store(AUTOMATION_METHOD_PUBLICATIONS_STORE);

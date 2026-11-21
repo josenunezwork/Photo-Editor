@@ -135,8 +135,7 @@ export type PreparedClassicalReader = (
 ) => Promise<ReturnType<typeof deriveClassicalSubject> | undefined>;
 
 /** The classical routes on the working grid. Their refusal is kept, and so is any mask they had, for the model route to be compared against. */
-export function deriveClassicalSubject(source: { width: number; height: number; rgba: Uint8Array }, anchorClipped = false): { evidence: LocalSubjectEvidence; working: ReturnType<typeof localMethodWorkingSource>; workingAlpha: Uint8Array | null; hasAlpha: boolean; busy: boolean } {
-  const working = localMethodWorkingSource(source);
+export function deriveClassicalSubject(source: { width: number; height: number; rgba: Uint8Array }, anchorClipped = false, working = localMethodWorkingSource(source)): { evidence: LocalSubjectEvidence; working: ReturnType<typeof localMethodWorkingSource>; workingAlpha: Uint8Array | null; hasAlpha: boolean; busy: boolean } {
   const { width, height, data: rgba } = working;
   let alpha: Uint8Array | null = null, method: SubjectCutoutMethod = 'plain-background', route = 'source-alpha';
   let hasAlpha = false, busy = false;
@@ -1187,6 +1186,56 @@ export function applyApprovedMarginMarks(
     cleanedRgba: mt.cleanedRgba,
     marginTextLeftOut: true,
   };
+}
+
+export async function analyzeLocalMethodPhotoMarks(
+  artifact: Pick<GeneralImageMethodRecipeArtifact, 'logos' | 'marginText'>,
+  source: Parameters<typeof validateLocalMethodMarkEvidence>[0],
+  pixelDigest: string,
+  raw: LocalMethodMarkEvidence | undefined,
+) {
+  const replacement = artifact.logos?.policy === 'replace' ? await decodeReplacementMarkSpec(artifact.logos.mark) : null;
+  const approved = await decodeApprovedMarginMarkSpecs(artifact.marginText);
+  if (approved.status === 'invalid') return { ok: false, reason: 'invalid-margin-marks' } as const;
+  const validatedMark = validateLocalMethodMarkEvidence(source, pixelDigest, raw, replacement);
+  if (!validatedMark.ok) return validatedMark;
+  const marginTextOutcome = applyApprovedMarginMarks(source, validatedMark, approved.status === 'approved' ? approved.marks : []);
+  return { ok: true, replacement, validatedMark, marginTextOutcome } as const;
+}
+
+type MarkAnalysis = typeof analyzeLocalMethodPhotoMarks;
+type WorkingSource = Parameters<typeof localMethodWorkingSource>[0];
+
+/** Owned by a single Apply task after source witness verification. Its inputs are detached from the editor. */
+export class LocalMethodPhotoAnalysis {
+  private markResult?: ReturnType<MarkAnalysis>;
+  private markPolicy?: string;
+  private markEvidence?: LocalMethodMarkEvidence;
+  private workingResult?: ReturnType<typeof localMethodWorkingSource>;
+  private cleanedPixels?: Uint8Array | null;
+
+  constructor(private readonly witness: { readonly width: number; readonly height: number; readonly pixelDigest: string }) {}
+
+  private matches(source: WorkingSource, pixelDigest: string): boolean {
+    return pixelDigest === this.witness.pixelDigest && source.width === this.witness.width && source.height === this.witness.height;
+  }
+
+  marks(...args: Parameters<MarkAnalysis>): ReturnType<MarkAnalysis> {
+    const [artifact, source, pixelDigest, evidence] = args;
+    if (!this.matches(source, pixelDigest)) return analyzeLocalMethodPhotoMarks(...args);
+    const policy = JSON.stringify([artifact.logos, artifact.marginText]);
+    if (this.markPolicy === policy && this.markEvidence === evidence && this.markResult) return this.markResult;
+    this.markPolicy = policy;
+    this.markEvidence = evidence;
+    return this.markResult = analyzeLocalMethodPhotoMarks(...args);
+  }
+
+  working(source: WorkingSource, pixelDigest: string, cleanedPixels: Uint8Array | null) {
+    if (!this.matches(source, pixelDigest)) return localMethodWorkingSource(source);
+    if (this.cleanedPixels === cleanedPixels && this.workingResult) return this.workingResult;
+    this.cleanedPixels = cleanedPixels;
+    return this.workingResult = localMethodWorkingSource(source);
+  }
 }
 
 // ── 5. Capability Exclusion-Mask Guards ────────────────────────────────────────

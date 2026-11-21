@@ -5,13 +5,13 @@ import { acceptMethodSampleTrial, createMethodSampleProof, methodSampleWitness, 
 import type { LocalMethodRunOptions, LocalMethodSource } from './methodLocalRunner';
 import type { GeneralImageMethodVersion } from './methodTypes';
 
-export async function sampleTestVersion(): Promise<GeneralImageMethodVersion> {
+export async function sampleTestVersion(targetEdge = 32): Promise<GeneralImageMethodVersion> {
   const catalog = await localMethodCatalog();
   const definition = parseStoredGeneralImageMethodDefinition({
     schema: 'general-image-method-v6', name: 'Studio', purpose: 'Frame', appliesWhen: 'Single product', excludes: 'Glass', guidance: '',
     parameters: [{ name: 'margin', type: 'number', min: 0.05, max: 0.2, default: 0.1 }], referenceSlots: [],
     artifact: { kind: 'recipe', execution: 'device-local', capabilityRevision: catalog.revision, referenceProfileDigest: null,
-      targetProfile: { width: 32, height: 32, background: '#ffffff', tone: { mode: 'preserve' }, shadow: 'keep' }, limits: catalog.limits,
+      targetProfile: { width: targetEdge, height: targetEdge, background: '#ffffff', tone: { mode: 'preserve' }, shadow: 'keep' }, limits: catalog.limits,
       helpers: [{ ...await localMethodIdentity('subject-evidence'), policy: 'plain-or-admitted-matte' },
         { ...await localMethodIdentity('frame-subject'), margin: { parameter: 'margin' } },
         { ...await localMethodIdentity('background-fill'), mode: 'plain-or-admitted-matte' },
@@ -23,17 +23,17 @@ export async function sampleTestVersion(): Promise<GeneralImageMethodVersion> {
   if (!definition) throw new Error('Invalid fixture');
   return { methodId: 'studio', version: 1, parentDigest: null, contentDigest: await digestGeneralImageMethodDefinition(definition), definition, provenance: { model: 'host', route: 'routine' } };
 }
-export async function sampleTestSources(count = 3): Promise<LocalMethodSource[]> {
+export async function sampleTestSources(count = 3, scale = 1): Promise<LocalMethodSource[]> {
   return Promise.all(Array.from({ length: count }, async (_, index) => {
-    const width = 80 + index * 10, height = 80;
+    const width = (80 + index * 10) * scale, height = 80 * scale;
     const rgba = new Uint8Array(width * height * 4);
-    for (let y = 20; y < 60; y++) for (let x = 20; x < 60; x++) rgba.set([80 + index, 100, 120, 255], (y * width + x) * 4);
+    for (let y = 20 * scale; y < 60 * scale; y++) for (let x = 20 * scale; x < 60 * scale; x++) rgba.set([80 + index, 100, 120, 255], (y * width + x) * 4);
     return { width, height, rgba, identity: `photo-${index}`, revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb' as const,
       originalByteDigest: await sha256Bytes(rgba) };
   }));
 }
-export async function sampleTestProof(version: GeneralImageMethodVersion, count = 3, options?: LocalMethodRunOptions) {
-  const sources = await sampleTestSources(count);
+export async function sampleTestProof(version: GeneralImageMethodVersion, count = 3, options?: LocalMethodRunOptions, sourceScale = 1) {
+  const sources = await sampleTestSources(count, sourceScale);
   const samples = await Promise.all(sources.map((s, i) => methodSampleWitness(`sample-${i}`, s)));
   if (samples.some(s => !s)) throw new Error('Invalid samples');
   const context: MethodProofContext = { version, parameters: {}, samples: samples.filter(s => s !== null) };

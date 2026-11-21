@@ -3,7 +3,9 @@ import { sampleTestSources } from '@/lib/automation/generalImage/methodSampleTes
 import { methodJobTestSetup } from './projectMethodTestFixtures';
 import { computeProjectBatchPoolLimits, ProjectMethodBatchPool, runOrderedProjectMethodWindow } from './projectMethodBatchPool';
 import { keepProjectMethodResults, undoProjectMethodResult } from './projectMethodKeep';
-import { createMethodCandidateRecord, validateMethodCandidate } from './projectMethodCandidate';
+import { createMethodCandidateRecord, materializeProjectMethodCandidate, validateMethodCandidate } from './projectMethodCandidate';
+import { AUTOMATION_JOB_ITEMS_STORE } from './database';
+import { LOCAL_METHOD_REVIEW_EDGE } from '@/lib/automation/generalImage/methodLocalRunner';
 import { projectMethodTargetHead, readProjectMethodPlan } from './projectMethodPlan';
 import { prepareProjectMethodItem } from './projectMethodPrepareItem';
 import { projectMethodSource } from './projectMethodTypes';
@@ -90,6 +92,111 @@ it('settles the same source-bound candidates, journals, and restored refs in ser
   }
   expect(await receipts(parallel)).toEqual(await receipts(serial));
 });
+
+async function stageReviewDraft() {
+  const setup = await methodJobTestSetup(() => 1_000, false, [], { targetEdge: 720, sourceScale: 13 });
+  const claim = await setup.database.claim('method-job', 'tab', 10_000);
+  if (claim.status !== 'claimed') throw new Error('Expected an active method job.');
+  const { plan } = claim.job;
+  const target = plan.projectMethod!.targets[0]!;
+  const input = { source: setup.sources[0]!, expected: projectMethodSource(target), definition: setup.version.definition,
+    parameters: setup.proof.parameters, markSet: null, assertActive: () => undefined };
+  const prepared = await prepareProjectMethodItem({ ...input, reviewDraft: true });
+  if (prepared.kind !== 'passed' || prepared.result.status !== 'review-draft') throw new Error('Expected a review-sized draft.');
+  const draft = await createMethodCandidateRecord(claim.job.id, 0, prepared.result, undefined, projectMethodTargetHead(target));
+  expect(await validateMethodCandidate(plan, draft)).toBe(true);
+  expect(await setup.database.stageNextMethodItem(claim.job.id, claim.fence, draft, plan)).toMatchObject({ status: 'updated' });
+  expect(await setup.database.requestControl(claim.job.id, 'pause', 'tab')).toMatchObject({ status: 'updated' });
+  expect(await setup.database.transition(claim.job.id, claim.fence, { status: 'paused' })).toMatchObject({ status: 'updated' });
+  return { setup, plan, target, input, draft };
+}
+
+it('renders the review grid first and publishes exactly the serial candidate after explicit Keep', async () => {
+  const { setup, plan, target, input, draft } = await stageReviewDraft();
+  expect(draft.candidate.preview).toMatchObject({ width: LOCAL_METHOD_REVIEW_EDGE, height: LOCAL_METHOD_REVIEW_EDGE });
+  expect(draft.candidate.width).toBe(720);
+  expect(draft.nativePixels).toBeNull();
+  expect(draft.receipt.checks).toContainEqual(expect.objectContaining({ metric: 'output-size', status: 'unavailable' }));
+  const original = structuredClone(setup.project.documents[0]);
+  expect(setup.commands()).toBe(0);
+
+  const tampered = structuredClone(draft);
+  tampered.candidate.preview.rgba[0] = tampered.candidate.preview.rgba[0]! ^ 1;
+  expect(await validateMethodCandidate(plan, tampered)).toBe(false);
+  expect(await materializeProjectMethodCandidate(plan, tampered)).toEqual({ kind: 'unavailable' });
+
+  const serial = await prepareProjectMethodItem(input);
+  if (serial.kind !== 'passed' || serial.result.status !== 'checks-passed') throw new Error('Expected a full-size serial candidate.');
+  const expected = await createMethodCandidateRecord(draft.jobId, draft.ordinal, serial.result, undefined, projectMethodTargetHead(target));
+  const ports = { database: setup.database, ...setup.publication };
+  expect(await keepProjectMethodResults(draft.jobId, [draft.ordinal], ports)).toEqual(['kept']);
+  const published = setup.publication.publish.mock.calls[0]?.[0].candidate;
+  expect(published?.payloadDigest).toBe(expected.payloadDigest);
+  expect(published?.receipt).toEqual(expected.receipt);
+  expect(setup.commands()).toBe(1);
+  expect((await setup.database.loadItemWithJob(draft.jobId, draft.ordinal)).item?.methodKeep)
+    .toMatchObject({ state: 'kept', publication: { rasterPayloadDigest: expected.payloadDigest } });
+  expect(await undoProjectMethodResult(draft.jobId, draft.ordinal, ports)).toBe('undone');
+  expect(setup.project.documents[0]).toEqual(original);
+}, 20_000);
+
+it('moves a full-size raster refusal to Needs a Check without an intent or publication', async () => {
+  const { setup, draft } = await stageReviewDraft();
+  const original = structuredClone(setup.project.documents[0]);
+  const receipt = { ...draft.receipt, failures: ['adjacent-text-or-marks'] };
+  const writeJournal = vi.spyOn(setup.database, 'writeMethodKeepJournal');
+  expect(await keepProjectMethodResults(draft.jobId, [draft.ordinal], { database: setup.database, ...setup.publication,
+    materializeCandidate: async () => ({ kind: 'needs-check', receipt }),
+  })).toEqual(['full-size-check-failed']);
+  expect(writeJournal).not.toHaveBeenCalled();
+  expect(setup.publication.publish).not.toHaveBeenCalled();
+  expect(setup.project.documents[0]).toEqual(original);
+  expect(await setup.database.readMethodCandidate(draft.jobId, draft.ordinal)).toBeNull();
+  const { job, item } = await setup.database.loadItemWithJob(draft.jobId, draft.ordinal);
+  expect(item).toMatchObject({ status: 'skipped', needsCheck: true });
+  expect(item?.methodKeep).toBeUndefined();
+  expect(JSON.parse(item?.methodFailureJson ?? '')).toEqual(receipt);
+  expect(job?.batchSummary).toMatchObject({ candidateStorageBytes: 0, completed: 1, processed: 0, skipped: 1, needsCheck: 1 });
+}, 20_000);
+
+it('rejects a modified full candidate before the journal starts', async () => {
+  const { setup, plan, draft } = await stageReviewDraft();
+  const writeJournal = vi.spyOn(setup.database, 'writeMethodKeepJournal');
+  const full = await materializeProjectMethodCandidate(plan, draft);
+  if (full.kind !== 'full') throw new Error('Expected a full-size candidate.');
+  full.record.nativePixels.foreground[0] = full.record.nativePixels.foreground[0]! ^ 1;
+  expect(await keepProjectMethodResults(draft.jobId, [draft.ordinal], { database: setup.database, ...setup.publication,
+    materializeCandidate: async () => full,
+  })).toEqual(['storage-refused']);
+  expect(writeJournal).not.toHaveBeenCalled();
+  expect(setup.publication.publish).not.toHaveBeenCalled();
+}, 20_000);
+
+it('fences the Keep intent when the staged result changes during full-size checks', async () => {
+  const { setup, plan, draft } = await stageReviewDraft();
+  const full = await materializeProjectMethodCandidate(plan, draft);
+  if (full.kind !== 'full') throw new Error('Expected a full-size candidate.');
+  const original = structuredClone(setup.project.documents[0]);
+  const { item } = await setup.database.loadItemWithJob(draft.jobId, draft.ordinal);
+  if (!item?.methodResult) throw new Error('Expected a stored result.');
+  const replacement = { ...item, methodResult: { ...item.methodResult, payloadDigest: 'f'.repeat(64) } };
+  const replaceDuringRender = () => new Promise<void>((resolve, reject) => {
+    const open = setup.indexedDb.open(setup.databaseName);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const transaction = open.result.transaction(AUTOMATION_JOB_ITEMS_STORE, 'readwrite');
+      transaction.objectStore(AUTOMATION_JOB_ITEMS_STORE).put(replacement);
+      transaction.oncomplete = () => { open.result.close(); resolve(); };
+      transaction.onerror = () => { open.result.close(); reject(transaction.error); };
+    };
+  });
+  expect(await keepProjectMethodResults(draft.jobId, [draft.ordinal], { database: setup.database, ...setup.publication,
+    materializeCandidate: async () => { await replaceDuringRender(); return full; },
+  })).toEqual(['uncertain']);
+  expect(setup.commands()).toBe(0);
+  expect(setup.project.documents[0]).toEqual(original);
+  expect((await setup.database.loadItemWithJob(draft.jobId, draft.ordinal)).item?.methodKeep).toBeUndefined();
+}, 20_000);
 
 it('reserves memory for running work and stops releasing buffered outcomes on abort', async () => {
   const abort = new AbortController();

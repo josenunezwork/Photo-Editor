@@ -106,6 +106,8 @@ export interface ProjectMethodPublicationReceipt {
   readonly priorHeadTileDocumentId: string;
   readonly documentRevision: number;
   readonly replacementEpoch?: number;
+  /** Digest of the full candidate that passed the Keep-time raster checks. */
+  readonly rasterPayloadDigest?: string;
 }
 export interface ProjectMethodKeepJournal {
   readonly operationId: string;
@@ -113,6 +115,8 @@ export interface ProjectMethodKeepJournal {
   readonly publication?: ProjectMethodPublicationReceipt;
   /** Null identifies a first Keep. Absence leaves older interrupted attempts fenced. */
   readonly retryFrom?: ProjectMethodPublicationReceipt | null;
+  /** Persists the checked full payload across an interrupted Keep intent. */
+  readonly rasterPayloadDigest?: string;
 }
 /** Durable run-level mark-learning outcome stored on a project-method job before any photo runs. */
 export type ProjectMethodMarkLearningOutcome =
@@ -132,7 +136,7 @@ export interface ProjectMethodCandidateRecord {
   readonly jobId: string;
   readonly ordinal: number;
   readonly candidate: LocalMethodCandidate;
-  readonly nativePixels: ProjectMethodNativePixels;
+  readonly nativePixels: ProjectMethodNativePixels | null;
   readonly receipt: LocalMethodReceipt;
   readonly payloadDigest: string;
   /** Exact photo head this candidate was computed from; readiness is derived from this head on every read. */
@@ -140,6 +144,10 @@ export interface ProjectMethodCandidateRecord {
   /** Present only when promoted from Need a check via a bounded review group action. */
   readonly reviewOverride?: ProjectMethodReviewOverride;
 }
+export type MaterializedProjectMethodCandidate = ProjectMethodCandidateRecord & {
+  readonly nativePixels: ProjectMethodNativePixels;
+};
+
 const id = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/.test(v);
 const hash = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
 const integer = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
@@ -219,17 +227,20 @@ export function decodeProjectMethodResult(value: unknown): ProjectMethodResultRe
 function decodeProjectMethodPublication(value: unknown): ProjectMethodPublicationReceipt | null {
   const p = readExactDataRecord(value, {
     required: ['operationId', 'commandId', 'versionId', 'headTileDocumentId', 'priorHeadTileDocumentId', 'documentRevision'],
-    optional: ['replacementEpoch'],
+    optional: ['replacementEpoch', 'rasterPayloadDigest'],
   });
   return p && id(p.operationId) && id(p.commandId) && id(p.versionId) && id(p.headTileDocumentId)
     && id(p.priorHeadTileDocumentId) && integer(p.documentRevision)
+    && (p.rasterPayloadDigest === undefined || hash(p.rasterPayloadDigest))
     && (p.replacementEpoch === undefined || (integer(p.replacementEpoch) && p.replacementEpoch <= MAX_REPLACEMENT_EPOCHS))
     ? p as unknown as ProjectMethodPublicationReceipt : null;
 }
 
 export function decodeProjectMethodKeep(value: unknown): ProjectMethodKeepJournal | null {
-  const v = readExactDataRecord(value, { required: ['operationId', 'state'], optional: ['publication', 'retryFrom'] });
+  const v = readExactDataRecord(value, { required: ['operationId', 'state'], optional: ['publication', 'retryFrom', 'rasterPayloadDigest'] });
   if (!v || !id(v.operationId) || !['intent', 'kept', 'undo-intent', 'undone', 'uncertain'].includes(String(v.state))) return null;
+  if (v.rasterPayloadDigest !== undefined && (!hash(v.rasterPayloadDigest) || v.publication
+    || (v.state !== 'intent' && v.state !== 'uncertain'))) return null;
   if (v.publication !== undefined && decodeProjectMethodPublication(v.publication)?.operationId !== v.operationId) return null;
   if (['kept', 'undo-intent', 'undone'].includes(String(v.state)) && !v.publication) return null;
   if (v.state === 'intent' && v.publication !== undefined) return null;

@@ -1,5 +1,5 @@
 import { buildLocalMethodMarkEvidence, type BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
-import { runLocalMethod, type LocalMethodRunOptions, type LocalMethodResult, type LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
+import { runLocalMethod, type LocalMethodRunOptions, type LocalMethodResult, type LocalMethodReviewDraft, type LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
 import { methodSampleWitness, type MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
@@ -9,7 +9,7 @@ import { measureProjectMethodTiming } from './projectMethodTiming';
 export type ProjectMethodSkip = { readonly kind: 'skip'; readonly reason: string; readonly failureJson?: string };
 export type ProjectMethodMarkError = { readonly kind: 'mark-error'; readonly error: string };
 export type PreparedProjectMethodItem = ProjectMethodSkip | ProjectMethodMarkError
-  | { readonly kind: 'passed'; readonly result: Extract<LocalMethodResult, { status: 'checks-passed' }> };
+  | { readonly kind: 'passed'; readonly result: Extract<LocalMethodResult, { status: 'checks-passed' }> | LocalMethodReviewDraft };
 
 export function formatMarkCheckError(error: unknown): string {
   const raw = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
@@ -32,6 +32,7 @@ export async function prepareProjectMethodItem(input: {
   readonly subjectEvidence?: (source: LocalMethodSource) => Promise<LocalMethodSource['evidence']>;
   readonly assertActive: () => void;
   readonly runOptions?: LocalMethodRunOptions;
+  readonly reviewDraft?: boolean;
 }): Promise<PreparedProjectMethodItem> {
   const { source, expected, definition, parameters, markSet, subjectEvidence, assertActive, runOptions } = input;
   assertActive();
@@ -56,10 +57,11 @@ export async function prepareProjectMethodItem(input: {
   const evidence = await measureProjectMethodTiming('prepare.subject-evidence',
     async () => subjectEvidence?.(sourceWithMark).catch(() => undefined));
   assertActive();
-  const result = await measureProjectMethodTiming('prepare.local-method', () => runLocalMethod(
-    definition, evidence ? { ...sourceWithMark, evidence } : sourceWithMark, parameters, undefined, runOptions,
-  ));
-  if (result.status === 'checks-passed') return { kind: 'passed', result };
+  const preparedSource = evidence ? { ...sourceWithMark, evidence } : sourceWithMark;
+  const result = await measureProjectMethodTiming('prepare.local-method', () => input.reviewDraft
+    ? runLocalMethod(definition, preparedSource, parameters, undefined, runOptions, 'review')
+    : runLocalMethod(definition, preparedSource, parameters, undefined, runOptions));
+  if (result.status !== 'needs-check') return { kind: 'passed', result };
   const markFailure = result.receipt.failures.find(failure => failure === 'stale-mark-evidence' || failure === 'invalid-mark-evidence');
   if (markFailure) return { kind: 'mark-error', error: markFailure };
   const reason = result.receipt.capabilityVerdicts?.find(verdict => !verdict.pass)?.name
