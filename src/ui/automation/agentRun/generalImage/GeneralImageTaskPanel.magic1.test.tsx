@@ -362,7 +362,10 @@ describe('local warmup admission in the engine panel', () => {
     const live = liveController();
     const prewarmPhoto = vi.fn<(source: GeneralImageAsset, signal: AbortSignal) => Promise<boolean>>().mockResolvedValue(true);
     const controller = { ...live.controller, prewarmPhoto };
-    const capture = vi.fn(async () => ({ asset: source, sourceKey: 'checked-photo', binding: { documentId: 'doc', revision: 0, generation: 1 } }));
+    const capture = vi.fn(async () => {
+      const document = useEditorStore.getState().document!;
+      return { asset: source, sourceKey: document.id, binding: { documentId: document.id, revision: document.revision, generation: 1 } };
+    });
     const pairWorker = vi.fn(async () => ({ controller, status: worker }));
     panel({ pairWorker, confirmFromAsk: false, initialPairingAddress: address, captureCurrentPhoto: capture });
     fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
@@ -381,7 +384,7 @@ describe('local warmup admission in the engine panel', () => {
       expect(capture).toHaveBeenCalledTimes(Number(remembered));
       expect(prewarmPhoto).toHaveBeenCalledTimes(Number(remembered));
       if (remembered) {
-        fireEvent.click(sharing);
+        fireEvent.click(screen.getByRole('checkbox', { name: SETUP_COPY.previews }));
         await act(async () => { await vi.advanceTimersByTimeAsync(300); });
         expect(prewarmPhoto).toHaveBeenCalledTimes(2);
         live.setView({ ...idle, taskId: 'running', phase: 'planning' });
