@@ -65,6 +65,36 @@ remainder is tracked elsewhere or was superseded — the entry's *Status note* s
 
 ## Open work
 
+**Image engine and project looks (2026-11-21).** The two November 21 landing reports close the work recorded in
+[the first landing](#image-engine-sets-and-project-look-review-2026-11-21) and
+[the second landing](#editable-ask-sets-and-local-image-repairs-2026-11-21).
+
+- ⚠️ **Glass realism (T1 and T13).** The replay separated 49 panes and found 47 shelf contacts in each fixture.
+  Hardware samples and pixels outside the masks matched. A bright rim remains on the blue container in T1 at
+  200%. Check the remaining cut-out edges and shelf contact on both tasks with fresh masks. The 15.8 MP check
+  covered a native pane crop. The full raster exceeded the helper's size limit.
+- ⚠️ **Mailbox overlay residue (T3).** The broad grey letter shadows are gone in the local replay. A faint dash
+  below mailbox 02's outgoing slot and small rail marks still show at 200%. Clear the residue while preserving
+  the door, seams and original plate.
+- ⬜ **Apply and Keep speed.** Idle preparation landed. Its 42-photo lane run took 39.54 s from Apply to Review
+  with a warm cache versus 47.60 s with the cache disabled. The separate pool lanes still miss the projections.
+  Apply took 8.12 s cold and 6.41 s warm for 42 shop photos (targets ~5.6 s and ~3.6 s), and 6.08 s cold
+  and 3.10 s warm for five camera photos (targets ~3.4 s and ~2.3 s). Keep All took 3.16 s for 23 shop results
+  and 5.89 s for three camera results (targets ~1.9 s and ~3.1 s). Shop Undo All took 0.72 s (target ~0.35 s).
+  Measure the combined path after integration, including cached IS-Net on real photos.
+- ⬜ **Linked-file Keep speed.** The separate 500-photo trial kept 154 results in 38m 31s and another 53 in
+  8m 48s. Undo All restored the linked originals. Keep and Undo on linked files still need merged-tree proof
+  and Keep still needs a faster path. The Ask Set browser check covered saved snapshots.
+- ⬜ **Apply's 256-photo cap.** Main refuses a single Apply above 256 photos. A separate branch showed a
+  256-photo run followed by the remaining 244 via **New Photos**, with a separate Review for each run. A single
+  Apply for the whole catalogue remains open.
+- ⬜ **Ask Set review copy.** After a successful Keep on closed project photos, remove the stale “No draft was
+  made” message beside “Kept 2 of 2 photos”.
+- ⬜ **Live engine evidence.** Provider behavior, paid repair quality, live judge verdicts and billed usage
+  remain open. The archived R11 and R12 runs lack streamed branch receipts for testing historical early exit.
+  The saved T2 repair still shows floor changes, and two local T2 repeats still have panel findings. The
+  benchmark's OpenAI billing and rate-limit dispatch stop is on a separate branch.
+
 **Simpler UI programme (2026-11-12, owner direction).** Four directions were approved: Ask becomes photo, box and
 button; one primary action per screen; plain words for machinery terms; and results shown as the image with
 **Keep** / **Try Again**. ASK1 (the empty Ask panel, [spec](.codex/ask1-first-screen.md)) has landed with unit
@@ -482,9 +512,9 @@ only to its accepted scope. Recheck a dated candidate before scheduling it.
   cases across separate suites, both privacy checks, OCI mock and development boot pass.
   The owner-approved 785 kB agentic allowance passes the official checker at 782.32 kB;
   application source is unchanged from the built-agentic qualification at `de1498e5e`.
-  Cross-platform worker isolation, live provider quality/cost evidence, native layered composition, and GIA4
-  collection/reuse/delivery work remain open. Existing default-build and hosted authority
-  remain unchanged.
+  **Status note (2026-11-21).** Collection can run several photos under one allowance. Ask Set can Keep
+  native adjustments, editable compositions and region-locked raster edits. Cross-platform worker isolation,
+  live provider quality and cost, and the broader GIA4 collection/reuse/delivery work remain open.
 
 - ✅ **Node 24 bundle qualification** — resolved on 2026-09-12 by AUTOPILOT1's
   production minification and dependency-routing work. The final standalone
@@ -2364,3 +2394,28 @@ two changes were then measured offline on the same photo with real SAM masks and
 
 Not measured: whether the detail and edge changes make the critic accept the recolour on the first attempt. The Codex
 CLI ran out before that rerun; the visual check is the before/after render of the same photo.
+
+### Image engine sets and project look review (2026-11-21)
+
+Landed at `2c01a0ecb`. The engine relights locker contents locally before a scoped paid fallback, checks that overlay
+removal preserves the underlying structure, and can deliver early when a streamed local draft passes review. Both
+bench judges receive native preservation crops. Collection starts with one photo and can run up to four after
+**Continue**. Ask Set prepares separate drafts under one confirmed allowance with task-bound whole-photo approval.
+Project looks carry sample and size choices into Proof and Apply, retain earlier checks by batch, renew Teach
+sharing consent when samples or recipient change, and export the confirmed saved scope. Idle grid preparation is local.
+
+Integration recorded 14,120 unit passes across the broad run and the isolated mailbox rerun, 22 guard probes,
+169 Python tests and 83 browser tests. Static, production bundle and chunk checks passed. Spend was $0.
+
+### Editable Ask sets and local image repairs (2026-11-21)
+
+Landed at `5a4f3c4db`. Ask Set uses the single-photo Keep path for native adjustments, editable compositions and
+region-locked raster edits. A configured Gemini-to-OpenAI fallback requires a new request, fresh consent and a
+sufficient allowance. Local branches can use read-only scene and protection masks within a bounded edit. The engine
+improves pane separation and shelf contact, mailbox shadow cleanup, composite seams and silver handle rims. The
+landing gate runs the real-catalogue cases serially. ADRs 0165–0178 record the decisions and their integration status.
+
+Integration recorded 7,033 scoped unit passes, all five serial catalogue cases, 11 guard probes, 184 Python tests
+and 60 Chromium spec cases. Static, production bundle and chunk checks passed. Ask Set preview wrote zero History
+entries and Undo restored all 12 photo composites byte-for-byte, including four above 12 MP. Two closed project
+photos also restored their prior editable versions. Spend was $0.
