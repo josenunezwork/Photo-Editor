@@ -254,6 +254,32 @@ describe('one paid draft per Start policy (no automatic paid repair loop)', () =
 });
 
 describe('Stop always settles in-flight paid reservations without timeout release (Rulings 1, 2, 3, 4, 5)', () => {
+  it('aborts the edit transport before the first provider POST even if the cancel request is lost', async () => {
+    const f = makeTaskFixture({ criticVerdict: 'accept' });
+    const raster = Promise.withResolvers<void>();
+    const providerPost = vi.fn();
+    vi.mocked(f.worker.cancel).mockRejectedValue(new Error('Cancel request was lost.'));
+    vi.mocked(f.worker.imageEdit).mockImplementationOnce(async (_request, signal) => {
+      await raster.promise;
+      if (signal.aborted) throw new GeneralImageImageServiceError('unknown', 'notSent');
+      providerPost();
+      return { pixels: editedPixels(30), summary: 'Late edit', measurements: {}, chargedMicros: 47_000, costStatus: 'actual' };
+    });
+    const pending = f.start();
+    try {
+      await vi.waitFor(() => expect(f.worker.imageEdit).toHaveBeenCalledOnce());
+      f.controller.stop();
+      raster.resolve();
+      await pending;
+      expect(providerPost).not.toHaveBeenCalled();
+      expect(f.controller.getSnapshot()).toMatchObject({ phase: 'stopped', imageHeldMicros: 0, imageCostMicros: 0, candidates: [] });
+    } finally {
+      raster.resolve();
+      f.controller.dispose();
+      await pending;
+    }
+  });
+
   it('S3 (5s and 25s): settles reported $0.047 usage late after Stop without a 20s timeout release, discards pixels, and leaves $0 held', async () => {
     vi.useFakeTimers();
     try {
@@ -271,7 +297,7 @@ describe('Stop always settles in-flight paid reservations without timeout releas
 
         f.controller.stop();
         expect(f.worker.cancel).toHaveBeenCalledWith('task-1');
-        expect(imageSignal.aborted).toBe(false);
+        expect(imageSignal.aborted).toBe(true);
         expect(f.controller.getSnapshot().phase).toBe('stopped');
         expect(f.controller.getSnapshot().stopSettlement).toMatchObject({
           status: 'settling',
@@ -281,7 +307,7 @@ describe('Stop always settles in-flight paid reservations without timeout releas
 
         // 25 seconds later: hold is STILL open (NEVER released because a clock ran out!).
         await vi.advanceTimersByTimeAsync(25_000);
-        expect(imageSignal.aborted).toBe(false);
+        expect(imageSignal.aborted).toBe(true);
         expect(f.controller.getSnapshot().imageHeldMicros).toBe(1_500_000);
         expect(f.controller.getSnapshot().stopSettlement?.status).toBe('settling');
 

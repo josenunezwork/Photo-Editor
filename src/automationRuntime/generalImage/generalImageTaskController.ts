@@ -6488,6 +6488,8 @@ export function createGeneralImageTaskController(
               const onTaskAbort = () => {
                 detachedOnStop = true;
                 keepActiveForLateSettlement = true;
+                // The edit transport can wake a queued worker even if the separate retirement request is lost.
+                inFlight.callAbort.abort();
                 resolve(null);
               };
               editPromise.then(
