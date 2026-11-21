@@ -108,7 +108,7 @@ function pairedCropRects(request: GeneralImageModelRequest, candidateId: string)
 }
 
 describe('live critic target crop evidence', () => {
-  it('starts overview-first with factual target measurements and coordinates, then delivers 100% and 200% paired crops on inspect', async () => {
+  it('starts glass review with native preservation pairs and still permits a closer inspection', async () => {
     const source: GeneralImageAsset = { id: 'source', name: 'panes.png', role: 'source', ...makeFrame() };
     const leftBox: GeneralImageInspectionRect = { x: 10, y: 8, width: 50, height: 48 };
     const centerBox: GeneralImageInspectionRect = { x: 580, y: 8, width: 40, height: 40 };
@@ -127,7 +127,7 @@ describe('live critic target crop evidence', () => {
       status: vi.fn(async () => ({
         version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready' as const,
         provider: 'openai', model: 'planner', providerReady: true,
-        modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null,
+        modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null, preservationReview: true as const,
         regionCapabilities: [{ modelId: 'sam3.1-multiplex', checkpointSha256: 'a'.repeat(64), scoreModes: [{ promptKind: 'text' as const, scoreKind: 'detector-confidence' as const }] }],
       })),
       propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
@@ -156,10 +156,14 @@ describe('live critic target crop evidence', () => {
     await controller.start({ goal: 'Add depth behind glass panes.', assets: [source], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 0, maxModelCostMicros: 10_000_000 });
 
     expect(criticRequests).toHaveLength(2);
-    expect(pairedCropRects(criticRequests[0]!, 'candidate-1')).toEqual([]);
+    const initialPairs = pairedCropRects(criticRequests[0]!, 'candidate-1');
+    expect(initialPairs).toHaveLength(3);
+    for (const box of [leftBox, centerBox, rightBox]) {
+      expect(initialPairs.some(rect => rect.x <= box.x && rect.y <= box.y && rect.x + rect.width >= box.x + box.width && rect.y + rect.height >= box.y + box.height)).toBe(true);
+    }
     expect(criticRequests[0]!.feedback).toContain('Target change measurement: targetPixels=5600');
     expect(criticRequests[0]!.feedback).toContain('Target crop [');
-    const zoomedCrops = criticRequests[1]!.previews.filter(preview => preview.crop !== undefined);
+    const zoomedCrops = criticRequests[1]!.previews.filter(preview => preview.crop?.zoom === 2);
     expect(zoomedCrops).toHaveLength(2);
     expect(zoomedCrops.map(preview => [preview.role, preview.crop!.x, preview.crop!.width, preview.crop!.zoom, preview.width, preview.height])).toEqual([
       ['candidate', centerBox.x, centerBox.width, 2, centerBox.width * 2, centerBox.height * 2],
