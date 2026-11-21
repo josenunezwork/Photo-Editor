@@ -61,6 +61,7 @@ export interface ImageReservationLedger {
   ensureAssignment(assignmentId: string, allowanceMicros: number): Promise<boolean>;
   setAllowance(assignmentId: string, allowanceMicros: number): Promise<GeneralImageSpendLedgerSnapshot | null>;
   reserve(record: Readonly<{ reservationId: string; assignmentId: string; taskId: string; reservedMicros: number }>): Promise<boolean>;
+  watchAssignmentDispatch(assignmentId: string, signal: AbortSignal): Readonly<{ signal: AbortSignal; release(): void }>;
   reserveAssignmentCall(
     kind: SpendKind,
     record: Readonly<{ reservationId: string; assignmentId: string; taskId: string; reservedMicros: number }>,
@@ -101,6 +102,7 @@ interface LedgerDiskState {
   assignments: Map<string, number>;
   sharedLimits: Map<string, AssignmentSpendLimits>;
   modelReservations: Set<string>;
+  blockedAssignments: Set<string>;
   records: Map<string, ImageReservationRecord>;
   unmatched: GeneralImageSpendUnmatchedReceipt[];
   priorSpendUnknown: boolean;
@@ -207,6 +209,7 @@ function emptyState(priorSpendUnknown = false): LedgerDiskState {
     assignments: new Map(),
     sharedLimits: new Map(),
     modelReservations: new Set(),
+    blockedAssignments: new Set(),
     records: new Map(),
     unmatched: [],
     priorSpendUnknown,
@@ -315,7 +318,16 @@ function parseLedgerDiskRaw(raw: string, transitionHeldToUnconfirmed: boolean): 
       if (!record || state.modelReservations.has(id) || !state.sharedLimits.has(record.assignmentId)) return { ok: false };
       state.modelReservations.add(id);
     }
-    if (!state.sharedLimits.size) return { ok: false };
+    if (!state.sharedLimits.size || parsed.blockedAssignments !== undefined && !Array.isArray(parsed.blockedAssignments)) return { ok: false };
+    for (const id of parsed.blockedAssignments ?? []) {
+      if (typeof id !== 'string' || !state.sharedLimits.has(id) || state.blockedAssignments.has(id)) return { ok: false };
+      state.blockedAssignments.add(id);
+    }
+    for (const call of state.records.values()) {
+      if (state.sharedLimits.has(call.assignmentId) && shouldBlockAssignment(call)) {
+        state.blockedAssignments.add(call.assignmentId);
+      }
+    }
   }
 
   if (Array.isArray(parsed.unmatched)) {
@@ -342,7 +354,10 @@ async function atomicWriteState(filePath: string, state: LedgerDiskState): Promi
     assignments: [...state.assignments.entries()].map(([assignmentId, allowanceMicros]) => ({
       assignmentId, allowanceMicros, sharedLimits: state.sharedLimits.get(assignmentId),
     })),
-    ...(state.sharedLimits.size ? { modelReservations: [...state.modelReservations] } : {}),
+    ...(state.sharedLimits.size ? {
+      modelReservations: [...state.modelReservations],
+      blockedAssignments: [...state.blockedAssignments],
+    } : {}),
     records: [...state.records.values()].map(serializeGeneralImageSpendCallEntry),
     ...(state.unmatched.length > 0 ? { unmatched: state.unmatched.map(serializeGeneralImageSpendUnmatchedReceipt) } : {}),
   });
@@ -392,6 +407,17 @@ function sameSettlementAlreadyStored(existing: ImageReservationRecord, incoming:
   return false;
 }
 
+function shouldBlockAssignment(record: ImageReservationRecord): boolean {
+  return record.status === 'unconfirmed' || record.clearedAt !== undefined || effectiveSpendCallOverageMicros(record) > 0;
+}
+
+function storeSpendRecord(state: LedgerDiskState, record: ImageReservationRecord): void {
+  state.records.set(record.reservationId, record);
+  if (state.sharedLimits.has(record.assignmentId) && shouldBlockAssignment(record)) {
+    state.blockedAssignments.add(record.assignmentId);
+  }
+}
+
 function assignmentSpend(state: LedgerDiskState, assignmentId: string) {
   const shared = state.sharedLimits.get(assignmentId);
   let settledMicros = 0;
@@ -399,7 +425,6 @@ function assignmentSpend(state: LedgerDiskState, assignmentId: string) {
   let unconfirmedMicros = 0;
   let modelMicros = 0;
   let heldModelMicros = 0;
-  let blocked = false;
   const calls: ImageReservationRecord[] = [];
   for (const record of state.records.values()) {
     if (record.assignmentId !== assignmentId) continue;
@@ -412,8 +437,6 @@ function assignmentSpend(state: LedgerDiskState, assignmentId: string) {
       modelMicros += committed;
       if (record.status === 'held') heldModelMicros += committed;
     }
-    blocked ||= Boolean(shared && (record.status === 'unconfirmed' || record.clearedAt !== undefined
-      || effectiveSpendCallOverageMicros(record) > 0));
   }
   const unmatched = state.unmatched.filter(entry =>
     entry.assignmentId === assignmentId || entry.assignmentId === UNASSIGNED_UNMATCHED_ASSIGNMENT);
@@ -422,8 +445,8 @@ function assignmentSpend(state: LedgerDiskState, assignmentId: string) {
   const imageAllowance = state.assignments.get(assignmentId) ?? 0;
   const allowanceMicros = shared?.totalMicros ?? imageAllowance;
   return {
-    shared, blocked, calls, unmatched, settledMicros, heldMicros, unconfirmedMicros, unmatchedMicros, allowanceMicros,
-    total, modelMicros, imageMicros: total - modelMicros, heldModelMicros,
+    shared, blocked: state.blockedAssignments.has(assignmentId), calls, unmatched,
+    settledMicros, heldMicros, unconfirmedMicros, unmatchedMicros, allowanceMicros, heldModelMicros,
     modelLeft: (shared?.modelMicros ?? 0) - modelMicros,
     imageLeft: imageAllowance - (total - modelMicros),
     totalLeft: allowanceMicros - total,
@@ -523,7 +546,13 @@ function buildLedger(
   let closed = false;
   let opChain: Promise<unknown> = Promise.resolve();
   let changes = new AbortController();
-  const notify = () => { const previous = changes; changes = new AbortController(); previous.abort(); };
+  const dispatchObservers = new Set<() => void>();
+  const notify = () => {
+    const previous = changes;
+    changes = new AbortController();
+    previous.abort();
+    for (const observe of dispatchObservers) observe();
+  };
 
   const healthMessage = (): string | null =>
     healthState === 'unreadable'
@@ -652,6 +681,16 @@ function buildLedger(
           return { changed: true, result: true };
         },
       );
+    },
+
+    watchAssignmentDispatch(assignmentId, signal) {
+      const blocked = new AbortController();
+      const observe = () => {
+        if (closed || healthState !== 'ready' || cache.blockedAssignments.has(assignmentId)) blocked.abort();
+      };
+      dispatchObservers.add(observe);
+      observe();
+      return { signal: AbortSignal.any([signal, blocked.signal]), release: () => { dispatchObservers.delete(observe); } };
     },
 
     async reserveAssignmentCall(kind, record, signal) {
@@ -834,7 +873,7 @@ function buildLedger(
               conflictingMicros: nextConflicts.map(entry => entry.chargedMicros),
               conflicts: nextConflicts,
             });
-            state.records.set(reservationId, updated);
+            storeSpendRecord(state, updated);
             return { changed: true, result: updated };
           }
 
@@ -860,7 +899,7 @@ function buildLedger(
             ...(existing.clearedAt !== undefined ? { clearedAt: existing.clearedAt } : {}),
             ...(settledAfterClear ? { settledAfterClear: true } : {}),
           });
-          state.records.set(reservationId, updated);
+          storeSpendRecord(state, updated);
           return { changed: true, result: updated };
         },
       );
@@ -888,10 +927,7 @@ function buildLedger(
         state => {
           const existing = state.records.get(reservationId);
           if (!existing || existing.status !== 'held') return { changed: false, result: false };
-          state.records.set(reservationId, serializeGeneralImageSpendCallEntry({
-            ...existing,
-            status: 'unconfirmed',
-          }));
+          storeSpendRecord(state, serializeGeneralImageSpendCallEntry({ ...existing, status: 'unconfirmed' }));
           return { changed: true, result: true };
         },
       );
@@ -902,10 +938,10 @@ function buildLedger(
         () => Object.freeze([]),
         state => {
           const transitioned: ImageReservationRecord[] = [];
-          for (const [key, record] of state.records) {
+          for (const record of state.records.values()) {
             if (record.status === 'held') {
               const next = serializeGeneralImageSpendCallEntry({ ...record, status: 'unconfirmed' });
-              state.records.set(key, next);
+              storeSpendRecord(state, next);
               transitioned.push(next);
             }
           }

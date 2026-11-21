@@ -429,7 +429,13 @@ describe('shared image and model allowance', () => {
     expect(await image).toBe(true);
     expect(ledger.taskCostMicros('plan-b')).toBe(0);
     expect(ledger.taskCostMicros('image')).toBe(200_000);
+    const dispatch = ledger.watchAssignmentDispatch(assignmentId, signal);
+    expect(dispatch.signal.aborted).toBe(false);
     expect(await ledger.markUnconfirmed('plan-b')).toBe(true);
+    expect(dispatch.signal.aborted).toBe(true);
+    dispatch.release();
+    await ledger.settle('plan-b', { chargedMicros: 0, costStatus: 'reported', estimated: false });
+    expect(ledger.assignmentSnapshot(assignmentId).blocked).toBe(true);
     expect(await ledger.admitForDispatch('image')).toBe(false);
     expect(await ledger.setAllowance(assignmentId, 900_000)).toBeNull();
   });

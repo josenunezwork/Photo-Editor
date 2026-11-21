@@ -116,9 +116,15 @@ describe('durable collection broker',()=>{
     const replies=await Promise.all([broker.resume(resume,f.status,f.signal),broker.resume(resume,f.status,f.signal)]);expect(replies.filter(Boolean)).toHaveLength(1);
     const receipt=replies.find(Boolean)!;expect(receipt.executionEpoch).toBe(2);expect(receipt.authorizedMemberIds).toEqual(['member-2']);expect(receipt.retained.modelMicros).toBeGreaterThan(20);expect(receipt.ledgerRevision).toBeGreaterThan(oldRevision);
   });
-  it('shares the two-child capacity across brokers without expanding a parent budget',async()=>{
+  it('shares the four-child capacity across brokers without expanding a parent budget',async()=>{
     const f=await fixture(),canary=await acceptedCanary(f);await f.broker.continue(canary.continueInput,f.signal);await f.broker.retire({version:GENERAL_IMAGE_PROTOCOL,collectionBinding:canary.binding,taskId:canary.child.taskId},f.signal);
-    const external=f.capacity.acquire('external-task')!;expect((await f.broker.admitItem(f.item(1),f.signal))?.child).toBeDefined();expect(await f.broker.admitItem(f.item(2),f.signal)).toBeNull();external();expect(await f.broker.admitItem(f.item(2),f.signal)).not.toBeNull();
+    const external=Array.from({length:3},(_,index)=>f.capacity.acquire(`external-task-${index}`)!);
+    expect((await f.broker.admitItem(f.item(1),f.signal))?.child).toBeDefined();
+    expect(f.capacity.size).toBe(4);
+    expect(await f.broker.admitItem(f.item(2),f.signal)).toBeNull();
+    external.pop()!();
+    expect(await f.broker.admitItem(f.item(2),f.signal)).not.toBeNull();
+    external.forEach(release=>release());
   });
 });
 

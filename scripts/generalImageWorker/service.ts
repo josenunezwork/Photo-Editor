@@ -20,6 +20,7 @@ import { createEnginePairing } from './pairing';
 import { replyToRefusedDiscovery } from './discoveryRefusal';
 import { createInMemoryImageReservationLedger, openImageReservationLedger, type AssignmentSpendLimits, type ImageReservationLedger, type ImageReservationRecord } from './imageReservationLedger';
 import { createPaidImageCallRunner } from './paidImageCall';
+import { ImageServiceFailure } from './imageServiceFailure';
 import {
   MAX_SANE_IMAGE_CHARGE_MICROS,
   serializeGeneralImageClearUnconfirmedHoldResponse,
@@ -1121,7 +1122,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
   const pinPolicy = (policy: GeneralImageModelRoutingPolicy): boolean => {
     const identity = JSON.stringify(policy);
     if (fixedPolicy !== null && fixedPolicy !== identity) return false;
-    fixedPolicy = identity; scheduler.setModelLimit(policy.maxConcurrentModelCalls);
+    fixedPolicy = identity; scheduler.setModelLimit(Math.min(4, policy.maxConcurrentModelCalls));
     return true;
   };
   const originalReferenceCapability=(status:GeneralImageWorkerStatus):GeneralImageOriginalReferenceCapability|null=>{
@@ -2392,7 +2393,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         if(!dispatchPolicy||grant.modelPolicy!==JSON.stringify(dispatchPolicy.policy)||!beforeDeadline(grant)||!collection.current(started.child)){collection.finish(started.child);send(response,409,{code:'routing-policy-changed'},origin);return;}
         grant.calls++;grant.modelCost+=ceiling;
         try{
-          const raw=await options.backend.proposeCollectionRepair(started.model,controller.signal,Math.min(requestDeadline,grant.expires));
+          const raw=await options.backend.proposeCollectionRepair(started.model,AbortSignal.any([controller.signal,started.child.session.dispatch.signal]),Math.min(requestDeadline,grant.expires));
           const observed=observedModelCost(raw.receipt,identity,checked.policy,ceiling);await collection.settle(reservation,observed);
           if(observed>ceiling){grant.modelCost+=observed-ceiling;send(response,502,{code:'invalid-provider-result'},origin);return;}
           const receipt=bindReceipt(raw.receipt,identity,checked.policy,ceiling);
@@ -2844,6 +2845,8 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         else { grant.calls += 1; grant.modelCost += ceiling; }
         grant.repairCalls += Number(parsed.routing.route === 'repair');
         armTaskDeadline(grant);
+        const assignmentWatch = modelCallId ? reservationLedger.watchAssignmentDispatch(grant.assignmentId, opSignal) : null;
+        const providerSignal = assignmentWatch?.signal ?? (child ? AbortSignal.any([opSignal, child.dispatchSignal]) : opSignal);
         let modelSettled = false;
         const settleModelCall = async (rawReceipt: unknown, responseReceived: boolean): Promise<void> => {
           if (!modelCallId || modelSettled) return;
@@ -2862,7 +2865,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           modelSettled = true;
         };
         try {
-          const rawResult=await options.backend.propose(backendRequest, opSignal, resolveModelTurnDeadline(requestDeadline, grant, parsed));
+          const rawResult=await options.backend.propose(backendRequest, providerSignal, resolveModelTurnDeadline(requestDeadline, grant, parsed));
           await settleModelCall(rawResult.receipt, true);
           const observed=observedModelCost(rawResult.receipt,parsed,admittedPolicy,ceiling);
           const result = parseGeneralImageModelTurnResult(rawResult,preparedReferenceCap,supportSetCap);
@@ -2933,7 +2936,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
             process.stderr.write(`model-turn-refused ${error.reason}${error.detail ? `: ${error.detail}` : ''}\n`);
             send(response, 422, { code: 'model-turn-refused', reason: error.reason, receipt, ...(error.refusalCause === null ? {} : { cause: error.refusalCause }) }, origin);
           } else send(response, 502, { code: 'worker-failed' }, origin);
-        }
+        } finally { assignmentWatch?.release(); }
         return;
       }
       if (path === '/v1/method/region-prepare') {
@@ -3564,6 +3567,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       if (controller.signal.aborted) releaseOnEditAbort();
       else controller.signal.addEventListener('abort', releaseOnEditAbort, { once: true });
       let callOutcome: import('./paidImageCall').PaidImageCallOutcome;
+      const assignmentWatch = sharedImageCallId ? reservationLedger.watchAssignmentDispatch(grant.assignmentId, controller.signal) : null;
       try {
         callOutcome = await paidCallRunner.dispatchReserved({
           reservationId,
@@ -3571,14 +3575,14 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           reservedMicros: ceiling,
           signal: controller.signal,
           dispatch: adapterSignal => {
-            if (child && !child.current() || grant.assignmentSpendLimits && reservationLedger.assignmentSnapshot(grant.assignmentId).blocked) {
-              throw new ImageServiceFailure('billing', 'notSent');
-            }
+            const assignmentSignal = assignmentWatch?.signal ?? child?.dispatchSignal;
+            const dispatchSignal = assignmentSignal ? AbortSignal.any([adapterSignal, assignmentSignal]) : adapterSignal;
+            if (dispatchSignal.aborted || child && !child.current()) throw new ImageServiceFailure('billing', 'notSent');
             return referenceCall
-            ? options.backend.imageEditWithOriginalReference!(outbound, adapterSignal, referenceCall)
-            : emitPartial
-              ? options.backend.imageEdit(outbound, adapterSignal, emitPartial)
-              : options.backend.imageEdit(outbound, adapterSignal);
+              ? options.backend.imageEditWithOriginalReference!(outbound, dispatchSignal, referenceCall)
+              : emitPartial
+                ? options.backend.imageEdit(outbound, dispatchSignal, emitPartial)
+                : options.backend.imageEdit(outbound, dispatchSignal);
           },
           callbacks: {
             onOverCap: () => { grant.imageBlocked = true; },
@@ -3596,11 +3600,12 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
             },
             onUnconfirmed: async reserved => {
               syncGrantCost(grant, parsed.taskId);
-              if (reservation) await reservation.settle(reserved).catch(() => undefined);
+              if (reservation) { child?.block(); await reservation.settle(reserved).catch(() => undefined); }
             },
           },
         });
       } finally {
+        assignmentWatch?.release();
         controller.signal.removeEventListener('abort', releaseOnEditAbort);
         if (referenceCall) referenceHost?.release(referenceCall);
       }
