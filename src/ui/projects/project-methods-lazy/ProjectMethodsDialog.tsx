@@ -379,13 +379,15 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     const requested = new Set(ids);
     return projectMethodPhotos(project).filter(photo => requested.has(photo.id)).map(photo => photo.id);
   }, [fixedScope, project, runTarget]);
-  const runIds = useMemo(() => {
+  const requestedRunIds = useMemo(() => {
     if (scopedRunIds) return scopedRunIds;
     if (effectiveRunScope === 'new' && runNewPhotoIds?.length) return runNewPhotoIds;
     if (effectiveRunScope === 'group' && runMatchingGroupIds?.length) return runMatchingGroupIds;
     if (effectiveRunScope === 'selection' && selectedRunIds.length) return selectedRunIds;
     return [...documentById.keys()];
   }, [scopedRunIds, effectiveRunScope, runNewPhotoIds, runMatchingGroupIds, selectedRunIds, documentById]);
+  const runLimit = MAX_PROJECT_METHOD_TARGETS;
+  const runIds = useMemo(() => requestedRunIds.slice(0, runLimit), [requestedRunIds, runLimit]);
   const runProgress = start?.state === 'reading' ? start : null;
   const [jobId, setJobId] = useState<string | null>(reviewJobId);
   const allJobs = useAutomationJobsStore(state => state.jobs);
@@ -1791,14 +1793,15 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
           {!fixedScope && !runTarget.offlineOnly && runMethod && runEntry ? <button className={`${PRIMARY} w-fit`} onClick={() => void retryStale(runMethod, runEntry)} type="button">{COPY.retryStaleLook}</button> : null}
         </> : <>
           {runTarget && !runProgress && !scopedRunIds ? <fieldset className="grid gap-1 text-[12px] text-primary">
-            {runNewPhotoIds?.length ? <label className="flex items-center gap-1.5"><input checked={effectiveRunScope === 'new'} className="focus-ring accent-accent" name="project-method-scope" onChange={() => { pendingAutoNewScope.current = false; setRunScope('new'); }} type="radio" />{COPY.runNew(runNewPhotoIds.length)}</label> : null}
-            {runMatchingGroup && runMatchingGroupIds?.length ? <label className="flex items-center gap-1.5"><input checked={effectiveRunScope === 'group'} className="focus-ring accent-accent" name="project-method-scope" onChange={() => { pendingAutoNewScope.current = false; setRunScope('group'); }} type="radio" />{COPY.runSizeGroup(runMatchingGroupIds.length, runMatchingGroup.displaySize.width, runMatchingGroup.displaySize.height)}</label> : null}
-            {selectedRunIds.length ? <label className="flex items-center gap-1.5"><input checked={effectiveRunScope === 'selection'} className="focus-ring accent-accent" name="project-method-scope" onChange={() => { pendingAutoNewScope.current = false; setRunScope('selection'); }} type="radio" />{COPY.runSelection(selectedRunIds.length)}</label> : null}
-            <label className="flex items-center gap-1.5"><input checked={effectiveRunScope === 'project'} className="focus-ring accent-accent" name="project-method-scope" onChange={() => { pendingAutoNewScope.current = false; setRunScope('project'); }} type="radio" />{COPY.runProject(project.documents.length)}</label>
+            {runNewPhotoIds?.length ? <label className="flex items-center gap-1.5"><input checked={effectiveRunScope === 'new'} className="focus-ring accent-accent" name="project-method-scope" onChange={() => { pendingAutoNewScope.current = false; setRunScope('new'); }} type="radio" />{COPY.runNew(runNewPhotoIds.length, runLimit)}</label> : null}
+            {runMatchingGroup && runMatchingGroupIds?.length ? <label className="flex items-center gap-1.5"><input checked={effectiveRunScope === 'group'} className="focus-ring accent-accent" name="project-method-scope" onChange={() => { pendingAutoNewScope.current = false; setRunScope('group'); }} type="radio" />{COPY.runSizeGroup(runMatchingGroupIds.length, runMatchingGroup.displaySize.width, runMatchingGroup.displaySize.height, runLimit)}</label> : null}
+            {selectedRunIds.length ? <label className="flex items-center gap-1.5"><input checked={effectiveRunScope === 'selection'} className="focus-ring accent-accent" name="project-method-scope" onChange={() => { pendingAutoNewScope.current = false; setRunScope('selection'); }} type="radio" />{COPY.runSelection(selectedRunIds.length, runLimit)}</label> : null}
+            <label className="flex items-center gap-1.5"><input checked={effectiveRunScope === 'project'} className="focus-ring accent-accent" name="project-method-scope" onChange={() => { pendingAutoNewScope.current = false; setRunScope('project'); }} type="radio" />{COPY.runProject(documentById.size, runLimit)}</label>
           </fieldset> : null}
           {scopedRunIds ? <p className="text-[12px] text-primary">{scopedRunIds.length
-            ? runTarget?.retryPhotoId ? COPY.runAgainPhoto(documentById.get(runTarget.retryPhotoId)?.title ?? runTarget.retryPhotoId) : fixedScope ? COPY.runSelection(scopedRunIds.length) : COPY.runNew(scopedRunIds.length)
+            ? runTarget?.retryPhotoId ? COPY.runAgainPhoto(documentById.get(runTarget.retryPhotoId)?.title ?? runTarget.retryPhotoId) : fixedScope ? COPY.runSelection(scopedRunIds.length, runLimit) : COPY.runNew(scopedRunIds.length, runLimit)
             : COPY.newScopeUnavailable}</p> : null}
+          {runTarget && !runProgress && requestedRunIds.length > runLimit ? <p className="text-[12px] text-secondary">{COPY.runLimit(runLimit)}</p> : null}
           {runTarget && !runProgress ? <SmallerPhotosNotice onSelect={selectSmaller} photos={runSmaller} size={runSize} /> : null}
           {runTarget && !runProgress ? <MuchSmallerResultNotice onSelect={selectSmaller} photos={runShrunk} size={runSize} /> : null}
           <p className="text-[11px] text-secondary">{COPY.runHelp}</p>

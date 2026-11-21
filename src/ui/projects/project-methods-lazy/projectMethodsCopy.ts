@@ -92,8 +92,8 @@ export const PROJECT_METHODS_COPY = Object.freeze({
     `Apply a look to the ${countNoun(count, 'photo')} at ${dimensionText(width, height, '')}…`,
   unmatchedSizeGroupHint: (donorName: string, width: number, height: number) =>
     `Starts with the same margin, background and shadow as “${donorName}” at ${dimensionText(width, height)}.`,
-  runSizeGroup: (count: number, width: number, height: number) =>
-    `The ${countNoun(count, 'photo')} at ${dimensionText(width, height)}`,
+  runSizeGroup: (count: number, width: number, height: number, limit = count) =>
+    `${count > limit ? `First ${limit} of` : 'The'} ${countNoun(count, 'photo')} at ${dimensionText(width, height)}`,
   // Request
   requestTitle: 'How should every photo look?',
   requestLabel: 'Describe the look',
@@ -335,10 +335,11 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   // Run
   runTitle: 'Apply the Saved Look',
   loadingSavedLook: 'Loading the saved look…',
-  runSelection: (count: number) => `The ${countNoun(count, 'selected photo')}`,
-  runProject: (count: number) => `All ${countNoun(count, 'photo')} in the project`,
-  runNew: (count: number) => countNoun(count, 'new photo'),
+  runSelection: (count: number, limit = count) => `${count > limit ? `First ${limit} of` : 'The'} ${countNoun(count, 'selected photo')}`,
+  runProject: (count: number, limit = count) => `${count > limit ? `First ${limit} of` : 'All'} ${countNoun(count, 'photo')} in the project`,
+  runNew: (count: number, limit = count) => `${count > limit ? `First ${limit} of ` : ''}${countNoun(count, 'new photo')}`,
   run: 'Apply Look',
+  runLimit: (limit: number) => `You can apply this look to up to ${limit} photos at a time. Apply it to the remaining photos in another run.`,
   runHelp: 'Results are prepared on this device and wait for you. No photo changes until you keep it.',
   starting: 'Starting the run on this device…',
   preparing: (done: number, total: number) => `Preparing results… ${done} of ${total}`,
