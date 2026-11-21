@@ -8032,7 +8032,11 @@ export function CanvasView() {
    * are deliberately before the lazy codec and strict isolation; once checked
    * resource work starts every failure restores the exact captured predecessor.
    */
-  const executeManualDocumentGeometry = useCallback((operationInput: DocumentGeometryOperation, afterTransform?: (after: EditorDocument) => EditorDocument): Promise<DocumentCommitWitness | undefined> => {
+  const executeManualDocumentGeometry = useCallback((
+    operationInput: DocumentGeometryOperation,
+    afterTransform?: (after: EditorDocument) => EditorDocument,
+    fitViewportOnAspectChange = false,
+  ): Promise<DocumentCommitWitness | undefined> => {
     const operation = Object.freeze({ ...operationInput }) as DocumentGeometryOperation;
     return (async (): Promise<DocumentCommitWitness | undefined> => {
       const initial = useEditorStore.getState();
@@ -8081,7 +8085,8 @@ export function CanvasView() {
             return;
           }
           const { executeBoundedGeometry } = await import('./boundedGeometryTransaction');
-          return await executeBoundedGeometry({ runtime, precision: renderPrecision, plan: planned, afterTransform, currentRuntime: () => compositorRef.current,
+          return await executeBoundedGeometry({ runtime, precision: renderPrecision, plan: planned, afterTransform, fitViewportOnAspectChange,
+            currentRuntime: () => compositorRef.current,
             isEditing: sourceDocumentEditIsActive,
             pauseRendering: paused => {
               renderHaltedRef.current = paused || runtime.isContextLost() || !!useEditorStore.getState().automationIsolationQuarantine;
@@ -8191,7 +8196,7 @@ export function CanvasView() {
             () => {},
             undefined,
             0,
-            { isolationToken: token },
+            { isolationToken: token, fitViewportOnAspectChange },
           );
           const published = useEditorStore.getState().document;
           publicationStarted = witness !== null || published !== beforeDocument || useEditorStore.getState().history !== initial.history;
@@ -8259,6 +8264,7 @@ export function CanvasView() {
           accounting.retainedCpuBytes,
           {
             isolationToken: token,
+            fitViewportOnAspectChange,
             disposeRetainedSnapshots: retire,
             resourceReplayRecovery: {
               compensateRedo: () => compensate(work.beforePlan, retainedBefore),
@@ -8311,7 +8317,9 @@ export function CanvasView() {
       }
     })();
   }, [renderPrecision, showToast, sourceDocumentEditIsActive]);
-  manualDocumentGeometryRef.current = executeManualDocumentGeometry;
+  manualDocumentGeometryRef.current = (operation) => executeManualDocumentGeometry(
+    operation, undefined, operation.kind.startsWith('rotate-') || operation.kind.startsWith('flip-'),
+  );
 
   const resizeCanvasAction = useCallback(
     ({ width, height, anchor }: SizeRequest, options?: CanvasMutationOptions) => {
