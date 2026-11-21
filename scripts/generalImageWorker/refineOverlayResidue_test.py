@@ -59,7 +59,103 @@ def _inject_first_pass_ghosts(clean_rgba, aa_cov, *, seam_mask=None, rng_seed=23
     return out, rim, interior
 
 
+def _make_drop_shadow_scene(offset=(7, -5), softness=4.0, strength=0.58):
+    h, w = 260, 480
+    clean = np.full((h, w, 4), 231, dtype=np.uint8)
+    clean[:170, 240:, :3] = (197, 199, 201)
+    clean[170:, :, :3] = (160, 163, 165)
+    clean[168:170, :, :3] = (60, 62, 64)
+    clean[66:93, 150:191, :3] = 248
+    clean[73:87, 159:162, :3] = 40
+    clean[73:87, 167:172, :3] = 40
+    yy, xx = np.ogrid[:h, :w]
+    lock = (yy - 149) ** 2 + (xx - 310) ** 2 <= 7 ** 2
+    clean[lock, :3] = 74
+    ink = np.zeros((h, w), dtype=np.float32)
+    ink[76:151, 58:118] = 1
+    ink[90:136, 71:104] = 0
+    ink[101:177, 160:175] = 1
+    ink[101:177, 196:211] = 1
+    ink[130:145, 174:197] = 1
+    ink[np.abs(xx - 279 - (yy - 98) * 0.33) < 9] = 1
+    ink[:98, 240:] = ink[185:, 240:] = 0
+    ink[79:151, 346:415] = 1
+    ink[94:135, 361:401] = 0
+    coverage = ndimage.gaussian_filter(ink, sigma=0.7)
+    shadow = ndimage.shift(ndimage.gaussian_filter(ink, softness), offset, order=0) * strength * (1 - coverage)
+    shaded = clean[..., :3] * (1 - shadow[..., None])
+    alpha = coverage[..., None] * 0.64
+
+    def rgba(rgb):
+        result = clean.copy()
+        result[..., :3] = np.rint(rgb).astype(np.uint8)
+        return result
+
+    source = rgba(shaded * (1 - alpha) + np.array([205, 68, 48]) * alpha)
+    grown = ndimage.binary_dilation(coverage > 0.03, iterations=22)
+    return clean, source, rgba(shaded), coverage, shadow, grown, lock
+
+
 class RefineOverlayResidueTests(unittest.TestCase):
+    def test_unmix_removes_displaced_soft_shadows_beyond_the_letter_rim(self):
+        unmix, _ = load_helpers()
+        for mode, offset, softness in (("auto", (7, -5), 4.0), ("unmix", (-5, 8), 2.5)):
+            with self.subTest(mode=mode, offset=offset, softness=softness):
+                clean, source, _, coverage, shadow, grown, _ = _make_drop_shadow_scene(offset, softness)
+                permission = np.ones(grown.shape, dtype=bool)
+                permission[70:150, 370:390] = False
+                result = unmix(source, grown, mode=mode, edit_mask=permission, clean_white_backdrop=False)
+                output = result["pixels"]
+                self.assertEqual(result["measurements"]["hasDropShadow"], 1)
+                letter_rim = ndimage.binary_dilation(coverage > 0.03, iterations=6)
+                flat = np.zeros(grown.shape, dtype=bool)
+                flat[45:148, 33:143] = True
+                tail = flat & ~letter_rim & (shadow > 0.035) & grown & permission
+                self.assertGreater(int(tail.sum()), 100)
+                before = np.abs(source[tail, :3].astype(float) - clean[tail, :3]).mean()
+                after = np.abs(output[tail, :3].astype(float) - clean[tail, :3]).mean()
+                self.assertLess(after, before * 0.25)
+                self.assertGreater(result["measurements"]["shadowPixelsCorrected"], 500)
+                np.testing.assert_array_equal(output[~(grown & permission)], source[~(grown & permission)])
+                np.testing.assert_array_equal(output[..., 3], source[..., 3])
+
+    def test_refine_fits_the_full_source_but_writes_only_the_shadow_in_the_finding(self):
+        _, refine = load_helpers()
+        clean, source, candidate, coverage, shadow, grown, lock = _make_drop_shadow_scene()
+        candidate[lock] = clean[lock]
+        candidate[65:95, 150:191] = clean[65:95, 150:191]
+        candidate[168:170] = clean[168:170]
+        protect = lock.copy()
+        protect[65:95, 150:191] = True
+        protect[156:160, 57:67] = True
+        h, w = grown.shape
+        box = [33 / w, 153 / h, 100 / w, 12 / h]
+        allowed = np.zeros_like(grown)
+        allowed[153:165, 33:133] = True
+        edit_mask = np.ones_like(grown)
+        edit_mask[:, 78:83] = False
+        result = refine(candidate, source, grown, boxes=[box], edit_mask=edit_mask, protect_mask=protect, antialias_px=1)
+        out = result["pixels"]
+        tail = allowed & edit_mask & grown & ~protect & (coverage == 0) & (shadow >= 0.035)
+        self.assertGreater(int(tail.sum()), 100)
+        before = np.abs(candidate[tail, :3].astype(float) - clean[tail, :3]).mean()
+        after = np.abs(out[tail, :3].astype(float) - clean[tail, :3]).mean()
+        self.assertLess(after, before * 0.25)
+        self.assertGreater(result["measurements"]["shadowPixelsCorrected"], 100)
+        exact = ~(allowed & edit_mask & grown) | protect
+        np.testing.assert_array_equal(out[exact], candidate[exact])
+        np.testing.assert_array_equal(out[..., 3], candidate[..., 3])
+        already_clean = refine(clean, source, grown, boxes=[box], edit_mask=edit_mask, antialias_px=1)
+        np.testing.assert_array_equal(already_clean["pixels"], clean)
+
+    def test_existing_seam_and_hardware_do_not_substitute_for_drop_shadow_evidence(self):
+        unmix, refine = load_helpers()
+        clean, source, candidate, _, _, grown, lock = _make_drop_shadow_scene(strength=0)
+        self.assertEqual(unmix(source, grown, clean_white_backdrop=False)["measurements"]["shadowPixelsCorrected"], 0)
+        repaired = refine(candidate, source, grown, protect_mask=lock)
+        self.assertEqual(repaired["measurements"]["shadowPixelsCorrected"], 0)
+        np.testing.assert_array_equal(repaired["pixels"], clean)
+
     def test_removes_ghosts_and_mottling_on_white_panel_and_textured_grey_panel_while_keeping_crossing_seam_sharp(self):
         _, refine = load_helpers()
         h, w = 320, 320
@@ -86,7 +182,7 @@ class RefineOverlayResidueTests(unittest.TestCase):
         edit_mask[40:280, 40:280] = True
 
         res_w = refine(white_base, white_src_u8, grown_mask, edit_mask=edit_mask, overlay_color="red")
-        self.assertEqual(res_w["revision"], "refine-overlay-residue-v2")
+        self.assertEqual(res_w["revision"], "refine-overlay-residue-v3")
         mw = res_w["measurements"]
         self.assertLessEqual(len(mw), 20)
         for k, v in mw.items():
