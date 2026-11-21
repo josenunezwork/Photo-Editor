@@ -367,7 +367,7 @@ describe('local warmup admission in the engine panel', () => {
     panel({ pairWorker, confirmFromAsk: false, initialPairingAddress: address, captureCurrentPhoto: capture });
     fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
     await waitFor(() => expect(pairWorker).toHaveBeenCalledOnce());
-    const sharing = screen.getByRole('checkbox', { name: SETUP_COPY.previews, exact: false });
+    const sharing = screen.getByRole('checkbox', { name: SETUP_COPY.previews });
     expect(sharing).toHaveProperty('checked', false);
     vi.useFakeTimers();
     try {

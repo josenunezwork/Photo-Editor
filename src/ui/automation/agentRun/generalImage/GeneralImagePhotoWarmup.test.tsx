@@ -46,14 +46,14 @@ describe('local photo preparation after a kept choice', () => {
   it('discards a capture whose preview sharing was revoked without changing the connection', async () => {
     const props = fixture();
     const setup = generalImageSessionSetup.get()!;
-    const capture = Promise.withResolvers<Awaited<ReturnType<typeof props.capture>>>();
-    props.capture.mockReturnValueOnce(capture.promise);
+    let finishCapture!: (capture: Awaited<ReturnType<typeof props.capture>>) => void;
+    props.capture.mockReturnValueOnce(new Promise(resolve => { finishCapture = resolve; }));
     render(<GeneralImagePhotoWarmup {...props} />);
     await settle();
     expect(props.capture).toHaveBeenCalledOnce();
     await act(async () => {
       generalImageSessionSetup.set({ ...setup, sharePreviews: false });
-      capture.resolve({ asset, sourceKey: 'late', binding: { documentId: 'doc', revision: 0, generation: 1 } });
+      finishCapture({ asset, sourceKey: 'late', binding: { documentId: 'doc', revision: 0, generation: 1 } });
     });
     expect(client.prewarmPhoto).not.toHaveBeenCalled();
   });

@@ -256,11 +256,12 @@ describe('one paid draft per Start policy (no automatic paid repair loop)', () =
 describe('Stop always settles in-flight paid reservations without timeout release (Rulings 1, 2, 3, 4, 5)', () => {
   it('aborts the edit transport before the first provider POST even if the cancel request is lost', async () => {
     const f = makeTaskFixture({ criticVerdict: 'accept' });
-    const raster = Promise.withResolvers<void>();
+    let releaseRaster!: () => void;
+    const raster = new Promise<void>(resolve => { releaseRaster = resolve; });
     const providerPost = vi.fn();
     vi.mocked(f.worker.cancel).mockRejectedValue(new Error('Cancel request was lost.'));
     vi.mocked(f.worker.imageEdit).mockImplementationOnce(async (_request, signal) => {
-      await raster.promise;
+      await raster;
       if (signal.aborted) throw new GeneralImageImageServiceError('unknown', 'notSent');
       providerPost();
       return { pixels: editedPixels(30), summary: 'Late edit', measurements: {}, chargedMicros: 47_000, costStatus: 'actual' };
@@ -269,12 +270,12 @@ describe('Stop always settles in-flight paid reservations without timeout releas
     try {
       await vi.waitFor(() => expect(f.worker.imageEdit).toHaveBeenCalledOnce());
       f.controller.stop();
-      raster.resolve();
+      releaseRaster();
       await pending;
       expect(providerPost).not.toHaveBeenCalled();
       expect(f.controller.getSnapshot()).toMatchObject({ phase: 'stopped', imageHeldMicros: 0, imageCostMicros: 0, candidates: [] });
     } finally {
-      raster.resolve();
+      releaseRaster();
       f.controller.dispose();
       await pending;
     }

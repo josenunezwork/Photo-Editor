@@ -127,12 +127,13 @@ it.each(['unchanged', 'changed', 'stopped', 'stopped-thumbnail', 'clarified', 'w
   }
   if (scenario === 'stopped-thumbnail') {
     const encode = pixels.createGeneralImagePreview;
-    const thumbnailGate = Promise.withResolvers<void>();
+    let finishThumbnails!: () => void;
+    const thumbnailGate = new Promise<void>(resolve => { finishThumbnails = resolve; });
     let pendingThumbnails = 0;
     vi.spyOn(pixels, 'createGeneralImagePreview').mockImplementation(async (image, id, role) => {
       if (role === 'candidate' && id === 'candidate-1') {
         pendingThumbnails += 1;
-        await thumbnailGate.promise;
+        await thumbnailGate;
       }
       return encode(image, id, role);
     });
@@ -145,11 +146,11 @@ it.each(['unchanged', 'changed', 'stopped', 'stopped-thumbnail', 'clarified', 'w
       });
       expect(result.current.view.tiles[0]?.afterUrl).toBeNull();
       act(() => result.current.stop());
-      await act(async () => { thumbnailGate.resolve(); await running; });
+      await act(async () => { finishThumbnails(); await running; });
       expect(result.current.view.tiles[0]?.afterUrl).toBeNull();
       expect(publish).not.toHaveBeenCalled();
     } finally {
-      await act(async () => { thumbnailGate.resolve(); await running; });
+      await act(async () => { finishThumbnails(); await running; });
     }
     return;
   }
