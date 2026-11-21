@@ -37,6 +37,7 @@ import { RECOVERY_REVIEW_LABEL, RECOVERY_STARTUP_NOTICE_COPY } from '@/ui/canvas
 import type { RecoveryStartupNoticeView } from '@/ui/canvas/hooks/useRecoveryReview';
 import { onRecoveryInventoryChange, readRecoveryInventory } from '@/lib/platform/sessionRecovery';
 import { PROJECT_HUB_SEARCH_COPY } from './projectHubSearchCopy';
+import { PROJECT_LIFECYCLE_COPY } from '@/ui/projects/projectLifecycleCopy';
 import { RecentsSection, type RecentsSectionProps } from './RecentsSection';
 import { StartSection, type StartSectionProps } from './StartSection';
 import { START_SECTION_COPY } from './startSectionCopy';
@@ -225,7 +226,8 @@ export function ProjectHub(props: ProjectHubProps) {
   const hydrationStatus = useLibraryStore((state) => state.hydrationStatus);
   const hubAdaptiveLandingPending = useLibraryStore((state) => state.hubAdaptiveLandingPending);
   const allProjects = useLibraryStore((state) => state.projects);
-  const projects = useMemo(() => allProjects.filter(project => project.deletedAt === undefined && project.archivedAt === undefined), [allProjects]);
+  const searchableProjects = useMemo(() => allProjects.filter(project => project.deletedAt === undefined), [allProjects]);
+  const projects = useMemo(() => searchableProjects.filter(project => project.archivedAt === undefined), [searchableProjects]);
   const projectCount = projects.length;
   const hubSection = useLibraryStore((state) => state.hubSection);
   useEffect(() => { if (hubSection !== 'projects') cancelProjectCreationRequest(); }, [hubSection]);
@@ -238,8 +240,8 @@ export function ProjectHub(props: ProjectHubProps) {
   // Header dedup + gating (IMP10): the quick actions duplicate Start's tiles, and
   // the search surface is pointless against a provably-empty corpus. Inside a project's
   // detail page, Find a photo… already sits directly below, so Hub-wide Search hides there.
-  const inProjectDetail = hubSection === 'projects' && hubProjectId !== null;
-  const searchVisible = showHubSearch(projectCount, props.recentPreview.length) && !inProjectDetail;
+  const inProjectDetail = hubSection === 'projects' && projects.some(project => project.id === hubProjectId);
+  const searchVisible = showHubSearch(searchableProjects.length, props.recentPreview.length) && !inProjectDetail;
   const recoverable = useRecoveryCheckpointsWaiting(props.onReviewRecovery !== undefined, props.continueTabs);
   const liveDocumentId = useEditorStore((state) => state.document?.id ?? null);
   const tabSessions = useDocumentTabsStore((state) => state.tabs);
@@ -321,12 +323,12 @@ export function ProjectHub(props: ProjectHubProps) {
   // `matchTotal` is the uncapped count from the same scan; the rendered page can
   // grow without changing the search scan or its stable result ordering.
   const searchPage = useMemo(() => searchLibraryPage(
-      projects,
+      searchableProjects,
       query,
       props.recentPreview,
       searchKind,
       searchResultLimit,
-    ), [projects, props.recentPreview, query, searchKind, searchResultLimit]);
+    ), [searchableProjects, props.recentPreview, query, searchKind, searchResultLimit]);
   const { total: matchTotal, kindTotals } = searchPage;
   const projectResults = useMemo(() => searchPage.results.filter((result) => result.kind === 'project'), [searchPage]);
   const documentResults = useMemo(() => searchPage.results.filter((result) => result.kind === 'document'), [searchPage]);
@@ -409,6 +411,10 @@ export function ProjectHub(props: ProjectHubProps) {
     setQuery('');
     setMobileSearchOpen(false);
     searchInputRef.current?.blur();
+    if (result.kind === 'project' && result.archived) {
+      if (result.projectId === hubProjectId) hubRootRef.current?.querySelector<HTMLElement>('[data-project-archive-search-hit]')?.focus();
+      return;
+    }
 
     // Selecting a result for the detail that is already mounted does not change
     // `project.id`, so ProjectDetail's mount/focus effect cannot re-run. Move
@@ -509,6 +515,9 @@ export function ProjectHub(props: ProjectHubProps) {
         role="option"
       >
         <span className="block min-w-0 truncate text-[13px]">{highlightRanges(result.title, result.titleRanges)}</span>
+        {result.kind === 'project' && result.archived ? (
+          <span className="block text-[11px] text-muted">{PROJECT_LIFECYCLE_COPY.archived}</span>
+        ) : null}
         {result.kind === 'document' && result.projectName ? (
           <span className="block min-w-0 truncate text-[11px] text-muted">in {result.projectName}</span>
         ) : null}

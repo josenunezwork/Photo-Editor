@@ -188,10 +188,15 @@ export function ProjectsSection() {
   const allProjects = useLibraryStore((state) => state.projects);
   const projects = useMemo(() => projectsInView(allProjects, 'active'), [allProjects]);
   const { jobsByProject, lookLabels, refreshLooks } = useProjectWaitingInputs(projects);
-  const [lifecycleView, setLifecycleView] = useState<ProjectLifecycleView>('active');
-  const lifecycleViewRef = useRef(lifecycleView);
+  const [requestedLifecycleView, setLifecycleView] = useState<ProjectLifecycleView>('active');
   const remoteProjects = useLibraryStore((state) => state.remoteProjects);
   const hubProjectId = useLibraryStore((state) => state.hubProjectId);
+  const archivedSearchId = allProjects.find(project => project.id === hubProjectId
+    && project.archivedAt !== undefined && project.deletedAt === undefined)?.id;
+  const lifecycleView = archivedSearchId ? 'archived' : requestedLifecycleView;
+  const lifecycleViewRef = useRef(lifecycleView);
+  lifecycleViewRef.current = lifecycleView;
+  useEffect(() => { if (archivedSearchId) setLifecycleView('archived'); }, [archivedSearchId]);
   const hydrateLibrary = useLibraryStore((state) => state.hydrateLibrary);
   const selectHubProject = useLibraryStore((state) => state.selectHubProject);
   const [cullEntry, setCullEntry] = useState<{ projectId: string; query: ProjectPhotoQuery } | null>(null);
@@ -893,6 +898,7 @@ export function ProjectsSection() {
     <div className="flex min-h-0 flex-1 flex-col" ref={sectionRootRef} tabIndex={-1}>
       <ProjectDeletionNotice />
       {!selectedProject ? <ProjectLifecycleNavigation view={lifecycleView} onChange={view => {
+        if (archivedSearchId) selectHubProject(null);
         lifecycleViewRef.current = view;
         setLifecycleView(view);
       }} /> : null}
@@ -961,7 +967,7 @@ export function ProjectsSection() {
           </div>
         </div>
       ) : !selectedProject && lifecycleView !== 'active' ? (
-        <ProjectLifecycleList key={lifecycleView} view={lifecycleView} />
+        <ProjectLifecycleList key={lifecycleView} view={lifecycleView} searchHitId={archivedSearchId} />
       ) : selectedProject ? (
         <Suspense fallback={<ProjectDetailSkeleton />}>
           <ProjectDetailLazy

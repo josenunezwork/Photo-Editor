@@ -19,6 +19,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import type { RecentFileEntry } from '@/lib/recent/recent';
 import { createBlankDocument } from '@/model/Document';
 import { TooltipProvider } from '@/ui/primitives';
+import { PROJECT_LIFECYCLE_COPY } from '@/ui/projects/projectLifecycleCopy';
 
 import { ProjectHub, type ProjectHubProps } from './ProjectHub';
 import { PROJECT_HUB_SEARCH_COPY } from './projectHubSearchCopy';
@@ -80,6 +81,19 @@ afterEach(() => {
 });
 
 describe('hub search keyboard recovery', () => {
+  it('finds archived projects when the active library is empty and selects the archived ID', () => {
+    const archived = { ...sunsets(1)[0], id: 'archive', name: 'Clearance 2025', archivedAt: 3_000 };
+    const deleted = { ...archived, id: 'deleted', deletedAt: 4_000 };
+    renderHub([archived, deleted]);
+
+    const search = typeQuery(archived.name);
+    const result = screen.getByRole('option');
+    expect(result.textContent).toContain(archived.name);
+    expect(result.textContent).toContain(PROJECT_LIFECYCLE_COPY.archived);
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(useLibraryStore.getState().hubProjectId).toBe(archived.id);
+  });
+
   it('keeps IME confirmation and cancellation inside the search field', () => {
     const entry: RecentFileEntry = { id: 'image:Beach.psd', name: 'Beach.psd', kind: 'image', timestamp: 1_000 };
     const input = { ...props(), hasLiveDocument: true, recentPreview: [entry] };
