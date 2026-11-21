@@ -179,3 +179,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0170 | [Check Photo Structure When Removing Overlay Text](0170-check-photo-structure-when-removing-overlay-text.md) |
 | 0171 | [Ask Sets Follow the Requested Photos and Review](0171-ask-sets-follow-the-requested-photos-and-review.md) |
 | 0172 | [Saved Looks Carry Proven Steps on This Device](0172-saved-looks-carry-proven-steps-on-this-device.md) |
+| 0173 | [Branch Local Plans and Retain the Best Checked Draft](0173-branch-local-plans-and-retain-the-best-checked-draft.md) |
