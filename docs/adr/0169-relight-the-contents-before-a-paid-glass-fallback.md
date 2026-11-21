@@ -8,7 +8,7 @@ edges and adds shelf contact and back-wall shadows. Existing programs retain the
 mode. Native-scale review checks whether the items look seated and lit by the cubby, and
 treats unrequested haze, frost, streaks or reflections as defects.
 
-For automatic fallback with a bounded area, two distinct failed local attempts in the
+For automatic fallback with a bounded area, two failed local attempts in the
 current direction are required before a paid reservation. One authorized draft can use an
 original-source crop of a single cubby and the worker erodes the pane mask before dispatch.
 The result is composited within that eroded area under
