@@ -1,3 +1,4 @@
+import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
 import { transformGeometryCopy } from '@/lib/shell/transformGeometryCopy';
 import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
 import { EXPORT_COMPLETION_COPY } from '@/ui/dialogs/exportCompletionCopy';
@@ -363,8 +364,8 @@ test('PSD opens as a layered document tab and exports the truthful common subset
   await expect(page.getByRole('tab', { name: 'layered-import' })).toHaveAttribute('aria-selected', 'true');
 
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: /^Export for Web…/ }).click();
-  const exportDialog = page.getByRole('dialog', { name: 'Export for Web' });
+  await page.getByRole('menuitem', { name: EXPORT_IMAGE_COPY.menu, exact: true }).click();
+  const exportDialog = page.getByRole('dialog', { name: EXPORT_IMAGE_COPY.title });
 
   // D6-2 — the focus scope used to take the first tabbable candidate, which is
   // the header's own close button, so the first Enter after opening the largest
@@ -405,7 +406,7 @@ test('PSD opens as a layered document tab and exports the truthful common subset
   await expect(exportDialog).toBeHidden();
 
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: /^Export for Web…/ }).click();
+  await page.getByRole('menuitem', { name: EXPORT_IMAGE_COPY.menu, exact: true }).click();
   await expect(exportScale).toBeFocused();
   for (const title of [EXPORT_WORKSPACE_COPY.sourceOptions, EXPORT_WORKSPACE_COPY.batchOptions, EXPORT_WORKSPACE_COPY.presetOptions]) {
     await exportDialog.getByRole('button', { name: title, exact: true }).click();
@@ -493,8 +494,8 @@ test('PSD opens as a layered document tab and exports the truthful common subset
   await expect(exportDialog).toBeHidden();
 
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: /^Export for Web…/ }).click();
-  const reopenedExportDialog = page.getByRole('dialog', { name: 'Export for Web' });
+  await page.getByRole('menuitem', { name: EXPORT_IMAGE_COPY.menu, exact: true }).click();
+  const reopenedExportDialog = page.getByRole('dialog', { name: EXPORT_IMAGE_COPY.title });
   for (const title of [EXPORT_WORKSPACE_COPY.sourceOptions, EXPORT_WORKSPACE_COPY.presetOptions]) {
     await reopenedExportDialog.getByRole('button', { name: title, exact: true }).click();
   }
@@ -558,8 +559,8 @@ test('PSD opens as a layered document tab and exports the truthful common subset
   await page.getByRole('tab', { name: sampleName ?? 'Layered sample project' }).click();
   await expect.poll(async () => (await getStatus(page)).document?.name).toBe(sampleName);
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: /^Export for Web…/ }).click();
-  const sampleExportDialog = page.getByRole('dialog', { name: 'Export for Web' });
+  await page.getByRole('menuitem', { name: EXPORT_IMAGE_COPY.menu, exact: true }).click();
+  const sampleExportDialog = page.getByRole('dialog', { name: EXPORT_IMAGE_COPY.title });
   const sampleMetadataDisclosure = sampleExportDialog.getByRole('button', { name: /^Metadata/u });
   await expect(sampleMetadataDisclosure).toHaveAttribute('aria-expanded', 'true');
   await expect(sampleExportDialog.getByRole('region', { name: 'Reviewed source', exact: true })).toContainText('“' + sampleName + '”');
@@ -580,8 +581,8 @@ test('Export for Web shows a four-digit dimension in full, orders the right colu
   await openLayeredSample(page);
 
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: /^Export for Web…/ }).click();
-  const exportDialog = page.getByRole('dialog', { name: 'Export for Web' });
+  await page.getByRole('menuitem', { name: EXPORT_IMAGE_COPY.menu, exact: true }).click();
+  const exportDialog = page.getByRole('dialog', { name: EXPORT_IMAGE_COPY.title });
   await expect(exportDialog.getByRole('spinbutton', { exact: true, name: 'Scale %' })).toBeFocused();
   // Gate on quiet ground, BEFORE anything is measured or clicked: the dialog
   // renders a live composite, and a layout read taken mid-render measures the

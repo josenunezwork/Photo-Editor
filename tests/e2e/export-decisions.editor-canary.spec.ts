@@ -1,3 +1,4 @@
+import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { formatExportBytes } from '@/lib/export/workspace';
@@ -11,8 +12,8 @@ import { collectBrowserErrors, getStatus, openFreshEditor, openLayeredSample } f
 
 async function openExport(page: Page) {
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: /^Export for Web…/ }).click();
-  const dialog = page.getByRole('dialog', { name: 'Export for Web', exact: true });
+  await page.getByRole('menuitem', { name: EXPORT_IMAGE_COPY.menu, exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: EXPORT_IMAGE_COPY.title, exact: true });
   await expect(dialog).toBeVisible();
   return dialog;
 }
@@ -178,7 +179,7 @@ test('Export fits the decoded photo, applies delivery presets and matches downlo
   await openLayeredSample(page);
   const before = await getStatus(page);
   await page.keyboard.press('ControlOrMeta+Shift+E');
-  const dialog = page.getByRole('dialog', { name: 'Export for Web', exact: true });
+  const dialog = page.getByRole('dialog', { name: EXPORT_IMAGE_COPY.title, exact: true });
   await expect(dialog.locator('[data-export-preview]')).toHaveAttribute('data-export-preview', 'ready');
   await expectWholeImage(dialog);
   await dialog.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets, exact: true }).selectOption('web');

@@ -11,6 +11,7 @@ import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { forgetProjectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { SAVE_PROJECT_FILE_LABEL } from '@/ui/canvas/hooks/projectSaveCopy';
+import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
 
 const CONTEXTUAL_ACTION_BAR_PORTAL_TEST_ID = vi.hoisted(() => 'test-contextual-actions');
 
@@ -179,6 +180,16 @@ it('labels a standalone document save as a file action and retains its bridge co
   expect(saveCurrentDocument).toHaveBeenCalledExactlyOnceWith();
   expect([...registeredCommands.current].reverse().find(command => command.id === 'editor.file.save-project'))
     .toMatchObject({ title: 'Save Project', automation: { requiresConfirmation: true } });
+});
+
+it('offers configurable image export in File with its existing automation identity', () => {
+  useEditorStore.setState({ document: createBlankDocument(64, 48, 'Photo'), hubOpen: false });
+  render(<MenuBar />);
+
+  expect(screen.getByRole('button', { name: EXPORT_IMAGE_COPY.menu }).getAttribute('data-command-id'))
+    .toBe('editor.file.export-as');
+  expect([...registeredCommands.current].reverse().find(command => command.id === 'editor.file.export-as'))
+    .toMatchObject({ title: 'Export for Web', automation: { requiresConfirmation: true, requiresInput: true } });
 });
 
 it('routes operator Save to the project while registering the file writer under the existing bridge id', async () => {

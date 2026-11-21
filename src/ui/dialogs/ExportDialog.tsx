@@ -7,6 +7,7 @@ import { AlertCircle, ChevronDown, Download, LoaderCircle, X } from 'lucide-reac
 import { clsx } from 'clsx';
 
 import { errorMessage } from '@/lib/platform/errors';
+import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
 import { ExportSourceChangedError } from '@/lib/export/exportSource';
 import { exportDeliveryReason } from '@/lib/export/exportDeliveryOutcome';
 import { exportPresetDelivery, parseExportDeliveryPreset, sameExportPresetDelivery } from '@/lib/export/exportDeliveryPreset';
@@ -1494,10 +1495,10 @@ export function ExportDialog({
           }}
         >
           <div className={DIALOG_HEADER_CLASS}>
-            <DialogPrimitive.Title className={DIALOG_TITLE_CLASS}>Export for Web</DialogPrimitive.Title>
-            <Tooltip content="Close Export for Web" {...closeTooltip.tooltip} side="bottom">
+            <DialogPrimitive.Title className={DIALOG_TITLE_CLASS}>{EXPORT_IMAGE_COPY.title}</DialogPrimitive.Title>
+            <Tooltip content={EXPORT_IMAGE_COPY.close} {...closeTooltip.tooltip} side="bottom">
               <DialogPrimitive.Close asChild>
-                <IconButton disabled={exporting} label="Close Export for Web" size="lg">
+                <IconButton disabled={exporting} label={EXPORT_IMAGE_COPY.close} size="lg">
                   <X aria-hidden="true" className="h-4 w-4" />
                 </IconButton>
               </DialogPrimitive.Close>

@@ -158,6 +158,7 @@ import { openProjectHub } from '@/lib/shell/projectHub';
 import { detachedProjectPhotos, useProjectDocumentLinkStore, getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { SAVE_PROJECT_FILE_LABEL } from '@/ui/canvas/hooks/projectSaveCopy';
+import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { DOCUMENT_NAVIGATOR_COPY } from './documentNavigatorCopy';
@@ -2442,7 +2443,7 @@ export function MenuBar() {
           {
             commandAliasTitle: 'Export As',
             commandId: 'editor.file.export-as',
-            label: projectLinked ? PROJECT_LINKED_COPY.exportMenu : 'Export for Web…',
+            label: EXPORT_IMAGE_COPY.menu,
             sideEffect: 'external',
             opensDialog: true,
             shortcut: SHORTCUTS.export,
@@ -3614,7 +3615,7 @@ export function MenuBar() {
          * Record the menu's trigger at OPEN INTENT, before Radix closes the menu.
          *
          * A dialog can only ask who opened it when it mounts, and the lazy ones
-         * (Preferences, Export for Web, every other member of the
+         * (Preferences, Export Image, every other member of the
          * `menuBarDialogs` chunk) mount an `import()` later — by which time the
          * menu has unmounted and its trigger reports `aria-expanded="false"`, so
          * Escape dropped the user on the canvas instead of back on `Edit`. This
@@ -3685,7 +3686,7 @@ export function MenuBar() {
   // document-scoped and would re-assert editor framing on the PM-first landing
   // surface. The File menu is further trimmed to its four library-relevant items
   // (New…, Open…, Open Recent…, Open Folder…); Close Document, the Save/Export
-  // group, Quick Export, Export for Web, and Place as Layer all drop out.
+  // group, Quick Export, Export Image, and Place as Layer all drop out.
   // The full command list remains registered while the Hub is open so search,
   // shortcuts, and automation can describe the product consistently. The
   // palette applies the same surface boundary below: only visible File/Help

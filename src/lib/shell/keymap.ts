@@ -19,6 +19,7 @@ import { COMMAND_PALETTE_SHORTCUT_HINTS } from '@/lib/command/commandPaletteCopy
 import { TOOL_IDS, toolDefinition, toolHasFamily, toolIdForKey, toolShortcutDisplay, toolShortcutHelpLabel } from '@/model/toolRegistry';
 import { HEAL_AUTOMATIC_MAX_DIAMETER, HEAL_MAX_DIAMETER, healEffectiveDiameter } from '@/lib/shell/healReadout';
 import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN } from '@/lib/shell/toolStatus';
+import { EXPORT_IMAGE_COPY } from './exportImageCopy';
 
 export type ShortcutPlatform = 'mac' | 'other';
 
@@ -345,7 +346,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'New document', shortcut: SHORTCUTS.newDocument },
       { action: 'Open file', shortcut: SHORTCUTS.open },
       { action: 'Save project', shortcut: SHORTCUTS.save },
-      { action: 'Export for Web', shortcut: SHORTCUTS.export },
+      { action: EXPORT_IMAGE_COPY.title, shortcut: SHORTCUTS.export },
       { action: 'Quick Export', shortcut: SHORTCUTS.quickExport },
     ],
   },

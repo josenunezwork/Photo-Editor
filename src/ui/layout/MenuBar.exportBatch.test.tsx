@@ -12,6 +12,7 @@
 //      would then be lying about.
 //   2. The loop reports the number of files it actually wrote, before each file
 //      and once at the end; requested downloads do not establish disk arrival.
+import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -107,7 +108,7 @@ async function mountExportSubmit(
 
   const user = userEvent.setup();
   render(<MenuBar />);
-  await user.click(screen.getByRole('button', { name: 'Export for Web…' }));
+  await user.click(screen.getByRole('button', { name: EXPORT_IMAGE_COPY.menu }));
 
   const submit = exportDialogMock.submit;
 
