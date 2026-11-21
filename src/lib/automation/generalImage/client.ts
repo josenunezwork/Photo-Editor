@@ -680,7 +680,8 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
     },
     async prepareMethodRegion(input, signal, preparedReferenceCapability, supportSetCapability) { if (input.method.definition.schema === 'general-image-method-v4' || input.method.definition.schema === 'general-image-method-v5') sendable(parseGeneralImageMethodRegionPreparationRequest(input, preparedReferenceCapability, supportSetCapability)); const result = admitted(parseGeneralImageMethodRegionPreparationResult(await request('method/region-prepare', input, signal), preparedReferenceCapability, supportSetCapability)); if (result.receipt.taskId !== input.taskId || result.receipt.intentEpoch !== input.intentEpoch || result.receipt.methodContentDigest !== input.method.contentDigest || result.receipt.originalInvocationDigest !== input.invocationDigest) throw new Error('The image worker returned an invalid response.'); return result; },
     async regionChain(input, signal) {
-      const sent = sendable(parseGeneralImageRegionChainRequest(input));
+      const assets = input.assets.filter(asset => asset.role !== 'reference');
+      const sent = sendable(parseGeneralImageRegionChainRequest({ ...input, assets }));
       return admitted(parseGeneralImageRegionChainResult(await request('region-chain', sent, signal)));
     },
     async region(input, signal) { if (input.currentRegionInput !== undefined || input.operation.kind === 'segment' && input.operation.sourceAssetId === 'CURRENT') sendable(parseGeneralImageRegionRequest(input)); return admitted(parseGeneralImageRegionResult(await request('region', input, signal))); },

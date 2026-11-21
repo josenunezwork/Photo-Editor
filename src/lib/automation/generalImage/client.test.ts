@@ -187,6 +187,25 @@ describe('paired image worker transport', () => {
     await expect(createGeneralImageWorkerClient(uri).propose({} as GeneralImageModelRequest, controller.signal)).rejects.toThrow('Stopped.');
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
+  it('sends a region-chain request with only the source pixels on a reference-guided task', async () => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    const source = { ...encodeGeneralImagePixels(1, 1, new Uint8Array([10, 20, 30, 255]))!, id: 'source', name: 'Source', role: 'source' as const };
+    const reference = { ...encodeGeneralImagePixels(1, 1, new Uint8Array([40, 50, 60, 255]))!, id: 'reference-1', name: 'Reference', role: 'reference' as const };
+    const result = { attemptedSteps: 1, regions: [], evictedRegionIds: [], targetRegionId: null, feedback: 'No region matched.' };
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json(result));
+    vi.stubGlobal('fetch', fetcher);
+    const input = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 3, assets: [source, reference] };
+
+    await expect(createGeneralImageWorkerClient(uri).regionChain!(input, new AbortController().signal)).resolves.toEqual(result);
+
+    expect(fetcher).toHaveBeenCalledOnce();
+    const [url, options] = fetcher.mock.calls[0]!;
+    expect(url).toBe('http://127.0.0.1:48732/v1/region-chain');
+    expect(options?.method).toBe('POST');
+    expect(JSON.parse(String(options?.body))).toEqual({ ...input, assets: [source] });
+    expect(String(options?.body)).not.toContain(reference.rgbaBase64);
+    expect(input.assets).toEqual([source, reference]);
+  });
   it('refuses its own unparseable planner request without sending it and without blaming the worker', async () => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
     const fetcher = vi.fn(async () => new Response('{}'));
