@@ -70,6 +70,8 @@ interface JudgeInput {
   readonly runKey: string;
   readonly source: RgbaImage;
   readonly result: RgbaImage;
+  readonly original?: RgbaImage;
+  readonly quota?: { readonly signal: AbortSignal; readonly onRefusal: (status: 402 | 429 | null) => void };
   readonly signal?: AbortSignal;
 }
 
@@ -87,20 +89,22 @@ function prepareJudgeEvidence(input: JudgeInput) {
     const name = `image-${String(number).padStart(2, '0')}.png`;
     images.push({ name, caption: `Image ${number} (${name}): ${label}`, bytes });
   };
-  attach('Whole SOURCE photo', prepareJudgeImage(input.source));
-  attach('Whole RESULT photo', prepareJudgeImage(input.result));
+  attach(input.original ? 'Whole first draft (SOURCE)' : 'Whole SOURCE photo', prepareJudgeImage(input.source));
+  attach(input.original ? 'Whole corrected draft (RESULT)' : 'Whole RESULT photo', prepareJudgeImage(input.result));
   for (const crop of crops) {
     attach(`SOURCE crop — ${crop.location.label}`, encodePngBytes(crop.source));
     attach(`RESULT crop — ${crop.location.label}`, encodePngBytes(crop.result));
   }
+  const cropImages = images.slice(2);
+  if (input.original) attach('Original photo before either edit', prepareJudgeImage(input.original));
   return {
     images,
     crops: Object.freeze(crops.map(crop => crop.location)),
-    prompt: judgePrompt(input, images.slice(2)),
+    prompt: judgePrompt(input, cropImages, input.original ? images.at(-1) : undefined),
   };
 }
 
-function judgePrompt(input: JudgeInput, cropImages: readonly JudgeImage[]): string {
+function judgePrompt(input: JudgeInput, cropImages: readonly JudgeImage[], originalImage?: JudgeImage): string {
   const rubricLines = input.task.rubric.map(item => `- ${item.id}: ${item.check}`).join('\n');
   return [
     `Task ID: ${input.task.id} (${input.task.category})`,
@@ -108,7 +112,12 @@ function judgePrompt(input: JudgeInput, cropImages: readonly JudgeImage[]): stri
     `Source native dimensions: ${input.source.width}x${input.source.height}`,
     `Result native dimensions: ${input.result.width}x${input.result.height}`,
     '',
-    'Image 1 is the SOURCE photo. Image 2 is the RESULT photo.',
+    ...(originalImage && input.task.followup ? [
+      `The first request was: "${input.task.followup.originalGoal}"`,
+      'Image 1 is the saved first draft. Image 2 is the second draft after one correction. Each SOURCE crop is from the first draft.',
+      `- ${originalImage.caption}`,
+      'Give credit only if the corrected draft visibly improves the specific issue the follow-up names while keeping the successful parts of the first draft. Use the original to check preservation.',
+    ] : ['Image 1 is the SOURCE photo. Image 2 is the RESULT photo.']),
     'Evaluate strictly as a meticulous commercial photo retoucher. Do not give credit for partial or fake fixes.',
     'If the task asks to preserve the product/people/background, fail any check where unintended collateral edits, blurs, smears, or invented details occurred.',
     ...(cropImages.length > 0 ? [
@@ -189,6 +198,7 @@ export async function runCodexCliJudge(input: JudgeInput): Promise<JudgeResult> 
     const [bytes, sha256, versionLine] = (await installedPlannerProfile('codex-cli', path, { PATH: process.env.PATH })).split(':');
     if (!bytes || !sha256 || !versionLine || !/^codex-cli [0-9.]+$/.test(versionLine)) throw new Error('Invalid Codex CLI version.');
     const executable = await verifyCodexExecutable(path, signal, deadline, { bytes: Number(bytes), sha256, versionLine, version: versionLine.slice('codex-cli '.length) });
+    input.quota?.signal.throwIfAborted();
     const processResult = await runCodexCliProcess({
       executable,
       model: CODEX_JUDGE_MODEL,
@@ -196,12 +206,16 @@ export async function runCodexCliJudge(input: JudgeInput): Promise<JudgeResult> 
       serviceTier: 'fast',
       subscriptionOnly: true,
       deadline,
+      beforeDispatch: () => input.quota?.signal.throwIfAborted(),
       prompt: [JUDGE_INSTRUCTIONS, evidence.prompt].join('\n\n'),
       schemaText: JSON.stringify(JUDGE_RESPONSE_SCHEMA),
       images: evidence.images,
     }, signal);
     if (processResult.receipt.pid !== null) sentPreservationCrops = evidence.crops;
-    if (processResult.usageLimited) throw new Error('Codex CLI subscription usage limit reached.');
+    if (processResult.usageLimited) {
+      input.quota?.onRefusal(null);
+      throw new Error('Codex CLI subscription usage limit reached.');
+    }
     if (processResult.receipt.exitCode !== 0 || processResult.receipt.failure) {
       throw new Error(`Codex CLI judge failed (${processResult.receipt.failure ?? 'exit'}).`);
     }
@@ -299,12 +313,20 @@ export async function runMultimodalJudge(input: JudgeInput & {
     holdMicros,
     note: `judge ${model}`,
   };
+  const admissionSignal = input.signal && input.quota
+    ? AbortSignal.any([input.signal, input.quota.signal])
+    : input.signal ?? input.quota?.signal;
+  admissionSignal?.throwIfAborted();
   const callId = (input.waitForCapacityMs ?? 0) > 0
     ? await input.budget.reserveAtomicWaiting(reserveInput, {
         maxWaitMs: input.waitForCapacityMs,
-        signal: input.signal,
+        signal: admissionSignal,
       })
     : await input.budget.reserveAtomic(reserveInput);
+  if (admissionSignal?.aborted) {
+    await input.budget.releaseUnsentAtomic(callId, 'Stopped before judge dispatch');
+    admissionSignal.throwIfAborted();
+  }
 
   let settledMicros = holdMicros;
   let inputTokens: number | null = null;
@@ -325,6 +347,7 @@ export async function runMultimodalJudge(input: JudgeInput & {
     });
 
     if (!response.ok) {
+      if (response.status === 402 || response.status === 429) input.quota?.onRefusal(response.status);
       await response.body?.cancel();
       await input.budget.settleFailClosedAtomic(callId, `judge HTTP ${response.status}`);
       return Object.freeze({
