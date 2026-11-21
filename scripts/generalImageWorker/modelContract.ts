@@ -17,7 +17,21 @@ import { GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID, type GeneralImageLocalRepairInput
 import { GENERAL_IMAGE_CONTINUATION_PARENT_ID } from '@/lib/automation/generalImage/continuationReviewTypes';
 import { getVerifiedContinuationReview, getVerifiedMaskBoundaryReview, getVerifiedOverlayPlateReview, getVerifiedPartialApplicationReview, type VerifiedContinuationReview, type VerifiedOverlayPlateReview, type VerifiedPartialApplicationReview } from './workingInputReview';
 import { isOverlayTextRemovalTask } from './overlayPlateRestore';
-import { buildBeforeAfterOverviewSheet, buildRegionOverviewSheet, downsampleOverviewPng } from './overviewSheet';
+import { buildBeforeAfterOverviewSheet, buildMultiCandidateOverviewSheet, buildRegionOverviewSheet, downsampleOverviewPng } from './overviewSheet';
+import {
+  findNearDuplicateMultiPlanBranches,
+  batchInspectionShortlist,
+  batchCritiqueHasCompleteVerdicts,
+  batchRankingMatchesShortlist,
+  parseGeneralImageBatchReviewContext,
+  parseGeneralImageMultiPlanPlanningContext,
+} from '@/lib/automation/generalImage/multiPlanPolicy';
+import {
+  GENERAL_IMAGE_MULTI_PLAN_LIMITS,
+  type GeneralImageBatchReviewContext,
+  type GeneralImageComplementaryMergeHint,
+  type GeneralImageMultiPlanPlanningContext,
+} from '@/lib/automation/generalImage/multiPlanTypes';
 import { parseGeneralImageQualityReviewContext, sanitizeGeneralImageQualityEvidence, validateGeneralImageQualityEvidence, generalImageQualityCoverage } from '@/lib/automation/generalImage/qualityEvidenceProtocol';
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, GENERAL_IMAGE_QUALITY_EVIDENCE_LIMITS, GENERAL_IMAGE_QUALITY_CATEGORIES, GENERAL_IMAGE_QUALITY_ORIGINS, GENERAL_IMAGE_QUALITY_DISPOSITIONS, GENERAL_IMAGE_QUALITY_SEVERITIES, GENERAL_IMAGE_QUALITY_CONFIDENCES, GENERAL_IMAGE_QUALITY_INTERVENTIONS, type GeneralImageQualityBox, type GeneralImageQualityReviewContext } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import { nativeAdjustmentPlanning, nativeAdjustmentProposalAllowed, nativeAdjustmentSchemas, nativeAdjustmentMetadata, NATIVE_ADJUSTMENT_PLANNER_GUIDANCE, type NativeAdjustmentPlanning } from './nativeAdjustmentPlanner';
@@ -51,6 +65,27 @@ import { GENERAL_IMAGE_LIMITS, type GeneralImageInspectionRect, type GeneralImag
 
 // ── 1. Planner Guidance and Request Context ──────────────────────────────────
 const IMAGE_VARIANTS_GUIDANCE = ' The optional imageVariants projection permits image-edit-variants only when maxVariantsNow is at least two. It is one optional batch of two or three meaningfully differentiated prompts over the exact ORIGINAL source and original task mask. Single image-edit remains available. Do not use CURRENT, REPAIR, references, methods, regions, intermediate artifacts, cohorts or collections. Every prompt must independently describe the full requested result and relevant preservation requirements; no arm may depend on another. All image calls, first expert reviews and one restricted selection call must fit existing task allowances before generation. Extra inspections or malformed reviews still use remaining capacity. A selector can express preference only among canonically accepted variants; it cannot establish acceptance or visual superiority. Capacity is advisory, never execution authority or a guarantee of improvement. Do not silently shrink a requested batch, retry an arm, create child tasks, choose a first arrival or claim unreviewed output succeeded.';
+
+const MULTI_PLAN_GUIDANCE = ' Hard-task branching is active (multiPlan). You may run 2 to 3 distinct on-device Python experiments together. Each branch uses base source and needs the task mask or a targetRegionId on the original source. The previous candidate is a read-only reference when available. Use distinct helpers or strategies. Paid image edits, CURRENT, REPAIR, and complementary merges use ordinary single actions. After the local batch review, propose one ordinary action if more work is needed.';
+const PLAN_DIFFICULTY_GUIDANCE = ' If you return an initial plan, rate it easy if one direct approach is likely to work, or hard if the photo warrants comparing distinct approaches.';
+
+const BATCH_REVIEW_GUIDANCE = ' Review ORIG and the labeled candidates on one overview sheet. Return batch-critique with a complete ranking, winnerLabel equal to ranking[0], and a verdict and localized findings per candidate. For each accept or revise verdict, list every visual requirement exactly once as met or unmet. For 100% or 200% detail, first declare exactly two candidate labels in the inspect shortlist. Include only shortlisted candidate assets in views; the editor supplies their matching source crops. Keep both shortlisted candidates at the top of the final ranking. Record findings for the other candidates from the overview.';
+
+function complementaryMergeGuidance(merge: GeneralImageComplementaryMergeHint): string {
+  return ` Two prior candidates satisfied different requirements (${merge.primaryCandidateId} as images["${merge.primaryAssetId}"]: ${merge.primaryStrengths.join(', ')}; ${merge.donorCandidateId} as images["${merge.donorAssetId}"]: ${merge.donorStrengths.join(', ')}). Combine their strengths with pythonTools merge_candidate_regions(images["${merge.primaryAssetId}"], images["${merge.donorAssetId}"], donor_mask, source_rgba=images[context["sourceAssetId"]], mode=..., protect_mask=..., edit_mask=...) in an on-device experiment instead of restarting from source and discarding either strength.`;
+}
+
+function multiPlanPlanning(request: GeneralImageModelRequest): GeneralImageMultiPlanPlanningContext | null {
+  if (request.role !== 'planner' || !request.shareEvidence || request.planRequired || request.criteriaRevision
+    || request.loadedMethod || request.collectionBinding || request.browserCompositionEvidence
+    || !request.assets.some(asset => asset.role === 'mask') && !request.regions?.some(region => region.sourceAssetId === request.assets.find(asset => asset.role === 'source')?.id)) return null;
+  return request.multiPlan === undefined ? null : parseGeneralImageMultiPlanPlanningContext(request.multiPlan);
+}
+
+function batchReviewContext(request: GeneralImageModelRequest): GeneralImageBatchReviewContext | null {
+  if (request.role !== 'critic' || !request.shareEvidence || request.collectionBinding) return null;
+  return request.batchReview === undefined ? null : parseGeneralImageBatchReviewContext(request.batchReview);
+}
 
 function imageVariantsPlanning(request: GeneralImageModelRequest) {
   const capacity = parseGeneralImageImageVariantsCapacity(request.imageVariants);
@@ -963,6 +998,8 @@ function criticHasEveryPixel(request: GeneralImageModelRequest, id: string): boo
 
 function inspectionAssetIds(request: GeneralImageModelRequest): readonly string[] {
   if (!request.shareEvidence || request.remainingInspections === 0) return [];
+  const batch = batchReviewContext(request);
+  if (batch) return batch.shortlistedCandidateIds ? [] : batch.candidates.map(candidate => candidate.candidateId);
   const localRepair = localRepairInputContext(request);
   const repairAllowed = repairInputContext(request) !== null || localRepair !== null;
   const currentAllowed = currentRegionInputContext(request) !== null || workingInputAllowed(request);
@@ -1048,7 +1085,7 @@ function workingInputAllowed(request: GeneralImageModelRequest): boolean {
  */
 const ASSET_ID = { type: 'string', pattern: '^[A-Za-z0-9_-]{1,80}$' };
 
-function responseSchema(role: GeneralImageModelRequest['role'], planAllowed: boolean, inspectableIds: readonly string[], expertAuthor: boolean, planRequired: boolean, regionsAllowed: boolean, imageServicesAllowed: boolean, methodRegionPreparationAllowed: boolean, methodPreparedReferenceAllowed: boolean, methodSupportSetAllowed: boolean, currentAllowed: boolean, repairAllowed: boolean, localRepairAllowed: boolean, currentRegionIds: readonly string[] | null, segmentationSourceIds: readonly string[], nativeAdjustment: NativeAdjustmentPlanning | null, currentRequirementIds: readonly string[], qualityContext: GeneralImageQualityReviewContext | null, diagnostics: readonly Record<string, unknown>[] = [], reconciliation: readonly Record<string, unknown>[] = [], originalReferenceTargets: readonly string[] = [], variantsMax = 0, variantsMask: string | null = null, regionMaskCapacity = 0, regionChainCapacity = 0, localRepairRegionMaskCap = 0): Record<string, unknown> {
+function responseSchema(role: GeneralImageModelRequest['role'], planAllowed: boolean, inspectableIds: readonly string[], expertAuthor: boolean, planRequired: boolean, regionsAllowed: boolean, imageServicesAllowed: boolean, methodRegionPreparationAllowed: boolean, methodPreparedReferenceAllowed: boolean, methodSupportSetAllowed: boolean, currentAllowed: boolean, repairAllowed: boolean, localRepairAllowed: boolean, currentRegionIds: readonly string[] | null, segmentationSourceIds: readonly string[], nativeAdjustment: NativeAdjustmentPlanning | null, currentRequirementIds: readonly string[], qualityContext: GeneralImageQualityReviewContext | null, diagnostics: readonly Record<string, unknown>[] = [], reconciliation: readonly Record<string, unknown>[] = [], originalReferenceTargets: readonly string[] = [], variantsMax = 0, variantsMask: string | null = null, regionMaskCapacity = 0, regionChainCapacity = 0, localRepairRegionMaskCap = 0, multiPlan: GeneralImageMultiPlanPlanningContext | null = null, batchReview: GeneralImageBatchReviewContext | null = null, planDifficultyAllowed = false): Record<string, unknown> {
   const closedObject = (properties: Record<string, unknown>, required: readonly string[]) => ({ type: 'object', additionalProperties: false, properties, required });
   const inspectRect = closedObject({ x: { type: 'integer', minimum: 0 }, y: { type: 'integer', minimum: 0 }, width: { type: 'integer', minimum: 1, maximum: 512 }, height: { type: 'integer', minimum: 1, maximum: 512 } }, ['x', 'y', 'width', 'height']);
   const inspectZoom = { type: 'integer', enum: [1, 2], description: '1 for 100% native pixels (box up to 512x512); 2 for 200% pixel zoom (box up to 256x256, rendered up to 512x512).' };
@@ -1129,6 +1166,7 @@ function responseSchema(role: GeneralImageModelRequest['role'], planAllowed: boo
   }, ['kind', 'steps', 'edit', 'explanation']);
   const initialAction = { anyOf: [{ type: 'null' }, ...(regionsAllowed ? initialRegions : []), ...(regionChainCapacity > 0 ? [initialChain] : []), methods[2]] };
   const plan = closedObject({ kind: { type: 'string', enum: ['plan'] }, requirements: { type: 'array', minItems: 1, maxItems: 6, items: { type: 'string' } }, methodRequirements: { type: 'array', maxItems: 2, items: methodRequirement }, summary: { type: 'string' }, initialAction }, ['kind', 'requirements', 'methodRequirements', 'summary', 'initialAction']);
+  const planWithDifficulty = closedObject({ ...plan.properties, difficulty: { type: 'string', enum: ['easy', 'hard'] } }, [...plan.required, 'difficulty']);
   const experiment = closedObject({ kind: { type: 'string', enum: ['experiment'] }, program: { type: 'string' }, explanation: { type: 'string' }, targetRegionId: { type: ['string', 'null'], pattern: '^[A-Za-z0-9_-]{1,80}$' }, requirementIds: nullableRequirementIds }, ['kind', 'program', 'explanation', 'targetRegionId', 'requirementIds']);
   const localRepairExperiment = closedObject({ ...experiment.properties, input: { type: 'string', enum: ['repair-integration'] }, targetRegionId: { type: 'null' } }, [...experiment.required, 'input']);
   const localRepairScopedExperiment = closedObject({ ...localRepairExperiment.properties, repairScope: { type: 'string', enum: ['finding-boxes', 'full-mask'] } }, [...localRepairExperiment.required, 'repairScope']);
@@ -1147,11 +1185,65 @@ function responseSchema(role: GeneralImageModelRequest['role'], planAllowed: boo
   const currentImageEdit = closedObject({ kind: { type: 'string', enum: ['image-edit'] }, prompt: { type: 'string' }, sourceAssetId: { type: 'string', enum: [GENERAL_IMAGE_CURRENT_ASSET_ID] }, maskAssetId: { type: ['string', 'null'] }, explanation: { type: 'string' }, targetRegionId: { type: 'null' }, requirementIds: nullableRequirementIds }, ['kind', 'prompt', 'sourceAssetId', 'maskAssetId', 'explanation', 'targetRegionId', 'requirementIds']);
   const repairImageEdit = closedObject({ kind: { type: 'string', enum: ['image-edit'] }, prompt: { type: 'string' }, sourceAssetId: { type: 'string', enum: [GENERAL_IMAGE_REPAIR_ASSET_ID] }, maskAssetId: { type: ['string', 'null'] }, explanation: { type: 'string' }, targetRegionId: { type: 'null' }, requirementIds: nullableRequirementIds }, ['kind', 'prompt', 'sourceAssetId', 'maskAssetId', 'explanation', 'targetRegionId', 'requirementIds']);
   const critique = closedObject({ ...(role === 'critic' ? { sourceComparison } : {}), kind: { type: 'string', enum: ['critique'] }, verdict: { type: 'string', enum: ['accept', 'revise', 'reject', 'uncertain'] }, uncertainReason: { type: ['string', 'null'], enum: ['insufficient-evidence', 'ambiguous-result', null] }, summary: { type: 'string' }, issues: { type: 'array', items: { type: 'string' }, maxItems: 12 }, metRequirementIds: nullableRequirementIds, unmetRequirementIds: nullableRequirementIds }, [...(role === 'critic' ? ['sourceComparison'] : []), 'kind', 'verdict', 'uncertainReason', 'summary', 'issues', 'metRequirementIds', 'unmetRequirementIds']);
+  const multiPlanProposal = multiPlan ? closedObject({
+    kind: { type: 'string', enum: ['multi-plan'] },
+    explanation: { type: 'string', minLength: 1, maxLength: 4000 },
+    plans: {
+      type: 'array',
+      minItems: multiPlan.minPlans,
+      maxItems: multiPlan.maxPlans,
+      items: closedObject({
+        id: ASSET_ID,
+        strategy: { type: 'string', minLength: 1, maxLength: GENERAL_IMAGE_MULTI_PLAN_LIMITS.maxStrategyCharacters },
+        base: { type: 'string', enum: ['source'] },
+        helpers: { type: 'array', maxItems: GENERAL_IMAGE_MULTI_PLAN_LIMITS.maxHelpersPerBranch, items: { type: 'string', pattern: '^[a-zA-Z0-9_.-]{1,64}$' } },
+        action: { anyOf: [experiment, ...(regionMaskCapacity > 0 ? [regionMaskExperiment] : [])] },
+      }, ['id', 'strategy', 'base', 'helpers', 'action']),
+    },
+  }, ['kind', 'explanation', 'plans']) : null;
+  const batchLabels = batchReview ? batchReview.candidates.map(candidate => candidate.label) : [];
+  const batchInspect = batchReview && inspectableIds.length > 0 ? closedObject({
+    ...inspect.properties,
+    shortlist: { type: 'array', minItems: 2, maxItems: 2, items: { type: 'string', enum: batchLabels } },
+  }, [...inspect.required, 'shortlist']) : null;
+  const batchFindingSchema = closedObject({
+    requirementId: { type: 'string', enum: currentRequirementIds },
+    bbox: closedObject({ x: { type: 'number', minimum: 0, maximum: 1 }, y: { type: 'number', minimum: 0, maximum: 1 }, width: { type: 'number', exclusiveMinimum: 0, maximum: 1 }, height: { type: 'number', exclusiveMinimum: 0, maximum: 1 } }, ['x', 'y', 'width', 'height']),
+    category: { type: 'string', enum: GENERAL_IMAGE_QUALITY_CATEGORIES },
+    sourceObservation: comparisonText,
+    candidateObservation: comparisonText,
+    origin: { type: 'string', enum: GENERAL_IMAGE_QUALITY_ORIGINS },
+    disposition: { type: 'string', enum: GENERAL_IMAGE_QUALITY_DISPOSITIONS },
+    severity: { type: 'string', enum: GENERAL_IMAGE_QUALITY_SEVERITIES },
+    confidence: { type: 'string', enum: GENERAL_IMAGE_QUALITY_CONFIDENCES },
+    suggestedIntervention: { type: 'string', enum: GENERAL_IMAGE_QUALITY_INTERVENTIONS },
+  }, ['requirementId', 'bbox', 'category', 'sourceObservation', 'candidateObservation', 'origin', 'disposition', 'severity', 'confidence', 'suggestedIntervention']);
+  const batchCritique = batchReview ? closedObject({
+    kind: { type: 'string', enum: ['batch-critique'] },
+    ranking: { type: 'array', minItems: batchLabels.length, maxItems: batchLabels.length, items: { type: 'string', enum: batchLabels } },
+    winnerLabel: { type: 'string', enum: batchLabels },
+    summary: { type: 'string', minLength: 1, maxLength: 4000 },
+    candidates: {
+      type: 'array',
+      minItems: batchLabels.length,
+      maxItems: batchLabels.length,
+      items: closedObject({
+        label: { type: 'string', enum: batchLabels },
+        verdict: { type: 'string', enum: ['accept', 'revise', 'reject', 'uncertain'] },
+        uncertainReason: { type: ['string', 'null'], enum: ['insufficient-evidence', 'ambiguous-result', null] },
+        summary: comparisonText,
+        issues: { type: 'array', maxItems: 8, items: comparisonText },
+        metRequirementIds: nullableRequirementIds,
+        unmetRequirementIds: nullableRequirementIds,
+        findings: { type: 'array', maxItems: GENERAL_IMAGE_MULTI_PLAN_LIMITS.maxFindingsPerCandidate, items: batchFindingSchema },
+      }, ['label', 'verdict', 'uncertainReason', 'summary', 'issues', 'metRequirementIds', 'unmetRequirementIds', 'findings']),
+    },
+  }, ['kind', 'ranking', 'winnerLabel', 'summary', 'candidates']) : null;
   return {
     type: 'object',
     additionalProperties: false,
     ...(role === 'planner' && regionsAllowed ? { $defs: { geometricRegionPrompt: geometric, geometricUnlabelledRegionPrompt: geometricUnlabelled } } : {}),
-    properties: { proposal: { anyOf: role === 'critic' ? [critique, ...(inspectableIds.length ? [inspect] : [])] : reconciliation.length ? [...reconciliation, question, unsupported] : planRequired ? [plan, question, unsupported] : [...(planAllowed ? [plan] : []), ...(regionsAllowed ? regionVariants : []), ...(regionChainCapacity > 0 ? [chain] : []), compose, ...nativeAdjustmentSchemas(composition, nativeAdjustment, currentRequirementIds), experiment, ...(regionMaskCapacity > 0 ? [regionMaskExperiment] : []), ...(localRepairAllowed ? [localRepairExperiment, localRepairScopedExperiment, ...(localRepairRegionMaskCap > 0 ? [localRepairRegionMaskExperiment, localRepairScopedRegionMaskExperiment] : [])] : []), ...(currentRegionIds?.length ? [currentRegionExperiment] : []), ...diagnostics, ...(expertAuthor ? methods : methods.slice(1)), ...(variantsMax >= 2 ? [imageVariants] : []), ...(imageServicesAllowed ? [imageEdit, ...(currentAllowed ? [currentImageEdit, ...(originalReferenceTargets.includes(GENERAL_IMAGE_CURRENT_ASSET_ID) ? [originalReferenceSchema(currentImageEdit)] : [])] : []), ...(repairAllowed ? [repairImageEdit, ...(originalReferenceTargets.includes(GENERAL_IMAGE_REPAIR_ASSET_ID) ? [originalReferenceSchema(repairImageEdit)] : [])] : [])] : []), ...(inspectableIds.length ? [inspect] : []), question, finish] } },
+    properties: { proposal: { anyOf: role === 'critic' ? [...(batchCritique ? [batchCritique, ...(batchInspect ? [batchInspect] : [])] : [critique, ...(inspectableIds.length ? [inspect] : [])])] : reconciliation.length ? [...reconciliation, question, unsupported] : planRequired ? [plan, ...(planDifficultyAllowed ? [planWithDifficulty] : []), question, unsupported] : [...(planAllowed ? [plan, ...(planDifficultyAllowed ? [planWithDifficulty] : [])] : []), ...(regionsAllowed ? regionVariants : []), ...(regionChainCapacity > 0 ? [chain] : []), ...(multiPlanProposal ? [multiPlanProposal] : []), compose, ...nativeAdjustmentSchemas(composition, nativeAdjustment, currentRequirementIds), experiment, ...(regionMaskCapacity > 0 ? [regionMaskExperiment] : []), ...(localRepairAllowed ? [localRepairExperiment, localRepairScopedExperiment, ...(localRepairRegionMaskCap > 0 ? [localRepairRegionMaskExperiment, localRepairScopedRegionMaskExperiment] : [])] : []), ...(currentRegionIds?.length ? [currentRegionExperiment] : []), ...diagnostics, ...(expertAuthor ? methods : methods.slice(1)), ...(variantsMax >= 2 ? [imageVariants] : []), ...(imageServicesAllowed ? [imageEdit, ...(currentAllowed ? [currentImageEdit, ...(originalReferenceTargets.includes(GENERAL_IMAGE_CURRENT_ASSET_ID) ? [originalReferenceSchema(currentImageEdit)] : [])] : []), ...(repairAllowed ? [repairImageEdit, ...(originalReferenceTargets.includes(GENERAL_IMAGE_REPAIR_ASSET_ID) ? [originalReferenceSchema(repairImageEdit)] : [])] : [])] : []), ...(inspectableIds.length ? [inspect] : []), question, finish] } },
     required: ['proposal'],
   };
 }
@@ -1198,8 +1290,12 @@ function requestMetadata(request: GeneralImageModelRequest, pythonTools: General
   } : null;
   const continuation=continuationReviewContext(request);
   const revision = criteriaRevisionContext(request);
+  const multiPlan = multiPlanPlanning(request);
+  const batchReview = batchReviewContext(request);
   const common = {
     ...(imageVariantsPlanning(request) ? { imageVariants: imageVariantsPlanning(request) } : {}),
+    ...(multiPlan ? { multiPlan } : {}),
+    ...(batchReview ? { batchReview } : {}),
     ...(revision ? { criteriaRevision: revision } : {}),
     taskId: request.taskId, role: request.role, goal: request.goal, assets: request.assets,
     ...diagnosticRasterMetadata(request),
@@ -1566,14 +1662,40 @@ function withoutNullRadius(proposal: Record<string, unknown>): Record<string, un
   return proposal.kind === 'plan' && isRecord(proposal.initialAction) ? { ...proposal, initialAction: withoutNullRadius(proposal.initialAction) } : strip(proposal) as Record<string, unknown>;
 }
 
+function normalizeModelProposalEnvelope(raw: Record<string, unknown>): Record<string, unknown> {
+  const stripKey = (record: Record<string, unknown>, key: string) => Object.fromEntries(Object.entries(record).filter(([name]) => name !== key));
+  if (raw.kind === 'plan' && raw.difficulty === null) {
+    return withoutNullRadius(stripKey(raw, 'difficulty'));
+  }
+  if (raw.kind === 'multi-plan' && Array.isArray(raw.plans)) {
+    return {
+      ...raw,
+      plans: raw.plans.map(item => {
+        if (!isRecord(item) || !isRecord(item.action)) return item;
+        const action = (item.action.kind === 'experiment' || item.action.kind === 'image-edit') && item.action.targetRegionId === null
+          ? stripKey(item.action, 'targetRegionId')
+          : item.action;
+        return { ...item, action };
+      }),
+    };
+  }
+  if (raw.kind === 'batch-critique' && Array.isArray(raw.candidates)) {
+    return {
+      ...raw,
+      candidates: raw.candidates.map(item => isRecord(item) && item.uncertainReason === null ? stripKey(item, 'uncertainReason') : item),
+    };
+  }
+  const targeted = (raw.kind === 'experiment' || raw.kind === 'image-edit') && raw.targetRegionId === null
+    ? stripKey(raw, 'targetRegionId')
+    : raw;
+  return withoutNullRadius(targeted);
+}
+
 function modelProposal(value: unknown, role: GeneralImageModelRequest['role'], preparedReferenceCapability?: unknown, supportSetCapability?: unknown): GeneralImageProposal {
   if (!isRecord(value) || !isRecord(value.proposal)) throw new GeneralImageModelTurnError('invalid-json');
   const raw = value.proposal;
-  // The strict model envelope requires every field. Null is the closed-envelope spelling of no target region.
-  const targeted = isRecord(raw) && (raw.kind === 'experiment' || raw.kind === 'image-edit') && raw.targetRegionId === null
-    ? Object.fromEntries(Object.entries(raw).filter(([key]) => key !== 'targetRegionId'))
-    : raw;
-  const normalized = withoutNullRadius(targeted);
+  // The strict model envelope requires every field. Null is the closed-envelope spelling of omitted optional fields.
+  const normalized = normalizeModelProposalEnvelope(raw);
   if (parseGeneralImageProposal(normalized, preparedReferenceCapability, supportSetCapability) === null || role === 'critic' && isRecord(normalized) && normalized.kind === 'inspect' && Array.isArray(normalized.views) && normalized.views.length > GENERAL_IMAGE_LIMITS.maxInspectionViews) throw new GeneralImageModelTurnError('invalid-proposal', null, `${typeof raw.kind === 'string' && /^[a-z-]{1,40}$/.test(raw.kind) ? raw.kind : 'unknown-kind'} proposal does not parse`);
   const proposal = parseGeneralImageProposalForRole(normalized, role, preparedReferenceCapability, supportSetCapability);
   if (proposal === null) throw new GeneralImageModelTurnError('wrong-role');
@@ -1673,6 +1795,55 @@ function compactContractPreviews(
   if (request.role === 'critic') {
     // Critic reviews never need planner segmentation mask overlays alongside source/candidate previews.
     const filtered = admitted.filter(preview => preview.role !== 'region');
+    const batchReview = batchReviewContext(request);
+    if (batchReview) {
+      const fullSourceIndex = filtered.findIndex(preview => preview.role === 'source' && !preview.crop);
+      if (fullSourceIndex >= 0) {
+        const fullSource = filtered[fullSourceIndex]!;
+        const srcUrl = dataUrl(fullSource.dataUrl);
+        if (srcUrl === null) throw new Error('A shared preview was invalid.');
+        const candidateIndexes = new Set<number>();
+        const sheetCandidates: Array<{ label: 'A' | 'B' | 'C'; assetId: string; dataUrl: string }> = [];
+        for (const entry of batchReview.candidates) {
+          const idx = filtered.findIndex(preview => preview.role === 'candidate' && !preview.crop && preview.assetId === entry.candidateId);
+          if (idx < 0) continue;
+          const url = dataUrl(filtered[idx]!.dataUrl);
+          if (url === null) throw new Error('A shared preview was invalid.');
+          candidateIndexes.add(idx);
+          sheetCandidates.push({ label: entry.label, assetId: entry.candidateId, dataUrl: url });
+        }
+        const sheet = sheetCandidates.length === batchReview.candidates.length
+          ? buildMultiCandidateOverviewSheet({ assetId: fullSource.assetId, dataUrl: srcUrl }, sheetCandidates)
+          : null;
+        if (sheet) {
+          const sheetPreview: GeneralImagePreparedModelPreview = {
+            metadata: JSON.stringify({
+              kind: 'multi-candidate-overview-sheet',
+              layout: 'grid-2x2',
+              columns: sheet.columns,
+              rows: sheet.rows,
+              width: sheet.width,
+              height: sheet.height,
+              cellWidth: sheet.cellWidth,
+              cellHeight: sheet.cellHeight,
+              panels: sheet.panels,
+              sourceWidth: sourceAsset?.width ?? fullSource.width,
+              sourceHeight: sourceAsset?.height ?? fullSource.height,
+              overviewDownsampled: true,
+            }),
+            dataUrl: sheet.dataUrl,
+            detail: 'low',
+          };
+          const rest: GeneralImagePreparedModelPreview[] = [];
+          for (let i = 0; i < filtered.length; i += 1) {
+            if (i === fullSourceIndex || candidateIndexes.has(i)) continue;
+            const preview = filtered[i]!;
+            rest.push(buildStandard(preview, !preview.crop && preview.role === 'reference'));
+          }
+          return [sheetPreview, ...rest];
+        }
+      }
+    }
     const fullSourceIndex = filtered.findIndex(preview => preview.role === 'source' && !preview.crop);
     const fullCandIndex = filtered.findIndex(preview => preview.role === 'candidate' && !preview.crop);
     if (fullSourceIndex >= 0 && fullCandIndex >= 0) {
@@ -1809,6 +1980,8 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
   const repair = repairInputContext(request);
   const localRepair = localRepairInputContext(request);
   const currentRegions = currentRegionInputContext(request);
+  const multiPlan = multiPlanPlanning(request);
+  const batchReview = batchReviewContext(request);
   const originalReference = originalReferencePlanning(request, workingInputAllowed(request), repair !== null);
   const admittedPreviews = (request.shareEvidence ? request.previews : []).filter(preview => (preview.assetId !== GENERAL_IMAGE_CURRENT_ASSET_ID || currentRegionInputContext(request) !== null || workingInputAllowed(request)) && (preview.assetId !== GENERAL_IMAGE_REPAIR_ASSET_ID || repair !== null || localRepair !== null) && (preview.assetId !== GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID || localRepair?.parentAssetId === GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID));
   const previews = compactContractPreviews(request, admittedPreviews, quality);
@@ -1822,6 +1995,10 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
     ...(request.role === 'planner' ? plannerTurnGuidance(request, pythonTools) : []),
     plannerIntentGuidance(request, pythonTools),
     criticIntentGuidance(request, quality, overlayPlateReview),
+    (request.planDifficultyAllowed === true && request.planAllowed ? PLAN_DIFFICULTY_GUIDANCE : ''),
+    (multiPlan ? MULTI_PLAN_GUIDANCE : ''),
+    (multiPlan?.complementaryMerge ? complementaryMergeGuidance(multiPlan.complementaryMerge) : ''),
+    (batchReview ? BATCH_REVIEW_GUIDANCE : ''),
     (imageEditPreference(request) && !hasRecolorToolkit ? IMAGE_EDIT_PREFERENCE_GUIDANCE : ''),
     (imageEditPreference(request) === 'best-of' ? IMAGE_EDIT_BEST_OF_GUIDANCE : ''),
     (attachedReferenceForImageEdit ? ATTACHED_REFERENCE_IMAGE_EDIT_GUIDANCE : ''),
@@ -1863,7 +2040,7 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
   return {
     instructions: request.role === 'critic' ? CRITIC_INSTRUCTIONS + CRITERIA_INTENT_GUIDANCE + SOURCE_GROUNDED_VISUAL_GUIDANCE + (helperFirstContract() ? CRITIC_LOSS_PATTERN_GUIDANCE : '') : PLANNER_INSTRUCTIONS + CRITERIA_INTENT_GUIDANCE + SOURCE_GROUNDED_VISUAL_GUIDANCE + WORKING_IMAGE_PRESERVATION_GUIDANCE,
     metadata: metadata.stable, previews, turnMetadata: metadata.turn, turnGuidance: turnGuidanceText(guidance),
-    schema: responseSchema(request.role, request.planAllowed, inspectionAssetIds(request), request.routing.route === 'repair' && request.remainingMethodCreations !== 0 && methodsInPlay(request), request.planRequired === true, request.remainingRegionOperations !== 0, allowImageService, methodRegionPreparationAllowed, methodPreparedReferenceAllowed, methodSupportSetAllowed, workingInputAllowed(request), repair !== null, localRepair !== null, currentRegions === null ? null : currentRegions.map(region => region.id), [...request.assets.filter(asset => asset.role === 'source').map(asset => asset.id), ...(currentRegions !== null && request.regionCapabilities?.length ? [GENERAL_IMAGE_CURRENT_ASSET_ID] : [])], nativeAdjustment, request.requirements.filter(requirement => !requirement.proof || requirement.proof.kind === 'visual').map(requirement => requirement.id), quality, [...diagnosticRasterSchemas(request), ...diagnosticCandidateSchemas(request)], criteriaRevisionSchemas(request), originalReference?.actionAvailableNow ? originalReference.targets : [], imageVariantsPlanning(request)?.maxVariantsNow ?? 0, request.assets.find(asset => asset.role === 'mask')?.id ?? null, regionMaskCapacity(request), generalImageRegionChainCapacity(request), localRepairRegionMaskCapacity(request)),
+    schema: responseSchema(request.role, request.planAllowed, inspectionAssetIds(request), request.routing.route === 'repair' && request.remainingMethodCreations !== 0 && methodsInPlay(request), request.planRequired === true, request.remainingRegionOperations !== 0, allowImageService, methodRegionPreparationAllowed, methodPreparedReferenceAllowed, methodSupportSetAllowed, workingInputAllowed(request), repair !== null, localRepair !== null, currentRegions === null ? null : currentRegions.map(region => region.id), [...request.assets.filter(asset => asset.role === 'source').map(asset => asset.id), ...(currentRegions !== null && request.regionCapabilities?.length ? [GENERAL_IMAGE_CURRENT_ASSET_ID] : [])], nativeAdjustment, request.requirements.filter(requirement => !requirement.proof || requirement.proof.kind === 'visual').map(requirement => requirement.id), quality, [...diagnosticRasterSchemas(request), ...diagnosticCandidateSchemas(request)], criteriaRevisionSchemas(request), originalReference?.actionAvailableNow ? originalReference.targets : [], imageVariantsPlanning(request)?.maxVariantsNow ?? 0, request.assets.find(asset => asset.role === 'mask')?.id ?? null, regionMaskCapacity(request), generalImageRegionChainCapacity(request), localRepairRegionMaskCapacity(request), multiPlan, batchReview, request.planDifficultyAllowed === true),
   };
 }
 
@@ -1925,6 +2102,57 @@ export function validateGeneralImageModelProposal(value: unknown, request: Gener
     } else if (!source || proposal.sourceAssetId !== source.id) throw notAllowed(proposal);
   }
   if (proposal.kind === 'inspect' && proposal.views.some(view => !inspectionAssetIds(request).includes(view.assetId))) throw notAllowed(proposal);
+  const batchReview = batchReviewContext(request);
+  if (request.role === 'critic' && batchReview) {
+    if (proposal.kind === 'critique') throw notAllowed(proposal);
+    if (proposal.kind === 'inspect' && !batchInspectionShortlist(batchReview, proposal)) {
+      throw new GeneralImageModelTurnError('invalid-proposal', null, 'batch crops require a declared shortlist of two candidates and may only cite those candidates');
+    }
+    if (proposal.kind === 'batch-critique') {
+      const expectedLabels = batchReview.candidates.map(candidate => candidate.label);
+      const labelSet = new Set(expectedLabels);
+      if (proposal.ranking.length !== expectedLabels.length || proposal.ranking.some(label => !labelSet.has(label)) || proposal.winnerLabel !== proposal.ranking[0]) {
+        throw new GeneralImageModelTurnError('invalid-proposal', null, 'batch-critique ranking must list every batch candidate label exactly once');
+      }
+      if (!batchRankingMatchesShortlist(batchReview, proposal.ranking)) {
+        throw new GeneralImageModelTurnError('invalid-proposal', null, 'batch-critique ranking must retain the declared top two');
+      }
+      const visualReqIds = new Set(request.requirements.filter(requirement => !requirement.proof || requirement.proof.kind === 'visual').map(requirement => requirement.id));
+      for (const entry of proposal.candidates) {
+        if (!labelSet.has(entry.label)) throw new GeneralImageModelTurnError('invalid-proposal', null, 'batch-critique cites an unknown candidate label');
+        if (entry.metRequirementIds.some(id => !visualReqIds.has(id)) || entry.unmetRequirementIds.some(id => !visualReqIds.has(id))) {
+          throw new GeneralImageModelTurnError('invalid-proposal', null, 'batch-critique cites an unknown requirement id');
+        }
+        if (entry.findings.some(finding => !visualReqIds.has(finding.requirementId))) {
+          throw new GeneralImageModelTurnError('invalid-proposal', null, 'batch-critique finding cites an unknown requirement id');
+        }
+      }
+      if (!batchCritiqueHasCompleteVerdicts(proposal, visualReqIds)) {
+        throw new GeneralImageModelTurnError('invalid-proposal', null, 'batch accept and revise verdicts must list every visual requirement exactly once as met or unmet');
+      }
+    }
+  } else if (proposal.kind === 'batch-critique' || proposal.kind === 'inspect' && proposal.shortlist) {
+    throw notAllowed(proposal);
+  }
+  if (proposal.kind === 'multi-plan') {
+    const multiPlan = multiPlanPlanning(request);
+    if (!multiPlan || proposal.plans.length < multiPlan.minPlans || proposal.plans.length > multiPlan.maxPlans) throw notAllowed(proposal);
+    const duplicate = findNearDuplicateMultiPlanBranches(proposal.plans);
+    if (duplicate !== null) {
+      throw new GeneralImageModelTurnError('invalid-proposal', null, `multi-plan contains near-duplicate branches (${duplicate.reason})`);
+    }
+    const visualReqIds = new Set(request.requirements.filter(requirement => !requirement.proof || requirement.proof.kind === 'visual').map(requirement => requirement.id));
+    for (const branch of proposal.plans) {
+      const action = branch.action;
+      const sourceId = request.assets.find(asset => asset.role === 'source')?.id;
+      const sourceRegion = (id: string) => request.regions?.some(region => region.id === id && region.sourceAssetId === sourceId);
+      if (action.requirementIds?.some(id => !visualReqIds.has(id))
+        || (action.targetRegionId ? !sourceRegion(action.targetRegionId) : !request.assets.some(asset => asset.role === 'mask'))
+        || action.maskRegionIds?.some(id => !sourceRegion(id))) throw notAllowed(proposal);
+      // Validate every branch action through the exact same single-action capability checks.
+      validateGeneralImageModelProposal({ proposal: action }, { ...request, planRequired: false, multiPlan: undefined });
+    }
+  }
   if (request.remainingMethodCreations === 0 && proposal.kind === 'method-create') throw notAllowed(proposal);
   const regionProposal = proposal.kind === 'region' ? proposal : proposal.kind === 'plan' && proposal.initialAction?.kind === 'region' ? proposal.initialAction : null;
   if (regionProposal) {
@@ -1968,7 +2196,7 @@ export function validateGeneralImageModelProposal(value: unknown, request: Gener
     }
   }
   if (proposal.kind === 'method-create' && request.routing.route !== 'repair') throw notAllowed(proposal);
-  if (proposal.kind === 'plan' && !request.planAllowed) throw notAllowed(proposal);
+  if (proposal.kind === 'plan' && (!request.planAllowed || proposal.difficulty !== undefined && request.planDifficultyAllowed !== true)) throw notAllowed(proposal);
   return proposal;
 }
 

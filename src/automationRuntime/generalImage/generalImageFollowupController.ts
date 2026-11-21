@@ -78,7 +78,13 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     if (disposed) return;
     const view = active.getSnapshot();
     if (view.terminalReason === 'invalid-receipt') invalidReceipt = true;
-    const candidate = view.candidates.find(item => item.id === view.selectedCandidateId && item.hardChecks === 'passed');
+    const previous = steps.at(-1);
+    if (!kept && previous?.owner === active && active.followupCandidateGate?.(previous.candidate) === 'fail') {
+      steps.pop();
+      selected = Math.min(selected, steps.length);
+    }
+    const candidate = view.candidates.find(item => item.id === view.selectedCandidateId && item.hardChecks === 'passed'
+      && active.followupCandidateGate?.(item) !== 'fail');
     if (!kept && view.phase !== 'published' && candidate && view.source) {
       pending = false;
       const last = steps.at(-1);
@@ -138,6 +144,11 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
   function snapshot(): GeneralImageTaskView {
     const view = active.getSnapshot();
     if (disposed) return { ...view, source: null, candidates: [], selectedCandidateId: null, steps: [] };
+    // The stopped card can show a thumbnail even without a selection. Keep failed drafts out of its candidate list.
+    const visibleCandidates = view.phase === 'stopped'
+      ? view.candidates.filter(item => active.followupCandidateGate?.(item) !== 'fail')
+      : view.candidates;
+    const selectedCandidateId = visibleCandidates.some(item => item.id === view.selectedCandidateId) ? view.selectedCandidateId : null;
     const step = chosen();
     const activeRefreshing = step?.owner === active && ['planning', 'experimenting', 'reviewing'].includes(view.phase) && !view.selectedCandidateId;
     const waitingForInput = !pending && !publishing && !kept && view.phase === 'needs-input' && view.question !== null;
@@ -147,14 +158,14 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     const candidate = !activeRefreshing && step ? { ...step.candidate, pixels: step.candidate.pixels, measurement: { ...step.candidate.measurement, changedPixels: step.strength === 1 ? changed(step.candidate.pixels, step) : step.strength === 0 ? changed(original!.assets.find(asset => asset.role === 'source')!) : Math.max(1, step.candidate.measurement.changedPixels) } } : null;
     const originalCandidate = selected === 0 && steps.length > 0 && original ? { ...steps[0]!.candidate, id: 'followup-original', pixels: original.assets.find(asset => asset.role === 'source')!, measurement: { ...steps[0]!.candidate.measurement, changedPixels: changed(original.assets.find(asset => asset.role === 'source')!) } } : null;
     const showing = candidate ?? originalCandidate;
-    const activeOwnsCandidates = showing !== null && step?.owner === active && selected > 0 && view.selectedCandidateId === showing.id && view.candidates.some(item => item.id === showing.id);
+    const activeOwnsCandidates = showing !== null && step?.owner === active && selected > 0 && selectedCandidateId === showing.id;
     const settled = !waitingForInput && !activeWorking && !activeStopped && !pending && !publishing && steps.length > 0 && !activeRefreshing && (fallback || selected === 0 || (!kept && (view.phase === 'published' || stoppedByKeep)));
     const priorImageMicros = sharedLedgerBacked || view.spendSnapshot != null ? 0 : spentImage;
     const combinedStopSettlement = view.stopSettlement && priorImageMicros > 0
       ? Object.freeze({ ...view.stopSettlement, totalSpentMicros: priorImageMicros + view.stopSettlement.totalSpentMicros })
       : view.stopSettlement;
-    return { ...view, ...(showing ? {
-      candidates: activeOwnsCandidates ? view.candidates.map(item => item.id === showing.id ? showing : item) : [showing],
+    return { ...view, candidates: visibleCandidates, selectedCandidateId, ...(showing ? {
+      candidates: activeOwnsCandidates ? visibleCandidates.map(item => item.id === showing.id ? showing : item) : [showing],
       selectedCandidateId: showing.id,
       ...(activeOwnsCandidates ? {} : { humanCandidates: false }),
       source: original?.assets.find(asset => asset.role === 'source') ?? view.source,
@@ -182,6 +193,8 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     const step = chosen();
     if (action.kind === 'blend') { if (isNative(step)) { notice = COPY.native; emit(); return; } if (step && await prepareKept()) applyStrength(Math.max(0, Math.min(1, step.strength + action.delta))); return; }
     if (!step && selected !== 0) return;
+    const stepGate = step?.owner.followupCandidateGate?.(step.candidate);
+    if (stepGate && stepGate !== 'pass') return;
     const view = active.getSnapshot();
     const priorImageMicros = sharedLedgerBacked ? 0 : spentImage;
     const imageRemainder = original.maxImageCostMicros - priorImageMicros - view.imageCostMicros;
@@ -334,6 +347,8 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
           return { status: 'uncertain' };
         } finally { publishing = false; if (!disposed && ticket === generation) emit(); }
       }
+      const stepGate = step.owner.followupCandidateGate?.(step.candidate);
+      if (stepGate && stepGate !== 'pass' && !(review === 'human' && stepGate === 'hold-people-unchecked')) return { status: 'invalid' };
       const baseline = publicationBase;
       const output = fullPixels(step);
       if (!baseline || !countGeneralImageChangedPixels(baseline, output)) return { status: 'invalid' };

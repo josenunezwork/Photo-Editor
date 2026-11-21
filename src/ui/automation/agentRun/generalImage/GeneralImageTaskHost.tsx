@@ -120,7 +120,10 @@ export function GeneralImageTaskHost({ initialGoal, express = false, revealAddre
       // finding ends the task instead of buying another critic cycle (delivered 11 of 12 live, no hard-check failure).
       const deliveryPolicy = gateStatus?.ready === true ? { gate: createGeneralImageWorkerDeliveryGate(worker), gateVetoesAccept: true, relaxedAccept: true } : null;
       const taskWorker = handoff ? worker : pinGeneralImageFollowupWorker(worker, status);
-      const createController = () => createGeneralImageTaskController(taskWorker, actions.generalImage!, deliveryPolicy ? { deliveryPolicy } : {});
+      const plannerDifficultyTrigger = import.meta.env.VITE_GENERAL_IMAGE_PLANNER_DIFFICULTY_TRIGGER === 'true';
+      const createController = () => createGeneralImageTaskController(taskWorker, actions.generalImage!, {
+        plannerDifficultyTrigger, ...(deliveryPolicy ? { deliveryPolicy } : {}),
+      });
       return { controller: handoff ? createController() : createGeneralImageFollowupController(createController, actions.generalImage, status.modelRouting.routine.maxCostMicrosPerCall), status };
     }} /> : null}</div>;
 }

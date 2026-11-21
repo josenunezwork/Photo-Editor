@@ -1,4 +1,5 @@
 import { generalImageDeliveryRank, generalImageDeliveryStaticIneligibility, generalImageGatePassingRank } from './generalImageBestEffortDelivery';
+import { extractGeneralImageProgramHelpers } from '@/lib/automation/generalImage/multiPlanPolicy';
 import type {
   GeneralImageCandidate,
   GeneralImageDeliveryGateResult,
@@ -17,20 +18,9 @@ export const GENERAL_IMAGE_ATTEMPT_LEDGER_LIMITS = Object.freeze({
   maxSummaryCharacters: 120,
 });
 
-const KNOWN_HELPER_PATTERN = /\b(unmix_overlay_text|refine_overlay_residue|harmonize_subject_to_scene|add_contact_shadow|defringe_subject_edges|match_border_tone|matte_foreground|inpaint_region|remove_overlay_text|level_flat_panel|feather_mask|gaussian_filter|distance_transform_edt|binary_dilation|binary_erosion)\b/g;
-
 /** Extracts unique built-in / scientific helper names referenced by a Python program. */
-export function extractGeneralImageHelperNames(program: string | null | undefined): readonly string[] {
-  if (!program || program.length === 0) return Object.freeze([]);
-  const found: string[] = [];
-  for (const match of program.matchAll(KNOWN_HELPER_PATTERN)) {
-    const name = match[1]!;
-    if (!found.includes(name)) {
-      found.push(name);
-      if (found.length >= GENERAL_IMAGE_ATTEMPT_LEDGER_LIMITS.maxHelpersPerEntry) break;
-    }
-  }
-  return Object.freeze(found);
+export function extractGeneralImageHelperNames(program: string | null | undefined, scope: 'serial' | 'all' = 'serial'): readonly string[] {
+  return extractGeneralImageProgramHelpers(program, GENERAL_IMAGE_ATTEMPT_LEDGER_LIMITS.maxHelpersPerEntry, scope);
 }
 
 /** Formats a compact failure code for a sandbox refusal diagnostic. */
@@ -47,6 +37,8 @@ export interface GeneralImageAttemptLedgerRecord {
   readonly candidateId: string | null;
   readonly baseLabel: string;
   readonly helpers: readonly string[];
+  readonly branchLabel?: string;
+  readonly branchStrategy?: string;
   readonly changedPixels: number | null;
   readonly outsideMaskDelta: number | null;
   readonly failureReason: string | null;
@@ -157,6 +149,10 @@ function formatRecordLine(
     parts.push(`#${record.sequence} [${record.outcome.toUpperCase()}]`);
   }
   parts.push(record.kind);
+  if (record.branchLabel || record.branchStrategy) {
+    const tag = [record.branchLabel, record.branchStrategy ? truncateText(collapseWhitespace(record.branchStrategy), 40) : ''].filter(Boolean).join(':');
+    parts.push(`plan=${tag}`);
+  }
   parts.push(`base=${record.baseLabel}`);
   if (record.helpers.length > 0) parts.push(`helpers=${record.helpers.join(',')}`);
   const changed = candidate?.measurement.changedPixels ?? record.changedPixels;

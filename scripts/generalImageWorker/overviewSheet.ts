@@ -45,11 +45,32 @@ export interface RegionOverviewSheet extends CompactOverviewImage {
   readonly overlayIds: readonly string[];
 }
 
+export interface MultiCandidateOverviewPanel {
+  readonly label: 'ORIG' | 'A' | 'B' | 'C';
+  readonly assetId: string;
+  readonly role: 'source' | 'candidate';
+  readonly col: number;
+  readonly row: number;
+}
+
+export interface MultiCandidateOverviewSheet extends CompactOverviewImage {
+  readonly columns: number;
+  readonly rows: number;
+  readonly cellWidth: number;
+  readonly cellHeight: number;
+  readonly panels: readonly MultiCandidateOverviewPanel[];
+}
+
 const FONT_3X5: Readonly<Record<string, string>> = {
   A: '010101111101101',
   B: '110101110101110',
+  C: '011100100100011',
   E: '111100110100111',
   F: '111100110100100',
+  G: '011100101101011',
+  I: '111010010010111',
+  L: '100100100100111',
+  N: '101111111101101',
   O: '111101101101111',
   R: '110101110101101',
   T: '111010010010010',
@@ -302,6 +323,7 @@ function memoSet<T>(map: Map<string, T>, key: string, value: T): T {
 const singleOverviewMemo = new Map<string, CompactOverviewImage | null>();
 const beforeAfterMemo = new Map<string, BeforeAfterOverviewSheet | null>();
 const regionSheetMemo = new Map<string, RegionOverviewSheet | null>();
+const multiCandidateSheetMemo = new Map<string, MultiCandidateOverviewSheet | null>();
 
 /** Downsamples a single PNG preview to at most `maxEdge` on its longest side; returns null when already small or non-PNG. */
 export function downsampleOverviewPng(
@@ -425,5 +447,86 @@ export function buildRegionOverviewSheet(
     cellWidth,
     cellHeight,
     overlayIds: Object.freeze(overlays.map(item => item.assetId)),
+  }));
+}
+
+/**
+ * Packs ORIG plus 2..3 candidate previews (labelled A, B, C) into ONE compact 2x2 contact sheet
+ * (<= 512 px wide) so a single critic call can rank all K candidates before requesting top-2 crops.
+ */
+export function buildMultiCandidateOverviewSheet(
+  source: Readonly<{ assetId: string; dataUrl: string }>,
+  candidates: readonly Readonly<{ label: 'A' | 'B' | 'C'; assetId: string; dataUrl: string }>[],
+  maxCellEdge = GENERAL_IMAGE_OVERVIEW_PANEL_MAX_EDGE,
+): MultiCandidateOverviewSheet | null {
+  if (candidates.length < 2 || candidates.length > 3) return null;
+  const key = `${maxCellEdge}|${source.assetId}:${source.dataUrl}|${candidates.map(c => `${c.label}:${c.assetId}:${c.dataUrl}`).join('|')}`;
+  const cached = memoGet(multiCandidateSheetMemo, key);
+  if (cached !== undefined) return cached;
+
+  const decodedSource = decodePngDataUrlSync(source.dataUrl);
+  const decodedCandidates = candidates.map(item => decodePngDataUrlSync(item.dataUrl));
+  if (!decodedSource || decodedCandidates.some(img => img === null)) {
+    return memoSet(multiCandidateSheetMemo, key, null);
+  }
+  const allEntries: Array<{
+    label: 'ORIG' | 'A' | 'B' | 'C';
+    assetId: string;
+    role: 'source' | 'candidate';
+    image: DecodedRgbaImage;
+  }> = [
+    { label: 'ORIG', assetId: source.assetId, role: 'source', image: decodedSource },
+    ...candidates.map((item, idx) => ({
+      label: item.label,
+      assetId: item.assetId,
+      role: 'candidate' as const,
+      image: decodedCandidates[idx]!,
+    })),
+  ];
+
+  const scale = Math.min(1, maxCellEdge / Math.max(decodedSource.width, decodedSource.height));
+  const cellWidth = Math.max(1, Math.round(decodedSource.width * scale));
+  const cellHeight = Math.max(1, Math.round(decodedSource.height * scale));
+  const columns = 2;
+  const rows = 2;
+  const cellFullHeight = cellHeight + GENERAL_IMAGE_OVERVIEW_LABEL_BAND_PX;
+  const width = columns * cellWidth + (columns - 1) * GENERAL_IMAGE_OVERVIEW_DIVIDER_PX;
+  const height = rows * cellFullHeight + (rows - 1) * GENERAL_IMAGE_OVERVIEW_DIVIDER_PX;
+  const canvas = new Uint8Array(width * height * 4);
+  for (let i = 0; i < canvas.length; i += 4) {
+    canvas[i] = 28;
+    canvas[i + 1] = 28;
+    canvas[i + 2] = 32;
+    canvas[i + 3] = 255;
+  }
+
+  const panels: MultiCandidateOverviewPanel[] = [];
+  for (let i = 0; i < allEntries.length; i += 1) {
+    const entry = allEntries[i]!;
+    const col = i % columns;
+    const row = Math.floor(i / columns);
+    const x = col * (cellWidth + GENERAL_IMAGE_OVERVIEW_DIVIDER_PX);
+    const y = row * (cellFullHeight + GENERAL_IMAGE_OVERVIEW_DIVIDER_PX);
+    const scaled = downsampleRgba(entry.image, cellWidth, cellHeight);
+    drawLabel(canvas, width, height, entry.label, x + 4, y + 2);
+    blitOpaquePanel(canvas, width, scaled, cellWidth, cellHeight, x, y + GENERAL_IMAGE_OVERVIEW_LABEL_BAND_PX);
+    panels.push(Object.freeze({
+      label: entry.label,
+      assetId: entry.assetId,
+      role: entry.role,
+      col,
+      row,
+    }));
+  }
+
+  return memoSet(multiCandidateSheetMemo, key, Object.freeze({
+    dataUrl: encodePngDataUrl(width, height, canvas),
+    width,
+    height,
+    columns,
+    rows,
+    cellWidth,
+    cellHeight,
+    panels: Object.freeze(panels),
   }));
 }

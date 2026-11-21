@@ -20,10 +20,13 @@ export interface GeneralImageDockerRunnerOptions { readonly dockerCommand?: stri
    * same Docker daemon (the live-task tool beside a running engine) takes its own value, so neither removes the other's
    * running container as an orphan.
    */
-  readonly namespace?: string }
+  readonly namespace?: string;
+  /** Maximum concurrent isolated Python containers (1..3); defaults to 3 for parallel multi-plan execution. */
+  readonly maxConcurrentJobs?: number }
 export class GeneralImageRuntimeUnavailableError extends Error { constructor() { super('The isolated image-compute runtime is unavailable.'); this.name = 'GeneralImageRuntimeUnavailableError'; } }
 export class GeneralImageExperimentCancelledError extends Error { constructor() { super('The image experiment was cancelled.'); this.name = 'GeneralImageExperimentCancelledError'; } }
 interface RunningJob {
+  readonly taskId: string;
   readonly name: string; containerId: string | null; cancelled: boolean; created: boolean;
   cleanup: Promise<void> | null; readonly settled: Promise<void>; settle(): void;
   cleanupError: Error | null;
@@ -43,10 +46,16 @@ export class GeneralImageDockerRunner {
   private quarantined = false;
   private readonly pythonToolQualification: GeneralImagePythonToolQualification | null;
   private readonly label: string;
+  private readonly maxConcurrentJobs: number;
   constructor(options: GeneralImageDockerRunnerOptions = {}) {
     const namespace = options.namespace ?? '1';
     if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(namespace)) throw new TypeError('Invalid container namespace.');
     this.label = `${LABEL_KEY}=${namespace}`;
+    const maxConcurrentJobs = options.maxConcurrentJobs ?? 3;
+    if (!Number.isSafeInteger(maxConcurrentJobs) || maxConcurrentJobs < 1 || maxConcurrentJobs > 3) {
+      throw new RangeError('Invalid concurrent container limit.');
+    }
+    this.maxConcurrentJobs = maxConcurrentJobs;
     this.pythonToolQualification = options.pythonToolQualification === undefined ? null : parseGeneralImagePythonToolQualification(options.pythonToolQualification);
     if (options.pythonToolQualification !== undefined && !this.pythonToolQualification) throw new TypeError('Invalid Python tool qualification.');
     this.dockerCommand = options.dockerCommand ?? 'docker';
@@ -84,10 +93,10 @@ export class GeneralImageDockerRunner {
   }
   async experiment(value: GeneralImageExperimentRequest, signal: AbortSignal): Promise<GeneralImageExperimentOutcome> {
     const request = parseGeneralImageExperimentRequest(value);
-    if (!request || !await validMethodExecution(request) || this.jobs.size > 0 || signal.aborted) throw new GeneralImageRuntimeUnavailableError();
+    if (!request || !await validMethodExecution(request) || this.jobs.size >= this.maxConcurrentJobs || signal.aborted) throw new GeneralImageRuntimeUnavailableError();
     let settle!: () => void;
-    const job: RunningJob = { name: `gimpshop-general-image-${randomBytes(16).toString('hex')}`, containerId: null, cancelled: signal.aborted, created: false, cleanup: null, cleanupError: null, settled: new Promise<void>(resolve => { settle = resolve; }), settle: () => settle() };
-    this.jobs.set(request.taskId, job);
+    const job: RunningJob = { taskId: request.taskId, name: `gimpshop-general-image-${randomBytes(16).toString('hex')}`, containerId: null, cancelled: signal.aborted, created: false, cleanup: null, cleanupError: null, settled: new Promise<void>(resolve => { settle = resolve; }), settle: () => settle() };
+    this.jobs.set(job.name, job);
     const revoke = () => {
       job.cancelled = true;
       if (job.containerId) void this.cleanup(job).catch(() => undefined);
@@ -150,19 +159,22 @@ export class GeneralImageDockerRunner {
     } finally {
       clearTimeout(deadline); signal.removeEventListener('abort', revoke);
       try { await this.cleanup(job); }
-      finally { if (!job.cleanupError && !this.quarantined) this.jobs.delete(request.taskId); job.settle(); }
+      finally { if (!job.cleanupError && !this.quarantined) this.jobs.delete(job.name); job.settle(); }
     }
   }
   async cancel(taskId: string): Promise<void> {
-    const job = this.jobs.get(taskId);
-    if (!job) return;
-    job.cancelled = true;
-    if (job.containerId) void this.cleanup(job).catch(() => undefined);
-    await job.settled;
-    if (job.cleanupError || this.quarantined) throw new Error('Container cleanup is uncertain; restart the worker to reconcile it.');
+    const matching = [...this.jobs.values()].filter(job => job.taskId === taskId);
+    if (matching.length === 0) return;
+    for (const job of matching) {
+      job.cancelled = true;
+      if (job.containerId) void this.cleanup(job).catch(() => undefined);
+    }
+    await Promise.all(matching.map(job => job.settled));
+    if (matching.some(job => job.cleanupError !== null) || this.quarantined) throw new Error('Container cleanup is uncertain; restart the worker to reconcile it.');
   }
   async drain(): Promise<void> {
-    const results = await Promise.allSettled([...this.jobs.keys()].map(id => this.cancel(id)));
+    const taskIds = [...new Set([...this.jobs.values()].map(job => job.taskId))];
+    const results = await Promise.allSettled(taskIds.map(id => this.cancel(id)));
     if (results.some(result => result.status === 'rejected') || this.quarantined) throw new Error('Container cleanup requires reconciliation.');
   }
   private cleanup(job: RunningJob): Promise<void> {

@@ -47,6 +47,7 @@ export function unionGeneralImageNativeFootprints(regions: readonly GeneralImage
 }
 
 export type GeneralImageRetainedNativeFootprint =
+  | Readonly<{ kind: 'batch-protected-mask'; mask: GeneralImageAsset; permission: GeneralImageAsset | null; isCurrent: () => boolean }>
   | Readonly<{ kind: 'original-permission'; permission: GeneralImageAsset | null; isCurrent: () => boolean }>
   | Readonly<{ kind: 'region-resource'; region: GeneralImageRegionResource; permission: GeneralImageAsset | null; isCurrent: () => boolean }>;
 
@@ -54,6 +55,7 @@ export type GeneralImageRetainedNativeFootprint =
 export function readGeneralImageRetainedNativeFootprint(held: GeneralImageRetainedNativeFootprint, permission: GeneralImageAsset | null): GeneralImageAsset | null | undefined {
   if (!held.isCurrent() || held.permission !== permission) return undefined;
   if (held.kind === 'original-permission') return held.permission;
+  if (held.kind === 'batch-protected-mask') return held.mask;
   return effectiveRegionMaskAsset(held.region, permission) ?? undefined;
 }
 

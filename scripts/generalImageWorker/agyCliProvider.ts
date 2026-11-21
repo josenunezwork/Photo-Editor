@@ -212,6 +212,10 @@ export function resolveAgySessionKey(
     return `planner:${request.taskId}:${request.intentEpoch}:${model}:${effort}:${sysHash}`;
   }
   if (request.role === 'critic') {
+    if (request.batchReview) {
+      const batchKey = request.batchReview.candidates.map(c => `${c.label}:${c.candidateId}`).join(',');
+      return `critic-batch:${request.taskId}:${request.intentEpoch}:${shortSha256(batchKey)}:${model}:${effort}:${sysHash}`;
+    }
     const qualityCandidate = request.qualityEvidence && typeof request.qualityEvidence.candidateSha256 === 'string' && request.qualityEvidence.candidateSha256.length > 0
       ? request.qualityEvidence.candidateSha256
       : null;

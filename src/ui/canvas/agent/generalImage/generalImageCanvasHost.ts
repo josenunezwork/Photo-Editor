@@ -24,6 +24,7 @@ import {
   downsampleWholePhotoRgba,
   planWholePhotoScale,
   renderScaledPreviewWithPlan,
+  resamplePermissionMaskAlpha8,
   wholePhotoDimensionsAreAdmissible,
   type WholePhotoScalePlan,
 } from '@/lib/automation/generalImage/wholePhotoScale';
@@ -1509,13 +1510,14 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         ...(canonicalRegionKey ? { canonicalRegionKey, areaOrigin: resolveGeneralImageAreaOrigin(canonicalRegionOrigin) } : {}),
       }));
     },
-    registerCanonicalRegion: async ({ binding, region, baseRegionKey, origin }: Parameters<NonNullable<GeneralImageCanvasPort['registerCanonicalRegion']>>[0]): Promise<string | null> => {
+    registerCanonicalRegion: async ({ binding, region, baseRegionKey, origin, workingCoordinates, isCurrent }: Parameters<NonNullable<GeneralImageCanvasPort['registerCanonicalRegion']>>[0]): Promise<string | null> => {
       const state = useEditorStore.getState();
       const target = state.document;
       const capture = captures.get(binding);
       const compositor = environment.compositor();
       if (
-        !target
+        isCurrent?.() === false
+        || !target
         || !capture
         || !compositor
         || !sourceIsCurrent(capture, state, compositor, environment.generation())
@@ -1523,15 +1525,27 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
       ) {
         return null;
       }
-      if (
-        region.width !== target.width
-        || region.height !== target.height
-        || !(await verifyCanonicalApprovedRegion(region))
-      ) {
-        return null;
+      let effectiveRegion = region;
+      const area = workingCoordinates ? areaCaptures.get(binding) : undefined;
+      const plan = area?.plan ?? (workingCoordinates ? scaledCaptures.get(binding)?.plan : undefined);
+      if (region.width !== (plan?.requestWidth ?? target.width)
+        || region.height !== (plan?.requestHeight ?? target.height)
+        || !(await verifyCanonicalApprovedRegion(region)) || isCurrent?.() === false) return null;
+      if (plan && (area || region.width !== target.width || region.height !== target.height)) {
+        const bounds = area?.plan.cropRect ?? { x: 0, y: 0, width: target.width, height: target.height };
+        const projected = resamplePermissionMaskAlpha8(region.alpha8, region.width, region.height, bounds.width, bounds.height);
+        let alpha = projected;
+        if (bounds.width !== target.width || bounds.height !== target.height) {
+          alpha = new Uint8Array(target.width * target.height);
+          for (let row = 0; row < bounds.height; row += 1) {
+            const offset = row * bounds.width;
+            alpha.set(projected.subarray(offset, offset + bounds.width), (bounds.y + row) * target.width + bounds.x);
+          }
+        }
+        effectiveRegion = await createCanonicalApprovedRegion(alpha, target.width, target.height);
+        if (isCurrent?.() === false) return null;
       }
       const effectiveBaseKey = baseRegionKey ?? bindingCanonicalRegionKeys.get(binding) ?? null;
-      let effectiveRegion = region;
       // Default is always 'engine'; registering on top of an engine area stays 'engine' even if caller claims 'person'.
       let resolvedOrigin: GeneralImageAreaOrigin = resolveGeneralImageAreaOrigin(origin);
       if (effectiveBaseKey !== null) {
@@ -1545,10 +1559,11 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         ) {
           return null;
         }
-        effectiveRegion = await intersectCanonicalApprovedRegion(baseStored.region, region.alpha8);
+        if (isCurrent?.() === false) return null;
+        effectiveRegion = await intersectCanonicalApprovedRegion(baseStored.region, effectiveRegion.alpha8);
         if (baseStored.origin !== 'person') resolvedOrigin = 'engine';
       }
-      if (effectiveRegion.editablePixels === 0) return null;
+      if (isCurrent?.() === false || effectiveRegion.editablePixels === 0) return null;
       return storeCanonicalRegion(target.id, effectiveRegion, resolvedOrigin);
     },
     // ── 5. Full-Resolution Candidate Publication ──────────────────────────────

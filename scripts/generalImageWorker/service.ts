@@ -9,6 +9,9 @@ import { GENERAL_IMAGE_REGION_LIMITS } from '@/lib/automation/generalImage/regio
 import type { GeneralImageImageReceipt, GeneralImagePixels } from '@/lib/automation/generalImage/types';
 import { isGeneralImageUpstreamSafetyOrPolicyBlock } from '@/lib/automation/generalImage/imageReceipt';
 import { GENERAL_IMAGE_LOCAL_CRITIC_FEATURE } from '@/lib/automation/generalImage/localCriticTypes';
+import { applyBatchSubjectExclusions, batchCritiqueHasCompleteVerdicts, decodeBatchSubjectExclusions, encodeBatchSubjectExclusions } from '@/lib/automation/generalImage/multiPlanPolicy';
+import { maxGeneralImageBatchPlans, parseGeneralImageExperimentBatchRequest } from '@/lib/automation/generalImage/protocol';
+import { GENERAL_IMAGE_MULTI_PLAN_LIMITS } from '@/lib/automation/generalImage/multiPlanTypes';
 import { approvedReferencesOf } from '@/lib/automation/generalImage/approvedReferences';
 import { generalImageFlatFillIntentOf } from '@/lib/automation/generalImage/flatFillIntent';
 import { decodeImagePacket, encodeImagePacket, hasRgbaBase64, ImagePacketCache, IMAGE_PACKET_HEADER, IMAGE_PACKET_RASTERS_HEADER, IMAGE_PACKET_TYPE, IMAGE_PACKET_VERSION } from '@/lib/automation/generalImage/binaryTransport';
@@ -125,7 +128,7 @@ import { isModelUsageWithinPolicy, parseGeneralImageModelReceipt, parseGeneralIm
 import type { GeneralImageRegionCapability, GeneralImageRegionDetectionUnion, GeneralImageRegionOutcome, GeneralImageRegionPrompt, GeneralImageRegionRefusalReason, GeneralImageRegionResource, GeneralImageRegionResult } from '@/lib/automation/generalImage/regionTypes';
 import { METHOD_SAM_VERSION } from '@/lib/automation/generalImage/methodSamProtocol';
 import { parseSamSelectionRequest } from '@/lib/segmentation/samSelectionProtocol';
-import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID, SAM31_VERSION, SAM31_MAX_WIRE_BYTES, parseSam31Request, type Sam31Request, type Sam31Response, type Sam31Status } from '@/lib/segmentation/sam31Protocol';
+import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID, SAM31_VERSION, SAM31_MAX_WIRE_BYTES, parseSam31Request, parseSam31Response, type Sam31Request, type Sam31Response, type Sam31Status } from '@/lib/segmentation/sam31Protocol';
 
 // ── 1. Contracts and request helpers ───────────────────────────────────────
 
@@ -166,7 +169,7 @@ class PersonCheckFailedError extends Error {
 }
 
 /** Every grant budget is ordinary task accounting; held model capacity is reserved but not yet dispatched. */
-interface TaskGrant { readonly assignmentId: string; regionChain?: GeneralImageRegionChainAdmission; regionChainRetried?: boolean; readonly maxModelCalls?: number; heldModelMicros: number; heldModelCalls: number; variants?: ImageVariantsBatch; variantRequests?: Map<string, VariantRequestRecord>; personMasksBySource?: Map<string, readonly Uint8Array[]>; unfinalizedEngineRegionIds?: Set<string>; overlayPlatesByCandidate?: Map<string, RegisteredOutputOverlayPlates>; readonly originalReferenceAdmission?:GeneralImageOriginalReferenceAdmission; diagnosticCandidate?:DiagnosticCandidateRegistry; diagnosticCandidateThrough?:number; diagnosticCandidateEnded?:boolean; diagnosticCandidateBlocked?:boolean; diagnosticBudget?:DiagnosticMapBudget; diagnosticRasters?:DiagnosticRasterRegistry; diagnosticRetired?:boolean; diagnosticBlocked?:boolean; readonly expires: number; readonly maxCost: number; readonly identity: string; readonly maxModelCost: number; readonly modelPolicy: string; readonly sharing: boolean; readonly assets: GeneralImageModelRequest['assets']; readonly images: boolean; imageBlocked: boolean; readonly imageService: GeneralImageWorkerStatus['imageService']; calls: number; repairCalls: number; modelCost: number; experiments: number; imageCalls: number; successfulImageCalls: number; regionCalls: number; reservedRegionCalls: number; cost: number; intentEpoch: number | null; revoked: boolean; readonly preparations: GeneralImageMethodRegionPreparations; regions: GeneralImageTaskRegionRegistry | null; working: WorkingInputRegistry | null; workingContext: GeneralImageModelRequest | null }
+interface TaskGrant { readonly assignmentId: string; regionChain?: GeneralImageRegionChainAdmission; regionChainRetried?: boolean; readonly maxModelCalls?: number; heldModelMicros: number; heldModelCalls: number; variants?: ImageVariantsBatch; variantRequests?: Map<string, VariantRequestRecord>; personMasksBySource?: Map<string, readonly Uint8Array[]>; batchSubjectMasksBySource?: Map<string, readonly Uint8Array[]>; unfinalizedEngineRegionIds?: Set<string>; overlayPlatesByCandidate?: Map<string, RegisteredOutputOverlayPlates>; readonly originalReferenceAdmission?:GeneralImageOriginalReferenceAdmission; diagnosticCandidate?:DiagnosticCandidateRegistry; diagnosticCandidateThrough?:number; diagnosticCandidateEnded?:boolean; diagnosticCandidateBlocked?:boolean; diagnosticBudget?:DiagnosticMapBudget; diagnosticRasters?:DiagnosticRasterRegistry; diagnosticRetired?:boolean; diagnosticBlocked?:boolean; readonly expires: number; readonly maxCost: number; readonly identity: string; readonly maxModelCost: number; readonly modelPolicy: string; readonly sharing: boolean; readonly assets: GeneralImageModelRequest['assets']; readonly images: boolean; imageBlocked: boolean; readonly imageService: GeneralImageWorkerStatus['imageService']; calls: number; repairCalls: number; modelCost: number; experiments: number; imageCalls: number; successfulImageCalls: number; regionCalls: number; reservedRegionCalls: number; cost: number; intentEpoch: number | null; revoked: boolean; readonly preparations: GeneralImageMethodRegionPreparations; regions: GeneralImageTaskRegionRegistry | null; working: WorkingInputRegistry | null; workingContext: GeneralImageModelRequest | null }
 interface Operation { detachedPaidSettlement?: boolean; requestLocalCancellation?: boolean; diagnosticCandidateRevision?:number; diagnosticCandidate?:boolean; diagnosticRetirement?:boolean; diagnosticRaster?:boolean; taskId: string | null; collectionParentKey:string|null; collectionEpochKey:string|null; readonly controller: AbortController; readonly settled: Promise<void>; settle(): void; cleanup: Promise<void> | null; computeStarted: boolean }
 function allowedOrigin(origin: string): boolean {
   try { const u = new URL(origin); return u.origin === origin && !u.username && !u.password && (u.protocol === 'https:' || (u.protocol === 'http:' && u.hostname === HOST)); }
@@ -179,7 +182,8 @@ function send(response: ServerResponse, status: number, value: unknown, origin?:
   response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', [IMAGE_PACKET_HEADER]: IMAGE_PACKET_VERSION, 'Access-Control-Expose-Headers': `${IMAGE_PACKET_HEADER}, ${IMAGE_PACKET_RASTERS_HEADER}`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...(origin ? { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' } : {}) });
   response.end(JSON.stringify(value));
 }
-async function sendPacketOrJson(request: IncomingMessage, response: ServerResponse, status: number, value: unknown, origin?: string): Promise<void> {
+async function sendPacketOrJson(request: IncomingMessage, response: ServerResponse, status: number, value: unknown, origin?: string, current?: () => boolean): Promise<void> {
+  if (current?.() === false) return;
   if (response.destroyed || response.writableEnded) return;
   if (response.headersSent) { response.end(); return; }
   const wantsBinary = status === 200
@@ -188,6 +192,7 @@ async function sendPacketOrJson(request: IncomingMessage, response: ServerRespon
     && hasRgbaBase64(value);
   if (wantsBinary) {
     const packet = await encodeImagePacket(value);
+    if (current?.() === false || response.destroyed || response.writableEnded) return;
     response.writeHead(200, {
       'Content-Type': IMAGE_PACKET_TYPE,
       'Content-Length': String(packet.bytes.byteLength),
@@ -1122,10 +1127,14 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     source: Pick<GeneralImageAsset, 'width' | 'height' | 'rgbaBase64'>,
     sourceSha256: string,
     signal: AbortSignal,
+    subject: 'person' | 'animal' = 'person',
+    requireComplete = false,
   ): Promise<PersonDetectionOutcome> => {
     if (!options.sam31) return { ok: false, reason: 'unavailable' };
     if (signal.aborted) return { ok: false, reason: 'timeout' };
-    const cached = grant.personMasksBySource?.get(sourceSha256);
+    const cache = requireComplete ? (grant.batchSubjectMasksBySource ??= new Map()) : (grant.personMasksBySource ??= new Map());
+    const key = requireComplete ? `${subject}:${sourceSha256}` : sourceSha256;
+    const cached = cache.get(key);
     if (cached) return { ok: true, masks: cached };
     try {
       const status = await options.sam31.status(signal);
@@ -1133,22 +1142,22 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       if (status.state !== 'ready' || !status.capabilities.includes('text')) {
         return { ok: false, reason: 'unavailable' };
       }
-      const occ = cleanSam31ResponseMasks(await options.sam31.segment({
+      const raw = await options.sam31.segment({
         version: SAM31_VERSION,
-        requestId: `region_${grant.regionCalls}_occ_person`,
+        requestId: `region_${grant.regionCalls}_occ_${subject}`,
         source: { width: source.width, height: source.height, rgbaBase64: source.rgbaBase64, sha256: sourceSha256 },
         mode: 'text',
-        text: 'person',
-      }, signal));
-      if (occ.sourceSha256 !== sourceSha256 || occ.width !== source.width || occ.height !== source.height) {
-        return { ok: false, reason: 'invalid-response' };
-      }
-      const rawMasks = occ.acceptedUnion
-        ? [new Uint8Array(Buffer.from(occ.acceptedUnion.alpha8Base64, 'base64'))]
-        : occ.masks.map(item => new Uint8Array(Buffer.from(item.alpha8Base64, 'base64')));
+        text: subject,
+      }, signal);
+      const admitted = requireComplete ? parseSam31Response(raw) : raw;
+      if (!admitted || admitted.sourceSha256 !== sourceSha256 || admitted.width !== source.width || admitted.height !== source.height || signal.aborted) return { ok: false, reason: 'invalid-response' };
+      const occ = requireComplete ? admitted : cleanSam31ResponseMasks(admitted);
+      const union = occ.acceptedUnion && (!requireComplete || occ.acceptedUnion.instances === occ.detectedCount) ? occ.acceptedUnion : null;
+      if (requireComplete && (occ.mode !== 'text' || !union && occ.hasMore)) return { ok: false, reason: 'invalid-response' };
+      const rawMasks = (union ? [union] : occ.masks).map(item => new Uint8Array(Buffer.from(item.alpha8Base64, 'base64')));
       const nonEmpty = rawMasks.filter(mask => mask.some(value => value > 0));
-      grant.personMasksBySource ??= new Map();
-      grant.personMasksBySource.set(sourceSha256, nonEmpty);
+      if (requireComplete && nonEmpty.length !== rawMasks.length) return { ok: false, reason: 'invalid-response' };
+      cache.set(key, nonEmpty);
       return { ok: true, masks: nonEmpty };
     } catch (error) {
       const isTimeout = signal.aborted
@@ -1674,7 +1683,8 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     let variantRecord: VariantRequestRecord | null = null; let releaseVariantPending: (() => void) | null = null;
     let workingExecution:{registry:WorkingInputRegistry;token:WorkingInputExecutionToken}|null=null;
     let pendingWorkingReview:{registry:WorkingInputRegistry;token:WorkingInputReviewToken}|null=null;
-    let workingPythonReference:{registry:WorkingInputRegistry;token:WorkingInputPythonReferenceToken}|null=null;
+    let pendingBatchWorkingReview:{registry:WorkingInputRegistry;token:WorkingInputReviewToken}|null=null;
+    const workingPythonReferences: Array<{ registry: WorkingInputRegistry; token: WorkingInputPythonReferenceToken }> = [];
     let requestDeadline = Date.now() + 90_000;
     const controller = new AbortController();
     const attachVariantRecord = (record: VariantRequestRecord) => {
@@ -1744,7 +1754,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       const isSpendControl = (request.method === 'GET' && path === '/v1/spend/ledger')
         || (request.method === 'POST' && (path === '/v1/spend/clear-unconfirmed' || path === '/v1/spend/allowance' || path === '/v1/spend/reset-unreadable'));
       const isControl = isSpendControl || authorStatus || authorReceiptId !== null || capabilityAuthorStatus || capabilityAuthorReceiptId !== null || (request.method === 'GET' && ['/v1/status', '/v1/sam/status', '/v1/delivery-gate/status'].includes(path)) || (request.method === 'POST' && (path === '/v1/cancel'||path==='/v1/image-variants/revoke'||path==='/v1/collection/stop'||(path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire')));
-      const isOperation = authorRun || capabilityAuthorRun || request.method === 'POST' && ['/v1/edit-scope/whole-photo', '/v1/cache-asset', '/v1/sam/prewarm', '/v1/sam/subject','/v1/image-variants','/v1/image-variants/select','/v1/image-variants/finish','/v1/diagnostic-candidate','/v1/diagnostic-raster', '/v1/repair-input/local-activate', '/v1/repair-input/activate', '/v1/native-adjustment/attest-base', '/v1/native-adjustment/consume-base', '/v1/working-input/activate', '/v1/turn', '/v1/experiment', '/v1/image-edit', '/v1/region', '/v1/region-chain', '/v1/method/region-prepare', '/v1/sam/segment', '/v1/collection/admit','/v1/collection/resume','/v1/collection/item','/v1/collection/continue','/v1/collection/stop','/v1/collection/result','/v1/collection/retire','/v1/collection/execute-item','/v1/collection/register-reference','/v1/collection/select-trial','/v1/collection/repair/propose','/v1/collection/repair/execute', '/v1/delivery-gate/prepare', '/v1/delivery-gate/evaluate'].includes(path);
+      const isOperation = authorRun || capabilityAuthorRun || request.method === 'POST' && ['/v1/edit-scope/whole-photo', '/v1/cache-asset', '/v1/sam/prewarm', '/v1/sam/subject','/v1/image-variants','/v1/image-variants/select','/v1/image-variants/finish','/v1/diagnostic-candidate','/v1/diagnostic-raster', '/v1/repair-input/local-activate', '/v1/repair-input/activate', '/v1/native-adjustment/attest-base', '/v1/native-adjustment/consume-base', '/v1/working-input/activate', '/v1/turn', '/v1/experiment', '/v1/experiment-batch', '/v1/image-edit', '/v1/region', '/v1/region-chain', '/v1/method/region-prepare', '/v1/sam/segment', '/v1/collection/admit','/v1/collection/resume','/v1/collection/item','/v1/collection/continue','/v1/collection/stop','/v1/collection/result','/v1/collection/retire','/v1/collection/execute-item','/v1/collection/register-reference','/v1/collection/select-trial','/v1/collection/repair/propose','/v1/collection/repair/execute', '/v1/delivery-gate/prepare', '/v1/delivery-gate/evaluate'].includes(path);
       if (!isControl && !isOperation) { send(response, 404, { code: 'not-found' }, origin); return; }
       if (isControl) {
         control = isSpendControl ? 'spend' : path === '/v1/cancel'||path==='/v1/image-variants/revoke'||path==='/v1/collection/stop'||(path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire') ? 'cancel' : 'status';
@@ -2544,7 +2554,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       }
       const policy = turn ? await routingPolicy(opSignal) : null;
       if (turn && (!policy || turn.routingPolicyId !== policy.policy.policyId)) { send(response, 409, { code: 'routing-policy-changed' }, origin); return; }
-      releaseSlot = turn ? await scheduler.acquireModel(opSignal) : path === '/v1/image-edit' ? await scheduler.acquireImage(controller.signal) : path==='/v1/experiment'?await scheduler.acquireSandbox(controller.signal):await scheduler.acquireNative(controller.signal);
+      releaseSlot = turn ? await scheduler.acquireModel(opSignal) : path === '/v1/image-edit' ? await scheduler.acquireImage(controller.signal) : (path === '/v1/experiment' || path === '/v1/experiment-batch') ? await scheduler.acquireSandbox(controller.signal) : await scheduler.acquireNative(controller.signal);
       if (variantRecord?.revoked) { send(response, 409, { code: 'image-variants-unavailable' }, origin); return; }
       if (!beforeDeadline(operation.taskId ? grants.get(operation.taskId) : undefined)) throw new Error('cancelled');
       let currentPolicy = policy;
@@ -2605,6 +2615,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         if (grant.modelPolicy !== JSON.stringify(admittedPolicy)) { send(response, 409, { code: 'routing-policy-changed' }, origin); return; }
         if (parsed.routing.route === 'repair' && grant.repairCalls >= admittedPolicy.maxRepairCallsPerTask) { send(response, 409, { code: 'model-repair-limit-reached' }, origin); return; }
         let workingReview: WorkingInputReviewToken | null = null;
+        let batchWorkingReview: WorkingInputReviewToken | null = null;
         let variantReviewRequest: GeneralImageModelRequest | null = null;
         const {originalReferenceAdmission:_submittedReferenceAdmission, assignmentId:_submittedAssignmentId, assignmentAllowanceMicros:_submittedAssignmentAllowance,...withoutSubmittedAdmission}=parsed;
         let providerRequest: GeneralImageModelRequest={...withoutSubmittedAdmission};
@@ -2618,8 +2629,14 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
             if (!checked || !beforeDeadline(grant) || liveGrant(parsed.taskId)!==grant) { send(response,409,{code:'working-input-unavailable'},origin); return; }
             workingReview=checked.token;providerRequest=checked.request;
             variantReviewRequest={...checked.request,workingReview:parsed.workingReview};
+          } else if (parsed.batchWorkingReviews) {
+            const checked=scope&&grant.working?await grant.working.prepareBatchReview(parsed, opSignal, digest => imageCache.get(digest)):null;
+            if(checked&&grant.working)pendingBatchWorkingReview={registry:grant.working,token:checked.token};
+            if (variantRecord?.revoked) { send(response,409,{code:'image-variants-unavailable'},origin); return; }
+            if (!checked || !beforeDeadline(grant) || liveGrant(parsed.taskId)!==grant) { send(response,409,{code:'working-input-unavailable'},origin); return; }
+            batchWorkingReview=checked.token;providerRequest=checked.request;
           }
-        } else if (parsed.workingReview) { send(response,409,{code:'working-input-unavailable'},origin); return; }
+        } else if (parsed.workingReview || parsed.batchWorkingReviews) { send(response,409,{code:'working-input-unavailable'},origin); return; }
         if(parsed.continuationReview&&(!workingReview||!getVerifiedContinuationReview(providerRequest))){send(response,409,{code:'working-input-unavailable'},origin);return;}
         if(parsed.qualityEvidence&&(!providerRequest.qualityEvidence||JSON.stringify(providerRequest.qualityEvidence)!==JSON.stringify(parsed.qualityEvidence))){send(response,409,{code:'quality-evidence-unavailable'},origin);return;}
         if(providerRequest.qualityEvidence&&!workingReview&&!child){
@@ -2640,7 +2657,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         }
         const continuationKind=getVerifiedContinuationReview(providerRequest)?.kind;
         const localContinuation=continuationKind==='reviewed-local-integration'||continuationKind==='accepted-current-region';
-        if (workingReview) {
+        if (workingReview || batchWorkingReview) {
           const dispatchPolicy=await routingPolicy(opSignal);
           if (variantRecord?.revoked) { send(response,409,{code:'image-variants-unavailable'},origin); return; }
           if (!dispatchPolicy || grant.modelPolicy!==JSON.stringify(dispatchPolicy.policy) || (!localContinuation||dispatchPolicy.imageService!==null)&&JSON.stringify(grant.imageService)!==JSON.stringify(dispatchPolicy.imageService) || !beforeDeadline(grant) || liveGrant(parsed.taskId)!==grant) { send(response,409,{code:'routing-policy-changed'},origin); return; }
@@ -2741,6 +2758,12 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           if (!proposal || !receipt || (parsed.planRequired && proposal.kind !== 'plan' && proposal.kind !== 'question' && !(proposal.kind === 'finish' && proposal.outcome === 'unsupported')) || (proposal.kind === 'method-create' && (parsed.routing.route !== 'repair' || (proposal.definition.artifact.kind === 'image-service' && !parsed.imageServicesAllowed)))) { send(response, 502, { code: 'invalid-provider-result' }, origin); return; }
           const chainProposal = proposal.kind === 'chain' ? proposal : proposal.kind === 'plan' && proposal.initialAction?.kind === 'chain' ? proposal.initialAction : null;
           if (chainProposal && !generalImageRegionChainProposalAllowed(backendRequest, chainProposal)) { send(response, 502, { code: 'invalid-provider-result' }, origin); return; }
+          if (proposal.kind === 'batch-critique') {
+            const visualIds = new Set(parsed.requirements.filter(requirement => !requirement.proof || requirement.proof.kind === 'visual').map(requirement => requirement.id));
+            if (!batchCritiqueHasCompleteVerdicts(proposal, visualIds)) {
+              throw new GeneralImageModelTurnError('invalid-proposal', receipt, 'batch accept and revise verdicts must list every visual requirement exactly once as met or unmet');
+            }
+          }
           if(proposal.kind==='critique'&&(proposal.qualityEvidence?(!providerRequest.qualityEvidence||!validateGeneralImageQualityEvidence(proposal.qualityEvidence,providerRequest.qualityEvidence,parsed.requirements)||proposal.verdict==='accept'&&!generalImageQualityCoverage(providerRequest.qualityEvidence).individualFullView):providerRequest.qualityEvidence!==undefined)){send(response,502,{code:'invalid-provider-result'},origin);return;}
           if(proposal.kind==='diagnostic-candidate'&&(!backendRequest.diagnosticCandidate?.ready||!candidateRegistry?.available())){send(response,502,{code:'invalid-provider-result'},origin);return;}
           if(proposal.kind==='diagnostic-raster'){
@@ -2754,7 +2777,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           if(proposal.kind==='method-create'&&proposal.definition.schema==='general-image-method-v4'&&(!preparedReferenceCap?.ready||parsed.assets.filter(asset=>asset.role==='reference').length!==1)){send(response,502,{code:'invalid-provider-result'},origin);return;}
           const regionProposal = proposal.kind === 'region' ? proposal : proposal.kind === 'plan' && proposal.initialAction?.kind === 'region' ? proposal.initialAction : null;
           if ((regionProposal && parsed.remainingRegionOperations === 0) || (regionProposal?.zeroMatchFallback && !parsed.regionCapabilities?.some(capability => capability.modelId === regionProposal.zeroMatchFallback!.modelId && capability.scoreModes.some(mode => mode.promptKind === 'geometric')))) { send(response, 502, { code: 'invalid-provider-result' }, origin); return; }
-          if (workingReview) {
+          if (workingReview || batchWorkingReview) {
             const reviewedPolicy=await routingPolicy(opSignal);
             if(variantRecord?.revoked){send(response,409,{code:'image-variants-unavailable'},origin);return;}
             if (!reviewedPolicy || grant.modelPolicy!==JSON.stringify(reviewedPolicy.policy) || (!localContinuation||reviewedPolicy.imageService!==null)&&JSON.stringify(grant.imageService)!==JSON.stringify(reviewedPolicy.imageService) || !beforeDeadline(grant) || liveGrant(parsed.taskId)!==grant) { grant.working?.revoke(); send(response,409,{code:'working-input-unavailable'},origin); return; }
@@ -2765,8 +2788,12 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           else grant.modelCost -= ceiling - receipt.reservedMicros;
           const reviewOutcome=workingReview&&pendingWorkingReview?pendingWorkingReview.registry.settleReviewOutcome(workingReview,{proposal,receipt},opSignal):null;
           if(reviewOutcome)pendingWorkingReview=null;
+          const batchReviewOutcome=batchWorkingReview&&pendingBatchWorkingReview?pendingBatchWorkingReview.registry.settleBatchReviewOutcome(batchWorkingReview,{proposal,receipt},opSignal):null;
+          if(batchReviewOutcome)pendingBatchWorkingReview=null;
           const workingAcceptedReview=reviewOutcome?.workingAcceptedReview,workingRepairReview=parsed.repairReviewVersion===GENERAL_IMAGE_REPAIR_INPUT_SCHEMA?reviewOutcome?.workingRepairReview:null;
-          if(beforeDeadline(grant)&&liveGrant(parsed.taskId)===grant)send(response, 200, { proposal, receipt, ...(workingAcceptedReview?{workingAcceptedReview}:{}),...(workingRepairReview?{workingRepairReview}:{}) }, origin);
+          const batchWorkingAcceptedReviews=batchReviewOutcome?.batchWorkingAcceptedReviews.length?batchReviewOutcome.batchWorkingAcceptedReviews:null;
+          const batchWorkingRepairReviews=parsed.repairReviewVersion===GENERAL_IMAGE_REPAIR_INPUT_SCHEMA&&batchReviewOutcome?.batchWorkingRepairReviews.length?batchReviewOutcome.batchWorkingRepairReviews:null;
+          if(beforeDeadline(grant)&&liveGrant(parsed.taskId)===grant)send(response, 200, { proposal, receipt, ...(workingAcceptedReview?{workingAcceptedReview}:{}),...(workingRepairReview?{workingRepairReview}:{}),...(batchWorkingAcceptedReviews?{batchWorkingAcceptedReviews}:{}),...(batchWorkingRepairReviews?{batchWorkingRepairReviews}:{}) }, origin);
         } catch (error) {
           const observed=error instanceof GeneralImageModelTurnError?observedModelCost(error.receipt,parsed,admittedPolicy,ceiling):ceiling;
           if (reservation) { await reservation.settle(observed).catch(() => undefined); if (child) child.finish(); }
@@ -2924,6 +2951,143 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         if (beforeDeadline()) send(response, 200, result, origin);
         return;
       }
+      if (path === '/v1/experiment-batch') {
+        const batch = parseGeneralImageExperimentBatchRequest(value, preparedReferenceCap, supportSetCap);
+        const grant = batch ? liveGrant(batch.taskId) : null;
+        if (!batch || !grant || child || batch.experiments.length > GENERAL_IMAGE_MULTI_PLAN_LIMITS.maxConcurrentOnDevice || grant.experiments + batch.experiments.length > GENERAL_IMAGE_LIMITS.maxExperiments) {
+          send(response, 409, { code: 'task-unavailable' }, origin);
+          return;
+        }
+        if (!advanceIntent(grant, batch.intentEpoch)) {
+          send(response, 409, { code: 'task-unavailable' }, origin);
+          return;
+        }
+        const firstRegistry = taskRegions(grant, batch.taskId, batch.experiments[0]!.assets);
+        if (!firstRegistry) {
+          send(response, 409, { code: 'task-unavailable' }, origin);
+          return;
+        }
+        const source = firstRegistry.sourceAsset();
+        const permissionMask = batch.experiments[0]!.assets.find(asset => asset.role === 'mask') ?? null;
+        if (batch.experiments.length > maxGeneralImageBatchPlans(source.width, source.height)
+          || batch.experiments.some(exp => taskRegions(grant, batch.taskId, exp.assets) !== firstRegistry)) {
+          send(response, 409, { code: 'task-unavailable' }, origin);
+          return;
+        }
+        grant.experiments += batch.experiments.length;
+        operation!.taskId = batch.taskId;
+        armTaskDeadline(grant);
+        operation.computeStarted = true;
+        const batchAbort = new AbortController();
+        const abortBatch = () => batchAbort.abort();
+        if (controller.signal.aborted) abortBatch();
+        else controller.signal.addEventListener('abort', abortBatch, { once: true });
+        const batchCurrent = () => !batchAbort.signal.aborted && beforeDeadline(grant)
+          && liveGrant(batch.taskId) === grant && grant.intentEpoch === batch.intentEpoch;
+        const refusal = { kind: 'refused', diagnostic: { stage: 'runtime', code: 'runtime-unavailable', exceptionClass: null, programLine: null } } as const;
+        let hasBatchError = false;
+        let firstBatchError: unknown = null;
+        try {
+          const sha = sourceDigest(source);
+          if (!sha || !batchCurrent()) return;
+          const people = await queryTaskPersonMasks(grant, source, sha, batchAbort.signal, 'person', true);
+          if (!batchCurrent()) return;
+          const animals = people.ok ? await queryTaskPersonMasks(grant, source, sha, batchAbort.signal, 'animal', true) : people;
+          if (!batchCurrent()) return;
+          if (!people.ok || !animals.ok) {
+            send(response, 422, { code: 'people-check-failed', dispatch: 'notSent', message: GENERAL_IMAGE_SERVICE_FAILURE_COPY['people-check-failed'] }, origin);
+            return;
+          }
+          const exclusions = [...people.masks, ...animals.masks];
+          const pixelCount = source.width * source.height;
+          const subjectExclusions = exclusions.length > 0
+            ? encodeBatchSubjectExclusions(samMaskSubtract(new Uint8Array(pixelCount).fill(255), exclusions, source.width, source.height, 2))
+            : undefined;
+          const excluded = subjectExclusions === undefined ? null : decodeBatchSubjectExclusions(subjectExclusions, pixelCount);
+          const working = await outputRegistry(grant, batch.taskId, source, permissionMask);
+          if (!batchCurrent()) return;
+          const settled = await Promise.allSettled(batch.experiments.map(async parsed => {
+            const releaseBranch = await scheduler.acquireBranchSandbox(batchAbort.signal);
+            let reference: Awaited<ReturnType<WorkingInputRegistry['validatePythonReference']>> = null;
+            try {
+              if (!batchCurrent()) return refusal;
+              const approvedMask = parsed.targetRegionId === undefined ? permissionMask : firstRegistry.effectiveMaskAsset(parsed.targetRegionId);
+              // Measure scope before subtracting subjects so a whole-photo mask cannot become bulk-edit authority.
+              const decoded = approvedMask && decodeGeneralImagePixels(approvedMask);
+              if (!approvedMask || !decoded || isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(decoded, source.width * source.height))) return refusal;
+              const effectiveMask = applyBatchSubjectExclusions(approvedMask, excluded);
+              const support = effectiveMask === approvedMask ? decoded : effectiveMask && decodeGeneralImagePixels(effectiveMask);
+              if (!effectiveMask || !support || measureMaskEditableFraction(support, pixelCount) === 0) return refusal;
+              const regionMasks = (parsed.maskRegionIds ?? []).flatMap(id => {
+                const regionMask = firstRegistry.effectiveMaskAsset(id);
+                return regionMask ? [{ ...regionMask, id, name: 'Task region', role: 'reference' as const }] : [];
+              });
+              if (regionMasks.length !== (parsed.maskRegionIds ?? []).length) return refusal;
+              const previous = parsed.assets.find(asset => asset.role === 'reference');
+              if (previous) {
+                reference = working ? await working.validatePythonReference(previous, batchAbort.signal) : null;
+                if (!reference || !batchCurrent()) return refusal;
+              }
+              if (grant.successfulImageCalls > 0 && isOverlayTextRemovalTask([grant.workingContext?.goal, ...(grant.workingContext?.userDirections ?? [])])) {
+                const disallowed = findDisallowedPostEditUnmixCall(parsed.program);
+                if (disallowed) return { kind: 'refused' as const, diagnostic: { stage: 'compile' as const, code: 'post-edit-unmix-requires-plates' as const, exceptionClass: null, programLine: disallowed.line } };
+              }
+              const runnerAssets = [source, effectiveMask, ...(reference ? [reference.asset] : []), ...regionMasks];
+              const assets = appendExperimentFindingScopeAssets(runnerAssets, parsed, source, null, effectiveMask, permissionMask);
+              const { maskRegionIds: _maskRegionIds, ...experiment } = parsed;
+              const runnerRequest = parseGeneralImageExperimentRequest({ ...experiment, assets });
+              if (!runnerRequest) return refusal;
+              const raw = await options.runner.experiment(runnerRequest, batchAbort.signal);
+              if (!batchCurrent()) return refusal;
+              const outcome = parseGeneralImageExperimentOutcome(raw);
+              if (!outcome || outcome.kind === 'candidate' && outcome.workingOutput) return refusal;
+              const guarded = applyLocalDetailGuard(outcome, source, {
+                ...(grant.workingContext ? { prompt: [grant.workingContext.goal, ...grant.workingContext.userDirections] } : {}),
+                mask: support,
+              });
+              const enforced = enforceEffectiveMask(guarded, source, effectiveMask);
+              if (!enforced) return refusal;
+              if (enforced.kind !== 'candidate') return enforced;
+
+              const workingOutput = await working?.registerOutput({
+                kind: 'python', batch: true, pixels: enforced.pixels, input: source, effectiveMask,
+                ...(reference ? { pythonReference: reference.asset, pythonReferenceToken: reference.token } : {}),
+              }, batchAbort.signal);
+              if (!batchCurrent()) return refusal;
+              cacheOutput(enforced.pixels, response);
+              return workingOutput ? { ...enforced, workingOutput } : enforced;
+            } catch (error) {
+              if (!hasBatchError) {
+                hasBatchError = true;
+                firstBatchError = error;
+              }
+              abortBatch();
+              void cleanup(operation!).catch(() => undefined);
+              throw error;
+            } finally {
+              if (reference) working?.discardPythonReference(reference.token);
+              releaseBranch();
+            }
+          }));
+          if (hasBatchError || batchAbort.signal.aborted) {
+            await cleanup(operation!);
+          }
+          if (hasBatchError) {
+            throw firstBatchError;
+          }
+          const outcomes = settled.map(entry => {
+            if (entry.status === 'fulfilled') return entry.value;
+            throw entry.reason;
+          });
+          if (batchCurrent()) {
+            working?.retainBatchReviewRasters(outcomes, batchAbort.signal);
+            await sendPacketOrJson(request, response, 200, { outcomes, subjectExclusions: subjectExclusions ?? null }, origin, batchCurrent);
+          }
+        } finally {
+          controller.signal.removeEventListener('abort', abortBatch);
+        }
+        return;
+      }
       if (path === '/v1/experiment') {
         const parsed = parseGeneralImageExperimentRequest(value,preparedReferenceCap,supportSetCap); const grant = parsed ? liveGrant(parsed.taskId) : null;
         if (!parsed || !grant || parsed.collectionBinding&&child?.kind!=='collection' || grant.experiments >= GENERAL_IMAGE_LIMITS.maxExperiments) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
@@ -2945,7 +3109,8 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           }
           if (finalized.length === 0) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
         }
-        const targetMask = parsed.currentRegionInput||parsed.targetRegionId === undefined ? null : registry?.effectiveMaskAsset(parsed.targetRegionId) ?? null;
+        const targetMask = parsed.currentRegionInput || parsed.targetRegionId === undefined ? null : registry?.effectiveMaskAsset(parsed.targetRegionId) ?? null;
+        const permissionMaskAsset = parsed.assets.find(asset => asset.role === 'mask') ?? null;
         // Extra region masks ride along under their own handles, as references the program reads; they bound nothing.
         const regionMasks = (parsed.maskRegionIds ?? []).flatMap(region => { const mask = registry?.effectiveMaskAsset(region) ?? null; return mask ? [{ ...mask, id: region, name: 'Task region', role: 'reference' as const }] : []; });
         if (regionMasks.length !== (parsed.maskRegionIds ?? []).length) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
@@ -2955,9 +3120,21 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         const authorized=v4?await grant.preparations.authorizePreparedReference(parsed.method,parsed.intentEpoch,registry,parsed.assets,authorizationCurrent):grant.preparations.authorize(parsed.method,parsed.intentEpoch,registry);
         if (!authorized||v4&&!authorizationCurrent()) { if(child) child.finish(); send(response,409,{code:'task-unavailable'},origin); return; }
         const references=parsed.assets.filter(asset=>asset.role==='reference');
-        const referenceRegistry=!child&&!parsed.method&&references.length===1?await outputRegistry(grant,parsed.taskId,registry.sourceAsset(),parsed.assets.find(asset=>asset.role==='mask')??null):null;
-        const pythonReference=referenceRegistry?await referenceRegistry.validatePythonReference(references[0]!,controller.signal):null;
-        if(pythonReference&&referenceRegistry)workingPythonReference={registry:referenceRegistry,token:pythonReference.token};
+        const referenceRegistry=!child&&!parsed.method&&references.length>=1&&references.length<=2?await outputRegistry(grant,parsed.taskId,registry.sourceAsset(),parsed.assets.find(asset=>asset.role==='mask')??null):null;
+        const validatedPythonRefs = new Map<typeof references[number], GeneralImageAsset>();
+        let pythonReference: Awaited<ReturnType<WorkingInputRegistry['validatePythonReference']>> = null;
+        let donorReference: Awaited<ReturnType<WorkingInputRegistry['validatePythonReference']>> = null;
+        if (referenceRegistry) {
+          for (const ref of references) {
+            const validated = await referenceRegistry.validatePythonReference(ref, controller.signal);
+            if (validated) {
+              validatedPythonRefs.set(ref, validated.asset);
+              workingPythonReferences.push({ registry: referenceRegistry, token: validated.token });
+              if (validated.asset.id === 'previous-candidate' && !pythonReference) pythonReference = validated;
+              else if (validated.asset.id === 'donor-candidate' && !donorReference) donorReference = validated;
+            }
+          }
+        }
         let currentRegion: Awaited<ReturnType<WorkingInputRegistry['consumeCurrentRegion']>> = null;
         let localRepair: Awaited<ReturnType<WorkingInputRegistry['consumeLocalRepair']>> = null;
         if (parsed.localRepairInput) {
@@ -2997,10 +3174,9 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           }
         }
         grant.experiments += 1; operation!.taskId = parsed.taskId; armTaskDeadline(grant);
-        const executionAssets=localRepair?[...parsed.assets,{...localRepair.proposal,id:'REPAIR',name:'Repair proposal',role:'reference' as const},...(parsed.localRepairInput!.parent.kind==='registered-parent'?[{...localRepair.pixels,id:'REPAIR_PARENT',name:'Repair parent',role:'reference' as const}]:[])]:pythonReference?parsed.assets.map(asset=>asset===references[0]?pythonReference.asset:asset):parsed.assets;
+        const executionAssets=localRepair?[...parsed.assets,{...localRepair.proposal,id:'REPAIR',name:'Repair proposal',role:'reference' as const},...(parsed.localRepairInput!.parent.kind==='registered-parent'?[{...localRepair.pixels,id:'REPAIR_PARENT',name:'Repair parent',role:'reference' as const}]:[])]:validatedPythonRefs.size>0?parsed.assets.map(asset=>validatedPythonRefs.get(asset)??asset):parsed.assets;
         const localMask=localRepair?.effectiveMask;
         const baseRunnerAssets = currentRegion ? [{...registry.sourceAsset(),...currentRegion.pixels},...(currentRegion.effectiveMask?[{...currentRegion.effectiveMask,id:'mask',name:'Mask',role:'mask' as const}]:[])] : localRepair ? assembleLocalRepairExperimentAssets(parsed.assets, executionAssets, localMask, regionMasks) : targetMask === null ? [...executionAssets, ...regionMasks] : [...executionAssets.filter(asset => asset.role !== 'mask'), targetMask];
-        const permissionMaskAsset = parsed.assets.find(asset => asset.role === 'mask') ?? null;
         const assets = !child && !parsed.method ? appendExperimentFindingScopeAssets(baseRunnerAssets, parsed, registry.sourceAsset(), localRepair, localMask ?? targetMask ?? permissionMaskAsset, permissionMaskAsset) : baseRunnerAssets;
         operation.computeStarted = true;
         let rawExperiment: unknown;
@@ -3030,8 +3206,8 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
             }
           } else child.finish();
         }
-        const working=enforced?.kind==='candidate'&&!child&&!parsed.method&&(references.length===0||pythonReference!==null)?await outputRegistry(grant,parsed.taskId,registry.sourceAsset(),permissionMaskAsset):null;
-        const workingOutput=enforced?.kind==='candidate'&&working?await working.registerOutput({kind:'python',pixels:enforced.pixels,input:currentRegion?.pixels??localRepair?.pixels??registry.sourceAsset(),...(currentRegion?{inputToken:currentRegion.token}:localRepair?{inputToken:localRepair.token,...(localRepair.findingScoped?{findingScopedProposal:localRepair.proposal}:{})}:{}),...(pythonReference?{pythonReference:pythonReference.asset,pythonReferenceToken:pythonReference.token}:{}),effectiveMask:currentRegion?currentRegion.effectiveMask:localRepair?localRepair.effectiveMask:targetMask??permissionMaskAsset},controller.signal):null;
+        const working=enforced?.kind==='candidate'&&!child&&!parsed.method&&(references.length===0||validatedPythonRefs.size===references.length)?await outputRegistry(grant,parsed.taskId,registry.sourceAsset(),permissionMaskAsset):null;
+        const workingOutput=enforced?.kind==='candidate'&&working?await working.registerOutput({kind:'python',pixels:enforced.pixels,input:currentRegion?.pixels??localRepair?.pixels??registry.sourceAsset(),...(currentRegion?{inputToken:currentRegion.token}:localRepair?{inputToken:localRepair.token,...(localRepair.findingScoped?{findingScopedProposal:localRepair.proposal}:{})}:{}),...(pythonReference?{pythonReference:pythonReference.asset,pythonReferenceToken:pythonReference.token}:{}),...(donorReference?{donorReference:donorReference.asset,donorReferenceToken:donorReference.token}:{}),effectiveMask:currentRegion?currentRegion.effectiveMask:localRepair?localRepair.effectiveMask:targetMask??permissionMaskAsset},controller.signal):null;
         if((localRepair||currentRegion)&&(!authorizationCurrent()||enforced?.kind==='candidate'&&working!==grant.working)){send(response,409,{code:'task-unavailable'},origin);return;}
         if((localRepair||currentRegion)&&enforced?.kind==='candidate'&&!workingOutput){send(response,502,{code:'invalid-worker-result'},origin);return;}
         if (beforeDeadline(grant) && liveGrant(parsed.taskId) === grant && grant.intentEpoch === parsed.intentEpoch && (!child || child.current() && (enforced?.kind !== 'candidate' || !child.terminal))) {
@@ -3517,8 +3693,9 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     }
     finally {
       if(pendingWorkingReview)pendingWorkingReview.registry.abandonReview(pendingWorkingReview.token);
+      if(pendingBatchWorkingReview)pendingBatchWorkingReview.registry.abandonBatchReview(pendingBatchWorkingReview.token);
       if(workingExecution)workingExecution.registry.discardInput(workingExecution.token);
-      if(workingPythonReference)workingPythonReference.registry.discardPythonReference(workingPythonReference.token);
+      for (const ref of workingPythonReferences) ref.registry.discardPythonReference(ref.token);
       if (controller.signal.aborted) send(response, 409, { code: 'task-cancelled' }, origin);
       if (timer) clearTimeout(timer); request.off('aborted', disconnect); response.off('close', disconnect);
       if (operation) {

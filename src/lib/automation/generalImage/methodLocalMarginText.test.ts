@@ -272,6 +272,7 @@ describe.skipIf(!SMB_ROOT)('R3 real-catalogue parity when marginText is absent o
     await verifySetParity('lockers-99', lockers, await loadReplacementMark());
   }, 180_000);
 
+  // Leave headroom above the roughly four minutes needed for the upgraded corpus and caption-free checks.
   it('keeps exact main parity on the 99 lockers with larger files substituted, groups designer-locker captions compactly, and matches caption-free check 13/13', async () => {
     const root = SMB_ROOT!;
     const upgraded = existsSync(join(root, 'lockers-1000'))
@@ -328,7 +329,7 @@ describe.skipIf(!SMB_ROOT)('R3 real-catalogue parity when marginText is absent o
       const res = await runLocalMethod(replaceApproved, { ...base, markEvidence });
       expect(res.status, `${item.name} with fitted learner + approved marks`).toBe('checks-passed');
     }
-  }, 240_000);
+  }, 300_000);
 
   it('D1 approves designer-locker captions to yield 45 Ready on upgraded lockers while keeping diagrams held', async () => {
     const root = SMB_ROOT!;

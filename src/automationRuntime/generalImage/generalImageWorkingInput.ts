@@ -12,6 +12,7 @@ export type { GeneralImageWorkingContext } from './generalImageWorkingScope';
 import type { GeneralImageNativeAdjustmentBaseRequest } from '@/lib/automation/generalImage/nativeAdjustmentStepTypes';
 import { readGeneralImageRetainedNativeFootprint, type GeneralImageRetainedNativeFootprint } from './generalImageNativeAdjustmentFootprint';
 import { digestGeneralImageWorkingScope, parseGeneralImageWorkingAcceptedReview, parseGeneralImageWorkingActivation, parseGeneralImageWorkingOutputProof } from '@/lib/automation/generalImage/workingInputProtocol';
+import { parseGeneralImageRepairReviewReceipt } from '@/lib/automation/generalImage/repairInputProtocol';
 import type { GeneralImageWorkingOutputProof, GeneralImageWorkingAcceptedReview, GeneralImageWorkingServiceInput } from '@/lib/automation/generalImage/workingInputTypes';
 import type { GeneralImageRegionResource } from '@/lib/automation/generalImage/regionTypes';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCandidate, type GeneralImageLocalRepairScope, type GeneralImageModelRequest, type GeneralImageModelTurnResult, type GeneralImagePixels, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
@@ -105,6 +106,11 @@ export class GeneralImageWorkingInputs {
     const record = this.records.get(candidate.id);
     return record && record.pixels === candidate.pixels && !record.fenced && record.source === context.source && record.mask === context.mask && record.context === contextKey(context) ? { outputId: record.output.outputId, scopeDigest: record.output.scopeDigest, candidate: candidate.pixels } : undefined;
   }
+  batchReviewBinding(candidate: GeneralImageCandidate, context: GeneralImageWorkingContext) {
+    const binding = this.reviewBinding(candidate, context);
+    const record = this.records.get(candidate.id);
+    return binding && record ? { outputId: binding.outputId, scopeDigest: binding.scopeDigest, candidatePixelDigest: record.output.candidatePixelDigest } : undefined;
+  }
   /** Registered pixels are readable without acceptance; observation never changes execution selection. */
   async diagnosticSelection(candidate: GeneralImageCandidate, context: GeneralImageWorkingContext, observationRevision: number, signal: AbortSignal, isCurrent: () => boolean): Promise<GeneralImageDiagnosticSelection | null> {
     const record = this.records.get(candidate.id), pixels = candidate.pixels;
@@ -127,8 +133,12 @@ export class GeneralImageWorkingInputs {
     return Object.freeze({ selection: Object.freeze({ outputId: record.output.outputId, scopeDigest, observationRevision, pixels }), output: record.output, isCurrent: current });
   }
   beginRepairReview(request: GeneralImageModelRequest): void {
-    if (request.role !== 'critic' || !request.workingReview) return;
-    for (const [id, record] of this.records) if (!record.fenced && record.output.outputId === request.workingReview.outputId) {
+    if (request.role !== 'critic') return;
+    const outputIds = new Set<string>();
+    if (request.workingReview) outputIds.add(request.workingReview.outputId);
+    for (const binding of request.batchWorkingReviews ?? []) outputIds.add(binding.outputId);
+    if (outputIds.size === 0) return;
+    for (const [id, record] of this.records) if (!record.fenced && outputIds.has(record.output.outputId)) {
       record.repair = null;
       if (this.repairCandidateId === id) this.selectRepair(null);
     }
@@ -184,6 +194,37 @@ export class GeneralImageWorkingInputs {
     return activateGeneralImageRepairSelection({ origin: record, review, context, selectionRevision: revision, worker, signal, isCurrent: current, now, findings: candidate.qualityEvidence?.findings, ...(regions ? { regions } : {}), ...(repairScope ? { repairScope } : {}), localParent: parent.outputId === 'source' ? { kind: 'original' } : { kind: 'registered-parent', outputId: parent.outputId, pixels: parent.candidate.pixels } });
   }
   observeReview(request: GeneralImageModelRequest, result: GeneralImageModelTurnResult): void {
+    if (request.role === 'critic' && request.batchWorkingReviews && result.proposal.kind === 'batch-critique') {
+      const receipt = result.receipt;
+      if (receipt.taskId !== request.taskId || receipt.intentEpoch !== request.intentEpoch || receipt.policyId !== request.routingPolicyId || receipt.route !== request.routing.route || !['critic', 'expert-critic'].includes(receipt.route)) return;
+      const acceptedByOutput = new Map<string, GeneralImageWorkingAcceptedReview>();
+      for (const rawAccepted of result.batchWorkingAcceptedReviews ?? []) {
+        const parsed = parseGeneralImageWorkingAcceptedReview(rawAccepted);
+        if (parsed) acceptedByOutput.set(parsed.outputId, parsed);
+      }
+      const repairByOutput = new Map<string, GeneralImageRepairReviewReceipt>();
+      for (const rawRepair of result.batchWorkingRepairReviews ?? []) {
+        const parsed = parseGeneralImageRepairReviewReceipt(rawRepair);
+        if (parsed) repairByOutput.set(parsed.outputId, parsed);
+      }
+      for (const binding of request.batchWorkingReviews) {
+        const record = this.records.get(binding.candidateId);
+        const candReview = result.proposal.candidates.find(cand => cand.label === binding.label);
+        if (!record || record.fenced || binding.outputId !== record.output.outputId || !candReview || binding.scopeDigest !== record.output.scopeDigest || binding.candidatePixelDigest !== record.output.candidatePixelDigest || request.taskId !== record.output.taskId || request.intentEpoch !== record.output.intentEpoch) continue;
+        if (candReview.verdict === 'accept') {
+          const accepted = acceptedByOutput.get(record.output.outputId);
+          if (accepted && accepted.taskId === request.taskId && accepted.intentEpoch === request.intentEpoch && accepted.outputId === record.output.outputId && accepted.scopeDigest === record.output.scopeDigest && accepted.candidatePixelDigest === record.output.candidatePixelDigest && accepted.routingPolicyId === request.routingPolicyId && accepted.model === receipt.model && sameIds(accepted.metRequirementIds, candReview.metRequirementIds) && sameIds(accepted.unmetRequirementIds, candReview.unmetRequirementIds)) {
+            record.accepted = accepted;
+          }
+        } else if (candReview.verdict === 'revise' && request.shareEvidence && request.repairReviewVersion === GENERAL_IMAGE_REPAIR_INPUT_SCHEMA) {
+          const repair = repairByOutput.get(record.output.outputId);
+          if (repair && repair.taskId === request.taskId && repair.intentEpoch === request.intentEpoch && repair.outputId === record.output.outputId && repair.scopeDigest === record.output.scopeDigest && repair.candidatePixelDigest === record.output.candidatePixelDigest && repair.candidatePngDigest === record.output.candidatePngDigest && repair.effectiveMaskSha256 === record.output.effectiveMaskSha256 && repair.routingPolicyId === request.routingPolicyId && repair.route === receipt.route && repair.model === receipt.model && repair.summary === candReview.summary && JSON.stringify(repair.issues) === JSON.stringify(candReview.issues) && sameIds(repair.metRequirementIds, candReview.metRequirementIds) && sameIds(repair.unmetRequirementIds, candReview.unmetRequirementIds)) {
+            record.repair = repair;
+          }
+        }
+      }
+      return;
+    }
     if (request.role === 'critic' && request.workingReview) for (const record of this.records.values()) if (!record.fenced && record.output.outputId === request.workingReview.outputId) record.repair = generalImageRepairReviewFor(request, result, record);
     if (request.role !== 'critic' || !request.workingReview || result.proposal.kind !== 'critique' || result.proposal.verdict !== 'accept') return;
    
