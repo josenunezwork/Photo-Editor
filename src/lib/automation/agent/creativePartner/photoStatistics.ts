@@ -348,12 +348,15 @@ export function estimateWhiteBalance(stats: PhotoStatistics, kind: 'all' | 'colo
   const rb = (r + b) / 2;
   const warmth = r + b > 0 ? clamp((b - r) / (0.3 * (r + b)) * 0.5, -0.3, 0.3) : 0;
   const tint = g + rb > 0 ? clamp((g - rb) / (0.12 * g + 0.06 * rb) * 0.5, -0.15, 0.15) : 0;
-  if (Math.hypot(warmth, tint) < (cleanRef ? 0.075 : 0.032)) {
+  // A person marking one lighting area has chosen the reference. A smaller draft can help there
+  // without applying a marginal change to the whole frame.
+  const conservative = cleanRef && !temperatureOnly;
+  if (Math.hypot(warmth, tint) < (conservative ? 0.075 : 0.032)) {
     return cleanRef ? { status: 'balanced' } : uncertain;
   }
   const tintPermille = temperatureOnly ? 0 : safeTintPermille(stats, Math.round(tint * 1000));
   const temperaturePermille = safeTemperaturePermille(stats, Math.round(warmth * 1000), tintPermille);
-  if (Math.hypot(temperaturePermille, tintPermille) < (cleanRef ? 65 : 30)) return uncertain;
+  if (Math.hypot(temperaturePermille, tintPermille) < (conservative ? 65 : 30)) return uncertain;
   return { status: 'correction', operation: { kind: 'temperature', temperaturePermille, tintPermille } };
 }
 

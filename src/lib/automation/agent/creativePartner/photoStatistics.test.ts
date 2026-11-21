@@ -30,6 +30,13 @@ describe('local photo estimates and conservative correction', () => {
       status: 'correction', operation: { kind: 'temperature', temperaturePermille: expect.any(Number) },
     });
   });
+  it('drafts a mild measurable warmth change inside a deliberately marked lighting area', () => {
+    const stats = analysePhotoStatistics(image(() => [188, 197, 200, 255]))!;
+    expect(estimateWhiteBalance(stats, 'colour')).toEqual({ status: 'balanced' });
+    expect(estimateWhiteBalance(stats, 'colour', true)).toMatchObject({
+      status: 'correction', operation: { kind: 'temperature', temperaturePermille: 52, tintPermille: 0 },
+    });
+  });
   it('brightens dark midtones within one stop but never brightens a balanced ramp', () => {
     expect(correction(ramp(15, 100))).toContainEqual({ kind: 'exposure', exposureMilliEv: 1000 });
     expect(correction(ramp(15, 235))).toEqual([]);
