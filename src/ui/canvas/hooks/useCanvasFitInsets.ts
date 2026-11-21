@@ -28,7 +28,9 @@ export function useCanvasFitInsets(container: RefObject<HTMLElement | null>) {
     const publish = (insets: CanvasFitInsets) => {
       const state = useEditorStore.getState();
       const size = state.canvasSize;
-      if (!sameCanvasInsets(size.fitInsets, insets) || (size.transientFitBottom ?? 0) !== transientFitBottom) {
+      const changed = !sameCanvasInsets(size.fitInsets, insets) || (size.transientFitBottom ?? 0) !== transientFitBottom;
+      // A hidden canvas can still hold its last measured size while its controls have no layout.
+      if (changed && host.getClientRects().length > 0) {
         state.setCanvasSize({ ...size, fitInsets: insets, transientFitBottom });
       }
     };

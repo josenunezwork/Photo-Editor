@@ -805,6 +805,7 @@ test('CP3 §12 Creative Studio in the agentic artifact: three local previews, th
   const errors = collectBrowserErrors(page);
   const provider = await recordAndBlockProviderTraffic(page);
   await prepareProLayeredDocument(page);
+  await waitForCanvasToFit(page);
   const before = await agenticStatus(page);
 
   const openStudio = async (): Promise<Locator> => {

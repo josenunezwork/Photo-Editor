@@ -15,7 +15,10 @@ function setup(reduced = true, manual = false, withDraft = true) {
   vi.stubGlobal('matchMedia', () => ({ matches: reduced }));
   const host = document.createElement('section');
   document.body.append(host);
-  vi.spyOn(host, 'getBoundingClientRect').mockReturnValue({ left: 0, right: 800, top: 0, bottom: 800, width: 800, height: 800 } as DOMRect);
+  const rect = { left: 0, right: 800, top: 0, bottom: 800, width: 800, height: 800 } as DOMRect;
+  vi.spyOn(host, 'getBoundingClientRect').mockReturnValue(rect);
+  vi.spyOn(host, 'getClientRects').mockImplementation(() =>
+    (host.closest('[hidden]') ? [] : [rect]) as unknown as DOMRectList);
   const draft = document.createElement('section'); draft.dataset.askDraftBar = 'true';
   if (withDraft) host.append(draft);
   vi.spyOn(draft, 'getBoundingClientRect').mockReturnValue({ height: 58 } as DOMRect);
@@ -128,6 +131,28 @@ it('keeps the manual camera when tool chrome appears or disappears', async () =>
   act(() => { vi.advanceTimersByTime(20); });
   expect(state.canvasSize.fitInsets).toEqual({ top: 0, bottom: 0 });
   expect(state.viewport).toBe(manual);
+});
+
+it('keeps the fitted camera while the canvas is hidden and measures the visible controls on return', async () => {
+  const { host, state } = setup(true, false, false);
+  let seat!: HTMLElement;
+  await act(async () => { seat = addSeat('data-canvas-bottom-controls', 700, host); });
+  act(() => { vi.advanceTimersByTime(20); });
+  const fitted = state.viewport;
+  expect(state.canvasSize.fitInsets).toEqual({ top: 0, bottom: 108 });
+
+  await act(async () => { host.hidden = true; });
+  act(() => { vi.advanceTimersByTime(20); });
+  expect(state.canvasSize.fitInsets).toEqual({ top: 0, bottom: 108 });
+  expect(state.viewport).toBe(fitted);
+
+  await act(async () => {
+    seat.remove();
+    addSeat('data-canvas-bottom-controls', 750, host);
+    host.hidden = false;
+  });
+  act(() => { vi.advanceTimersByTime(20); });
+  expect(state.canvasSize.fitInsets).toEqual({ top: 0, bottom: 58 });
 });
 
 it('skips layout reads on viewport and cursor store updates when no draft bar is mounted', () => {
