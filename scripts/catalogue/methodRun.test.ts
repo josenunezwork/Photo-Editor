@@ -445,9 +445,11 @@ it('retries a hold when a local subject model was unavailable', async () => {
   });
   const options = { ...fixture, execute, allowSmaller: true };
   const first = await runMethodFiles(options);
+  const journalPath = join(fixture.out, 'rows.ndjson'), journal = await readFile(journalPath, 'utf8');
   expect(first).toMatchObject({ written: 0, needsCheck: 1 });
   expect(await runMethodFiles({ ...options, resume: true })).toEqual(first);
   expect(execute).toHaveBeenCalledTimes(2);
+  expect(await readFile(journalPath, 'utf8')).toBe(journal);
 });
 it('does not deliver a candidate when the original changes during execution', async () => {
   const fixture = await setup();

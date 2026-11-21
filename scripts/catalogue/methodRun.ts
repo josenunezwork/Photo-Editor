@@ -487,8 +487,11 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
     }
     rows[index] = row;
     if (!skipped) {
-      await journal.writeFile(JSON.stringify(row) + '\n');
-      await journal.sync();
+      const line = JSON.stringify(row);
+      if (line !== JSON.stringify(previous.get(source))) {
+        await journal.writeFile(line + '\n');
+        await journal.sync();
+      }
     }
     await options.onProgress?.({ completed: index + 1, count: entries.length, skipped, row });
   };
