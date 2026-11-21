@@ -331,7 +331,7 @@ describe('dialog initial focus for numeric and parameter dialogs', () => {
     );
 
     for (const label of Object.values(copy.params)) {
-      expect(screen.getByRole('slider', { name: label, exact: true })).toBeTruthy();
+      expect(screen.getByRole('slider', { name: label })).toBeTruthy();
     }
     expect(screen.getByText(`${copy.title} (${copy.params.patchRadius} 1, ${copy.params.searchRadius} 4, ${copy.params.h} 48)`)).toBeTruthy();
     await expectControlToReceiveFocus(screen.getByRole('slider', { name: copy.params.patchRadius }));

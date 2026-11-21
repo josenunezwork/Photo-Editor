@@ -482,7 +482,7 @@ describe('LayersPanel document and row presentation', () => {
     useEditorStore.getState().setLayerName(hero.id, name);
     renderPanel();
 
-    const label = within(row(name)).getByRole('button', { name, exact: true });
+    const label = within(row(name)).getByRole('button', { name });
     expect(within(label).getByText(base).className).toContain('truncate');
     expect(within(label).getByText('copy 2').className).toContain('shrink-0');
   });
