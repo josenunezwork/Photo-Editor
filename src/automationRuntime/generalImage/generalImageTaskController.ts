@@ -52,6 +52,7 @@ import { GENERAL_IMAGE_FINDING_SCOPE_LIMITS, expandRepeatedPartFindingBoxes, gen
 import { buildGeneralImagePlannerJournal, extractGeneralImageHelperNames, formatGeneralImageAttemptLedger, formatGeneralImageRefusalReason, type GeneralImageAttemptLedgerRecord } from './generalImageAttemptLedger';
 import {
   buildBatchQualityEvidenceForCandidate,
+  GENERAL_IMAGE_CONFIDENT_DONE,
   pickGatePassingBatchWinner,
 } from './generalImageMultiPlan';
 import {
@@ -2129,6 +2130,7 @@ export function createGeneralImageTaskController(
     direction: Readonly<{ revision: number; role: 'planner' | 'critic' }> | null = null,
     criticInspectionLimit: number = GENERAL_IMAGE_LIMITS.maxInspections,
     batchCurrent?: () => boolean,
+    allowRepair = true,
   ): Promise<GeneralImageProposal | null> => {
     let repairs = 0;
     let current = request;
@@ -2187,7 +2189,7 @@ export function createGeneralImageTaskController(
         if (error instanceof GeneralImageModelTurnError && error.reason === 'model-repair-limit-reached') throw new ModelAdmissionError(MODEL_COPY.repairLimit, 'repair-limit');
         if (error instanceof GeneralImageModelTurnError && error.reason === 'routing-policy-changed') throw new ModelAdmissionError(MODEL_COPY.policyChanged, 'provider-unavailable');
         if (error instanceof GeneralImageModelTurnError && (error.reason === 'model-provider-unavailable' || error.reason === 'provider-refused')) throw new ModelAdmissionError(error.refusalCause ? MODEL_COPY.refusal[error.refusalCause] : MODEL_COPY.providerUnavailable, 'provider-unavailable', error.refusalCause);
-        if (!(error instanceof GeneralImageModelTurnError) || !isRepairableGeneralImageModelTurnFailure(error.reason) || repairs >= GENERAL_IMAGE_LIMITS.maxModelRepairsPerTurn || !live(run) || current.intentEpoch !== view.intentRevision) throw error;
+        if (!allowRepair || !(error instanceof GeneralImageModelTurnError) || !isRepairableGeneralImageModelTurnFailure(error.reason) || repairs >= GENERAL_IMAGE_LIMITS.maxModelRepairsPerTurn || !live(run) || current.intentEpoch !== view.intentRevision) throw error;
         repairs += 1;
         const repair = `Return one valid ${current.role} proposal using the required response shape.`;
         const { modelCallCapacity: previousCapacity, ...withoutCapacity } = current;
@@ -2476,7 +2478,7 @@ export function createGeneralImageTaskController(
     return request;
   };
 
-  const criticRequest = async (run: number, revision: number, candidate: GeneralImageCandidate, crops: readonly GeneralImagePreview[] = [], expert: 'none' | 'qualification' | 'uncertain' | 'generative' = 'none'): Promise<GeneralImageModelRequest | null> => {
+  const criticRequest = async (run: number, revision: number, candidate: GeneralImageCandidate, crops: readonly GeneralImagePreview[] = [], expert: 'none' | 'qualification' | 'uncertain' | 'generative' = 'none', branchProbe = false): Promise<GeneralImageModelRequest | null> => {
     if (input === null || criteriaReconciliation.hasPending()) return null;
     const shared = await previews(run, revision, candidate.pixels, candidate.id, null, pendingMethod !== null);
     if (shared === null || !live(run)) return null;
@@ -2513,7 +2515,7 @@ export function createGeneralImageTaskController(
     const qualityCurrent = () => live(run) && revision === view.intentRevision && view.taskId === qualityCapture.taskId && pendingDirection === qualityCapture.direction && input !== null && sourceAsset(input.assets) === qualityCapture.source && candidateCompositions.get(candidate.id) === qualityCapture.stage && view.candidates.some(entry => entry.id === candidate.id && entry.pixels === candidate.pixels);
     const qualityEvidence = qualityReady ? await createGeneralImageHostQualityReview({ capability: status?.qualityEvidence, taskId: qualityCapture.taskId, intentEpoch: revision, reviewUnitId: candidate.id, source: qualityCapture.source, candidate: candidate.pixels, previews: reviewPreviews, isCurrent: qualityCurrent }) : null;
     if (!qualityCurrent()) return null;
-    if (qualityReady && !qualityEvidence) { fail(run, 'quality-evidence-unavailable', QUALITY_COPY.unavailable, 'partial'); return null; }
+    if (qualityReady && !qualityEvidence) { if (!branchProbe) fail(run, 'quality-evidence-unavailable', QUALITY_COPY.unavailable, 'partial'); return null; }
     const priorOpenFindings = Object.freeze((priorFindingCandidate(candidate.id)?.qualityEvidence?.findings ?? []).flatMap(({ bbox, severity, category, disposition }) => disposition === 'nonissue' || severity === 'none' ? [] : [Object.freeze({ bbox, severity, category })]).slice(0, GENERAL_IMAGE_QUALITY_EVIDENCE_LIMITS.findings));
     const feedback = await browserChecks(candidate);
     if (!qualityCurrent()) return null;
@@ -2835,6 +2837,43 @@ export function createGeneralImageTaskController(
       }
     }
     return null;
+  };
+
+  const reviewFinishedBranch = async (
+    run: number, revision: number, candidate: GeneralImageCandidate, source: GeneralImageAsset,
+    effectiveMask: GeneralImageAsset, current: () => boolean,
+  ): Promise<GeneralImageCandidate | null> => {
+    if (!current() || view.pace === 'each-candidate' || view.holdRequested || deliveryDue()) return null;
+    if (!(await deliveryGateSettled(run, candidate)) || !current()) return null;
+    const gate = settledGate(candidate);
+    if (deliveryGateDisposition(candidate, gate) !== 'pass') return null;
+    const expert = workingInputs.generativeDerived(candidate);
+    const ceiling = status?.modelRouting[expert ? 'expert-critic' : 'critic'].maxCostMicrosPerCall;
+    const sheetCeiling = status?.modelRouting['expert-critic'].maxCostMicrosPerCall;
+    const holds = modelHolds();
+    // Leave enough room to rank the batch and inspect its shortlist if this probe is inconclusive.
+    if (!input || ceiling === undefined || sheetCeiling === undefined || modelCallCap - view.modelCalls - holds.heldModelCalls < 3
+      || Math.min(modelAllowance - modelReserved, input.maxModelCostMicros - taskModelReserved) - holds.heldModelMicros < ceiling + 2 * sheetCeiling) return null;
+    const target = generalImageTargetCropEvidence(source, candidate.pixels, effectiveMask, 2);
+    if (!target?.rects.length) return null;
+    const crops = await createGeneralImageTargetCropPairs({ id: source.id, pixels: source }, { id: candidate.id, pixels: candidate.pixels }, target.rects);
+    if (!current()) return null;
+    const prepared = await criticRequest(run, revision, candidate, crops, expert ? 'generative' : 'none', true);
+    if (!prepared || !current() || view.holdRequested || (view.pace as GeneralImagePace) === 'each-candidate' || deliveryDue()) return null;
+    set({ phase: 'reviewing' });
+    const request = { ...prepared, remainingInspections: 0, branchInspectionPairs: target.rects.length };
+    const verdict = await proposeWithOneRepair(run, request, null, 0, current, false);
+    if (!current() || verdict?.kind !== 'critique') return null;
+    const met = requirementIds(verdict.metRequirementIds, view.requirements);
+    const quality = retainGeneralImageHostQualityReview(verdict, request.qualityEvidence, request.requirements);
+    if ((request.qualityEvidence || verdict.qualityEvidence) && !quality) return null;
+    const verified = { ...verdict, ...(quality ? { qualityEvidence: quality.qualityEvidence } : {}) };
+    if (!GENERAL_IMAGE_CONFIDENT_DONE(candidate, gate.pass, verified, request.branchInspectionPairs,
+      candidateRequirements(met, candidate.id).every(requirement => requirement.status === 'met'))) return null;
+    return Object.freeze({
+      ...candidate, ...quality, review: 'accepted', reviewRevision: revision,
+      reviewSummary: verdict.summary, metRequirementIds: Object.freeze(met),
+    });
   };
 
   /**
@@ -5457,61 +5496,49 @@ export function createGeneralImageTaskController(
         if (!inBatch()) continue;
 
         const active = beginRequest('experiment');
-        let outcomes: readonly GeneralImageExperimentOutcome[] = [];
-        let excludedSubjects: Uint8Array | null = null;
-        try {
-          if (!inBatch()) continue;
-          const result = await dispatchBatch({ version: GENERAL_IMAGE_PROTOCOL, taskId: batchTask, intentEpoch: requestRevision, experiments: entries.map(entry => entry.req) }, abort!.signal);
-          if (!inBatch()) continue;
-          if (typeof result.subjectExclusions === 'string') {
-            excludedSubjects = decodeBatchSubjectExclusions(result.subjectExclusions, source.width * source.height);
-          }
-          if (result.outcomes.length === entries.length && (result.subjectExclusions === null || excludedSubjects)) outcomes = result.outcomes;
-        } catch {
-          // A failed join is recorded in proposal order after checking that the round still owns the task.
-        } finally {
-          if (inBatch()) endRequest(active, false);
-        }
-        if (!inBatch()) continue;
-        if (outcomes.length === 0) unavailableBatchRevision = requestRevision;
-
         const validEntries: Array<{ label: GeneralImageMultiPlanLabel; branch: GeneralImageMultiPlanBranch; candidate: GeneralImageCandidate; program: string }> = [];
-        for (const [index, entry] of entries.entries()) {
-          if (!inBatch()) break;
+        const consumed = new Set<number>();
+        const branchAttempt = (index: number) => {
+          const { branch, label, req } = entries[index]!;
+          return {
+            claimed: requirementIds(branch.action.requirementIds, view.requirements),
+            meta: { baseLabel: branch.base, helpers: branch.helpers.length ? branch.helpers : extractGeneralImageHelperNames(req.program, 'all'), branchLabel: label, branchStrategy: branch.strategy },
+          };
+        };
+        const ingest = async (index: number, outcome: GeneralImageExperimentOutcome | undefined, excludedSubjects: Uint8Array | null) => {
+          const entry = entries[index]!;
+          consumed.add(index);
           const { branch, label, req, target } = entry;
-          const claimed = requirementIds(branch.action.requirementIds, view.requirements);
-          const helpers = branch.helpers.length ? branch.helpers : extractGeneralImageHelperNames(req.program, 'all');
-          const meta = { baseLabel: branch.base, helpers, branchLabel: label, branchStrategy: branch.strategy };
-          const outcome = outcomes[index];
+          const { claimed, meta } = branchAttempt(index);
           if (!outcome) {
             activeAttemptMeta = { ...meta, failureReason: 'branch-failed' };
             recordAttempt('experiment', 'failed', claimed, null, `Branch ${label} (${branch.strategy}) failed during local execution.`);
-            continue;
+            return null;
           }
           if (outcome.kind === 'refused') {
             activeAttemptMeta = { ...meta, failureReason: formatGeneralImageRefusalReason(outcome.diagnostic) };
             recordAttempt('experiment', 'refused', claimed, null, diagnosticText(outcome.diagnostic));
-            continue;
+            return null;
           }
           if (outcome.kind === 'observation') {
             retainObservation({ report: outcome.report }, requestRevision);
-            if (!inBatch()) break;
+            if (!inBatch()) return null;
             activeAttemptMeta = meta;
             recordAttempt('experiment', 'observation', claimed, null, outcome.report.summary);
-            continue;
+            return null;
           }
           const effectiveMask = applyBatchSubjectExclusions(entry.effectiveMask, excludedSubjects);
           if (!effectiveMask) {
             activeAttemptMeta = { ...meta, failureReason: 'invalid-mask' };
             recordAttempt('experiment', 'invalid', claimed, null, `Branch ${label} returned an invalid protection mask.`);
-            continue;
+            return null;
           }
           const candidate = await addCandidate(outcome, source, mask, claimed, undefined, undefined, { baseline: source, mask: effectiveMask }, effectiveMask, true, false, undefined, undefined, inBatch).catch(() => null);
-          if (!inBatch()) break;
+          if (!inBatch()) return null;
           if (!candidate) {
             activeAttemptMeta = { ...meta, failureReason: 'invalid-candidate' };
             recordAttempt('experiment', 'invalid', claimed, null, `Branch ${label} returned invalid pixels.`);
-            continue;
+            return null;
           }
           const context = workingContext();
           if (outcome.workingOutput && context) {
@@ -5530,7 +5557,7 @@ export function createGeneralImageTaskController(
             });
             await workingInputs.retain(candidate, outcome.workingOutput, context, inBatch, footprint, parent,
               entry.wantsPrevious && reference !== null && (paidImageCandidateIds.has(reference.id) || workingInputs.generativeDerived(reference))).catch(() => false);
-            if (!inBatch()) break;
+            if (!inBatch()) return null;
           }
           batchCandidatePixels.add(candidate.pixels);
           candidatePrograms.set(candidate.id, req.program);
@@ -5546,16 +5573,90 @@ export function createGeneralImageTaskController(
               candidateLedgerShapes.delete(candidate.id);
               candidateRegions.delete(candidate.id);
             }
-            continue;
+            return null;
           }
-          if (!inBatch()) break;
+          if (!inBatch()) return null;
           activeAttemptMeta = meta;
           recordAttempt('experiment', 'candidate', claimed, candidate, candidate.reviewSummary);
-          if (!inBatch()) break;
+          if (!inBatch()) return null;
           warmGate(candidate);
-          if (candidate.hardChecks === 'passed' && candidate.measurement.changedPixels > 0) validEntries.push({ label, branch, candidate, program: req.program });
+          if (candidate.hardChecks !== 'passed' || candidate.measurement.changedPixels === 0) return null;
+          validEntries.push({ label, branch, candidate, program: req.program });
+          return { candidate, effectiveMask };
+        };
+
+        let outcomes: readonly GeneralImageExperimentOutcome[] = [];
+        let excludedSubjects: Uint8Array | null = null;
+        let reviews = Promise.resolve();
+        let joined = false;
+        const early = { winner: null as GeneralImageCandidate | null };
+        let drained = true;
+        const exclude = (value: string | null) => typeof value === 'string' ? decodeBatchSubjectExclusions(value, source.width * source.height) : null;
+        try {
+          if (!inBatch()) continue;
+          const result = await dispatchBatch({
+            version: GENERAL_IMAGE_PROTOCOL, taskId: batchTask, intentEpoch: requestRevision, experiments: entries.map(entry => entry.req),
+          }, abort!.signal, (index, outcome, exclusions, stop) => {
+            reviews = reviews.then(async () => {
+              if (!inBatch() || early.winner !== null || !entries[index] || consumed.has(index)) return;
+              const excluded = exclude(exclusions);
+              if (exclusions !== null && !excluded) return;
+              const finished = await ingest(index, outcome, excluded);
+              if (!finished || joined || !inBatch()) return;
+              const confident = await reviewFinishedBranch(runEpoch, requestRevision, finished.candidate, source, finished.effectiveMask, inBatch);
+              if (!inBatch() || !confident) return;
+              early.winner = confident;
+              await stop().catch(() => { drained = false; });
+            }).catch(() => {
+              // The ordinary sheet can still review a candidate when the optional single-candidate probe is unavailable.
+            });
+          });
+          excludedSubjects = exclude(result.subjectExclusions);
+          if (result.outcomes.length === entries.length && (result.subjectExclusions === null || excludedSubjects)) outcomes = result.outcomes;
+        } catch {
+          // A failed transport can still have delivered validated branch outcomes before the stream was interrupted.
+        } finally {
+          joined = true;
+          if (inBatch()) endRequest(active, false);
+        }
+        await reviews;
+        if (!inBatch()) continue;
+        const confidentWinner = early.winner;
+        if (confidentWinner) {
+          updateAttempt(confidentWinner);
+          for (const [index, entry] of entries.entries()) {
+            if (!inBatch()) break;
+            if (consumed.has(index)) continue;
+            const { claimed, meta } = branchAttempt(index);
+            activeAttemptMeta = meta;
+            recordAttempt('experiment', 'stopped-early', claimed, null, `Stopped branch ${entry.label} after a candidate passed review.`);
+          }
+          if (!inBatch()) continue;
+          const retained = Object.freeze(view.candidates.map(candidate => candidate.id === confidentWinner.id ? confidentWinner : candidate));
+          const gate = settledGate(confidentWinner);
+          lastCandidate = confidentWinner;
+          lastProgram = candidatePrograms.get(confidentWinner.id) ?? '';
+          settleCycle();
+          running = false;
+          journal('review', confidentWinner.reviewSummary, confidentWinner.id, confidentWinner.measurement);
+          if (!inBatch()) continue;
+          set({
+            phase: drained ? 'ready' : 'partial', terminalReason: drained ? 'accepted' : 'internal',
+            summary: drained ? confidentWinner.reviewSummary : 'The reviewed draft is ready. The worker could not confirm that the other work stopped.',
+            question: null, candidates: retained, selectedCandidateId: confidentWinner.id, incumbentCandidateId: confidentWinner.id,
+            requirements: candidateRequirements(confidentWinner.metRequirementIds, confidentWinner.id), noProgressStreak: 0,
+            delivery: deliveryOf(confidentWinner, 'accepted', null, { gate, rank: generalImageDeliveryRank(confidentWinner, view.intentRevision, gate) ?? [] }),
+          });
+          if (inBatch()) { recordRunningBest(confidentWinner); recordTask(drained ? 'ready' : 'partial'); }
+          return;
+        }
+        if (outcomes.length === 0 && consumed.size === 0) unavailableBatchRevision = requestRevision;
+        for (const [index] of entries.entries()) {
+          if (!inBatch()) break;
+          if (!consumed.has(index)) await ingest(index, outcomes[index], excludedSubjects);
         }
         if (!inBatch()) continue;
+        validEntries.sort((left, right) => left.label.localeCompare(right.label));
         if (validEntries.length === 0) {
           routingReason = 'execution-failure';
           feedback = outcomes.length === 0

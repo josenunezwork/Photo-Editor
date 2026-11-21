@@ -1,6 +1,9 @@
 import { createServer } from 'node:net';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createGeneralImageWorkerService, type GeneralImageWorkerService, type Sam31WorkerRunner } from './service';
+import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
 import { WorkingInputRegistry } from './workingInputRegistry';
 import { createPlannerRoutingPolicy } from './policyIdentity';
 import { encodeGeneralImagePixels, decodeGeneralImagePixels, createGeneralImagePreview } from '@/lib/automation/generalImage/pixels';
@@ -80,6 +83,95 @@ afterEach(async () => {
 });
 
 describe('worker /v1/experiment-batch parallel execution and per-branch pixel lock', () => {
+  it('streams a finished branch, admits its critic immediately, and confirms sibling process exit before acknowledging stop', async () => {
+    const source = { id: 'source', name: 'Source', role: 'source' as const, ...makePixels(4, 4, [20, 40, 60, 255]) };
+    const mask = { id: 'mask', name: 'Mask', role: 'mask' as const, ...makeLeftHalfMask(4, 4) };
+    const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+    const exited = once(child, 'exit');
+    const signal = new AbortController();
+    const turn = {
+      version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-stream', intentEpoch: 0, role: 'planner' as const, routingPolicyId: ROUTING_POLICY.policyId,
+      routing: { route: 'routine' as const, reason: 'routine' as const }, maxModelCostMicros: 100_000, planAllowed: true,
+      goal: 'Make the locker glass look real.', assets: [source, mask].map(({ rgbaBase64: _, ...asset }) => asset),
+      journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: true, remainingExperiments: 10,
+      remainingInspections: 0, observations: [], userDirections: [], imageServicesAllowed: false, maxImageCostMicros: 0,
+      requirements: [{ id: 'req-1', text: 'Realistic glass.', status: 'open' as const }], step: 1,
+    };
+    const result = { kind: 'candidate' as const, pixels: makePixels(4, 4, [70, 80, 90, 255]), report: { summary: 'Finished.', measurements: {} } };
+    const runner = {
+      available: async () => true,
+      experiment: vi.fn(async (req: GeneralImageExperimentRequest, branchSignal: AbortSignal) => {
+        if (req.program.startsWith('# fast')) return result;
+        branchSignal.addEventListener('abort', () => child.kill(), { once: true });
+        await exited;
+        return result;
+      }),
+      cancel: vi.fn(async () => undefined),
+    };
+    const backend = {
+      status: async () => ({
+        version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker-batch-test', runtime: 'ready' as const,
+        provider: 'openai', model: 'gpt-5', providerReady: true, modelRouting: ROUTING_POLICY, imageService: null,
+      }),
+      propose: vi.fn(async (req: GeneralImageModelRequest): Promise<GeneralImageModelTurnResult> => ({
+        proposal: req.role === 'planner' ? { kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] }
+          : { kind: 'critique', verdict: 'accept', summary: 'Reviewed.', issues: [], metRequirementIds: ['req-1'] },
+        receipt: { taskId: req.taskId, intentEpoch: req.intentEpoch, policyId: ROUTING_POLICY.policyId,
+          route: req.routing.route, model: 'gpt-5', reservedMicros: 1000, usage: null },
+      })),
+      imageEdit: vi.fn(),
+    };
+    const originalFetch = globalThis.fetch;
+    try {
+      const port = await freePort();
+      service = createGeneralImageWorkerService({ port, origin: ORIGIN, token: TOKEN, runner, backend, sam31: noProtectedSubjects() });
+      await service.listen();
+      vi.stubGlobal('fetch', (input: string, init?: RequestInit) => {
+        const url = new URL(input);
+        url.port = String(port);
+        return originalFetch(url, { ...init, headers: { ...init?.headers, Origin: ORIGIN } });
+      });
+      const client = createGeneralImageWorkerClient(`http://127.0.0.1:48732/#${TOKEN}`);
+      await client.propose(turn, signal.signal);
+      const seen: number[] = [];
+      let resolveFirst!: (stop: () => Promise<void>) => void;
+      const first = new Promise<() => Promise<void>>(resolve => { resolveFirst = resolve; });
+      const batch = client.experimentBatch!({
+        version: GENERAL_IMAGE_PROTOCOL, taskId: turn.taskId, intentEpoch: 0,
+        experiments: ['fast', 'slow'].map(name => ({
+          version: GENERAL_IMAGE_PROTOCOL, taskId: turn.taskId, intentEpoch: 0,
+          program: `# ${name}\ndef edit(images, context): pass`, assets: [source, mask],
+        })),
+      }, signal.signal, (index, outcome, _exclusions, stop) => {
+        if (outcome.kind === 'candidate') seen.push(index);
+        resolveFirst(stop);
+      });
+      void batch.catch(() => undefined);
+      const stop = await Promise.race([first, batch.then(() => { throw new Error('The batch joined before the first event.'); })]);
+      expect(child.signalCode).toBe(null);
+      expect(runner.experiment).toHaveBeenCalledTimes(2);
+      const previews = [
+        await createGeneralImagePreview(source, 'source', 'source'),
+        await createGeneralImagePreview(result.pixels, 'candidate-1', 'candidate'),
+      ];
+      await client.propose({ ...turn, role: 'critic', routing: { route: 'critic', reason: 'critic' },
+        planAllowed: false, requirements: turn.requirements.map(({ id, text }) => ({ id, text })), previews }, signal.signal);
+      expect(child.signalCode).toBe(null);
+      await stop();
+      expect(child.signalCode).toBe('SIGTERM');
+      expect((await batch).outcomes).toEqual([]);
+      expect(seen).toEqual([0]);
+      expect(backend.imageEdit).not.toHaveBeenCalled();
+      expect(backend.propose).toHaveBeenCalledTimes(2);
+      expect(runner.cancel).toHaveBeenCalledTimes(1);
+    } finally {
+      signal.abort();
+      child.kill();
+      await exited;
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('runs 3 Python branches concurrently in a bounded pool and clamps every branch to the approved mask', async () => {
     const source = { id: 'source', name: 'Source', role: 'source' as const, ...makePixels(4, 4, [20, 40, 60, 255]) };
     const mask = { id: 'mask', name: 'Mask', role: 'mask' as const, ...makeLeftHalfMask(4, 4) };

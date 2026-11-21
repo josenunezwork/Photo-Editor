@@ -300,6 +300,7 @@ export interface GeneralImageModelRequest {
   readonly browserRegionMeasurement?: GeneralImageRegionMeasurement | null;
   /** Deterministic byte-level facts verified against native source, candidate, and permission mask. */
   readonly verifiedFacts?: GeneralImageVerifiedFacts | null;
+  readonly branchInspectionPairs?: number;
   /** Critic-only browser witness for a currently staged native composition. */
   readonly browserCompositionEvidence?: Readonly<{ kind: GeneralImageCompositionPlan['kind'] | 'native-adjustment-step'; sourceSha256: string; candidateSha256: string; editable: true }>;
   readonly methods?: readonly GeneralImageMethodMetadata[];
@@ -365,7 +366,7 @@ export type GeneralImageProposal =
   | Readonly<{ kind: 'question'; question: string; options: readonly string[] }>
   | Readonly<{ kind: 'inspect'; shortlist?: readonly GeneralImageMultiPlanLabel[]; views: readonly Readonly<{ assetId: string; rect: GeneralImageInspectionRect; zoom?: GeneralImageInspectionZoom }>[] }>
   | Readonly<{ kind: 'finish'; outcome: 'complete' | 'partial' | 'unsupported'; summary: string; unmet: readonly string[] }>
-  | Readonly<{ kind: 'critique'; qualityEvidence?: GeneralImageQualityEvidence; verdict: 'accept' | 'revise' | 'reject' | 'uncertain'; uncertainReason?: 'insufficient-evidence' | 'ambiguous-result'; summary: string; issues: readonly string[]; metRequirementIds?: readonly string[]; unmetRequirementIds?: readonly string[] }>;
+  | Readonly<{ kind: 'critique'; qualityEvidence?: GeneralImageQualityEvidence; branchCheck?: Readonly<{ confidence: 'low' | 'medium' | 'high'; cropObservations: readonly string[] }>; verdict: 'accept' | 'revise' | 'reject' | 'uncertain'; uncertainReason?: 'insufficient-evidence' | 'ambiguous-result'; summary: string; issues: readonly string[]; metRequirementIds?: readonly string[]; unmetRequirementIds?: readonly string[] }>;
 export interface GeneralImageExperimentRequest { readonly maskRegionIds?: readonly string[]; readonly currentRegionInput?: GeneralImageCurrentRegionInput; readonly localRepairInput?: GeneralImageLocalRepairInput; readonly repairScope?: GeneralImageLocalRepairScope; readonly openFindingBoxes?: readonly GeneralImageOpenFindingBox[]; readonly verifiedCleanBoxes?: readonly GeneralImageInspectionRect[]; readonly version: typeof GENERAL_IMAGE_PROTOCOL; readonly taskId: string; readonly intentEpoch: number; readonly program: string; readonly assets: readonly GeneralImageAsset[]; readonly targetRegionId?: string; readonly method?: GeneralImageMethodExecution; readonly collectionBinding?: GeneralImageCollectionExecutionBinding }
 /** Image-service candidates retain the narrow pixel-only result contract. */
 export interface GeneralImageExperimentResult { readonly pixels: GeneralImagePixels; readonly summary: string; readonly measurements: Readonly<Record<string, number>> }
@@ -403,6 +404,12 @@ export interface GeneralImageExperimentBatchResult {
   readonly subjectExclusions: string | null;
   readonly outcomes: readonly GeneralImageExperimentOutcome[];
 }
+export type GeneralImageExperimentBranchListener = (
+  index: number,
+  outcome: GeneralImageExperimentOutcome,
+  subjectExclusions: string | null,
+  stop: () => Promise<void>,
+) => void;
 export interface GeneralImageWorkerPort extends Partial<GeneralImageImageVariantsWorkerPort> {
   prewarmPhoto?(source: GeneralImageAsset, signal: AbortSignal): Promise<import('./photoWarmup').GeneralImagePhotoWarmupResult>;
   deliveryGateStatus?(signal: AbortSignal): Promise<import('./deliveryGateTypes').GeneralImageDeliveryGateStatus | null>;
@@ -420,7 +427,7 @@ export interface GeneralImageWorkerPort extends Partial<GeneralImageImageVariant
   activateWorkingInput?(request: GeneralImageWorkingActivationRequest, signal: AbortSignal): Promise<GeneralImageWorkingActivation>;
   propose(request: GeneralImageModelRequest, signal: AbortSignal): Promise<GeneralImageModelTurnResult>;
   experiment(request: GeneralImageExperimentRequest, signal: AbortSignal): Promise<GeneralImageExperimentOutcome>;
-  experimentBatch?(request: GeneralImageExperimentBatchRequest, signal: AbortSignal): Promise<GeneralImageExperimentBatchResult>;
+  experimentBatch?(request: GeneralImageExperimentBatchRequest, signal: AbortSignal, onBranch?: GeneralImageExperimentBranchListener): Promise<GeneralImageExperimentBatchResult>;
   imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener): Promise<GeneralImageServiceResult>;
   authorizeWholePhoto?(request: import('./editScope').GeneralImageWholePhotoGrantRequest, signal: AbortSignal): Promise<import('./editScope').GeneralImageWholePhotoGrantResult>;
   prepareMethodRegion?(request: GeneralImageMethodRegionPreparationRequest, signal: AbortSignal, preparedReferenceCapability?: unknown, supportSetCapability?: unknown): Promise<GeneralImageMethodRegionPreparationResult>;
@@ -446,7 +453,7 @@ export interface GeneralImageCanvasPort {
   releaseComposition?(stagedId: string): Promise<void>;
 }
 export type GeneralImageCandidateReview = 'pending' | 'unreviewed' | 'accepted' | 'revise' | 'rejected';
-export type GeneralImageAttemptOutcome = 'candidate' | 'observation' | 'refused' | 'failed' | 'invalid' | 'no-change' | 'repeat';
+export type GeneralImageAttemptOutcome = 'candidate' | 'observation' | 'refused' | 'failed' | 'invalid' | 'no-change' | 'repeat' | 'stopped-early';
 /** A bounded local attempt receipt. It does not establish satisfaction across candidates. */
 export interface GeneralImageAttempt {
   readonly sequence: number;

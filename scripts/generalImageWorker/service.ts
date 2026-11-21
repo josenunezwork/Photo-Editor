@@ -999,6 +999,14 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
   const referenceCapability=():GeneralImageCollectionReferenceCapability=>({version:GENERAL_IMAGE_COLLECTION_REFERENCE_SCHEMA,executionRevision:GENERAL_IMAGE_COLLECTION_REFERENCE_REVISION,ready:!!collection&&collection.ready&&typeof collection.beginReferenceRegistration==='function'&&typeof collection.registerReference==='function'&&typeof collection.childAssets==='function'});
   const collectionExecutionCapability=(runtimeReady:boolean):GeneralImageCollectionExecutionCapability=>({version:GENERAL_IMAGE_COLLECTION_EXECUTION_SCHEMA,executionRevision:GENERAL_IMAGE_COLLECTION_EXECUTION_REVISION,ready:runtimeReady&&!!collection&&collection.ready&&typeof collection.deriveExperiment==='function',supportedSchemas:collection?.compactExecutionSchemas??['general-image-method-v1']});
   const imageCache = new ImagePacketCache();
+  const experimentStreams = new WeakMap<TaskGrant, Readonly<{
+    id: string;
+    intentEpoch: number;
+    stop: () => void;
+    settled: Promise<void>;
+    active: () => boolean;
+    drained: () => boolean;
+  }>>();
   const retireGrant = (grant: TaskGrant): void => { grant.revoked = true;clearWholePhotoGrantForGrant(grant);grant.variants?.revoke();grant.variants=undefined;for(const record of grant.variantRequests?.values()??[])record.controller.abort();grant.diagnosticCandidateEnded=true;grant.diagnosticCandidate?.retire();grant.diagnosticBudget?.retire();grant.diagnosticRasters?.retire();grant.diagnosticRetired=true; grant.regions = null; grant.preparations.revoke(); grant.working?.revoke(); grant.working=null; grant.workingContext=null; };
   /** The fixed-size grant map is swept even while its task is idle, so expired pixel pins cannot linger. */
   const sweepExpired = (): void => { const now = Date.now(); imageCache.prune(now); for (const [id, entry] of wholePhotoGrants) if (entry.expiresAt <= now || entry.taskGrant.revoked) wholePhotoGrants.delete(id); for (const [id, grant] of grants) if (!grant.revoked && grant.expires <= now) { retireGrant(grant); const child = finiteChild(id); if (child) child.finish(); for (const operation of operations) if (operation.taskId === id) operation.controller.abort(); idleRetirements.add(id);trackRetirement(id); } };
@@ -1719,6 +1727,9 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     try {
       const requestUrl=new URL(request.url ?? '/', `http://${HOST}`);
       let path = requestUrl.pathname;
+      const requestedExperimentStream = path === '/v1/experiment-batch' && requestUrl.searchParams.size === 1 ? requestUrl.searchParams.get('stream') : null;
+      const experimentStreamId = requestedExperimentStream && /^[a-f0-9-]{36}$/.test(requestedExperimentStream) ? requestedExperimentStream : null;
+      const experimentStreamStop = request.method === 'POST' && path === '/v1/experiment-batch/stop';
       const requestsRegionChain = path === '/v1/turn' && requestUrl.searchParams.size === 1 && requestUrl.searchParams.get('features') === GENERAL_IMAGE_REGION_CHAIN_FEATURE;
       // An image edit names its features in one fixed order; the local critic report is an optional last entry, so a worker
       // without it still serves a newer page (it only loses the failure diagnostic) and an older page never receives the report.
@@ -1753,11 +1764,11 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       const capabilityAuthorRun = request.method === 'POST' && path === capabilityAuthorPath;
       const isSpendControl = (request.method === 'GET' && path === '/v1/spend/ledger')
         || (request.method === 'POST' && (path === '/v1/spend/clear-unconfirmed' || path === '/v1/spend/allowance' || path === '/v1/spend/reset-unreadable'));
-      const isControl = isSpendControl || authorStatus || authorReceiptId !== null || capabilityAuthorStatus || capabilityAuthorReceiptId !== null || (request.method === 'GET' && ['/v1/status', '/v1/sam/status', '/v1/delivery-gate/status'].includes(path)) || (request.method === 'POST' && (path === '/v1/cancel'||path==='/v1/image-variants/revoke'||path==='/v1/collection/stop'||(path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire')));
+      const isControl = isSpendControl || experimentStreamStop || authorStatus || authorReceiptId !== null || capabilityAuthorStatus || capabilityAuthorReceiptId !== null || (request.method === 'GET' && ['/v1/status', '/v1/sam/status', '/v1/delivery-gate/status'].includes(path)) || (request.method === 'POST' && (path === '/v1/cancel'||path==='/v1/image-variants/revoke'||path==='/v1/collection/stop'||(path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire')));
       const isOperation = authorRun || capabilityAuthorRun || request.method === 'POST' && ['/v1/edit-scope/whole-photo', '/v1/cache-asset', '/v1/sam/prewarm', '/v1/sam/subject','/v1/image-variants','/v1/image-variants/select','/v1/image-variants/finish','/v1/diagnostic-candidate','/v1/diagnostic-raster', '/v1/repair-input/local-activate', '/v1/repair-input/activate', '/v1/native-adjustment/attest-base', '/v1/native-adjustment/consume-base', '/v1/working-input/activate', '/v1/turn', '/v1/experiment', '/v1/experiment-batch', '/v1/image-edit', '/v1/region', '/v1/region-chain', '/v1/method/region-prepare', '/v1/sam/segment', '/v1/collection/admit','/v1/collection/resume','/v1/collection/item','/v1/collection/continue','/v1/collection/stop','/v1/collection/result','/v1/collection/retire','/v1/collection/execute-item','/v1/collection/register-reference','/v1/collection/select-trial','/v1/collection/repair/propose','/v1/collection/repair/execute', '/v1/delivery-gate/prepare', '/v1/delivery-gate/evaluate'].includes(path);
       if (!isControl && !isOperation) { send(response, 404, { code: 'not-found' }, origin); return; }
       if (isControl) {
-        control = isSpendControl ? 'spend' : path === '/v1/cancel'||path==='/v1/image-variants/revoke'||path==='/v1/collection/stop'||(path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire') ? 'cancel' : 'status';
+        control = isSpendControl ? 'spend' : experimentStreamStop || path === '/v1/cancel'||path==='/v1/image-variants/revoke'||path==='/v1/collection/stop'||(path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire') ? 'cancel' : 'status';
         if ((control === 'status' && statusControls >= 1) || (control === 'cancel' && cancelControls >= 2) || (control === 'spend' && spendControls >= 8)) { control = null; send(response, 429, { code: 'busy' }, origin); return; }
         if (control === 'status') statusControls += 1; else if (control === 'cancel') cancelControls += 1; else spendControls += 1;
       }
@@ -1844,6 +1855,19 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       }
       let value = await readBody(request, isControl ? (path==='/v1/collection/stop'?2048:(isSpendControl||path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire')?1024:path==='/v1/image-variants/revoke'?512:256) : path === '/v1/sam/subject' ? SAM31_MAX_WIRE_BYTES : GENERAL_IMAGE_MAX_WIRE_BYTES, controller.signal, imageCache);
       if (!beforeDeadline()) throw new Error('cancelled');
+      if (experimentStreamStop) {
+        const parsed = readExactDataRecord(value, { required: ['taskId', 'intentEpoch', 'batchId'] });
+        const grant = typeof parsed?.taskId === 'string' ? liveGrant(parsed.taskId) : null;
+        const stream = grant ? experimentStreams.get(grant) : null;
+        if (!stream || stream.id !== parsed?.batchId || stream.intentEpoch !== parsed.intentEpoch || grant?.intentEpoch !== stream.intentEpoch) {
+          send(response, 409, { code: 'task-unavailable' }, origin);
+          return;
+        }
+        stream.stop();
+        await stream.settled;
+        if (beforeDeadline()) send(response, stream.drained() ? 200 : 409, stream.drained() ? { drained: true } : { code: 'worker-failed' }, origin);
+        return;
+      }
       if (path === '/v1/sam/subject') {
         const parsed = isExactDataRecord(value) && value.version === METHOD_SAM_VERSION
           ? parseSam31Request({ ...value, version: SAM31_VERSION }) : null;
@@ -2222,6 +2246,11 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         releaseTask = await scheduler.acquireTask(value.taskId, opSignal);
         if (variantRecord?.revoked) { send(response, 409, { code: 'image-variants-unavailable' }, origin); return; }
         if (!beforeDeadline(existing)) throw new Error('cancelled');
+        const stream = existing && experimentStreams.get(existing);
+        if (stream?.active() && !(path === '/v1/turn' && value.role === 'critic' && value.intentEpoch === stream.intentEpoch)) {
+          send(response, 429, { code: 'busy' }, origin);
+          return;
+        }
       }
       const child = operation.taskId ? finiteChild(operation.taskId) : null;
       if (operation.taskId && (collection?.hasTask(operation.taskId)||ordinaryTaskIds.has(operation.taskId)&&!grants.has(operation.taskId)) && !child) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
@@ -2976,6 +3005,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         }
         grant.experiments += batch.experiments.length;
         operation!.taskId = batch.taskId;
+        if (experimentStreamId) operation.requestLocalCancellation = true;
         armTaskDeadline(grant);
         operation.computeStarted = true;
         const batchAbort = new AbortController();
@@ -2987,6 +3017,10 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         const refusal = { kind: 'refused', diagnostic: { stage: 'runtime', code: 'runtime-unavailable', exceptionClass: null, programLine: null } } as const;
         let hasBatchError = false;
         let firstBatchError: unknown = null;
+        let stopRequested = false;
+        let drained = false;
+        let streamActive = false;
+        let streamSettled = () => {};
         try {
           const sha = sourceDigest(source);
           if (!sha || !batchCurrent()) return;
@@ -3006,7 +3040,26 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           const excluded = subjectExclusions === undefined ? null : decodeBatchSubjectExclusions(subjectExclusions, pixelCount);
           const working = await outputRegistry(grant, batch.taskId, source, permissionMask);
           if (!batchCurrent()) return;
-          const settled = await Promise.allSettled(batch.experiments.map(async parsed => {
+          if (experimentStreamId) {
+            streamActive = true;
+            const settled = new Promise<void>(resolve => { streamSettled = resolve; });
+            experimentStreams.set(grant, {
+              id: experimentStreamId, intentEpoch: batch.intentEpoch, settled,
+              active: () => streamActive,
+              drained: () => drained,
+              stop: () => {
+                if (!streamActive || stopRequested) return;
+                stopRequested = true;
+                abortBatch();
+              },
+            });
+            working?.retainBatchReviewRasters([], batchAbort.signal);
+            response.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...(origin ? { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' } : {}) });
+            // The per-task FIFO still serializes critic turns. While local branches drain, the stream admits only same-intent reviews through it.
+            releaseTask?.();
+            releaseTask = null;
+          }
+          const runBranch = async (parsed: GeneralImageExperimentRequest) => {
             const releaseBranch = await scheduler.acquireBranchSandbox(batchAbort.signal);
             let reference: Awaited<ReturnType<WorkingInputRegistry['validatePythonReference']>> = null;
             try {
@@ -3057,6 +3110,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
               cacheOutput(enforced.pixels, response);
               return workingOutput ? { ...enforced, workingOutput } : enforced;
             } catch (error) {
+              if (stopRequested || controller.signal.aborted) return refusal;
               if (!hasBatchError) {
                 hasBatchError = true;
                 firstBatchError = error;
@@ -3068,12 +3122,26 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
               if (reference) working?.discardPythonReference(reference.token);
               releaseBranch();
             }
+          };
+          const settled = await Promise.allSettled(batch.experiments.map(async (parsed, index) => {
+            const outcome = await runBranch(parsed);
+            if (experimentStreamId && batchCurrent()) {
+              working?.appendBatchReviewRaster(outcome, batchAbort.signal);
+              response.write(JSON.stringify({ index, outcomes: [outcome], subjectExclusions: subjectExclusions ?? null }) + '\n');
+            }
+            return outcome;
           }));
           if (hasBatchError || batchAbort.signal.aborted) {
             await cleanup(operation!);
           }
           if (hasBatchError) {
             throw firstBatchError;
+          }
+          if (experimentStreamId && (batchCurrent() || stopRequested && !controller.signal.aborted)) {
+            if (!stopRequested) for (const entry of settled) if (entry.status === 'rejected') throw entry.reason;
+            drained = true;
+            response.end(JSON.stringify({ result: true }) + '\n');
+            return;
           }
           const outcomes = settled.map(entry => {
             if (entry.status === 'fulfilled') return entry.value;
@@ -3084,7 +3152,10 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
             await sendPacketOrJson(request, response, 200, { outcomes, subjectExclusions: subjectExclusions ?? null }, origin, batchCurrent);
           }
         } finally {
+          streamActive = false;
+          streamSettled();
           controller.signal.removeEventListener('abort', abortBatch);
+          if (experimentStreamId && response.headersSent && !response.writableEnded) response.destroy();
         }
         return;
       }

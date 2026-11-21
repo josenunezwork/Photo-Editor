@@ -494,8 +494,12 @@ export class WorkingInputRegistry {
     if (!this.#scope || !this.#live(this.#scope.intentEpoch, this.#generation, signal)) return;
     // The latest round keeps its already registered rasters live through the crop and verdict turns.
     this.#batchReviewRasters.clear();
-    for (const outcome of outcomes) {
-      if (outcome.kind !== 'candidate' || !outcome.workingOutput || this.#output(outcome.workingOutput.outputId) !== outcome.workingOutput) continue;
+    for (const outcome of outcomes) this.appendBatchReviewRaster(outcome, signal);
+  }
+
+  appendBatchReviewRaster(outcome: GeneralImageExperimentOutcome, signal: AbortSignal): void {
+    if (!this.#scope || !this.#live(this.#scope.intentEpoch, this.#generation, signal)) return;
+    if (outcome.kind === 'candidate' && outcome.workingOutput && this.#output(outcome.workingOutput.outputId) === outcome.workingOutput) {
       this.#batchReviewRasters.set(outcome.workingOutput.outputId, outcome.pixels.rgbaBase64);
     }
   }
