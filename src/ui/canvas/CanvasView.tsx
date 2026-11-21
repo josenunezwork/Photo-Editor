@@ -9676,10 +9676,12 @@ export function CanvasView() {
   });
   const {
     cancelPaintGesture,
+    clearHealEdgeReadout,
     clearPointerCursor,
     commitCrop,
     cursorClass,
     endPointer,
+    healEdgeReadoutRef,
     onCanvasContextMenu,
     onCanvasDoubleClick,
     onPointerDown,
@@ -9964,7 +9966,10 @@ export function CanvasView() {
       onPointerDownCapture={canvasPointerBoundary.onPointerDownCapture}
       onPointerDown={handleCanvasPointerDown}
       onPointerLeave={clearPointerCursor}
-      onPointerMove={(event) => { if (canvasPointerBoundary.ownsPointerEvent(event)) onPointerMove(event); }}
+      onPointerMove={(event) => {
+        if (canvasPointerBoundary.ownsPointerEvent(event)) onPointerMove(event);
+        else clearHealEdgeReadout();
+      }}
       onPointerUp={(event) => { if (canvasPointerBoundary.ownsPointerEvent(event)) endPointer(event); }}
       onWheel={(event) => { if (isCanvasToolTarget(event)) onWheel(event); }}
       ref={containerRef}
@@ -10718,6 +10723,12 @@ export function CanvasView() {
         </div>
       ) : null}
       <CanvasZoomReadout controllerRef={zoomReadoutControllerRef} />
+      <div
+        className="pointer-events-none absolute z-30 w-40 rounded border border-border bg-panel px-2 py-1 text-center text-xs text-primary shadow-lg"
+        data-heal-edge-readout
+        hidden
+        ref={healEdgeReadoutRef}
+      />
       {document && (selectionBounds || selectionIsEmpty) ? (
         <div
           className={experienceMode === 'essentials'

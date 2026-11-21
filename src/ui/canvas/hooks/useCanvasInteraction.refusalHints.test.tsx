@@ -401,6 +401,74 @@ describe('Gradient target eligibility', () => {
   });
 });
 
+describe('Healing edge feedback', () => {
+  it('shows the fitting size on hover and offers one size change without reading pixels or adding History', () => {
+    const showToast = vi.fn<CanvasInteractionPorts['showToast']>();
+    const readLayerRegionPixelsSrgb = vi.fn<Compositor['readLayerRegionPixelsSrgb']>(() => null);
+    const bridge = {
+      ...resourceBridge(),
+      captureDrawableTiles: vi.fn(() => []),
+      restoreDrawableTilesChecked: vi.fn(),
+      applyImageRegion: vi.fn(),
+    } satisfies LayerResourceBridge;
+    const editor = useEditorStore.getState();
+    editor.setDocument(createBlankDocument(64, 64, 'Healing edge'));
+    editor.setActiveTool('heal');
+    editor.updateToolOptions({ brushSize: 48, healAutomatic: true, cloneSampleMerged: false, cloneSourceArmed: false });
+    useEditorStore.setState({ resourceBridge: bridge, viewport: { zoom: 1, panX: 0, panY: 0 } });
+    const before = useEditorStore.getState().history;
+    const { result, unmount } = renderHook(useHarness, {
+      initialProps: { activeTool: 'heal', showToast, compositor: { readLayerRegionPixelsSrgb } as unknown as Compositor },
+    });
+    const readout = globalThis.document.createElement('div');
+    result.current.healEdgeReadoutRef.current = readout;
+    const edge = pointerDown(16, 32);
+
+    act(() => result.current.onPointerMove({ ...edge, buttons: 0 }));
+    expect(readout.hidden).toBe(false);
+    expect(readout.textContent).toBe(toolOptionsBarCopy.healEdgeCapacity(24));
+    expect(showToast).not.toHaveBeenCalled();
+    act(() => {
+      result.current.onPointerDown(edge);
+      result.current.onPointerDown(edge);
+    });
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenCalledWith(toolOptionsBarCopy.healEdgeRefusal, 'info', {
+      label: toolOptionsBarCopy.healUseFittingSize(24),
+      run: expect.any(Function),
+    });
+    expect(readLayerRegionPixelsSrgb).not.toHaveBeenCalled();
+    expect(bridge.applyImageRegion).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().history).toBe(before);
+
+    act(() => showToast.mock.calls[0]?.[2]?.run());
+    expect(useEditorStore.getState().toolOptions.brushSize).toBe(24);
+    expect(readout.hidden).toBe(true);
+    expect(useEditorStore.getState().history).toBe(before);
+
+    readLayerRegionPixelsSrgb.mockImplementation((_layer, rect) => ({
+      width: rect.w, height: rect.h, data: new Uint8Array(rect.w * rect.h * 4).fill(255),
+    }));
+    const inside = pointerDown(32, 32);
+    const corner = pointerDown(1, 32);
+    act(() => {
+      result.current.onPointerDown(inside);
+      result.current.onPointerMove(corner);
+    });
+    expect(inside.currentTarget.setPointerCapture).toHaveBeenCalled();
+    expect(showToast).toHaveBeenCalledTimes(1);
+    act(() => result.current.endPointer({ ...corner, type: 'pointerup', buttons: 0 }));
+    expect(showToast).toHaveBeenCalledTimes(2);
+    expect(showToast).toHaveBeenLastCalledWith(toolOptionsBarCopy.healEdgeRefusal, 'info', {
+      label: toolOptionsBarCopy.healUseFittingSize(2),
+      run: expect.any(Function),
+    });
+    expect(useEditorStore.getState().history).toBe(before);
+    unmount();
+    editor.setResourceBridge(null);
+  });
+});
+
 describe('the Clone source refusal points at the canvas', () => {
   beforeEach(() => {
     useEditorStore.getState().setDocument(null);
