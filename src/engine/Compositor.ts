@@ -4906,6 +4906,23 @@ export class Compositor {
     return texture ? this.readTextureSrgb(texture, texture.width, texture.height, true) : null;
   }
 
+  captureEffectiveMaskSample(layer: Layer, maxEdge: number): ReadbackPixels | null {
+    return this.withGlState(() => this.withScissorDisabled(() => {
+      const texture = this.effectiveMask(layer);
+      if (!texture) return null;
+      const scale = Math.min(1, maxEdge / Math.max(texture.width, texture.height));
+      const width = Math.max(1, Math.round(texture.width * scale));
+      const height = Math.max(1, Math.round(texture.height * scale));
+      if (scale === 1) return this.readTextureSrgb(texture, width, height, true);
+      try {
+        texture.setFilter(this.gl.LINEAR);
+        return this.readTextureSrgb(texture, width, height, true);
+      } finally {
+        texture.setFilter(this.gl.NEAREST);
+      }
+    }));
+  }
+
   readMaskPixelsSrgb(layer: Layer): ReadbackPixels | null {
     if (!layer.hasMask) {
       return null;
@@ -5375,6 +5392,14 @@ export class Compositor {
   captureLayerHistogram(layer: Layer, bins = 256, maxSampleEdge = 192): HistogramData | null {
     const sample = this.captureLayerEffectSample(layer, maxSampleEdge);
     return sample ? histogramFromPixels(sample.data, bins) : null;
+  }
+
+  /** Sample the colors feeding the next layer effect, including existing LUTs. */
+  captureLayerEffectInputSample(document: Document, layer: Layer, maxSampleEdge: number): ReadbackPixels | null {
+    return this.withGlState(() => {
+      this.ops.setDocumentLutAssets(document.lutAssets);
+      return this.withScissorDisabled(() => this.captureLayerEffectSample(layer, maxSampleEdge));
+    });
   }
 
   /** Samples the input of one curve, without the curve or effects above it. */

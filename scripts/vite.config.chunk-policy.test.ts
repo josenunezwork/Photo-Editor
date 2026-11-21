@@ -248,9 +248,10 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     expect(manualChunkForPinnedSource('/project/node_modules/react/index.js')).toBeUndefined();
   });
 
-  it('keeps the synchronous tone shortcut with its editor store', () => {
+  it('keeps synchronous tone and LUT publishing helpers with their editor store', () => {
     for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
       expect(manualChunkForPinnedSource('/project/src/lib/shell/toneAdjustmentEntry.ts', mode)).toBe('editor-core');
+      expect(manualChunkForPinnedSource('/project/src/lib/layer/lutEffect.ts', mode)).toBe('editor-core');
     }
   });
 
@@ -1648,6 +1649,7 @@ describe('the recipe runner and provider pins resolve to their roots, in order',
     expect(manualChunkForPinnedSource('/src/lib/automation/agent/creativePartner/ownedGraphCompiler.ts')).toBe('agent-run');
     expect(manualChunkForPinnedSource('/src/automationRuntime/creativePartner/assignmentCoordinator.ts')).toBe('agent-run');
     expect(manualChunkForPinnedSource('/src/ui/canvas/agent/creativePartnerCandidateAdapter.ts')).toBe('agent-run');
+    expect(manualChunkForPinnedSource('/src/ui/canvas/agent/creativePartnerMarkRemoval.ts')).toBe('agent-run');
     expect(manualChunkForPinnedSource('/src/ui/canvas/agent/creativePartnerNativeProof.ts')).toBe('agent-run');
     expect(manualChunkForPinnedSource('/src/ui/canvas/agent/partner/creativePartnerCanvasHost.ts')).toBe('agent-run');
     expect(manualChunkForPinnedSource('/src/lib/automation/agent/creativePartner/series/seriesPersistence.ts')).toBe('agent-project');

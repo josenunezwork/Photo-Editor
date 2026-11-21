@@ -220,6 +220,7 @@ describe('selection HUD recovery and input boundary', () => {
     expect(hud).toContain("selectionHudActionLabel('deselect')");
     expect(hud).toContain("selectionHudActionLabel('invert')");
     expect(hud).toContain("selectionHudActionLabel('copy')");
+    expect(hud).toContain("copyCompositeToClipboard(undefined, 'selection')");
   });
 
   it('stops selection HUD presses before the canvas tool handler and gives every action the coarse floor', () => {
@@ -227,7 +228,7 @@ describe('selection HUD recovery and input boundary', () => {
 
     expect(hud).toContain('onPointerDown={(event) => event.stopPropagation()}');
     expect(hud.match(/\[@media\(pointer:coarse\)\]:h-11(?![\w-])/gu) ?? []).toHaveLength(4);
-    expect(hud.match(/\[@media\(pointer:coarse\)\]:w-11(?![\w-])/gu) ?? []).toHaveLength(4);
+    expect(hud.match(/\[@media\(pointer:coarse\)\]:w-11(?![\w-])/gu) ?? []).toHaveLength(3);
   });
 });
 

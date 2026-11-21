@@ -57,8 +57,9 @@ export interface SplitCreativeAssignmentGraphV1 {
   readonly denoise: DenoiseOperationValueV1 | null;
   readonly frameSubject: FrameSubjectOperationValueV1 | null;
   readonly floorShadow: FloorShadowOperationValueV1 | null;
+  readonly markRemoval: Extract<CreativeAssignmentGraphV1['operations'][number], { kind: 'mark-removal' }> | null;
   readonly backdropRgb: readonly [number, number, number] | null;
-  readonly hasGeometryOrDenoise: boolean;
+  readonly changesDocumentPixelsOrGeometry: boolean;
 }
 
 export function splitCreativeAssignmentGraphV1(graph: CreativeAssignmentGraphV1): SplitCreativeAssignmentGraphV1 {
@@ -67,6 +68,7 @@ export function splitCreativeAssignmentGraphV1(graph: CreativeAssignmentGraphV1)
   let denoise: DenoiseOperationValueV1 | null = null;
   let frameSubject: FrameSubjectOperationValueV1 | null = null;
   let floorShadow: FloorShadowOperationValueV1 | null = null;
+  let markRemoval: SplitCreativeAssignmentGraphV1['markRemoval'] = null;
   const backdrop = graph.operations.some(op => op.kind === 'frame-subject' || op.kind === 'floor-shadow')
     ? findSolidSubjectBackdropV1(graph) : null;
   const mappedOperations = graph.operations.filter(op => {
@@ -101,6 +103,10 @@ export function splitCreativeAssignmentGraphV1(graph: CreativeAssignmentGraphV1)
       floorShadow = value;
       return false;
     }
+    if (op.kind === 'mark-removal') {
+      if (op.retouchPermille > 0) markRemoval = op;
+      return false;
+    }
     return op.instanceId !== backdrop?.instanceId && CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1.includes(op.kind);
   });
   const mappedRegions = backdrop ? graph.regions.filter(region => region.regionId !== backdrop.scope.regionId
@@ -113,8 +119,9 @@ export function splitCreativeAssignmentGraphV1(graph: CreativeAssignmentGraphV1)
     denoise,
     frameSubject,
     floorShadow,
+    markRemoval,
     backdropRgb: backdrop ? [backdrop.redByte, backdrop.greenByte, backdrop.blueByte] : null,
-    hasGeometryOrDenoise: crop !== null || straighten !== null || denoise !== null || frameSubject !== null || floorShadow !== null,
+    changesDocumentPixelsOrGeometry: crop !== null || straighten !== null || denoise !== null || frameSubject !== null || floorShadow !== null || markRemoval !== null,
   };
 }
 

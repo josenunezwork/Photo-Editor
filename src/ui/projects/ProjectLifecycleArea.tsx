@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { projectsInView, type ProjectLifecycleView } from '@/lib/library/projectLifecycle';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
@@ -47,12 +47,17 @@ export function ProjectLifecycleNavigation({ view, onChange }: { view: ProjectLi
   </nav>;
 }
 
-export function ProjectLifecycleList({ view }: { view: Exclude<ProjectLifecycleView, 'active'> }) {
+export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<ProjectLifecycleView, 'active'>; searchHitId?: string }) {
   const projects = useLibraryStore(state => state.projects);
   const [target, setTarget] = useState<LibraryProject | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const shown = projectsInView(projects, view);
+  const searchHit = useRef<HTMLLIElement>(null);
+  useLayoutEffect(() => {
+    searchHit.current?.focus({ preventScroll: true });
+    searchHit.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [searchHitId]);
   const restore = async (id: string) => {
     if (busy) return;
     setBusy(true); setError(false);
@@ -67,7 +72,9 @@ export function ProjectLifecycleList({ view }: { view: Exclude<ProjectLifecycleV
     <p className="mt-2 max-w-2xl text-[12px] text-secondary">{view === 'deleted' ? COPY.retained : COPY.archivedDescription}</p>
     {error ? <p role="alert" className="mt-3 text-[12px] text-primary">{COPY.failure}</p> : null}
     {shown.length === 0 ? <p className="mt-6 text-[13px] text-secondary">{view === 'deleted' ? COPY.emptyDeleted : COPY.emptyArchived}</p> :
-      <ul className="mt-5 max-w-3xl space-y-3">{shown.map(project => <li className="flex flex-wrap items-center gap-3 rounded border border-border bg-panel-raised p-3" key={project.id}>
+      <ul className="mt-5 max-w-3xl space-y-3">{shown.map(project => <li className="focus-ring flex flex-wrap items-center gap-3 rounded border border-border bg-panel-raised p-3"
+        data-project-archive-search-hit={project.id === searchHitId ? true : undefined}
+        key={project.id} ref={project.id === searchHitId ? searchHit : undefined} tabIndex={project.id === searchHitId ? -1 : undefined}>
         <div className="min-w-0 flex-1"><p className="break-words text-[13px] font-medium text-primary">{project.name}</p>
           <p className="text-[12px] text-secondary">{COPY.photos(project.documents.length)}</p></div>
         <button className={BUTTON} disabled={busy} onClick={() => void restore(project.id)} type="button">{view === 'deleted' ? COPY.restore : COPY.unarchive}</button>

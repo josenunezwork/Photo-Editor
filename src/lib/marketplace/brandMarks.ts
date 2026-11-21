@@ -1552,6 +1552,16 @@ export function learnBrandMarks(
   return learner.finish();
 }
 
+/** Proposes geometry for a single-photo review without granting the batch runner's template match. */
+export function proposeDetachedCornerMarks(
+  image: BrandMarkRaster,
+): readonly { readonly corner: BrandMarkCorner; readonly box: BrandMarkBox; readonly backgroundRgb: readonly [number, number, number] }[] {
+  return CORNERS.flatMap(corner => {
+    const candidate = detachedCornerCandidate(image, 0, corner);
+    return candidate ? [{ corner, box: candidate.box, backgroundRgb: candidate.backdrop }] : [];
+  });
+}
+
 /** Finds one learned mark on a photo, or null. A transparent photo never carries one. */
 export function findBrandMark(image: BrandMarkRaster, set: BrandMarkSet): BrandMarkFinding | null {
   const R = BRAND_MARK_RULES;

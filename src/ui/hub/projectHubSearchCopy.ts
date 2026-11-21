@@ -9,7 +9,7 @@ export const PROJECT_HUB_SEARCH_COPY = Object.freeze({
   kindRecent: 'Recents',
   clearLabel: 'Clear search',
   /** The field is 200 px wide; the accessible name carries what it searches. */
-  placeholder: 'Search',
+  placeholder: 'Search library',
   recentsGroup: 'Recents',
   recentContext: (kind: 'image' | 'project' | 'export') => `recent ${kind}`,
   /** The empty-result row and its announcement, so both render one string. */

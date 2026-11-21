@@ -39,11 +39,16 @@ const SELECT_CLASS = 'h-8 w-full border-border [@media(pointer:coarse)]:min-h-11
 const PRIMARY_BUTTON_CLASS =
   `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-action-border bg-action px-4 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover [@media(pointer:coarse)]:min-h-11`;
 
-export type BatchExportScopeId = 'all' | 'edited-kept' | 'selected';
+export type BatchExportScopeId = keyof typeof PROJECT_BATCH_EXPORT_COPY.photoScopes;
 
 export interface BatchExportScopeOption {
   readonly id: BatchExportScopeId;
   readonly documents: readonly LibraryDocumentRef[];
+  readonly label?: string;
+}
+
+function scopeLabel(option: BatchExportScopeOption): string {
+  return option.label ?? PROJECT_BATCH_EXPORT_COPY.photoScopes[option.id];
 }
 
 export interface ConfirmedBatchExportReview {
@@ -57,6 +62,7 @@ export interface BatchExportReviewRequest {
   readonly documents: readonly LibraryDocumentRef[];
   readonly scope: string;
   readonly lookStates: ReadonlyMap<string, ProjectPhotoLookState>;
+  readonly unsavedPhotoIds?: ReadonlySet<string>;
   readonly scopeOptions?: readonly BatchExportScopeOption[];
   readonly initialSettings?: BatchExportSettings;
   readonly lookName?: string;
@@ -75,6 +81,7 @@ export function ProjectBatchExportReviewDialog({
   documents,
   scope,
   lookStates,
+  unsavedPhotoIds,
   scopeOptions,
   initialSettings,
   lookName,
@@ -94,7 +101,7 @@ export function ProjectBatchExportReviewDialog({
   const [folderError, setFolderError] = useState(false);
   const activeScope = scopeOptions?.find(option => option.id === scopeId) ?? scopeOptions?.[0];
   const activeDocuments = activeScope?.documents ?? documents;
-  const activeLabel = activeScope ? PROJECT_BATCH_EXPORT_COPY.photoScopes[activeScope.id] : scope;
+  const activeLabel = activeScope ? scopeLabel(activeScope) : scope;
   const count = activeDocuments.length;
   const individual = count <= INDIVIDUAL_BATCH_EXPORT_LIMIT;
   const canPickFolder = typeof window.showDirectoryPicker === 'function';
@@ -103,7 +110,9 @@ export function ProjectBatchExportReviewDialog({
     let needsCheck = 0;
     let withoutOriginal = 0;
     let distinctOriginal = false;
+    const unsavedPhotos: LibraryDocumentRef[] = [];
     for (const photo of activeDocuments) {
+      if (unsavedPhotoIds?.has(photo.id)) unsavedPhotos.push(photo);
       const state = lookStates.get(photo.id);
       if (state === 'kept') kept += 1;
       if (state === 'needs-check') needsCheck += 1;
@@ -111,8 +120,8 @@ export function ProjectBatchExportReviewDialog({
       if (!original) withoutOriginal += 1;
       else if (photo.source.kind === 'snapshot') distinctOriginal = true;
     }
-    return { kept, needsCheck, withoutOriginal, distinctOriginal };
-  }, [activeDocuments, lookStates]);
+    return { kept, needsCheck, withoutOriginal, distinctOriginal, unsavedPhotos };
+  }, [activeDocuments, lookStates, unsavedPhotoIds]);
   const canChooseSource = !lookName && appearance.distinctOriginal;
 
   useEffect(() => {
@@ -200,7 +209,7 @@ export function ProjectBatchExportReviewDialog({
   const scopeSelectOptions = useMemo(
     () => (scopeOptions ?? []).map((option) => ({
       value: option.id,
-      label: COPY.scopeOption(PROJECT_BATCH_EXPORT_COPY.photoScopes[option.id], option.documents.length),
+      label: COPY.scopeOption(scopeLabel(option), option.documents.length),
       disabled: option.documents.length === 0,
     })),
     [scopeOptions],
@@ -286,6 +295,14 @@ export function ProjectBatchExportReviewDialog({
           : appearance.withoutOriginal > 0
             ? <p className="-mt-1 text-[11px] text-secondary">{COPY.originalFallback(appearance.withoutOriginal)}</p>
             : null}
+        {appearance.unsavedPhotos.length > 0 && (!canChooseSource || draft.sourceChoice === 'edited') && (
+          <div className="rounded border border-border bg-input px-2.5 py-2 text-[11px] text-secondary" aria-live="polite">
+            <p className="font-medium text-primary">{COPY.unsavedPhotos(appearance.unsavedPhotos.length)}</p>
+            <ul className="mt-1 list-disc space-y-0.5 pl-4" role="list">
+              {appearance.unsavedPhotos.map(photo => <li className="break-words" key={photo.id}>{photo.title}</li>)}
+            </ul>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="grid gap-1">

@@ -40,6 +40,7 @@ import { AskWorkspaceFrame, ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_CROP_FOLLOW_UPS, ASK_PRIMARY_CLASS, ASK_COPY, ASK_ENGINE_STARTERS, ASK_FOLLOW_UPS, ASK_IMAGE_STARTERS, ASK_MORE_MOODS, ASK_SET_STARTERS, ASK_SHOP_SET_STARTERS, ASK_STARTERS, ASK_SUBJECT_STARTERS, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, askStageCopy, askUnavailableFollowUpHint } from './askCopy';
 import { decideAskEnginePrompt, isGenerationOnlyRequest, isNonPhotoRequest } from './askEnginePrompt';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
+import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 import { AskCropDraftOverlay, AskSquareCropChoice, AskStraightenNudgeControl } from './AskCropDraftOverlay';
 import { findWholePhotoCropV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import type { AskBodyView, AskExperienceProps as BaseAskExperienceProps } from './askPresentationTypes';
@@ -175,6 +176,7 @@ export function AskExperience(props: AskExperienceProps) {
     : view.sourceStatus === 'changed' ? ASK_COPY.sourceChanged : view.sourceStatus === 'unavailable' ? ASK_COPY.sourceUnavailable
     : !availability.enabled ? ASK_REFUSAL_COPY[availability.reason] : sourceMismatch ? ASK_COPY.staleDraft : null;
   const currentDraft = view.currentDraft;
+  const markRemovalDraft = currentDraft?.graph.operations.some(op => op.kind === 'mark-removal') ?? false;
   const displayedFrame = view.displayedFrame;
   const currentContext = view.inputContext;
   const canRebindCurrentDraft = draft.text.trim().length > 0 && draft.context !== null && currentContext !== null
@@ -301,6 +303,8 @@ export function AskExperience(props: AskExperienceProps) {
   const onDeviceCannot = !offTopic && !needsAnswer && !specificLocalHint && (subjectBackgroundFailure !== null || refusedUnsupported);
   const retouchTarget = latestMessage?.replyDrafted || latestMessage?.discarded ? null : readRetouchRemoveTarget(latestWords);
   const retouchRequest = retouchTarget !== null;
+  const markRemovalRequest = retouchRequest ? readMarkRemovalRequest(latestWords) : null;
+  const markRemovalWorking = markRemovalRequest !== null && (view.execution !== 'idle' || view.successor !== null);
   const engineWords = !retouchTarget && draft.text.trim().length > 0 ? draft.text : latestWords;
   const needsAreaHint = view.reply?.kind === 'hint' && view.reply.reason === 'needs-area';
   const needsAreaClauses = view.brief?.clauses.filter(clause => clause.support === 'needs-target') ?? [];
@@ -325,7 +329,8 @@ export function AskExperience(props: AskExperienceProps) {
   const selectionTools = subjectBackgroundFailure ? (props.editorCommands ?? []).filter(command =>
     command.id === 'tool:lasso' || command.id === 'tool:wand' || command.id === 'tool:marquee').slice(0, 3) : [];
   const toolCommands = selectionTools.length > 0 ? selectionTools : [...new Map(wordsForTools.flatMap(words => askEditorCommands(props.editorCommands ?? [], words)).map(command => [command.id, command])).values()].slice(0, 3);
-  const hasTools = !offTopic && !setReviewOpen && !props.projectReplyOverride && !needsLightingPoint && !taskWorkspaceActive && toolCommands.length > 0;
+  const hasTools = !offTopic && !setReviewOpen && !props.projectReplyOverride && !needsLightingPoint && !taskWorkspaceActive && !markRemovalWorking
+    && !(markRemovalRequest && markRemovalDraft && view.reply?.kind === 'draft') && toolCommands.length > 0;
   const hasRetouchTools = hasTools && toolCommands.some(command => command.id === 'tool:heal' || command.id === 'tool.heal')
     && toolCommands.some(command => command.id === 'tool:clone' || command.id === 'tool.clone');
   const nativeSpotRequest = !taskWorkspaceActive && !view.currentDraft && isSpotHealRequest(latestWords)
@@ -351,8 +356,8 @@ export function AskExperience(props: AskExperienceProps) {
   const liveDraftActive = view.currentDraft !== null && view.publication !== 'committed' && view.publication !== 'uncertain';
   const skippedParts = view.reply?.kind === 'draft' ? (view.reply.skipped ?? []) : [];
   const projectReply = latestMessage && props.projectRequest?.matches(latestMessage.text) ? latestMessage.reply ?? null : null;
-  const canOfferEngine = !offTopic && !needsAnswer && !setReviewOpen && projectReply === null && !nativeSpotRequest && subjectBackgroundFailure === null && !taskWorkspaceActive
-    && !(retouchTarget?.toolsOnly && hasRetouchTools);
+  const canOfferEngine = !offTopic && !needsAnswer && !setReviewOpen && projectReply === null && !nativeSpotRequest && subjectBackgroundFailure === null && !taskWorkspaceActive && !markRemovalWorking
+    && !(retouchTarget?.toolsOnly && hasRetouchTools && !markRemovalRequest);
   const enginePromptInput = {
     canConnect: canOfferEngine && onConnectEngine !== undefined,
     requestText: engineWords,
@@ -376,7 +381,7 @@ export function AskExperience(props: AskExperienceProps) {
     firstEnginePromptRef.current.messageId = latestMessage.id;
   }
   const engineReply = !offTopic && !needsAnswer && !setReviewOpen && projectReply === null && !nativeSpotRequest && !taskWorkspaceActive && !noStraightenLineHint && onOpenEngine !== undefined && !currentRequestDrafted && (!liveDraftActive || isGenerationOnlyRequest(engineWords)) && (onDeviceCannot || hasTools) && engineWords.trim().length > 0
-    && !(retouchTarget?.toolsOnly && hasRetouchTools)
+    && !markRemovalWorking && !(retouchTarget?.toolsOnly && hasRetouchTools && !markRemovalRequest)
     && creativeAssignmentFollowUpV1(engineWords)?.kind !== 'undo'
     // The engine keeps the photo's size, so an extension is answered on the device only.
     && describeImageEngineFallbackPlan(engineWords)?.kind !== 'extension';
@@ -517,6 +522,17 @@ export function AskExperience(props: AskExperienceProps) {
   // person chose that has not landed yet keeps Keep in its quiet checking state (presentation only, never authority).
   const [strengthPending, setStrengthPending] = useState(false);
   const keepControl = useAskKeep({ view, onKeep, progressing: showProgressive || strengthPending, comparing: holding || (photo?.auditioning ?? false) });
+  const submitComposer = () => {
+    if (canSubmit && !setReviewOpen && !taskWorkspaceActive && markRemovalDraft
+      && /^(?:keep(?: (?:it|that|this|the draft))?|apply (?:it|that|this|the draft))$/u.test(stripConversationalEdgesV1(draft.text))) {
+      if (keepControl.canKeep && activeAskArea.toolMode === 'idle') {
+        keepControl.keep();
+        onDraftChange({ text: '', context: null });
+      } else publishFailure(keepControl.reason ?? ASK_COPY.failedAction);
+      return;
+    }
+    submit();
+  };
   const barDecision = view.decision === null || view.decision.kind === 'keep-review' || view.decision.kind === 'partial';
   const draftOnPhoto = !setReviewOpen && !taskWorkspaceActive && photo !== undefined && presentation === 'column' && view.sourceStatus === 'current'
     && barDecision && view.publication !== 'committed' && view.publication !== 'uncertain'
@@ -602,9 +618,10 @@ export function AskExperience(props: AskExperienceProps) {
   // was not applied; a refusal or failure with no hint, or one the engine offer answers instead, is wrapped.
   const unservedReason = subjectBackgroundFailure ?? (enginePrompt.kind === 'full' ? enginePrompt.message
     : view.reply?.kind === 'hint' ? null : currentFailure);
-  const retouchReply = replySettled && retouchTarget && hasRetouchTools && !currentRequestDrafted
-    ? ASK_COPY.retouchTools(retouchTarget.target,
-      canOfferEngine && (enginePrompt.kind !== 'none' || engineReply || props.engineSetupOpen === true || onCheckEngine !== undefined))
+  const retouchReply = replySettled && retouchTarget && (hasRetouchTools || markRemovalRequest) && !currentRequestDrafted && !markRemovalWorking
+    ? [markRemovalRequest ? ASK_COPY.markRemovalDeclined(markRemovalRequest.target) : null,
+      hasRetouchTools ? ASK_COPY.retouchTools(retouchTarget.target,
+        canOfferEngine && (enginePrompt.kind !== 'none' || engineReply || props.engineSetupOpen === true || onCheckEngine !== undefined)) : null].filter(Boolean).join(' ')
     : null;
   const unservedReply = replySettled && !currentRequestDrafted && askCanReviewKeep(view)
     ? (view.retainedDraftAfterRefusal || subjectBackgroundFailure ? ASK_COPY.previousDraftStillReady
@@ -752,7 +769,7 @@ export function AskExperience(props: AskExperienceProps) {
   const teaching = useRef({ sessionId: view.sessionId, drafts: new Set<string>() });
   if (teaching.current.sessionId !== view.sessionId) teaching.current = { sessionId: view.sessionId, drafts: new Set() };
   if (view.currentDraft && view.reply?.kind === 'draft') teaching.current.drafts.add(`${view.assignmentId}:${view.currentDraft.intentRevision}`);
-  const teachFollowUps = unkeptDraft && teaching.current.drafts.size > 0 && teaching.current.drafts.size <= 2;
+  const teachFollowUps = unkeptDraft && !markRemovalDraft && teaching.current.drafts.size > 0 && teaching.current.drafts.size <= 2;
   const wordsAction = view.actions.steer.enabled && view.inputContext !== null ? 'steer' : 'submit';
   const wordsSendable = view.actions[wordsAction].enabled && view.inputContext !== null && !composing;
   const sendWords = (text: string) => {
@@ -957,7 +974,7 @@ export function AskExperience(props: AskExperienceProps) {
         </div>
         {!explicitQuestion ? answerButtons : null}
         {/* The engine reply's one button, directly under its sentence. It opens the engine's panel; it sends nothing. */}
-        {engineReply && !hasTools ? <div data-ask-help="engine"><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`}
+        {engineReply && !hasTools && !retouchReply ? <div data-ask-help="engine"><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`}
           aria-describedby={statusId} onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button></div> : null}
         {view.successor && !statusShown && (view.successor.status === 'blocked' || stageLine !== ASK_COPY.keepQueued) ? <p className="text-[12px] leading-5 text-secondary">{view.successor.status === 'blocked' ? ASK_COPY.successorBlocked : ASK_COPY.keepQueued}</p> : null}
         {/* A set's photos and starting points load as their own small chunk; selecting photos in a project warms it. */}
@@ -1091,7 +1108,7 @@ export function AskExperience(props: AskExperienceProps) {
         primary={view.decision === null && view.publicationReview === null}
         submitLabel={needsAnswer ? ASK_COPY.answer : action === 'steer' ? ASK_COPY.steer : ASK_COPY.submit}
         onChange={text => onDraftChange({ text, context: text.length === 0 ? null : draft.text.length > 0 ? draft.context : view.inputContext })}
-        onSubmit={submit} inputRef={bindComposer} onClear={clearUnsentWords} composing={composing}
+        onSubmit={submitComposer} inputRef={bindComposer} onClear={clearUnsentWords} composing={composing}
         onCompositionChange={value => {
           composingRef.current = value; setComposing(value); onComposerCompositionChange?.(value);
         }} />

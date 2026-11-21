@@ -20,6 +20,7 @@ function withoutSelection(document: Document): Document {
 }
 
 export type SubjectPartsChoice = 'all' | 'largest';
+export type ReviewedSubjectReceiver = (source: Document, selection: Selection) => boolean;
 
 export interface SubjectPartsReview {
   readonly mode: SelectionCombineMode;
@@ -143,13 +144,18 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
   });
   return { ...selection,
     async select(target: 'subject' | 'background', mode: SelectionCombineMode, signal?: AbortSignal,
-      onReview?: (review: SubjectPartsReview) => void) {
+      onReview?: (review: SubjectPartsReview) => void, onCandidate?: ReviewedSubjectReceiver) {
       const epoch = ++reviewEpoch;
-      if (target === 'background' || !onReview) return selection.select(target, mode, signal);
+      if (target === 'background' || (!onReview && !onCandidate)) return selection.select(target, mode, signal);
+      const accept: SubjectSelectionPorts['publish'] = (source, candidate, acceptedMode, label) => {
+        if (!onCandidate) return publish(source, candidate, acceptedMode, label);
+        const document = useEditorStore.getState().document;
+        return !!document && validate(source) && onCandidate(document, candidate) ? 'review' : false;
+      };
       const reviewOrPublish: SubjectSelectionPorts['publish'] = (source, allParts, mode, label) => {
         if (!validate(source)) return false;
-        const largestPart = separateLargestPart(allParts);
-        if (!largestPart) return publish(source, allParts, mode, label);
+        const largestPart = onReview ? separateLargestPart(allParts) : null;
+        if (!onReview || !largestPart) return accept(source, allParts, mode, label);
         const preceding = useEditorStore.getState().document?.selection ?? null;
         let preview: Selection | null = null;
         onReview({
@@ -161,7 +167,7 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
           keep() {
             if (!preview || epoch !== reviewEpoch || signal?.aborted) return false;
             reviewEpoch += 1;
-            return publish(source, preview, 'replace', label);
+            return Boolean(accept(source, preview, 'replace', label));
           },
         });
         return 'review';
@@ -198,9 +204,9 @@ export function createCanvasSubjectSelectionController(readRenderer: () => Compo
   return {
     pause: idle.pause,
     resume: idle.resume,
-    async select(target: 'subject' | 'background', mode: SelectionCombineMode, signal: AbortSignal, onReview?: (review: SubjectPartsReview) => void) {
+    async select(target: 'subject' | 'background', mode: SelectionCombineMode, signal: AbortSignal, onReview?: (review: SubjectPartsReview) => void, onCandidate?: ReviewedSubjectReceiver) {
       selecting = true; idle.pause();
-      try { return await service.select(target, mode, signal, onReview); }
+      try { return await service.select(target, mode, signal, onReview, onCandidate); }
       finally { selecting = false; idle.resume(); }
     },
     dispose() { idle.dispose(); service.dispose(); },

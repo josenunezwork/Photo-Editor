@@ -1,6 +1,6 @@
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import type { SubjectCutoutRefusalReason } from '@/lib/marketplace/busySceneCutout';
-import { applyCutoutDetailMask, type CutoutDetailMask } from '@/lib/marketplace/cutoutDetails';
+import { applyCutoutDetailMask, cutoutDetailMask, trimStudioWhiteMatteSpill, type CutoutDetailMask } from '@/lib/marketplace/cutoutDetails';
 import type { CreativeAssignmentAttemptV1, CreativeAssignmentSourceV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { createSelectionFromNormalizedMask, featherSelection } from '@/model/Selection';
 import { regionMaskIsAdmittedV1, regionGridIsAdmittedV1, regionComplementMaskV1 } from '@/lib/selection/subjectMask';
@@ -328,6 +328,23 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
         }
         refusalReason = null;
         const guidedByRegion = !(rawOutcome instanceof Uint8Array) && rawOutcome?.guidedByRegion === true;
+        if (!guidedByRegion && faceGrid === null) {
+          const { width, height } = workingSource;
+          const trimmed = trimStudioWhiteMatteSpill({ width, height, data: rgba }, alpha);
+          if (trimmed !== alpha && regionMaskIsAdmittedV1(trimmed, width, height)) {
+            if (preview) {
+              // Keep reuses the same measured paper evidence after refining the full-size subject.
+              const spill = cutoutDetailMask(width, height, alpha, trimmed);
+              if (spill && details?.width === width && details.height === height) {
+                for (let i = 0; i < spill.alpha.length; i++) {
+                  if (spill.alpha[i] === 0) spill.alpha[i] = details.alpha[i]!;
+                }
+              }
+              details = spill ?? details;
+            }
+            alpha = trimmed;
+          }
+        }
         working = { width: workingSource.width, height: workingSource.height, alpha, guidedByRegion };
         backgroundFeatureless = isBackgroundFeaturelessV1(workingSource.width, workingSource.height, rgba, alpha);
         const methodForConfidence = guidedByRegion && cutoutMethod === 'contrast' ? 'plain-background' : cutoutMethod;

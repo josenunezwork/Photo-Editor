@@ -10,6 +10,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
+import { PROJECT_LIFECYCLE_COPY } from '@/ui/projects/projectLifecycleCopy';
 
 vi.mock('@/ui/projects/SyncControls', () => ({
   BrowserRefreshButton: () => null,
@@ -26,17 +27,25 @@ vi.mock('@/lib/library/storageUsage', async (importOriginal) => ({
   browserStoragePersisted: vi.fn(async () => false),
 }));
 
-vi.mock('@/lib/library/bulkIngest', async (importOriginal) => ({
-  ingestFilesToProject: vi.fn(),
-  ingestSummaryToast: vi.fn(() => 'Added files.'),
-  discardIngestedSnapshots: vi.fn(async () => undefined),
-  ingestSaveFailureSentence: (await importOriginal<typeof import('@/lib/library/bulkIngest')>()).ingestSaveFailureSentence,
-}));
+vi.mock('@/lib/library/bulkIngest', async (importOriginal) => {
+  const { ingestSaveFailureSentence, isIngestableFileName } = await importOriginal<typeof import('@/lib/library/bulkIngest')>();
+  return {
+    ingestFilesToProject: vi.fn(),
+    ingestSummaryToast: vi.fn(() => 'Added files.'),
+    discardIngestedSnapshots: vi.fn(async () => undefined),
+    ingestSaveFailureSentence,
+    isIngestableFileName,
+  };
+});
 
-const { showToast } = vi.hoisted(() => ({ showToast: vi.fn() }));
+const { openFileList, openFolderPicker, showToast } = vi.hoisted(() => ({
+  openFileList: vi.fn(async () => undefined),
+  openFolderPicker: vi.fn(async () => undefined),
+  showToast: vi.fn(),
+}));
 vi.mock('@/ui/canvas/CanvasActionsContext', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/ui/canvas/CanvasActionsContext')>()),
-  useCanvasActions: () => ({ showToast }),
+  useCanvasActions: () => ({ openFileList, openFolderPicker, showToast }),
 }));
 
 import { discardIngestedSnapshots, ingestFilesToProject } from '@/lib/library/bulkIngest';
@@ -44,6 +53,7 @@ import { LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE, MAX_LIBRARY_PROJECT_DOCUMENTS }
 import { readProjectGridView } from '@/ui/projects/projectGridViewState';
 import { requestDropProject, takeDropProjectRequest } from './hubDropProject';
 import { ProjectsSection } from './ProjectsSection';
+import { PROJECTS_SECTION_COPY } from './projectsSectionCopy';
 import { START_SECTION_COPY } from './startSectionCopy';
 
 const ingest = vi.mocked(ingestFilesToProject);
@@ -79,6 +89,8 @@ let created: LibraryProject[] = [];
 beforeEach(() => {
   ingest.mockReset();
   discard.mockClear();
+  openFileList.mockClear();
+  openFolderPicker.mockClear();
   showToast.mockClear();
   while (takeDropProjectRequest()) { /* Clear any request left behind by a failed assertion. */ }
   created = [];
@@ -104,8 +116,96 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   useLibraryStore.setState(originalLibrary);
   useAgentWorkspaceStore.setState(originalWorkspace);
+});
+
+describe('importing a folder from Projects', () => {
+  it('creates one named project with all 200 linked photos and offers a separate way to open tabs', async () => {
+    const files = photos(200);
+    const handles = files.map(file => ({ kind: 'file', name: file.name, getFile: async () => file }));
+    const picker = vi.fn(async () => ({
+      name: 'Spring catalogue',
+      async *values() {
+        yield* handles;
+        yield { kind: 'file', name: 'inventory.csv', getFile: vi.fn() };
+      },
+    }));
+    vi.stubGlobal('showDirectoryPicker', picker);
+    const staged = files.map(file => ref(file.name));
+    ingest.mockImplementation(async (_sources, id, deps) => {
+      await deps.addDocumentsToProject!(id, staged);
+      return { added: staged.length, skipped: [], total: staged.length, stopped: false };
+    });
+    renderProjects();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Import Folder/i }));
+
+    expect(picker).toHaveBeenCalledWith({ mode: 'read' });
+    await waitFor(() => expect(created).toHaveLength(1));
+    expect(created[0]).toMatchObject({ name: 'Spring catalogue', documents: staged });
+    expect(ingest.mock.calls[0]?.[0]).toEqual(files.map((file, index) => ({ file, handle: handles[index] })));
+    expect(openFolderPicker).not.toHaveBeenCalled();
+    expect(openFileList).not.toHaveBeenCalled();
+    await screen.findByText('Spring catalogue', { selector: '[data-testid="detail"]' });
+
+    fireEvent.click(screen.getByRole('button', { name: START_SECTION_COPY.openInTabs }));
+    expect(openFileList).toHaveBeenCalledWith(files, {}, handles);
+  });
+
+  it('leaves an empty library unchanged after a cancelled picker or an unsupported folder', async () => {
+    useLibraryStore.setState({ projects: [] });
+    const readUnsupported = vi.fn();
+    const picker = vi.fn()
+      .mockRejectedValueOnce(Object.assign(new Error('Cancelled'), { name: 'AbortError' }))
+      .mockResolvedValueOnce({
+        name: 'Packing slips',
+        async *values() { yield { kind: 'file', name: 'inventory.csv', getFile: readUnsupported }; },
+      });
+    vi.stubGlobal('showDirectoryPicker', picker);
+    renderProjects();
+
+    const importButton = screen.getByRole('button', { name: PROJECTS_SECTION_COPY.importFolder });
+    await act(async () => { fireEvent.click(importButton); });
+    expect(picker).toHaveBeenCalledTimes(1);
+    expect(showToast).not.toHaveBeenCalled();
+    expect(ingest).not.toHaveBeenCalled();
+    expect(created).toHaveLength(0);
+
+    await act(async () => { fireEvent.click(importButton); });
+    expect(picker).toHaveBeenCalledTimes(2);
+    expect(showToast).toHaveBeenCalledWith(PROJECTS_SECTION_COPY.importFolderEmpty, 'info');
+    expect(readUnsupported).not.toHaveBeenCalled();
+    expect(ingest).not.toHaveBeenCalled();
+    expect(created).toHaveLength(0);
+  });
+
+  it('reports the new project without leaving Archived when the owner navigates there during import', async () => {
+    const [file] = photos(1);
+    vi.stubGlobal('showDirectoryPicker', async () => ({
+      name: 'Single photo catalogue',
+      async *values() { yield { kind: 'file', name: file!.name, getFile: async () => file }; },
+    }));
+    const pending = deferredIngest();
+    ingest.mockImplementation(async (_sources, id, deps) => {
+      await deps.addDocumentsToProject!(id, [ref('saved-photo')]);
+      return pending.promise;
+    });
+    renderProjects();
+
+    fireEvent.click(screen.getByRole('button', { name: PROJECTS_SECTION_COPY.importFolder }));
+    await waitFor(() => expect(ingest).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole('button', { name: PROJECT_LIFECYCLE_COPY.archived }));
+    await act(async () => pending.resolve({ added: 1, skipped: [], total: 1, stopped: false }));
+
+    await waitFor(() => expect(created).toHaveLength(1));
+    expect(useLibraryStore.getState().hubProjectId).toBeNull();
+    expect(screen.getByRole('heading', { name: PROJECT_LIFECYCLE_COPY.archived })).toBeTruthy();
+    expect(showToast).toHaveBeenCalledWith(
+      START_SECTION_COPY.dropProjectAdded(1, created[0]!.name), 'success', expect.any(Object),
+    );
+  });
 });
 
 describe('several photos dropped on the hub', () => {

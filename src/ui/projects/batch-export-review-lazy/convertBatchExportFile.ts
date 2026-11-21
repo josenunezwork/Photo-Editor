@@ -1,10 +1,5 @@
-import {
-  decodeBlobToImageData,
-  encodePixelsToBlob,
-  exportMimeType,
-  type PixelBuffer,
-} from '@/lib/export/encode';
-import { probeImageDimensionsFast } from '@/lib/image/fastHeaderProbe';
+import { decodeBlobToImageData, encodePixelsToBlob, exportMimeType, type PixelBuffer } from '@/lib/export/encode';
+import { PNG_SIGNATURE } from '@/lib/image/encodedDimensions';
 import {
   resolveBatchExportLongEdgePx,
   type BatchExportSettings,
@@ -16,21 +11,41 @@ import {
 } from '@/lib/library/projectDocuments';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { projectExportOriginalHandle, readProjectExportOriginal } from '@/ui/projects/projectEditExport';
+import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 
-async function decodeFileToPixelBuffer(file: File): Promise<PixelBuffer> {
-  if (file.type === 'image/png' || /\.png$/i.test(file.name)) {
+async function decodeFileToPixelBuffer(file: File, signature: Uint8Array, png: boolean): Promise<PixelBuffer> {
+  if (png) {
+    const { canDecodePngWithoutColorConversion, decodePngPixels } = await import('@/lib/image/pngDecoder');
     const bytes = new Uint8Array(await file.arrayBuffer());
-    // The PNG decoder lives in the first-use image-codecs chunk, never in install precache.
-    const { decodeRgba8Png } = await import('@/lib/image/pngDecoder');
-    const decoded = await decodeRgba8Png(bytes);
-    return { width: decoded.width, height: decoded.height, data: decoded.data };
+    if (canDecodePngWithoutColorConversion(bytes)) return decodePngPixels(bytes);
   }
-  const imageData = await decodeBlobToImageData(file);
-  return {
-    width: imageData.width,
-    height: imageData.height,
-    data: new Uint8Array(imageData.data.buffer, imageData.data.byteOffset, imageData.data.byteLength),
-  };
+  if (signature[0] === 0xff && signature[1] === 0xd8 && signature[2] === 0xff) {
+    // JPEG is opaque, so an sRGB canvas can normalize its profile without losing straight alpha.
+    const { width, height, data } = await decodeBlobToImageData(file, { colorSpaceConversion: 'default' });
+    return { width, height, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) };
+  }
+  // The browser handles profiles, higher sample depths and EXIF. Read the
+  // straight-alpha bitmap without putting it through premultiplied Canvas2D.
+  let bitmap: ImageBitmap;
+  try {
+    bitmap = await createImageBitmap(file, {
+      colorSpaceConversion: 'default',
+      imageOrientation: 'from-image',
+      premultiplyAlpha: 'none',
+    });
+  } catch (error) {
+    const { readLinkedLayeredFileComposite } = await import('@/lib/library/bulkIngest');
+    const pixels = await readLinkedLayeredFileComposite(file);
+    if (pixels === undefined) throw error;
+    if (pixels === null) throw new Error(COPY.linkedCompositeMissing);
+    return pixels;
+  }
+  try {
+    const { readExportBitmapPixels } = await import('@/engine/readExportBitmapPixels');
+    return readExportBitmapPixels(bitmap);
+  } finally {
+    bitmap.close();
+  }
 }
 
 export interface DetailedConfiguredExportPhoto {
@@ -67,21 +82,19 @@ export async function exportConfiguredProjectPhotoDetailed(
   } else {
     const sourceFile = original ? await readProjectExportOriginal(original) : await resolveSavedFile(ref);
     if (!sourceFile) return null;
-    if (
-      targetLongEdge === null
-      && settings.format === 'png'
-      && (sourceFile.type === 'image/png' || /\.png$/i.test(sourceFile.name))
-    ) {
-      const measured = await probeImageDimensionsFast(sourceFile);
-      if (measured) {
-        return {
-          file: new File([sourceFile], fileName, { type: 'image/png' }),
-          width: measured.width,
-          height: measured.height,
-        };
-      }
+    const signature = new Uint8Array(await sourceFile.slice(0, PNG_SIGNATURE.length).arrayBuffer());
+    const png = PNG_SIGNATURE.every((byte, index) => signature[index] === byte);
+    const decoded = await decodeFileToPixelBuffer(sourceFile, signature, png).catch((error: unknown) => {
+      const detail = error instanceof Error ? error.message : '';
+      throw new Error(COPY.couldNotDecode(detail), { cause: error });
+    });
+    if (targetLongEdge === null && settings.format === 'png' && png) {
+      return {
+        file: new File([sourceFile], fileName, { type: 'image/png' }),
+        width: decoded.width,
+        height: decoded.height,
+      };
     }
-    const decoded = await decodeFileToPixelBuffer(sourceFile);
     pixels =
       targetLongEdge !== null && Math.max(decoded.width, decoded.height) > targetLongEdge
         ? downsamplePixelBuffer(decoded, targetLongEdge)

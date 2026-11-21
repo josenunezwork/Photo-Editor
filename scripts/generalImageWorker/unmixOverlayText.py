@@ -2,7 +2,7 @@ import math
 import numpy as np
 from scipy import ndimage, optimize
 
-UNMIX_OVERLAY_TEXT_REVISION = "unmix-overlay-text-v5"
+UNMIX_OVERLAY_TEXT_REVISION = "unmix-overlay-text-v6"
 _UOT_MAX_PIXELS = 4194304
 _UOT_SRGB_LUT = np.where(
     np.arange(256, dtype=np.float32) / 255.0 <= 0.04045,
@@ -615,6 +615,7 @@ def _uot_lift_shadow(rgb, luma, gain):
 
 
 _UOT_JPEG_LUMA = np.array([0.299, 0.587, 0.114], dtype=np.float32)
+_UOT_RIM_RAYS = ((0, 1), (1, 0), (1, 1), (1, -1), (1, 3), (1, -3), (3, 1), (3, -1))
 
 
 def _uot_rim_endpoint(y, x, dy, dx, rim, recovered):
@@ -692,6 +693,155 @@ def _uot_fit_dark_shadow(luma, glyph, distance):
     return ndimage.shift(blur(sigma), (dy, dx), order=1, prefilter=False) * np.float32(opacity), np.float32(shade)
 
 
+def _uot_visible_source_edges(source, y, x):
+    """Read strong, mostly achromatic gradients that remain visible through the tint."""
+    h, w = source.shape[:2]
+    points = source[y, x].astype(np.float32)
+    for dy, dx in ((0, -2), (0, 2), (-2, 0), (2, 0)):
+        yy, xx = y + dy, x + dx
+        inside = np.flatnonzero((yy >= 0) & (yy < h) & (xx >= 0) & (xx < w))
+        delta = points[inside] - source[yy[inside], xx[inside]]
+        gradient = delta @ _UOT_JPEG_LUMA
+        stable = (np.abs(gradient) >= 20) & (np.ptp(delta, axis=1) <= 12)
+        indices = inside[stable]
+        yield indices, yy[indices], xx[indices], gradient[stable]
+
+
+def _uot_source_edge_guard(source, editable):
+    guard = np.zeros(editable.shape, dtype=bool)
+    y, x = np.nonzero(editable)
+    for indices, _, _, _ in _uot_visible_source_edges(source, y, x):
+        guard[y[indices], x[indices]] = True
+    return guard
+
+
+def _uot_clean_recovered_traces(rgb, source, allowed, protected):
+    """Suppress unsupported spikes and fill small seam breaks along agreeing edge profiles."""
+    deltas_before, deltas_after = [], []
+    editable = allowed & ~protected
+    if not np.any(editable):
+        return deltas_before, deltas_after
+    editable &= ~_uot_source_edge_guard(source, editable)
+    luma = _uot_luma(rgb)
+    smooth = ndimage.median_filter(luma, size=5)
+    relief = ndimage.maximum_filter(smooth, size=5) - ndimage.minimum_filter(smooth, size=5)
+    lines = _uot_persistent_edges(luma, along=7)
+
+    # Restrict the two-dimensional median to flat metal. A one-pixel rail can disappear
+    # from a square median, so also check for contrast that persists along either axis.
+    flat = editable & (relief < 14) & ~lines
+    if np.any(flat):
+        y, x = np.nonzero(flat)
+        values = rgb[y, x]
+        weights = np.clip((np.abs(values @ _UOT_JPEG_LUMA - smooth[y, x]) - 3) / 5, 0, 1)
+        middle = np.column_stack([ndimage.median_filter(rgb[..., c], size=5)[y, x] for c in range(3)])
+        difference = np.max(np.abs(values - middle), axis=1)
+        weights = np.maximum(weights, np.clip((difference - 2.5) / 5, 0, 1))
+        rgb[y, x] = values + weights[:, None] * (middle - values)
+        fixed = difference * weights > 0.5
+        deltas_before.append(difference[fixed])
+        deltas_after.append((difference * (1 - weights))[fixed])
+
+    edge = editable & ((relief >= 14) | lines)
+    y, x = np.nonzero(edge)
+    if not y.size:
+        return deltas_before, deltas_after
+    # Read horizontal and vertical derivatives from the recovered image. Comparing the
+    # cross-section at both ends rejects samples that jump to another door or a hinge.
+    edge_guide = ndimage.median_filter(luma, size=3)
+    gx = ndimage.sobel(edge_guide, axis=1)
+    gy = ndimage.sobel(edge_guide, axis=0)
+    energy_x = ndimage.gaussian_filter(gx * gx, 3)[y, x]
+    energy_y = ndimage.gaussian_filter(gy * gy, 3)[y, x]
+    energy_xy = ndimage.gaussian_filter(gx * gy, 3)[y, x]
+    del gx, gy, edge_guide
+    normal = 0.5 * np.arctan2(2 * energy_xy, energy_x - energy_y)
+    coherence = np.hypot(energy_x - energy_y, 2 * energy_xy) / np.maximum(energy_x + energy_y, 1)
+    interior = (y >= 11) & (y < luma.shape[0] - 11) & (x >= 11) & (x < luma.shape[1] - 11)
+    coherent = (coherence >= 0.55) & interior
+    y, x, normal = y[coherent], x[coherent], normal[coherent]
+    if not y.size:
+        return deltas_before, deltas_after
+
+    best = np.full(y.size, 17, dtype=np.float32)
+    original = rgb[y, x]
+    values = original.copy()
+    before, after = np.zeros(y.size, np.float32), np.zeros(y.size, np.float32)
+    axial = np.rint(normal / (np.pi / 2)) * (np.pi / 2)
+    for angle in (normal, normal - 0.13, normal + 0.13, axial):
+        ny, nx = np.sin(angle), np.cos(angle)
+        ty, tx = nx, -ny
+        # A very short break should not influence the donors. Use a median on each side
+        # so one remaining speckle cannot become an anchor for the replacement.
+        def trace(field, t, n=0):
+            return ndimage.map_coordinates(field, (y + t * ty + n * ny, x + t * tx + n * nx), order=1)
+
+        left = np.median([trace(luma, -s) for s in (4, 6, 8)], axis=0)
+        right = np.median([trace(luma, s) for s in (4, 6, 8)], axis=0)
+        low_before, low_after = trace(luma, -6, -2), trace(luma, 6, -2)
+        high_before, high_after = trace(luma, -6, 2), trace(luma, 6, 2)
+        low, high = (low_before + low_after) * 0.5, (high_before + high_after) * 0.5
+        target = (left + right) * 0.5
+        current = luma[y, x]
+        profile_error = np.maximum(np.abs(low_before - low_after), np.abs(high_before - high_after))
+        center_error = np.maximum(np.abs(low - trace(luma, 0, -2)), np.abs(high - trace(luma, 0, 2)))
+        contrast = np.maximum(np.abs(low - target), np.abs(high - target))
+        score = np.abs(left - right) * 0.65 + profile_error * 0.3 + center_error * 0.2
+        take = (score < best) & (contrast >= 8) & (center_error < 23) & (np.abs(current - target) < 55)
+        if np.any(take):
+            best[take] = score[take]
+            color = np.column_stack([(trace(rgb[..., c], -6) + trace(rgb[..., c], 6))[take] * 0.5 for c in range(3)])
+            color += (target[take] - color @ _UOT_JPEG_LUMA)[:, None]
+            delta = np.max(np.abs(color - original[take]), axis=1)
+            weight = np.clip((delta - 2.5) / 5, 0, 1)
+            values[take] = original[take] + weight[:, None] * (color - original[take])
+            before[take], after[take] = delta, delta * (1 - weight)
+    rgb[y, x] = values
+    fixed = before - after > 0.5
+    deltas_before.append(before[fixed])
+    deltas_after.append(after[fixed])
+    return deltas_before, deltas_after
+
+
+def _uot_repair_shadow_rim_extremes(recovered, source, uncertain, direct, dark):
+    """Correct overbright inversion rims and dark spill using compatible light-metal donors."""
+    tone = recovered @ _UOT_JPEG_LUMA
+    bright = uncertain & (direct > 247) & (tone > 245)
+    repair = bright | (dark & ~_uot_source_edge_guard(source, dark))
+    y, x = np.nonzero(repair)
+    if not y.size:
+        return
+    current = tone[y, x]
+    lighten = ~bright[y, x]
+    best = np.full(y.size, 17, dtype=np.float32)
+    replacement = recovered[y, x].copy()
+    for dy, dx in _UOT_RIM_RAYS:
+        before_dist, before = _uot_rim_endpoint(y, x, -dy, -dx, repair, recovered)
+        after_dist, after = _uot_rim_endpoint(y, x, dy, dx, repair, recovered)
+        span = before_dist + after_dist
+        middle = (before + after) @ (_UOT_JPEG_LUMA * 0.5)
+        error = np.max(np.abs(before - after), axis=1) + 0.6 * span * math.hypot(dy, dx)
+        # Light donors must agree across the trace. The lower bound excludes the adjacent slot and seam cavities.
+        compatible = np.where(lighten, (middle > current + 12) & (middle < 246), middle < current - 5)
+        take = (before_dist > 0) & (after_dist > 0) & (error < best) & compatible & (middle > 199)
+        best[take] = error[take]
+        weight = (before_dist[take] / span[take]).astype(np.float32)
+        replacement[take] = before[take] + (after[take] - before[take]) * weight[:, None]
+
+    # Retain the original signed contrast when a genuine highlight crosses the tint.
+    # The cap at the existing tone keeps this pass from creating a brighter highlight.
+    darken = ~lighten
+    floor = np.full(int(darken.sum()), -np.inf, dtype=np.float32)
+    for indices, yy, xx, gradient in _uot_visible_source_edges(source, y[darken], x[darken]):
+        higher = gradient > 0
+        selected = indices[higher]
+        bound = tone[yy[higher], xx[higher]] + 0.90 * gradient[higher]
+        floor[selected] = np.maximum(floor[selected], bound)
+    proposed = replacement[darken] @ _UOT_JPEG_LUMA
+    replacement[darken] += np.maximum(0, np.minimum(current[darken], floor) - proposed)[:, None]
+    recovered[y, x] = replacement
+
+
 def _uot_recover_shadowed_detail(rgb, seed, fringe, est, studio_white):
     """Undo the tint and a fitted dark companion using the photo's luminance."""
     luma = np.einsum("...c,c->...", rgb, _UOT_JPEG_LUMA)
@@ -746,7 +896,7 @@ def _uot_recover_shadowed_detail(rgb, seed, fringe, est, studio_white):
     min_luma = transmitted[y, x] - 8
     values = recovered[y, x]
     best = np.full(y.size, 21, dtype=np.float32)
-    for dy, dx in ((0, 1), (1, 0), (1, 1), (1, -1), (1, 3), (1, -3), (3, 1), (3, -1)):
+    for dy, dx in _UOT_RIM_RAYS:
         before_dist, before = _uot_rim_endpoint(y, x, -dy, -dx, uncertain, recovered)
         after_dist, after = _uot_rim_endpoint(y, x, dy, dx, uncertain, recovered)
         span = before_dist + after_dist
@@ -774,17 +924,21 @@ def _uot_recover_shadowed_detail(rgb, seed, fringe, est, studio_white):
         values[cap] -= np.maximum(0, observed[cap] - tone[y[cap], x[cap]] - 5)[:, None]
         best[cap] = 20.9
     recovered[y, x] = values
+    dark_spill = np.zeros_like(uncertain)
+    dark_spill[y, x] = (observed > 210) & (observed - (values @ _UOT_JPEG_LUMA) > 45) & (best < 21)
+    _uot_repair_shadow_rim_extremes(recovered, rgb, uncertain, direct, dark_spill)
     # Spare untinted dark ink and cavities at writeback. They remain excluded from
     # the ray endpoints while their surface is uncertain, so we never extend them.
     supported = (near | (cover > 0.01)) & ~dark_hardware
     white = np.zeros_like(supported)
     if studio_white:
-        lines, backdrop, clean_product = _ror_detect_straight_silhouettes(rgb, supported, supported, fringe)
+        shadow_collar = ndimage.binary_dilation(fringe, iterations=20) | (cover > 0.005)
+        lines, backdrop, clean_product = _ror_detect_straight_silhouettes(rgb, shadow_collar, shadow_collar, fringe)
         if float(backdrop.min()) >= 252:
             for line in lines:
-                white |= _ror_silhouette_backdrop_mask(line, supported, dark_hardware, clean_product, 48)
+                white |= _ror_silhouette_backdrop_mask(line, shadow_collar, dark_hardware, clean_product, 48)
             recovered[white] = 255
-    return recovered, supported, white
+    return recovered, supported | white, white
 
 
 def _uot_recover_source_detail(rgb, seed, fringe, est, studio_white):
@@ -845,7 +999,7 @@ def _uot_recover_source_detail(rgb, seed, fringe, est, studio_white):
     best = np.full(y.size, 19, dtype=np.float32)
     # Compare axial, diagonal and shallow rays so a rail or hinge in perspective can win over
     # samples from the panels on either side.
-    for dy, dx in ((0, 1), (1, 0), (1, 1), (1, -1), (1, 3), (1, -3), (3, 1), (3, -1)):
+    for dy, dx in _UOT_RIM_RAYS:
         before_dist, before = _uot_rim_endpoint(y, x, -dy, -dx, rim, recovered)
         after_dist, after = _uot_rim_endpoint(y, x, dy, dx, rim, recovered)
         span = before_dist + after_dist
@@ -884,7 +1038,7 @@ def _uot_recover_source_detail(rgb, seed, fringe, est, studio_white):
                 white &= np.abs(expected - rgb[..., channel]) < 24
             # A wider collar catches JPEG luma ringing that survives the fitted chroma contour.
             # Allow its darker samples only in clear margins, away from the lightest product edges.
-            collar = ndimage.maximum_filter(fringe, size=17)
+            collar = ndimage.maximum_filter(fringe, size=23)
             luma_floor = 255 + opacity * (ink_luma - 255) - 42
             white = collar & ((white & (recovered_luma >= 224)) | (clear_margin & ~core & (luma >= luma_floor)))
             # Clean samples on either side of a crossed silhouette can resolve which pixels belong to
@@ -893,6 +1047,11 @@ def _uot_recover_source_detail(rgb, seed, fringe, est, studio_white):
             if float(backdrop_rgb.min()) >= 252:
                 for line in lines:
                     white |= _ror_silhouette_backdrop_mask(line, collar, content, exposed_product, 48)
+            # A JPEG spike can disagree with the tint equation. Clamp it only when every
+            # adjacent pixel corroborates exterior white, well away from the silhouette.
+            ring = np.ones((3, 3), dtype=bool)
+            ring[1, 1] = False
+            white |= clear_margin & collar & ndimage.binary_erosion(white, structure=ring)
             recovered[white] = 255
     return recovered, outer | core | white, white
 
@@ -913,11 +1072,11 @@ def unmix_overlay_text(
     Estimates the overlay colour O and opacity alpha from eroded strokes over nearby plain backgrounds, detects
     dark/light drop-shadow companions (hasDropShadow / unmixFirstAllowed), solves
     U = (C - alpha * O) / (1 - alpha), detects overlapped small white/light nameplates and printed/embossed labels
-    (plateRects), and in mode='plates' composites them onto base_rgba within overlay_mask and edit_mask while
+    (plateRects). In mode='plates' it composites the nameplates onto base_rgba within overlay_mask and edit_mask while
     snapping studio-white exteriors to pure white when clean_white_backdrop=True. Plate detection reads across
-    the full overlay even if a repair is scoped to a small finding. In auto and unmix modes, a fitted soft shadow
-    is inverted inside the permitted glyph and shadow footprint. Returns dict with revision, uint8 RGBA pixels,
-    plates, plateRects, and flat numeric measurements (<= 20 keys).
+    the full overlay even if a repair is scoped to a small finding. In auto and unmix modes, fitted shadow
+    recovery writes within the permitted glyph and shadow footprint and protects recovered seams. Returns dict with revision, uint8 RGBA
+    pixels, plates, plateRects, and flat numeric measurements (<= 20 keys).
     """
     if mode not in ("auto", "plates", "unmix"):
         raise ValueError("mode must be 'auto', 'plates', or 'unmix'")
@@ -1055,7 +1214,7 @@ def unmix_overlay_text(
     out_c = base[cy0:cy1, cx0:cx1, :3].astype(np.float32, copy=True)
     source_detail = None
     if mode == "auto" and est["isTranslucent"] and est["hasOpacityAnchor"] and est["pairs"] >= 12 and est["fitMae"] <= 3.0:
-        studio_white = clean_white_backdrop and _uot_has_studio_white_border(src_c, ov_c)
+        studio_white = clean_white_backdrop and _uot_has_studio_white_border(src_c, stroke_fringe)
         if has_drop_shadow:
             source_detail = _uot_recover_shadowed_detail(rgb, stroke_seed, stroke_fringe, est, studio_white)
         else:
@@ -1103,6 +1262,7 @@ def unmix_overlay_text(
     elif source_detail is not None:
         recovered, supported, white = source_detail
         write = supported & ov_perm
+        _uot_clean_recovered_traces(recovered, src_c, write & ~white, det_plates)
         out_c[write] = recovered[write]
         white_cleaned_px = int((white & write & np.any(src_c < 255, axis=-1)).sum())
         source_detail_recovered = 1
@@ -1509,7 +1669,7 @@ def level_flat_panels(
     }
 
 
-REFINE_OVERLAY_RESIDUE_REVISION = "refine-overlay-residue-v3"
+REFINE_OVERLAY_RESIDUE_REVISION = "refine-overlay-residue-v4"
 
 
 def _ror_boxes_mask(boxes, h, w):
@@ -1959,73 +2119,20 @@ def refine_overlay_residue(
         del original, current, support, gain, remaining, fix_shadow
     del shadow_fit, source_luma
     write_mask = allowed | shadow_write
-    fp_px = int(write_mask.sum())
-    if fp_px == 0:
+    if not np.any(write_mask):
         return _empty_result()
     shadow_px = int(shadow_write.sum())
-    edge_ghosts_found = 0
-    edge_ghosts_fixed = 0
     white_found = 0
     white_fixed = 0
-    deltas_before_list = []
-    deltas_after_list = []
 
-    # Stage 1: 1D edge-aligned cleanup along straight vertical/horizontal structural edges (erases diagonal tick ghosts
-    # crossing vertical cabinet borders, frame ribs, or horizontal door seams while keeping the seam itself razor sharp).
-    luma_desp = ndimage.median_filter(luma_base, size=3)
-    gx = ndimage.sobel(luma_desp, axis=1) * np.float32(0.125)
-    gy = ndimage.sobel(luma_desp, axis=0) * np.float32(0.125)
-    Jxx = ndimage.gaussian_filter(gx * gx, sigma=np.float32(4.5))
-    Jyy = ndimage.gaussian_filter(gy * gy, sigma=np.float32(4.5))
-    Jxy = ndimage.gaussian_filter(gx * gy, sigma=np.float32(4.5))
-    del luma_desp, gx, gy
-    aniso = np.sqrt(np.maximum((Jxx - Jyy) ** 2 + np.float32(4.0) * Jxy * Jxy, np.float32(0.0))) / (Jxx + Jyy + np.float32(1e-3))
+    # The original luminance protects existing edges while directional samples
+    # can still repair speckles alongside rails and breaks unsupported by the source.
+    edge_region = (ndimage.maximum_filter(luma_base, size=5) - ndimage.minimum_filter(luma_base, size=5)) > 20
+    deltas_before_list, deltas_after_list = _uot_clean_recovered_traces(work, src_c, allowed & edge_region, plate_guard)
+    edge_ghosts_found = edge_ghosts_fixed = sum(delta.size for delta in deltas_before_list)
+    del edge_region
 
-    vert_edge = (Jxx > np.float32(10.0)) & (Jxx > np.float32(2.4) * Jyy) & (aniso > np.float32(0.45))
-    vert_zone = ndimage.binary_dilation(vert_edge, iterations=3) & stroke_rim & (~plate_guard)
-    del vert_edge
-    if np.any(vert_zone):
-        med_v = np.stack([ndimage.median_filter(work[..., c], size=(15, 1)) for c in range(3)], axis=-1)
-        v_top = np.roll(work, 8, axis=0)
-        v_bot = np.roll(work, -8, axis=0)
-        v_consist = (np.abs(v_top - v_bot).max(axis=-1) < np.float32(30.0)) & (
-            np.abs(med_v - np.float32(0.5) * (v_top + v_bot)).max(axis=-1) < np.float32(18.0)
-        )
-        v_diff = np.abs(work - med_v).max(axis=-1)
-        fix_v = vert_zone & v_consist & (v_diff > np.float32(3.5))
-        if np.any(fix_v):
-            cnt_v = int(fix_v.sum())
-            edge_ghosts_found += cnt_v
-            edge_ghosts_fixed += cnt_v
-            deltas_before_list.append(v_diff[fix_v])
-            work[fix_v] = med_v[fix_v]
-            deltas_after_list.append(np.zeros(cnt_v, dtype=np.float32))
-        del med_v, v_top, v_bot, v_consist, v_diff, fix_v
-    del vert_zone
-
-    horiz_edge = (Jyy > np.float32(10.0)) & (Jyy > np.float32(2.4) * Jxx) & (aniso > np.float32(0.45))
-    horiz_zone = ndimage.binary_dilation(horiz_edge, iterations=3) & stroke_rim & (~plate_guard)
-    del horiz_edge, Jxx, Jyy, Jxy, aniso
-    if np.any(horiz_zone):
-        med_h = np.stack([ndimage.median_filter(work[..., c], size=(1, 13)) for c in range(3)], axis=-1)
-        h_left = np.roll(work, 7, axis=1)
-        h_right = np.roll(work, -7, axis=1)
-        h_consist = (np.abs(h_left - h_right).max(axis=-1) < np.float32(30.0)) & (
-            np.abs(med_h - np.float32(0.5) * (h_left + h_right)).max(axis=-1) < np.float32(18.0)
-        )
-        h_diff = np.abs(work - med_h).max(axis=-1)
-        fix_h = horiz_zone & h_consist & (h_diff > np.float32(3.5))
-        if np.any(fix_h):
-            cnt_h = int(fix_h.sum())
-            edge_ghosts_found += cnt_h
-            edge_ghosts_fixed += cnt_h
-            deltas_before_list.append(h_diff[fix_h])
-            work[fix_h] = med_h[fix_h]
-            deltas_after_list.append(np.zeros(cnt_h, dtype=np.float32))
-        del med_h, h_left, h_right, h_consist, h_diff, fix_h
-    del horiz_zone
-
-    # Stage 2: Studio-white exterior backdrop snap + straight-silhouette whisker separation strictly inside allowed & ~plate_guard.
+    # Use the silhouette to separate exterior white from the antialiased product edge.
     luma_w = _uot_luma(work)
     chroma_w = np.abs(work - work.mean(axis=-1, keepdims=True)).max(axis=-1)
     ext_white = np.zeros((ch_h, ch_w), dtype=bool)
@@ -2033,8 +2140,15 @@ def refine_overlay_residue(
     bg_rgb = np.full(3, 255.0, dtype=np.float32)
     clean_prod = None
     max_whisker_px = max(36, 5 * aa + 16)
-    if clean_white_backdrop and _uot_has_studio_white_border(src_c, ov_c):
-        sil_lines, bg_rgb, clean_prod = _ror_detect_straight_silhouettes(src_f, stroke_raw, allowed, ov_c)
+    if clean_white_backdrop and _uot_has_studio_white_border(src_c, footprint):
+        # The letter rim misses a cast shadow projecting out onto the white field.
+        # Search its collar for backdrop only; the metal-side pass keeps the narrower mask.
+        backdrop_search = allowed
+        if shadow_footprint is not None:
+            shadow_collar = ndimage.binary_dilation(stroke_raw, iterations=20)
+            shadow_collar[shadow_crop] |= shadow_footprint
+            backdrop_search = (allowed | shadow_collar) & ov_c & perm_c
+        sil_lines, bg_rgb, clean_prod = _ror_detect_straight_silhouettes(src_f, stroke_raw, backdrop_search, ov_c)
         near_white = (luma_w > np.float32(236.0)) & (chroma_w < np.float32(14.0))
         bw_lbl, _ = ndimage.label(near_white)
         b_ids = set(np.unique(np.concatenate([bw_lbl[0, :], bw_lbl[-1, :], bw_lbl[:, 0], bw_lbl[:, -1]]))) - {0}
@@ -2044,11 +2158,11 @@ def refine_overlay_residue(
         speck_in_white = ext_closed & (~ext_white) & allowed & (~plate_guard) & (luma_w > np.float32(165.0))
         ext_white = ext_white | speck_in_white
         del ext_closed, speck_in_white
+        snap_white = allowed & ext_white & ~plate_guard
         for line in sil_lines:
-            sil_bg = _ror_silhouette_backdrop_mask(line, allowed, plate_guard, clean_prod, max_whisker_px)
-            if np.any(sil_bg):
-                ext_white |= sil_bg
-        snap_white = allowed & ext_white & (~plate_guard)
+            snap_white |= _ror_silhouette_backdrop_mask(line, backdrop_search, plate_guard, clean_prod, max_whisker_px)
+        ext_white |= snap_white
+        write_mask |= snap_white
         if np.any(snap_white):
             w_err = np.abs(bg_rgb[None, :] - work[snap_white]).max(axis=-1)
             w_res = w_err > np.float32(1.5)
@@ -2277,7 +2391,7 @@ def refine_overlay_residue(
     out[..., 3] = base[..., 3]
     changed_px = int(np.any(out[cy0:cy1, cx0:cx1, :3] != base[cy0:cy1, cx0:cx1, :3], axis=-1).sum())
 
-    if deltas_before_list:
+    if any(delta.size for delta in deltas_before_list):
         db = np.concatenate(deltas_before_list)
         da = np.concatenate(deltas_after_list)
         max_b, max_a = float(db.max()), float(da.max())
@@ -2290,7 +2404,7 @@ def refine_overlay_residue(
         "revision": REFINE_OVERLAY_RESIDUE_REVISION,
         "pixels": out,
         "measurements": {
-            "footprintPixels": int(fp_px),
+            "footprintPixels": int(write_mask.sum()),
             "residuePixelsFound": int(edge_ghosts_found + white_found + panel_found + shadow_px),
             "residuePixelsFixed": int(edge_ghosts_fixed + white_fixed + panel_fixed + shadow_px),
             "changedPixels": int(changed_px),

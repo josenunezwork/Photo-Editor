@@ -48,6 +48,6 @@ describe('duplicate suggestions', () => {
     const distinct = { ...later, exact: 'snapshot:two' };
     expect(await groupDuplicates([early, later, distinct, worked, bigger], async () => {})).toEqual([[bigger, worked, early, later]]);
     expect(duplicateExtras({ ...worked, ref: { ...worked.ref, rating: 4, flag: 'pick' }, notes: ['note'], edits: true }, bigger))
-      .toEqual({ rating: true, flag: true, notes: true, looks: true, edits: true });
+      .toEqual({ otherDimensions: true, rating: true, flag: true, notes: true, looks: true, edits: true });
   });
 });

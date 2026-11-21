@@ -4,6 +4,7 @@ import { isCreativeAssignmentInspectionQuestionV1 } from '@/lib/automation/agent
 import { imageEngineFallbackKind } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import { isRetouchRemoveRequest, readRetouchRemoveTarget } from '@/lib/command/spotHealRequest';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
+import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 
 export interface AskEnginePromptInput {
   readonly canConnect: boolean;
@@ -36,10 +37,22 @@ const PHOTO_CONTENT = /\b(?:in|on|onto|into|over|from|off) (?:the |this |that |m
 const NON_PHOTO_ACTION = /^(?:export|import|download|save|write|draft|compose|email|send|book|schedule|calculate|summari[sz]e|translate|list|update|sort|organize|add|delete|remove|replace|find|look up|show me|tell me|open|create|make|give me|generate)\b/u;
 const PHOTO_QUESTION = /\b(?:photos?|images?|pictures?|draft|edit|changed?|colour|color|contrast|exposure|lighting|background|foreground|crop|layer|selection|mask|canvas|undo)\b/u;
 const INFORMATION_REQUEST = /^(?:(?:what|who|where|when|why|how|is|are)\b|(?:do|does) (?:i|you|we|they|it)\b|tell me (?:about|the)\b|explain\b|calculate\b)/u;
+const IMAGE_ENGINE_DIRECTIVE = /^(?:use|using) (?:the )?(?:image engine|(?:paid )?image service)(?: to |,\s*)(\S.+)$/u;
+
+export function isExplicitImageEngineRequest(text: string): boolean {
+  return IMAGE_ENGINE_DIRECTIVE.test(stripConversationalEdgesV1(text));
+}
+
+/** Rebuilding what shows through glass is a scene edit, even when the next sentence protects the surroundings. */
+export function isGlassRealismEdit(text: string): boolean {
+  const words = stripConversationalEdgesV1(text);
+  return /^(?:make|help make) [^.!?]*\b(?:glass|window panes?)\b[^.!?]*\b(?:look|feel) (?:more )?(?:real(?:istic)?|natural|believable|photorealistic)\b/u.test(words);
+}
 
 /** Requests for other kinds of work should never open the image engine. */
 export function isNonPhotoRequest(text: string): boolean {
-  const words = stripConversationalEdgesV1(text);
+  const normalized = stripConversationalEdgesV1(text);
+  const words = IMAGE_ENGINE_DIRECTIVE.exec(normalized)?.[1] ?? normalized;
   if (/^(?:hello|hi|hey|good morning|good evening)$/u.test(words)) return true;
   if (INFORMATION_REQUEST.test(words) && !PHOTO_QUESTION.test(words)
     && !isCreativeAssignmentInspectionQuestionV1(words)) return true;
@@ -54,7 +67,7 @@ export function isNonPhotoRequest(text: string): boolean {
 export function isGenerationOnlyRequest(text: string): boolean {
   const normalized = text.trim().replace(/\s+/g, ' ');
   if (!normalized || isNonPhotoRequest(normalized)) return false;
-  if (imageEngineFallbackKind(normalized)) return true;
+  if (imageEngineFallbackKind(normalized) || isGlassRealismEdit(normalized)) return true;
   if (isCompositeIntegrationRequestV1(normalized)) return true;
   if (/\b(?:outpaint|inpaint|uncrop)\b/i.test(normalized)) return true;
   if (/\b(?:extend|expand|widen)\s+(?:the\s+)?(?:photo|image|picture|canvas|frame|background|sky|scene|edges?|sides?|left|right|top|bottom)\b/i.test(normalized)) return true;
@@ -81,8 +94,8 @@ export function decideAskEnginePrompt(input: AskEnginePromptInput): AskEnginePro
   if (isNonPhotoRequest(requestText)) return { kind: 'none' };
   // The engine keeps the photo's size, so it cannot extend one; Ask's on-device extension is the whole answer.
   if (imageEngineFallbackKind(requestText) === 'extension') return { kind: 'none' };
-  if (input.hasTools && readRetouchRemoveTarget(requestText)?.toolsOnly) return { kind: 'none' };
-  if (!input.canConnect || !requestText || input.hasTools && (input.hasDraft || imageEngineFallbackKind(requestText) === null && !isRetouchRemoveRequest(requestText))) return { kind: 'none' };
+  if (input.hasTools && readRetouchRemoveTarget(requestText)?.toolsOnly && !readMarkRemovalRequest(requestText)) return { kind: 'none' };
+  if (!input.canConnect || !requestText || input.hasTools && (input.hasDraft || imageEngineFallbackKind(requestText) === null && !isRetouchRemoveRequest(requestText) && !isGlassRealismEdit(requestText))) return { kind: 'none' };
 
   if (input.hasDraft) {
     const skippedGeneration = input.skippedParts?.find(part => isGenerationOnlyRequest(part) && imageEngineFallbackKind(part) !== 'extension')?.trim();
@@ -95,8 +108,7 @@ export function decideAskEnginePrompt(input: AskEnginePromptInput): AskEnginePro
     };
   }
 
-  const generationRequest = isGenerationOnlyRequest(requestText);
-  if (!input.onDeviceCannot && !generationRequest) return { kind: 'none' };
+  if (!input.onDeviceCannot && !isGenerationOnlyRequest(requestText) && !isExplicitImageEngineRequest(requestText)) return { kind: 'none' };
 
   if (input.alreadyPrompted && imageEngineFallbackKind(requestText) === null) {
     return {

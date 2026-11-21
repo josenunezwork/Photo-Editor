@@ -104,6 +104,22 @@ it('applies all the parts in one command when no review surface is requested', a
   service.dispose();
 });
 
+it('hands the chosen subject outline to background review without publishing a selection', async () => {
+  const service = detachedPartsFixture();
+  const before = useEditorStore.getState();
+  const reviewPort = vi.fn<(review: SubjectPartsReview) => void>();
+  const accept = vi.fn(() => true);
+  await expect(service.select('subject', 'replace', undefined, reviewPort, accept)).resolves.toEqual({ status: 'review' });
+  const [review] = reviewPort.mock.calls[0]!;
+  const draft = review.preview('largest');
+  expect(accept).not.toHaveBeenCalled();
+  expect(review.keep()).toBe(true);
+  expect(accept).toHaveBeenCalledWith(before.document, draft);
+  expect(useEditorStore.getState().document).toBe(before.document);
+  expect(useEditorStore.getState().history).toBe(before.history);
+  service.dispose();
+});
+
 it('publishes through ordinary selection History and restores the exact document on Undo', async () => {
   const service = fixture(), before = useEditorStore.getState().document;
   await expect(service.select('subject', 'replace')).resolves.toEqual({ status: 'applied' });

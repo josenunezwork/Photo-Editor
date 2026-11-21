@@ -18,6 +18,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   sourceEdited: 'Saved project appearance',
   sourceOriginals: 'Linked originals where available',
   savedAppearanceHelp: 'Exports use saved project photos. Drafts and unsaved edits stay out of the export.',
+  unsavedPhotos: (count: number) => `${countNoun(count, 'photo')} with unsaved edits`,
   originalFallback: (count: number) => count === 1
     ? '1 photo has no linked original and will use its saved project copy.'
     : `${countNoun(count, 'photo')} have no linked original and will use their saved project copies.`,
@@ -63,6 +64,8 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   zip: (count: number) => `Download ${countNoun(count, 'Photo', 'Photos')} as ZIP`,
   folderError: 'Could not open that folder for writing. Try another folder or download a ZIP.',
   folderWriteUnavailable: 'This browser could not open the file for writing.',
+  couldNotDecode: (detail: string) => detail ? `Could not read the image pixels. ${detail}` : 'Could not read the image pixels.',
+  linkedCompositeMissing: 'The linked document has no saved composite.',
   zipWriteFailed: 'The ZIP could not recover from a write failure.',
   zipFileNameTooLong: 'The filename is too long for the ZIP.',
   zipStorageUnavailable: 'This browser could not open temporary storage for the ZIP. Check site storage permissions and try again.',

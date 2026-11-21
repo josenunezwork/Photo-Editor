@@ -1,0 +1,18 @@
+export const MATCH_COLOR_COPY = {
+  menu: 'Match Color to Reference…',
+  title: 'Match Color to Reference',
+  assetTitle: (reference: string) => `Match Color · ${reference}`,
+  previewShown: 'Match Color preview shown.',
+  history: 'Match Color',
+  reference: 'Reference',
+  choose: 'Choose a reference',
+  layers: 'Layers in this photo',
+  tabs: 'Open photos',
+  strength: 'Strength',
+  reading: 'Reading colors…',
+  unavailable: 'Could not preview this reference.',
+  changed: 'The photo or reference changed. Open Match Color again.',
+  needsReference: 'Open another photo or add a reference layer',
+  keep: 'Keep',
+  cancel: 'Cancel',
+};

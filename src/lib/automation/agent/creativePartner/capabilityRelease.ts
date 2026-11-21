@@ -92,7 +92,7 @@ const CREATIVE_ASSIGNMENT_SPATIAL_OPERATIONS_V1 = Object.freeze(['clarity', 'gau
 const CREATIVE_ASSIGNMENT_WHOLE_PHOTO_OPERATIONS_V1: readonly CreativeAssignmentOperationValueV1['kind'][] =
   Object.freeze(CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1.filter(kind => kind !== 'color-fill'));
 export const CREATIVE_ASSIGNMENT_LOCAL_DEVICE_OPERATIONS_V1: readonly CreativeAssignmentOperationValueV1['kind'][] =
-  Object.freeze([...CREATIVE_ASSIGNMENT_WHOLE_PHOTO_OPERATIONS_V1, 'crop', 'straighten', 'denoise', 'frame-subject', 'floor-shadow']);
+  Object.freeze([...CREATIVE_ASSIGNMENT_WHOLE_PHOTO_OPERATIONS_V1, 'crop', 'straighten', 'denoise', 'frame-subject', 'floor-shadow', 'mark-removal']);
 export const CREATIVE_ASSIGNMENT_POINTWISE_OPERATIONS_V1: readonly CreativeAssignmentOperationValueV1['kind'][] =
   Object.freeze(CREATIVE_ASSIGNMENT_WHOLE_PHOTO_OPERATIONS_V1.filter(kind =>
     Object.hasOwn(CREATIVE_ASSIGNMENT_CP2_FIELD_RANGES_V1, kind) && !(CREATIVE_ASSIGNMENT_SPATIAL_OPERATIONS_V1 as readonly string[]).includes(kind)));
@@ -235,6 +235,7 @@ export function creativeAssignmentOperationSupportV1(input: Readonly<{
   const privateRegion = scope.kind === 'region' && subjectBackgroundCapabilityAdmitsV1(input.subjectBackgroundCapability, input.attemptOrigin, graph.regions.find(region => region.regionId === scope.regionId));
   const privateOperation = privateRegion && CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1.includes(operation.kind);
   if ((!operations.includes(operation.kind) && !privateOperation) || (!privateRegion && operation.kind === 'temperature' && operation.tintPermille !== 0 && (scope.kind === 'region' || profile.profileId === 'w1-local-v1'))) return 'guided';
+  if (operation.kind === 'mark-removal' && (graph.regions.length > 0 || graph.operations.some(op => op.kind !== 'mark-removal'))) return 'guided';
   // Denoise, product framing/shadow and geometry commit through distinct single-command History transactions.
   if (operation.kind === 'denoise' && graph.operations.some(op => op.kind === 'crop' || op.kind === 'straighten' || op.kind === 'frame-subject' || op.kind === 'floor-shadow')) return 'guided';
   if ((operation.kind === 'crop' || operation.kind === 'straighten') && graph.operations.some(op => op.kind === 'denoise' || op.kind === 'frame-subject' || op.kind === 'floor-shadow')) return 'guided';

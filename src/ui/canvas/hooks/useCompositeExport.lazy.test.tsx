@@ -2,6 +2,7 @@
 import { renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { CLIPBOARD_SELECTION_COPY } from '@/lib/clipboard/clipboardImage';
 import type { CompositeExportPorts } from './useCompositeExport';
 import { useCompositeExport } from './useCompositeExport';
 import { createBlankDocument } from '@/model/Document';
@@ -53,5 +54,24 @@ describe('composite export first use', () => {
     expect(request.sourceExpectation.document.deref()).toBe(before);
     expect(request.sourceExpectation.document.deref()).not.toBe(after);
     useEditorStore.setState({ document: null });
+  });
+
+  it('refuses to copy another photo if the source changes while the clipboard code loads', async () => {
+    const before = createBlankDocument(4, 4);
+    const after = createBlankDocument(8, 8);
+    useEditorStore.setState({ document: before });
+    const copyCompositeToClipboard = vi.fn();
+    lazy.create.mockReturnValue({ copyCompositeToClipboard });
+    const copyPorts = ports();
+    const { result } = renderHook(() => useCompositeExport(copyPorts));
+    try {
+      const pending = result.current.copyCompositeToClipboard(undefined, 'selection');
+      useEditorStore.setState({ document: after });
+      await pending;
+      expect(copyCompositeToClipboard).not.toHaveBeenCalled();
+      expect(copyPorts.showToast).toHaveBeenCalledWith(CLIPBOARD_SELECTION_COPY.changed, 'info');
+    } finally {
+      useEditorStore.setState({ document: null });
+    }
   });
 });

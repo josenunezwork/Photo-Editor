@@ -44,6 +44,7 @@ import {
   type ArchiveLimits,
 } from '@/lib/platform/archiveLimits';
 import { openZipReader, StreamingZipWriter } from '@/lib/project/projectArchiveZip';
+import { PROJECT_ARCHIVE_EXTENSION } from '@/lib/project/projectFileKinds';
 import { snapshotToSyncArchive, type SyncArchiveSnapshot } from '@/lib/library/syncArchive';
 import type { LoadedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
 import type {
@@ -63,8 +64,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 const ARCHIVE_FORMAT = 'gimpshop-project';
 const ARCHIVE_VERSION = 1;
 const MANIFEST_PATH = 'manifest.json';
-const ARCHIVE_LABEL = '.gimpshoproj archive';
-const PROJECT_ARCHIVE_EXTENSION = '.gimpshoproj';
+const ARCHIVE_LABEL = `${PROJECT_ARCHIVE_EXTENSION} archive`;
 const PROJECT_ARCHIVE_MIME = 'application/x-gimpshop-project';
 
 /**

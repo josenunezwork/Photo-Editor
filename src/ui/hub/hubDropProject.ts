@@ -70,6 +70,8 @@ export interface DropProjectRequest {
   /** Index-aligned with `files`; a handle makes the import a linked one that copies no pixels. */
   readonly handles: readonly (FileSystemFileHandle | null)[];
   readonly folderName: string | null;
+  /** Present for an explicit folder picker import and its scan result. */
+  readonly folderScan?: { readonly limitReached: boolean };
   /** Photos beyond the project limit, left out before the import reads them. */
   readonly omitted?: number;
   /** Opens the admitted files as editor tabs. */
