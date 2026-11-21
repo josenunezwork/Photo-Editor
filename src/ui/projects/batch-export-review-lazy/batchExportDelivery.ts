@@ -34,6 +34,7 @@ async function occupied(directory: FileSystemDirectoryHandle, name: string): Pro
 }
 
 export interface BatchExportDeliveryOptions {
+  readonly plannedNames?: readonly string[];
   readonly onFileWritten?: (plannedName: string, actualName: string, file?: File) => void;
   readonly buildManifest?: () => File | null;
 }
@@ -77,7 +78,6 @@ export interface DownloadsDeliverer {
 export function createDownloadsDeliverer(
   downloadFn: (blob: Blob, fileName: string) => void,
   options?: BatchExportDeliveryOptions & {
-    readonly plannedNames?: readonly string[];
     readonly seenNames?: Set<string>;
   },
 ): DownloadsDeliverer {
@@ -114,6 +114,7 @@ export async function createFolderDelivery(
   options?: BatchExportDeliveryOptions,
 ): Promise<ProjectExportWriter> {
   const names = new Set<string>();
+  const plannedNames = new Set(options?.plannedNames?.map(nameKey));
   for await (const name of directory.keys()) names.add(nameKey(name));
   const writeToDirectory = async (
     file: File,
@@ -128,7 +129,7 @@ export async function createFolderDelivery(
       let name = fileName;
       for (let suffix = 2; current(); suffix++) {
         const key = nameKey(name);
-        if (!names.has(key) && !await occupied(directory, name)) {
+        if (!names.has(key) && (name === fileName || !plannedNames.has(key)) && !await occupied(directory, name)) {
           if (!current()) return false;
           const handle = await directory.getFileHandle(name, { create: true });
           names.add(key);
@@ -277,6 +278,7 @@ export async function runConfiguredBatchExport(input: {
 }): Promise<ProjectBatchExportOutcome | null> {
   const { project, scope, refs, names: plan, settings, destination, resolveDocumentFile, runBatch, request, progress } = input;
   const longEdge = resolveBatchExportLongEdgePx(settings);
+  const plannedNames = plan.map(entry => entry.fileName);
   const plannedById = new Map(plan.map(entry => [entry.id, entry.fileName]));
   const resolvedByFile = new WeakMap<File, { sku: string; width: number; height: number }>();
   const resolvedByPlannedName = new Map<string, { sku: string; width: number; height: number }>();
@@ -292,7 +294,7 @@ export async function runConfiguredBatchExport(input: {
     : undefined;
   const downloadsDeliverer = destination.kind === 'downloads'
     ? createDownloadsDeliverer(downloadBlob, {
-      plannedNames: plan.map(entry => entry.fileName),
+      plannedNames,
       ...(settings.includeExportListCsv ? { onFileWritten: recordWritten, buildManifest } : {}),
     })
     : null;
@@ -306,7 +308,7 @@ export async function runConfiguredBatchExport(input: {
             ? { onFileWritten: recordWritten, buildManifest }
             : undefined;
           return destination.kind === 'folder'
-            ? createFolderDelivery(destination.directory, deliveryOptions)
+            ? createFolderDelivery(destination.directory, { ...deliveryOptions, plannedNames })
             : createZipDelivery(project.name, deliveryOptions);
         },
       },

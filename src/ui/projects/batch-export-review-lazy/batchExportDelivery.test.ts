@@ -93,7 +93,7 @@ describe('batch ZIP delivery', () => {
 });
 
 describe('batch folder delivery', () => {
-  it('adds suffixes for existing files and directories while preserving pre-existing bytes', async () => {
+  it('preserves existing files and directories and keeps other planned names available', async () => {
     const existing = new Map<string, string | null>([['photo.jpg', 'original'], ['PHOTO (2).JPG', null]]);
     const directory = {
       async *keys() { yield* existing.keys(); },
@@ -114,11 +114,11 @@ describe('batch folder delivery', () => {
         };
       },
     } as unknown as FileSystemDirectoryHandle;
-    const folder = await createFolderDelivery(directory);
+    const folder = await createFolderDelivery(directory, { plannedNames: ['photo.jpg', 'photo (3).jpg'] });
     await folder.write(new File(['one'], 'photo.jpg'), 'photo.jpg', () => true);
-    await folder.write(new File(['two'], 'photo.jpg'), 'photo.jpg', () => true);
+    await folder.write(new File(['two'], 'photo (3).jpg'), 'photo (3).jpg', () => true);
     expect([...existing]).toEqual([
-      ['photo.jpg', 'original'], ['PHOTO (2).JPG', null], ['photo (3).jpg', 'one'], ['photo (4).jpg', 'two'],
+      ['photo.jpg', 'original'], ['PHOTO (2).JPG', null], ['photo (4).jpg', 'one'], ['photo (3).jpg', 'two'],
     ]);
   });
 
