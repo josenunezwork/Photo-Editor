@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d10f56871c01b16ae5377d5772c1ab739dd212e6",
-  "editorRevision": "d10f56871c01b16ae5377d5772c1ab739dd212e6",
+  "qualifiedBase": "fe01e258ddfef92cb9f97674e1538a7d63fcc224",
+  "editorRevision": "fe01e258ddfef92cb9f97674e1538a7d63fcc224",
   "files": [
     {
       "path": "index.html",
@@ -15691,8 +15691,8 @@
     },
     {
       "path": "src/ui/projects/projectCollectionSaveState.ts",
-      "sha256": "1589ff4e70b3b406a366cf3a905dbaddabae8aed119b8a2610cfefe29c378f2c",
-      "bytes": 7107
+      "sha256": "dc7063773610259e5874cc2b58d57a0ef937870ae7afdebf4896c994ffc03885",
+      "bytes": 7147
     },
     {
       "path": "src/ui/projects/projectCollectionSaveStatus.ts",
