@@ -7,6 +7,7 @@ import { createGroupLayer, createRasterLayer, type Layer } from '@/model/Layer';
 import { rasterizeRectangle } from '@/model/Selection';
 import { parseCreativeAssignmentRegionV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
+import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
 import { CREATIVE_ASSIGNMENT_COMPILER_V1 } from '@/lib/automation/agent/creativePartner/ownedGraphCompiler';
 import type { CreativeAssignmentAttemptV1, CreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { createCreativePartnerCandidateAdapterV1, type CreativePartnerCandidateAdapterDependenciesV1 } from './creativePartnerCandidateAdapter';
@@ -147,6 +148,23 @@ describe('Creative Partner private native candidate correlation', () => {
     expect(await h.adapter.admitDraftGraph({ attempt: r.attempt, draft }, r.controller.signal)).toEqual({ code: 'admitted', capability: 'admitted', protection: 'compatible' });
     expect(await h.adapter.admitDraftGraph({ attempt: { ...r.attempt, origin: 'model' }, draft }, r.controller.signal)).toMatchObject({ code: 'refused' });
     h.adapter.dispose();
+  });
+  it('combines the requested side with the original mask before admitting a narrower area', async () => {
+    const h = await harness(); const r = await h.request(1);
+    try {
+      const signal = r.controller.signal;
+      const prior = await h.adapter.adoptLocalSubjectBackground({
+        attempt: r.attempt, target: 'background', alpha8: new Uint8Array([0, 80, 170, 255]),
+      }, signal);
+      if (prior.code !== 'accepted') throw new Error('Region admission');
+      const narrowed = await h.adapter.adoptLocalSubjectBackground({
+        attempt: r.attempt, target: 'left', within: prior.region, alpha8: new Uint8Array([255, 10, 210, 0]),
+      }, signal);
+      expect(narrowed).toMatchObject({ code: 'accepted', region: {
+        maskDigest: reviewedSelectionAlpha8DigestV1(2, 2, new Uint8Array([0, 10, 170, 0])),
+      } });
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    } finally { h.adapter.dispose(); }
   });
   it('admits source-bound local look masks above a layered composite while refusing model authority', async () => {
     const h = await harness({}, { layer: { blendMode: 'screen' } }); const r = await h.request(1);
