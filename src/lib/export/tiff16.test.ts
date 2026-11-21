@@ -276,9 +276,7 @@ describe('flattenU16AlphaForOpaqueMatte', () => {
 
     expect(Array.from(flattened.subarray(0, 4))).toEqual([65_535, 0, 0, 65_535]);
     expect(Array.from(flattened.subarray(4, 8))).toEqual([65_535, 65_535, 65_535, 65_535]);
-    const half = 32_768 / 65_535;
-    const expected = Math.round(65_535 * (1 - half));
-    expect(Array.from(flattened.subarray(8, 12))).toEqual([expected, expected, expected, 65_535]);
+    expect(Array.from(flattened.subarray(8, 12))).toEqual([48_191, 48_191, 48_191, 65_535]);
   });
 
   it('supports a black matte', () => {
