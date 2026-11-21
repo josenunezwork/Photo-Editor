@@ -353,7 +353,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   runSizeChoice: (count: number) => `The ${countNoun(count, 'photo')} included in the size choice`,
   runWaiting: (count: number) => `${countNoun(count, 'photo')} waiting to try this look`,
   run: 'Apply Look',
-  runLimit: (limit: number) => `You can apply this look to up to ${limit} photos at a time. Apply it to the remaining photos in another run.`,
+  runLimit: (limit: number) => `You can apply this look to up to ${countNoun(limit, 'photo')} at a time. Apply it to the remaining photos in another run.`,
   runHelp: 'Results are prepared on this device and wait for you. No photo changes until you keep it.',
   starting: 'Starting the run on this device…',
   preparing: (done: number, total: number) => `Preparing results… ${done} of ${total}`,

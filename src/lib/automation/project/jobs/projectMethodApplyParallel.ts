@@ -100,7 +100,8 @@ export async function applyProjectMethodItems(input: {
           const preparedPhoto = prepKey ? { prepKey, projectCreatedAt: sourceProject!.createdAt } : undefined;
           const sam = !scope.browserOnly && !scope.offlineOnly ? await browserWorker.getPairedSam?.() : undefined;
           signal?.throwIfAborted();
-          return measureProjectMethodTiming('prepare.worker', () => pool.prepare(ordinal, source, sam, capabilitySessions, preparedPhoto));
+          return measureProjectMethodTiming('prepare.worker',
+            () => pool.prepare(ordinal, source, sam, capabilitySessions, preparedPhoto, browserWorker.openObjectSegmentation));
         },
         async commit(ordinal, prepared) {
           signal?.throwIfAborted();

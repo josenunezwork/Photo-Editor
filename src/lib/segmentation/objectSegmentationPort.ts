@@ -16,6 +16,13 @@ export type ObjectSegmentationControl =
   | { readonly kind: 'attach'; readonly id: number; readonly port: MessagePort; readonly wasmUrl: string }
   | { readonly kind: 'detach'; readonly id: number };
 
+export interface ObjectSegmentationConnection {
+  readonly port: MessagePort;
+  disconnect(): void;
+}
+
+export type OpenObjectSegmentation = (onFailure: () => void, signal: AbortSignal) => Promise<ObjectSegmentationConnection>;
+
 /** Direct transfers keep full resolution sources in the owner that needs them for the method. */
 export class ObjectSegmentationPort {
   private nextRequest = 0;

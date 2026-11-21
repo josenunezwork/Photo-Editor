@@ -8,7 +8,7 @@ import { readVerifiedPhotoPrepClassical } from '@/lib/library/projectPhotoPrepSt
 import { decodeProjectPhotoForBrandMarks } from '@/lib/library/projectPhotoBrandRaster';
 import { summarizePhotoForBrandMarks } from '@/lib/marketplace/brandMarks';
 import type { PixelBuffer } from '@/lib/export/encode';
-import { ObjectSegmentationPort } from '@/ui/canvas/segmentation-lazy/objectSegmentationPort';
+import { ObjectSegmentationPort } from '@/lib/segmentation/objectSegmentationPort';
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
 import type {
   ProjectMethodWorkerCall, ProjectMethodWorkerCallValue, ProjectMethodWorkerConfig,

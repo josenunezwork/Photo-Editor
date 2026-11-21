@@ -77,6 +77,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/automation/agent/creativePartner/regions/subjectCutoutQuality.ts',
   'src/lib/automation/agent/creativePartner/regions/subjectCutoutGrid.ts',
   'src/lib/segmentation/localObjectSubject.ts',
+  'src/lib/segmentation/objectSegmentationPort.ts',
   'src/lib/segmentation/salientObjectModel.ts',
   'src/lib/automation/spatial/localSegmentation.ts',
   'src/ui/canvas/segmentation-lazy/localObjectEvidence.ts',
@@ -138,7 +139,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/engine/ops/registry.ts',
   'src/engine/ops/presets.ts',
 ] as const;
-export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = '04292748d8947ab8cfb00e54f25a770e69fb33d61bf39cc82bd2082121b30ee0';
+export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = 'f96d448ac51c8c1927049face495a949dd2dbfe0536d727078f5804b657a208c';
 
 const helpers = {
   'measure-source': 'Fresh source bounds, exterior statistics and linear subject tone; unknown stays unavailable.',

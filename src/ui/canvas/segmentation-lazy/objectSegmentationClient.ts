@@ -1,17 +1,12 @@
 import workerUrl from './objectSegmentation.worker?worker&url';
 import { createLiteRtWorker } from './createLiteRtWorker';
-import { ObjectSegmentationPort, type ObjectSegmentationControl } from './objectSegmentationPort';
-
-interface Connection {
-  readonly port: MessagePort;
-  disconnect(): void;
-}
+import { ObjectSegmentationPort, type ObjectSegmentationConnection, type ObjectSegmentationControl } from '@/lib/segmentation/objectSegmentationPort';
 
 let worker: Worker | null = null;
 let nextConnection = 0;
 const failures = new Map<number, () => void>();
 
-export function connectObjectSegmentation(onFailure: () => void): Connection {
+export function connectObjectSegmentation(onFailure: () => void): ObjectSegmentationConnection {
   if (!worker) {
     const started = createLiteRtWorker(workerUrl);
     const failed = () => {

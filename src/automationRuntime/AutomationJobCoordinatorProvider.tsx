@@ -548,6 +548,11 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
       projectMethod: {
         browserWorker: {
           ensureReadPermission: queryOnlyReadPermission,
+          async openObjectSegmentation(onFailure, signal) {
+            const { connectObjectSegmentation } = await import('@/ui/canvas/segmentation-lazy/objectSegmentationClient');
+            signal.throwIfAborted();
+            return connectObjectSegmentation(onFailure);
+          },
           getPairedSam: __AGENTIC_PROVIDERS__
             ? async () => (await import('@/ui/projects/project-methods-lazy/projectMethodSamConnection')).pairedProjectMethodSam()
             : undefined,

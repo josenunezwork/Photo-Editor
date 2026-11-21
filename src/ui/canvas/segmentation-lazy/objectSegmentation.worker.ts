@@ -2,7 +2,7 @@ import { sha256Bytes } from '@/lib/automation/core/digest';
 import { readLocalSegmentationSelectionCandidateAlpha8 } from '@/lib/automation/spatial/localSegmentation';
 import { LocalSegmentationRuntime } from './localSegmentationRuntime';
 import { ObjectSegmentationRuntime } from './objectSegmentationRuntime';
-import type { ObjectSegmentationControl, ObjectSegmentationReply, ObjectSegmentationRequest } from './objectSegmentationPort';
+import type { ObjectSegmentationControl, ObjectSegmentationReply, ObjectSegmentationRequest } from '@/lib/segmentation/objectSegmentationPort';
 
 let objectModel: ObjectSegmentationRuntime | null = null;
 let peopleModel: LocalSegmentationRuntime | null = null;

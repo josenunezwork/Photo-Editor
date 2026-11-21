@@ -430,7 +430,7 @@ it('withdraws the settled prefix at the first mark error and skips the remaining
 
 it('cancels the active paired SAM request when its worker deadline ends', async () => {
   const s = await methodJobTestSetup();
-  let worker!: TestWorker;
+  const workers: TestWorker[] = [];
   let signal!: AbortSignal;
   let requestStarted!: () => void;
   const started = new Promise<void>(resolve => { requestStarted = resolve; });
@@ -438,7 +438,7 @@ it('cancels the active paired SAM request when its worker deadline ends', async 
     id = 0;
     onmessage?: (event: MessageEvent<ProjectMethodWorkerResponse>) => void;
 
-    constructor() { worker = this; }
+    constructor() { workers.push(this); }
 
     emit(data: ProjectMethodWorkerResponse) { this.onmessage?.({ data } as MessageEvent<ProjectMethodWorkerResponse>); }
 
@@ -467,6 +467,7 @@ it('cancels the active paired SAM request when its worker deadline ends', async 
     const pending = pool.prepare(0, { kind: 'snapshot', id: 'photo-0', tileDocumentId: 'head-0' }, paired, new Map());
     await started;
     expect(signal.aborted).toBe(false);
+    const worker = workers[0]!;
     worker.emit({ kind: 'call-abort', id: worker.id, callId: 1 });
     await expect(pending).resolves.toEqual({ kind: 'skip', reason: 'Request aborted' });
     expect(signal.aborted).toBe(true);

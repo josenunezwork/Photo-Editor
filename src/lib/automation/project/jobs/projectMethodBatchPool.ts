@@ -4,6 +4,7 @@ import type { MethodSampleWitness } from '@/lib/automation/generalImage/methodSa
 import type { ProjectPhotoPrepLocator } from '@/lib/library/projectPhotoPrepStore';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { BrandMarkPhotoSummary } from '@/lib/marketplace/brandMarks';
+import type { ObjectSegmentationConnection, OpenObjectSegmentation } from '@/lib/segmentation/objectSegmentationPort';
 import type {
   ProjectMethodWorkerCall, ProjectMethodWorkerConfig, ProjectMethodWorkerOutcome, ProjectMethodWorkerRequest,
   ProjectMethodWorkerCallValue, ProjectMethodWorkerResponse, ProjectMethodWorkerResult, ProjectMethodWorkerTask,
@@ -266,20 +267,25 @@ export class ProjectMethodBatchPool {
   }
 
   async prepare(ordinal: number, source: ProjectMethodSourceInput, sam: MethodSamPort | undefined,
-    sessions: ReadonlyMap<string, LocalMethodCapabilitySessionHandle>, preparedPhoto?: ProjectPhotoPrepLocator): Promise<ProjectMethodWorkerOutcome> {
+    sessions: ReadonlyMap<string, LocalMethodCapabilitySessionHandle>, preparedPhoto?: ProjectPhotoPrepLocator,
+    openModel?: OpenObjectSegmentation): Promise<ProjectMethodWorkerOutcome> {
     if (!this.turns) throw new Error('The method pool has no active job.');
     const turns = this.turns;
     const lifetime = this.aborter.signal;
-    let connection: ReturnType<typeof import('@/ui/canvas/segmentation-lazy/objectSegmentationClient')['connectObjectSegmentation']> | undefined;
+    let connection: ObjectSegmentationConnection | undefined;
     const result = await this.send({ kind: 'prepare', source, ordinal, usePairedSam: sam !== undefined, preparedPhoto }, {
       async service(call, post, id, callerSignal) {
         const signal = AbortSignal.any([lifetime, callerSignal]);
         await turns.wait(ordinal);
         signal.throwIfAborted();
         if (call.service === 'model') {
-          const { connectObjectSegmentation } = await import('@/ui/canvas/segmentation-lazy/objectSegmentationClient');
-          signal.throwIfAborted();
-          connection = connectObjectSegmentation(() => post({ kind: 'model-failed', id }));
+          if (!openModel) throw new Error('Local object segmentation is unavailable.');
+          const opened = await openModel(() => post({ kind: 'model-failed', id }), signal);
+          if (signal.aborted) {
+            opened.disconnect();
+            signal.throwIfAborted();
+          }
+          connection = opened;
           return { value: connection.port, transfer: [connection.port] };
         }
         if (call.service === 'sam') {

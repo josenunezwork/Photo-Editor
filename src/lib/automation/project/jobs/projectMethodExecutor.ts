@@ -33,6 +33,7 @@ import { automationJobPhotoCountsLabel } from './jobOutcomeCopy';
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
 import { markProjectMethodTiming, measureProjectMethodTiming } from './projectMethodTiming';
 import { formatMarkCheckError, prepareProjectMethodItem, type PreparedProjectMethodItem } from './projectMethodPrepareItem';
+import type { OpenObjectSegmentation } from '@/lib/segmentation/objectSegmentationPort';
 import type { MethodSamPort } from '@/lib/automation/generalImage/methodLocalSam';
 import type { ProjectMethodReadPermission } from './projectMethodSourceReader';
 
@@ -77,6 +78,7 @@ export interface ProjectMethodExecutionPorts {
   readonly browserWorker?: {
     readonly ensureReadPermission: ProjectMethodReadPermission;
     readonly getPairedSam?: () => Promise<MethodSamPort | undefined>;
+    readonly openObjectSegmentation?: OpenObjectSegmentation;
   };
   /** Optional sandbox opener for saved look capabilities; defaults to the browser opaque-origin sandbox. */
   readonly openCapabilitySandbox?: (

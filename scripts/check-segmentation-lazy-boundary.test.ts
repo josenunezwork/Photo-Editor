@@ -50,7 +50,7 @@ const REVIEWED_LOCAL_SEGMENTATION_SOURCES = [
   '../../src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts',
   '../../src/ui/canvas/segmentation-lazy/objectSegmentationClient.ts',
   '../../src/ui/canvas/segmentation-lazy/createLiteRtWorker.ts',
-  '../../src/ui/canvas/segmentation-lazy/objectSegmentationPort.ts',
+  '../../src/lib/segmentation/objectSegmentationPort.ts',
   '../../src/lib/segmentation/salientObjectModel.ts',
 ] as const;
 
