@@ -74,6 +74,8 @@ export interface CreativePartnerCandidateAdapterDependenciesV1 {
   /** The draft is visible; its final operation admission may still be pending. */
   readonly onDisplayedPreview?: (input: Readonly<{ attempt: CreativeAssignmentAttemptV1; draft: CreativeAssignmentDraftV1; frame: CreativeAssignmentFrameV1; isCurrent: () => boolean }>) => void;
   readonly readEnvironment: () => (CreativePartnerNativeEnvironmentV1 & Readonly<{ renderer: Compositor; bridge: LayerResourceBridge }>) | null;
+  /** The resource owner also runs during History replay, when admission is paused. */
+  readonly readHistoryEnvironment?: () => Readonly<{ document: Document | null; bridge: LayerResourceBridge | null }> | null;
   readonly compiler: CreativeAssignmentCompilerPortV1;
   readonly ownerToken: string;
   readonly presentation: TransientDocumentPreviewPresentation;
@@ -348,6 +350,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   let committedResources = new Map<string, RetainedResource>();
   let pendingResources: Map<string, RetainedResource> | null = null;
   let pendingOwner: CreativePartnerResourceOwnerV1 | null = null;
+  const readHistoryEnvironment = ports.readHistoryEnvironment ?? ports.readEnvironment;
   const immutableResourceCurrent = () => creativePartnerDocumentModelV1(original) === sourceModel
     && witnesses.every(witness => renderer.layerResourceWitnessMatches(witness))
     && baselineMasksCurrent()
@@ -657,8 +660,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
           const sourceIsCurrent = () => creativePartnerDocumentModelV1(historySource) === historySourceModel
             && sourceProofs.every(proof => proof?.() === true);
           const bridgeIsCurrent = () => {
-            const state = useEditorStore.getState();
-            return state.document?.id === historySource.id && state.resourceBridge === initial.bridge;
+            const live = readHistoryEnvironment();
+            return live?.document?.id === historySource.id && live.bridge === initial.bridge;
           };
           const ownerInput = { layer, mask, renderer, bridge: initial.bridge, sourceIsCurrent, bridgeIsCurrent,
             retainAcrossPaging: true, onRecovery: block };

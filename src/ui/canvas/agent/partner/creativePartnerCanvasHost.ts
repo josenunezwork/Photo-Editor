@@ -1405,6 +1405,10 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   let inFlightPreparation: Promise<unknown> | null = null;
   const adapterDependencies = (expectedDocument: Document, onRecovery: () => void): CreativePartnerCandidateAdapterDependenciesV1 => ({
     ...ports, onBeforeNativeWork: releaseReviewedPreview,
+    readHistoryEnvironment: () => {
+      const { document, resourceBridge } = useEditorStore.getState();
+      return { document, bridge: resourceBridge };
+    },
     capturePublicationContext: context.capturePublicationContext, expectedDocument, compiler: CREATIVE_ASSIGNMENT_COMPILER_V1,
     // Only the masked backdrop strategy can compile and prove a frozen reference, so the
     // native strategy follows the capability registry rather than a second constant.
