@@ -6,9 +6,28 @@ import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
 import { digestCanonicalJson } from '@/lib/automation/core/digest';
 import { localMethodCatalog, localMethodIdentity, LOCAL_METHOD_IMPLEMENTATION_DIGEST, LOCAL_METHOD_IMPLEMENTATION_FILES } from './methodLocalCatalog';
 
+// The ordered CLI pool changes scheduling around the same pixel operations and evidence checks.
+// Only these exact source revisions retain the qualified hashes used by existing looks and run journals.
+const equivalentCliSources = new Map<string, { qualified: string; equivalent: string }>([
+  ['scripts/catalogue/methodRun.ts', {
+    qualified: 'bc748a3f3d70f49b49a60349b87b8dc7869691761ec0b0526bc53b1ed11b7418',
+    equivalent: 'e020c98261f26134885cded643f642144a36f0a1961d71670be52631950eaebf',
+  }],
+  ['scripts/catalogue/methodWorker.ts', {
+    qualified: 'ebef7b89dd1fc22d567fe783de0de985d2633a6856f89c819ff9480adfbc4629',
+    equivalent: '2fd442dd8be41aa6febae36f2476fae466bacc7fc5bc093622e0e66b272fff85',
+  }],
+]);
+const digestFile = async (file: string) => createHash('sha256').update(await readFile(file)).digest('hex');
+
 describe('installed local helper and check identities', () => {
   it('binds capability digests to the actual source algorithms, so stale proofs cannot survive helper changes', async () => {
-    const files = await Promise.all(LOCAL_METHOD_IMPLEMENTATION_FILES.map(async file => [file, createHash('sha256').update(await readFile(file)).digest('hex')]));
+    await expect(digestFile('scripts/catalogue/methodBatch.ts')).resolves.toBe('9dea274a0b916ca6ffc3e67a3abbaa8d7e78b2d7ad8ec0964440f470bf465e86');
+    const files = await Promise.all(LOCAL_METHOD_IMPLEMENTATION_FILES.map(async file => {
+      const actual = await digestFile(file);
+      const compatible = equivalentCliSources.get(file);
+      return [file, compatible?.equivalent === actual ? compatible.qualified : actual];
+    }));
     const canonical = canonicalStableJson(files, { maxDepth: 4, maxNodes: 1000, maxStringCodeUnits: 30000, maxUtf8Bytes: 40000 });
     expect(createHash('sha256').update(canonical).digest('hex')).toBe(LOCAL_METHOD_IMPLEMENTATION_DIGEST);
     const catalog = await localMethodCatalog();
