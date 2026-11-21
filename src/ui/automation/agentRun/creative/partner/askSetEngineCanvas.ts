@@ -131,7 +131,8 @@ export function createAskSetEngineCanvas(input: {
           if ((request.canonicalRegionKey && !canonicalRegionKey) || !await sourceCurrent() || !isActive() || request.signal.aborted) {
             return { status: 'stale' as const };
           }
-          return canvas.publish({ ...request, binding: current.binding, canonicalRegionKey });
+          return canvas.publish({ ...request, binding: current.binding,
+            ...(request.canonicalRegionKey !== undefined ? { canonicalRegionKey } : {}) });
         });
         return result ?? { status: 'stale' };
       } catch {

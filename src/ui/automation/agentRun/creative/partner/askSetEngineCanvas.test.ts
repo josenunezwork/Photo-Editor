@@ -31,6 +31,7 @@ describe('Ask set engine canvas', () => {
     await expect(canvas.publish(request)).resolves.toEqual({ status: 'published' });
     expect(host.capture).toHaveBeenCalledWith(request.signal, options);
     expect(host.publish).toHaveBeenCalledWith(expect.objectContaining({ binding: current.binding }));
+    expect(vi.mocked(host.publish).mock.calls[0]?.[0]).not.toHaveProperty('canonicalRegionKey');
   });
 
   it('refuses a changed source before publication', async () => {
