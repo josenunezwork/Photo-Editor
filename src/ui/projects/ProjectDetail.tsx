@@ -1949,12 +1949,12 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
           title={rename.view?.name ?? project.name}
           value={rename.view?.name ?? project.name}
         />
-        <div className={`relative flex min-w-0 items-center gap-1.5 ${titleRow.layout === 'stacked' ? 'basis-full flex-wrap' : 'shrink-0'}`} ref={titleRow.actions}>
+        <div className={`relative flex min-w-0 items-center gap-x-1 gap-y-1.5 ${titleRow.layout === 'stacked' ? 'basis-full flex-wrap' : 'shrink-0'}`} ref={titleRow.actions}>
           <Tooltip content={ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : PROJECT_DETAIL_COPY.addPhotosTooltip(project.name)} side="bottom">
             <button
               aria-disabled={ingestBusy || undefined}
               aria-label={refusedProjectControlName(FIRST_RUN_EMPTY_COPY.addPhotos, ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : null)}
-              className={`focus-ring inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded border px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-10 ${hasPhotos ? 'border-border bg-panel-raised text-primary hover:bg-hover' : 'border-action-border bg-action text-white hover:bg-action-hover'}`}
+              className={`focus-ring inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded border px-2 text-[12px] font-medium transition-colors duration-150 ease-pro aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-10 ${hasPhotos ? 'border-border bg-panel-raised text-primary hover:bg-hover' : 'border-action-border bg-action text-white hover:bg-action-hover'}`}
               data-project-add-photos="true"
               onClick={() => { if (!ingestBusy) void handleAddFiles(); }}
               type="button"
@@ -1969,7 +1969,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
             onClick={event => continueProject(event.currentTarget)}>{PROJECT_CONTEXT_RETURN_COPY.continue}</button> : null}
           {hasPhotos ? (
             <button
-              className="focus-ring inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-border bg-panel-raised px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
+              className="focus-ring inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-border bg-panel-raised px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
               data-project-export-photos="true"
               disabled={working || !actions || exportableProjectDocuments.length === 0}
               onClick={beginProjectExportReview}
@@ -1984,7 +1984,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
             <button
               aria-disabled={methodsRefusal !== null || undefined}
               aria-label={refusedProjectControlName(PROJECT_METHODS_LAUNCH, methodsRefusal)}
-              className="focus-ring inline-flex h-11 shrink-0 items-center whitespace-nowrap rounded border border-action-border bg-action px-3 text-[12px] font-semibold text-white hover:bg-action-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 sm:h-8 [@media(pointer:coarse)]:h-11"
+              className="focus-ring inline-flex h-11 shrink-0 items-center whitespace-nowrap rounded border border-action-border bg-action px-2 text-[12px] font-semibold text-white hover:bg-action-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 sm:h-8 [@media(pointer:coarse)]:h-11"
               data-project-methods-open="true"
               ref={methodsTriggerRef}
               onClick={() => {

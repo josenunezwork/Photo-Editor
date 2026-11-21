@@ -385,7 +385,9 @@ describe('project grid windowing with 2,000 photos', () => {
     expect(screen.queryByText(PROJECT_VERSION_SAVE_COPY.shown)).toBeNull();
     expect(screen.getByText(PROJECT_VERSION_SAVE_COPY.unavailable)).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Project options' }));
-    expect(document.querySelector('[data-project-continue]')?.hasAttribute('data-disabled')).toBe(false);
+    const continueAction = document.querySelector('[data-project-continue]');
+    expect(continueAction).not.toBeNull();
+    expect(continueAction?.getAttribute('aria-disabled')).toBeNull();
   });
 
   it('hands focus to a visible tile after deliberate scrolling unmounts the focused row, preserving selection', () => {
