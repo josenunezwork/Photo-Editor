@@ -65,6 +65,10 @@ export const PROJECT_METHOD_TEACH_STEP_COPY = Object.freeze({
   teachStepAction: 'Teach a Step…',
   teachStepNeedsPhotosHint: 'Teaching a step needs at least 6 photos in the project so 3 can be held back as an unseen test.',
   title: 'Teach a Step',
+  editTitle: 'Edit Step',
+  editStepAction: 'Edit…',
+  editStepLabel: (name: string) => `Edit step “${name}”…`,
+  editIntro: 'Choose examples and write a replacement for this step. Saving creates a new version of the look.',
   intro: 'Label a few examples from this project so the image engine can write a reusable on-device step for this look.',
   letteringHelp: 'To replace lettering, open the photo in the editor.',
   changeLogoOrMargin: 'Change Logo or Margin on This Device…',
@@ -194,4 +198,5 @@ export const PROJECT_METHOD_TEACH_STEP_COPY = Object.freeze({
   adjustExamples: 'Adjust Examples',
   cancel: 'Cancel',
   stepAddedNotice: (name: string, versionLabel: string) => `Added step to “${name}” (${versionLabel}).`,
+  stepEditedNotice: (step: string, name: string, versionLabel: string) => `Updated “${step}” in “${name}” (${versionLabel}).`,
 });

@@ -18,7 +18,7 @@ import {
   type ProjectCapabilityAuthoringStatus,
 } from '@/lib/automation/generalImage/capabilityAuthoringProtocol';
 import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
-import { MAX_METHOD_CAPABILITIES } from '@/lib/automation/generalImage/methodRecipeTypes';
+import { MAX_METHOD_CAPABILITIES, type GeneralImageMethodCapabilityBinding } from '@/lib/automation/generalImage/methodRecipeTypes';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import type { ProjectMethodExecutionPorts } from '@/lib/automation/project/jobs/projectMethodExecutor';
 import { projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethodCoverage';
@@ -79,6 +79,7 @@ export interface ProjectMethodTeachStepProps {
   readonly project: LibraryProject;
   readonly savedMethod: SavedProjectMethod;
   readonly group?: ProjectMethodNeedCheckGroup;
+  readonly editingStep?: GeneralImageMethodCapabilityBinding;
   readonly readyPhotoIds: readonly string[];
   readonly readSource: ProjectMethodSourceReader;
   readonly subjectEvidence?: ProjectMethodExecutionPorts['subjectEvidence'];
@@ -199,6 +200,7 @@ function ProjectMethodTeachStepBody({
   project,
   savedMethod,
   group,
+  editingStep,
   readyPhotoIds,
   readSource,
   subjectEvidence,
@@ -215,8 +217,12 @@ function ProjectMethodTeachStepBody({
     () => defaultTeachStepKindForGroup(group?.kind ?? 'other-check', group?.capability?.outputKind),
     [group?.capability?.outputKind, group?.kind],
   );
-  const [kind, setKind] = useState<TeachStepKind>(initialDefaults.defaultKind);
+  const [kind, setKind] = useState<TeachStepKind>(() => {
+    const output = editingStep?.outputKind;
+    return output && output !== 'measurement' ? output : initialDefaults.defaultKind;
+  });
   const [stepName, setStepName] = useState(() => {
+    if (editingStep) return editingStep.name;
     if (!group) return '';
     if (group.kind === 'capability-held' && group.capability?.name) {
       return group.capability.name;
@@ -228,6 +234,7 @@ function ProjectMethodTeachStepBody({
         : `Hold ${group.title.toLowerCase()}`;
   });
   const [sentence, setSentence] = useState(() => {
+    if (editingStep) return editingStep.sentence;
     if (!group) return '';
     if (initialDefaults.defaultKind === 'exclusion-mask') {
       return 'Clean unwanted marks or text on the plain background without touching the product.';
@@ -246,7 +253,7 @@ function ProjectMethodTeachStepBody({
     () => (latestLook?.version.definition.schema === 'general-image-method-v6' ? (latestLook.version.definition.artifact.capabilities ?? []) : []),
     [latestLook],
   );
-  const needsReplaceChoice = existingCapabilities.length >= MAX_METHOD_CAPABILITIES;
+  const needsReplaceChoice = !editingStep && existingCapabilities.length >= MAX_METHOD_CAPABILITIES;
   const [replaceCapabilityId, setReplaceCapabilityId] = useState<string>(
     () => existingCapabilities[0]?.capabilityId ?? '',
   );
@@ -551,6 +558,7 @@ function ProjectMethodTeachStepBody({
       const result = await runTeachStepAuthoring({
         projectId: project.id,
         kind,
+        capabilityId: editingStep?.capabilityId,
         name: stepName.trim(),
         sentence: sentence.trim(),
         examples,
@@ -601,7 +609,7 @@ function ProjectMethodTeachStepBody({
         name: outcome.name,
         sentence: outcome.sentence,
         verificationBundle: outcome.verificationBundle,
-        replaceCapabilityId: needsReplaceChoice ? replaceCapabilityId : undefined,
+        replaceCapabilityId: editingStep?.capabilityId ?? (needsReplaceChoice ? replaceCapabilityId : undefined),
         readSource,
         subjectEvidence,
         openCapabilitySandbox,
@@ -828,9 +836,9 @@ function ProjectMethodTeachStepBody({
   return (
     <section aria-labelledby="project-methods-teach-step-title" className={SECTION} data-project-method-teach-step="true">
       <div className="grid gap-1">
-        <h3 className="text-[13px] font-semibold text-primary" id="project-methods-teach-step-title" ref={titleRef} tabIndex={-1}>{COPY.title}</h3>
-        <p className="text-[12px] text-secondary">{COPY.intro}</p>
-        {!outcome && !progress ? (
+        <h3 className="text-[13px] font-semibold text-primary" id="project-methods-teach-step-title" ref={titleRef} tabIndex={-1}>{editingStep ? COPY.editTitle : COPY.title}</h3>
+        <p className="text-[12px] text-secondary">{editingStep ? COPY.editIntro : COPY.intro}</p>
+        {!editingStep && !outcome && !progress ? (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             {onChangeLookSettings ? (
               <button className={BUTTON} data-teach-step-look-settings="true" disabled={editingLocked}

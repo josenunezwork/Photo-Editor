@@ -7,6 +7,7 @@ import {
   resolveBrowserCapabilitySandboxFactory,
 } from '@/lib/automation/generalImage/methodCapabilitySessions';
 import { isMethodCapabilityBindingEnabled, KEEP_SIZE_MIN_FILL, resolveReplacementMarkInsets } from '@/lib/automation/generalImage/methodRecipeTypes';
+import type { GeneralImageMethodCapabilityBinding } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { methodSampleSelectionView } from '@/lib/automation/generalImage/methodSampleSelection';
 import type { ProjectMethodAuthoringSpend } from '@/lib/automation/generalImage/methodAuthoringProtocol';
 import type { MethodSampleProof } from '@/lib/automation/generalImage/methodSampleProof';
@@ -318,7 +319,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const [teachStepContext, setTeachStepContext] = useState<{
     readonly savedMethod: SavedProjectMethod;
     readonly readyPhotoIds: readonly string[];
-  } & ({ readonly returnTo: 'list' } | { readonly returnTo: 'review'; readonly group: ProjectMethodNeedCheckGroup }) | null>(null);
+  } & ({ readonly returnTo: 'list'; readonly editingStep?: GeneralImageMethodCapabilityBinding }
+    | { readonly returnTo: 'review'; readonly group: ProjectMethodNeedCheckGroup }) | null>(null);
   const teachStepOpener = useRef<HTMLButtonElement | null>(null);
   const [reviewRevision, setReviewRevision] = useState(0);
   useLayoutEffect(() => {
@@ -333,11 +335,13 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     });
     return () => window.cancelAnimationFrame(frame);
   }, [view]);
-  const openTeachFromSaved = (savedMethod: SavedProjectMethod, opener: HTMLButtonElement) => {
+  const openTeachFromSaved = (savedMethod: SavedProjectMethod, opener: HTMLButtonElement, capabilityId?: string) => {
     const latest = savedMethod.versions.at(-1);
-    if (!latest || latest.stale || projectPhotoIds.length < 6) return;
+    if (!latest || latest.stale || projectPhotoIds.length < 6 || latest.version.definition.schema !== 'general-image-method-v6') return;
+    const editingStep = latest.version.definition.artifact.capabilities?.find(step => step.capabilityId === capabilityId);
+    if (capabilityId && (!editingStep || editingStep.outputKind === 'measurement')) return;
     teachStepOpener.current = opener;
-    setTeachStepContext({ returnTo: 'list', savedMethod, readyPhotoIds: latest.proof.trials.map(trial => trial.sample.id) });
+    setTeachStepContext({ returnTo: 'list', savedMethod, editingStep, readyPhotoIds: latest.proof.trials.map(trial => trial.sample.id) });
     setMessage(null);
     setView('teach-step');
   };
@@ -1705,6 +1709,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                   lookVersion={latest.version.version}
                   marginMarksScope="saved"
                   methodId={method.methodId}
+                  onEditCapability={__AGENTIC_PROVIDERS__ && !newPhotoLimit && !fixedScope && projectPhotoIds.length >= 6
+                    ? (capabilityId, opener) => openTeachFromSaved(method, opener, capabilityId) : undefined}
                   onRemoveCapability={capabilityId => void updateSavedCapability(method, capabilityId, { kind: 'remove' })}
                   onRemoveMarginMark={sha256 => void removeSavedApprovedMarginMark(method, sha256)}
                   onToggleCapability={(capabilityId, enabled) => void updateSavedCapability(method, capabilityId, { kind: 'toggle', enabled })}
@@ -2025,6 +2031,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       {__AGENTIC_PROVIDERS__ && view === 'teach-step' && teachStepContext && LazyProjectMethodTeachStep ? (
         <Suspense fallback={<p className="text-[12px] text-secondary" role="status">{COPY.loadingSavedLook}</p>}>
           <LazyProjectMethodTeachStep
+            editingStep={teachStepContext.returnTo === 'list' ? teachStepContext.editingStep : undefined}
             group={teachStepContext.returnTo === 'review' ? teachStepContext.group : undefined}
             onBusyChange={setEngineBusy}
             onChangeLookSettings={canEditTeachLook ? editTeachLookSettings : undefined}
@@ -2032,13 +2039,17 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
               setTeachStepContext(null);
               setView(teachStepContext.returnTo);
             }}
-            onSaved={({ name, version: savedVersion }) => {
+            onSaved={({ name, version: savedVersion, nextVersion }) => {
               setTeachStepContext(null);
               // Review checks the look version again before allowing Keep.
               if (teachStepContext.returnTo === 'review') setReviewRevision(current => current + 1);
               onLooksChanged?.();
               void rereadSaved(true);
-              setMessage(TEACH_COPY.stepAddedNotice(name, COPY.version(savedVersion)));
+              const editedId = teachStepContext.returnTo === 'list' ? teachStepContext.editingStep?.capabilityId : undefined;
+              const editedStep = editedId && nextVersion.definition.schema === 'general-image-method-v6'
+                ? nextVersion.definition.artifact.capabilities?.find(step => step.capabilityId === editedId) : undefined;
+              const versionLabel = COPY.version(savedVersion);
+              setMessage(editedStep ? TEACH_COPY.stepEditedNotice(editedStep.name, name, versionLabel) : TEACH_COPY.stepAddedNotice(name, versionLabel));
               setView(teachStepContext.returnTo);
             }}
             project={project}
