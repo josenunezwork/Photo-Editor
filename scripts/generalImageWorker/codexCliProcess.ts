@@ -32,7 +32,7 @@ const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, m
 function active(signal: AbortSignal, deadline: number): void { if (signal.aborted || performance.now() >= deadline) throw new Error('The planner operation was cancelled.'); }
 function groupAbsent(pid: number): boolean { try { process.kill(-pid, 0); return false; } catch (error) { return isRecord(error) && error.code === 'ESRCH'; } }
 function killGroup(pid: number, signal: NodeJS.Signals): void { try { process.kill(-pid, signal); } catch (error) { if (!isRecord(error) || error.code !== 'ESRCH') throw new Error('The planner process group could not be collected.'); } }
-function environment(): NodeJS.ProcessEnv {
+export function codexCliEnvironment(): NodeJS.ProcessEnv {
   const value: NodeJS.ProcessEnv = {};
   for (const key of ['HOME', 'PATH', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'TMPDIR', 'SSL_CERT_FILE', 'NODE_EXTRA_CA_CERTS', 'CODEX_HOME']) if (process.env[key] !== undefined) value[key] = process.env[key];
   return { ...value, NO_COLOR: '1' };
@@ -46,7 +46,7 @@ export async function verifyCodexExecutable(path: string, signal: AbortSignal, d
   const now = performance.now(), probeDeadline = Math.min(deadline, now + 5000), remaining = probeDeadline - now;
   if (signal.aborted || remaining < 100) throw new Error('The planner operation was cancelled.');
   const workEnd = Math.min(now + 4500, probeDeadline - Math.min(500, remaining / 2));
-  const child = spawn(verified.path, ['--version'], { env: environment(), detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(verified.path, ['--version'], { env: codexCliEnvironment(), detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
   let output = '', size = 0, closed = false, code: number | null = null, failed = false;
   child.stdout.on('data', (chunk: Buffer) => { size += chunk.length; if (size <= 1024) output += chunk.toString('utf8'); else failed = true; });
   child.stderr.on('data', (chunk: Buffer) => { size += chunk.length; if (size > 1024) failed = true; });
@@ -65,7 +65,14 @@ export async function verifyCodexExecutable(path: string, signal: AbortSignal, d
   if (output !== profile.versionLine + '\n') throw new PlannerExecutableProfileError('The planner executable version is not approved.', verified.path, profile.bytes, profile.sha256, ` It reports ${JSON.stringify(output.trim().slice(0, 80))}; approved is ${JSON.stringify(profile.versionLine)}.`);
   return verified;
 }
-export function codexCliArguments(input: { model: string; effort: CodexCliEffort; serviceTier?: CodexCliServiceTier; workspace: string; schemaPath: string; lastMessagePath: string; imagePaths: readonly string[]; subscriptionOnly?: boolean }): string[] {
+const ENGINE_INSTRUCTIONS_FILE = 'instructions.txt';
+export function codexCliFeatureArguments(tier: CodexCliServiceTier): string[] {
+  // Codex strips the ultrafast tier unless its speed features are available.
+  return CODEX_CLI_DISABLED_FEATURES
+    .filter(feature => tier !== 'fast' || !CODEX_CLI_SPEED_FEATURES.has(feature))
+    .flatMap(feature => ['--disable', feature]);
+}
+export function codexCliArguments(input: { model: string; effort: CodexCliEffort; serviceTier?: CodexCliServiceTier; workspace: string; schemaPath: string; lastMessagePath: string; imagePaths: readonly string[]; subscriptionOnly?: boolean; engineInstructions?: boolean }): string[] {
   const serviceTier = input.serviceTier ?? CODEX_CLI_DEFAULT_SERVICE_TIER;
   if (!/^gpt-[a-z0-9.-]{1,80}$/.test(input.model) || !CODEX_CLI_EFFORTS.includes(input.effort) || !CODEX_CLI_SERVICE_TIERS.includes(serviceTier) || input.imagePaths.length > CODEX_CLI_MAX_IMAGES || !isAbsolute(input.workspace) || resolve(input.workspace) !== input.workspace) throw new Error('Invalid planner process configuration.');
   for (const path of [input.schemaPath, input.lastMessagePath, ...input.imagePaths]) {
@@ -75,11 +82,7 @@ export function codexCliArguments(input: { model: string; effort: CodexCliEffort
   const codexTier = codexCliServiceTierValue(serviceTier);
   const serviceTierArg = `service_tier="${codexTier}"`;
   const fixed = ['exec', '--ignore-user-config', '--ignore-rules', '--strict-config', '--ephemeral', '--skip-git-repo-check', '--json', '--color', 'never', '--sandbox', 'read-only', '--cd', input.workspace, '-m', input.model, '-c', `model_reasoning_effort="${input.effort}"`, '-c', serviceTierArg, '-c', 'approval_policy="never"', '-c', 'web_search="disabled"'];
-  // Disabling ultrafast_mode/fast_mode causes codex-cli to strip service_tier="ultrafast" to None, so keep them enabled only when fast tier is requested.
-  for (const feature of CODEX_CLI_DISABLED_FEATURES) {
-    if (serviceTier === 'fast' && CODEX_CLI_SPEED_FEATURES.has(feature)) continue;
-    fixed.push('--disable', feature);
-  }
+  fixed.push(...codexCliFeatureArguments(serviceTier));
   const exempt = new Set([12]);
   for (let index = 0; index < fixed.length; index += 1) {
     if (exempt.has(index)) continue;
@@ -88,11 +91,13 @@ export function codexCliArguments(input: { model: string; effort: CodexCliEffort
     if (/fast|flex|priority/i.test(fixed[index]!) && !isAllowedFastTier && !isDisabledSpeedFlag) throw new Error('Invalid planner speed.');
   }
   if (input.subscriptionOnly) fixed.push('-c', 'forced_login_method="chatgpt"');
+  // The disposable cwd and clock add no photo evidence and break the shared prefix.
+  if (input.engineInstructions) fixed.push('-c', `model_instructions_file="${ENGINE_INSTRUCTIONS_FILE}"`, '-c', 'include_environment_context=false');
   return [...fixed, '--output-schema', input.schemaPath, '-o', input.lastMessagePath, ...input.imagePaths.flatMap(path => ['--image', path])];
 }
 export interface CodexProcessReceipt { readonly pid: number | null; readonly exitCode: number | null; readonly seconds: number; readonly stdoutBytes: number; readonly stderrBytes: number; readonly lastMessageBytes: number; readonly signalFailures: number; readonly groupAbsent: boolean; readonly workspaceRemoved: boolean; readonly retainedWorkspace: string | null; readonly failure: 'spawn-error' | 'stdin-error' | 'output-limit' | 'last-message-limit' | 'aborted' | 'deadline' | 'inactivity' | 'cleanup-uncertain' | null }
 export interface CodexProcessResult { readonly stdout: Uint8Array; readonly lastMessage: Uint8Array; readonly receipt: CodexProcessReceipt; /** Set when a failed run's stream said the account's usage limit was reached; the stream itself is not returned. */ readonly usageLimited?: true }
-export interface CodexProcessInput { readonly executable: VerifiedClaudeExecutable; readonly model: string; readonly effort: CodexCliEffort; readonly serviceTier?: CodexCliServiceTier; readonly subscriptionOnly?: boolean; readonly prompt: string; readonly schemaText: string; readonly images: readonly { name: string; bytes: Uint8Array }[]; readonly deadline: number; /** Maximum silence on stdout before treating the CLI as hung (default CODEX_CLI_INACTIVITY_TIMEOUT_MS). */ readonly inactivityTimeoutMs?: number; readonly onStart?: (pid: number) => unknown; readonly beforeDispatch?: () => void }
+export interface CodexProcessInput { readonly executable: VerifiedClaudeExecutable; readonly model: string; readonly effort: CodexCliEffort; readonly serviceTier?: CodexCliServiceTier; readonly subscriptionOnly?: boolean; readonly baseInstructions?: string; readonly prompt: string; readonly schemaText: string; readonly images: readonly { name: string; bytes: Uint8Array }[]; readonly deadline: number; /** Maximum silence on stdout before treating the CLI as hung (default CODEX_CLI_INACTIVITY_TIMEOUT_MS). */ readonly inactivityTimeoutMs?: number; readonly onStart?: (pid: number) => unknown; readonly beforeDispatch?: () => void }
 export async function runCodexCliProcess(input: CodexProcessInput, signal: AbortSignal): Promise<CodexProcessResult> {
   active(signal, input.deadline);
   const inactivityTimeoutMs = input.inactivityTimeoutMs ?? CODEX_CLI_INACTIVITY_TIMEOUT_MS;
@@ -122,6 +127,9 @@ export async function runCodexCliProcess(input: CodexProcessInput, signal: Abort
     const schemaPath = join(workspace, 'schema.json'), lastMessagePath = join(workspace, 'last-message.json');
     await writeFile(schemaPath, input.schemaText, { mode: 0o600, flag: 'wx' });
     await writeFile(lastMessagePath, '', { mode: 0o600, flag: 'wx' });
+    if (input.baseInstructions !== undefined) {
+      await writeFile(join(workspace, ENGINE_INSTRUCTIONS_FILE), input.baseInstructions, { mode: 0o600, flag: 'wx' });
+    }
     const imagePaths: string[] = [];
     for (const image of input.images) {
       if (!/^image-\d{2}\.(png|jpg|webp)$/.test(image.name)) throw new Error('Invalid image name.');
@@ -129,11 +137,11 @@ export async function runCodexCliProcess(input: CodexProcessInput, signal: Abort
       await writeFile(imagePath, image.bytes, { mode: 0o600, flag: 'wx' });
       imagePaths.push(imagePath);
     }
-    const args = codexCliArguments({ model: input.model, effort: input.effort, serviceTier: input.serviceTier, workspace, schemaPath, lastMessagePath, imagePaths, subscriptionOnly: input.subscriptionOnly });
+    const args = codexCliArguments({ model: input.model, effort: input.effort, serviceTier: input.serviceTier, workspace, schemaPath, lastMessagePath, imagePaths, subscriptionOnly: input.subscriptionOnly, engineInstructions: input.baseInstructions !== undefined });
     await recheckClaudeExecutable(input.executable, signal, workEnd);
     input.beforeDispatch?.();
     active(signal, workEnd);
-    child = spawn(input.executable.path, args, { cwd: workspace, env: environment(), detached: true, stdio: 'pipe' });
+    child = spawn(input.executable.path, args, { cwd: workspace, env: codexCliEnvironment(), detached: true, stdio: 'pipe' });
     pid = child.pid ?? null; absent = false;
     if (pid !== null) try { void Promise.resolve(input.onStart?.(pid)).catch(() => undefined); } catch { /* Observers do not control the child. */ }
     child.once('close', code => { exitCode = code; closed = true; if (inactivityTimer) { clearTimeout(inactivityTimer); inactivityTimer = null; } });

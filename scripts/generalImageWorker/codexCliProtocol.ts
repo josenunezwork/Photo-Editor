@@ -3,18 +3,27 @@ import { Buffer } from 'node:buffer';
 import { isRecord } from '@/lib/guards';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import type { GeneralImageModelRequest, GeneralImageModelUsage, GeneralImageProposal } from '@/lib/automation/generalImage/types';
+import { compactCodexOutputSchema } from './codexCliOutputSchema';
 import { CODEX_CLI_MAX_IMAGES } from './codexCliProcess';
 import { generalImageModelInputParts, prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
 
 export const CODEX_CLI_DEFAULT_MODEL = 'gpt-6.2-sol';
-export interface CodexCliProjectedRequest { readonly prompt: string; readonly schemaText: string; readonly images: readonly { name: string; bytes: Uint8Array }[]; readonly imageCount: number }
+export interface CodexCliProjectedRequest { readonly baseInstructions: string; readonly prompt: string; readonly schemaText: string; readonly images: readonly { name: string; bytes: Uint8Array }[]; readonly imageCount: number }
 export function projectCodexRequest(request: GeneralImageModelRequest): CodexCliProjectedRequest {
-  const contract = prepareGeneralImageModelContract(request), schemaText = JSON.stringify(contract.schema);
-  if (Buffer.byteLength(schemaText) > 65_536) throw new GeneralImageModelTurnError('provider-refused');
-  const parts = generalImageModelInputParts(contract), imageCount = parts.filter(part => !('text' in part)).length;
+  const contract = prepareGeneralImageModelContract(request), originalSchema = JSON.stringify(contract.schema);
+  if (Buffer.byteLength(originalSchema) > 65_536) throw new GeneralImageModelTurnError('provider-refused');
+  // Codex puts every --image before stdin. Only host-authored text belongs in the reusable prefix ahead of those images.
+  const { pythonTools, ...taskMetadata } = JSON.parse(contract.metadata) as Record<string, unknown>;
+  const baseInstructions = [
+    contract.instructions,
+    'Answer with exactly one JSON object that matches the output schema, as your final message. Do not run commands, read or write files, browse, search, or call any tool.',
+    ...(pythonTools === undefined ? [] : [JSON.stringify({ pythonTools })]),
+  ].join('\n\n');
+  const parts = generalImageModelInputParts({ ...contract, metadata: JSON.stringify(taskMetadata) });
+  const imageCount = parts.filter(part => !('text' in part)).length;
   if (imageCount > CODEX_CLI_MAX_IMAGES) throw new GeneralImageModelTurnError('invalid-proposal', null, 'codex-cli:image-count-limit');
   const images: { name: string; bytes: Uint8Array }[] = [];
-  const lines = [contract.instructions, '', 'Answer with exactly one JSON object that matches the output schema, as your final message. Do not run commands, read or write files, browse, search, or call any tool.'];
+  const lines: string[] = [];
   for (const part of parts) {
     if ('text' in part) { lines.push(part.text); continue; }
     const match = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(part.image);
@@ -25,8 +34,9 @@ export function projectCodexRequest(request: GeneralImageModelRequest): CodexCli
     lines.push(`[Attached image ${index} of ${total}: ${name}]`);
   }
   const prompt = lines.join('\n');
-  if (Buffer.byteLength(prompt) + Buffer.byteLength(schemaText) + images.reduce((sum, image) => sum + image.bytes.length, 0) > 12 * 1024 * 1024) throw new GeneralImageModelTurnError('provider-refused', null, 'codex-cli:input-bound', 'request-too-large');
-  return Object.freeze({ prompt, schemaText, images, imageCount });
+  if (Buffer.byteLength(baseInstructions) + Buffer.byteLength(prompt) + Buffer.byteLength(originalSchema) + images.reduce((sum, image) => sum + image.bytes.length, 0) > 12 * 1024 * 1024) throw new GeneralImageModelTurnError('provider-refused', null, 'codex-cli:input-bound', 'request-too-large');
+  const schemaText = compactCodexOutputSchema(contract.schema, originalSchema);
+  return Object.freeze({ baseInstructions, prompt, schemaText, images, imageCount });
 }
 export interface CodexCliStreamDiagnostic { version: 1; admission: 'accepted' | 'invalid-utf8' | 'stream-invalid' | 'tool-refused' | 'turn-failed' | 'binding-refused' | 'usage-missing' | 'proposal-refused'; events: number; malformedEvents: number; eventTypes: Record<string, number>; itemTypes: Record<string, number>; agentMessages: number; reasoningItems: number; toolItems: number; reasoningOutputTokens: number | null }
 export function codexCliModelUsage(turnCompleted: unknown, inputLimit: number, outputLimit: number): GeneralImageModelUsage | null {
