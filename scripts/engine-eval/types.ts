@@ -283,6 +283,7 @@ export interface EvalTaskRunRecord {
   }>;
   readonly firstDraftMs?: number | null;
   readonly firstDraftKind?: 'progressive' | 'selected' | null;
+  readonly finalMs?: number | null;
   readonly dryRun: boolean;
   readonly startedAt: string;
   readonly finishedAt: string;

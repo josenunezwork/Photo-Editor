@@ -48,11 +48,38 @@ import {
   loopbackHttpFetch,
   parseCliArgs,
   planEvalQueueItems,
+  requireExactEvalRoutes,
   runTaskQueue,
 } from './run';
+import { classifyEvalCliProcess } from './processObservation';
 import { buildAllSheetsAndSummary, oneRoundForecastCalibration } from './sheet';
 import { loadEvalTasks, parseEvalTaskFile } from './tasks';
 import type { EvalTaskRunRecord } from './types';
+
+it('rejects a worker that silently lowers the requested critic model effort', () => {
+  const options = parseCliArgs([
+    '--out', '/tmp/eval', '--planner-provider', 'codex-cli', '--planner-model', 'gpt-6.2-sol', '--image-provider', 'openai',
+  ]);
+  const policy = createCodexCliRoutingPolicy();
+  const status = {
+    version: GENERAL_IMAGE_PROTOCOL, workerId: 'bench', runtime: 'ready', provider: 'codex-cli',
+    model: policy.routine.model, providerReady: true, modelRouting: policy, imageService: null,
+  } as const;
+  expect(() => requireExactEvalRoutes({
+    ...status,
+    modelRouting: { ...policy, 'expert-critic': { ...policy['expert-critic'], model: 'different-model' } },
+  }, options)).toThrow('Bench route expert-critic');
+  expect(() => requireExactEvalRoutes(status, {
+    ...options, plannerModel: policy.routine.model, criticModel: policy.critic.model,
+  })).toThrow('Bench requires image service openai');
+});
+
+it('distinguishes long-lived CLI servers and fallback exec from version probes', () => {
+  expect(classifyEvalCliProcess('/some/path/agy acp --stdio --sandbox')).toBe('agy-acp');
+  expect(classifyEvalCliProcess('/some/path/codex app-server --stdio --strict-config')).toBe('codex-app-server');
+  expect(classifyEvalCliProcess('/some/path/codex exec --ephemeral')).toBe('codex-exec');
+  expect(classifyEvalCliProcess('/some/path/agy --version')).toBeNull();
+});
 
 it('reports one-round forecast closures only when the next review evaluated them', () => {
   const forecast = {

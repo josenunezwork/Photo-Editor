@@ -58,6 +58,7 @@ import {
 import { CODEX_JUDGE_MODEL, runCodexCliJudge, runMultimodalJudge, type EvalJudgeProvider } from './judge';
 import { buildAllSheetsAndSummary } from './sheet';
 import { buildEvalReport } from './report';
+import { observeEvalCliProcesses } from './processObservation';
 import { compareFollowupMeasures, scoreEvalMeasures } from './measures';
 import { loadEvalTaskSelection, nearMissPath, parseEvalTaskSets, resolveEvalPhotoPath, verifyEvalTaskFixtures } from './tasks';
 import type {
@@ -286,6 +287,8 @@ export interface CliOptions {
   readonly dockerImage: string | null;
   readonly requireReadyWorkers: boolean;
   readonly stopOnProviderRefusal: boolean;
+  readonly observeCliProcesses: boolean;
+  readonly requireExactModelRoutes: boolean;
 }
 
 export function parseCliArgs(args: readonly string[]): CliOptions {
@@ -447,6 +450,8 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     dockerImage,
     requireReadyWorkers,
     stopOnProviderRefusal: args.includes('--stop-on-provider-refusal'),
+    observeCliProcesses: args.includes('--observe-cli-processes'),
+    requireExactModelRoutes: args.includes('--require-exact-model-routes'),
   });
 }
 
@@ -1153,11 +1158,11 @@ async function runSingleTask(input: {
       if (prop === 'cancel' && retireTask) return retireTask;
       if (prop === 'propose') {
         return async (...callArgs: Parameters<GeneralImageWorkerPort['propose']>) => {
+          quotaStop?.signal.throwIfAborted();
           const [request] = callArgs;
           const turnIndex = plannerTurns.length + 1;
           const t0 = relMs();
           try {
-            quotaStop?.signal.throwIfAborted();
             const turn = await target.propose(...callArgs);
             const result = turn.proposal;
             const p = result.kind === 'round-forecast' && result.decision === 'continue' ? result.action : result;
@@ -1731,6 +1736,8 @@ async function runSingleTask(input: {
     throw input.signal.reason ?? new Error(`Task ${runKey} aborted.`);
   }
   const view = controller.getSnapshot();
+  const finalMs = submissionMs !== null && view.phase === 'ready'
+    ? Math.round(performance.now() - submissionMs) : null;
   // A completed benchmark run no longer needs its grant. Wait for retirement before dispatching its replacement.
   if (retireTask && view.taskId) {
     try { await retireTask(view.taskId); }
@@ -1938,6 +1945,7 @@ async function runSingleTask(input: {
     ...(task.followup && originalFile ? { followup: { originalPhoto: originalPath, originalFile, firstResultSha256: task.followup.sha256, scores: followupScores } } : {}),
     firstDraftMs,
     firstDraftKind,
+    finalMs: resultFile ? finalMs : null,
     dryRun,
     startedAt: startedIso,
     finishedAt: new Date().toISOString(),
@@ -2279,6 +2287,25 @@ interface PoolWorkerHandle {
   readonly deliveryGateReady: boolean;
 }
 
+/** Verifies the managed worker resolved explicit model names before any trial can dispatch. */
+export function requireExactEvalRoutes(
+  status: GeneralImageWorkerStatus,
+  options: Pick<CliOptions, 'plannerProvider' | 'plannerModel' | 'criticProvider' | 'criticModel' | 'imageProvider'>,
+): void {
+  for (const route of ['routine', 'repair', 'critic', 'expert-critic'] as const) {
+    const isCritic = route === 'critic' || route === 'expert-critic';
+    const model = isCritic ? options.criticModel ?? options.plannerModel : options.plannerModel;
+    const provider = isCritic ? options.criticProvider ?? options.plannerProvider : options.plannerProvider;
+    const observed = status.modelRouting[route];
+    if (!model || model !== observed.model || !provider || provider !== (observed.provider ?? status.provider)) {
+      throw new Error(`Bench route ${route} resolved to ${observed.provider ?? status.provider}/${observed.model}; expected ${provider ?? '(explicit provider)'}/${model ?? '(explicit model)'}.`);
+    }
+  }
+  if (status.imageService?.provider !== options.imageProvider) {
+    throw new Error(`Bench requires image service ${options.imageProvider}; observed ${status.imageService?.provider ?? 'none'}.`);
+  }
+}
+
 async function main(): Promise<void> {
   const options = parseCliArgs(process.argv.slice(2));
   const taskFile = await loadEvalTaskSelection(options.tasksPath, options.sets);
@@ -2306,6 +2333,7 @@ async function main(): Promise<void> {
 
   const runAbort = new AbortController();
   const activeWorkers = new Set<ManagedEngine>();
+  const processObservation = options.observeCliProcesses ? observeEvalCliProcesses(activeWorkers) : null;
   const activeControllers = new Set<{ stop: () => void | Promise<void> }>();
   let shutdownSignal: NodeJS.Signals | null = null;
   let signalClosePromise: Promise<void> | null = null;
@@ -2396,6 +2424,7 @@ async function main(): Promise<void> {
             `[eval] ${slotTag(slot)}Engine ready (port ${String(port)}): planner=${status.provider}/${status.model}${criticSummary} imageService=${status.imageService ? `${status.imageService.provider}/${status.imageService.model}` : 'off'} sam=${status.regionCapabilities?.length ?? 0}\n`,
           );
           const gate = options.dryRun ? null : await baseWorker.deliveryGateStatus?.(signal).catch(() => null);
+          if (options.requireExactModelRoutes) requireExactEvalRoutes(status, options);
           return { slot, port, token, managed, baseWorker, status, deliveryGateReady: gate?.ready === true };
         } catch (error) {
           router.unregister(token);
@@ -2549,6 +2578,11 @@ async function main(): Promise<void> {
     process.stderr.write(`[eval] Failed: ${stopReason}\n`);
     process.exitCode = 1;
   } finally {
+    if (processObservation) {
+      const observation = await processObservation.stop();
+      await writeFile(join(options.outRoot, 'cli-processes.json'), JSON.stringify(observation, null, 2) + '\n', 'utf8')
+        .catch(() => { process.stderr.write('[eval] Could not write CLI process observations.\n'); });
+    }
     process.off('SIGINT', onSigint);
     process.off('SIGTERM', onSigterm);
     if (signalClosePromise) {
