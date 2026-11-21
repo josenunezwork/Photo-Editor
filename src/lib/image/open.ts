@@ -11,7 +11,7 @@ import { dimensionText } from '@/lib/shell/copyFormat';
 import { TextureLimitError, textureLimitError } from '@/lib/platform/gpuTextureLimits';
 import { PNG_SIGNATURE } from './encodedDimensions';
 import { afterImagePaint } from './afterImagePaint';
-import { decodeImageInWorker } from './decodeWorkerClient';
+import { decodeImageInWorker, type ImageWorkerDecoder } from './decodeWorkerClient';
 import { probeImageDimensionsFast } from './fastHeaderProbe';
 
 export interface OpenedImage {
@@ -70,6 +70,8 @@ export interface OpenImageOptions {
   /** Automated edits preserve source dimensions unless the person explicitly chooses a smaller version. */
   allowTextureLimitResize?: boolean;
   preserveExistingResources?: boolean;
+  /** A sequential batch can reuse its own decoder without changing the image-open path. */
+  decodeWorker?: ImageWorkerDecoder;
   /**
    * A probe already taken for this same `File` by {@link probePlacedImageSourceSize}.
    * Reused only when the `File` identity matches, and only for the natural
@@ -156,7 +158,7 @@ async function openImageFileInternal(
   const sourceProvenancePromise = createRasterSourceProvenance(file, sourceImportMode, content);
   const target = fitWithinTextureLimit(dimensions.width, dimensions.height, options.maxTextureSize, options.allowTextureLimitResize);
 
-  const workerSurface = await decodeImageInWorker({ file, ...target, preview: false });
+  const workerSurface = await (options.decodeWorker ?? decodeImageInWorker)({ file, ...target, preview: false });
   if (workerSurface) {
     return {
       ...workerSurface, width: target.width, height: target.height,
