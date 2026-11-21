@@ -368,19 +368,24 @@ def _shd_remove_floor_fringe(img, shadow, scene, contact, floor_contacts, gap, s
         mixed = active & active[first] & (offsets <= first_floor) & (contrast > 0.04)
         share = _shd_np.clip((luma - base_luma) / _shd_np.maximum(contrast, 0.04), 0.0, 1.0)
         opacity[mixed] *= share[mixed]
-        shaded = luma * (1.0 - opacity)
         floor_side = active & (~mixed | (share >= 0.12))
         if broad_base:
-            # A dark fleck on the floor cannot set the shadow level of the entire column.
-            # Cap only unusually bright samples at the transition, using several verified floor rows.
             reference_rows = first_floor + _shd_np.arange(3)[:, None]
             reference = (reference_rows, _shd_np.arange(cols.size))
-            typical = _shd_np.median(shaded[reference], axis=0)[None, :]
             raw_floor = _shd_np.median(luma[reference], axis=0)[None, :]
+            # Keep the opacity decreasing through the floor. Compare opacity on the same
+            # material so a dark fleck cannot pull the entire column down to its luminance.
+            same_floor = floor_side & (offsets >= first_floor) & (abs(luma - raw_floor) <= 0.12 * raw_floor)
+            envelope = _shd_np.maximum.accumulate(_shd_np.where(same_floor, opacity, 0.0)[::-1], axis=0)[::-1]
+            opacity[same_floor] = envelope[same_floor]
+            shaded = luma * (1.0 - opacity)
+            # Use several verified floor rows to cap bright paste pixels at the transition.
+            typical = _shd_np.median(shaded[reference], axis=0)[None, :]
             limit = _shd_np.where(luma[first] > 0.84 * raw_floor, _shd_np.minimum(typical, shaded[first]), typical)
             brighter = (floor_side & active[reference].all(0) & (offsets <= first_floor)
                         & (luma > raw_floor * 1.08) & (limit < shaded))
         else:
+            shaded = luma * (1.0 - opacity)
             limit = _shd_np.minimum.accumulate(_shd_np.where(floor_side, shaded, _shd_np.inf)[::-1], axis=0)[::-1]
             brighter = floor_side & (limit < shaded)
         limit = _shd_np.broadcast_to(limit, shaded.shape)
@@ -524,7 +529,8 @@ def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_
     if bridge_gap > 0 and ground_mask is not None and contours:
         # The bridge starts at the actual base of each column, including flat-looking slopes.
         ground = ground.copy()
-        if broad_base:
+        # An explicit hole limit governs which floor gaps the caller wants to fill.
+        if broad_base and floor_hole_limit is None:
             blocked = (cover > 0) | protected | ~visible
             if allowed is not None:
                 blocked |= ~allowed

@@ -507,9 +507,11 @@ class ContactShadowTest(unittest.TestCase):
         out = shadow(img, subject, ground_mask=floor, protect_mask=occlusion, edit_mask=allowed,
                      bridge_gap_px=10, cast_strength=0)["pixels"]
         drop = img[..., 0].astype(int) - out[..., 0].astype(int)
-        near = (below == 3) & (80 <= x) & (x < 194) & ~occlusion
+        near = (below == 3) & (80 <= x) & (x < 194) & ((x < 124) | (x >= 152))
         self.assertGreater(drop[near].min(), 18)
         self.assertLess(np.ptp(drop[near]), 6)
+        self.assertGreater(drop[below == 3][131], 0)
+        self.assertLess(drop[below == 3][131], drop[below == 3][120])
         np.testing.assert_array_equal(out[subject | occlusion | ~allowed], img[subject | occlusion | ~allowed])
 
     def test_recovers_shade_beyond_a_truncated_floor_mask(self):
