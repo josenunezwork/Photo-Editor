@@ -16,6 +16,8 @@ import { COLLECTION_RUNTIME_COPY } from './generalImageCollectionRuntimeCopy';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { COLLECTION_JSON_BUDGET } from '@/lib/automation/generalImage/collection/collectionGuards';
 import { acquireGeneralImageActiveItemSlot } from './generalImageActiveItemSlots';
+import { computeEngineBatchConcurrency } from './generalImageAssignmentCoordinator';
+import { preparePixelsInWorker } from '@/lib/automation/generalImage/pixelPreparationClient';
 import { runGeneralImageCollectionItem } from './generalImageCollectionItemRunner';
 import { type GeneralImageFiniteCallBudget } from './generalImageFiniteMethod';
 import type { CollectionSourceRegistry, CollectionStagedSource } from '@/lib/automation/generalImage/collection/collectionSourceRegistry';
@@ -24,9 +26,8 @@ import type { GeneralImageCollectionCanaryPreviewToken, GeneralImageCollectionCr
 import { GENERAL_IMAGE_COLLECTION_LIMITS, type GeneralImageCollectionImageMember, type GeneralImageCollectionReceipt, type GeneralImageCollectionWorkerPort } from '@/lib/automation/generalImage/collection/collectionTypes';
 import { issueGeneralImageCollectionReceipt, parseGeneralImageCollectionManifest, parseGeneralImageCollectionRetireReceipt, verifyGeneralImageCollectionReceipt, verifyGeneralImageCollectionAdmission } from '@/lib/automation/generalImage/collection/collectionProtocol';
 import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
-import { decodeRgba8Png } from '@/lib/image/pngDecoder';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
-import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 
 const sameCollectionData = (left: unknown, right: unknown) => canonicalStableJson(left, COLLECTION_JSON_BUDGET) === canonicalStableJson(right, COLLECTION_JSON_BUDGET);
 
@@ -83,7 +84,8 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
   let stopping: Promise<void> | null = null;
   let canaryIdentity: GeneralImageCollectionCanaryPreviewToken['identity'] | null = null;
   const active = new Map<string, AbortController>();
-  let staging = Promise.resolve();
+  const staging = [Promise.resolve(), Promise.resolve()];
+  let nextStagingLane = 0;
   let selectionWork: Promise<GeneralImageCollectionReceipt> | null = null;
   let selectionPixels: Uint8Array | null = null;
   let reference: VerifiedGeneralImageCollectionReference | undefined;
@@ -127,7 +129,7 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
     if (signal.aborted) return;
     await new Promise<void>(resolve => { gate = resolve; set({ phase: 'paused', pauseReason: reason }); if (signal.aborted) { gate = null; resolve(); } });
   };
-  const runMember = async (member: GeneralImageCollectionImageMember, run: number, signal: AbortSignal, mayBeginAttempt: () => boolean = () => true): Promise<'done' | 'delivery' | 'destination' | 'storage' | 'source' | 'exception'> => {
+  const runMember = async (member: GeneralImageCollectionImageMember, run: number, signal: AbortSignal, mayBeginAttempt: () => boolean = () => true, reservationVisible: () => void = () => {}): Promise<'done' | 'delivery' | 'destination' | 'storage' | 'source' | 'exception'> => {
     const snapshot = view.snapshot, owned = lease, admitted = parent;
     if (!snapshot || !owned || !admitted || !admitted.canaryMemberId || snapshot.manifest.canaryPolicy.kind === 'sample-trial' && admitted.selection?.state !== 'selected' || signal.aborted || run !== generation) return 'exception';
     const current = () => !signal.aborted && run === generation;
@@ -148,20 +150,26 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
       releaseSlot = await acquireGeneralImageActiveItemSlot(signal);
       if (!releaseSlot || !current()) return 'exception';
       row = await store.reserveStage({ fence: snapshot.fence, memberId: member.memberId, expectedRevision: row.revision, sourceIdentity: member.source, stillAuthorized: current }, owned);
-      const predecessor = staging; let releaseStaging!: () => void;
-      staging = new Promise<void>(resolve => { releaseStaging = resolve; });
-      try { await predecessor; sourcePhase = true; if (!current()) return 'exception'; staged = await registry.stage(member.memberId, { memberId: member.memberId, ordinal: member.index, sourceIdentity: member.source }, { signal, isCurrent: current }); }
-      finally { releaseStaging(); }
-      if (!current() || !staged) return 'exception';
-      row = await store.stageItem({ fence: snapshot.fence, memberId: member.memberId, expectedRevision: row.revision, sourceIdentity: member.source, sourcePng: staged.pngBlob, stillAuthorized: current }, owned);
-      if (!current()) return 'exception';
-      const sourcePngBytes = new Uint8Array(await staged.pngBlob.arrayBuffer());
-      if (!current()) { sourcePngBytes.fill(0); return 'exception'; }
-      const decoded = await decodeRgba8Png(sourcePngBytes);
-      sourcePngBytes.fill(0);
-      if (!current()) return 'exception';
-      const pixels = encodeGeneralImagePixels(decoded.width, decoded.height, decoded.data);
-      if (!pixels) throw new Error('Source pixels are unavailable.');
+      const lane = nextStagingLane++ % staging.length;
+      const predecessor = staging[lane]!; let releaseStaging!: () => void;
+      staging[lane] = new Promise<void>(resolve => { releaseStaging = resolve; });
+      let pixels;
+      try {
+        await predecessor;
+        sourcePhase = true;
+        if (!current()) return 'exception';
+        staged = await registry.stage(member.memberId, { memberId: member.memberId, ordinal: member.index, sourceIdentity: member.source }, { signal, isCurrent: current });
+        if (!current() || !staged) return 'exception';
+        row = await store.stageItem({ fence: snapshot.fence, memberId: member.memberId, expectedRevision: row.revision, sourceIdentity: member.source, sourcePng: staged.pngBlob, stillAuthorized: current }, owned);
+        if (!current()) return 'exception';
+        const sourcePngBytes = new Uint8Array(await staged.pngBlob.arrayBuffer());
+        try {
+          if (!current()) return 'exception';
+          pixels = await preparePixelsInWorker({ kind: 'collectionDecodePng', bytes: sourcePngBytes });
+        } finally { sourcePngBytes.fill(0); }
+        if (!current()) return 'exception';
+        if (!pixels) throw new Error('Source pixels are unavailable.');
+      } finally { releaseStaging(); }
       sourcePhase = false;
       const source = { ...pixels, id: 'source', name: 'Source', role: 'source' as const };
       const held = collectionAttemptBudget(snapshot.manifest, member.memberId === admitted.canaryMemberId);
@@ -174,6 +182,7 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
       if (!current()) return 'exception';
       const reservedSnapshot = await refresh(run, current);
       if (!reservedSnapshot || !current() || reservedSnapshot.stopped || !sameCollectionData(reservedSnapshot.fence, snapshot.fence)) return 'exception';
+      reservationVisible();
       child = new AbortController(); const childSignal = child.signal; const revoke = () => child?.abort(); signal.addEventListener('abort', revoke, { once: true });
       active.set(taskId, child); timer = setTimeout(revoke, Math.max(0, deadlineAt - now()));
       let modelUsed = 0, imageUsed = 0, dispatched = false, executionBegun = false;
@@ -343,16 +352,28 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
         if (latest && latest.counts.unattempted > 0) { set({ phase: 'paused', pauseReason: 'exception', requiresResume: false, error: COLLECTION_RUNTIME_COPY.paused }); return; }
         set({ phase: 'complete', pauseReason: null, requiresResume: false }); return;
       }
+      const hold = collectionAttemptBudget(view.snapshot.manifest, false);
       set({ phase: 'running', pauseReason: null, error: null });
-      let next = 0; let reason: GeneralImageCollectionPauseReason | null = null;
+      let next = 0; let pendingHolds = 0; let reason: GeneralImageCollectionPauseReason | null = null;
       let writerBlocked = false;
       const deliveryAllowed = () => !signal.aborted && run === generation && !writerBlocked;
       const deliveryCurrent = () => deliveryAllowed() && reason === null;
-      try {
-        await Promise.all(Array.from({ length: Math.min(GENERAL_IMAGE_COLLECTION_LIMITS.activeItems, queue.length) }, async () => {
-          while (deliveryCurrent()) {
-            const member = queue[next++]; if (!member) return;
-            const outcome = await runMember(member, run, signal, deliveryCurrent);
+      const inFlight = new Set<Promise<void>>();
+      const available = () => {
+        const remaining = view.snapshot!.remainingBudget;
+        return computeEngineBatchConcurrency({
+          modelMicros: Math.max(0, remaining.modelMicros - pendingHolds * hold.modelMicros),
+          imageMicros: Math.max(0, remaining.imageMicros - pendingHolds * hold.imageMicros),
+          totalMicros: Math.max(0, remaining.totalMicros - pendingHolds * hold.totalMicros),
+        }, hold);
+      };
+      const launchMember = (member: GeneralImageCollectionImageMember) => {
+        pendingHolds += 1;
+        let pending = true;
+        const releasePending = () => { if (pending) { pending = false; pendingHolds -= 1; } };
+        const work = (async () => {
+          try {
+            const outcome = await runMember(member, run, signal, deliveryCurrent, releasePending);
             if (outcome === 'delivery') {
               const queued = await pendingDeliveries.enqueue(async () => {
                 if (!await deliverReady(member.memberId, run, signal, deliveryAllowed) && deliveryAllowed()) {
@@ -365,9 +386,25 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
               });
               if (!queued) return;
             } else if (outcome !== 'done' && reason === null) reason = outcome;
+          } finally { releasePending(); }
+        })();
+        inFlight.add(work);
+        void work.finally(() => inFlight.delete(work)).catch(() => {});
+      };
+      try {
+        while (deliveryCurrent()) {
+          while (next < queue.length && inFlight.size < GENERAL_IMAGE_COLLECTION_LIMITS.activeItems && available() > 0 && deliveryCurrent()) {
+            launchMember(queue[next++]!);
           }
-        }));
+          if (!inFlight.size) break;
+          await Promise.race(inFlight);
+        }
+        await Promise.all(inFlight);
       } finally { await pendingDeliveries.drain(); }
+      if (deliveryCurrent() && next < queue.length && available() === 0) {
+        set({ phase: 'paused', pauseReason: 'exception', requiresResume: false, error: COLLECTION_RUNTIME_COPY.allowanceExhausted });
+        return;
+      }
       if (signal.aborted || run !== generation) return;
       await refresh(run);
       if (reason) { if (reason === 'exception') { set({ phase: 'paused', pauseReason: 'exception' }); return; } await pause(reason, signal); }

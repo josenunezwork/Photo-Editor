@@ -66,7 +66,7 @@ describe('collection source registry', () => {
     expect(() => staged.pngBlob).toThrow('source-stage-released');
   });
 
-  it('releases each sequential reader before starting another and rejects concurrent staging', async () => {
+  it('allows distinct sources to stage concurrently while guarding duplicate staging', async () => {
     const registry = new CollectionSourceRegistry();
     let active = 0; let peak = 0;
     const inputs = Array.from({ length: 4 }, (_, index) => {
@@ -77,9 +77,14 @@ describe('collection source registry', () => {
     expect(peak).toBe(1);
     const first = entries[0]!;
     if (first.status === 'failed') throw new Error('fixture-intake');
+    const second = entries[1]!;
+    if (second.status === 'failed') throw new Error('fixture-intake');
     const stagedPromise = registry.stage(first.memberId, first.descriptor, current);
+    const secondPromise = registry.stage(second.memberId, second.descriptor, current);
     await expect(registry.stage(first.memberId, first.descriptor, current)).rejects.toThrow('source-registry-busy');
     (await stagedPromise).release();
+    (await secondPromise).release();
+    expect(peak).toBe(2);
   });
 
   it('bounds outstanding PNG leases and permits more staging after release', async () => {

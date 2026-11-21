@@ -192,6 +192,46 @@ describe('bounded collection runtime', () => {
     await f.controller.stop(); finish.forEach(release => release()); unsubscribe();
   });
 
+  it('refills a free slot without waiting for slower photos and respects pending holds', async () => {
+    const f = await fixture(6);
+    const previous = { ...f.parent, continued: true, stopped: true };
+    f.updateSnapshot({ parentReceipt: previous, stopped: true });
+    f.updateCounts({ ready: 1, written: 1, unattempted: 5, active: 0 });
+    f.rows[0] = { ...f.rows[0]!, executionState: 'ready', deliveryState: 'written' };
+    vi.mocked(f.worker.resumeCollection).mockResolvedValue({ ...previous, stopped: false, executionEpoch: 2, ledgerRevision: 2, authorizedMemberIds: f.input.manifest.members.slice(1).map(member => member.memberId) });
+    const reserve = vi.mocked(f.store.reserveAttempt).getMockImplementation()!;
+    vi.mocked(f.store.reserveAttempt).mockImplementation(async (input, lease) => {
+      const row = await reserve(input, lease); f.noteReservedAttempt(input.budget); return row;
+    });
+    vi.mocked(f.store.commitAttempt).mockImplementation(async request => {
+      const row = f.rows.find(item => item.memberId === request.memberId)!;
+      const before = (await f.store.read('project', 'collection'))!;
+      const hold = generalImageFiniteItemBudget(f.input.manifest, false);
+      const heldBudget = { modelMicros: before.heldBudget.modelMicros - hold.modelMicros, imageMicros: 0, totalMicros: before.heldBudget.totalMicros - hold.totalMicros };
+      f.updateSnapshot({ revision: before.revision + 1, heldBudget, remainingBudget: { modelMicros: f.input.manifest.budgets.modelMicros - heldBudget.modelMicros, imageMicros: 0, totalMicros: f.input.manifest.budgets.totalMicros - heldBudget.totalMicros }, counts: { ...before.counts, active: before.counts.active - 1 } });
+      Object.assign(row, { executionState: 'needs-repair', revision: row.revision + 1 });
+      return row;
+    });
+    vi.mocked(f.worker.retireItem).mockImplementation(async request => ({ collectionBinding: request.collectionBinding, taskId: request.taskId, retired: true, ledgerRevision: 4 }));
+    const finish = new Map<string, () => void>();
+    vi.mocked(runGeneralImageCollectionItem).mockImplementation(async (_worker, input) => {
+      await new Promise<void>(resolve => { finish.set(input.member.memberId, resolve); });
+      const binding = { collectionId: input.parent.collectionId, manifestDigest: input.manifestDigest, admissionId: input.parent.admissionId, executionEpoch: input.parent.executionEpoch, memberId: input.member.memberId, attemptId: input.attemptId };
+      const settlement = issueGeneralImageCollectionItemResultReceipt({ collectionBinding: binding, ledgerId: input.parent.ledgerId, ledgerRevision: 3, taskId: input.taskId, outcome: 'needs-repair', dispatch: 'dispatched', retained: { modelMicros: 0, imageMicros: 0, totalMicros: 0 }, conclusive: true, result: null })!;
+      return { outcome: 'needs-repair', reason: 'Fixture', itemReceipt: null, settlement, result: null, png: null, finite: { status: 'needs-repair', taskId: input.taskId, reason: 'Fixture' } };
+    });
+    expect(await f.controller.resume({ projectId: 'project', collectionId: 'collection' })).toBe(true);
+    await vi.waitFor(() => expect(f.controller.getSnapshot().pauseReason).toBe('destination'));
+    expect(await f.controller.resumePending({ retainForDownload: true })).toBe(true);
+    await vi.waitFor(() => expect(finish.size).toBe(4));
+    expect(f.store.reserveAttempt).toHaveBeenCalledTimes(4);
+    finish.get('member-1')!();
+    await vi.waitFor(() => expect(finish.size).toBe(5));
+    expect(finish.has('member-2')).toBe(true);
+    await f.controller.stop();
+    finish.forEach(release => release());
+  });
+
   it('does not hide corruption reported by a reservation progress observation', async () => {
     const f = await fixture(1); const read = vi.mocked(f.store.read).getMockImplementation()!;
     vi.mocked(f.store.read).mockImplementation(async (projectId, collectionId) => {

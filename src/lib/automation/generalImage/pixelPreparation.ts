@@ -4,7 +4,8 @@ import {
   type PartialApplicationDiagnostics,
 } from './partialApplicationDiagnostics';
 import { buildWholePhotoChangePlan, createWholePhotoStripCompositor, downsampleWholePhotoRgba, renderScaledPreviewWithPlan, type WholePhotoChangePlan } from './wholePhotoScale';
-import { encodeRgba8PngFastBytes } from '@/lib/export/pngWriter';
+import { encodeRgba8Png, encodeRgba8PngFastBytes } from '@/lib/export/pngWriter';
+import { decodeRgba8Png } from '@/lib/image/pngDecoder';
 import {
   decodeImagePacket,
   encodeImagePacket,
@@ -147,6 +148,8 @@ export type PixelPreparation =
   | { readonly kind: 'nativeScaled'; readonly original: Uint8Array; readonly source: Uint8Array; readonly candidate: GeneralImagePixels; readonly documentWidth: number; readonly documentHeight: number; readonly rect: Readonly<{ x: number; y: number; width: number; height: number }> }
   | { readonly kind: 'packet'; readonly body: unknown; readonly known: readonly string[] }
   | { readonly kind: 'decodePacket'; readonly bytes: Uint8Array }
+  | { readonly kind: 'collectionEncodePng'; readonly width: number; readonly height: number; readonly rgba: Uint8Array }
+  | { readonly kind: 'collectionDecodePng'; readonly bytes: Uint8Array }
   | { readonly kind: 'png'; readonly width: number; readonly height: number; readonly rgba: Uint8Array }
   | { readonly kind: 'encode'; readonly width: number; readonly height: number; readonly rgba: Uint8Array }
   | { readonly kind: 'encodeSource'; readonly width: number; readonly height: number; readonly rgba: Uint8Array }
@@ -219,6 +222,11 @@ export async function preparePixels(input: PixelPreparation) {
           previews.push(encodeQuickPreviewPngBytes(raster, entry));
         });
         return { body, previews };
+      }
+      case 'collectionEncodePng': return encodeRgba8Png({ width: input.width, height: input.height, data: input.rgba });
+      case 'collectionDecodePng': {
+        const decoded = await decodeRgba8Png(input.bytes);
+        return encodeGeneralImagePixels(decoded.width, decoded.height, decoded.data);
       }
       case 'png': return encodeRgba8PngFastBytes({ width: input.width, height: input.height, data: input.rgba });
       case 'encode': return encodeGeneralImagePixels(input.width, input.height, input.rgba);
@@ -366,6 +374,8 @@ export interface PixelPreparationResults {
   readonly scaled: ScaledPreviewPreparation | null;
   readonly packet: ImagePacket;
   readonly decodePacket: DecodedPacketPreparation;
+  readonly collectionEncodePng: Uint8Array;
+  readonly collectionDecodePng: GeneralImagePixels | null;
   readonly png: Uint8Array;
   readonly encode: GeneralImagePixels | null;
   readonly encodeSource: EncodedSourcePreparation | null;
