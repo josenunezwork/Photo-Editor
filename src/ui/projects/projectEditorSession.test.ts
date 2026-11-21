@@ -3,7 +3,8 @@ import { makeSingleLayerDocument } from '@/test/factories';
 import { createEmptyDocumentTab } from '@/lib/document/documentTabs';
 import { useEditorStore } from '@/state/editorStore';
 import { clearProjectDocumentLinks, rememberProjectDocumentLink } from './projectDocumentLinkage';
-import { projectEditorSession, projectEditorThumbnail, projectSessionHasUnsavedEdit, projectUnsavedSessionPreview } from './projectEditorSession';
+import { projectEditorSession, projectEditorThumbnail, projectSessionHasUnsavedEdit, projectUnsavedPhotoIds, projectUnsavedSessionPreview } from './projectEditorSession';
+import type { LibraryProject } from '@/lib/library/types';
 afterEach(clearProjectDocumentLinks);
 describe('project editor sessions', () => {
   it('uses current editor state for the active tab and its existing thumbnail', () => {
@@ -40,6 +41,22 @@ it('does not call the initial decoded linked revision an edit', () => {
   const session = { tabId: 't', document, preview: undefined, revisionAtOpen: document.revision };
   expect(projectSessionHasUnsavedEdit(ref, session)).toBe(false);
   expect(projectSessionHasUnsavedEdit(ref, { ...session, document: { ...document, revision: document.revision + 1 } })).toBe(true);
+});
+
+it('flags the active photo’s live edits and ignores an identically named unlinked tab', () => {
+  const baseline = useEditorStore.getState();
+  const source = makeSingleLayerDocument();
+  const unrelated = { ...makeSingleLayerDocument(), name: source.name };
+  const project = { id: 'p', createdAt: 1, documents: [{ id: 'r' }] } as LibraryProject;
+  try {
+    useEditorStore.setState({ document: unrelated });
+    const session = useEditorStore.getState().captureDocumentSession();
+    useEditorStore.setState({ document: source });
+    rememberProjectDocumentLink(source.id, { projectId: 'p', refId: 'r', projectCreatedAt: 1 });
+    const tabs = [createEmptyDocumentTab('active'), { ...createEmptyDocumentTab('unrelated'), dirty: true, session }];
+    expect(projectUnsavedPhotoIds(project, tabs, 'active', source, false)).toEqual(new Set());
+    expect(projectUnsavedPhotoIds(project, tabs, 'active', { ...source }, true)).toEqual(new Set(['r']));
+  } finally { useEditorStore.setState(baseline, true); }
 });
 
 it('keeps a live edit visible when an unchanged copy is opened later, and prefers the active edit', () => {
