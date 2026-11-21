@@ -245,6 +245,38 @@ describe('isAvifExportSupported', () => {
   });
 });
 
+describe('encodePixelsToBlob JPEG raster preparation', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('hands an opaque RGBA subarray to ImageData without copying its backing buffer', async () => {
+    const { records } = installCanvasMocks(new Uint8ClampedArray());
+    const bytes = Uint8Array.from([19, 0, 0, 0, 20, 40, 60, 255, 30, 50, 70, 255, 42]);
+    const source = bytes.subarray(4, 12);
+
+    await encodePixelsToBlob({ data: source, width: 2, height: 1 }, { format: 'jpeg' });
+
+    const putImageData = vi.mocked(records[0]!.context.putImageData);
+    const prepared = putImageData.mock.calls[0]![0].data;
+    expect(prepared.buffer).toBe(bytes.buffer);
+    expect(prepared.byteOffset).toBe(4);
+    expect([...prepared]).toEqual([...source]);
+  });
+
+  it('flattens only into owned storage when the source contains translucency', async () => {
+    const { records } = installCanvasMocks(new Uint8ClampedArray());
+    const source = Uint8Array.from([20, 40, 60, 255, 200, 100, 50, 128, 90, 80, 70, 255]);
+
+    await encodePixelsToBlob({ data: source, width: 3, height: 1 }, { format: 'jpeg', matte: [0, 0, 0] });
+
+    const putImageData = vi.mocked(records[0]!.context.putImageData);
+    const prepared = putImageData.mock.calls[0]![0].data;
+    expect([...prepared]).toEqual([20, 40, 60, 255, 100, 50, 25, 255, 90, 80, 70, 255]);
+    expect([...source]).toEqual([20, 40, 60, 255, 200, 100, 50, 128, 90, 80, 70, 255]);
+  });
+});
+
 describe('encodePixelsToBlob PDF browser integration', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
