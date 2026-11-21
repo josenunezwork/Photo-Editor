@@ -71,6 +71,7 @@ interface JudgeInput {
   readonly source: RgbaImage;
   readonly result: RgbaImage;
   readonly original?: RgbaImage;
+  readonly quota?: { readonly signal: AbortSignal; readonly onRefusal: (status: 402 | 429 | null) => void };
   readonly signal?: AbortSignal;
 }
 
@@ -197,6 +198,7 @@ export async function runCodexCliJudge(input: JudgeInput): Promise<JudgeResult> 
     const [bytes, sha256, versionLine] = (await installedPlannerProfile('codex-cli', path, { PATH: process.env.PATH })).split(':');
     if (!bytes || !sha256 || !versionLine || !/^codex-cli [0-9.]+$/.test(versionLine)) throw new Error('Invalid Codex CLI version.');
     const executable = await verifyCodexExecutable(path, signal, deadline, { bytes: Number(bytes), sha256, versionLine, version: versionLine.slice('codex-cli '.length) });
+    input.quota?.signal.throwIfAborted();
     const processResult = await runCodexCliProcess({
       executable,
       model: CODEX_JUDGE_MODEL,
@@ -204,12 +206,16 @@ export async function runCodexCliJudge(input: JudgeInput): Promise<JudgeResult> 
       serviceTier: 'fast',
       subscriptionOnly: true,
       deadline,
+      beforeDispatch: () => input.quota?.signal.throwIfAborted(),
       prompt: [JUDGE_INSTRUCTIONS, evidence.prompt].join('\n\n'),
       schemaText: JSON.stringify(JUDGE_RESPONSE_SCHEMA),
       images: evidence.images,
     }, signal);
     if (processResult.receipt.pid !== null) sentPreservationCrops = evidence.crops;
-    if (processResult.usageLimited) throw new Error('Codex CLI subscription usage limit reached.');
+    if (processResult.usageLimited) {
+      input.quota?.onRefusal(null);
+      throw new Error('Codex CLI subscription usage limit reached.');
+    }
     if (processResult.receipt.exitCode !== 0 || processResult.receipt.failure) {
       throw new Error(`Codex CLI judge failed (${processResult.receipt.failure ?? 'exit'}).`);
     }
@@ -307,12 +313,20 @@ export async function runMultimodalJudge(input: JudgeInput & {
     holdMicros,
     note: `judge ${model}`,
   };
+  const admissionSignal = input.signal && input.quota
+    ? AbortSignal.any([input.signal, input.quota.signal])
+    : input.signal ?? input.quota?.signal;
+  admissionSignal?.throwIfAborted();
   const callId = (input.waitForCapacityMs ?? 0) > 0
     ? await input.budget.reserveAtomicWaiting(reserveInput, {
         maxWaitMs: input.waitForCapacityMs,
-        signal: input.signal,
+        signal: admissionSignal,
       })
     : await input.budget.reserveAtomic(reserveInput);
+  if (admissionSignal?.aborted) {
+    await input.budget.releaseUnsentAtomic(callId, 'Stopped before judge dispatch');
+    admissionSignal.throwIfAborted();
+  }
 
   let settledMicros = holdMicros;
   let inputTokens: number | null = null;
@@ -333,6 +347,7 @@ export async function runMultimodalJudge(input: JudgeInput & {
     });
 
     if (!response.ok) {
+      if (response.status === 402 || response.status === 429) input.quota?.onRefusal(response.status);
       await response.body?.cancel();
       await input.budget.settleFailClosedAtomic(callId, `judge HTTP ${response.status}`);
       return Object.freeze({

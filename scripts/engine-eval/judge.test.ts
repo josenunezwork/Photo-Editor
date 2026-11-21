@@ -37,7 +37,7 @@ afterEach(async () => {
   for (const dir of tempDirs.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 
-async function fakeCodex(answer: string): Promise<string> {
+async function fakeCodex(answer: string, rateLimited = false): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), 'eval-judge-test-'));
   tempDirs.push(dir);
   const log = join(dir, 'calls.jsonl');
@@ -49,6 +49,10 @@ if (args[0] === '--version') {
   if (process.env.OPENAI_API_KEY) process.exit(1);
   console.log('codex-cli 0.169.0');
 } else {
+  if (${String(rateLimited)}) {
+    console.log('You have hit your usage limit.');
+    process.exit(1);
+  }
   const images = args.flatMap((v, i) => v === '--image' ? [fs.readFileSync(args[i + 1]).toString('base64')] : []);
   const schema = JSON.parse(fs.readFileSync(args[args.indexOf('--output-schema') + 1], 'utf8'));
   let prompt = '';
@@ -197,4 +201,26 @@ it('judges the correction against the saved first draft, with the original as co
   expect(call.images.at(-1)).toBe(Buffer.from(encodePngBytes(original)).toString('base64'));
   expect(call.prompt).toContain('Image 1 is the saved first draft. Image 2 is the second draft');
   expect(call.prompt).toContain('Image 7 (image-07.png): Original photo before either edit');
+});
+
+
+it('reports a Codex subscription limit and a Gemini HTTP rate refusal to the shared stop', async () => {
+  await fakeCodex('{}', true);
+  const stop = new AbortController();
+  const onRefusal = vi.fn();
+  const quota = { signal: stop.signal, onRefusal };
+  const cli = await runCodexCliJudge({ ...input, quota });
+  expect(cli.error).toBe('Codex CLI subscription usage limit reached.');
+  expect(onRefusal).toHaveBeenNthCalledWith(1, null);
+
+  const budget = new EvalBudgetTracker();
+  const fetcher = vi.fn<typeof fetch>(async () => new Response(null, { status: 429 }));
+  const gemini = await runMultimodalJudge({ ...input, apiKey: 'fixture-key', budget, fetcher, quota });
+  expect(gemini.error).toBe('http-429');
+  expect(onRefusal).toHaveBeenNthCalledWith(2, 429);
+  expect(budget.heldMicros()).toBe(0);
+
+  stop.abort(new Error('Stopped by peer quota refusal'));
+  await expect(runMultimodalJudge({ ...input, apiKey: 'fixture-key', budget, fetcher, quota })).rejects.toThrow('Stopped by peer');
+  expect(fetcher).toHaveBeenCalledTimes(1);
 });

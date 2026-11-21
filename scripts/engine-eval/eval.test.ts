@@ -41,7 +41,7 @@ import {
   classifyExperimentStart,
   classifyImagePricingBasis,
   createLoopbackPortRouter,
-  createOpenAIImageQuotaStop,
+  createEvalQuotaStop,
   detectAgyQuotaBlock,
   extractImageEditUpstreamFailure,
   formatModelTurnError,
@@ -1351,20 +1351,36 @@ describe('eval runner flags and planner matrix comparison', () => {
     expect(extractImageEditUpstreamFailure(new Error('plain'))).toBeNull();
   });
 
+  it('stops image reservations on the first CLI model or judge usage refusal', async () => {
+    const quota = createEvalQuotaStop();
+    const tracker = new EvalBudgetTracker({ budgetMicros: 4_000_000 });
+    const reservation = { taskRunId: 'other-worker', kind: 'image-edit' as const, holdMicros: 500_000 };
+    quota.observeModel('unrelated', 'codex-cli', new GeneralImageModelTurnError('invalid-proposal'));
+    expect(quota.block()).toBeNull();
+    const active = await quota.reserve(tracker, reservation, false);
+    quota.observeModel('critic-task', 'codex-cli', new GeneralImageModelTurnError('provider-refused', null, null, 'provider-rate-limited'));
+    quota.observeJudge('judge-task', 'codex-cli', null);
+    await expect(quota.reserve(tracker, reservation, true)).rejects.toThrow('codex-cli reported a model usage or rate limit on critic-task');
+    expect(quota.block()).toMatchObject({ runKey: 'critic-task', status: null });
+    await tracker.settleAtomic(active, 50_000);
+    expect(tracker.heldMicros()).toBe(0);
+    expect(tracker.settledMicros()).toBe(50_000);
+  });
+
   it('stops new OpenAI sends on sent HTTP 402 or 429 and releases reservations caught before dispatch', async () => {
     for (const [kind, status] of [['billing', 402], ['rate', 429]] as const) {
-      const quota = createOpenAIImageQuotaStop();
+      const quota = createEvalQuotaStop();
       const tracker = new EvalBudgetTracker({ budgetMicros: 6_000_000 });
       const reservation = { taskRunId: 'T1-glass', kind: 'image-edit' as const, holdMicros: 500_000, taskImageCap: 3 };
-      quota.observe('unsent', new GeneralImageImageServiceError(kind, 'notSent'));
-      quota.observe('unknown', new GeneralImageImageServiceError(kind, 'unknown'));
-      quota.observe('server-error', new GeneralImageImageServiceError('unknown', 'sent', undefined, 'upstream-temporary'));
+      quota.observeImage('unsent', 'openai', new GeneralImageImageServiceError(kind, 'notSent'));
+      quota.observeImage('unknown', 'openai', new GeneralImageImageServiceError(kind, 'unknown'));
+      quota.observeImage('server-error', 'openai', new GeneralImageImageServiceError('unknown', 'sent', undefined, 'upstream-temporary'));
       expect(quota.block()).toBeNull();
 
       const dispatched = await quota.reserve(tracker, reservation, false);
       const racing = quota.reserve(tracker, { ...reservation, taskRunId: 'T2-composite' }, true);
-      quota.observe('T1-glass', new GeneralImageImageServiceError(kind, 'sent'));
-      quota.observe('later', new GeneralImageImageServiceError(kind, 'sent'));
+      quota.observeImage('T1-glass', 'openai', new GeneralImageImageServiceError(kind, 'sent'));
+      quota.observeImage('later', 'openai', new GeneralImageImageServiceError(kind, 'sent'));
       await expect(racing).rejects.toThrow(`HTTP ${status}`);
       await expect(quota.reserve(tracker, reservation, false)).rejects.toThrow(`HTTP ${status}`);
       expect(quota.block()).toMatchObject({ runKey: 'T1-glass', status });
