@@ -129,12 +129,13 @@ export function useProjectWaiting(project: LibraryProject, { jobs = NO_JOBS, loo
           ...(look.contentDigest ? { contentDigest: look.contentDigest } : {}),
         })),
         {
-        list: async () => ({ jobs: [...jobs], corruptCount: 0 }),
-        listItems: id => {
-          const cached = reviewReady ? review?.ledgers.get(id) : undefined;
-          return cached ? Promise.resolve(cached) : automationJobsDatabase.listItems(id);
+          list: async () => ({ jobs: [...jobs], corruptCount: 0 }),
+          listItems: id => {
+            const cached = reviewReady ? review?.ledgers.get(id) : undefined;
+            return cached ? Promise.resolve(cached) : automationJobsDatabase.listItems(id);
+          },
         },
-      });
+      );
       const { look, photoIds: rawPhotoIds } = projectNewLookPhotos(looks, coverage);
       const refsById = new Map(project.documents.map(ref => [ref.id, ref] as const));
       const arrivals = projectMethodArrivalPhotoIds(project.documents, jobs, look?.methodId);
@@ -151,9 +152,10 @@ export function useProjectWaiting(project: LibraryProject, { jobs = NO_JOBS, loo
         photoReplacementEpoch(ref),
       ]]));
       const signature = await sha256Text(JSON.stringify([project.createdAt, [...photoIds].sort().map(id => [id, heads.get(id) ?? null])]));
-      const label = arrivalIds.length ? COPY.newPhotos(photoIds.length, look?.name) : COPY.photosWaitingForLook(photoIds.length, look?.name);
-      if (current) setNewPhotos({ project, looks, replacedOnly: replacedOnlyMode, waiting: { label,
-        destination: { kind: 'new-photos', methodId: look?.methodId, photoIds, signature } } });
+      if (current) setNewPhotos({ project, looks, replacedOnly: replacedOnlyMode, waiting: {
+        label: (arrivalIds.length ? COPY.newPhotos : COPY.photosToTry)(photoIds.length, look?.name),
+        destination: { kind: 'new-photos', methodId: look?.methodId, photoIds, signature, arrivals: arrivalIds.length > 0 },
+      } });
     })().catch(() => { if (current) setNewPhotos(undefined); });
     return () => { current = false; };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by jobsKey so inline [job] arrays do not re-trigger coverage reads.

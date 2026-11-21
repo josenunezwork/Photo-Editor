@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { sampleTestProof, sampleTestVersion, staleSampleTestLook } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { readProjectMethodCoverage, type ProjectMethodCoverage } from '@/lib/automation/project/jobs/projectMethodCoverage';
@@ -121,6 +122,20 @@ it('opens directly at Apply, uses exactly the notice photos even with an unrelat
   const submission: AutomationJobSubmission = ports.submit.mock.calls[0]![0];
   expect(submission.plan.projectMethod).toMatchObject({ browserOnly: true, targets: photoIds.map(documentRefId => ({ documentRefId })) });
   expect(ports.readSource.mock.calls.map(([, id]) => id)).toEqual(photoIds);
+});
+
+it.each([true, false])('describes first-run notice photos as waiting to try the look (preselected look: %s)', async preselected => {
+  const { ids, method, project } = await catalogue();
+  mount({ project, selectedIds: [], newPhotos: {
+    ...(preselected && { methodId: method.methodId }), photoIds: ids.slice(3), waitingToTry: true,
+  } });
+  if (!preselected) {
+    await screen.findByText(COPY.coverage(2, 5, 1, 0, 2));
+    expect(screen.queryByText(COPY.coverage(2, 5, 1, 2))).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: COPY.applyWaiting(2) }));
+  }
+  await screen.findByText(PROJECT_CARD_COPY.tryPhotoScope(2));
+  expect(screen.queryByText(COPY.runNew(2))).toBeNull();
 });
 
 it('keeps a two-photo finding on-device and scoped through applying a saved look', async () => {

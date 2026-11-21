@@ -28,6 +28,7 @@ import { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCo
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog } from '@/ui/primitives/Dialog';
+import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import type { ProjectMethodNewPhotoScope, ProjectMethodReviewSection } from '@/ui/projects/projectMethodsRequest';
 import { resolveProjectWaitingReview } from '@/ui/projects/projectWaitingModel';
 import { useProjectMethodCoverage } from '@/ui/projects/useProjectMethodCoverage';
@@ -337,13 +338,13 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const [runScope, setRunScope] = useState<RunScope>(selectedRunIds.length ? 'selection' : 'project');
   const pendingAutoNewScope = useRef(false);
   const newPhotoIdsFor = useCallback((methodId: string): readonly string[] | undefined => {
-    if (fixedScope) return undefined;
+    if (fixedScope || newPhotos?.waitingToTry) return undefined;
     const raw = coverage?.get(methodId)?.newPhotoIds;
     if (!raw?.length) return undefined;
     const arrivals = arrivalIdsByMethod.get(methodId);
     const ids = raw.filter(id => arrivals?.has(id) && (!newPhotoLimit || newPhotoLimit.has(id)));
     return ids.length ? ids : undefined;
-  }, [arrivalIdsByMethod, coverage, fixedScope, newPhotoLimit]);
+  }, [arrivalIdsByMethod, coverage, fixedScope, newPhotoLimit, newPhotos?.waitingToTry]);
   const runNewPhotoIds = useMemo(
     () => runTarget ? newPhotoIdsFor(runTarget.version.methodId) : undefined,
     [newPhotoIdsFor, runTarget],
@@ -351,8 +352,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const waitingPhotoIdsFor = useCallback((methodId: string): readonly string[] => {
     if (fixedScope) return [];
     const arrivals = arrivalIdsByMethod.get(methodId);
-    return coverage?.get(methodId)?.newPhotoIds.filter(id => !arrivals?.has(id) && (!newPhotoLimit || newPhotoLimit.has(id))) ?? [];
-  }, [arrivalIdsByMethod, coverage, fixedScope, newPhotoLimit]);
+    return coverage?.get(methodId)?.newPhotoIds.filter(id => (newPhotos?.waitingToTry || !arrivals?.has(id)) && (!newPhotoLimit || newPhotoLimit.has(id))) ?? [];
+  }, [arrivalIdsByMethod, coverage, fixedScope, newPhotoLimit, newPhotos?.waitingToTry]);
   const runWaitingIds = useMemo(
     () => runTarget ? waitingPhotoIdsFor(runTarget.version.methodId) : [],
     [waitingPhotoIdsFor, runTarget],
@@ -415,7 +416,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     const requested = new Set(ids);
     return projectPhotoIds.filter(id => requested.has(id));
   }, [fixedScope, projectPhotoIds, runTarget]);
-  const scopedArrivals = runTarget?.newPhotoIds && scopedRunIds
+  const scopedArrivals = !newPhotos?.waitingToTry && runTarget?.newPhotoIds && scopedRunIds
     ? scopedRunIds.filter(id => arrivalIdsByMethod.get(runTarget.version.methodId)?.has(id)).length : 0;
   const runIds = useMemo(() => {
     if (scopedRunIds) return scopedRunIds;
@@ -1920,6 +1921,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
             ? runTarget?.retryPhotoId
               ? COPY.runAgainPhoto(documentById.get(runTarget.retryPhotoId)?.title ?? runTarget.retryPhotoId)
               : fixedScope ? COPY.runSelection(scopedRunIds.length)
+                : newPhotos?.waitingToTry ? PROJECT_CARD_COPY.tryPhotoScope(scopedRunIds.length)
                 : [scopedArrivals > 0 ? COPY.runNew(scopedArrivals) : null,
                   scopedRunIds.length > scopedArrivals ? COPY.runWaiting(scopedRunIds.length - scopedArrivals) : null].filter(Boolean).join(' · ')
             : COPY.newScopeUnavailable}</p> : null}
