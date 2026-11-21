@@ -46,7 +46,6 @@ import {
 import { automationSourceImageFileFromDataUrl, AutomationImageOpenRefusal, requireAutomationImagePublication } from '@/lib/automation/recipe/sourceImage';
 import { AUTOMATION_EXECUTION_UNAVAILABLE_MESSAGE, automationEditorStatus } from '@/lib/automation/recipe/status';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
-import { errorMessage } from '@/lib/platform/errors';
 import {
   findAutomationEditorCommand,
   listAutomationEditorCommands,
@@ -63,7 +62,6 @@ import {
 import {
   aiTreatmentPlanReplayReportMarkdown,
   automationReportEventDetailFromUnknown,
-  openAiAutomationErrorLines,
   openAiAutomationPanelReportMarkdown,
   openAiAutomationVerificationText,
   type AutomationReportEventDetail,
@@ -93,7 +91,7 @@ import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { openAskEntry } from '@/lib/shell/askEntryRouting';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { countNoun } from '@/lib/shell/copyFormat';
-import { LOCAL_METHOD_RUN_FAILURE, MATCHING_SAVED_PROJECT_AUTOMATION_JOB_TOAST, editorCommandFeedback, matchingSavedProjectAutomationJobResult } from './automationPanelCopy';
+import { AUTOMATION_FAILURE_COPY as FAILURE_COPY, LOCAL_METHOD_RUN_FAILURE, MATCHING_SAVED_PROJECT_AUTOMATION_JOB_TOAST, editorCommandFeedback, matchingSavedProjectAutomationJobResult } from './automationPanelCopy';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Agent and Companion Boundaries — Lazy Agent Run and MCP entry seams keep optional authority outside the dock bundle.
@@ -783,8 +781,8 @@ export function AutomationPanel() {
         title: selectedRecipe.name + ' Run',
       });
       actions?.showToast(...recipeRunFeedback(result, 'Ran ' + selectedRecipe.name));
-    } catch (error) {
-      actions?.showToast(errorMessage(error, 'Automation recipe failed.'), 'error');
+    } catch {
+      actions?.showToast(FAILURE_COPY.recipe, 'error');
     } finally {
       setRunning(false);
     }
@@ -823,8 +821,8 @@ export function AutomationPanel() {
         title: selectedRecipe.name + ' Batch',
       });
       actions.showToast(...recipeSetFeedback(result.files.map(file => file.result), 'Ran ' + selectedRecipe.name + ' on ' + countNoun(batchFiles.length, 'file')));
-    } catch (error) {
-      actions.showToast(errorMessage(error, 'Batch automation failed.'), 'error');
+    } catch {
+      actions.showToast(FAILURE_COPY.batch, 'error');
     } finally {
       setRunning(false);
     }
@@ -865,8 +863,8 @@ export function AutomationPanel() {
         (receipt.status === 'deduped' ? 'Already queued' : 'Queued') + ' “' + selectedRecipe.name + '” for ' + selectedBatchProject.name + '. Open Jobs to track it.',
         'success',
       );
-    } catch (error) {
-      actions.showToast(errorMessage(error, 'Project batch automation could not be queued.'), 'error');
+    } catch {
+      actions.showToast(FAILURE_COPY.queue, 'error');
     } finally {
       setRunning(false);
     }
@@ -902,8 +900,8 @@ export function AutomationPanel() {
         title: selectedRecipe.name + ' Variants',
       });
       actions?.showToast(...recipeSetFeedback(result.variants.map(variant => variant.result), 'Ran ' + result.processedVariantCount.toString() + ' variants for ' + selectedRecipe.name));
-    } catch (error) {
-      actions?.showToast(errorMessage(error, 'Variant automation failed.'), 'error');
+    } catch {
+      actions?.showToast(FAILURE_COPY.variants, 'error');
     } finally {
       setRunning(false);
     }
@@ -980,11 +978,11 @@ export function AutomationPanel() {
       });
       actions?.showToast('Mock AI edit ran ' + result.toolCallCount.toString() + ' tool call' + (result.toolCallCount === 1 ? '' : 's'), 'success');
     } catch (error) {
-      const errors = openAiAutomationErrorLines(error, 'Mock AI edit failed.');
+      const errors = [FAILURE_COPY.mockEdit];
 
       setAiHarnessErrors(errors);
       setAiMockVerification('failed');
-      if (!(error instanceof AutomationImageOpenRefusal)) actions?.showToast(errors[0] ?? 'Mock AI edit failed.', 'error');
+      if (!(error instanceof AutomationImageOpenRefusal)) actions?.showToast(FAILURE_COPY.mockEdit, 'error');
     } finally {
       setRunningAiMockEdit(false);
       setRunning(false);
@@ -1035,12 +1033,12 @@ export function AutomationPanel() {
         sourceImageName: null,
       });
       actions?.showToast('Mock AI smoke ran ' + result.toolCallCount.toString() + ' tool call' + (result.toolCallCount === 1 ? '' : 's'), 'success');
-    } catch (error) {
-      const errors = openAiAutomationErrorLines(error, 'Mock AI smoke failed.');
+    } catch {
+      const errors = [FAILURE_COPY.mockCheck];
 
       setAiHarnessErrors(errors);
       setAiMockVerification('failed');
-      actions?.showToast(errors[0] ?? 'Mock AI smoke failed.', 'error');
+      actions?.showToast(FAILURE_COPY.mockCheck, 'error');
     } finally {
       setRunningAiSmoke(false);
       setRunning(false);
@@ -1104,11 +1102,11 @@ export function AutomationPanel() {
       });
       actions.showToast('Mock image AI smoke ran ' + result.toolCallCount.toString() + ' tool call' + (result.toolCallCount === 1 ? '' : 's'), 'success');
     } catch (error) {
-      const errors = openAiAutomationErrorLines(error, 'Mock image AI smoke failed.');
+      const errors = [FAILURE_COPY.mockCheck];
 
       setAiHarnessErrors(errors);
       setAiMockVerification('failed');
-      if (!(error instanceof AutomationImageOpenRefusal)) actions?.showToast(errors[0] ?? 'Mock image AI smoke failed.', 'error');
+      if (!(error instanceof AutomationImageOpenRefusal)) actions?.showToast(FAILURE_COPY.mockCheck, 'error');
     } finally {
       setRunningAiSmoke(false);
       setRunning(false);
@@ -1225,8 +1223,8 @@ export function AutomationPanel() {
         setAgentCommandResult(agentCommandResultText(result));
         const feedback = editorCommandFeedback(result.outcome, result.command.title);
         actions?.showToast(feedback.message, feedback.tone);
-      } catch (error) {
-        const message = errorMessage(error, 'Editor command failed.');
+      } catch {
+        const message = FAILURE_COPY.editorCommand;
 
         setAgentCommandErrors([message]);
         actions?.showToast(message, 'error');
@@ -1247,7 +1245,7 @@ export function AutomationPanel() {
           ? await module.automationProjectSelection(command.request as import('@/lib/automation/recipe/projectManagement').ProjectManagementRequests['run-project-selection'], submitProjectBatch)
           : await module.automationProjectManagement(command.command, command.request, actions, submitProjectMethod);
         setAgentCommandResult(agentCommandResultText(result));
-      } catch (error) { setAgentCommandErrors([errorMessage(error, PROJECT_MANAGEMENT_COPY.commandFailed)]); }
+      } catch { setAgentCommandErrors([PROJECT_MANAGEMENT_COPY.commandFailed]); }
       return;
     }
 
@@ -1293,8 +1291,8 @@ export function AutomationPanel() {
 
         setAgentCommandResult(agentCommandResultText(await automationProjectAnalytics(command.projectId)));
         actions?.showToast('Read Library project analytics for Agent Command', 'success');
-      } catch (error) {
-        const message = errorMessage(error, PROJECT_MANAGEMENT_COPY.commandFailed);
+      } catch {
+        const message = PROJECT_MANAGEMENT_COPY.commandFailed;
 
         setAgentCommandErrors([message]);
         actions?.showToast(message, 'error');
@@ -1402,7 +1400,7 @@ export function AutomationPanel() {
       try {
         const { runAutomationLocalMethod } = await import('@/lib/automation/generalImage/methodAutomation');
         setAgentCommandResult(agentCommandResultText(await runAutomationLocalMethod(command.request)));
-      } catch (error) { setAgentCommandErrors([errorMessage(error, LOCAL_METHOD_RUN_FAILURE)]); }
+      } catch { setAgentCommandErrors([LOCAL_METHOD_RUN_FAILURE]); }
       finally { setRunning(false); }
       return;
     }
@@ -1486,12 +1484,12 @@ export function AutomationPanel() {
           });
           actions?.showToast('Ran mock OpenAI AI edit from Agent Command', 'success');
         } catch (error) {
-          const nextErrors = openAiAutomationErrorLines(error, 'Mock AI Edit failed.');
+          const nextErrors = [FAILURE_COPY.mockEdit];
 
           setAiHarnessErrors(nextErrors);
           setAgentCommandErrors(nextErrors);
           setAiMockVerification('failed');
-          if (!(error instanceof AutomationImageOpenRefusal)) actions?.showToast(nextErrors[0] ?? 'Mock AI Edit failed.', 'error');
+          if (!(error instanceof AutomationImageOpenRefusal)) actions?.showToast(FAILURE_COPY.mockEdit, 'error');
         } finally {
           setRunningAiMockEdit(false);
         }
@@ -1708,7 +1706,7 @@ export function AutomationPanel() {
         actions?.showToast(...recipeSetFeedback(result.variants.map(variant => variant.result), 'Ran ' + result.processedVariantCount.toString() + ' agent command variants'));
       }
     } catch (error) {
-      const message = errorMessage(error, 'Agent command failed.');
+      const message = FAILURE_COPY.agentCommand;
 
       setAgentCommandErrors([message]);
       if (!(error instanceof AutomationImageOpenRefusal)) actions?.showToast(message, 'error');
@@ -1831,8 +1829,8 @@ export function AutomationPanel() {
 
     try {
       await executeTaskPack(pack);
-    } catch (error) {
-      actions?.showToast(errorMessage(error, 'Task pack failed.'), 'error');
+    } catch {
+      actions?.showToast(FAILURE_COPY.taskPack, 'error');
     } finally {
       setRunning(false);
     }
@@ -1843,8 +1841,8 @@ export function AutomationPanel() {
 
     try {
       parsedJson = JSON.parse(creativeBriefText);
-    } catch (error) {
-      const message = errorMessage(error, 'Creative brief JSON could not be parsed.');
+    } catch {
+      const message = FAILURE_COPY.brief;
 
       setCreativeBriefErrors([message]);
       setCreativeBriefResult('');
@@ -1919,8 +1917,8 @@ export function AutomationPanel() {
 
     try {
       parsedJson = JSON.parse(creativeBriefText);
-    } catch (error) {
-      const message = errorMessage(error, 'Creative brief JSON could not be parsed.');
+    } catch {
+      const message = FAILURE_COPY.brief;
 
       setCreativeBriefErrors([message]);
       actions?.showToast('Creative brief JSON needs fixes before loading a command.', 'error');
