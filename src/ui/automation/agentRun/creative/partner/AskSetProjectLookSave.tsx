@@ -14,7 +14,7 @@ import {
 } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
 import { rgbaPreviewDataUrl } from '@/ui/projects/project-methods-lazy/projectMethodPreviewThumb';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
-import { ASK_SET_PROJECT_LOOK_COPY as COPY } from './askSetCopy';
+import { ASK_SET_PROJECT_LOOK_COPY as COPY } from './askSetProjectLookCopy';
 import { askSetToProjectLook, type AskSetProjectLookOffer } from './askSetToProjectLook';
 
 interface PreparedLook {

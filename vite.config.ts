@@ -1143,6 +1143,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/ui/automation/agentRun/generalImage/generalImageSetupCopy.ts',
     'src/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo.ts',
     'src/lib/automation/generalImage/candidateOptions.ts',
+    'src/lib/automation/generalImage/discovery.ts',
     'src/lib/automation/generalImage/money.ts',
     'src/lib/automation/generalImage/upscale.ts',
   ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'agent-run', match: 'exact', path })),
@@ -1254,6 +1255,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // cycle without adding an editor boot dependency or a new on-demand root.
   { chunk: 'agent-run-contracts', match: 'exact', path: 'src/lib/automation/agent/run/agentRunLimits.ts' },
   { chunk: 'agent-run-contracts', match: 'exact', path: 'src/lib/automation/agent/capability/agentToolNames.ts' },
+  { chunk: 'agent-run-contracts', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetProjectLookCopy.ts' },
   // cr-bytes B4: with the automation runtime and the minted-step replayer
   // reaching it through `await import()`, every remaining static importer of
   // the exact-store command graph is an `agent-lazy/` chunk — but Rollup, left

@@ -12,7 +12,8 @@ import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { askSetProgress, canKeepSetTile, countAskSetOutcomes, needsSetProductChoice } from './askSetProgress';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
-import { ASK_SET_COMPARE_COPY, ASK_SET_COPY, ASK_SET_PROJECT_LOOK_COPY as LOOK_COPY, ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
+import { ASK_SET_COMPARE_COPY, ASK_SET_COPY, ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
+import { ASK_SET_PROJECT_LOOK_COPY as LOOK_COPY } from './askSetProjectLookCopy';
 import type { AskSetProjectLookOffer } from './askSetToProjectLook';
 import type {
   AskSetInspectionView,

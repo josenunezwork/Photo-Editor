@@ -13,7 +13,8 @@ import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/ge
 import { ENGINE_CONNECTION_COPY } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
 import { generalImageMoney } from '@/ui/automation/agentRun/generalImage/generalImageMoney';
 import { AskSetReviewSurface, type AskSetReviewSurfaceProps } from './AskSetReviewSurface';
-import { ASK_SET_COMPARE_COPY, ASK_SET_COPY, ASK_SET_PROJECT_LOOK_COPY as LOOK_COPY, ASK_SET_REVIEW_COPY } from './askSetCopy';
+import { ASK_SET_COMPARE_COPY, ASK_SET_COPY, ASK_SET_REVIEW_COPY } from './askSetCopy';
+import { ASK_SET_PROJECT_LOOK_COPY as LOOK_COPY } from './askSetProjectLookCopy';
 import type { AskSetSessionView, AskSetTileView } from './useAskSetController';
 
 vi.mock('@/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus', () => ({
