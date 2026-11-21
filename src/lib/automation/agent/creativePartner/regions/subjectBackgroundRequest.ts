@@ -50,10 +50,11 @@ export function readSubjectBackgroundRequest(
   if (recolor) return Object.freeze([{ target: 'subject', operations: [], recolor }]);
   // Face words name the face target below; "the face" is not the whole subject.
   const personSubject = '(?:(?:the )?(?:subject|person|people|portrait)|them)';
-  const productSubject = '(?:the )?(?:product|item|shoe|shoes|sneaker|sneakers|bottle|watch|bag)';
+  const productNoun = '(?:product|item|shoes?|sneakers?|bottle|watch|bag|lockers?|mailbox(?:es)?)';
+  const productSubject = `(?:the )?${productNoun}`;
   const sceneSubject = '(?:the )?(?:dish|plate|food|meal|dog|puppy|cat|kitten|pet|animal)';
   const subject = `(?:${personSubject}|${productSubject}|${sceneSubject})`;
-  const bareSubjectNoun = '(?:subject|person|people|portrait|product|item|shoe|shoes|sneaker|sneakers|bottle|watch|bag|dish|plate|food|meal|dog|puppy|cat|kitten|pet|animal)';
+  const bareSubjectNoun = `(?:subject|person|people|portrait|${productNoun}|dish|plate|food|meal|dog|puppy|cat|kitten|pet|animal)`;
   const facePhrase = '(?:(?:just|only) )?(?:the )?faces?(?: only)?';
   const background = '(?:the )?background';
   const at = (target: SubjectBackgroundTarget, operations: readonly CreativeAssignmentOperationValueV1[]): SubjectBackgroundRequest =>
@@ -109,7 +110,7 @@ export function readSubjectBackgroundRequest(
   // The existing subject matte keeps the foreground out of a background fill. Additional protected areas still need their own scope.
   const replacement = readBackgroundReplacementRequestV1(text.replace(PROTECT_FOREGROUND, ''));
   if (replacement) {
-    if (replacement.isWhiteStudio && options?.nearWhiteBackground === true && !/\bpure white\b/u.test(text)) {
+    if (replacement.isWhiteStudio && options?.nearWhiteBackground === true && !/\bpure white\b|^turn /u.test(text)) {
       return Object.freeze([at('background', [
         { kind: 'exposure', exposureMilliEv: 350 },
         { kind: 'vibrance', vibrancePermille: 0, saturationPermille: -600 },
@@ -138,8 +139,9 @@ export function readSubjectBackgroundRequest(
       { kind: 'vibrance', vibrancePermille: 0, saturationPermille: -400 },
     ])]);
   }
-  if (new RegExp(`^(?:(?:brighten|lighten) ${subject}|make ${subject} (?:brighter|lighter)|(?:brighter|lighter) (?:the )?${bareSubjectNoun})$`, 'u').test(text)) {
-    return Object.freeze([at('subject', [{ kind: 'exposure', exposureMilliEv: 350 }])]);
+  if (new RegExp(`^(?:(?:brighten|lighten) ${subject}|make ${subject} (?:brighter|lighter)|(?:brighter|lighter) (?:the )?${bareSubjectNoun})(?: (?:a little|a bit|slightly))?$`, 'u').test(text)) {
+    const exposureMilliEv = / (?:a little|a bit|slightly)$/u.test(text) ? 120 : 350;
+    return Object.freeze([at('subject', [{ kind: 'exposure', exposureMilliEv }])]);
   }
   if (/^(?:(?:warm up|warm) (?:the )?skin(?: tones)?|make (?:the )?skin(?: tones)? warmer|warmer skin(?: tones)?)$/u.test(text)) {
     return Object.freeze([at('subject', [{ kind: 'temperature', temperaturePermille: 280, tintPermille: 0 }])]);

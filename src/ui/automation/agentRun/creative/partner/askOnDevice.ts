@@ -45,7 +45,8 @@ function interpretOnDevice(text: string, photo: AskOnDevicePhotoV1, photoStatist
 export function askOnDeviceGraphV1(text: string, photo: AskOnDevicePhotoV1, photoStatistics: PhotoStatistics | null = null): CreativeAssignmentGraphV1 | null {
   const result = interpretOnDevice(text, photo, photoStatistics);
   if (!result || result.code !== 'interpreted' || result.graph.operations.length === 0) return null;
-  return result.brief.clauses.every(clause => clause.support === 'executable') ? result.graph : null;
+  return result.brief.clauses.every(clause => clause.support === 'executable' || clause.support === 'already-satisfied')
+    ? result.graph : null;
 }
 
 /** True when Ask should read the request before offering an engine handoff. */

@@ -34,6 +34,20 @@ describe('askOnDeviceGraphV1 (MAGIC1 addition A: quick edits stay on the device)
     expect(askOnDeviceServesV1('crop to square 1000', { ...photo, width: 1000, height: 1000 })).toBe(true);
   });
 
+  it('recognizes both the exact listing size and the rest of the local request', () => {
+    const square = { ...photo, width: 1000, height: 1000 };
+    expect(askOnDeviceServesV1(
+      'Make it a 1000 × 1000 square, turn the background white, and brighten the locker a little.', square,
+    )).toBe(true);
+    expect(askOnDeviceServesV1('Make it a 1000 × 1000 square', square)).toBe(true);
+    expect(askOnDeviceGraphV1('Make it a 1000 × 1000 square', square)).toBeNull();
+    expect(askOnDeviceGraphV1('Make it a 1000 × 1000 square and warm it a little', square)?.operations)
+      .toMatchObject([{ kind: 'temperature' }]);
+    expect(askOnDeviceGraphV1('Make it a 1000 × 1000 square', photo)?.operations)
+      .toMatchObject([{ kind: 'crop', outputSquarePixels: 1000 }]);
+    expect(askOnDeviceServesV1('Make it a 1000 × 900 square', square)).toBe(false);
+  });
+
   it('serves named colour ranges and split toning on the device', () => {
     expect(askOnDeviceGraphV1('make the sky bluer', photo)?.operations).toMatchObject([{ kind: 'color-range', bluesSaturationPermille: 250 }]);
     expect(askOnDeviceGraphV1('teal and orange', photo)?.operations).toMatchObject([{ kind: 'split-tone', splitTonePermille: 400 }]);

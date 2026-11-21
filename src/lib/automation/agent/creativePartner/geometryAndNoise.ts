@@ -281,9 +281,11 @@ const KNOWN_RATIOS = new Set(['1:1', '4:5', '5:4', '16:9', '9:16', '3:2', '2:3',
 
 export function readCropIntentV1(wording: string): CropIntentV1 | null {
   const text = cleanClause(wording);
-  const sizedSquare = /^crop(?: (?:it|this|the (?:photo|image|picture)))? (?:to |into |as )?(?:a )?(?:(cent(?:ered|red)) )?square(?: (?:at|to|and make (?:it|the (?:photo|image))|and resize(?: it)? to))? ([1-9]\d{1,4})(?:\s*(?:[x×]|by)\s*([1-9]\d{1,4}))?(?: (?:px|pixels?))?(?: for (?:the |my )?(?:product page|listing|catalogue|catalog|shop))?$/u.exec(text);
-  if (sizedSquare && (!sizedSquare[3] || sizedSquare[3] === sizedSquare[2]) && Number(sizedSquare[2]) <= MAX_PROJECT_DIMENSION) {
-    return { kind: 'sized-square', pixels: Number(sizedSquare[2]), centered: Boolean(sizedSquare[1]) };
+  const sizedSquare = /^crop(?: (?:it|this|the (?:photo|image|picture)))? (?:to |into |as )?(?:a )?(?:(?<centered>cent(?:ered|red)) )?square(?: (?:at|to|and make (?:it|the (?:photo|image))|and resize(?: it)? to))? (?<edge>[1-9]\d{1,4})(?:\s*(?:[x×]|by)\s*(?<height>[1-9]\d{1,4}))?(?: (?:px|pixels?))?(?: for (?:the |my )?(?:product page|listing|catalogue|catalog|shop))?$/u.exec(text)?.groups;
+  const requestedSquare = /^(?:make|set) (?:it|this|the (?:photo|image|picture)) (?:to )?(?:a )?(?<edge>[1-9]\d{1,4})\s*(?:[x×]|by)\s*(?<height>[1-9]\d{1,4})(?: (?:px|pixels?))? square$/u.exec(text)?.groups;
+  const square = sizedSquare ?? requestedSquare;
+  if (square && (!square.height || square.height === square.edge) && Number(square.edge) <= MAX_PROJECT_DIMENSION) {
+    return { kind: 'sized-square', pixels: Number(square.edge), centered: Boolean(square.centered) };
   }
   if (!text || /\b(?:resize|upscale|downscale|export|save|crop out|remove|erase|delete)\b/u.test(text)) return null;
 
