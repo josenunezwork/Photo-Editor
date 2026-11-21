@@ -23,7 +23,8 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
   }],
   ['src/lib/automation/project/jobs/projectMethodKeep.ts', {
     qualified: '4200115baa58ce1339791a2ab7eb9c61bd4726d6263d682b682013ff07c8d132',
-    equivalent: '86db1e18c24db41cab07460e4415eef804731ffe497e94220288a6b44cad14b6',
+    // Keep Again binds the selected Undo records before the existing publication path.
+    equivalent: 'b1bf272ee59523017a7131e8344dbe70e165bd06283216a54588ffd1b39435a0',
   }],
   ['src/lib/automation/project/jobs/projectMethodResources.ts', {
     qualified: 'b9cd5376dde80482f8f277c1d4e783004c95b43cd3d7ac0ee2d9116be79628c0',
