@@ -96,6 +96,28 @@ describe('saved local method Jobs', () => {
     expect(await keepProjectMethodResults('method-job', [1, 2], { database: s.database, ...s.publication }, undefined, 'ready-only')).toEqual(['kept', 'kept']);
     expect(s.project.documents.map(ref => ref.versions?.length)).toEqual([1, 1, 1]);
   });
+  it('settles only completed bulk Keeps together and acknowledges them after the batch commits', async () => {
+    const s = await setup();
+    await s.coordinator.runNext();
+    const settle = vi.spyOn(s.database, 'settleMethodKeepJournals');
+    const writes = vi.spyOn(s.database, 'writeMethodKeepJournal');
+    let stop = false;
+    const seen: number[] = [];
+    const ports = { database: s.database, ...s.publication };
+    const results = await keepProjectMethodResults('method-job', [0, 1, 2], ports, async ordinal => {
+      expect((await s.database.loadItemWithJob('method-job', ordinal)).item?.methodKeep?.state).toBe('kept');
+      seen.push(ordinal);
+    }, 'ready-only', () => stop, done => { if (done === 2) stop = true; });
+
+    expect(results).toEqual(['kept', 'kept']);
+    expect(settle).toHaveBeenCalledTimes(1);
+    expect(settle.mock.calls[0]?.[1].map(write => write.ordinal)).toEqual([0, 1]);
+    expect(writes.mock.calls.map(([, ordinal, , journal]) => [ordinal, journal.state])).toEqual([[0, 'intent'], [1, 'intent']]);
+    expect(seen).toEqual([0, 1]);
+    expect((await s.database.loadItemWithJob('method-job', 2)).item?.methodKeep).toBeUndefined();
+    expect(s.project.documents.map(ref => ref.versions?.length)).toEqual([1, 1, 0]);
+  });
+
   it('reads only the requested journal rows and verifies the same frozen plan once per Keep', async () => {
     const s = await setup();
     await s.coordinator.runNext();

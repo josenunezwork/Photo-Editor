@@ -1,4 +1,4 @@
-import { IDBFactory } from 'fake-indexeddb';
+import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -32,6 +32,7 @@ import {
   loadTileMaintenanceRecords,
   materializeRemotePendingProjectDocument,
   mutateProject,
+  mutateProjectTileReferences,
   pushProjectDocumentVersion,
   pushProjectDocumentVersionIfCapacityV1,
   reconcileTileIntegrity,
@@ -51,7 +52,7 @@ import {
   withLibraryThumbnailDataUrls,
 } from './libraryDb';
 import { reserveProjectName } from './projectNames';
-import { TILE_EXPLICIT_DELETE_GRACE_MS, TILE_PROVISIONING_GRACE_MS, TILE_REPAIR_ORPHAN_GRACE_MS } from './tileIntegrity';
+import { TILE_EXPLICIT_DELETE_GRACE_MS, TILE_PROVISIONING_GRACE_MS, TILE_REPAIR_ORPHAN_GRACE_MS, tileMaintenanceId } from './tileIntegrity';
 import { useLibraryStore } from '@/state/libraryStore';
 import { groupProductFamilies } from '@/ui/projects/families-lazy/productFamilies';
 import type {
@@ -1497,6 +1498,27 @@ describe('libraryDb tile integrity', () => {
     });
   });
 
+  it('clears existing reservations and legacy maintenance rows without writing deletes for untouched references', async () => {
+    const prior = tileRef('prior');
+    const other = tileRef('other');
+    await saveProject(makeProject({ documents: [prior, other] }));
+    await reserveTileProvisioning('output', 100);
+    await putRaw('projects', { id: tileMaintenanceId('prior'), recordType: 'tile-maintenance', version: 99 });
+    const remove = vi.spyOn(IDBObjectStore.prototype, 'delete');
+    try {
+      const result = await mutateProjectTileReferences('project-1', project => ({ ...project, documents: [
+        { ...prior, source: { kind: 'snapshot', tileDocumentId: 'output' },
+          versions: [{ id: 'keep', tileDocumentId: 'prior', savedAt: 200, estimatedBytes: 10, revisionAtSave: 0 }] },
+        other,
+      ] }), 'version-eviction', 200);
+      expect(result.status).toBe('changed');
+      expect(remove.mock.calls).toEqual(expect.arrayContaining([[tileMaintenanceId('output')], [tileMaintenanceId('prior')]]));
+      expect(remove).not.toHaveBeenCalledWith(tileMaintenanceId('other'));
+    } finally { remove.mockRestore(); }
+    expect(await loadTileMaintenanceRecords()).toEqual([]);
+    expect((await reconcileTileIntegrity([], 300)).corruptMaintenanceRecords).toBe(0);
+  });
+
   it('fails closed before a referenced immutable tile id can be provisioned again', async () => {
     await saveProject(makeProject({ documents: [tileRef('tile-owned')] }));
     let reachedTileWrite = false;
@@ -1622,6 +1644,18 @@ describe('libraryDb tile integrity', () => {
     expect(await loadTileMaintenanceRecords()).toMatchObject([
       { tileDocumentId: 'tile-expired-delete', phase: 'deleting', fence: claim?.fence },
     ]);
+  });
+
+  it('refuses a partial Keep postimage if its new tile is leased for deletion', async () => {
+    await saveProject(makeProject({ documents: [tileRef('prior'), tileRef('new')] }));
+    await removeProjectDocument('project-1', 'ref-new', 200, 1_000);
+    await claimTileDeletion('worker', 1_000 + TILE_EXPLICIT_DELETE_GRACE_MS);
+    const before = await loadProjectStrict('project-1');
+    await expect(mutateProjectTileReferences('project-1', project => ({
+      ...project, documents: [tileRef('prior'), tileRef('new')],
+    }), 'version-eviction')).rejects.toThrow(/being deleted/);
+    expect(await loadProjectStrict('project-1')).toEqual(before);
+    expect(await loadTileMaintenanceRecords()).toMatchObject([{ tileDocumentId: 'new', phase: 'deleting' }]);
   });
 
   it('materializes a remote-pending ref from the durable preimage without dropping concurrent metadata', async () => {

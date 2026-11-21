@@ -59,7 +59,7 @@ import type { PixelProvenanceResult } from '@/lib/pixelOps/pixelProvenance';
 import type { ResourceManager, ResourceManagerSnapshot } from '@/engine/ResourceManager';
 import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureSnapshot';
 import type { AgentDocumentGeometryResourceBundle } from '@/engine/agentDocumentGeometryResources';
-import { addLayer, getLayerAndDescendantIds, replaceLayers, type Document as EditorDocument } from '@/model/Document';
+import { addLayer, getLayerAndDescendantIds, replaceLayers, remapImportedDocumentIds as remapImportedProjectIds, type Document as EditorDocument } from '@/model/Document';
 import { activeLayerOf, createId, createRasterLayer, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
 import { applyTextDraftMutation, beginTextDraftComposition, createTextDraftSession, finishTextDraftComposition, redoTextDraft, setTextDraftSelection, undoTextDraft, type TextDraftSession } from '@/lib/text/textDraft';
 import type { TextInputCompositionChange, TextInputRejected } from '@/ui/hooks/useTextInputSplices';
@@ -900,37 +900,6 @@ function isPhotoshopFileCandidate(file: Pick<File, 'name' | 'type'>): boolean {
 function normalizeProjectFileName(name: string): string {
   const withoutExtension = name.trim().replace(/(?:\.gimpshop)+$/i, '');
   return sanitizeFileName(withoutExtension) + '.gimpshop';
-}
-
-function remapImportedProjectIds(document: EditorDocument): {
-  document: EditorDocument;
-  sourceLayerIdByRuntimeId: Map<string, string>;
-} {
-  const layerIdMap = new Map(document.layers.map((layer) => [layer.id, createId('layer')]));
-  const sourceLayerIdByRuntimeId = new Map<string, string>();
-  const layers = document.layers.map((layer) => {
-    const id = layerIdMap.get(layer.id) ?? createId('layer');
-    sourceLayerIdByRuntimeId.set(id, layer.id);
-    return {
-      ...layer,
-      id,
-      parentId: layer.parentId ? layerIdMap.get(layer.parentId) ?? null : null,
-      effects: layer.effects.map((effect) => ({ ...effect, id: createId('effect') })),
-      styles: layer.styles.map((style) => ({ ...style, id: createId('style') })),
-    };
-  });
-
-  return {
-    sourceLayerIdByRuntimeId,
-    document: {
-      ...document,
-      id: createId('doc'),
-      layers,
-      activeLayerId: document.activeLayerId ? layerIdMap.get(document.activeLayerId) ?? null : null,
-      guides: document.guides.map((guide) => ({ ...guide, id: createId('guide') })),
-      selection: document.selection ? { ...document.selection, id: createId('selection') } : null,
-    },
-  };
 }
 
 async function readImageFileFromClipboard(): Promise<File | null> {

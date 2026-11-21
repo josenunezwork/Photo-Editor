@@ -115,6 +115,37 @@ export function createBlankDocument(width: number, height: number, name = 'Untit
   });
 }
 
+export function remapImportedDocumentIds(document: Document): {
+  document: Document;
+  sourceLayerIdByRuntimeId: Map<string, string>;
+} {
+  const layerIdMap = new Map(document.layers.map((layer) => [layer.id, createId('layer')]));
+  const sourceLayerIdByRuntimeId = new Map<string, string>();
+  const layers = document.layers.map((layer) => {
+    const id = layerIdMap.get(layer.id) ?? createId('layer');
+    sourceLayerIdByRuntimeId.set(id, layer.id);
+    return {
+      ...layer,
+      id,
+      parentId: layer.parentId ? layerIdMap.get(layer.parentId) ?? null : null,
+      effects: layer.effects.map((effect) => ({ ...effect, id: createId('effect') })),
+      styles: layer.styles.map((style) => ({ ...style, id: createId('style') })),
+    };
+  });
+
+  return {
+    sourceLayerIdByRuntimeId,
+    document: {
+      ...document,
+      id: createId('doc'),
+      layers,
+      activeLayerId: document.activeLayerId ? layerIdMap.get(document.activeLayerId) ?? null : null,
+      guides: document.guides.map((guide) => ({ ...guide, id: createId('guide') })),
+      selection: document.selection ? { ...document.selection, id: createId('selection') } : null,
+    },
+  };
+}
+
 export function bumpRevision(document: Document): Document {
   return { ...document, revision: document.revision + 1 };
 }
