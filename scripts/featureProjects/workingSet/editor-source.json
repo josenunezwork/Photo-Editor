@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "3995b9cee91191c84df7b7adbcc3c1976978819c",
-  "editorRevision": "3995b9cee91191c84df7b7adbcc3c1976978819c",
+  "qualifiedBase": "a1512f1620ef6eee477f023a2ca41cc2adce5ecb",
+  "editorRevision": "a1512f1620ef6eee477f023a2ca41cc2adce5ecb",
   "files": [
     {
       "path": "index.html",
@@ -7296,8 +7296,8 @@
     },
     {
       "path": "src/lib/command/commandAliases.ts",
-      "sha256": "ac82e75ea4779d97e67d2f104b468f81cc5ceea9b10135839b8a1977dab61452",
-      "bytes": 30920
+      "sha256": "5c96a1a7d21d886b741d8a42e6f6b2379c972013f635a88d0f54ec4ad165f377",
+      "bytes": 31025
     },
     {
       "path": "src/lib/command/commandPalette.ts",
@@ -12251,8 +12251,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/documentIoErrorCopy.ts",
-      "sha256": "febc038eb3622313c0d860b541a9e840c210fdfc98bfe159632a877e59fcbaa6",
-      "bytes": 1995
+      "sha256": "e5f986a7f9dd0770256081206b7e49933c359c9c09d17e3ab3aa5b93d7bdd8c8",
+      "bytes": 1972
     },
     {
       "path": "src/ui/canvas/hooks/documentPagingCopy.ts",
@@ -13786,8 +13786,8 @@
     },
     {
       "path": "src/ui/layout/MenuBar.tsx",
-      "sha256": "7acc1c196aa2c65179aa4c5b2646a91cdbb77c764df095ef1c15d912d2feed0d",
-      "bytes": 236257
+      "sha256": "eacc66ec17d21c5398a2d4dd58c94a5067af49e26ac92e9ea6ee8270c884cf62",
+      "bytes": 236315
     },
     {
       "path": "src/ui/layout/PanelDock.tsx",
@@ -13811,8 +13811,8 @@
     },
     {
       "path": "src/ui/layout/ToolOptionsBar.tsx",
-      "sha256": "ca90838ecd5e32b8a456cd16b755c2c358dd1fd20e7eb9c59d969f51e8c44203",
-      "bytes": 114440
+      "sha256": "a04e87a6848ba8112afa1cf856cfdcfb601fe038da40d07ef24aaf06eec21b64",
+      "bytes": 114517
     },
     {
       "path": "src/ui/layout/Toolbar.tsx",
@@ -14021,8 +14021,8 @@
     },
     {
       "path": "src/ui/panels/ColorPanel.tsx",
-      "sha256": "08c9df49f8589b4a032c50f595c2809269cb28c343ca454322a7ee411daead09",
-      "bytes": 87793
+      "sha256": "5f51b8955e7e60ac0b550fbd837b5da6c03e157ee5727f76316ba5524ae114af",
+      "bytes": 87850
     },
     {
       "path": "src/ui/panels/FontBrowser.tsx",
@@ -15411,8 +15411,8 @@
     },
     {
       "path": "src/ui/projects/SyncControls.tsx",
-      "sha256": "9edb28ed26da93ab30d786d5c997d850b2d5baef8cc504467a15b34832e4d123",
-      "bytes": 28666
+      "sha256": "48a40593d284f47614251afa40430369b97770f2b942511d38b9e0c8de7fe8f4",
+      "bytes": 28637
     },
     {
       "path": "src/ui/projects/addCurrentDocument.ts",
