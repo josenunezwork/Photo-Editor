@@ -164,17 +164,17 @@ async function waitForCanvasToFit(page: Page): Promise<void> {
       if (!status?.document || !canvas) return null;
       const box = canvas.getBoundingClientRect();
       const draft = canvas.querySelector('[data-ask-draft-bar]');
-      const bottom = [...document.querySelectorAll<HTMLElement>(
-        '[data-contextual-action-bar], [data-contextual-action-bar-collapsed], [data-instant-effect-pill], [data-canvas-bottom-controls]',
+      const bottom = [...document.querySelectorAll<HTMLElement>(draft
+        ? '[data-contextual-action-seat], [data-instant-effect-pill], [data-canvas-bottom-controls]'
+        : '[data-contextual-action-seat], [data-canvas-bottom-controls]',
       )].filter(element => element.getClientRects().length > 0);
       return { document: status.document, viewport: status.viewport, box: box.toJSON() as DOMRect,
         top: draft ? [draft.getBoundingClientRect().toJSON() as DOMRect] : [],
         bottom: bottom.map(element => element.getBoundingClientRect().toJSON() as DOMRect), dpr: devicePixelRatio };
     });
     if (!state) return false;
-    // Ordinary editing uses the normal fit margin; only a visible draft reserves the measured chrome seats.
     const canvasSize = { width: state.box.width, height: state.box.height, dpr: state.dpr,
-      fitInsets: state.top.length > 0 ? canvasFitInsets(state.box, state.top, state.bottom) : undefined };
+      fitInsets: canvasFitInsets(state.box, state.top, state.bottom) };
     const fitted = fitViewport(createDocument(state.document), canvasSize);
     return state.viewport.panX === fitted.panX && state.viewport.panY === fitted.panY
       && Math.abs(state.viewport.zoom - fitted.zoom) < 0.000001;

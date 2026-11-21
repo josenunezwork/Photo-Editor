@@ -585,10 +585,11 @@ for (const screen of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }
             const state = useEditorStore.getState();
             const canvas = document.querySelector('#canvas-workspace')!.getBoundingClientRect();
             const bar = document.querySelector('[data-ask-draft-bar]');
-            const seats = [...document.querySelectorAll('[data-contextual-action-bar], [data-contextual-action-bar-collapsed], [data-instant-effect-pill], [data-canvas-bottom-controls]')]
+            const seats = [...document.querySelectorAll(bar
+              ? '[data-contextual-action-seat], [data-instant-effect-pill], [data-canvas-bottom-controls]'
+              : '[data-contextual-action-seat], [data-canvas-bottom-controls]')]
               .filter(element => element.getClientRects().length > 0).map(element => element.getBoundingClientRect());
-            // Space is reserved only while a draft is on the photo; ordinary chrome never refits it.
-            const expected = canvasFitInsets(canvas, bar ? [bar.getBoundingClientRect()] : [], bar ? seats : []);
+            const expected = canvasFitInsets(canvas, bar ? [bar.getBoundingClientRect()] : [], seats);
             return (state.canvasSize.fitInsets?.top ?? 0) === expected.top && (state.canvasSize.fitInsets?.bottom ?? 0) === expected.bottom;
           })).toBe(true);
         };

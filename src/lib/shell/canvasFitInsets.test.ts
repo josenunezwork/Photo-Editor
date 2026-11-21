@@ -68,4 +68,24 @@ describe('fitted and manual views', () => {
     expect(state.viewport.zoom).toBeCloseTo(478 / 1200);
     expect(state.canvasSize.fitInsets).toEqual({ top: 114, bottom: 108 });
   });
+
+  it('clears a transient overlay on Fit and holds the camera when a gesture dismisses it', () => {
+    const state = store();
+    state.setCanvasSize({ ...size, fitInsets: { top: 0, bottom: 108 } });
+    const before = state.viewport;
+
+    state.setCanvasSize({ ...size, transientFitBottom: 158 });
+    expect(state.viewport).toBe(before);
+    state.fitToWindow();
+    expect(state.viewport.zoom).toBeCloseTo(586 / 1200);
+    expect(state.viewport.panY + document.height * state.viewport.zoom).toBeCloseTo(642);
+    const withOverlay = state.viewport;
+
+    state.setCanvasSize({ ...size });
+    expect(state.canvasSize.transientFitBottom).toBe(158);
+    state.setCanvasSize({ ...size, transientFitBottom: 0 });
+    expect(state.viewport).toBe(withOverlay);
+    state.fitToWindow();
+    expect(state.viewport).toEqual(before);
+  });
 });

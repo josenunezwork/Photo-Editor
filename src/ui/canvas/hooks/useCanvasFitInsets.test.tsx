@@ -9,14 +9,15 @@ const store = vi.hoisted(() => ({ getState: vi.fn(), subscribe: vi.fn(() => () =
 vi.mock('@/state/editorStore', () => ({ useEditorStore: store }));
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); document.body.replaceChildren(); });
 
-function setup(reduced = true, manual = false) {
+function setup(reduced = true, manual = false, withDraft = true) {
   vi.useFakeTimers();
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal('matchMedia', () => ({ matches: reduced }));
   const host = document.createElement('section');
   document.body.append(host);
   vi.spyOn(host, 'getBoundingClientRect').mockReturnValue({ left: 0, right: 800, top: 0, bottom: 800, width: 800, height: 800 } as DOMRect);
-  const draft = document.createElement('section'); draft.dataset.askDraftBar = 'true'; host.append(draft);
+  const draft = document.createElement('section'); draft.dataset.askDraftBar = 'true';
+  if (withDraft) host.append(draft);
   vi.spyOn(draft, 'getBoundingClientRect').mockReturnValue({ height: 58 } as DOMRect);
   const state: ViewportSliceState & { setCanvasSize: (size: InsetCanvasSize) => void } = {
     document: { width: 800, height: 1200 } as ViewportSliceState['document'],
@@ -75,26 +76,58 @@ it('places the manual draft bar below a visible ruler and reclaims the gutter wh
   expect(host.style.getPropertyValue('--canvas-draft-top')).toBe('8px');
 });
 
-it('shares one measured bottom inset across portal strips and pills and releases each seat', async () => {
-  const { state } = setup();
-  const addSeat = (name: string, top: number) => {
-    const element = document.createElement('section'); element.setAttribute(name, 'true');
-    const rect = { left: 20, right: 700, top, bottom: top + 40 } as DOMRect;
-    vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(rect);
-    vi.spyOn(element, 'getClientRects').mockReturnValue([rect] as unknown as DOMRectList);
-    document.body.append(element);
-    return element;
-  };
-  let strip!: HTMLElement; let pill!: HTMLElement;
-  await act(async () => { strip = addSeat('data-contextual-action-bar', 700); pill = addSeat('data-instant-effect-pill', 650); });
+function addSeat(name: string, top: number, parent = document.body) {
+  const element = document.createElement('section'); element.setAttribute(name, 'true');
+  const rect = { left: 20, right: 700, top, bottom: top + 40 } as DOMRect;
+  vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(rect);
+  vi.spyOn(element, 'getClientRects').mockImplementation(() =>
+    (element.closest('[hidden]') ? [] : [rect]) as unknown as DOMRectList);
+  parent.append(element);
+  return element;
+}
+
+it('fits above visible portal and canvas seats before, during and after a draft', async () => {
+  const { host, draft, state } = setup(true, false, false);
+  const portal = document.body.appendChild(document.createElement('div'));
+  let pill!: HTMLElement;
+  await act(async () => {
+    addSeat('data-canvas-bottom-controls', 750, host);
+    addSeat('data-contextual-action-seat', 700, portal);
+    pill = addSeat('data-instant-effect-pill', 650, portal);
+  });
   act(() => { vi.advanceTimersByTime(20); });
-  expect(state.canvasSize.fitInsets?.bottom).toBe(158);
+  expect(state.canvasSize.fitInsets).toEqual({ top: 0, bottom: 108 });
+  expect(state.canvasSize.transientFitBottom).toBe(158);
   await act(async () => { pill.remove(); });
   act(() => { vi.advanceTimersByTime(20); });
-  expect(state.canvasSize.fitInsets?.bottom).toBe(108);
-  await act(async () => { strip.remove(); });
+  expect(state.canvasSize.fitInsets).toEqual({ top: 0, bottom: 108 });
+  expect(state.canvasSize.transientFitBottom).toBe(0);
+  await act(async () => { host.append(draft); });
   act(() => { vi.advanceTimersByTime(20); });
-  expect(state.canvasSize.fitInsets?.bottom).toBe(0);
+  expect(state.canvasSize.fitInsets).toEqual({ top: 114, bottom: 108 });
+  await act(async () => { draft.remove(); });
+  act(() => { vi.advanceTimersByTime(20); });
+  expect(state.canvasSize.fitInsets).toEqual({ top: 0, bottom: 108 });
+  await act(async () => { portal.hidden = true; });
+  act(() => { vi.advanceTimersByTime(20); });
+  expect(state.canvasSize.fitInsets).toEqual({ top: 0, bottom: 58 });
+  await act(async () => { portal.hidden = false; });
+  act(() => { vi.advanceTimersByTime(20); });
+  expect(state.canvasSize.fitInsets).toEqual({ top: 0, bottom: 108 });
+});
+
+it('keeps the manual camera when tool chrome appears or disappears', async () => {
+  const { state } = setup(true, true, false);
+  const manual = state.viewport;
+  let seat!: HTMLElement;
+  await act(async () => { seat = addSeat('data-contextual-action-seat', 700); });
+  act(() => { vi.advanceTimersByTime(20); });
+  expect(state.canvasSize.fitInsets).toEqual({ top: 0, bottom: 108 });
+  expect(state.viewport).toBe(manual);
+  await act(async () => { seat.remove(); });
+  act(() => { vi.advanceTimersByTime(20); });
+  expect(state.canvasSize.fitInsets).toEqual({ top: 0, bottom: 0 });
+  expect(state.viewport).toBe(manual);
 });
 
 it('skips layout reads on viewport and cursor store updates when no draft bar is mounted', () => {

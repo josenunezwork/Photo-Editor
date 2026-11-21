@@ -1,7 +1,11 @@
 import type { CanvasSize, Viewport } from '@/model/EditorValueTypes';
 
 export interface CanvasFitInsets { top: number; bottom: number }
-export type InsetCanvasSize = CanvasSize & { fitInsets?: CanvasFitInsets };
+export type InsetCanvasSize = CanvasSize & {
+  fitInsets?: CanvasFitInsets;
+  /** A short-lived overlay contributes to an explicit Fit without moving an existing fitted view. */
+  transientFitBottom?: number;
+};
 export interface CanvasSeatRect { left: number; right: number; top: number; bottom: number }
 export const CANVAS_SEAT_GAP = 8;
 export const CANVAS_DRAFT_TOP = 48;
