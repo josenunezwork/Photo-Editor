@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import {
   buildBeforeAfterOverviewSheet,
+  buildMultiCandidateOverviewSheet,
   buildRegionOverviewSheet,
   decodePngDataUrlSync,
   downsampleOverviewPng,
@@ -89,5 +90,42 @@ describe('overviewSheet compact overview builders', () => {
     expect(sheet!.width).toBeLessThanOrEqual(512);
     expect(sheet!.overlayIds).toEqual(['region_1_1', 'region_1_2', 'region_1_3', 'region_1_4']);
     expect(buildRegionOverviewSheet(overlays.slice(0, 1))).toBeNull();
+  });
+
+  it('packs ORIG plus 2..3 labelled candidates (A/B/C) into one compact contact sheet <= 512 px wide', () => {
+    const source = { assetId: 'source', dataUrl: makePngDataUrl(512, 384, [30, 30, 30, 255]) };
+    const candidates = [
+      { label: 'A' as const, assetId: 'candidate-1', dataUrl: makePngDataUrl(512, 384, [210, 40, 40, 255]) },
+      { label: 'B' as const, assetId: 'candidate-2', dataUrl: makePngDataUrl(512, 384, [40, 200, 50, 255]) },
+      { label: 'C' as const, assetId: 'candidate-3', dataUrl: makePngDataUrl(512, 384, [40, 70, 220, 255]) },
+    ];
+    const sheet = buildMultiCandidateOverviewSheet(source, candidates);
+    expect(sheet).not.toBeNull();
+    expect(sheet!.columns).toBe(2);
+    expect(sheet!.rows).toBe(2);
+    expect(sheet!.width).toBeLessThanOrEqual(512);
+    expect(sheet!.panels.map(panel => `${panel.label}:${panel.assetId}`)).toEqual([
+      'ORIG:source',
+      'A:candidate-1',
+      'B:candidate-2',
+      'C:candidate-3',
+    ]);
+    // Verify each quadrant carries its own pixels.
+    const decoded = decodePngDataUrlSync(sheet!.dataUrl)!;
+    const cellFullHeight = sheet!.cellHeight + GENERAL_IMAGE_OVERVIEW_LABEL_BAND_PX;
+    const sampleCell = (col: number, row: number) => {
+      const x = col * (sheet!.cellWidth + GENERAL_IMAGE_OVERVIEW_DIVIDER_PX) + 12;
+      const y = row * (cellFullHeight + GENERAL_IMAGE_OVERVIEW_DIVIDER_PX) + GENERAL_IMAGE_OVERVIEW_LABEL_BAND_PX + 12;
+      const off = (y * decoded.width + x) * 4;
+      return Array.from(decoded.data.subarray(off, off + 4));
+    };
+    expect(sampleCell(0, 0)).toEqual([30, 30, 30, 255]);
+    expect(sampleCell(1, 0)).toEqual([210, 40, 40, 255]);
+    expect(sampleCell(0, 1)).toEqual([40, 200, 50, 255]);
+    expect(sampleCell(1, 1)).toEqual([40, 70, 220, 255]);
+    // Memoized output is byte-identical for prompt caching.
+    expect(buildMultiCandidateOverviewSheet(source, candidates)).toBe(sheet);
+    // Rejects < 2 candidates.
+    expect(buildMultiCandidateOverviewSheet(source, candidates.slice(0, 1))).toBeNull();
   });
 });

@@ -1,0 +1,318 @@
+import { describe, expect, it } from 'vitest';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import {
+  GENERAL_IMAGE_BATCH_REVIEW_SCHEMA,
+  GENERAL_IMAGE_DONOR_CANDIDATE_ASSET_ID,
+  GENERAL_IMAGE_MULTI_PLAN_SCHEMA,
+} from '@/lib/automation/generalImage/multiPlanTypes';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
+import { prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
+
+function pngDataUrl(width: number, height: number, rgb: readonly [number, number, number]): string {
+  const data = new Uint8Array(width * height * 4);
+  for (let i = 0; i < data.length; i += 4) {
+    data[i] = rgb[0];
+    data[i + 1] = rgb[1];
+    data[i + 2] = rgb[2];
+    data[i + 3] = 255;
+  }
+  const png = encodeRgba8Png({ width, height, data });
+  return `data:image/png;base64,${Buffer.from(png).toString('base64')}`;
+}
+
+const SOURCE_URL = pngDataUrl(512, 384, [40, 40, 40]);
+const CAND_A_URL = pngDataUrl(512, 384, [180, 50, 50]);
+const CAND_B_URL = pngDataUrl(512, 384, [50, 180, 60]);
+const CAND_C_URL = pngDataUrl(512, 384, [50, 70, 200]);
+
+function makePlannerRequest(overrides: Partial<GeneralImageModelRequest> = {}): GeneralImageModelRequest {
+  return {
+    version: GENERAL_IMAGE_PROTOCOL,
+    taskId: 'task-hard-1',
+    intentEpoch: 0,
+    role: 'planner',
+    routingPolicyId: 'a'.repeat(64),
+    routing: { route: 'routine', reason: 'routine' },
+    maxModelCostMicros: 500_000,
+    planAllowed: true,
+    goal: 'Make what you see through the locker glass look real with natural depth.',
+    assets: [
+      { id: 'source', name: 'Source', role: 'source', width: 1024, height: 768 },
+      { id: 'mask', name: 'Mask', role: 'mask', width: 1024, height: 768 },
+    ],
+    journal: [],
+    previews: [{ assetId: 'source', role: 'source', dataUrl: SOURCE_URL, width: 512, height: 384 }],
+    feedback: '',
+    previousProgram: null,
+    shareEvidence: true,
+    remainingExperiments: 10,
+    remainingInspections: 4,
+    observations: [],
+    userDirections: [],
+    imageServicesAllowed: true,
+    imageService: { provider: 'openai', model: 'gpt-image-1.5', maxCostMicrosPerCall: 50_000, executionRevision: 'openai-v1' },
+    maxImageCostMicros: 200_000,
+    requirements: [
+      { id: 'req-1', text: 'Make interiors behind the glass look realistically recessed.' },
+      { id: 'req-2', text: 'Keep frames and hardware unchanged.' },
+    ],
+    step: 1,
+    ...overrides,
+  };
+}
+
+function makeBatchCriticRequest(overrides: Partial<GeneralImageModelRequest> = {}): GeneralImageModelRequest {
+  return {
+    version: GENERAL_IMAGE_PROTOCOL,
+    taskId: 'task-hard-1',
+    intentEpoch: 0,
+    role: 'critic',
+    routingPolicyId: 'a'.repeat(64),
+    routing: { route: 'critic', reason: 'critic' },
+    maxModelCostMicros: 500_000,
+    planAllowed: false,
+    goal: 'Make what you see through the locker glass look real with natural depth.',
+    assets: [{ id: 'source', name: 'Source', role: 'source', width: 1024, height: 768 }],
+    journal: [],
+    previews: [
+      { assetId: 'source', role: 'source', dataUrl: SOURCE_URL, width: 512, height: 384 },
+      { assetId: 'candidate-1', role: 'candidate', dataUrl: CAND_A_URL, width: 512, height: 384 },
+      { assetId: 'candidate-2', role: 'candidate', dataUrl: CAND_B_URL, width: 512, height: 384 },
+      { assetId: 'candidate-3', role: 'candidate', dataUrl: CAND_C_URL, width: 512, height: 384 },
+    ],
+    feedback: 'Review all 3 plans together.',
+    previousProgram: null,
+    shareEvidence: true,
+    remainingExperiments: 8,
+    remainingInspections: 2,
+    observations: [],
+    userDirections: [],
+    imageServicesAllowed: false,
+    maxImageCostMicros: 200_000,
+    requirements: [
+      { id: 'req-1', text: 'Make interiors behind the glass look realistically recessed.' },
+      { id: 'req-2', text: 'Keep frames and hardware unchanged.' },
+    ],
+    step: 1,
+    batchReview: {
+      version: GENERAL_IMAGE_BATCH_REVIEW_SCHEMA,
+      maxCropCandidates: 2,
+      candidates: [
+        { label: 'A', candidateId: 'candidate-1', strategy: 'glass-recess', base: 'source', helpers: ['glass_recess'], changedPixels: 5000, meanAbsoluteDelta: 12, maxOutsideMaskDelta: 0, gateSummary: 'PASS' },
+        { label: 'B', candidateId: 'candidate-2', strategy: 'harmonize', base: 'source', helpers: ['harmonize_subject_to_scene'], changedPixels: 4500, meanAbsoluteDelta: 9, maxOutsideMaskDelta: 0, gateSummary: 'PASS' },
+        { label: 'C', candidateId: 'candidate-3', strategy: 'image-edit', base: 'source', helpers: [], changedPixels: 6100, meanAbsoluteDelta: 18, maxOutsideMaskDelta: 0, gateSummary: 'PASS' },
+      ],
+    },
+    ...overrides,
+  };
+}
+
+describe('modelContract multi-plan and batch-review contracts', () => {
+  it('keeps stable cached prefix byte-identical when multiPlan context changes between turns', () => {
+    const easy = prepareGeneralImageModelContract(makePlannerRequest());
+    const branching = prepareGeneralImageModelContract(makePlannerRequest({
+      multiPlan: {
+        version: GENERAL_IMAGE_MULTI_PLAN_SCHEMA,
+        trigger: 'hard-intent',
+        minPlans: 2,
+        maxPlans: 3,
+        maxPaidImageBranches: 1,
+        maxConcurrentOnDevice: 3,
+      },
+    }));
+    const merging = prepareGeneralImageModelContract(makePlannerRequest({
+      multiPlan: {
+        version: GENERAL_IMAGE_MULTI_PLAN_SCHEMA,
+        trigger: 'hard-intent',
+        minPlans: 2,
+        maxPlans: 3,
+        maxPaidImageBranches: 0,
+        maxConcurrentOnDevice: 3,
+        complementaryMerge: {
+          primaryCandidateId: 'candidate-1',
+          donorCandidateId: 'candidate-2',
+          primaryAssetId: 'previous-candidate',
+          donorAssetId: GENERAL_IMAGE_DONOR_CANDIDATE_ASSET_ID,
+          primaryStrengths: ['met:req-1'],
+          donorStrengths: ['met:req-2'],
+          suggestedHelper: 'merge_candidate_regions',
+        },
+      },
+    }));
+
+    // Stable prefix (instructions + stable metadata + source preview) is byte-identical across all three turns.
+    expect(branching.instructions).toBe(easy.instructions);
+    expect(branching.metadata).toBe(easy.metadata);
+    expect(merging.metadata).toBe(easy.metadata);
+    expect(branching.previews[0]?.dataUrl).toBe(easy.previews[0]?.dataUrl);
+
+    // Per-plan data and guidance live after the stable prefix in turnMetadata and turnGuidance.
+    expect(easy.turnMetadata).not.toContain('multiPlan');
+    expect(JSON.stringify(easy.schema)).not.toContain('multi-plan');
+    expect(branching.turnMetadata).toContain('multiPlan');
+    expect(branching.turnGuidance).toContain('Hard-task branching is active');
+    expect(JSON.stringify(branching.schema)).toContain('multi-plan');
+    expect(merging.turnGuidance).toContain('merge_candidate_regions');
+    expect(merging.turnGuidance).toContain('donor-candidate');
+  });
+
+  it('validates K=3 distinct plans in one call and rejects near-duplicates or >1 paid branch', () => {
+    const request = makePlannerRequest({
+      multiPlan: {
+        version: GENERAL_IMAGE_MULTI_PLAN_SCHEMA,
+        trigger: 'hard-intent',
+        minPlans: 2,
+        maxPlans: 3,
+        maxPaidImageBranches: 1,
+        maxConcurrentOnDevice: 3,
+      },
+    });
+    const valid = validateGeneralImageModelProposal({
+      proposal: {
+        kind: 'multi-plan',
+        explanation: 'Run two distinct Python helpers and one bounded image-edit.',
+        plans: [
+          {
+            id: 'plan-a',
+            strategy: 'glass-recess',
+            base: 'source',
+            helpers: ['glass_recess'],
+            action: { kind: 'experiment', program: 'def edit(images, context):\n    return glass_recess(images["source"], images["mask"][..., 3] > 0)', explanation: 'Glass recess.', targetRegionId: null, requirementIds: ['req-1'] },
+          },
+          {
+            id: 'plan-b',
+            strategy: 'harmonize-interior',
+            base: 'source',
+            helpers: ['harmonize_subject_to_scene'],
+            action: { kind: 'experiment', program: 'def edit(images, context):\n    return harmonize_subject_to_scene(images["source"], images["mask"][..., 3] > 0)', explanation: 'Harmonize.', targetRegionId: null, requirementIds: ['req-1'] },
+          },
+          {
+            id: 'plan-c',
+            strategy: 'bounded-image-edit',
+            base: 'source',
+            helpers: [],
+            action: { kind: 'image-edit', prompt: 'LOCAL EDIT: Realistic recessed glass.', sourceAssetId: 'source', maskAssetId: 'mask', explanation: 'Bounded edit.', targetRegionId: null, requirementIds: ['req-1'] },
+          },
+        ],
+      },
+    }, request);
+    expect(valid.kind).toBe('multi-plan');
+    if (valid.kind === 'multi-plan') expect(valid.plans).toHaveLength(3);
+
+    // Reject near-duplicate (same base + same helpers).
+    expect(() => validateGeneralImageModelProposal({
+      proposal: {
+        kind: 'multi-plan',
+        explanation: 'Near duplicate.',
+        plans: [
+          {
+            id: 'plan-a',
+            strategy: 'glass-soft',
+            base: 'source',
+            helpers: ['glass_recess'],
+            action: { kind: 'experiment', program: 'def edit(images, context):\n    return glass_recess(images["source"], images["mask"][..., 3] > 0, depth=0.4)', explanation: 'Soft.', targetRegionId: null, requirementIds: ['req-1'] },
+          },
+          {
+            id: 'plan-b',
+            strategy: 'glass-strong',
+            base: 'source',
+            helpers: ['glass_recess'],
+            action: { kind: 'experiment', program: 'def edit(images, context):\n    return glass_recess(images["source"], images["mask"][..., 3] > 0, depth=0.8)', explanation: 'Strong.', targetRegionId: null, requirementIds: ['req-1'] },
+          },
+        ],
+      },
+    }, request)).toThrow();
+
+    // Reject paid branch when maxPaidImageBranches is 0.
+    const noPaidReq = makePlannerRequest({
+      multiPlan: {
+        version: GENERAL_IMAGE_MULTI_PLAN_SCHEMA,
+        trigger: 'hard-intent',
+        minPlans: 2,
+        maxPlans: 3,
+        maxPaidImageBranches: 0,
+        maxConcurrentOnDevice: 3,
+      },
+    });
+    expect(() => validateGeneralImageModelProposal({
+      proposal: {
+        kind: 'multi-plan',
+        explanation: 'Unallowed paid branch.',
+        plans: [
+          {
+            id: 'plan-a',
+            strategy: 'glass-recess',
+            base: 'source',
+            helpers: ['glass_recess'],
+            action: { kind: 'experiment', program: 'def edit(images, context):\n    return glass_recess(images["source"], images["mask"][..., 3] > 0)', explanation: 'Glass.', targetRegionId: null, requirementIds: ['req-1'] },
+          },
+          {
+            id: 'plan-b',
+            strategy: 'paid-edit',
+            base: 'source',
+            helpers: [],
+            action: { kind: 'image-edit', prompt: 'LOCAL EDIT: Glass.', sourceAssetId: 'source', maskAssetId: 'mask', explanation: 'Paid.', targetRegionId: null, requirementIds: ['req-1'] },
+          },
+        ],
+      },
+    }, noPaidReq)).toThrow();
+  });
+
+  it('packs ONE contact sheet (ORIG + A/B/C) for batch critic and enforces top-2 cap on crop inspect', () => {
+    const request = makeBatchCriticRequest();
+    const contract = prepareGeneralImageModelContract(request);
+    expect(contract.previews).toHaveLength(1);
+    const meta = JSON.parse(contract.previews[0]!.metadata) as { kind: string; panels: Array<{ label: string; assetId: string }> };
+    expect(meta.kind).toBe('multi-candidate-overview-sheet');
+    expect(meta.panels.map(p => `${p.label}:${p.assetId}`)).toEqual([
+      'ORIG:source',
+      'A:candidate-1',
+      'B:candidate-2',
+      'C:candidate-3',
+    ]);
+    expect(contract.turnGuidance).toContain('AT MOST the top 2 candidates');
+    expect(JSON.stringify(contract.schema)).toContain('batch-critique');
+
+    // Inspecting top-2 candidates is allowed.
+    const top2Inspect = validateGeneralImageModelProposal({
+      proposal: {
+        kind: 'inspect',
+        views: [
+          { assetId: 'candidate-1', rect: { x: 10, y: 10, width: 200, height: 200 }, zoom: 2 },
+          { assetId: 'candidate-3', rect: { x: 10, y: 10, width: 200, height: 200 }, zoom: 2 },
+        ],
+      },
+    }, request);
+    expect(top2Inspect.kind).toBe('inspect');
+
+    // Requesting crops for a 3rd candidate after 2 were already inspected is refused.
+    const alreadyInspected2 = makeBatchCriticRequest({
+      batchReview: {
+        ...request.batchReview!,
+        inspectedCandidateIds: ['candidate-1', 'candidate-3'],
+      },
+    });
+    expect(() => validateGeneralImageModelProposal({
+      proposal: {
+        kind: 'inspect',
+        views: [{ assetId: 'candidate-2', rect: { x: 10, y: 10, width: 200, height: 200 } }],
+      },
+    }, alreadyInspected2)).toThrow(expect.objectContaining({ reason: 'invalid-proposal', detail: expect.stringMatching(/at most 2 candidates/) }));
+
+    // Batch critique validates ranking + per-candidate findings.
+    const ranked = validateGeneralImageModelProposal({
+      proposal: {
+        kind: 'batch-critique',
+        ranking: ['C', 'A', 'B'],
+        winnerLabel: 'C',
+        summary: 'Candidate C has the cleanest depth and reflections.',
+        candidates: [
+          { label: 'C', verdict: 'accept', uncertainReason: null, summary: 'Clean recessed glass.', issues: [], metRequirementIds: ['req-1', 'req-2'], unmetRequirementIds: [], findings: [] },
+          { label: 'A', verdict: 'revise', uncertainReason: null, summary: 'Slight dark rim.', issues: ['Dark rim'], metRequirementIds: ['req-2'], unmetRequirementIds: ['req-1'], findings: [] },
+          { label: 'B', verdict: 'revise', uncertainReason: null, summary: 'Flat interiors.', issues: ['Flat interiors'], metRequirementIds: ['req-2'], unmetRequirementIds: ['req-1'], findings: [] },
+        ],
+      },
+    }, request);
+    expect(ranked.kind).toBe('batch-critique');
+  });
+});
