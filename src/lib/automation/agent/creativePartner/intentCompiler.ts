@@ -290,7 +290,6 @@ export const CREATIVE_ASSIGNMENT_VOCABULARY_V1 = Object.freeze({
   filler: Object.freeze("please|make|it|its|it's|is|the|this|that|photo|image|picture|area|region|selection|selected|whole|entire|globally|overall|a|an|some|much|to|set|again|further|even|just|give|look|looks|feel|style|tone|tones|turn|bring|get|convert|change|switch|room|scene|shot|space|detail|details|fur|can|you|could|would|ev|stop|stops|px|pixels|way|lot|lots|very|really|bit|of|more".split('|')),
   /** Several words read as one before anything else, so "black and white" is not split on its "and". */
   phrases: phraseTable([
-    ['locker room|locker-room|changing room|dressing room', 'room'],
     [`${verbObj('lift|brighten|lighten|open|open up', 'shadows|dark areas|dark parts|darks')}|lifted shadows|more shadow detail|shadow detail|less harsh shadows|harsh shadows|soften the shadows|soften shadows`, 'lifted-shadows'],
     [`${verbObj('deepen|darken|crush', 'shadows')}|deeper shadows`, 'deepened-shadows'],
     [`${verbObj('recover|darken|tame|calm down|calm|soften|pull back|bring back|save', 'highlights')}|${verbObj('bring out|bring back|recover|show', 'clouds|cloud detail')}|${verbObj('reduce|tone down|dial back|tame|soften|calm|lower|fix|remove', 'glare')}|more cloud detail|less glare|too much glare|the sky is blown out|too bright in the highlights`, 'recovered-highlights'],
@@ -1204,6 +1203,16 @@ const CREATIVE_ASSIGNMENT_PART_PHRASE_RE_V1 = new RegExp(
   'iu',
 );
 
+const NAMED_EXPOSURE_REQUEST = /^(brighten|lighten|darken|dim) (?:the|this|that|my|our) ([\p{L}][\p{L}'’-]*(?: [\p{L}][\p{L}'’-]*?)*?)(?: (a little|a bit|slightly|a lot|much|overall))?$/u;
+const SHADOW_LIFT_WITH_HIGHLIGHTS = /^(?<lift>(?:lift|open(?: up)?|brighten|lighten) (?:the )?(?:shadows|darks|dark areas|dark parts)(?: a bit| a little| slightly)?),? (?:(?<guard>without (?:blowing out|clipping|overexposing)) (?:the )?highlights|without changing (?:the )?highlights|(?:but )?(?:keep(?:ing)?|leav(?:e|ing)) (?:the )?highlights(?: intact| unchanged| alone)?)$/u;
+
+function readNamedExposureRequest(text: string): string | null {
+  const match = NAMED_EXPOSURE_REQUEST.exec(text);
+  // An unqualified scene name may be new to Ask. Explicit parts and modifiers still use their own scope.
+  if (!match || /\b(?:only|without|except|with|by|in|on|from|of|less|more|down|up|or|and|but|stops?|ev)\b/u.test(match[2]!)) return null;
+  return [match[1], 'it', match[3]].filter(Boolean).join(' ');
+}
+
 function inferredConversationRegionId(request: InterpretInput): string | null {
   const last = request.conversation?.lastChange;
   if (last) {
@@ -1280,6 +1289,14 @@ function parseClause(wording: string, request: InterpretInput, singleClause = tr
   const scope = explicitWhole ? { kind: 'whole-photo' as const } : request.scope;
   const failure = (support: CreativeAssignmentSupportV1): readonly ParsedItem[] => one({ operation: null, scope, support });
   if (isCompositeIntegrationRequestV1(wording)) return failure('unsupported');
+  const guardedLift = request.attempt.origin === 'local' ? SHADOW_LIFT_WITH_HIGHLIGHTS.exec(stripClauseEdges(wording))?.groups : undefined;
+  if (guardedLift?.lift) {
+    return parseClause(guardedLift.lift, request, singleClause, siblingAddsGrain).map(item => {
+      if (item.operation?.kind !== 'shadows-highlights' || !guardedLift.guard) return item;
+      const operation = { ...item.operation, highlightsPermille: Math.min(item.operation.highlightsPermille, -120) };
+      return { ...item, operation, support: supportAt(request, operation, item.scope) };
+    });
+  }
   // Problem statements and everyday wishes use the same measured, additive native slots as other drafts.
   if (request.attempt.origin === 'local') {
     const cast = readColourCastRequest(wording);
@@ -1440,7 +1457,8 @@ function parseClause(wording: string, request: InterpretInput, singleClause = tr
   const modified = reading.tokens.some(token => vocabulary.increase.includes(token) || vocabulary.decrease.includes(token) || vocabulary.small.includes(token));
   // A look is applied as it is: "a bit more Matte Fade" asks something a look cannot say.
   if (wholeLook) return modified ? targetFailure('needs-clarification') : look(wholeLook, request, targetScope);
-  const scanned = scanTokens(reading.tokens, targetReady);
+  const namedExposure = request.attempt.origin === 'local' ? readNamedExposureRequest(text) : null;
+  const scanned = scanTokens(namedExposure ? read(namedExposure).tokens : reading.tokens, targetReady);
   if (scanned.conflict) return targetFailure('needs-clarification');
   const { properties, looks, adjective, increase, decrease, down, small, relative, film, complaint, large, strong } = scanned;
   let { unknown } = scanned;
@@ -1613,6 +1631,7 @@ const HELD = '\u0000';
 const SPLIT = /\s+(?:and|with|plus|but|then)\s+|[;,\n]+/iu;
 const ANAPHORIC_CLAUSE_RE = /^(?:(?:the )?same(?: (?:look|thing|edit|one|draft|photo))?|(?:keep|leave) (?:that|this|it)(?: as(?: it)? is)?|like (?:this|that)|as (?:it|this) is)$/u;
 function splitSubmission(text: string, hasDraftContext = false): readonly string[] {
+  if (SHADOW_LIFT_WITH_HIGHLIGHTS.test(stripClauseEdges(text))) return [text.trim()];
   const held = text.replace(/\b(?:black\s*(?:and|&)\s*white|airy\s+and\s+bright|bright\s+and\s+airy|light\s+and\s+airy|(?:teal\s*(?:and|&)\s*orange|orange\s*(?:and|&)\s*teal|warm highlights and cool shadows|cool highlights and warm shadows))\b|^\s*(?:(?:and|also|then|so|now|ok|okay|please|just)[\s,]+)*(?:the\s+)?same(?:\s+thing)?\s*,?\s+but\s+(?:a\s+(?:bit|little)\s+)?(?:less|more)\b/giu,
     phrase => phrase.replace(/\s/gu, HELD).replace(/,/gu, ''));
   // MAGIC1 L2: a piece that is nothing but edge filler ("ok", "thanks", the "please" of "warmer, please")

@@ -28,6 +28,21 @@ function steer(previous: { brief: CreativeAssignmentBriefV1; graph: CreativeAssi
 }
 
 describe('bounded local assignment interpretation', () => {
+  it.each(['brighten the pottery studio', 'lighten the mezzanine a little', 'brighten the winter market'])(
+    'reads a plain exposure request about a named scene: %s', text => {
+      const result = interpret(request(text));
+      expect(result.graph.operations).toMatchObject([{ kind: 'exposure', scope: { kind: 'whole-photo' } }]);
+      expect(result.brief.clauses.map(clause => clause.support)).toEqual(['executable']);
+    },
+  );
+  it.each([
+    ['Lift the shadows without blowing out the highlights', -120],
+    ['Open up the dark areas, keeping the highlights intact', 0],
+  ] as const)('lifts shadows with a highlight guard: %s', (text, highlightsPermille) => {
+    const result = interpret(request(text));
+    expect(result.graph.operations).toMatchObject([{ kind: 'shadows-highlights', shadowsPermille: 350, highlightsPermille }]);
+    expect(result.brief.clauses.map(clause => clause.support)).toEqual(['executable']);
+  });
   // UX14 A. Ask's five starting points, each as its sentence, its chip label and its plain typed form. Every one is a
   // single executable treatment that raises the value it names; the survey found "More Vivid" refused as unsupported.
   it.each([
