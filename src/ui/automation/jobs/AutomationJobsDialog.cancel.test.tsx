@@ -46,7 +46,7 @@ vi.mock('./AutomationJobCriticDisclosure', () => ({
 const initialJobs = useAutomationJobsStore.getState();
 const initialLibrary = useLibraryStore.getState();
 
-function batch(status: 'running' | 'succeeded' | 'failed' | 'cancelled'): AutomationJobRecord {
+function batch(status: 'running' | 'succeeded' | 'failed' | 'cancelled', failure = 'Failure'): AutomationJobRecord {
   const base = {
     schemaVersion: 1 as const,
     id: 'batch-job',
@@ -95,7 +95,7 @@ function batch(status: 'running' | 'succeeded' | 'failed' | 'cancelled'): Automa
   if (status === 'running')
     return { ...base, status, lease: { ownerId: 'owner', fencingEpoch: 1, expiresAt: 9_999 }, outcome: null };
   if (status === 'failed')
-    return { ...base, status, lease: null, outcome: { kind: 'failed', completedAt: 3, error: 'Failure' } };
+    return { ...base, status, lease: null, outcome: { kind: 'failed', completedAt: 3, error: failure } };
   if (status === 'cancelled')
     return { ...base, status, lease: null, outcome: { kind: 'cancelled', completedAt: 3, reason: null } };
   return { ...base, status, lease: null, outcome: { kind: 'succeeded', completedAt: 3 } };
@@ -138,8 +138,7 @@ function openArtifacts(): void {
 }
 
 it('does not show a stored exception as the reason for a failed job', async () => {
-  const failed = batch('failed');
-  useAutomationJobsStore.setState({ jobs: [{ ...failed, outcome: { kind: 'failed', completedAt: 3, error: 'RAW_PRIVATE_PATH 409' } }] });
+  useAutomationJobsStore.setState({ jobs: [batch('failed', 'RAW_PRIVATE_PATH 409')] });
   render(<AutomationJobsDialog open onOpenChange={() => undefined} />);
   await screen.findByText(ACTIVITY_COPY.more);
   fireEvent.click(screen.getByText(ACTIVITY_COPY.more));
