@@ -1395,10 +1395,11 @@ describe('Ask follow-ups on an automatically protected light background', () => 
     expect(left.operations.length).toBeGreaterThan(0);
     expect(left.operations.every(op => op.scope.kind === 'region')).toBe(true);
     expect(left.operations.some(op => op.scope.kind === 'region' && op.scope.regionId === 'area-1')).toBe(true);
-    // Protection is still the conversation's default: a new look lands inside the protected subject.
+    // A warmer follow-up steers the current intersection without extending it to the rest of the subject.
     const warmer = await follow('warmer');
-    expect(warmer.operations.every(op => op.scope.kind === 'region')).toBe(true);
-    expect(warmer.regions.map(region => region.regionId)).toContain('area-0');
+    expect(warmer.operations.length).toBeGreaterThan(0);
+    expect(warmer.operations.every(op => op.scope.kind === 'region' && op.scope.regionId === 'area-1')).toBe(true);
+    expect(warmer.regions.map(region => region.regionId)).toEqual(['area-1']);
     // An explicit whole-photo choice then drops both masks, and a side named afterwards is no longer narrowed.
     const everywhere = await follow('the whole photo instead');
     expect(everywhere.operations.every(op => op.scope.kind === 'whole-photo')).toBe(true);
