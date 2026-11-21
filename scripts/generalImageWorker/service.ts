@@ -24,6 +24,7 @@ import { replyToRefusedDiscovery } from './discoveryRefusal';
 import { createInMemoryImageReservationLedger, openImageReservationLedger, type AssignmentSpendLimits, type ImageReservationLedger, type ImageReservationRecord } from './imageReservationLedger';
 import { createPaidImageCallRunner } from './paidImageCall';
 import { ImageServiceFailure } from './imageServiceFailure';
+import { UnsentModelTurnError } from './unsentModelTurnError';
 import {
   MAX_SANE_IMAGE_CHARGE_MICROS,
   serializeGeneralImageClearUnconfirmedHoldResponse,
@@ -2784,8 +2785,14 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           const batchWorkingRepairReviews=parsed.repairReviewVersion===GENERAL_IMAGE_REPAIR_INPUT_SCHEMA&&batchReviewOutcome?.batchWorkingRepairReviews.length?batchReviewOutcome.batchWorkingRepairReviews:null;
           if(beforeDeadline(grant)&&liveGrant(parsed.taskId)===grant)send(response, 200, { proposal, receipt, ...(workingAcceptedReview?{workingAcceptedReview}:{}),...(workingRepairReview?{workingRepairReview}:{}),...(batchWorkingAcceptedReviews?{batchWorkingAcceptedReviews}:{}),...(batchWorkingRepairReviews?{batchWorkingRepairReviews}:{}) }, origin);
         } catch (error) {
-          await settleModelCall(error instanceof GeneralImageModelTurnError ? error.receipt : null, false);
-          const observed=error instanceof GeneralImageModelTurnError?observedModelCost(error.receipt,parsed,admittedPolicy,ceiling):ceiling;
+          const unsent = !modelSettled && error instanceof UnsentModelTurnError && error.receipt === null;
+          if (unsent) {
+            if (modelCallId && !await reservationLedger.release(modelCallId)) throw new Error('Assignment spend release is unavailable.');
+            grant.modelCost -= ceiling;
+          } else {
+            await settleModelCall(error instanceof GeneralImageModelTurnError ? error.receipt : null, false);
+          }
+          const observed=unsent ? 0 : error instanceof GeneralImageModelTurnError?observedModelCost(error.receipt,parsed,admittedPolicy,ceiling):ceiling;
           if (reservation) {
             await reservation.settle(observed).catch(() => undefined);
             if (child) {
