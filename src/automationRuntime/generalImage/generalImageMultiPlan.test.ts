@@ -1021,6 +1021,42 @@ describe('generalImage multi-plan hard-task controller flow', () => {
     }
   });
 
+  it.each([false, true])('admits only one Keep after the async gate (reentrant Stop=%s)', async reentrantStop => {
+    const source: GeneralImageAsset = { id: 'source', name: 'Source', role: 'source', ...makeRgba(8, 8, [30, 30, 30, 255]) };
+    const mask = makeLeftHalfMask(8, 8);
+    const entered = Promise.withResolvers<void>();
+    const gate = Promise.withResolvers<{ pass: boolean; failures: string[]; measured: string[] }>();
+    const canvas = makeCanvas(source, mask);
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => makeStatus(false)),
+      propose: vi.fn((req, signal) => {
+        if (req.role === 'planner') return Promise.resolve(generalImageTestTurn(req, { kind: 'experiment', program: 'local', explanation: 'Recolor.' }));
+        entered.resolve();
+        return new Promise<never>((_resolve, reject) => signal.addEventListener('abort', () => {
+          if (reentrantStop) controller.stop();
+          reject(signal.reason);
+        }, { once: true }));
+      }),
+      experiment: vi.fn(async () => ({
+        kind: 'candidate', pixels: makeMaskedEditPixels(8, 8, [30, 30, 30, 255], [90, 110, 140, 255]), report: { summary: 'Draft.', measurements: {} },
+      })),
+      imageEdit: vi.fn(),
+      cancel: vi.fn(async () => undefined),
+    };
+    const controller = makeController(worker, canvas, { deliveryPolicy: { gateVetoesAccept: true, gate: () => gate.promise } });
+    const run = controller.start(makeTaskInput('Recolor the locker.', source, mask));
+    await entered.promise;
+    const first = controller.keep('human');
+    const second = controller.keep('human');
+    gate.resolve({ pass: true, failures: [], measured: ['person-identity'] });
+    const results = await Promise.all([first, second]);
+    expect(results.map(result => result.status)).toEqual([reentrantStop ? 'cancelled' : 'published', 'invalid']);
+    expect(canvas.publish).toHaveBeenCalledTimes(reentrantStop ? 0 : 1);
+    expect(controller.getSnapshot().steps).toHaveLength(reentrantStop ? 0 : 1);
+    await run;
+    controller.dispose();
+  });
+
   it('produces bound batch review and repair receipts for CURRENT/REPAIR continuation and never marks local Python branches generative', async () => {
     const source: GeneralImageAsset = { id: 'source', name: 'Source', role: 'source', ...makeRgba(8, 8, [30, 30, 30, 255]) };
     const mask = makeLeftHalfMask(8, 8);

@@ -6882,9 +6882,15 @@ export function createGeneralImageTaskController(
       const acceptedByHuman = review === 'human' && pendingDirection === null && candidate !== undefined && candidate.hardChecks === 'passed' && !acceptedByModel;
       if (candidate === undefined || candidate.hardChecks !== 'passed' || (!acceptedByModel && !acceptedByHuman) || input.binding === null) return { status: 'invalid' };
       if (deliveryGate && (gateVetoesAccept || batchCandidatePixels.has(candidate.pixels))) {
+        const keepInput = input, keepTask = view.taskId, keepStep = view.step, keepRevision = view.intentRevision, admissionEpoch = epoch;
         const rawGate = gateOf(candidate);
         const gateResult = rawGate instanceof Promise ? await rawGate : rawGate;
-        if (disposed || input === null || view.selectedCandidateId !== candidate.id) return { status: 'invalid' };
+        // A second Keep may have passed the same gate first and already claimed this step.
+        if (keeping || transition !== null || view.steps.some(step => step.taskId === keepTask && step.candidateId === candidate.id)) return { status: 'invalid' };
+        if (disposed || stopTeardown || publicationUncertain || modelReceiptInvalid || epoch !== admissionEpoch || input !== keepInput
+          || view.taskId !== keepTask || view.step !== keepStep || view.intentRevision !== keepRevision || pendingDirection !== null
+          || criteriaReconciliation.hasPending() || view.selectedCandidateId !== candidate.id
+          || !delivered && (abort?.signal.aborted || now() >= deadline)) return { status: 'invalid' };
         const keepGateDisposition = deliveryGateDisposition(candidate, gateResult);
         if (keepGateDisposition === 'fail' || (keepGateDisposition === 'hold-people-unchecked' && !acceptedByHuman)) return { status: 'invalid' };
       }
@@ -6913,16 +6919,21 @@ export function createGeneralImageTaskController(
       // Keep freezes the shown result before cancelling its review; late model replies cannot change publication.
       const stopReview = running;
       const previousPhase = view.phase;
+      const reviewAbort = stopReview ? abort : null;
       if (view.humanCandidates) { variantReviews.clear(); variantBatch.pins.clear(); }
       if (stopReview) {
         epoch += 1;
-        abort.abort();
         abort = new AbortController();
         running = false;
         releaseHeld();
       }
       if (delivered && abort.signal.aborted) abort = new AbortController();
       keeping = true; const keepEpoch = epoch; const signal = abort.signal; const publicationTaskId = view.taskId!; const publicationStep = view.step; transition = { epoch: keepEpoch, abort, kind: 'publish' }; set({ phase: 'publishing', transitionPending: true, imageVariantsPending: false, holdRequested: false, activeRequest: null });
+      reviewAbort?.abort();
+      if (disposed || keepEpoch !== epoch || signal.aborted) {
+        keeping = false; transition = null; set({ transitionPending: false });
+        return { status: 'cancelled' };
+      }
       if (stopReview) abortWorker();
       if (prepared === null) {
         prepared = await prepareGeneralImageKeepAsync(sourceAsset, candidate.pixels, signal, !structuralCutout);
@@ -6960,6 +6971,7 @@ export function createGeneralImageTaskController(
         const active = beginRequest('publish', { candidateId: candidate.id });
         let result: GeneralImagePublication;
         try {
+          if (disposed || keepEpoch !== epoch || signal.aborted) return { status: 'cancelled' };
           const composition = candidateCompositions.get(candidate.id);
           const candidateIsAreaEdit = Boolean(
             candidate.areaEdit
