@@ -1109,7 +1109,7 @@ function workingInputAllowed(request: GeneralImageModelRequest): boolean {
  */
 const ASSET_ID = { type: 'string', pattern: '^[A-Za-z0-9_-]{1,80}$' };
 
-function responseSchema(role: GeneralImageModelRequest['role'], planAllowed: boolean, inspectableIds: readonly string[], expertAuthor: boolean, planRequired: boolean, regionsAllowed: boolean, imageServicesAllowed: boolean, methodRegionPreparationAllowed: boolean, methodPreparedReferenceAllowed: boolean, methodSupportSetAllowed: boolean, currentAllowed: boolean, repairAllowed: boolean, localRepairAllowed: boolean, currentRegionIds: readonly string[] | null, segmentationSourceIds: readonly string[], nativeAdjustment: NativeAdjustmentPlanning | null, currentRequirementIds: readonly string[], qualityContext: GeneralImageQualityReviewContext | null, diagnostics: readonly Record<string, unknown>[] = [], reconciliation: readonly Record<string, unknown>[] = [], originalReferenceTargets: readonly string[] = [], variantsMax = 0, variantsMask: string | null = null, regionMaskCapacity = 0, regionChainCapacity = 0, localRepairRegionMaskCap = 0, multiPlan: GeneralImageMultiPlanPlanningContext | null = null, batchReview: GeneralImageBatchReviewContext | null = null, planDifficultyAllowed = false): Record<string, unknown> {
+function responseSchema(role: GeneralImageModelRequest['role'], planAllowed: boolean, inspectableIds: readonly string[], expertAuthor: boolean, planRequired: boolean, regionsAllowed: boolean, imageServicesAllowed: boolean, methodRegionPreparationAllowed: boolean, methodPreparedReferenceAllowed: boolean, methodSupportSetAllowed: boolean, currentAllowed: boolean, repairAllowed: boolean, localRepairAllowed: boolean, currentRegionIds: readonly string[] | null, segmentationSourceIds: readonly string[], nativeAdjustment: NativeAdjustmentPlanning | null, currentRequirementIds: readonly string[], qualityContext: GeneralImageQualityReviewContext | null, diagnostics: readonly Record<string, unknown>[] = [], reconciliation: readonly Record<string, unknown>[] = [], originalReferenceTargets: readonly string[] = [], variantsMax = 0, variantsMask: string | null = null, regionMaskCapacity = 0, regionChainCapacity = 0, localRepairRegionMaskCap = 0, multiPlan: GeneralImageMultiPlanPlanningContext | null = null, batchReview: GeneralImageBatchReviewContext | null = null, planDifficultyAllowed = false, branchInspectionPairs?: number, roundForecast?: GeneralImageModelRequest['roundForecast']): Record<string, unknown> {
   const closedObject = (properties: Record<string, unknown>, required: readonly string[]) => ({ type: 'object', additionalProperties: false, properties, required });
   const inspectRect = closedObject({ x: { type: 'integer', minimum: 0 }, y: { type: 'integer', minimum: 0 }, width: { type: 'integer', minimum: 1, maximum: 512 }, height: { type: 'integer', minimum: 1, maximum: 512 } }, ['x', 'y', 'width', 'height']);
   const inspectZoom = { type: 'integer', enum: [1, 2], description: '1 for 100% native pixels (box up to 512x512); 2 for 200% pixel zoom (box up to 256x256, rendered up to 512x512).' };
@@ -1208,7 +1208,11 @@ function responseSchema(role: GeneralImageModelRequest['role'], planAllowed: boo
   const sourceComparison = closedObject({ ...(qualityContext ? { localizedEvidence: localizedEvidenceSchema(currentRequirementIds) } : {}), revision: { type: 'string', enum: ['source-comparison-v2'] }, reviewScope: { type: 'string', enum: ['individual-item', 'sheet-triage', 'unclear'] }, edgeEvidence: { type: 'string', enum: ['sufficient', 'insufficient', 'not-applicable'] }, requirements: { type: 'array', minItems: currentRequirementIds.length, maxItems: currentRequirementIds.length, items: closedObject({ requirementId: { type: 'string', enum: currentRequirementIds }, sourceObservation: comparisonText, candidateObservation: comparisonText, result: { type: 'string', enum: ['met', 'unmet', 'unclear'] } }, ['requirementId', 'sourceObservation', 'candidateObservation', 'result']) }, preservation: closedObject({ sourceLandmarks: { type: 'array', minItems: 1, maxItems: 6, items: comparisonText }, candidateDifferences: { type: 'array', minItems: 1, maxItems: 6, items: comparisonText }, result: { type: 'string', enum: ['preserved', 'regressed', 'unclear', 'not-applicable'] } }, ['sourceLandmarks', 'candidateDifferences', 'result']) }, ['revision', 'reviewScope', 'edgeEvidence', 'requirements', 'preservation', ...(qualityContext ? ['localizedEvidence'] : [])]);
   const currentImageEdit = closedObject({ kind: { type: 'string', enum: ['image-edit'] }, prompt: { type: 'string' }, sourceAssetId: { type: 'string', enum: [GENERAL_IMAGE_CURRENT_ASSET_ID] }, maskAssetId: { type: ['string', 'null'] }, explanation: { type: 'string' }, targetRegionId: { type: 'null' }, requirementIds: nullableRequirementIds }, ['kind', 'prompt', 'sourceAssetId', 'maskAssetId', 'explanation', 'targetRegionId', 'requirementIds']);
   const repairImageEdit = closedObject({ kind: { type: 'string', enum: ['image-edit'] }, prompt: { type: 'string' }, sourceAssetId: { type: 'string', enum: [GENERAL_IMAGE_REPAIR_ASSET_ID] }, maskAssetId: { type: ['string', 'null'] }, explanation: { type: 'string' }, targetRegionId: { type: 'null' }, requirementIds: nullableRequirementIds }, ['kind', 'prompt', 'sourceAssetId', 'maskAssetId', 'explanation', 'targetRegionId', 'requirementIds']);
-  const critique = closedObject({ ...(role === 'critic' ? { sourceComparison } : {}), kind: { type: 'string', enum: ['critique'] }, verdict: { type: 'string', enum: ['accept', 'revise', 'reject', 'uncertain'] }, uncertainReason: { type: ['string', 'null'], enum: ['insufficient-evidence', 'ambiguous-result', null] }, summary: { type: 'string' }, issues: { type: 'array', items: { type: 'string' }, maxItems: 12 }, metRequirementIds: nullableRequirementIds, unmetRequirementIds: nullableRequirementIds }, [...(role === 'critic' ? ['sourceComparison'] : []), 'kind', 'verdict', 'uncertainReason', 'summary', 'issues', 'metRequirementIds', 'unmetRequirementIds']);
+  const branchCheck = branchInspectionPairs === undefined ? null : closedObject({
+    confidence: { type: 'string', enum: GENERAL_IMAGE_QUALITY_CONFIDENCES },
+    cropObservations: { type: 'array', maxItems: branchInspectionPairs, items: comparisonText },
+  }, ['confidence', 'cropObservations']);
+  const critique = closedObject({ ...(role === 'critic' ? { sourceComparison } : {}), ...(branchCheck ? { branchCheck } : {}), kind: { type: 'string', enum: ['critique'] }, verdict: { type: 'string', enum: ['accept', 'revise', 'reject', 'uncertain'] }, uncertainReason: { type: ['string', 'null'], enum: ['insufficient-evidence', 'ambiguous-result', null] }, summary: { type: 'string' }, issues: { type: 'array', items: { type: 'string' }, maxItems: 12 }, metRequirementIds: nullableRequirementIds, unmetRequirementIds: nullableRequirementIds }, [...(role === 'critic' ? ['sourceComparison'] : []), ...(branchCheck ? ['branchCheck'] : []), 'kind', 'verdict', 'uncertainReason', 'summary', 'issues', 'metRequirementIds', 'unmetRequirementIds']);
   const multiPlanProposal = multiPlan ? closedObject({
     kind: { type: 'string', enum: ['multi-plan'] },
     explanation: { type: 'string', minLength: 1, maxLength: 4000 },
@@ -1263,11 +1267,28 @@ function responseSchema(role: GeneralImageModelRequest['role'], planAllowed: boo
       }, ['label', 'verdict', 'uncertainReason', 'summary', 'issues', 'metRequirementIds', 'unmetRequirementIds', 'findings']),
     },
   }, ['kind', 'ranking', 'winnerLabel', 'summary', 'candidates']) : null;
+  const choices = role === 'critic' ? [...(batchCritique ? [batchCritique, ...(batchInspect ? [batchInspect] : [])] : [critique, ...(inspectableIds.length ? [inspect] : [])])] : reconciliation.length ? [...reconciliation, question, unsupported] : planRequired ? [plan, ...(planDifficultyAllowed ? [planWithDifficulty] : []), question, unsupported] : [...(planAllowed ? [plan, ...(planDifficultyAllowed ? [planWithDifficulty] : [])] : []), ...(regionsAllowed ? regionVariants : []), ...(regionChainCapacity > 0 ? [chain] : []), ...(multiPlanProposal ? [multiPlanProposal] : []), compose, ...nativeAdjustmentSchemas(composition, nativeAdjustment, currentRequirementIds), experiment, ...(regionMaskCapacity > 0 ? [regionMaskExperiment] : []), ...(localRepairAllowed ? [localRepairExperiment, localRepairScopedExperiment, ...(localRepairRegionMaskCap > 0 ? [localRepairRegionMaskExperiment, localRepairScopedRegionMaskExperiment] : [])] : []), ...(currentRegionIds?.length ? [currentRegionExperiment] : []), ...diagnostics, ...(expertAuthor ? methods : methods.slice(1)), ...(variantsMax >= 2 ? [imageVariants] : []), ...(imageServicesAllowed ? [imageEdit, ...(currentAllowed ? [currentImageEdit, ...(originalReferenceTargets.includes(GENERAL_IMAGE_CURRENT_ASSET_ID) ? [originalReferenceSchema(currentImageEdit)] : [])] : []), ...(repairAllowed ? [repairImageEdit, ...(originalReferenceTargets.includes(GENERAL_IMAGE_REPAIR_ASSET_ID) ? [originalReferenceSchema(repairImageEdit)] : [])] : [])] : []), ...(inspectableIds.length ? [inspect] : []), question, finish];
+  const forecastStop = closedObject({
+    kind: { type: 'string', enum: ['round-forecast'] },
+    decision: { type: 'string', enum: ['stop'] },
+    reason: comparisonText,
+  }, ['kind', 'decision', 'reason']);
+  const forecastChoices = roundForecast ? [
+    forecastStop,
+    ...(roundForecast.maxAdditionalRounds === 0 || roundForecast.openFindingIds.length === 0 ? [] : [closedObject({
+      kind: { type: 'string', enum: ['round-forecast'] },
+      decision: { type: 'string', enum: ['continue'] },
+      reason: comparisonText,
+      findingIds: { type: 'array', minItems: 1, maxItems: 12, items: { type: 'string', enum: roundForecast.openFindingIds } },
+      additionalRounds: { type: 'integer', minimum: 1, maximum: roundForecast.maxAdditionalRounds },
+      action: { anyOf: choices.filter(choice => choice !== finish && choice !== unsupported) },
+    }, ['kind', 'decision', 'reason', 'findingIds', 'additionalRounds', 'action'])]),
+  ] : null;
   return {
     type: 'object',
     additionalProperties: false,
     ...(role === 'planner' && regionsAllowed ? { $defs: { geometricRegionPrompt: geometric, geometricUnlabelledRegionPrompt: geometricUnlabelled } } : {}),
-    properties: { proposal: { anyOf: role === 'critic' ? [...(batchCritique ? [batchCritique, ...(batchInspect ? [batchInspect] : [])] : [critique, ...(inspectableIds.length ? [inspect] : [])])] : reconciliation.length ? [...reconciliation, question, unsupported] : planRequired ? [plan, ...(planDifficultyAllowed ? [planWithDifficulty] : []), question, unsupported] : [...(planAllowed ? [plan, ...(planDifficultyAllowed ? [planWithDifficulty] : [])] : []), ...(regionsAllowed ? regionVariants : []), ...(regionChainCapacity > 0 ? [chain] : []), ...(multiPlanProposal ? [multiPlanProposal] : []), compose, ...nativeAdjustmentSchemas(composition, nativeAdjustment, currentRequirementIds), experiment, ...(regionMaskCapacity > 0 ? [regionMaskExperiment] : []), ...(localRepairAllowed ? [localRepairExperiment, localRepairScopedExperiment, ...(localRepairRegionMaskCap > 0 ? [localRepairRegionMaskExperiment, localRepairScopedRegionMaskExperiment] : [])] : []), ...(currentRegionIds?.length ? [currentRegionExperiment] : []), ...diagnostics, ...(expertAuthor ? methods : methods.slice(1)), ...(variantsMax >= 2 ? [imageVariants] : []), ...(imageServicesAllowed ? [imageEdit, ...(currentAllowed ? [currentImageEdit, ...(originalReferenceTargets.includes(GENERAL_IMAGE_CURRENT_ASSET_ID) ? [originalReferenceSchema(currentImageEdit)] : [])] : []), ...(repairAllowed ? [repairImageEdit, ...(originalReferenceTargets.includes(GENERAL_IMAGE_REPAIR_ASSET_ID) ? [originalReferenceSchema(repairImageEdit)] : [])] : [])] : []), ...(inspectableIds.length ? [inspect] : []), question, finish] } },
+    properties: { proposal: { anyOf: forecastChoices ?? choices } },
     required: ['proposal'],
   };
 }
@@ -1545,7 +1566,19 @@ function projectSourceComparison(value: unknown, request: GeneralImageModelReque
     }
   }
   if (expected.size) return fail(`sourceComparison.requirements omits [${[...expected].join(',')}]`);
-  const canonical = { ...Object.fromEntries(Object.entries(raw).filter(([key]) => key !== 'sourceComparison')), ...(localized ? { qualityEvidence: localized } : {}) };
+  const proposedCheck = isRecord(raw.branchCheck) ? raw.branchCheck : null;
+  if ((request.branchInspectionPairs === undefined) !== (raw.branchCheck === undefined)) return fail('carries the wrong branch check for this turn');
+  const unresolvedSevere = sanitized?.dropped.some(entry => entry.finding && entry.finding.disposition !== 'nonissue'
+    && (entry.finding.severity === 'major' || entry.finding.severity === 'critical'));
+  const confirmedCheck = proposedCheck && (raw.verdict !== 'accept' || comparison.reviewScope !== 'individual-item'
+    || comparison.edgeEvidence === 'insufficient' || priorUndisposed || surfacedUnaddressed || unresolvedSevere)
+    ? { ...proposedCheck, confidence: 'low' }
+    : proposedCheck;
+  const canonical = {
+    ...Object.fromEntries(Object.entries(raw).filter(([key]) => key !== 'sourceComparison')),
+    ...(confirmedCheck ? { branchCheck: confirmedCheck } : {}),
+    ...(localized ? { qualityEvidence: localized } : {}),
+  };
   // Parse before projection so malformed canonical fields cannot be rescued by observations.
   const parsed = parseGeneralImageProposalForRole(canonical, 'critic');
   if (!parsed || parsed.kind !== 'critique') return fail('canonical critique fields do not parse');
@@ -1688,6 +1721,9 @@ function withoutNullRadius(proposal: Record<string, unknown>): Record<string, un
 
 function normalizeModelProposalEnvelope(raw: Record<string, unknown>): Record<string, unknown> {
   const stripKey = (record: Record<string, unknown>, key: string) => Object.fromEntries(Object.entries(record).filter(([name]) => name !== key));
+  if (raw.kind === 'round-forecast' && isRecord(raw.action) && raw.action.kind !== 'round-forecast') {
+    return { ...raw, action: normalizeModelProposalEnvelope(raw.action) };
+  }
   if (raw.kind === 'plan' && raw.difficulty === null) {
     return withoutNullRadius(stripKey(raw, 'difficulty'));
   }
@@ -2022,8 +2058,10 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
     criticIntentGuidance(request, quality, overlayPlateReview),
     (request.planDifficultyAllowed === true && request.planAllowed ? PLAN_DIFFICULTY_GUIDANCE : ''),
     (multiPlan ? MULTI_PLAN_GUIDANCE : ''),
+    (request.roundForecast ? ' Use the reviewed round trajectory in feedback to decide whether another reviewed attempt will help. Return round-forecast: stop with a plain reason, or continue with the IDs of the open findings you expect to close, the number of further rounds you expect (one to three within the advertised limit), why that approach can close them, and one next action. Your forecast is checked after the next reviewed attempt. If the prior forecast missed and the best score did not improve, only continue with a different approach from the last two attempts.' : ''),
     (multiPlan?.complementaryMerge ? complementaryMergeGuidance(multiPlan.complementaryMerge) : ''),
     (batchReview ? BATCH_REVIEW_GUIDANCE : ''),
+    (request.branchInspectionPairs === undefined ? '' : ` This is a single-candidate check. Compare the overview and each of the ${request.branchInspectionPairs} matched 100% source and candidate crop pairs. In branchCheck, give one concrete comparison per pair you actually examined, in candidate crop order. Give high confidence only when these views prove every required outcome and you see no major or critical issue. Report uncertainty when a relevant area needs a closer look.`),
     (imageEditPreference(request) && !hasRecolorToolkit && !glassContents ? IMAGE_EDIT_PREFERENCE_GUIDANCE : ''),
     (imageEditPreference(request) === 'best-of' && !glassContents ? IMAGE_EDIT_BEST_OF_GUIDANCE : ''),
     (attachedReferenceForImageEdit && !glassContents ? ATTACHED_REFERENCE_IMAGE_EDIT_GUIDANCE : ''),
@@ -2066,7 +2104,7 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
   return {
     instructions: request.role === 'critic' ? CRITIC_INSTRUCTIONS + CRITERIA_INTENT_GUIDANCE + SOURCE_GROUNDED_VISUAL_GUIDANCE + (helperFirstContract() ? CRITIC_LOSS_PATTERN_GUIDANCE : '') : PLANNER_INSTRUCTIONS + CRITERIA_INTENT_GUIDANCE + SOURCE_GROUNDED_VISUAL_GUIDANCE + WORKING_IMAGE_PRESERVATION_GUIDANCE,
     metadata: metadata.stable, previews, turnMetadata: metadata.turn, turnGuidance: turnGuidanceText(guidance),
-    schema: responseSchema(request.role, request.planAllowed, inspectionAssetIds(request), request.routing.route === 'repair' && request.remainingMethodCreations !== 0 && methodsInPlay(request), request.planRequired === true, request.remainingRegionOperations !== 0, allowImageService, methodRegionPreparationAllowed, methodPreparedReferenceAllowed, methodSupportSetAllowed, workingInputAllowed(request), repair !== null, localRepair !== null, currentRegions === null ? null : currentRegions.map(region => region.id), [...request.assets.filter(asset => asset.role === 'source').map(asset => asset.id), ...(currentRegions !== null && request.regionCapabilities?.length ? [GENERAL_IMAGE_CURRENT_ASSET_ID] : [])], nativeAdjustment, request.requirements.filter(requirement => !requirement.proof || requirement.proof.kind === 'visual').map(requirement => requirement.id), quality, [...diagnosticRasterSchemas(request), ...diagnosticCandidateSchemas(request)], criteriaRevisionSchemas(request), originalReference?.actionAvailableNow ? originalReference.targets : [], imageVariantsPlanning(request)?.maxVariantsNow ?? 0, request.assets.find(asset => asset.role === 'mask')?.id ?? null, regionMaskCapacity(request), generalImageRegionChainCapacity(request), localRepairRegionMaskCapacity(request), multiPlan, batchReview, request.planDifficultyAllowed === true),
+    schema: responseSchema(request.role, request.planAllowed, inspectionAssetIds(request), request.routing.route === 'repair' && request.remainingMethodCreations !== 0 && methodsInPlay(request), request.planRequired === true, request.remainingRegionOperations !== 0, allowImageService, methodRegionPreparationAllowed, methodPreparedReferenceAllowed, methodSupportSetAllowed, workingInputAllowed(request), repair !== null, localRepair !== null, currentRegions === null ? null : currentRegions.map(region => region.id), [...request.assets.filter(asset => asset.role === 'source').map(asset => asset.id), ...(currentRegions !== null && request.regionCapabilities?.length ? [GENERAL_IMAGE_CURRENT_ASSET_ID] : [])], nativeAdjustment, request.requirements.filter(requirement => !requirement.proof || requirement.proof.kind === 'visual').map(requirement => requirement.id), quality, [...diagnosticRasterSchemas(request), ...diagnosticCandidateSchemas(request)], criteriaRevisionSchemas(request), originalReference?.actionAvailableNow ? originalReference.targets : [], imageVariantsPlanning(request)?.maxVariantsNow ?? 0, request.assets.find(asset => asset.role === 'mask')?.id ?? null, regionMaskCapacity(request), generalImageRegionChainCapacity(request), localRepairRegionMaskCapacity(request), multiPlan, batchReview, request.planDifficultyAllowed === true, request.branchInspectionPairs, request.roundForecast),
   };
 }
 
@@ -2089,6 +2127,17 @@ export function validateGeneralImageModelProposal(value: unknown, request: Gener
   continuationReviewContext(request);
   const reviewed = request.role === 'critic' ? projectSourceComparison(value, request) : value;
   const proposal = modelProposal(reviewed, request.role, request.role === 'planner' ? request.methodPreparedReference : undefined, request.role === 'planner' ? request.methodSupportSet : undefined);
+  if (proposal.kind === 'round-forecast') {
+    const context = request.roundForecast;
+    if (!context || request.role !== 'planner') throw notAllowed(proposal);
+    if (proposal.decision === 'stop') return proposal;
+    if (proposal.additionalRounds > context.maxAdditionalRounds || proposal.findingIds.some(id => !context.openFindingIds.includes(id))) throw notAllowed(proposal);
+    if (!isRecord(value) || !isRecord(value.proposal)) throw notAllowed(proposal);
+    const action = validateGeneralImageModelProposal({ proposal: value.proposal.action }, { ...request, roundForecast: undefined });
+    if (action.kind === 'round-forecast' || action.kind === 'finish' || action.kind === 'critique' || action.kind === 'batch-critique') throw notAllowed(proposal);
+    return { ...proposal, action };
+  }
+  if (request.roundForecast) throw notAllowed(proposal);
   if (!originalReferenceProposalAllowed(request, proposal, workingInputAllowed(request), repairInputContext(request) !== null)) throw notAllowed(proposal);
   const chainProposal = proposal.kind === 'chain' ? proposal : proposal.kind === 'plan' && proposal.initialAction?.kind === 'chain' ? proposal.initialAction : null;
   if (chainProposal && !generalImageRegionChainProposalAllowed(request, chainProposal)) throw notAllowed(proposal);

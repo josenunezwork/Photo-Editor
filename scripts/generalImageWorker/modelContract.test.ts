@@ -9,6 +9,8 @@ import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage
 import { generalImageMethodMetadata, digestGeneralImageMethodDefinition, parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
 import { describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_METHOD_REGION_PREPARATION_SCHEMA, GENERAL_IMAGE_METHOD_REGION_PREPARATION_REVISION } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
+import { parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
+import { createGeneralImagePreview, createGeneralImagePreviewCrop, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 import { prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
 import { modelMetadata, modelMetadataText, modelText } from './modelContractTestView';
@@ -22,6 +24,58 @@ const request: GeneralImageModelRequest = {
 const experiment = { proposal: { kind: 'experiment', program: 'def edit(images, context): return {}', explanation: 'Measure.', targetRegionId: null, requirementIds: null } };
 
 describe('provider-neutral admitted model contract', () => {
+  it('requires a forecast for the requested open findings and validates the nested action against ordinary authority', () => {
+    const forecastRequest: GeneralImageModelRequest = {
+      ...request, planAllowed: false, shareEvidence: true, routingPolicyId: 'd'.repeat(64),
+      roundForecast: { openFindingIds: ['req-1'], maxAdditionalRounds: 2, requiresNewStrategy: true },
+    };
+    const response = { kind: 'round-forecast', decision: 'continue', findingIds: ['req-1'], additionalRounds: 1, reason: 'Use a bounded repair.', action: experiment.proposal };
+    expect(parseGeneralImageModelRequest(forecastRequest)).toMatchObject({ roundForecast: forecastRequest.roundForecast });
+    expect(prepareGeneralImageModelContract(forecastRequest).schema).toMatchObject({
+      properties: { proposal: { anyOf: expect.arrayContaining([expect.objectContaining({ properties: expect.objectContaining({ additionalRounds: { type: 'integer', minimum: 1, maximum: 2 } }) })]) } },
+    });
+    expect(validateGeneralImageModelProposal({ proposal: response }, forecastRequest)).toMatchObject({
+      kind: 'round-forecast', action: { kind: 'experiment', program: experiment.proposal.program },
+    });
+    for (const invalid of [
+      experiment,
+      { proposal: { ...response, findingIds: ['unknown'] } },
+      { proposal: { ...response, additionalRounds: 3 } },
+      { proposal: { ...response, action: { ...experiment.proposal, input: 'CURRENT', targetRegionId: 'forged' } } },
+      { proposal: { ...response, action: response } },
+    ]) expect(() => validateGeneralImageModelProposal(invalid, forecastRequest)).toThrow();
+    expect(() => validateGeneralImageModelProposal({ proposal: response }, request)).toThrow();
+  });
+
+  it('admits branch confidence only with paired native crops and a clean individual verdict', async () => {
+    const pixels = encodeGeneralImagePixels(2, 1, Uint8Array.from([20, 40, 80, 255, 30, 40, 90, 255]))!;
+    const rect = { x: 0, y: 0, width: 1, height: 1 };
+    const previews = await Promise.all([
+      createGeneralImagePreview(pixels, 'source', 'source'),
+      createGeneralImagePreview(pixels, 'candidate-1', 'candidate'),
+      createGeneralImagePreviewCrop(pixels, 'source', 'source', rect),
+      createGeneralImagePreviewCrop(pixels, 'candidate-1', 'candidate', rect),
+    ]);
+    const branch: GeneralImageModelRequest = {
+      ...request, role: 'critic', routing: { route: 'critic', reason: 'critic' }, routingPolicyId: 'd'.repeat(64), planAllowed: false,
+      shareEvidence: true, remainingInspections: 0, branchInspectionPairs: 1,
+      assets: [{ id: 'source', role: 'source', name: 'Source', width: 2, height: 1 }], previews,
+      requirements: [{ id: 'req-1', text: 'Replace the old logo.' }],
+    };
+    const check = { confidence: 'high', cropObservations: ['The old lettering is gone and the face remains smooth.'] };
+    const comparison = {
+      revision: 'source-comparison-v2', reviewScope: 'individual-item', edgeEvidence: 'sufficient',
+      requirements: [{ requirementId: 'req-1', sourceObservation: 'Old text.', candidateObservation: 'Smooth panel.', result: 'met' }],
+      preservation: { sourceLandmarks: ['Panel frame'], candidateDifferences: ['Only the lettering changed'], result: 'preserved' },
+    };
+    const proposal = { kind: 'critique', verdict: 'accept', summary: 'Ready.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: [], sourceComparison: comparison, branchCheck: check };
+    expect(parseGeneralImageModelRequest(branch)).toMatchObject({ branchInspectionPairs: 1 });
+    expect(parseGeneralImageModelRequest({ ...branch, previews: previews.slice(0, 3) })).toBeNull();
+    expect(validateGeneralImageModelProposal({ proposal }, branch)).toMatchObject({ kind: 'critique', verdict: 'accept', branchCheck: check });
+    expect(validateGeneralImageModelProposal({ proposal: { ...proposal, sourceComparison: { ...comparison, reviewScope: 'sheet-triage' } } }, branch)).toMatchObject({ branchCheck: { confidence: 'low' } });
+    expect(() => validateGeneralImageModelProposal({ proposal }, { ...branch, branchInspectionPairs: undefined })).toThrow();
+  });
+
   it('admits V5 creation only with exact capability, source-only sharing and fresh worst-case capacity', async () => {
     const { version, capability } = await createGeneralImageSupportSetFixture();
     const ready = { ...request, shareEvidence: true, methodSupportSet: capability, remainingRegionOperations: 8, routing: { route: 'repair' as const, reason: 'method-development' as const } };

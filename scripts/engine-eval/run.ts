@@ -986,6 +986,7 @@ async function runSingleTask(input: {
   const approvedImageReferences = buildDisclosedEvalReferences(referenceAssets, status.imageService, dryRun);
 
   const plannerTurns: RecordedPlannerTurn[] = [];
+  const experimentBranches: NonNullable<EvalTaskRunRecord['experimentBranches']>[number][] = [];
   const regions: RecordedRegionCall[] = [];
   const experiments: RecordedExperimentCall[] = [];
   const imageEdits: RecordedImageEditCall[] = [];
@@ -1042,7 +1043,8 @@ async function runSingleTask(input: {
           const t0 = relMs();
           try {
             const turn = await target.propose(...callArgs);
-            const p = turn.proposal;
+            const result = turn.proposal;
+            const p = result.kind === 'round-forecast' && result.decision === 'continue' ? result.action : result;
             const routeProvider = turn.receipt.provider
               ?? status.modelRouting[request.routing.route].provider
               ?? status.provider;
@@ -1067,6 +1069,11 @@ async function runSingleTask(input: {
               targetRegionId: 'targetRegionId' in p && typeof p.targetRegionId === 'string' ? p.targetRegionId : null,
               maskAssetId: 'maskAssetId' in p && typeof p.maskAssetId === 'string' ? p.maskAssetId : null,
               inspectViewsCount: p.kind === 'inspect' ? p.views.length : 0,
+              ...(request.branchInspectionPairs ? { branchCheck: {
+                requiredPairs: request.branchInspectionPairs,
+                observedPairs: p.kind === 'critique' ? p.branchCheck?.cropObservations.length ?? 0 : 0,
+                confidence: p.kind === 'critique' ? p.branchCheck?.confidence ?? null : null,
+              } } : {}),
               error: null,
             });
             return turn;
@@ -1224,6 +1231,16 @@ async function runSingleTask(input: {
             throw error;
           }
         };
+      }
+
+      if (prop === 'experimentBatch' && typeof target.experimentBatch === 'function') {
+        const execute = target.experimentBatch.bind(target);
+        return (...[request, signal, onBranch]: Parameters<NonNullable<GeneralImageWorkerPort['experimentBatch']>>) =>
+          execute(request, signal, (index, outcome, exclusions, stop) => {
+            const branch = request.experiments[index];
+            if (branch) experimentBranches.push({ intentEpoch: request.intentEpoch, index, arrivedAtMs: relMs(), outcomeKind: outcome.kind, program: branch.program });
+            onBranch?.(index, outcome, exclusions, stop);
+          });
       }
 
       if (prop === 'imageEdit') {
@@ -1801,12 +1818,14 @@ async function runSingleTask(input: {
     settledImageMicros,
     heldImageMicros,
     modelCalls: view.modelCalls,
-    experimentsCount: experiments.length,
+    experimentsCount: experiments.length + experimentBranches.length,
     regionCallsCount: regions.length,
     wholePhotoPauses,
     autonomousAnswers,
     cappedReason,
     plannerTurns,
+    ...(view.roundTrajectory ? { roundTrajectory: view.roundTrajectory } : {}),
+    ...(experimentBranches.length > 0 ? { experimentBranches } : {}),
     regions,
     experiments,
     imageEdits,

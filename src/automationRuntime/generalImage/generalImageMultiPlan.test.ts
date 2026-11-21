@@ -180,6 +180,202 @@ function twoPlans(): GeneralImageMultiPlanProposal {
 }
 
 describe('generalImage multi-plan hard-task controller flow', () => {
+  it.each(['confident', 'low-confidence', 'missing-crop', 'gate-failed'] as const)(
+    'uses early delivery only after a complete passing branch check (%s)', async scenario => {
+      const source: GeneralImageAsset = { id: 'source', name: 'Source', role: 'source', ...makeRgba(8, 8, [30, 30, 30, 255]) };
+      const mask = makeLeftHalfMask(8, 8);
+      const candidate = (value: number): GeneralImageExperimentOutcome => ({
+        kind: 'candidate',
+        pixels: makeMaskedEditPixels(8, 8, [30, 30, 30, 255], [value, 100, 120, 255]),
+        report: { summary: 'Draft.', measurements: {} },
+      });
+      const early = candidate(80);
+      const late = candidate(160);
+      const release = deferred<void>();
+      const aborted = vi.fn(async () => { release.resolve(undefined); });
+      const stages: string[] = [];
+      let plans = 0;
+      let winnerArrived = false;
+      let releaseTimer: ReturnType<typeof setTimeout> | undefined;
+      const worker: GeneralImageWorkerPort = {
+        status: vi.fn(async () => makeStatus()),
+        propose: vi.fn(async (req: GeneralImageModelRequest) => {
+          if (req.role === 'planner') {
+            if (++plans === 1) return generalImageTestTurn(req, twoPlans());
+            const action = { kind: 'image-edit' as const, prompt: 'Refine the glass.', sourceAssetId: 'source', maskAssetId: 'mask', explanation: 'Follow up.' };
+            return generalImageTestTurn(req, req.roundForecast ? {
+              kind: 'round-forecast', decision: 'continue', findingIds: req.roundForecast.openFindingIds.slice(0, 1),
+              additionalRounds: 1, reason: 'Refine the draft.', action,
+            } : action);
+          }
+          if (req.branchInspectionPairs) {
+            stages.push('quick check');
+            winnerArrived = true;
+            if (scenario !== 'confident') release.resolve(undefined);
+            expect(req.previews.filter(preview => preview.crop)).toHaveLength(2 * req.branchInspectionPairs);
+            return generalImageTestTurn(req, {
+              kind: 'critique', verdict: 'accept', summary: 'The glass is ready.', issues: [],
+              metRequirementIds: req.requirements.map(requirement => requirement.id),
+              branchCheck: {
+                confidence: scenario === 'low-confidence' ? 'medium' : 'high',
+                cropObservations: scenario === 'missing-crop' ? [] : Array.from({ length: req.branchInspectionPairs }, () => 'The frame stays aligned and contents show through the glass.'),
+              },
+            });
+          }
+          if (req.batchReview) {
+            stages.push('sheet');
+            return generalImageTestTurn(req, {
+              kind: 'batch-critique', ranking: ['B', 'A'], winnerLabel: 'B', summary: 'B is ready.',
+              candidates: (['B', 'A'] as const).map(label => ({ label, verdict: 'accept', summary: 'Reviewed.', issues: [], metRequirementIds: req.requirements.map(requirement => requirement.id), unmetRequirementIds: [], findings: [] })),
+            });
+          }
+          return generalImageTestTurn(req, { kind: 'critique', verdict: plans > 1 ? 'accept' : 'revise', summary: 'Reviewed.', issues: [] });
+        }),
+        experiment: vi.fn(),
+        experimentBatch: async (_request, _signal, onBranch) => {
+          onBranch?.(0, early, null, aborted);
+          releaseTimer = setTimeout(release.resolve, 750);
+          await release.promise;
+          clearTimeout(releaseTimer);
+          if (aborted.mock.calls.length) return { subjectExclusions: null, outcomes: [] };
+          return { subjectExclusions: null, outcomes: [early, late] };
+        },
+        imageEdit: vi.fn(async () => ({
+          pixels: makeMaskedEditPixels(8, 8, [30, 30, 30, 255], [200, 100, 120, 255]),
+          summary: 'Paid fallback.', measurements: {}, chargedMicros: 400, costStatus: 'actual' as const,
+        })),
+        cancel: vi.fn(async () => undefined),
+      };
+      const canvas = makeCanvas(source, mask);
+      let sawImageReservation = false;
+      const controller = makeController(worker, canvas, {
+        deliveryPolicy: { gate: item => {
+          const vetoed = scenario === 'gate-failed' && item.id === 'candidate-1';
+          if (vetoed) release.resolve(undefined);
+          return { pass: !vetoed, failures: vetoed ? ['test gate'] : [], measured: [] };
+        } },
+      });
+      controller.subscribe(() => { sawImageReservation ||= (controller.getSnapshot().imageHeldMicros ?? 0) > 0; });
+      try {
+        await controller.start(makeTaskInput('Make what you see through the locker glass look real.', source, mask, { maxImageCostMicros: 100_000 }));
+        expect.soft(sawImageReservation).toBe(false);
+        expect.soft(worker.imageEdit).not.toHaveBeenCalled();
+        expect(controller.getSnapshot(), JSON.stringify({ stages, attempts: controller.getSnapshot().attempts })).toMatchObject({
+          phase: 'ready', terminalReason: 'accepted', selectedCandidateId: scenario === 'confident' ? 'candidate-1' : 'candidate-2',
+          imageHeldMicros: 0, imageCostMicros: 0,
+        });
+        expect(winnerArrived).toBe(scenario !== 'gate-failed');
+        expect(stages).toEqual(scenario === 'confident' ? ['quick check'] : scenario === 'gate-failed' ? ['sheet'] : ['quick check', 'sheet']);
+        expect(aborted).toHaveBeenCalledTimes(scenario === 'confident' ? 1 : 0);
+        expect(controller.getSnapshot().attempts.filter(attempt => attempt.outcome === 'stopped-early')).toHaveLength(scenario === 'confident' ? 1 : 0);
+        expect(worker.cancel).not.toHaveBeenCalled();
+        expect(canvas.publish).not.toHaveBeenCalled();
+      } finally {
+        clearTimeout(releaseTimer);
+        controller.dispose();
+      }
+    },
+  );
+
+  it.each(['missed', 'kept', 'different-strategy', 'time', 'allowance', 'turn-limit', 'person-override'] as const)(
+    'calibrates continuations against the next reviewed round (%s)', async scenario => {
+      const source: GeneralImageAsset = { id: 'source', name: 'Source', role: 'source', ...makeRgba(8, 8, [30, 30, 30, 255]) };
+      const mask = makeLeftHalfMask(8, 8);
+      const candidate = (value: number): GeneralImageExperimentOutcome => ({
+        kind: 'candidate', pixels: makeMaskedEditPixels(8, 8, [30, 30, 30, 255], [value, 100, 120, 255]),
+        report: { summary: 'Draft.', measurements: {} },
+      });
+      let time = 1_000;
+      let plannerTurns = 0;
+      let forecasts = 0;
+      let localAttempts = 0;
+      const forecastRequests: GeneralImageModelRequest[] = [];
+      const worker: GeneralImageWorkerPort = {
+        status: vi.fn(async () => makeStatus()),
+        propose: vi.fn(async (req: GeneralImageModelRequest) => {
+          const reqIds = req.requirements.map(requirement => requirement.id);
+          if (req.role === 'critic') {
+            if (req.batchReview) {
+              if (scenario === 'time') time = 450_000;
+              return generalImageTestTurn(req, {
+                kind: 'batch-critique', ranking: ['A', 'B'], winnerLabel: 'A', summary: 'Need two fixes.',
+                candidates: (['A', 'B'] as const).map(label => ({
+                  label, verdict: 'revise', summary: 'Glass is hazy.', issues: [], metRequirementIds: [], unmetRequirementIds: reqIds, findings: [],
+                })),
+              });
+            }
+            const accepted = localAttempts > 1 && scenario !== 'turn-limit' || scenario === 'person-override';
+            const met = accepted ? reqIds : scenario === 'kept' ? reqIds.slice(0, 1) : [];
+            return generalImageTestTurn(req, {
+              kind: 'critique', verdict: accepted ? 'accept' : 'revise', summary: accepted ? 'Ready.' : 'Still needs correction.',
+              metRequirementIds: met, unmetRequirementIds: reqIds.filter(id => !met.includes(id)), issues: [],
+            });
+          }
+          if (++plannerTurns === 1) return generalImageTestTurn(req, { kind: 'plan', requirements: ['Clear the hazy panel.', 'Keep the frame aligned.'], summary: 'Repair the glass.' });
+          if (plannerTurns === 2) return generalImageTestTurn(req, twoPlans());
+          const program = (scenario === 'different-strategy' || scenario === 'turn-limit') && forecasts > 0
+            ? 'panel = np.median(images["source"], axis=0)'
+            : `draft = recolor_to_target(images["source"], images["mask"], [${forecasts + 1}, 10, 20])`;
+          const action = { kind: 'experiment' as const, program, explanation: 'Improve the panel.' };
+          if (!req.roundForecast) return generalImageTestTurn(req, action);
+          forecastRequests.push(req);
+          forecasts += 1;
+          if (scenario === 'person-override') return generalImageTestTurn(req, { kind: 'round-forecast', decision: 'stop', reason: 'The glass still needs work.' });
+          return generalImageTestTurn(req, {
+            kind: 'round-forecast', decision: 'continue', additionalRounds: 1,
+            findingIds: [req.roundForecast.openFindingIds[0]!], reason: 'Address the remaining glass issue.', action,
+          });
+        }),
+        experiment: vi.fn(async () => candidate(120 + 10 * ++localAttempts)),
+        experimentBatch: async (_request, _signal, onBranch) => {
+          const outcomes = [candidate(80), candidate(95)];
+          outcomes.forEach((outcome, index) => onBranch?.(index, outcome, null, async () => undefined));
+          return { outcomes, subjectExclusions: null };
+        },
+        imageEdit: vi.fn(),
+        cancel: vi.fn(async () => undefined),
+      };
+      const controller = makeController(worker, makeCanvas(source, mask), {
+        now: () => time, taskTimeoutMs: 600_000, ...(scenario === 'turn-limit' ? { maxModelCalls: 8 } : {}),
+        deliveryPolicy: { gate: () => ({ pass: true, failures: [], measured: [] }) },
+      });
+      try {
+        await controller.start(makeTaskInput('Make what you see through the locker glass look real.', source, mask, {
+          maxModelCostMicros: scenario === 'allowance' ? 150_000 : 5_000_000,
+        }));
+        const diagnostics = () => JSON.stringify({ summary: controller.getSnapshot().summary, error: controller.getSnapshot().error, requestedForecasts: forecastRequests.length, plannerTurns, trajectory: controller.getSnapshot().roundTrajectory });
+        if (scenario === 'person-override') {
+          expect(controller.getSnapshot(), diagnostics()).toMatchObject({ phase: 'partial', selectedCandidateId: 'candidate-1', canProceed: true });
+          expect(worker.experiment).not.toHaveBeenCalled();
+          await controller.proceed();
+          expect(controller.getSnapshot(), diagnostics()).toMatchObject({ phase: 'ready', terminalReason: 'accepted' });
+          expect(localAttempts).toBe(1);
+          expect(forecasts).toBe(1);
+          expect(controller.getSnapshot().roundTrajectory?.forecasts[0]).toMatchObject({ outcome: 'stopped', personOverrode: true });
+        } else if (scenario === 'turn-limit') {
+          expect(controller.getSnapshot(), diagnostics()).toMatchObject({ phase: 'partial', selectedCandidateId: 'candidate-1', canProceed: false, modelCalls: 7 });
+          expect(forecastRequests).toHaveLength(2);
+          expect(localAttempts).toBe(2);
+        } else if (scenario === 'time' || scenario === 'allowance') {
+          expect(controller.getSnapshot(), diagnostics()).toMatchObject({ phase: 'partial', selectedCandidateId: 'candidate-1', canProceed: false });
+          expect(forecastRequests).toHaveLength(0);
+          expect(worker.experiment).not.toHaveBeenCalled();
+        } else if (scenario === 'missed') {
+          expect(controller.getSnapshot(), diagnostics()).toMatchObject({ phase: 'partial', selectedCandidateId: 'candidate-1', canProceed: true });
+          expect(controller.getSnapshot().roundTrajectory?.forecasts.map(entry => entry.outcome)).toEqual(['missed', 'repeated-strategy']);
+          expect(localAttempts).toBe(1);
+        } else {
+          expect(controller.getSnapshot(), diagnostics()).toMatchObject({ phase: 'ready', terminalReason: 'accepted' });
+          expect(controller.getSnapshot().roundTrajectory?.forecasts.map(entry => entry.outcome)).toEqual(scenario === 'kept' ? ['kept', 'kept'] : ['missed', 'kept']);
+          expect(localAttempts).toBe(2);
+        }
+        expect(worker.imageEdit).not.toHaveBeenCalled();
+        expect(controller.getSnapshot().roundTrajectory?.rounds[0]?.attempts).toHaveLength(2);
+        for (const request of forecastRequests) expect(request.feedback).toContain('Reviewed round trajectory');
+      } finally { controller.dispose(); }
+    },
+  );
+
   it.each([
     ['experiment', 'person', false],
     ['experiment', 'engine', false],

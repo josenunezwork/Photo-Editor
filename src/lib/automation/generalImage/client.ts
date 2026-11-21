@@ -250,6 +250,7 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
               while ((newline = content.indexOf('\n')) >= 0) {
                 const event: unknown = JSON.parse(content.slice(0, newline)); content = content.slice(newline + 1);
                 const completion = readExactDataRecord(event, { required: ['result'] });
+                if (value !== undefined) throw new Error('Unexpected candidate stream event after completion.');
                 if (completion) value = completion.result;
                 else if (onEvent) await onEvent(event);
                 else throw new Error('Unexpected candidate stream.');
@@ -562,19 +563,49 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
       return result;
     },
     async experiment(input, signal) { if (input.localRepairInput !== undefined || input.currentRegionInput !== undefined) sendable(parseGeneralImageExperimentRequest(input)); const result = admitted(parseGeneralImageExperimentOutcome(await request('experiment', input, signal))); if (result.kind === 'candidate' && result.workingOutput && (input.method || input.collectionBinding || result.workingOutput.taskId !== input.taskId || result.workingOutput.intentEpoch !== input.intentEpoch)) throw new Error('The image worker returned an invalid output proof.'); return result; },
-    async experimentBatch(input, signal) {
+    async experimentBatch(input, signal, onBranch) {
       const sent = sendable(parseGeneralImageExperimentBatchRequest(input));
       const source = sent.experiments[0]!.assets.find(asset => asset.role === 'source')!;
-      const result = admitted(parseGeneralImageExperimentBatchResult(
-        await request('experiment-batch', packGeneralImageExperimentBatchRequest(sent), signal),
-        source.width * source.height,
-      ));
-      if (result.outcomes.length !== sent.experiments.length) throw new Error('The image worker returned an invalid experiment batch.');
-      for (const outcome of result.outcomes) {
+      const validateProof = (outcome: import('./types').GeneralImageExperimentOutcome) => {
         if (outcome.kind === 'candidate' && outcome.workingOutput && (outcome.workingOutput.taskId !== sent.taskId || outcome.workingOutput.intentEpoch !== sent.intentEpoch)) {
           throw new Error('The image worker returned an invalid output proof.');
         }
+      };
+      const batchId = onBranch ? crypto.randomUUID() : null;
+      const branches = new Map<number, import('./types').GeneralImageExperimentOutcome>();
+      let exclusions: string | null = null;
+      let stopping: Promise<void> | null = null;
+      const stop = () => stopping ??= request('experiment-batch/stop', {
+        taskId: sent.taskId, intentEpoch: sent.intentEpoch, batchId,
+      }, signal).then(value => {
+        if (readExactDataRecord(value, { required: ['drained'] })?.drained !== true) throw new Error('The image worker did not drain the experiment batch.');
+      });
+      const raw = await request(batchId ? `experiment-batch?stream=${batchId}` : 'experiment-batch',
+        packGeneralImageExperimentBatchRequest(sent), signal, undefined, onBranch ? async value => {
+          const event = readExactDataRecord(value, { required: ['index', 'outcomes', 'subjectExclusions'] });
+          const index = event?.index;
+          const result = event && parseGeneralImageExperimentBatchResult({ outcomes: event.outcomes, subjectExclusions: event.subjectExclusions }, source.width * source.height);
+          if (!result || result.outcomes.length !== 1 || typeof index !== 'number' || !Number.isInteger(index)
+            || index < 0 || index >= sent.experiments.length || branches.has(index)
+            || (branches.size > 0 && result.subjectExclusions !== exclusions)) throw new Error('The image worker returned an invalid experiment branch.');
+          const outcome = result.outcomes[0]!;
+          validateProof(outcome);
+          branches.set(index, outcome);
+          exclusions = result.subjectExclusions;
+          if (!signal.aborted && !stopping) onBranch(index, outcome, exclusions, stop);
+        } : undefined);
+      if (raw === true && onBranch) {
+        if (stopping) {
+          await stopping;
+          return { outcomes: [], subjectExclusions: exclusions };
+        }
+        if (branches.size !== sent.experiments.length) throw new Error('The image worker returned an incomplete experiment batch.');
+        return { outcomes: sent.experiments.map((_, index) => branches.get(index)!), subjectExclusions: exclusions };
       }
+      if (branches.size > 0) throw new Error('The image worker returned an invalid experiment batch.');
+      const result = admitted(parseGeneralImageExperimentBatchResult(raw, source.width * source.height));
+      if (result.outcomes.length !== sent.experiments.length) throw new Error('The image worker returned an invalid experiment batch.');
+      for (const outcome of result.outcomes) validateProof(outcome);
       return result;
     },
     async imageVariants(input, signal, onOutcome, onPartial) {

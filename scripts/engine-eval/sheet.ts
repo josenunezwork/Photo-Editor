@@ -364,6 +364,13 @@ export interface SummaryRow {
   readonly criticLastVerdict: string;
   readonly judgeVerdict: string;
   readonly sheetFile: string;
+  readonly oneRoundForecasts?: Readonly<{ kept: number; evaluated: number }>;
+}
+
+export function oneRoundForecastCalibration(trajectory: EvalTaskRunRecord['roundTrajectory']): Readonly<{ kept: number; evaluated: number }> {
+  const checked = trajectory?.forecasts.filter(forecast => forecast.decision === 'continue' && forecast.additionalRounds === 1
+    && (forecast.outcome === 'kept' || forecast.outcome === 'improved' || forecast.outcome === 'missed')) ?? [];
+  return { kept: checked.filter(forecast => forecast.outcome === 'kept').length, evaluated: checked.length };
 }
 
 export async function buildAllSheetsAndSummary(options: {
@@ -401,6 +408,7 @@ export async function buildAllSheetsAndSummary(options: {
     });
     const imageSpendUsd = Number((record.settledImageMicros / 1_000_000).toFixed(6));
     const judgeSpendUsd = Number(((record.judge?.settledMicros ?? 0) / 1_000_000).toFixed(6));
+    const calibration = oneRoundForecastCalibration(record.roundTrajectory);
     rows.push(Object.freeze({
       runKey: record.runKey,
       taskId: record.taskId,
@@ -421,6 +429,7 @@ export async function buildAllSheetsAndSummary(options: {
       gate: gateSummary(record),
       criticLastVerdict: lastCriticVerdict(record),
       judgeVerdict: judgeSummary(record),
+      ...(calibration.evaluated > 0 ? { oneRoundForecasts: calibration } : {}),
       sheetFile,
     }));
   }
@@ -446,6 +455,13 @@ export async function buildAllSheetsAndSummary(options: {
   const totalCalls = rows.reduce((acc, r) => acc + r.paidImageCalls, 0);
   lines.push('');
   lines.push(`**Totals:** ${rows.length} runs · ${totalCalls} paid image calls · $${(totalImg + totalJudge).toFixed(4)} total ($${totalImg.toFixed(4)} image + $${totalJudge.toFixed(4)} judge).`);
+  const forecastChecks = rows.reduce((sum, row) => ({
+    kept: sum.kept + (row.oneRoundForecasts?.kept ?? 0),
+    evaluated: sum.evaluated + (row.oneRoundForecasts?.evaluated ?? 0),
+  }), { kept: 0, evaluated: 0 });
+  if (forecastChecks.evaluated > 0) {
+    lines.push(`One-round forecasts closed every cited finding in ${forecastChecks.kept}/${forecastChecks.evaluated} reviewed attempts (${(100 * forecastChecks.kept / forecastChecks.evaluated).toFixed(1)}%).`);
+  }
   lines.push('');
 
   await writeFile(join(sheetsDir, 'summary.md'), lines.join('\n'), 'utf8');

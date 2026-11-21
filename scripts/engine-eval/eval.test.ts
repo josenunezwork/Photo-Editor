@@ -49,9 +49,21 @@ import {
   planEvalQueueItems,
   runTaskQueue,
 } from './run';
-import { buildAllSheetsAndSummary } from './sheet';
+import { buildAllSheetsAndSummary, oneRoundForecastCalibration } from './sheet';
 import { loadEvalTasks, parseEvalTaskFile } from './tasks';
 import type { EvalTaskRunRecord } from './types';
+
+it('reports one-round forecast closures only when the next review evaluated them', () => {
+  const forecast = {
+    intentRevision: 0, afterRound: 1, decision: 'continue' as const, findingIds: ['req-1'],
+    additionalRounds: 1 as const, reason: 'Try the remaining correction.', strategy: ['Python repair'], closed: [],
+  };
+  const forecasts = (['kept', 'missed', 'improved', 'interrupted', 'limited', 'repeated-strategy'] as const).map(outcome => ({ ...forecast, outcome }));
+  expect(oneRoundForecastCalibration(undefined)).toEqual({ kept: 0, evaluated: 0 });
+  expect(oneRoundForecastCalibration({ rounds: [], forecasts: [
+    ...forecasts, { ...forecast, additionalRounds: 2, outcome: 'kept' },
+  ] })).toEqual({ kept: 1, evaluated: 3 });
+});
 
 describe('EvalBudgetTracker', () => {
   it('blocks before a call whose hold would push settled + held over the hard cap', () => {

@@ -218,6 +218,11 @@ export function withWorkerComputePool<T>(pool: WorkerComputePool, operation: () 
   return workerCompute.run(pool, operation);
 }
 
+export function runWorkerDockerBranch<T>(pool: WorkerComputePool, signal: AbortSignal, operation: () => Promise<T>): Promise<T> {
+  // Branch-local raster helpers already have a slot. Reacquiring would deadlock a single-slot worker.
+  return pool.run('docker', signal, () => workerCompute.exit(operation));
+}
+
 /** Provider adapters use this only around local work, outside network and CLI dispatch. */
 export function runWorkerRaster<T>(signal: AbortSignal, operation: () => T | Promise<T>): Promise<T> {
   const pool = workerCompute.getStore();

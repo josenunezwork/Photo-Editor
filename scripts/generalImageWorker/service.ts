@@ -1,5 +1,5 @@
 import { GENERAL_IMAGE_GLASS_RELIGHT_FEATURE, GENERAL_IMAGE_GLASS_RELIGHT_HEADER, isGeneralImageGlassContentsIntent } from '@/lib/automation/generalImage/glassContentsIntent';
-import { localWorkerComputePool, runWorkerRaster, withWorkerComputePool, WORKER_COMPUTE_STATUS, type WorkerComputePool } from './computePool';
+import { localWorkerComputePool, runWorkerDockerBranch, runWorkerRaster, withWorkerComputePool, WORKER_COMPUTE_STATUS, type WorkerComputePool } from './computePool';
 import { PROJECT_METHOD_AUTHORING } from '@/lib/automation/generalImage/methodAuthoringProtocol';
 import { prepareSinglePaneImageMask } from './glassPaneImageEdit';
 import { PROJECT_CAPABILITY_AUTHORING } from '@/lib/automation/generalImage/capabilityAuthoringProtocol';
@@ -1060,6 +1060,11 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
   const referenceCapability=():GeneralImageCollectionReferenceCapability=>({version:GENERAL_IMAGE_COLLECTION_REFERENCE_SCHEMA,executionRevision:GENERAL_IMAGE_COLLECTION_REFERENCE_REVISION,ready:!!collection&&collection.ready&&typeof collection.beginReferenceRegistration==='function'&&typeof collection.registerReference==='function'&&typeof collection.childAssets==='function'});
   const collectionExecutionCapability=(runtimeReady:boolean):GeneralImageCollectionExecutionCapability=>({version:GENERAL_IMAGE_COLLECTION_EXECUTION_SCHEMA,executionRevision:GENERAL_IMAGE_COLLECTION_EXECUTION_REVISION,ready:runtimeReady&&!!collection&&collection.ready&&typeof collection.deriveExperiment==='function',supportedSchemas:collection?.compactExecutionSchemas??['general-image-method-v1']});
   const imageCache = new ImagePacketCache();
+  type ExperimentStream = Readonly<{ id: string; intentEpoch: number }> & (
+    | Readonly<{ kind: 'active'; stop: () => void; settled: Promise<boolean> }>
+    | Readonly<{ kind: 'settled'; drained: boolean }>
+  );
+  const experimentStreams = new WeakMap<TaskGrant, ExperimentStream>();
   const retireGrant = (grant: TaskGrant): void => { grant.revoked = true;clearWholePhotoGrantForGrant(grant);grant.variants?.revoke();grant.variants=undefined;for(const record of grant.variantRequests?.values()??[])record.controller.abort();grant.diagnosticCandidateEnded=true;grant.diagnosticCandidate?.retire();grant.diagnosticBudget?.retire();grant.diagnosticRasters?.retire();grant.diagnosticRetired=true; grant.regions = null; grant.preparations.revoke(); grant.working?.revoke(); grant.working=null; grant.workingContext=null; };
   /** The fixed-size grant map is swept even while its task is idle, so expired pixel pins cannot linger. */
   const sweepExpired = (): void => { const now = Date.now(); imageCache.prune(now); for (const [id, entry] of wholePhotoGrants) if (entry.expiresAt <= now || entry.taskGrant.revoked) wholePhotoGrants.delete(id); for (const [id, grant] of grants) if (!grant.revoked && grant.expires <= now) { retireGrant(grant); const child = finiteChild(id); if (child) child.finish(); for (const operation of operations) if (operation.taskId === id) operation.controller.abort(); idleRetirements.add(id);trackRetirement(id); } };
@@ -1781,6 +1786,9 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
     try {
       const requestUrl=new URL(request.url ?? '/', `http://${HOST}`);
       let path = requestUrl.pathname;
+      const requestedExperimentStream = path === '/v1/experiment-batch' && requestUrl.searchParams.size === 1 ? requestUrl.searchParams.get('stream') : null;
+      const experimentStreamId = requestedExperimentStream && /^[a-f0-9-]{36}$/.test(requestedExperimentStream) ? requestedExperimentStream : null;
+      const experimentStreamStop = request.method === 'POST' && path === '/v1/experiment-batch/stop';
       const requestsRegionChain = path === '/v1/turn' && requestUrl.searchParams.size === 1 && requestUrl.searchParams.get('features') === GENERAL_IMAGE_REGION_CHAIN_FEATURE;
       // An image edit names its features in one fixed order; the local critic report is an optional last entry, so a worker
       // without it still serves a newer page (it only loses the failure diagnostic) and an older page never receives the report.
@@ -1815,11 +1823,11 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       const capabilityAuthorRun = request.method === 'POST' && path === capabilityAuthorPath;
       const isSpendControl = (request.method === 'GET' && path === '/v1/spend/ledger')
         || (request.method === 'POST' && (path === '/v1/spend/clear-unconfirmed' || path === '/v1/spend/allowance' || path === '/v1/spend/reset-unreadable'));
-      const isControl = isSpendControl || authorStatus || authorReceiptId !== null || capabilityAuthorStatus || capabilityAuthorReceiptId !== null || (request.method === 'GET' && ['/v1/status', '/v1/sam/status', '/v1/delivery-gate/status'].includes(path)) || (request.method === 'POST' && (path === '/v1/cancel'||path==='/v1/image-variants/revoke'||path==='/v1/collection/stop'||(path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire')));
+      const isControl = isSpendControl || experimentStreamStop || authorStatus || authorReceiptId !== null || capabilityAuthorStatus || capabilityAuthorReceiptId !== null || (request.method === 'GET' && ['/v1/status', '/v1/sam/status', '/v1/delivery-gate/status'].includes(path)) || (request.method === 'POST' && (path === '/v1/cancel'||path==='/v1/image-variants/revoke'||path==='/v1/collection/stop'||(path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire')));
       const isOperation = authorRun || capabilityAuthorRun || request.method === 'POST' && ['/v1/edit-scope/whole-photo', '/v1/cache-asset', '/v1/sam/prewarm', '/v1/sam/subject','/v1/image-variants','/v1/image-variants/select','/v1/image-variants/finish','/v1/diagnostic-candidate','/v1/diagnostic-raster', '/v1/repair-input/local-activate', '/v1/repair-input/activate', '/v1/native-adjustment/attest-base', '/v1/native-adjustment/consume-base', '/v1/working-input/activate', '/v1/turn', '/v1/experiment', '/v1/experiment-batch', '/v1/image-edit', '/v1/region', '/v1/region-chain', '/v1/method/region-prepare', '/v1/sam/segment', '/v1/collection/admit','/v1/collection/resume','/v1/collection/item','/v1/collection/continue','/v1/collection/stop','/v1/collection/result','/v1/collection/retire','/v1/collection/execute-item','/v1/collection/register-reference','/v1/collection/select-trial','/v1/collection/repair/propose','/v1/collection/repair/execute', '/v1/delivery-gate/prepare', '/v1/delivery-gate/evaluate'].includes(path);
       if (!isControl && !isOperation) { send(response, 404, { code: 'not-found' }, origin); return; }
       if (isControl) {
-        control = isSpendControl ? 'spend' : path === '/v1/cancel'||path==='/v1/image-variants/revoke'||path==='/v1/collection/stop'||(path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire') ? 'cancel' : 'status';
+        control = isSpendControl ? 'spend' : experimentStreamStop || path === '/v1/cancel'||path==='/v1/image-variants/revoke'||path==='/v1/collection/stop'||(path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire') ? 'cancel' : 'status';
         if ((control === 'status' && statusControls >= 1) || (control === 'cancel' && cancelControls >= 2) || (control === 'spend' && spendControls >= 8)) { control = null; send(response, 429, { code: 'busy' }, origin); return; }
         if (control === 'status') statusControls += 1; else if (control === 'cancel') cancelControls += 1; else spendControls += 1;
       }
@@ -1912,6 +1920,19 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       }
       let value = await readBody(request, isControl ? (path==='/v1/collection/stop'?2048:(isSpendControl||path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire')?1024:path==='/v1/image-variants/revoke'?512:256) : path === '/v1/sam/subject' ? SAM31_MAX_WIRE_BYTES : GENERAL_IMAGE_MAX_WIRE_BYTES, controller.signal, imageCache);
       if (!beforeDeadline()) throw new Error('cancelled');
+      if (experimentStreamStop) {
+        const parsed = readExactDataRecord(value, { required: ['taskId', 'intentEpoch', 'batchId'] });
+        const grant = typeof parsed?.taskId === 'string' ? liveGrant(parsed.taskId) : null;
+        const stream = grant ? experimentStreams.get(grant) : null;
+        if (!stream || stream.id !== parsed?.batchId || stream.intentEpoch !== parsed.intentEpoch || grant?.intentEpoch !== stream.intentEpoch) {
+          send(response, 409, { code: 'task-unavailable' }, origin);
+          return;
+        }
+        if (stream.kind === 'active') stream.stop();
+        const drained = stream.kind === 'active' ? await stream.settled : stream.drained;
+        if (beforeDeadline()) send(response, drained ? 200 : 409, drained ? { drained: true } : { code: 'worker-failed' }, origin);
+        return;
+      }
       if (path === '/v1/sam/subject') {
         const parsed = isExactDataRecord(value) && value.version === METHOD_SAM_VERSION
           ? parseSam31Request({ ...value, version: SAM31_VERSION }) : null;
@@ -2294,6 +2315,11 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         releaseTask = await scheduler.acquireTask(value.taskId, opSignal);
         if (variantRecord?.revoked) { send(response, 409, { code: 'image-variants-unavailable' }, origin); return; }
         if (!beforeDeadline(existing)) throw new Error('cancelled');
+        const stream = existing && experimentStreams.get(existing);
+        if (stream?.kind === 'active' && !(path === '/v1/turn' && value.role === 'critic' && value.intentEpoch === stream.intentEpoch)) {
+          send(response, 429, { code: 'busy' }, origin);
+          return;
+        }
       }
       const child = operation.taskId ? finiteChild(operation.taskId) : null;
       if (operation.taskId && (collection?.hasTask(operation.taskId)||ordinaryTaskIds.has(operation.taskId)&&!grants.has(operation.taskId)) && !child) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
@@ -3063,6 +3089,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         }
         grant.experiments += batch.experiments.length;
         operation!.taskId = batch.taskId;
+        if (experimentStreamId) operation.requestLocalCancellation = true;
         armTaskDeadline(grant);
         operation.computeStarted = true;
         const batchAbort = new AbortController();
@@ -3074,6 +3101,9 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         const refusal = { kind: 'refused', diagnostic: { stage: 'runtime', code: 'runtime-unavailable', exceptionClass: null, programLine: null } } as const;
         let hasBatchError = false;
         let firstBatchError: unknown = null;
+        let stopRequested = false;
+        let drained = false;
+        let settleStream: ((drained: boolean) => void) | undefined;
         try {
           const sha = sourceDigest(source);
           if (!sha || !batchCurrent()) return;
@@ -3093,58 +3123,77 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           const excluded = subjectExclusions === undefined ? null : decodeBatchSubjectExclusions(subjectExclusions, pixelCount);
           const working = await outputRegistry(grant, batch.taskId, source, permissionMask);
           if (!batchCurrent()) return;
-          const settled = await Promise.allSettled(batch.experiments.map(async parsed => {
-            let reference: Awaited<ReturnType<WorkingInputRegistry['validatePythonReference']>> = null;
-            try {
-              if (!batchCurrent()) return refusal;
-              const approvedMask = parsed.targetRegionId === undefined ? permissionMask : firstRegistry.effectiveMaskAsset(parsed.targetRegionId);
-              // Measure scope before subtracting subjects so a whole-photo mask cannot become bulk-edit authority.
-              const decoded = approvedMask && decodeGeneralImagePixels(approvedMask);
-              if (!approvedMask || !decoded || isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(decoded, source.width * source.height))) return refusal;
-              const effectiveMask = applyBatchSubjectExclusions(approvedMask, excluded);
-              const support = effectiveMask === approvedMask ? decoded : effectiveMask && decodeGeneralImagePixels(effectiveMask);
-              if (!effectiveMask || !support || measureMaskEditableFraction(support, pixelCount) === 0) return refusal;
-              const regionMasks = (parsed.maskRegionIds ?? []).flatMap(id => {
-                const regionMask = firstRegistry.effectiveMaskAsset(id);
-                return regionMask ? [{ ...regionMask, id, name: 'Task region', role: 'reference' as const }] : [];
-              });
-              if (regionMasks.length !== (parsed.maskRegionIds ?? []).length) return refusal;
-              const previous = parsed.assets.find(asset => asset.role === 'reference');
-              if (previous) {
-                reference = working ? await working.validatePythonReference(previous, batchAbort.signal) : null;
-                if (!reference || !batchCurrent()) return refusal;
-              }
-              if (grant.successfulImageCalls > 0 && isOverlayTextRemovalTask([grant.workingContext?.goal, ...(grant.workingContext?.userDirections ?? [])])) {
-                const disallowed = findDisallowedPostEditUnmixCall(parsed.program);
-                if (disallowed) return { kind: 'refused' as const, diagnostic: { stage: 'compile' as const, code: 'post-edit-unmix-requires-plates' as const, exceptionClass: null, programLine: disallowed.line } };
-              }
-              const runnerAssets = [source, effectiveMask, ...(reference ? [reference.asset] : []), ...regionMasks];
-              const assets = appendExperimentFindingScopeAssets(runnerAssets, parsed, source, null, effectiveMask, permissionMask);
-              const { maskRegionIds: _maskRegionIds, ...experiment } = parsed;
-              const runnerRequest = parseGeneralImageExperimentRequest({ ...experiment, assets });
-              if (!runnerRequest) return refusal;
-              const raw = await options.runner.experiment(runnerRequest, batchAbort.signal);
-              if (!batchCurrent()) return refusal;
-              const outcome = parseGeneralImageExperimentOutcome(raw);
-              if (!outcome || outcome.kind === 'candidate' && outcome.workingOutput) return refusal;
-              const enforced = await runWorkerRaster(batchAbort.signal, () => {
+          if (experimentStreamId) {
+            const settled = new Promise<boolean>(resolve => { settleStream = resolve; });
+            experimentStreams.set(grant, {
+              id: experimentStreamId, intentEpoch: batch.intentEpoch, kind: 'active', settled,
+              stop: () => {
+                if (stopRequested) return;
+                stopRequested = true;
+                abortBatch();
+              },
+            });
+            working?.retainBatchReviewRasters([], batchAbort.signal);
+            response.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...(origin ? { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' } : {}) });
+            // The per-task FIFO still serializes critic turns. While local branches drain, the stream admits only same-intent reviews through it.
+            releaseTask?.();
+            releaseTask = null;
+          }
+          const runBranch = (parsed: GeneralImageExperimentRequest) =>
+            runWorkerDockerBranch(pool, batchAbort.signal, async () => {
+              let reference: Awaited<ReturnType<WorkingInputRegistry['validatePythonReference']>> = null;
+              try {
+                if (!batchCurrent()) return refusal;
+                const approvedMask = parsed.targetRegionId === undefined ? permissionMask : firstRegistry.effectiveMaskAsset(parsed.targetRegionId);
+                // Measure scope before subtracting subjects so a whole-photo mask cannot become bulk-edit authority.
+                const decoded = approvedMask && decodeGeneralImagePixels(approvedMask);
+                if (!approvedMask || !decoded || isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(decoded, source.width * source.height))) return refusal;
+                const effectiveMask = applyBatchSubjectExclusions(approvedMask, excluded);
+                const support = effectiveMask === approvedMask ? decoded : effectiveMask && decodeGeneralImagePixels(effectiveMask);
+                if (!effectiveMask || !support || measureMaskEditableFraction(support, pixelCount) === 0) return refusal;
+                const regionMasks = (parsed.maskRegionIds ?? []).flatMap(id => {
+                  const regionMask = firstRegistry.effectiveMaskAsset(id);
+                  return regionMask ? [{ ...regionMask, id, name: 'Task region', role: 'reference' as const }] : [];
+                });
+                if (regionMasks.length !== (parsed.maskRegionIds ?? []).length) return refusal;
+                const previous = parsed.assets.find(asset => asset.role === 'reference');
+                if (previous) {
+                  reference = working ? await working.validatePythonReference(previous, batchAbort.signal) : null;
+                  if (!reference || !batchCurrent()) return refusal;
+                }
+                if (grant.successfulImageCalls > 0 && isOverlayTextRemovalTask([grant.workingContext?.goal, ...(grant.workingContext?.userDirections ?? [])])) {
+                  const disallowed = findDisallowedPostEditUnmixCall(parsed.program);
+                  if (disallowed) return { kind: 'refused' as const, diagnostic: { stage: 'compile' as const, code: 'post-edit-unmix-requires-plates' as const, exceptionClass: null, programLine: disallowed.line } };
+                }
+                const runnerAssets = [source, effectiveMask, ...(reference ? [reference.asset] : []), ...regionMasks];
+                const assets = appendExperimentFindingScopeAssets(runnerAssets, parsed, source, null, effectiveMask, permissionMask);
+                const { maskRegionIds: _maskRegionIds, ...experiment } = parsed;
+                const runnerRequest = parseGeneralImageExperimentRequest({ ...experiment, assets });
+                if (!runnerRequest) return refusal;
+                const raw = await rawRunner.experiment(runnerRequest, batchAbort.signal);
+                if (!batchCurrent()) return refusal;
+                const outcome = parseGeneralImageExperimentOutcome(raw);
+                if (!outcome || outcome.kind === 'candidate' && outcome.workingOutput) return refusal;
                 const guarded = applyLocalDetailGuard(outcome, source, {
                   ...(grant.workingContext ? { prompt: [grant.workingContext.goal, ...grant.workingContext.userDirections] } : {}),
                   mask: support,
                 });
-                return enforceEffectiveMask(guarded, source, effectiveMask);
-              });
-              if (!enforced) return refusal;
-              if (enforced.kind !== 'candidate') return enforced;
+                const enforced = enforceEffectiveMask(guarded, source, effectiveMask);
+                if (!enforced) return refusal;
+                if (enforced.kind !== 'candidate') return enforced;
 
-              const workingOutput = await working?.registerOutput({
-                kind: 'python', batch: true, pixels: enforced.pixels, input: source, effectiveMask,
-                ...(reference ? { pythonReference: reference.asset, pythonReferenceToken: reference.token } : {}),
-              }, batchAbort.signal);
-              if (!batchCurrent()) return refusal;
-              cacheOutput(enforced.pixels, response);
-              return workingOutput ? { ...enforced, workingOutput } : enforced;
-            } catch (error) {
+                const workingOutput = await working?.registerOutput({
+                  kind: 'python', batch: true, pixels: enforced.pixels, input: source, effectiveMask,
+                  ...(reference ? { pythonReference: reference.asset, pythonReferenceToken: reference.token } : {}),
+                }, batchAbort.signal);
+                if (!batchCurrent()) return refusal;
+                cacheOutput(enforced.pixels, response);
+                return workingOutput ? { ...enforced, workingOutput } : enforced;
+              } finally {
+                if (reference) working?.discardPythonReference(reference.token);
+              }
+            }).catch(error => {
+              if (stopRequested || controller.signal.aborted) return refusal;
               if (!hasBatchError) {
                 hasBatchError = true;
                 firstBatchError = error;
@@ -3152,15 +3201,26 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
               abortBatch();
               void cleanup(operation!).catch(() => undefined);
               throw error;
-            } finally {
-              if (reference) working?.discardPythonReference(reference.token);
+            });
+          const settled = await Promise.allSettled(batch.experiments.map(async (parsed, index) => {
+            const outcome = await runBranch(parsed);
+            if (experimentStreamId && batchCurrent()) {
+              working?.appendBatchReviewRaster(outcome, batchAbort.signal);
+              response.write(JSON.stringify({ index, outcomes: [outcome], subjectExclusions: subjectExclusions ?? null }) + '\n');
             }
+            return outcome;
           }));
           if (hasBatchError || batchAbort.signal.aborted) {
             await cleanup(operation!);
           }
           if (hasBatchError) {
             throw firstBatchError;
+          }
+          if (experimentStreamId && (batchCurrent() || stopRequested && !controller.signal.aborted)) {
+            if (!stopRequested) for (const entry of settled) if (entry.status === 'rejected') throw entry.reason;
+            drained = true;
+            response.end(JSON.stringify({ result: true }) + '\n');
+            return;
           }
           const outcomes = settled.map(entry => {
             if (entry.status === 'fulfilled') return entry.value;
@@ -3171,7 +3231,12 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
             await sendPacketOrJson(request, response, 200, { outcomes, subjectExclusions: subjectExclusions ?? null }, origin, batchCurrent);
           }
         } finally {
+          if (experimentStreamId && settleStream) {
+            experimentStreams.set(grant, { id: experimentStreamId, intentEpoch: batch.intentEpoch, kind: 'settled', drained });
+            settleStream(drained);
+          }
           controller.signal.removeEventListener('abort', abortBatch);
+          if (experimentStreamId && response.headersSent && !response.writableEnded) response.destroy();
         }
         return;
       }

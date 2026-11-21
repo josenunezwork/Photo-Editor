@@ -98,7 +98,7 @@ export const GENERAL_IMAGE_PROGRESS_COPY = Object.freeze({
   inspection: 'inspection request',
   attempts: (count: number) => `Local attempts (${count})`,
   attemptMeaning: (count: number, noProgressStreak: number) => `${countNoun(count, 'attempt')} recorded locally.${noProgressStreak > 0 ? ` ${countNoun(noProgressStreak, 'attempt')} since the latest accepted verdict or the request’s start.` : ''}`,
-  attemptEntry: (sequence: number, kind: string, outcome: string) => `Attempt ${sequence} · ${kind} · ${outcome}`,
+  attemptEntry: (sequence: number, kind: string, outcome: string) => `Attempt ${sequence} · ${kind} · ${outcome === 'stopped-early' ? 'stopped early' : outcome}`,
   attemptCandidate: (candidateId: string) => `Result: ${candidateId}`,
   attemptRequirements: (requirementIds: readonly string[]) => `Attempted: ${requirementIds.join(', ') || 'none'}`,
   attemptReview: (review: string | null) => `Verdict: ${review ?? 'not reviewed'}`,

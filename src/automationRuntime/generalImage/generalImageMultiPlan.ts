@@ -4,7 +4,7 @@ import {
   type GeneralImageMultiPlanLabel,
 } from '@/lib/automation/generalImage/multiPlanTypes';
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, type GeneralImageQualityEvidence } from '@/lib/automation/generalImage/qualityEvidenceTypes';
-import type { GeneralImageCandidate } from '@/lib/automation/generalImage/types';
+import type { GeneralImageCandidate, GeneralImageProposal } from '@/lib/automation/generalImage/types';
 
 /**
  * Projects a candidate's per-branch findings from a single-sheet `batch-critique` into
@@ -69,3 +69,29 @@ export function pickGatePassingBatchWinner(
   }
   return null;
 }
+
+/** All evidence for ending work is from this candidate and this critic turn. */
+export const GENERAL_IMAGE_CONFIDENT_DONE = (
+  candidate: GeneralImageCandidate,
+  gatePassed: boolean,
+  critique: Extract<GeneralImageProposal, { kind: 'critique' }>,
+  requiredInspectionPairs: number,
+  allRequirementsMet: boolean,
+): boolean => {
+  const facts = candidate.verifiedFacts;
+  return candidate.hardChecks === 'passed'
+    && gatePassed
+    && critique.verdict === 'accept'
+    && critique.issues.length === 0
+    && !critique.unmetRequirementIds?.length
+    && allRequirementsMet
+    && !critique.qualityEvidence?.findings.some(finding => finding.disposition !== 'nonissue'
+      && (finding.severity === 'major' || finding.severity === 'critical'))
+    && facts?.dimensionsMatchSource === true
+    && facts.sourceAlphaPreserved
+    && (!facts.permissionMaskPresent || facts.outsidePermissionPreserved === true)
+    && requiredInspectionPairs > 0
+    && critique.branchCheck?.confidence === 'high'
+    && critique.branchCheck.cropObservations.length === requiredInspectionPairs
+    && critique.branchCheck.cropObservations.every(observation => observation.trim().length > 0);
+};
