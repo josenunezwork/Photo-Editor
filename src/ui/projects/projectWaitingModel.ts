@@ -193,6 +193,9 @@ export async function resolveProjectWaitingReview(
   const first = ordered[0];
   if (!first) return { job: undefined, waiting: null, ledgers };
   if (projectMethodReviewIsLive(first)) {
+    if (first.batchSummary?.candidateStorageBytes !== undefined) {
+      return { ...selectProjectWaitingReview(ordered, itemsByJobId, looks, project), ledgers };
+    }
     const ledger = await listItems(first.id);
     ledgers.set(first.id, ledger);
     itemsByJobId.set(first.id, ledger.items);
@@ -229,6 +232,14 @@ function readWaitingRun(
 ) {
   const targets = job.plan.projectMethod?.targets ?? [];
   const live = projectMethodReviewIsLive(job);
+  if (live && job.batchSummary?.candidateStorageBytes !== undefined) {
+    return {
+      waiting: { label: COPY.preparing(job.batchSummary.completed, targets.length),
+        destination: { kind: 'review' as const, jobId: job.id, section: 'progress' as const } },
+      checkPhotoIds: [],
+      settledPhotoIds: [],
+    };
+  }
   const blockedByStaleLook = job.outcome?.kind === 'failed' && isStaleProjectLookOrRunError(job.outcome.error);
   const byOrdinal = new Map(items.map(item => [item.ordinal, item]));
   const checkPhotoIds: string[] = [], settledPhotoIds: string[] = [];

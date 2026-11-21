@@ -33,7 +33,7 @@ import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/ge
 import { browserProjectMethodSubjectEvidence } from './projectMethodBrowserSubject';
 import { FindLargerOriginalsDialog, type LargerOriginalFileItem } from './FindLargerOriginalsDialog';
 import { prepareMethodComparison, ProjectMethodComparison } from './ProjectMethodComparison';
-import { deriveProjectMethodRowFreshness, passingOrdinals, projectMethodResultRows, type ProjectMethodResultRow, type SavedProjectMethod } from './projectMethodFlow';
+import { deriveProjectMethodRowFreshness, passingOrdinals, projectMethodResultRows, projectMethodRowsFromItems, type ProjectMethodResultRow, type SavedProjectMethod } from './projectMethodFlow';
 import { projectMethodKeepPorts, projectMethodRekeepCardState, withBulkProjectMethodKeepPorts, type ProjectMethodKeepEstimate, type ProjectMethodRekeepRefusal } from './projectMethodKeepHost';
 import {
   resolveNeedCheckGroupInReview,
@@ -143,6 +143,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   const headroomRequest = useRef<Promise<number | null> | null>(null);
   const loading = useRef(false);
   const refreshVersion = useRef(0);
+  const applyRows = useRef<{ key: string; rows: readonly ProjectMethodResultRow[] }>();
   const lastRefresh = useRef<{ terminal: boolean; updatedAt: number | undefined }>();
   const terminal = job ? !projectMethodReviewIsLive(job) : false;
   const sectionTarget = useRef<HTMLElement | null>(null);
@@ -210,6 +211,29 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     const latest = useAutomationJobsStore.getState().jobs.find(item => item.id === jobId);
     const finished = latest && !projectMethodReviewIsLive(latest);
     try {
+      const summary = latest?.batchSummary;
+      const targets = latest?.plan.projectMethod?.targets;
+      if (latest && !finished && targets && summary?.candidateStorageBytes !== undefined) {
+        const key = JSON.stringify([jobId, latest.fencingEpoch, latest.methodMarkLearning]);
+        const prior = applyRows.current;
+        const prefix = prior?.key === key && prior.rows.length <= summary.nextOrdinal ? prior.rows : [];
+        const patch = await measureProjectMethodTiming('review.ledger-refresh',
+          () => automationJobsDatabase.listItemsSince(jobId, prefix.length, summary.nextOrdinal));
+        if (patch.corruptCount || patch.items.length !== summary.nextOrdinal - prefix.length
+          || patch.items.some((item, index) => item.documentRefId !== targets[prefix.length + index]?.documentRefId)) {
+          throw new Error('The staged result ledger is incomplete.');
+        }
+        const rows = [...prefix, ...await projectMethodRowsFromItems(patch.items)];
+        if (version === refreshVersion.current) {
+          applyRows.current = { key, rows };
+          setRows([...rows, ...targets.slice(rows.length).map((target, index): ProjectMethodResultRow => ({
+            ordinal: rows.length + index, documentRefId: target.documentRefId,
+            state: summary.activeOrdinal === rows.length + index ? 'running' : 'pending', reason: null,
+          }))]);
+        }
+        return;
+      }
+      applyRows.current = undefined;
       const next = await measureProjectMethodTiming('review.ledger-refresh', () => projectMethodResultRows(automationJobsDatabase, jobId, {
         finishedTargets: finished ? latest.plan.projectMethod?.targets : undefined,
         project,
