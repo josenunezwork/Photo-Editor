@@ -155,7 +155,7 @@ export function createCodexCliGeneralImageProviderBackend(options: CodexCliGener
           stage = 'process';
           let result: Awaited<ReturnType<typeof runCodexCliProcess>>;
           // Setup refusals before any spawn (deadline, argv bound, workspace) are this turn's refusal with no hold, never a plain Error.
-          try { result = await runCodexCliProcess({ executable: admitted, model, effort, serviceTier, prompt: currentPrompt, schemaText: projected.schemaText, images: projected.images, deadline, inactivityTimeoutMs, onStart, beforeDispatch }, signal); }
+          try { result = await runCodexCliProcess({ executable: admitted, model, effort, serviceTier, ...projected, prompt: currentPrompt, deadline, inactivityTimeoutMs, onStart, beforeDispatch }, signal); }
           catch (error) { if (signal.aborted) throw aborted(); if (error instanceof GeneralImageModelTurnError) throw error; throw new GeneralImageModelTurnError('provider-refused', null, 'codex-cli:process:setup'); }
           process = result.receipt;
           if (!process.groupAbsent || !process.workspaceRemoved) halted = true;

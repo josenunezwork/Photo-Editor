@@ -65,7 +65,8 @@ export async function verifyCodexExecutable(path: string, signal: AbortSignal, d
   if (output !== profile.versionLine + '\n') throw new PlannerExecutableProfileError('The planner executable version is not approved.', verified.path, profile.bytes, profile.sha256, ` It reports ${JSON.stringify(output.trim().slice(0, 80))}; approved is ${JSON.stringify(profile.versionLine)}.`);
   return verified;
 }
-export function codexCliArguments(input: { model: string; effort: CodexCliEffort; serviceTier?: CodexCliServiceTier; workspace: string; schemaPath: string; lastMessagePath: string; imagePaths: readonly string[]; subscriptionOnly?: boolean }): string[] {
+const ENGINE_INSTRUCTIONS_FILE = 'instructions.txt';
+export function codexCliArguments(input: { model: string; effort: CodexCliEffort; serviceTier?: CodexCliServiceTier; workspace: string; schemaPath: string; lastMessagePath: string; imagePaths: readonly string[]; subscriptionOnly?: boolean; engineInstructions?: boolean }): string[] {
   const serviceTier = input.serviceTier ?? CODEX_CLI_DEFAULT_SERVICE_TIER;
   if (!/^gpt-[a-z0-9.-]{1,80}$/.test(input.model) || !CODEX_CLI_EFFORTS.includes(input.effort) || !CODEX_CLI_SERVICE_TIERS.includes(serviceTier) || input.imagePaths.length > CODEX_CLI_MAX_IMAGES || !isAbsolute(input.workspace) || resolve(input.workspace) !== input.workspace) throw new Error('Invalid planner process configuration.');
   for (const path of [input.schemaPath, input.lastMessagePath, ...input.imagePaths]) {
@@ -88,11 +89,13 @@ export function codexCliArguments(input: { model: string; effort: CodexCliEffort
     if (/fast|flex|priority/i.test(fixed[index]!) && !isAllowedFastTier && !isDisabledSpeedFlag) throw new Error('Invalid planner speed.');
   }
   if (input.subscriptionOnly) fixed.push('-c', 'forced_login_method="chatgpt"');
+  // The disposable cwd and clock add no photo evidence and break the shared prefix.
+  if (input.engineInstructions) fixed.push('-c', `model_instructions_file="${ENGINE_INSTRUCTIONS_FILE}"`, '-c', 'include_environment_context=false');
   return [...fixed, '--output-schema', input.schemaPath, '-o', input.lastMessagePath, ...input.imagePaths.flatMap(path => ['--image', path])];
 }
 export interface CodexProcessReceipt { readonly pid: number | null; readonly exitCode: number | null; readonly seconds: number; readonly stdoutBytes: number; readonly stderrBytes: number; readonly lastMessageBytes: number; readonly signalFailures: number; readonly groupAbsent: boolean; readonly workspaceRemoved: boolean; readonly retainedWorkspace: string | null; readonly failure: 'spawn-error' | 'stdin-error' | 'output-limit' | 'last-message-limit' | 'aborted' | 'deadline' | 'inactivity' | 'cleanup-uncertain' | null }
 export interface CodexProcessResult { readonly stdout: Uint8Array; readonly lastMessage: Uint8Array; readonly receipt: CodexProcessReceipt; /** Set when a failed run's stream said the account's usage limit was reached; the stream itself is not returned. */ readonly usageLimited?: true }
-export interface CodexProcessInput { readonly executable: VerifiedClaudeExecutable; readonly model: string; readonly effort: CodexCliEffort; readonly serviceTier?: CodexCliServiceTier; readonly subscriptionOnly?: boolean; readonly prompt: string; readonly schemaText: string; readonly images: readonly { name: string; bytes: Uint8Array }[]; readonly deadline: number; /** Maximum silence on stdout before treating the CLI as hung (default CODEX_CLI_INACTIVITY_TIMEOUT_MS). */ readonly inactivityTimeoutMs?: number; readonly onStart?: (pid: number) => unknown; readonly beforeDispatch?: () => void }
+export interface CodexProcessInput { readonly executable: VerifiedClaudeExecutable; readonly model: string; readonly effort: CodexCliEffort; readonly serviceTier?: CodexCliServiceTier; readonly subscriptionOnly?: boolean; readonly baseInstructions?: string; readonly prompt: string; readonly schemaText: string; readonly images: readonly { name: string; bytes: Uint8Array }[]; readonly deadline: number; /** Maximum silence on stdout before treating the CLI as hung (default CODEX_CLI_INACTIVITY_TIMEOUT_MS). */ readonly inactivityTimeoutMs?: number; readonly onStart?: (pid: number) => unknown; readonly beforeDispatch?: () => void }
 export async function runCodexCliProcess(input: CodexProcessInput, signal: AbortSignal): Promise<CodexProcessResult> {
   active(signal, input.deadline);
   const inactivityTimeoutMs = input.inactivityTimeoutMs ?? CODEX_CLI_INACTIVITY_TIMEOUT_MS;
@@ -122,6 +125,9 @@ export async function runCodexCliProcess(input: CodexProcessInput, signal: Abort
     const schemaPath = join(workspace, 'schema.json'), lastMessagePath = join(workspace, 'last-message.json');
     await writeFile(schemaPath, input.schemaText, { mode: 0o600, flag: 'wx' });
     await writeFile(lastMessagePath, '', { mode: 0o600, flag: 'wx' });
+    if (input.baseInstructions !== undefined) {
+      await writeFile(join(workspace, ENGINE_INSTRUCTIONS_FILE), input.baseInstructions, { mode: 0o600, flag: 'wx' });
+    }
     const imagePaths: string[] = [];
     for (const image of input.images) {
       if (!/^image-\d{2}\.(png|jpg|webp)$/.test(image.name)) throw new Error('Invalid image name.');
@@ -129,7 +135,7 @@ export async function runCodexCliProcess(input: CodexProcessInput, signal: Abort
       await writeFile(imagePath, image.bytes, { mode: 0o600, flag: 'wx' });
       imagePaths.push(imagePath);
     }
-    const args = codexCliArguments({ model: input.model, effort: input.effort, serviceTier: input.serviceTier, workspace, schemaPath, lastMessagePath, imagePaths, subscriptionOnly: input.subscriptionOnly });
+    const args = codexCliArguments({ model: input.model, effort: input.effort, serviceTier: input.serviceTier, workspace, schemaPath, lastMessagePath, imagePaths, subscriptionOnly: input.subscriptionOnly, engineInstructions: input.baseInstructions !== undefined });
     await recheckClaudeExecutable(input.executable, signal, workEnd);
     input.beforeDispatch?.();
     active(signal, workEnd);

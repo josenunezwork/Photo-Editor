@@ -114,6 +114,8 @@ describe('Codex CLI planner/critic backend with injected process results', () =>
     expect(runCodexCliProcess).toHaveBeenCalledTimes(2);
     const firstPrompt = vi.mocked(runCodexCliProcess).mock.calls[0]![0].prompt;
     const retryPrompt = vi.mocked(runCodexCliProcess).mock.calls[1]![0].prompt;
+    expect(vi.mocked(runCodexCliProcess).mock.calls[0]![0].baseInstructions).toContain('Do not run commands');
+    expect(vi.mocked(runCodexCliProcess).mock.calls[1]![0].baseInstructions).toBe(vi.mocked(runCodexCliProcess).mock.calls[0]![0].baseInstructions);
     expect(firstPrompt).not.toContain('finish proposal does not parse');
     expect(retryPrompt).toContain('finish proposal does not parse');
   });

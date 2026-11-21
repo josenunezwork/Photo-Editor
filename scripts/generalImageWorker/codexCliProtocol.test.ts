@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 import { prepareGeneralImageModelContract } from './modelContract';
 import { admitCodexStream, projectCodexRequest } from './codexCliProtocol';
+import { bindGeneralImagePythonToolContext, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools } from './pythonToolContext';
 const request: GeneralImageModelRequest = {
   version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, role: 'planner', routingPolicyId: 'a'.repeat(64), routing: { route: 'routine', reason: 'routine' }, maxModelCostMicros: 210_000, planAllowed: true,
   goal: 'Recolor the chair', assets: [{ id: 'source', name: 'source', role: 'source', width: 1, height: 1 }], journal: [], previews: [], feedback: '', shareEvidence: false, remainingInspections: 4, observations: [], userDirections: [], previousProgram: null, remainingExperiments: 8, imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'req-1', text: 'Recolor the chair.', status: 'open' }], step: 1,
@@ -43,6 +44,24 @@ describe('Codex stream admission', () => {
     expect(() => projectCodexRequest({ ...request, shareEvidence: true, previews: Array.from({ length: 18 }, () => previews[0]) })).toThrow(expect.objectContaining({ reason: 'invalid-proposal', detail: 'codex-cli:image-count-limit' }));
   });
   it('projects the unmodified shared schema', () => { expect(projectCodexRequest(request).schemaText).toBe(JSON.stringify(prepareGeneralImageModelContract(request).schema)); });
+  it('puts only the stable role and trusted toolkit before changing image evidence', () => {
+    const first = { ...request, goal: 'Private task goal', feedback: 'Private task feedback' };
+    const second = { ...first, goal: 'New private goal', feedback: 'New private feedback', step: 2 };
+    const toolbox = qualifiedGeneralImagePythonTools({ imageId: `sha256:${'b'.repeat(64)}`, revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION });
+    bindGeneralImagePythonToolContext(first, toolbox, () => true);
+    bindGeneralImagePythonToolContext(second, toolbox, () => true);
+    const firstProjection = projectCodexRequest(first), secondProjection = projectCodexRequest(second);
+    const contract = prepareGeneralImageModelContract(first);
+    const { pythonTools, ...taskMetadata } = JSON.parse(contract.metadata);
+    expect(firstProjection.baseInstructions).toBe(secondProjection.baseInstructions);
+    expect(firstProjection.baseInstructions).toContain(contract.instructions);
+    expect(firstProjection.baseInstructions).toContain(JSON.stringify({ pythonTools }));
+    expect(firstProjection.baseInstructions).not.toContain('Private task');
+    expect(JSON.parse(firstProjection.prompt.split('\n')[0]!)).toEqual(taskMetadata);
+    expect(firstProjection.prompt).toContain('Private task feedback');
+    expect(firstProjection.prompt).not.toContain('pythonTools":{');
+    expect(projectCodexRequest({ ...first, role: 'critic', routing: { route: 'critic', reason: 'critic' } }).baseInstructions).not.toContain('pythonTools');
+  });
 });
 
 describe('oversized requests', () => {
