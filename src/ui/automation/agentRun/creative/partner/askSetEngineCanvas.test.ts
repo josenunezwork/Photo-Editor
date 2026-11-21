@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createCanonicalApprovedRegion } from '@/lib/automation/generalImage/pixelLock';
+import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImageCanvasPort, GeneralImageCapture, GeneralImageSourceBinding } from '@/lib/automation/generalImage/types';
+import { issueGeneralImageUpscaleKeep, verifyGeneralImageUpscaleKeep } from '@/lib/automation/generalImage/upscale';
 import { createAskSetEngineCanvas } from './askSetEngineCanvas';
 
 const capture: GeneralImageCapture = {
@@ -32,6 +34,22 @@ describe('Ask set engine canvas', () => {
     expect(host.capture).toHaveBeenCalledWith(request.signal, options);
     expect(host.publish).toHaveBeenCalledWith(expect.objectContaining({ binding: current.binding }));
     expect(vi.mocked(host.publish).mock.calls[0]?.[0]).not.toHaveProperty('canonicalRegionKey');
+  });
+
+  it('rebinds only an issued enlargement receipt to the identical recaptured source', async () => {
+    const current = { ...capture, binding: { ...capture.binding, generation: 2 } };
+    const host: GeneralImageCanvasPort = { capture: vi.fn().mockResolvedValue(current), publish: vi.fn().mockResolvedValue({ status: 'published' }) };
+    const canvas = subject(host);
+    const pixels = encodeGeneralImagePixels(2, 2, new Uint8Array(16).fill(255))!;
+    const receipt = issueGeneralImageUpscaleKeep(capture.binding, capture.asset, pixels);
+
+    await expect(canvas.publish({ ...request, pixels, upscaleKeep: { ...receipt } })).resolves.toEqual({ status: 'invalid' });
+    expect(host.publish).not.toHaveBeenCalled();
+
+    await expect(canvas.publish({ ...request, pixels, upscaleKeep: receipt })).resolves.toEqual({ status: 'published' });
+    const committed = vi.mocked(host.publish).mock.calls[0]![0];
+    expect(committed.binding).toBe(current.binding);
+    expect(verifyGeneralImageUpscaleKeep(committed.upscaleKeep!, current.binding, current.asset, pixels)).toBe(true);
   });
 
   it('refuses a changed source before publication', async () => {

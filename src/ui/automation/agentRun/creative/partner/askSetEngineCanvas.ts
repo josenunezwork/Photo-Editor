@@ -1,3 +1,4 @@
+import { issueGeneralImageUpscaleKeep, verifyGeneralImageUpscaleKeep } from '@/lib/automation/generalImage/upscale';
 import type {
   GeneralImageCanvasPort,
   GeneralImageCapture,
@@ -131,8 +132,14 @@ export function createAskSetEngineCanvas(input: {
           if ((request.canonicalRegionKey && !canonicalRegionKey) || !await sourceCurrent() || !isActive() || request.signal.aborted) {
             return { status: 'stale' as const };
           }
-          return canvas.publish({ ...request, binding: current.binding,
-            ...(request.canonicalRegionKey !== undefined ? { canonicalRegionKey } : {}) });
+          const receipt = request.upscaleKeep;
+          if (receipt && !verifyGeneralImageUpscaleKeep(receipt, captured.binding, captured.asset, request.pixels)) return { status: 'invalid' as const };
+          return canvas.publish({
+            ...request,
+            binding: current.binding,
+            ...(request.canonicalRegionKey !== undefined ? { canonicalRegionKey } : {}),
+            ...(receipt ? { upscaleKeep: issueGeneralImageUpscaleKeep(current.binding, current.asset, request.pixels) } : {}),
+          });
         });
         return result ?? { status: 'stale' };
       } catch {

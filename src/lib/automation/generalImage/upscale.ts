@@ -1,0 +1,91 @@
+import { dimensionText } from '@/lib/shell/copyFormat';
+import type { GeneralImagePixels, GeneralImageSourceBinding } from './types';
+
+export const UPSCALE_MAX_SOURCE_PIXELS = 1_048_576;
+export const UPSCALE_MAX_OUTPUT_PIXELS = 4_194_304;
+export const UPSCALE_MAX_EDGE = 4096;
+export const UPSCALE_MODEL_SCALE = 4;
+
+export const GENERAL_IMAGE_UPSCALE_COPY = Object.freeze({
+  start: 'Upscale on This Device',
+  preparing: 'Upscaling on this device…',
+  layer: 'Upscaled Photo',
+  keepHistory: 'Keep upscaled photo',
+  ready: (width: number, height: number) => `Upscaled to ${dimensionText(width, height)} on this device. Review the estimated detail before keeping.`,
+  scope: 'Upscaling changes the whole photo. Clear the marked area, remove reference photos and deselect project methods to try it.',
+  ratio: 'Use dimensions that keep the photo’s proportions and enlarge both sides, or ask for a scale such as 2×.',
+  size: 'On-device upscaling supports source photos up to 1 megapixel and results up to 4 megapixels, 4096 pixels per side, and 4× the original size.',
+  unavailable: 'On-device upscaling could not run on this device.',
+  fidelity: 'The enlargement did not pass the source fidelity check.',
+  first: 'Ask for another size, or keep the enlargement before requesting another edit.',
+});
+
+interface Dimensions { readonly width: number; readonly height: number }
+export type GeneralImageUpscaleRequest = Dimensions | Readonly<{ scale: number }>;
+
+const PAIR = String.raw`(\d{1,9})\s*[×x]\s*(\d{1,9})(?:\s*(?:px|pixels))?`;
+const PHOTO = String.raw`(?:it|this(?: (?:image|photo|picture|product photo))?|the (?:image|photo|picture|product photo))`;
+const ENLARGE = String.raw`(?:upscale|enlarge|super[- ]?resolve|resize)`;
+const PRESERVE = /\s*(?:,?\s+(?:without changing (?:it|the (?:product|photo|image|subject)(?:’s proportions)?|anything else)|while preserving (?:the )?(?:proportions|product|subject|aspect ratio)|(?:and )?keep (?:the )?(?:same )?(?:proportions|aspect ratio|product unchanged)))?[.!]?$/iu;
+const TO_SIZE = new RegExp(String.raw`^${ENLARGE}(?: ${PHOTO})? to ${PAIR}(?: and sharpen(?: it)?)?$`, 'iu');
+const MAKE_SIZE = new RegExp(String.raw`^make ${PHOTO} (?:a )?(?:sharp )?${PAIR}(?: (?:sharp )?(?:product )?(?:image|photo|picture))?$`, 'iu');
+const BY_SCALE = new RegExp(String.raw`^(?:upscale|enlarge|super[- ]?resolve)(?: ${PHOTO})?(?: (?:by|to))? (\d+(?:\.\d+)?)\s*[×x](?: and sharpen(?: it)?)?$`, 'iu');
+const DEFAULT_SCALE = new RegExp(String.raw`^(?:upscale|enlarge|super[- ]?resolve)(?: ${PHOTO})?$`, 'iu');
+
+/** Admit standalone enlargements only. A size embedded in an edit or its preservation instructions is not authorization. */
+export function parseGeneralImageUpscaleRequest(text: string): GeneralImageUpscaleRequest | null {
+  const goal = text.trim().replace(/\s+/gu, ' ').replace(/^please /iu, '').replace(PRESERVE, '').trim();
+  const dimensions = TO_SIZE.exec(goal) ?? MAKE_SIZE.exec(goal);
+  if (dimensions) return { width: Number(dimensions[1]), height: Number(dimensions[2]) };
+  const scale = BY_SCALE.exec(goal);
+  if (scale) return { scale: Number(scale[1]) };
+  return DEFAULT_SCALE.test(goal) ? { scale: 2 } : null;
+}
+
+export function generalImageUpscaleRequestForSource(text: string, source: Dimensions): GeneralImageUpscaleRequest | null {
+  const request = parseGeneralImageUpscaleRequest(text);
+  if (!request || 'scale' in request || /^(?:please )?(?:upscale|enlarge|super[- ]?resolve)\b/iu.test(text.trim())) return request;
+  return request.width > source.width || request.height > source.height ? request : null;
+}
+
+export function generalImageUpscaleRefusal(source: Dimensions, target: Dimensions): string | null {
+  const { width, height } = target;
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < source.width || height < source.height
+    || width === source.width && height === source.height
+    || Math.abs(width * source.height - height * source.width) > Math.max(source.width, source.height) / 2) {
+    return GENERAL_IMAGE_UPSCALE_COPY.ratio;
+  }
+  if (source.width * source.height > UPSCALE_MAX_SOURCE_PIXELS
+    || Math.max(width, height) > UPSCALE_MAX_EDGE || width * height > UPSCALE_MAX_OUTPUT_PIXELS
+    || width > source.width * UPSCALE_MODEL_SCALE || height > source.height * UPSCALE_MODEL_SCALE) {
+    return GENERAL_IMAGE_UPSCALE_COPY.size;
+  }
+  return null;
+}
+
+export function generalImageUpscaleDimensions(source: Dimensions, request: GeneralImageUpscaleRequest): Dimensions {
+  return 'scale' in request
+    ? { width: Math.round(source.width * request.scale), height: Math.round(source.height * request.scale) }
+    : request;
+}
+
+export interface GeneralImageUpscaleKeep {
+  readonly binding: GeneralImageSourceBinding;
+  readonly source: GeneralImagePixels;
+  readonly pixels: GeneralImagePixels;
+}
+
+const issuedKeeps = new WeakSet<GeneralImageUpscaleKeep>();
+
+/** The controller issues this only after delivery passes. Binding and frozen pixel identity survive into the canvas transaction. */
+export function issueGeneralImageUpscaleKeep(binding: GeneralImageSourceBinding, source: GeneralImagePixels, pixels: GeneralImagePixels): GeneralImageUpscaleKeep {
+  const keep = Object.freeze({ binding, source: Object.freeze({ width: source.width, height: source.height, rgbaBase64: source.rgbaBase64 }), pixels });
+  issuedKeeps.add(keep);
+  return keep;
+}
+
+export function verifyGeneralImageUpscaleKeep(keep: GeneralImageUpscaleKeep, binding: GeneralImageSourceBinding, source: GeneralImagePixels, pixels: GeneralImagePixels): boolean {
+  return issuedKeeps.has(keep) && keep.binding === binding && keep.source.width === source.width
+    && keep.source.height === source.height && keep.source.rgbaBase64 === source.rgbaBase64
+    && keep.pixels === pixels && generalImageUpscaleRefusal(source, pixels) === null;
+}

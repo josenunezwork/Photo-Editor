@@ -1,3 +1,5 @@
+import { GENERAL_IMAGE_UPSCALE_COPY as UPSCALE_COPY, generalImageUpscaleDimensions, generalImageUpscaleRefusal, generalImageUpscaleRequestForSource, issueGeneralImageUpscaleKeep, verifyGeneralImageUpscaleKeep, type GeneralImageUpscaleKeep, type GeneralImageUpscaleRequest } from '@/lib/automation/generalImage/upscale';
+import { measureGeneralImageUpscale, type GeneralImageUpscaler } from '@/lib/automation/generalImage/upscaleRaster';
 import { isGeneralImageGlassContentsIntent } from '@/lib/automation/generalImage/glassContentsIntent';
 import { generalImageCollateralSentence, parseGeneralImageCollateralBoxes } from '@/lib/automation/generalImage/collateralFacts';
 import { GENERAL_IMAGE_PROVIDER_REFUSAL_COPY as PROVIDER_REFUSAL_COPY } from '@/lib/automation/generalImage/imageProviderRefusalCopy';
@@ -253,6 +255,7 @@ export interface GeneralImageTaskControllerOptions {
    * `gateVetoesAccept` (default off) also requires a passing gate before accepted or minor delivery.
    */
   readonly deliveryPolicy?: Readonly<{ bestEffort?: boolean; relaxedAccept?: boolean; gateVetoesAccept?: boolean; gate?: (candidate: GeneralImageCandidate, context?: GeneralImageDeliveryGateContext) => GeneralImageDeliveryGateResult | Promise<GeneralImageDeliveryGateResult> }>;
+  readonly upscale?: GeneralImageUpscaler;
 }
 
 const ACTIVE_PHASES = new Set<GeneralImageTaskPhase>(['planning', 'experimenting', 'reviewing', 'publishing']);
@@ -747,6 +750,10 @@ export function createGeneralImageTaskController(
   const deliveryGate = options.deliveryPolicy?.gate;
   const gateVetoesAccept = options.deliveryPolicy?.gateVetoesAccept === true && deliveryGate !== undefined;
   const gateAbort = new AbortController();
+  const upscaleKeeps = new WeakMap<GeneralImagePixels, GeneralImageUpscaleKeep>();
+  let localUpscaleTaskId: string | null = null;
+  let upscaleUsedWorker = false;
+  const isLocalUpscaleTask = () => view.taskId !== null && view.taskId === localUpscaleTaskId;
   // Requests carry the cap only when one was configured, so default tasks keep their exact wire shape.
   const modelCallCapField = options.maxModelCalls === undefined ? {} : { maxModelCalls: modelCallCap };
   const listeners = new Set<() => void>();
@@ -1963,7 +1970,7 @@ export function createGeneralImageTaskController(
   };
 
   const retireWorker = (id = activeTaskId()): Promise<boolean> => {
-    if (id === null) return Promise.resolve(true);
+    if (id === null || id === localUpscaleTaskId && !upscaleUsedWorker) return Promise.resolve(true);
     if (id === view.taskId) plannerEvidence.reset();
     const previous = retirements.get(id);
     if (previous) return previous.promise;
@@ -2004,7 +2011,7 @@ export function createGeneralImageTaskController(
     // The epoch moves first: a gate still pending at this stop refines the delivery only while the epoch it captured is current.
     if (deliverable) { journal('failure', 'The task time limit was reached.', undefined, undefined, 'expired'); epoch += 1; deliverWithinDeadlineReserve(epoch, 'deadline'); endDeadline(); return; }
     epoch += 1; running = false; endDeadline();
-    set({ phase: 'expired', terminalReason: 'expired', requirements: Object.freeze(view.requirements.map(requirement => requirement.proof && requirement.proof.kind !== 'visual' ? { ...requirement, status: 'open' as const, step: null, basis: null } : requirement)), summary: 'The task time limit was reached.', unmet: Object.freeze([...view.unmet, 'Task time limit reached.']), question: null, activeRequirementIds: [], canContinue: !publicationUncertain && transition === null && assignmentTasks < GENERAL_IMAGE_LIMITS.maxAssignmentTasks });
+    set({ phase: 'expired', terminalReason: 'expired', requirements: Object.freeze(view.requirements.map(requirement => requirement.proof && requirement.proof.kind !== 'visual' ? { ...requirement, status: 'open' as const, step: null, basis: null } : requirement)), summary: 'The task time limit was reached.', unmet: Object.freeze([...view.unmet, 'Task time limit reached.']), question: null, activeRequirementIds: [], canContinue: !isLocalUpscaleTask() && !publicationUncertain && transition === null && assignmentTasks < GENERAL_IMAGE_LIMITS.maxAssignmentTasks });
     recordTask('expired');
     journal('failure', 'The task time limit was reached.', undefined, undefined, 'expired');
   };
@@ -3470,9 +3477,10 @@ export function createGeneralImageTaskController(
   const gateOf = (candidate: GeneralImageCandidate): GeneralImageDeliveryGateResult | Promise<GeneralImageDeliveryGateResult> => {
     const overlay = overlayGateFailures.get(candidate.pixels);
     if (overlay) return overlay;
-    if (!deliveryGate) return GENERAL_IMAGE_DELIVERY_NO_GATE;
     const known = gateResults.get(candidate.pixels);
     if (known !== undefined) return known;
+    if (candidate.upscale) return generalImageDeliveryGateError('missing upscale result');
+    if (!deliveryGate) return GENERAL_IMAGE_DELIVERY_NO_GATE;
     let value: GeneralImageDeliveryGateResult | Promise<GeneralImageDeliveryGateResult>;
     try {
       const source = input ? sourceAsset(input.assets) : null;
@@ -6946,6 +6954,90 @@ export function createGeneralImageTaskController(
     }
   };
 
+  const runLocalUpscale = async (request: GeneralImageUpscaleRequest) => {
+    const captured = input!;
+    const source = sourceAsset(captured.assets)!;
+    const binding = captured.binding!;
+    const taskId = view.taskId!;
+    const revision = view.intentRevision;
+    const run = ++epoch;
+    const controller = new AbortController();
+    abort = controller;
+    running = true;
+    deadlineDelivery = null;
+    status = null;
+    const current = () => live(run) && input === captured && view.taskId === taskId && view.intentRevision === revision && pendingDirection === null;
+    const target = generalImageUpscaleDimensions(source, request);
+    const blocked = captured.assets.length !== 1 || captured.areaEdit || captured.canonicalRegionKey || captured.canonicalRegion || captured.selectedMethods?.length
+      ? UPSCALE_COPY.scope
+      : generalImageUpscaleRefusal(source, target);
+    if (blocked) {
+      fail(run, 'planner-unsupported', blocked, 'unsupported');
+      return;
+    }
+    armDeadline(taskId);
+    set({ phase: 'experimenting', summary: UPSCALE_COPY.preparing, pendingPaidTurn: null, experiments: 1 });
+    if (!current()) return;
+    journal('experiment', UPSCALE_COPY.preparing);
+    if (!current()) return;
+    const active = beginRequest('experiment');
+    try {
+      const upscale = options.upscale ?? (typeof document === 'undefined' ? null : (await import('@/ui/canvas/segmentation-lazy/localUpscaleRuntime')).upscaleGeneralImageOnDevice);
+      if (!current()) return;
+      if (!upscale) { fail(run, 'planner-unsupported', UPSCALE_COPY.unavailable, 'unsupported'); return; }
+      const rendered = await upscale(source, target, controller.signal);
+      if (!current()) return;
+      if (view.holdRequested && !await suspendAt(run, 'before-critic', 'experimenting', false, current)) return;
+      const pixels = Object.freeze({ width: rendered.width, height: rendered.height, rgbaBase64: rendered.rgbaBase64 });
+      const fidelity = pixels.width === target.width && pixels.height === target.height ? measureGeneralImageUpscale(source, pixels) : null;
+      // The source-grid round trip catches gross divergence after ordinary interpolation softens edges.
+      if (!fidelity || fidelity.meanAbsoluteDelta > 12) { fail(run, 'planner-unsupported', UPSCALE_COPY.fidelity, 'unsupported'); return; }
+      const summary = UPSCALE_COPY.ready(target.width, target.height);
+      const ids = Object.freeze(view.requirements.map(requirement => requirement.id));
+      const candidate: GeneralImageCandidate = Object.freeze({
+        id: `candidate-${++candidateSequence}`, pixels, upscale: true, summary, reviewSummary: summary,
+        review: 'unreviewed', reviewRevision: revision, hardChecks: 'passed', requirementIds: ids, metRequirementIds: [],
+        measurement: Object.freeze({
+          changedPixels: target.width * target.height, totalPixels: target.width * target.height,
+          meanAbsoluteDelta: fidelity.meanAbsoluteDelta, maxOutsideMaskDelta: null, opaquePixels: fidelity.opaquePixels,
+        }),
+      });
+      let gate: GeneralImageDeliveryGateResult = Object.freeze({ pass: true, failures: Object.freeze([]), measured: Object.freeze(['upscale-source-fidelity']) });
+      if (deliveryGate && captured.sharePreviews) {
+        // The identity check compares the same field of view in source coordinates. The full-resolution raster stays in the editor.
+        upscaleUsedWorker = true;
+        const checked = await Promise.resolve().then(() => deliveryGate({ ...candidate, pixels: fidelity.pixels }, {
+          taskId, intentEpoch: revision, source, target: null, signal: controller.signal,
+        })).then(checkedGeneralImageDeliveryGateResult, generalImageDeliveryGateError);
+        if (!current()) return;
+        if (deliveryGateDisposition(candidate, checked) === 'fail') {
+          fail(run, 'planner-unsupported', generalImageDeliveryGateVetoCopy(checked), 'unsupported');
+          return;
+        }
+        gate = checked;
+      }
+      gateResults.set(pixels, gate);
+      upscaleKeeps.set(pixels, issueGeneralImageUpscaleKeep(binding, source, pixels));
+      const unchecked = deliveryGateDisposition(candidate, gate) === 'hold-people-unchecked';
+      const delivered = unchecked ? Object.freeze({ ...candidate, reviewSummary: GENERAL_IMAGE_PEOPLE_UNCHECKED_COPY }) : candidate;
+      running = false;
+      endDeadline();
+      deadlineDelivery = { taskId, candidateId: candidate.id };
+      set({
+        phase: 'ready', terminalReason: unchecked ? 'people-unchecked' : 'accepted', summary: delivered.reviewSummary,
+        candidates: Object.freeze([delivered]), selectedCandidateId: candidate.id, activeRequirementIds: [],
+        delivery: deliveryOf(delivered, 'accepted', null, { gate, rank: [] }),
+      });
+      if (!current()) return;
+      journal('review', delivered.reviewSummary, candidate.id, candidate.measurement);
+      recordTask('ready');
+    } catch {
+      if (current()) fail(run, 'planner-unsupported', UPSCALE_COPY.unavailable, 'unsupported');
+    } finally {
+      endRequest(active);
+    }
+  };
+
   const begin = async (feedback: string, preserveBrief = false, replay: ReplayProposal | null = null) => {
     if (taskRetired()) { running = false; set({ notice: retiredTaskNotice() }); return; }
     if (view.taskId !== null && now() >= deadline) { stopForDeadline(view.taskId); return; }
@@ -6995,7 +7087,7 @@ export function createGeneralImageTaskController(
   const canExportMethod = () => !criteriaReconciliation.hasPending() && !disposed && pendingDirection === null && view.taskId !== null && !['idle', 'stopped', 'expired', 'failed'].includes(view.phase);
 
   const runContinuation = async (direction: string | null, requestedCount: 1 | 3): Promise<void> => {
-    if (stopTeardown || variantBatch.active || disposed || transition !== null || publicationUncertain || modelReceiptInvalid || input === null || !(['published', 'stopped', 'expired'].includes(view.phase) || deadlineEnded()) || assignmentTasks >= GENERAL_IMAGE_LIMITS.maxAssignmentTasks || (direction !== null && (direction.trim().length === 0 || direction.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters))) return;
+    if (isLocalUpscaleTask() || stopTeardown || variantBatch.active || disposed || transition !== null || publicationUncertain || modelReceiptInvalid || input === null || !(['published', 'stopped', 'expired'].includes(view.phase) || deadlineEnded()) || assignmentTasks >= GENERAL_IMAGE_LIMITS.maxAssignmentTasks || (direction !== null && (direction.trim().length === 0 || direction.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters))) return;
     const oldTask = view.taskId; const continuationEpoch = ++epoch; const captureAbort = new AbortController(); transition = { epoch: continuationEpoch, abort: captureAbort, kind: 'continue' }; set({ transitionPending: true });
     try {
       if (!(await retireWorker(oldTask))) { if (!disposed && transition?.epoch === continuationEpoch) set({ summary: 'The previous worker task could not be retired. Continue is blocked.', notice: { kind: 'retirement-failed', text: 'The previous worker task could not be retired.' } }); return; }
@@ -7117,6 +7209,10 @@ export function createGeneralImageTaskController(
     },
     followupCandidateGate(candidate) {
       if (overlayGateFailures.has(candidate.pixels)) return 'fail';
+      if (candidate.upscale) {
+        const gate = gateResults.get(candidate.pixels);
+        return !gate || gate instanceof Promise ? 'fail' : deliveryGateDisposition(candidate, gate);
+      }
       if (!deliveryGate || !batchCandidatePixels.has(candidate.pixels)) return null;
       const gate = gateResults.get(candidate.pixels);
       return !gate || gate instanceof Promise ? 'pending' : deliveryGateDisposition(candidate, gate);
@@ -7148,6 +7244,7 @@ export function createGeneralImageTaskController(
       if (compositionCleanupUncertain) { set({ phase: 'failed', terminalReason: 'internal', error: 'An editable composition could not be released. Reopen the editor before starting another task.' }); return; }
       frozenForFollowup = false;
       const source = sourceAsset(nextInput.assets); const mask = maskAsset(nextInput.assets);
+      const localUpscale = source && generalImageUpscaleRequestForSource(nextInput.goal, source);
       const maskCount = nextInput.assets.filter((asset) => asset.role === 'mask').length;
       const totalPixels = nextInput.assets.reduce((total, asset) => total + asset.width * asset.height, 0);
       const ids = new Set(nextInput.assets.map((asset) => asset.id));
@@ -7177,9 +7274,9 @@ export function createGeneralImageTaskController(
         const retired = await retireWorker(view.taskId);
         if (disposed || transition !== starting || epoch !== startEpoch || startAbort.signal.aborted) return;
         if (!retired) { set({ phase: 'failed', terminalReason: 'internal', error: 'The previous worker task could not be retired. Pair again before starting a new task.', notice: { kind: 'retirement-failed', text: 'The previous worker task could not be retired.' } }); return; }
-      const selectedReferenceCapability = await ordinaryGeneralImageSelectedReferenceCapability(worker, nextInput.selectedMethods ?? [], startAbort.signal);
+      const selectedReferenceCapability = localUpscale ? undefined : await ordinaryGeneralImageSelectedReferenceCapability(worker, nextInput.selectedMethods ?? [], startAbort.signal);
       if (disposed || transition !== starting || epoch !== startEpoch || startAbort.signal.aborted) return;
-      const selectedSupportSetCapability = nextInput.assets.some(asset => asset.role === 'reference') ? undefined : await ordinaryGeneralImageSelectedSupportSetCapability(worker, nextInput.selectedMethods ?? [], startAbort.signal);
+      const selectedSupportSetCapability = localUpscale || nextInput.assets.some(asset => asset.role === 'reference') ? undefined : await ordinaryGeneralImageSelectedSupportSetCapability(worker, nextInput.selectedMethods ?? [], startAbort.signal);
       if (disposed || transition !== starting || epoch !== startEpoch || startAbort.signal.aborted) return;
       methods = new GeneralImageMethods(makeTaskId, selectedReferenceCapability, selectedSupportSetCapability); pendingMethod = null; progress.clear(); candidateFamilies.clear(); manualMethodReview = false;
       if (!verifyProjectMethodEvidence(nextInput.selectedMethodEvidence ?? []) || !(await methods.addSelected(nextInput.selectedMethods ?? [], nextInput.selectedMethodEvidence ?? [], nextInput.selectedMethodLearning ?? []))) { set({ phase: 'failed', terminalReason: 'internal', error: 'A selected project method is invalid.' }); return; }
@@ -7231,7 +7328,17 @@ export function createGeneralImageTaskController(
       }
       stoppedTaskId = null; stoppedBatchPriorReservationIds = null; imageServiceBlocked = null; modelAllowance = input.maxModelCostMicros; taskModelReserved = 0; repairModelCalls = 0; repairTurnDeadlines = 0; reviseRepairAttempts = 0; completedRepairAttempts = 0; runningBest = null; routingReason = 'routine'; pairedRoutingFingerprint = null; modelReceiptInvalid = false; taskImageCeilings = 0; taskImageCalls = 0; turnPaidImageCalls = 0; turnPaidImageCallLimit = input.candidateCount === 3 ? 3 : singleTurnPaidImageLimit; paidImageCandidateIds.clear(); publicationUncertain = false; currentSourceKey = input.sourceKey; transition = null;
       recomputeAssignmentReserved();
+      localUpscaleTaskId = localUpscale ? nextTaskId : null;
+      upscaleUsedWorker = false;
       view = { ...createInitialView(), inspectionLimit: GENERAL_IMAGE_ORDINARY_TASK_INSPECTION_LIMIT, methods: methods.views(), pace: view.pace, taskId: nextTaskId, assignmentId: nextAssignmentId, step: assignmentTasks, source: input.assets.find(asset => asset.role === 'source') ?? null, goal: input.goal, requirements: Object.freeze([defaultRequirement(input.goal)]), spendSnapshot, ledgerState, ledgerMessage, priorSpendUnknown, imageCostMicros: assignmentReserved, imageHeldMicros, imageUnconfirmedMicros, unconfirmedHolds, ...(priorImageReceipts ? { imageReceipts: priorImageReceipts } : {}), stopSettlement: null, pendingPaidTurn: Object.freeze({ remainingImages: turnPaidImageCallLimit, pausedProposalImages: null }), modelCostMicros: modelReserved, modelAllowanceMicros: modelAllowance, modelReceipts: priorModelReceipts }; emit();
+      if (localUpscale) {
+        if (disposed || epoch !== startEpoch || startAbort.signal.aborted || view.taskId !== nextTaskId) return;
+        const startedAt = now();
+        deadline = startedAt + taskTimeoutMs;
+        set({ startedAt, deadlineAt: deadline, notice: null, pendingPaidTurn: null });
+        if (!disposed && epoch === startEpoch && !startAbort.signal.aborted) await runLocalUpscale(localUpscale);
+        return;
+      }
       if (worker.spendLedger && input.assignmentTotalAllowanceMicros === undefined) {
         try {
           const startKey = ledgerKeyFor(nextAssignmentId);
@@ -7411,6 +7518,12 @@ export function createGeneralImageTaskController(
     },
     async correct(correction) {
       if (stopTeardown || taskRetired()) return;
+      if (isLocalUpscaleTask()) {
+        if (input && view.source && correction.length <= GENERAL_IMAGE_LIMITS.maxGoalCharacters && generalImageUpscaleRequestForSource(correction, view.source) && !running && ['ready', 'unsupported'].includes(view.phase)) {
+          await this.start({ ...input, goal: correction });
+        }
+        return;
+      }
       if (view.imageVariantsPending || disposed || modelReceiptInvalid || running || input === null || !['ready', 'partial', 'unsupported', 'needs-input'].includes(view.phase) || correction.trim().length === 0 || correction.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) return;
       if (now() >= deadline) { stopForDeadline(view.taskId!); return; }
       if (view.modelCalls >= modelCallCap) return;
@@ -7433,6 +7546,11 @@ export function createGeneralImageTaskController(
     steer(text) {
       if (stopTeardown || taskRetired()) return 'refused';
       const direction = text.trim();
+      if (isLocalUpscaleTask()) {
+        if (disposed || !input || running || keeping || transition || direction.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters || !['ready', 'unsupported'].includes(view.phase) || !view.source || !generalImageUpscaleRequestForSource(direction, view.source)) return 'refused';
+        void this.correct(direction);
+        return 'started';
+      }
       if (disposed || modelReceiptInvalid || direction.length === 0 || direction.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters || input === null) return 'refused';
       const batch = variantBatch.state, idle = ['ready', 'partial', 'unsupported', 'needs-input'].includes(view.phase) && !running;
       const revoking = batch !== null && (variantBatch.active || variantRevoke !== null || idle && view.imageVariantsPending);
@@ -7514,7 +7632,7 @@ export function createGeneralImageTaskController(
       const acceptedByModel = candidate?.review === 'accepted' && candidate.reviewRevision === view.intentRevision && pendingDirection === null;
       const acceptedByHuman = review === 'human' && pendingDirection === null && candidate !== undefined && candidate.hardChecks === 'passed' && !acceptedByModel;
       if (candidate === undefined || candidate.hardChecks !== 'passed' || (!acceptedByModel && !acceptedByHuman) || input.binding === null) return { status: 'invalid' };
-      if (deliveryGate && (gateVetoesAccept || batchCandidatePixels.has(candidate.pixels))) {
+      if (candidate.upscale || deliveryGate && (gateVetoesAccept || batchCandidatePixels.has(candidate.pixels))) {
         const keepInput = input, keepTask = view.taskId, keepStep = view.step, keepRevision = view.intentRevision, admissionEpoch = epoch;
         const rawGate = gateOf(candidate);
         const gateResult = rawGate instanceof Promise ? await rawGate : rawGate;
@@ -7530,19 +7648,25 @@ export function createGeneralImageTaskController(
       if ((candidate.composition !== undefined || candidate.nativeAdjustmentStep !== undefined) && !candidateCompositions.has(candidate.id)) return { status: 'invalid' };
       const sourceAsset = input.assets.find(asset => asset.role === 'source');
       const structuralCutout = candidate.composition?.kind === 'source-cutout';
+      const upscaleKeep = upscaleKeeps.get(candidate.pixels);
+      if (candidate.upscale && (!upscaleKeep || !sourceAsset || !verifyGeneralImageUpscaleKeep(upscaleKeep, input.binding, sourceAsset, candidate.pixels))) return { status: 'invalid' };
       const sourceByteLength = sourceAsset ? generalImageByteLength(sourceAsset.width, sourceAsset.height) : null;
       if (
         !sourceAsset
         || sourceByteLength === null
-        || sourceAsset.width !== candidate.pixels.width
-        || sourceAsset.height !== candidate.pixels.height
-        || (!structuralCutout && sourceAsset.rgbaBase64 === candidate.pixels.rgbaBase64)
+        || (!upscaleKeep && (sourceAsset.width !== candidate.pixels.width
+          || sourceAsset.height !== candidate.pixels.height
+          || (!structuralCutout && sourceAsset.rgbaBase64 === candidate.pixels.rgbaBase64)))
       ) {
         set({ summary: 'This candidate has no changes to keep.' });
         return { status: 'invalid' };
       }
       let prepared: PreparedGeneralImageKeep | null = null;
-      if (sourceByteLength <= 262_144) {
+      if (upscaleKeep) {
+        const bytes = decodeGeneralImagePixels(candidate.pixels);
+        if (!bytes) return { status: 'invalid' };
+        prepared = { candidateBytes: bytes, changedPixels: candidate.pixels.width * candidate.pixels.height, overlay: null };
+      } else if (sourceByteLength <= 262_144) {
         prepared = prepareGeneralImageKeep(sourceAsset, candidate.pixels, !structuralCutout);
         if (prepared === null || (prepared.changedPixels === 0 && !structuralCutout)) {
           set({ summary: 'This candidate has no changes to keep.' });
@@ -7658,8 +7782,9 @@ export function createGeneralImageTaskController(
             result = await canvas.publish({
               binding: input.binding,
               pixels: overlay ?? candidate.pixels,
-              name: `General image step ${view.step}`,
+              name: upscaleKeep ? UPSCALE_COPY.layer : `General image step ${view.step}`,
               form,
+              ...(upscaleKeep ? { upscaleKeep } : {}),
               ...(candidateIsAreaEdit
                 ? {
                     areaEdit: true,
@@ -7691,7 +7816,7 @@ export function createGeneralImageTaskController(
           const stoppedAfterCommit = keepEpoch !== epoch || disposed || signal.aborted;
           wholePhotoFlag = null;
           pausedScopeReplay = null;
-          set({ phase: stoppedAfterCommit ? 'stopped' : 'published', terminalReason: stoppedAfterCommit ? 'stopped' : view.terminalReason ?? 'accepted', holdPoint: null, ...(view.wholePhotoAuthorized ? { wholePhotoAuthorized: null } : {}), summary: candidate.reviewSummary, steps: Object.freeze([...view.steps, step]), requirements, canContinue: !publicationUncertain && assignmentTasks < GENERAL_IMAGE_LIMITS.maxAssignmentTasks }); journal('publish', publishedForm === 'overlay' ? 'The accepted candidate was published as an overlay; existing visibility was preserved.' : 'The accepted candidate was published as a replacement; existing roots stay hidden until Undo.', candidate.id, candidate.measurement); endDeadline();
+          set({ phase: stoppedAfterCommit ? 'stopped' : 'published', terminalReason: stoppedAfterCommit ? 'stopped' : view.terminalReason ?? 'accepted', holdPoint: null, ...(view.wholePhotoAuthorized ? { wholePhotoAuthorized: null } : {}), summary: candidate.reviewSummary, steps: Object.freeze([...view.steps, step]), requirements, canContinue: !isLocalUpscaleTask() && !publicationUncertain && assignmentTasks < GENERAL_IMAGE_LIMITS.maxAssignmentTasks }); journal('publish', publishedForm === 'overlay' ? 'The accepted candidate was published as an overlay; existing visibility was preserved.' : 'The accepted candidate was published as a replacement; existing roots stay hidden until Undo.', candidate.id, candidate.measurement); endDeadline();
           recordTask(stoppedAfterCommit ? 'stopped' : 'published', publicationStep);
           if (!stoppedAfterCommit) { epoch += 1; releaseHeld(); }
           candidateCompositions.delete(candidate.id);
@@ -7866,7 +7991,7 @@ export function createGeneralImageTaskController(
           });
         }
         abortWorker();
-        if (worker.spendLedger) {
+        if (worker.spendLedger && !isLocalUpscaleTask()) {
           pollAfterStopPending = true;
           startLedgerPoll();
           void syncFromWorkerLedger();
