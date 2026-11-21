@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "77fcab1735aaa59d083055f728fb6541b9dc115d",
-  "editorRevision": "77fcab1735aaa59d083055f728fb6541b9dc115d",
+  "qualifiedBase": "975e3d11222f542488826aee0f0486069e99601d",
+  "editorRevision": "975e3d11222f542488826aee0f0486069e99601d",
   "files": [
     {
       "path": "index.html",
@@ -13551,8 +13551,8 @@
     },
     {
       "path": "src/ui/layout/AppShell.tsx",
-      "sha256": "a91a6ce89b6ecff0e354d1d546527de6d7b2ec11cf7b40d0f83eb2d2e1fbc0d3",
-      "bytes": 105263
+      "sha256": "fd7c3f3b7ac024e81908215df6a8045a9ed5422e3c371c34be1e9141c9f5839b",
+      "bytes": 105554
     },
     {
       "path": "src/ui/layout/AskPanelRail.tsx",
