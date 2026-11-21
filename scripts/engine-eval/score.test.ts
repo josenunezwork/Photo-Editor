@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { expect, it } from 'vitest';
 import { EvalBudgetTracker } from './budget';
-import { createEvalQuotaStop, parseCliArgs, planEvalQueueItems } from './run';
+import { createEvalQuotaStop, parseCliArgs, planEvalQueueItems, projectDevBudget } from './run';
 import { formatFamilyScores, parseScoreBaseline, summarizeFamilyScores } from './score';
 import { artifactRootFor, assertPrivateEvalLedger, prepareEvalArtifactRoots } from './splitArtifacts';
 import { loadEvalTaskSelection } from './tasks';
@@ -77,6 +77,19 @@ it('halts score dispatch on the first refusal and preserves in-flight settlement
   const judge = createEvalQuotaStop(true);
   judge.observeJudgeFailure('trial', 'codex-cli');
   expect(judge.signal.aborted).toBe(true);
+});
+
+it('keeps shared ledger detail out of the development report', () => {
+  const budget = new EvalBudgetTracker({ budgetMicros: 8_000_000 });
+  const dev = budget.reserve({ taskRunId: 'run-a/dev-case', kind: 'image-edit', holdMicros: 500_000 });
+  budget.settle(dev, 52_000);
+  budget.reserve({ taskRunId: 'run-a/private-case', kind: 'image-edit', holdMicros: 500_000 });
+  const earlier = budget.reserve({ taskRunId: 'earlier/dev-case', kind: 'image-edit', holdMicros: 500_000 });
+  budget.settleFailClosed(earlier);
+
+  const result = projectDevBudget(budget.snapshot(), new Set(['run-a/dev-case']));
+  expect(result).toMatchObject({ settledMicros: 52_000, heldMicros: 0, budgetMicros: 8_000_000 });
+  expect(result.entries.map(entry => entry.taskRunId)).toEqual(['run-a/dev-case']);
 });
 
 it('compares task repeats and prints only family totals for the holdout', async () => {

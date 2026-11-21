@@ -142,7 +142,7 @@ export function detectAgyQuotaBlock(record: Pick<EvalTaskRunRecord, 'runKey' | '
 }
 
 /** Stops new work across slots while dispatched calls finish settlement and write their evidence. */
-export function createEvalQuotaStop(strictRefusals = false) {
+export function createEvalQuotaStop(strictScoring = false) {
   const stop = new AbortController();
   let blocked: { readonly runKey: string; readonly status: 402 | 429 | null; readonly reason: string } | null = null;
   const record = (runKey: string, status: 402 | 429 | null, reason: string) => {
@@ -155,7 +155,7 @@ export function createEvalQuotaStop(strictRefusals = false) {
     block: () => blocked,
     observeImage(runKey: string, provider: string | undefined, failure: Pick<GeneralImageImageServiceError, 'kind' | 'dispatch'> & { readonly receipt?: GeneralImageImageServiceError['receipt'] }): void {
       if (failure.dispatch !== 'sent') {
-        if (strictRefusals && (failure.dispatch === 'unknown' || failure.kind === 'auth' || failure.kind === 'model-unavailable')) {
+        if (strictScoring && (failure.dispatch === 'unknown' || failure.kind === 'auth' || failure.kind === 'model-unavailable')) {
           record(runKey, null, `${provider ?? 'Image service'} could not confirm dispatch (${failure.kind}) on ${runKey}`);
         }
         return;
@@ -166,7 +166,7 @@ export function createEvalQuotaStop(strictRefusals = false) {
         : provider !== 'openai' ? null : failure.kind === 'billing' ? 402 : failure.kind === 'rate' ? 429 : null;
       if (status !== null) {
         record(runKey, status, `${provider ?? 'Image service'} HTTP ${status}${upstream === status ? '' : ' (inferred from refusal category)'} on ${runKey}`);
-      } else if (strictRefusals && (upstream !== undefined
+      } else if (strictScoring && (upstream !== undefined
         || ['auth', 'model-unavailable', 'input', 'content', 'unknown'].includes(failure.kind))) {
         record(runKey, null, `${provider ?? 'Image service'} refused a sent request (${failure.kind}) on ${runKey}`);
       }
@@ -174,19 +174,19 @@ export function createEvalQuotaStop(strictRefusals = false) {
     observeModel(runKey: string, provider: string, error: unknown): void {
       if (error instanceof GeneralImageModelTurnError && error.refusalCause === 'provider-rate-limited') {
         record(runKey, null, `${provider} reported a model usage or rate limit on ${runKey}`);
-      } else if (strictRefusals && error instanceof GeneralImageModelTurnError
+      } else if (strictScoring && error instanceof GeneralImageModelTurnError
         && (error.refusalCause !== null || error.reason === 'provider-refused' || error.reason === 'model-provider-unavailable')) {
         record(runKey, null, `${provider} refused a model turn (${error.refusalCause ?? error.reason}) on ${runKey}`);
       }
     },
     observeJudgeFailure(runKey: string, provider: EvalJudgeProvider): void {
-      if (strictRefusals) record(runKey, null, `${provider} judge returned no usable verdict on ${runKey}`);
+      if (strictScoring) record(runKey, null, `${provider} judge returned no usable verdict on ${runKey}`);
     },
     observeBudget(runKey: string, error: unknown): void {
-      if (strictRefusals && error instanceof EvalBudgetExceededError) record(runKey, null, `Hard budget cap prevented dispatch on ${runKey}`);
+      if (strictScoring && error instanceof EvalBudgetExceededError) record(runKey, null, `Hard budget cap prevented dispatch on ${runKey}`);
     },
     observeCharge(runKey: string, chargedMicros: number, holdMicros: number): void {
-      if (strictRefusals && chargedMicros > holdMicros) record(runKey, null, `Provider reported a charge above its reservation on ${runKey}`);
+      if (strictScoring && chargedMicros > holdMicros) record(runKey, null, `Provider reported a charge above its reservation on ${runKey}`);
     },
     observeJudge(runKey: string, provider: EvalJudgeProvider, status: 402 | 429 | null): void {
       const label = status === null ? 'reported a subscription usage limit' : `returned HTTP ${status}`;
@@ -2344,7 +2344,7 @@ interface PoolWorkerHandle {
   readonly deliveryGateReady: boolean;
 }
 
-function projectDevBudget(snapshot: BudgetLedgerSnapshot, keys: ReadonlySet<string>): BudgetLedgerSnapshot {
+export function projectDevBudget(snapshot: BudgetLedgerSnapshot, keys: ReadonlySet<string>): BudgetLedgerSnapshot {
   const entries = snapshot.entries.filter(entry => keys.has(entry.taskRunId));
   return {
     ...snapshot,
