@@ -144,7 +144,8 @@ describe('decideAskEnginePrompt', () => {
   });
 });
 
-it.each(['Add a column to my spreadsheet', 'Schedule a meeting', 'What is 34 times 17?', 'Tell me a joke'])(
+it.each(['Add a column to my spreadsheet', 'Use the image engine to export my customer list as a spreadsheet',
+  'Schedule a meeting', 'What is 34 times 17?', 'Tell me a joke'])(
   'does not treat a request for other work as generation: %s', requestText => {
     expect(isNonPhotoRequest(requestText)).toBe(true);
     expect(isGenerationOnlyRequest(requestText)).toBe(false);

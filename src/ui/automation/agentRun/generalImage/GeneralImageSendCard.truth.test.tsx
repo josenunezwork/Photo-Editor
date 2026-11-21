@@ -51,6 +51,36 @@ function cardFaceText(container: HTMLElement): string {
   return clone.textContent ?? '';
 }
 
+it('scrolls a focused What Is Shared row above the sticky Send footer', () => {
+  const { container } = render(<div data-general-image-body="true"><GeneralImageSendCard
+    goal="Remove the corner logo" worker={readyWorker()} photoUrl={null} maxModelCostMicros={1_500_000}
+    sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={vi.fn()} /></div>);
+  const scroller = container.querySelector<HTMLElement>('[data-general-image-body]')!;
+  const footer = container.querySelector<HTMLElement>('[data-general-image-send-footer]')!;
+  const summary = screen.getByText(GENERAL_IMAGE_SETUP_COPY.whatIsShared);
+  vi.spyOn(footer, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 350, 320, 150));
+  vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 100, 320, 400));
+  vi.spyOn(summary, 'getBoundingClientRect').mockReturnValue(new DOMRect(12, 330, 160, 44));
+  fireEvent.focus(summary);
+  expect(scroller.scrollTop).toBe(28);
+  fireEvent.focus(screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.sendWithPhoto }));
+  expect(scroller.scrollTop).toBe(28);
+});
+
+it.each([false, true])('discloses possible whole-photo sharing with an image service (marked area: %s)', hasMarkedArea => {
+  const worker = {
+    ...codexGeminiWorker(),
+    imageService: { provider: 'openai', model: 'gpt-image-2.6-sunburst', maxCostMicrosPerCall: 500_000, executionRevision: 'rev-2' },
+  };
+  const { container } = render(<GeneralImageSendCard goal="Remove the corner logo" worker={worker}
+    photoUrl="data:image/png;base64,AA==" maxModelCostMicros={1_500_000} allowImageServices
+    maxImageCostMicros={500_000} hasMarkedArea={hasMarkedArea}
+    sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={vi.fn()} />);
+  const disclosure = container.querySelector('[data-general-image-send-service-recipient]');
+  expect(disclosure?.textContent).toBe(GENERAL_IMAGE_SEND_CARD_COPY.imageServiceRecipient('OpenAI'));
+  expect(disclosure?.textContent).toMatch(/OpenAI.*may receive your whole photo/u);
+});
+
 it('names the declined provider and offers the next one before image sharing is enabled', () => {
   const refusal = { provider: 'gemini', reason: 'billing' } as const;
   const onConsent = vi.fn();
@@ -236,7 +266,7 @@ it('says each thing once with plain display names, single money line beside Send
     />,
   );
   expect(screen.getByText('Your words and a small preview go to the planner (GPT-6.2 Sol).')).toBeTruthy();
-  expect(screen.getByText('The marked area goes to the image service (Gemini).')).toBeTruthy();
+  expect(screen.getByText(GENERAL_IMAGE_SEND_CARD_COPY.imageServiceRecipient('Gemini'))).toBeTruthy();
   const limitInput = screen.getByRole('textbox', { name: GENERAL_IMAGE_SEND_CARD_COPY.imageLimit }) as HTMLInputElement;
   expect(limitInput.value).toBe('$2.00');
   expect(limitInput.inputMode).toBe('decimal');
@@ -289,7 +319,7 @@ it('says each thing once with plain display names, single money line beside Send
     />,
   );
   expect(screen.getByText('Your words and a small preview go to the planner (GPT-6.2 Sol), up to $1.50.')).toBeTruthy();
-  expect(screen.getByText('The marked area goes to the image service (OpenAI).')).toBeTruthy();
+  expect(screen.getByText(GENERAL_IMAGE_SEND_CARD_COPY.imageServiceRecipient('OpenAI'))).toBeTruthy();
   expect(container.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('1 image · up to $0.30 held of $2.00');
   expect(cardFaceText(container)).not.toContain('$0.05');
   expect(cardFaceText(container)).not.toContain('gpt-image-2.6-sunburst');
@@ -445,7 +475,7 @@ it('attaches reference photos from file or project, keeps per-reference image-se
   expect(container.querySelector('[data-general-image-send-reference-thumb="ref-locker"]')?.getAttribute('src')).toBe('data:image/png;base64,REF1==');
   const refToggle = screen.getByRole('checkbox', { name: GENERAL_IMAGE_SEND_CARD_COPY.sendReferenceToService('Gemini') }) as HTMLInputElement;
   expect(refToggle.checked).toBe(false);
-  expect(screen.getByText('The marked area goes to the image service (Gemini).')).toBeTruthy();
+  expect(screen.getByText(GENERAL_IMAGE_SEND_CARD_COPY.imageServiceRecipient('Gemini'))).toBeTruthy();
   expect(container.querySelector('[data-general-image-send-service-references]')).toBeNull();
   const expectedHold = '1 image · up to $1.50 held of $2.00 · usually about $0.05';
   expect(container.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe(expectedHold);
@@ -489,7 +519,7 @@ it('attaches reference photos from file or project, keeps per-reference image-se
     serviceLabel: 'Gemini',
     approvedReferenceNames: ['lockers-see-through.png'],
   });
-  expect(singleDisclosure.imageServiceSentence).toBe('The marked area and 1 reference photo go to the image service (Gemini).');
+  expect(singleDisclosure.imageServiceSentence).toBe(GENERAL_IMAGE_SEND_CARD_COPY.imageServiceRecipient('Gemini', 1));
   expect(container.querySelector('[data-general-image-send-service-recipient]')?.textContent).toBe(singleDisclosure.imageServiceSentence);
   expect(container.querySelector('[data-general-image-send-service-references]')).toBeNull();
   const recipientBlock = container.querySelector('[data-general-image-send-recipient]')!;
@@ -521,7 +551,7 @@ it('attaches reference photos from file or project, keeps per-reference image-se
       onMoreOptions={vi.fn()}
     />,
   );
-  expect(container.querySelector('[data-general-image-send-service-recipient]')?.textContent).toBe('The marked area and 2 reference photos go to the image service (Gemini).');
+  expect(container.querySelector('[data-general-image-send-service-recipient]')?.textContent).toBe(GENERAL_IMAGE_SEND_CARD_COPY.imageServiceRecipient('Gemini', 2));
   expect(container.querySelector('[data-general-image-send-service-references]')).toBeNull();
   expect(container.querySelector('[data-general-image-send-recipient]')?.textContent).not.toContain('lockers-see-through.png');
   expect(container.querySelector('[data-general-image-send-recipient]')?.textContent).not.toContain('locker-shelf-lighting.png');

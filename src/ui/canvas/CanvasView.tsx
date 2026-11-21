@@ -10711,10 +10711,11 @@ export function CanvasView() {
       />
       {document && (selectionBounds || selectionIsEmpty) ? (
         <div
-          className={experienceMode === 'essentials'
-            ? 'absolute left-3 top-14 z-20 flex max-w-[calc(100%-24px)] flex-wrap items-center gap-1 rounded border border-border bg-panel p-1 shadow-xl shadow-black/20'
-            : 'absolute left-3 z-20 flex flex-wrap items-center gap-1 rounded border border-border bg-panel p-1 shadow-xl shadow-black/20 '
-              + CANVAS_BOTTOM_STACKED_INSET_CLASS + ' ' + SELECTION_HUD_JOBS_CLEARANCE_CLASS}
+          className={`absolute left-3 z-20 flex flex-wrap items-center gap-1 rounded border border-border bg-panel p-1 shadow-xl shadow-black/20
+            ${CANVAS_BOTTOM_STACKED_INSET_CLASS} ${SELECTION_HUD_JOBS_CLEARANCE_CLASS}
+            ${experienceMode === 'essentials'
+              ? '[:not(:has(>[data-ask-draft-bar]))>&]:top-14 [:not(:has(>[data-ask-draft-bar]))>&]:bottom-auto [:not(:has(>[data-ask-draft-bar]))>&]:max-w-[calc(100%-24px)]'
+              : ''}`}
           data-selection-hud={selectionIsEmpty ? 'empty' : 'active'}
           onPointerDown={(event) => event.stopPropagation()}
         >

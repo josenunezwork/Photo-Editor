@@ -374,8 +374,8 @@ describe('intent-calibrated critic instructions and per-crop checklists', () => 
     const steps = [
       'unmix_overlay_text(src, mask, mode="auto")',
       'sourceDetailRecovered == 1, return those pixels for native-scale review',
-      'Otherwise, use refine_overlay_residue(unmixed["pixels"], src, mask)',
-      'base_rgba=refined["pixels"]',
+      'Otherwise, use refine_overlay_residue(unmixed["pixels"], src, mask, edit_mask=mask) in the same experiment',
+      'Return the refined pixels for the first review',
       'REPAIR image edit on those remaining strokes',
     ];
     const order = steps.map(step => turnGuidance.indexOf(step));
@@ -383,6 +383,23 @@ describe('intent-calibrated critic instructions and per-crop checklists', () => 
     expect(turnGuidance).toContain('region-only chain (edit: null)');
     expect(turnGuidance).not.toContain('image-edit FIRST');
     expect(turnGuidance).not.toContain('prefer one chain (segment -> optional derive -> image-edit');
+  });
+
+  it('pairs unmixing and shadow cleanup in the first experiment when the image service is unavailable', () => {
+    const request: GeneralImageModelRequest = {
+      ...makeCriticRequest('Remove the text from the mailbox door'),
+      role: 'planner',
+      routing: { route: 'routine', reason: 'routine' },
+    };
+    const toolkit = qualifiedGeneralImagePythonTools({
+      imageId: 'sha256:b644249f0df0e800436fd6bfa6bba8af0ec9b5b9eafb6fce15fada4664da4e81',
+      revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION,
+    });
+    bindGeneralImagePythonToolContext(request, toolkit, () => true);
+    const { turnGuidance } = prepareGeneralImageModelContract(request);
+    expect(turnGuidance).toContain('unmix_overlay_text(src, mask, mode="auto")');
+    expect(turnGuidance).toContain('refine_overlay_residue(unmixed["pixels"], src, mask, edit_mask=mask) in the same experiment');
+    expect(turnGuidance).not.toContain('Run the bounded image-edit FIRST');
   });
 
   it('steers erase-reconstruct planner turns to image-edit first on grown text masks, then free on-device plateRects composite and white cleanup, gating unmix-first on no drop shadow', () => {
@@ -394,6 +411,7 @@ describe('intent-calibrated critic instructions and per-crop checklists', () => 
       ...makeCriticRequest(removalGoal),
       role: 'planner',
       routing: { route: 'routine', reason: 'routine' },
+      imageServicesAllowed: true,
     };
     bindGeneralImagePythonToolContext(plannerReq, toolkit, () => true);
     const plannerContract = prepareGeneralImageModelContract(plannerReq);

@@ -23,13 +23,11 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
       ? `Your words and a small preview go to ${target}, up to ${paidApiLimit}.`
       : `Your words and a small preview go to ${target}.`;
   },
-  /** One sentence for the image-service recipient when enabled, including any person-ticked reference photos. */
+  /** An edit mask can limit changes while the service still receives the full source. */
   imageServiceRecipient: (name: string | null, approvedReferenceCount = 0) => {
-    const target = name ? `the image service (${name})` : 'the image service';
-    if (approvedReferenceCount > 0) {
-      return `The marked area and ${countNoun(approvedReferenceCount, 'reference photo')} go to ${target}.`;
-    }
-    return `The marked area goes to ${target}.`;
+    const service = name ? `The image service (${name})` : 'The image service';
+    const references = approvedReferenceCount > 0 ? ` and ${countNoun(approvedReferenceCount, 'reference photo')}` : '';
+    return `${service} may receive your whole photo${references}.`;
   },
   /** Raw image-service identifier and hold terms kept inside What Is Shared (Details), never on the card face. */
   sharedImageServiceDetail: (rawServiceName: string, holdAmount: string) =>
