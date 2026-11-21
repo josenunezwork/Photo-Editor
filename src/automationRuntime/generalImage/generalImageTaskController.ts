@@ -2,6 +2,7 @@ import { generalImagePreservationRubric, type GeneralImagePreservationCheckResul
 import { GENERAL_IMAGE_UPSCALE_COPY as UPSCALE_COPY, generalImageUpscaleDimensions, generalImageUpscaleRefusal, generalImageUpscaleRequestForSource, issueGeneralImageUpscaleKeep, verifyGeneralImageUpscaleKeep, type GeneralImageUpscaleKeep, type GeneralImageUpscaleRequest } from '@/lib/automation/generalImage/upscale';
 import { measureGeneralImageUpscale, type GeneralImageUpscaler } from '@/lib/automation/generalImage/upscaleRaster';
 import { isGeneralImageGlassContentsIntent } from '@/lib/automation/generalImage/glassContentsIntent';
+import { prepareGeneralImageSinglePanePixels } from '@/lib/automation/generalImage/glassPaneMask';
 import { generalImageCollateralSentence, parseGeneralImageCollateralBoxes } from '@/lib/automation/generalImage/collateralFacts';
 import { GENERAL_IMAGE_PROVIDER_REFUSAL_COPY as PROVIDER_REFUSAL_COPY } from '@/lib/automation/generalImage/imageProviderRefusalCopy';
 import { copyGeneralImageInspectionCapture } from '@/lib/automation/generalImage/nativeInspection';
@@ -6445,6 +6446,10 @@ export function createGeneralImageTaskController(
         const singlePaneCrop = glassFallback && hasBoundedArea;
         if (singlePaneCrop && glassLocalFailures() < 2) {
           feedback = 'Try two on-device glass contents experiments before using the image service.';
+          continue;
+        }
+        if (singlePaneCrop && !prepareGeneralImageSinglePanePixels(sendEffectiveMask)) {
+          feedback = 'Use one original-source cubby mask for the glass contents fallback. Choose a single region with an editable interior, or continue on device.';
           continue;
         }
         dispatchedEditScope = hasBoundedArea ? Object.freeze({ kind: 'region' as const }) : wholePhotoScope!;
