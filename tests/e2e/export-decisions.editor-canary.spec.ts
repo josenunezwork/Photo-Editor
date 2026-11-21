@@ -24,6 +24,24 @@ async function expectExportDimensions(dialog: Locator, width: number, height: nu
   await expect(dialog.locator('[data-export-preview] header').getByText(dimensionText(width, height), { exact: true })).toBeVisible();
 }
 
+async function expectWholeImage(dialog: Locator, target?: { width: number; height: number }) {
+  const modes = dialog.getByRole('radiogroup', { name: EXPORT_FLOW_COPY.previewMode });
+  await expect(modes.getByRole('radio', { name: EXPORT_FLOW_COPY.fit, exact: true })).toBeChecked();
+  await expect(modes.getByRole('radio', { name: EXPORT_FLOW_COPY.actualPixels, exact: true })).not.toBeChecked();
+  const frame = dialog.locator('[data-export-preview-frame]');
+  await expect.poll(() => frame.evaluate((element, expected) => {
+    const image = element.querySelector('img');
+    if (!image?.naturalWidth || !image.naturalHeight) return false;
+    if (expected && (image.naturalWidth !== expected.width || image.naturalHeight !== expected.height)) return false;
+    const bounds = element.getBoundingClientRect();
+    const photo = image.getBoundingClientRect();
+    return photo.width > 0 && photo.height > 0
+      && photo.left >= bounds.left && photo.top >= bounds.top
+      && photo.right <= bounds.right && photo.bottom <= bounds.bottom
+      && Math.abs(photo.width - photo.height * image.naturalWidth / image.naturalHeight) < 1;
+  }, target)).toBe(true);
+}
+
 async function downloadAndReadDimensions(page: Page, dialog: Locator) {
   const event = page.waitForEvent('download');
   await dialog.getByRole('button', { name: 'Export', exact: true }).click();
@@ -123,11 +141,18 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
     await longEdge.fill('1200');
     await longEdge.press('Enter');
     await expectExportDimensions(dialog, 1_200, 805, 60);
+    await expectWholeImage(dialog, { width: 1_200, height: 805 });
+    const actual = dialog.getByRole('radio', { name: EXPORT_FLOW_COPY.actualPixels });
+    await actual.click();
+    await expect(actual).toBeChecked();
+    const image = dialog.locator('[data-export-preview-frame] img');
+    await expect.poll(() => image.boundingBox()).toMatchObject({ width: 1_200, height: 805 });
     expect(await downloadAndReadDimensions(page, dialog)).toEqual({ width: 1_200, height: 805 });
 
     await openExport(page);
     await expect(dialog.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets, exact: true })).toHaveValue('last-used');
     await expectExportDimensions(dialog, 1_200, 805, 60);
+    await expectWholeImage(dialog, { width: 1_200, height: 805 });
     expect(await downloadAndReadDimensions(page, dialog)).toEqual({ width: 1_200, height: 805 });
     expect(await getStatus(page)).toMatchObject({ document: firstSource.document, history: firstSource.history });
 
@@ -135,20 +160,21 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
     await openExport(page);
     await expect(dialog.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets, exact: true })).toHaveValue('last-used');
     await expectExportDimensions(dialog, 1_200, 1_200, 120);
+    await expectWholeImage(dialog, { width: 1_200, height: 1_200 });
     expect(await downloadAndReadDimensions(page, dialog)).toEqual({ width: 1_200, height: 1_200 });
     expect(await getStatus(page)).toMatchObject({ document: nextSource.document, history: nextSource.history });
     errors.assertClean();
   });
 }
 
-test('Export previews actual pixels, applies delivery presets and matches downloaded bytes', async ({ page }, testInfo) => {
+test('Export fits the decoded photo, applies delivery presets and matches downloaded bytes', async ({ page }, testInfo) => {
   await openFreshEditor(page);
   await openLayeredSample(page);
   const before = await getStatus(page);
   await page.keyboard.press('ControlOrMeta+Shift+E');
   const dialog = page.getByRole('dialog', { name: 'Export for Web', exact: true });
   await expect(dialog.locator('[data-export-preview]')).toHaveAttribute('data-export-preview', 'ready');
-  await expect(dialog.getByRole('button', { name: EXPORT_FLOW_COPY.fit, exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expectWholeImage(dialog);
   await dialog.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets, exact: true }).selectOption('web');
   await expect(dialog.getByRole('combobox', { name: EXPORT_FLOW_COPY.metadata, exact: true })).toHaveValue('strip-location');
   await dialog.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets, exact: true }).selectOption('jpeg');

@@ -404,7 +404,8 @@ describe('ExportDialog', () => {
     }
   });
 
-  it('shows the encoded native region and approximate size without encoding the full photograph', async () => {
+  it('fits a bounded whole-image preview and offers a native region without encoding the full photograph', async () => {
+    const user = userEvent.setup();
     const originalCreate = URL.createObjectURL, originalRevoke = URL.revokeObjectURL;
     Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:region'), revokeObjectURL: vi.fn() });
     class PreviewWorker {
@@ -426,15 +427,28 @@ describe('ExportDialog', () => {
       : new Promise<PixelBuffer>(resolve => { finishRead = resolve; }));
     try {
       renderExportDialog({ actions, documentWidth: 6000, documentHeight: 4000 });
-      const region = await screen.findByRole('img', { name: EXPORT_FLOW_COPY.samplePreview });
-      expect(region.style.width).toBe('640px');
+      const fit = screen.getByRole('radio', { name: EXPORT_FLOW_COPY.fit });
+      expect(fit.getAttribute('aria-checked')).toBe('true');
+      const whole = await screen.findByRole('img', { name: 'Campaign ' + EXPORT_FLOW_COPY.wholeSourcePreview.toLowerCase() });
+      expect(whole.getAttribute('src')).toBe(createSnapshot().dataUrl);
+      expect(screen.getByTestId('export-preview-source').getAttribute('data-export-preview-source')).toBe('source');
       expect(screen.getByText(EXPORT_FLOW_COPY.regionEstimate)).toBeTruthy();
       expect(screen.getByText('≈ ' + formatExportBytes(800_000))).toBeTruthy();
-      expect(actions.snapshotComposite).not.toHaveBeenCalled();
+      expect(actions.snapshotComposite).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ maxEdge: 960, scope: 'document' }));
       expect(finishRead).toBeUndefined();
       expect(vi.mocked(actions.readExportPreviewPixels).mock.calls.every(([request]) => request.rect || request.rects)).toBe(true);
       expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
-      expect(region.style.width).toBe('640px');
+
+      const actual = screen.getByRole('radio', { name: EXPORT_FLOW_COPY.actualPixels });
+      await user.click(actual);
+      expect(actual.getAttribute('aria-checked')).toBe('true');
+      const region = screen.getByRole('img', { name: EXPORT_FLOW_COPY.samplePreview });
+      expect(region.getAttribute('src')).toBe('blob:region');
+      expect(region.className).toContain('max-w-none');
+      expect(screen.getByTestId('export-preview-source').getAttribute('data-export-preview-source')).toBe('encoded');
+      await user.click(fit);
+      expect(screen.getByRole('img').getAttribute('src')).toBe(createSnapshot().dataUrl);
+      expect(actions.snapshotComposite).toHaveBeenCalledOnce();
     } finally {
       cleanup(); vi.unstubAllGlobals();
       Object.assign(URL, { createObjectURL: originalCreate, revokeObjectURL: originalRevoke });
@@ -1159,12 +1173,12 @@ describe('ExportDialog', () => {
 
   // UX9 G9. Every toggle in this dialog was 28 px tall on a touch screen, half
   // the 44 px the dialog's own close button and footer already honour. The
-  // primitive's default stays put for the 40 px options bar; the four groups
+  // primitive's default stays put for the 40 px options bar; the groups
   // that live in this dialog opt into the floor.
-  it('gives its four toggle groups the 44px coarse-pointer floor the rest of the dialog has', () => {
+  it('gives its toggle groups the 44px coarse-pointer floor the rest of the dialog has', () => {
     renderExportDialog({ actions: createCanvasActions(true), initialFormat: 'tiff' });
 
-    for (const label of ['Preview backdrop', 'Export scope', 'Export output matte', 'TIFF bit depth']) {
+    for (const label of [EXPORT_FLOW_COPY.previewMode, 'Preview backdrop', 'Export scope', 'Export output matte', 'TIFF bit depth']) {
       const group = document.querySelector('[aria-label="' + label + '"][role="radiogroup"]');
       expect(group, label).toBeTruthy();
 
