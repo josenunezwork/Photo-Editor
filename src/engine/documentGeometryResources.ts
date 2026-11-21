@@ -205,26 +205,29 @@ function writeSample(target: Float32Array | Uint8Array, index: number, value: nu
   target[index] = float ? quantizeDocumentGeometryHalf(value) : Math.max(0, Math.min(255, Math.round(value)));
 }
 
-function scaleSnapshot(snapshot: RawTextureSnapshot, width: number, height: number, sampling: 'bilinear' | 'nearest'): RawTextureSnapshot {
+function scaleSnapshot(snapshot: RawTextureSnapshot, width: number, height: number, sampling: 'bilinear' | 'nearest',
+  frame = { x: 0, y: 0, width: snapshot.width, height: snapshot.height }): RawTextureSnapshot {
   const output = outputData(snapshot, width, height);
   const float = output instanceof Float32Array;
   for (let y = 0; y < height; y += 1) {
-    const sourceY = (y + .5) * snapshot.height / height - .5;
+    const sourceY = Math.max(0, Math.min(frame.height - 1, (y + .5) * frame.height / height - .5));
     for (let x = 0; x < width; x += 1) {
-      const sourceX = (x + .5) * snapshot.width / width - .5;
+      const sourceX = Math.max(0, Math.min(frame.width - 1, (x + .5) * frame.width / width - .5));
       const outputIndex = (y * width + x) * 4;
       if (sampling === 'nearest') {
-        const nearestX = Math.max(0, Math.min(snapshot.width - 1, Math.floor(sourceX + .5)));
-        const nearestY = Math.max(0, Math.min(snapshot.height - 1, Math.floor(sourceY + .5)));
+        const nearestX = frame.x + Math.floor(sourceX + .5);
+        const nearestY = frame.y + Math.floor(sourceY + .5);
         for (let channel = 0; channel < 4; channel += 1) writeSample(output, outputIndex + channel, sample(snapshot, nearestX, nearestY, channel), float);
         continue;
       }
-      const left = Math.floor(Math.max(0, Math.min(snapshot.width - 1, sourceX)));
-      const top = Math.floor(Math.max(0, Math.min(snapshot.height - 1, sourceY)));
-      const right = Math.min(snapshot.width - 1, left + 1);
-      const bottom = Math.min(snapshot.height - 1, top + 1);
-      const tx = Math.max(0, Math.min(snapshot.width - 1, sourceX)) - left;
-      const ty = Math.max(0, Math.min(snapshot.height - 1, sourceY)) - top;
+      const floorX = Math.floor(sourceX);
+      const floorY = Math.floor(sourceY);
+      const left = frame.x + floorX;
+      const top = frame.y + floorY;
+      const right = frame.x + Math.min(frame.width - 1, floorX + 1);
+      const bottom = frame.y + Math.min(frame.height - 1, floorY + 1);
+      const tx = sourceX - floorX;
+      const ty = sourceY - floorY;
       for (let channel = 0; channel < 4; channel += 1) {
         const topValue = sample(snapshot, left, top, channel) * (1 - tx) + sample(snapshot, right, top, channel) * tx;
         const bottomValue = sample(snapshot, left, bottom, channel) * (1 - tx) + sample(snapshot, right, bottom, channel) * tx;
@@ -282,7 +285,14 @@ function resizeOffset(operation: Extract<DocumentGeometryOperation, { readonly k
 
 function transformSnapshot(snapshot: RawTextureSnapshot, operation: DocumentGeometryOperation, width: number, height: number): RawTextureSnapshot {
   if (operation.kind === 'scale-image') return scaleSnapshot(snapshot, width, height, operation.sampling ?? 'bilinear');
-  if (operation.kind === 'crop') return translatedSnapshot(snapshot, width, height, -operation.x, -operation.y);
+  if (operation.kind === 'crop') {
+    if (operation.outputSquarePixels === undefined || operation.outputSquarePixels === operation.width) {
+      return translatedSnapshot(snapshot, width, height, -operation.x, -operation.y);
+    }
+    return scaleSnapshot(snapshot, width, height, 'bilinear', {
+      x: operation.x, y: snapshot.height - operation.y - operation.height, width: operation.width, height: operation.height,
+    });
+  }
   if (operation.kind === 'resize-canvas') {
     const offset = resizeOffset(operation, snapshot.width, snapshot.height);
     return translatedSnapshot(snapshot, width, height, offset.x, offset.y);

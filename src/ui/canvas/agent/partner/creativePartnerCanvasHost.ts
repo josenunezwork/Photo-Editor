@@ -2149,7 +2149,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         angle,
         true,
       );
-      const nextCrop = cropOperationFromRectV1(source, clamped, curRect.aspectWidth, curRect.aspectHeight);
+      const nextCrop = { ...cropOperationFromRectV1(source, clamped, curRect.aspectWidth, curRect.aspectHeight),
+        ...(curCrop.outputSquarePixels === undefined ? {} : { outputSquarePixels: curCrop.outputSquarePixels }) };
       return controller.host.repositionCrop?.(nextCrop) ?? false;
     },
     refersToKeep: text => !disposed && (controller.host.refersToKeep?.(text) ?? false),

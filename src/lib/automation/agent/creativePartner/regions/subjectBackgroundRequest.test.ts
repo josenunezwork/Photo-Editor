@@ -160,4 +160,13 @@ describe('private local subject capability', () => {
       { kind: 'color-fill', redByte: 255, greenByte: 255, blueByte: 255, opacityPermille: 1000, transparentPermille: 0 },
     ]);
   });
+  it('drafts only the background when the request explicitly protects the foreground product', () => {
+    const plain = readSubjectBackgroundRequest('make the background pure white', 'local');
+    expect(plain?.[0]?.target).toBe('background');
+    expect(readSubjectBackgroundRequest('Make the background pure white without touching the locker', 'local')).toEqual(plain);
+    expect(readSubjectBackgroundRequest('Make the background pure white, leaving the mailbox unchanged', 'local')).toEqual(plain);
+    expect(readSubjectBackgroundRequest('Make the background pure white without touching its shadow', 'local')).toBeNull();
+    expect(readSubjectBackgroundRequest('Make the background pure white without touching the locker or the lettering', 'local')).toBeNull();
+    expect(readSubjectBackgroundRequest('Make the background pure white without touching the locker', 'model')).toBeNull();
+  });
 });

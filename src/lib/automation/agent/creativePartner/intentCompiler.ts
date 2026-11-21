@@ -1692,7 +1692,7 @@ const HELD = '\u0000';
 const SPLIT = /\s+(?:and|with|plus|but|then)\s+|[;,\n]+/iu;
 const ANAPHORIC_CLAUSE_RE = /^(?:(?:the )?same(?: (?:look|thing|edit|one|draft|photo))?|(?:keep|leave) (?:that|this|it)(?: as(?: it)? is)?|like (?:this|that)|as (?:it|this) is)$/u;
 export function splitCreativeAssignmentSubmissionV1(text: string, hasDraftContext = false): readonly string[] {
-  if (SHADOW_LIFT_WITH_HIGHLIGHTS.test(stripClauseEdges(text))) return [text.trim()];
+  if (SHADOW_LIFT_WITH_HIGHLIGHTS.test(stripClauseEdges(text)) || (/\d{2}/u.test(text) && readCropIntentV1(text)?.kind === 'sized-square')) return [text.trim()];
   // “With marble” belongs to the replacement, so the engine receives the complete edit.
   const replacementsHeld = text.replace(/(\breplace\b[^,;\n]+?)(\s+with\s+)/giu,
     (_match, before: string, connective: string) => before + connective.replace(/\s/gu, HELD));
