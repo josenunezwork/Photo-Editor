@@ -9,6 +9,7 @@ import {
 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import { findSolidSubjectBackdropV1, readBackgroundReplacementRequestV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { readSubjectBackgroundRequest, interpretSubjectBackgroundRequestV1, type SubjectBackgroundTarget } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
+import { prepareSubjectRecolor, type SubjectRecolorOperation } from '@/lib/automation/agent/creativePartner/regions/subjectRecolor';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
@@ -27,7 +28,7 @@ import { creativeAssignmentPartialPublicationSupportedV1 } from '@/lib/automatio
 import { createAskStarterAudition } from './askStarterAudition';
 import { createCreativePartnerPhotoStatistics } from './creativePartnerPhotoStatistics';
 import { isStudioLightBackground } from '@/lib/automation/agent/creativePartner/photoStatistics';
-import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1, interpretCreativeAssignmentLocallyV1, type CreativeAssignmentConversationV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1, interpretCreativeAssignmentLocallyV1, namesCreativeAssignmentSelectedAreaV1, type CreativeAssignmentConversationV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import {
   cropOperationFromRectV1,
   cropRectFromOperationV1,
@@ -565,9 +566,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       const activeAskArea = request.attempt.origin === 'local' ? resolveActiveAskArea(liveDoc) : null;
       const hasMarkedAskArea = activeAskArea !== null && activeAskArea.source === 'ask' && activeAskArea.featheredMask !== null;
       // A face request keeps its own route with a marked area: the drag becomes the face mask.
-      let targets = hasMarkedAskArea && !/\b(?:subject|background|faces?)\b/iu.test(request.text)
-        ? null
-        : readSubjectBackgroundRequest(request.text, request.attempt.origin, request.attempt.source);
+      let targets = readSubjectBackgroundRequest(request.text, request.attempt.origin, request.attempt.source);
+      if (hasMarkedAskArea && !targets?.some(target => target.recolor) && !/\b(?:subject|background|faces?)\b/iu.test(request.text)) targets = null;
       let interpreted: ReturnType<typeof interpretCreativeAssignmentLocallyV1> | null = null;
       const readDraggedAreaAlpha8 = (width: number, height: number): Uint8Array | null => {
         const activeArea = bound ? resolveActiveAskArea(bound.document) : null;
@@ -862,7 +862,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         }
         const adapter = native;
         const preparation = await loadSubjectBackground();
-        const bindings: { target: SubjectBackgroundTarget; region: CreativeAssignmentRegionV1 }[] = [];
+        const bindings: { target: SubjectBackgroundTarget; region: CreativeAssignmentRegionV1; recolorOperation?: SubjectRecolorOperation }[] = [];
         const supersededBackgroundRegionIds = new Set<string>();
         const priorBackgroundRegion = subjectBackgroundRegions.get('background');
         for (const target of targets) {
@@ -873,6 +873,35 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           const confirmedTargetAlpha = markedSubject
             ? (target.target === 'background' ? regionComplementMaskV1(markedSubject) : markedSubject)
             : null;
+          if (target.recolor) {
+            const subject = confirmedTargetAlpha ?? (await preparation.resolvePrepared('subject', signal))?.alpha8;
+            if (signal.aborted) return refused('cancelled');
+            if (!subject) return preparation.isSubjectLowConfidence() ? faceNeedsAreaInterpretation() : refused('unsupported');
+            const env = bound;
+            if (!env || native !== adapter || !environmentCurrent()) return refused('stale-source');
+            const { width, height } = request.attempt.source;
+            const sourceDocument = creativePartnerDocumentWithoutSelectionV1(env.document);
+            const maxEdge = Math.max(width, height);
+            const sample = typeof env.renderer.captureCompositeSampleAsync === 'function'
+              ? await env.renderer.captureCompositeSampleAsync(sourceDocument, maxEdge, signal)
+              : env.renderer.captureCompositeSample(sourceDocument, maxEdge);
+            ports.markDirty();
+            if (signal.aborted) return refused('cancelled');
+            if (native !== adapter || !environmentCurrent()) return refused('stale-source');
+            if (sample?.width !== width || sample.height !== height) return refused('proof-unavailable');
+            const prepared = prepareSubjectRecolor(target.recolor, sample, subject, signal, confirmedTargetAlpha !== null);
+            if (!prepared) return refused('unsupported');
+            const digest = reviewedSelectionAlpha8DigestV1(width, height, prepared.alpha8);
+            let region = request.graph.regions.find(candidate => candidate.provenance === 'local-match' && candidate.maskDigest === digest);
+            if (!region) {
+              const admitted = await adapter.adoptLocalSubjectBackground({ attempt: request.attempt,
+                target: 'subject', alpha8: prepared.alpha8 }, signal);
+              if (admitted.code !== 'accepted') return admitted;
+              region = admitted.region;
+            }
+            bindings.push({ target: 'subject', region, recolorOperation: prepared.operation });
+            continue;
+          }
           const draggedFace = target.target === 'face' ? readDraggedAreaAlpha8(request.attempt.source.width, request.attempt.source.height) : null;
           const replacementBg = isColorFillReplacement && !confirmedTargetAlpha ? await preparation.resolveReplacementBackground(signal) : null;
           if (isColorFillReplacement && !confirmedTargetAlpha && !replacementBg) {
@@ -930,19 +959,27 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       } else if (!interpreted) {
         let markedAreaRegion: CreativeAssignmentRegionV1 | null = null;
         const adoptMarked = native?.adoptLocalMarkedRegion;
-        if (hasMarkedAskArea && request.scope.kind === 'whole-photo' && native && adoptMarked && activeAskArea?.featheredMask) {
-          const feathered = activeAskArea.featheredMask;
+        // An explicitly named marquee uses the editor's exact coverage so Ask cannot widen the selection.
+        const selection = activeAskArea?.source === 'selection' && namesCreativeAssignmentSelectedAreaV1(request.text)
+          ? liveDoc?.selection ?? null : null;
+        const markedMask = hasMarkedAskArea ? activeAskArea.featheredMask : selection?.data;
+        if (markedMask && request.scope.kind === 'whole-photo' && native && adoptMarked) {
           if (
             markedAreaCache
-            && markedAreaCache.mask === feathered
+            && markedAreaCache.mask === markedMask
             && markedAreaCache.sourceDigest === request.attempt.source.sourceDigest
             && markedAreaCache.revision === request.attempt.source.revision
           ) {
             markedAreaRegion = markedAreaCache.region;
           } else {
-            const alpha8 = new Uint8Array(feathered.length);
-            for (let index = 0; index < feathered.length; index += 1) {
-              alpha8[index] = Math.max(0, Math.min(255, Math.round(feathered[index]! * 255)));
+            const alpha8 = selection
+              ? regionSelectionMaskV1(selection, request.attempt.source.width, request.attempt.source.height, Number.MAX_SAFE_INTEGER)
+              : new Uint8Array(markedMask.length);
+            if (!alpha8) return refused('needs-target');
+            if (!selection) {
+              for (let index = 0; index < markedMask.length; index += 1) {
+                alpha8[index] = Math.max(0, Math.min(255, Math.round(markedMask[index]! * 255)));
+              }
             }
             const adapterForMark = native;
             const adopted = await adoptMarked.call(adapterForMark, { attempt: request.attempt, alpha8 }, signal);
@@ -951,7 +988,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             markedAreaRegion = adopted.region;
             markedAreaAcceptanceIds.add(markedAreaRegion.acceptanceId);
             markedAreaCache = Object.freeze({
-              mask: feathered,
+              mask: markedMask,
               sourceDigest: request.attempt.source.sourceDigest,
               revision: request.attempt.source.revision,
               region: markedAreaRegion,
@@ -1528,7 +1565,13 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     const live = read();
     const document = live?.document ?? useEditorStore.getState().document;
     const scopeRegion = view.scope.kind === 'region' ? view.scope.regionId : null;
-    const regionId = selectedRegion && scopeRegion === selectedRegion.regionId ? selectedRegion.regionId : null;
+    const graph = view.currentDraft?.graph;
+    const marked = markedAreaCache;
+    const draftedSelection = marked && document?.selection?.data === marked.mask && document.revision === marked.revision
+      && graph?.sourceDigest === marked.sourceDigest && graph.operations.length > 0
+      && graph.operations.every(({ scope }) => scope.kind === 'region' && scope.regionId === marked.region.regionId)
+      ? marked.region.regionId : null;
+    const regionId = selectedRegion && scopeRegion === selectedRegion.regionId ? selectedRegion.regionId : draftedSelection;
     const coverage = document ? coverageOf(document) : null;
     // The live document is the bound one here, so a coverage is the bound selection's.
     const clipsDraft = !!native && !!bound && environmentCurrent()

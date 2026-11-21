@@ -7,11 +7,11 @@ import { AskSelectedAreaAction } from './AskSelectedAreaAction';
 import { ASK_COPY } from './askCopy';
 
 afterEach(cleanup);
-function fixture(status = 'available', code = 'accepted') {
+function fixture(status = 'available', code = 'accepted', regionId: string | null = null) {
   const view = creativeAssignmentViewFixtureV1();
   const region = { regionId: 'selected' };
   const accept = vi.fn(async () => ({ code, region }));
-  const session = { selectedArea: { getView: () => ({ status }), accept }, client: { getView: () => view } } as unknown as CreativePartnerCanvasSessionV1;
+  const session = { selectedArea: { getView: () => ({ status, regionId }), accept }, client: { getView: () => view } } as unknown as CreativePartnerCanvasSessionV1;
   const onInput = vi.fn();
   return { session, accept, region, view, onInput, isCurrent: () => true };
 }
@@ -28,6 +28,12 @@ describe('Ask selection decision', () => {
     const input = fixture('none');
     render(<AskSelectedAreaAction {...input} />);
     expect(screen.queryByRole('button')).toBeNull();
+    expect(input.accept).not.toHaveBeenCalled();
+  });
+  it('does not offer to constrain a draft that already uses the selection', () => {
+    const input = fixture('available', 'accepted', 'selected');
+    render(<AskSelectedAreaAction {...input} />);
+    expect(screen.queryByRole('button', { name: ASK_COPY.keepToSelectedArea })).toBeNull();
     expect(input.accept).not.toHaveBeenCalled();
   });
   it('does not dispatch a refused acceptance', async () => {

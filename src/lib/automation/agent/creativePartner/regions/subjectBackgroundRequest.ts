@@ -8,6 +8,7 @@ import {
   readProductFramingRequestV1,
 } from './backgroundReplacement';
 import { subjectBackgroundCapabilityAdmitsV1 } from './subjectBackgroundCapability';
+import { readSubjectRecolor, type SubjectRecolorOperation } from './subjectRecolor';
 import { parseCreativeAssignmentBriefV1, parseCreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import type { CreativeAssignmentAttemptV1, CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 
@@ -15,6 +16,18 @@ export type SubjectBackgroundTarget = 'subject' | 'background' | 'face';
 export interface SubjectBackgroundRequest {
   readonly target: SubjectBackgroundTarget;
   readonly operations: readonly CreativeAssignmentOperationValueV1[];
+  readonly recolor?: NonNullable<ReturnType<typeof readSubjectRecolor>>;
+}
+
+const DARKER_BACKGROUND = /^(?:(?:only )?(?:darken|dim) (?:the )?background|make (?:the )?background (?:darker|dimmer))(?<amount> a little| a bit| slightly)?(?:,? (?:(?:without (?:changing|affecting|touching) )(?<protected>.+)|(?:but )?(?:keep(?:ing)?|leav(?:e|ing)) (?<intact>.+) (?:unchanged|intact|alone|as it is)))?$/u;
+
+function readBackgroundDarkening(text: string): number | null {
+  const match = DARKER_BACKGROUND.exec(text)?.groups;
+  if (!match) return null;
+  const preserved = match.protected ?? match.intact;
+  if (preserved && (!/^(?:the |this |that )?[\p{L}'’-]+(?: [\p{L}'’-]+)*$/u.test(preserved)
+    || /\b(?:background|backdrop|lighting|color|colour|exposure|shadows?|highlights?|contrast|its|and|or|but|then|in|of|on)\b/u.test(preserved))) return null;
+  return match.amount ? -120 : -350;
 }
 
 /** Target words describe a proposal only; they never supply a mask or admit an operation. */
@@ -26,6 +39,8 @@ export function readSubjectBackgroundRequest(
 ): readonly SubjectBackgroundRequest[] | null {
   if (origin !== 'local' || typeof wording !== 'string' || wording.length > 2000) return null;
   const text = stripConversationalEdgesV1(repairAskSpellingV1(wording).text);
+  const recolor = readSubjectRecolor(text);
+  if (recolor) return Object.freeze([{ target: 'subject', operations: [], recolor }]);
   // Face words name the face target below; "the face" is not the whole subject.
   const personSubject = '(?:(?:the )?(?:subject|person|people|portrait)|them)';
   const productSubject = '(?:the )?(?:product|item|shoe|shoes|sneaker|sneakers|bottle|watch|bag)';
@@ -77,8 +92,9 @@ export function readSubjectBackgroundRequest(
     );
     return Object.freeze([at('background', [{ kind: 'gaussian-blur', stdDevMilliPixels: amount }])]);
   }
-  if (new RegExp(`^(?:darken|dim) ${background}$`, 'u').test(text)) {
-    return Object.freeze([at('background', [{ kind: 'exposure', exposureMilliEv: -350 }])]);
+  const darkening = readBackgroundDarkening(text);
+  if (darkening !== null) {
+    return Object.freeze([at('background', [{ kind: 'exposure', exposureMilliEv: darkening }])]);
   }
   if (new RegExp(`^(?:(?:brighten|lighten) ${background}|make ${background} (?:brighter|lighter)|(?:brighter|lighter) background)$`, 'u').test(text)) {
     return Object.freeze([at('background', [{ kind: 'exposure', exposureMilliEv: 350 }])]);
@@ -164,7 +180,7 @@ export function interpretSubjectBackgroundRequestV1(
     nearWhiteBackground?: boolean;
     supersededBackgroundRegionIds?: ReadonlySet<string>;
   }>,
-  bindings: readonly Readonly<{ target: SubjectBackgroundTarget; region: import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentRegionV1 }>[],
+  bindings: readonly Readonly<{ target: SubjectBackgroundTarget; region: import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentRegionV1; recolorOperation?: SubjectRecolorOperation }>[],
 ): import('@/lib/automation/agent/creativePartner/intentCompiler').CreativeAssignmentSubmittedInterpretationV1 | import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentRefusedV1 {
   const descriptions = readSubjectBackgroundRequest(request.text, request.attempt.origin, request.attempt.source, {
     studioLightBackground: request.studioLightBackground,
@@ -181,6 +197,7 @@ export function interpretSubjectBackgroundRequestV1(
   for (const description of descriptions) {
     const binding = bindings.find(entry => entry.target === description.target);
     if (!binding || !subjectBackgroundCapabilityAdmitsV1(request.subjectBackgroundCapability, request.attempt.origin, binding.region)) return { code: 'refused', reason: 'stale-region' };
+    if (description.recolor && !binding.recolorOperation) return { code: 'refused', reason: 'unsupported' };
     if (!regions.some(region => region.regionId === binding.region.regionId)) regions.push(binding.region);
     const regionId = binding.region.regionId;
     const isBackgroundRegion = (candidateId: string): boolean =>
@@ -210,7 +227,8 @@ export function interpretSubjectBackgroundRequestV1(
         && c.operation?.kind === 'color-fill'
       ));
     }
-    for (const value of description.operations) {
+    const values = description.recolor && binding.recolorOperation ? [binding.recolorOperation] : description.operations;
+    for (const value of values) {
       submittedSlotKeys.add(`region:${regionId}:${value.kind}`);
       const previous = clauses.findIndex(clause =>
         clause.operation?.kind === value.kind

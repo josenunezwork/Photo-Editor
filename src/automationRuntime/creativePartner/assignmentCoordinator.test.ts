@@ -1293,6 +1293,10 @@ describe('Creative Partner W1 local lifecycle', () => {
     expect(f.stages.render).not.toHaveBeenCalled();
     expect(onSharingNeeded).not.toHaveBeenCalled();
     expect(f.controller.client.getView().actions.keep.enabled).toBe(false);
+    expect(f.controller.client.dispatch({ type: 'dismiss-preview' }).code).toBe('accepted');
+    expect(f.controller.client.getView()).toMatchObject({ execution: 'idle', decision: null, announcement: { code: 'idle' },
+      inputContext: { decisionId: null } });
+    expect(onSharingNeeded).not.toHaveBeenCalled();
   });
 
   it('acknowledges exact context installation and leaves unchanged selections stable', async () => {

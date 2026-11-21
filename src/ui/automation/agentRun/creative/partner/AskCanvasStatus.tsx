@@ -38,10 +38,11 @@ export function askCanvasStatusNeedsPersonV1(view: CreativeAssignmentViewV1): bo
 const STATUS_BUTTON_CLASS = 'focus-ring pointer-events-auto h-8 shrink-0 rounded border border-border bg-input px-2.5 text-[12px] text-primary hover:bg-hover [@media(pointer:coarse)]:h-11';
 
 export function AskCanvasStatus({ view, onInput, onRequestReview, canAdmitCurrentPhoto = false }: AskCanvasStatusProps) {
+  const needsAnswer = view.refusal === 'needs-clarification' || view.decision?.kind === 'clarification' || view.decision?.kind === 'constraint';
   return <section aria-label={ASK_COPY.title} data-ask-canvas-status="true" data-automation-workspace-host="true"
     className={EDITOR_NOTICE_CLASS + ' border-ask bg-panel'}>
     <p className={EDITOR_NOTICE_MESSAGE_CLASS} role="status" aria-atomic="true">{askCanvasStatusLine(view, canAdmitCurrentPhoto)}</p>
-    <button type="button" className={STATUS_BUTTON_CLASS} onClick={onRequestReview}>{ASK_COPY.openAsk}</button>
+    <button type="button" className={STATUS_BUTTON_CLASS} onClick={onRequestReview}>{needsAnswer ? ASK_COPY.answerInAsk : ASK_COPY.openAsk}</button>
     {askCanvasStatusStopVisibleV1(view) ? <button type="button" className={STATUS_BUTTON_CLASS} onClick={() => { onInput({ type: 'stop' }); }}>{ASK_COPY.stop}</button> : null}
   </section>;
 }

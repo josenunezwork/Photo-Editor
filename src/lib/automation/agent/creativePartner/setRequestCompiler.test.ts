@@ -88,6 +88,17 @@ describe('setRequestCompiler', () => {
     expect(readAskSetRequest('put this on white', { hasOpenDocument: true, availableSetCount: 15 })).toBeNull();
   });
 
+  it('uses a batch for explicit photo targets and leaves anaphoric objects on the open photo', () => {
+    const options = { hasOpenDocument: true, availableSetCount: 10 };
+    expect(readAskSetRequest(
+      'The lockers look pasted onto the floor. Make them sit in the room: shadow where they touch the floor, light that matches the warehouse.',
+      options,
+    )).toBeNull();
+    expect(readAskSetRequest('Select the two jackets and make them cooler', options)).toBeNull();
+    expect(readAskSetRequest('Make them sharper', options)?.directAdjustmentWords).toBe('make it sharper');
+    expect(readAskSetRequest('The shadows look harsh. Make all the photos softer', options)?.scope).toBe('project');
+  });
+
   it('flags engine-only steps cleanly so cost can be shown before sending', () => {
     const engineSet = readAskSetRequest('put every product on a marble cafe table', {
       hasOpenDocument: true,
@@ -254,6 +265,16 @@ it('classifies universal all/every/each targets as project scope while keeping o
   expect(readAskSetRequest('make all selected photos warmer', editorOpts)?.scope).toBe('selection');
   expect(readAskSetRequest('make these consistent', editorOpts)?.scope).toBe('auto');
   expect(readAskSetRequest('make them all brighter', editorOpts)?.scope).toBe('auto');
+});
+
+it.each(['three', '3'])('keeps “all %s open photos” on the local open-tab adjustment path', count => {
+  const text = `Make all ${count} open photos a little warmer`;
+  expect(readAskSetRequest(text, { hasOpenDocument: true, availableSetCount: 3 })).toMatchObject({
+    originalText: text,
+    scope: 'tabs',
+    directAdjustmentWords: 'make it a little warmer',
+    engineStepWords: null,
+  });
 });
 
 it('compiles deictic whole-set reuse phrases locally instead of sending "do this to it" to the engine', () => {

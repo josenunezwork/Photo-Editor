@@ -9,12 +9,10 @@ import type { AskRequestDraftRefusal } from './askPresentationTypes';
 export const ASK_CONTROL_CLASS = 'focus-ring inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border bg-panel px-3 py-2 text-[12px] text-primary transition-colors duration-150 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50';
 export const ASK_PRIMARY_CLASS = 'focus-ring ask-focus-ring inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-ask-action bg-ask-action px-3 py-2 text-[12px] font-medium text-on-ask-action transition-colors duration-150 hover:bg-ask-action-hover disabled:cursor-not-allowed disabled:opacity-50';
 
-const formatEngineSnippet = (request: string): string => {
-  const cleaned = request.trim().replace(/\s+/g, ' ');
-  return cleaned.length > 60 ? `${cleaned.slice(0, 59).trimEnd()}…` : cleaned;
-};
+const formatEngineRequest = (request: string): string => request.trim().replace(/\s+/g, ' ');
 
 export const ASK_COPY = Object.freeze({
+  photoEditsOnly: 'I can help with photo edits.',
   requestNotApplied: (reason: string) => `That request wasn’t applied. ${reason} Keep keeps the draft you see; try another request to change it.`,
   previousDraftStillReady: 'I couldn’t show the latest change. Your earlier draft is still on the photo and ready to keep.',
   discarded: 'Discarded',
@@ -22,15 +20,15 @@ export const ASK_COPY = Object.freeze({
   enginePromptForRequest: (request: string) => {
     const fallback = describeImageEngineFallback(request);
     if (fallback) return `${fallback} Nothing is sent until you choose.`;
-    const snippet = formatEngineSnippet(request);
-    return snippet
-      ? `The optional image engine can try “${snippet}”, and nothing is sent until you choose.`
+    const words = formatEngineRequest(request);
+    return words
+      ? `The optional image engine can try “${words}”, and nothing is sent until you choose.`
       : 'The optional image engine can try this change, and nothing is sent until you choose.';
   },
   engineOneLineLink: (request: string) => {
-    const snippet = formatEngineSnippet(request);
-    return snippet
-      ? `Try “${snippet}” with the image engine…`
+    const words = formatEngineRequest(request);
+    return words
+      ? `Try “${words}” with the image engine…`
       : 'Try this with the image engine…';
   },
   connectEngine: 'Connect Image Engine…',
@@ -115,7 +113,20 @@ export const ASK_COPY = Object.freeze({
   activityUnavailable: 'No activity yet.',
   seriesUnavailable: 'No series yet.',
   decisionUnavailable: 'Your request and draft are saved. This review is not ready.',
-  clarification: 'Which part would you change? Your answer stays with this request.',
+  clarification: (words: string) => words ? `How would you like to revise “${words}”?` : 'What change would you like to make to this photo?',
+  constraintQuestion: (words: readonly string[]) => words.length > 0
+    ? `Which direction should this draft follow? ${words.map(text => `“${text}”`).join(' or ')}`
+    : 'Which requirement should this draft follow?',
+  temperatureQuestion: 'Would you like the photo warmer or cooler?',
+  warmerAnswer: { label: 'Warmer', words: 'Make it warmer' },
+  coolerAnswer: { label: 'Cooler', words: 'Make it cooler' },
+  brightnessQuestion: 'Would you like the photo brighter or darker?',
+  brighterAnswer: { label: 'Brighter', words: 'Make it brighter' },
+  darkerAnswer: { label: 'Darker', words: 'Make it darker' },
+  setRequestAside: 'Set It Aside',
+  requestSetAside: 'Set aside.',
+  discardQuestionedDraft: 'Discard Draft',
+  answerInAsk: 'Answer in Ask',
   noChange: 'This request needs no change. Your photo stays as it is.',
   noChangeAction: 'Use Current Photo',
   pendingMode: 'Applies after this step', involvement: 'How Ask Works With You',
@@ -246,6 +257,13 @@ export function askStageCopy(view: CreativeAssignmentViewV1): string {
  * runtime's own statement about this exact request.
  */
 export function askCanvasStatusLine(view: CreativeAssignmentViewV1, canAdmitCurrentPhoto: boolean): string {
+  if (view.decision?.kind === 'constraint') {
+    const ids = view.decision.clauseIds;
+    return ASK_COPY.constraintQuestion(view.brief?.clauses.filter(clause => ids.includes(clause.clauseId)).map(clause => clause.wording) ?? []);
+  }
+  if (view.refusal === 'needs-clarification' || view.decision?.kind === 'clarification') {
+    return ASK_COPY.clarification(view.brief?.clauses.find(clause => clause.support === 'needs-clarification')?.wording ?? view.brief?.originalText ?? '');
+  }
   if (view.refusal) return ASK_REFUSAL_COPY[view.refusal];
   if (!view.source && canAdmitCurrentPhoto) return ASK_COPY.readyToAdmit;
   return askStageCopy(view);

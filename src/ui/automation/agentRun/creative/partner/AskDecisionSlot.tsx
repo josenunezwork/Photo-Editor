@@ -1,4 +1,4 @@
-import { useId, type Ref } from 'react';
+import { useId, type ReactNode, type Ref } from 'react';
 import { ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import type { CreativeAssignmentPublicationReviewV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
@@ -15,6 +15,7 @@ export interface AskDecisionSlotProps {
   readonly external?: AskSlots['decision'];
   readonly onUseCurrentPhoto: () => void;
   readonly onReply: () => void;
+  readonly clarification?: ReactNode;
   readonly headingRef?: Ref<HTMLHeadingElement>;
   readonly onChooseDirection?: (input: Extract<CreativeAssignmentInputV1, { type: 'choose-direction' }>) => void;
   /** A displayed draft whose exact proof is still running. Adds a reason, never authority. */
@@ -32,7 +33,7 @@ export interface AskDecisionSlotProps {
   readonly keepOnPhoto?: boolean;
 }
 
-export function AskDecisionSlot({ view, onKeep, external, onUseCurrentPhoto, onReply, headingRef, onChooseDirection, progressive = null, keepControl, keepOnPhoto = false }: AskDecisionSlotProps) {
+export function AskDecisionSlot({ view, onKeep, external, onUseCurrentPhoto, onReply, clarification, headingRef, onChooseDirection, progressive = null, keepControl, keepOnPhoto = false }: AskDecisionSlotProps) {
   const id = useId();
   const recovery = view.publication === 'uncertain' || view.decision?.kind === 'recovery';
   const decision = view.decision;
@@ -104,9 +105,10 @@ export function AskDecisionSlot({ view, onKeep, external, onUseCurrentPhoto, onR
             "checking" state, and stays here for assistive technology. */}
         <p id={`${id}-keep-reason`} className={partial || reason !== null && !checking && !pending ? 'text-[11px] leading-4 text-secondary' : 'sr-only'}>
           {partial && canKeep ? ASK_COPY.keepPartialDetail : reason}</p>
-      </> : decision?.kind === 'clarification' || decision?.kind === 'constraint' ? <>
-        <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.clarification}</p>
+      </> : decision?.kind === 'clarification' || decision?.kind === 'constraint' ? clarification ?? <>
+        <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.clarification(view.brief?.originalText ?? '')}</p>
         <button type="button" className={ASK_CONTROL_CLASS} onClick={onReply}>{ASK_COPY.writeReply}</button>
+        <button type="button" className={ASK_CONTROL_CLASS} onClick={onUseCurrentPhoto} disabled={!view.actions['dismiss-preview'].enabled}>{ASK_COPY.discardQuestionedDraft}</button>
       </> : <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.decisionUnavailable}</p>}
     {failure ? <p className="text-[12px] leading-5 text-primary">{failure}</p> : null}
   </section>;
