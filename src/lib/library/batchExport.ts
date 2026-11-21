@@ -208,7 +208,7 @@ interface ProjectExportPreparation {
 }
 
 export type ProjectExportDeliveryKind = 'folder' | 'zip';
-export type ProjectExportManifestIssue = 'stopped' | 'failed';
+export type ProjectExportManifestIssue = 'stopped' | 'failed' | { readonly storageFull: string };
 export type ProjectExportFence = () => boolean | Promise<boolean>;
 
 export interface ProjectExportWriter {
@@ -399,8 +399,9 @@ async function executeProjectExport(
           manifestIssue = 'stopped';
           stopped = true;
         }
-      } catch {
-        manifestIssue = 'failed';
+      } catch (error) {
+        const quota = storageFullErrorFor(error, STORAGE_FULL_OPERATION.exportFile, undefined, 'drive');
+        manifestIssue = quota ? { storageFull: quota.message } : 'failed';
       }
     } else if (writer?.finish && written.length) {
       const canPublish = async () => {

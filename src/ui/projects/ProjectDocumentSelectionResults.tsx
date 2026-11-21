@@ -69,8 +69,9 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
       : COPY.summary(count('changed'), count('no-op') + count('absent'), count('unconfirmed'), count('missing'), count('not-attempted'), count('download-requested'));
     return { outcomes, targets, written, summary };
   }, [result]);
+  const manifestIssue = result?.exportManifestIssue;
   const compactExport = result?.operation.kind === 'export' && result.outcomes.length > 0
-    && !result.exportManifestIssue
+    && !manifestIssue
     && result.outcomes.every(wasExported);
   const exportScope = result?.operation.kind === 'export'
     ? PROJECT_BATCH_EXPORT_COPY.photoScopeCount(result.operation.scope, result.outcomes.length)
@@ -114,9 +115,10 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
         {result.operation.kind === 'flag' ? ' · ' + (result.operation.value === 'pick' ? COPY.pick : result.operation.value === 'reject' ? COPY.reject : COPY.clearFlag) : null}</p>
       {exportScope ? <p className="text-[11px] text-secondary">{exportScope}</p> : null}
       {result.operation.kind === 'export' && exportNotice ? <p className="mt-2 text-[11px] leading-5 text-secondary">{exportNotice}</p> : null}
-      {result.exportManifestIssue ? (
-        <p role={result.exportManifestIssue === 'failed' ? 'alert' : undefined} className="mt-2 text-[11px] text-primary">
-          {result.exportManifestIssue === 'failed' ? PROJECT_BATCH_EXPORT_COPY.manifestFailed : PROJECT_BATCH_EXPORT_COPY.manifestStopped}
+      {manifestIssue ? (
+        <p role={manifestIssue === 'stopped' ? undefined : 'alert'} className="mt-2 text-[11px] text-primary">
+          {manifestIssue === 'stopped' ? PROJECT_BATCH_EXPORT_COPY.manifestStopped : PROJECT_BATCH_EXPORT_COPY.manifestFailed}
+          {typeof manifestIssue === 'object' ? ` ${manifestIssue.storageFull}` : null}
         </p>
       ) : null}
       <TargetPages items={projection.targets} render={renderOutcome} />

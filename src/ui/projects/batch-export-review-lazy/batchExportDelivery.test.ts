@@ -6,6 +6,7 @@ import { PROJECT_EXPORT_DELIVERY_COPY } from '@/lib/library/batchExportCopy';
 import { DEFAULT_BATCH_EXPORT_SETTINGS } from '@/lib/library/batchExportSettings';
 import * as encoding from '@/lib/export/encode';
 import type { LibraryDocumentRef } from '@/lib/library/types';
+import { STORAGE_FULL_OPERATION, StorageFullError } from '@/lib/platform/storageFullCopy';
 
 import {
   createDownloadsDeliverer,
@@ -350,9 +351,10 @@ it('removes a closed private ZIP if the asynchronous source check revokes downlo
   }
 });
 
-it.each(['stop', 'csv-error'] as const)('keeps folder saves in the receipt after %s', async (ending) => {
+it.each(['stop', 'csv-error', 'csv-quota'] as const)('keeps folder saves in the receipt after %s', async (ending) => {
   let running = true;
-  const finish = vi.fn(async () => { throw new Error('CSV write failed'); });
+  const quota = new StorageFullError(STORAGE_FULL_OPERATION.exportFile, 160, undefined, 'drive');
+  const finish = vi.fn(async () => { throw ending === 'csv-quota' ? quota : new Error('CSV write failed'); });
   const result = await runControlledProjectExport(photos.slice(0, 2), {
     resolveFile: async ref => new File([ref.id], ref.title),
     delivery: { kind: 'folder', open: async () => ({
@@ -373,7 +375,7 @@ it.each(['stop', 'csv-error'] as const)('keeps folder saves in the receipt after
     expect(finish).not.toHaveBeenCalled();
     expect(result.manifestIssue).toBe('stopped');
   } else {
-    expect(result.manifestIssue).toBe('failed');
+    expect(result.manifestIssue).toEqual(ending === 'csv-quota' ? { storageFull: quota.message } : 'failed');
   }
 });
 
