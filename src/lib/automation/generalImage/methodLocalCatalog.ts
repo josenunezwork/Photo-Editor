@@ -46,13 +46,19 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/automation/recipe/recipeSchemas.ts',
   'src/lib/automation/recipe/recipeValidation.ts',
   'src/lib/automation/project/jobs/database.ts',
+  'src/lib/automation/project/jobs/projectMethodApplyParallel.ts',
+  'src/lib/automation/project/jobs/projectMethodBatchPool.ts',
+  'src/lib/automation/project/jobs/projectMethodBatchProtocol.ts',
+  'src/lib/automation/project/jobs/projectMethodBatch.worker.ts',
   'src/lib/automation/project/jobs/projectMethodCandidate.ts',
   'src/lib/automation/project/jobs/projectMethodCoverage.ts',
   'src/lib/automation/project/jobs/projectMethodKeep.ts',
   'src/lib/automation/project/jobs/projectMethodNativePixels.ts',
   'src/lib/automation/project/jobs/projectMethodExecutor.ts',
   'src/lib/automation/project/jobs/projectMethodPlan.ts',
+  'src/lib/automation/project/jobs/projectMethodPrepareItem.ts',
   'src/lib/automation/project/jobs/projectMethodResources.ts',
+  'src/lib/automation/project/jobs/projectMethodReviewRasters.ts',
   'src/lib/automation/project/jobs/projectMethodSourceReader.ts',
   'src/lib/automation/project/jobs/projectMethodStaleResult.ts',
   'src/lib/automation/project/jobs/projectMethodStorage.ts',
@@ -78,6 +84,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts',
   'src/ui/projects/project-methods-lazy/projectMethodSamConnection.ts',
   'src/ui/projects/project-methods-lazy/projectMethodBrandMarks.ts',
+  'src/ui/projects/project-methods-lazy/projectMethodBrandMarks.worker.ts',
   'src/ui/projects/project-methods-lazy/projectMethodBrowserSubject.ts',
   'src/ui/projects/project-methods-lazy/projectMethodFlow.ts',
   'src/ui/projects/project-methods-lazy/projectMethodReviewResolve.ts',
@@ -91,6 +98,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/export/pngWriter.ts',
   'src/lib/image/colorProfile.ts',
   'src/lib/image/decode.worker.ts',
+  'src/lib/image/decodeImageSurface.ts',
   'src/lib/image/decodeWorkerClient.ts',
   'src/lib/image/documentColorSettings.ts',
   'src/lib/image/encodedDimensions.ts',
@@ -130,7 +138,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/engine/ops/registry.ts',
   'src/engine/ops/presets.ts',
 ] as const;
-export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = 'cbde083366cbd20ae19fd46fc42cd09c97d4dab7de230b5af377e309c158edc8';
+export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = '04292748d8947ab8cfb00e54f25a770e69fb33d61bf39cc82bd2082121b30ee0';
 
 const helpers = {
   'measure-source': 'Fresh source bounds, exterior statistics and linear subject tone; unknown stays unavailable.',

@@ -45,12 +45,12 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
 
 const additionalPinnedSources = [
   ['scripts/catalogue/methodBatch.ts', '9dea274a0b916ca6ffc3e67a3abbaa8d7e78b2d7ad8ec0964440f470bf465e86'],
-  ['src/lib/automation/project/jobs/projectMethodLibrary.ts', '0af62ed316c56a73be4332b12d9220faea609a65a411b11027a8f89545051f9b'],
-  ['src/lib/automation/project/jobs/projectMethodResultResources.ts', '0af72f27eedd537e3b81889c83dec9f246503d2c8275ec48698d411fd1bf8222'],
+  ['src/lib/automation/project/jobs/projectMethodLibrary.ts', '33965b70164df2f18deb4ffdfc1e4e2ed395f33e6d15f9d9b293b964873d4c04'],
+  ['src/lib/automation/project/jobs/projectMethodResultResources.ts', '1b63a6f0f426ebfed64d5f8930d9ef5560a9b7659c5ad284afd68be681fd7c97'],
   ['src/lib/automation/project/jobs/projectMethodUndoAll.ts', 'd2e34743a5eee127b01786a14b3a082a6aef34514fe71f28773ae70e8adb5c2a'],
-  ['src/ui/projects/project-methods-lazy/projectMethodKeepHost.ts', '4f8149960c19b7a07607239fbaa80b721f60b3c39b0fcd82ae09e6ecad569898'],
-  ['src/ui/projects/project-methods-lazy/projectMethodKeepPool.ts', '5e0173148bdab2541f242d13730e288b46b712dddd582e86b75b5ed1c5cbfef0'],
-  ['src/ui/projects/project-methods-lazy/projectMethodKeep.worker.ts', 'cc0480730653a7720f9ee90e4509a277ee07a68d1ee76fd31d55db843d0e364b'],
+  ['src/ui/projects/project-methods-lazy/projectMethodKeepHost.ts', '8451a0a62d2e37900d0c9139f97a7f15f75182d016bc85165b2f0b3bbfe8d32e'],
+  ['src/ui/projects/project-methods-lazy/projectMethodKeepPool.ts', 'b955fe211e335a06d39e892ee0f388ac4d3554ab4d4ca7e34354105f2fbd286c'],
+  ['src/ui/projects/project-methods-lazy/projectMethodKeep.worker.ts', 'f1b7007e609474ce7be22cf18b3fae7c55164128ae8388dee67f960585cbe985'],
 ] as const;
 const digestFile = async (file: string) => createHash('sha256').update(await readFile(file)).digest('hex');
 
