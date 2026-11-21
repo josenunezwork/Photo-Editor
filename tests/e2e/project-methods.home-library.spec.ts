@@ -53,7 +53,7 @@ function savedPixels(page: Page, tileDocumentId: string) {
     const pixels = await loadProjectDocumentComposite(id);
     if (!pixels) throw new Error(`Saved composite missing for ${id}.`);
     const { width, height, data } = pixels;
-    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array(data)));
     return { width, height, sha256: Array.from(digest, value => value.toString(16).padStart(2, '0')).join('') };
   }, tileDocumentId);
 }
