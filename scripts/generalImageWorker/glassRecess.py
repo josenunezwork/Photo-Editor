@@ -588,6 +588,37 @@ def _glr_confirm_item_contours(rgb, colour_contrast, item, distance, pane_pixels
     return _glr_ndi.binary_fill_holes(keep[labels])
 
 
+def _glr_detach_shelf(item, luma, chroma):
+    # Local contrast can join a bright neutral shelf to the object it holds.
+    # Separate that strip at the foot only when it extends on both sides.
+    labels, _ = _glr_ndi.label(item)
+    for label, (ys, xs) in enumerate(_glr_ndi.find_objects(labels), 1):
+        component = labels[ys, xs] == label
+        hue = chroma[ys, xs]
+        coloured = component & (hue > 18)
+        if coloured.sum() < max(12, 0.25 * component.sum()):
+            continue
+        h, w = component.shape
+        last_colour = _glr_np.flatnonzero(coloured.any(axis=1))[-1]
+        floor_y = last_colour + 1
+        if floor_y < h * 0.62 or not 2 <= h - floor_y <= max(4, round(h * 0.25)):
+            continue
+        feet = _glr_np.flatnonzero(coloured[max(0, floor_y - 3):floor_y].any(axis=0))
+        left, right = feet[0], feet[-1] + 1
+        if left < 3 or w - right < 3:
+            continue
+        strip = component[floor_y:floor_y + 2] & (hue[floor_y:floor_y + 2] < 11)
+        if not (strip[:, :left].mean() >= 0.65 and strip[:, right:].mean() >= 0.65 and strip[:, left:right].mean() >= 0.65):
+            continue
+        lum = luma[ys, xs]
+        step = lum[floor_y:floor_y + 2].mean(axis=0) - lum[max(0, floor_y - 3):floor_y].mean(axis=0)
+        if min(_glr_np.median(step[:left]), _glr_np.median(step[right:])) < 9:
+            continue
+        pane_item = item[ys, xs]
+        pane_item[floor_y:] &= ~component[floor_y:]
+    return item
+
+
 def _glr_shelf_contact(item, luma, m):
     h, w = m.shape
     labels, _ = _glr_ndi.label(item)
@@ -657,6 +688,7 @@ def _glr_relight_contents(srgb, m, distance, lx, ly, depth, contact, attenuation
     item[[0, -1], :] = (score[[0, -1], :] > 14) & m[[0, -1], :]
     item[:, [0, -1]] = (score[:, [0, -1]] > 14) & m[:, [0, -1]]
     item = _glr_confirm_item_contours(rgb, chroma, item, distance, int(m.sum()), frame_rgb) & m
+    item = _glr_detach_shelf(item, luma, chroma)
     lin = _glr_linear(srgb)
     if not item.any():
         return lin, 0
@@ -678,7 +710,7 @@ def _glr_relight_contents(srgb, m, distance, lx, ly, depth, contact, attenuation
     top_down = 0.6 + 0.4 * max(0.0, -ly)
     away_from_light = (1 - u) if lx >= 0 else u
     edge_wrap = _glr_np.exp(-edge_distance / max(1.5, 0.07 * min(w, h)))
-    shade = 0.29 + 0.53 * top_down * v + 0.20 * abs(lx) * away_from_light + 0.12 * edge_wrap
+    shade = 0.29 + 0.59 * top_down * v + 0.20 * abs(lx) * away_from_light + 0.12 * edge_wrap
     # Local ambient hue is bounded so a painted interior does not recolour an item.
     tint = _glr_np.clip((ambient - ambient @ _glr_LUMA) / 100.0, -0.12, 0.12)
     item_y = lin_item @ _glr_LUMA
