@@ -312,6 +312,9 @@ it('shows acted capability marks on passing samples and supports Original | Step
   expect(screen.getByRole('group', { name: COPY.viewLabel('HeldDiagram') })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: COPY.cardMaskViewStep }));
   await vi.waitFor(() => expect(document.querySelector('[data-project-method-mask-legend="HeldDiagram"]')?.textContent).toBe(COPY.cardMaskOverlapLegend));
+  const proofLegend = document.querySelector('[data-project-method-mask-legend="HeldDiagram"]') as HTMLElement;
+  expect(proofLegend.querySelector('[data-mask-swatch="step"]')?.getAttribute('style')).toContain('rgb(255, 90, 60)');
+  expect(proofLegend.querySelector('[data-mask-swatch="overlap"]')?.getAttribute('style')).toContain('rgb(255, 196, 0)');
   expect(document.querySelector('[data-project-method-mask-frame="HeldDiagram"] figcaption')).toBeNull();
   expect(screen.getAllByText(COPY.cardMaskViewStep)).toHaveLength(1);
   expect(loadMask).toHaveBeenCalledTimes(1);

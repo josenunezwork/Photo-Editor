@@ -428,6 +428,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   cardMaskViewStep: 'Step Mask',
   cardMaskViewMargin: 'Margin Mask',
   cardMaskLegend: 'Coral: step mask',
+  cardMaskOverlapPart: 'Amber: touched product',
   cardMaskOverlapLegend: 'Coral: step mask · Amber: touched product',
   cardMaskLoading: 'Preparing step mask…',
   cardMaskUnavailable: 'Couldn’t preview this step’s mask.',

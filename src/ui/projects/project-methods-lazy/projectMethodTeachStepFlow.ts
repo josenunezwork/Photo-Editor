@@ -66,7 +66,8 @@ import {
   type SavedProjectMethod,
 } from './projectMethodFlow';
 import type { ProjectMethodNeedCheckGroupKind } from './projectMethodNeedCheckModel';
-import { downscaleRgba, type RgbaPixels } from './RgbaView';
+import { renderCapabilityMaskPreview } from './projectMethodCapabilityMaskPreview';
+import type { RgbaPixels } from './RgbaView';
 
 export type TeachStepKind = 'verdict' | 'exclusion-mask' | 'subject-mask';
 
@@ -1042,22 +1043,9 @@ export function renderTeachStepMaskOverlay(
   mask: Uint8Array,
   maxEdge = 320,
 ): RgbaPixels {
-  const { width, height, rgba } = source;
-  const out = new Uint8Array(rgba.length);
-  for (let i = 0; i < width * height; i += 1) {
-    const p = i * 4;
-    if (mask[i]! > 0) {
-      // Coral tint (#ff7a50 at 45% over source)
-      out[p] = Math.round(rgba[p]! * 0.55 + 255 * 0.45);
-      out[p + 1] = Math.round(rgba[p + 1]! * 0.55 + 122 * 0.45);
-      out[p + 2] = Math.round(rgba[p + 2]! * 0.55 + 80 * 0.45);
-      out[p + 3] = 255;
-    } else {
-      out[p] = Math.round(rgba[p]! * 0.85);
-      out[p + 1] = Math.round(rgba[p + 1]! * 0.85);
-      out[p + 2] = Math.round(rgba[p + 2]! * 0.85);
-      out[p + 3] = rgba[p + 3]!;
-    }
-  }
-  return downscaleRgba({ width, height, rgba: out }, maxEdge);
+  return renderCapabilityMaskPreview({
+    source: { width: source.width, height: source.height, rgba: source.rgba },
+    mask,
+    maxEdge,
+  }).pixels;
 }

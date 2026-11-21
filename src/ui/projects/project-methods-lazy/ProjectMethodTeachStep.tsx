@@ -48,6 +48,7 @@ import {
   type TeachStepProgress,
   type TeachStepSplitDiagnostics,
 } from './projectMethodTeachStepFlow';
+import { ProjectMethodMaskLegend } from './ProjectMethodMaskLegend';
 import { BUTTON, PRIMARY, SECTION, TOGGLE } from './projectMethodsStyles';
 import { downscaleRgba, RgbaView, type RgbaPixels } from './RgbaView';
 
@@ -668,23 +669,26 @@ function ProjectMethodTeachStepBody({
             </p>
           </div>
           {kind !== 'verdict' && provenMaskOverlays.size > 0 ? (
-            <div className="flex items-center gap-1" role="group">
-              <button
-                aria-pressed={provenPreviewMode === 'original'}
-                className={TOGGLE}
-                onClick={() => setProvenPreviewMode('original')}
-                type="button"
-              >
-                {COPY.viewOriginal}
-              </button>
-              <button
-                aria-pressed={provenPreviewMode === 'mask'}
-                className={TOGGLE}
-                onClick={() => setProvenPreviewMode('mask')}
-                type="button"
-              >
-                {COPY.viewStepMask}
-              </button>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div aria-label={COPY.provenPreviewViewLabel} className="flex items-center gap-1" role="group">
+                <button
+                  aria-pressed={provenPreviewMode === 'original'}
+                  className={TOGGLE}
+                  onClick={() => setProvenPreviewMode('original')}
+                  type="button"
+                >
+                  {COPY.viewOriginal}
+                </button>
+                <button
+                  aria-pressed={provenPreviewMode === 'mask'}
+                  className={TOGGLE}
+                  onClick={() => setProvenPreviewMode('mask')}
+                  type="button"
+                >
+                  {COPY.viewStepMask}
+                </button>
+              </div>
+              {provenPreviewMode === 'mask' ? <ProjectMethodMaskLegend showOverlap={false} /> : null}
             </div>
           ) : null}
           <ul className="grid gap-2 sm:grid-cols-2 md:grid-cols-4">

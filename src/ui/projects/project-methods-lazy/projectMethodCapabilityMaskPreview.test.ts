@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { LocalMethodCapabilitySessionHandle, LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
-import { computeCapabilityMaskPreviewForPhoto, renderCapabilityMaskPreview } from './projectMethodCapabilityMaskPreview';
+import {
+  CAPABILITY_MASK_OVERLAP_RGB,
+  CAPABILITY_MASK_STEP_RGB,
+  computeCapabilityMaskPreviewForPhoto,
+  renderCapabilityMaskPreview,
+} from './projectMethodCapabilityMaskPreview';
 
 function solidSource(width: number, height: number, rgb: readonly [number, number, number]): LocalMethodSource {
   const rgba = new Uint8Array(width * height * 4);
@@ -24,7 +29,7 @@ function solidSource(width: number, height: number, rgb: readonly [number, numbe
 }
 
 describe('projectMethodCapabilityMaskPreview', () => {
-  it('dims unmasked pixels to 85%, draws coral boundary + fill on mask pixels, and highlights product overlap in amber', () => {
+  it('darkens and desaturates unmasked pixels, draws a 1 px contrasting outline around mask edges, and separates coral mask from amber overlap', () => {
     const w = 16;
     const h = 16;
     const source = solidSource(w, h, [200, 200, 200]);
@@ -59,16 +64,58 @@ describe('projectMethodCapabilityMaskPreview', () => {
       return [res.pixels.rgba[p], res.pixels.rgba[p + 1], res.pixels.rgba[p + 2], res.pixels.rgba[p + 3]];
     };
 
-    // Unmasked pixel (0, 0) -> 85% of 200 = 170
-    expect(px(0, 0)).toEqual([170, 170, 170, 255]);
-    // Coral boundary pixel (2, 2) -> solid #ff7a50 (255, 122, 80)
-    expect(px(2, 2)).toEqual([255, 122, 80, 255]);
-    // Coral interior pixel (3, 3) -> 55% of 200 + 45% of (255, 122, 80) = (225, 165, 146)
-    expect(px(3, 3)).toEqual([225, 165, 146, 255]);
-    // Amber overlap boundary pixel (5, 5) -> solid #f59e0b (245, 158, 11)
-    expect(px(5, 5)).toEqual([245, 158, 11, 255]);
-    // Amber overlap interior pixel (6, 6) -> 45% of 200 + 55% of (245, 158, 11) = (225, 177, 96)
-    expect(px(6, 6)).toEqual([225, 177, 96, 255]);
+    // Unmasked grey pixel (0, 0) -> darkened to neutral mid-dark grey (200 * 0.45 + 10 = 100)
+    expect(px(0, 0)).toEqual([100, 100, 100, 255]);
+    // 1 px contrasting dark outline immediately outside mask edge on grey photo (1, 2)
+    expect(px(1, 2)).toEqual([18, 18, 22, 255]);
+    // Coral boundary pixel (2, 2) -> solid step coral
+    expect(px(2, 2)).toEqual([...CAPABILITY_MASK_STEP_RGB, 255]);
+    // Coral interior pixel (3, 3) -> 25% darkened backdrop + 75% coral
+    expect(px(3, 3)).toEqual([
+      Math.round(100 * 0.25 + CAPABILITY_MASK_STEP_RGB[0] * 0.75),
+      Math.round(100 * 0.25 + CAPABILITY_MASK_STEP_RGB[1] * 0.75),
+      Math.round(100 * 0.25 + CAPABILITY_MASK_STEP_RGB[2] * 0.75),
+      255,
+    ]);
+    // Amber overlap boundary pixel (5, 5) -> solid overlap amber
+    expect(px(5, 5)).toEqual([...CAPABILITY_MASK_OVERLAP_RGB, 255]);
+    // Amber overlap interior pixel (6, 6) -> 22% darkened backdrop + 78% amber
+    expect(px(6, 6)).toEqual([
+      Math.round(100 * 0.22 + CAPABILITY_MASK_OVERLAP_RGB[0] * 0.78),
+      Math.round(100 * 0.22 + CAPABILITY_MASK_OVERLAP_RGB[1] * 0.78),
+      Math.round(100 * 0.22 + CAPABILITY_MASK_OVERLAP_RGB[2] * 0.78),
+      255,
+    ]);
+  });
+
+  it('desaturates warm tan backdrops and switches to a light 1 px outline on dark photos', () => {
+    const w = 12;
+    const h = 12;
+    const mask = new Uint8Array(w * h);
+    for (let y = 4; y <= 7; y += 1) {
+      for (let x = 4; x <= 7; x += 1) mask[y * w + x] = 255;
+    }
+
+    // Warm tan surface (chroma spread = 53) -> strongly desaturated & darkened, dark outline
+    const tan = solidSource(w, h, [197, 174, 144]);
+    const tanRes = renderCapabilityMaskPreview({
+      source: { width: w, height: h, rgba: tan.rgba },
+      mask,
+    });
+    const tanBg = [tanRes.pixels.rgba[0]!, tanRes.pixels.rgba[1]!, tanRes.pixels.rgba[2]!];
+    expect(Math.max(...tanBg) - Math.min(...tanBg)).toBeLessThanOrEqual(5);
+    expect(tanBg[0]!).toBeLessThan(110);
+    const tanEdgeIdx = (4 * w + 3) * 4;
+    expect([tanRes.pixels.rgba[tanEdgeIdx], tanRes.pixels.rgba[tanEdgeIdx + 1], tanRes.pixels.rgba[tanEdgeIdx + 2]]).toEqual([18, 18, 22]);
+
+    // Dark surface -> light 1 px contrasting outline around mask edges
+    const dark = solidSource(w, h, [28, 30, 34]);
+    const darkRes = renderCapabilityMaskPreview({
+      source: { width: w, height: h, rgba: dark.rgba },
+      mask,
+    });
+    const darkEdgeIdx = (4 * w + 3) * 4;
+    expect([darkRes.pixels.rgba[darkEdgeIdx], darkRes.pixels.rgba[darkEdgeIdx + 1], darkRes.pixels.rgba[darkEdgeIdx + 2]]).toEqual([245, 245, 248]);
   });
 
   it('downscales large sources to <= 320 px and detects overlap with classical product foreground when requested', async () => {

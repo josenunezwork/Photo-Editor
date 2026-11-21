@@ -8,6 +8,7 @@ import type { ProjectSampleTrial } from './projectMethodFlow';
 import { isMuchSmallerProjectMethodResult } from './projectMethodSizing';
 import { formatMethodResultCardMarks, PROJECT_METHODS_COPY as COPY, projectMethodSampleCheckText } from './projectMethodsCopy';
 import { prepareMethodComparison, ProjectMethodComparison } from './ProjectMethodComparison';
+import { ProjectMethodMaskLegend } from './ProjectMethodMaskLegend';
 import { BUTTON, PRIMARY, TOGGLE } from './projectMethodsStyles';
 import { RgbaView } from './RgbaView';
 
@@ -105,11 +106,10 @@ export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepte
           )}
         </div>
         {maskState.status === 'ready' ? (
-          <p className="text-[11px] text-muted" data-project-method-mask-legend={trial.refId}>
-            {maskInspector.includeProductOverlap || maskState.preview.hasProductOverlap
-              ? COPY.cardMaskOverlapLegend
-              : COPY.cardMaskLegend}
-          </p>
+          <ProjectMethodMaskLegend
+            photoId={trial.refId}
+            showOverlap={maskInspector.includeProductOverlap || maskState.preview.hasProductOverlap}
+          />
         ) : null}
       </figure>
     ) : (

@@ -939,9 +939,12 @@ describe('ProjectMethodNeedCheckGroups', () => {
     expect(within(diagramCard).getAllByText(COPY.cardMaskViewOriginal)).toHaveLength(1);
     expect(within(maskToggle).getByRole('button', { name: COPY.cardMaskViewOriginal }).getAttribute('aria-pressed')).toBe('true');
 
-    // Click Step Mask on the mask-guard-held card -> computes on-demand and shows coral+amber overlap legend
+    // Click Step Mask on the mask-guard-held card -> computes on-demand and shows colour-matched coral+amber overlap legend
     fireEvent.click(within(maskToggle).getByRole('button', { name: COPY.cardMaskViewStep }));
     await vi.waitFor(() => expect(document.querySelector('[data-project-method-mask-legend="diagram-photo"]')?.textContent).toBe(COPY.cardMaskOverlapLegend));
+    const legendEl = document.querySelector('[data-project-method-mask-legend="diagram-photo"]') as HTMLElement;
+    expect(legendEl.querySelector('[data-mask-swatch="step"]')?.getAttribute('style')).toContain('rgb(255, 90, 60)');
+    expect(legendEl.querySelector('[data-mask-swatch="overlap"]')?.getAttribute('style')).toContain('rgb(255, 196, 0)');
     expect(openCapabilitySandbox).toHaveBeenCalledTimes(2);
     expect(diagramCard.querySelector('figcaption')).toBeNull();
     expect(within(diagramCard).getAllByText(COPY.cardMaskViewStep)).toHaveLength(1);

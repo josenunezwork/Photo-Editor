@@ -41,6 +41,7 @@ import {
 import { formatMethodResultCardMarks, PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { PROJECT_METHOD_TEACH_STEP_COPY as TEACH_COPY } from './projectMethodTeachStepCopy';
 import { BUTTON, marginMarkPreviewStyle, PRIMARY, TOGGLE } from './projectMethodsStyles';
+import { ProjectMethodMaskLegend } from './ProjectMethodMaskLegend';
 import { downscaleRgba, RgbaView, type RgbaPixels } from './RgbaView';
 
 const CARD = 'grid min-w-0 grid-cols-1 content-start gap-2 rounded border border-border bg-panel-raised p-3';
@@ -478,11 +479,10 @@ export function ProjectMethodNeedCheckGroups({
             <OriginalThumbnail photo={ref} title={title} />
           )}
           {activeView === 'mask' && inspectableMask && maskEntry?.status === 'ready' ? (
-            <p className="text-[11px] text-muted" data-project-method-mask-legend={row.documentRefId}>
-              {inspectableMask.includeProductOverlap || maskEntry.hasProductOverlap
-                ? COPY.cardMaskOverlapLegend
-                : COPY.cardMaskLegend}
-            </p>
+            <ProjectMethodMaskLegend
+              photoId={row.documentRefId}
+              showOverlap={inspectableMask.includeProductOverlap || maskEntry.hasProductOverlap}
+            />
           ) : null}
         </figure>
         {cardNotes ? (
