@@ -10,7 +10,7 @@ This is a supported **local production CLI**, separate from the Automation panel
 JSON variant queue. The editor build gains no bytes. It uses this checkout's
 existing Node, Playwright Chromium and `pngjs` facilities; it adds no dependency.
 Use a development checkout with dependencies and Playwright Chromium already
-installed (`npm ci` and `npm run test:e2e:install` are the existing setup commands;
+installed (`npm ci` and `npx playwright install chromium` are the existing setup commands;
 setup may download packages, production does not). Node 24 is recommended.
 
 ## Start with a real design

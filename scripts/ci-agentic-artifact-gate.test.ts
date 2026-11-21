@@ -7,7 +7,6 @@ import { inspectClientPrivacyDist } from './inspect-client-privacy-dist';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const CI = readFileSync(resolve(ROOT, '.github/workflows/nightly.yml'), 'utf8');
-const AGENTIC_CONFIG = readFileSync(resolve(ROOT, 'playwright.agentic.config.ts'), 'utf8');
 const PACKAGE_JSON = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as {
   scripts: Record<string, string>;
 };
@@ -54,11 +53,8 @@ describe('the agentic artifact gate in CI', () => {
       .toContain("const buildOutDir = process.env.GIMPSHOP_BUILD_OUT_DIR ?? 'dist';");
   });
 
-  it('retains the manual browser suite and the agentic inspection mode', () => {
-    expect(PACKAGE_JSON.scripts['test:e2e:agent-run:agentic']).toContain('playwright.agentic.config.ts');
+  it('retains the agentic inspection mode', () => {
     expect(PACKAGE_JSON.scripts['agentic:inspect:dist']).toContain('VITE_AGENTIC_BUILD=true');
-    expect(AGENTIC_CONFIG).toContain("const outDir = 'dist-agentic'");
-    expect(AGENTIC_CONFIG).toMatch(/command:[^\n]*npm run build/u);
   });
 
   it('honours GIMPSHOP_PRIVACY_DIST, which is how the inspector reaches those bytes', () => {

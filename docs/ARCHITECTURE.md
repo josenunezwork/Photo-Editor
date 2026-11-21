@@ -364,8 +364,8 @@ its existing concurrency limits; the UI does not add an expected-head transactio
 The sync-boundary widening is deliberate and confined to `src/lib/hosted`. `rating` and `flag` are editorial
 metadata exactly like `notes`/`colorTag`, so culling decisions survive a device move; the allowlist types
 (`SyncableProjectDocument`/`RemoteDocumentMeta`) and the `remoteRowFromProject`/`validateRemoteDocument`
-projection carry the two fields, the AGENTS.md upload-contract sentence is amended to match, and the
-privacy-contract e2e keeps asserting that analytics, handles, pixels, and `versions[]` never appear in a
+projection carry the two fields, the AGENTS.md upload-contract sentence is amended to match, and the former
+privacy-contract browser spec asserted that analytics, handles, pixels, and `versions[]` never appear in a
 remote row. No SQL migration is needed — the row is `jsonb`. `versions[]` stay local-only for the reasons
 above.
 
@@ -924,16 +924,13 @@ Each node also carries an optional `opacity` (Fade) that mixes its output with i
 the ones with a proven reference, and the parity canary drives both implementations from one table:
 
 - **The harness is shipped code, not test code** — `src/engine/shaders/blendParityHarness.ts` and
-  `blendIfParityHarness.ts`. Nothing in the app imports them, so they cost no bundle bytes, but two
-  runners can drive them.
+  `blendIfParityHarness.ts`. They supply the shared samples and reference to the parity tests.
 - **The Node half** (`blend.parity.test.ts`, `blendIf.parity.test.ts`) checks what does not need a
   GPU: the epsilon sits inside its designed window, the samples are exactly representable in
   binary16, the shipped GLSL still matches the formula the CPU reference mirrors, and every branch
   point in the table is continuous so no sample can land on a cliff.
-- **The GPU half** (`tests/e2e/blend.parity.browser.spec.ts`) runs the pixels in real Chromium
-  WebGL2. It must not be skipped: a missing float-renderable context fails the spec rather than
-  passing silently. That is the whole point — the pixel assertions previously lived behind
-  `describe.skipIf(no WebGL)` inside a Node-only suite and had **never executed**.
+- **Historical GPU proof** used the Chromium WebGL2 blend spec. Its retired source is
+  available in the pre-removal tree named in [ADR 0142](adr/0142-concurrent-landing-gate.md).
 
 A mode is admitted to the table when its CPU reference is a closed form with no `safe_div` and no
 discontinuity a sample could land on: 18 modes today. Divide / Dodge / Burn / Vivid light (division
@@ -1886,14 +1883,13 @@ npm run typecheck
 npm run build
 npm run stats
 npm run automation:check
-npm run test:e2e
 ~~~
 
 The historical PT70 handoff baseline was **2,067 passing Vitest tests across 160 files** plus **five Chromium
 Playwright canaries**; it is history, not a current test inventory. Current full-sweep evidence belongs in the
 newest `PLAN.md` round entry because the discovered suite changes continuously. CI runs the current suites with
 coverage, strict typecheck, automation-contract validation, the 20-client capacity race, feature stats, the default
-offline production build, and browser diagnostics on every push and pull request.
+offline production build, and production artifact checks in their respective workflows.
 
 For rendering, filter, import/export, or UI work, also run npm run dev and smoke-test in the browser:
 

@@ -1,12 +1,8 @@
 /**
  * The GPU↔CPU blend parity harness: the case table, the epsilon model, and the runner.
  *
- * It ships as a module rather than living inside a test so that **two** runners drive the
- * identical table — the Node unit test (`blend.parity.test.ts`), which can check only the source
- * pins and the epsilon model, and the Chromium spec (`tests/e2e/blend.parity.browser.spec.ts`),
- * which runs the pixels on a real GPU. Pixel assertions behind `describe.skipIf(no WebGL)` in a
- * Node-only suite never execute. Nothing in the application imports this module, so it costs no
- * shipped bytes.
+ * Keep the sample table and epsilon model together so a pixel comparison uses
+ * the same inputs and bounds as the reference checks.
  *
  * ## Admission: which of `blendModeGLSL`'s 39 `f` branches are in the table
  * A mode is admitted when its CPU reference is a closed form with **no `safe_div`** and **no

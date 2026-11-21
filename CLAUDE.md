@@ -22,7 +22,7 @@ Read these additional documents when the change touches their subject:
 | Engine or image operation | [GIMP_ALGORITHMS.md](GIMP_ALGORITHMS.md) and [GPU-op recipe](docs/agents/gpu-op-recipe.md) |
 | `src/lib/automation`, `src/ui/automation`, or `src/automationRuntime` | [Automation](docs/AUTOMATION.md), [automation contracts](docs/agents/automation-contracts.md), [Capability Matrix](docs/CAPABILITY_MATRIX.md), and [Glossary](docs/GLOSSARY.md) |
 | Hosted or Supabase code | [Database architecture](docs/DATABASE_ARCHITECTURE.md) and [hosted deployment](docs/HOSTED_DEPLOYMENT.md) |
-| End-to-end coverage | [E2E discipline](docs/agents/e2e-discipline.md) |
+| Manual browser verification | [Browser verification](docs/agents/e2e-discipline.md) |
 | A `.codex/` specification | [.codex index](.codex/README.md) and [spec authoring](docs/agents/spec-authoring.md) |
 | Documentation | [Documentation router](docs/README.md) |
 | Bundle budget or chunk residency | [Bundle audit](docs/agents/bundle-audit.md) |
@@ -81,9 +81,7 @@ It compares with the merge base of `GATE_BASE` (default `origin/main`), includin
 untracked files. Unknown bases, shared infrastructure edits and broad changes select all units.
 Independent checks continue after a failure. `--fail-fast` stops at the first failure.
 
-The final line reports unit coverage and `browser=retired`. To include Playwright suites and
-the UI census, run `npm run gate -- --browser`. Use `npm run gate:full -- --browser` to include
-the hosted suite and all census viewports regardless of change scope.
+The final line reports completed unit and bundle proof.
 
 Run `npm run pins` after changes that affect generated pins; review its per-pin diff before
 committing. It refreshes the source release pin, menu tree, chunk collision table, bundle baseline
@@ -98,7 +96,7 @@ diagnostic partial run. `--check-jobs` checks the quiet-machine requirement with
 checks. Wait for competing jobs; do not use a concurrency override for timings.
 
 The owner reported 1½–3 hours per landing, with most of the time spent waiting for browser
-slots. Browser suites and the UI census moved to manual runs on 2026-11-21. Earlier
+slots. Browser suites and the UI census were removed on 2026-11-21. Earlier
 [gate timings](docs/agents/verify-baseline.md) describe the previous schedule.
 Do not delete an `eslint-disable` comment to make lint pass: some contain required
 reasoning. The binding completion and safety requirements remain in [AGENTS.md](AGENTS.md).

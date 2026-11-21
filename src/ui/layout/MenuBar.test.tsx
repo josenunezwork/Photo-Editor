@@ -457,9 +457,7 @@ describe('app title button', () => {
     // WCAG 2.5.3: the words on the control come first, so a Voice Control user
     // who reads "GIMPshop Web" and says it gets a match.
     expect(name.startsWith('GIMPshop Web')).toBe(true);
-    // Six tests/e2e call sites select this button by the old sentence with
-    // Playwright's default case-insensitive substring match; keeping the clause
-    // is what keeps them matching.
+    // The accessible name also describes what activating the wordmark does.
     expect(name.toLowerCase()).toContain('open the project hub');
   });
 

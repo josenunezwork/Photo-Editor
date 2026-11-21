@@ -526,43 +526,6 @@ describe('source-pin inventory adapters', () => {
     }
   });
 
-  it('collects only literal browser modules and exposes missing targets as dangling pins', async () => {
-    const root = createFixture();
-    try {
-      writeFileSync(resolve(root, 'tests', 'e2e', 'browser.spec.ts'), [
-        "await import('/src/target.ts');",
-        'await import(\n  `/src/second.ts`\n);',
-        "await import('/src/' + name);",
-        "fetch('/src/not-a-module.ts');",
-        "// await import('/src/comment.ts');",
-      ].join('\n'));
-      const inventory = await buildSourcePinInventory(root);
-      expect(inventory.entries.find((entry) => entry.path === 'src/target.ts')?.dependents)
-        .toContain('browser-module:tests/e2e/browser.spec.ts');
-      expect(inventory.entries.find((entry) => entry.path === 'src/second.ts')?.dependents)
-        .toContain('browser-module:tests/e2e/browser.spec.ts');
-
-      rmSync(resolve(root, 'src', 'target.ts'));
-      expect((await danglingSourcePinEntries(inventory, root)).map((entry) => entry.path))
-        .toContain('src/target.ts');
-    } finally {
-      rmSync(root, { force: true, recursive: true });
-    }
-  });
-
-  it('rejects malformed browser paths without treating computed imports as pins', async () => {
-    const root = createFixture();
-    try {
-      writeFileSync(resolve(root, 'tests', 'e2e', 'browser.spec.ts'),
-        "await import('/src/../outside.ts');\n");
-      await expect(buildSourcePinInventory(root)).rejects.toThrow(/unsupported browser module path/u);
-
-      writeFileSync(resolve(root, 'tests', 'e2e', 'browser.spec.ts'), 'await import(\n');
-      await expect(buildSourcePinInventory(root)).rejects.toThrow(/could not parse/u);
-    } finally {
-      rmSync(root, { force: true, recursive: true });
-    }
-  });
 });
 
 describe('live source-pin inventory', () => {
@@ -574,7 +537,7 @@ describe('live source-pin inventory', () => {
     const canvasReaders = byPath.get('src/ui/canvas/CanvasView.tsx')?.dependents
       .filter((dependent) => dependent.startsWith('source-reader:')) ?? [];
     expect(canvasReaders.length).toBeGreaterThanOrEqual(5);
-    expect(byPath.get('tests/e2e/agent-run-live-score.ts')?.dependents).toContain(
+    expect(byPath.get('tests/unit/agent-run-live-score.ts')?.dependents).toContain(
       'sha-pin:current',
     );
     expect(byPath.get('src/ui/automation/projectMission/ProjectAutomationWorkspace.tsx')?.dependents).toContain(
@@ -591,9 +554,9 @@ describe('retired evaluator source pins', () => {
     expect(retiredHistoricalSourcePinExists(entry, repositoryRoot)).toBe(true);
     expect(retiredHistoricalSourcePinExists({ ...entry, path: 'tests/e2e/unknown.spec.ts' }, repositoryRoot)).toBe(false);
   });
-  it('does not excuse current readers, browser imports, or unavailable history', () => {
+  it('does not excuse current readers or unavailable history', () => {
     expect(retiredHistoricalSourcePinExists({ ...entry, dependents: ['sha-pin:current'] }, repositoryRoot)).toBe(false);
-    expect(retiredHistoricalSourcePinExists({ ...entry, dependents: ['sha-pin:historical', 'browser-module:active.spec.ts'] }, repositoryRoot)).toBe(false);
+    expect(retiredHistoricalSourcePinExists({ ...entry, dependents: ['sha-pin:historical', 'source-reader:src/active.test.ts'] }, repositoryRoot)).toBe(false);
     expect(retiredHistoricalSourcePinExists(entry, tmpdir())).toBe(false);
   });
 });

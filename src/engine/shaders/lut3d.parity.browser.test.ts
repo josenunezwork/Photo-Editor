@@ -22,11 +22,6 @@ import { startModuleBrowser } from '@/test/moduleBrowser';
  * 2026-09-06 precision clarification. The CPU side stays in Node and calls the shipped
  * `sampleLut3d`, the oracle that clarification is written against and that, until this file ran,
  * no test had ever compared against a GPU.
- *
- * `tests/e2e/lut3d.parity.browser.spec.ts` keeps its Playwright cover of the same contract. It is
- * not redundant with this file and this file does not replace it: that spec rebuilds the trilinear
- * oracle inside the page (so it cannot see a regression in `sampleLut3d` itself) and only the
- * landing gate runs it, whereas an implementation lane runs Vitest.
  */
 
 /**

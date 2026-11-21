@@ -29,7 +29,7 @@ export interface ParentImportOffender extends ParentImportSpecifierChange {
 
 export interface ParentImportRetention extends ParentImportSpecifierRetention {
   readonly path: string;
-  readonly reason: 'historical-source-pin' | 'outside-src' | 'vite-config-bootstrap';
+  readonly reason: 'outside-src' | 'vite-config-bootstrap';
 }
 
 export interface ParentImportCodemodSummary {
@@ -54,16 +54,11 @@ const compareText = (left: string, right: string): number =>
 
 const CODEMOD_ROOTS = ['src', 'scripts', 'tests'] as const;
 
-// These paths cannot take the otherwise canonical alias. `check-docs.ts` attests the historical
-// evaluator files byte-for-byte; the Vite config imports the companion plugin while the config
-// itself is being bundled, before its `resolve.alias` can apply.
+// Vite loads the companion plugins while bundling its config, before its `resolve.alias` can apply.
 const RETAINED_PATH_REASONS = new Map<string, ParentImportRetention['reason']>([
   ['scripts/local-ai-companion-plugin.ts', 'vite-config-bootstrap'],
   ['scripts/local-planning-harness-contract.ts', 'vite-config-bootstrap'],
   ['scripts/mcp-companion.ts', 'vite-config-bootstrap'],
-  ['tests/e2e/agent-run-live-fixtures.ts', 'historical-source-pin'],
-  ['tests/e2e/agent-run-live-score.ts', 'historical-source-pin'],
-  ['tests/e2e/live-gemini-evidence-publication.ts', 'historical-source-pin'],
 ]);
 
 function scriptKind(path: string): ts.ScriptKind {
@@ -230,7 +225,6 @@ export function runParentImportCodemod(options: RunOptions): ParentImportCodemod
 }
 
 function retainedReason(reason: ParentImportRetention['reason']): string {
-  if (reason === 'historical-source-pin') return 'immutable historical SHA pin';
   if (reason === 'vite-config-bootstrap') return 'loaded before the Vite alias exists';
   return 'does not resolve into src/';
 }

@@ -1,28 +1,23 @@
 export interface TestGroup {
   id: string;
-  kind: string;
   always: boolean;
   reason: string;
   testPrefixes: string[];
   testFiles: string[];
   sourcePaths: string[];
-  command?: string;
-  projects?: string[];
 }
 export const TEST_GROUPS: TestGroup[];
-export const AGENT_SPEC_PATTERN: RegExp;
 export function classifyUnitTest(file: string): string;
 export function listFiles(root?: string, folder?: string): string[];
 export function assertClassified(files: string[]): void;
 export function excludedUnitTests(selected: string[], files: string[]): string[];
 export function importedFiles(seeds: string[], root?: string): Set<string>;
 export function isInfrastructure(path: string): boolean;
-export function parseOptions(argv: string[]): { full: boolean; browser: boolean; only?: string; allowConcurrent: boolean; plan: boolean; failFast: boolean; checkJobs: boolean };
+export function parseOptions(argv: string[]): { full: boolean; only?: string; allowConcurrent: boolean; plan: boolean; failFast: boolean; checkJobs: boolean };
+export function needsHostedCheck(changed: string[] | null, root?: string): boolean;
 export function changedFiles(root?: string, baseRef?: string): string[] | null;
-export function planGroups(options: { full?: boolean; browser?: boolean; only?: string }, changed: string[] | null, dependencies?: Map<string, Set<string>>, manifest?: string | null): (TestGroup & { selected: boolean; selectionReason: string })[];
+export function planGroups(options: { full?: boolean; only?: string }, changed: string[] | null, dependencies?: Map<string, Set<string>>, manifest?: string | null): (TestGroup & { selected: boolean; selectionReason: string })[];
 export function competingJobs(output: string, pid: number): { pid: number; ppid: number; command: string }[];
-export function testSteps(groups: string[]): { name: string; command: string; args: string[]; env: Record<string, string> }[];
-export function browserWorkers(maximum: number, environment?: Record<string, string | undefined>): number;
 export function unitGroups(value?: string): string[];
 
 export interface GateStep { name: string; command: string; args: string[]; env: Record<string, string>; needsBuild?: boolean; overlapGroup?: string; after?: string[]; serialGroup?: string; unitFiles?: string[]; unitReport?: string; browser?: boolean; narrowed?: string; }
@@ -40,12 +35,11 @@ export function scriptClosure(scripts: Record<string, string>, seeds: Iterable<s
 export function manifestChange(before: string, after: string, references: Iterable<string>, readSource?: (file: string) => string): string | null;
 export function invokedScriptReferences(root?: string): Set<string>;
 export function packageManifestChange(root?: string, baseRef?: string): string | null;
-export function failedBrowserTests(output: string): [string, string][] | null;
 export function failedUnitFiles(report: string, expected: string[], root?: string): string[] | null;
 export function narrowRetry(step: GateStep, output: string, root?: string): GateStep;
 export function selectUnitFiles(related: string[], all: string[]): string[];
 export function discoverUnitFiles(groups: string[], base?: string): string[];
-export function scopeLine(scope: string, units: {related: boolean; selected: number; total: number; proven?: boolean}, ran: string[], browser: boolean): string;
+export function scopeLine(scope: string, units: {related: boolean; selected: number; total: number; proven?: boolean}, ran: string[]): string;
 
 export function relatedCoversCorpus(selected: number, total: number): boolean;
 

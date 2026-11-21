@@ -3,7 +3,7 @@
 These are the canonical product captures used by the task-shaped manual, root README, User Guide,
 and Architecture guide. They document deterministic product states rather than isolated marketing
 crops. `scripts/docs-screenshot-manifest.ts` is the source of truth for the canonical file set and
-its manual homes. Refresh the set with `npm run docs:screenshots`; validate references,
+its manual homes. Capture updates manually and validate references,
 dimensions, alt text, and file budgets with `npm run docs:check`.
 
 ## Capture Contract
@@ -23,18 +23,9 @@ dimensions, alt text, and file budgets with `npm run docs:check`.
 
 - No transient toast, tooltip, busy state, browser error, or horizontal viewport overflow.
 - Lowercase kebab-case filenames and a 500 KB maximum per image.
-- Every state is captured to Playwright's output directory first. The canonical files are promoted only after every
-  manifest state and browser-error assertion passes. Promotion snapshots the previous files and restores them after a reported
-  copy failure, so a late scenario never touches the canonical set and a handled promotion failure does not leave a subset.
-- Export waits for a decoded, encoded preview and checks readiness before and after each capture; a stable loading frame is rejected.
-- A frame is written only after two consecutive whole-window captures are byte-identical. This complements DOM/font
-  settling by proving that the current WebGL frame reached the page compositor.
-
-> **`docs:check` does not test the capture.** It validates the image files, their references,
-> dimensions, alt text, byte budgets, and the canonical-state table below, and passes just as happily
-> on months-old screenshots. The refresh script itself was broken for weeks and nothing noticed.
-> **Run the refresh, not just the check** — and if the refresh fails, fix the spec rather than
-> shipping stale images.
+Capture candidates outside the canonical directory. Inspect every image and confirm the product
+state below before replacing any canonical files. `docs:check` verifies the committed images
+and their references, dimensions, alt text and byte budgets.
 
 The wider logical viewport keeps the complete Pro dock visible while retaining a compact 16:9 documentation asset.
 Do not replace these with crops: each image should show the editor state and the surrounding chrome honestly.

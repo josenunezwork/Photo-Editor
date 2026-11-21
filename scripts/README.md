@@ -22,7 +22,7 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 | *(aggregate)* | `verify` | Runs the ordered type, lint, documentation, UI, automation, hosted, and build gates; the orchestrator runs test suites separately. |
 | *(full acceptance)* | `verify:full` | Runs `verify`, full unit coverage, then standalone privacy and bundle checks; stops at the first failure. |
 | `gate-unit-shards.mjs` | *(imported by `gate.mjs`)* | Sizes independent qualified unit controllers, balances exact discovered files by prior timing hints, retains browser/socket tests in one ordered controller, and refuses incomplete JSON result unions. |
-| `gate.mjs` | `gate`, `gate:full` | Checks pins, static checks, related Vitest units and mandatory guards, the build, and bundle and chunk checks. Full, unknown-base, infrastructure and broad changes select all units. Use `--browser` to add browser suites and the UI census, or `--only <group>` to diagnose one group. Independent checks continue after a failure. `--fail-fast` stops at the first failure. |
+| `gate.mjs` | `gate`, `gate:full` | Checks pins, static checks, related Vitest units and mandatory guards, the build, and bundle and chunk checks. Full, unknown-base, infrastructure and broad changes select all units. Use `--only <group>` to diagnose one unit group. Independent checks continue after a failure. `--fail-fast` stops at the first failure. |
 | `refresh-pins.mjs` | `pins` | Deterministically regenerates working-set source hashes, menu tree, chunk collision table, generated automation artifacts, and `scripts/bundle-baseline.json` (plus prunes consumed `scripts/bundle-growth-allowances.json` entries) with per-pin diffs; `--check` validates schemas and refuses stale pins without updating them. Behavioral provider snapshots require a deliberate update. |
 | *(per-commit fast tier)* | `verify:quick` | Runs `typecheck`, `typecheck:scripts`, `lint:cached`, and `test:fast`: the gate for every coherent change and every commit. It proves the uncommitted change only; the landing gate adds broader evidence. |
 | *(Vite)* | `dev`, `dev:engine`, `build`, `preview` | Starts Vite (`dev:engine` with the image engine entry enabled on 127.0.0.1), creates the production artifact, or previews that artifact. |
@@ -31,8 +31,6 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 | *(Vitest)* | `test`, `test:watch`, `test:coverage`, `test:fast` | Runs the unit suite, watch mode, serialized coverage, or changed-file fast path. |
 | *(qualified Vitest concurrency)* | `test:parallel` | Runs the complete corpus with the qualified fresh-source-worker count from `tests/runner/dependency-qualification.json` and exclusive process-boundary tests, with unchanged test discovery. Coverage can be requested through the same CLI, but has no newly accepted speed claim. |
 | `tests/runner/qualify.mjs` | `test:runner:qualify` | Checks fresh Node/DOM worker isolation and native-load refusal for a candidate runner runtime (add `-- --two-source-workers` for the concurrent isolation probe); does not replace full-suite or coverage acceptance. |
-| *(Playwright)* | `test:e2e`, `test:e2e:agent-run`, `test:e2e:agent-run:shipped`, `test:e2e:agent-run:agentic`, `test:e2e:install` | Runs the selected browser project or installs Chromium. |
-| *(Playwright)* | `docs:screenshots` | Runs the documentation screenshot project. |
 | *(build compositions)* | `hosted:build`, `agentic:build` | Creates the hosted or agentic artifact with its required boundary checks. |
 | *(external tools)* | `hosted:functions:verify`, `hosted:test:db`, `hosted:test:capacity` | Verifies Edge Functions or runs the Supabase database and admission-capacity checks. |
 | *(Windows wrappers)* | `automation:planning-contracts:win`, `automation:ai-companion:win`, `automation:agent-companion:win`, `automation:mcp-companion:win` | Supplies the Windows environment-variable spelling for the matching base alias. |
@@ -65,10 +63,6 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 | `check-segmentation-lazy-boundary.ts` | *(imported by `check-bundle-budget.ts`; also runnable directly)* | Keeps the local-segmentation model lazy. |
 | `check-ui-contract.ts` | `ui:contract:check` | UI copy and design-token contract gate. |
 | `check-vendor-bundle-digest.ts` | *(imported by its colocated test)* | Pins the sha256 of the generated Edge Function bundle `supabase/functions/agent-provider-turn/vendor/hosted_agent_turn_core.mjs`. The bundle is excluded from `deno fmt`/`deno lint` and the Deno test task grants no filesystem read, so this Node-side pin is what makes a hand edit fail closed. Regeneration: `supabase/functions/agent-provider-turn/vendor/README.md`. |
-| `ui-census.mjs` | `ui:census`, `ui:census:update` | The five-viewport UI regression census: starts its own Vite server on 4299, tours hub, editor, panels, menus, dialogs, palette, Ask and Pro, and fails on incomplete measurements before comparing counters with `ui-census.baseline.<platform>.json`. A missing platform baseline permits a coverage-only pass; `--contexts` is a scoped diagnostic and cannot update a baseline or claim full qualification. `:update` rewrites the baseline only after a complete tour; `--from-report <report.json> --update` validates an offline report before writing its platform's baseline, and `--out-baseline <path>` writes elsewhere. Method: `docs/agents/ui-census.md`. Manual or opt-in gate step. |
-| `ui-census-coverage.mjs` | imported by `ui-census.mjs` | Defines required viewport measurements and rejects missing, failed, or malformed probes before an ordinary comparison, baseline update, or offline report import; `ui-census-coverage.d.mts` declares its test-facing types. |
-| `ui-census-open-sample.mjs` | imported by `ui-census.mjs` | Waits for the layered sample's document data, Hub exit, and visible editor chrome before the census measures the editor; `ui-census-open-sample.d.mts` declares its test-facing types. |
-| `ui-census-panel-activation.mjs` | imported by `ui-census.mjs` | Separates bounded browser actionability from real panel, workspace and palette clicks under overlap; failed readiness or presses still fail coverage. `ui-census-panel-activation.d.mts` declares its test-facing types. |
 | `check-agent-parity.ts` | `agent:parity:check` | Agent-command parity between manifest, runtime, and transports. |
 | `stats.ts` | `stats` | Prints live feature counts from the registries (`-- --json` for JSON). |
 | `sw-build.ts` | *(imported by `vite.config.ts`)* | Service-worker build helpers. |
@@ -155,12 +149,6 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 | `project-analysis-gemini-canary.ts`, `project-analysis-gemini-canary-cli.ts` | `automation:project-analysis-gemini-canary` | Adaptive Project Analysis transport canary. |
 | `project-target-criteria-gemini-canary.ts`, `project-target-criteria-gemini-canary-cli.ts` | `automation:project-target-criteria-gemini-canary` | Project Mission criteria canary. |
 | `design-eval.ts` | `design:eval` | Runs the offline design-eval corpus through the Designer Team compiler. |
-
-## Playwright configurations (at the repo root)
-
-The `playwright*.config.ts` files stay at the root because Playwright discovers the default
-one there and the npm aliases forward `--port`/`--strictPort` to the others. Which config runs
-which project, on which port, is tabulated in `docs/agents/e2e-discipline.md`.
 
 ## Optional Image Compute
 

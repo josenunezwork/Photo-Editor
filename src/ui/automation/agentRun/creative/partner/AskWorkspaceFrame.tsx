@@ -14,9 +14,8 @@ import type { AskPresentation } from './askPresentationTypes';
  * scroll: **Show Editor Panels** — the only escape back to the manual
  * Layers/Properties dock without ending the assignment (CP1 §3 §Manual tools) —
  * is `covered by other chrome`, so a real press at its own centre lands on
- * something else. The band measurements behind this value, and the re-measure
- * that raised it to 820 for the public Ask entry row, are in
- * `tests/e2e/cp-ui.editor-canary.spec.ts`, which re-measures them.
+ * something else. Check short-window layouts with real input when changing this
+ * threshold, since a visible control can still be covered by another dock.
  */
 export const ASK_SHORT_CHROME_MAX_HEIGHT = 820;
 

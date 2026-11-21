@@ -20,9 +20,8 @@ import { describe, expect, it } from 'vitest';
  * to prove. Nothing in the suite could notice, because a skip is not a failure.
  *
  * The honest home for a GPU assertion is a `.browser.test.ts` file, which
- * `src/test/moduleBrowser.ts` runs in native headless Chromium, or a Playwright spec under
- * `tests/e2e/`. This contract holds that line: request a context where one exists, or do not
- * request one at all.
+ * `src/test/moduleBrowser.ts` runs in native headless Chromium. This contract
+ * rejects GPU assertions in tests that cannot create a real context.
  */
 
 /**

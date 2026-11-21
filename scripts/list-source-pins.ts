@@ -15,7 +15,7 @@ import { MANUAL_CHUNK_SOURCE_PINS } from '../vite.config';
 //   4. Pin Tables and Path Literals            — The SHA attestation tables, boundary-script constants and check-docs literals that name a path without reading it.
 //   5. Reader Calls and Local Helpers          — Which calls read a file or a directory, whether the read is guarded, and the per-file helper a test wraps them in.
 //   6. Enumeration Frames and the Reader Walk  — Loop and callback frames, anchored directories, and the walk that turns all of it into paths plus an honest unresolved bucket.
-//   7. Helper, Browser and Filesystem Adapters — src/test helper propagation, literal browser imports, and the directory walk that feeds the inventory.
+//   7. Helper and Filesystem Adapters — src/test helper propagation and the directory walk that feeds the inventory.
 //   8. Inventory Build, Validation and CLI     — Assembling every dependent into one table, failing closed on a dangling pin, and the filter/format/CLI surface.
 // Search for "── N." to jump. Readers that parse this file as text: none.
 
@@ -34,7 +34,6 @@ export type SourcePinDependent =
   | 'sha-pin:current'
   | 'sha-pin:evidence'
   | 'sha-pin:historical'
-  | `browser-module:${string}`
   | `source-reader:${string}`;
 
 export interface SourcePinEntry {
@@ -1195,9 +1194,8 @@ export function parseSourceReaderTest(
   };
 }
 
-// ── 7. Helper, Browser and Filesystem Adapters ───────────────────────────────
+// ── 7. Helper and Filesystem Adapters ───────────────────────────────
 const TEST_FILE_PATTERN = /\.test\.tsx?$/u;
-const BROWSER_SPEC_PATTERN = /^tests\/e2e\/.*\.spec\.tsx?$/u;
 const SOURCE_TEST_HELPER_PATTERN = /^src\/test\/.*\.tsx?$/u;
 const SOURCE_TEST_HELPER_EXTENSIONS = ['.ts', '.tsx'] as const;
 
@@ -1239,53 +1237,6 @@ function importedSourceTestHelpers(
     imported.add(possibilities[0]!);
   }
   return [...imported].sort(compareText);
-}
-
-function browserModulePath(specifier: string, specPath: string): string {
-  if (!specifier.startsWith('/src/')) {
-    throw new Error(`source pins: browser module must start with /src/ in ${specPath}: ${specifier}`);
-  }
-  if (
-    specifier.includes('?')
-    || specifier.includes('#')
-    || specifier.includes('\\')
-    || specifier.includes('%')
-  ) {
-    throw new Error(`source pins: unsupported browser module path in ${specPath}: ${specifier}`);
-  }
-  const parts = specifier.slice(1).split('/');
-  if (
-    parts.some((part) => part.length === 0 || part === '.' || part === '..')
-    || !/\.[cm]?[jt]sx?$/u.test(parts.at(-1) ?? '')
-  ) {
-    throw new Error(`source pins: unsupported browser module path in ${specPath}: ${specifier}`);
-  }
-  const normalized = posix.normalize(posix.join(REPOSITORY_SENTINEL, ...parts));
-  const relative = posix.relative(REPOSITORY_SENTINEL, normalized);
-  if (!relative.startsWith('src/') || relative === 'src') {
-    throw new Error(`source pins: browser module escapes src in ${specPath}: ${specifier}`);
-  }
-  return relative;
-}
-
-function literalBrowserModulePaths(specPath: string, source: string): string[] {
-  const sourceFile = parseSourceFileStrict(source, specPath);
-  const paths = new Set<string>();
-  const visit = (node: ts.Node): void => {
-    if (
-      ts.isCallExpression(node)
-      && node.expression.kind === ts.SyntaxKind.ImportKeyword
-      && node.arguments.length === 1
-    ) {
-      const argument = node.arguments[0]!;
-      if (ts.isStringLiteral(argument) || ts.isNoSubstitutionTemplateLiteral(argument)) {
-        if (argument.text.startsWith('/src/')) paths.add(browserModulePath(argument.text, specPath));
-      }
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(sourceFile);
-  return [...paths].sort(compareText);
 }
 
 async function filesUnder(directory: string, repositoryPath: string): Promise<string[]> {
@@ -1426,13 +1377,6 @@ export async function buildSourcePinInventory(
     unresolved.push(...parsed.unresolved);
   }
 
-  for (const specPath of allFiles.filter((path) => BROWSER_SPEC_PATTERN.test(path))) {
-    const source = await readFile(resolveFileSystemPath(repositoryRoot, specPath), 'utf8');
-    for (const path of literalBrowserModulePaths(specPath, source)) {
-      addPin(entries, { dependent: `browser-module:${specPath}`, match: 'exact', path });
-    }
-  }
-
   unresolved.sort((left, right) =>
     compareText(left.test, right.test)
     || left.line - right.line
@@ -1472,6 +1416,9 @@ const RETIRED_SOURCE_SHA256: Readonly<Record<string, string>> = {
   'scripts/agent-run-live-admission.test.ts': '09ad6f9fa33c94bd3aaee16400d232a37118bbac96726808a062b2fb741b12f8',
   'scripts/agent-run-live-browser-eval.ts': '6992e13d70168224ece123fca2c249cf5f47451d9afeb6364a81da159f294248',
   'scripts/agent-run-live-browser-eval.test.ts': 'd0ee9cc9a5503dcfbbf9dc744d3ae8640e64c14cc94d45bf39449652ddfbea9e',
+  'tests/e2e/live-gemini-evidence-publication.ts': 'aa218258539cd08b9fe89f7e0ef5d90476ee37c8163ba33e96c8f2d1e3cd9f93',
+  'tests/e2e/agent-run-live-score.ts': '351b7b99c8169b1a21e36386dccd7df7c5a46dadeb84eafafdeb66118cdf5b5a',
+  'tests/e2e/agent-run-live-fixtures.ts': '2e0502c26c328fbec031997c32379b2cafc62d627ec7ecfdc37a6a384e16eeae',
   'tests/e2e/agent-run.live-gemini.spec.ts': 'd696a9162afebbe41607742a9af0302dad97565b54dd98e84de5970c4c8f3569',
   'src/ui/automation/agentRun/AgentCandidateContactSheet.tsx': '791769ee3472e62a5e85b5af60c6b38cbef45183189dc6eca2acc07677098da0',
   'src/ui/automation/agentRun/AgentCapabilityBrowser.tsx': '9d4667ae9ab95a7ba03b6e3018c45223d0db5f287b498a159ac189e1d9bc368b',

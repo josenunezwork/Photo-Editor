@@ -8,12 +8,8 @@ import { ASK_SHORT_CHROME, ASK_SHORT_CHROME_MAX_HEIGHT, AskWorkspaceFrame } from
 afterEach(cleanup);
 
 /**
- * jsdom has no layout, so the behavioural proof for CP1 §3 lives in the browser
- * canary (`tests/e2e/cp-ui.editor-canary.spec.ts`, which presses
- * `document.elementFromPoint` at each control's own centre at 720 × 500 and
- * 320 × 720). What this file holds is the structure that canary depends on: the
- * four bands, which of them may give room back, and the fact that resizing
- * never reparents the textarea.
+ * This test pins the four compaction bands and textarea identity across resizing.
+ * Check the geometry and hit targets in a browser because jsdom has no layout.
  */
 function frame(presentation: 'column' | 'sheet-review' | 'sheet-peek' | 'editor-panels') {
   return (

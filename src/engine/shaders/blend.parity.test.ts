@@ -1,17 +1,6 @@
 /**
- * The Node half of the GPU↔CPU blend parity canary.
- *
- * The table, the epsilon model and the runner live in `blendParityHarness.ts` so the Chromium
- * spec (`tests/e2e/blend.parity.browser.spec.ts`) can drive the identical cases on a real GPU.
- * What runs *here* is everything that does not need one: the epsilon is inside its designed
- * window, the samples sit where the model assumes, the shipped GLSL still computes the formula
- * `blendReference.ts` mirrors, and every branch point in the table is continuous so no sample can
- * land on a cliff.
- *
- * The pixel assertions are deliberately NOT here. They were, once — behind
- * `describe.skipIf(parityGl === null)` in a suite that runs under `environment: 'node'`, which
- * has no WebGL — so they had never executed. A skipped proof is not a proof; it now lives where
- * it can actually run.
+ * Checks the epsilon model, binary16 sample assumptions, GLSL source formula
+ * and reference continuity using the shared blend parity table.
  */
 import { describe, expect, it } from 'vitest';
 

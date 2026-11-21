@@ -727,7 +727,6 @@ Branch protection rules** (or a ruleset) for the `main` branch:
    `build-and-test` is the display name of the `verdict` job. Both required
    checks must be green before a merge. `deploy.yml` uses the conclusion of
    that CI run. Nightly runs full coverage and production artifact checks.
-   Browser suites are available for manual runs.
 2. **Require branches to be up to date before merging** so a merge cannot land
    against a stale base that CI never tested.
 3. **Do not allow force pushes** and **do not allow deletions** on `main`. A
@@ -890,7 +889,6 @@ npm ci
 npm run typecheck
 npm run test:coverage
 npm run build
-npm run test:e2e
 npm run docs:check
 npm run hosted:check
 npm run hosted:functions:verify

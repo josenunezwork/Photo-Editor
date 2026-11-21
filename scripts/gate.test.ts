@@ -5,17 +5,17 @@ import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import qualification from '../tests/runner/dependency-qualification.json';
 import {
-  unitGroups, browserWorkers, TEST_GROUPS, AGENT_SPEC_PATTERN, assertClassified, changedFiles,
+  unitGroups, TEST_GROUPS, assertClassified, changedFiles,
   classifyUnitTest, competingJobs, excludedUnitTests, importedFiles, isInfrastructure,
-  listFiles, parseOptions, planGroups, testSteps, runSteps, failureReasons, staticSteps, UNIT_GUARDS, MAX_CHANGED_FILES, unitFallback, selectUnitFiles, scopeLine, relatedCoversCorpus,
-  manifestChange, packageManifestChange, invokedScriptReferences, narrowRetry, failedBrowserTests,
+  listFiles, parseOptions, planGroups, needsHostedCheck, runSteps, failureReasons, staticSteps, UNIT_GUARDS, MAX_CHANGED_FILES, unitFallback, selectUnitFiles, scopeLine, relatedCoversCorpus,
+  manifestChange, packageManifestChange, invokedScriptReferences, narrowRetry,
 } from './gate.mjs';
 
 // A landing gate started with a named base exports it to this process; the fixtures below test the default base.
 beforeEach(() => { delete process.env.GATE_BASE; delete process.env.GATE_UNIT_FILES; });
 
 const selected = (paths: string[] | null, options = {}) => planGroups(options, paths).filter(group => group.selected).map(group => group.id);
-const unitIds = TEST_GROUPS.filter(group => group.kind === 'unit').map(group => group.id);
+const unitIds = TEST_GROUPS.map(group => group.id);
 const temporary: string[] = [];
 afterEach(() => { for (const path of temporary.splice(0)) rmSync(path, { recursive: true, force: true }); });
 function temporaryRoot() {
@@ -25,10 +25,9 @@ function temporaryRoot() {
 }
 
 describe('gate scope', () => {
-  it('runs editor units by default and adds browser coverage on request', () => {
+  it('runs editor units by default', () => {
     const changes = ['src/ui/panels/ColorPanel.tsx'];
     expect(selected(changes)).toEqual(['editor-unit']);
-    expect(selected(changes, { browser: true })).toEqual(['editor-unit', 'default-browser', 'ask-engine', 'ui-census']);
     expect(selected([])).toEqual(selected(['src/ui/panels/ColorPanel.tsx']));
   });
   it.each(['campaignEditions', 'campaignLocations', 'webDelivery', 'photoCrops', 'marketplaceBatch', 'featureAnnotate', 'cameraIntake', 'featureProjects', 'engine-eval'])(
@@ -56,17 +55,12 @@ describe('gate scope', () => {
     expect(planGroups({}, ['src/lib/guards.ts'], dependencies).find(group => group.id === 'engine-worker')?.selected).toBe(true);
     expect(planGroups({}, ['src/lib/unrelated.ts'], dependencies).find(group => group.id === 'engine-worker')?.selected).toBe(false);
   });
-  it('keeps Ask coverage while rejecting the retired browser group', () => {
-    expect(selected(['src/ui/automation/agentRun/creative/Preview.tsx'], { browser: true })).toContain('ask-engine');
-    expect(TEST_GROUPS.some(group => group.id === 'legacy-agent-run')).toBe(false);
-    expect(() => parseOptions(['--only', 'legacy-agent-run'])).toThrow();
-  });
   it('fails open when the base cannot be read', () => {
     expect(selected(null)).toEqual(unitIds);
     expect(selected([])).toEqual(['editor-unit']);
     expect(selected(Array.from({ length: MAX_CHANGED_FILES + 1 }, (_, index) => `src/${index}.ts`))).toEqual(unitIds);
   });
-  it.each(['package.json', 'package-lock.json', 'vitest.config.ts', 'playwright.agent.config.ts', 'vite.config.ts', 'scripts/gate.mjs', 'scripts/gate-unit-shards.mjs', 'scripts/gate-unit-shards.test.ts', 'src/test/setup.ts', 'tests/runner/isolated-projects.ts'])(
+  it.each(['package.json', 'package-lock.json', 'vitest.config.ts', 'vite.config.ts', 'scripts/gate.mjs', 'scripts/gate-unit-shards.mjs', 'scripts/gate-unit-shards.test.ts', 'src/test/setup.ts', 'tests/runner/isolated-projects.ts'])(
     'fails open for infrastructure %s', path => {
       expect(isInfrastructure(path)).toBe(true);
       expect(selected([path])).toEqual(unitIds);
@@ -75,12 +69,11 @@ describe('gate scope', () => {
   );
   it('supports full and explicit group runs and rejects ambiguous or unknown flags', () => {
     expect(selected([], parseOptions(['--full']))).toEqual(unitIds);
-    expect(selected([], parseOptions(['--full', '--browser']))).toEqual(TEST_GROUPS.map(group => group.id));
     for (const group of TEST_GROUPS) {
       expect(selected(null, parseOptions(['--only', group.id]))).toEqual([group.id]);
     }
     expect(parseOptions(['--allow-concurrent', '--plan'])).toMatchObject({ allowConcurrent: true, plan: true });
-    for (const args of [['--full', '--only', 'editor-unit'], ['--only'], ['--only', 'missing'], ['--typo']]) {
+    for (const args of [['--full', '--only', 'editor-unit'], ['--only'], ['--only', 'missing'], ['--typo'], ['--browser'], ['--only', 'ui-census'], ['--only', 'hosted-browser'], ['--only', 'default-browser'], ['--only', 'ask-engine']]) {
       expect(() => parseOptions(args)).toThrow();
     }
   });
@@ -94,16 +87,16 @@ describe('test inventory', () => {
     expect(classifyUnitTest('scripts/engine-eval/judge.test.ts')).toBe('offline-pipelines');
     expect(() => assertClassified(['scripts/newPipeline/new-test.test.ts'])).toThrow('Unclassified');
     expect(() => classifyUnitTest('scripts/not-a-test.ts')).toThrow('Not a test');
-    expect(classifyUnitTest('tests/e2e/agent-run-live-score.test.ts')).toBe('editor-unit');
-    expect(classifyUnitTest('tests/e2e/live-gemini-evidence-publication.test.ts')).toBe('editor-unit');
+    expect(classifyUnitTest('tests/unit/agent-run-live-score.test.ts')).toBe('editor-unit');
+    expect(classifyUnitTest('tests/unit/live-gemini-evidence-publication.test.ts')).toBe('editor-unit');
     const files = new Set(listFiles());
-    for (const group of TEST_GROUPS.filter(group => group.kind === 'unit')) {
+    for (const group of TEST_GROUPS) {
       for (const file of group.testFiles) expect(files.has(file), file).toBe(true);
     }
   });
   it('assigns each existing unit test once, preserving the full union', () => {
-    const files = [...listFiles().filter(file => file.endsWith('.test.ts')), ...listFiles(undefined, 'src').filter(file => /\.test\.tsx?$/.test(file)), 'tests/e2e/agent-run-live-score.test.ts', 'tests/e2e/live-gemini-evidence-publication.test.ts'];
-    const groups = TEST_GROUPS.filter(group => group.kind === 'unit').map(group => group.id);
+    const files = [...listFiles().filter(file => file.endsWith('.test.ts')), ...listFiles(undefined, 'src').filter(file => /\.test\.tsx?$/.test(file)), ...listFiles(undefined, 'tests/unit')];
+    const groups = TEST_GROUPS.map(group => group.id);
     const partitions = groups.map(id => files.filter(file => classifyUnitTest(file) === id));
     expect(new Set(partitions.flat()).size).toBe(files.length);
     expect(partitions.flat().length).toBe(files.length);
@@ -112,29 +105,7 @@ describe('test inventory', () => {
     expect(excludedUnitTests(['offline-pipelines'], ['src/ui/App.test.tsx'])).toContain('src/ui/App.test.tsx');
     expect(excludedUnitTests(['editor-unit'], listFiles())).not.toContain('scripts/check-docs.test.ts');
   });
-  it('retains the Ask and engine browser inventory', () => {
-    const files = listFiles(undefined, 'tests/e2e').filter(file => AGENT_SPEC_PATTERN.test(file));
-    expect(files.some(file => /cp-/.test(file))).toBe(true);
-    expect(listFiles(undefined, 'tests/e2e').some(file => /general-image/.test(file))).toBe(true);
-    expect(AGENT_SPEC_PATTERN.test('cp-composer-options.agent-run.browser.spec.ts')).toBe(true);
-    for (const name of ['reviewed-procedure-v2', 'reviewed-procedure-v3', 'agent-run-evidence-ladder']) {
-      expect(AGENT_SPEC_PATTERN.test(`${name}.browser.spec.ts`)).toBe(false);
-    }
-    expect(TEST_GROUPS.find(group => group.id === 'ask-engine')?.projects).toEqual(['chromium-agent-run']);
-  });
-  it('uses one unit invocation and the exact selected browser projects', () => {
-    const runnable = TEST_GROUPS.filter(group => group.kind === 'unit' || group.command).map(group => group.id);
-    const full = testSteps(runnable);
-    expect(full).toHaveLength(3);
-    expect(full.flatMap(step => step.name.split('+')).sort()).toEqual(runnable.sort());
-    expect(full[0].env.GATE_UNIT_GROUPS).toBe('editor-unit,engine-worker,offline-pipelines');
-    expect(full[1].args).toEqual(['run', 'test:e2e', '--', '--project=chromium-desktop', '--project=chromium-narrow', '--project=chromium-hosted']);
-    expect(full[2].args).toContain('--project=chromium-agent-run');
-    expect(full[2].args).not.toContain('--project=chromium-agent-run-legacy');
-    const scoped = testSteps(['editor-unit', 'ask-engine']);
-    expect(scoped).toHaveLength(2);
-    expect(scoped[1].args).not.toContain('--project=chromium-agent-run-legacy');
-  });
+
 });
 
 it('reads transitive local imports and retains deleted dependencies', () => {
@@ -196,19 +167,9 @@ it('detects competing processes without mistaking ancestor wrappers or prompt te
 });
 
 
-it('uses the qualified browser default and rejects unqualified capacities', () => {
-  expect(browserWorkers(3, {})).toBe(3);
-  expect(browserWorkers(3, { E2E_WORKERS: '2' })).toBe(2);
-  expect(browserWorkers(4, { E2E_WORKERS: '4' })).toBe(4);
-  for (const count of ['0', '5', '6', 'no', '1.5']) {
-    expect(() => browserWorkers(3, { E2E_WORKERS: count })).toThrow();
-  }
-});
-
-
 function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=$GATE_UNIT_GROUPS', discoveryBody?: string, options: { reports?: boolean; env?: Record<string, string> } = {}) {
   const root = temporaryRoot();
-  for (const folder of ['scripts', 'src', 'tests/runner', 'tests/e2e']) mkdirSync(resolve(root, folder), { recursive: true });
+  for (const folder of ['scripts', 'src', 'tests/runner', 'tests/unit']) mkdirSync(resolve(root, folder), { recursive: true });
   for (const file of ['scripts/gate.mjs', 'scripts/gate-unit-shards.mjs', 'package.json', 'tests/runner/dependency-qualification.json']) copyFileSync(resolve(file), resolve(root, file));
   for (const [file] of UNIT_GUARDS) {
     mkdirSync(resolve(root, file, '..'), { recursive: true });
@@ -284,8 +245,7 @@ it('warns on unreadable process state unless strict admission is requested and s
   expect(failed.status).toBe(1);
   expect(failed.stdout).toContain('GATE_RESULT=RED:pins scope=full');
   expect(failed.stdout).toContain('NOT RUN editor-unit');
-  expect(failed.stdout).not.toContain('=== default-browser+hosted-browser:');
-  expect(failed.stdout.trim().split('\n').at(-1)).toBe('scope=full unit=not-run browser=retired');
+  expect(failed.stdout.trim().split('\n').at(-1)).toBe('scope=full unit=not-run');
 });
 
 it.each([[], ['--full']].map(flags => ({ flags })))('omits retired groups from the plan without launching children ($flags)', ({ flags }) => {
@@ -297,7 +257,7 @@ it.each([[], ['--full']].map(flags => ({ flags })))('omits retired groups from t
 });
 
 it('defaults blank unit selectors to the full corpus and rejects unknown or empty members', () => {
-  const all = TEST_GROUPS.filter(group => group.kind === 'unit').map(group => group.id);
+  const all = TEST_GROUPS.map(group => group.id);
   for (const value of [undefined, '', '   ']) expect(unitGroups(value)).toEqual(all);
   expect(unitGroups('engine-worker, engine-worker')).toEqual(['engine-worker']);
   for (const value of ['unknown', 'ask-engine', 'editor-unit,', ',']) expect(() => unitGroups(value)).toThrow();
@@ -315,7 +275,7 @@ it.each(['', 'editor-unit', 'engine-worker', 'offline-pipelines'])('the actual p
     return;
   }
   const discovered = (JSON.parse(discover()) as { file: string }[]).map(row => row.file.replace(`${process.cwd()}/`, '')).sort();
-  const expected = [...listFiles(), ...listFiles(undefined, 'src'), 'tests/e2e/agent-run-live-score.test.ts', 'tests/e2e/live-gemini-evidence-publication.test.ts']
+  const expected = [...listFiles(), ...listFiles(undefined, 'src'), ...listFiles(undefined, 'tests/unit')]
     .filter(file => /\.test\.tsx?$/.test(file) && unitGroups(value).includes(classifyUnitTest(file))).sort();
   expect(discovered).toEqual(expected);
 });
@@ -384,11 +344,11 @@ describe('related unit planning', () => {
     expect(unitFallback({}, ['public/_headers'])).toBe('public assets or browser policy changed');
     expect(unitFallback({}, ['src/assets/reference.png'])).toBe('non-module source assets changed');
   });
-  it('states the actual unit and completed browser proof without claiming skipped checks', () => {
-    expect(scopeLine('scoped', {related: true, selected: 214, total: 2140}, ['default-browser', 'ask-engine', 'ui-census', 'bundle-budget'], true))
-      .toBe('scope=scoped unit=related(214/2140 files)+guards browser=default,ask census bundle');
-    expect(scopeLine('scoped', {related: true, selected: 2, total: 10, proven: false}, [], true)).toBe('scope=scoped unit=unproven browser=none');
-    expect(scopeLine('full', {related: false, selected: 2140, total: 2140}, [], false)).toBe('scope=full unit=all(2140/2140 files) browser=retired');
+  it('reports unit scope and completed bundle proof', () => {
+    expect(scopeLine('scoped', {related: true, selected: 214, total: 2140}, ['bundle-budget']))
+      .toBe('scope=scoped unit=related(214/2140 files)+guards bundle');
+    expect(scopeLine('scoped', {related: true, selected: 2, total: 10, proven: false}, [])).toBe('scope=scoped unit=unproven');
+    expect(scopeLine('full', {related: false, selected: 2140, total: 2140}, [])).toBe('scope=full unit=all(2140/2140 files)');
   });
 });
 
@@ -436,10 +396,10 @@ it('the actual parallel config preserves exact file selection across source and 
 
 
 it('continues after discovery failure and honors fail-fast for that failure', () => {
-  const continued = gateCli(['--full', '--browser'], 'exit 0', 'echo checked', 'exit 3');
+  const continued = gateCli(['--full'], 'exit 0', 'echo checked', 'exit 3');
   expect(continued.status).toBe(1);
   expect(continued.stdout).toContain('=== typecheck:');
-  expect(continued.stdout).toContain('=== default-browser+hosted-browser:');
+  expect(continued.stdout).toContain('=== build:');
   expect(continued.stdout).toContain('GATE_RESULT=RED:unit-discovery');
   const stopped = gateCli(['--full', '--fail-fast'], 'exit 0', 'echo checked', 'exit 3');
   expect(stopped.status).toBe(1);
@@ -448,14 +408,12 @@ it('continues after discovery failure and honors fail-fast for that failure', ()
 });
 
 it('reports multiple CLI failures in one run and does not claim unit proof', () => {
-  const failed = gateCli(['--full', '--browser'], 'exit 0', 'echo Error: fixture; exit 2');
+  const failed = gateCli(['--full'], 'exit 0', 'echo Error: fixture; exit 2');
   expect(failed.status).toBe(1);
-  expect(failed.stdout).toContain('=== default-browser+hosted-browser:');
-  expect(failed.stdout).toContain('=== ask-engine:');
   expect(failed.stdout).toContain('SKIP bundle-budget: build failed');
   expect(failed.stdout).toContain('FAIL typecheck: Error: fixture');
-  expect(failed.stdout).toContain('FAIL default-browser+hosted-browser: Error: fixture');
-  expect(failed.stdout).toContain('unit=unproven browser=none');
+  expect(failed.stdout).toContain('FAIL build: Error: fixture');
+  expect(failed.stdout).toContain('unit=unproven');
 });
 
 
@@ -485,14 +443,14 @@ it('uses the complete corpus at ninety percent but retains selection below it', 
 
 
 it('overlaps only an explicit adjacent pair and keeps fail-fast serial', async () => {
-  const steps = ['unit', 'ask', 'census', 'bundle'].map(name => ({name, command: 'fixture', args: [], env: {}, overlapGroup: ['ask', 'census'].includes(name) ? 'ask-census' : undefined}));
+  const steps = ['unit', 'gpu-unit', 'process-unit', 'bundle'].map(name => ({name, command: 'fixture', args: [], env: {}, overlapGroup: ['gpu-unit', 'process-unit'].includes(name) ? 'workers' : undefined}));
   let active = 0, maximum = 0;
   const execute = async () => {
     active++; maximum = Math.max(maximum, active);
     await new Promise(resolve => setImmediate(resolve));
     active--; return {code: 0, output: ''};
   };
-  expect((await runSteps(steps, false, execute)).results.map(result => result.name)).toEqual(['unit', 'ask', 'census', 'bundle']);
+  expect((await runSteps(steps, false, execute)).results.map(result => result.name)).toEqual(['unit', 'gpu-unit', 'process-unit', 'bundle']);
   expect(maximum).toBe(2);
   maximum = 0;
   await runSteps(steps, true, execute);
@@ -506,7 +464,7 @@ it('does not count retained evidence files as a large change', () => {
 });
 
 it('does not treat a browser helper as unit-test infrastructure', () => {
-  expect(isInfrastructure('tests/e2e/helpers.ts')).toBe(false);
+  expect(isInfrastructure('tests/unit/helpers.ts')).toBe(false);
   expect(isInfrastructure('tests/runner/isolated-projects.ts')).toBe(true);
 });
 
@@ -549,22 +507,22 @@ it('overlaps independent lanes while retaining serial order and completed depend
   const heldUnit = new Promise<void>(resolve => { releaseUnit = resolve; });
   const steps = [
     { name: 'static-first', serialGroup: 'static' }, { name: 'build', serialGroup: 'static' },
-    { name: 'unit' }, { name: 'default-browser', after: ['build'] },
+    { name: 'unit' },
     { name: 'bundle', after: ['build'], needsBuild: true, serialGroup: 'artifacts' },
     { name: 'chunk', after: ['build'], needsBuild: true, serialGroup: 'artifacts' },
-    { name: 'ask', after: ['default-browser', 'unit'] },
+    { name: 'gpu-unit', after: ['chunk', 'unit'] },
   ].map(step => ({ ...step, command: 'fixture', args: [], env: {}, overlapGroup: 'landing' }));
   const result = await runSteps(steps, false, async step => {
     events.push(`start:${step.name}`);
     if (step.name === 'unit') await heldUnit;
-    if (step.name === 'default-browser') releaseUnit();
+    if (step.name === 'chunk') releaseUnit();
     await new Promise(resolve => setImmediate(resolve));
     events.push(`end:${step.name}`);
     return { code: 0, output: '' };
   });
   expect(result.results.map(row => row.name)).toEqual(steps.map(step => step.name));
   expect(events.indexOf('start:unit')).toBeLessThan(events.indexOf('end:static-first'));
-  for (const [before, after] of [['end:static-first', 'start:build'], ['end:build', 'start:default-browser'], ['end:build', 'start:bundle'], ['end:bundle', 'start:chunk'], ['end:unit', 'start:ask'], ['end:default-browser', 'start:ask']]) {
+  for (const [before, after] of [['end:static-first', 'start:build'], ['end:build', 'start:bundle'], ['end:bundle', 'start:chunk'], ['end:unit', 'start:gpu-unit'], ['end:chunk', 'start:gpu-unit']]) {
     expect(events.indexOf(before)).toBeLessThan(events.indexOf(after));
   }
 });
@@ -621,37 +579,13 @@ it('releases the single production build after typecheck while source checks ret
   expect(parallel.map(step => step.name)).toEqual(staticSteps({ full: true }).map(step => step.name));
 });
 
-it('runs browser commands and the desktop census only with explicit opt-in', () => {
-  for (const flags of [[], ['--full']]) {
-    const retired = gateCli(flags);
-    expect(retired.status, retired.stdout).toBe(0);
-    expect(retired.stdout).not.toMatch(/npm run (?:test:e2e|ui:census)/);
-    expect(retired.stdout.trim().split('\n').at(-1)).toMatch(/browser=retired bundle$/);
-    expect(retired.stdout).toContain('=== hosted:check exit=0');
-  }
-  const landing = gateCli(['--browser']);
-  expect(landing.status, landing.stdout).toBe(0);
-  expect(landing.stdout).toContain('npm run test:e2e -- --project=chromium-desktop');
-  expect(landing.stdout).toContain('npm run test:e2e:agent-run -- --project=chromium-agent-run');
-  expect(landing.stdout).toContain('ui:census -- --port 10900 --desktop-only');
-  expect(landing.stdout.trim().split('\n').at(-1)).toMatch(/browser=default,hosted,ask census bundle$/);
-  const full = gateCli(['--full', '--browser']);
-  expect(full.stdout).toContain('ui:census -- --port 10900 ===');
-  expect(full.stdout).not.toContain('--desktop-only');
-});
-
-it.each([
-  ['default-browser', 'test:e2e -- --project=chromium-desktop --project=chromium-narrow'],
-  ['hosted-browser', 'test:e2e -- --project=chromium-hosted'],
-  ['ask-engine', 'test:e2e:agent-run -- --project=chromium-agent-run'],
-  ['ui-census', 'ui:census -- --port 10900'],
-])('runs only %s when selected for diagnosis', (group, command) => {
-  const diagnostic = gateCli(['--only', group]);
-  expect(diagnostic.status, diagnostic.stdout).toBe(0);
-  expect(diagnostic.stdout.match(/^RAN .*$/gm)).toEqual([`RAN ${group}`]);
-  expect(diagnostic.stdout).toContain(`=== ${group}: npm run ${command} ===`);
-  expect(diagnostic.stdout).not.toContain('=== hosted:check:');
-  expect(diagnostic.stdout.trim().split('\n').at(-1)).toContain('browser=retired');
+it.each([[], ['--full']].map(flags => ({ flags })))('retains hosted and artifact checks without suite commands ($flags)', ({ flags }) => {
+  const result = gateCli(flags);
+  expect(result.status, result.stdout).toBe(0);
+  expect(result.stdout).not.toMatch(/npm run (?:test:e2e|ui:census)/);
+  expect(result.stdout).toContain('=== hosted:check exit=0');
+  expect(result.stdout).toContain('=== chunk-evaluation exit=0');
+  expect(result.stdout.trim().split('\n').at(-1)).toMatch(/ bundle$/);
 });
 
 it('defers documentation completeness while retaining truth checks in the landing command', () => {
@@ -663,27 +597,24 @@ it('defers documentation completeness while retaining truth checks in the landin
 
 
 describe('hosted gate scope', () => {
-  it.each(['src/ui/hosted/HostedAccessGate.tsx', 'src/lib/hosted/api.test.ts', 'supabase/migrations/new.sql', 'tests/e2e/hosted-access.spec.ts', 'scripts/check-hosted-readiness.test.ts', 'src/lib/automation/provider/hostedAgentTransport.ts', '.github/workflows/deploy.yml', '.github/workflows/ci.yml', '.github/workflows/nightly.yml'])(
-    'includes hosted journeys with browser opt-in for %s', path => {
-      expect(selected([path])).not.toContain('hosted-browser');
-      expect(selected([path], { browser: true })).toContain('hosted-browser');
+  it.each(['src/ui/hosted/HostedAccessGate.tsx', 'src/lib/hosted/api.test.ts', 'supabase/migrations/new.sql',
+    'scripts/check-hosted-readiness.test.ts', 'src/lib/automation/provider/hostedAgentTransport.ts',
+    '.github/workflows/deploy.yml', '.github/workflows/ci.yml', '.github/workflows/nightly.yml'])(
+    'runs hosted readiness for changes to %s', path => {
+      expect(needsHostedCheck([path])).toBe(true);
     },
   );
-  it('skips hosted static and browser checks for unrelated edits but retains both in full proof', () => {
-    const landing = selected(['src/ui/panels/ColorPanel.tsx'], { browser: true });
-    expect(landing).not.toContain('hosted-browser');
-    expect(testSteps(landing).flatMap(step => step.args)).not.toContain('--project=chromium-hosted');
+
+  it('checks hosted dependencies and skips unrelated edits in scoped proof', () => {
+    const root = temporaryRoot();
+    mkdirSync(resolve(root, 'scripts'));
+    mkdirSync(resolve(root, 'src/lib/hosted'), { recursive: true });
+    writeFileSync(resolve(root, 'src/lib/hosted/api.ts'), "import '../shared';");
+    expect(needsHostedCheck(['src/lib/shared.ts'], root)).toBe(true);
+    expect(needsHostedCheck(['src/lib/unrelated.ts'], root)).toBe(false);
     expect(staticSteps({ full: false }).map(step => step.name)).not.toContain('hosted:check');
-    const hosted = selected(['src/lib/hosted/api.ts'], { browser: true });
-    expect(testSteps(hosted).flatMap(step => step.args)).toContain('--project=chromium-hosted');
-    expect(scopeLine('scoped', { related: false, selected: 0, total: 0 }, ['hosted-browser'], true)).toContain('browser=hosted');
     expect(staticSteps({ full: false, hosted: true }).map(step => step.name)).toContain('hosted:check');
     expect(staticSteps({ full: true }).map(step => step.name)).toContain('hosted:check');
-    expect(testSteps(selected([], { full: true, browser: true })).flatMap(step => step.args)).toContain('--project=chromium-hosted');
-  });
-  it('includes imported contracts through the existing dependency scope', () => {
-    expect(planGroups({ browser: true }, ['src/lib/shared.ts'], new Map([['hosted-browser', new Set(['src/lib/shared.ts'])]]))
-      .find(group => group.id === 'hosted-browser')?.selected).toBe(true);
   });
 });
 
@@ -729,7 +660,7 @@ describe('package.json as shared infrastructure', () => {
   });
   it('reads script references from the gate, configs, runners and tests in this repository', () => {
     const references = invokedScriptReferences();
-    for (const name of ['test:parallel', 'test:e2e', 'test:e2e:agent-run', 'pins', 'ui:census', 'automation:artifacts:check']) expect(references.has(name), name).toBe(true);
+    for (const name of ['test:parallel', 'pins', 'automation:artifacts:check']) expect(references.has(name), name).toBe(true);
     const real = readFileSync('package.json', 'utf8');
     const parsed = JSON.parse(real) as { scripts: Record<string, string> };
     expect(manifestChange(real, JSON.stringify({ ...parsed, scripts: { ...parsed.scripts, 'zz:people-only-alias': 'echo hi' } }), references)).toBeNull();
@@ -767,14 +698,7 @@ describe('narrow reruns after a failure', () => {
     name: 'unit:source-1', command: 'npm', args: ['run', 'test:parallel', '--', '--reporter=json', `--outputFile=${path}`],
     env: { GATE_UNIT_FILES: JSON.stringify(files) }, unitFiles: files, unitReport: path, overlapGroup: 'landing',
   });
-  const playwright = [
-    'Running 120 tests using 3 workers', '  ✘  4 [chromium-desktop] › tests/e2e/editor-canary.spec.ts:40:3 › crop (3.1s)',
-    '  2 failed', '    [chromium-desktop] › tests/e2e/editor-canary.spec.ts:40:3 › crop ──',
-    '  1) [chromium-desktop] › tests/e2e/editor-canary.spec.ts:40:3 › crop at 1440 ─────',
-    '  2) [chromium-narrow] › tests/e2e/responsive-canary.spec.ts:12:1 › stacks the dock ─────',
-    '  3) [chromium-desktop] › tests/e2e/editor-canary.spec.ts:40:3 › crop at 1280 ─────', '  117 passed (4.0m)',
-  ].join('\n');
-  const browserStep = { name: 'default-browser', command: 'npm', args: ['run', 'test:e2e', '--', '--project=chromium-desktop', '--project=chromium-narrow', '--project=chromium-hosted'], env: {}, overlapGroup: 'landing' };
+  const staticStep = { name: 'typecheck', command: 'npm', args: ['run', 'typecheck'], env: {}, overlapGroup: 'landing' };
 
   it('reruns only the unit files without a passing verdict', () => {
     const root = temporaryRoot();
@@ -795,39 +719,23 @@ describe('narrow reruns after a failure', () => {
     const clean = unitStep(root, files, report(root, [['src/a.test.ts', 'passed'], ['src/b.test.ts', 'passed']]));
     expect(narrowRetry(clean, '', root)).toBe(clean);
   });
-  it('reruns only the failed browser tests and their projects', () => {
-    expect(failedBrowserTests(playwright)).toEqual([['chromium-desktop', 'tests/e2e/editor-canary.spec.ts:40'], ['chromium-narrow', 'tests/e2e/responsive-canary.spec.ts:12']]);
-    expect(narrowRetry(browserStep, playwright).args).toEqual(['run', 'test:e2e', '--', '--project=chromium-desktop', '--project=chromium-narrow',
-      'tests/e2e/editor-canary.spec.ts:40', 'tests/e2e/responsive-canary.spec.ts:12']);
-    const agent = { ...browserStep, name: 'ask-engine', args: ['run', 'test:e2e:agent-run', '--', '--project=chromium-agent-run'] };
-    expect(narrowRetry(agent, '  1) [chromium-agent-run] › tests/e2e/ask.agent-run.browser.spec.ts:9:1 › keeps ─').args)
-      .toEqual(['run', 'test:e2e:agent-run', '--', '--project=chromium-agent-run', 'tests/e2e/ask.agent-run.browser.spec.ts:9']);
-  });
-  it('reruns a whole browser suite when tests were interrupted, unrun or never listed', () => {
-    for (const output of [`${playwright}\n  40 did not run`, `${playwright}\n  1 interrupted`, 'Error: globalSetup failed', '']) {
-      expect(narrowRetry(browserStep, output)).toBe(browserStep);
-    }
-    const census = { name: 'ui-census', command: 'npm', args: ['run', 'ui:census'], env: {} };
-    expect(narrowRetry(census, playwright)).toBe(census);
-  });
   it('a failed group reruns only its failed ids and still reruns before counting red', async () => {
     const root = temporaryRoot();
     const files = ['src/a.test.ts', 'src/b.test.ts'];
     const path = report(root, [['src/a.test.ts', 'passed'], ['src/b.test.ts', 'failed']]);
-    const steps = [unitStep(root, files, path), browserStep];
+    const steps = [unitStep(root, files, path), staticStep];
     const calls: { name: string; files?: string; args: string[] }[] = [];
     const result = await runSteps(steps, false, async step => {
       calls.push({ name: step.name, files: step.env.GATE_UNIT_FILES, args: step.args });
       const first = calls.filter(call => call.name === step.name).length === 1;
-      return { code: first ? 1 : 0, output: step.name === 'default-browser' ? playwright : 'FAIL src/b.test.ts' };
+      return { code: first ? 1 : 0, output: 'Error: fixture' };
     }, (step, output) => narrowRetry(step, output, root));
     expect(result.results.map(row => row.code)).toEqual([0, 0]);
-    expect(calls.map(call => call.name)).toEqual(['unit:source-1', 'default-browser', 'unit:source-1', 'default-browser']);
+    expect(calls.map(call => call.name)).toEqual(['unit:source-1', 'typecheck', 'unit:source-1', 'typecheck']);
     expect(JSON.parse(calls[2].files ?? '[]')).toEqual(['src/b.test.ts']);
-    expect(calls[3].args).toEqual(['run', 'test:e2e', '--', '--project=chromium-desktop', '--project=chromium-narrow',
-      'tests/e2e/editor-canary.spec.ts:40', 'tests/e2e/responsive-canary.spec.ts:12']);
+    expect(calls[3].args).toEqual(staticStep.args);
     // A repeated failure stays red only after its own rerun.
-    const repeated = await runSteps([browserStep, { ...browserStep, name: 'peer' }], false, async step => ({ code: step.name === 'peer' ? 0 : 1, output: playwright }));
+    const repeated = await runSteps([staticStep, { ...staticStep, name: 'peer' }], false, async step => ({ code: step.name === 'peer' ? 0 : 1, output: 'Error: fixture' }));
     expect(repeated.results.map(row => row.code)).toEqual([1, 0]);
   });
 });

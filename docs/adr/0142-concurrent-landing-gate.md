@@ -4,14 +4,14 @@ Status: Accepted — decided by the planning session under the owner's delegatio
 
 ## Browser retirement (2026-11-21)
 
-The owner retired browser suites and the UI census from automatic landing, release, and CI gates.
-The owner reported 1½–3-hour landings, mostly spent waiting for browser slots. The
-Vitest corpus, hosted database checks, build, bundle and chunk checks continue to run.
+The owner ordered the Playwright browser suites and the UI census deleted after reporting
+1½–3-hour landings, mostly spent waiting for browser slots. The gate continues to run Vitest,
+hosted readiness where applicable, the build, bundle and chunk evaluation. CI keeps its hosted
+database checks. Run the cold startup benchmark manually with
+`npx vite-node scripts/check-startup-timing.ts`.
 
-Use `npm run gate -- --browser` to include browser suites and the census, or
-`npm run gate:full -- --browser` to select every browser group and viewport.
-The standalone `test:e2e*` and `ui:census` scripts remain available. Run the cold startup
-benchmark manually with `npx vite-node scripts/check-startup-timing.ts`.
+The last tree with the suites is `6685b3a8812c3ced098f7f7bee2f25f210e595`.
+Use `git show 6685b3a88:<path>` to inspect or recover a file from that tree.
 
 ## Original scheduling decision
 

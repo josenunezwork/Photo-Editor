@@ -146,8 +146,7 @@ ships every piece:
 Byte and import-shape checks do not evaluate JavaScript. A top-level read of an imported
 constant can pass them and still throw before that constant initializes in a chunk cycle.
 After building, run `npx vite-node scripts/check-chunk-evaluation.ts` (or pass `dist-agentic`
-for the engine artifact). The bundle gate and manual engine browser suite run it
-against their existing build; it does not rebuild.
+for the engine artifact). The landing gate and nightly agentic artifact checks run it against their existing build.
 
 Vite's manifest supplies every application JavaScript chunk, including shared chunks. Each
 is imported first on a fresh Chromium page and again after the application entry on another
@@ -156,7 +155,7 @@ contexts isolate local data, and requests outside the probe's origin are blocked
 rejections and page errors fail the check, including temporal-dead-zone errors in cycles.
 The script prints elapsed time and import-order count. This checks module evaluation,
 not rendered behavior, separate worker builds, or every permutation of feature interactions.
-Browser journeys remain necessary for those paths.
+Use manual browser verification for visible interaction changes.
 
 ### 1.3 Baseline pin refresh, timing, and verification tolerances
 

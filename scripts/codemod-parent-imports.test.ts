@@ -62,7 +62,7 @@ describe('parent-import codemod', () => {
       '../../src/lib/guards?raw',
     )).toBe('@/lib/guards?raw');
     expect(parentImportAlias(
-      'tests/e2e/provider.spec.ts',
+      'tests/unit/provider.test.ts',
       '../../scripts/provider',
     )).toBe('../../scripts/provider');
   });
@@ -112,13 +112,9 @@ describe('parent-import codemod', () => {
     expect(scriptMessages).toHaveLength(1);
     expect(scriptMessages[0]).toContain('Use the `@/` alias');
     expect(await restrictedMessages(
-      'tests/e2e/nav4-parent-import-fixture.spec.ts',
+      'tests/unit/nav4-parent-import-fixture.test.ts',
       "import '../../src/lib/guards';\nimport '../../scripts/provider';\n",
     )).toHaveLength(1);
-    expect(await restrictedMessages(
-      'tests/e2e/live-gemini-evidence-publication.ts',
-      "import '../../src/lib/guards';\n",
-    )).toHaveLength(0);
   });
 
   it('checks without writing, reports offenders, then makes the tree clean', () => {
@@ -151,11 +147,10 @@ describe('parent-import codemod', () => {
     }
   });
 
-  it('rewrites only imports into src outside src and lists retained paths and immutable pins', () => {
+  it('rewrites only imports into src outside src and lists retained paths', () => {
     const repositoryRoot = mkdtempSync(resolve(tmpdir(), 'gimpshop-parent-import-roots-'));
     const scriptDirectory = resolve(repositoryRoot, 'scripts', 'nested');
-    const testDirectory = resolve(repositoryRoot, 'tests', 'e2e');
-    const pinnedPath = resolve(testDirectory, 'live-gemini-evidence-publication.ts');
+    const testDirectory = resolve(repositoryRoot, 'tests', 'unit');
     const configBootstrapPath = resolve(repositoryRoot, 'scripts', 'local-ai-companion-plugin.ts');
     mkdirSync(scriptDirectory, { recursive: true });
     mkdirSync(testDirectory, { recursive: true });
@@ -169,8 +164,6 @@ describe('parent-import codemod', () => {
       "export * from '../../src/model/Layer';\nexport * from '../../scripts/helper';\n",
       'utf8',
     );
-    const pinnedSource = "import budget from '../../src/lib/automation/agent/agentRunBudget';\n";
-    writeFileSync(pinnedPath, pinnedSource, 'utf8');
     const configBootstrapSource = "import guard from '../src/lib/guards';\n";
     writeFileSync(configBootstrapPath, configBootstrapSource, 'utf8');
 
@@ -183,12 +176,10 @@ describe('parent-import codemod', () => {
       expect(readFileSync(resolve(testDirectory, 'subject.ts'), 'utf8')).toBe(
         "export * from '@/model/Layer';\nexport * from '../../scripts/helper';\n",
       );
-      expect(readFileSync(pinnedPath, 'utf8')).toBe(pinnedSource);
       expect(readFileSync(configBootstrapPath, 'utf8')).toBe(configBootstrapSource);
       expect(lines).toEqual(expect.arrayContaining([
         expect.stringContaining('retained ../../docs/router (does not resolve into src/)'),
         expect.stringContaining('retained ../../scripts/helper (does not resolve into src/)'),
-        expect.stringContaining('retained ../../src/lib/automation/agent/agentRunBudget (immutable historical SHA pin)'),
         expect.stringContaining('retained ../src/lib/guards (loaded before the Vite alias exists)'),
         'Rewrote 2 parent-relative import specifiers in 2 files.',
       ]));

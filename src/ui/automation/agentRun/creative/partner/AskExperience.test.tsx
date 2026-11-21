@@ -875,7 +875,7 @@ describe('Ask after a request (UX10)', () => {
   /**
    * ASK6 trap: content in the composer band squeezed the header to nothing until it got a height floor. UX10 puts more
    * into More Options after a request, so pin the structure that holds at 500 and 900 px layout heights. jsdom has no
-   * layout: the geometry itself is for the browser specs (`tests/e2e/cp-ui.editor-canary.spec.ts`).
+   * layout: verify the geometry in a real browser.
    */
   it('opens More Options inside the composer band with a capped, scrolling body while the header keeps its floor', () => {
     render(<AskExperience {...props({ messages, slots: { optionActions: <button type="button">Reviewed Areas…</button> } })} />);

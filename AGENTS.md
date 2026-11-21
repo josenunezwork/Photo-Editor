@@ -95,7 +95,7 @@ src/automationRuntime/ long-lived coordinators for Ask and the engine
 src/ui/                React: layout, panels, dialogs, canvas, primitives
 src/ui/automation/     Ask (agentRun/creative) and the engine's panel (agentRun/generalImage)
 scripts/               gates and checks, the image worker, and the batch pipelines
-tests/e2e/             Playwright journeys
+tests/unit/            Standalone Vitest tests and their fixtures
 docs/                  manual, ADRs, architecture, agent playbooks
 ```
 
@@ -147,12 +147,13 @@ Name the module, the ADR or the document; never a lane, a round, a date or a lin
 
 ## Verification
 
+The Playwright suites and UI census were removed on 2026-11-21.
+
 ```
 npm run verify:quick   # after each coherent change: typecheck, lint, the unit tests for what you changed
 npm run pins           # regenerate the mechanical pins (source hashes, menu tree, chunk table, bundle baseline, generated artifacts)
 npm run gate           # landing proof for a batch: static checks, related unit tests + guards, build, bundle and chunk checks
 npm run gate:full      # adds the full unit corpus; before a release tag or a push to a shared branch
-npm run gate -- --browser  # opt in to Playwright suites and the UI census
 ```
 
 - Run `npm run pins` before a gate, not after it fails, and read the diff it prints: a new menu entry is a product
@@ -191,10 +192,9 @@ Read the one for your task instead of re-deriving it. When a round teaches a dur
 | --- | --- |
 | A failing test, a suspected flake | [docs/agents/verify-baseline.md](docs/agents/verify-baseline.md) |
 | Bundle weight, chunk residency, a red budget | [docs/agents/bundle-audit.md](docs/agents/bundle-audit.md) |
-| Playwright journeys, real-input blind spots, port bands | [docs/agents/e2e-discipline.md](docs/agents/e2e-discipline.md) |
+| Manual browser verification | [docs/agents/e2e-discipline.md](docs/agents/e2e-discipline.md) |
 | A new GPU effect or filter | [docs/agents/gpu-op-recipe.md](docs/agents/gpu-op-recipe.md) and `GIMP_ALGORITHMS.md` |
 | The automation command surface | [docs/agents/automation-contracts.md](docs/agents/automation-contracts.md), [docs/AUTOMATION.md](docs/AUTOMATION.md) |
-| The UI census | [docs/agents/ui-census.md](docs/agents/ui-census.md) |
 | Moving or renaming source | [docs/agents/moving-files.md](docs/agents/moving-files.md) |
 | Writing a `.codex/` specification | [docs/agents/spec-authoring.md](docs/agents/spec-authoring.md) |
 | Stack, engine, automation, upload and bundle boundaries in full | [docs/agents/boundaries.md](docs/agents/boundaries.md) |

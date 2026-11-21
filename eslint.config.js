@@ -203,8 +203,7 @@ export default tseslint.config(
 
   // NAV4: scripts and tests share the `@/` alias, but their legitimate parent imports may target
   // repository-local docs, scripts, or fixtures. Ban only the spellings that resolve into `src/`.
-  // Six exact ignores are immutable historical evaluator sources attested by `check-docs.ts`; their
-  // bytes cannot be rewritten. The companion plugin is imported while Vite bundles its config,
+  // The companion plugins are loaded while Vite bundles its config,
   // before that config's alias exists, so its Node-resolved imports must also remain relative.
   {
     files: ['scripts/**/*.{ts,tsx}', 'tests/**/*.{ts,tsx}'],
@@ -212,9 +211,6 @@ export default tseslint.config(
       'scripts/local-ai-companion-plugin.ts',
       'scripts/local-planning-harness-contract.ts',
       'scripts/mcp-companion.ts',
-      'tests/e2e/agent-run-live-fixtures.ts',
-      'tests/e2e/agent-run-live-score.ts',
-      'tests/e2e/live-gemini-evidence-publication.ts',
     ],
     rules: {
       'no-restricted-imports': [

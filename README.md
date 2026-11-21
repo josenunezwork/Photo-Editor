@@ -447,7 +447,7 @@ See [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) for the full contributor map.
 | State | Zustand + a custom undo/redo command-history layer |
 | Rendering | WebGL2 (RGBA16F), hand-written GLSL shaders — no canvas2d compositing |
 | Files | `fflate` (ZIP), `ag-psd` (lazy PSD adapter), native File/Clipboard/Drag-drop APIs |
-| Tests | Vitest + V8 coverage, Playwright browser canaries |
+| Tests | Vitest + V8 coverage and Chromium GPU checks |
 
 The default editor needs no backend, WASM toolchain, or native dependencies: it ships as static,
 offline-capable assets. The optional hosted build adds the narrow Supabase/Stripe identity,
@@ -463,7 +463,6 @@ npm install
 npm run dev        # start the Vite dev server
 npm run build      # tsc -b + the default offline production build
 npm test           # run the Vitest suite once
-npm run test:e2e   # run the Playwright canaries across desktop, narrow, and hosted profiles
 ```
 
 To publish, `npm run build` and serve `dist/` as static files — see
@@ -505,13 +504,13 @@ selected PNG delivery. [Prepare Image Sizes](docs/IMAGE_SIZE_PACK.md).
 | `npm run test:fast` | Run only the unit tests Vitest attributes to the uncommitted changes |
 | `npm run clean` | Remove the six generated output directories and their supported `.artifacts/` locations; preserve dependencies and source files |
 | `npm run verify` | Run every static gate plus the production build; test suites remain separate |
-| `npm run gate` | Scoped landing proof: pin check, static checks, Vitest-related units plus mandatory guards, default and Ask/image-engine browser journeys, census and bundle; all independent failures are reported together. Unknown bases, infrastructure or broad changes fall back to all units. |
+| `npm run gate` | Scoped landing proof: pin check, static checks, Vitest-related units plus mandatory guards, build, bundle and chunk evaluation; all independent failures are reported together. Unknown bases, infrastructure or broad changes fall back to all units. |
 | `npm run pins` | Regenerate mechanical source, menu, chunk and automation pins; review each printed diff. `-- --check` reports drift without rewriting pins. |
 | `npm run gate:full` | Complete release-tag proof, including released source hashes; nightly also runs the full corpus. Scoped runs retain native-entry admission tests. |
-| `npm run verify:full` | Run static/build gates, full unit coverage, default and Ask/image-engine browser suites, then standalone privacy and bundle checks |
+| `npm run verify:full` | Run static/build gates, full unit coverage, then standalone privacy and bundle checks |
 | `npm run preview` | Serve the production build locally |
 | `npm run typecheck` | Type-check `src/` and `vite.config.ts` |
-| `npm run typecheck:scripts` | Type-check `scripts/`, `tests/`, and the Playwright/Vitest configs |
+| `npm run typecheck:scripts` | Type-check `scripts/`, `tests/`, and the Vite/Vitest configs |
 | `npm run lint` | `eslint .` — the idiom gate (IMP56). Must be error-free |
 | `npm run lint:fix` | `eslint . --fix` — autofixes quote style and `prefer-const` |
 | `npm test` | Run the unit suite once |
@@ -519,9 +518,6 @@ selected PNG delivery. [Prepare Image Sizes](docs/IMAGE_SIZE_PACK.md).
 | `npm run test:coverage` | Run with a V8 coverage report |
 | `npm run test:parallel` | Run the complete unit corpus with the qualified fresh source workers and exclusive process-boundary tests on a qualified runtime — used by `npm run gate:full` ([limits and qualification](./tests/runner/README.md)) |
 | `npm run test:runner:qualify` | Check fresh worker isolation and native-load refusal for a candidate serial test runtime ([qualification guide](./tests/runner/README.md)) |
-| `npm run test:e2e` | Run the Chromium canaries across desktop, narrow, and hosted profiles |
-| `npm run test:e2e:agent-run` | Run the retained Ask browser project (`playwright.agent.config.ts`; all seven Playwright configs are tabulated in [docs/agents/e2e-discipline.md](./docs/agents/e2e-discipline.md)) |
-| `npm run ui:census` | Tour the UI at five viewports and fail if a layout, contrast, naming or overlap count rose against the committed baseline ([method](./docs/agents/ui-census.md); `npm run ui:census:update` rewrites the baseline) |
 | `npm run stats` | Print live feature counts from the registries (`-- --json` for JSON) |
 | `npm run automation:check` | Validate the generated automation manifest contract |
 | `npm run photos:judge` | Run the private local Chromium Ask diagnostic across real photographs (contact sheets, timings, cast/clipping flags; never keeps or uploads; [ADR 0113](docs/adr/0113-local-ask-photo-diagnostics.md), [ADR 0125](docs/adr/0125-on-device-already-satisfied-and-cast-diagnostics.md), [ADR 0128](docs/adr/0128-perceptual-clipping-diagnostics-and-mood-rolloff.md)) |
@@ -532,10 +528,9 @@ selected PNG delivery. [Prepare Image Sizes](docs/IMAGE_SIZE_PACK.md).
 | `~/.config/ai-keys/run.zsh npm run automation:agent-invariant-gemini-canary -- --live --allow-remote-content --max-provider-dispatches=1 --scenario=layer-opacity` | Run the one-dispatch, proposal-only layer-opacity transport canary |
 | `~/.config/ai-keys/run.zsh npm run automation:agent-invariant-gemini-canary -- --live --allow-remote-content --max-provider-dispatches=1 --scenario=effect-disable` | Run the one-dispatch, proposal-only effect-disable transport canary |
 
-Every script file is indexed with its alias in [scripts/README.md](./scripts/README.md). Three
+Every script file is indexed with its alias in [scripts/README.md](./scripts/README.md). Two
 aliases are exact duplicates kept on purpose (`AGENTS.md` makes npm scripts additive-only):
-`automation:ai-edit` = `automation:openai-edit`, `automation:ai-smoke` = `automation:openai-smoke`,
-and `automation:agent-gemini-browser-eval` = `test:e2e:agent-run:live`.
+`automation:ai-edit` = `automation:openai-edit` and `automation:ai-smoke` = `automation:openai-smoke`.
 
 Run `npm run clean` after stopping builds, previews, and test or AI Treatment runs. The command
 is exactly `node scripts/clean.mjs`: it removes `dist/`, `dist-agentic/`, `coverage/`,
@@ -546,11 +541,10 @@ uses this checkout's script location regardless of the calling directory, and pr
 `node_modules/`, source files, custom output destinations, and unrelated `.artifacts/` children.
 A symlink at an owned leaf is unlinked; a symlinked `.artifacts/` parent is refused.
 
-Coverage now writes to `.artifacts/coverage/`; Playwright diagnostics to `.artifacts/test-results/`
-(with each suite's existing subdirectory), and its CI HTML report to `.artifacts/playwright-report/`.
+Coverage writes to `.artifacts/coverage/`.
 The AI Treatment CLI defaults to `.artifacts/ai-treatment-runs/`; an explicit `--out-dir` still
 selects a custom destination. Existing output and historical evidence are not migrated.
-Builds continue to use `dist/`, with the agentic browser suite's isolated build in `dist-agentic/`.
+Builds continue to use `dist/`, with the nightly agentic build in `dist-agentic/`.
 
 A few scripts set environment variables with POSIX `VAR=1 cmd` syntax, which `cmd.exe` does not
 understand. Each has an additive `:win` sibling using the Windows `set VAR=1&&` form —
@@ -586,19 +580,16 @@ machine is quiet; wait for foreign jobs before timing a run.
 Run `npm run pins` before landing when the first check reports mechanical drift, then review its
 diffs. Provider-schema snapshots encode behavior and must be reviewed separately. The released
 source-byte assertion belongs to full/nightly proof; admission tests remain in every landing.
-Owner-provided prior times were about 80 s static, 520–550 s units, 250 s default browser,
-115–200 s Ask/engine, 103 s census and 1 s bundle. The final Node 24.20.0 scoped infrastructure gate passed in 1,100.39 s; observations are documented in the
-[baseline playbook](docs/agents/verify-baseline.md). Ask and census overlap with two Ask workers after three passing trials; unit and default
-browser remain serial.
+Historical timings for the former browser gate are in the [baseline playbook](docs/agents/verify-baseline.md).
 
 Run `npm run verify:quick` after each coherent change and before committing, then the focused
 suites that exercise it. The integration owner runs `npm run gate` once on the combined,
 frozen tree. Use `npm run gate:full` for the complete release-tag proof; nightly also runs the
-full corpus. `npm run verify:full` remains a separate static/build, coverage, browser, privacy
+full corpus. `npm run verify:full` remains a separate static/build, coverage, privacy
 and bundle sequence that stops at its first failure. Artifact-specific, live-provider, Edge
 Function and database checks remain separate and run when required by the changed boundary.
 
-- `npm run typecheck` covers `src/` and `vite.config.ts`; `npm run typecheck:scripts` covers `scripts/`, `tests/`, and the Playwright/Vitest configs; `npm run verify` runs both plus every other static/build gate, while Vitest and Playwright remain separate runs.
+- `npm run typecheck` covers `src/` and `vite.config.ts`; `npm run typecheck:scripts` covers `scripts/`, `tests/`, and the Vite/Vitest configs; `npm run verify` runs both plus every other static/build gate, with separate Vitest execution.
 - **1,497 Vitest files** (counted 2026-09-16 from the three `include` globs in `vitest.config.ts`; the
   assertion count is omitted rather than quoted stale) cover the pure-function core and integration
   contracts: color management
@@ -619,13 +610,8 @@ Function and database checks remain separate and run when required by the change
   plus a separate, deliberately lower gate for the more recently instrumented `src/ui`. Run
   `npm run test:coverage` for the current figures; a single headline percentage is no longer meaningful
   now that those two very different surfaces are measured together.
-- **Playwright browser canaries** across desktop, narrow, and hosted Chromium profiles exercise intuitive entry flows,
-  responsive workspaces, rendered project round-trip, multi-document pixel/history continuity and close confirmation,
-  exact WebGL context restoration, lazy PSD layered import/export, the Projects hub and detail, culling at 320/375/480
-  px, durable Jobs, cross-tab locking, hosted sign-in, the 11th-user upgrade boundary, lease-expiry recovery, and the
-  Cloud-backup contract (explicit per-project opt-in for bounded metadata and snapshot archives;
-  file handles and local analytics stay on-device). Failure artifacts retain the browser report
-  and test results for diagnosis.
+- **Manual browser verification** covers user-visible interaction and layout changes.
+  GPU tests and production chunk evaluation still use Chromium. [Browser verification](docs/agents/e2e-discipline.md)
 - **Edge Function tests** cover account deletion, Checkout idempotency and rate limits, exact-price drift,
   CORS, request parsing, Stripe signatures, and subscription normalization. CI separately runs pgTAP assertions
   and the local-only 20-client capacity race; those database gates require a running local Supabase stack and are not
@@ -643,10 +629,9 @@ Function and database checks remain separate and run when required by the change
 - **CI** (`.github/workflows/ci.yml`) runs strict type-check, the unit corpus in eight shards, automation
   validation, hosted static checks, Edge Function verification, the PostgreSQL pgTAP suite, and a real
   20-client concurrency race proving the ten-seat cap on every push and PR — in parallel jobs sized for
-  a verdict in about ten minutes, reported by the one required check, `build-and-test`. The browser
-  proof of every landing is the Mac's `npm run gate`. **Nightly** (`.github/workflows/nightly.yml`)
-  runs the two Playwright suites in parallel shards, the whole corpus under the coverage thresholds,
-  the UI census, both emitted artifacts with their privacy inspections, feature stats, and the bundle
+  a verdict in about ten minutes, reported by the one required check, `build-and-test`. **Nightly** (`.github/workflows/nightly.yml`)
+  runs the whole corpus under the coverage thresholds and checks both emitted artifacts,
+  their privacy boundaries, feature stats, and the bundle
   budget — once a night and on demand (`workflow_dispatch`, one suite or all). **Deploy** (`.github/workflows/deploy.yml`) starts only after
   the full CI workflow—including the PostgreSQL job—passes for a push to `main`, checks out that exact SHA,
   advances the database and all Edge Functions, verifies the live CORS/webhook boundary, and only then publishes
@@ -662,7 +647,7 @@ In one breath: `src/engine` is WebGL2 and the op registry, `src/model` the docum
 the Zustand store and history, `src/tools` the brush and selection algorithms, `src/lib` pure
 modules grouped by subject (`color/`, `layer/`, `text/`, `automation/`, `export/`, `project/`, …),
 `src/ui` the React surfaces, `scripts/` the gates and CLIs ([index](./scripts/README.md)),
-`tests/e2e` the Playwright specs, `supabase/` the optional hosted control plane, and
+`tests/unit/` standalone Vitest tests, `supabase/` the optional hosted control plane, and
 `automation-agent-kit/` a generated artifact. The narrative map is [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md).
 
 ## Documentation

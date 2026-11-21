@@ -1,10 +1,8 @@
 /**
  * The GPU↔CPU Blend If parity harness — the case table, the epsilon model, and the runner.
  *
- * Split out of `blendIf.parity.test.ts` for the same reason as `blendParityHarness.ts`: pixel
- * assertions behind `describe.skipIf(no WebGL)` in a Node-only suite never execute. They live in
- * `tests/e2e/blend.parity.browser.spec.ts`, driving this exact table on a real GPU, while the Node
- * test keeps the source pins and the epsilon model.
+ * Keep the reference sample table and error model together so they stay
+ * aligned with the checked blend-stop positions.
  *
  * Why Blend If is a separate canary from the blend modes: it is not a blend mode. It never
  * reaches `blend_rgba`'s `f` dispatch — it produces a single coverage scalar that is folded into
