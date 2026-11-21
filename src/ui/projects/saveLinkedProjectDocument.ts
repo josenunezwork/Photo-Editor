@@ -1,6 +1,5 @@
 import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { reserveProjectName } from '@/lib/library/projectNames';
-import { captureFittingLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import type { Document } from '@/model/Document';
@@ -64,8 +63,10 @@ async function saveStandaloneProjectDocument(document: Document, actions: SavePo
   const title = document.name.trim() || 'Untitled';
   const reservation = reserveProjectName(title, useLibraryStore.getState().projects.map(project => project.name));
   try {
-    const [{ discardFreshProjectDocumentSnapshotV1 }, linkage] = await Promise.all([
-      import('@/lib/library/projectDocuments'), import('./projectDocumentLinkage'),
+    const [{ discardFreshProjectDocumentSnapshotV1 }, linkage, { captureFittingLibraryThumbnail }] = await Promise.all([
+      import('@/lib/library/projectDocuments'),
+      import('./projectDocumentLinkage'),
+      import('@/lib/library/thumbnailSizing'),
     ]);
     if (!current()) throw new Error(COPY.firstSaveChanged);
     const request = { documentId: document.id, expectedDocument: document, expectedRevision: document.revision };
