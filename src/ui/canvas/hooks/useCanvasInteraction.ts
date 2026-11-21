@@ -42,6 +42,7 @@ import {
   tileRectsForDirtyRect,
 } from '@/engine/gl/rawTextureTileSnapshot';
 import { errorMessage } from '@/lib/platform/errors';
+import { operationNotificationPolicy, type ShowNotification } from '@/lib/platform/notifications';
 import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
 import {
   DEFAULT_GUIDE_SNAP_THRESHOLD_PX,
@@ -123,7 +124,7 @@ import { HealStrokeSpacing, HealStrokeTiles } from '@/ui/canvas/pixelOps/healStr
 import { healEffectiveDiameter } from '@/lib/shell/healReadout';
 import { cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
 import { blendHealChannel, healRegion } from '@/tools/paint/heal';
-import { findSpotHealSource, largestFittingHealDiameter, spotHealAutomaticSearchPlan, spotHealDabRect, spotHealSearchRect, spotHealSourceRegionIsOpaque } from '@/tools/paint/spotHeal';
+import { findSpotHealSource, largestFittingHealDiameter, spotHealAutomaticSearchPlan, spotHealDabRect, spotHealSearchHasRoom, spotHealSearchRect, spotHealSourceRegionIsOpaque } from '@/tools/paint/spotHeal';
 import { applyLiquifyDab, createLiquifyField, liquifyGridSize, type LiquifyField } from '@/tools/paint/liquify';
 import { createSmoother, flushSmoother, smoothSample, type StrokeSmoother } from '@/tools/paint/strokeSmoothing';
 import {
@@ -157,7 +158,7 @@ import {
 import { composeQuickMaskSelection, type QuickMaskStrokeSession } from '@/tools/paint/quickMaskStroke';
 import { BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransaction } from '@/ui/canvas/pixelOps/boundedRegionPixelOpTransaction';
 
-import type { OpenImageFileOptions, ToastAction, ToastTone } from '@/ui/canvas/CanvasActionsContext';
+import type { OpenImageFileOptions, ToastAction } from '@/ui/canvas/CanvasActionsContext';
 import { sessionCropRatio, useCropSession } from '@/tools/cropSession';
 import { cropOutputRect, horizonCorrection } from '@/tools/cropGeometry';
 import type { CropPreviewCompletion } from '@/ui/canvas/overlay/CropActionStrip';
@@ -305,6 +306,13 @@ export function liveContentPaintRefusalCopy(name: string): string {
  */
 export const cloneSourceRefusalCopy = toolOptionsBarCopy.cloneSourceRefusal;
 
+function showCloneSourceToast(showToast: ShowNotification, documentId: string, message: string, tone: 'info' | 'success') {
+  showToast(message, tone, undefined, undefined, {
+    ...operationNotificationPolicy(documentId, tone),
+    replaceKey: 'clone-source',
+  });
+}
+
 function healDabGeometry(
   target: DrawableTarget,
   document: EditorDocument,
@@ -331,9 +339,21 @@ function healDabGeometry(
     targetRect,
     kind: 'automatic' as const,
     searchRect,
-    maxSearchRadius: plan.maxSearchRadius,
+    plan,
     searchTarget: { x: center.x - searchRect.x, y: center.y - searchRect.y },
   } : null;
+}
+
+function healGeometryHasSourceRoom(geometry: ReturnType<typeof healDabGeometry>) {
+  if (!geometry) return false;
+  if (geometry.kind === 'sampled') return true;
+  const { searchRect, searchTarget, plan } = geometry;
+  return spotHealSearchHasRoom({ center: searchTarget, width: searchRect.w, height: searchRect.h }, plan);
+}
+
+function healCapacity(diameter: number, geometryAt: (size: number) => ReturnType<typeof healDabGeometry>) {
+  return largestFittingHealDiameter(diameter, (size) => geometryAt(size) !== null,
+    (size) => healGeometryHasSourceRoom(geometryAt(size)));
 }
 
 /**
@@ -1098,7 +1118,7 @@ interface CloneBeginPorts {
   readonly copyTarget: CopyTargetPort;
   readonly paintFrameFlushPortRef?: MutableRefObject<PaintFrameFlushPort>;
   readonly restoreTarget: RestoreTargetPort;
-  readonly showToast: (message: string, tone?: ToastTone, action?: ToastAction) => void;
+  readonly showToast: ShowNotification;
   readonly toolOptions: EditorState['toolOptions'];
 }
 
@@ -1195,7 +1215,7 @@ const cloneSessionMachine = createLayerSessionMachine<
     if (!compositor || !currentDocument || !target || target.kind !== 'layer') return null;
     const sourcePoint = cloneSourcePoint(cloneSource, currentDocument.id);
     if (!sourcePoint) {
-      ports.showToast(cloneSourceRefusalCopy, 'info');
+      showCloneSourceToast(ports.showToast, currentDocument.id, cloneSourceRefusalCopy, 'info');
       return null;
     }
 
@@ -1204,7 +1224,7 @@ const cloneSessionMachine = createLayerSessionMachine<
     const sampleMerged = ports.toolOptions.cloneSampleMerged;
     const sourceBufferPoint = cloneSourceBufferPoint(sourcePoint, currentDocument, target.layer, sampleMerged);
     if (!sourceBufferPoint) {
-      ports.showToast(toolOptionsBarCopy.cloneSourceOutside(sampleMerged), 'info');
+      showCloneSourceToast(ports.showToast, currentDocument.id, toolOptionsBarCopy.cloneSourceOutside(sampleMerged), 'info');
       return null;
     }
     const gpuSource = mode === 'clone' ? tryPrepareGpuCloneSource(currentDocument, target, sampleMerged) : null;
@@ -1548,7 +1568,7 @@ export interface CanvasInteractionPorts {
   readonly showGuides: boolean;
   readonly snapToGuides: boolean;
   readonly openImageInDocumentTab: (file: File, mode?: 'open' | 'place', options?: OpenImageFileOptions) => Promise<boolean | void>;
-  readonly showToast: (message: string, tone?: ToastTone, action?: ToastAction) => void;
+  readonly showToast: ShowNotification;
   readonly setCursor: EditorState['setCursor'];
   readonly beginInlineTextPlacement?: (rect: RectShape, bounded: boolean) => void;
   readonly beginInlineTextEdit: (layer: Layer, creationCommand?: Command) => boolean;
@@ -3032,7 +3052,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const healEdgeReadoutRef = useRef<HTMLDivElement | null>(null);
   const healHoverPointRef = useRef<LocalPoint | null>(null);
   const healPausedForQuickMask = useEditorStore((state) => activeTool === 'heal' && state.quickMaskActive);
-  const recentHealRefusal = useRef<{ key: string; time: number } | null>(null);
   const queueHealRefusal = useCallback((message: string, action?: ToastAction) => {
     const session = healStrokeRef.current;
     if (session) session.refusal = { message, action };
@@ -3041,12 +3060,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const session = healStrokeRef.current;
     if (!session?.refusal) return;
     const { message, action } = session.refusal;
-    const key = JSON.stringify([session.document.id, session.target.layer.id, message, action?.label]);
-    const time = performance.now();
-    const recent = recentHealRefusal.current;
-    if (recent?.key === key && time - recent.time < 2_000) return;
-    recentHealRefusal.current = { key, time };
-    showToast(message, 'info', action);
+    showToast(message, 'info', action, undefined, {
+      ...operationNotificationPolicy(session.document.id, 'info'),
+      replaceKey: 'healing-refusal',
+    });
   }, [healStrokeRef, showToast]);
 
   const updateHealEdgeReadout = useCallback((point: LocalPoint | null) => {
@@ -3064,6 +3081,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const target = getDrawableTarget();
     const sourcePoint = options.healAutomatic === false ? cloneSourcePoint(live.cloneSource, document.id) : null;
     if (!target || target.kind !== 'layer' || !spotHealLayerIsEligible(target.layer)
+      || target.layer.text || target.layer.vector || target.layer.smartObject
       || (options.healAutomatic === false && !sourcePoint)
       || docPoint.x < 0 || docPoint.y < 0 || docPoint.x >= document.width || docPoint.y >= document.height) {
       readout.hidden = true;
@@ -3071,16 +3089,20 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
     const diameter = healEffectiveDiameter(options.brushSize, options.healAutomatic === true);
     const geometryAt = (size: number) => healDabGeometry(target, document, docPoint, sourcePoint, options.cloneSampleMerged, size);
-    if (geometryAt(diameter)) {
+    if (healGeometryHasSourceRoom(geometryAt(diameter))) {
       readout.hidden = true;
       return;
     }
 
-    const capacity = largestFittingHealDiameter(diameter, (size) => geometryAt(size) !== null);
+    const capacity = healCapacity(diameter, geometryAt);
     const text = capacity > 0 ? toolOptionsBarCopy.healEdgeCapacity(capacity) : toolOptionsBarCopy.healEdgeTooClose;
     if (readout.textContent !== text) readout.textContent = text;
-    readout.style.left = `clamp(6px, ${point.x - 80}px, calc(100% - 10rem - 6px))`;
-    readout.style.top = `max(6px, ${point.y - Math.max(34, diameter * viewport.zoom / 2 + 30)}px)`;
+    const screenRadius = diameter * viewport.zoom / 2;
+    const above = point.y - Math.max(34, screenRadius + 30);
+    const left = point.x - screenRadius - 138;
+    const beside = left >= 6 ? left : point.x + screenRadius + 10;
+    readout.style.left = `clamp(6px, ${beside}px, calc(100% - 8rem - 6px))`;
+    readout.style.top = above >= 6 ? `${above}px` : `min(${point.y + screenRadius + 8}px, calc(100% - 32px))`;
     readout.hidden = false;
   }, [activeTool, document, getDrawableTarget, healPausedForQuickMask, modifierKeys.altKey, screenToDocument, spacePanning, viewport.zoom]);
 
@@ -3142,10 +3164,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
     const geometryAt = (size: number) => healDabGeometry(target, currentDocument, docPoint, sourcePoint, sampleMerged, size);
     const geometry = geometryAt(diameter);
-    if (!geometry) {
-      const capacity = largestFittingHealDiameter(diameter, (size) => geometryAt(size) !== null);
+    if (!geometry || !healGeometryHasSourceRoom(geometry)) {
+      const capacity = healCapacity(diameter, geometryAt);
       if (capacity === 0) {
-        queueHealRefusal(sourcePoint ? toolOptionsBarCopy.healEdgeSampledNoRoom : toolOptionsBarCopy.healEdgeNoRoom);
+        queueHealRefusal(geometry ? toolOptionsBarCopy.healNoSourceRoom
+          : sourcePoint ? toolOptionsBarCopy.healEdgeSampledNoRoom : toolOptionsBarCopy.healEdgeNoRoom);
       } else {
         const documentId = currentDocument.id;
         const layerId = target.layer.id;
@@ -3168,11 +3191,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     let cachedSearch: { rect: PixelRegionRect; pixels: ExportPixelBuffer } | null = null;
     let sourceRect = geometry.kind === 'sampled' ? geometry.sourceRect : null;
     if (geometry.kind === 'automatic') {
-      const { maxSearchRadius, searchRect, searchTarget } = geometry;
+      const { plan, searchRect, searchTarget } = geometry;
       const searchPixels = sampleMerged
         ? compositor.readCompositeRegionPixelsSrgb(currentDocument, searchRect)
         : compositor.readLayerRegionPixelsSrgb(target.layer, searchRect);
-      const found = searchPixels ? findSpotHealSource(searchPixels, searchTarget, { radius, maxSearchRadius }) : null;
+      const found = searchPixels ? findSpotHealSource(searchPixels, searchTarget, { radius, maxSearchRadius: plan.maxSearchRadius }) : null;
       if (!found || !searchPixels) {
         queueHealRefusal(toolOptionsBarCopy.healBoundedSourceRefusal);
         return false;
@@ -5493,11 +5516,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         }
         const sampleMerged = snapshotState.toolOptions.cloneSampleMerged;
         const target = getDrawableTarget();
-        if (activeTool === 'clone' && target?.kind === 'layer'
+        if (activeTool === 'heal') {
+          showToast(toolOptionsBarCopy.healSourceSet, 'success');
+        } else if (target?.kind === 'layer'
           && !cloneSourceBufferPoint(docPoint, document, target.layer, sampleMerged)) {
-          showToast(toolOptionsBarCopy.cloneSourceOutside(sampleMerged), 'info');
+          showCloneSourceToast(showToast, document.id, toolOptionsBarCopy.cloneSourceOutside(sampleMerged), 'info');
         } else {
-          showToast(activeTool === 'heal' ? toolOptionsBarCopy.healSourceSet : toolOptionsBarCopy.cloneSourceSet, 'success');
+          showCloneSourceToast(showToast, document.id, toolOptionsBarCopy.cloneSourceSet, 'success');
         }
         event.preventDefault();
         return;

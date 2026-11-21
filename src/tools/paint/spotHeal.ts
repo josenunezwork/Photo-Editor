@@ -55,15 +55,20 @@ export function spotHealDabRect({ center, width, height }: SpotHealSpace, diamet
   return { x, y, w: side, h: side };
 }
 
-/** Footprints grow monotonically, so hover can find the last fitting size without reading pixels. */
-export function largestFittingHealDiameter(maxDiameter: number, fits: (diameter: number) => boolean): number {
+/** Footprints grow monotonically, but the sampled source positions can shift with size. */
+export function largestFittingHealDiameter(
+  maxDiameter: number,
+  footprintFits: (diameter: number) => boolean,
+  sourceFits: (diameter: number) => boolean = footprintFits,
+): number {
   let low = 0;
   let high = Math.floor(maxDiameter);
   while (low < high) {
     const mid = Math.ceil((low + high) / 2);
-    if (fits(mid)) low = mid;
+    if (footprintFits(mid)) low = mid;
     else high = mid - 1;
   }
+  while (low > 0 && !sourceFits(low)) low -= 1;
   return low;
 }
 
@@ -93,6 +98,31 @@ export function spotHealSourceRegionIsOpaque(image: SpotHealImage): boolean {
 
 function inBounds(x: number, y: number, width: number, height: number, edge: number): boolean {
   return x - edge >= 0 && y - edge >= 0 && x + edge < width && y + edge < height;
+}
+
+function spotHealCandidate(index: number, targetX: number, targetY: number, exclusion: number, searchLimit: number) {
+  const t = index / (SPOT_HEAL_MAX_CANDIDATES - 1);
+  const distance = Math.round(exclusion + (searchLimit - exclusion) * t);
+  const angle = index * 2.399963229728653;
+  return { x: targetX + Math.round(Math.cos(angle) * distance), y: targetY + Math.round(Math.sin(angle) * distance) };
+}
+
+/** Checks source room with the same candidate positions as the pixel search. */
+export function spotHealSearchHasRoom(space: SpotHealSpace, plan: SpotHealSearchPlan): boolean {
+  const { center, width, height } = space;
+  const x = Math.round(center.x);
+  const y = Math.round(center.y);
+  const edge = plan.radius + plan.boundary;
+  // Even the farthest corner must reach the first search ring. Candidate coordinates
+  // are rounded independently, so allow half a pixel on each axis before ruling it out.
+  const farX = Math.max(x - edge, width - 1 - edge - x);
+  const farY = Math.max(y - edge, height - 1 - edge - y);
+  if (Math.hypot(farX, farY) < plan.exclusion - Math.SQRT1_2) return false;
+  for (let index = 0; index < SPOT_HEAL_MAX_CANDIDATES; index += 1) {
+    const candidate = spotHealCandidate(index, x, y, plan.exclusion, plan.maxSearchRadius);
+    if (inBounds(candidate.x, candidate.y, width, height, edge)) return true;
+  }
+  return false;
 }
 
 /** The bounded search may clip at an edge, but its target comparison ring still has to fit. */
@@ -215,11 +245,7 @@ export function findSpotHealSource(
   // Stratified golden-angle points cover the *entire* admitted annulus within
   // the fixed budget, rather than spending all 128 candidates on near rings.
   for (let index = 0; index < maxCandidates; index += 1) {
-    const t = index / (maxCandidates - 1);
-    const distance = Math.round(exclusion + (searchLimit - exclusion) * t);
-    const angle = index * 2.399963229728653;
-    const candidateX = targetX + Math.round(Math.cos(angle) * distance);
-    const candidateY = targetY + Math.round(Math.sin(angle) * distance);
+    const { x: candidateX, y: candidateY } = spotHealCandidate(index, targetX, targetY, exclusion, searchLimit);
     const score = scoreCandidate(candidateX, candidateY);
     if (score === null) continue;
     const next = { x: candidateX, y: candidateY, score };

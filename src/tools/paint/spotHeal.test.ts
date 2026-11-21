@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { findSpotHealSource, largestFittingHealDiameter, spotHealAutomaticSearchPlan, spotHealDabRect, spotHealSearchRect, spotHealSourceRegionIsOpaque, SPOT_HEAL_AUTOMATIC_MAX_RADIUS, SPOT_HEAL_MAX_CANDIDATES } from './spotHeal';
+import { findSpotHealSource, largestFittingHealDiameter, spotHealAutomaticSearchPlan, spotHealDabRect, spotHealSearchHasRoom, spotHealSearchRect, spotHealSourceRegionIsOpaque, SPOT_HEAL_AUTOMATIC_MAX_RADIUS, SPOT_HEAL_MAX_CANDIDATES } from './spotHeal';
 
 function image(width: number, height: number, fill: (x: number, y: number) => readonly [number, number, number, number]) {
   const data = new Uint8ClampedArray(width * height * 4);
@@ -37,6 +37,24 @@ describe('healing edge capacity', () => {
     expect(spotHealDabRect(space, 26)).not.toBeNull();
     expect(spotHealSearchRect(space, spotHealAutomaticSearchPlan(13)!)).not.toBeNull();
     expect(spotHealSearchRect(space, spotHealAutomaticSearchPlan(13.5)!)).toBeNull();
+  });
+
+  it('offers only sizes with room for an automatic source on small drawables', () => {
+    const center = { x: 25, y: 25 };
+    const pixels = image(50, 50, () => [80, 90, 100, 255]);
+    const space = { ...pixels, center };
+    const footprintFits = (diameter: number) => Boolean(spotHealDabRect(space, diameter)
+      && spotHealSearchRect(space, spotHealAutomaticSearchPlan(diameter / 2)!));
+    const sourceFits = (diameter: number) => {
+      const plan = spotHealAutomaticSearchPlan(diameter / 2)!;
+      const rect = spotHealSearchRect(space, plan)!;
+      return spotHealSearchHasRoom({ center: { x: center.x - rect.x, y: center.y - rect.y }, width: rect.w, height: rect.h }, plan);
+    };
+    expect(largestFittingHealDiameter(48, footprintFits)).toBe(38);
+    const capacity = largestFittingHealDiameter(48, footprintFits, sourceFits);
+    expect(capacity).toBe(16);
+    expect(findSpotHealSource(pixels, center, { radius: capacity / 2 })).not.toBeNull();
+    expect(findSpotHealSource(pixels, center, { radius: (capacity + 1) / 2 })).toBeNull();
   });
 });
 

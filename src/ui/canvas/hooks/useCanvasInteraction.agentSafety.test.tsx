@@ -199,7 +199,8 @@ describe('Clone and guide gesture safety', () => {
     const historySize = useEditorStore.getState().history.undoStack.length;
     act(() => result.current.onPointerDown(pointer('pointerdown', 37, 40, 4, true)));
     act(() => result.current.onPointerDown(pointer('pointerdown', 38, 4, 4)));
-    expect(showToast).toHaveBeenLastCalledWith(toolOptionsBarCopy.cloneSourceOutside(false), 'info');
+    expect(showToast).toHaveBeenLastCalledWith(toolOptionsBarCopy.cloneSourceOutside(false), 'info', undefined, undefined,
+      expect.objectContaining({ replaceKey: 'clone-source' }));
     expect(bridge.copyLayer).not.toHaveBeenCalled();
     expect(bridge.applyCoverageRegion).not.toHaveBeenCalled();
     expect(useEditorStore.getState().document).toBe(before);

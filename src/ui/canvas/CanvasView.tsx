@@ -45,7 +45,7 @@ import { Blend, Copy, GripVertical, Scan, Sparkles, X } from 'lucide-react';
 
 import { useSelectionOutline } from './overlay/useSelectionOutline';
 import { CloneCursorPreview } from './overlay/cloneCursorPreview';
-import { cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
+import { clonePaintLayerIsEligible, cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
 import {
   drawLassoDragOverlay,
   drawMagneticLassoDragOverlay,
@@ -4187,8 +4187,10 @@ export function CanvasView() {
 
     const pickedSource = cloneSourcePoint(cloneSource, document?.id);
     const cloneLayer = activeTool === 'clone' ? activeRasterLayer(document) : null;
+    const cloningMask = Boolean(cloneLayer?.hasMask && activeEditTarget?.layerId === cloneLayer.id && activeEditTarget.kind === 'mask');
     const sourcePoint = activeTool === 'clone' && pickedSource
-      && (!document || !cloneLayer || !cloneSourceBufferPoint(pickedSource, document, cloneLayer, toolOptions.cloneSampleMerged))
+      && (!document || !clonePaintLayerIsEligible(cloneLayer, cloningMask)
+        || !cloneSourceBufferPoint(pickedSource, document, cloneLayer, toolOptions.cloneSampleMerged))
       ? null : pickedSource;
 
     const draw = () => {
@@ -4589,7 +4591,7 @@ export function CanvasView() {
       window.removeEventListener(APPEARANCE_RESOLVED_EVENT, refreshHandleInk);
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Whole canvasSize/toolOptions objects would restart the load-order-sensitive overlay rAF for unrelated changes; every scalar render input is listed explicitly.
-  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, activeTool, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneSource, document, guideDraft, interaction, lastPickedColor, overlayPreviewSelection, quickMaskActive, quickMaskStrokeRef, selectionRefinement.view?.preview, selectedGuideId, showGuides, showPixelGrid, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, vectorSelection, wandPreviewSelection]);
+  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, activeEditTarget, activeTool, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneSource, document, guideDraft, interaction, lastPickedColor, overlayPreviewSelection, quickMaskActive, quickMaskStrokeRef, selectionRefinement.view?.preview, selectedGuideId, showGuides, showPixelGrid, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, vectorSelection, wandPreviewSelection]);
 
   const thumbnailDocumentId = document?.id ?? null;
   const thumbnailDocumentRevision = document?.revision ?? null;
@@ -10724,7 +10726,7 @@ export function CanvasView() {
       ) : null}
       <CanvasZoomReadout controllerRef={zoomReadoutControllerRef} />
       <div
-        className="pointer-events-none absolute z-30 w-40 rounded border border-border bg-panel px-2 py-1 text-center text-xs text-primary shadow-lg"
+        className="pointer-events-none absolute z-30 w-32 rounded border border-border bg-panel px-2 py-1 text-center text-xs text-primary shadow-lg"
         data-heal-edge-readout
         hidden
         ref={healEdgeReadoutRef}

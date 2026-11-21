@@ -424,6 +424,9 @@ describe('Healing edge feedback', () => {
     result.current.healEdgeReadoutRef.current = readout;
     const edge = pointerDown(16, 32);
 
+    act(() => result.current.onPointerMove({ ...pointerDown(32, 5), buttons: 0 }));
+    expect(readout.hidden).toBe(false);
+    expect(readout.style.top).toContain('37px');
     act(() => result.current.onPointerMove({ ...edge, buttons: 0 }));
     expect(readout.hidden).toBe(false);
     expect(readout.textContent).toBe(toolOptionsBarCopy.healEdgeCapacity(24));
@@ -432,16 +435,17 @@ describe('Healing edge feedback', () => {
       result.current.onPointerDown(edge);
       result.current.onPointerDown(edge);
     });
-    expect(showToast).toHaveBeenCalledTimes(1);
-    expect(showToast).toHaveBeenCalledWith(toolOptionsBarCopy.healEdgeRefusal, 'info', {
+    const replacementPolicy = expect.objectContaining({ replaceKey: 'healing-refusal' });
+    expect(showToast).toHaveBeenCalledTimes(2);
+    expect(showToast).toHaveBeenLastCalledWith(toolOptionsBarCopy.healEdgeRefusal, 'info', {
       label: toolOptionsBarCopy.healUseFittingSize(24),
       run: expect.any(Function),
-    });
+    }, undefined, replacementPolicy);
     expect(readLayerRegionPixelsSrgb).not.toHaveBeenCalled();
     expect(bridge.applyImageRegion).not.toHaveBeenCalled();
     expect(useEditorStore.getState().history).toBe(before);
 
-    act(() => showToast.mock.calls[0]?.[2]?.run());
+    act(() => showToast.mock.lastCall?.[2]?.run());
     expect(useEditorStore.getState().toolOptions.brushSize).toBe(24);
     expect(readout.hidden).toBe(true);
     expect(useEditorStore.getState().history).toBe(before);
@@ -456,13 +460,13 @@ describe('Healing edge feedback', () => {
       result.current.onPointerMove(corner);
     });
     expect(inside.currentTarget.setPointerCapture).toHaveBeenCalled();
-    expect(showToast).toHaveBeenCalledTimes(1);
-    act(() => result.current.endPointer({ ...corner, type: 'pointerup', buttons: 0 }));
     expect(showToast).toHaveBeenCalledTimes(2);
+    act(() => result.current.endPointer({ ...corner, type: 'pointerup', buttons: 0 }));
+    expect(showToast).toHaveBeenCalledTimes(3);
     expect(showToast).toHaveBeenLastCalledWith(toolOptionsBarCopy.healEdgeRefusal, 'info', {
       label: toolOptionsBarCopy.healUseFittingSize(2),
       run: expect.any(Function),
-    });
+    }, undefined, replacementPolicy);
     expect(useEditorStore.getState().history).toBe(before);
     unmount();
     editor.setResourceBridge(null);
@@ -495,7 +499,8 @@ describe('the Clone source refusal points at the canvas', () => {
 
     act(() => result.current.onPointerDown(pointerDown(12, 12)));
     expect(showToast).toHaveBeenCalledTimes(1);
-    expect(showToast).toHaveBeenLastCalledWith(cloneSourceRefusalCopy, 'info');
+    expect(showToast).toHaveBeenLastCalledWith(cloneSourceRefusalCopy, 'info', undefined, undefined,
+      expect.objectContaining({ replaceKey: 'clone-source' }));
     expect(cloneSourceRefusalCopy).not.toContain('Clone tool');
     // And it names a route a device without an Alt key can take, because the
     // tablet this refusal reaches has no other way to answer it.
@@ -536,7 +541,8 @@ describe('the clone source can be set without an Alt key', () => {
     // The same success the Alt gesture reports — the branch that assigns the
     // source point is the only place this sentence is spoken.
     expect(showToast).toHaveBeenCalledTimes(1);
-    expect(showToast).toHaveBeenLastCalledWith(toolOptionsBarCopy.cloneSourceSet, 'success');
+    expect(showToast).toHaveBeenLastCalledWith(toolOptionsBarCopy.cloneSourceSet, 'success', undefined, undefined,
+      expect.objectContaining({ replaceKey: 'clone-source' }));
     expect(press.preventDefault).toHaveBeenCalled();
     // Armed state never survives the press that spends it: the next drag paints.
     expect(useEditorStore.getState().toolOptions.cloneSourceArmed).toBe(false);

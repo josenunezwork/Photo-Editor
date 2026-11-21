@@ -11,6 +11,10 @@ export function cloneSourcePoint(source: CloneSource | null, documentId: string 
   return source && source.documentId === documentId ? source.point : null;
 }
 
+export function clonePaintLayerIsEligible(layer: Layer | null, editingMask: boolean): layer is Layer {
+  return layer?.type === 'raster' && !layer.locked && !layer.text && !layer.vector && !layer.smartObject && !editingMask;
+}
+
 /** The toolbar and the paint gesture use the same bounds in the selected sample space. */
 export function cloneSourceBufferPoint(
   point: Readonly<PointShape>,

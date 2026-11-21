@@ -1603,7 +1603,9 @@ describe('the clone and healing source have a control, not only a key', () => {
     const document = editor.document!;
     const layer = activeLayerOf(document)!;
     const toggle = screen.getByRole('button', { name: toolOptionsBarCopy.cloneSourceArm });
-    expect(screen.getByText(toolOptionsBarCopy.cloneSourceNeeded).getAttribute('role')).toBe('status');
+    const status = screen.getByText(toolOptionsBarCopy.cloneSourceNeeded);
+    expect(status.getAttribute('role')).toBe('status');
+    expect(toggle.getAttribute('aria-describedby')).toBe(status.id);
 
     toggle.focus();
     await user.keyboard(' ');
@@ -1620,6 +1622,9 @@ describe('the clone and healing source have a control, not only a key', () => {
     expect(screen.getByText(toolOptionsBarCopy.cloneSourceInvalid).getAttribute('role')).toBe('status');
     setOptions({ cloneSampleMerged: true });
     expect(screen.getByText(toolOptionsBarCopy.cloneSourceReady).getAttribute('role')).toBe('status');
+    act(() => editor.setDocument(updateLayer(document, layer.id, (current) => ({ ...current, locked: true }))));
+    expect(screen.getByText(toolOptionsBarCopy.cloneTargetNeeded).getAttribute('role')).toBe('status');
+    expect(toggle.hasAttribute('disabled')).toBe(true);
 
     act(() => editor.setDocument(createBlankDocument(128, 96, 'Another photo')));
     expect(screen.getByText(toolOptionsBarCopy.cloneSourceNeeded).getAttribute('role')).toBe('status');

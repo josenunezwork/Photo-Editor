@@ -89,6 +89,8 @@ export const toolOptionsBarCopy = {
   cloneSourcePicking: 'Click the photo to sample',
   cloneSourceReady: 'Source ready',
   cloneSourceInvalid: 'Choose a new source',
+  cloneTargetNeeded: 'Choose an unlocked pixel layer',
+  cloneMaskTarget: 'Select the layer’s pixels to clone',
   cloneSourceSet: 'Clone source set',
   healSourceSet: 'Heal source set',
   cloneSourceOutside: (sampleMerged: boolean) => sampleMerged
@@ -106,9 +108,10 @@ export const toolOptionsBarCopy = {
   /** Above the automatic diameter, healing needs a source the user checked. */
   healCheckedSourceRefusal: `Healing brushes above ${HEAL_AUTOMATIC_MAX_DIAMETER} px need a checked source — ${CLONE_SOURCE_ROUTES}.`,
   healBoundedSourceRefusal: `Spot Healing couldn’t find a source here. Try a smaller brush, or ${CLONE_SOURCE_ROUTES}.`,
+  healNoSourceRoom: `There’s no room for an automatic source here. Try another spot, or ${CLONE_SOURCE_ROUTES}.`,
   healOpaqueSourceRefusal: 'Choose a source with solid pixels around the brush.',
-  healEdgeCapacity: (diameter: number) => `Largest brush here · ${diameter} px`,
-  healEdgeTooClose: 'Move farther from the edge',
+  healEdgeCapacity: (diameter: number) => `Up to ${diameter} px here`,
+  healEdgeTooClose: 'Move inward',
   healEdgeRefusal: 'Healing needs more room at this edge. Move inward or use a smaller brush.',
   healEdgeNoRoom: 'Healing needs more room at this edge. Move the brush inward.',
   healEdgeSampledNoRoom: 'Healing needs more room. Move inward or set a source farther from the edge.',
