@@ -176,6 +176,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
     await setup.getByRole('button', { name: ENGINE.checkAgain, exact: true }).click();
     await setup.getByRole('button', { name: ENGINE.connect, exact: true }).click();
     await expect(setup).toContainText(TEACH.engineReady);
+    await expect(teach.getByText(TEACH.recipientDisclosure('OpenAI'), { exact: true })).toBeVisible();
     expect(await examples()).toEqual(beforeConnection);
     await expect(teach.getByLabel(TEACH.stepNameLabel, { exact: true })).toHaveValue(stepName);
     await expect(share).not.toBeChecked();
@@ -204,8 +205,8 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
     expect(body.samples).toEqual(expectedSampleMetadata);
     expect(body).not.toHaveProperty('sampleThumbnails');
     expect(raw).not.toContain('data:image/');
-    for (const row of beforeConnection.filter(row => row.split === 'heldOut')) expect(raw).not.toContain(row.id);
-    expect(raw).not.toContain(replace.id);
+    const sentIds = new Set(expectedSampleMetadata.map(sample => sample.photoId));
+    for (const doc of docs.filter(doc => !sentIds.has(doc.id))) expect(raw).not.toContain(doc.id);
     expect(await savedLookVersions(page, project.id)).toEqual([{ version: 1, steps: [] }]);
     await expect(teach.getByText(TEACH.saveVersionEffect(2))).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('teach-proven.png') });

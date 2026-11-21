@@ -50,7 +50,9 @@ function resultIds(root: Locator, state: string): Promise<string[]> {
 function savedPixels(page: Page, tileDocumentId: string) {
   return page.evaluate(async id => {
     const { loadProjectDocumentComposite } = await import('/src/lib/library/projectDocuments.ts') as typeof import('@/lib/library/projectDocuments');
-    const { width, height, data } = await loadProjectDocumentComposite(id);
+    const pixels = await loadProjectDocumentComposite(id);
+    if (!pixels) throw new Error(`Saved composite missing for ${id}.`);
+    const { width, height, data } = pixels;
     const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
     return { width, height, sha256: Array.from(digest, value => value.toString(16).padStart(2, '0')).join('') };
   }, tileDocumentId);
@@ -68,7 +70,12 @@ async function exportProjectPhotos(page: Page, detail: Locator, scope: string, c
   await expect(dialog.getByRole('combobox', { name: EXPORT.scopeLabel })).toHaveText(option);
   await expect(dialog.locator('[data-batch-export-appearance]')).toHaveText(appearance);
   await choose(EXPORT.formatLabel, EXPORT.formats.png);
-  await choose(EXPORT.longEdgeLabel, EXPORT.longEdgePresets.full);
+  if (scope === EXPORT_SCOPE.photoScopes.selected) {
+    await choose(EXPORT.longEdgeLabel, EXPORT.longEdgePresets.full);
+  } else {
+    await choose(EXPORT.longEdgeLabel, EXPORT.longEdgePresets.custom);
+    await dialog.getByLabel(EXPORT.customLongEdgeLabel).fill('320');
+  }
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     dialog.getByRole('button', { name: EXPORT.zip(count), exact: true }).click(),
@@ -276,8 +283,9 @@ test('samples → proof → saved method → run → review → Keep → Undo �
   await expect(checksSection.locator('[data-project-method-result]')).toHaveCount(3);
   await expect(checksSection.getByText(new RegExp(`^${PROJECT_METHOD_NEED_CHECK_GROUPS['possible-overlay-text'].title} \\(\\d+\\)$`))).toHaveCount(0);
   await expect(checksSection.getByText(new RegExp(`^${PROJECT_METHOD_NEED_CHECK_GROUPS['overlay-text'].title} \\(\\d+\\)$`))).toHaveCount(0);
-  await expect(checksSection.getByText(COPY.needCheckGroupHeading(PROJECT_METHOD_NEED_CHECK_GROUPS['cropped-at-edge'].title, 1))).toBeVisible();
-  await expect(checksSection.getByText(COPY.needCheckGroupHeading(PROJECT_METHOD_NEED_CHECK_GROUPS['multiple-products'].title, 1))).toBeVisible();
+  const edgeReason = COPY.needCheckGroupHeading(PROJECT_METHOD_NEED_CHECK_GROUPS['cropped-at-edge'].title, 1);
+  await expect(checksSection.getByText(edgeReason, { exact: true })).toBeVisible();
+  await expect(checksSection.getByText(COPY.needCheckGroupHeading(PROJECT_METHOD_NEED_CHECK_GROUPS['multiple-products'].title, 1), { exact: true })).toBeVisible();
   await expect(checksSection.getByRole('button', { name: COPY.openInEditor })).toHaveCount(3);
   await expect(dialog.getByRole('button', { name: COPY.openInAsk })).toHaveCount(0);
   await expect(checksSection.getByRole('button', { name: TEACH.teachStepAction, exact: true })).toHaveCount(0);
@@ -296,6 +304,8 @@ test('samples → proof → saved method → run → review → Keep → Undo �
     if (viewport.width === 1440) await checksLink.click();
     else await checksLink.press('Enter');
     await expect(checksSection.getByRole('heading', { name: COPY.checksSection(3), exact: true })).toBeFocused();
+    await checksSection.getByRole('button', { name: SECTIONS.reason(edgeReason), exact: true }).press('Enter');
+    await expect(checksSection.locator('summary').filter({ hasText: edgeReason })).toBeFocused();
     await readyLink.press('Enter');
     await expect(readySection.getByRole('heading', { name: COPY.readySection(5), exact: true })).toBeFocused();
     await review.locator('#project-method-review-title').scrollIntoViewIfNeeded();
@@ -376,7 +386,8 @@ test('samples → proof → saved method → run → review → Keep → Undo �
 
   const docs = await catalogueDocuments(page, project.id, 8);
   const sourceRefs = await storedRefs(page, project.id);
-  const heldId = checkedIds[0]!;
+  const heldId = docs.filter(doc => checkedIds.includes(doc.id))
+    .sort((left, right) => left.width * left.height - right.width * right.height)[0]!.id;
   const keptId = changed[1]!;
   const selectedIds = [keptId, heldId];
   const all = await exportProjectPhotos(page, detail, EXPORT_SCOPE.photoScopes.all, 8, EXPORT.scopeAppearance(4, 3));
