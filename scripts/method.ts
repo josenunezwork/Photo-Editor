@@ -4,6 +4,7 @@ import {
   GENERAL_IMAGE_METHOD_DEFINITION_JSON_BUDGET,
   GENERAL_IMAGE_METHOD_PORTABLE_FILE_MAX_BYTES,
 } from '@/lib/automation/generalImage/methodJsonBudgets';
+import { parseMethodRunArgs } from './catalogue/args';
 import { runMethodFiles } from './catalogue/methodRun';
 import { escalateMethodRun } from './catalogue/methodEscalate';
 import { writeMethodProofSheet } from './catalogue/proofSheet';
@@ -20,7 +21,7 @@ function parsePortableMethodJsonBytes(methodBytes: Uint8Array): unknown {
   return JSON.parse(text);
 }
 
-const usage = 'npm run method -- run --method FILE --in DIR --out DIR [--parameters JSON] [--resume] [--jobs N] [--mattes DIR] [--subject-map FILE] [--brand-marks auto|off] [--proof-sheet FILE] [--escalate --image-cost-micros N [--yes]]\nnpm run method -- proof-sheet --method FILE --in DIR --out DIR --file FILE [--photos written|all] [--pairs-per-page 6|12]\nLocal PNG/JPEG/WebP inputs, including nested product folders. No providers. --mattes holds mattes named <sha256 of the source file>.png; methods can use the installed local SAM 3.1 runtime in the engine settings. --subject-map maps input paths or original SHA-256 hashes to product nouns, takes SHA-256 matches first, and rejects unmatched keys. --brand-marks learns shared corner marks from the input set (needs at least three different photos) by default (auto), or disables mark learning with off (recorded in receipt.json). Inputs and existing outputs are never overwritten.\nWrites PNG, native .gimpshop, durable rows.ndjson, needs-check drafts and verified receipt.json; --proof-sheet (or proof-sheet --file) writes a before/after .pdf, .png, or .jpg proof sheet. Jobs default to the available CPU and memory capacity. Use --jobs 1 for serial execution or --jobs N to lower the limit. Also writes exceptions.json: each needs-check photo with its failed check and measured value. --escalate prints one planned engine request per exception under the per-photo cap --image-cost-micros (micro-dollars) and the total, and sends nothing; --yes also writes engine-queue.json for the engine command line, which still sends nothing by itself. Exit 0: all written; 2: needs-check entries; 1: invalid invocation or fatal delivery failure.';
+const usage = 'npm run method -- run --method FILE --in DIR --out DIR [--parameters JSON] [--resume] [--allow-smaller] [--jobs N] [--mattes DIR] [--subject-map FILE] [--brand-marks auto|off] [--proof-sheet FILE] [--escalate --image-cost-micros N [--yes]]\nnpm run method -- proof-sheet --method FILE --in DIR --out DIR --file FILE [--photos written|all] [--pairs-per-page 6|12]\nLocal PNG/JPEG/WebP inputs, including nested product folders. No providers. --mattes holds mattes named <sha256 of the source file>.png; methods can use the installed local SAM 3.1 runtime in the engine settings. --subject-map maps input paths or original SHA-256 hashes to product nouns, takes SHA-256 matches first, and rejects unmatched keys. --brand-marks learns shared corner marks from the input set (needs at least three different photos) by default (auto), or disables mark learning with off (recorded in receipt.json). Inputs and existing outputs are never overwritten. --allow-smaller retries enlargement-only holds in a smaller frame and must match the saved run on --resume.\nWrites PNG, native .gimpshop, durable rows.ndjson, needs-check drafts and verified receipt.json; --proof-sheet (or proof-sheet --file) writes a before/after .pdf, .png, or .jpg proof sheet. Jobs default to the available CPU and memory capacity. Use --jobs 1 for serial execution or --jobs N to lower the limit. Also writes exceptions.json: each needs-check photo with its failed check and measured value. --escalate prints one planned engine request per exception under the per-photo cap --image-cost-micros (micro-dollars) and the total, and sends nothing; --yes also writes engine-queue.json for the engine command line, which still sends nothing by itself. Exit 0: all written; 2: needs-check entries; 1: invalid invocation or fatal delivery failure.';
 async function main() {
   const args = process.argv.slice(2).filter(arg => arg !== '--');
   if (args.includes('--help')) { console.log(usage); return; }
@@ -52,15 +53,7 @@ async function main() {
     return;
   }
   if (subcommand !== 'run') throw new Error(usage);
-  const flags = new Map<string, string>();
-  while (args.length) {
-    const key = args.shift()!;
-    if (['--resume', '--escalate', '--yes'].includes(key) && !flags.has(key)) { flags.set(key, 'true'); continue; }
-    const value = args.shift();
-    if (!['--method', '--in', '--out', '--parameters', '--jobs', '--mattes', '--subject-map', '--brand-marks', '--proof-sheet', '--image-cost-micros'].includes(key) || flags.has(key) || !value) throw new Error(usage);
-    flags.set(key, value);
-  }
-  if (!flags.has('--method') || !flags.has('--in') || !flags.has('--out')) throw new Error(usage);
+  const flags = parseMethodRunArgs(args, usage);
   // The cap is checked before any photo is processed, so a bad escalation flag never costs a full local run.
   const cap = flags.has('--image-cost-micros') ? Number(flags.get('--image-cost-micros')) : null;
   if ((flags.has('--escalate') && (cap === null || !Number.isSafeInteger(cap) || cap <= 0 || cap > 100_000_000))
@@ -77,7 +70,7 @@ async function main() {
     throw new Error('--brand-marks accepts only "auto" or "off". Brand marks are learned from the input set (at least three different photos).');
   }
   const receipt = await runMethodFiles({ method: parsedMethod, input: flags.get('--in')!, out: flags.get('--out')!, parameters: rawParameters as LocalMethodParameters,
-    resume: flags.has('--resume'),
+    resume: flags.has('--resume'), allowSmaller: flags.has('--allow-smaller'),
     ...(flags.has('--jobs') ? { jobs: Number(flags.get('--jobs')) } : {}),
     ...(flags.has('--mattes') ? { mattes: flags.get('--mattes')! } : {}),
     ...(flags.has('--subject-map') ? { subjectMap: flags.get('--subject-map')! } : {}),

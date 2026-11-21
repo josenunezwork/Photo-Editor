@@ -40,3 +40,21 @@ export function parseArgs(argv: string[]): Options {
     resume: flags.has('--resume'), dryRun: flags.has('--dry-run'), toneScope: flags.has('--tone-scope=whole-set') ? 'whole-set' : 'product-groups',
     only: [...new Set(only)], shard: match ? { index: Number(match[1]), count: Number(match[2]) } : null };
 }
+
+export function parseMethodRunArgs(args: readonly string[], usage: string): Map<string, string> {
+  const flags = new Map<string, string>();
+  for (let i = 0; i < args.length; i++) {
+    const key = args[i]!;
+    if (flags.has(key)) throw new Error(usage);
+    if (['--resume', '--allow-smaller', '--escalate', '--yes'].includes(key)) {
+      flags.set(key, 'true');
+      continue;
+    }
+    const value = args[++i];
+    if (!['--method', '--in', '--out', '--parameters', '--jobs', '--mattes', '--subject-map', '--brand-marks', '--proof-sheet', '--image-cost-micros'].includes(key)
+      || !value || value.startsWith('--')) throw new Error(usage);
+    flags.set(key, value);
+  }
+  if (!flags.has('--method') || !flags.has('--in') || !flags.has('--out')) throw new Error(usage);
+  return flags;
+}

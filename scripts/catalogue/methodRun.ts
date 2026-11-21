@@ -22,7 +22,7 @@ const isDigest = (key: string) => /^[a-f0-9]{64}$/.test(key);
 const isSupportedInput = (name: string) => ['.png', '.jpg', '.jpeg', '.webp'].includes(extname(name).toLowerCase());
 export interface MethodRunOptions {
   readonly method: unknown; readonly input: string; readonly out: string; readonly parameters?: LocalMethodParameters;
-  readonly resume?: boolean; readonly jobs?: number;
+  readonly resume?: boolean; readonly jobs?: number; readonly allowSmaller?: boolean;
   /** A directory of agent-supplied mattes named by the original file's sha256 (`--mattes`). */
   readonly mattes?: string;
   /** JSON file mapping an original SHA-256 or an input path to a product noun. */
@@ -39,6 +39,17 @@ export interface MethodRunRow {
   readonly outputs: readonly { readonly path: string; readonly sha256: string; readonly verified: true }[];
   readonly execution?: unknown;
   readonly thresholdDistance?: number | null;
+  readonly fallback?: 'smaller-frame';
+  readonly outputWidth?: number;
+  readonly outputHeight?: number;
+}
+function completedHold(row: MethodRunRow): boolean {
+  if (row.status !== 'needs-check' || row.outputs.length !== 0 || !row.execution || typeof row.execution !== 'object') return false;
+  const execution = row.execution as { methodDigest?: unknown; failures?: unknown };
+  const failures = execution.failures;
+  return typeof execution.methodDigest === 'string' && Array.isArray(failures)
+    && row.failures.length > 0 && row.failures.length === failures.length
+    && row.failures.every((failure, i) => failure === failures[i]);
 }
 export function assertMethodDestination(input: string, destination: string) {
   if (destination === input || destination.startsWith(input + sep) || input.startsWith(destination + sep)) throw new Error('Input and output must be separate.');
@@ -352,6 +363,7 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
   const matteDirectory = options.mattes ? await realpath(options.mattes) : undefined;
   const binding = { schema: 'local-method-journal-v1', methodDigest: invocation.methodDigest,
     parameters: Object.fromEntries(Object.entries(invocation.parameters).sort(([a], [b]) => a.localeCompare(b))), input,
+    ...(options.allowSmaller ? { allowSmaller: true } : {}),
     ...(subjectMapDigest ? { subjectMapDigest } : {}),
     ...(options.brandMarks === 'off' ? { brandMarks: 'off' as const } : brandMarksDigest ? { brandMarksDigest } : {}),
     ...(capabilitySummariesDigest ? { capabilitySummariesDigest } : {}),
@@ -384,6 +396,7 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
   const run = {
     method: invocation.method,
     parameters: invocation.parameters,
+    ...(options.allowSmaller ? { allowSmaller: true } : {}),
     ...(matteDirectory ? { matteDirectory } : {}),
     ...(markSet ? { markSet } : {}),
     ...(capabilitySetSummaries ? { capabilitySetSummaries } : {}),
@@ -402,8 +415,9 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
       sourceSha256 = hash(bytes);
       const prior = previous.get(name);
       const outputBase = join(prior?.status === 'needs-check' ? 'needs-check' : '', dirname(name), `${String(numbers[index]).padStart(4, '0')}-${basename(name)}-result`);
-      if (prior && prior.sourceSha256 === sourceSha256 && prior.originalUnchanged === true && prior.outputs.length === 2
-        && ['.png', '.gimpshop'].every(extension => prior.outputs.some(output => output.path === outputBase + extension && output.verified === true && isDigest(output.sha256)))) {
+      if (prior && prior.sourceSha256 === sourceSha256 && prior.originalUnchanged === true
+        && ((options.allowSmaller && completedHold(prior)) || (prior.outputs.length === 2
+          && ['.png', '.gimpshop'].every(extension => prior.outputs.some(output => output.path === outputBase + extension && output.verified === true && isDigest(output.sha256)))))) {
         return { kind: 'prior', sourceSha256, row: prior };
       }
       if (prior && prior.sourceSha256 !== sourceSha256) throw new Error('resume-source-hash-mismatch');
@@ -460,7 +474,8 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
         }
         await verifyMethodOriginal(path, photo.sourceSha256, maximumBytes);
         row = { source, sourceSha256, originalUnchanged, status: result.status === 'checks-passed' ? 'written' : 'needs-check',
-          failures: [...result.receipt.failures], outputs, execution, thresholdDistance: photo.distance };
+          failures: [...result.receipt.failures], outputs, execution, thresholdDistance: photo.distance,
+          ...(result.fallback ? { fallback: result.fallback, outputWidth: result.outputWidth, outputHeight: result.outputHeight } : {}) };
       }
     } catch (error) {
       if (sourceSha256) {
