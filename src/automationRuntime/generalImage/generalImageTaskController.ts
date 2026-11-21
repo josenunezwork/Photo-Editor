@@ -383,11 +383,12 @@ function hasEditableMaskPixels(mask: GeneralImageAsset): boolean {
   return false;
 }
 
-function unionGeneralImageMaskAssets(masks: readonly GeneralImageAsset[]): GeneralImageAsset | null {
+function unionGeneralImageMaskAssets(masks: readonly GeneralImageAsset[], permission: GeneralImageAsset | null = null): GeneralImageAsset | null {
   const first = masks[0];
   if (!first) return null;
-  if (masks.length === 1) return first;
+  if (masks.length === 1 && (permission === null || first === permission)) return first;
   if (!Number.isSafeInteger(first.width) || !Number.isSafeInteger(first.height) || first.width <= 0 || first.height <= 0 || first.width * first.height > GENERAL_IMAGE_LIMITS.maxPixels) return null;
+  if (permission && !pixelsEqualShape(first, permission)) return null;
   const union = new Uint8Array(first.width * first.height * 4);
   try {
     for (const item of masks) {
@@ -400,6 +401,15 @@ function unionGeneralImageMaskAssets(masks: readonly GeneralImageAsset[]): Gener
         }
       } finally {
         bytes.fill(0);
+      }
+    }
+    if (permission) {
+      const allowed = decodeGeneralImagePixels(permission);
+      if (!allowed) return null;
+      try {
+        for (let index = 3; index < union.length; index += 4) union[index] = Math.min(union[index]!, allowed[index]!);
+      } finally {
+        allowed.fill(0);
       }
     }
     const pixels = encodeGeneralImagePixels(first.width, first.height, union);
@@ -1366,7 +1376,7 @@ export function createGeneralImageTaskController(
     const region = candidateRegions.get(candidate.id);
     return candidateEffectiveMasks.has(candidate.id) ? candidateEffectiveMasks.get(candidate.id) ?? null : region ? effectiveRegionMaskAsset(region, mask) : mask;
   };
-  // Target union for evidence crops, partial-application checks and delivery-gate checks without widening hard pixel-lock permissions.
+  // Evidence uses the accumulated edit target while each repair's hard checks use its own write mask.
   const candidateTargetMask = (candidate: GeneralImageCandidate, mask: GeneralImageAsset | null): GeneralImageAsset | null =>
     candidateDeliveryTargets.get(candidate.id) ?? candidateEffectiveMask(candidate, mask);
   /** Identifies the target a candidate edited so consecutive fruitless on-device loops reset when the target changes. */
@@ -3166,7 +3176,7 @@ export function createGeneralImageTaskController(
   };
 
   // ── 4. Candidate checks and review ────────────────────────────────────
-  const addCandidate = async (result: Extract<GeneralImageExperimentOutcome, { kind: 'candidate' }>, source: GeneralImageAsset, mask: GeneralImageAsset | null, claimed: readonly string[] = [], composition?: Readonly<{ stagedId: string; plan: GeneralImageCompositionPlan; canonicalRegionKey?: string | null }>, native?: Readonly<{ stagedId: string; step: GeneralImageNativeAdjustmentStep; measurement: GeneralImageMeasurement; canonicalRegionKey?: string | null }>, comparison?: Readonly<{ baseline: GeneralImagePixels; mask: GeneralImageAsset | null }>, followupPermission?: GeneralImageAsset | null, deferPublication = false, localFallback = false, editScope?: GeneralImageEditScope, parentCandidate?: GeneralImageCandidate | null, batchCurrent?: () => boolean): Promise<GeneralImageCandidate | null> => {
+  const addCandidate = async (result: Extract<GeneralImageExperimentOutcome, { kind: 'candidate' }>, source: GeneralImageAsset, mask: GeneralImageAsset | null, claimed: readonly string[] = [], composition?: Readonly<{ stagedId: string; plan: GeneralImageCompositionPlan; canonicalRegionKey?: string | null }>, native?: Readonly<{ stagedId: string; step: GeneralImageNativeAdjustmentStep; measurement: GeneralImageMeasurement; canonicalRegionKey?: string | null }>, comparison?: Readonly<{ baseline: GeneralImagePixels; mask: GeneralImageAsset | null }>, followupPermission?: GeneralImageAsset | null, deferPublication = false, localFallback = false, editScope?: GeneralImageEditScope, parentCandidate?: GeneralImageCandidate | null, batchCurrent?: () => boolean, lineageTarget?: Readonly<{ mask: GeneralImageAsset; useForKeep: boolean }>): Promise<GeneralImageCandidate | null> => {
     if (batchCurrent?.() === false || !pixelsEqualShape(source, result.pixels)) return null;
     const detached = Object.freeze({ width: result.pixels.width, height: result.pixels.height, rgbaBase64: result.pixels.rgbaBase64 });
     const capturedInput = input, capturedEpoch = epoch, capturedRevision = view.intentRevision;
@@ -3207,7 +3217,8 @@ export function createGeneralImageTaskController(
     }
     const verifiedFacts = measured.verifiedFacts;
     const lockMask = comparison ? comparison.mask : mask;
-    const effectiveMaskForRegion = followupPermission === undefined ? lockMask : followupPermission;
+    const keepLineageMask = lineageTarget?.useForKeep ? lineageTarget.mask : null;
+    const effectiveMaskForRegion = keepLineageMask ?? (followupPermission === undefined ? lockMask : followupPermission);
     const isAreaEdit = Boolean(
       parentCandidate?.areaEdit
       || input?.areaEdit
@@ -3232,10 +3243,14 @@ export function createGeneralImageTaskController(
           : 'engine';
     if (isAreaEdit) {
       const stagedCanonicalKey = composition?.canonicalRegionKey ?? native?.canonicalRegionKey ?? null;
-      const inheritedKey = stagedCanonicalKey ?? parentCandidate?.canonicalRegionKey ?? input?.canonicalRegionKey ?? null;
+      // A repair can carry edits beyond the preceding write mask. Clamp its combined scope to the task's region.
+      const inheritedKey = stagedCanonicalKey
+        ?? (keepLineageMask === null ? parentCandidate?.canonicalRegionKey : null)
+        ?? input?.canonicalRegionKey ?? null;
+      const workingRegistrationCurrent = keepLineageMask === null ? batchCurrent : candidateCurrent;
       resolvedCanonicalRegionKey = inheritedKey;
       if (
-        (batchCurrent === undefined || hardPassed)
+        (workingRegistrationCurrent === undefined || hardPassed)
         && stagedCanonicalKey === null
         && effectiveMaskForRegion !== null
         && input?.binding
@@ -3244,7 +3259,7 @@ export function createGeneralImageTaskController(
       ) {
         const canonicalDimsDiffer = input.canonicalRegion != null
           && (input.canonicalRegion.width !== effectiveMaskForRegion.width || input.canonicalRegion.height !== effectiveMaskForRegion.height);
-        if (batchCurrent || !canonicalDimsDiffer) {
+        if (workingRegistrationCurrent || !canonicalDimsDiffer) {
           const maskBytes = decodeGeneralImagePixels(effectiveMaskForRegion);
           if (maskBytes) {
             const region = await createCanonicalApprovedRegion(maskBytes, effectiveMaskForRegion.width, effectiveMaskForRegion.height);
@@ -3254,9 +3269,9 @@ export function createGeneralImageTaskController(
               region,
               baseRegionKey: inheritedKey,
               origin: candidateAreaOrigin,
-              ...(batchCurrent ? { workingCoordinates: true, isCurrent: batchCurrent } : {}),
+              ...(workingRegistrationCurrent ? { workingCoordinates: true, isCurrent: workingRegistrationCurrent } : {}),
             });
-            if (batchCurrent && registered === null) return null;
+            if (workingRegistrationCurrent && registered === null) return null;
             if (registered !== null) resolvedCanonicalRegionKey = registered;
           }
         }
@@ -3290,10 +3305,10 @@ export function createGeneralImageTaskController(
       ...(native === undefined ? {} : { nativeAdjustmentStep: native.step, stagedCompositionId: native.stagedId }),
     });
     if (deferPublication) return candidate;
-    return publishCandidate(candidate, effectiveMaskForRegion, candidateCurrent) ? candidate : null;
+    return publishCandidate(candidate, effectiveMaskForRegion, candidateCurrent, lineageTarget?.mask) ? candidate : null;
   };
 
-  const publishCandidate = (candidate: GeneralImageCandidate, effectiveMask: GeneralImageAsset | null, current?: () => boolean): boolean => {
+  const publishCandidate = (candidate: GeneralImageCandidate, effectiveMask: GeneralImageAsset | null, current?: () => boolean, deliveryTarget?: GeneralImageAsset): boolean => {
     if (current?.() === false) return false;
     const retained = [...view.candidates, candidate];
     if (retained.length > GENERAL_IMAGE_LIMITS.maxCandidates) {
@@ -3333,6 +3348,7 @@ export function createGeneralImageTaskController(
       ? selected.metRequirementIds
       : [];
     candidateEffectiveMasks.set(candidate.id, effectiveMask);
+    if (deliveryTarget) candidateDeliveryTargets.set(candidate.id, deliveryTarget);
     set({ candidates: Object.freeze(retained), ...(variantBatch.active ? {} : { selectedCandidateId: selected?.id ?? null, requirements: candidateRequirements(selectedMet, selected?.id ?? null) }) });
     if (current?.() === false) return false;
     if (firstReviewedSnapshot === null && candidate.hardChecks !== 'passed') {
@@ -6235,7 +6251,7 @@ export function createGeneralImageTaskController(
           if (!live(runEpoch)) return;
           if (localSelection && !localSelection.isCurrent() || regionSelection && !regionSelection.isCurrent()) { feedback = regionSelection ? CURRENT_REGION_COPY.stale : REPAIR_COPY.stale; continue; }
           if (regionSelection && result.kind === 'candidate' && !preservesGeneralImageWorkingInput(source, workingBase!, result.pixels, mask, effectiveRegionMaskAsset(regionState.resources.get(proposal.targetRegionId!)!, mask))) { feedback = CURRENT_REGION_COPY.protection; recordAttempt(attemptKind, 'invalid', claimed, null, feedback); continue; }
-          if (localSelection && result.kind === 'candidate' && !preservesGeneralImageWorkingInput(source, localSelection.findingScope ? localSelection.input.pixels : workingBase!, result.pixels, mask, localSelection.footprint)) { feedback = REPAIR_COPY.protection; recordAttempt(attemptKind, 'invalid', claimed, null, feedback); continue; }
+          if (localSelection && result.kind === 'candidate' && !preservesGeneralImageWorkingInput(source, localSelection.preserveProposal ? localSelection.input.pixels : workingBase!, result.pixels, mask, localSelection.footprint)) { feedback = REPAIR_COPY.protection; recordAttempt(attemptKind, 'invalid', claimed, null, feedback); continue; }
         }
         catch { if (localRepairCandidate) workingInputs.fence(localRepairCandidate.id); if (live(runEpoch)) { set({ activeRequirementIds: [] }); recordAttempt(attemptKind, 'failed', claimed, null, 'The local experiment failed.', null, requestRevision); journal('failure', 'The experiment failed.'); feedback = 'Local program failed; try a different method.'; continue; } return; }
         finally { endRequest(active); }
@@ -6779,10 +6795,38 @@ export function createGeneralImageTaskController(
         continue;
       }
       const localFallback = proposal.kind === 'experiment' && view.attempts.filter(attempt => attempt.kind === 'image-edit').at(-1)?.outcome === 'failed';
-      const parentForCandidate = activeParentCandidate
-        ?? localRepairCandidate
-        ?? (continuationParent && 'id' in continuationParent.candidate ? view.candidates.find(entry => entry.id === continuationParent!.candidate.id) ?? null : null);
-      const candidate = await addCandidate(result, source, candidateMask, claimed, undefined, undefined, regionSelection ? { baseline: workingBase!, mask: candidateMask } : localSelection ? { baseline: localSelection.findingScope ? localSelection.input.pixels : workingBase!, mask: localSelection.footprint } : repairSelection ? { baseline: repairSelection.input.pixels, mask: repairSelection.footprint } : undefined, undefined, false, localFallback, dispatchedEditScope, parentForCandidate);
+      const continuationCandidateId = continuationParent?.candidate.id;
+      const continuationCandidate = view.candidates.find(entry => entry.id === continuationCandidateId) ?? null;
+      const parentForCandidate = activeParentCandidate ?? localRepairCandidate ?? continuationCandidate;
+      const ownDeliveryTarget = proposal.kind === 'experiment' && proposal.maskRegionIds && proposal.maskRegionIds.length > 0 && !localSelection && !regionSelection && !pendingMethod
+        ? (() => {
+            const maskRegions = proposal.maskRegionIds.flatMap(id => {
+              const found = candidateRegions.get(id) ?? regionState.resources.get(id);
+              return found ? [found] : [];
+            });
+            const deliveryRegions = targetRegion !== null ? [targetRegion, ...maskRegions] : maskRegions;
+            return deliveryRegions.length > 0 ? unionGeneralImageNativeFootprints(deliveryRegions, mask) : null;
+          })()
+        : null;
+      const lineageDeliveryTargets = [parentForCandidate, continuationCandidate].flatMap(entry => {
+        const target = entry ? candidateTargetMask(entry, mask) : null;
+        return target ? [target] : [];
+      });
+      const useLineageForKeep = localSelection?.preserveProposal === true;
+      const deliveryTargetMask = ownDeliveryTarget !== null || lineageDeliveryTargets.length > 0 || useLineageForKeep
+        ? unionGeneralImageMaskAssets(
+          [...new Set([...lineageDeliveryTargets, ownDeliveryTarget ?? candidateMask])].filter(part => part !== null),
+          useLineageForKeep ? mask : null,
+        )
+        : null;
+      const candidate = useLineageForKeep && deliveryTargetMask === null ? null : await addCandidate(
+        result, source, candidateMask, claimed, undefined, undefined,
+        regionSelection ? { baseline: workingBase!, mask: candidateMask }
+          : localSelection ? { baseline: localSelection.preserveProposal ? localSelection.input.pixels : workingBase!, mask: candidateMask }
+          : repairSelection ? { baseline: repairSelection.input.pixels, mask: candidateMask } : undefined,
+        undefined, false, localFallback, dispatchedEditScope, parentForCandidate, undefined,
+        deliveryTargetMask ? { mask: deliveryTargetMask, useForKeep: useLineageForKeep } : undefined,
+      );
       if (!live(runEpoch)) return;
       if (requestRevision !== view.intentRevision || pendingDirection !== null) continue;
       if (candidate === null) {
@@ -6813,36 +6857,6 @@ export function createGeneralImageTaskController(
       continuationReviews.discardPending();
       if (pendingMethod) { const trial = pendingMethod; const trialMethods = methods; await trialMethods.attach(trial.invocationId, candidate.id, candidate.pixels, claimed); if (!live(runEpoch) || trialMethods !== methods || pendingMethod !== trial) { trialMethods.finish(trial.invocationId, 'unreviewed'); if (pendingMethod === trial) { pendingMethod = null; syncMethods(); } return; } if (requestRevision !== view.intentRevision) { trialMethods.finish(trial.invocationId, 'unreviewed'); pendingMethod = null; syncMethods(); feedback = 'Direction changed. Re-plan before dispatching work.'; continue; } syncMethods(); }
       if (targetRegion !== null) candidateRegions.set(candidate.id, targetRegion);
-      candidateEffectiveMasks.set(candidate.id, candidateMask);
-      const ownDeliveryTarget = proposal.kind === 'experiment' && proposal.maskRegionIds && proposal.maskRegionIds.length > 0 && !localSelection && !regionSelection && !pendingMethod
-        ? (() => {
-            const maskRegions = proposal.maskRegionIds.flatMap(id => {
-              const found = candidateRegions.get(id) ?? regionState.resources.get(id);
-              return found ? [found] : [];
-            });
-            const deliveryRegions = targetRegion !== null ? [targetRegion, ...maskRegions] : maskRegions;
-            return deliveryRegions.length > 0 ? unionGeneralImageNativeFootprints(deliveryRegions, mask) : null;
-          })()
-        : null;
-      const lineageCandidates = [
-        parentForCandidate,
-        continuationParent && 'id' in continuationParent.candidate
-          ? view.candidates.find(entry => entry.id === continuationParent!.candidate.id) ?? null
-          : null,
-      ];
-      const lineageDeliveryTargets = lineageCandidates.flatMap(entry => {
-        if (!entry) return [];
-        const target = candidateTargetMask(entry, mask);
-        return target ? [target] : [];
-      });
-      if (ownDeliveryTarget !== null || lineageDeliveryTargets.length > 0) {
-        const parts: GeneralImageAsset[] = [];
-        for (const part of [...lineageDeliveryTargets, ownDeliveryTarget ?? candidateMask]) {
-          if (part !== null && !parts.includes(part)) parts.push(part);
-        }
-        const deliveryTargetMask = unionGeneralImageMaskAssets(parts);
-        if (deliveryTargetMask !== null) candidateDeliveryTargets.set(candidate.id, deliveryTargetMask);
-      }
       if (editTargetRects) candidateTargetRects.set(candidate.id, editTargetRects);
       candidatePrograms.set(candidate.id, candidateProgram);
       candidateOrigins.set(candidate.id, Object.freeze({ taskId: view.taskId!, intentRevision: requestRevision }));
