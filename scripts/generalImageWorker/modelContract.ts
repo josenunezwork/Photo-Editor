@@ -21,6 +21,7 @@ import { buildBeforeAfterOverviewSheet, buildMultiCandidateOverviewSheet, buildR
 import {
   findNearDuplicateMultiPlanBranches,
   batchInspectionShortlist,
+  batchCritiqueHasCompleteVerdicts,
   batchRankingMatchesShortlist,
   parseGeneralImageBatchReviewContext,
   parseGeneralImageMultiPlanPlanningContext,
@@ -67,7 +68,7 @@ const IMAGE_VARIANTS_GUIDANCE = ' The optional imageVariants projection permits 
 
 const MULTI_PLAN_GUIDANCE = ' Hard-task branching is active (multiPlan). You may run 2 to 3 distinct on-device Python experiments together. Each branch uses base source and needs the task mask or a targetRegionId on the original source. The previous candidate is a read-only reference when available. Use distinct helpers or strategies. Paid image edits, CURRENT, REPAIR, and complementary merges use ordinary single actions. After the local batch review, propose one ordinary action if more work is needed.';
 
-const BATCH_REVIEW_GUIDANCE = ' Review ORIG and the labeled candidates on one overview sheet. Return batch-critique with a complete ranking, winnerLabel equal to ranking[0], and a verdict and localized findings per candidate. For 100% or 200% detail, first declare exactly two candidate labels in the inspect shortlist. Include only shortlisted candidate assets in views; the editor supplies their matching source crops. Keep both shortlisted candidates at the top of the final ranking. Record findings for the other candidates from the overview.';
+const BATCH_REVIEW_GUIDANCE = ' Review ORIG and the labeled candidates on one overview sheet. Return batch-critique with a complete ranking, winnerLabel equal to ranking[0], and a verdict and localized findings per candidate. For each accept or revise verdict, list every visual requirement exactly once as met or unmet. For 100% or 200% detail, first declare exactly two candidate labels in the inspect shortlist. Include only shortlisted candidate assets in views; the editor supplies their matching source crops. Keep both shortlisted candidates at the top of the final ranking. Record findings for the other candidates from the overview.';
 
 function complementaryMergeGuidance(merge: GeneralImageComplementaryMergeHint): string {
   return ` Two prior candidates satisfied different requirements (${merge.primaryCandidateId} as images["${merge.primaryAssetId}"]: ${merge.primaryStrengths.join(', ')}; ${merge.donorCandidateId} as images["${merge.donorAssetId}"]: ${merge.donorStrengths.join(', ')}). Combine their strengths with pythonTools merge_candidate_regions(images["${merge.primaryAssetId}"], images["${merge.donorAssetId}"], donor_mask, source_rgba=images[context["sourceAssetId"]], mode=..., protect_mask=..., edit_mask=...) in an on-device experiment instead of restarting from source and discarding either strength.`;
@@ -2061,6 +2062,9 @@ export function validateGeneralImageModelProposal(value: unknown, request: Gener
         if (entry.findings.some(finding => !visualReqIds.has(finding.requirementId))) {
           throw new GeneralImageModelTurnError('invalid-proposal', null, 'batch-critique finding cites an unknown requirement id');
         }
+      }
+      if (!batchCritiqueHasCompleteVerdicts(proposal, visualReqIds)) {
+        throw new GeneralImageModelTurnError('invalid-proposal', null, 'batch accept and revise verdicts must list every visual requirement exactly once as met or unmet');
       }
     }
   } else if (proposal.kind === 'batch-critique' || proposal.kind === 'inspect' && proposal.shortlist) {

@@ -961,6 +961,7 @@ describe('worker /v1/experiment-batch parallel execution and per-branch pixel lo
     const mask = { id: 'mask', name: 'Mask', role: 'mask' as const, ...makeLeftHalfMask(side, side) };
     const imageService = { provider: 'openai', model: 'gpt-image-1.5', maxCostMicrosPerCall: 50_000, executionRevision: 'openai-v1' };
     const seenBackendRequests: GeneralImageModelRequest[] = [];
+    let omitRequirement = false;
 
     const runner = {
       available: vi.fn(async () => true),
@@ -1008,7 +1009,7 @@ describe('worker /v1/experiment-batch parallel execution and per-branch pixel lo
             winnerLabel: 'A' as const,
             summary: 'A satisfies req-1; B needs repair on both requirements.',
             candidates: [
-              { label: 'A' as const, verdict: 'accept' as const, summary: 'A met req-1.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: ['req-2'], findings: [] },
+              { label: 'A' as const, verdict: 'accept' as const, summary: 'A met req-1.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: omitRequirement ? [] : ['req-2'], findings: [] },
               { label: 'B' as const, verdict: 'revise' as const, summary: 'B needs seam repair.', issues: ['Visible seam'], metRequirementIds: [], unmetRequirementIds: ['req-1', 'req-2'], findings: [] },
             ],
           },
@@ -1149,6 +1150,11 @@ describe('worker /v1/experiment-batch parallel execution and per-branch pixel lo
       const forged = { ...reviewRequest, batchWorkingReviews: [{ ...reviewRequest.batchWorkingReviews[0], candidatePixelDigest: proofB.candidatePixelDigest }] };
       expect((await post('turn', forged)).status).toBe(409);
       expect(seenBackendRequests.filter(request => request.role === 'critic')).toHaveLength(0);
+      omitRequirement = true;
+      const incomplete = await post('turn', reviewRequest);
+      expect(incomplete.status).toBe(422);
+      expect(await incomplete.json()).toMatchObject({ reason: 'invalid-proposal', receipt: { reservedMicros: 1000 } });
+      omitRequirement = false;
     }
     const criticRes = await post('turn', reviewRequest);
     expect(criticRes.status).toBe(200);

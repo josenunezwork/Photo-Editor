@@ -17,6 +17,7 @@ import { digestGeneralImageImageServiceContext } from '@/lib/automation/generalI
 import { isModelUsageWithinPolicy, parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy, receiptMatchesRouteProvider } from '@/lib/automation/generalImage/modelRouting';
 import { createGeneralImagePreview, createGeneralImagePreviewCrop, decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImageMultiPlanLabel } from '@/lib/automation/generalImage/multiPlanTypes';
+import { batchCandidateReviewCoversRequirements } from '@/lib/automation/generalImage/multiPlanPolicy';
 import { GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageAsset, parseGeneralImageAssets, parseGeneralImageImageServiceDescriptor, parseGeneralImageModelRequest, parseGeneralImageModelTurnResult, parseGeneralImagePixels } from '@/lib/automation/generalImage/protocol';
 import { digestGeneralImageWorkingScope, parseGeneralImageWorkingActivationRequest, parseGeneralImageWorkingReviewBinding, parseGeneralImageWorkingServiceInput } from '@/lib/automation/generalImage/workingInputProtocol';
 import { parseGeneralImageNativeAdjustmentBaseRequest, parseGeneralImageNativeAdjustmentBaseConsumeRequest } from '@/lib/automation/generalImage/nativeAdjustmentStepProtocol';
@@ -593,17 +594,16 @@ export class WorkingInputRegistry {
     const result = parseGeneralImageModelTurnResult(raw), receipt = result ? parseGeneralImageModelReceipt(result.receipt) : null;
     const verdict = result?.proposal;
     if (!receipt || !receipt.usage || !isModelUsageWithinPolicy(receipt.usage, this.#policy, pending.route) || receipt.taskId !== pending.scope.taskId || receipt.intentEpoch !== pending.scope.intentEpoch || receipt.policyId !== this.#policy.policyId || receipt.route !== pending.route || !receiptMatchesRouteProvider(receipt, this.#policy, pending.route) || receipt.model !== pending.model || receipt.reservedMicros > this.#policy[pending.route].maxCostMicrosPerCall || !verdict || verdict.kind !== 'batch-critique') return none;
-    const all = pending.scope.requirements.filter(requirement => !requirement.proof || requirement.proof.kind === 'visual').map(requirement => requirement.id);
+    const all = new Set(pending.scope.requirements.filter(requirement => !requirement.proof || requirement.proof.kind === 'visual').map(requirement => requirement.id));
     const acceptedReviews: GeneralImageWorkingAcceptedReview[] = [];
     const repairReviews: GeneralImageRepairReviewReceipt[] = [];
     const acceptedByLabel = new Map<GeneralImageMultiPlanLabel, GeneralImageWorkingAcceptedReview>();
     for (const entry of pending.entries) {
       if (entry.output.scopeDigest !== this.#scopeDigest || this.#output(entry.output.outputId) !== entry.output) continue;
       const candReview = verdict.candidates.find(c => c.label === entry.label);
-      if (!candReview) continue;
+      if (!candReview || !batchCandidateReviewCoversRequirements(candReview, all)) continue;
       this.#invalidateRepair(entry.output.outputId, entry.sequence, candReview.verdict);
       const met = candReview.metRequirementIds, unmet = candReview.unmetRequirementIds;
-      if (met.length + unmet.length !== all.length || met.some(id => unmet.includes(id)) || new Set([...met, ...unmet]).size !== all.length || [...met, ...unmet].some(id => !all.includes(id))) continue;
       if (candReview.verdict === 'accept') {
         const accepted: GeneralImageWorkingAcceptedReview = Object.freeze({
           version: GENERAL_IMAGE_WORKING_INPUT_SCHEMA,

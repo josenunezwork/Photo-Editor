@@ -9,7 +9,7 @@ import { GENERAL_IMAGE_REGION_LIMITS } from '@/lib/automation/generalImage/regio
 import type { GeneralImageImageReceipt, GeneralImagePixels } from '@/lib/automation/generalImage/types';
 import { isGeneralImageUpstreamSafetyOrPolicyBlock } from '@/lib/automation/generalImage/imageReceipt';
 import { GENERAL_IMAGE_LOCAL_CRITIC_FEATURE } from '@/lib/automation/generalImage/localCriticTypes';
-import { applyBatchSubjectExclusions, decodeBatchSubjectExclusions, encodeBatchSubjectExclusions } from '@/lib/automation/generalImage/multiPlanPolicy';
+import { applyBatchSubjectExclusions, batchCritiqueHasCompleteVerdicts, decodeBatchSubjectExclusions, encodeBatchSubjectExclusions } from '@/lib/automation/generalImage/multiPlanPolicy';
 import { maxGeneralImageBatchPlans, parseGeneralImageExperimentBatchRequest } from '@/lib/automation/generalImage/protocol';
 import { GENERAL_IMAGE_MULTI_PLAN_LIMITS } from '@/lib/automation/generalImage/multiPlanTypes';
 import { approvedReferencesOf } from '@/lib/automation/generalImage/approvedReferences';
@@ -2758,6 +2758,12 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           if (!proposal || !receipt || (parsed.planRequired && proposal.kind !== 'plan' && proposal.kind !== 'question' && !(proposal.kind === 'finish' && proposal.outcome === 'unsupported')) || (proposal.kind === 'method-create' && (parsed.routing.route !== 'repair' || (proposal.definition.artifact.kind === 'image-service' && !parsed.imageServicesAllowed)))) { send(response, 502, { code: 'invalid-provider-result' }, origin); return; }
           const chainProposal = proposal.kind === 'chain' ? proposal : proposal.kind === 'plan' && proposal.initialAction?.kind === 'chain' ? proposal.initialAction : null;
           if (chainProposal && !generalImageRegionChainProposalAllowed(backendRequest, chainProposal)) { send(response, 502, { code: 'invalid-provider-result' }, origin); return; }
+          if (proposal.kind === 'batch-critique') {
+            const visualIds = new Set(parsed.requirements.filter(requirement => !requirement.proof || requirement.proof.kind === 'visual').map(requirement => requirement.id));
+            if (!batchCritiqueHasCompleteVerdicts(proposal, visualIds)) {
+              throw new GeneralImageModelTurnError('invalid-proposal', receipt, 'batch accept and revise verdicts must list every visual requirement exactly once as met or unmet');
+            }
+          }
           if(proposal.kind==='critique'&&(proposal.qualityEvidence?(!providerRequest.qualityEvidence||!validateGeneralImageQualityEvidence(proposal.qualityEvidence,providerRequest.qualityEvidence,parsed.requirements)||proposal.verdict==='accept'&&!generalImageQualityCoverage(providerRequest.qualityEvidence).individualFullView):providerRequest.qualityEvidence!==undefined)){send(response,502,{code:'invalid-provider-result'},origin);return;}
           if(proposal.kind==='diagnostic-candidate'&&(!backendRequest.diagnosticCandidate?.ready||!candidateRegistry?.available())){send(response,502,{code:'invalid-provider-result'},origin);return;}
           if(proposal.kind==='diagnostic-raster'){

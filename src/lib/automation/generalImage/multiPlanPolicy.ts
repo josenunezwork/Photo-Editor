@@ -523,6 +523,21 @@ export function parseGeneralImageBatchCritiqueProposal(value: unknown): GeneralI
   });
 }
 
+export function batchCandidateReviewCoversRequirements(
+  review: Pick<GeneralImageBatchCandidateReview, 'metRequirementIds' | 'unmetRequirementIds'>,
+  visualRequirementIds: ReadonlySet<string>,
+): boolean {
+  const ids = [...review.metRequirementIds, ...review.unmetRequirementIds];
+  return ids.length === visualRequirementIds.size
+    && new Set(ids).size === ids.length
+    && ids.every(id => visualRequirementIds.has(id));
+}
+
+export function batchCritiqueHasCompleteVerdicts(proposal: GeneralImageBatchCritiqueProposal, visualRequirementIds: ReadonlySet<string>): boolean {
+  return proposal.candidates.every(review => (review.verdict !== 'accept' && review.verdict !== 'revise')
+    || batchCandidateReviewCoversRequirements(review, visualRequirementIds));
+}
+
 export interface DetectComplementaryCandidatesInput {
   readonly candidates: readonly GeneralImageCandidate[];
   readonly requirements: readonly GeneralImageRequirementInfo[];

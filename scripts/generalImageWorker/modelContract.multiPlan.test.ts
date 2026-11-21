@@ -345,6 +345,27 @@ describe('modelContract multi-plan and batch-review contracts', () => {
     }
   });
 
+  it.each(['accept', 'revise'] as const)('rejects a batch %s verdict that omits a visual requirement', verdict => {
+    const request = makeBatchCriticRequest();
+    const review = {
+      label: 'A', verdict, summary: 'The glass has depth.', issues: [],
+      metRequirementIds: ['req-1'], unmetRequirementIds: [], findings: [],
+    };
+    const proposal = {
+      kind: 'batch-critique', ranking: ['A', 'B', 'C'], winnerLabel: 'A', summary: 'A has the best glass.',
+      candidates: [
+        review,
+        { ...review, label: 'B', verdict: 'reject' },
+        { ...review, label: 'C', verdict: 'reject' },
+      ],
+    };
+    expect(() => validateGeneralImageModelProposal({ proposal }, request))
+      .toThrow(expect.objectContaining({ reason: 'invalid-proposal', detail: expect.stringContaining('every visual requirement') }));
+    expect(validateGeneralImageModelProposal({ proposal: {
+      ...proposal, candidates: [{ ...review, unmetRequirementIds: ['req-2'] }, ...proposal.candidates.slice(1)],
+    } }, request)).toMatchObject({ kind: 'batch-critique' });
+  });
+
   it('never removes critic crop access when a batch overview sheet downsamples full-resolution previews into <=254px low-detail panels', () => {
     const src300 = pngDataUrl(300, 300, [40, 40, 40]);
     const a300 = pngDataUrl(300, 300, [180, 50, 50]);
