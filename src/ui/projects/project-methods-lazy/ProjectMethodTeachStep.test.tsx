@@ -604,7 +604,7 @@ describe('ProjectMethodTeachStep & Need-a-check entry', () => {
     const user = userEvent.setup();
     const fixture = makeFixture();
     const extra = { ...fixture.project.documents[0]!, id: 'extra-photo', title: 'Extra Photo' };
-    const lookAlike = { ...extra, id: 'look-alike', title: 'Look-alike Photo' };
+    const lookAlike = { ...extra, id: 'look-alike', title: 'Look-alike Photo', thumbnail: TINY_PNG };
     const project = { ...fixture.project, documents: [...fixture.project.documents, extra, lookAlike] };
     let duplicateOf = '';
     const readSource: ProjectMethodSourceReader = vi.fn(async (currentProject, id) => {
@@ -625,9 +625,15 @@ describe('ProjectMethodTeachStep & Need-a-check entry', () => {
     const previousLabels = untouched.map(card => card.querySelector('button[aria-pressed=true]')?.textContent);
     const readCount = vi.mocked(readSource).mock.calls.length;
     await user.click(within(choice).getByRole('button', { name: /^Replace / }));
-    const picker = within(choice).getByLabelText(COPY.replacementPhotoLabel);
-    expect(within(picker).queryByRole('option', { name: sample.querySelector('[title]')?.textContent ?? '' })).toBeNull();
-    await user.selectOptions(picker, lookAlike.id);
+    const picker = within(choice).getByRole('group', { name: COPY.replacementPhotoLabel });
+    const choices = within(picker);
+    expect(document.activeElement).toBe(choices.getAllByRole('radio')[0]);
+    expect(choices.queryByRole('radio', { name: sample.querySelector('[title]')?.textContent ?? '' })).toBeNull();
+    const candidate = choices.getByRole('radio', { name: lookAlike.title }) as HTMLInputElement;
+    expect(candidate.closest('label')?.querySelector('img')?.getAttribute('src')).toBe(TINY_PNG);
+    await user.click(candidate);
+    expect(candidate.checked).toBe(true);
+    expect(vi.mocked(readSource)).toHaveBeenCalledTimes(readCount);
     await user.click(within(choice).getByRole('button', { name: COPY.replaceInSplit('heldOut') }));
     const replacementButton = await screen.findByRole('button', { name: COPY.replacePhotoLabel(lookAlike.title) });
     const replacement = replacementButton.closest('li')!;
@@ -639,7 +645,8 @@ describe('ProjectMethodTeachStep & Need-a-check entry', () => {
     expect(untouched.map(card => card.querySelector('button[aria-pressed=true]')?.textContent)).toEqual(previousLabels);
 
     await user.click(within(replacement).getByRole('button', { name: COPY.replacePhotoLabel(lookAlike.title) }));
-    await user.selectOptions(within(replacement).getByLabelText(COPY.replacementPhotoLabel), originalId);
+    const originalTitle = project.documents.find(photo => photo.id === originalId)!.title;
+    await user.click(within(replacement).getByRole('radio', { name: originalTitle }));
     await user.click(within(replacement).getByRole('button', { name: COPY.replaceInSplit('heldOut') }));
     await waitFor(() => expect(document.querySelector('[data-teach-step-readiness="ready"]')).not.toBeNull());
     expect(untouched.map(card => card.querySelector('button[aria-pressed=true]')?.textContent)).toEqual(previousLabels);
@@ -671,12 +678,11 @@ describe('ProjectMethodTeachStep & Need-a-check entry', () => {
     expect(blocker.parentElement?.querySelector(`[data-teach-step-split="${split}"]`)).not.toBeNull();
     const target = document.querySelector<HTMLElement>(`[data-teach-step-split="${split}"]`)!;
     await user.click(within(target).getByRole('button', { name: /^Replace / }));
-    const picker = within(target).getByLabelText(COPY.replacementPhotoLabel) as HTMLSelectElement;
-    const chosenId = [extra.id, spare.id].find(id => Array.from(picker.options).some(option => option.value === id))!;
-    await user.selectOptions(picker, chosenId);
+    const picker = within(target).getByRole('group', { name: COPY.replacementPhotoLabel });
+    const chosen = [extra, spare].find(photo => within(picker).queryByRole('radio', { name: photo.title }))!;
+    await user.click(within(picker).getByRole('radio', { name: chosen.title }));
     await user.click(within(target).getByRole('button', { name: COPY.replaceInSplit(split) }));
-    const chosenTitle = project.documents.find(doc => doc.id === chosenId)!.title;
-    const replacement = await screen.findByRole('button', { name: COPY.replacePhotoLabel(chosenTitle) });
+    const replacement = await screen.findByRole('button', { name: COPY.replacePhotoLabel(chosen.title) });
     const newCard = replacement.closest('li')!;
     await user.click(within(newCard).getByRole('button', { name: COPY.labelHold }));
     await waitFor(() => expect(document.querySelector('[data-teach-step-readiness="ready"]')).not.toBeNull());
@@ -689,8 +695,8 @@ describe('ProjectMethodTeachStep & Need-a-check entry', () => {
     expect(previews.checked).toBe(true);
     const sampleCard = document.querySelector<HTMLElement>('[data-teach-step-split="sample"]')!;
     await user.click(within(sampleCard).getByRole('button', { name: /^Replace / }));
-    const samplePicker = within(sampleCard).getByLabelText(COPY.replacementPhotoLabel) as HTMLSelectElement;
-    await user.selectOptions(samplePicker, samplePicker.options[1]!.value);
+    const samplePicker = within(sampleCard).getByRole('group', { name: COPY.replacementPhotoLabel });
+    await user.click(within(samplePicker).getAllByRole('radio')[0]!);
     await user.click(within(sampleCard).getByRole('button', { name: COPY.replaceInSplit('sample') }));
     await waitFor(() => expect(share.checked).toBe(false));
     expect(previews.checked).toBe(false);

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { encodeReplacementMarkPng, type GeneralImageMethodLogos } from '@/lib/automation/generalImage/methodBrandMarks';
 import type { ProjectMethodResultRow } from './projectMethodFlow';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './projectMethodHandBuilt';
 import {
@@ -175,6 +176,24 @@ describe('projectMethodNeedCheckModel', () => {
       expect(entry.title).not.toMatch(banned);
       expect(entry.fix).not.toMatch(banned);
     }
+  });
+
+  it('uses overlap advice suited to the look’s logo setting', async () => {
+    const rows = [checkRow(0, 'locker', { failure: { failures: ['mark-overlap'] } })];
+    const mark = await encodeReplacementMarkPng({ width: 4, height: 2, rgba: new Uint8Array(32).fill(255) });
+    const policies: readonly GeneralImageMethodLogos[] = [{ policy: 'remove' }, { policy: 'replace', mark }, { policy: 'keep' }];
+    const advice = {
+      remove: PROJECT_METHODS_COPY.logoOverlapInspectOriginal,
+      replace: PROJECT_METHODS_COPY.logoOverlapWiderMargin,
+      keep: PROJECT_METHOD_NEED_CHECK_GROUPS['logo-overlap'].fix,
+    };
+    for (const logos of policies) {
+      const version = await handBuiltMethodVersion({ ...HAND_BUILT_DEFAULTS, name: 'Catalogue', request: 'White', logos });
+      const [group] = groupNeedCheckRows(rows, { lookDefinition: version.definition });
+      expect(group?.kind).toBe('logo-overlap');
+      expect(group?.fix).toBe(advice[logos.policy]);
+    }
+    expect(groupNeedCheckRows(rows)[0]?.fix).toBe(PROJECT_METHOD_NEED_CHECK_GROUPS['logo-overlap'].fix);
   });
 
   it('never misclassifies capability step names matching multiple/several/busy/ambiguous and never falls through to generic checkFailed', () => {

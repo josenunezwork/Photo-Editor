@@ -183,8 +183,35 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
     onUseOnDevice();
   };
   const engineCard = __AGENTIC_PROVIDERS__ && !localOnly ? <ProjectMethodEngineCard {...engineProps} engine={engine} key="engine" onUseOnDevice={useOnDevice} request={settings.request} /> : null;
+  const tryAction = <div className="flex flex-wrap items-center gap-2">
+    <button aria-describedby={tryDescription} className={`${PRIMARY} w-fit`}
+      disabled={engineBusy || tryDescription !== undefined} onClick={onTry} type="button">{COPY.tryOnSamples}</button>
+    {blockedReason ? <p className="text-[12px] text-secondary" id={blockedReasonId}>{blockedReason}</p> : null}
+  </div>;
   const handForm = <div className="grid gap-3" data-project-method-hand-choice="true">
     <fieldset className="grid gap-3" disabled={engineBusy}>
+      {showLogoControl ? (
+        <ProjectMethodLogoControl
+          backgroundHex={backgroundValid ? settings.background : HAND_BUILT_DEFAULTS.background}
+          disabled={engineBusy}
+          firstSample={firstSample}
+          logos={settings.logos}
+          margin={settings.margin}
+          markScopeLabel={markScopeLabel}
+          markSet={markSet}
+          maxEnlargement={maxEnlargement}
+          onChange={logos => {
+            setLogoSectionOpened(true);
+            onSettingsChange({ ...settings, logos });
+          }}
+          onErrorIdChange={setLogoErrorId}
+          onReplaceOpenChange={setReplaceOpen}
+          replaceOpen={replaceOpen}
+          targetSize={sizeIssue ? HAND_BUILT_DEFAULTS.size : size}
+          tooFewPhotos={tooFewPhotosForLogos}
+          whenTooSmall={whenTooSmall}
+        />
+      ) : null}
       <div className="grid gap-2 text-[12px] text-primary">
         <div className="flex flex-wrap items-start gap-x-8 gap-y-2">
           <label className="grid w-fit gap-1">{COPY.resultSizeLabel}
@@ -298,28 +325,6 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
           </label>)}
         </fieldset>
       </div>
-      {showLogoControl ? (
-        <ProjectMethodLogoControl
-          backgroundHex={backgroundValid ? settings.background : HAND_BUILT_DEFAULTS.background}
-          disabled={engineBusy}
-          firstSample={firstSample}
-          logos={settings.logos}
-          margin={settings.margin}
-          markScopeLabel={markScopeLabel}
-          markSet={markSet}
-          maxEnlargement={maxEnlargement}
-          onChange={logos => {
-            setLogoSectionOpened(true);
-            onSettingsChange({ ...settings, logos });
-          }}
-          onErrorIdChange={setLogoErrorId}
-          onReplaceOpenChange={setReplaceOpen}
-          replaceOpen={replaceOpen}
-          targetSize={sizeIssue ? HAND_BUILT_DEFAULTS.size : size}
-          tooFewPhotos={tooFewPhotosForLogos}
-          whenTooSmall={whenTooSmall}
-        />
-      ) : null}
       {boundCapabilities.length > 0 || approvedMarginMarks.length > 0 ? (
         <ProjectMethodCapabilitySteps
           approvedMarginMarks={approvedMarginMarks}
@@ -349,14 +354,12 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
       {!backgroundValid ? <p id={backgroundErrorId}>{COPY.backgroundInvalid}</p> : null}
       {!sizeIssue && backgroundValid ? <p>{projectMethodSettingsSummary(settings)}{measuredMargin ? ` ${COPY.measuredMargin}` : ''}</p> : null}
     </div>
-    <div className="flex flex-wrap items-center gap-2">
-      <button aria-describedby={tryDescription} className={`${PRIMARY} w-fit`}
-        disabled={engineBusy || tryDescription !== undefined} onClick={onTry} type="button">{COPY.tryOnSamples}</button>
-      {blockedReason ? <p className="text-[12px] text-secondary" id={blockedReasonId}>{blockedReason}</p> : null}
-    </div>
   </div>;
   return <section aria-labelledby="project-methods-request" className={SECTION}>
-    <h3 className="text-sm font-semibold text-primary" id="project-methods-request">{COPY.requestTitle}</h3>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h3 className="text-sm font-semibold text-primary" id="project-methods-request">{COPY.requestTitle}</h3>
+      {!canWrite ? tryAction : null}
+    </div>
     {sampleCheckStatus ? <p className="text-[12px] text-secondary" data-project-method-sample-readiness="true" id={marginMeasuringId} role="status">{sampleCheckStatus}</p> : null}
     {canWrite ? [
       <div className="grid gap-3" key="description">
@@ -368,7 +371,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
       engineCard,
       <details className="border-t border-border pt-3" key="secondary" ref={onDeviceDetails}>
         <summary className="focus-ring w-fit cursor-pointer text-[12px] text-primary">{COPY.handTitle}</summary>
-        <div className="pt-3">{handForm}</div>
+        <div className="grid gap-3 pt-3">{tryAction}{handForm}</div>
       </details>,
     ] : [<div key="local">{handForm}</div>, engineCard]}
     {!__AGENTIC_PROVIDERS__ ? <p className="text-[11px] text-secondary">{COPY.engineAbsent}</p> : null}

@@ -76,29 +76,25 @@ export const PROJECT_METHODS_COPY = Object.freeze({
     scope
       ? `${count} of ${scope} ${count === 1 ? 'carries' : 'carry'} this logo.`
       : `${countNoun(count, 'photo')} ${count === 1 ? 'carries' : 'carry'} this logo.`,
-  detectedLogoWillRemove: (count: number) => `This will be removed from ${countNoun(count, 'photo')}.`,
+  detectedLogoMayRemove: (count: number, scope?: string) =>
+    `Possible removal in ${scope ? `${count} of ${scope}` : countNoun(count, 'photo')}.`,
+  detectedLogoMatchOverlap: 'A photo can match more than one logo. The look checks each photo before removing its logo.',
   detectedLogoAlt: (corner: string) => `Detected logo from the ${corner} corner`,
   logosNotCheckedTooFew: 'Logos were not checked: fewer than 3 different photos',
   continue: 'Continue',
   tooFewPhotos: 'Add at least 3 photos to the project to try a look.',
   tooFewInGroup: 'A new look needs 3 sample photos. You can apply a saved look to this group.',
-  mixedSizesLead: (groups: readonly { readonly count: number; readonly width: number; readonly height: number }[]) => {
-    const parts = groups.map(group => `${group.count} at ${dimensionText(group.width, group.height, '')}`);
-    const word = groups.length === 2 ? 'two' : String(groups.length);
-    const list = parts.length <= 2 ? parts.join(' and ') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`;
-    return `These photos come in ${word} sizes: ${list}. Make a look for each.`;
-  },
+  mixedSizesLead: (count: number) => `These photos come in ${countNoun(count, 'size')}. Choose one result size or start with one size group.`,
   mixedSizesGroupSummary: (count: number, width: number, height: number) =>
     `${countNoun(count, 'photo')} · ${dimensionText(width, height)}`,
   startWithSizeGroup: (count: number, duplicateCount = false, width = 0, height = 0) =>
     duplicateCount ? `Start with the ${count} (${dimensionText(width, height, '')})` : `Start with the ${count}`,
-  useOneSizeForAll: 'Use One Size for All',
+  useOneSizeForPhotos: (count: number) => `Use One Size for ${countNoun(count, 'Photo')}`,
   makeLookForEachSize: 'Make a Look for Each Size',
   mixedSizesOthers: (count: number) =>
     `${countNoun(count, 'room or differently shaped photo')} ${count === 1 ? 'is' : 'are'} outside this size choice.`,
   includedSizeMix: (modalCount: number, otherCount: number, width: number, height: number) =>
     `${modalCount} at ${dimensionText(width, height)} and ${countNoun(otherCount, 'photo')} at other included sizes.`,
-  oneSizeForGroupCount: (count: number) => `${countNoun(count, 'photo')} in the size groups will use one look.`,
   applyLookToSmaller: (count: number) => `Apply a look to the ${countNoun(count, 'smaller photo')}…`,
   applyLookToLarger: (count: number) => `Apply a look to the ${countNoun(count, 'larger photo')}…`,
   applyLookToSizeGroup: (count: number, width: number, height: number) =>
@@ -219,6 +215,8 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   enlargementSliderLabel: 'Maximum enlargement',
   enlargementValue: (value: number) => `${Number(value.toFixed(2)) === Math.round(value * 10) / 10 ? value.toFixed(1) : value.toFixed(2)}×`,
   logoSectionTitle: 'Logo in the corner',
+  logoOverlapWiderMargin: 'Use a wider margin.',
+  logoOverlapInspectOriginal: 'Open in the editor to check the overlap in the original.',
   logoKeep: 'Keep it',
   logoRemove: 'Remove it',
   logoReplace: 'Replace it with…',
@@ -301,7 +299,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   proofHelp: 'Compare Before and After. Accept the results you’d be happy to keep.',
   trying: (done: number, total: number) => `Trying the look on this device… ${done} of ${total}`,
   before: 'Before', after: 'After',
-  whole: 'Whole Photo', actual: '100%', draftDetail: 'Detail',
+  whole: 'Whole Photo', actual: '100%', draftDetail: 'Detail', logoDetail: 'Logo Detail',
   viewLabel: (title: string) => `${title} view`,
   accept: 'Accept', accepted: 'Accepted', reject: 'Reject', rejected: 'Rejected',
   replace: 'Replace Sample',

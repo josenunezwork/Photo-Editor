@@ -8,7 +8,8 @@
  *
  * Standalone builds (`!__AGENTIC_PROVIDERS__`) render nothing and ship zero authoring transport.
  */
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { ImageOff } from 'lucide-react';
 import type { CapabilitySandboxFactory } from '@/lib/automation/generalImage/capability/capabilityProof';
 import {
   PROJECT_CAPABILITY_AUTHORING,
@@ -25,6 +26,7 @@ import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/security/imageWorkerOrigin';
 import type { LibraryProject } from '@/lib/library/types';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
+import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { ProjectEngineStatusLazy } from '@/ui/projects/ProjectEngineStatusLazy';
 import type { ProjectMethodSourceReader, SavedProjectMethod } from './projectMethodFlow';
 import type { ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
@@ -261,7 +263,9 @@ function ProjectMethodTeachStepBody({
   const [replacementError, setReplacementError] = useState(false);
   const [readingReplacement, setReadingReplacement] = useState(false);
   const replacementAbort = useRef<AbortController | null>(null);
-  const replacementSelectRef = useRef<HTMLSelectElement>(null);
+  const replacementChoicesName = useId();
+  const replacementPickerRef = useRef<HTMLDivElement>(null);
+  const firstReplacementChoice = useRef<HTMLInputElement>(null);
   const replacementFocusId = useRef<string | null>(null);
   const replacementPhotos = useMemo(() => {
     const used = new Set(examples.map(example => example.documentRefId));
@@ -310,7 +314,11 @@ function ProjectMethodTeachStepBody({
 
   useEffect(() => () => activeAbort.current?.abort(), []);
   useEffect(() => () => replacementAbort.current?.abort(), []);
-  useEffect(() => { if (replacementFor) replacementSelectRef.current?.focus(); }, [replacementFor]);
+  useEffect(() => {
+    if (!replacementFor) return;
+    replacementPickerRef.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    firstReplacementChoice.current?.focus({ preventScroll: true });
+  }, [replacementFor]);
   useEffect(() => { titleRef.current?.focus(); }, []);
 
   useEffect(() => {
@@ -766,20 +774,34 @@ function ProjectMethodTeachStepBody({
           </button>
         </div>
         {replacing ? (
-          <div className="grid min-w-0 gap-2 rounded border border-border bg-panel p-2">
-            <label className="grid min-w-0 gap-1 text-[11px] text-secondary">
-              {COPY.replacementPhotoLabel}
-              <select
-                className="focus-ring h-8 w-full min-w-0 rounded border border-border bg-input px-1.5 text-[11px] text-primary"
-                disabled={editingLocked}
-                onChange={event => { setReplacementId(event.currentTarget.value); setReplacementError(false); }}
-                ref={replacementSelectRef}
-                value={replacementId}
-              >
-                <option value="">{COPY.replacementPlaceholder}</option>
-                {replacementPhotos.map(photo => <option key={photo.id} value={photo.id}>{photo.title}</option>)}
-              </select>
-            </label>
+          <div className="grid min-w-0 gap-2 rounded border border-border bg-panel p-2" ref={replacementPickerRef}>
+            <fieldset className="min-w-0" disabled={editingLocked}>
+              <legend className="mb-1 text-[11px] text-secondary">{COPY.replacementPhotoLabel}</legend>
+              <div className="grid max-h-52 grid-cols-2 gap-1.5 overflow-y-auto p-1">
+                {replacementPhotos.map((photo, index) => (
+                  <label className="relative min-w-0" key={photo.id}>
+                    <input
+                      checked={replacementId === photo.id}
+                      className="peer sr-only"
+                      name={replacementChoicesName}
+                      onChange={() => { setReplacementId(photo.id); setReplacementError(false); }}
+                      ref={index === 0 ? firstReplacementChoice : undefined}
+                      type="radio"
+                    />
+                    <span className="grid h-full cursor-pointer content-start gap-1 rounded border border-border bg-panel-raised p-1 text-[11px] text-primary hover:bg-hover peer-checked:border-accent peer-checked:bg-accent-surface peer-focus-visible:ring-2 peer-focus-visible:ring-accent peer-disabled:cursor-default">
+                      <LibraryThumbnailImage
+                        alt=""
+                        className="max-h-full max-w-full object-contain"
+                        fallback={<ImageOff aria-hidden="true" className="h-4 w-4 text-secondary" />}
+                        value={photo.thumbnail}
+                        wrapperClassName="flex h-16 items-center justify-center overflow-hidden rounded bg-input"
+                      />
+                      <span className="line-clamp-2 break-all" title={photo.title}>{photo.title}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
             {readingReplacement || replacementError ? (
               <p className="text-[11px] text-primary" role="status">
                 {readingReplacement ? COPY.replacingPhoto : COPY.replacePhotoFailed}

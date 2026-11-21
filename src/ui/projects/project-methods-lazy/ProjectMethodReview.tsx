@@ -50,7 +50,7 @@ import { BUTTON, PRIMARY } from './projectMethodsStyles';
 import { undoProjectMethodResults } from '@/lib/automation/project/jobs/projectMethodUndoAll';
 import { ProjectMethodNeedCheckGroups } from './ProjectMethodNeedCheckGroups';
 import type { ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
-import { ProjectMethodReviewMenu, ProjectMethodUndoAllDialog, type ProjectMethodUndoAllPhase } from './ProjectMethodUndoAll';
+import { ProjectMethodUndoAllDialog, type ProjectMethodUndoAllPhase } from './ProjectMethodUndoAll';
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
 
 const CARD = 'grid min-w-0 grid-cols-1 content-start gap-2 rounded border border-border bg-panel-raised p-3';
@@ -79,7 +79,11 @@ interface ProjectMethodReviewProps {
   readonly savedMethod?: SavedProjectMethod | null;
   readonly onLookSaved?: () => void;
   readonly staleLookUnavailable?: boolean;
-  readonly onTeachStep?: (input: { readonly group: ProjectMethodNeedCheckGroup; readonly readyPhotoIds: readonly string[] }) => void;
+  readonly onTeachStep?: (input: {
+    readonly group: ProjectMethodNeedCheckGroup;
+    readonly readyPhotoIds: readonly string[];
+    readonly opener: HTMLButtonElement;
+  }) => void;
 }
 
 export function ProjectMethodReview(props: ProjectMethodReviewProps) {
@@ -977,7 +981,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
         onOpenInAsk={onOpenInAsk ? documentRefId => { if (engineConnected()) onOpenInAsk(documentRefId); } : undefined}
         onOpenInEditor={onOpenInEditor}
         onSelectInProject={onSelectInProject}
-        onTeachStep={__AGENTIC_PROVIDERS__ && onTeachStep ? group => onTeachStep({ group, readyPhotoIds: prepared.map(row => row.documentRefId) }) : undefined}
+        onTeachStep={__AGENTIC_PROVIDERS__ && onTeachStep ? (group, opener) => onTeachStep({ group, opener, readyPhotoIds: prepared.map(row => row.documentRefId) }) : undefined}
         onTryGroupAgain={onTryGroupAgain}
         onTurnOffStep={onTurnOffStep}
         parameters={proofParameters}
@@ -1046,10 +1050,12 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
           onClick={() => onExportKept(keptIds, lookName, hasTransparency)} type="button">{COPY.exportKept}</button> : null}
         {terminal && (kept > 0 || changed.length > 0) ? <button className={BUTTON} data-project-method-proof-sheet="true" disabled={busy}
           onClick={() => setProofSheetOpen(true)} type="button">{PROOF_SHEET_COPY.launch}</button> : null}
-        {terminal && actions ? <ProjectMethodReviewMenu disabled={busy} items={[
-          ...(keptOrdinals.length ? [{ key: 'undo-all', label: COPY.undoAllKept(keptOrdinals.length), dataAttribute: 'data-project-method-undo-all-kept',
-            onSelect: () => setUndoAllPhase({ kind: 'confirm', count: keptOrdinals.length }) }] : []),
-        ]} /> : null}
+        {terminal && actions && keptOrdinals.length > 0 ? (
+          <button className={BUTTON} data-project-method-undo-all-kept="true" disabled={busy}
+            onClick={() => setUndoAllPhase({ kind: 'confirm', count: keptOrdinals.length })} type="button">
+            {COPY.undoAllKept(keptOrdinals.length)}
+          </button>
+        ) : null}
         {showKeepAllReady ? <button className={PRIMARY} disabled={busy || checkingLookVersion || passing.length === 0 || awaitingBulkCapacity}
           onClick={() => void keep(passing, 'ready-only')} type="button">{COPY.keepPassing(passing.length)}</button> : null}
         <button className={doneIsPrimary ? PRIMARY : BUTTON} disabled={busy} onClick={onDone} type="button">{COPY.done}</button>

@@ -161,6 +161,10 @@ it('shows the logo question when a mark was found and builds exact recipe fields
   expect(document.querySelector('[data-project-method-logo-swatches="true"]')).not.toBeNull();
   const previewFigure = document.querySelector('[data-project-method-logo-preview="true"]');
   expect(previewFigure).not.toBeNull();
+  const tryButton = view.getByRole('button', { name: COPY.tryOnSamples });
+  const sizePicker = view.getByRole('combobox', { name: COPY.resultSizeLabel });
+  expect(tryButton.compareDocumentPosition(previewFigure!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(previewFigure!.compareDocumentPosition(sizePicker) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(previewFigure?.textContent).toContain('01-61362GY-A_f1');
   expect(previewFigure?.textContent).not.toContain('Corner preview (100%)');
   expect(view.getByRole('button', { name: COPY.tryOnSamples })).toHaveProperty('disabled', false);
@@ -293,7 +297,7 @@ it('shows the minimum-3-photos note on Remove and Replace when fewer than 3 phot
   expect(keepRadio.getAttribute('aria-describedby')).toBeNull();
 });
 
-it('renders a crop and photo count for every learned template including second scale-band templates and states removal on Remove/Replace', () => {
+it('renders every learned logo with a per-logo removal forecast and explains overlap on Remove or Replace', () => {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
   vi.stubGlobal('ImageData', class {});
   // Build a real two-resolution set that causes learnBrandMarks to emit a second scale-band template in the same corner.
@@ -346,17 +350,20 @@ it('renders a crop and photo count for every learned template including second s
     expect(rows[i]?.textContent).toBe(COPY.detectedLogoCount(tmpl.members));
   }
   expect(within(banner!).getAllByRole('img', { name: COPY.detectedLogoAlt('bottom right') })).toHaveLength(learnedTwoBand.templates.length);
+  expect(group.queryByText(COPY.detectedLogoMatchOverlap)).toBeNull();
 
   fireEvent.click(group.getByRole('radio', { name: COPY.logoRemove }));
+  expect(group.getByText(COPY.detectedLogoMatchOverlap)).toBeTruthy();
   for (let i = 0; i < learnedTwoBand.templates.length; i++) {
     const tmpl = learnedTwoBand.templates[i]!;
-    expect(rows[i]?.textContent).toBe(COPY.detectedLogoWillRemove(tmpl.members));
+    expect(rows[i]?.textContent).toBe(COPY.detectedLogoMayRemove(tmpl.members));
   }
 
   fireEvent.click(group.getByRole('radio', { name: COPY.logoReplace }));
+  expect(group.getByText(COPY.detectedLogoMatchOverlap)).toBeTruthy();
   for (let i = 0; i < learnedTwoBand.templates.length; i++) {
     const tmpl = learnedTwoBand.templates[i]!;
-    expect(rows[i]?.textContent).toBe(COPY.detectedLogoWillRemove(tmpl.members));
+    expect(rows[i]?.textContent).toBe(COPY.detectedLogoMayRemove(tmpl.members));
   }
 });
 

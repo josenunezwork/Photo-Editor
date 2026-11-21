@@ -181,6 +181,19 @@ beforeEach(() => {
 });
 
 describe('Project Detail view controls', () => {
+  it('closes the Cull trigger tooltip while the culling overlay is open', async () => {
+    const shown = project();
+    renderDetail(shown);
+    const trigger = document.querySelector<HTMLButtonElement>('[data-cull-open]')!;
+    act(() => trigger.focus());
+    const tooltip = await screen.findByRole('tooltip');
+    expect(trigger.getAttribute('aria-describedby')).toBe(tooltip.id);
+
+    act(() => useLibraryStore.getState().openCull(shown.id, 0, [shown.documents[0]!.id]));
+    expect(trigger.hasAttribute('aria-describedby')).toBe(false);
+    expect(screen.queryByRole('tooltip')).toBeNull();
+  });
+
   it('keeps thumbnail settings behind View and restores them on return', async () => {
     const user = userEvent.setup();
     const shown = project('project-1', [{ ...versionedDocument(), width: 4000, height: 3000 }]);

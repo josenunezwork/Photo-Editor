@@ -494,6 +494,12 @@ export function groupNeedCheckRows(
     readonly photoSizes?: ReadonlyMap<string, Size>;
   } = {},
 ): readonly ProjectMethodNeedCheckGroup[] {
+  const definition = options.lookDefinition;
+  const logoPolicy = definition?.schema === 'general-image-method-v6' ? definition.artifact.logos?.policy : undefined;
+  // methodLocalRunner checks removal overlap in the original before it plans the margin.
+  const logoOverlapFix = logoPolicy === 'replace' ? PROJECT_METHODS_COPY.logoOverlapWiderMargin
+    : logoPolicy === 'remove' ? PROJECT_METHODS_COPY.logoOverlapInspectOriginal
+      : PROJECT_METHOD_NEED_CHECK_GROUPS['logo-overlap'].fix;
   const buckets = new Map<string, {
     kind: ProjectMethodNeedCheckGroupKind;
     capability?: ProjectMethodNeedCheckCapabilityMeta;
@@ -554,7 +560,7 @@ export function groupNeedCheckRows(
         kind: bucket.kind,
         groupKey,
         title: meta.title,
-        fix: meta.fix,
+        fix: bucket.kind === 'logo-overlap' ? logoOverlapFix : meta.fix,
         canRetryWithSettings: SETTINGS_RETRYABLE_GROUPS.has(bucket.kind),
         rows: ordered,
       };

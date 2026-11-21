@@ -34,12 +34,15 @@ export function ProjectMethodMixedSizesPrompt({ split, documentById, onChooseGro
   const includedCount = split.groups.reduce((sum, group) => sum + group.photoIds.length, 0);
   return <div className="grid gap-3" data-project-method-size-split="true">
     <p className="text-[12px] text-primary">
-      {COPY.mixedSizesLead(split.groups.map(group => ({
-        count: group.photoIds.length,
-        width: group.displaySize.width,
-        height: group.displaySize.height,
-      })))}
+      {COPY.mixedSizesLead(split.groups.length)}
     </p>
+    <button className={`${PRIMARY} w-fit`} onClick={onUseOneSize} type="button">
+      {COPY.useOneSizeForPhotos(includedCount)}
+    </button>
+    {split.otherIds.length ? <div className="flex flex-wrap items-center gap-2.5 rounded border border-border bg-panel-raised px-3 py-2">
+      <ThumbnailStrip documentById={documentById} heightClass="h-10 w-12" ids={split.otherIds} limit={OTHERS_EVIDENCE_LIMIT} />
+      <p className="text-[11px] text-secondary">{COPY.mixedSizesOthers(split.otherIds.length)}</p>
+    </div> : null}
     <div className="grid gap-2.5 sm:grid-cols-2">
       {split.groups.map((group, index) => {
         const count = group.photoIds.length;
@@ -51,19 +54,11 @@ export function ProjectMethodMixedSizesPrompt({ split, documentById, onChooseGro
             <p className="text-[12px] font-medium tabular-nums text-primary">{COPY.mixedSizesGroupSummary(count, width, height)}</p>
             <ThumbnailStrip documentById={documentById} ids={group.photoIds} />
           </div>
-          <button className={`${index === 0 ? PRIMARY : BUTTON} w-fit`} onClick={() => onChooseGroup(group)} type="button">
+          <button className={`${BUTTON} w-fit`} onClick={() => onChooseGroup(group)} type="button">
             {COPY.startWithSizeGroup(count, duplicateCount, width, height)}
           </button>
         </div>;
       })}
-    </div>
-    {split.otherIds.length ? <div className="flex flex-wrap items-center gap-2.5 rounded border border-border bg-panel-raised px-3 py-2">
-      <ThumbnailStrip documentById={documentById} heightClass="h-10 w-12" ids={split.otherIds} limit={OTHERS_EVIDENCE_LIMIT} />
-      <p className="text-[11px] text-secondary">{COPY.mixedSizesOthers(split.otherIds.length)}</p>
-    </div> : null}
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-      <button className={BUTTON} onClick={onUseOneSize} type="button">{COPY.useOneSizeForAll}</button>
-      <p className="text-[11px] text-secondary">{COPY.oneSizeForGroupCount(includedCount)}</p>
     </div>
   </div>;
 }
