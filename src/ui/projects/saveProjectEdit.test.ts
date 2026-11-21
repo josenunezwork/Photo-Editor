@@ -6,6 +6,7 @@ import { askLiveBakeScope, clearAskPhotoEditMemory, recordAskPhotoKeep, unmarkAs
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { loadProjectDocumentSnapshot, loadProjectDocumentSnapshotHeader, saveProjectDocumentSnapshotAtIdV1 } from '@/lib/library/projectDocuments';
 import { projectPhotoHead } from '@/lib/library/projectPhotoHead';
+import { STORAGE_FULL_OPERATION, StorageFullError } from '@/lib/platform/storageFullCopy';
 import { makeAdjustmentLayer, makeRasterLayer, makeSingleLayerDocument } from '@/test/factories';
 import { createDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -61,6 +62,23 @@ describe('save a project photo edit', () => {
     expect(resolveProjectCollectionSaveStatus(edited, useLibraryStore.getState().projects)).toMatchObject({ state: 'saved' });
     await expect(saveCurrentDocument(ports)).resolves.toBe(true);
     expect(ports.captureLibrarySnapshot).toHaveBeenCalledOnce();
+  });
+
+  it('reports the storage needed for an edited photo and leaves it open for retry', async () => {
+    rememberProjectDocumentLink(document.id, projectDocumentLink(project.id, ref, document.revision, project.createdAt));
+    const edited = { ...document, revision: document.revision + 1 };
+    useEditorStore.setState({ document: edited, hubOpen: false });
+    const before = await loadProject(project.id);
+    const quota = new StorageFullError(STORAGE_FULL_OPERATION.savePhoto, 4096);
+    vi.mocked(actions.captureLibrarySnapshot).mockRejectedValueOnce(quota);
+    const ports = { ...actions, saveProject: vi.fn(), showToast: vi.fn() };
+
+    await expect(saveCurrentDocument(ports)).resolves.toBe(false);
+
+    expect(ports.showToast).toHaveBeenCalledExactlyOnceWith(quota.message, 'error');
+    expect(ports.saveProject).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document).toBe(edited);
+    expect(await loadProject(project.id)).toEqual(before);
   });
 
   it.each(['snapshot', 'handle'] as const)('does not write or run capture for an untouched %s photo', async source => {

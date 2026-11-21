@@ -1,4 +1,5 @@
 import type { ProjectPhotoConflictOrigin } from '@/lib/library/projectPhotoHead';
+import { StorageFullError } from '@/lib/platform/storageFullCopy';
 
 export const PROJECT_LINKED_COPY = {
   alreadySaved: 'Already saved',
@@ -46,6 +47,7 @@ export function isProjectPhotoConflictMessage(message: string | null): boolean {
 }
 
 export function projectLinkedFailureMessage(error: unknown, fallback = PROJECT_LINKED_COPY.failed): string {
+  if (error instanceof StorageFullError) return error.message;
   if (error instanceof Error && [
     PROJECT_LINKED_COPY.changed,
     PROJECT_LINKED_COPY.firstSaveChanged,
