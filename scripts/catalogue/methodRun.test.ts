@@ -401,10 +401,39 @@ it('writes failed-check drafts only into needs-check and includes them in a sort
   expect(await readdir(fixture.out)).not.toContain('0001-product.png-result.png');
   const sheet = await readFile(join(fixture.out, 'needs-check.html'), 'utf8');
   expect(sheet).toContain('needs-check/0001-product.png-result.png');
-  const { methodContactSheet } = await import('./methodRun');
+  const { methodContactSheet } = await import('./proofSheet');
+  const { methodExceptionReport } = await import('./report');
   const row = result.rows[0]!;
-  const sorted = methodContactSheet([{ ...row, source: 'far.png', thresholdDistance: 0.8 }, { ...row, source: 'near.png', thresholdDistance: 0.1 }]);
+  const rows = [{ ...row, source: 'far.png', thresholdDistance: 0.8 }, { ...row, source: 'near.png', thresholdDistance: 0.1 }];
+  const sorted = methodContactSheet(rows, methodExceptionReport(result.methodDigest, rows), fixture.input, fixture.out);
   expect(sorted.indexOf('near.png')).toBeLessThan(sorted.indexOf('far.png'));
+});
+
+it('verifies earlier reports on resume without rewriting them or appending a duplicate completed hold', async () => {
+  const fixture = await setup();
+  const { legacyMethodContactSheet } = await import('./proofSheet');
+  const { legacyMethodExceptionReport } = await import('./report');
+  const method = { ...fixture.method, artifact: { ...fixture.method.artifact,
+    targetProfile: { ...fixture.method.artifact.targetProfile, width: 400, height: 400 },
+    maxEnlargement: 1.3,
+  } };
+  const options = { ...fixture, method };
+  const receipt = await runMethodFiles(options);
+  expect(receipt.rows[0]).toMatchObject({ failures: ['source-enlargement-required'], outputs: [] });
+  const sheet = legacyMethodContactSheet(receipt.rows);
+  const exceptions = JSON.stringify(legacyMethodExceptionReport(receipt.methodDigest, receipt.rows), null, 2) + '\n';
+  const sheetPath = join(fixture.out, 'needs-check.html'), exceptionsPath = join(fixture.out, 'exceptions.json');
+  const journalPath = join(fixture.out, 'rows.ndjson'), journal = await readFile(journalPath, 'utf8');
+  await writeFile(sheetPath, sheet);
+  await writeFile(exceptionsPath, exceptions);
+  const execute = vi.fn(executeMethodWork);
+  expect(await runMethodFiles({ ...options, execute, resume: true })).toEqual(receipt);
+  expect(execute).not.toHaveBeenCalled();
+  expect(await readFile(sheetPath, 'utf8')).toBe(sheet);
+  expect(await readFile(exceptionsPath, 'utf8')).toBe(exceptions);
+  expect(await readFile(journalPath, 'utf8')).toBe(journal);
+  await writeFile(exceptionsPath, exceptions + '\n');
+  await expect(runMethodFiles({ ...options, resume: true })).rejects.toThrow('existing-output-hash-mismatch');
 });
 it('does not deliver a candidate when the original changes during execution', async () => {
   const fixture = await setup();

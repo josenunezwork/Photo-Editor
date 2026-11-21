@@ -9,13 +9,14 @@ import { packCapabilitySetRasters } from '@/lib/automation/generalImage/methodCa
 import { buildCapabilityDefinitionFromBinding } from '@/lib/automation/generalImage/methodLocalRunner';
 import { INTERNAL_METHOD_ERROR, resolveLocalMethodInvocation, type LocalMethodParameters } from '@/lib/automation/generalImage/methodInvocation';
 import { LOCAL_CAPABILITY_MISMATCH } from '@/lib/automation/generalImage/methodLocalCompatibility';
-import { methodExceptionFromReceipt, type MethodException } from '@/lib/automation/generalImage/methodEscalation';
 import { startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
 import { openNodeCapabilitySandbox } from './capabilityNodeSandbox';
 import { openCatalogueSubjectSupport, reportMethodExecutionError } from './localMethod';
 import { assertMethodSubjectAdmission, methodSubjectAdmission, MethodSubjectAdmissionError, readMethodSubjectAdmission, STALE_METHOD_FILE } from './methodSubjectAdmission';
 import { createMethodWorker, methodWorkerCount, prepareMethodSetPhoto, type MethodWork, type MethodWorkResult } from './methodWorker';
 import { runOrderedMethodBatch } from './methodBatch';
+import { legacyMethodExceptionReport, methodExceptionReport } from './report';
+import { legacyMethodContactSheet, methodContactSheet } from './proofSheet';
 
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const isDigest = (key: string) => /^[a-f0-9]{64}$/.test(key);
@@ -45,11 +46,14 @@ export interface MethodRunRow {
 }
 function completedHold(row: MethodRunRow): boolean {
   if (row.status !== 'needs-check' || row.outputs.length !== 0 || !row.execution || typeof row.execution !== 'object') return false;
-  const execution = row.execution as { methodDigest?: unknown; failures?: unknown };
+  const execution = row.execution as { methodDigest?: unknown; source?: { originalByteDigest?: unknown }; failures?: unknown };
   const failures = execution.failures;
-  return typeof execution.methodDigest === 'string' && Array.isArray(failures)
+  // Operational failures can be retried. A completed check is bound to the exact original and records its own reasons.
+  return typeof execution.methodDigest === 'string' && isDigest(execution.methodDigest)
+    && execution.source?.originalByteDigest === row.sourceSha256 && Array.isArray(failures)
     && row.failures.length > 0 && row.failures.length === failures.length
-    && row.failures.every((failure, i) => failure === failures[i]);
+    && row.failures.every((failure, i) => failure === failures[i] && failure !== INTERNAL_METHOD_ERROR
+      && failure !== 'execution-time-limit' && !failure.startsWith('capability-'));
 }
 export function assertMethodDestination(input: string, destination: string) {
   if (destination === input || destination.startsWith(input + sep) || input.startsWith(destination + sep)) throw new Error('Input and output must be separate.');
@@ -145,14 +149,29 @@ async function readOutput(destination: string, path: string) {
   }
   return readOriginal(join(destination, path), Number.MAX_SAFE_INTEGER);
 }
-async function deliver(destination: string, path: string, bytes: Uint8Array, digest: string, resume: boolean) {
+async function deliver(destination: string, path: string, bytes: Uint8Array, digest: string, resume: boolean, legacyBytes?: () => Uint8Array) {
   await directory(dirname(join(destination, path)));
   if (resume && await exists(join(destination, path))) {
-    if (hash(await readOutput(destination, path)) !== digest) throw new Error('existing-output-hash-mismatch');
+    const existingDigest = hash(await readOutput(destination, path));
+    if (existingDigest !== digest && (!legacyBytes || existingDigest !== hash(legacyBytes()))) {
+      throw new Error('existing-output-hash-mismatch');
+    }
     return;
   }
   await writeVerified(join(destination, path), bytes, digest);
 }
+async function deliverMethodReports(input: string, destination: string, methodDigest: string, rows: readonly MethodRunRow[], resume: boolean) {
+  const encoder = new TextEncoder();
+  const report = methodExceptionReport(methodDigest, rows);
+  const json = (value: unknown) => encoder.encode(JSON.stringify(value, null, 2) + '\n');
+  const exceptions = json(report);
+  await deliver(destination, 'exceptions.json', exceptions, hash(exceptions), resume,
+    () => json(legacyMethodExceptionReport(methodDigest, rows)));
+  const sheet = encoder.encode(methodContactSheet(rows, report, input, destination));
+  await deliver(destination, 'needs-check.html', sheet, hash(sheet), resume,
+    () => encoder.encode(legacyMethodContactSheet(rows)));
+}
+
 function thresholdDistance(result: MethodWorkResult, invocation: Awaited<ReturnType<typeof resolveLocalMethodInvocation>>) {
   if (!('checks' in result.receipt)) return null;
   let distance = 0;
@@ -164,22 +183,6 @@ function thresholdDistance(result: MethodWorkResult, invocation: Awaited<ReturnT
     distance = Math.max(distance, Math.max(0, check.value - threshold) / Math.max(Math.abs(threshold), 0.000001));
   }
   return distance;
-}
-const escapeHtml = (value: string) => value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
-export function methodContactSheet(rows: readonly MethodRunRow[]) {
-  const drafts = rows.filter(row => row.status === 'needs-check' && row.outputs.some(output => output.path.endsWith('.png')))
-    .sort((a, b) => (a.thresholdDistance ?? Infinity) - (b.thresholdDistance ?? Infinity) || a.source.localeCompare(b.source));
-  return '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Photos to check</title>'
-    + '<style>body{font:16px system-ui;margin:32px;background:#eee;color:#222}main{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:20px}figure{margin:0;padding:16px;background:white}img{width:100%;height:220px;object-fit:contain}figcaption{overflow-wrap:anywhere}p{margin:8px 0}</style>'
-    + '<h1>Photos to check</h1><p>Drafts, closest to the method’s threshold first. Originals are preserved. These drafts are separate from the accepted output.</p><main>'
-    + drafts.map(row => { const png = row.outputs.find(output => output.path.endsWith('.png'))!;
-      const href = png.path.split(sep).map(encodeURIComponent).join('/');
-      return `<figure><a href="${href}"><img src="${href}" alt="Draft for ${escapeHtml(row.source)}"></a><figcaption>${escapeHtml(row.source)}<p>${escapeHtml(row.failures.join('; '))}</p><p>Threshold distance: ${row.thresholdDistance ?? 'unavailable'}</p></figcaption></figure>`;
-    }).join('') + '</main>';
-}
-/** Every photo that did not pass, in input order, with the first failed check and its measured value. */
-export function methodRunExceptions(rows: readonly MethodRunRow[]): MethodException[] {
-  return rows.filter(row => row.status === 'needs-check').map(row => methodExceptionFromReceipt(row.source, row.execution, row.failures));
 }
 function formatPreparationError(error: unknown): string {
   const raw = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
@@ -335,17 +338,8 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
       needsCheck: failedRows.length,
       rows: failedRows,
     };
-    const exceptions = {
-      schema: 'local-method-exceptions-v1',
-      methodDigest: invocation.methodDigest,
-      count: failedRows.length,
-      exceptions: methodRunExceptions(failedRows),
-    };
     await directory(destination);
-    const exceptionBytes = new TextEncoder().encode(JSON.stringify(exceptions, null, 2) + '\n');
-    await deliver(destination, 'exceptions.json', exceptionBytes, hash(exceptionBytes), !!options.resume);
-    const sheet = new TextEncoder().encode(methodContactSheet(failedRows));
-    await deliver(destination, 'needs-check.html', sheet, hash(sheet), !!options.resume);
+    await deliverMethodReports(input, destination, invocation.methodDigest, failedRows, !!options.resume);
     const receiptBytes = new TextEncoder().encode(JSON.stringify(failedReceipt, null, 2) + '\n');
     await deliver(destination, 'receipt.json', receiptBytes, hash(receiptBytes), !!options.resume);
     throw new Error(`Brand-mark preparation failed: ${preparationError}`);
@@ -416,7 +410,7 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
       const prior = previous.get(name);
       const outputBase = join(prior?.status === 'needs-check' ? 'needs-check' : '', dirname(name), `${String(numbers[index]).padStart(4, '0')}-${basename(name)}-result`);
       if (prior && prior.sourceSha256 === sourceSha256 && prior.originalUnchanged === true
-        && ((options.allowSmaller && completedHold(prior)) || (prior.outputs.length === 2
+        && (completedHold(prior) || (prior.outputs.length === 2
           && ['.png', '.gimpshop'].every(extension => prior.outputs.some(output => output.path === outputBase + extension && output.verified === true && isDigest(output.sha256)))))) {
         return { kind: 'prior', sourceSha256, row: prior };
       }
@@ -517,11 +511,7 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
     written: rows.filter(row => row.status === 'written').length,
     needsCheck: rows.filter(row => row.status === 'needs-check').length, rows };
   // The exceptions list is what an escalation reads; it is written before the receipt so a receipt implies it exists.
-  const exceptions = { schema: 'local-method-exceptions-v1', methodDigest: invocation.methodDigest, count: receipt.needsCheck, exceptions: methodRunExceptions(rows) };
-  const exceptionBytes = new TextEncoder().encode(JSON.stringify(exceptions, null, 2) + '\n');
-  await deliver(destination, 'exceptions.json', exceptionBytes, hash(exceptionBytes), !!options.resume);
-  const sheet = new TextEncoder().encode(methodContactSheet(rows));
-  await deliver(destination, 'needs-check.html', sheet, hash(sheet), !!options.resume);
+  await deliverMethodReports(input, destination, invocation.methodDigest, rows, !!options.resume);
   const receiptBytes = new TextEncoder().encode(JSON.stringify(receipt, null, 2) + '\n');
   await deliver(destination, 'receipt.json', receiptBytes, hash(receiptBytes), !!options.resume);
   return receipt;

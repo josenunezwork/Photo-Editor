@@ -121,6 +121,7 @@ export async function resolveCatalogueSubject(
 }
 
 type CatalogueMethodResult = LocalMethodResult & {
+  readonly receipt: LocalMethodResult['receipt'] & { readonly subjectAdmission?: SubjectAdmissionRecord };
   readonly smallerFrame?: {
     readonly method: GeneralImageMethodDefinition;
     readonly outputWidth: number;
@@ -179,18 +180,21 @@ export async function prepareCatalogueMethod(input: CatalogueMethodInput): Promi
       const { artifact } = parsedMethod;
       const size = smallerLocalMethodCanvas(artifact.targetProfile, methodSource);
       if (size) {
-        const smallerMethod = { ...parsedMethod, artifact: { ...artifact, targetProfile: { ...artifact.targetProfile, ...size } } };
-        const retry = await run(smallerMethod);
-        if (retry.status === 'checks-passed') {
-          result = { ...retry, smallerFrame: { method: smallerMethod, outputWidth: retry.candidate.width, outputHeight: retry.candidate.height } };
-        } else {
-          // A later check can reveal a separate problem once the photo fits the frame.
-          result = { status: retry.status, receipt: retry.receipt };
+        const smallerMethod = parseStoredGeneralImageMethodDefinition({
+          ...parsedMethod, artifact: { ...artifact, targetProfile: { ...artifact.targetProfile, ...size } },
+        });
+        if (smallerMethod) {
+          const retry = await run(smallerMethod);
+          if (retry.status === 'checks-passed') {
+            result = { ...retry, smallerFrame: { method: smallerMethod, outputWidth: retry.candidate.width, outputHeight: retry.candidate.height } };
+          } else {
+            // A later check can reveal a separate problem once the photo fits the frame.
+            result = { status: retry.status, receipt: retry.receipt };
+          }
         }
       }
     }
-    // The admission record rides on the receipt; it is extra provenance, not part of the runner result type.
-    return subject ? { ...result, receipt: { ...result.receipt, subjectAdmission: subject.record } } as typeof result : result;
+    return subject ? { ...result, receipt: { ...result.receipt, subjectAdmission: subject.record } } : result;
   } finally {
     await ownedSessions?.close();
   }

@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { parseSpec } from './spec';
-import { imageSummary, nextStep, summary, type ImageRow } from './report';
+import { imageSummary, methodExceptionReport, nextStep, summary, type ImageRow } from './report';
+import type { MethodRunRow } from './methodRun';
 
 function row(status: ImageRow['status'], reason = ''): ImageRow {
   return { imageId: 'image-1', listingId: 'sku-1', sourceImage: 'input.jpg', originalFilename: 'input.jpg', imageOrder: 1,
@@ -30,4 +31,35 @@ it('provides recovery steps for missing, oversized, corrupt and held images', ()
   expect(nextStep(row('error', 'decode-failed'))).toContain('re-export');
   expect(nextStep(row('error', 'cutout child exited'))).toContain('--resume');
   expect(nextStep(row('held', 'segmentation:fail'))).toContain('--only');
+});
+
+it('groups actual refusal causes separately from unavailable checks and retains secondary evidence', () => {
+  const hold = (source: string, ...failures: string[]): MethodRunRow => ({
+    source, status: 'needs-check', sourceSha256: 'a'.repeat(64), originalUnchanged: true, failures, outputs: [],
+    execution: { checks: [{ metric: 'output-size', required: true, status: 'unavailable', value: null }] },
+  });
+  const rows = [
+    hold('small.png', 'source-enlargement-required'),
+    hold('four-locks.png', 'supplied-matte: more-than-one-product'),
+    hold('mixed.png', 'source-enlargement-required', 'more-than-one-product'),
+    hold('caption.png', 'margin-text'),
+    hold('edge.png', 'edge-text-or-marks'),
+    hold('stamp.png', 'overlay-text'),
+    hold('busy.png', 'not-separated'),
+    hold('corrupt.png', 'decode-failed: overlay-text'),
+    { ...hold('accepted.png'), status: 'written' as const },
+  ];
+  const report = methodExceptionReport('digest', rows);
+  expect(report.count).toBe(8);
+  expect(report.groups).toEqual([
+    { reason: 'decode-failed', count: 1, photos: ['corrupt.png'], recommendedNextStep: null },
+    { reason: 'edge-text-or-marks', count: 1, photos: ['edge.png'], recommendedNextStep: 'manual-crop' },
+    { reason: 'margin-text', count: 1, photos: ['caption.png'], recommendedNextStep: 'manual-crop' },
+    { reason: 'more-than-one-product', count: 2, photos: ['four-locks.png', 'mixed.png'], recommendedNextStep: 'multi-product' },
+    { reason: 'not-separated', count: 1, photos: ['busy.png'], recommendedNextStep: 'unseparable-scene' },
+    { reason: 'overlay-text', count: 1, photos: ['stamp.png'], recommendedNextStep: 'engine-overlay-text' },
+    { reason: 'source-enlargement-required', count: 1, photos: ['small.png'], recommendedNextStep: 'smaller-frame' },
+  ]);
+  expect(report.exceptions[2]).toMatchObject({ check: 'more-than-one-product', value: null,
+    failures: ['source-enlargement-required', 'more-than-one-product'] });
 });

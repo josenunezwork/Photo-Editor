@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import type { MethodRunRow } from './methodRun';
-import { writeMethodProofSheet } from './proofSheet';
+import { methodContactSheet, writeMethodProofSheet } from './proofSheet';
+import { methodExceptionReport } from './report';
 
 function makePng(width: number, height: number, rgb: readonly [number, number, number]): Uint8Array {
   const data = new Uint8Array(width * height * 4);
@@ -127,4 +128,29 @@ describe('writeMethodProofSheet', () => {
       await rm(root, { recursive: true, force: true });
     }
   });
+});
+
+it('shows each held photo under its reason, including originals with no draft and unavailable previews', () => {
+  const source = {
+    source: 'lockers/a & <b>.png', sourceSha256: '0'.repeat(64), originalUnchanged: true,
+    status: 'needs-check' as const, failures: ['overlay-text'], outputs: [],
+  };
+  const rows: MethodRunRow[] = [
+    source,
+    { ...source, source: 'draft #1.jpg', failures: ['subject-fill:outside-band'],
+      outputs: [{ path: 'needs-check/0001-draft #1.jpg-result.png', sha256: '1'.repeat(64), verified: true }] },
+    { ...source, source: 'missing.jpg', sourceSha256: null, originalUnchanged: null, failures: ['source-unavailable'] },
+    { ...source, source: 'out-of-tree.jpg', originalUnchanged: false },
+    { ...source, source: 'accepted.png', status: 'written', failures: [] },
+  ];
+  const sheet = methodContactSheet(rows, methodExceptionReport('digest', rows), '/private/shop inputs', '/private/run');
+  expect(sheet.match(/<figure>/gu)).toHaveLength(4);
+  expect(sheet).toContain('overlay-text (2)');
+  expect(sheet).toContain('subject-fill (1)');
+  expect(sheet).toContain('src="../shop%20inputs/lockers/a%20%26%20%3Cb%3E.png"');
+  expect(sheet).toContain('alt="Original for lockers/a &amp; &lt;b&gt;.png"');
+  expect(sheet).toContain('src="needs-check/0001-draft%20%231.jpg-result.png"');
+  expect(sheet).toContain('alt="Draft for draft #1.jpg"');
+  expect(sheet.match(/Preview unavailable/gu)).toHaveLength(2);
+  expect(sheet).not.toContain('accepted.png');
 });
