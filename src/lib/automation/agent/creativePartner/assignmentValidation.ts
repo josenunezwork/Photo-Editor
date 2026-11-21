@@ -531,8 +531,10 @@ export const parseCreativeAssignmentCp2OperationValueV1 = parser<CreativeAssignm
  * stays as it was. Both graphs must already be admitted by `parseCreativeAssignmentGraphV1`.
  */
 export function creativeAssignmentGraphWithinCp2BoundsV1(graph: CreativeAssignmentGraphV1, base: CreativeAssignmentGraphV1): boolean {
-  if (graph.operationOrder === 'request' || base.operationOrder === 'request') return false;
   const canon = (v: unknown) => canonicalStableJson(v, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1);
+  // Request order belongs to the native draft. A model may carry that graph only if every part still matches.
+  if (graph.operationOrder !== base.operationOrder) return false;
+  if (graph.operationOrder === 'request') return canon(graph) === canon(base);
   const newKinds = base.operations.filter(item => !Object.hasOwn(MODEL_PARAMS, item.kind));
   if (newKinds.some(item => {
     const index = base.operations.indexOf(item);
