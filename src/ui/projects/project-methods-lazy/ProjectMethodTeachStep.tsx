@@ -20,6 +20,7 @@ import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLoca
 import { MAX_METHOD_CAPABILITIES } from '@/lib/automation/generalImage/methodRecipeTypes';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import type { ProjectMethodExecutionPorts } from '@/lib/automation/project/jobs/projectMethodExecutor';
+import { projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/security/imageWorkerOrigin';
 import type { LibraryProject } from '@/lib/library/types';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
@@ -38,6 +39,7 @@ import {
   defaultTeachStepKindForGroup,
   evaluateTeachStepSplit,
   prepareTeachStepExamples,
+  readTeachStepReplacement,
   renderTeachStepMaskOverlay,
   runTeachStepAuthoring,
   saveProvenCapabilityToLook,
@@ -248,7 +250,23 @@ function ProjectMethodTeachStepBody({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [examples, setExamples] = useState<readonly TeachStepPhotoExample[]>([]);
   const [sourcesById, setSourcesById] = useState<ReadonlyMap<string, LocalMethodSource>>(() => new Map());
-  const [diagnostics, setDiagnostics] = useState<TeachStepSplitDiagnostics | null>(null);
+  const [checkedSplit, setCheckedSplit] = useState<{
+    readonly examples: readonly TeachStepPhotoExample[];
+    readonly kind: TeachStepKind;
+    readonly diagnostics: TeachStepSplitDiagnostics;
+  } | null>(null);
+  const diagnostics = checkedSplit?.examples === examples && checkedSplit.kind === kind ? checkedSplit.diagnostics : null;
+  const [replacementFor, setReplacementFor] = useState<string | null>(null);
+  const [replacementId, setReplacementId] = useState('');
+  const [replacementError, setReplacementError] = useState(false);
+  const [readingReplacement, setReadingReplacement] = useState(false);
+  const replacementAbort = useRef<AbortController | null>(null);
+  const replacementSelectRef = useRef<HTMLSelectElement>(null);
+  const replacementFocusId = useRef<string | null>(null);
+  const replacementPhotos = useMemo(() => {
+    const used = new Set(examples.map(example => example.documentRefId));
+    return projectMethodPhotos(project).filter(photo => !used.has(photo.id));
+  }, [examples, project]);
 
   // Engine connection & actual recipient discovery
   const connection = useSyncExternalStore(generalImageConnection.subscribe, generalImageConnection.get);
@@ -272,8 +290,10 @@ function ProjectMethodTeachStepBody({
   );
 
   // Consent & preview opt-in state (BOTH unchecked by default!)
-  const [shareConfirmed, setShareConfirmed] = useState(false);
-  const [shareThumbnails, setShareThumbnails] = useState(false);
+  const [consentedRecipient, setConsentedRecipient] = useState<typeof actualRecipient>(null);
+  const shareConfirmed = actualRecipient !== null && consentedRecipient === actualRecipient;
+  const [previewRecipient, setPreviewRecipient] = useState<typeof actualRecipient>(null);
+  const shareThumbnails = actualRecipient !== null && previewRecipient === actualRecipient;
   const [showSamplePreviews, setShowSamplePreviews] = useState(false);
   const [samplePreviews, setSamplePreviews] = useState<readonly ProjectCapabilityAuthoringSamplePreview[] | null>(null);
 
@@ -286,19 +306,19 @@ function ProjectMethodTeachStepBody({
   const [provenMaskOverlays, setProvenMaskOverlays] = useState<ReadonlyMap<string, RgbaPixels>>(() => new Map());
   const [provenPreviewMode, setProvenPreviewMode] = useState<'original' | 'mask'>('mask');
   const activeAbort = useRef<AbortController | null>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => () => activeAbort.current?.abort(), []);
+  useEffect(() => () => replacementAbort.current?.abort(), []);
+  useEffect(() => { if (replacementFor) replacementSelectRef.current?.focus(); }, [replacementFor]);
+  useEffect(() => { titleRef.current?.focus(); }, []);
 
   useEffect(() => {
     onBusyChange?.(progress !== null || saving);
   }, [onBusyChange, progress, saving]);
 
-  // Load initial 6–8 examples on-device ($0)
-  useEffect(() => {
-    const controller = new AbortController();
-    setLoadingExamples(true);
-    setLoadError(null);
-    const heldIds = group.rows.map(row => row.documentRefId);
+  const exampleLabels = useMemo(() => {
+    const heldPhotoIds = new Set(group.rows.map(row => row.documentRefId));
     const recordedReasons = new Map<string, number>();
     for (const row of group.rows) {
       const code = row.failure?.failedCapability?.reasonCode
@@ -309,15 +329,20 @@ function ProjectMethodTeachStepBody({
     }
     const distinctRecorded = new Set(recordedReasons.values());
     // When every held photo in a step-held group shares one recorded reason, carry it as the group fallback.
-    const groupDefaultReasonCode = initialDefaults.defaultVerdictReasonCode
+    const defaultVerdictReasonCode = initialDefaults.defaultVerdictReasonCode
       ?? (group.kind === 'capability-held' && distinctRecorded.size === 1 ? [...distinctRecorded][0]! : null);
+    return { heldPhotoIds, defaultVerdictReasonCode, groupKind: group.kind, recordedVerdictReasonsByPhotoId: recordedReasons };
+  }, [group.kind, group.rows, initialDefaults.defaultVerdictReasonCode]);
+
+  // Load initial 6–8 examples on-device ($0)
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoadingExamples(true);
+    setLoadError(null);
     void prepareTeachStepExamples({
       project,
-      heldPhotoIds: heldIds,
       readyPhotoIds,
-      defaultVerdictReasonCode: groupDefaultReasonCode,
-      groupKind: group.kind,
-      recordedVerdictReasonsByPhotoId: recordedReasons,
+      labels: exampleLabels,
       readSource,
       signal: controller.signal,
     }).then(prepared => {
@@ -332,16 +357,16 @@ function ProjectMethodTeachStepBody({
       }
     });
     return () => controller.abort();
-  }, [group.kind, group.rows, initialDefaults.defaultVerdictReasonCode, project, readSource, readyPhotoIds]);
+  }, [exampleLabels, project, readSource, readyPhotoIds]);
 
   // Re-evaluate split distinctness & polarity live ($0) whenever examples or kind change
   useEffect(() => {
     let active = true;
-    void evaluateTeachStepSplit(examples, kind).then(next => {
-      if (active) setDiagnostics(next);
+    void evaluateTeachStepSplit(examples, kind, sourcesById).then(next => {
+      if (active) setCheckedSplit({ examples, kind, diagnostics: next });
     });
     return () => { active = false; };
-  }, [examples, kind]);
+  }, [examples, kind, sourcesById]);
 
   // Probe local worker capability authoring readiness when no test override is supplied
   useEffect(() => {
@@ -441,16 +466,57 @@ function ProjectMethodTeachStepBody({
     return () => { active = false; };
   }, [examples, kind, openCapabilitySandbox, outcome, sourcesById]);
 
-  const updateExample = (documentRefId: string, updater: (current: TeachStepPhotoExample) => TeachStepPhotoExample) => {
-    setExamples(current => current.map(item => (item.documentRefId === documentRefId ? updater(item) : item)));
+  const resetExampleSharing = () => {
+    setConsentedRecipient(null);
+    setPreviewRecipient(null);
+    setShowSamplePreviews(false);
+  };
+  const updateExample = (example: TeachStepPhotoExample, updater: (current: TeachStepPhotoExample) => TeachStepPhotoExample) => {
+    if (example.split === 'sample') setConsentedRecipient(null);
+    setExamples(current => current.map(item => (item.documentRefId === example.documentRefId ? updater(item) : item)));
+  };
+  const closeReplacement = (focusId: string) => {
+    replacementFocusId.current = focusId;
+    setReplacementFor(null);
+    setReplacementId('');
+    setReplacementError(false);
+  };
+  const replaceExample = async (example: TeachStepPhotoExample) => {
+    const ref = replacementPhotos.find(photo => photo.id === replacementId);
+    if (!ref || replacementAbort.current) return;
+    const controller = new AbortController();
+    replacementAbort.current = controller;
+    setReadingReplacement(true);
+    setReplacementError(false);
+    try {
+      const replacement = await readTeachStepReplacement({
+        project, ref, readSource, labels: exampleLabels, split: example.split, signal: controller.signal,
+      });
+      if (controller.signal.aborted) return;
+      setExamples(current => current.map(item => item === example ? replacement.example : item));
+      setSourcesById(current => {
+        const next = new Map(current);
+        next.delete(example.documentRefId);
+        next.set(ref.id, replacement.source);
+        return next;
+      });
+      if (example.split === 'sample') resetExampleSharing();
+      closeReplacement(ref.id);
+    } catch {
+      if (!controller.signal.aborted) setReplacementError(true);
+    } finally {
+      replacementAbort.current = null;
+      if (!controller.signal.aborted) setReadingReplacement(false);
+    }
   };
 
   const working = progress !== null || saving;
+  const editingLocked = working || readingReplacement;
   const engineOverride = clientOverride !== undefined || statusOverride !== undefined;
   const engineReady = Boolean((engineOverride || connection.phase === 'connected')
     && effectiveClient && effectiveStatus?.ready && actualRecipient);
   const canSubmit = Boolean(
-    !working
+    !editingLocked
     && !loadingExamples
     && engineReady
     && canReserve
@@ -545,6 +611,7 @@ function ProjectMethodTeachStepBody({
     : diagnostics?.blocker === 'missing-sample-polarity' ? COPY.readinessMissingSamplePolarity
     : diagnostics?.blocker === 'missing-held-out-positive' ? COPY.readinessMissingHeldOutPositive
     : diagnostics?.blocker === 'missing-held-out-negative' ? COPY.readinessMissingHeldOutNegative
+    : diagnostics?.blocker === 'duplicate-photos' ? COPY.readinessDuplicatePhotos
     : diagnostics?.blocker === 'missing-boxes' ? COPY.readinessMissingBoxes(diagnostics.missingBoxes.length)
     : diagnostics?.blocker === 'missing-verdict-reasons' ? COPY.readinessMissingVerdictReasons(diagnostics.missingVerdictReasons.length)
     : null;
@@ -559,6 +626,12 @@ function ProjectMethodTeachStepBody({
 
   const renderExampleCard = (example: TeachStepPhotoExample) => {
     const source = sourcesById.get(example.documentRefId);
+    const replacing = replacementFor === example.documentRefId;
+    const issue = diagnostics?.duplicatePhotoIds.has(example.documentRefId) ? COPY.readinessDuplicatePhoto
+      : diagnostics?.heldOutLookAlikes.has(example.documentRefId) ? COPY.readinessLookAlikePhoto
+      : diagnostics?.missingBoxes.includes(example.documentRefId) || diagnostics?.missingVerdictReasons.includes(example.documentRefId)
+        ? COPY.readinessLabelRequired
+        : null;
     return (
       <li
         className="grid min-w-0 grid-cols-1 content-start gap-2 overflow-hidden rounded border border-border bg-panel-raised p-2.5"
@@ -566,33 +639,20 @@ function ProjectMethodTeachStepBody({
         data-teach-step-split={example.split}
         key={example.documentRefId}
       >
-        <div className="flex min-w-0 items-center justify-between gap-2">
-          <span className="min-w-0 truncate text-[11px] font-medium text-primary" title={example.title}>{example.title}</span>
-          <button
-            className="focus-ring shrink-0 rounded border border-border px-1.5 py-0.5 text-[10px] text-secondary hover:text-primary disabled:opacity-50"
-            disabled={working}
-            onClick={() => updateExample(example.documentRefId, item => ({
-              ...item,
-              split: item.split === 'sample' ? 'heldOut' : 'sample',
-            }))}
-            type="button"
-          >
-            {example.split === 'sample' ? COPY.swapToHeldOut : COPY.swapToSample}
-          </button>
-        </div>
+        <span className="min-w-0 truncate text-[11px] font-medium text-primary" title={example.title}>{example.title}</span>
         <ExampleThumbnail
-          disabled={working}
+          disabled={editingLocked}
           example={example}
           kind={kind}
-          onBoxChange={box => updateExample(example.documentRefId, item => ({ ...item, box }))}
+          onBoxChange={box => updateExample(example, item => ({ ...item, box }))}
           source={source}
         />
         <div className="flex flex-wrap items-center gap-1.5">
           <button
             aria-pressed={example.positive}
             className={TOGGLE}
-            disabled={working}
-            onClick={() => updateExample(example.documentRefId, item => ({
+            disabled={editingLocked}
+            onClick={() => updateExample(example, item => ({
               ...item,
               positive: true,
               box: item.box ?? (kind !== 'verdict' ? {
@@ -609,8 +669,8 @@ function ProjectMethodTeachStepBody({
           <button
             aria-pressed={!example.positive}
             className={TOGGLE}
-            disabled={working}
-            onClick={() => updateExample(example.documentRefId, item => ({ ...item, positive: false, box: null }))}
+            disabled={editingLocked}
+            onClick={() => updateExample(example, item => ({ ...item, positive: false, box: null }))}
             type="button"
           >
             {kind === 'verdict' ? COPY.labelPass : kind === 'exclusion-mask' ? COPY.labelNoMark : COPY.labelNoProduct}
@@ -621,11 +681,11 @@ function ProjectMethodTeachStepBody({
             <span>{COPY.verdictReasonLabel}</span>
             <select
               className="focus-ring h-7 w-full min-w-0 rounded border border-border bg-input px-1.5 text-[11px] text-primary"
-              disabled={working}
+              disabled={editingLocked}
               onChange={event => {
                 const raw = event.currentTarget.value;
                 const code = raw ? Number(raw) : null;
-                updateExample(example.documentRefId, item => ({ ...item, verdictReasonCode: code }));
+                updateExample(example, item => ({ ...item, verdictReasonCode: code }));
               }}
               value={example.verdictReasonCode ?? ''}
             >
@@ -643,8 +703,8 @@ function ProjectMethodTeachStepBody({
                 <span>{COPY.boxSummary(example.box.x, example.box.y, example.box.width, example.box.height)}</span>
                 <button
                   className="focus-ring underline hover:text-primary"
-                  disabled={working}
-                  onClick={() => updateExample(example.documentRefId, item => ({ ...item, box: null }))}
+                  disabled={editingLocked}
+                  onClick={() => updateExample(example, item => ({ ...item, box: null }))}
                   type="button"
                 >
                   {COPY.clearBox}
@@ -655,6 +715,74 @@ function ProjectMethodTeachStepBody({
             )}
           </div>
         ) : null}
+        {issue ? <p className="text-[11px] font-medium text-primary">{issue}</p> : null}
+        <div className="flex flex-wrap gap-1">
+          <button
+            aria-expanded={replacing}
+            aria-label={COPY.replacePhotoLabel(example.title)}
+            className={`${BUTTON} px-2 text-[11px]`}
+            disabled={editingLocked || replacementPhotos.length === 0}
+            onClick={() => {
+              if (replacing) closeReplacement(example.documentRefId);
+              else {
+                setReplacementFor(example.documentRefId);
+                setReplacementId('');
+                setReplacementError(false);
+              }
+            }}
+            ref={button => {
+              if (button && !editingLocked && replacementFocusId.current === example.documentRefId) {
+                replacementFocusId.current = null;
+                button.focus();
+              }
+            }}
+            title={replacementPhotos.length === 0 ? COPY.noReplacementPhotos : undefined}
+            type="button"
+          >
+            {COPY.replacePhoto}
+          </button>
+          <button
+            className={`${BUTTON} px-2 text-[11px]`}
+            disabled={editingLocked || replacing}
+            onClick={() => {
+              resetExampleSharing();
+              updateExample(example, item => ({ ...item, split: item.split === 'sample' ? 'heldOut' : 'sample' }));
+            }}
+            type="button"
+          >
+            {example.split === 'sample' ? COPY.swapToHeldOut : COPY.swapToSample}
+          </button>
+        </div>
+        {replacing ? (
+          <div className="grid min-w-0 gap-2 rounded border border-border bg-panel p-2">
+            <label className="grid min-w-0 gap-1 text-[11px] text-secondary">
+              {COPY.replacementPhotoLabel}
+              <select
+                className="focus-ring h-8 w-full min-w-0 rounded border border-border bg-input px-1.5 text-[11px] text-primary"
+                disabled={editingLocked}
+                onChange={event => { setReplacementId(event.currentTarget.value); setReplacementError(false); }}
+                ref={replacementSelectRef}
+                value={replacementId}
+              >
+                <option value="">{COPY.replacementPlaceholder}</option>
+                {replacementPhotos.map(photo => <option key={photo.id} value={photo.id}>{photo.title}</option>)}
+              </select>
+            </label>
+            {readingReplacement || replacementError ? (
+              <p className="text-[11px] text-primary" role="status">
+                {readingReplacement ? COPY.replacingPhoto : COPY.replacePhotoFailed}
+              </p>
+            ) : null}
+            <div className="flex flex-wrap gap-1">
+              <button className={PRIMARY} disabled={editingLocked || !replacementId} onClick={() => void replaceExample(example)} type="button">
+                {COPY.replaceInSplit(example.split)}
+              </button>
+              <button className={BUTTON} disabled={editingLocked} onClick={() => closeReplacement(example.documentRefId)} type="button">
+                {COPY.cancel}
+              </button>
+            </div>
+          </div>
+        ) : null}
       </li>
     );
   };
@@ -662,7 +790,7 @@ function ProjectMethodTeachStepBody({
   return (
     <section aria-labelledby="project-methods-teach-step-title" className={SECTION} data-project-method-teach-step="true">
       <div className="grid gap-1">
-        <h3 className="text-[13px] font-semibold text-primary" id="project-methods-teach-step-title">{COPY.title}</h3>
+        <h3 className="text-[13px] font-semibold text-primary" id="project-methods-teach-step-title" ref={titleRef} tabIndex={-1}>{COPY.title}</h3>
         <p className="text-[12px] text-secondary">{COPY.intro}</p>
       </div>
       {!outcome && !progress ? (
@@ -821,7 +949,7 @@ function ProjectMethodTeachStepBody({
                     checked={kind === option}
                     disabled={working}
                     name="teach-step-kind"
-                    onChange={() => setKind(option)}
+                    onChange={() => { setConsentedRecipient(null); setKind(option); }}
                     type="radio"
                   />
                   <span>{COPY.kindOptions[option]}</span>
@@ -837,7 +965,7 @@ function ProjectMethodTeachStepBody({
                 className="focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary"
                 disabled={working}
                 maxLength={60}
-                onChange={event => setStepName(event.currentTarget.value)}
+                onChange={event => { setConsentedRecipient(null); setStepName(event.currentTarget.value); }}
                 placeholder={COPY.stepNamePlaceholder}
                 value={stepName}
               />
@@ -848,7 +976,7 @@ function ProjectMethodTeachStepBody({
                 className="focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary"
                 disabled={working}
                 maxLength={160}
-                onChange={event => setSentence(event.currentTarget.value)}
+                onChange={event => { setConsentedRecipient(null); setSentence(event.currentTarget.value); }}
                 placeholder={COPY.sentencePlaceholder}
                 value={sentence}
               />
@@ -917,104 +1045,104 @@ function ProjectMethodTeachStepBody({
 
           {/* Stage 2: Explicit sharing & spending choice card */}
           {engineReady ? (
-          <div
-            className="grid content-start gap-2 rounded border border-border bg-panel-raised p-3"
-            data-project-method-teach-step-consent="true"
-          >
-            <p className="text-[12px] font-semibold text-primary">{COPY.engineCardTitle}</p>
+            <div
+              className="grid content-start gap-2 rounded border border-border bg-panel-raised p-3"
+              data-project-method-teach-step-consent="true"
+            >
+              <p className="text-[12px] font-semibold text-primary">{COPY.sharingCardTitle}</p>
 
-                <p className="text-[11px] text-secondary" data-teach-step-recipient={actualRecipient ?? undefined}>
-                  {recipientName ? COPY.recipientDisclosure(recipientName) : COPY.recipientUnknown}
-                </p>
-                <p className="text-[11px] font-medium text-primary" data-teach-step-held-out-guarantee="true">
-                  {COPY.teachStepHeldOutNeverSent}
-                </p>
-                <p className="text-[11px] text-primary" data-teach-step-spend-limit="true">
-                  {subscriptionCli
-                    ? COPY.spendingCapSubscription(capMicros, maxCallsWithinCap)
-                    : COPY.spendingCapPaid(capMicros, engineCapMicros, maxCallsWithinCap)}
-                </p>
-                {!canReserve ? (
-                  <p className="text-[11px] text-primary" role="status">{COPY.noBudget(minReserveMicros)}</p>
-                ) : null}
+              <p className="text-[11px] text-secondary" data-teach-step-recipient={actualRecipient ?? undefined}>
+                {recipientName ? COPY.recipientDisclosure(recipientName) : COPY.recipientUnknown}
+              </p>
+              <p className="text-[11px] font-medium text-primary" data-teach-step-held-out-guarantee="true">
+                {COPY.teachStepHeldOutNeverSent}
+              </p>
+              <p className="text-[11px] text-primary" data-teach-step-spend-limit="true">
+                {subscriptionCli
+                  ? COPY.spendingCapSubscription(capMicros, maxCallsWithinCap)
+                  : COPY.spendingCapPaid(capMicros, engineCapMicros, maxCallsWithinCap)}
+              </p>
+              {!canReserve ? (
+                <p className="text-[11px] text-primary" role="status">{COPY.noBudget(minReserveMicros)}</p>
+                  ) : null}
 
-                {/* Explicit share confirmation checkbox (UNCHECKED by default) */}
-                <label className="flex cursor-pointer items-start gap-2 text-[12px] text-primary">
+              {/* Explicit share confirmation checkbox (UNCHECKED by default) */}
+              <label className="flex cursor-pointer items-start gap-2 text-[12px] text-primary">
+                <input
+                  checked={shareConfirmed}
+                  data-teach-step-share-checkbox="true"
+                  disabled={working || !canReserve}
+                  onChange={event => setConsentedRecipient(event.currentTarget.checked ? actualRecipient : null)}
+                  type="checkbox"
+                />
+                <span>{recipientName ? COPY.shareConsentLabel(recipientName) : COPY.recipientUnknown}</span>
+              </label>
+
+              {/* Opt-in sample previews checkbox (UNCHECKED by default — ADR 0161) */}
+              <div className="grid gap-1.5">
+                <label className="flex cursor-pointer items-start gap-2 text-[12px] text-secondary">
                   <input
-                    checked={shareConfirmed}
-                    data-teach-step-share-checkbox="true"
-                    disabled={working || !canReserve}
-                    onChange={event => setShareConfirmed(event.currentTarget.checked)}
+                    checked={shareThumbnails}
+                    data-teach-step-previews-checkbox="true"
+                    disabled={working}
+                    onChange={event => {
+                      const checked = event.currentTarget.checked;
+                      setPreviewRecipient(checked ? actualRecipient : null);
+                      if (!checked) setShowSamplePreviews(false);
+                    }}
                     type="checkbox"
                   />
-                  <span>{recipientName ? COPY.shareConsentLabel(recipientName) : COPY.recipientUnknown}</span>
+                  <span>{COPY.teachStepShareSamplesLabel(sampleExamples.length)}</span>
                 </label>
-
-                {/* Opt-in sample previews checkbox (UNCHECKED by default — ADR 0161) */}
-                <div className="grid gap-1.5">
-                  <label className="flex cursor-pointer items-start gap-2 text-[12px] text-secondary">
-                    <input
-                      checked={shareThumbnails}
-                      data-teach-step-previews-checkbox="true"
+                {shareThumbnails ? (
+                  <div className="grid gap-2 pl-5">
+                    <button
+                      className="focus-ring w-fit text-[11px] text-primary underline underline-offset-2"
                       disabled={working}
-                      onChange={event => {
-                        const checked = event.currentTarget.checked;
-                        setShareThumbnails(checked);
-                        if (!checked) setShowSamplePreviews(false);
-                      }}
-                      type="checkbox"
-                    />
-                    <span>{COPY.teachStepShareSamplesLabel(sampleExamples.length)}</span>
-                  </label>
-                  {shareThumbnails ? (
-                    <div className="grid gap-2 pl-5">
-                      <button
-                        className="focus-ring w-fit text-[11px] text-primary underline underline-offset-2"
-                        disabled={working}
-                        onClick={() => setShowSamplePreviews(open => !open)}
-                        type="button"
-                      >
-                        {showSamplePreviews ? COPY.hideSamplePreviews : COPY.reviewSamplePreviews}
-                      </button>
-                      {showSamplePreviews && samplePreviews ? (
-                        <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4" data-teach-step-sample-previews="true">
-                          {samplePreviews.map(preview => {
-                            const title = sampleExamples.find(item => item.documentRefId === preview.photoId)?.title ?? preview.photoId;
-                            return (
-                              <li className="grid min-w-0 gap-1 text-[11px] text-primary" key={preview.photoId}>
-                                <img
-                                  alt={COPY.previewAlt(title, preview.width, preview.height)}
-                                  className="aspect-square w-full rounded border border-border bg-input object-contain"
-                                  src={preview.dataUrl}
-                                />
-                                <span className="truncate" title={title}>{title}</span>
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      ) : null}
-                    </div>
-                  ) : null}
-                </div>
+                      onClick={() => setShowSamplePreviews(open => !open)}
+                      type="button"
+                    >
+                      {showSamplePreviews ? COPY.hideSamplePreviews : COPY.reviewSamplePreviews}
+                    </button>
+                    {showSamplePreviews && samplePreviews ? (
+                      <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4" data-teach-step-sample-previews="true">
+                        {samplePreviews.map(preview => {
+                          const title = sampleExamples.find(item => item.documentRefId === preview.photoId)?.title ?? preview.photoId;
+                          return (
+                            <li className="grid min-w-0 gap-1 text-[11px] text-primary" key={preview.photoId}>
+                              <img
+                                alt={COPY.previewAlt(title, preview.width, preview.height)}
+                                className="aspect-square w-full rounded border border-border bg-input object-contain"
+                                src={preview.dataUrl}
+                              />
+                              <span className="truncate" title={title}>{title}</span>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
 
-                <div className="flex flex-wrap items-center gap-2 pt-1">
-                  <button
-                    className={PRIMARY}
-                    data-teach-step-submit="true"
-                    disabled={!canSubmit}
-                    onClick={() => void startAuthoring()}
-                    type="button"
-                  >
-                    {shareThumbnails ? COPY.teachStepConfirmWithPreviews : COPY.teachStepConfirm}
-                  </button>
-                  <button className={BUTTON} disabled={working} onClick={onCancel} type="button">
-                    {COPY.cancel}
-                  </button>
-                  {!shareConfirmed && diagnostics?.ready && canReserve ? (
-                    <span className="text-[11px] text-secondary">{COPY.consentRequiredHint}</span>
-                  ) : null}
-                </div>
-          </div>
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                  className={PRIMARY}
+                  data-teach-step-submit="true"
+                  disabled={!canSubmit}
+                  onClick={() => void startAuthoring()}
+                  type="button"
+                >
+                  {shareThumbnails ? COPY.teachStepConfirmWithPreviews : COPY.teachStepConfirm}
+                </button>
+                <button className={BUTTON} disabled={working} onClick={onCancel} type="button">
+                  {COPY.cancel}
+                </button>
+                {!shareConfirmed && diagnostics?.ready && canReserve ? (
+                  <span className="text-[11px] text-secondary">{COPY.consentRequiredHint}</span>
+                ) : null}
+              </div>
+            </div>
           ) : null}
         </>
       ) : null}
