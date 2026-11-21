@@ -23,8 +23,15 @@ import { ProjectMethodNeedCheckGroups } from './ProjectMethodNeedCheckGroups';
 import type { ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 import type { ProjectMethodResultRow, ProjectMethodSourceReader, SavedProjectMethod } from './projectMethodFlow';
 import { ProjectMethodTeachStep } from './ProjectMethodTeachStep';
-import { PROJECT_METHOD_TEACH_STEP_COPY as COPY } from './projectMethodTeachStepCopy';
-import { saveProvenCapabilityToLook, type TeachStepClientPort } from './projectMethodTeachStepFlow';
+import {
+  PROJECT_METHOD_TEACH_STEP_COPY as COPY,
+  teachStepRecipientLabel,
+} from './projectMethodTeachStepCopy';
+import {
+  defaultTeachStepKindForGroup,
+  saveProvenCapabilityToLook,
+  type TeachStepClientPort,
+} from './projectMethodTeachStepFlow';
 
 let connectionState = { phase: 'connected' as const, worker: candidateFixtureStatus };
 const connectionListeners = new Set<() => void>();
@@ -383,6 +390,117 @@ describe('ProjectMethodTeachStep & Need-a-check entry', () => {
     );
     expect(agyConsent.textContent).toContain('OpenAI (through Codex)');
     expect(agyConsent.textContent).not.toMatch(/via .+ via/i);
+
+    // Every recipient's sharing sentence and consent label name the recipient strictly once.
+    for (const recipient of ['openai', 'gemini', 'codex-cli', 'claude-cli', 'agy-cli'] as const) {
+      const label = teachStepRecipientLabel(recipient)!;
+      const disclosure = COPY.recipientDisclosure(label);
+      const consent = COPY.shareConsentLabel(label);
+      expect(disclosure.split(label)).toHaveLength(2);
+      expect(consent.split(label)).toHaveLength(2);
+      expect(disclosure).not.toMatch(/via .+ via/i);
+      expect(consent).not.toMatch(/via .+ via/i);
+    }
+  });
+
+  it('defaults hold reason and step name from the source group across built-in and held-by-step groups', async () => {
+    expect(defaultTeachStepKindForGroup('busy-background').defaultVerdictReasonCode).toBe(4);
+    expect(defaultTeachStepKindForGroup('cropped-at-edge').defaultVerdictReasonCode).toBe(6);
+    expect(defaultTeachStepKindForGroup('overlay-text').defaultVerdictReasonCode).toBe(5);
+    expect(defaultTeachStepKindForGroup('multiple-products').defaultVerdictReasonCode).toBe(2);
+    expect(defaultTeachStepKindForGroup('outline-uncertain').defaultVerdictReasonCode).toBeNull();
+    expect(defaultTeachStepKindForGroup('capability-held', 'exclusion-mask').defaultKind).toBe('exclusion-mask');
+
+    const { project, readyPhotoIds, readSource, savedMethod } = makeFixture(6);
+    const heldRows: ProjectMethodResultRow[] = [
+      {
+        ordinal: 0,
+        documentRefId: 'photo-0',
+        state: 'needs-check',
+        reason: 'Kit with several separate parts.',
+        failure: {
+          failures: ['capability-verdict:Hold number sheets and hardware kits'],
+          failedCapability: {
+            capabilityId: 'hold-sheets-and-kits',
+            name: 'Hold number sheets and hardware kits',
+            outputKind: 'verdict',
+            code: 'capability-verdict',
+            reasonCode: 2,
+            reasonText: 'Kit with several separate parts.',
+          },
+        },
+      },
+      {
+        ordinal: 1,
+        documentRefId: 'photo-1',
+        state: 'needs-check',
+        reason: 'Sheet of labels or repeated items.',
+        failure: {
+          failures: ['capability-verdict:Hold number sheets and hardware kits'],
+          failedCapability: {
+            capabilityId: 'hold-sheets-and-kits',
+            name: 'Hold number sheets and hardware kits',
+            outputKind: 'verdict',
+            code: 'capability-verdict',
+            reasonCode: 3,
+            reasonText: 'Sheet of labels or repeated items.',
+          },
+        },
+      },
+      {
+        ordinal: 2,
+        documentRefId: 'photo-2',
+        state: 'needs-check',
+        reason: 'Kit with several separate parts.',
+        failure: {
+          failures: ['capability-verdict:Hold number sheets and hardware kits'],
+          failedCapability: {
+            capabilityId: 'hold-sheets-and-kits',
+            name: 'Hold number sheets and hardware kits',
+            outputKind: 'verdict',
+            code: 'capability-verdict',
+            reasonCode: 2,
+            reasonText: 'Kit with several separate parts.',
+          },
+        },
+      },
+    ];
+    const stepHeldGroup: ProjectMethodNeedCheckGroup = {
+      kind: 'capability-held',
+      groupKey: 'capability-held:hold-sheets-and-kits',
+      title: 'Held by “Hold number sheets and hardware kits”',
+      fix: 'This step held these photos so the look wouldn’t change them.',
+      canRetryWithSettings: true,
+      capability: {
+        capabilityId: 'hold-sheets-and-kits',
+        name: 'Hold number sheets and hardware kits',
+        outputKind: 'verdict',
+        code: 'capability-verdict',
+      },
+      rows: heldRows,
+    };
+
+    render(
+      <ProjectMethodTeachStep
+        clientOverride={{ status: vi.fn(), authorTurn: vi.fn() }}
+        group={stepHeldGroup}
+        onCancel={vi.fn()}
+        onSaved={vi.fn()}
+        project={project}
+        readSource={readSource}
+        readyPhotoIds={readyPhotoIds}
+        savedMethod={savedMethod}
+        statusOverride={{ version: PROJECT_CAPABILITY_AUTHORING.version, ready: true, recipient: 'agy-cli', model: 'gemini-4-neon-low' }}
+      />,
+    );
+
+    await waitFor(() => expect(document.querySelector('[data-teach-step-readiness="ready"]')).not.toBeNull());
+    // Step name uses the step's name cleanly without "Hold held by …".
+    const nameInput = screen.getByLabelText(COPY.stepNameLabel) as HTMLInputElement;
+    expect(nameInput.value).toBe('Hold number sheets and hardware kits');
+    // Each held example preserves its recorded hold reason (kits = 2, sheet = 3) — never glare (9).
+    const values = [...document.querySelectorAll('select')].map(el => (el as HTMLSelectElement).value).sort();
+    expect(values).toEqual(['2', '2', '3']);
   });
 
   it('defaults verdict reasons from group kind (kits/sheets) and leaves ambiguous cutout groups unset until chosen', async () => {

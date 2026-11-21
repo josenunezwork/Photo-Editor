@@ -48,6 +48,7 @@ import {
   type TeachStepProgress,
   type TeachStepSplitDiagnostics,
 } from './projectMethodTeachStepFlow';
+import { ProjectMethodMaskLegend } from './ProjectMethodMaskLegend';
 import { BUTTON, PRIMARY, SECTION, TOGGLE } from './projectMethodsStyles';
 import { downscaleRgba, RgbaView, type RgbaPixels } from './RgbaView';
 
@@ -204,22 +205,33 @@ function ProjectMethodTeachStepBody({
   onSaved,
   onCancel,
 }: ProjectMethodTeachStepProps) {
-  const initialDefaults = useMemo(() => defaultTeachStepKindForGroup(group.kind), [group.kind]);
+  const initialDefaults = useMemo(
+    () => defaultTeachStepKindForGroup(group.kind, group.capability?.outputKind),
+    [group.capability?.outputKind, group.kind],
+  );
   const [kind, setKind] = useState<TeachStepKind>(initialDefaults.defaultKind);
-  const [stepName, setStepName] = useState(() =>
-    initialDefaults.defaultKind === 'exclusion-mask'
+  const [stepName, setStepName] = useState(() => {
+    if (group.kind === 'capability-held' && group.capability?.name) {
+      return group.capability.name;
+    }
+    return initialDefaults.defaultKind === 'exclusion-mask'
       ? 'Clean margin marks'
       : initialDefaults.defaultKind === 'subject-mask'
         ? 'Find product cutout'
-        : `Hold ${group.title.toLowerCase()}`,
-  );
-  const [sentence, setSentence] = useState(() =>
-    initialDefaults.defaultKind === 'exclusion-mask'
-      ? 'Clean unwanted marks or text on the plain background without touching the product.'
-      : initialDefaults.defaultKind === 'subject-mask'
-        ? 'Separate the product cleanly from the background.'
-        : `Hold photos like the “${group.title}” group for manual review before applying the look.`,
-  );
+        : `Hold ${group.title.toLowerCase()}`;
+  });
+  const [sentence, setSentence] = useState(() => {
+    if (initialDefaults.defaultKind === 'exclusion-mask') {
+      return 'Clean unwanted marks or text on the plain background without touching the product.';
+    }
+    if (initialDefaults.defaultKind === 'subject-mask') {
+      return 'Separate the product cleanly from the background.';
+    }
+    if (group.kind === 'capability-held' && group.capability?.name) {
+      return `Hold photos like those in “${group.capability.name}” for manual review before applying the look.`;
+    }
+    return `Hold photos like the “${group.title}” group for manual review before applying the look.`;
+  });
 
   const latestLook = savedMethod.versions.at(-1);
   const existingCapabilities = useMemo(
@@ -294,11 +306,15 @@ function ProjectMethodTeachStepBody({
         recordedReasons.set(row.documentRefId, code);
       }
     }
+    const distinctRecorded = new Set(recordedReasons.values());
+    // When every held photo in a step-held group shares one recorded reason, carry it as the group fallback.
+    const groupDefaultReasonCode = initialDefaults.defaultVerdictReasonCode
+      ?? (group.kind === 'capability-held' && distinctRecorded.size === 1 ? [...distinctRecorded][0]! : null);
     void prepareTeachStepExamples({
       project,
       heldPhotoIds: heldIds,
       readyPhotoIds,
-      defaultVerdictReasonCode: initialDefaults.defaultVerdictReasonCode,
+      defaultVerdictReasonCode: groupDefaultReasonCode,
       groupKind: group.kind,
       recordedVerdictReasonsByPhotoId: recordedReasons,
       readSource,
@@ -668,23 +684,26 @@ function ProjectMethodTeachStepBody({
             </p>
           </div>
           {kind !== 'verdict' && provenMaskOverlays.size > 0 ? (
-            <div className="flex items-center gap-1" role="group">
-              <button
-                aria-pressed={provenPreviewMode === 'original'}
-                className={TOGGLE}
-                onClick={() => setProvenPreviewMode('original')}
-                type="button"
-              >
-                {COPY.viewOriginal}
-              </button>
-              <button
-                aria-pressed={provenPreviewMode === 'mask'}
-                className={TOGGLE}
-                onClick={() => setProvenPreviewMode('mask')}
-                type="button"
-              >
-                {COPY.viewStepMask}
-              </button>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div aria-label={COPY.provenPreviewViewLabel} className="flex items-center gap-1" role="group">
+                <button
+                  aria-pressed={provenPreviewMode === 'original'}
+                  className={TOGGLE}
+                  onClick={() => setProvenPreviewMode('original')}
+                  type="button"
+                >
+                  {COPY.viewOriginal}
+                </button>
+                <button
+                  aria-pressed={provenPreviewMode === 'mask'}
+                  className={TOGGLE}
+                  onClick={() => setProvenPreviewMode('mask')}
+                  type="button"
+                >
+                  {COPY.viewStepMask}
+                </button>
+              </div>
+              {provenPreviewMode === 'mask' ? <ProjectMethodMaskLegend showOverlap={false} /> : null}
             </div>
           ) : null}
           <ul className="grid gap-2 sm:grid-cols-2 md:grid-cols-4">

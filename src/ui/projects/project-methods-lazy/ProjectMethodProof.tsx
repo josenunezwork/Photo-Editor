@@ -8,6 +8,7 @@ import type { ProjectSampleTrial } from './projectMethodFlow';
 import { isMuchSmallerProjectMethodResult } from './projectMethodSizing';
 import { formatMethodResultCardMarks, PROJECT_METHODS_COPY as COPY, projectMethodSampleCheckText } from './projectMethodsCopy';
 import { prepareMethodComparison, ProjectMethodComparison } from './ProjectMethodComparison';
+import { ProjectMethodMaskLegend } from './ProjectMethodMaskLegend';
 import { BUTTON, PRIMARY, TOGGLE } from './projectMethodsStyles';
 import { RgbaView } from './RgbaView';
 
@@ -95,7 +96,6 @@ export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepte
     ) : null}
     {!passed && maskInspector && maskView === 'mask' ? (
       <figure className="grid min-w-0 grid-cols-1 gap-1" data-project-method-mask-frame={trial.refId}>
-        <figcaption className="text-[11px] text-secondary">{maskInspector.toggleLabel}</figcaption>
         <div className="flex h-36 items-center justify-center overflow-hidden rounded border border-border bg-input">
           {maskState.status === 'ready' ? (
             <RgbaView className="max-h-full max-w-full object-contain" label={`${title} ${maskInspector.toggleLabel}`} pixels={maskState.preview.pixels} />
@@ -106,11 +106,10 @@ export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepte
           )}
         </div>
         {maskState.status === 'ready' ? (
-          <p className="text-[11px] text-muted" data-project-method-mask-legend={trial.refId}>
-            {maskInspector.includeProductOverlap || maskState.preview.hasProductOverlap
-              ? COPY.cardMaskOverlapLegend
-              : COPY.cardMaskLegend}
-          </p>
+          <ProjectMethodMaskLegend
+            photoId={trial.refId}
+            showOverlap={maskInspector.includeProductOverlap || maskState.preview.hasProductOverlap}
+          />
         ) : null}
       </figure>
     ) : (
