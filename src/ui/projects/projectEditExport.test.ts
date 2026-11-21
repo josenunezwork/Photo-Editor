@@ -6,10 +6,18 @@ import { useEditorStore } from '@/state/editorStore';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { rememberProjectDocumentLink, clearProjectDocumentLinks } from './projectDocumentLinkage';
-import { projectDocumentHasEdits, projectEditExportFile } from './projectEditExport';
+import { projectDocumentHasEdits, projectEditExportFile, readProjectExportOriginal } from './projectEditExport';
+import { PROJECT_LINKED_COPY } from './projectLinkedCopy';
 const editor = useEditorStore.getState(), tabs = useDocumentTabsStore.getState();
 afterEach(() => { useEditorStore.setState(editor, true); useDocumentTabsStore.setState(tabs, true); clearProjectDocumentLinks(); });
 describe('project edited export', () => {
+  it('reports denied read permission as the reason the linked original is unavailable', async () => {
+    const getFile = vi.fn();
+    const handle = { queryPermission: async () => 'denied', requestPermission: async () => 'denied', getFile } as unknown as FileSystemFileHandle;
+    await expect(readProjectExportOriginal(handle)).rejects.toThrow(PROJECT_LINKED_COPY.exportReadDenied);
+    expect(getFile).not.toHaveBeenCalled();
+  });
+
   it('exports full-size current pixels and restores the prior tab instead of silently using the file handle', async () => {
     const document = makeSingleLayerDocument({}, { width: 4000, height: 3000 });
     rememberProjectDocumentLink(document.id, { projectId: 'p', refId: 'r' });

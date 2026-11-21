@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   BATCH_EXPORT_SETTINGS_STORAGE_KEY,
+  DEFAULT_BATCH_EXPORT_SETTINGS,
+  planConfiguredBatchExportNames,
   readRememberedBatchExportSettings,
 } from '@/lib/library/batchExportSettings';
 import type { LibraryDocumentRef } from '@/lib/library/types';
@@ -81,12 +83,14 @@ describe('ProjectBatchExportReviewDialog', () => {
     );
 
     await chooseSelectOption(user, COPY.formatLabel, COPY.formats.webp);
+    await chooseSelectOption(user, COPY.backgroundLabel, COPY.backgrounds.black);
     await chooseSelectOption(user, COPY.longEdgeLabel, COPY.longEdgePresets['2048']);
     fireEvent.change(screen.getByLabelText(COPY.qualityLabel), { target: { value: '82' } });
     await chooseSelectOption(user, COPY.namingLabel, COPY.namingPatterns['prefix-seq']);
     fireEvent.change(screen.getByLabelText(COPY.prefixLabel), { target: { value: 'lookbook' } });
+    fireEvent.change(screen.getByLabelText(COPY.suffixLabel), { target: { value: 'listing' } });
 
-    expect(screen.getByText('lookbook_001.webp (+1 more file)')).toBeTruthy();
+    expect(screen.getByText('lookbook_001_listing.webp (+1 more file)')).toBeTruthy();
 
     const confirmButton = screen.getByRole('button', { name: COPY.confirm(2) });
     expect(confirmButton.className).toContain('rounded');
@@ -96,16 +100,20 @@ describe('ProjectBatchExportReviewDialog', () => {
       scope: reviewScope.scope,
       documents: docs,
       destination: { kind: 'downloads' },
+      names: expect.arrayContaining([expect.objectContaining({ fileName: 'lookbook_001_listing.webp' })]),
       settings: expect.objectContaining({
         format: 'webp',
         longEdgePreset: '2048',
         quality: 82,
         namingPattern: 'prefix-seq',
         customPrefix: 'lookbook',
+        customSuffix: 'listing',
+        background: 'black',
       }),
     });
     expect(readRememberedBatchExportSettings().format).toBe('webp');
     expect(readRememberedBatchExportSettings().longEdgePreset).toBe('2048');
+    expect(readRememberedBatchExportSettings().background).toBe('black');
 
     unmount();
 
@@ -182,6 +190,30 @@ describe('ProjectBatchExportReviewDialog', () => {
         settings: expect.objectContaining({ format: 'jpeg' }),
       }),
     ));
+  });
+
+  it.each(['folder', 'zip'] as const)('keeps the original sequence for the last photo and offers %s again', async destination => {
+    const user = userEvent.setup();
+    const settings = { ...DEFAULT_BATCH_EXPORT_SETTINGS, namingPattern: 'project-seq' as const };
+    const names = planConfiguredBatchExportNames(docs, 'Catalogue', settings);
+    const directory = { kind: 'directory' } as FileSystemDirectoryHandle;
+    vi.stubGlobal('showDirectoryPicker', vi.fn(async () => directory));
+    const onConfirm = vi.fn();
+    render(<ProjectBatchExportReviewDialog
+      documents={docs.slice(1)}
+      {...reviewScope}
+      resume={{ destination, settings, names }}
+      onCancel={vi.fn()}
+      onConfirm={onConfirm}
+      open
+      projectName="Catalogue"
+    />, { wrapper: TooltipPrimitive.Provider });
+    expect(screen.getByText('Catalogue_002.jpg')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: destination === 'folder' ? COPY.saveToFolder(1) : COPY.zip(1) }));
+    expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      destination: destination === 'folder' ? { kind: 'folder', directory } : { kind: 'zip' },
+      names: names.slice(1),
+    }));
   });
 
   it('names the number of saved copies substituted when some linked originals are unavailable', async () => {
@@ -323,6 +355,7 @@ describe('ProjectBatchExportReviewDialog', () => {
       scope: scopeNames.selected,
       settings: expect.objectContaining({ format: 'jpeg' }),
       destination: { kind: 'downloads' },
+      names: expect.any(Array),
       documents: selectedDocs,
     });
   });

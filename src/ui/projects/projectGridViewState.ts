@@ -14,6 +14,7 @@ export interface ProjectGridViewState {
   squareExplicit?: boolean;
   groupByProduct: boolean;
   dismissedNewLookPhotos?: string;
+  cullPhotoId?: string;
 }
 const PREFIX = PROJECT_GRID_VIEW_STORAGE_PREFIX;
 const defaults = (): ProjectGridViewState => ({ query: { ...EMPTY_PROJECT_PHOTO_QUERY }, expanded: false,
@@ -48,6 +49,7 @@ export function readProjectGridView(projectId: string): ProjectGridViewState {
     if (typeof saved.scrollTop === 'number' && Number.isFinite(saved.scrollTop)) state.scrollTop = Math.max(0, saved.scrollTop);
     if (saved.size === 0 || saved.size === 1 || saved.size === 2) state.size = saved.size;
     if (typeof saved.dismissedNewLookPhotos === 'string' && /^[0-9a-f]{64}$/.test(saved.dismissedNewLookPhotos)) state.dismissedNewLookPhotos = saved.dismissedNewLookPhotos;
+    if (typeof saved.cullPhotoId === 'string' && saved.cullPhotoId.length <= 256) state.cullPhotoId = saved.cullPhotoId;
     for (const key of ['expanded', 'square', 'selectionMode', 'groupByProduct'] as const) if (typeof saved[key] === 'boolean') state[key] = saved[key];
     if (typeof saved.squareExplicit === 'boolean') state.squareExplicit = saved.squareExplicit;
     else if (saved.square === true) state.squareExplicit = true;

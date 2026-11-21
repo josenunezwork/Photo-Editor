@@ -1,8 +1,8 @@
 import { downloadBlob } from '@/lib/export/encode';
-import { batchExportBaseName, type ProjectExportDeps, type ProjectExportWriter } from '@/lib/library/batchExport';
+import { batchExportBaseName, type BatchExportPlanEntry, type ProjectExportDeps, type ProjectExportFence, type ProjectExportWriter } from '@/lib/library/batchExport';
 import {
   BATCH_EXPORT_LIST_FILE_NAME,
-  planConfiguredBatchExportNames,
+  resolveBatchExportLongEdgePx,
   serializeBatchExportListCsv,
   type BatchExportDestination,
   type BatchExportListRow,
@@ -35,6 +35,7 @@ async function occupied(directory: FileSystemDirectoryHandle, name: string): Pro
 }
 
 export interface BatchExportDeliveryOptions {
+  readonly plannedNames?: readonly string[];
   readonly onFileWritten?: (plannedName: string, actualName: string, file?: File) => void;
   readonly buildManifest?: () => File | null;
 }
@@ -78,7 +79,6 @@ export interface DownloadsDeliverer {
 export function createDownloadsDeliverer(
   downloadFn: (blob: Blob, fileName: string) => void,
   options?: BatchExportDeliveryOptions & {
-    readonly plannedNames?: readonly string[];
     readonly seenNames?: Set<string>;
   },
 ): DownloadsDeliverer {
@@ -115,11 +115,12 @@ export async function createFolderDelivery(
   options?: BatchExportDeliveryOptions,
 ): Promise<ProjectExportWriter> {
   const names = new Set<string>();
+  const plannedNames = new Set(options?.plannedNames?.map(nameKey));
   for await (const name of directory.keys()) names.add(nameKey(name));
   const writeToDirectory = async (
     file: File,
     fileName: string,
-    current: () => boolean,
+    current: ProjectExportFence,
     notifyWritten: boolean,
   ): Promise<boolean> => {
     const write = async () => {
@@ -127,26 +128,26 @@ export async function createFolderDelivery(
       const stem = dot >= 0 ? fileName.slice(0, dot) : fileName;
       const extension = dot >= 0 ? fileName.slice(dot) : '';
       let name = fileName;
-      for (let suffix = 2; current(); suffix++) {
+      for (let suffix = 2; await current(); suffix++) {
         const key = nameKey(name);
-        if (!names.has(key) && !await occupied(directory, name)) {
-          if (!current()) return false;
+        if (!names.has(key) && (name === fileName || !plannedNames.has(key)) && !await occupied(directory, name)) {
+          if (!await current()) return false;
           const handle = await directory.getFileHandle(name, { create: true });
           names.add(key);
-          if (!current()) return false;
+          if (!await current()) return false;
           // The create call can return a file placed here since the lookup.
           const emptyFile = await handle.getFile();
-          if (emptyFile.size === 0 && current()) {
+          if (emptyFile.size === 0 && await current()) {
             if (!handle.createWritable) throw new Error(COPY.folderWriteUnavailable);
             const lockOptions = { mode: 'exclusive', keepExistingData: false };
             const writer = await handle.createWritable(lockOptions);
             let closed = false;
             try {
-              if (!current()) return false;
+              if (!await current()) return false;
               await writer.write(file);
-              if (!current()) return false;
+              if (!await current()) return false;
               const checkEmpty = await handle.getFile();
-              if (checkEmpty.size === 0 && current()) {
+              if (checkEmpty.size === 0 && await current()) {
                 if (!handle.createWritable) throw new Error(COPY.folderWriteUnavailable);
                 await writer.close();
                 closed = true;
@@ -174,12 +175,9 @@ export async function createFolderDelivery(
     ...(options?.buildManifest
       ? {
           async finish(current) {
-            if (!current()) return false;
+            if (!await current()) return false;
             const manifest = options.buildManifest?.();
-            if (manifest) {
-              if (!await writeToDirectory(manifest, manifest.name, current, false)) return false;
-            }
-            return current();
+            return !manifest || await writeToDirectory(manifest, manifest.name, current, false);
           },
         }
       : {}),
@@ -237,7 +235,7 @@ export async function createZipDelivery(
       stagedBytes = offset;
     },
   });
-  const add = async (name: string, file: File, current: () => boolean) => {
+  const add = async (name: string, file: File, current: ProjectExportFence) => {
     const estimatedBytes = stagedBytes + file.size;
     try { return await zip.add(name, file, current); }
     catch (error) {
@@ -256,7 +254,7 @@ export async function createZipDelivery(
       return ok;
     },
     async finish(current) {
-      if (!current()) return false;
+      if (!await current()) return false;
       const manifest = options?.buildManifest?.();
       if (manifest) {
         const manifestName = reserveUniqueName(manifest.name, writtenNames);
@@ -264,11 +262,11 @@ export async function createZipDelivery(
       }
       try {
         await zip.finish();
-        if (!current()) return false;
+        if (!await current()) return false;
         await writer.close();
         closed = true;
         const archive = await handle.getFile();
-        if (!current()) return false;
+        if (!await current()) return false;
         downloadBlob(archive, `${batchExportBaseName(projectName)}.zip`);
         requested = true;
         return true;
@@ -288,6 +286,7 @@ export async function runConfiguredBatchExport(input: {
   readonly project: LibraryProject;
   readonly scope: string;
   readonly refs: readonly LibraryDocumentRef[];
+  readonly names: readonly BatchExportPlanEntry[];
   readonly settings: BatchExportSettings;
   readonly destination: BatchExportDestination;
   readonly resolveDocumentFile: (ref: LibraryDocumentRef) => Promise<File | null>;
@@ -302,8 +301,9 @@ export async function runConfiguredBatchExport(input: {
   readonly request: ProjectExportReservation;
   readonly progress?: (done: number) => void;
 }): Promise<ProjectBatchExportOutcome | null> {
-  const { project, scope, refs, settings, destination, resolveDocumentFile, runBatch, request, progress } = input;
-  const plan = planConfiguredBatchExportNames(refs, project.name, settings);
+  const { project, scope, refs, names: plan, settings, destination, resolveDocumentFile, runBatch, request, progress } = input;
+  const longEdge = resolveBatchExportLongEdgePx(settings);
+  const plannedNames = plan.map(entry => entry.fileName);
   const plannedById = new Map(plan.map(entry => [entry.id, entry.fileName]));
   const resolvedByFile = new WeakMap<File, { sku: string; width: number; height: number }>();
   const resolvedByPlannedName = new Map<string, { sku: string; width: number; height: number }>();
@@ -319,7 +319,7 @@ export async function runConfiguredBatchExport(input: {
     : undefined;
   const downloadsDeliverer = destination.kind === 'downloads'
     ? createDownloadsDeliverer(downloadBlob, {
-      plannedNames: plan.map(entry => entry.fileName),
+      plannedNames,
       ...(settings.includeExportListCsv ? { onFileWritten: recordWritten, buildManifest } : {}),
     })
     : null;
@@ -333,7 +333,7 @@ export async function runConfiguredBatchExport(input: {
             ? { onFileWritten: recordWritten, buildManifest }
             : undefined;
           return destination.kind === 'folder'
-            ? createFolderDelivery(destination.directory, deliveryOptions)
+            ? createFolderDelivery(destination.directory, { ...deliveryOptions, plannedNames })
             : createZipDelivery(project.name, deliveryOptions);
         },
       },
@@ -343,11 +343,12 @@ export async function runConfiguredBatchExport(input: {
     scope,
     refs,
     {
-      planFileNames: () => plan,
-      resolveFile: async ref => {
+      planFileNames: () => [...plan],
+      prepareAhead: destination.kind !== 'downloads' && longEdge !== null && longEdge <= 2048,
+      resolveFile: async (ref, current) => {
         const plannedName = plannedById.get(ref.id) ?? ref.title;
         const detailed = await exportConfiguredProjectPhotoDetailed(
-          ref, plannedName, settings, resolveDocumentFile,
+          ref, plannedName, settings, resolveDocumentFile, current,
         );
         if (!detailed) return null;
         const meta = {
@@ -364,8 +365,16 @@ export async function runConfiguredBatchExport(input: {
     request,
     progress,
   );
-  if (downloadsDeliverer && outcome?.termination === 'completed') {
+  if (!downloadsDeliverer || !outcome || !settings.includeExportListCsv || outcome.summary.succeeded === 0) {
+    return outcome;
+  }
+  if (outcome.termination === 'stopped' || !request.current() || !outcome.current()) {
+    return { ...outcome, manifestIssue: 'stopped' };
+  }
+  try {
     downloadsDeliverer.finish();
+  } catch {
+    return { ...outcome, manifestIssue: 'failed' };
   }
   return outcome;
 }

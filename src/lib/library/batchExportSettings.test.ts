@@ -34,6 +34,29 @@ function memoryStorage(): Storage {
 }
 
 describe('batchExportSettings', () => {
+  it('keeps original sequence numbers and collision suffixes when planning the remaining photos', () => {
+    const subjects = ['first', 'next', 'last'].map(id => ({ id, title: 'Photo' }));
+    for (const namingPattern of ['title', 'project-seq'] as const) {
+      const settings = { ...DEFAULT_BATCH_EXPORT_SETTINGS, namingPattern };
+      const names = planConfiguredBatchExportNames(subjects, 'Catalogue', settings);
+      expect(planConfiguredBatchExportNames(subjects.slice(1), 'Catalogue', settings, { settings, names })).toEqual(names.slice(1));
+    }
+  });
+
+  it('remembers an explicit background and adds a suffix after a filename sequence', () => {
+    const storage = memoryStorage();
+    const settings = writeRememberedBatchExportSettings({
+      ...DEFAULT_BATCH_EXPORT_SETTINGS,
+      format: 'png', namingPattern: 'title-seq', customPrefix: 'ignored', customSuffix: 'listing', background: 'black',
+    }, storage);
+    expect(readRememberedBatchExportSettings(storage)).toMatchObject({ background: 'black', customSuffix: 'listing' });
+    expect(planConfiguredBatchExportNames([{ id: '1', title: 'SKU-61362GY-A.png' }], 'Shop', settings)[0]?.fileName)
+      .toBe('SKU-61362GY-A_001_listing.png');
+    expect(planConfiguredBatchExportNames([{ id: '1', title: 'Photo', product: { sku: '61362GY-A' } }], 'Shop', {
+      ...settings, namingPattern: 'sku', customSuffix: 'web/v2.1',
+    })[0]?.fileName).toBe('61362GY-A_web_v2.1.png');
+  });
+
   it('persists and restores remembered format, size, quality, and naming choices', () => {
     const storage = memoryStorage();
     expect(readRememberedBatchExportSettings(storage)).toEqual(DEFAULT_BATCH_EXPORT_SETTINGS);

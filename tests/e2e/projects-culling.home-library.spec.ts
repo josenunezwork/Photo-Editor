@@ -396,9 +396,11 @@ test('opens the cull overlay over a live document, closes it by real click, and 
   await expect(removal).toBeHidden();
   await expect(selectionCount).toContainText(PROJECT_DOCUMENT_SELECTION_COPY.selected(3, 0));
 
-  // Un-paced marking keys in Cull queue in order without dropping the second mark.
+  // Reopen at the remembered photo, then move to the first one to test the mark queue.
   await page.locator('[data-cull-open]').click();
   await expect(overlay).toBeVisible();
+  await expect(page.locator('[data-cull-counter]')).toContainText('3 of 3');
+  await overlay.locator(`[data-cull-film-item="${gridOrder[0]}"]`).click();
   await expect(page.locator('[data-cull-counter]')).toContainText('1 of 3');
   await page.keyboard.press('5');
   await page.keyboard.press('p');
@@ -743,14 +745,13 @@ test('a hub-search jump inside the open project reveals a document the active fi
     });
   });
 
-  await page.locator('[data-project-detail-back]').click();
   const search = page.locator('[data-hub-search]');
   await search.fill('hidden-cove');
   await expect(page.locator('[data-hub-search-result]').first()).toContainText('hidden-cove');
   await search.press('Enter');
 
-  // The search reveal clears obstructing criteria when jumping back into the project detail.
-  await page.getByRole('button', { exact: true, name: PROJECT_PHOTO_QUERY_COPY.moreFilters }).click();
+  // The reveal clears obstructing criteria in place while the advanced controls stay open.
+  await expect(page.getByRole('button', { exact: true, name: PROJECT_PHOTO_QUERY_COPY.moreFilters })).toHaveAttribute('aria-expanded', 'true');
   await expect(flagFilter).toHaveText(PROJECT_PHOTO_QUERY_COPY.anyFlag);
   await expect(page.getByRole('button', { exact: true, name: PROJECT_PHOTO_QUERY_COPY.clear })).toBeHidden();
   await expect(page.locator('[data-project-photo-summary]')).toHaveCount(0);
@@ -791,12 +792,7 @@ test('both folder affordances state the bound their directory walk enforces', as
   expect(
     await page.evaluate(() => typeof (window as unknown as { showDirectoryPicker?: unknown }).showDirectoryPicker),
   ).toBe('function');
-  // "Add folder…" is an item of Project options, and its description line states the bound.
-  await page.getByRole('button', { name: 'Project options' }).click();
-  const addFolder = page.locator('[data-project-ingest-add-folder]');
-  await expect(addFolder).toContainText(addFolderTooltip());
-  await expect(addFolder).toHaveAccessibleDescription(addFolderTooltip());
-  await page.keyboard.press('Escape');
+  await expectTooltip(page, page.locator('[data-project-ingest-add-folder]'), addFolderTooltip());
 
   browserErrors.assertClean();
 });

@@ -1,8 +1,10 @@
 import { strFromU8, unzipSync } from 'fflate';
 import { describe, expect, it, vi } from 'vitest';
 
-import { runControlledProjectExport } from '@/lib/library/batchExport';
+import { runControlledProjectExport, type ProjectExportFence } from '@/lib/library/batchExport';
 import { PROJECT_EXPORT_DELIVERY_COPY } from '@/lib/library/batchExportCopy';
+import { DEFAULT_BATCH_EXPORT_SETTINGS } from '@/lib/library/batchExportSettings';
+import * as encoding from '@/lib/export/encode';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 
 import {
@@ -10,7 +12,9 @@ import {
   createFolderDelivery,
   createZipDelivery,
   resetSessionDownloadedNamesForTests,
+  runConfiguredBatchExport,
 } from './batchExportDelivery';
+import * as conversion from './convertBatchExportFile';
 import { createStoredZip } from './storedZip';
 
 const MiB = 1024 * 1024;
@@ -94,7 +98,7 @@ describe('batch ZIP delivery', () => {
 });
 
 describe('batch folder delivery', () => {
-  it('adds suffixes for existing files and directories while preserving pre-existing bytes', async () => {
+  it('preserves existing files and directories and keeps other planned names available', async () => {
     const existing = new Map<string, string | null>([['photo.jpg', 'original'], ['PHOTO (2).JPG', null]]);
     const directory = {
       async *keys() { yield* existing.keys(); },
@@ -115,11 +119,11 @@ describe('batch folder delivery', () => {
         };
       },
     } as unknown as FileSystemDirectoryHandle;
-    const folder = await createFolderDelivery(directory);
+    const folder = await createFolderDelivery(directory, { plannedNames: ['photo.jpg', 'photo (3).jpg'] });
     await folder.write(new File(['one'], 'photo.jpg'), 'photo.jpg', () => true);
-    await folder.write(new File(['two'], 'photo.jpg'), 'photo.jpg', () => true);
+    await folder.write(new File(['two'], 'photo (3).jpg'), 'photo (3).jpg', () => true);
     expect([...existing]).toEqual([
-      ['photo.jpg', 'original'], ['PHOTO (2).JPG', null], ['photo (3).jpg', 'one'], ['photo (4).jpg', 'two'],
+      ['photo.jpg', 'original'], ['PHOTO (2).JPG', null], ['photo (4).jpg', 'one'], ['photo (3).jpg', 'two'],
     ]);
   });
 
@@ -224,13 +228,13 @@ it('accounts for skipped and failed photos while publishing one ZIP with the res
     const sink = memorySink();
     const zip = createStoredZip(sink);
     return {
-      write: async (file: File, name: string, current: () => boolean) => {
+      write: async (file: File, name: string, current: ProjectExportFence) => {
         if (name === 'broken.png') throw new Error('Read failed');
         return zip.add(name, file, current);
       },
-      finish: async (current: () => boolean) => {
+      finish: async (current: ProjectExportFence) => {
         await zip.finish();
-        if (!current()) return false;
+        if (!await current()) return false;
         download(Object.keys(unzipSync(sink.bytes())));
         return true;
       },
@@ -264,7 +268,7 @@ it('discards the staged ZIP when Stop revokes the final download', async () => {
       write: async () => true,
       finish: async current => {
         running = false;
-        if (!current()) return false;
+        if (!await current()) return false;
         download();
         return true;
       },
@@ -312,4 +316,116 @@ it.each(['write', 'close'] as const)('aborts and removes the private ZIP on a qu
     expect(abort).toHaveBeenCalledOnce();
     expect(removeEntry).toHaveBeenCalledOnce();
   } finally { vi.unstubAllGlobals(); }
+});
+
+it('removes a closed private ZIP if the asynchronous source check revokes download', async () => {
+  const sink = memorySink();
+  const removeEntry = vi.fn(async () => undefined);
+  const download = vi.spyOn(encoding, 'downloadBlob').mockImplementation(() => undefined);
+  const getFile = vi.fn(async () => new File([new Uint8Array(sink.bytes())], 'Photos.zip'));
+  const writer = {
+    write: sink.write,
+    close: vi.fn(async () => undefined),
+    abort: vi.fn(async () => undefined),
+    truncate: sink.rewind,
+    seek: vi.fn(async () => undefined),
+  };
+  const handle = { createWritable: async () => writer, getFile };
+  const directory = { async *keys() {}, getFileHandle: async () => handle, removeEntry };
+  vi.stubGlobal('navigator', { storage: { getDirectory: async () => ({ getDirectoryHandle: async () => directory }) } });
+  try {
+    const delivery = await createZipDelivery('Photos');
+    const current = async () => getFile.mock.calls.length === 0;
+    expect(await delivery.write(new File(['photo'], 'photo.jpg'), 'photo.jpg', current)).toBe(true);
+    expect(await delivery.finish?.(current)).toBe(false);
+    await delivery.dispose?.();
+    expect(writer.close).toHaveBeenCalledOnce();
+    expect(writer.abort).not.toHaveBeenCalled();
+    expect(getFile).toHaveBeenCalledOnce();
+    expect(download).not.toHaveBeenCalled();
+    expect(removeEntry).toHaveBeenCalledOnce();
+  } finally {
+    download.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
+
+it.each(['stop', 'csv-error'] as const)('keeps folder saves in the receipt after %s', async (ending) => {
+  let running = true;
+  const finish = vi.fn(async () => { throw new Error('CSV write failed'); });
+  const result = await runControlledProjectExport(photos.slice(0, 2), {
+    resolveFile: async ref => new File([ref.id], ref.title),
+    delivery: { kind: 'folder', open: async () => ({
+      write: async () => {
+        if (ending === 'stop') running = false;
+        return true;
+      },
+      finish,
+    }) },
+  }, {
+    current: () => running, sourceCurrent: () => true, sourceChangedReason: 'Source changed', progress: vi.fn(),
+  });
+  expect(result.summary.succeeded).toBe(ending === 'stop' ? 1 : 2);
+  expect(result.summary.failed).toEqual([]);
+  expect(result.delivery?.written).toEqual(ending === 'stop' ? ['first'] : ['first', 'unreadable']);
+  expect(result.termination).toBe(ending === 'stop' ? 'stopped' : 'completed');
+  if (ending === 'stop') {
+    expect(finish).not.toHaveBeenCalled();
+    expect(result.manifestIssue).toBe('stopped');
+  } else {
+    expect(result.manifestIssue).toBe('failed');
+  }
+});
+
+it('reports a stopped CSV after every folder photo was already saved', async () => {
+  let running = true;
+  const result = await runControlledProjectExport(photos.slice(0, 2), {
+    resolveFile: async ref => new File([ref.id], ref.title),
+    delivery: { kind: 'folder', open: async () => ({
+      write: async () => true,
+      finish: async () => {
+        running = false;
+        return false;
+      },
+    }) },
+  }, {
+    current: () => running, sourceCurrent: () => true, sourceChangedReason: 'Source changed', progress: vi.fn(),
+  });
+  expect(result.summary).toMatchObject({ succeeded: 2, failed: [] });
+  expect(result.termination).toBe('stopped');
+  expect(result).toMatchObject({ manifestIssue: 'stopped' });
+});
+
+it('keeps an individual download receipt when the optional CSV fails', async () => {
+  const [ref] = photos;
+  const photo = new File(['photo'], 'photo.jpg', { type: 'image/jpeg' });
+  const convert = vi.spyOn(conversion, 'exportConfiguredProjectPhotoDetailed')
+    .mockResolvedValue({ file: photo, width: 1, height: 1 });
+  const download = vi.spyOn(encoding, 'downloadBlob').mockImplementation((_blob, name) => {
+    if (name.endsWith('.csv')) throw new Error('Could not request the CSV download');
+  });
+  const current = () => true;
+  try {
+    const result = await runConfiguredBatchExport({
+      project: { id: 'shop', name: 'Shop', createdAt: 1, updatedAt: 1, documents: [ref!] },
+      scope: 'Single',
+      refs: [ref!],
+      names: [{ id: ref!.id, title: ref!.title, fileName: photo.name }],
+      settings: { ...DEFAULT_BATCH_EXPORT_SETTINGS, includeExportListCsv: true },
+      destination: { kind: 'downloads' },
+      resolveDocumentFile: async () => photo,
+      runBatch: async (_project, _scope, refs, deps) => ({
+        ...await runControlledProjectExport(refs, deps, {
+          current, sourceCurrent: current, sourceChangedReason: 'Source changed', progress: vi.fn(),
+        }),
+        current,
+      }),
+      request: { current },
+    });
+    expect(result).toMatchObject({ summary: { succeeded: 1 }, manifestIssue: 'failed' });
+  } finally {
+    convert.mockRestore();
+    download.mockRestore();
+    resetSessionDownloadedNamesForTests();
+  }
 });

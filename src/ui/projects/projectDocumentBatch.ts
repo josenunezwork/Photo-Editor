@@ -1,4 +1,5 @@
-import type { ProjectExportDeliveryKind } from '@/lib/library/batchExport';
+import type { ProjectExportDeliveryKind, ProjectExportManifestIssue } from '@/lib/library/batchExport';
+import type { BatchExportResume } from '@/lib/library/batchExportSettings';
 import type { ProjectDocumentRemovalGuard, ProjectMutationResult } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
@@ -14,7 +15,7 @@ export type ProjectDocumentBatchOperation =
   | { kind: 'flag'; value: 'pick' | 'reject' | null }
   | { kind: 'clear-product' }
   | { kind: 'remove' }
-  | { kind: 'export'; scope: string };
+  | { kind: 'export'; scope: string; resume?: BatchExportResume };
 export type ProjectDocumentOutcomeStatus = 'changed' | 'no-op' | 'absent' | 'missing' | 'unconfirmed' | 'not-attempted' | 'download-requested' | 'written' | 'skipped';
 export interface ProjectDocumentOutcome {
   target: ProjectDocumentTarget;
@@ -26,6 +27,12 @@ export interface ProjectDocumentBatchResult {
   operation: ProjectDocumentBatchOperation;
   outcomes: ProjectDocumentOutcome[];
   exportDelivery?: ProjectExportDeliveryKind;
+  exportManifestIssue?: ProjectExportManifestIssue;
+}
+
+export function isRetryableProjectDocumentOutcome(operation: ProjectDocumentBatchOperation, outcome: ProjectDocumentOutcome): boolean {
+  return outcome.status === 'unconfirmed' || (operation.kind === 'export'
+    && (outcome.status === 'skipped' || outcome.status === 'not-attempted'));
 }
 
 export function captureProjectDocumentTargets(documents: readonly LibraryDocumentRef[]): ProjectDocumentTarget[] {

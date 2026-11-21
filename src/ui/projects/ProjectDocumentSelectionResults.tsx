@@ -5,6 +5,10 @@ import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
 import type { ProjectDocumentBatchResult, ProjectDocumentOutcome, ProjectDocumentTarget } from './projectDocumentBatch';
 
+function wasExported(outcome: ProjectDocumentOutcome): boolean {
+  return outcome.status === 'written' || outcome.status === 'download-requested';
+}
+
 function TargetPages({ items, render }: { items: readonly ProjectDocumentTarget[]; render: (target: ProjectDocumentTarget) => ReactNode }) {
   const [navigation, setNavigation] = useState<{ items: typeof items; page: number } | null>(null);
   const pages = Math.max(1, Math.ceil(items.length / 50));
@@ -54,7 +58,10 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
   }, [result, removal, isCurrentView, triggerRef]);
   const projection = useMemo(() => {
     const outcomes = new Map<string, ProjectDocumentOutcome>(result?.outcomes.map(outcome => [outcome.target.id, outcome]) ?? []);
-    const targets = result?.outcomes.map(outcome => outcome.target) ?? [];
+    const entries = result?.outcomes ?? [];
+    const targets = (result?.operation.kind === 'export'
+      ? [...entries.filter(outcome => !wasExported(outcome)), ...entries.filter(wasExported)]
+      : entries).map(outcome => outcome.target);
     const count = (status: ProjectDocumentOutcome['status']) => result?.outcomes.filter(outcome => outcome.status === status).length ?? 0;
     const written = count('written');
     const summary = result?.exportDelivery
@@ -63,17 +70,19 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
     return { outcomes, targets, written, summary };
   }, [result]);
   const compactExport = result?.operation.kind === 'export' && result.outcomes.length > 0
-    && result.outcomes.every(outcome => outcome.status === 'download-requested' || outcome.status === 'written');
+    && !result.exportManifestIssue
+    && result.outcomes.every(wasExported);
   const exportScope = result?.operation.kind === 'export'
     ? PROJECT_BATCH_EXPORT_COPY.photoScopeCount(result.operation.scope, result.outcomes.length)
     : null;
+  const isExport = result?.operation.kind === 'export';
   const exportNotice = result?.exportDelivery
     ? result.exportDelivery === 'zip' && projection.written > 0 ? COPY.zipNotice : null
     : COPY.exportNotice;
   const renderOutcome = (target: ProjectDocumentTarget) => {
     const outcome = projection.outcomes.get(target.id);
     const label = outcome
-      ? result?.exportDelivery && outcome.status === 'unconfirmed' ? COPY.exportFailed : COPY[outcome.status]
+      ? result?.operation.kind === 'export' && outcome.status === 'unconfirmed' ? COPY.exportFailed : COPY[outcome.status]
       : COPY.unconfirmed;
     return <><span className="font-medium text-primary">“{target.title}”</span> · {label}
       {outcome?.reason ? <p className="mt-1 break-words">{outcome.reason}</p> : null}</>;
@@ -105,12 +114,21 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
         {result.operation.kind === 'flag' ? ' · ' + (result.operation.value === 'pick' ? COPY.pick : result.operation.value === 'reject' ? COPY.reject : COPY.clearFlag) : null}</p>
       {exportScope ? <p className="text-[11px] text-secondary">{exportScope}</p> : null}
       {result.operation.kind === 'export' && exportNotice ? <p className="mt-2 text-[11px] leading-5 text-secondary">{exportNotice}</p> : null}
+      {result.exportManifestIssue ? (
+        <p role={result.exportManifestIssue === 'failed' ? 'alert' : undefined} className="mt-2 text-[11px] text-primary">
+          {result.exportManifestIssue === 'failed' ? PROJECT_BATCH_EXPORT_COPY.manifestFailed : PROJECT_BATCH_EXPORT_COPY.manifestStopped}
+        </p>
+      ) : null}
       <TargetPages items={projection.targets} render={renderOutcome} />
-      <p className="mt-2 text-[11px] leading-5 text-secondary">{COPY.retryNotice}</p>
+      {!isExport ? <p className="mt-2 text-[11px] leading-5 text-secondary">{COPY.retryNotice}</p> : null}
       <div className="mt-3 flex flex-wrap gap-2">
         {onUndo && (result.operation.kind === 'rating' || result.operation.kind === 'flag' || result.operation.kind === 'clear-product')
           ? <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy} onClick={onUndo} type="button">{COPY.undoMarks}</button> : null}
-        <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy || !retryAvailable} onClick={onRetry} type="button">{COPY.retry}</button>
+        {!isExport || retryAvailable ? (
+          <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy || !retryAvailable} onClick={onRetry} type="button">
+            {isExport ? PROJECT_BATCH_EXPORT_COPY.resume : COPY.retry}
+          </button>
+        ) : null}
         <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy} onClick={event => {
           if (isCurrentView() && event.currentTarget.ownerDocument.activeElement === event.currentTarget) triggerRef.current?.focus();
           onDismiss();

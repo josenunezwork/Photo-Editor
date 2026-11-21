@@ -130,6 +130,7 @@ export type CullRequest =
        * `orderCullDocuments` resolves the ids back to live refs.
        */
       readonly documentIds: readonly string[];
+      readonly rememberPosition?: true;
     }
   | {
       readonly source: 'review';
@@ -597,7 +598,7 @@ interface LibraryState {
    * Opens the immersive cull overlay on `projectId`, starting at `initialIndex`
    * within `documentIds` — the ids the grid was showing, in its own order.
    */
-  openCull: (projectId: string, initialIndex: number, documentIds: readonly string[]) => void;
+  openCull: (projectId: string, initialIndex: number, documentIds: readonly string[], rememberPosition?: true) => void;
   /**
    * CR9 § 3D — opens the same overlay on one rollout job's results.
    *
@@ -1473,8 +1474,8 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     set({ projectAutomationProjectId: null });
   },
 
-  openCull: (projectId, initialIndex, documentIds) => {
-    set({ cullRequest: { source: 'library', projectId, initialIndex, documentIds } });
+  openCull: (projectId, initialIndex, documentIds, rememberPosition) => {
+    set({ cullRequest: { source: 'library', projectId, initialIndex, documentIds, ...(rememberPosition ? { rememberPosition } : {}) } });
   },
 
   openCullReview: (projectId, jobId, initialIndex) => {

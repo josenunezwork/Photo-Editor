@@ -1004,12 +1004,17 @@ export async function saveIngestFileSnapshot(file: File): Promise<SavedIngestFil
 
 /** Reuses each layered format's stored composite for local grid previews, without opening an editor tab. */
 export async function localProjectFilePreview(file: File): Promise<File | null> {
-  const kind = classifyFileName(file.name);
-  if (!kind || kind === 'raster') return null;
-  const meta = await readHandleMeta(file, kind);
-  if (!meta.thumbnailSource) return null;
-  const blob = await encodePixelsToBlob(meta.thumbnailSource, { format: 'png' });
+  const pixels = await readLinkedLayeredFileComposite(file);
+  if (!pixels) return null;
+  const blob = await encodePixelsToBlob(pixels, { format: 'png' });
   return new File([blob], 'preview.png', { type: 'image/png' });
+}
+
+/** Reads a linked layered file's full-size stored composite. Undefined means the format is not layered. */
+export async function readLinkedLayeredFileComposite(file: File): Promise<PixelBuffer | null | undefined> {
+  const kind = classifyFileName(file.name);
+  if (!kind || kind === 'raster') return undefined;
+  return (await readHandleMeta(file, kind)).thumbnailSource;
 }
 
 /** Everything the snapshot save needs: a document, a composite, and pixel readers. */

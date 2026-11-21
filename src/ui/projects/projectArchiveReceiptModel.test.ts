@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ProjectArchiveManifest } from '@/lib/project/projectArchive';
 import { captureProjectArchiveReceipt, projectArchiveReceiptFilename } from './projectArchiveReceiptModel';
+import { PROJECT_DETAIL_COPY } from './projectDetailCopy';
 
 function manifest(): ProjectArchiveManifest {
   return { format: 'gimpshop-project', version: 1, project: { name: 'Portraits', createdAt: 1, updatedAt: 2 },
@@ -10,6 +11,13 @@ function manifest(): ProjectArchiveManifest {
       sourceKind: 'handle', entry: 'original.png' }], excluded: [{ title: 'Remote', reason: 'Unavailable' }] };
 }
 describe('bounded detached archive receipts', () => {
+  it('names the actual archive file extension in the backup action', () => {
+    const filename = projectArchiveReceiptFilename(manifest());
+    const extension = filename.slice(filename.lastIndexOf('.'));
+    expect(PROJECT_DETAIL_COPY.backupProject).toContain(`(${extension})`);
+    expect(PROJECT_DETAIL_COPY.backupProjectName).toContain(`(${extension})`);
+  });
+
   it('captures native totals and scalar detail independently of subsequent manifest mutation', () => {
     const returned = manifest();
     const receipt = captureProjectArchiveReceipt(returned, 123);

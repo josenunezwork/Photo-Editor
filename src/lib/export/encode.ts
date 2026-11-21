@@ -293,9 +293,9 @@ export function uint8ArrayToArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   return buffer;
 }
 
-export async function decodeBlobToImageData(blob: Blob): Promise<ImageData> {
+export async function decodeBlobToImageData(blob: Blob, options?: Pick<ImageBitmapOptions, 'colorSpaceConversion'>): Promise<ImageData> {
   const encoding = await import('./encoding');
-  return encoding.decodeBlobToImageData(blob);
+  return encoding.decodeBlobToImageData(blob, options);
 }
 
 export function maskDataToPixels(width: number, height: number, data: Float32Array): PixelBuffer {

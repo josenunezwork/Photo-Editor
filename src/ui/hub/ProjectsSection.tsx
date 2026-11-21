@@ -10,6 +10,8 @@ import {
   DIRECTORY_SCAN_MAX_DEPTH,
   getHandleFromDataTransferItem,
   listOpenableFilesInDirectory,
+  pickDirectory,
+  supportsDirectoryPicker,
 } from '@/lib/platform/fsAccess';
 import type { IngestSource, IngestSummary } from '@/lib/library/bulkIngest';
 import { LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE, MAX_LIBRARY_PROJECT_DOCUMENTS } from '@/lib/library/libraryDb';
@@ -37,7 +39,7 @@ import { usedProjectColorTags } from '@/ui/projects/projectColor';
 import { BrowserRefreshButton, RemoteProjectActions } from '@/ui/projects/SyncControls';
 import { CLOUD_PROJECT_CONTENT_UNAVAILABLE_LABEL } from '@/ui/projects/syncCopy';
 import { filterProjectsByColor, sortProjects, type ProjectSortOrder } from '@/ui/projects/browserModel';
-import { DROP_SOURCE_READ_FAILED, PROJECT_FOLDER_SCAN_MAX_FILES, importFolderTooltip, folderScanLimitNotice, folderScanWasTruncated } from '@/ui/projects/folderScanCopy';
+import { DROP_SOURCE_READ_FAILED, PROJECT_FOLDER_SCAN_MAX_FILES, folderScanLimitNotice, folderScanWasTruncated } from '@/ui/projects/folderScanCopy';
 import { libraryLoadErrorCanRetry, PROJECTS_SECTION_COPY } from './projectsSectionCopy';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { useProjectImportResults } from '@/ui/projects/useProjectImportResults';
@@ -48,7 +50,7 @@ import { useProjectWaitingInputs } from '@/ui/projects/useProjectWaiting';
 import { projectWaitingCullQuery, projectWaitingMethodsFlow, type ProjectWaitingDestination } from '@/ui/projects/projectWaitingModel';
 import { rememberProjectMethodsFlow } from '@/ui/projects/projectMethodsRequest';
 import type { ProjectPhotoQuery } from '@/ui/projects/projectPhotoQueryModel';
-import { DROP_STAGING_PROJECT_ID, clearPendingDropProjects, getPendingDropProjectCount, processNextDropProject, reserveDropProjectName, subscribeDropProjectRequest, type DropProjectRequest } from './hubDropProject';
+import { DROP_STAGING_PROJECT_ID, clearPendingDropProjects, getPendingDropProjectCount, processNextDropProject, requestDropProject, reserveDropProjectName, subscribeDropProjectRequest, type DropProjectRequest } from './hubDropProject';
 import { START_SECTION_COPY } from './startSectionCopy';
 import { ProjectsLoading } from './ProjectsLoading';
 import { projectImportFeedback, type ProjectImportResultTicket } from '@/ui/projects/projectImportResultModel';
@@ -186,9 +188,15 @@ export function ProjectsSection() {
   const allProjects = useLibraryStore((state) => state.projects);
   const projects = useMemo(() => projectsInView(allProjects, 'active'), [allProjects]);
   const { jobsByProject, lookLabels, refreshLooks } = useProjectWaitingInputs(projects);
-  const [lifecycleView, setLifecycleView] = useState<ProjectLifecycleView>('active');
+  const [requestedLifecycleView, setLifecycleView] = useState<ProjectLifecycleView>('active');
   const remoteProjects = useLibraryStore((state) => state.remoteProjects);
   const hubProjectId = useLibraryStore((state) => state.hubProjectId);
+  const archivedSearchId = allProjects.find(project => project.id === hubProjectId
+    && project.archivedAt !== undefined && project.deletedAt === undefined)?.id;
+  const lifecycleView = archivedSearchId ? 'archived' : requestedLifecycleView;
+  const lifecycleViewRef = useRef(lifecycleView);
+  lifecycleViewRef.current = lifecycleView;
+  useEffect(() => { if (archivedSearchId) setLifecycleView('archived'); }, [archivedSearchId]);
   const hydrateLibrary = useLibraryStore((state) => state.hydrateLibrary);
   const selectHubProject = useLibraryStore((state) => state.selectHubProject);
   const [cullEntry, setCullEntry] = useState<{ projectId: string; query: ProjectPhotoQuery } | null>(null);
@@ -204,6 +212,9 @@ export function ProjectsSection() {
   const addDocumentToProject = useLibraryStore((state) => state.addDocumentToProject);
   const addDocumentsToProject = useLibraryStore((state) => state.addDocumentsToProject);
   const actions = useCanvasActions();
+  const canImportFolder = Boolean(actions) && supportsDirectoryPicker();
+  const [importingFolder, setImportingFolder] = useState(false);
+  const importingFolderRef = useRef(false);
   const duplicate = useProjectDuplicateWorkflow();
   const creation = useProjectCreationWorkflow('hub');
   useEffect(() => {
@@ -528,14 +539,45 @@ export function ProjectsSection() {
     }
   };
 
-  /**
-   * Several photos dropped on the hub become one new project. Every photo is read
-   * first (linked when the browser gave file handles) into a list held here; the
-   * project is then saved with those photos in one write, so nothing that fails,
-   * or that the person turns into tabs instead, leaves an empty or half-filled
-   * project behind. Once saved, the person lands directly on the full-width
-   * project grid where Make These Consistent is the primary action.
-   */
+  const importFolder = async (): Promise<void> => {
+    if (!actions || !canImportFolder || importingFolderRef.current) return;
+    importingFolderRef.current = true;
+    setImportingFolder(true);
+    try {
+      const directory = await pickDirectory();
+      if (!directory) return;
+      const { isIngestableFileName: canIngest } = await import('@/lib/library/bulkIngest');
+      const entries = await listOpenableFilesInDirectory(directory, canIngest, {
+        maxDepth: DIRECTORY_SCAN_MAX_DEPTH,
+        maxFiles: PROJECT_FOLDER_SCAN_MAX_FILES,
+      });
+      if (entries.length === 0) {
+        projectImportFeedback(() => actions.showToast(PROJECTS_SECTION_COPY.importFolderEmpty, 'info'));
+        return;
+      }
+      const files = entries.map(entry => entry.file);
+      const handles = entries.map(entry => entry.handle);
+      const scanLimitReached = folderScanWasTruncated(entries.length, PROJECT_FOLDER_SCAN_MAX_FILES);
+      if (scanLimitReached) {
+        projectImportFeedback(() => actions.showToast(folderScanLimitNotice('ingest', PROJECT_FOLDER_SCAN_MAX_FILES), 'info'));
+      }
+      requestDropProject({
+        files,
+        handles,
+        folderName: directory.name,
+        folderScan: { limitReached: scanLimitReached },
+        openInTabs: () => { void actions.openFileList(files, {}, handles); },
+      });
+    } catch {
+      projectImportFeedback(() => actions.showToast(PROJECTS_SECTION_COPY.importFolderFailed, 'error'));
+    } finally {
+      importingFolderRef.current = false;
+      setImportingFolder(false);
+    }
+  };
+
+  // Stage sources before publishing the new project so a failed import or a
+  // switch to tabs during staging leaves no empty project behind.
   const startDropProject = async (drop: DropProjectRequest) => {
     void ProjectDetailLazy.preload();
     const landingId = ++dropLandingSequenceRef.current;
@@ -648,12 +690,15 @@ export function ProjectsSection() {
     }
 
     // Every staged photo was saved, so the import's own count is the project's count.
-    const partial = added < summary.total || summary.skipped.length > 0 || summary.stopped;
+    const scanLimitReached = drop.folderScan?.limitReached ?? false;
+    const partial = added < summary.total || summary.skipped.length > 0 || summary.stopped || scanLimitReached;
     if (partial) {
-      publishImportResult(captureImportResult(project.id, 'detail-drop'), { kind: 'returned', summary, sources, scanLimitReached: false });
+      const route = drop.folderScan ? 'folder' : 'detail-drop';
+      publishImportResult(captureImportResult(project.id, route), { kind: 'returned', summary, sources, scanLimitReached });
     }
     const navigation = useLibraryStore.getState();
-    const stillOnProjects = useEditorStore.getState().hubOpen && navigation.hubSection === 'projects' && navigation.hubProjectId === null;
+    const stillOnProjects = useEditorStore.getState().hubOpen && navigation.hubSection === 'projects'
+      && navigation.hubProjectId === null && lifecycleViewRef.current === 'active';
     // A queued drop takes over the banner. A person elsewhere stays there, with the save reported by toast.
     if (getPendingDropProjectCount() > 0 || !stillOnProjects) {
       clearLanding();
@@ -822,6 +867,16 @@ export function ProjectsSection() {
   };
 
   const hasNothing = projects.length === 0 && remoteProjects.length === 0;
+  const importFolderButton = (
+    <button aria-busy={importingFolder || undefined} aria-disabled={!canImportFolder || importingFolder || undefined}
+      className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded bg-[var(--control-fill)] px-2.5 text-[12px] text-secondary hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-60 [@media(pointer:coarse)]:h-11"
+      onClick={() => void importFolder()}
+      title={canImportFolder ? PROJECTS_SECTION_COPY.importFolderHint(PROJECT_FOLDER_SCAN_MAX_FILES) : PROJECTS_SECTION_COPY.importFolderUnavailable}
+      type="button">
+      <FolderInput aria-hidden="true" className="h-3.5 w-3.5" />
+      {importingFolder ? PROJECTS_SECTION_COPY.importingFolder : PROJECTS_SECTION_COPY.importFolder}
+    </button>
+  );
   // `hydrationFailure` is null on every non-error status; the pane below renders
   // only for `error`, where an unclassified failure reads as `unknown`.
   const loadErrorCause = hydrationFailure ?? 'unknown';
@@ -842,7 +897,11 @@ export function ProjectsSection() {
   return (
     <div className="flex min-h-0 flex-1 flex-col" ref={sectionRootRef} tabIndex={-1}>
       <ProjectDeletionNotice />
-      {!selectedProject ? <ProjectLifecycleNavigation view={lifecycleView} onChange={setLifecycleView} /> : null}
+      {!selectedProject ? <ProjectLifecycleNavigation view={lifecycleView} onChange={view => {
+        if (archivedSearchId) selectHubProject(null);
+        lifecycleViewRef.current = view;
+        setLifecycleView(view);
+      }} /> : null}
       <ProjectImportResultNotice workflow={{ ...importResults, reports: shownImportResults }}
         extraAction={landingWithReport ? openDroppedInTabs : undefined} />
       {landingInView && !landingWithReport ? (
@@ -908,7 +967,7 @@ export function ProjectsSection() {
           </div>
         </div>
       ) : !selectedProject && lifecycleView !== 'active' ? (
-        <ProjectLifecycleList key={lifecycleView} view={lifecycleView} />
+        <ProjectLifecycleList key={lifecycleView} view={lifecycleView} searchHitId={archivedSearchId} />
       ) : selectedProject ? (
         <Suspense fallback={<ProjectDetailSkeleton />}>
           <ProjectDetailLazy
@@ -986,9 +1045,7 @@ export function ProjectsSection() {
                 </div>
               ) : null}
               <div className="ml-auto flex flex-wrap items-center gap-2">
-                <button aria-label={PROJECTS_SECTION_COPY.importFolderLabel} className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 rounded bg-[var(--control-fill)] px-2.5 text-[12px] text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11" onClick={() => void actions?.openFolderPicker()} title={importFolderTooltip()} type="button">
-                  <FolderInput aria-hidden="true" className="h-3.5 w-3.5" />{PROJECTS_SECTION_COPY.importFolder}
-                </button>
+                {importFolderButton}
                 <div data-project-sort={sortOrder}>
                   <Select
                     className="w-28"
@@ -1052,18 +1109,21 @@ export function ProjectsSection() {
                       <p className="mt-1 text-[12px] text-secondary">
                         {persisted === true ? LIBRARY_STORAGE_COPY.persisted : LIBRARY_STORAGE_COPY.bestEffort}
                       </p>
-                      <button
-                        aria-busy={creation.pending}
-                        className="focus-ring mt-4 inline-flex h-8 items-center gap-1.5 rounded bg-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11"
-                        data-project-create-first="true"
-                        disabled={creation.busy}
-                        title={creation.busy ? PROJECT_CREATE_COPY.creating : undefined}
-                        onClick={event => creation.begin(event.currentTarget)}
-                        type="button"
-                      >
-                        <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
-                        {creation.pending ? PROJECT_CREATE_COPY.creating : PROJECTS_SECTION_COPY.createFirst}
-                      </button>
+                      <div className="mt-4 flex flex-wrap items-center gap-2">
+                        <button
+                          aria-busy={creation.pending}
+                          className="focus-ring inline-flex h-8 items-center gap-1.5 rounded bg-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11"
+                          data-project-create-first="true"
+                          disabled={creation.busy}
+                          title={creation.busy ? PROJECT_CREATE_COPY.creating : undefined}
+                          onClick={event => creation.begin(event.currentTarget)}
+                          type="button"
+                        >
+                          <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
+                          {creation.pending ? PROJECT_CREATE_COPY.creating : PROJECTS_SECTION_COPY.createFirst}
+                        </button>
+                        {importFolderButton}
+                      </div>
                     </div>
                   </div>
                 </div>
