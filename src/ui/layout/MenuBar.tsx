@@ -2710,6 +2710,9 @@ export function MenuBar() {
             children: [
               addAdjustmentLayerItem('New Curves Adjustment Layer', 'curves'),
               addAdjustmentLayerItem('New Levels Adjustment Layer', 'levels'),
+              addAdjustmentLayerItem('New Exposure Adjustment Layer', 'exposure'),
+              addAdjustmentLayerItem('New Hue-Saturation Adjustment Layer', 'hue-saturation'),
+              addAdjustmentLayerItem('New White Balance Adjustment Layer', 'color-temperature'),
             ],
           },
           { label: '-' },

@@ -963,6 +963,18 @@ describe('menu information architecture', () => {
       .toMatchObject({ disabled: false, sideEffect: 'reversible-edit' });
   });
 
+  it.each([
+    ['editor.layer.new-exposure-adjustment-layer', 'exposure'],
+    ['editor.layer.new-hue-saturation-adjustment-layer', 'hue-saturation'],
+    ['editor.layer.new-white-balance-adjustment-layer', 'color-temperature'],
+  ])('creates a dedicated adjustment layer for %s', (id, type) => {
+    renderMenusWithDocument();
+    const command = registeredCommands.current.find(candidate => candidate.id === id);
+    expect(command).toBeDefined();
+    act(() => { void command?.run(); });
+    expect(useEditorStore.getState().document?.layers.at(-1)).toMatchObject({ type: 'adjustment', effects: [{ type }] });
+  });
+
   it('folds Image into 23 rows: Auto, the op categories, geometry, then the grouped photo actions', () => {
     renderMenusWithDocument();
 
