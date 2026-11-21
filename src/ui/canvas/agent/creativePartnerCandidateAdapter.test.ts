@@ -233,6 +233,43 @@ describe('Creative Partner private native candidate correlation', () => {
     expect(h.adapter.preparePublicationReview(a.attempt, a.draft.branchId)).toEqual({ code: 'refused', reason: 'stale-frame' });
     h.adapter.dispose();
   });
+  it('can recheck a local parent after the replacement fails to reach the canvas', async () => {
+    const h = await harness();
+    const a = await h.request(1);
+    const first = h.adapter.native.prepare(a.attempt, a.draft, a.controller.signal);
+    await vi.waitFor(() => expect(h.waits.size).toBe(1));
+    h.present();
+    const shown = await first;
+    if (shown.code !== 'draft-ready') throw new Error(shown.reason);
+    const oldReview = h.adapter.preparePublicationReview(a.attempt, a.draft.branchId);
+    if ('code' in oldReview) throw new Error(oldReview.reason);
+
+    const b = await h.request(2);
+    const attempt = { ...b.attempt, parentBranchId: a.draft.branchId };
+    const draft = (await createCreativeAssignmentDraftV1({
+      assignmentId: b.draft.assignmentId, branchId: b.draft.branchId, intentRevision: b.draft.intentRevision,
+      graph: b.draft.graph, parentBranchId: a.draft.branchId,
+    }))!;
+    const replacement = h.adapter.native.prepare(attempt, draft, b.controller.signal);
+    await vi.waitFor(() => expect(h.waits.size).toBe(2));
+    h.waits.get(h.lease())?.(null);
+    expect(await replacement).toEqual({ code: 'refused', reason: 'stale-frame' });
+    expect(await h.adapter.keep(oldReview)).toMatchObject({ code: 'refused' });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+
+    const restoring = h.adapter.native.show(a.attempt, a.draft.branchId, b.controller.signal);
+    await vi.waitFor(() => expect(h.waits.size).toBe(3));
+    h.present();
+    const restored = await restoring;
+    expect(restored).toMatchObject({ code: 'draft-ready', draft: { branchId: a.draft.branchId, graphDigest: shown.draft.graphDigest } });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    const review = h.adapter.preparePublicationReview(a.attempt, a.draft.branchId);
+    if ('code' in review) throw new Error(review.reason);
+    expect(review.finalFrameId).not.toBe(oldReview.finalFrameId);
+    expect(await h.adapter.keep(review)).toMatchObject({ code: 'committed', branchId: a.draft.branchId });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    h.adapter.dispose();
+  });
   it('keeps the last checked draft when a replacement fails graph admission', async () => {
     const h = await harness(); const a = await h.request(1); const pending = h.adapter.native.prepare(a.attempt, a.draft, a.controller.signal);
     await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present(); const result = await pending;

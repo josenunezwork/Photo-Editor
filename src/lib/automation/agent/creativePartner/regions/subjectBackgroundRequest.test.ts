@@ -114,4 +114,10 @@ describe('private local subject capability', () => {
     const nearWhite = readSubjectBackgroundRequest('make the background white', 'local', { width: 4000, height: 5000 }, { nearWhiteBackground: true });
     expect(nearWhite?.[0]?.operations.map(op => op.kind)).toEqual(['exposure', 'vibrance']);
   });
+  it('keeps an explicitly pure white backdrop as a solid fill even over a light source', () => {
+    const intent = readSubjectBackgroundRequest('make the background pure white', 'local', undefined, { nearWhiteBackground: true });
+    expect(intent?.[0]?.operations).toEqual([
+      { kind: 'color-fill', redByte: 255, greenByte: 255, blueByte: 255, opacityPermille: 1000, transparentPermille: 0 },
+    ]);
+  });
 });

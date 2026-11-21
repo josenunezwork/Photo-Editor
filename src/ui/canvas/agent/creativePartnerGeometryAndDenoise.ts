@@ -11,10 +11,11 @@ import {
   type StraightenOperationValueV1,
 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import { creativeAssignmentHistoryLabelV1 } from '@/lib/automation/agent/creativePartner/replyLine';
+import { findSolidSubjectBackdropV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
-import { frameSubjectOnBackground, replaceSubjectBackground, upsampleAlpha8Bilinear, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
+import { addSubjectContactShadow, frameSubjectOnBackground, replaceSubjectBackground, upsampleAlpha8Bilinear, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import type { Document } from '@/model/Document';
 import { createId, createRasterLayer } from '@/model/Layer';
 import { commandPublishedForDocument, commandPublishedForWitness, useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
@@ -47,7 +48,6 @@ export type FloorShadowOperationValueV1 = Extract<CreativeAssignmentOperationVal
 export interface SubjectFrameRenderContextV1 {
   readonly getWorking: (signal: AbortSignal) => Promise<Readonly<{ width: number; height: number; alpha: Uint8Array; sourceAlphaCutout?: boolean }> | null>;
   readonly getFullAlpha: (signal: AbortSignal) => Promise<Uint8Array | null>;
-  readonly preferredBackgroundRgb?: readonly [number, number, number] | null;
 }
 
 export interface SplitCreativeAssignmentGraphV1 {
@@ -57,6 +57,7 @@ export interface SplitCreativeAssignmentGraphV1 {
   readonly denoise: DenoiseOperationValueV1 | null;
   readonly frameSubject: FrameSubjectOperationValueV1 | null;
   readonly floorShadow: FloorShadowOperationValueV1 | null;
+  readonly backdropRgb: readonly [number, number, number] | null;
   readonly hasGeometryOrDenoise: boolean;
 }
 
@@ -66,6 +67,8 @@ export function splitCreativeAssignmentGraphV1(graph: CreativeAssignmentGraphV1)
   let denoise: DenoiseOperationValueV1 | null = null;
   let frameSubject: FrameSubjectOperationValueV1 | null = null;
   let floorShadow: FloorShadowOperationValueV1 | null = null;
+  const backdrop = graph.operations.some(op => op.kind === 'frame-subject' || op.kind === 'floor-shadow')
+    ? findSolidSubjectBackdropV1(graph) : null;
   const mappedOperations = graph.operations.filter(op => {
     if (op.kind === 'crop') {
       if (op.leftPixels > 0 || op.topPixels > 0 || op.rightPixels > 0 || op.bottomPixels > 0) {
@@ -98,15 +101,19 @@ export function splitCreativeAssignmentGraphV1(graph: CreativeAssignmentGraphV1)
       floorShadow = value;
       return false;
     }
-    return CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1.includes(op.kind);
+    return op.instanceId !== backdrop?.instanceId && CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1.includes(op.kind);
   });
+  const mappedRegions = backdrop ? graph.regions.filter(region => region.regionId !== backdrop.scope.regionId
+    || mappedOperations.some(op => op.scope.kind === 'region' && op.scope.regionId === region.regionId)
+    || graph.protection?.regionId === region.regionId) : graph.regions;
   return {
-    mappedGraph: { ...graph, operations: mappedOperations },
+    mappedGraph: { ...graph, operations: mappedOperations, regions: mappedRegions },
     crop,
     straighten,
     denoise,
     frameSubject,
     floorShadow,
+    backdropRgb: backdrop ? [backdrop.redByte, backdrop.greenByte, backdrop.blueByte] : null,
     hasGeometryOrDenoise: crop !== null || straighten !== null || denoise !== null || frameSubject !== null || floorShadow !== null,
   };
 }
@@ -487,13 +494,14 @@ function renderSubjectFrameOrShadowPixels(input: Readonly<{
   subjectAlpha: Uint8Array;
   background: readonly [number, number, number];
   sourceAlphaCutout: boolean;
+  replaceBackdrop: boolean;
   frameSubject: FrameSubjectOperationValueV1 | null;
   floorShadow: FloorShadowOperationValueV1 | null;
   targetWidth: number;
   targetHeight: number;
   sweep?: ReturnType<typeof estimateStudioSweepField> | null;
 }>): Readonly<{ width: number; height: number; rgba: Uint8Array }> | null {
-  const { width, height, rgba, subjectAlpha, background, sourceAlphaCutout, frameSubject, floorShadow, targetWidth, targetHeight } = input;
+  const { width, height, rgba, subjectAlpha, background, sourceAlphaCutout, replaceBackdrop, frameSubject, floorShadow, targetWidth, targetHeight } = input;
   const sweep = input.sweep !== undefined ? input.sweep : (sourceAlphaCutout ? null : estimateStudioSweepField({ width, height, data: rgba }));
   const shadowStrength = floorShadow ? floorShadow.strengthPermille / 500 : 1;
   try {
@@ -505,6 +513,7 @@ function renderSubjectFrameOrShadowPixels(input: Readonly<{
         rgba,
         subjectAlpha,
         background,
+        sourceHasStraightAlpha: sourceAlphaCutout,
         targetSize: { width: targetWidth, height: targetHeight },
         targetFill,
         shadow: floorShadow ? 'rebuild' : (sourceAlphaCutout ? 'none' : 'keep'),
@@ -515,6 +524,9 @@ function renderSubjectFrameOrShadowPixels(input: Readonly<{
       return { width: framed.width, height: framed.height, rgba: framed.rgba };
     }
     if (floorShadow) {
+      if (!sourceAlphaCutout && !replaceBackdrop) {
+        return { width, height, rgba: addSubjectContactShadow(width, height, rgba, subjectAlpha, shadowStrength) };
+      }
       const bbox = wholeProductBounds(subjectAlpha, { width, height });
       const borderBand = Math.max(8, Math.round(Math.min(width, height) * 0.045));
       // Tightly cropped cutouts touching the bottom edge need a subtle floor margin so the rebuilt shadow is visible.
@@ -525,6 +537,7 @@ function renderSubjectFrameOrShadowPixels(input: Readonly<{
           rgba,
           subjectAlpha,
           background,
+          sourceHasStraightAlpha: true,
           targetSize: { width: targetWidth, height: targetHeight },
           targetFill: 0.88,
           shadow: 'rebuild',
@@ -540,6 +553,7 @@ function renderSubjectFrameOrShadowPixels(input: Readonly<{
         rgba,
         subjectAlpha,
         background,
+        sourceHasStraightAlpha: sourceAlphaCutout,
         shadow: 'rebuild',
         shadowStrength,
         allowNearBottomShadow: true,
@@ -559,10 +573,11 @@ export async function prepareSubjectFrameOrShadowPreviewDocumentV1(input: Readon
   renderer: Compositor;
   frameSubject: FrameSubjectOperationValueV1 | null;
   floorShadow: FloorShadowOperationValueV1 | null;
+  backdropRgb: SplitCreativeAssignmentGraphV1['backdropRgb'];
   context: SubjectFrameRenderContextV1;
   signal: AbortSignal;
 }>): Promise<Readonly<{ document: Document; previewLayerId: string }> | null> {
-  const { compiledDocument, sourceDocument, renderer, frameSubject, floorShadow, context, signal } = input;
+  const { compiledDocument, sourceDocument, renderer, frameSubject, floorShadow, backdropRgb, context, signal } = input;
   const baseLayer = sourceDocument.layers[0];
   if (!baseLayer || baseLayer.type !== 'raster') return null;
   const working = await context.getWorking(signal);
@@ -585,7 +600,7 @@ export async function prepareSubjectFrameOrShadowPreviewDocumentV1(input: Readon
     sample.width,
     sample.height,
     sourceAlphaCutout,
-    context.preferredBackgroundRgb,
+    backdropRgb,
     sweep,
   );
   if (!background) return null;
@@ -608,6 +623,7 @@ export async function prepareSubjectFrameOrShadowPreviewDocumentV1(input: Readon
     subjectAlpha,
     background,
     sourceAlphaCutout,
+    replaceBackdrop: backdropRgb !== null,
     frameSubject,
     floorShadow,
     targetWidth: previewW,
@@ -617,7 +633,14 @@ export async function prepareSubjectFrameOrShadowPreviewDocumentV1(input: Readon
   if (!rendered || signal.aborted) return null;
 
   const previewLayerId = createId('cp-subject-frame-preview');
-  renderer.uploadPixelsToLayer(previewLayerId, rendered.width, rendered.height, rendered.rgba);
+  const framedLayer = {
+    ...baseLayer,
+    ...compiledDocument.layers[0],
+    id: previewLayerId,
+    size: { w: targetDocWidth, h: targetDocHeight },
+    sourceSize: { w: rendered.width, h: rendered.height },
+  };
+  if (!renderer.installLayerPixelsChecked(framedLayer, rendered.width, rendered.height, rendered.rgba)) return null;
   const previewDocument: Document = {
     ...compiledDocument,
     width: targetDocWidth,
@@ -625,12 +648,7 @@ export async function prepareSubjectFrameOrShadowPreviewDocumentV1(input: Readon
     activeLayerId: compiledDocument.activeLayerId === baseLayer.id ? previewLayerId : compiledDocument.activeLayerId,
     layers: compiledDocument.layers.map((layer, index) => (
       index === 0 && layer.id === baseLayer.id
-        ? {
-            ...layer,
-            id: previewLayerId,
-            size: { w: targetDocWidth, h: targetDocHeight },
-            sourceSize: { w: rendered.width, h: rendered.height },
-          }
+        ? framedLayer
         : { ...layer, size: { w: targetDocWidth, h: targetDocHeight } }
     )),
   };
@@ -646,6 +664,7 @@ export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
   bridge: LayerResourceBridge;
   frameSubject: FrameSubjectOperationValueV1 | null;
   floorShadow: FloorShadowOperationValueV1 | null;
+  backdropRgb: SplitCreativeAssignmentGraphV1['backdropRgb'];
   context: SubjectFrameRenderContextV1;
   hasModelAdjustments: boolean;
   signal: AbortSignal;
@@ -656,7 +675,7 @@ export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
 > {
   const {
     beforeDocument, afterModelDocument, graph, initialHistory, renderer, bridge,
-    frameSubject, floorShadow, context, hasModelAdjustments, signal,
+    frameSubject, floorShadow, backdropRgb, context, hasModelAdjustments, signal,
   } = input;
   if (signal.aborted) return { code: 'refused', reason: 'cancelled' };
   const initial = useEditorStore.getState();
@@ -713,7 +732,7 @@ export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
     sourcePixels.width,
     sourcePixels.height,
     sourceAlphaCutout,
-    context.preferredBackgroundRgb,
+    backdropRgb,
     sweep,
   );
   if (!background) return { code: 'refused', reason: 'publication-refused' };
@@ -729,6 +748,7 @@ export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
     subjectAlpha: fullAlpha,
     background,
     sourceAlphaCutout,
+    replaceBackdrop: backdropRgb !== null,
     frameSubject,
     floorShadow,
     targetWidth,
@@ -776,7 +796,9 @@ export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
       revision: beforeDocument.revision,
     };
     const install = () => {
-      renderer.uploadPixelsToLayer(nextLayer.id, rendered.width, rendered.height, rendered.rgba);
+      if (!renderer.installLayerPixelsChecked(nextLayer, rendered.width, rendered.height, rendered.rgba)) {
+        throw new Error('The framed photo could not be installed.');
+      }
       renderer.invalidate();
     };
     const remove = () => {

@@ -1,4 +1,5 @@
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
+import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { repairAskSpellingV1 } from '@/lib/automation/agent/creativePartner/spellingRepair';
 import { nearestBackgroundColourLabel, resolveBackgroundColourName, type NamedBackgroundColour } from '@/lib/selection/subjectBackgroundColours';
 
@@ -17,6 +18,17 @@ export interface ProductFramingIntentV1 {
 export interface FloorShadowIntentV1 {
   readonly kind: 'floor-shadow';
   readonly strengthPermille: number;
+}
+
+type SolidBackdropOperationV1 = Extract<CreativeAssignmentOperationV1, { kind: 'color-fill' }>
+  & Readonly<{ scope: { kind: 'region'; regionId: string } }>;
+
+export function findSolidSubjectBackdropV1(graph: CreativeAssignmentGraphV1): SolidBackdropOperationV1 | null {
+  const fills = graph.operations.filter(op => op.kind === 'color-fill');
+  const fill = fills.length === 1 ? fills[0] : null;
+  return fill?.kind === 'color-fill' && fill.scope.kind === 'region'
+    && fill.opacityPermille === 1000 && fill.transparentPermille === 0
+    ? { ...fill, scope: fill.scope } : null;
 }
 
 const PRODUCT_NOUN = '(?:(?:the )?(?:product|subject|item|shoe|shoes|sneaker|sneakers|bottle|watch|bag|locker|mailbox)|it)';

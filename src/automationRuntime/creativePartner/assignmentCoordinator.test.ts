@@ -171,6 +171,31 @@ describe('Creative Partner W1 local lifecycle', () => {
     expect(f.controller.client.getView().displayedFrame).toBe(previous.displayedFrame);
   });
 
+  it.each(['render', 'delivery'] as const)('rechecks the previous draft for Keep after a failed local %s', async failure => {
+    const f = fixture();
+    f.stages.interpret.mockImplementation(async request => interpretCreativeAssignmentLocallyV1(request));
+    f.send('brighten it');
+    await finished(f.controller);
+    const before = f.controller.client.getView();
+    prepareReview(f.controller);
+    expect(f.controller.client.getView().actions.keep.enabled).toBe(true);
+    if (failure === 'render') f.stages.render.mockResolvedValueOnce({ code: 'refused', reason: 'proof-unavailable' });
+    else f.stages.evaluate.mockResolvedValueOnce({ code: 'refused', reason: 'proof-unavailable' });
+    expect(f.send('make it warmer').code).toBe('accepted');
+    await until(f.controller, view => view.execution === 'idle' && view.refusal === 'proof-unavailable');
+    const restored = f.controller.client.getView();
+    expect(restored.retainedDraftAfterRefusal).toBe(true);
+    expect(restored.currentDraft).toEqual(before.currentDraft);
+    expect(restored.displayedFrame).toEqual(before.displayedFrame);
+    expect(restored.reply).toEqual(before.reply);
+    expect(restored.brief).toEqual(before.brief);
+    expect(restored.retainedDrafts).toEqual([before.currentDraft]);
+    expect(f.stages.dismissPreview).not.toHaveBeenCalled();
+    const review = prepareReview(f.controller);
+    expect(review.branchId).toBe(before.currentDraft?.branchId);
+    expect(f.controller.client.getView().actions.keep.enabled).toBe(true);
+  });
+
   it('discards the preview and its checked candidate', async () => {
     const f = fixture(); f.send(); await finished(f.controller);
     f.controller.client.dispatch({ type: 'dismiss-preview' });

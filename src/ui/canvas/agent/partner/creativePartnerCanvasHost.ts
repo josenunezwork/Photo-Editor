@@ -7,7 +7,7 @@ import {
   buildHalfPlaneMaskAlpha8V1, buildSkyMaskAlpha8V1, hasUnkeptDraftOperationsV1,
   readDraftScopeFollowUpV1, relocateDraftOperationsToScopeV1, type DraftScopeRegionTargetV1,
 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
-import { readBackgroundReplacementRequestV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
+import { findSolidSubjectBackdropV1, readBackgroundReplacementRequestV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { readSubjectBackgroundRequest, interpretSubjectBackgroundRequestV1, type SubjectBackgroundTarget } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
@@ -173,7 +173,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   let subjectBackground: SubjectBackgroundHost | null = null;
   let subjectBackgroundLoading: Promise<SubjectBackgroundHost> | null = null;
   const subjectBackgroundRegions = new Map<DraftScopeRegionTargetV1, CreativeAssignmentRegionV1>();
-  let lastChosenBackgroundRgb: readonly [number, number, number] | null = null;
+  const inferredBackdropAcceptanceIds = new Set<string>();
   let markedAreaCache: Readonly<{ mask: Float32Array; sourceDigest: string; revision: number; region: CreativeAssignmentRegionV1 }> | null = null;
   const markedAreaAcceptanceIds = new Set<string>();
   // Automatic light-background protection: the private subject region, the mask it was expanded from
@@ -753,7 +753,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           }
           const adapter = native;
           const preparation = await loadSubjectBackground();
-          const working = await preparation.prepareWorking(signal);
+          const working = await preparation.prepareProductMatte(signal);
           if (signal.aborted) return refused('cancelled');
           if (!working) {
             if ((preparation.isSubjectLowConfidence() && !preparation.getFailure()) || preparation.getRefusalReason() === 'more-than-one-product') {
@@ -761,13 +761,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             }
             return refused('unsupported');
           }
-          const activeColorFill = request.graph.operations.find(
-            op => op.kind === 'color-fill' && op.opacityPermille > 0 && op.transparentPermille < 500,
-          );
-          if (activeColorFill && activeColorFill.kind === 'color-fill') {
-            lastChosenBackgroundRgb = [activeColorFill.redByte, activeColorFill.greenByte, activeColorFill.blueByte];
-          }
-          if (!working.sourceAlphaCutout && !lastChosenBackgroundRgb) {
+          if (!working.sourceAlphaCutout && !findSolidSubjectBackdropV1(request.graph)) {
             const sample = await readSample();
             if (signal.aborted) return refused('cancelled');
             const border = sample?.sample ? cutoutBorderStatistics(sample.sample) : null;
@@ -777,10 +771,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             }
           }
           if (signal.aborted || native !== adapter || !environmentCurrent()) return refused('stale-source');
-          // Supersede any regional color-fill (its RGB is carried in lastChosenBackgroundRgb) so
-          // framing/shadow runs cleanly as a whole-photo single-command History draft.
-          const operations = request.graph.operations.filter(op => op.kind !== 'color-fill' && op.kind !== subjectFrameOp.kind);
-          const clauses = request.brief.clauses.filter(clause => clause.operation?.kind !== 'color-fill');
+          const operations = request.graph.operations.filter(op => op.kind !== subjectFrameOp.kind);
+          const clauses = [...request.brief.clauses];
           const previousClause = clauses.findIndex(clause => clause.operation?.kind === subjectFrameOp.kind && clause.scope.kind === 'whole-photo');
           const clauseId = previousClause < 0 ? `intent-${request.attempt.intentRevision}-0` : clauses[previousClause]!.clauseId;
           const existingOp = request.graph.operations.find(op => op.kind === subjectFrameOp.kind && op.scope.kind === 'whole-photo');
@@ -826,18 +818,14 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         let studioLightBackground = false;
         let nearWhiteBackground = false;
         const replacementIntent = request.attempt.origin === 'local' ? readBackgroundReplacementRequestV1(request.text) : null;
-        if (replacementIntent && replacementIntent.kind === 'solid') {
-          lastChosenBackgroundRgb = replacementIntent.rgb;
-        } else if (replacementIntent && replacementIntent.kind === 'transparent') {
-          lastChosenBackgroundRgb = null;
-        }
         if ((targets.length > 1 || replacementIntent?.isWhiteStudio) && request.attempt.origin === 'local') {
           const sample = await readSample();
           if (signal.aborted) return refused('cancelled');
           studioLightBackground = sample?.whole ? isStudioLightBackground(sample.whole) : false;
           if (replacementIntent?.isWhiteStudio && sample?.sample) {
             const lightRef = analyseLightBackground(sample.sample);
-            nearWhiteBackground = Boolean(lightRef && (lightRef.rgb[0] + lightRef.rgb[1] + lightRef.rgb[2]) / 3 >= 225);
+            nearWhiteBackground = Boolean(lightRef && (lightRef.rgb[0] + lightRef.rgb[1] + lightRef.rgb[2]) / 3 >= 225)
+              && !request.graph.operations.some(op => op.kind === 'frame-subject' || op.kind === 'floor-shadow');
           }
           if (studioLightBackground || nearWhiteBackground) {
             targets = readSubjectBackgroundRequest(request.text, request.attempt.origin, request.attempt.source, {
@@ -902,6 +890,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
               supersededBackgroundRegionIds.add(priorBackgroundRegion.regionId);
             }
           }
+          if (replacementBg) inferredBackdropAcceptanceIds.add(region.acceptanceId);
           bindings.push({ target: target.target, region });
         }
         if (signal.aborted || native !== adapter || !environmentCurrent()) return refused('stale-source');
@@ -1381,11 +1370,17 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     // Only the masked backdrop strategy can compile and prove a frozen reference, so the
     // native strategy follows the capability registry rather than a second constant.
     nativeStrategy: creativePartnerNativeStrategyV1(),
-    resolveSubjectFrameContext: () => ({
-      getWorking: async (signal) => (await loadSubjectBackground()).prepareWorking(signal),
-      getFullAlpha: async (signal) => (await loadSubjectBackground()).forKeep('subject', signal),
-      preferredBackgroundRgb: lastChosenBackgroundRgb,
-    }),
+    resolveSubjectFrameContext: graph => {
+      const backdrop = findSolidSubjectBackdropV1(graph);
+      if (backdrop) {
+        const binding = graph.regions.find(region => region.regionId === backdrop.scope.regionId);
+        if (!binding || !inferredBackdropAcceptanceIds.has(binding.acceptanceId)) return null;
+      }
+      return {
+        getWorking: async signal => (await loadSubjectBackground()).prepareProductMatte(signal),
+        getFullAlpha: async signal => (await loadSubjectBackground()).forKeep('subject', signal),
+      };
+    },
     ownerToken: createId('creative-partner-canvas'), presentation: { visualLabel: COPY.draftPreview, announceShown: COPY.draftShown, announceCleared: COPY.draftCleared },
     onDisplayedPreview: displayedPreview, onRecovery });
   const discardPrepared = () => {
@@ -1772,7 +1767,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       const previousBound = bound;
       notifyInvalidation(true); clearProgressive(); clearRegion(); clearTaste(); dropProtection(); native?.dispose(); frames.clear(); nativeReview = null; reviewFrameId = null;
       if (previousBound && previousBound.document !== expectedDocument) subjectBackground?.invalidate();
-      subjectBackgroundRegions.clear(); lastChosenBackgroundRgb = null; markedAreaCache = null; markedAreaAcceptanceIds.clear(); lightBackgroundRegion = null; lightBackgroundMask = null; automaticProtectionOff = false; protectedScopeRegions.clear();
+      subjectBackgroundRegions.clear(); inferredBackdropAcceptanceIds.clear(); markedAreaCache = null; markedAreaAcceptanceIds.clear(); lightBackgroundRegion = null; lightBackgroundMask = null; automaticProtectionOff = false; protectedScopeRegions.clear();
       native = next; bound = live; boundModel = creativePartnerDocumentModelV1(live.document); invalidationAvailable = null;
       if (typeof next.audition === 'function') {
         starterAudition.transferTo((graph, presentation, mask) => next.audition(graph, presentation, mask));

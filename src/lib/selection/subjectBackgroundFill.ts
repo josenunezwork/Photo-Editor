@@ -17,6 +17,8 @@ export interface SubjectBackgroundFillOptions {
   readonly rgba: Uint8Array;
   /** Subject matte on the source grid (`0..255`, `width * height`). */
   readonly subjectAlpha: Uint8Array;
+  /** The source RGB at translucent edges is already straight foreground colour. */
+  readonly sourceHasStraightAlpha?: boolean;
   /** Target sRGB8 background colour; defaults to pure white `[255, 255, 255]`. */
   readonly background?: readonly [number, number, number];
   /** Contact-shadow handling; defaults to `'keep'`. */
@@ -114,6 +116,7 @@ export function decontaminateSubjectForeground(input: {
   readonly sweep?: StudioSweepField | null;
   readonly refractiveTrimap?: boolean;
   readonly toneLuts?: readonly [Uint8Array, Uint8Array, Uint8Array] | null;
+  readonly sourceHasStraightAlpha?: boolean;
 }): { foreground: Uint8Array; alpha: Float32Array; glassModified?: Uint8Array | null } {
   const { width, height, rgba, subjectAlpha, sweep = null, toneLuts = null, refractiveTrimap = false } = input;
   const bg = input.background ?? [255, 255, 255];
@@ -203,6 +206,7 @@ export function decontaminateSubjectForeground(input: {
       const i = y * width + x;
       const saCenter = subjectAlpha[i]!;
       if (saCenter === 0 || saCenter === 255) continue;
+      if (input.sourceHasStraightAlpha && rgba[i * 4 + 3]! < 255) continue;
       if (refractiveTrimap && glassFactor?.[i] === 1) continue;
       const a = alpha[i]!;
       if (a <= 0 || a >= 1) continue;
@@ -575,6 +579,24 @@ function applyShadowToBackground(
   return footprint;
 }
 
+/** Darkens the existing floor where it meets the subject, leaving the rest of the source intact. */
+export function addSubjectContactShadow(
+  width: number, height: number, rgba: Uint8Array, subjectAlpha: Uint8Array, strength: number,
+): Uint8Array {
+  const alpha = Float32Array.from(subjectAlpha, value => value / 255);
+  const darkening = buildRebuiltShadowField(alpha, width, height, strength, true);
+  const output = rgba.slice();
+  for (let i = 0; i < darkening.length; i += 1) {
+    const dark = darkening[i]!;
+    if (dark <= SHADOW_FOOTPRINT_MIN) continue;
+    const offset = i * 4;
+    for (let channel = 0; channel < 3; channel += 1) {
+      output[offset + channel] = encodeLinear(SRGB8_TO_LINEAR[rgba[offset + channel]!]! * (1 - dark));
+    }
+  }
+  return output;
+}
+
 /**
  * Replaces the background behind a subject matte at 1:1 resolution with edge decontamination
  * and configurable contact-shadow preservation or synthesis. Shared by Ask and batch stages.
@@ -584,7 +606,7 @@ export function replaceSubjectBackground(options: SubjectBackgroundFillOptions):
   const background = options.background ?? [255, 255, 255];
   const n = width * height;
   const { foreground, alpha } = decontaminateSubjectForeground({ width, height, rgba, subjectAlpha, background, sweep, toneLuts,
-    refractiveTrimap: options.refractiveTrimap });
+    refractiveTrimap: options.refractiveTrimap, sourceHasStraightAlpha: options.sourceHasStraightAlpha });
   const bgLin = [SRGB8_TO_LINEAR[background[0]]!, SRGB8_TO_LINEAR[background[1]]!, SRGB8_TO_LINEAR[background[2]]!] as const;
   const out = new Uint8Array(n * 4);
 
@@ -758,6 +780,7 @@ export function frameSubjectOnBackground(input: FramedSubjectInput): FramedSubje
 
   const { foreground: sourceFg, alpha: sourceAlpha, glassModified } = decontaminateSubjectForeground({
     width: sw, height: sh, rgba, subjectAlpha, background, sweep, toneLuts: input.toneLuts ?? null,
+    sourceHasStraightAlpha: input.sourceHasStraightAlpha,
     refractiveTrimap: input.refractiveTrimap,
   });
 
