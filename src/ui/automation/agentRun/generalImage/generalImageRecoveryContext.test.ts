@@ -172,6 +172,7 @@ it('distinguishes completed uncertain advice from a result with no model review'
   const current = { ...view, phase: 'partial' as const };
   expect(generalImageRecoveryReview({ ...candidate, review: 'unreviewed' }, current)).toBe(COPY.reviewConcern);
   expect(generalImageRecoveryReview({ ...candidate, review: 'unreviewed', reviewRevision: null }, current)).toBe(COPY.reviewMissing);
+  expect(generalImageRecoveryReview({ ...candidate, review: 'unreviewed', upscale: true }, current)).toBeNull();
 });
 
 it('shows the closed image preflight reason instead of raw controller error text', () => {
