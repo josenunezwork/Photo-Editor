@@ -167,7 +167,7 @@ describe('refine_mask_edges and recolor_to_target catalog entries', () => {
     expect(glass.useWhen).toContain('removes light matte rims');
     expect(glass.useWhen).toContain('contact occlusion');
     expect(glass.useWhen).toContain('adds no reflection, haze or frost');
-    expect(glass.example).toContain('mode="contents"');
+    expect(glass.example).toContain('mode="through-glass"');
     expect(glass.handoff).toContain('second local correction');
     expect(glass.returns).toContain('meanSignedLumaDelta');
     expect(glass.returns).toContain('meanPositiveBrightening');
