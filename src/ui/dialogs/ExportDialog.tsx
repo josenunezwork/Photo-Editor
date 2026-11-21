@@ -80,6 +80,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { loadQuickExportPresets, loadLastExportPreset, saveQuickExportPreset, quickExportScale, type QuickExportPreset } from '@/lib/export/quickPresets';
 import { EXPORT_FLOW_COPY } from './exportFlowCopy';
+import { EXPORT_CODEC_COPY } from '@/lib/export/exportCodecCopy';
 import { loadExportFlowSettings, saveExportFlowSettings, type ExportMetadataPolicy } from '@/lib/export/exportFlowSettings';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -327,6 +328,8 @@ export function ExportDialog({
   const activeTarget = deepColor ? DEEP_SIZE_TARGETS[0]! : queue.items.find((item) => item.id === queue.activeId) ?? queue.items[0]!;
   const opaqueMatteRequired = exportFormat === 'jpeg' || exportFormat === 'bmp';
   const backgroundForFormat: ExportBackground = opaqueMatteRequired && exportBackground === 'transparent' ? 'white' : exportBackground;
+  const offerExactWhite = deliveryFormats.length === 1 && backgroundForFormat === 'white'
+    && (exportFormat === 'jpeg' || exportFormat === 'webp');
   const metadataSupported = formatCarriesExportMetadata(exportFormat);
   const deliveryMetadataSupported = deliveryFormats.some(formatCarriesExportMetadata);
   const deliveryQualitySupported = deliveryFormats.some((format) => exportFormatUsesQuality(format, exportBackground));
@@ -1768,6 +1771,15 @@ export function ExportDialog({
                     </div>
                   ) : null}
                   {deliveryFormats.length > 1 && deliveryQualitySupported && !simple ? <p className="text-[10px] leading-4 text-secondary">{EXPORT_FORMAT_SET_COPY.quality}</p> : null}
+                  {offerExactWhite ? <div className="text-[11px] leading-4 text-secondary">
+                    <p>{EXPORT_CODEC_COPY.lossyWhite}</p>
+                    <button type="button" className="focus-ring min-h-8 rounded text-primary underline underline-offset-2"
+                      onClick={() => {
+                        rememberSettings();
+                        onFormatChange('png');
+                        onBackgroundChange('white');
+                      }}>{EXPORT_CODEC_COPY.useWhitePng}</button>
+                  </div> : null}
                 </section>
 
                 <ExportQueuePanel {...queuePanel} simple />

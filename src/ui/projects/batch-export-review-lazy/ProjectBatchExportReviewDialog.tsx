@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { EXPORT_CODEC_COPY } from '@/lib/export/exportCodecCopy';
 
 import {
   batchExportFormatSupportsQuality,
@@ -164,6 +165,8 @@ export function ProjectBatchExportReviewDialog({
   }, [activeDocuments, draft.namingPattern, previewNames]);
 
   const supportsQuality = batchExportFormatSupportsQuality(draft.format);
+  const offerExactWhite = supportsQuality && (draft.background === 'white'
+    || draft.format === 'jpeg' && (draft.background ?? 'auto') === 'auto');
   const usesPrefix = batchExportUsesPrefix(draft.namingPattern);
 
   const submit = (destination: BatchExportDestination) => {
@@ -436,6 +439,14 @@ export function ProjectBatchExportReviewDialog({
             </p>
           </div>
         </div>
+
+        {offerExactWhite ? <div className="-mt-1 text-[11px] leading-4 text-secondary">
+          <p>{EXPORT_CODEC_COPY.lossyWhite}</p>
+          <button type="button" className="focus-ring min-h-8 rounded text-primary underline underline-offset-2"
+            onClick={() => setDraft(current => ({ ...current, format: 'png', background: 'white' }))}>
+            {EXPORT_CODEC_COPY.useWhitePng}
+          </button>
+        </div> : null}
 
         <div className="grid gap-1">
           <span className="text-[11px] font-medium text-secondary">

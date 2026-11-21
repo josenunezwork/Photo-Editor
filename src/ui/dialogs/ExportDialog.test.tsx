@@ -64,6 +64,7 @@ import { TOGGLE_GROUP_COARSE_FLOOR_CLASS } from '@/ui/primitives/ToggleGroup';
 
 import type { ExportPreviewPixelsRequest } from '@/ui/canvas/hooks/useCompositeExport';
 import { exportTargetValidationError, formatExportBytes } from '@/lib/export/workspace';
+import { EXPORT_CODEC_COPY } from '@/lib/export/exportCodecCopy';
 import { saveLastExportPreset, type QuickExportPreset } from '@/lib/export/quickPresets';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { ExportDialog } from './ExportDialog';
@@ -271,6 +272,21 @@ function renderExportDialog(options: RenderExportOptions = {}) {
   }
   return { actions, onOpenChange, onSubmit, ...view };
 }
+
+it('switches the shown white matte to PNG only on explicit request', async () => {
+  const user = userEvent.setup();
+  const onBackgroundChange = vi.fn();
+  const { onSubmit } = renderExportDialog({ initialFormat: 'jpeg', onBackgroundChange });
+
+  expect(screen.getByText(EXPORT_CODEC_COPY.lossyWhite)).toBeTruthy();
+  const format = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Export format' });
+  expect(format.value).toBe('jpeg');
+  await user.click(screen.getByRole('button', { name: EXPORT_CODEC_COPY.useWhitePng }));
+  expect(format.value).toBe('png');
+  expect(onBackgroundChange).toHaveBeenLastCalledWith('white');
+  expect(screen.queryByText(EXPORT_CODEC_COPY.lossyWhite)).toBeNull();
+  expect(onSubmit).not.toHaveBeenCalled();
+});
 
 async function selectValue(
   user: ReturnType<typeof userEvent.setup>,

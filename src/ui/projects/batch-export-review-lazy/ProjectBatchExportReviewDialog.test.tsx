@@ -3,6 +3,7 @@ import * as TooltipPrimitive from '@radix-ui/react-tooltip';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { EXPORT_CODEC_COPY } from '@/lib/export/exportCodecCopy';
 
 import {
   BATCH_EXPORT_SETTINGS_STORAGE_KEY,
@@ -65,6 +66,28 @@ afterEach(() => {
 });
 
 describe('ProjectBatchExportReviewDialog', () => {
+  it('offers exact white PNG for a lossy white matte and keeps the choice through confirmation', async () => {
+    const user = userEvent.setup();
+    const onConfirm = vi.fn();
+    render(
+      <TooltipPrimitive.Provider>
+        <ProjectBatchExportReviewDialog {...reviewScope} documents={docs} onCancel={vi.fn()}
+          onConfirm={onConfirm} open projectName="Autumn Catalogue" />
+      </TooltipPrimitive.Provider>,
+    );
+
+    await chooseSelectOption(user, COPY.formatLabel, COPY.formats.webp);
+    expect(screen.queryByText(EXPORT_CODEC_COPY.lossyWhite)).toBeNull();
+    await chooseSelectOption(user, COPY.backgroundLabel, COPY.backgrounds.white);
+    expect(screen.getByText(EXPORT_CODEC_COPY.lossyWhite)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: EXPORT_CODEC_COPY.useWhitePng }));
+    expect(onConfirm).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: COPY.confirm(2) }));
+    expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({
+      settings: expect.objectContaining({ format: 'png', background: 'white' }),
+      names: docs.map(doc => expect.objectContaining({ fileName: doc.title })),
+    }));
+  });
   it('names only the photos in the current export scope that have unsaved edits', async () => {
     const user = userEvent.setup();
     render(
