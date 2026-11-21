@@ -1,8 +1,14 @@
 import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
+import { reserveProjectName } from '@/lib/library/projectNames';
+import { captureFittingLibraryThumbnail } from '@/lib/library/thumbnailSizing';
+import type { LibraryDocumentRef } from '@/lib/library/types';
 import { errorMessage } from '@/lib/platform/errors';
+import { openProjectHub } from '@/lib/shell/projectHub';
 import type { Document } from '@/model/Document';
+import { createId } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { readLinkedProjectSaveAttempt, readProjectCollectionSave, recordLinkedProjectSaveAttempt } from './projectCollectionSaveState';
 import { detachedProjectPhotos, getProjectDocumentLink, linkedProjectPhoto, projectDocumentMatchesOpenHead, projectDocumentsAtOpen,
@@ -11,6 +17,7 @@ import { isProjectPhotoConflictMessage, projectPhotoConflictMessage, PROJECT_LIN
 import { claimProjectVersionWorkLease, releaseProjectVersionWorkLease } from './projectVersionWorkLease';
 
 type SavePorts = Pick<CanvasActions, 'captureLibrarySnapshot' | 'snapshotComposite' | 'showToast'>;
+type CurrentSavePorts = SavePorts & Pick<CanvasActions, 'saveProject'> & Partial<Pick<CanvasActions, 'readProjectSaveDestination'>>;
 export type LinkedProjectSaveAction = (document: Document, link: ProjectDocumentLink) => Promise<boolean>;
 
 export function canSaveCurrentDocumentInHub(): boolean {
@@ -18,7 +25,7 @@ export function canSaveCurrentDocumentInHub(): boolean {
   return !!document && (getProjectDocumentLink(document.id) !== undefined || detachedProjectPhotos.has(document.id));
 }
 
-export async function saveCurrentDocument(actions: SavePorts & Pick<CanvasActions, 'saveProject'>, editorReady?: () => boolean): Promise<boolean> {
+export async function saveCurrentDocument(actions: CurrentSavePorts, editorReady?: () => boolean): Promise<boolean> {
   const document = useEditorStore.getState().document;
   const link = document && getProjectDocumentLink(document.id);
   if (document && link && await saveLinkedProjectDocument(document, link, actions, editorReady)) return true;
@@ -26,7 +33,82 @@ export async function saveCurrentDocument(actions: SavePorts & Pick<CanvasAction
     if (useEditorStore.getState().document === document) useProjectDocumentLinkStore.setState({ fileCopyRequest: document });
     return false;
   }
-  return link ? false : actions.saveProject();
+  if (link) return false;
+  const destination = actions.readProjectSaveDestination?.().kind;
+  if (!document || destination === 'opened-file' || destination === 'correspondence-review') return actions.saveProject();
+  return saveStandaloneProjectDocument(document, actions, editorReady);
+}
+
+async function saveStandaloneProjectDocument(document: Document, actions: SavePorts, editorReady: () => boolean = () => true): Promise<boolean> {
+  const tabId = useDocumentTabsStore.getState().activeTabId;
+  const epoch = useEditorStore.getState().documentReplacementEpoch;
+  const current = () => {
+    const state = useEditorStore.getState();
+    const tabs = useDocumentTabsStore.getState();
+    return state.document === document && state.documentReplacementEpoch === epoch && tabs.activeTabId === tabId
+      && !state.hubOpen && !state.effectDraft && !state.opacityDraft && !tabs.transitioning && !tabs.automationLease
+      && !tabs.automationIsolation && !getProjectDocumentLink(document.id) && editorReady();
+  };
+  if (useEditorStore.getState().hubOpen) {
+    actions.showToast(COPY.firstSaveFromEditor, 'info');
+    return false;
+  }
+  if (!current()) {
+    actions.showToast(COPY.finishEditing, 'info');
+    return false;
+  }
+  const lease = claimProjectVersionWorkLease();
+  if (lease === null) {
+    actions.showToast(COPY.saveBusy, 'info');
+    return false;
+  }
+  const title = document.name.trim() || 'Untitled';
+  const reservation = reserveProjectName(title, useLibraryStore.getState().projects.map(project => project.name));
+  try {
+    const [{ discardFreshProjectDocumentSnapshotV1 }, linkage] = await Promise.all([
+      import('@/lib/library/projectDocuments'), import('./projectDocumentLinkage'),
+    ]);
+    if (!current()) throw new Error(COPY.firstSaveChanged);
+    const request = { documentId: document.id, expectedDocument: document, expectedRevision: document.revision };
+    const thumbnail = await captureFittingLibraryThumbnail(async () => (await actions.snapshotComposite({ maxEdge: 192, ...request }))?.dataUrl ?? null);
+    if (!thumbnail || !current()) throw new Error(COPY.firstSaveChanged);
+    const saved = await actions.captureLibrarySnapshot('editable', { ...request, ownedFresh: true });
+    let committed = false;
+    try {
+      if (!current()) throw new Error(COPY.firstSaveChanged);
+      const ref: LibraryDocumentRef = {
+        id: createId('library-doc-ref'), title, width: document.width, height: document.height, layerCount: document.layers.length,
+        thumbnail, source: { kind: 'snapshot', tileDocumentId: saved.tileDocumentId, fidelity: saved.fidelity },
+        addedAt: Date.now(), revisionAtAdd: document.revision, storageBytes: saved.estimatedBytes,
+      };
+      // Keep the tab's identity stable across the Library write and the first
+      // link so a retry on this tab cannot create a second project.
+      const token = useEditorStore.getState().acquireDocumentTransition();
+      try {
+        if (!current()) throw new Error(COPY.firstSaveChanged);
+        const project = await useLibraryStore.getState().createProject(reservation.name, [ref], reservation);
+        committed = true;
+        const photo = project.documents[0];
+        linkage.rememberProjectDocumentLink(document.id, linkage.projectDocumentLink(project.id, photo, document.revision, project.createdAt), false);
+        linkage.recordProjectDocumentCommit(document, project, photo);
+        actions.showToast(COPY.savedToProjects(project.name), 'success', {
+          label: COPY.viewProject,
+          run: () => openProjectHub({ section: 'projects', projectId: project.id }),
+        });
+        return true;
+      } finally {
+        useEditorStore.getState().releaseDocumentTransition(token);
+      }
+    } finally {
+      if (!committed) await discardFreshProjectDocumentSnapshotV1(saved);
+    }
+  } catch (error) {
+    actions.showToast(errorMessage(error, COPY.firstSaveFailed), 'error');
+    return false;
+  } finally {
+    reservation.release();
+    releaseProjectVersionWorkLease(lease);
+  }
 }
 
 /** A failed Library read does not establish that the photo was removed. */
