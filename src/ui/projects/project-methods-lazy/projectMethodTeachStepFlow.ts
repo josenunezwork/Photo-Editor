@@ -27,6 +27,7 @@ import type {
   CapabilitySandboxSession,
   SavedCapability,
 } from '@/lib/automation/generalImage/capability/capabilityProof';
+import type { CapabilityOutputKind } from '@/lib/automation/generalImage/capability/capabilityProtocol';
 import type {
   CapabilityMaskBox,
   CapabilityExpectedAnswer,
@@ -193,12 +194,24 @@ export function clearLastCapabilityAuthoringRun(projectId: string, runId: string
   }
 }
 
-/** Maps a Need-a-check group kind to the default Teach-a-Step capability kind per design §2.4. */
-export function defaultTeachStepKindForGroup(groupKind: ProjectMethodNeedCheckGroupKind): {
+/** Maps a Need-a-check group kind (and held step output kind, if any) to the default Teach-a-Step kind and hold reason. */
+export function defaultTeachStepKindForGroup(
+  groupKind: ProjectMethodNeedCheckGroupKind,
+  heldCapabilityOutputKind?: CapabilityOutputKind,
+): {
   readonly defaultKind: TeachStepKind;
   readonly offersSubjectCutoutChoice: boolean;
   readonly defaultVerdictReasonCode: number | null;
 } {
+  if (groupKind === 'capability-held') {
+    if (heldCapabilityOutputKind === 'exclusion-mask') {
+      return { defaultKind: 'exclusion-mask', offersSubjectCutoutChoice: false, defaultVerdictReasonCode: null };
+    }
+    if (heldCapabilityOutputKind === 'subject-mask') {
+      return { defaultKind: 'subject-mask', offersSubjectCutoutChoice: true, defaultVerdictReasonCode: null };
+    }
+    return { defaultKind: 'verdict', offersSubjectCutoutChoice: false, defaultVerdictReasonCode: null };
+  }
   if (
     groupKind === 'margin-text'
     || groupKind === 'edge-text-or-marks'
