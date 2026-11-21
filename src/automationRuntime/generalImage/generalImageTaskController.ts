@@ -48,7 +48,7 @@ import { GENERAL_IMAGE_QUALITY_EVIDENCE_LIMITS } from '@/lib/automation/generalI
 import { createGeneralImageHostQualityReview, createGeneralImageHostQualityPlannerFeedback, retainGeneralImageHostQualityReview, type GeneralImageRetainedQualityReview } from './generalImageQualityReview';
 import { measureGeneralImagePartialApplication, formatPartialApplicationCriticFeedback, formatPartialApplicationPlannerFeedback, type PartialApplicationDiagnostics } from '@/lib/automation/generalImage/partialApplicationDiagnostics';
 import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, GENERAL_IMAGE_REPAIR_ASSET_ID } from '@/lib/automation/generalImage/repairInputTypes';
-import { GENERAL_IMAGE_FINDING_SCOPE_LIMITS, generalImageOpenFindingBoxMetadata, generalImageVerifiedCleanBoxes } from '@/lib/automation/generalImage/findingScopedFootprint';
+import { GENERAL_IMAGE_FINDING_SCOPE_LIMITS, expandRepeatedPartFindingBoxes, generalImageOpenFindingBoxMetadata, generalImageVerifiedCleanBoxes } from '@/lib/automation/generalImage/findingScopedFootprint';
 import { buildGeneralImagePlannerJournal, extractGeneralImageHelperNames, formatGeneralImageAttemptLedger, formatGeneralImageRefusalReason, type GeneralImageAttemptLedgerRecord } from './generalImageAttemptLedger';
 import type { GeneralImageRepairSelection, GeneralImageLocalRepairSelection } from './generalImageRepairInput';
 import { GENERAL_IMAGE_REPAIR_INPUT_COPY as REPAIR_COPY } from './generalImageRepairInputCopy';
@@ -5049,8 +5049,21 @@ export function createGeneralImageTaskController(
             : null);
         const findingScopeFields = findingScopeCandidate?.qualityEvidence?.findings
           ? (() => {
-              const openFindingBoxes = generalImageOpenFindingBoxMetadata(findingScopeCandidate.qualityEvidence.findings, source.width, source.height);
+              const rawOpenFindingBoxes = generalImageOpenFindingBoxMetadata(findingScopeCandidate.qualityEvidence.findings, source.width, source.height);
               const verifiedCleanBoxes = generalImageVerifiedCleanBoxes(findingScopeCandidate.qualityEvidence.findings, source.width, source.height);
+              const expandedRects = rawOpenFindingBoxes.length > 0
+                ? expandRepeatedPartFindingBoxes({
+                    source,
+                    citedBoxes: rawOpenFindingBoxes,
+                    ...(verifiedCleanBoxes.length > 0 ? { verifiedCleanBoxes } : {}),
+                  })
+                : rawOpenFindingBoxes;
+              const openFindingBoxes = expandedRects.map((rect, index) => {
+                const existing = rawOpenFindingBoxes[index];
+                if (existing) return existing;
+                const donor = rawOpenFindingBoxes.find(box => box.width === rect.width && box.height === rect.height) ?? rawOpenFindingBoxes[0]!;
+                return Object.freeze({ ...rect, severity: donor.severity, category: donor.category, origin: donor.origin });
+              });
               return {
                 ...(openFindingBoxes.length > 0 ? { openFindingBoxes } : {}),
                 ...(verifiedCleanBoxes.length > 0 ? { verifiedCleanBoxes } : {}),

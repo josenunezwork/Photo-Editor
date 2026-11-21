@@ -803,7 +803,7 @@ function plannerIntentGuidance(request: GeneralImageModelRequest, pythonTools: G
         : ' Intent: composite room grounding. Authorize a continuous floor contact shadow across the full subject-to-floor seam from end to end (darkest right against the base and fading smoothly into the floor without stopping partway), room colour-temperature/contrast matching, and a clean feathered blend along outer cabinet edges without halos; keep "do not change anything outside the area" brief.';
     case 'recolor':
       return hasToolkit
-        ? ` Intent: product recolour. Try the deterministic on-device Python helper recolor_to_target first (with unpainted chrome/silver handles, locks, and number plates protected via keep_details=True or protect_mask; recolor_to_target already excludes studio-white holes and applies background-guarded 4 px edge dilation) before calling the image service. Keep perimeter-fleck, thin edge-strip, missed-rim, and white-hole repairs on device: if review cites residual source-colour strips, perimeter flecks, missed rail/upright/foot edges, or white-vent tinting after recolor_to_target, do NOT call image-edit — refine or extend the SAM mask (or raise grow_px up to 6 / pass protect_mask for hardware) and re-run recolor_to_target from source; call the image service only if the deterministic pass fails the gate or requires material/finish synthesis that pixel recolouring cannot express.${isRecolorPerimeterFleckRepair(request, pythonTools) ? ' Open review findings on this recolour are perimeter flecks, thin edge strips, or white-hole bleed: keep this repair strictly on device (do not call image-edit) by refining/extending the SAM region mask or raising grow_px (up to 6) and re-running recolor_to_target from source.' : ''} For any synthesis prompt, preserve object geometry, louver/perforation patterns, seams, and metal hardware; keep "do not change anything outside the area" brief.`
+        ? ` Intent: product recolour. Try the deterministic on-device Python helper recolor_to_target first (it auto-protects neutral metallic/hardware regions such as silver handles, locks, and number plates via protect_hardware=True by default — pass protect_hardware=False only if the person explicitly asked to recolour hardware — and already excludes studio-white holes and applies background-guarded 4 px edge dilation; pass protect_mask for any additional non-metallic part to keep) before calling the image service. Keep perimeter-fleck, thin edge-strip, missed-rim, and white-hole repairs on device: if review cites residual source-colour strips, perimeter flecks, missed rail/upright/foot edges, or white-vent tinting after recolor_to_target, do NOT call image-edit — refine or extend the SAM mask (or raise grow_px up to 6 / pass protect_mask for hardware) and re-run recolor_to_target from source; call the image service only if the deterministic pass fails the gate or requires material/finish synthesis that pixel recolouring cannot express.${isRecolorPerimeterFleckRepair(request, pythonTools) ? ' Open review findings on this recolour are perimeter flecks, thin edge strips, or white-hole bleed: keep this repair strictly on device (do not call image-edit) by refining/extending the SAM region mask or raising grow_px (up to 6) and re-running recolor_to_target from source.' : ''} For any synthesis prompt, preserve object geometry, louver/perforation patterns, seams, and metal hardware; keep "do not change anything outside the area" brief.`
         : ' Intent: product recolour. Recolour only the painted surface while keeping metal handles, locks, number plates, seams, and perforation geometry crisp and untouched; keep "do not change anything outside the area" brief.';
     case 'upscale-detail': {
       const exceeds = upscaleExceedsSourceDimensions(request);
@@ -1306,21 +1306,9 @@ function buildPlannerPythonInputsMetadata(
   };
 }
 
-function plannerPythonInputsTurnGuidance(
-  request: GeneralImageModelRequest,
-  localRepair: GeneralImageLocalRepairInputPlanningContext | null,
-  repair: GeneralImageRepairInputPlanningContext | null,
-): string {
+function plannerPythonInputsTurnGuidance(request: GeneralImageModelRequest): string {
   if (request.role !== 'planner' || request.remainingExperiments === 0) return '';
-  const inputs = buildPlannerPythonInputsMetadata(request, localRepair, repair);
-  const pieces: string[] = [];
-  if (localRepair === null && inputs.defaultImagesKeys.includes('previous-candidate')) {
-    pieces.push(`This turn has no localRepairInput binding so images["REPAIR"] is NOT present; exact available keys are pythonInputs.defaultImagesKeys (${inputs.defaultImagesKeys.join(', ')}) and pythonInputs.contextKeys (${inputs.contextKeys.join(', ')}).`);
-  }
-  if (inputs.contextKeys.includes('openFindingBoxes')) {
-    pieces.push('context["openFindingBoxes"] is a tuple of dicts with keys x, y, width, height, severity, category, origin in working-image pixels (not 4-tuples).');
-  }
-  return pieces.length > 0 ? ` ${pieces.join(' ')}` : '';
+  return ' Exact per-turn Python inputs are listed in turnMetadata.pythonInputs: only index images[...] keys present in defaultImagesKeys (or repairIntegrationImagesKeys when repairIntegrationAvailable is not false; images["REPAIR"] is NOT present otherwise) and context[...] keys present in contextKeys (when openFindingBoxes is listed, context["openFindingBoxes"] is a tuple of dicts with keys x, y, width, height, severity, category, origin in working-image pixels, not 4-tuples).';
 }
 
 /** Remaining task time and the host's cycle estimate (added by the controller); last in the per-turn metadata part. */
@@ -1856,7 +1844,7 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
     (repair ? REPAIR_PLANNER_GUIDANCE : ''),
     localizedPythonRepairGuidance(request, repair, originalReference?.actionAvailableNow === true && originalReference.targets.includes(GENERAL_IMAGE_REPAIR_ASSET_ID)),
     (localRepair ? LOCAL_REPAIR_PLANNER_GUIDANCE : ''),
-    plannerPythonInputsTurnGuidance(request, localRepair, repair),
+    plannerPythonInputsTurnGuidance(request),
     (isPostCandidateRepairRequest(request) ? POST_CANDIDATE_REPAIR_CONCISENESS_GUIDANCE : ''),
     (defringePlanning(request, pythonTools) ? DEFRINGE_PLANNER_GUIDANCE : ''),
     (overlayResiduePlanning(request, pythonTools) ? OVERLAY_RESIDUE_PLANNER_GUIDANCE : ''),
