@@ -644,6 +644,8 @@ it('defaults Use One Size for All to the majority size, suggests modal samples, 
     fireEvent.click(await screen.findByRole('button', { name: COPY.useOneSizeForPhotos(40) }));
     await waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(40));
     await waitFor(() => expect(chosen().length).toBeGreaterThanOrEqual(3));
+    const firstTiles = [...document.querySelectorAll('[data-project-method-sample-option]')].slice(0, chosen().length);
+    expect(firstTiles.every(tile => tile.getAttribute('aria-pressed') === 'true')).toBe(true);
     for (const id of chosen()) expect(id.startsWith('m-')).toBe(true);
     expect(screen.getByText(COPY.smallerPhotos(9, 1000, 1000))).toBeTruthy();
 
@@ -761,10 +763,11 @@ it('shows the detected logo crop on Samples, reports fewer than 3 different phot
   });
   const templateRows = multiBanner.querySelectorAll('[data-project-method-brand-mark-template]');
   expect(templateRows).toHaveLength(2);
+  expect(screen.getByText(COPY.detectedLogoMultipleMatches)).toBeTruthy();
   expect(templateRows[0]?.getAttribute('data-project-method-brand-mark-template')).toBe('mark-1-bottom-right');
-  expect(templateRows[0]?.textContent).toBe(COPY.detectedLogoCount(7, COPY.detectedLogoScopeProject(7)));
+  expect(templateRows[0]?.textContent).toBe(COPY.detectedLogoMayMatch(7, COPY.detectedLogoScopeProject(7)));
   expect(templateRows[1]?.getAttribute('data-project-method-brand-mark-template')).toBe('mark-2-bottom-right');
-  expect(templateRows[1]?.textContent).toBe(COPY.detectedLogoCount(3, COPY.detectedLogoScopeProject(7)));
+  expect(templateRows[1]?.textContent).toBe(COPY.detectedLogoMayMatch(3, COPY.detectedLogoScopeProject(7)));
   expect(within(multiBanner as HTMLElement).getAllByRole('img', { name: COPY.detectedLogoAlt('bottom right') })).toHaveLength(2);
 
   cleanup();
@@ -845,10 +848,10 @@ it('counts what the person sees on Samples with one sentence and crop per learne
   const oneSizeRows = oneSizeBanner.querySelectorAll('[data-project-method-brand-mark-template]');
   expect(oneSizeRows).toHaveLength(2);
   expect(within(oneSizeRows[0] as HTMLElement).getByRole('img', { name: COPY.detectedLogoAlt('bottom right') })).toBeTruthy();
-  expect(oneSizeRows[0]?.textContent).toBe(COPY.detectedLogoCount(63, COPY.detectedLogoScopeThese(86)));
+  expect(oneSizeRows[0]?.textContent).toBe(COPY.detectedLogoMayMatch(63, COPY.detectedLogoScopeThese(86)));
   expect(oneSizeRows[0]?.textContent).toBe('63 of these 86 photos carry this logo.');
   expect(within(oneSizeRows[1] as HTMLElement).getByRole('img', { name: COPY.detectedLogoAlt('bottom left') })).toBeTruthy();
-  expect(oneSizeRows[1]?.textContent).toBe(COPY.detectedLogoCount(23, COPY.detectedLogoScopeThese(86)));
+  expect(oneSizeRows[1]?.textContent).toBe(COPY.detectedLogoMayMatch(23, COPY.detectedLogoScopeThese(86)));
   expect(oneSizeRows[1]?.textContent).toBe('23 of these 86 photos carry this logo.');
 
   // Case 2: real user selection (12 selected photos out of 20 uniform photos).
@@ -874,10 +877,10 @@ it('counts what the person sees on Samples with one sentence and crop per learne
   const selectionRows = selectionBanner.querySelectorAll('[data-project-method-brand-mark-template]');
   expect(selectionRows).toHaveLength(2);
   expect(within(selectionRows[0] as HTMLElement).getByRole('img', { name: COPY.detectedLogoAlt('bottom right') })).toBeTruthy();
-  expect(selectionRows[0]?.textContent).toBe(COPY.detectedLogoCount(9, COPY.detectedLogoScopeSelection(12)));
+  expect(selectionRows[0]?.textContent).toBe(COPY.detectedLogoMayMatch(9, COPY.detectedLogoScopeSelection(12)));
   expect(selectionRows[0]?.textContent).toBe('9 of the 12 selected photos carry this logo.');
   expect(within(selectionRows[1] as HTMLElement).getByRole('img', { name: COPY.detectedLogoAlt('bottom right') })).toBeTruthy();
-  expect(selectionRows[1]?.textContent).toBe(COPY.detectedLogoCount(3, COPY.detectedLogoScopeSelection(12)));
+  expect(selectionRows[1]?.textContent).toBe(COPY.detectedLogoMayMatch(3, COPY.detectedLogoScopeSelection(12)));
   expect(selectionRows[1]?.textContent).toBe('3 of the 12 selected photos carry this logo.');
 });
 

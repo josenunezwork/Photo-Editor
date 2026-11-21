@@ -36,16 +36,19 @@ function roundPercent(fraction: number): number {
 export function ProjectMethodDetectedMarks({
   markSet,
   scopeLabel,
-  removalForecast = false,
+  forecast,
 }: {
   readonly markSet: BrandMarkSet;
   readonly scopeLabel?: string;
-  readonly removalForecast?: boolean;
+  readonly forecast?: 'match' | 'removal';
 }) {
   if (!markSet.templates.length) return null;
+  const countText = forecast === 'removal' ? COPY.detectedLogoMayRemove
+    : forecast === 'match' ? COPY.detectedLogoMayMatch : COPY.detectedLogoCount;
   return (
     <div className="grid gap-1.5 text-[12px] text-secondary">
-      {removalForecast && markSet.templates.length > 1 ? <p>{COPY.detectedLogoMatchOverlap}</p> : null}
+      {forecast && markSet.templates.length > 1
+        ? <p>{forecast === 'removal' ? COPY.detectedLogoMatchOverlap : COPY.detectedLogoMultipleMatches}</p> : null}
       <ul className="grid gap-1.5 sm:grid-cols-2" data-project-method-brand-marks="found">
         {markSet.templates.map(template => (
           <li
@@ -60,9 +63,7 @@ export function ProjectMethodDetectedMarks({
                 pixels={template.sample}
               />
             </span>
-            <span className="tabular-nums">{removalForecast
-              ? COPY.detectedLogoMayRemove(template.members, scopeLabel)
-              : COPY.detectedLogoCount(template.members, scopeLabel)}</span>
+            <span className="tabular-nums">{countText(template.members, scopeLabel)}</span>
           </li>
         ))}
       </ul>
@@ -454,7 +455,7 @@ export function ProjectMethodLogoControl({
       {markSet?.templates.length ? (
         <ProjectMethodDetectedMarks
           markSet={markSet}
-          removalForecast={effectivePolicy === 'remove' || effectivePolicy === 'replace'}
+          forecast={effectivePolicy === 'remove' || effectivePolicy === 'replace' ? 'removal' : undefined}
           scopeLabel={markScopeLabel}
         />
       ) : null}
