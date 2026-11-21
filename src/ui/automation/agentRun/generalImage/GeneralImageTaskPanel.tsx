@@ -361,7 +361,8 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   // Avoid duplicating the critic headline when the ready/partial headline already renders that exact review sentence.
   const headlineShowsReview = !!state.view && ['ready', 'partial'].includes(state.view.phase) && selected !== null && !state.view.humanCandidates && selected.review !== 'pending' && selected.review !== 'unreviewed';
   const resultAdvice = selected?.upscale
-    ? selected.reviewSummary === selected.summary ? null : selected.reviewSummary
+    ? selected.reviewSummary !== selected.summary ? selected.reviewSummary
+      : state.view?.unmet.includes(UPSCALE_COPY.sharpnessUnverified) ? UPSCALE_COPY.sharpnessUnverified : null
     : selected
     ? selected.localFallback
       ? state.view && ['ready', 'partial'].includes(state.view.phase) ? null : RESULT_COPY.localFallback
