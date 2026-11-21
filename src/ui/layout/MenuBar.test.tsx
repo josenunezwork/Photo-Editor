@@ -25,6 +25,7 @@ const canvasActionsMock = vi.hoisted(() => ({
     copyCompositeToClipboard?: (scale?: number) => Promise<void>;
     cutPixelsToClipboard?: (scale?: number) => Promise<void>;
     previewSelectionOverlay?: (selection: unknown) => void;
+    previewLookPreset?: (request: unknown) => boolean;
     saveProject?: () => Promise<boolean>;
     saveCurrentDocument?: () => Promise<boolean>;
     showToast?: (message: string, tone?: string) => void;
@@ -39,6 +40,7 @@ type TestDropdownItem = {
   label: string;
   managesFocusOnClose?: boolean;
   onSelect?: () => unknown;
+  preview?: { show: () => boolean };
   shortcut?: string;
   sideEffect?: string;
 };
@@ -318,6 +320,60 @@ describe('explicit panel focus commands', () => {
         panelDockFocusRequest: null,
         showPanels: previous.showPanels,
       });
+    }
+  });
+});
+
+describe('named tone adjustments', () => {
+  it.each([
+    { type: 'levels', entry: 'auditioned menu', experienceMode: 'essentials' },
+    { type: 'curves', entry: 'menu', experienceMode: 'pro' },
+    { type: 'levels', entry: 'shortcut', experienceMode: 'pro' },
+    { type: 'curves', entry: 'shortcut', experienceMode: 'essentials' },
+  ] as const)('opens the $type editor directly in $experienceMode from the $entry', ({ type, entry, experienceMode }) => {
+    const previous = useEditorStore.getState();
+    const definition = opDefinitionsByCategory().find(group => group.category === 'Tone')!.ops.find(op => op.type === type)!;
+    const document = createBlankDocument(64, 48, 'Tone entry');
+    useEditorStore.setState({
+      document, activeLayerId: document.activeLayerId, selectedEffectId: null, hubOpen: false, experienceMode,
+      activeEssentialPanel: 'layers', collapsedPanels: { ...previous.collapsedPanels, layers: false, properties: true },
+      showPanels: false, panelDockFocusRequest: null,
+    });
+    useEditorStore.getState().clearHistory();
+    canvasActionsMock.current = { previewLookPreset: () => true };
+    const view = render(<MenuBar />);
+
+    try {
+      const item = capturedMenu('Image').find(row => row.label === 'Tone')!.children!.find(row => row.label === definition.label)!;
+      if (entry === 'auditioned menu') {
+        expect(item.preview?.show()).toBe(true);
+        expect(useEditorStore.getState().document).toBe(document);
+        expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+        expect(useEditorStore.getState().panelDockFocusRequest).toBeNull();
+      }
+      expect(item.managesFocusOnClose).toBe(true);
+      if (entry === 'shortcut') {
+        fireEvent.keyDown(window.document.body, { key: type === 'levels' ? 'l' : 'm', ctrlKey: true });
+      } else {
+        act(() => item.onSelect?.());
+      }
+
+      const state = useEditorStore.getState();
+      expect(state.experienceMode).toBe(experienceMode);
+      expect(state.showPanels).toBe(true);
+      if (experienceMode === 'essentials') expect(state.activeEssentialPanel).toBe('properties');
+      else expect(state.collapsedPanels).toMatchObject({ layers: false, properties: false });
+      expect(state.history.undoStack).toHaveLength(1);
+      expect(state.document?.layers[0]?.effects).toEqual([expect.objectContaining({ type, id: state.selectedEffectId })]);
+      expect(state.panelDockFocusRequest).toMatchObject({
+        panel: 'properties',
+        effect: { documentId: document.id, layerId: document.activeLayerId, nodeId: state.selectedEffectId },
+      });
+      act(() => state.undo());
+      expect(useEditorStore.getState().document?.layers[0]?.effects).toEqual([]);
+    } finally {
+      view.unmount();
+      useEditorStore.setState(previous);
     }
   });
 });

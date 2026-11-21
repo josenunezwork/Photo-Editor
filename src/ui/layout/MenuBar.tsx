@@ -102,6 +102,7 @@ import {
 } from '@/lib/shell/experienceMode';
 import { hubPaletteCommandAvailability, isHubFileMenuCommandTitle, menuItemRequiresInput, stripMenuCommandTitle } from '@/lib/shell/menuCommands';
 import { useMenuEffectPreviewBindings } from '@/lib/shell/menuEffectPreview';
+import { openToneAdjustment } from '@/lib/shell/toneAdjustmentEntry';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { layerStylePresetPaletteCommandMeta, lookPresetPaletteCommandMeta, textStylePresetPaletteCommandMeta } from '@/lib/shell/presetPaletteCommands';
 import { recentFilesClearSummary } from '@/lib/recent/recent';
@@ -2062,12 +2063,12 @@ export function MenuBar() {
       desaturate: SHORTCUTS.desaturate,
     };
 
-    const addEffectItem = (label: string, type: AdjustmentOpType): DropdownItem => ({
-      label,
-      shortcut: effectShortcuts[type],
-      disabled: !canAddEffect,
-      ...menuEffectPreview({ type }, label, () => addEffectToActiveLayer(type)),
-    });
+    const addEffectItem = (label: string, type: AdjustmentOpType): DropdownItem => {
+      const binding = menuEffectPreview({ type }, label, () => addEffectToActiveLayer(type));
+      const item = { label, shortcut: effectShortcuts[type], disabled: !canAddEffect, ...binding };
+      if (type !== 'levels' && type !== 'curves') return item;
+      return { ...item, managesFocusOnClose: true, onSelect: () => openToneAdjustment(binding.onSelect) };
+    };
 
     const addAdjustmentLayerItem = (label: string, type: AdjustmentOpType): DropdownItem => ({
       label,
