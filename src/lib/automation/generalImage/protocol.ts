@@ -13,6 +13,7 @@ import {
   parseGeneralImageBatchCritiqueProposal,
   parseGeneralImageBatchReviewContext,
   parseGeneralImageMultiPlanPlanningContext,
+  decodeBatchSubjectExclusions,
   parseGeneralImageMultiPlanProposal,
 } from './multiPlanPolicy';
 import { GENERAL_IMAGE_MULTI_PLAN_LABELS, GENERAL_IMAGE_MULTI_PLAN_LIMITS, type GeneralImageBatchWorkingReviewBinding, type GeneralImageMultiPlanLabel } from './multiPlanTypes';
@@ -839,13 +840,18 @@ export function parseGeneralImageExperimentBatchRequest(value: unknown, prepared
     experiments: Object.freeze(experiments as GeneralImageExperimentRequest[]),
   });
 }
-export function parseGeneralImageExperimentBatchResult(value: unknown): import('./types').GeneralImageExperimentBatchResult | null {
-  const v = readExactDataRecord(value, { required: ['outcomes'] });
+export function parseGeneralImageExperimentBatchResult(value: unknown, sourcePixelCount?: number): import('./types').GeneralImageExperimentBatchResult | null {
+  const v = readExactDataRecord(value, { required: ['outcomes'], optional: ['subjectExclusions'] });
   const raw = v ? readDenseDataArray(v.outcomes, GENERAL_IMAGE_MULTI_PLAN_LIMITS.maxConcurrentOnDevice) : null;
   if (!raw || raw.length === 0) return null;
   const outcomes = raw.map(parseGeneralImageExperimentOutcome);
   if (outcomes.some(item => item === null)) return null;
-  return Object.freeze({ outcomes: Object.freeze(outcomes as GeneralImageExperimentOutcome[]) });
+  const exclusions = v?.subjectExclusions;
+  if (exclusions !== undefined && (typeof exclusions !== 'string' || sourcePixelCount === undefined || !decodeBatchSubjectExclusions(exclusions, sourcePixelCount))) return null;
+  return Object.freeze({
+    outcomes: Object.freeze(outcomes as GeneralImageExperimentOutcome[]),
+    ...(typeof exclusions === 'string' ? { subjectExclusions: exclusions } : {}),
+  });
 }
 export function parseGeneralImageExperimentResult(value: unknown): GeneralImageExperimentResult | null {
   const v = readExactDataRecord(value, { required: ['pixels', 'summary', 'measurements'] });

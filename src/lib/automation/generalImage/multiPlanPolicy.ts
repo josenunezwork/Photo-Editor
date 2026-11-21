@@ -36,7 +36,8 @@ import type {
   GeneralImageProposal,
   GeneralImageRequirementInfo,
 } from './types';
-import { GENERAL_IMAGE_LIMITS } from './types';
+import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset } from './types';
+import { bytesToBase64, decodeGeneralImageBytes, decodeGeneralImagePixels, encodeGeneralImagePixels } from './pixels';
 
 const ERASE_BACKGROUND_RE = /\b(?:remove|erase|delete|strip|clear)\s+(?:the\s+|all\s+)?(?:white\s+|grey\s+|gray\s+)?background\b/i;
 const ERASE_RECONSTRUCT_RE = /\b(?:remove|erase|delete|strip|wipe|clear)\b.{0,80}\b(?:text|lettering|words?|promo(?:tional)?|badge|logo|seal|sticker|label|watermark|stamp|banner|caption|overlay|mark|tag|sign|object|stain|spot|blemish)\b/i;
@@ -397,6 +398,42 @@ export function batchRankingMatchesShortlist(batch: GeneralImageBatchReviewConte
   if (!batch.shortlistedCandidateIds) return true;
   const top = ranking.slice(0, batch.maxCropCandidates);
   return batch.shortlistedCandidateIds.every(id => batch.candidates.some(candidate => candidate.candidateId === id && top.includes(candidate.label)));
+}
+
+export function encodeBatchSubjectExclusions(allowed: Uint8Array): string | undefined {
+  const bits = new Uint8Array(Math.ceil(allowed.length / 8));
+  let excluded = false;
+  for (let i = 0; i < allowed.length; i += 1) {
+    if (allowed[i] !== 0) continue;
+    bits[i >> 3] = bits[i >> 3]! | (1 << (i & 7));
+    excluded = true;
+  }
+  return excluded ? bytesToBase64(bits) : undefined;
+}
+
+export function decodeBatchSubjectExclusions(encoded: string, pixelCount: number): Uint8Array | null {
+  if (!Number.isSafeInteger(pixelCount) || pixelCount < 1 || pixelCount > GENERAL_IMAGE_LIMITS.maxPixels) return null;
+  const bits = decodeGeneralImageBytes(encoded, Math.ceil(pixelCount / 8));
+  if (!bits || pixelCount % 8 !== 0 && (bits.at(-1)! >> (pixelCount % 8)) !== 0) return null;
+  return bits;
+}
+
+/** The same compact subject exclusion map narrows the worker clamp and the browser's continuation footprint. */
+export function applyBatchSubjectExclusions(mask: GeneralImageAsset, excluded: Uint8Array | null): GeneralImageAsset | null {
+  if (!excluded) return mask;
+  const bytes = decodeGeneralImagePixels(mask);
+  if (!bytes || excluded.length !== Math.ceil(mask.width * mask.height / 8)) return null;
+  let changed = false;
+  for (let pixel = 0; pixel < mask.width * mask.height; pixel += 1) {
+    const alpha = pixel * 4 + 3;
+    if ((excluded[pixel >> 3]! & (1 << (pixel & 7))) !== 0 && bytes[alpha] !== 0) {
+      bytes[alpha] = 0;
+      changed = true;
+    }
+  }
+  if (!changed) return mask;
+  const pixels = encodeGeneralImagePixels(mask.width, mask.height, bytes);
+  return pixels ? Object.freeze({ ...mask, ...pixels }) : null;
 }
 
 function parseBatchFinding(value: unknown): GeneralImageBatchCandidateFinding | null {

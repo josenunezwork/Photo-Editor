@@ -17,6 +17,7 @@ import { digestGeneralImageImageServiceContext } from '@/lib/automation/generalI
 import { generalImageWorkingPixelDigest } from './generalImageWorkingScope';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { GENERAL_IMAGE_PROTOCOL, GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageCanvasPort, type GeneralImageExperimentOutcome, type GeneralImageModelRequest, type GeneralImagePixels, type GeneralImageTaskInput, type GeneralImageWorkerPort, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import { encodeBatchSubjectExclusions } from '@/lib/automation/generalImage/multiPlanPolicy';
 import { parseGeneralImageAssets } from '@/lib/automation/generalImage/protocol';
 
 function makeRgba(width: number, height: number, fill: readonly [number, number, number, number]): GeneralImagePixels {
@@ -477,7 +478,8 @@ describe('generalImage multi-plan hard-task controller flow', () => {
     expect(worker.experimentBatch).not.toHaveBeenCalled();
     expect(worker.experiment).not.toHaveBeenCalled();
     expect(worker.imageEdit).not.toHaveBeenCalled();
-    expect(controller.getSnapshot().imageCostMicros).toBe(0);
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', imageCostMicros: 0 });
+    expect(calls).toBe(2);
     controller.dispose();
   });
 
@@ -807,6 +809,7 @@ describe('generalImage multi-plan hard-task controller flow', () => {
     expect(failedA.review).not.toBe('accepted');
     expect(passedB.review).toBe('accepted');
     expect(view1.selectedCandidateId).toBe('candidate-2');
+    expect(view1.journal.some(item => item.summary.includes('winner B (candidate-2)'))).toBe(true);
     // Attempting to select failed candidate A must be refused; selection stays on passing B!
     controller1.selectCandidate('candidate-1');
     expect(controller1.getSnapshot().selectedCandidateId).toBe('candidate-2');
@@ -989,6 +992,39 @@ describe('generalImage multi-plan hard-task controller flow', () => {
     await run;
     expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', intentRevision: 1 });
     expect(vi.mocked(worker.propose).mock.calls.some(([req]) => req.role === 'planner' && req.intentEpoch === 1)).toBe(true);
+    controller.dispose();
+  });
+
+  it('checks candidate bytes against the same protected area the worker reports', async () => {
+    const source: GeneralImageAsset = { id: 'source', name: 'Source', role: 'source', ...makeRgba(8, 8, [30, 30, 30, 255]) };
+    const mask = makeLeftHalfMask(8, 8);
+    const edited = makeMaskedEditPixels(8, 8, [30, 30, 30, 255], [90, 110, 140, 255]);
+    const safeBytes = pixelsModule.decodeGeneralImagePixels(edited)!;
+    safeBytes.set([30, 30, 30, 255], 0);
+    const safe = encodeGeneralImagePixels(8, 8, safeBytes)!;
+    const allowed = new Uint8Array(64).fill(255);
+    allowed[0] = 0;
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => makeStatus()),
+      propose: vi.fn(async req => generalImageTestTurn(req, req.role === 'planner'
+        ? twoPlans()
+        : { kind: 'critique', verdict: 'accept', summary: 'Safe result.', issues: [] })),
+      experiment: vi.fn(),
+      experimentBatch: vi.fn(async () => ({
+        subjectExclusions: encodeBatchSubjectExclusions(allowed),
+        outcomes: [edited, safe].map(pixels => ({ kind: 'candidate', pixels, report: { summary: 'Draft.', measurements: {} } })),
+      })),
+      imageEdit: vi.fn(),
+      cancel: vi.fn(async () => undefined),
+    };
+    const controller = makeController(worker, makeCanvas(source, mask));
+    await controller.start(makeTaskInput('Make what you see through the locker glass look real.', source, mask));
+    expect(controller.getSnapshot()).toMatchObject({
+      selectedCandidateId: 'candidate-2',
+      candidates: [{ hardChecks: 'failed', review: 'rejected' }, { hardChecks: 'passed', review: 'accepted' }],
+    });
+    expect(pixelsModule.decodeGeneralImagePixels(controller.followupMask()!)![3]).toBe(0);
+    expect(pixelsModule.decodeGeneralImagePixels(mask)![3]).toBe(255);
     controller.dispose();
   });
 

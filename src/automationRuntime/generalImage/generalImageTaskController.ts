@@ -55,7 +55,9 @@ import {
   pickGatePassingBatchWinner,
 } from './generalImageMultiPlan';
 import {
+  applyBatchSubjectExclusions,
   batchInspectionShortlist,
+  decodeBatchSubjectExclusions,
   batchRankingMatchesShortlist,
   detectComplementaryCandidates,
   evaluateHardTaskTrigger,
@@ -2261,7 +2263,7 @@ export function createGeneralImageTaskController(
   };
   let plannerEvidenceStale = false;
   const plannerRequestBindings = new WeakMap<GeneralImageModelRequest, GeneralImagePlannerEvidenceBinding>();
-  const plannerRequest = async (run: number, revision: number, feedback: string, crops: readonly GeneralImagePreview[] = []): Promise<GeneralImageModelRequest | null> => {
+  const plannerRequest = async (run: number, revision: number, feedback: string, crops: readonly GeneralImagePreview[] = [], parallelAvailable = true): Promise<GeneralImageModelRequest | null> => {
     plannerEvidenceStale = false;
     if (input === null) return null;
     trimCurrentRegions();
@@ -2370,6 +2372,7 @@ export function createGeneralImageTaskController(
     const multiPlan: GeneralImageMultiPlanPlanningContext | undefined =
       hardTaskTrigger.branching
       && input.sharePreviews
+      && parallelAvailable
       && worker.experimentBatch
       && (maskAsset(input.assets) !== null || [...regionState.resources.values()].some(region => region.sourceAssetId === batchSource.id))
       && !polish
@@ -4225,6 +4228,7 @@ export function createGeneralImageTaskController(
     let queuedAction: Readonly<{ proposal: Extract<GeneralImageProposal, { kind: 'region' | 'method-load' | 'chain' }>; revision: number }> | null = null;
     let routineTriageStreak = 0;
     let localizationFailures = 0;
+    let unavailableBatchRevision: number | null = null;
     /** Revision-scoped keys of region requests the worker already refused; an identical retry is answered without dispatch. */
     const refusedRegionRequests = new Set<string>();
     let streakRevision = view.intentRevision;
@@ -4242,7 +4246,7 @@ export function createGeneralImageTaskController(
       const direction = pendingDirection === null ? null : { revision: pendingDirection.revision, role: 'planner' as const };
       let request: GeneralImageModelRequest | null;
       try {
-        request = replay?.request ?? await plannerRequest(runEpoch, requestRevision, feedback, transientPlannerCrops);
+        request = replay?.request ?? await plannerRequest(runEpoch, requestRevision, feedback, transientPlannerCrops, unavailableBatchRevision !== requestRevision);
       } catch {
         if (live(runEpoch)) fail(runEpoch, 'internal', 'The local preview could not be prepared.');
         return;
@@ -5297,22 +5301,27 @@ export function createGeneralImageTaskController(
 
         const active = beginRequest('experiment');
         let outcomes: readonly GeneralImageExperimentOutcome[] = [];
+        let excludedSubjects: Uint8Array | null = null;
         try {
           if (!inBatch()) continue;
           const result = await dispatchBatch({ version: GENERAL_IMAGE_PROTOCOL, taskId: batchTask, intentEpoch: requestRevision, experiments: entries.map(entry => entry.req) }, abort!.signal);
           if (!inBatch()) continue;
-          if (result.outcomes.length === entries.length) outcomes = result.outcomes;
+          if (result.subjectExclusions !== undefined) {
+            excludedSubjects = decodeBatchSubjectExclusions(result.subjectExclusions, source.width * source.height);
+          }
+          if (result.outcomes.length === entries.length && (result.subjectExclusions === undefined || excludedSubjects)) outcomes = result.outcomes;
         } catch {
           // A failed join is recorded in proposal order after checking that the round still owns the task.
         } finally {
           endRequest(active, false);
         }
         if (!inBatch()) continue;
+        if (outcomes.length === 0) unavailableBatchRevision = requestRevision;
 
         const validEntries: Array<{ label: GeneralImageMultiPlanLabel; branch: GeneralImageMultiPlanBranch; candidate: GeneralImageCandidate; program: string }> = [];
         for (const [index, entry] of entries.entries()) {
           if (!inBatch()) break;
-          const { branch, label, req, target, effectiveMask } = entry;
+          const { branch, label, req, target } = entry;
           const claimed = requirementIds(branch.action.requirementIds, view.requirements);
           const helpers = branch.helpers.length ? branch.helpers : extractGeneralImageHelperNames(req.program);
           const meta = { baseLabel: branch.base, helpers, branchLabel: label, branchStrategy: branch.strategy };
@@ -5334,7 +5343,13 @@ export function createGeneralImageTaskController(
             recordAttempt('experiment', 'observation', claimed, null, outcome.report.summary);
             continue;
           }
-          const candidate = await addCandidate(outcome, source, mask, claimed, undefined, undefined, { baseline: source, mask: effectiveMask }, effectiveMask, true, false, undefined, undefined, inBatch);
+          const effectiveMask = applyBatchSubjectExclusions(entry.effectiveMask, excludedSubjects);
+          if (!effectiveMask) {
+            activeAttemptMeta = { ...meta, failureReason: 'invalid-mask' };
+            recordAttempt('experiment', 'invalid', claimed, null, `Branch ${label} returned an invalid protection mask.`);
+            continue;
+          }
+          const candidate = await addCandidate(outcome, source, mask, claimed, undefined, undefined, { baseline: source, mask: effectiveMask }, effectiveMask, true, false, undefined, undefined, inBatch).catch(() => null);
           if (!inBatch()) break;
           if (!candidate) {
             activeAttemptMeta = { ...meta, failureReason: 'invalid-candidate' };
@@ -5346,16 +5361,18 @@ export function createGeneralImageTaskController(
             const resourceCurrent = () => context.taskId === view.taskId && context.intentEpoch === view.intentRevision
               && input !== null && maskAsset(input.assets) === mask
               && (target == null || regionState.resources.get(target.id) === target);
-            const footprint = target
-              ? { kind: 'region-resource' as const, region: target, permission: mask, isCurrent: resourceCurrent }
-              : { kind: 'original-permission' as const, permission: mask, isCurrent: resourceCurrent };
+            const footprint = effectiveMask !== entry.effectiveMask
+              ? { kind: 'batch-protected-mask' as const, mask: effectiveMask, permission: mask, isCurrent: resourceCurrent }
+              : target
+                ? { kind: 'region-resource' as const, region: target, permission: mask, isCurrent: resourceCurrent }
+                : { kind: 'original-permission' as const, permission: mask, isCurrent: resourceCurrent };
             const parent = resolveLocalRepairOutputParent({
               attemptKind: 'experiment', outputProof: parseGeneralImageWorkingOutputProof(outcome.workingOutput),
               localSelection: null, continuationParent: null, workingBase: null,
               source, mask, taskId: batchTask, intentEpoch: requestRevision,
             });
             await workingInputs.retain(candidate, outcome.workingOutput, context, inBatch, footprint, parent,
-              entry.wantsPrevious && reference !== null && (paidImageCandidateIds.has(reference.id) || workingInputs.generativeDerived(reference)));
+              entry.wantsPrevious && reference !== null && (paidImageCandidateIds.has(reference.id) || workingInputs.generativeDerived(reference))).catch(() => false);
             if (!inBatch()) break;
           }
           batchCandidatePixels.add(candidate.pixels);
@@ -5384,7 +5401,9 @@ export function createGeneralImageTaskController(
         if (!inBatch()) continue;
         if (validEntries.length === 0) {
           routingReason = 'execution-failure';
-          feedback = 'No branch in the multi-plan round produced a valid changed candidate. Inspect the attempt ledger and choose a different strategy.';
+          feedback = outcomes.length === 0
+            ? 'Parallel execution could not complete. Submit one ordinary task action.'
+            : 'No branch produced a valid changed candidate. Inspect the attempt ledger and choose a different strategy.';
           continue;
         }
         await Promise.all(validEntries.map(entry => deliveryGateSettled(runEpoch, entry.candidate)));

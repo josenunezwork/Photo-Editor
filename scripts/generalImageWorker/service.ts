@@ -9,6 +9,7 @@ import { GENERAL_IMAGE_REGION_LIMITS } from '@/lib/automation/generalImage/regio
 import type { GeneralImageImageReceipt, GeneralImagePixels } from '@/lib/automation/generalImage/types';
 import { isGeneralImageUpstreamSafetyOrPolicyBlock } from '@/lib/automation/generalImage/imageReceipt';
 import { GENERAL_IMAGE_LOCAL_CRITIC_FEATURE } from '@/lib/automation/generalImage/localCriticTypes';
+import { applyBatchSubjectExclusions, decodeBatchSubjectExclusions, encodeBatchSubjectExclusions } from '@/lib/automation/generalImage/multiPlanPolicy';
 import { maxGeneralImageBatchPlans, parseGeneralImageExperimentBatchRequest } from '@/lib/automation/generalImage/protocol';
 import { GENERAL_IMAGE_MULTI_PLAN_LIMITS } from '@/lib/automation/generalImage/multiPlanTypes';
 import { approvedReferencesOf } from '@/lib/automation/generalImage/approvedReferences';
@@ -1150,7 +1151,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       }, signal);
       const admitted = requireComplete ? parseSam31Response(raw) : raw;
       if (!admitted || admitted.sourceSha256 !== sourceSha256 || admitted.width !== source.width || admitted.height !== source.height || signal.aborted) return { ok: false, reason: 'invalid-response' };
-      const occ = cleanSam31ResponseMasks(admitted);
+      const occ = requireComplete ? admitted : cleanSam31ResponseMasks(admitted);
       const union = occ.acceptedUnion && (!requireComplete || occ.acceptedUnion.instances === occ.detectedCount) ? occ.acceptedUnion : null;
       if (requireComplete && (occ.mode !== 'text' || !union && occ.hasMore)) return { ok: false, reason: 'invalid-response' };
       const rawMasks = (union ? [union] : occ.masks).map(item => new Uint8Array(Buffer.from(item.alpha8Base64, 'base64')));
@@ -2992,6 +2993,11 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
             return;
           }
           const exclusions = [...people.masks, ...animals.masks];
+          const pixelCount = source.width * source.height;
+          const subjectExclusions = exclusions.length > 0
+            ? encodeBatchSubjectExclusions(samMaskSubtract(new Uint8Array(pixelCount).fill(255), exclusions, source.width, source.height, 2))
+            : undefined;
+          const excluded = subjectExclusions === undefined ? null : decodeBatchSubjectExclusions(subjectExclusions, pixelCount);
           const working = await outputRegistry(grant, batch.taskId, source, permissionMask);
           if (!batchCurrent()) return;
           const settled = await Promise.allSettled(batch.experiments.map(async parsed => {
@@ -3003,14 +3009,9 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
               // Measure scope before subtracting subjects so a whole-photo mask cannot become bulk-edit authority.
               const decoded = approvedMask && decodeGeneralImagePixels(approvedMask);
               if (!approvedMask || !decoded || isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(decoded, source.width * source.height))) return refusal;
-              const alpha = new Uint8Array(source.width * source.height);
-              for (let i = 0; i < alpha.length; i += 1) alpha[i] = decoded[i * 4 + 3]!;
-              const protectedAlpha = samMaskSubtract(alpha.map(value => value > 0 ? 255 : 0), exclusions, source.width, source.height, 2);
-              if (!protectedAlpha.some(value => value > 0)) return refusal;
-              for (let i = 0; i < alpha.length; i += 1) decoded[i * 4 + 3] = Math.min(alpha[i]!, protectedAlpha[i]!);
-              const protectedPixels = encodeGeneralImagePixels(source.width, source.height, decoded);
-              if (!protectedPixels) return refusal;
-              const effectiveMask = { ...approvedMask, ...protectedPixels };
+              const effectiveMask = applyBatchSubjectExclusions(approvedMask, excluded);
+              const support = effectiveMask === approvedMask ? decoded : effectiveMask && decodeGeneralImagePixels(effectiveMask);
+              if (!effectiveMask || !support || measureMaskEditableFraction(support, pixelCount) === 0) return refusal;
               const regionMasks = (parsed.maskRegionIds ?? []).flatMap(id => {
                 const regionMask = firstRegistry.effectiveMaskAsset(id);
                 return regionMask ? [{ ...regionMask, id, name: 'Task region', role: 'reference' as const }] : [];
@@ -3036,7 +3037,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
               if (!outcome || outcome.kind === 'candidate' && outcome.workingOutput) return refusal;
               const guarded = applyLocalDetailGuard(outcome, source, {
                 ...(grant.workingContext ? { prompt: [grant.workingContext.goal, ...grant.workingContext.userDirections] } : {}),
-                mask: decoded,
+                mask: support,
               });
               const enforced = enforceEffectiveMask(guarded, source, effectiveMask);
               if (!enforced) return refusal;
@@ -3074,7 +3075,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           });
           if (batchCurrent()) {
             working?.retainBatchReviewRasters(outcomes, batchAbort.signal);
-            await sendPacketOrJson(request, response, 200, { outcomes }, origin, batchCurrent);
+            await sendPacketOrJson(request, response, 200, { outcomes, ...(subjectExclusions === undefined ? {} : { subjectExclusions }) }, origin, batchCurrent);
           }
         } finally {
           controller.signal.removeEventListener('abort', abortBatch);

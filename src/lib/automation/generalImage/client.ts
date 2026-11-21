@@ -564,7 +564,11 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
     async experiment(input, signal) { if (input.localRepairInput !== undefined || input.currentRegionInput !== undefined) sendable(parseGeneralImageExperimentRequest(input)); const result = admitted(parseGeneralImageExperimentOutcome(await request('experiment', input, signal))); if (result.kind === 'candidate' && result.workingOutput && (input.method || input.collectionBinding || result.workingOutput.taskId !== input.taskId || result.workingOutput.intentEpoch !== input.intentEpoch)) throw new Error('The image worker returned an invalid output proof.'); return result; },
     async experimentBatch(input, signal) {
       const sent = sendable(parseGeneralImageExperimentBatchRequest(input));
-      const result = admitted(parseGeneralImageExperimentBatchResult(await request('experiment-batch', packGeneralImageExperimentBatchRequest(sent), signal)));
+      const source = sent.experiments[0]!.assets.find(asset => asset.role === 'source')!;
+      const result = admitted(parseGeneralImageExperimentBatchResult(
+        await request('experiment-batch', packGeneralImageExperimentBatchRequest(sent), signal),
+        source.width * source.height,
+      ));
       if (result.outcomes.length !== sent.experiments.length) throw new Error('The image worker returned an invalid experiment batch.');
       for (const outcome of result.outcomes) {
         if (outcome.kind === 'candidate' && outcome.workingOutput && (outcome.workingOutput.taskId !== sent.taskId || outcome.workingOutput.intentEpoch !== sent.intentEpoch)) {

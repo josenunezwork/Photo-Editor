@@ -11,6 +11,7 @@ import { GENERAL_IMAGE_REPAIR_INPUT_PURPOSE, GENERAL_IMAGE_REPAIR_INPUT_SCHEMA }
 import { GENERAL_IMAGE_LOCAL_REPAIR_INPUT_PURPOSE } from '@/lib/automation/generalImage/localRepairInputTypes';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageExperimentBatchResult, type GeneralImageExperimentRequest, type GeneralImageModelRequest, type GeneralImageModelRoutingPolicy, type GeneralImageModelTurnResult, type GeneralImageWorkingAcceptedReview, type GeneralImageWorkingOutputProof } from '@/lib/automation/generalImage/types';
 
+import { decodeBatchSubjectExclusions } from '@/lib/automation/generalImage/multiPlanPolicy';
 import { GENERAL_IMAGE_MAX_WIRE_BYTES, packGeneralImageExperimentBatchRequest } from '@/lib/automation/generalImage/protocol';
 
 function makePixels(width: number, height: number, fill: readonly [number, number, number, number]) {
@@ -744,7 +745,9 @@ describe('worker /v1/experiment-batch parallel execution and per-branch pixel lo
 
   it('subtracts detected people and animals from the task mask and refuses dispatch when subject checks fail', async () => {
     const source = { id: 'source', name: 'Source', role: 'source' as const, ...makePixels(8, 8, [20, 40, 60, 255]) };
-    const mask = { id: 'mask', name: 'Mask', role: 'mask' as const, ...makeLeftHalfMask(8, 8) };
+    const originalMask = decodeGeneralImagePixels(makeLeftHalfMask(8, 8)!)!;
+    originalMask[(4 * 8) * 4 + 3] = 63;
+    const mask = { id: 'mask', name: 'Mask', role: 'mask' as const, ...encodeGeneralImagePixels(8, 8, originalMask)! };
     const personAlpha = new Uint8Array(8 * 8);
     const animalAlpha = new Uint8Array(8 * 8);
     personAlpha[0] = 255;
@@ -869,6 +872,9 @@ describe('worker /v1/experiment-batch parallel execution and per-branch pixel lo
     const batchRes = await post('experiment-batch', batchRequest('task-batch-people'));
     expect(batchRes.status).toBe(200);
     const batchOut = await batchRes.json() as GeneralImageExperimentBatchResult;
+    const exclusionMap = decodeBatchSubjectExclusions(batchOut.subjectExclusions!, 64)!;
+    expect(exclusionMap[0]! & 1).toBe(1);
+    expect(exclusionMap[7]! & 1).toBe(1);
     expect(batchOut.outcomes.map(outcome => outcome.kind)).toEqual(['candidate', 'candidate']);
     for (const outcome of batchOut.outcomes) {
       if (outcome.kind !== 'candidate') throw new Error('Expected candidate.');
