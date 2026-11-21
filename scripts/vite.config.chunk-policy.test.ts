@@ -985,6 +985,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/agent/creative/regions/regionalPreservationBudget.ts': ['agent-preparation-shared', 'agent-run'],
   'src/lib/automation/agent/creativePartner/lightBackground.ts': ['look-photo-analysis', 'agent-run'],
   'src/lib/automation/agent/creativePartner/lookPhotoAnalysis.ts': ['look-photo-analysis', 'agent-run'],
+  'src/lib/automation/agent/creativePartner/markRemovalPatch.ts': ['project-method', 'agent-run'],
   'src/lib/automation/agent/creativePartner/photoStatistics.ts': ['look-photo-analysis', 'agent-run'],
   'src/lib/automation/agent/creativePartner/referenceLookDerivation.ts': ['agent-ask-set', 'agent-run'],
   'src/lib/automation/agent/creativePartner/regions/faceRegionMask.ts': ['segmentation-worker-math', 'agent-run'],
