@@ -289,6 +289,35 @@ describe('PaidImageCallRunner (Rulings 3, 6, 7)', () => {
     }
   });
 
+  it('releases a timed-out hold when the adapter later proves it never dispatched', async () => {
+    const ledger = createInMemoryImageReservationLedger();
+    const assignmentId = 'asg-late-unsent';
+    await ledger.checkOrCreateAssignment(assignmentId, 1_500_000, { modelMicros: 0, totalMicros: 1_500_000 });
+    const runner = createPaidImageCallRunner(() => ledger, 30);
+    const reservationId = (await runner.reserveSingle({ assignmentId, taskId: 't-1', reservedMicros: 1_500_000 }))!;
+    let finishPreparation!: () => void;
+    const preparation = new Promise<void>(resolve => { finishPreparation = resolve; });
+    const outcome = await runner.dispatchReserved({
+      assignmentId, reservationId, reservedMicros: 1_500_000, signal: new AbortController().signal,
+      dispatch: async signal => {
+        await preparation;
+        expect(signal.aborted).toBe(true);
+        throw new ImageServiceFailure('unknown', 'notSent');
+      },
+    });
+    expect(outcome.kind).toBe('unconfirmed');
+    expect(ledger.get(reservationId)?.status).toBe('unconfirmed');
+    expect(ledger.assignmentSnapshot(assignmentId).blocked).toBe(true);
+    await expect(ledger.release(reservationId)).resolves.toBe(false);
+
+    finishPreparation();
+    await vi.waitFor(() => expect(ledger.get(reservationId)?.status).toBe('released'));
+    const settled = ledger.assignmentSnapshot(assignmentId);
+    expect(settled.blocked).not.toBe(true);
+    expect(settled).toMatchObject({ unconfirmedMicros: 0, settledMicros: 0 });
+    await expect(runner.reserveSingle({ assignmentId, taskId: 't-2', reservedMicros: 1_500_000 })).resolves.toEqual(expect.any(String));
+  });
+
   it('settles a late definite sent failure without a receipt that arrives after provider timeout (never left unconfirmed)', async () => {
     const ledger = createInMemoryImageReservationLedger();
     await ledger.checkOrCreateAssignment('asg-late-fail', 2_000_000);

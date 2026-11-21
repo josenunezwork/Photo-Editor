@@ -208,7 +208,6 @@ it('judges the correction against the saved first draft, with the original as co
   expect(call.prompt).toContain('Image 7 (image-07.png): Original photo before either edit');
 });
 
-
 it('reports a Codex subscription limit and a Gemini HTTP rate refusal to the shared stop', async () => {
   await fakeCodex('{}', true);
   const stop = new AbortController();

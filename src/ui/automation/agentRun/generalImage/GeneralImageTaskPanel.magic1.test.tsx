@@ -355,27 +355,41 @@ describe('MAGIC1 E4: after Keep', () => {
 
 
 describe('local warmup admission in the engine panel', () => {
-  it('warms while idle after a kept choice, then cancels and stays quiet throughout a task', async () => {
-    const address = 'panel-warmup';
-    generalImageSessionSetup.set({ pairingAddress: address, sharePreviews: false, maxModelCostMicros: 900_000, pace: 'until-accepted', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null });
+  it.each([false, true])('warms while idle only with remembered and current preview sharing (remembered %s)', async remembered => {
+    const address = `panel-warmup-${remembered}`;
+    generalImageSessionSetup.set({ pairingAddress: address, sharePreviews: remembered, maxModelCostMicros: 900_000, pace: 'until-accepted', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null });
     act(() => useEditorStore.setState({ document: createBlankDocument(1, 1, 'Photo') }));
     const live = liveController();
     const prewarmPhoto = vi.fn<(source: GeneralImageAsset, signal: AbortSignal) => Promise<boolean>>().mockResolvedValue(true);
     const controller = { ...live.controller, prewarmPhoto };
-    const capture = vi.fn(async () => ({ asset: source, sourceKey: 'checked-photo', binding: { documentId: 'doc', revision: 0, generation: 1 } }));
-    panel({ pairWorker: vi.fn(async () => ({ controller, status: worker })), confirmFromAsk: false, initialPairingAddress: address, captureCurrentPhoto: capture });
+    const capture = vi.fn(async () => {
+      const document = useEditorStore.getState().document!;
+      return { asset: source, sourceKey: document.id, binding: { documentId: document.id, revision: document.revision, generation: 1 } };
+    });
+    const pairWorker = vi.fn(async () => ({ controller, status: worker }));
+    panel({ pairWorker, confirmFromAsk: false, initialPairingAddress: address, captureCurrentPhoto: capture });
     fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
-    await waitFor(() => expect(prewarmPhoto).toHaveBeenCalledTimes(1));
-    const signal = prewarmPhoto.mock.calls[0]?.[1] as AbortSignal | undefined;
-    live.setView({ ...idle, taskId: 'running', phase: 'planning' });
-    expect(signal?.aborted).toBe(true);
-    const capturesBefore = capture.mock.calls.length;
+    await waitFor(() => expect(pairWorker).toHaveBeenCalledOnce());
+    const sharing = screen.getByRole('checkbox', { name: SETUP_COPY.previews });
+    expect(sharing).toHaveProperty('checked', false);
     vi.useFakeTimers();
     try {
+      fireEvent.click(sharing);
+      await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+      expect(prewarmPhoto).toHaveBeenCalledTimes(Number(remembered));
+      fireEvent.click(sharing);
+      if (remembered) expect(prewarmPhoto.mock.calls[0]?.[1].aborted).toBe(true);
       act(() => useEditorStore.setState({ document: createBlankDocument(2, 2, 'Later Photo') }));
       await act(async () => { await vi.advanceTimersByTimeAsync(300); });
-      expect(capture).toHaveBeenCalledTimes(capturesBefore);
-      expect(prewarmPhoto).toHaveBeenCalledTimes(1);
+      expect(capture).toHaveBeenCalledTimes(Number(remembered));
+      expect(prewarmPhoto).toHaveBeenCalledTimes(Number(remembered));
+      if (remembered) {
+        fireEvent.click(screen.getByRole('checkbox', { name: SETUP_COPY.previews }));
+        await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+        expect(prewarmPhoto).toHaveBeenCalledTimes(2);
+        live.setView({ ...idle, taskId: 'running', phase: 'planning' });
+        expect(prewarmPhoto.mock.calls[1]?.[1].aborted).toBe(true);
+      }
     } finally { vi.useRealTimers(); }
   });
 });

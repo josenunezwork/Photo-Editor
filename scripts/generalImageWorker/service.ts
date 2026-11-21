@@ -1,3 +1,4 @@
+import { GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE, GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_GLASS_RELIGHT_FEATURE, GENERAL_IMAGE_GLASS_RELIGHT_HEADER, isGeneralImageGlassContentsIntent } from '@/lib/automation/generalImage/glassContentsIntent';
 import { localWorkerComputePool, runWorkerDockerBranch, runWorkerRaster, withWorkerComputePool, WORKER_COMPUTE_STATUS, type WorkerComputePool } from './computePool';
 import { imageProviderDispatchRefusal } from './imageProviderFallback';
@@ -24,6 +25,7 @@ import { replyToRefusedDiscovery } from './discoveryRefusal';
 import { createInMemoryImageReservationLedger, openImageReservationLedger, type AssignmentSpendLimits, type ImageReservationLedger, type ImageReservationRecord } from './imageReservationLedger';
 import { createPaidImageCallRunner } from './paidImageCall';
 import { ImageServiceFailure } from './imageServiceFailure';
+import { UnsentModelTurnError } from './unsentModelTurnError';
 import {
   MAX_SANE_IMAGE_CHARGE_MICROS,
   serializeGeneralImageClearUnconfirmedHoldResponse,
@@ -197,7 +199,7 @@ function local(address: string | undefined): boolean { return address === HOST |
 function send(response: ServerResponse, status: number, value: unknown, origin?: string): void {
   if (response.destroyed || response.writableEnded) return;
   if (response.headersSent) { response.end(); return; }
-  response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', [IMAGE_PACKET_HEADER]: IMAGE_PACKET_VERSION, 'Access-Control-Expose-Headers': `${IMAGE_PACKET_HEADER}, ${IMAGE_PACKET_RASTERS_HEADER}${response.hasHeader(GENERAL_IMAGE_GLASS_RELIGHT_HEADER) ? `, ${GENERAL_IMAGE_GLASS_RELIGHT_HEADER}` : ''}`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...(origin ? { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' } : {}) });
+  response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', [IMAGE_PACKET_HEADER]: IMAGE_PACKET_VERSION, 'Access-Control-Expose-Headers': `${IMAGE_PACKET_HEADER}, ${IMAGE_PACKET_RASTERS_HEADER}${response.hasHeader(GENERAL_IMAGE_GLASS_RELIGHT_HEADER) ? `, ${GENERAL_IMAGE_GLASS_RELIGHT_HEADER}` : ''}${response.hasHeader(GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER) ? `, ${GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER}` : ''}`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...(origin ? { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' } : {}) });
   response.end(JSON.stringify(value));
 }
 async function sendPacketOrJson(request: IncomingMessage, response: ServerResponse, status: number, value: unknown, origin?: string, current?: () => boolean): Promise<void> {
@@ -1689,7 +1691,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         }
         if (!beforeDeadline()) throw new Error('cancelled');
         if (backendStatus) {
-          const {glassRelight:_backendGlassRelight,imageVariants:_backendImageVariants,modelCallCapacity:_backendModelCallCapacity,repairInput:_backendRepairInput,qualityEvidence:_backendQualityEvidence,continuationReview:_backendContinuationReview,localRepairInput:_backendLocalRepairInput,currentRegionInput:_backendCurrentRegionInput,originalReference:_backendOriginalReference,diagnosticCandidate:_backendDiagnosticCandidate,diagnosticRaster:_backendDiagnosticRaster,...visibleBackendStatus}=backendStatus;
+          const {glassRelight:_backendGlassRelight,preservationReview:_backendPreservationReview,imageVariants:_backendImageVariants,modelCallCapacity:_backendModelCallCapacity,repairInput:_backendRepairInput,qualityEvidence:_backendQualityEvidence,continuationReview:_backendContinuationReview,localRepairInput:_backendLocalRepairInput,currentRegionInput:_backendCurrentRegionInput,originalReference:_backendOriginalReference,diagnosticCandidate:_backendDiagnosticCandidate,diagnosticRaster:_backendDiagnosticRaster,...visibleBackendStatus}=backendStatus;
           const ready = await options.runner.available();
           if (!beforeDeadline()) throw new Error('cancelled');
           const sam31Status = options.sam31 ? await options.sam31.status(controller.signal) : null;
@@ -1698,6 +1700,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           if (ready && options.runner.qualifiedPythonTools?.()?.toolkitRevision === GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION) {
             response.setHeader(GENERAL_IMAGE_GLASS_RELIGHT_HEADER, GENERAL_IMAGE_GLASS_RELIGHT_FEATURE);
           }
+          response.setHeader(GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER, GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE);
           const requestsComputeStatus = validFeatures && requestedFeatures.includes(WORKER_COMPUTE_STATUS);
           send(response, 200, { ...visibleBackendStatus, ...(requestsComputeStatus ? { computePool: { ...pool.status(), activeTasks: grants.size, maxActiveTasks } } : {}), ...(requestsLocalCriticStatus?{localCritic:{version:GENERAL_IMAGE_LOCAL_CRITIC_FEATURE,ready:true}}:{}), ...(requestsVariantsStatus?{imageVariants:variantsCapability(backendStatus)}:{}), ...(requestsModelCallCapacityStatus?{modelCallCapacity:{version:GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA,ready:true}}:{}), ...(requestsOriginalReferenceStatus&&originalReferenceCapability(backendStatus)?{originalReference:originalReferenceCapability(backendStatus)!}:{}), ...(requestsCandidateDiagnosticStatus?{diagnosticCandidate:diagnosticCandidateCapability(ready&&typeof options.runner.experiment==='function')}:{}), ...(requestsDiagnosticStatus?{diagnosticRaster:diagnosticRasterCapability(ready&&typeof options.runner.experiment==='function')}:{}), ...(requestsCurrentRegionStatus?{currentRegionInput:{version:GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA,ready:currentRegionInputAvailable()&&ready&&generativeReviewCapability(backendStatus).ready&&sam31Status?.state==='ready'&&sam31Status.modelId===SAM31_MODEL_ID&&sam31Status.checkpointSha256===SAM31_CHECKPOINT_SHA256&&typeof options.sam31?.segment==='function'}}:{}), ...(requestsLocalRepairStatus?{localRepairInput:{version:GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA,ready:localRepairInputAvailable()&&ready&&generativeReviewCapability(backendStatus).ready}}:{}), ...(requestsContinuationStatus?{continuationReview:{version:GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA,ready:continuationReviewAvailable()&&backendStatus.providerReady}}:{}), runtime: ready ? 'ready' : 'unavailable', generativeReview:generativeReviewCapability(backendStatus),...(requestsQualityStatus?{qualityEvidence:{version:GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA,ready:qualityEvidenceAvailable()&&backendStatus.providerReady}}:{}),...(requestsRepairStatus?{repairInput:{version:GENERAL_IMAGE_REPAIR_INPUT_SCHEMA,ready:repairInputAvailable()&&ready&&backendStatus.providerReady&&backendStatus.imageService!==null}}:{}),nativeAdjustmentStep:{version:GENERAL_IMAGE_NATIVE_ADJUSTMENT_STEP_SCHEMA,executionRevision:GENERAL_IMAGE_NATIVE_ADJUSTMENT_STEP_REVISION,ready:nativeAdjustmentAvailable()}, workingInput:{version:GENERAL_IMAGE_WORKING_INPUT_SCHEMA,ready:ready&&backendStatus.providerReady&&backendStatus.imageService!==null}, ...(collection?{collection:{version:GENERAL_IMAGE_COLLECTION_SCHEMA,ready:collection.ready},collectionRepair:{version:GENERAL_IMAGE_COLLECTION_REPAIR_SCHEMA,ready:collection.ready&&backendStatus.providerReady&&typeof options.backend.proposeCollectionRepair==='function'}}:{}),collectionSelection:{version:GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA,ready:sampleSelectionReady(backendStatus)},collectionReference:referenceCapability(),collectionExecution:collectionExecutionCapability(ready),regionCapabilities: sam31Capabilities(sam31Status), methodRegionPreparation:preparationCapability(sam31Status),methodPreparedReference:preparedReferenceCapability(sam31Status),methodSupportSet:supportSetCapability(sam31Status) }, origin);
         } else {
@@ -2784,8 +2787,14 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           const batchWorkingRepairReviews=parsed.repairReviewVersion===GENERAL_IMAGE_REPAIR_INPUT_SCHEMA&&batchReviewOutcome?.batchWorkingRepairReviews.length?batchReviewOutcome.batchWorkingRepairReviews:null;
           if(beforeDeadline(grant)&&liveGrant(parsed.taskId)===grant)send(response, 200, { proposal, receipt, ...(workingAcceptedReview?{workingAcceptedReview}:{}),...(workingRepairReview?{workingRepairReview}:{}),...(batchWorkingAcceptedReviews?{batchWorkingAcceptedReviews}:{}),...(batchWorkingRepairReviews?{batchWorkingRepairReviews}:{}) }, origin);
         } catch (error) {
-          await settleModelCall(error instanceof GeneralImageModelTurnError ? error.receipt : null, false);
-          const observed=error instanceof GeneralImageModelTurnError?observedModelCost(error.receipt,parsed,admittedPolicy,ceiling):ceiling;
+          const unsent = !modelSettled && error instanceof UnsentModelTurnError && error.receipt === null;
+          if (unsent) {
+            if (modelCallId && !await reservationLedger.release(modelCallId)) throw new Error('Assignment spend release is unavailable.');
+            grant.modelCost -= ceiling;
+          } else {
+            await settleModelCall(error instanceof GeneralImageModelTurnError ? error.receipt : null, false);
+          }
+          const observed=unsent ? 0 : error instanceof GeneralImageModelTurnError?observedModelCost(error.receipt,parsed,admittedPolicy,ceiling):ceiling;
           if (reservation) {
             await reservation.settle(observed).catch(() => undefined);
             if (child) {

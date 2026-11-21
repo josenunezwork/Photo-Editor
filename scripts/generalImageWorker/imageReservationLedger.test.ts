@@ -410,6 +410,31 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
 });
 
 describe('shared image and model allowance', () => {
+  it('reopens a shared disk allowance only when the last temporary block is proven unsent', async () => {
+    tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-shared-spend-'));
+    const ledger = await openTracked(join(tempDir, 'ledger.json'));
+    const assignmentId = 'batch';
+    const { signal } = new AbortController();
+    const reserve = (id: string) => ledger.reserveAssignmentCall('image', {
+      assignmentId, reservationId: id, taskId: id, reservedMicros: 100_000,
+    }, signal);
+    await ledger.checkOrCreateAssignment(assignmentId, 300_000, { modelMicros: 0, totalMicros: 300_000 });
+    expect(await reserve('a')).toBe(true);
+    expect(await reserve('b')).toBe(true);
+    await ledger.markUnconfirmed('a');
+    await ledger.markUnconfirmed('b');
+    expect(await ledger.release('a', 'notSent')).toBe(true);
+    expect(await reserve('c')).toBe(false);
+    expect(await ledger.release('b', 'notSent')).toBe(true);
+    expect(await reserve('c')).toBe(true);
+    expect(await reserve('d')).toBe(true);
+    await ledger.markUnconfirmed('c');
+    await ledger.markUnconfirmed('d');
+    await ledger.settle('c', { chargedMicros: 1, costStatus: 'reported', estimated: false });
+    expect(await ledger.release('d', 'notSent')).toBe(true);
+    expect(await reserve('e')).toBe(false);
+  });
+
   it('atomically charges both categories against one total and wakes an image only after settlement', async () => {
     const ledger = createInMemoryImageReservationLedger();
     const { signal } = new AbortController();

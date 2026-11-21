@@ -78,6 +78,19 @@ describe('closed host recovery guidance', () => {
     expect(generalImageRecoveryGuidance({ ...recoveryView, phase: 'held', notice: { kind: 'publication-uncertain', text: '' } })).toBe(COPY.guidance.publicationUncertain);
   });
 
+  it('offers Keep Going for an unfinished review without claiming that a result was accepted', () => {
+    const guidance = generalImageRecoveryGuidance({
+      ...recoveryView,
+      phase: 'partial',
+      canProceed: true,
+      incumbentCandidateId: null,
+      selectedCandidateId: candidate.id,
+      candidates: [{ ...candidate, review: 'revise' }],
+    });
+    expect(guidance).toBe(COPY.guidance.proceed);
+    expect(guidance).not.toMatch(/accepted|approved/iu);
+  });
+
   it('does not diagnose target discovery, missing SAM, budgets or provider failures from arbitrary text', () => {
     expect(generalImageRecoveryGuidance({ ...recoveryView, error: 'Enable SAM; image budget exhausted; ambiguous target; provider blocked', summary: 'Retry with another provider' })).toBe(COPY.guidance.failedFresh);
   });
@@ -172,6 +185,7 @@ it('distinguishes completed uncertain advice from a result with no model review'
   const current = { ...view, phase: 'partial' as const };
   expect(generalImageRecoveryReview({ ...candidate, review: 'unreviewed' }, current)).toBe(COPY.reviewConcern);
   expect(generalImageRecoveryReview({ ...candidate, review: 'unreviewed', reviewRevision: null }, current)).toBe(COPY.reviewMissing);
+  expect(generalImageRecoveryReview({ ...candidate, review: 'unreviewed', upscale: true }, current)).toBeNull();
 });
 
 it('shows the closed image preflight reason instead of raw controller error text', () => {

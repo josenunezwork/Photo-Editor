@@ -363,7 +363,8 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   // Avoid duplicating the critic headline when the ready/partial headline already renders that exact review sentence.
   const headlineShowsReview = !!state.view && ['ready', 'partial'].includes(state.view.phase) && selected !== null && !state.view.humanCandidates && selected.review !== 'pending' && selected.review !== 'unreviewed';
   const resultAdvice = selected?.upscale
-    ? selected.reviewSummary === selected.summary ? null : selected.reviewSummary
+    ? selected.reviewSummary !== selected.summary ? selected.reviewSummary
+      : state.view?.unmet.includes(UPSCALE_COPY.sharpnessUnverified) ? UPSCALE_COPY.sharpnessUnverified : null
     : selected
     ? selected.localFallback
       ? state.view && ['ready', 'partial'].includes(state.view.phase) ? null : RESULT_COPY.localFallback
@@ -1027,7 +1028,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     if (!controller || !text || state.view?.transitionPending) return;
     const followupSession = generalImageFollowups(controller);
     const current = controller.getSnapshot();
-    if (selected?.upscale && current.source && current.phase === 'ready') {
+    if (selected?.upscale && current.source && (current.phase === 'ready' || current.phase === 'partial')) {
       if (current.taskId !== state.view?.taskId || current.selectedCandidateId !== selected.id) return;
       if (reason === undefined && isAskKeepConfirmation(text)) {
         if (resultOnPhoto && canvasReviewRef.current && !canvasReviewRef.current.before
@@ -1481,7 +1482,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     .map(generalImageDeliveryGateNoteCopy)
     .filter(Boolean);
   const taskError = state.error ?? view?.error ?? null;
-  const upscaleAdvice = selected?.upscale && view?.phase === 'ready' ? upscaleFollowUpNotice : null;
+  const upscaleAdvice = selected?.upscale && (view?.phase === 'ready' || view?.phase === 'partial') ? upscaleFollowUpNotice : null;
   function changeAllowImageServices(allowed: boolean) {
     setAllowImageServices(allowed);
     if (!allowed) {
@@ -1662,7 +1663,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       data-general-image-attempts={String(view?.attempts.length ?? 0)}
       data-general-image-stage={stage}>
       {state.controller && !sourceSeed ? <GeneralImagePhotoWarmup pairingAddress={pairingAddress} controller={state.controller}
-        enabled={!locked && !pairing && !loadingAsset && !starting && !expressActive && !launching && state.worker?.runtime === 'ready'}
+        enabled={sharePreviews && !locked && !pairing && !loadingAsset && !starting && !expressActive && !launching && state.worker?.runtime === 'ready'}
         capture={signal => captureCurrentPhoto('ignore', signal)} /> : null}
       <header className="flex min-h-11 shrink-0 items-center justify-between gap-2 border-b border-border px-3">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">

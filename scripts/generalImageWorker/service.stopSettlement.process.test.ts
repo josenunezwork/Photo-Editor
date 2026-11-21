@@ -177,6 +177,39 @@ async function startFixture(options?: Readonly<{
 }
 
 describe('worker single settlement path across edits, variants, stop, disconnect, restart, and allowance (Rulings 1, 2, 3)', () => {
+  it('cancels worker preparation on edit transport close without a separate cancel request', async () => {
+    const f = await startFixture();
+    const transport = new AbortController();
+    let notifyStarted!: (signal: AbortSignal) => void;
+    let finishRaster!: () => void;
+    const started = new Promise<AbortSignal>(resolve => { notifyStarted = resolve; });
+    const raster = new Promise<void>(resolve => { finishRaster = resolve; });
+    const providerPost = vi.fn();
+    vi.mocked(f.backend.imageEdit).mockImplementationOnce(async (_request, signal) => {
+      notifyStarted(signal);
+      await raster;
+      if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent');
+      providerPost();
+      throw new ImageServiceFailure('unknown', 'sent');
+    });
+    const edit = f.call('image-edit', makeEdit('task-stop'), transport.signal);
+    try {
+      const workerSignal = await started;
+      transport.abort();
+      await expect(edit).rejects.toMatchObject({ name: 'AbortError' });
+      await vi.waitFor(() => expect(workerSignal.aborted).toBe(true));
+      finishRaster();
+      await vi.waitFor(() => {
+        expect(f.service.spendLedgerSnapshot!('asg-stop')).toMatchObject({ heldMicros: 0, settledMicros: 0, unconfirmedMicros: 0 });
+      });
+      expect(providerPost).not.toHaveBeenCalled();
+    } finally {
+      transport.abort();
+      finishRaster();
+      await edit.catch(() => undefined);
+    }
+  });
+
   it('settles a late-reporting single edit after Stop, discards pixels, and updates the disk ledger', async () => {
     const f = await startFixture();
     let entered!: () => void;

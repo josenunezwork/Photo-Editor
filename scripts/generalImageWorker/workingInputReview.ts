@@ -13,6 +13,7 @@ import { verifyGeneralImageQualityReviewContext } from '@/lib/automation/general
 import type { GeneralImageQualityReviewContext } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import { createGeneralImagePreview, createGeneralImagePreviewCrop, measureGeneralImageCandidate, measureGeneralImageVerifiedFacts, decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageInspectionRect, type GeneralImageModelRequest, type GeneralImagePixels, type GeneralImagePreview } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_WORKING_REVIEW_MAX_PREVIEWS } from '@/lib/automation/generalImage/workingInputTypes';
 
 export interface VerifiedContinuationReview { readonly kind: 'accepted-current' | 'reviewed-repair' | 'reviewed-local-integration' | 'accepted-current-region'; readonly assetId: 'working-parent'; readonly width: number; readonly height: number; readonly parentPixelDigest: string; readonly contextDigest: string }
 export interface VerifiedWorkingInputParent { readonly pixels: GeneralImagePixels; readonly binding: Readonly<{ taskId: string; intentEpoch: number; childOutputId: string; parentOutputId: string; kind: VerifiedContinuationReview['kind']; scopeDigest: string; sourceSha256: string; protectionMaskSha256: string | null; parentPixelDigest: string }> }
@@ -396,7 +397,7 @@ export function copyVerifiedContinuationReview(from: GeneralImageModelRequest, t
 
 /** Rebuilds exact source/candidate views; unrelated browser preview bytes refuse review lineage. */
 export async function reconstructWorkingInputReview(request: GeneralImageModelRequest, source: GeneralImageAsset, mask: GeneralImageAsset | null, candidate: GeneralImagePixels, current: () => boolean, parent?: VerifiedWorkingInputParent): Promise<GeneralImageModelRequest | null> {
-  if (!current() || request.role !== 'critic' || !request.shareEvidence || request.collectionBinding || request.browserCompositionEvidence || request.methods || request.loadedMethod || request.methodLearning || request.previews.length > 10 || request.regions?.length || request.browserRegionMeasurement) return null;
+  if (!current() || request.role !== 'critic' || !request.shareEvidence || request.collectionBinding || request.browserCompositionEvidence || request.methods || request.loadedMethod || request.methodLearning || request.previews.length > GENERAL_IMAGE_WORKING_REVIEW_MAX_PREVIEWS || request.regions?.length || request.browserRegionMeasurement) return null;
   if (request.assets.some(asset => asset.id === 'working-parent') || request.previews.some(preview => preview.assetId === 'working-parent')) return null;
   const expectedAssets = [source, ...(mask ? [mask] : [])].map(({ rgbaBase64: _pixels, ...info }) => info);
   if (!isDeepStrictEqual(request.assets, expectedAssets)) return null;

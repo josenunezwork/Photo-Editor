@@ -1164,7 +1164,7 @@ export function useAskSetController(options: {
                 void createGeneralImagePreview(candidate.pixels, candidate.id, 'candidate').then(preview => {
                   const latest = controller.getSnapshot();
                   const selected = latest.candidates.find(item => item.id === latest.selectedCandidateId);
-                  if (witnessCurrent() && internalMapRef.current.get(tile.id) === internal
+                  if (!abort.signal.aborted && witnessCurrent() && internalMapRef.current.get(tile.id) === internal
                     && selected?.id === candidate.id && selected.pixels.rgbaBase64 === candidatePixels) {
                     internal.enginePreviewPixels = candidatePixels;
                     commitTiles(existing => existing.map(item => item.id === tile.id
