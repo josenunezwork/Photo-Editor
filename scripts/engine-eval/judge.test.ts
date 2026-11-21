@@ -37,7 +37,7 @@ afterEach(async () => {
   for (const dir of tempDirs.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 
-async function fakeCodex(answer: string, rateLimited = false): Promise<string> {
+async function fakeCodex(answer: string, failure: boolean | 402 | 503 = false): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), 'eval-judge-test-'));
   tempDirs.push(dir);
   const log = join(dir, 'calls.jsonl');
@@ -49,8 +49,13 @@ if (args[0] === '--version') {
   if (process.env.OPENAI_API_KEY) process.exit(1);
   console.log('codex-cli 0.169.0');
 } else {
-  if (${String(rateLimited)}) {
+  if (${JSON.stringify(failure)} === true) {
     console.log('You have hit your usage limit.');
+    process.exit(1);
+  }
+  if (${JSON.stringify(failure)} === 402 || (${JSON.stringify(failure)} === 503 && !fs.existsSync(${JSON.stringify(join(dir, 'failed-once'))}))) {
+    fs.writeFileSync(${JSON.stringify(join(dir, 'failed-once'))}, '');
+    console.log(JSON.stringify({ type: 'turn.failed', error: { message: 'unexpected status ' + ${JSON.stringify(failure)} + ' private upstream fixture' } }));
     process.exit(1);
   }
   const images = args.flatMap((v, i) => v === '--image' ? [fs.readFileSync(args[i + 1]).toString('base64')] : []);
@@ -223,4 +228,21 @@ it('reports a Codex subscription limit and a Gemini HTTP rate refusal to the sha
   stop.abort(new Error('Stopped by peer quota refusal'));
   await expect(runMultimodalJudge({ ...input, apiKey: 'fixture-key', budget, fetcher, quota })).rejects.toThrow('Stopped by peer');
   expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
+it('retries a scoring judge on HTTP 503 and stops on HTTP 402 without leaking provider text', async () => {
+  const answer = JSON.stringify({ overallPass: false, checks: [] });
+  const scoreModelFailure = vi.fn();
+  const quota = { signal: new AbortController().signal, onRefusal: vi.fn() };
+  await fakeCodex(answer, 503);
+  expect(await runCodexCliJudge({ ...input, quota, scoreModelFailure })).toMatchObject({ error: null });
+  expect(scoreModelFailure).toHaveBeenCalledExactlyOnceWith('transient', true);
+  expect(quota.onRefusal).not.toHaveBeenCalled();
+
+  await fakeCodex(answer, 402);
+  const failed = await runCodexCliJudge({ ...input, quota, scoreModelFailure });
+  expect(failed.error).toBe('Codex CLI subscription usage limit reached.');
+  expect(quota.onRefusal).toHaveBeenCalledExactlyOnceWith(402);
+  expect(scoreModelFailure).toHaveBeenCalledTimes(1);
+  expect(JSON.stringify(failed)).not.toContain('private upstream fixture');
 });

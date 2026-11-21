@@ -188,6 +188,7 @@ export async function buildEvalReport(options: {
     heldImageMicros: record?.heldImageMicros ?? 0,
     judge: record?.judge ?? null, judgeScore: judgeScore(record), measureScore: measureScore(record),
     measures: record?.measures ?? [], followup: record?.followup ?? null, resultFile: record?.resultFile ?? null,
+    modelRefusal: record?.modelRefusal ?? null,
     error: record?.error ?? record?.cappedReason ?? null, receipt: record ? `runs/${item.runKey}.json` : null,
   }));
   const unconfirmed = budget.entries.filter(entry => entry.status === 'fail-closed').reduce((sum, entry) => sum + entry.holdMicros, 0);
@@ -211,7 +212,8 @@ export async function buildEvalReport(options: {
     '| --- | --- | ---: | ---: | --- | --- |',
   ];
   for (const row of rows) {
-    const phase = row.resultFile ? row.judge?.error ? 'judge error' : row.judge?.overallPass ? 'PASS' : row.judge ? 'FAIL' : 'unjudged' : row.phase;
+    const phase = row.modelRefusal ? `FAIL (${row.modelRefusal.role} refusal)`
+      : row.resultFile ? row.judge?.error ? 'judge error' : row.judge?.overallPass ? 'PASS' : row.judge ? 'FAIL' : 'unjudged' : row.phase;
     const trialLink = row.receipt ? `[${row.runKey}](${row.receipt})` : row.runKey;
     const followup = row.followup?.scores;
     const measurements = row.measures.map(measureText);

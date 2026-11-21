@@ -3,10 +3,11 @@ import { lstat, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { EvalBudgetTracker } from './budget';
-import { buildManagedEngineArgs, createEvalQuotaStop, parseCliArgs, planEvalQueueItems, projectDevBudget } from './run';
-import { formatFamilyScores, parseScoreBaseline, summarizeFamilyScores } from './score';
+import { EVAL_MODEL_RETRY_BACKOFF_MS, runEvalModelTurn } from './modelRefusals';
+import { buildManagedEngineArgs, createEvalQuotaStop, parseCliArgs, planEvalQueueItems, projectDevBudget, runTaskQueue } from './run';
+import { formatFamilyScores, parseScoreBaseline, scoreRefusalSummary, summarizeFamilyScores } from './score';
 import { artifactRootFor, assertPrivateEvalLedger, installPrivateEvalDocker, prepareEvalArtifactRoots } from './splitArtifacts';
 import { loadEvalTaskSelection } from './tasks';
 
@@ -74,14 +75,16 @@ it('keeps Docker experiment output in the attached stream for private runs', asy
   }
 });
 
-it('halts score dispatch on the first refusal and preserves in-flight settlement', async () => {
+it('halts score dispatch on quota or billing and preserves in-flight settlement', async () => {
   const stop = createEvalQuotaStop(true);
   const ledger = new EvalBudgetTracker({ budgetMicros: 8_000_000 });
   const reservation = { taskRunId: 'active', kind: 'image-edit' as const, holdMicros: 500_000 };
   const active = await stop.reserve(ledger, reservation, true);
   stop.observeImage('local-denial', 'openai', { dispatch: 'notSent', kind: 'billing' });
   expect(stop.signal.aborted).toBe(false);
-  stop.observeModel('first', 'codex-cli', new GeneralImageModelTurnError('provider-refused'));
+  stop.observeModel('unclassified', 'codex-cli', new GeneralImageModelTurnError('provider-refused'));
+  expect(stop.signal.aborted).toBe(false);
+  stop.observeModel('first', 'codex-cli', new GeneralImageModelTurnError('provider-refused', null, null, 'provider-rate-limited'));
   stop.observeImage('second', 'openai', { dispatch: 'sent', kind: 'content' });
   await expect(stop.reserve(ledger, reservation, true)).rejects.toThrow('first');
   await ledger.settleAtomic(active, 90_000);
@@ -95,8 +98,50 @@ it('halts score dispatch on the first refusal and preserves in-flight settlement
   image.observeImage('trial', 'openai', { dispatch: 'sent', kind: 'content' });
   expect(image.signal.aborted).toBe(true);
   const judge = createEvalQuotaStop(true);
-  judge.observeJudgeFailure('trial', 'codex-cli');
+  judge.observeJudge('trial', 'codex-cli', 402);
   expect(judge.signal.aborted).toBe(true);
+});
+
+it('backs off, retries transient model or transport failures once, and dispatches the next trial', async () => {
+  const unavailable = new GeneralImageModelTurnError('provider-refused', null, null, 'provider-unavailable');
+  const transport = Object.assign(new Error('connection reset'), { code: 'ECONNRESET' });
+  const recovered = vi.fn<() => Promise<string>>().mockRejectedValueOnce(unavailable).mockResolvedValueOnce('recovered');
+  const exhausted = vi.fn<() => Promise<string>>().mockRejectedValue(transport);
+  const refused = vi.fn<() => Promise<string>>().mockRejectedValue(new GeneralImageModelTurnError('provider-refused'));
+  const onFailure = vi.fn();
+  const started = performance.now();
+  const result = await runTaskQueue({
+    items: [recovered, exhausted, refused, async () => 'next'], concurrency: 1,
+    startWorker: async () => true, closeWorker: async () => {},
+    runItem: async (_, call, _slot, signal) => runEvalModelTurn({ call, signal, retry: true, onFailure }).catch(() => 'trial failed'),
+  });
+  expect(result.results).toEqual(['recovered', 'trial failed', 'trial failed', 'next']);
+  expect(onFailure.mock.calls.map(([, kind, willRetry]) => [kind, willRetry])).toEqual([
+    ['transient', true], ['transient', true], ['transient', false], ['refused', false],
+  ]);
+  expect(recovered).toHaveBeenCalledTimes(2);
+  expect(exhausted).toHaveBeenCalledTimes(2);
+  expect(refused).toHaveBeenCalledOnce();
+  expect(performance.now() - started).toBeGreaterThanOrEqual(2 * EVAL_MODEL_RETRY_BACKOFF_MS - 10);
+});
+
+it('blocks a pending retry after a peer reports quota', async () => {
+  const stop = createEvalQuotaStop(true);
+  const call = vi.fn(async () => { throw new GeneralImageModelTurnError('provider-refused', null, null, 'provider-unavailable'); });
+  await expect(runEvalModelTurn({ call, retry: true, signal: stop.signal,
+    onFailure: () => stop.observeJudge('peer', 'codex-cli', 429),
+  })).rejects.toMatchObject({ name: 'AbortError' });
+  expect(call).toHaveBeenCalledOnce();
+});
+
+it('allows exactly five percent terminal refusals and invalidates the ninth in a 177-photo score', () => {
+  const failed = { record: { modelRefusal: { role: 'critic' as const, kind: 'transient' as const } } };
+  const completed = { record: {} };
+  expect(scoreRefusalSummary([failed, ...Array.from({ length: 19 }, () => completed)]))
+    .toEqual({ count: 1, planned: 20, invalid: false });
+  const trials = (count: number) => Array.from({ length: 177 }, (_, index) => index < count ? failed : completed);
+  expect(scoreRefusalSummary(trials(8))).toEqual({ count: 8, planned: 177, invalid: false });
+  expect(scoreRefusalSummary(trials(9))).toEqual({ count: 9, planned: 177, invalid: true });
 });
 
 it('keeps shared ledger detail out of the development report', () => {
@@ -145,6 +190,13 @@ it('compares task repeats and prints only family totals for the holdout', async 
     { cohort: 'heldout', family: 'glass', trials: 1, judged: 1, passes: 1, measured: { size: { checks: 1, observed: 1, mean: 1 } } },
     { cohort: 'heldout-fresh', family: 'glass', trials: 1, judged: 1, passes: 1 },
   ]);
+  const oneRefused = rows.map(row => row.item.task.id === 'H01'
+    ? { ...row, record: { ...row.record, modelRefusal: { role: 'critic' as const, kind: 'transient' as const } } }
+    : row);
+  expect(summarizeFamilyScores(oneRefused)).toContainEqual(expect.objectContaining({
+    cohort: 'heldout-fresh', family: 'glass', trials: 1, recorded: 1, judged: 0, passes: 0, meanRubric: 0,
+    measured: expect.objectContaining({ size: { checks: 1, observed: 0, mean: 0 } }), accountedMicros: 180_000,
+  }));
   const raw = { version: 1, revision: '1'.repeat(40), protocol: 'protocol', cohortDigest: 'digest', families: scores };
   const baseline = parseScoreBaseline(raw, 'protocol', 'digest', scores);
   expect(() => parseScoreBaseline(raw, 'different', 'digest', scores)).toThrow('does not match');

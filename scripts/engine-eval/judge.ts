@@ -1,12 +1,14 @@
 import { Buffer } from 'node:buffer';
+import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { GEMINI_LATEST_MODEL } from '@/lib/automation/provider/providerDefaults';
 import { isRecord } from '@/lib/guards';
 import { boundedGeminiJson, parseGeminiProviderUsage, upperGeminiModelCostMicros } from '../generalImageWorker/geminiProviderRouting';
-import { CODEX_CLI_DEFAULT_EXECUTABLE, runCodexCliProcess, verifyCodexExecutable } from '../generalImageWorker/codexCliProcess';
+import { CODEX_CLI_DEFAULT_EXECUTABLE, codexProcessRefusalCause, runCodexCliProcess, verifyCodexExecutable } from '../generalImageWorker/codexCliProcess';
 import { installedPlannerProfile } from '../generalImageWorker/engineSettings';
 import type { EvalBudgetTracker } from './budget';
 import { encodePngBytes, resizeRgbaBilinear, type RgbaImage } from './imageIo';
 import { selectPreservationCrops } from './preservationCrops';
+import { runEvalModelTurn, type EvalModelRefusal } from './modelRefusals';
 import type { EvalTaskDefinition, JudgeCheckVerdict, JudgeResult, PreservationCropLocation } from './types';
 
 const GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1/models/';
@@ -71,7 +73,8 @@ interface JudgeInput {
   readonly source: RgbaImage;
   readonly result: RgbaImage;
   readonly original?: RgbaImage;
-  readonly quota?: { readonly signal: AbortSignal; readonly onRefusal: (status: 402 | 429 | null) => void; readonly onFailure?: () => void };
+  readonly quota?: { readonly signal: AbortSignal; readonly onRefusal: (status: 402 | 429 | null) => void };
+  readonly scoreModelFailure?: (refusal: EvalModelRefusal, willRetry: boolean) => void;
   readonly signal?: AbortSignal;
 }
 
@@ -198,32 +201,44 @@ export async function runCodexCliJudge(input: JudgeInput): Promise<JudgeResult> 
     const [bytes, sha256, versionLine] = (await installedPlannerProfile('codex-cli', path, { PATH: process.env.PATH })).split(':');
     if (!bytes || !sha256 || !versionLine || !/^codex-cli [0-9.]+$/.test(versionLine)) throw new Error('Invalid Codex CLI version.');
     const executable = await verifyCodexExecutable(path, signal, deadline, { bytes: Number(bytes), sha256, versionLine, version: versionLine.slice('codex-cli '.length) });
-    input.quota?.signal.throwIfAborted();
-    const processResult = await runCodexCliProcess({
-      executable,
-      model: CODEX_JUDGE_MODEL,
-      effort: 'high',
-      serviceTier: 'fast',
-      subscriptionOnly: true,
-      deadline,
-      beforeDispatch: () => input.quota?.signal.throwIfAborted(),
-      prompt: [JUDGE_INSTRUCTIONS, evidence.prompt].join('\n\n'),
-      schemaText: JSON.stringify(JUDGE_RESPONSE_SCHEMA),
-      images: evidence.images,
-    }, signal);
-    if (processResult.receipt.pid !== null) sentPreservationCrops = evidence.crops;
-    if (processResult.usageLimited) {
-      input.quota?.onRefusal(null);
-      throw new Error('Codex CLI subscription usage limit reached.');
-    }
-    if (processResult.receipt.exitCode !== 0 || processResult.receipt.failure) {
-      throw new Error(`Codex CLI judge failed (${processResult.receipt.failure ?? 'exit'}).`);
-    }
+    const dispatchSignal = AbortSignal.any([input.signal, input.quota?.signal].filter(value => value !== undefined));
+    const processResult = await runEvalModelTurn({
+      signal: dispatchSignal,
+      retry: input.scoreModelFailure !== undefined,
+      onFailure: (_, refusal, willRetry) => {
+        if (refusal) input.scoreModelFailure?.(refusal, willRetry);
+      },
+      call: async () => {
+        const attemptSignal = judgeSignal(input.signal);
+        const result = await runCodexCliProcess({
+          executable,
+          model: CODEX_JUDGE_MODEL,
+          effort: 'high',
+          serviceTier: 'fast',
+          subscriptionOnly: true,
+          deadline: performance.now() + JUDGE_TIMEOUT_MS,
+          beforeDispatch: () => dispatchSignal.throwIfAborted(),
+          prompt: [JUDGE_INSTRUCTIONS, evidence.prompt].join('\n\n'),
+          schemaText: JSON.stringify(JUDGE_RESPONSE_SCHEMA),
+          images: evidence.images,
+        }, attemptSignal);
+        if (result.receipt.pid !== null) sentPreservationCrops = evidence.crops;
+        if (result.receipt.exitCode === 0 && !result.receipt.failure) return result;
+        const refusal = codexProcessRefusalCause(result);
+        if (refusal === 'provider-rate-limited') {
+          input.quota?.onRefusal(result.providerHttpStatus === 402 || result.providerHttpStatus === 429 ? result.providerHttpStatus : null);
+          throw new Error('Codex CLI subscription usage limit reached.');
+        }
+        const detail = `Codex CLI judge failed (${result.receipt.failure ?? result.providerHttpStatus ?? 'exit'}).`;
+        if (result.receipt.failure === 'cleanup-uncertain') throw new Error(detail);
+        throw new GeneralImageModelTurnError('provider-refused', null, detail, refusal);
+      },
+    });
     const verdict = parseJudgeVerdict(new TextDecoder('utf-8', { fatal: true }).decode(processResult.lastMessage), input.task);
     return Object.freeze({ ...receipt, ...verdict, sentPreservationCrops, durationMs: Date.now() - start, error: null });
   } catch (error) {
-    input.quota?.onFailure?.();
-    const message = error instanceof SyntaxError ? 'Judge returned invalid JSON.' : error instanceof Error ? error.message : 'Judge call failed.';
+    const message = error instanceof GeneralImageModelTurnError ? error.detail ?? error.message
+      : error instanceof SyntaxError ? 'Judge returned invalid JSON.' : error instanceof Error ? error.message : 'Judge call failed.';
     return Object.freeze({
       ...receipt,
       ...failedJudgeVerdict(input.task, message),

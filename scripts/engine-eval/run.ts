@@ -58,9 +58,10 @@ import {
   type RgbaImage,
 } from './imageIo';
 import { CODEX_JUDGE_MODEL, runCodexCliJudge, runMultimodalJudge, type EvalJudgeProvider } from './judge';
+import { classifyEvalModelRefusal, EVAL_MODEL_RETRY_BACKOFF_MS, runEvalModelTurn, type EvalModelRefusal } from './modelRefusals';
 import { buildAllSheetsAndSummary } from './sheet';
 import { buildEvalReport, type EvalReportTrial } from './report';
-import { evalScoreMeasures, formatFamilyScores, parseScoreBaseline, scoreCohortDigest, summarizeFamilyScores, type EvalScore } from './score';
+import { evalScoreMeasures, formatFamilyScores, MAX_SCORE_REFUSAL_PERCENT, parseScoreBaseline, scoreCohortDigest, scoreRefusalSummary, summarizeFamilyScores, type EvalScore } from './score';
 import { artifactRootFor, assertPrivateEvalLedger, installPrivateEvalDocker, prepareEvalArtifactRoots } from './splitArtifacts';
 import { evalTaskSplit } from './taskSets';
 import { compareFollowupMeasures, scoreEvalMeasures } from './measures';
@@ -176,15 +177,9 @@ export function createEvalQuotaStop(strictScoring = false) {
       }
     },
     observeModel(runKey: string, provider: string, error: unknown): void {
-      if (error instanceof GeneralImageModelTurnError && error.refusalCause === 'provider-rate-limited') {
-        record(runKey, null, `${provider} reported a model usage or rate limit on ${runKey}`);
-      } else if (strictScoring && error instanceof GeneralImageModelTurnError
-        && (error.refusalCause !== null || error.reason === 'provider-refused' || error.reason === 'model-provider-unavailable')) {
-        record(runKey, null, `${provider} refused a model turn (${error.refusalCause ?? error.reason}) on ${runKey}`);
+      if (classifyEvalModelRefusal(error) === 'quota') {
+        record(runKey, null, `${provider} reported a model usage, billing or rate limit on ${runKey}`);
       }
-    },
-    observeJudgeFailure(runKey: string, provider: EvalJudgeProvider): void {
-      if (strictScoring) record(runKey, null, `${provider} judge returned no usable verdict on ${runKey}`);
     },
     observeBudget(runKey: string, error: unknown): void {
       if (strictScoring && error instanceof EvalBudgetExceededError) record(runKey, null, `Hard budget cap prevented dispatch on ${runKey}`);
@@ -1084,6 +1079,10 @@ async function runSingleTask(input: {
 }): Promise<EvalTaskRunRecord> {
   const { task, runKey, outRoot, baseWorker, status, budget, dryRun } = input;
   const quotaStop = input.quotaStop;
+  let modelRefusal: EvalTaskRunRecord['modelRefusal'];
+  const observeTrialModelRefusal = (role: 'planner' | 'critic' | 'judge', refusal: EvalModelRefusal, willRetry: boolean) => {
+    if (input.scoreMeasures && !willRetry && refusal !== 'quota') modelRefusal ??= { role, kind: refusal };
+  };
   const parallel = (input.concurrency ?? 1) > 1;
   const reserveImage = async (reservation: Parameters<EvalBudgetTracker['reserveAtomic']>[0]) => {
     try {
@@ -1222,17 +1221,17 @@ async function runSingleTask(input: {
     retirements.set(taskId, retired);
     return retired;
   });
+  let plannerAttemptCount = 0;
   const wrappedWorker = new Proxy(baseWorker, {
     get(target, prop, receiver) {
       if (prop === 'status') return async () => status;
       if (prop === 'cancel' && retireTask) return retireTask;
       if (prop === 'propose') {
-        return async (...callArgs: Parameters<GeneralImageWorkerPort['propose']>) => {
+        const proposeOnce = async (...callArgs: Parameters<GeneralImageWorkerPort['propose']>) => {
           const [request] = callArgs;
-          const turnIndex = plannerTurns.length + 1;
+          const turnIndex = ++plannerAttemptCount;
           const t0 = relMs();
           try {
-            quotaStop?.signal.throwIfAborted();
             const turn = await target.propose(...callArgs);
             const result = turn.proposal;
             const p = result.kind === 'round-forecast' && result.decision === 'continue' ? result.action : result;
@@ -1270,7 +1269,7 @@ async function runSingleTask(input: {
             return turn;
           } catch (error) {
             const routeProvider = status.modelRouting[request.routing.route].provider ?? status.provider;
-            quotaStop?.observeModel(runKey, routeProvider, error);
+            const receipt = error instanceof GeneralImageModelTurnError ? error.receipt : null;
             plannerTurns.push({
               turnIndex,
               role: request.role,
@@ -1278,8 +1277,8 @@ async function runSingleTask(input: {
               startedAtMs: t0,
               durationMs: relMs() - t0,
               provider: routeProvider,
-              model: null,
-              usage: null,
+              model: receipt?.model ?? null,
+              usage: receipt?.usage ? { ...receipt.usage } : null,
               proposalKind: null,
               explanation: null,
               summary: null,
@@ -1296,6 +1295,21 @@ async function runSingleTask(input: {
             });
             throw error;
           }
+        };
+        return (...callArgs: Parameters<GeneralImageWorkerPort['propose']>) => {
+          const [request, signal] = callArgs;
+          const routeProvider = status.modelRouting[request.routing.route].provider ?? status.provider;
+          let retried = false;
+          return runEvalModelTurn({
+            call: () => proposeOnce(...callArgs),
+            retry: input.scoreMeasures === true && routeProvider === 'codex-cli',
+            signal: quotaStop ? AbortSignal.any([signal, quotaStop.signal]) : signal,
+            onFailure: (error, refusal, willRetry) => {
+              quotaStop?.observeModel(runKey, routeProvider, error);
+              if (refusal || retried) observeTrialModelRefusal(request.role, refusal ?? 'transient', willRetry);
+              retried = willRetry;
+            },
+          });
         };
       }
 
@@ -1947,13 +1961,15 @@ async function runSingleTask(input: {
   const judgeQuota = quotaStop ? {
     signal: quotaStop.signal,
     onRefusal: (status: 402 | 429 | null) => quotaStop.observeJudge(runKey, input.judgeProvider, status),
-    onFailure: () => quotaStop.observeJudgeFailure(runKey, input.judgeProvider),
   } : undefined;
   let judgeResult = null;
-  if (!dryRun && !input.skipJudge && !quotaStop?.signal.aborted && resultImage) {
+  if (!dryRun && !input.skipJudge && !quotaStop?.signal.aborted && !modelRefusal && resultImage) {
     const apiKey = (process.env.GEMINI_API_KEY ?? process.env.GOOGLE_API_KEY ?? '').trim();
     if (input.judgeProvider === 'codex-cli') {
-      judgeResult = await runCodexCliJudge({ task, runKey, source: nativeSource, result: resultImage, ...(original ? { original } : {}), signal: input.signal, quota: judgeQuota });
+      judgeResult = await runCodexCliJudge({
+        task, runKey, source: nativeSource, result: resultImage, ...(original ? { original } : {}), signal: input.signal, quota: judgeQuota,
+        ...(input.scoreMeasures ? { scoreModelFailure: (refusal, willRetry) => observeTrialModelRefusal('judge', refusal, willRetry) } : {}),
+      });
     } else if (apiKey) {
       try {
         judgeResult = await runMultimodalJudge({
@@ -2015,6 +2031,7 @@ async function runSingleTask(input: {
   const record: EvalTaskRunRecord = {
     schemaVersion: 1,
     runKey,
+    ...(modelRefusal ? { modelRefusal } : {}),
     taskId: task.id,
     runTag: input.runTag,
     category: task.category,
@@ -2404,7 +2421,8 @@ async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof pre
     const { stdout: image } = await runExecFile('docker', ['image', 'inspect', '--format', '{{.Id}}', options.dockerImage!]);
     const { stdout: codex } = await runExecFile('codex', ['--version']);
     const protocol = JSON.stringify({
-      scoring: 1, node: process.versions.node, repeats: options.repeats, planner: options.plannerModel, critic: options.criticModel,
+      scoring: 2, modelRetryBackoffMs: EVAL_MODEL_RETRY_BACKOFF_MS, maxModelRefusalPercent: MAX_SCORE_REFUSAL_PERCENT,
+      node: process.versions.node, repeats: options.repeats, planner: options.plannerModel, critic: options.criticModel,
       judge: CODEX_JUDGE_MODEL, tier: 'ultrafast', codex: codex.trim(), imageProvider: options.imageProvider, dockerImage: image.trim(),
       imageModel: OPENAI_IMAGE_MODELS[0], imageCostMicros: options.imageCostMicros, concurrency: options.concurrency, computeSlots: options.computeSlots,
       taskTimeoutSec: options.taskTimeoutSec, plannerTurnTimeoutSec: options.plannerTurnTimeoutSec,
@@ -2715,9 +2733,15 @@ async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof pre
       trials.push({ item, record });
     }
     const families = summarizeFamilyScores(options.score ? trials : trials.filter(row => evalTaskSplit(row.item.task) === 'heldout'));
+    const refusals = scoreRefusalSummary(trials);
+    const refusalLine = `Terminal model or transport refusals: ${refusals.count}/${refusals.planned} photo trials (${(100 * refusals.count / refusals.planned).toFixed(2)}%).`;
+    const invalidRefusals = scoreIdentity !== null && refusals.invalid;
     if (scoreIdentity && !stopReason) {
-      if (snapshot.heldMicros !== 0 || trials.some(({ record }) => !record || record.error
-        || (record.resultFile && (!record.judge || record.judge.error)))) {
+      if (invalidRefusals) {
+        stopReason = `The run exceeded the ${MAX_SCORE_REFUSAL_PERCENT}% model or transport refusal limit.`;
+        process.exitCode = 2;
+      } else if (snapshot.heldMicros !== 0 || trials.some(({ record }) => !record || record.error
+        || (!record.modelRefusal && record.resultFile && (!record.judge || record.judge.error)))) {
         stopReason = 'A receipt, settlement or judge verdict is missing. The score is incomplete.';
         process.exitCode = 1;
       } else {
@@ -2726,8 +2750,9 @@ async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof pre
     }
     const summary = [
       ...(options.dryRun ? ['Offline fixture worker. Quality scores and timings are for harness verification.', ''] : []),
-      ...(stopReason ? [`Run incomplete. ${stopReason}`, ''] : []),
-      formatFamilyScores(families, completeScore ? baseline : undefined),
+      ...(stopReason ? [`${invalidRefusals ? 'Run invalid.' : 'Run incomplete.'} ${stopReason}`, ''] : []),
+      ...(scoreIdentity ? [refusalLine, ''] : []),
+      ...(invalidRefusals ? [] : [formatFamilyScores(families, completeScore ? baseline : undefined)]),
     ].join('\n');
     await writeFile(join(options.split === 'heldout' ? roots.heldout : roots.dev, 'family-summary.md'), summary);
     process.stdout.write(summary);

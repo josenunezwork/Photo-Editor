@@ -1380,7 +1380,7 @@ describe('eval runner flags and planner matrix comparison', () => {
     const active = await quota.reserve(tracker, reservation, false);
     quota.observeModel('critic-task', 'codex-cli', new GeneralImageModelTurnError('provider-refused', null, null, 'provider-rate-limited'));
     quota.observeJudge('judge-task', 'codex-cli', null);
-    await expect(quota.reserve(tracker, reservation, true)).rejects.toThrow('codex-cli reported a model usage or rate limit on critic-task');
+    await expect(quota.reserve(tracker, reservation, true)).rejects.toThrow('codex-cli reported a model usage, billing or rate limit on critic-task');
     expect(quota.block()).toMatchObject({ runKey: 'critic-task', status: null });
     await tracker.settleAtomic(active, 50_000);
     expect(tracker.heldMicros()).toBe(0);

@@ -271,6 +271,7 @@ export interface JudgeResult {
 export interface EvalTaskRunRecord {
   readonly schemaVersion: 1;
   readonly runKey: string;
+  readonly modelRefusal?: Readonly<{ role: 'planner' | 'critic' | 'judge'; kind: 'transient' | 'refused' }>;
   readonly taskId: string;
   readonly runTag: string | null;
   readonly category: EvalTaskDefinition['category'];

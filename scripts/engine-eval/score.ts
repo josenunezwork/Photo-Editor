@@ -52,8 +52,15 @@ export interface EvalScore {
 }
 
 type ScoreTrial = Pick<EvalReportTrial, 'item'> & {
-  readonly record: Pick<EvalTaskRunRecord, 'judge' | 'measures' | 'firstDraftMs' | 'settledImageMicros' | 'heldImageMicros'> | null;
+  readonly record: Pick<EvalTaskRunRecord, 'judge' | 'measures' | 'modelRefusal' | 'firstDraftMs' | 'settledImageMicros' | 'heldImageMicros'> | null;
 };
+
+export const MAX_SCORE_REFUSAL_PERCENT = 5;
+
+export function scoreRefusalSummary(trials: readonly { readonly record: Pick<EvalTaskRunRecord, 'modelRefusal'> | null }[]) {
+  const count = trials.filter(({ record }) => record?.modelRefusal).length;
+  return { count, planned: trials.length, invalid: count * 100 > trials.length * MAX_SCORE_REFUSAL_PERCENT };
+}
 
 const mean = (values: readonly number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
 const key = (row: FamilyScore) => `${row.cohort}/${row.family}`;
@@ -87,7 +94,7 @@ export function summarizeFamilyScores(trials: readonly ScoreTrial[]): readonly F
       members.push(row);
       byTaskRepeat.set(taskRepeat, members);
       for (const expected of evalScoreMeasures(item.task, { width: 0, height: 0 })) {
-        const actual = record?.measures?.find(check => check.id === expected.id);
+        const actual = record?.modelRefusal ? undefined : record?.measures?.find(check => check.id === expected.id);
         const totals = measurements.get(expected.kind) ?? { observed: 0, scores: [] };
         if (actual?.value != null) totals.observed++;
         totals.scores.push(actual?.score ?? 0);
@@ -95,7 +102,7 @@ export function summarizeFamilyScores(trials: readonly ScoreTrial[]): readonly F
       }
     }
     const runs = [...byTaskRepeat.values()];
-    const judge = (row: ScoreTrial) => row.record?.judge?.error === null ? row.record.judge : null;
+    const judge = (row: ScoreTrial) => !row.record?.modelRefusal && row.record?.judge?.error === null ? row.record.judge : null;
     const drafts = rows.flatMap(({ record }) => record?.firstDraftMs == null ? [] : [record.firstDraftMs]);
     const rubricFractions = runs.map(members => mean(members.map(row =>
       (judge(row)?.checks.filter(check => check.pass).length ?? 0) / row.item.task.rubric.length)));
