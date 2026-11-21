@@ -2376,6 +2376,8 @@ async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof pre
     if ((await budget.refresh()).entries.some(entry => entry.taskRunId.startsWith(scopePrefix))) {
       throw new Error('This scoring run already has reservations. Use a fresh budget scope without discarding past spend.');
     }
+    const { stdout: worktreeChanges } = await runExecFile('git', ['status', '--porcelain', '--untracked-files=no']);
+    if (worktreeChanges) throw new Error('Commit tracked worktree changes before scoring a revision.');
     const { stdout: head } = await runExecFile('git', ['rev-parse', 'HEAD']);
     const { stdout: image } = await runExecFile('docker', ['image', 'inspect', '--format', '{{.Id}}', options.dockerImage!]);
     const { stdout: codex } = await runExecFile('codex', ['--version']);
@@ -2705,7 +2707,7 @@ async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof pre
   }
   const devItems = plannedItems.filter(item => evalTaskSplit(item.task) === 'dev');
   if (devItems.length > 0) {
-    const devBudget = roots.heldout ? projectDevBudget(snapshot, new Set(devItems.map(taskKey))) : snapshot;
+    const devBudget = projectDevBudget(snapshot, new Set(devItems.map(taskKey)));
     await buildEvalReport({ outRoot: roots.dev, items: devItems, budget: devBudget, dryRun: options.dryRun, stopReason });
     const rows = await buildAllSheetsAndSummary({
       outRoot: roots.dev,

@@ -184,8 +184,8 @@ export interface ReserveBudgetInput {
 }
 
 /**
- * Enforces a hard cumulative spend ceiling across all tasks, parallel workers, and judge calls.
- * Reservations are checked fail-closed before dispatch so settled + held never exceeds budgetMicros.
+ * Enforces a cumulative admission ceiling across tasks, parallel workers, and judge calls.
+ * Reservations check settled plus held spend before dispatch. Settlement records provider charges even above the hold.
  * Cross-process mutations serialize under an exclusive lock file and atomic temp-file rename.
  */
 export class EvalBudgetTracker {
