@@ -121,8 +121,9 @@ export async function createMethodCandidateRecord(
   result: Extract<LocalMethodResult, { status: 'checks-passed' }>,
   reviewOverride?: ProjectMethodReviewOverride,
   sourceHead?: ProjectMethodSourceHead,
+  transferOwnership = false,
 ): Promise<ProjectMethodCandidateRecord> {
-  const captured = structuredClone(result);
+  const captured = transferOwnership ? result : structuredClone(result);
   const candidate = captured.candidate;
   const nativePixels = prepareProjectMethodNativePixels(candidate, captured.receipt.subject?.route === STUDIO_GLASS_SUBJECT_ROUTE);
   const head = sourceHead ? { ...sourceHead } : undefined;

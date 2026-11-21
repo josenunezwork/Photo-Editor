@@ -1,0 +1,334 @@
+import type { MethodSamPort } from '@/lib/automation/generalImage/methodLocalSam';
+import type { LocalMethodCapabilitySessionHandle } from '@/lib/automation/generalImage/methodLocalRunner';
+import type { MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
+import type { LibraryProject } from '@/lib/library/types';
+import type {
+  ProjectMethodWorkerCall, ProjectMethodWorkerConfig, ProjectMethodWorkerOutcome, ProjectMethodWorkerRequest,
+  ProjectMethodWorkerCallValue, ProjectMethodWorkerResponse, ProjectMethodWorkerResult, ProjectMethodWorkerTask,
+} from './projectMethodBatchProtocol';
+import { projectMethodSourceInput, type ProjectMethodReadPermission, type ProjectMethodSourceInput } from './projectMethodSourceReader';
+
+const MIB = 1024 ** 2;
+const GIB = 1024 ** 3;
+const WITNESS_CACHE_BYTES = 128 * MIB;
+
+export interface BatchPoolSizingInput {
+  readonly hardwareConcurrency: number;
+  readonly deviceMemoryGiB: number | null;
+  readonly jsHeapLimitBytes: number | null;
+  readonly maxTargetPixels: number;
+  readonly targetCount: number;
+}
+
+export function computeProjectBatchPoolLimits(input: BatchPoolSizingInput) {
+  const perWorkerPeakBytes = 48 * MIB + 36 * input.maxTargetPixels;
+  const deviceBudget = input.deviceMemoryGiB !== null ? input.deviceMemoryGiB * GIB * 0.25
+    : input.jsHeapLimitBytes !== null ? input.jsHeapLimitBytes * 0.45 : 768 * MIB;
+  // Dedicated workers have separate heaps but share the renderer process with LiteRT and the editor.
+  const poolBudgetBytes = Math.min(2.5 * GIB, deviceBudget);
+  const cpuCap = Math.min(6, Math.max(1, Math.floor(input.hardwareConcurrency / 2)));
+  const memCap = Math.max(1, Math.floor(poolBudgetBytes / perWorkerPeakBytes));
+  const applyWorkers = Math.min(input.targetCount, cpuCap, memCap);
+  return { applyWorkers, keepWorkers: Math.min(4, applyWorkers), perWorkerPeakBytes,
+    maxInFlightCandidateBytes: Math.floor(Math.min(1.2 * GIB, poolBudgetBytes * 0.5)) };
+}
+
+export function browserProjectBatchPoolLimits(maxTargetPixels: number, targetCount: number) {
+  const device = navigator as Navigator & { deviceMemory?: number };
+  const timing = performance as Performance & { memory?: { jsHeapSizeLimit?: number } };
+  return computeProjectBatchPoolLimits({
+    hardwareConcurrency: device.hardwareConcurrency || 4, deviceMemoryGiB: device.deviceMemory ?? null,
+    jsHeapLimitBytes: timing.memory?.jsHeapSizeLimit ?? null, maxTargetPixels, targetCount,
+  });
+}
+
+type Settled<T> = { readonly value: T } | { readonly error: unknown };
+
+/** One consumer owns the commit boundary. Reserved bytes cover running and completed work alike. */
+export async function runOrderedProjectMethodWindow<T>(input: {
+  readonly from: number;
+  readonly end: number;
+  readonly workers: number;
+  readonly byteLimit: number;
+  readonly estimateBytes: (ordinal: number) => number;
+  readonly prepare: (ordinal: number) => Promise<T>;
+  readonly commit: (ordinal: number, result: T) => boolean | Promise<boolean>;
+  readonly signal?: AbortSignal;
+}): Promise<void> {
+  const { from, end, workers, byteLimit, estimateBytes, prepare, commit, signal } = input;
+  const window = new Map<number, { bytes: number; result?: Settled<T> }>();
+  let next = from;
+  let active = 0;
+  let reserved = 0;
+  let wake: (() => void) | undefined;
+  let stopped = false;
+  const changed = () => { wake?.(); wake = undefined; };
+  const fill = () => {
+    while (!stopped && !signal?.aborted && next < end && active < workers && window.size < 2 * workers) {
+      const bytes = estimateBytes(next);
+      // A single ordinary full-size target must be able to run even when it exceeds the queue allowance.
+      if (window.size && reserved + bytes > byteLimit) return;
+      const ordinal = next++;
+      const slot: { bytes: number; result?: Settled<T> } = { bytes };
+      window.set(ordinal, slot);
+      reserved += bytes;
+      active++;
+      const settle = (result: Settled<T>) => {
+        active--;
+        if (stopped) return;
+        slot.result = result;
+        changed();
+        fill();
+      };
+      void Promise.resolve().then(() => prepare(ordinal)).then(
+        value => settle({ value }), error => settle({ error }),
+      );
+    }
+  };
+  signal?.addEventListener('abort', changed);
+  try {
+    fill();
+    for (let ordinal = from; ordinal < end; ordinal++) {
+      signal?.throwIfAborted();
+      let slot = window.get(ordinal);
+      while (!slot?.result) {
+        await new Promise<void>(resolve => { wake = resolve; });
+        signal?.throwIfAborted();
+        slot = window.get(ordinal);
+      }
+      if ('error' in slot.result) throw slot.result.error;
+      if (!await commit(ordinal, slot.result.value)) return;
+      reserved -= slot.bytes;
+      window.delete(ordinal);
+      fill();
+    }
+  } finally {
+    stopped = true;
+    window.clear();
+    signal?.removeEventListener('abort', changed);
+  }
+}
+
+/** Capability, SAM, and the first mixed-backend model inference observe the serial photo order. */
+class ProjectMethodPortTurns {
+  private readonly finished = new Set<number>();
+  private readonly waiting = new Map<number, () => void>();
+
+  constructor(private next: number) {}
+
+  wait(ordinal: number): Promise<void> {
+    return ordinal <= this.next ? Promise.resolve()
+      : new Promise<void>(resolve => this.waiting.set(ordinal, resolve));
+  }
+
+  finish(ordinal: number): void {
+    if (ordinal < this.next) return;
+    this.finished.add(ordinal);
+    while (this.finished.delete(this.next)) this.next++;
+    this.waiting.get(this.next)?.();
+    this.waiting.delete(this.next);
+  }
+
+  dispose(): void {
+    for (const ready of this.waiting.values()) ready();
+    this.waiting.clear();
+  }
+}
+
+type Post = (message: ProjectMethodWorkerRequest, transfer?: Transferable[]) => void;
+type Service = (call: ProjectMethodWorkerCall, post: Post, id: number) => Promise<{ value: ProjectMethodWorkerCallValue; transfer?: Transferable[] }>;
+interface WorkerSlot {
+  readonly worker: Worker;
+  failed?: boolean;
+  pending?: { id: number; fail: (error: unknown) => void };
+}
+
+export class ProjectMethodBatchPool {
+  private readonly slots: WorkerSlot[] = [];
+  private readonly affinity = new Map<string, WorkerSlot>();
+  private nextId = 0;
+  private closed = false;
+  private config?: ProjectMethodWorkerConfig;
+  private turns?: ProjectMethodPortTurns;
+  private readonly aborter = new AbortController();
+
+  constructor(readonly width: number) {}
+
+  configure(config: ProjectMethodWorkerConfig, startOrdinal: number): void {
+    this.config = config;
+    this.turns = new ProjectMethodPortTurns(startOrdinal);
+    for (const { worker } of this.slots) worker.postMessage({ kind: 'configure', config } satisfies ProjectMethodWorkerRequest);
+  }
+
+  completePorts(ordinal: number): void { this.turns?.finish(ordinal); }
+
+  private acquire(sourceId: string): WorkerSlot {
+    const preferred = this.affinity.get(sourceId);
+    if (preferred && !preferred.pending && !preferred.failed) return preferred;
+    const idle = this.slots.find(slot => !slot.pending && !slot.failed);
+    if (idle) return idle;
+    const failed = this.slots.findIndex(slot => slot.failed);
+    if (failed >= 0) this.slots.splice(failed, 1);
+    if (this.slots.length >= this.width) throw new Error('The local method worker pool is at capacity.');
+    const worker = new Worker(new URL('./projectMethodBatch.worker.ts', import.meta.url), { type: 'module' });
+    const slot: WorkerSlot = { worker };
+    this.slots.push(slot);
+    if (this.config) worker.postMessage({ kind: 'configure', config: this.config } satisfies ProjectMethodWorkerRequest);
+    return slot;
+  }
+
+  private send(task: ProjectMethodWorkerTask, options: {
+    readonly service?: Service;
+    readonly portsDone?: () => void;
+  } = {}): Promise<ProjectMethodWorkerResult> {
+    if (this.closed) return Promise.reject(this.aborter.signal.reason);
+    const slot = this.acquire(task.source.id);
+    if (task.kind === 'witness') this.affinity.set(task.source.id, slot);
+    const id = ++this.nextId;
+    const { worker } = slot;
+    const post: Post = (message, transfer = []) => {
+      if (slot.pending?.id === id) worker.postMessage(message, transfer);
+    };
+    return new Promise((resolve, reject) => {
+      const finish = () => {
+        slot.pending = undefined;
+        worker.onmessage = worker.onerror = worker.onmessageerror = null;
+        options.portsDone?.();
+      };
+      const fail = (error: unknown) => { finish(); reject(error); };
+      slot.pending = { id, fail };
+      const loseWorker = () => {
+        worker.terminate();
+        slot.failed = true;
+        fail(new Error('A local method worker stopped responding.'));
+      };
+      worker.onerror = loseWorker;
+      worker.onmessageerror = loseWorker;
+      worker.onmessage = ({ data }: MessageEvent<ProjectMethodWorkerResponse>) => {
+        if (data.id !== id) return;
+        if (data.kind === 'ports-done') { options.portsDone?.(); return; }
+        if (data.kind === 'result') { finish(); resolve(data.result); return; }
+        if (data.kind === 'failed') { fail(new Error(data.error)); return; }
+        const { call, callId } = data;
+        void Promise.resolve().then(() => {
+          if (!options.service) throw new Error('This method worker task does not have a service port.');
+          return options.service(call, post, id);
+        }).then(
+          response => post({ kind: 'reply', id, callId, value: response.value }, response.transfer),
+          (error: unknown) => post({ kind: 'reply', id, callId, error: {
+            message: error instanceof Error ? error.message : 'The local method service failed.',
+            code: typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string' ? error.code : undefined,
+          } }),
+        ).catch(fail);
+      };
+      try { post({ kind: 'task', id, task }); }
+      catch (error) { fail(error); }
+    });
+  }
+
+  async witness(source: ProjectMethodSourceInput): Promise<MethodSampleWitness | null> {
+    const result = await this.send({ kind: 'witness', source, cacheBytes: Math.floor(WITNESS_CACHE_BYTES / this.width) });
+    if (result.kind !== 'witness') throw new Error('The method worker returned the wrong response.');
+    return result.witness;
+  }
+
+  async prepare(ordinal: number, source: ProjectMethodSourceInput, sam: MethodSamPort | undefined,
+    sessions: ReadonlyMap<string, LocalMethodCapabilitySessionHandle>): Promise<ProjectMethodWorkerOutcome> {
+    if (!this.turns) throw new Error('The method pool has no active job.');
+    const turns = this.turns;
+    const signal = this.aborter.signal;
+    let connection: ReturnType<typeof import('@/ui/canvas/segmentation-lazy/objectSegmentationClient')['connectObjectSegmentation']> | undefined;
+    const result = await this.send({ kind: 'prepare', source, ordinal, usePairedSam: sam !== undefined }, {
+      async service(call, post, id) {
+        await turns.wait(ordinal);
+        signal.throwIfAborted();
+        if (call.service === 'model') {
+          const { connectObjectSegmentation } = await import('@/ui/canvas/segmentation-lazy/objectSegmentationClient');
+          signal.throwIfAborted();
+          connection = connectObjectSegmentation(() => post({ kind: 'model-failed', id }));
+          return { value: connection.port, transfer: [connection.port] };
+        }
+        if (call.service === 'sam') {
+          if (!sam) throw new Error('The local SAM session is unavailable.');
+          return { value: await sam.segment(call.request, AbortSignal.any([signal, AbortSignal.timeout(call.timeoutMs)])) };
+        }
+        const handle = sessions.get(call.capabilityId);
+        if (!handle) throw new Error('The proven capability session is unavailable.');
+        return { value: await handle.session.executePhoto(call.photo, handle.setSummary) };
+      },
+      portsDone() {
+        connection?.disconnect();
+        connection = undefined;
+      },
+    });
+    if (result.kind === 'witness') throw new Error('The method worker returned the wrong response.');
+    return result;
+  }
+
+  dispose(reason?: unknown): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.aborter.abort(reason);
+    this.turns?.dispose();
+    for (const slot of this.slots) {
+      slot.pending?.fail(this.aborter.signal.reason);
+      slot.worker.terminate();
+    }
+    this.slots.length = 0;
+    this.affinity.clear();
+  }
+}
+
+let parked: { projectId: string; pool: ProjectMethodBatchPool; timeout: ReturnType<typeof setTimeout> } | null = null;
+
+function parkWitnessPool(projectId: string, pool: ProjectMethodBatchPool): void {
+  if (parked) {
+    clearTimeout(parked.timeout);
+    parked.pool.dispose();
+  }
+  parked = { projectId, pool, timeout: setTimeout(() => { parked = null; pool.dispose(); }, 15_000) };
+}
+
+export function takeProjectMethodBatchPool(projectId: string, width: number): ProjectMethodBatchPool {
+  if (!parked || parked.projectId !== projectId) return new ProjectMethodBatchPool(width);
+  const { pool, timeout } = parked;
+  parked = null;
+  clearTimeout(timeout);
+  if (pool.width === width) return pool;
+  pool.dispose();
+  return new ProjectMethodBatchPool(width);
+}
+
+export async function computeTargetWitnessesParallel(project: LibraryProject, refIds: readonly string[],
+  ensureReadPermission: ProjectMethodReadPermission, onProgress?: (done: number) => void, signal?: AbortSignal): Promise<readonly (MethodSampleWitness | null)[]> {
+  const relevant = new Set(refIds);
+  const docs = project.documents.filter(doc => relevant.has(doc.id));
+  const maxPixels = docs.reduce((max, { width, height }) => Math.max(max, width * height), 0);
+  const limits = browserProjectBatchPoolLimits(maxPixels, refIds.length);
+  // A permission prompt and a linked file whose dimensions may have changed need a single foreground intake.
+  const width = docs.some(doc => doc.source.kind === 'handle') ? 1 : limits.applyWorkers;
+  if (!width) return [];
+  const pool = new ProjectMethodBatchPool(width);
+  const witnesses: (MethodSampleWitness | null)[] = [];
+  try {
+    await runOrderedProjectMethodWindow({
+      from: 0, end: refIds.length, workers: width, byteLimit: limits.maxInFlightCandidateBytes,
+      estimateBytes: () => maxPixels * 4,
+      async prepare(ordinal) {
+        const input = await projectMethodSourceInput(project, refIds[ordinal]!, ensureReadPermission).catch(() => null);
+        return input ? pool.witness(input) : null;
+      },
+      commit(_ordinal, witness) {
+        witnesses.push(witness);
+        onProgress?.(witnesses.length);
+        return true;
+      },
+      signal,
+    });
+    parkWitnessPool(project.id, pool);
+    return witnesses;
+  } catch (error) {
+    pool.dispose(error);
+    throw error;
+  }
+}

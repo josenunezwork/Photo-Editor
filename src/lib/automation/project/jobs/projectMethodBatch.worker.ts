@@ -1,0 +1,164 @@
+import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
+import { methodRequiresSubject } from '@/lib/automation/generalImage/methodLocalSubject';
+import { resolveMethodSubject, type MethodSamPort } from '@/lib/automation/generalImage/methodLocalSam';
+import type { LocalMethodCapabilitySessionHandle } from '@/lib/automation/generalImage/methodLocalRunner';
+import type { ProjectSnapshotResourceCache } from '@/lib/library/projectDocuments';
+import type { PixelBuffer } from '@/lib/export/encode';
+import { ObjectSegmentationPort } from '@/ui/canvas/segmentation-lazy/objectSegmentationPort';
+import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
+import type {
+  ProjectMethodWorkerCall, ProjectMethodWorkerCallValue, ProjectMethodWorkerConfig,
+  ProjectMethodWorkerRequest, ProjectMethodWorkerResponse, ProjectMethodWorkerResult, ProjectMethodWorkerTask,
+} from './projectMethodBatchProtocol';
+import { createMethodCandidateRecord, validateMethodCandidate } from './projectMethodCandidate';
+import { projectMethodTargetHead, readProjectMethodPlan } from './projectMethodPlan';
+import { prepareProjectMethodItem } from './projectMethodPrepareItem';
+import { ProjectMethodSourceError, readProjectMethodPixels } from './projectMethodSourceReader';
+import { projectMethodSource } from './projectMethodTypes';
+import { measureProjectMethodTiming } from './projectMethodTiming';
+
+function reply(message: ProjectMethodWorkerResponse, transfer: Transferable[] = []): void {
+  self.postMessage(message, { transfer });
+}
+
+let config: ProjectMethodWorkerConfig | null = null;
+let plan: Awaited<ReturnType<typeof readProjectMethodPlan>> | null = null;
+let cacheBytes = 0;
+const snapshots = new Map<string, PixelBuffer>();
+const snapshotCache = (limit: number): ProjectSnapshotResourceCache => ({
+  take(hash) {
+    const hit = snapshots.get(hash);
+    if (hit) { snapshots.delete(hash); cacheBytes -= hit.data.byteLength; }
+    return hit;
+  },
+  remember(hash, pixels) {
+    if (!limit || pixels.data.byteLength > limit) return;
+    while (cacheBytes + pixels.data.byteLength > limit) {
+      const first = snapshots.keys().next().value;
+      if (first === undefined) break;
+      cacheBytes -= snapshots.get(first)!.data.byteLength;
+      snapshots.delete(first);
+    }
+    snapshots.set(hash, pixels);
+    cacheBytes += pixels.data.byteLength;
+  },
+});
+
+type CallReply = Extract<ProjectMethodWorkerRequest, { kind: 'reply' }>;
+let model: ObjectSegmentationPort | null = null;
+let failedModel = false;
+let activeId = 0;
+let nextCall = 0;
+const replies = new Map<number, (message: CallReply) => void>();
+
+function request<T extends ProjectMethodWorkerCallValue>(call: ProjectMethodWorkerCall): Promise<T> {
+  const callId = ++nextCall;
+  return new Promise<T>((resolve, reject) => {
+    replies.set(callId, result => {
+      replies.delete(callId);
+      if ('error' in result) reject(Object.assign(new Error(result.error.message), { code: result.error.code }));
+      else resolve(result.value as T);
+    });
+    reply({ kind: 'call', id: activeId, callId, call });
+  });
+}
+
+async function prepare(task: Extract<ProjectMethodWorkerTask, { kind: 'prepare' }>): Promise<ProjectMethodWorkerResult> {
+  if (!config) throw new Error('The method worker has no job.');
+  const { scope, version, proof } = plan ??= await readProjectMethodPlan(config.plan);
+  const target = scope.targets[task.ordinal];
+  if (!target || target.documentRefId !== task.source.id) throw new Error('The method worker target is invalid.');
+  const expected = projectMethodSource(target);
+  let source: Awaited<ReturnType<typeof readProjectMethodPixels>>;
+  try {
+    source = await measureProjectMethodTiming('prepare.source-read', () => readProjectMethodPixels(task.source, {
+      snapshotCache: snapshotCache(0), expectedFileDigest: expected.originalByteDigest,
+      ...(task.source.kind === 'snapshot' ? { maxPixels: expected.width * expected.height } : {}),
+    }));
+  } catch (error) {
+    return { kind: 'skip', reason: error instanceof ProjectMethodSourceError && error.message === 'project-photo-changed'
+      ? COPY.staleSource : COPY.unavailableSource };
+  }
+
+  const capabilitySessions = new Map<string, LocalMethodCapabilitySessionHandle>();
+  for (const capability of config.capabilitySummaries) {
+    const { id: capabilityId, setSummary } = capability;
+    capabilitySessions.set(capabilityId, { setSummary, session: {
+      executePhoto: photo => request({ service: 'capability', capabilityId, photo }),
+      reduceSet: async () => { throw new Error('The capability set is already prepared.'); },
+      close: () => undefined,
+    } });
+  }
+  const segmenter: MethodSamPort | undefined = task.usePairedSam ? {
+    segment: (input, signal) => {
+      signal.throwIfAborted();
+      return request({ service: 'sam', request: input, timeoutMs: 180_000 });
+    },
+  } : undefined;
+  const definition = version.definition;
+  const artifact = definition.schema === 'general-image-method-v6' ? definition.artifact : null;
+  const subjectEvidence = config.useBrowserSubject && artifact && methodRequiresSubject(artifact)
+    ? async (photo: typeof source) => (await resolveMethodSubject(artifact, photo, {
+      capabilitySessions, segmenter,
+      getObjectModel: async () => {
+        const port = await request<MessagePort>({ service: 'model' });
+        model = new ObjectSegmentationPort(port);
+        if (failedModel) model.close();
+        return model.model();
+      },
+    })).evidence : undefined;
+  const prepared = await prepareProjectMethodItem({ source, expected, definition, parameters: proof.parameters,
+    markSet: config.markSet, subjectEvidence,
+    assertActive: () => undefined, runOptions: { capabilitySessions } });
+  reply({ kind: 'ports-done', id: activeId });
+  if (prepared.kind !== 'passed') return prepared;
+  try {
+    const { jobId, plan: expectedPlan } = config;
+    const record = await measureProjectMethodTiming('prepare.pack-candidate',
+      () => createMethodCandidateRecord(jobId, task.ordinal, prepared.result, undefined, projectMethodTargetHead(target), true));
+    return await measureProjectMethodTiming('prepare.check-candidate', () => validateMethodCandidate(expectedPlan, record))
+      ? { kind: 'candidate', record }
+      : { kind: 'skip', reason: COPY.storageRefused };
+  } catch {
+    return { kind: 'skip', reason: COPY.storageRefused };
+  }
+}
+
+async function runTask(id: number, task: ProjectMethodWorkerTask): Promise<void> {
+  activeId = id;
+  failedModel = false;
+  try {
+    let result: ProjectMethodWorkerResult;
+    if (task.kind === 'witness') {
+      let witness = null;
+      try {
+        const source = await readProjectMethodPixels(task.source, { snapshotCache: snapshotCache(task.cacheBytes) });
+        witness = await methodSampleWitness(task.source.id, source);
+      } catch { /* The intake loop reports unreadable photos using the same witness contract. */ }
+      result = { kind: 'witness', witness };
+    } else {
+      result = await prepare(task);
+    }
+    let transfer: Transferable[] = [];
+    if (result.kind === 'candidate') {
+      const { candidate, nativePixels } = result.record;
+      const buffers = [candidate.source.rgba, candidate.mask, candidate.shadowAlpha, candidate.logo?.rgba,
+        candidate.preview.rgba, nativePixels.foreground, nativePixels.alpha].map(view => view?.buffer);
+      transfer = [...new Set(buffers)].filter((buffer): buffer is ArrayBuffer => buffer instanceof ArrayBuffer);
+    }
+    reply({ kind: 'result', id, result }, transfer);
+  } catch (error) {
+    reply({ kind: 'failed', id, error: error instanceof Error ? error.message : 'The method worker could not prepare a photo.' });
+  } finally {
+    model?.close();
+    model = null;
+    activeId = 0;
+  }
+}
+
+self.addEventListener('message', ({ data }: MessageEvent<ProjectMethodWorkerRequest>) => {
+  if (data.kind === 'configure') { config = data.config; plan = null; }
+  else if (data.kind === 'task' && !activeId) void runTask(data.id, data.task);
+  else if (data.kind === 'reply' && data.id === activeId) replies.get(data.callId)?.(data);
+  else if (data.kind === 'model-failed' && data.id === activeId) { failedModel = true; model?.close(); }
+});

@@ -923,11 +923,17 @@ function isValidSnapshotResourceRef(value: unknown): value is ProjectDocumentSna
     && candidate.height > 0;
 }
 
+export interface ProjectSnapshotResourceCache {
+  take(contentHash: string): PixelBuffer | undefined;
+  remember(contentHash: string, pixels: PixelBuffer): void;
+}
+
 async function loadResourceBuffer(
   tileDocumentId: string,
   resourceId: string,
   knownRecord?: TileDocumentRecord<ProjectDocumentSnapshotPayload> | null,
   maxPixels = Infinity,
+  cache?: ProjectSnapshotResourceCache,
 ): Promise<PixelBuffer | null> {
   const record = knownRecord === undefined
     ? await snapshotStore.loadDocument<ProjectDocumentSnapshotPayload>(tileDocumentId)
@@ -938,6 +944,9 @@ async function loadResourceBuffer(
     if (!isValidSnapshotResourceRef(ref) || ref.width * ref.height > maxPixels) {
       return null;
     }
+    // Resolve the live manifest even on a cache hit; a tile ID by itself can refer to a refreshed snapshot.
+    const cached = cache?.take(ref.contentHash);
+    if (cached?.width === ref.width && cached.height === ref.height) return cached;
     const loaded = await snapshotStore.loadCasResource(ref.contentHash);
     if (!loaded || loaded.format !== ref.format || loaded.width !== ref.width || loaded.height !== ref.height) {
       return null;
@@ -947,7 +956,9 @@ async function loadResourceBuffer(
       return null;
     }
     const rgba = decoded.format === 'mask8' ? expandMask8ToRgba8(decoded.data) : decoded.data;
-    return { width: decoded.width, height: decoded.height, data: rgba };
+    const pixels = { width: decoded.width, height: decoded.height, data: rgba };
+    cache?.remember(ref.contentHash, pixels);
+    return pixels;
   }
 
   const loaded = await snapshotStore.loadLayer(tileDocumentId, resourceId);
@@ -968,10 +979,11 @@ export async function loadProjectDocumentSnapshotResource(
   tileDocumentId: string,
   resourceId: string,
   maxPixels?: number,
+  cache?: ProjectSnapshotResourceCache,
 ): Promise<PixelBuffer | null> {
   if (!idbAvailable()) return null;
   await snapshotMutationQueue;
-  return loadResourceBuffer(tileDocumentId, resourceId, undefined, maxPixels);
+  return loadResourceBuffer(tileDocumentId, resourceId, undefined, maxPixels, cache);
 }
 
 /**

@@ -120,7 +120,7 @@ async function runLook(project: LibraryProject, request: ProjectLookRequests['ru
   try {
     const { submission, unreadable } = await projectMethodRunSubmission(project, entry.version, entry.proof,
       targets.map(ref => ref.id), (source, id) => readProjectMethodSource(source, id, { ensureReadPermission: queryOnlyReadPermission }),
-      undefined, { browserOnly: true }, lifetime.signal);
+      undefined, { browserOnly: true }, lifetime.signal, queryOnlyReadPermission);
     const current = await loadProjectStrict(project.id);
     lifetime.signal.throwIfAborted();
     if (!current || current.createdAt !== project.createdAt) throw new Error(PROJECT_MANAGEMENT_COPY.lookProjectReplaced);
