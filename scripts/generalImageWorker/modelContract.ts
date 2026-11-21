@@ -991,12 +991,6 @@ function localizedEvidenceSchema(requirementIds: readonly string[]): Record<stri
  * previews are downsampled, keep every inspection.
  */
 function criticHasEveryPixel(request: GeneralImageModelRequest, id: string): boolean {
-  // Batch review packs source and all candidates into a low-detail 2x2 overview sheet (<=254 px per panel),
-  // so the critic does not hold full-resolution pixels for those panels and must keep crop inspection access.
-  const batch = batchReviewContext(request);
-  if (batch && (request.assets.some(asset => asset.role === 'source' && asset.id === id) || batch.candidates.some(candidate => candidate.candidateId === id))) {
-    return false;
-  }
   return request.previews.some(preview => preview.assetId === id && previewAtFullResolution(request, preview));
 }
 

@@ -2791,9 +2791,11 @@ export function createGeneralImageTaskController(
       const gate = deliveryGate ? settledGate(entry.candidate) : null;
       const gateSummary = gate === null
         ? 'not-configured'
-        : gate.pass
+        : deliveryGateDisposition(entry.candidate, gate) === 'pass'
           ? 'PASS'
-          : `FAIL(${gate.failures.slice(0, 2).join(', ') || 'failed'})`;
+          : deliveryGateDisposition(entry.candidate, gate) === 'hold-people-unchecked'
+            ? 'HOLD(people unchecked)'
+            : `FAIL(${gate.failures.slice(0, 2).join(', ') || 'failed'})`;
       return Object.freeze({
         label: entry.label,
         candidateId: entry.candidate.id,
@@ -6533,6 +6535,11 @@ export function createGeneralImageTaskController(
     },
     followupLocalProgramKeep(candidateId, overrides) {
       return resolveLocalProgramKeep(candidateId ?? view.selectedCandidateId, overrides);
+    },
+    followupCandidateGate(candidate) {
+      if (!deliveryGate || !batchCandidatePixels.has(candidate.pixels)) return null;
+      const gate = gateResults.get(candidate.pixels);
+      return !gate || gate instanceof Promise ? 'pending' : deliveryGateDisposition(candidate, gate);
     },
     followupCandidateLineage(candidateId) {
       const id = candidateId ?? view.selectedCandidateId;

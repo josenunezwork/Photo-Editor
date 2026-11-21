@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
+import { createGeneralImageFollowupController, generalImageFollowups } from './generalImageFollowupController';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 import { pickGatePassingBatchWinner } from './generalImageMultiPlan';
 import { GENERAL_IMAGE_DONOR_CANDIDATE_ASSET_ID, type GeneralImageMultiPlanProposal } from '@/lib/automation/generalImage/multiPlanTypes';
@@ -158,6 +159,13 @@ function makeController(
   });
 }
 
+function deferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
+}
+
 function twoPlans(): GeneralImageMultiPlanProposal {
   return {
     kind: 'multi-plan',
@@ -190,12 +198,12 @@ describe('generalImage multi-plan hard-task controller flow', () => {
       }),
       experiment: vi.fn(async req => {
         requests.push(['experiment', req]);
-        return { kind: 'candidate', pixels, report: { summary: 'Recolored the locker.', measurements: {} } };
+        return { kind: 'candidate' as const, pixels, report: { summary: 'Recolored the locker.', measurements: {} } };
       }),
       experimentBatch: vi.fn(),
       imageEdit: vi.fn(async req => {
         requests.push(['image-edit', req]);
-        return { pixels, summary: 'Recolored the locker.', measurements: {}, chargedMicros: 1, costStatus: 'actual' };
+        return { pixels, summary: 'Recolored the locker.', measurements: {}, chargedMicros: 1, costStatus: 'actual' as const };
       }),
       cancel: vi.fn(async () => undefined),
     };
@@ -532,11 +540,11 @@ describe('generalImage multi-plan hard-task controller flow', () => {
       experiment: vi.fn(),
       experimentBatch: vi.fn(async () => {
         calls.push('batch');
-        return { subjectExclusions: null, outcomes: [pixels, pixels].map(candidate => ({ kind: 'candidate', pixels: candidate, report: { summary: 'Draft.', measurements: {} } })) };
+        return { subjectExclusions: null, outcomes: [pixels, pixels].map(candidate => ({ kind: 'candidate' as const, pixels: candidate, report: { summary: 'Draft.', measurements: {} } })) };
       }),
       imageEdit: vi.fn(async () => {
         calls.push('image-edit');
-        return { pixels: makeMaskedEditPixels(8, 8, [30, 30, 30, 255], [160, 80, 95, 255]), summary: 'Refined.', measurements: {}, chargedMicros: 12_000, costStatus: 'actual' };
+        return { pixels: makeMaskedEditPixels(8, 8, [30, 30, 30, 255], [160, 80, 95, 255]), summary: 'Refined.', measurements: {}, chargedMicros: 12_000, costStatus: 'actual' as const };
       }),
       cancel: vi.fn(async () => undefined),
     };
@@ -889,13 +897,17 @@ describe('generalImage multi-plan hard-task controller flow', () => {
       cancel: vi.fn(async () => undefined),
     };
     const allFailGate = vi.fn(() => ({ pass: false, failures: ['person-identity'], measured: ['person-identity'] }));
-    const controller2 = makeController(worker2, canvas2, { deliveryPolicy: { gateVetoesAccept: false, gate: allFailGate } });
+    const controller2 = createGeneralImageFollowupController(
+      () => makeController(worker2, canvas2, { deliveryPolicy: { gateVetoesAccept: false, gate: allFailGate } }),
+      canvas2,
+    );
     await controller2.start(makeTaskInput('Make what you see through the locker glass look real.', source, mask));
 
     const view2 = controller2.getSnapshot();
     expect(view2.candidates.every(c => c.review !== 'accepted')).toBe(true);
     expect(view2.selectedCandidateId).toBeNull();
     expect(view2.incumbentCandidateId).toBeNull();
+    expect(generalImageFollowups(controller2)?.snapshot().count).toBe(0);
     // Neither model Keep nor human Keep may publish a gate-failed candidate!
     controller2.selectCandidate('candidate-1');
     expect(controller2.getSnapshot().selectedCandidateId).toBeNull();
@@ -969,8 +981,8 @@ describe('generalImage multi-plan hard-task controller flow', () => {
   it.each(['stop', 'supersede'] as const)('discards a batch that loses ownership inside retention (%s)', async mode => {
     const source: GeneralImageAsset = { id: 'source', name: 'Source', role: 'source', ...makeRgba(8, 8, [30, 30, 30, 255]) };
     const mask = makeLeftHalfMask(8, 8);
-    const waiting = Promise.withResolvers<void>();
-    const retention = Promise.withResolvers<boolean>();
+    const waiting = deferred<void>();
+    const retention = deferred<boolean>();
     const retain = vi.spyOn(GeneralImageWorkingInputs.prototype, 'retain').mockImplementationOnce(async () => {
       waiting.resolve();
       return retention.promise;
@@ -980,7 +992,7 @@ describe('generalImage multi-plan hard-task controller flow', () => {
       status: vi.fn(async () => makeStatus()),
       propose: vi.fn(async req => generalImageTestTurn(req, req.goal.startsWith('Make') ? twoPlans() : { kind: 'finish', outcome: 'partial', summary: 'New task.', unmet: [] })),
       experiment: vi.fn(async () => ({
-        kind: 'candidate', pixels, report: { summary: 'Old result.', measurements: {} },
+        kind: 'candidate' as const, pixels, report: { summary: 'Old result.', measurements: {} },
         // Retention is explicitly held by the test above while the task lifecycle changes.
         workingOutput: { version: GENERAL_IMAGE_WORKING_INPUT_SCHEMA } as NonNullable<Extract<GeneralImageExperimentOutcome, { kind: 'candidate' }>['workingOutput']>,
       })),
@@ -1010,8 +1022,8 @@ describe('generalImage multi-plan hard-task controller flow', () => {
   it('ignores a failed batch review after the person changes direction', async () => {
     const source: GeneralImageAsset = { id: 'source', name: 'Source', role: 'source', ...makeRgba(8, 8, [30, 30, 30, 255]) };
     const mask = makeLeftHalfMask(8, 8);
-    const reviewing = Promise.withResolvers<void>();
-    const reply = Promise.withResolvers<ReturnType<typeof generalImageTestTurn>>();
+    const reviewing = deferred<void>();
+    const reply = deferred<ReturnType<typeof generalImageTestTurn>>();
     const worker: GeneralImageWorkerPort = {
       status: vi.fn(async () => makeStatus()),
       propose: vi.fn(async req => {
@@ -1022,7 +1034,7 @@ describe('generalImage multi-plan hard-task controller flow', () => {
         return generalImageTestTurn(req, req.intentEpoch === 0 ? twoPlans() : { kind: 'finish', outcome: 'partial', summary: 'Handled the new direction.', unmet: [] });
       }),
       experiment: vi.fn(async () => ({
-        kind: 'candidate', pixels: makeMaskedEditPixels(8, 8, [30, 30, 30, 255], [90, 110, 140, 255]), report: { summary: 'Draft.', measurements: {} },
+        kind: 'candidate' as const, pixels: makeMaskedEditPixels(8, 8, [30, 30, 30, 255], [90, 110, 140, 255]), report: { summary: 'Draft.', measurements: {} },
       })),
       imageEdit: vi.fn(),
       cancel: vi.fn(async () => undefined),
@@ -1055,7 +1067,7 @@ describe('generalImage multi-plan hard-task controller flow', () => {
         return generalImageTestTurn(req, { kind: 'experiment', program: 'serial', explanation: 'Use the ordinary path.' });
       }),
       experiment: vi.fn(async () => outcome),
-      experimentBatch: vi.fn(async () => ({ outcomes: [outcome, outcome] } as Awaited<ReturnType<NonNullable<GeneralImageWorkerPort['experimentBatch']>>>)),
+      experimentBatch: vi.fn(async () => ({ outcomes: [outcome, outcome] } as unknown as Awaited<ReturnType<NonNullable<GeneralImageWorkerPort['experimentBatch']>>>)),
       imageEdit: vi.fn(),
       cancel: vi.fn(async () => undefined),
     };
@@ -1086,7 +1098,7 @@ describe('generalImage multi-plan hard-task controller flow', () => {
       experiment: vi.fn(),
       experimentBatch: vi.fn(async () => ({
         subjectExclusions: encodeBatchSubjectExclusions(allowed)!,
-        outcomes: [edited, safe].map(pixels => ({ kind: 'candidate', pixels, report: { summary: 'Draft.', measurements: {} } })),
+        outcomes: [edited, safe].map(pixels => ({ kind: 'candidate' as const, pixels, report: { summary: 'Draft.', measurements: {} } })),
       })),
       imageEdit: vi.fn(),
       cancel: vi.fn(async () => undefined),
@@ -1097,7 +1109,7 @@ describe('generalImage multi-plan hard-task controller flow', () => {
       selectedCandidateId: 'candidate-2',
       candidates: [{ hardChecks: 'failed', review: 'rejected' }, { hardChecks: 'passed', review: 'accepted' }],
     });
-    expect(pixelsModule.decodeGeneralImagePixels(controller.followupMask()!)![3]).toBe(0);
+    expect(pixelsModule.decodeGeneralImagePixels(controller.followupMask!()!)![3]).toBe(0);
     expect(pixelsModule.decodeGeneralImagePixels(mask)![3]).toBe(255);
     controller.dispose();
   });
@@ -1110,14 +1122,14 @@ describe('generalImage multi-plan hard-task controller flow', () => {
     });
     const worker: GeneralImageWorkerPort = {
       status: vi.fn(async () => makeStatus()),
-      propose: vi.fn(async req => {
+      propose: vi.fn(async (req: GeneralImageModelRequest) => {
         if (req.role === 'planner') return generalImageTestTurn(req, twoPlans());
         expect(req.batchReview).toBeUndefined();
         expect(req.previews.filter(preview => preview.role === 'candidate').map(preview => preview.assetId)).toEqual(['candidate-2']);
         return generalImageTestTurn(req, { kind: 'critique', verdict: 'accept', summary: 'Valid survivor.', issues: [] });
       }),
       experiment: vi.fn(async () => ({
-        kind: 'candidate', pixels: makeMaskedEditPixels(8, 8, [30, 30, 30, 255], [90, 110, 140, 255]), report: { summary: 'Draft.', measurements: {} },
+        kind: 'candidate' as const, pixels: makeMaskedEditPixels(8, 8, [30, 30, 30, 255], [90, 110, 140, 255]), report: { summary: 'Draft.', measurements: {} },
       })),
       imageEdit: vi.fn(),
       cancel: vi.fn(async () => undefined),
@@ -1138,8 +1150,8 @@ describe('generalImage multi-plan hard-task controller flow', () => {
   it.each([false, true])('admits only one Keep after the async gate (reentrant Stop=%s)', async reentrantStop => {
     const source: GeneralImageAsset = { id: 'source', name: 'Source', role: 'source', ...makeRgba(8, 8, [30, 30, 30, 255]) };
     const mask = makeLeftHalfMask(8, 8);
-    const entered = Promise.withResolvers<void>();
-    const gate = Promise.withResolvers<{ pass: boolean; failures: string[]; measured: string[] }>();
+    const entered = deferred<void>();
+    const gate = deferred<{ pass: boolean; failures: string[]; measured: string[] }>();
     const canvas = makeCanvas(source, mask);
     const worker: GeneralImageWorkerPort = {
       status: vi.fn(async () => makeStatus(false)),
@@ -1152,7 +1164,7 @@ describe('generalImage multi-plan hard-task controller flow', () => {
         }, { once: true }));
       }),
       experiment: vi.fn(async () => ({
-        kind: 'candidate', pixels: makeMaskedEditPixels(8, 8, [30, 30, 30, 255], [90, 110, 140, 255]), report: { summary: 'Draft.', measurements: {} },
+        kind: 'candidate' as const, pixels: makeMaskedEditPixels(8, 8, [30, 30, 30, 255], [90, 110, 140, 255]), report: { summary: 'Draft.', measurements: {} },
       })),
       imageEdit: vi.fn(),
       cancel: vi.fn(async () => undefined),

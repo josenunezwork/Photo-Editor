@@ -78,7 +78,13 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     if (disposed) return;
     const view = active.getSnapshot();
     if (view.terminalReason === 'invalid-receipt') invalidReceipt = true;
-    const candidate = view.candidates.find(item => item.id === view.selectedCandidateId && item.hardChecks === 'passed');
+    const previous = steps.at(-1);
+    if (!kept && previous?.owner === active && active.followupCandidateGate?.(previous.candidate) === 'fail') {
+      steps.pop();
+      selected = Math.min(selected, steps.length);
+    }
+    const candidate = view.candidates.find(item => item.id === view.selectedCandidateId && item.hardChecks === 'passed'
+      && active.followupCandidateGate?.(item) !== 'fail');
     if (!kept && view.phase !== 'published' && candidate && view.source) {
       pending = false;
       const last = steps.at(-1);
@@ -182,6 +188,8 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     const step = chosen();
     if (action.kind === 'blend') { if (isNative(step)) { notice = COPY.native; emit(); return; } if (step && await prepareKept()) applyStrength(Math.max(0, Math.min(1, step.strength + action.delta))); return; }
     if (!step && selected !== 0) return;
+    const stepGate = step?.owner.followupCandidateGate?.(step.candidate);
+    if (stepGate && stepGate !== 'pass') return;
     const view = active.getSnapshot();
     const priorImageMicros = sharedLedgerBacked ? 0 : spentImage;
     const imageRemainder = original.maxImageCostMicros - priorImageMicros - view.imageCostMicros;
@@ -334,6 +342,8 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
           return { status: 'uncertain' };
         } finally { publishing = false; if (!disposed && ticket === generation) emit(); }
       }
+      const stepGate = step.owner.followupCandidateGate?.(step.candidate);
+      if (stepGate && stepGate !== 'pass' && !(review === 'human' && stepGate === 'hold-people-unchecked')) return { status: 'invalid' };
       const baseline = publicationBase;
       const output = fullPixels(step);
       if (!baseline || !countGeneralImageChangedPixels(baseline, output)) return { status: 'invalid' };
