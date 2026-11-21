@@ -1387,6 +1387,27 @@ it('auto-arms one-gesture live region marking for part-targeted requests without
   expect(onDraftChange).not.toHaveBeenCalled();
 });
 
+it('starts marking only the remaining area step when a compound draft is already on the photo', async () => {
+  const base = await creativeAssignmentCheckedViewFixtureV1();
+  const area = { ...base.brief!.clauses[0]!, clauseId: 'missing-area', wording: 'sharpen the eyes',
+    operation: null, support: 'needs-target' as const, assessment: 'unserved' as const };
+  const view: CreativeAssignmentViewV1 = {
+    ...base,
+    brief: { ...base.brief!, clauses: [...base.brief!.clauses, area] },
+    decision: { kind: 'partial', decisionId: 'review', attempt: creativeAssignmentAttemptFixtureV1(),
+      branchIds: [base.currentDraft!.branchId], clauseIds: [area.clauseId], delegatedResolutionAllowed: false },
+    reply: { kind: 'draft', text: 'Warmer.', parts: [], skipped: [area.wording] },
+  };
+  render(<AskExperience {...props({
+    view, messages: [{ id: 'compound', role: 'user', text: 'Warm the photo and sharpen the eyes' }],
+  })} />);
+  expect(getAskAreaRawState().toolMode).toBe('idle');
+  fireEvent.click(screen.getByRole('button', { name: ASK_COPY.brushAreaOnPhoto }));
+  expect(getAskAreaRawState().pendingRequest).toMatchObject({
+    text: area.wording, mode: 'brush', prompt: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.needsArea,
+  });
+});
+
 it('auto-arms one-click Point mode to confirm the subject when a background replacement matte has low confidence', () => {
   act(() => {
     resetAskAreaState();

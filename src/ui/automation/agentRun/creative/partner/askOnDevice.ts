@@ -1,3 +1,8 @@
+import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
+import { readStraightenIntentV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
+import { readCreativeAssignmentCompoundStepsV1 } from '@/lib/automation/agent/creativePartner/compoundSteps';
+import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
+import { generalImageUpscaleRequestForSource } from '@/lib/automation/generalImage/upscale';
 import type { PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { canDraftCreativeAssignmentInRegionV1, interpretCreativeAssignmentLocallyV1, type CreativeAssignmentEarlierKeepV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentSourceV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
@@ -43,14 +48,20 @@ export function askOnDeviceGraphV1(text: string, photo: AskOnDevicePhotoV1, phot
   return result.brief.clauses.every(clause => clause.support === 'executable') ? result.graph : null;
 }
 
-/** True when the device can draft the request or ask for the information it needs to draft. */
+/** True when Ask should read the request before offering an engine handoff. */
 export function askOnDeviceServesV1(text: string, photo: AskOnDevicePhotoV1, photoStatistics: PhotoStatistics | null = null, earlierKeep?: CreativeAssignmentEarlierKeepV1 | null): boolean {
-  const result = interpretOnDevice(text, photo, photoStatistics, earlierKeep);
   const source = sourceOf(photo);
-  return !!result && result.code === 'interpreted' && result.brief.clauses.length > 0
-    && result.brief.clauses.every(clause =>
-      clause.support === 'executable'
-      || clause.support === 'already-satisfied'
-      || clause.support === 'needs-clarification'
-      || (clause.support === 'needs-target' && canDraftCreativeAssignmentInRegionV1(clause.wording, source)));
+  const compound = readCreativeAssignmentCompoundStepsV1(text, source);
+  if (compound.unboundProtection) return true;
+  const result = interpretOnDevice(text, photo, photoStatistics, earlierKeep);
+  const clauses = result?.code === 'interpreted' ? result.brief.clauses : [];
+  const serves = (clause: (typeof clauses)[number]) =>
+    clause.support === 'executable'
+    || clause.support === 'already-satisfied'
+    || clause.support === 'needs-clarification'
+    || (clause.support === 'needs-target' && canDraftCreativeAssignmentInRegionV1(clause.wording, source));
+  if (compound.steps.length <= 1) return clauses.length > 0 && clauses.every(serves);
+  return clauses.some(serves) || compound.steps.some(step =>
+    readSubjectBackgroundRequest(step, 'local', source) !== null || generalImageUpscaleRequestForSource(step, source) !== null
+    || autoCorrectionKind(step) !== null || readStraightenIntentV1(step) !== null);
 }

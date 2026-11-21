@@ -75,6 +75,8 @@ export interface CreativeAssignmentGraphV1 {
   readonly version: typeof CREATIVE_ASSIGNMENT_GRAPH_VERSION_V1;
   readonly sourceDigest: string;
   readonly operations: readonly CreativeAssignmentOperationV1[];
+  /** Local compounds retain their step order, which is part of the draft's identity. */
+  readonly operationOrder?: 'request';
   readonly regions: readonly CreativeAssignmentRegionV1[];
   readonly protection: CreativeAssignmentProtectionV1 | null;
 }

@@ -71,6 +71,8 @@ interface JudgeInput {
   readonly runKey: string;
   readonly source: RgbaImage;
   readonly result: RgbaImage;
+  readonly original?: RgbaImage;
+  readonly quota?: { readonly signal: AbortSignal; readonly onRefusal: (status: 402 | 429 | null) => void };
   readonly signal?: AbortSignal;
 }
 
@@ -88,20 +90,22 @@ function prepareJudgeEvidence(input: JudgeInput) {
     const name = `image-${String(number).padStart(2, '0')}.png`;
     images.push({ name, caption: `Image ${number} (${name}): ${label}`, bytes });
   };
-  attach('Whole SOURCE photo', prepareJudgeImage(input.source));
-  attach('Whole RESULT photo', prepareJudgeImage(input.result));
+  attach(input.original ? 'Whole first draft (SOURCE)' : 'Whole SOURCE photo', prepareJudgeImage(input.source));
+  attach(input.original ? 'Whole corrected draft (RESULT)' : 'Whole RESULT photo', prepareJudgeImage(input.result));
   for (const crop of crops) {
     attach(`SOURCE crop — ${crop.location.label}`, encodePngBytes(crop.source));
     attach(`RESULT crop — ${crop.location.label}`, encodePngBytes(crop.result));
   }
+  const cropImages = images.slice(2);
+  if (input.original) attach('Original photo before either edit', prepareJudgeImage(input.original));
   return {
     images,
     crops: Object.freeze(crops.map(crop => crop.location)),
-    prompt: judgePrompt(input, images.slice(2)),
+    prompt: judgePrompt(input, cropImages, input.original ? images.at(-1) : undefined),
   };
 }
 
-function judgePrompt(input: JudgeInput, cropImages: readonly JudgeImage[]): string {
+function judgePrompt(input: JudgeInput, cropImages: readonly JudgeImage[], originalImage?: JudgeImage): string {
   const rubricLines = input.task.rubric.map(item => `- ${item.id}: ${item.check}`).join('\n');
   return [
     `Task ID: ${input.task.id} (${input.task.category})`,
@@ -109,7 +113,12 @@ function judgePrompt(input: JudgeInput, cropImages: readonly JudgeImage[]): stri
     `Source native dimensions: ${input.source.width}x${input.source.height}`,
     `Result native dimensions: ${input.result.width}x${input.result.height}`,
     '',
-    'Image 1 is the SOURCE photo. Image 2 is the RESULT photo.',
+    ...(originalImage && input.task.followup ? [
+      `The first request was: "${input.task.followup.originalGoal}"`,
+      'Image 1 is the saved first draft. Image 2 is the second draft after one correction. Each SOURCE crop is from the first draft.',
+      `- ${originalImage.caption}`,
+      'Give credit only if the corrected draft visibly improves the specific issue the follow-up names while keeping the successful parts of the first draft. Use the original to check preservation.',
+    ] : ['Image 1 is the SOURCE photo. Image 2 is the RESULT photo.']),
     'Evaluate strictly as a meticulous commercial photo retoucher. Do not give credit for partial or fake fixes.',
     'If the task asks to preserve the product/people/background, fail any check where unintended collateral edits, blurs, smears, or invented details occurred.',
     ...(cropImages.length > 0 ? [

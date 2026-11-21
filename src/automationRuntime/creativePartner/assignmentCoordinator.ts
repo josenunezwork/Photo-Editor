@@ -1771,6 +1771,18 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           const rebasedGraph = destructiveKept ? parseCreativeAssignmentGraphV1({
             version: 'creative-assignment-graph-v1', sourceDigest: anchor.sourceDigest, operations: [], regions: [], protection: null,
           }) : null;
+          // A new pixel source retires the old operation and mask bindings. Unserved whole-photo wording can still
+          // open its review after Keep, without carrying any effect, area, or provider authority to the new source.
+          const remaining = state.view.brief?.clauses.filter(clause => clause.scope.kind === 'whole-photo'
+            && (clause.support === 'unsupported' || clause.support === 'guided')) ?? [];
+          const remainingIds = new Set(remaining.map(clause => clause.clauseId));
+          const rebasedBrief = rebasedGraph && state.view.brief ? parseCreativeAssignmentBriefV1({
+            ...state.view.brief,
+            clauses: remaining.map(clause => ({
+              ...clause, operation: null, dependsOn: clause.dependsOn.filter(id => remainingIds.has(id)),
+              conflictsWith: clause.conflictsWith.filter(id => remainingIds.has(id)),
+            })),
+          }) : null;
           const executableClauses = (state.view.brief?.clauses ?? []).filter(
             clause => clause.support === 'executable' && !clause.contextDependencies?.length,
           );
@@ -1810,7 +1822,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           keptIsNewest = true;
           update({ source: anchor, sourceStatus: 'current', publication: 'committed', publicationReview: null, strength: null,
             ...(state.view.refusal === 'needs-clarification' ? { refusal: null } : {}),
-            ...(rebasedGraph ? { currentDraft: null, retainedDrafts: [], brief: state.view.brief ? Object.freeze({ ...state.view.brief, clauses: Object.freeze([]) }) : null } : {}),
+            ...(rebasedGraph ? { currentDraft: null, retainedDrafts: [], brief: rebasedBrief } : {}),
             presentation: 'live-document', displayedFrame: null, execution: stopped ? 'stopped' : 'idle',
             inputContext: Object.freeze({ ...context(), sourceDigest: anchor.sourceDigest, ...(rebasedGraph ? { parentBranchId: null } : {}) }),
             allowance: options.coverage.getSnapshot(), announcement: announce(state.view.brief?.clauses.some((clause) => clause.required

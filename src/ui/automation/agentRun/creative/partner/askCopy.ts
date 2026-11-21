@@ -66,6 +66,7 @@ export const ASK_COPY = Object.freeze({
   markArea: 'Mark Area',
   brushAreaOnPhoto: 'Brush on Photo',
   pointSubjectOnPhoto: 'Click Subject on Photo',
+  pointSubjectPrompt: 'Click the subject you want to protect.',
   pointAtLightingArea: 'Point to Area',
   pointAtLightingAreaHint: 'Click a neutral surface under the light you want to correct.',
   retouchTools: (target: string, engine: boolean) => engine
@@ -137,6 +138,12 @@ export const ASK_COPY = Object.freeze({
   staleDraft: 'These words refer to an earlier view. Review it before sending.',
   useCurrentDraft: 'Use on Current Draft',
   // MAGIC1 A1: the bar over the photo, and Ask's own line in the conversation.
+  draftSteps: 'Draft Steps',
+  protectBeforeDraft: (request: string) => `I need to know how to protect this part before drafting: “${request}”.`,
+  compoundEngineReason: 'These edits need the image engine. Review what to send before starting.',
+  compoundKeepFirst: 'Keep the draft to include these changes in the photo you send.',
+  compoundUpscale: 'Open On-Device Upscale…',
+  compoundUpscaleReason: 'Upscale runs separately on the photo you have kept.',
   draftMoreParts: (count: number) => `…and ${count.toString()} more`,
   draftBar: 'Draft on your photo', before: 'Before', holdBefore: 'Hold to See Before', discard: 'Discard', checking: 'Checking…',
   keys: 'Keys',

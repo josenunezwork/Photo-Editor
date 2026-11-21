@@ -483,9 +483,15 @@ export async function renderSetTilePreviewInWorker(
       : null;
 
     try {
+      const frameSize = bgFill.frameSize;
+      const frameScale = frameSize ? Math.min(1, previewMaxEdge / Math.max(frameSize.width, frameSize.height)) : 1;
+      const targetSize = frameSize ? {
+        width: Math.max(1, Math.round(frameSize.width * frameScale)),
+        height: Math.max(1, Math.round(frameSize.height * frameScale)),
+      } : undefined;
       const rendered = await renderLocalBackground({ width: pw, height: ph, rgba: currentRgba, subjectAlpha: tightened,
         fill: bgFill, hasFace: Boolean(input.hasFace), sourceBorderContact: input.sourceBorderContact,
-        matteConfidence: input.matteConfidence, sweep, toneLuts, sourceAlphaCutout: input.sourceAlphaCutout });
+        matteConfidence: input.matteConfidence, targetSize, sweep, toneLuts, sourceAlphaCutout: input.sourceAlphaCutout });
       currentRgba = rendered.rgba;
       outputWidth = rendered.width;
       outputHeight = rendered.height;

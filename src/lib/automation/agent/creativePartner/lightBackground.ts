@@ -135,7 +135,7 @@ export function scopeLightBackgroundLook<T extends { graph: CreativeAssignmentGr
   const operations = input.graph.operations.map(operation => ({ ...operation, scope: scope(operation.scope, operation.kind) }));
   if (protect && operations.some(operation => operation.scope.kind === 'region' && operation.scope.regionId === region.regionId)) regions.push(region);
   const rank = (value: CreativeAssignmentScopeV1) => value.kind === 'whole-photo' ? -1 : regions.findIndex(item => item.regionId === value.regionId);
-  operations.sort((a, b) => rank(a.scope) - rank(b.scope));
+  if (input.graph.operationOrder !== 'request') operations.sort((a, b) => rank(a.scope) - rank(b.scope));
   return { ...input, graph: { ...input.graph, regions, operations },
     brief: { ...input.brief, clauses: input.brief.clauses.map(clause => ({ ...clause, scope: scope(clause.scope, clause.operation?.kind) })) } };
 }

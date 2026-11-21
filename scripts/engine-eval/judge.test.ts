@@ -183,6 +183,26 @@ it('rejects evidence over the inline request limit before reserving Gemini spend
   expect(budget.snapshot().entries).toEqual([]);
 });
 
+it('judges the correction against the saved first draft, with the original as context', async () => {
+  const text = JSON.stringify({ summary: 'The correction improved the draft.', overallPass: true, checks: [
+    { id: 'one', pass: true, reason: 'Cleaner.' }, { id: 'two', pass: true, reason: 'Stable.' },
+  ] });
+  const log = await fakeCodex(text);
+  const original = { ...source, data: source.data.map(value => value + 55) };
+  const result = await runCodexCliJudge({
+    ...input, original, task: {
+      ...task, followup: { resultPath: 'saved.png', sha256: 'f'.repeat(64), primaryMeasure: 'outside', originalGoal: 'Remove the old mark.' },
+    },
+  });
+  expect(result).toMatchObject({ overallPass: true, error: null, sentPreservationCrops: expectedCrops });
+  const call = JSON.parse((await readFile(log, 'utf8')).trim()) as { prompt: string; images: string[] };
+  expect(call.images).toHaveLength(7);
+  expect(call.images[0]).toBe(Buffer.from(encodePngBytes(source)).toString('base64'));
+  expect(call.images.at(-1)).toBe(Buffer.from(encodePngBytes(original)).toString('base64'));
+  expect(call.prompt).toContain('Image 1 is the saved first draft. Image 2 is the second draft');
+  expect(call.prompt).toContain('Image 7 (image-07.png): Original photo before either edit');
+});
+
 it('reports a Codex subscription limit and a Gemini HTTP rate refusal to the shared stop', async () => {
   await fakeCodex('{}', true);
   const stop = new AbortController();

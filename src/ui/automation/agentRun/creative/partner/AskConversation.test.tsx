@@ -19,6 +19,27 @@ async function withUnmetClause(overrides: Partial<CreativeAssignmentViewV1> = {}
 }
 
 describe('Ask conversation unmet-clause card', () => {
+  it('shows the actual draft stack in order before the steps still to address and their actions', async () => {
+    const view = await withUnmetClause();
+    const draft = view.currentDraft!;
+    const [exposure, warmth, region] = draft.graph.operations;
+    const executable = view.brief!.clauses[0]!;
+    const clauses = [
+      { ...executable, clauseId: 'exposure', wording: 'brighten it', operation: { kind: 'exposure' as const, exposureMilliEv: 250 } },
+      executable,
+      view.brief!.clauses[1]!,
+    ];
+    render(<AskConversation view={{
+      ...view, brief: { ...view.brief!, clauses },
+      currentDraft: { ...draft, graph: { ...draft.graph, operationOrder: 'request', operations: [warmth!, exposure!, region!] } },
+    }} followUps={<button type="button">Review</button>} />);
+    const steps = screen.getByRole('region', { name: ASK_COPY.draftSteps });
+    const remaining = screen.getByRole('region', { name: ASK_COPY.remaining });
+    expect(within(steps).getAllByRole('listitem').map(step => step.textContent)).toEqual([executable.wording, 'brighten it']);
+    expect(steps.compareDocumentPosition(remaining) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(remaining.compareDocumentPosition(screen.getByRole('button', { name: 'Review' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it('names what is still to address when the runtime did not report a partial result', async () => {
     // The R70 shape: a complete checked draft for this request, with one clause carried in from
     // an earlier submission still listed. The result is not partial, so the card must not say so.

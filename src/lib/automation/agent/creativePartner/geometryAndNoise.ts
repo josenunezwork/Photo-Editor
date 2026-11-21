@@ -569,3 +569,12 @@ export function formatStraightenDegreesV1(angleMillidegrees: number): string {
   const formatted = Math.abs(degrees).toFixed(2).replace(/0$/u, '').replace(/\.0$/u, '');
   return `${sign}${formatted}°`;
 }
+
+
+/** The document geometry path treats crop and straightening as one frame transform. */
+export function orderedCreativeAssignmentFrameV1(graph: CreativeAssignmentGraphV1): boolean {
+  return graph.operationOrder === 'request'
+    && graph.operations.some(op => op.kind === 'crop' && (op.leftPixels || op.topPixels || op.rightPixels || op.bottomPixels)
+      || op.kind === 'straighten' && op.angleMillidegrees !== 0)
+    && graph.operations.some(op => op.kind !== 'crop' && op.kind !== 'straighten');
+}
