@@ -1932,6 +1932,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         projectScopeLabel={askSet.view.open ? askSet.scopeLabel : projectScopeId ? availableSet.label : null}
         setReviewOpen={askSet.view.open}
         setReviewStatus={askSet.status}
+        setReviewPreparing={askSet.preparing}
         subjectBackgroundEligible={subjectBackgroundEligible}
         engineConnected={connection.phase === 'connected'}
         engineSetupOpen={engineSetupRequest > 0}

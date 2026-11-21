@@ -23,16 +23,19 @@ export function useDeferredAskSet(options: {
   const [request, setRequest] = useState<AskSetRequest | null>(null);
   const [open, setOpen] = useState(false);
   const [scopeLabel, setScopeLabel] = useState<string | null>(null);
-  const [status, setStatus] = useState<string | null>(null);
+  const [progress, setProgress] = useState<{ status: string; preparing: boolean } | null>(null);
+  const onStatusChange = useCallback((status: string, preparing: boolean) => { setProgress({ status, preparing }); }, []);
   const startSetDraft = useCallback((intent: AskSetCompiledIntent, onReply?: AskSetReplyHandler) => {
     setOpen(true);
+    setProgress(null);
     setRequest(previous => ({ id: (previous?.id ?? 0) + 1, intent, onReply }));
   }, []);
   const handleFollowUp = useCallback(async (text: string, onAccepted?: () => AskSetReplyHandler | void) =>
     controllerRef.current?.handleFollowUp(text, onAccepted) ?? false, []);
   const bind = useCallback((controller: Controller | null) => { controllerRef.current = controller; }, []);
   return {
-    askSet: { view: { open }, status, scopeLabel, startSetDraft, handleFollowUp, close: () => controllerRef.current?.close() },
-    surface: request ? <Suspense fallback={null}><AskSetRuntime {...options} request={request} bind={bind} onOpenChange={setOpen} onStatusChange={setStatus} onScopeLabelChange={setScopeLabel} /></Suspense> : null,
+    askSet: { view: { open }, status: progress?.status ?? null, preparing: progress?.preparing ?? false, scopeLabel,
+      startSetDraft, handleFollowUp, close: () => controllerRef.current?.close() },
+    surface: request ? <Suspense fallback={null}><AskSetRuntime {...options} request={request} bind={bind} onOpenChange={setOpen} onStatusChange={onStatusChange} onScopeLabelChange={setScopeLabel} /></Suspense> : null,
   };
 }

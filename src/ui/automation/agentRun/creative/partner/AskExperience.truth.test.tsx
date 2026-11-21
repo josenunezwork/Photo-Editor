@@ -137,12 +137,14 @@ it('replaces the spoken set preparation status with ready and kept counts for th
   const checked = await creativeAssignmentCheckedViewFixtureV1();
   const props = { ...input(checked), setReviewOpen: true,
     messages: [{ ...request, reply: SET_COPY.preparingProgress(0, 10), replyDrafted: true }] };
-  const mounted = render(<AskExperience {...props} setReviewStatus={SET_COPY.preparingProgress(0, 10)} />);
-  expect(screen.getByRole('status').textContent).toBe(SET_COPY.preparingProgress(0, 10));
+  const mounted = render(<AskExperience {...props} setReviewPreparing setReviewStatus={SET_COPY.preparingProgress(3, 10)} />);
+  expect(screen.getByRole('status').textContent).toBe(SET_COPY.preparingProgress(3, 10));
+  expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(SET_COPY.preparingProgress(3, 10));
   const ready = SET_COPY.readyCounts(10, 0, 0, 0);
   mounted.rerender(<AskExperience {...props} setReviewStatus={ready}
     messages={[{ ...request, reply: SET_COPY.replyDraftedSet('warmer', 10, 0), replyDrafted: true }]} />);
   expect(screen.getByRole('status').textContent).toBe(ready);
+  expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(SET_COPY.replyDraftedSet('warmer', 10, 0));
   expect(document.body.textContent).not.toContain(SET_COPY.preparingProgress(0, 10));
   const kept = SET_COPY.readyCounts(6, 0, 0, 4);
   mounted.rerender(<AskExperience {...props} setReviewStatus={kept}
