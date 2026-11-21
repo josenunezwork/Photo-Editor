@@ -33,6 +33,33 @@ describe('off-thread pixel preparation math', () => {
     expect(await preparePixels({ kind: 'preview', pixels: source, assetId: 'source', role: 'source', rect })).toEqual(await createGeneralImagePreviewCrop(source, 'source', 'source', rect));
     expect(await preparePixels({ kind: 'measure', source, candidate, mask, baseline: source, comparisonMask: null })).toEqual({ measurement: measureGeneralImageCandidate(source, candidate, null), verifiedFacts: measureGeneralImageVerifiedFacts(source, candidate, mask) });
   });
+  it('locates same-paint recolor residue without flagging neutral hardware or protected paint', async () => {
+    const width = 48, height = 48;
+    const paint = [202, 171, 128, 255], blue = [30, 60, 108, 255], hardware = [122, 120, 120, 255];
+    const sourceBytes = new Uint8Array(width * height * 4);
+    const done = sourceBytes.slice(), incomplete = sourceBytes.slice();
+    const maskBytes = sourceBytes.slice().fill(255);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const at = (y * width + x) * 4;
+        const silver = x >= 15 && x < 22 && y >= 17 && y < 31;
+        const protectedPaint = x >= 29 && x < 34 && y >= 18 && y < 23;
+        sourceBytes.set(silver ? hardware : paint, at);
+        done.set(silver ? hardware : blue, at);
+        incomplete.set(silver ? hardware : protectedPaint ? paint : blue, at);
+        if (protectedPaint) maskBytes[at + 3] = 0;
+      }
+    }
+    const source = encodeGeneralImagePixels(width, height, sourceBytes)!;
+    const mask = encodeGeneralImagePixels(width, height, maskBytes)!;
+    const measure = (bytes: Uint8Array, permission: typeof mask | null) => preparePixels({
+      kind: 'measure', source, candidate: encodeGeneralImagePixels(width, height, bytes)!,
+      mask: permission, baseline: source, comparisonMask: null, inspectRecolor: true,
+    });
+    expect((await measure(done, null)).recolorResidue).toBeNull();
+    expect((await measure(incomplete, mask)).recolorResidue).toBeNull();
+    expect((await measure(incomplete, null)).recolorResidue).toEqual({ x: 24, y: 8, width: 16, height: 16 });
+  });
   it('pre-stages source uploads, decodes binary response packets with first-look previews, and runs coverage/scaled PNG off-thread', async () => {
     const w = 32, h = 24;
     const baseBytes = Uint8Array.from({ length: w * h * 4 }, (_, i) => i % 4 === 3 ? 255 : (i * 29 + 7) & 255);
