@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a61b36f0d0471e6168d50dcbf7139637d5c3a115",
-  "editorRevision": "a61b36f0d0471e6168d50dcbf7139637d5c3a115",
+  "qualifiedBase": "5d05fcaddb1d37d215a97ad826808a732beb1f89",
+  "editorRevision": "5d05fcaddb1d37d215a97ad826808a732beb1f89",
   "files": [
     {
       "path": "index.html",
@@ -1701,8 +1701,8 @@
     },
     {
       "path": "scripts/generalImageWorker/modelContract.ts",
-      "sha256": "b2ba08647d09a447e32b0dfeab2cf9ed063654e3d42e80253a6eee478f0562de",
-      "bytes": 273817
+      "sha256": "310ca99601b19d06e5ba33c9831090adbec9f76f9878f0e8668073e9f97ac206",
+      "bytes": 275662
     },
     {
       "path": "scripts/generalImageWorker/modelContractTestView.ts",
@@ -1776,13 +1776,13 @@
     },
     {
       "path": "scripts/generalImageWorker/pythonPreludes.ts",
-      "sha256": "7503940f3bb93867e0fa66a0c563fc5149f4e5c20c3405df2df85012370af4c6",
+      "sha256": "10401c15f0f9f135e2da086039ac4bbdc3941d831f1995f8a904626abfb6a187",
       "bytes": 18137
     },
     {
       "path": "scripts/generalImageWorker/pythonToolCatalog.ts",
-      "sha256": "daeeabffe84c78fd18c39c4374cbf81caee8d9d050527adddf72718c018eedb1",
-      "bytes": 67866
+      "sha256": "03383b81271db8207a1957435a82c700f309617dfd1327e4b9ec2b29cb52e028",
+      "bytes": 68677
     },
     {
       "path": "scripts/generalImageWorker/pythonToolContext.ts",
@@ -1911,8 +1911,8 @@
     },
     {
       "path": "scripts/generalImageWorker/workingInputRegistry.ts",
-      "sha256": "a0aae5199d34f45e2feeafe4b46b0d46fb2581e69d94e06235132957d1a76be1",
-      "bytes": 111184
+      "sha256": "6e41762bf8c83df689f8f17b4401a853407374749e3f1c1588338dcde3f54bca",
+      "bytes": 111473
     },
     {
       "path": "scripts/generalImageWorker/workingInputReview.ts",
