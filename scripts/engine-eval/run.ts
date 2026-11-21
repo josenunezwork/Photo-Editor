@@ -59,7 +59,6 @@ import { CODEX_JUDGE_MODEL, runCodexCliJudge, runMultimodalJudge, type EvalJudge
 import { buildAllSheetsAndSummary } from './sheet';
 import { buildEvalReport } from './report';
 import { compareFollowupMeasures, scoreEvalMeasures } from './measures';
-import { evalTaskSet } from './taskSets';
 import { loadEvalTaskSelection, nearMissPath, parseEvalTaskSets, resolveEvalPhotoPath, verifyEvalTaskFixtures } from './tasks';
 import type {
   EvalBox,
