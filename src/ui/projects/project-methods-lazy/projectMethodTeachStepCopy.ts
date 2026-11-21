@@ -66,6 +66,8 @@ export const PROJECT_METHOD_TEACH_STEP_COPY = Object.freeze({
   teachStepNeedsPhotosHint: 'Teaching a step needs at least 6 photos in the project so 3 can be held back as an unseen test.',
   title: 'Teach a Step',
   intro: 'Label a few examples from this project so the image engine can write a reusable on-device step for this look.',
+  letteringHelp: 'To replace lettering, open the photo in the editor.',
+  changeLogoOrMargin: 'Change Logo or Margin on This Device…',
   engineRequired: 'Writing a step requires the image engine. You can label examples on this device while you set it up.',
   engineReady: 'The image engine is ready to write this step.',
   engineChecking: 'Checking whether the image engine can write steps…',

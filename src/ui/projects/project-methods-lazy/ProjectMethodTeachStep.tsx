@@ -90,6 +90,7 @@ export interface ProjectMethodTeachStepProps {
   /** Optional injectable PNG thumbnail encoder for tests. */
   readonly encodeThumbnailPng?: (rgba: Uint8Array, width: number, height: number) => Promise<string>;
   readonly onBusyChange?: (busy: boolean) => void;
+  readonly onChangeLookSettings?: () => void;
   readonly onSaved: (saved: { readonly name: string; readonly version: number; readonly nextVersion: GeneralImageMethodVersion }) => void;
   readonly onCancel: () => void;
 }
@@ -206,6 +207,7 @@ function ProjectMethodTeachStepBody({
   statusOverride,
   encodeThumbnailPng,
   onBusyChange,
+  onChangeLookSettings,
   onSaved,
   onCancel,
 }: ProjectMethodTeachStepProps) {
@@ -828,6 +830,15 @@ function ProjectMethodTeachStepBody({
       <div className="grid gap-1">
         <h3 className="text-[13px] font-semibold text-primary" id="project-methods-teach-step-title" ref={titleRef} tabIndex={-1}>{COPY.title}</h3>
         <p className="text-[12px] text-secondary">{COPY.intro}</p>
+        {!outcome && !progress ? (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            {onChangeLookSettings ? (
+              <button className={BUTTON} data-teach-step-look-settings="true" disabled={editingLocked}
+                onClick={onChangeLookSettings} type="button">{COPY.changeLogoOrMargin}</button>
+            ) : null}
+            <p className="text-[11px] text-secondary">{COPY.letteringHelp}</p>
+          </div>
+        ) : null}
       </div>
       {!outcome && !progress ? (
         <div className="grid gap-1.5 rounded border border-border bg-panel-raised p-3" data-project-method-teach-engine="true">

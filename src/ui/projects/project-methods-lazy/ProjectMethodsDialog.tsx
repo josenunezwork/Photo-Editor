@@ -252,6 +252,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const selectedRunIds = useMemo(() => selectedIds.filter(id => eligibleIds.has(id)), [selectedIds, eligibleIds]);
   const [sizeChoice, setSizeChoice] = useState<SizeScopeChoice>(null);
   const [base, setBase] = useState<SavedProjectMethod | null>(null);
+  const [settingsFromTeach, setSettingsFromTeach] = useState(false);
   /** A sample is being swapped: the others keep their results and only the newcomer is tried. */
   const [replacing, setReplacing] = useState(false);
   const fixedScope = useMemo(() => {
@@ -1318,14 +1319,27 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       setView('run');
     } catch { if (live.current) setMessage(COPY.runFailed); }
   };
-  const editReviewedSettings = () => {
-    if (!reviewedMethod || !reviewedVersion) return;
-    const previous = handBuiltSettingsOf(reviewedVersion.version);
+  const editLookSettings = (method: SavedProjectMethod, entry: SavedProjectMethod['versions'][number], fromTeach = false) => {
+    const previous = handBuiltSettingsOf(entry.version);
     if (!previous) return;
-    resetProof(); setImportedLook(null); setBase(reviewedMethod); setSizeChoice(null); setAuthoredSettings(null); setSettings(previous);
-    const ids = reviewedVersion.proof.trials.map(trial => trial.sample.id).filter(id => scopeIds.includes(id));
+    setSettingsFromTeach(fromTeach);
+    resetProof(); setImportedLook(null); setBase(method); setSizeChoice(null); setAuthoredSettings(null);
+    const savedMargin = entry.proof.parameters?.margin;
+    setSettings(fromTeach && typeof savedMargin === 'number' ? { ...previous, margin: savedMargin } : previous);
+    const ids = entry.proof.trials.map(trial => trial.sample.id).filter(id => scopeIds.includes(id));
     setManualSamples(ids.length ? ids : null); setInventory(null);
     setView(ids.length >= 3 ? 'request' : 'samples');
+  };
+  const editReviewedSettings = () => {
+    if (reviewedMethod && reviewedVersion) editLookSettings(reviewedMethod, reviewedVersion);
+  };
+  const teachLook = teachStepContext?.savedMethod.versions.at(-1);
+  const canEditTeachLook = teachLook && !teachLook.stale && teachLook.version.definition.schema === 'general-image-method-v6';
+  const editTeachLookSettings = () => {
+    if (!teachStepContext || !teachLook || !canEditTeachLook) return;
+    editLookSettings(teachStepContext.savedMethod, teachLook, true);
+    setTeachStepContext(null);
+    teachStepOpener.current = null;
   };
   const tryGroupWithOtherSettings = (ids: readonly string[]) => {
     const requested = new Set(ids);
@@ -1369,6 +1383,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     const latest = renaming.method.versions.at(-1)!;
     const fromSaved = handBuiltSettingsOf(latest.version);
     if (!fromSaved) return;
+    setSettingsFromTeach(false);
     if (latest.version.provenance.model !== 'on-device') {
       const definition = { ...latest.version.definition, name: renaming.name.trim() };
       const renamed = await newProjectMethodVersion(definition, latest.version.provenance.model);
@@ -1524,6 +1539,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
           setSizeChoice(null);
         }
         if (back === 'list') {
+          setSettingsFromTeach(false);
           pendingAutoNewScope.current = false;
           setReproof(null);
           setImportedLook(null);
@@ -1797,7 +1813,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       </section> : null}
 
       {view === 'request' ? <ProjectMethodRequest project={project} samples={samples} readSource={readSource}
-        settings={settings} engineBusy={engineBusy} blockedReason={requestBlockedReason} localOnly={Boolean(reproof || fixedScope)}
+        settings={settings} engineBusy={engineBusy} blockedReason={requestBlockedReason} localOnly={Boolean(reproof || fixedScope || (base && settingsFromTeach))}
+        showLogoSettings={Boolean(base && settingsFromTeach)}
         capabilityProofs={reproof?.capabilityProofs ?? importedLook?.capabilityProofs ?? base?.versions.at(-1)?.capabilityProofs}
         capabilityUpdatedAt={base?.versions.at(-1)?.capabilityUpdatedAt}
         lookVersion={base?.versions.at(-1)?.version.version}
@@ -2010,6 +2027,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
           <LazyProjectMethodTeachStep
             group={teachStepContext.returnTo === 'review' ? teachStepContext.group : undefined}
             onBusyChange={setEngineBusy}
+            onChangeLookSettings={canEditTeachLook ? editTeachLookSettings : undefined}
             onCancel={() => {
               setTeachStepContext(null);
               setView(teachStepContext.returnTo);
