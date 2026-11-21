@@ -300,7 +300,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   proofHelp: 'Compare Before and After. Accept the results you’d be happy to keep.',
   trying: (done: number, total: number) => `Trying the look on this device… ${done} of ${total}`,
   before: 'Before', after: 'After',
-  whole: 'Whole Photo', actual: '100%',
+  whole: 'Whole Photo', actual: '100%', logoDetail: 'Logo Detail',
   viewLabel: (title: string) => `${title} view`,
   accept: 'Accept', accepted: 'Accepted', reject: 'Reject', rejected: 'Rejected',
   replace: 'Replace Sample',

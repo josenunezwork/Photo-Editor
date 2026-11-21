@@ -3,7 +3,7 @@ import type { LocalMethodCandidate } from '@/lib/automation/generalImage/methodL
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
-import { cropRgba, downscaleRgba, RgbaView, type RgbaPixels } from './RgbaView';
+import { cropRgba, downscaleRgba, RgbaView, type RgbaCrop, type RgbaPixels } from './RgbaView';
 import { TOGGLE } from './projectMethodsStyles';
 
 interface PhotoPair {
@@ -14,12 +14,34 @@ interface PhotoPair {
 interface ComparisonPixels {
   readonly whole: PhotoPair;
   readonly detail: PhotoPair | null;
+  readonly logo: PhotoPair | null;
+}
+
+function logoPatch(pixels: RgbaPixels, box: RgbaCrop): RgbaPixels {
+  const padding = Math.max(4, box.height / 2);
+  const x = Math.max(0, Math.floor(box.x - padding));
+  const y = Math.max(0, Math.floor(box.y - padding));
+  const width = Math.min(pixels.width, Math.ceil(box.x + box.width + padding)) - x;
+  const height = Math.min(pixels.height, Math.ceil(box.y + box.height + padding)) - y;
+  return downscaleRgba(cropRgba(pixels, { x, y, width, height }), 360);
+}
+
+function prepareLogoComparison({ source, preview, logo }: LocalMethodCandidate): PhotoPair | null {
+  if (!logo) return null;
+  const { box } = logo;
+  const scaleX = source.width / preview.width;
+  const scaleY = source.height / preview.height;
+  // The staged result records the logo placement in output pixels. Compare that area at the original's size.
+  const originalBox = {
+    x: box.x * scaleX, y: box.y * scaleY, width: box.width * scaleX, height: box.height * scaleY,
+  };
+  return { before: logoPatch(source, originalBox), after: logoPatch(preview, box) };
 }
 
 export function prepareMethodComparison(candidate: LocalMethodCandidate, maxEdge: number, bounds?: { x: number; y: number; width: number; height: number }, zoom = true): ComparisonPixels {
   const { source, preview, transform } = candidate;
   const whole = { before: downscaleRgba(source, maxEdge), after: downscaleRgba(preview, maxEdge) };
-  if (!zoom) return { whole, detail: null };
+  if (!zoom) return { whole, detail: null, logo: null };
   const x = bounds ? bounds.x + bounds.width / 2 : source.width / 2;
   const y = bounds ? bounds.y + bounds.height / 2 : source.height / 2;
   // Centre both 100% patches on the same point without retaining either full-size raster.
@@ -27,7 +49,7 @@ export function prepareMethodComparison(candidate: LocalMethodCandidate, maxEdge
     const width = Math.min(240, pixels.width), height = Math.min(240, pixels.height);
     return cropRgba(pixels, { width, height, x: Math.min(pixels.width - width, cx - width / 2), y: Math.min(pixels.height - height, cy - height / 2) });
   };
-  return { whole, detail: {
+  return { whole, logo: prepareLogoComparison(candidate), detail: {
     before: patch(source, x, y),
     after: patch(preview, x * transform.scale + transform.translateX, y * transform.scale + transform.translateY),
   } };
@@ -35,7 +57,8 @@ export function prepareMethodComparison(candidate: LocalMethodCandidate, maxEdge
 
 const IMAGE_FRAME = 'relative h-[144px] overflow-hidden rounded border border-border bg-input';
 // Use the same longest edge for landscape, portrait and square images, even in wide panes.
-const FITTED_IMAGE = 'absolute inset-0 m-auto h-full w-full max-w-[142px] object-contain';
+const CONTAINED_IMAGE = 'absolute inset-0 m-auto h-full w-full object-contain';
+const FITTED_IMAGE = `${CONTAINED_IMAGE} max-w-[142px]`;
 const DETAIL_IMAGE = 'absolute left-1/2 top-1/2 max-h-none max-w-none -translate-x-1/2 -translate-y-1/2';
 
 export function ProjectMethodComparison({ title, comparison, thumbnail, afterFallback }: {
@@ -44,30 +67,34 @@ export function ProjectMethodComparison({ title, comparison, thumbnail, afterFal
   readonly thumbnail?: LibraryDocumentRef['thumbnail'];
   readonly afterFallback?: string;
 }) {
-  const [zoom, setZoom] = useState(false);
-  const actual = zoom && comparison?.detail;
-  const pair = actual || comparison?.whole;
-  const photoLabel = (side: string) => `${title} ${side}${actual ? ` ${COPY.actual}` : ''}`;
+  const [view, setView] = useState<keyof ComparisonPixels>('whole');
+  const active = comparison?.[view] ? view : 'whole';
+  const actual = active === 'detail';
+  const pair = comparison?.[active];
+  const imageClass = actual ? DETAIL_IMAGE : active === 'logo' ? CONTAINED_IMAGE : FITTED_IMAGE;
+  const suffix = actual ? ` ${COPY.actual}` : active === 'logo' ? ` ${COPY.logoDetail}` : '';
+  const photoLabel = (side: string) => `${title} ${side}${suffix}`;
   return <>
     <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-      <h4 className="min-w-0 flex-1 truncate text-[12px] font-medium text-primary" title={title}>{title}</h4>
-      {comparison?.detail ? <div aria-label={COPY.viewLabel(title)} className="flex gap-1" role="group">
-        <button aria-pressed={!zoom} className={TOGGLE} onClick={() => setZoom(false)} type="button">{COPY.whole}</button>
-        <button aria-pressed={zoom} className={TOGGLE} onClick={() => setZoom(true)} type="button">{COPY.actual}</button>
+      <h4 className={`min-w-0 truncate text-[12px] font-medium text-primary ${comparison?.logo ? 'basis-full' : 'flex-1'}`} title={title}>{title}</h4>
+      {comparison?.detail ? <div aria-label={COPY.viewLabel(title)} className="flex flex-wrap gap-1" role="group">
+        <button aria-pressed={active === 'whole'} className={TOGGLE} onClick={() => setView('whole')} type="button">{COPY.whole}</button>
+        <button aria-pressed={actual} className={TOGGLE} onClick={() => setView('detail')} type="button">{COPY.actual}</button>
+        {comparison.logo ? <button aria-pressed={active === 'logo'} className={TOGGLE} onClick={() => setView('logo')} type="button">{COPY.logoDetail}</button> : null}
       </div> : null}
     </div>
     <div className="grid min-w-0 grid-cols-2 gap-2">
       <figure className="grid min-w-0 grid-cols-1 gap-1">
         <figcaption className="text-[11px] text-secondary">{COPY.before}</figcaption>
         <div className={IMAGE_FRAME}>
-          {pair ? <RgbaView actual={Boolean(actual)} className={actual ? DETAIL_IMAGE : FITTED_IMAGE} label={photoLabel(COPY.before)} pixels={pair.before} />
+          {pair ? <RgbaView actual={actual} className={imageClass} label={photoLabel(COPY.before)} pixels={pair.before} />
             : <LibraryThumbnailImage alt={photoLabel(COPY.before)} className={FITTED_IMAGE} fallback={null} value={thumbnail} />}
         </div>
       </figure>
       <figure className="grid min-w-0 grid-cols-1 gap-1">
         <figcaption className="text-[11px] text-secondary">{COPY.after}</figcaption>
         <div className={IMAGE_FRAME}>
-          {pair ? <RgbaView actual={Boolean(actual)} className={actual ? DETAIL_IMAGE : FITTED_IMAGE} label={photoLabel(COPY.after)} pixels={pair.after} />
+          {pair ? <RgbaView actual={actual} className={imageClass} label={photoLabel(COPY.after)} pixels={pair.after} />
             : <p className="flex h-full min-w-0 items-center justify-center break-words px-2 text-center text-[12px] text-secondary">{afterFallback}</p>}
         </div>
       </figure>
