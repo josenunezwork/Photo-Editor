@@ -3671,20 +3671,22 @@ export function createGeneralImageTaskController(
       const effort = minor === null && currentIncumbent() === null ? bestEffortNow() : null;
       if (effort !== null) {
         if (effort.pick && deliveryGateDisposition(effort.pick.candidate, effort.pick.gate) === 'hold-people-unchecked') {
-          holdUncheckedPeople(effort.pick.candidate);
+          holdUncheckedPeople(effort.pick.candidate, { current });
           return 'ready';
         }
         running = false; set({ phase: 'partial', terminalReason: 'uncertain-stopped', ...bestEffortFields(effort.pick, 'uncertain-stopped', 'uncertain-stopped'), unmet: Object.freeze([...view.unmet, verdict.summary]), ...(effort.pick ? {} : { summary: verdict.summary }), question: null });
+        if (current?.() === false) return 'repair';
         if (effort.pick) { deadlineDelivery = view.taskId === null ? null : { taskId: view.taskId, candidateId: effort.pick.candidate.id }; journal('review', GENERAL_IMAGE_BEST_EFFORT_COPY['uncertain-stopped'], effort.pick.candidate.id, effort.pick.candidate.measurement); }
+        if (current?.() === false) return 'repair';
         recordTask('partial'); followPendingGates(effort.pending, 'uncertain-stopped', 'uncertain-stopped');
         return 'ready';
       }
       const fallbackCandidate = minor ?? currentIncumbent();
       if (fallbackCandidate && deliveryGateDisposition(fallbackCandidate, settledGate(fallbackCandidate)) === 'hold-people-unchecked') {
-        holdUncheckedPeople(fallbackCandidate);
+        holdUncheckedPeople(fallbackCandidate, { current });
         return 'ready';
       }
-      running = false; set({ phase: minor ? 'partial' : 'ready', terminalReason: 'uncertain-stopped', ...(minor ? { selectedCandidateId: minor.id, unmet: Object.freeze([...view.unmet, verdict.summary]) } : {}), summary: verdict.summary, question: null, delivery: minor ? deliveryOf(minor, 'minor', 'uncertain-stopped') : acceptedDelivery('uncertain-stopped') }); recordTask(minor ? 'partial' : 'ready');
+      running = false; set({ phase: minor ? 'partial' : 'ready', terminalReason: 'uncertain-stopped', ...(minor ? { selectedCandidateId: minor.id, unmet: Object.freeze([...view.unmet, verdict.summary]) } : {}), summary: verdict.summary, question: null, delivery: minor ? deliveryOf(minor, 'minor', 'uncertain-stopped') : acceptedDelivery('uncertain-stopped') }); if (current?.() !== false) recordTask(minor ? 'partial' : 'ready');
       return 'ready';
     }
     plannerCritiqueInspections = 0;
@@ -3756,12 +3758,13 @@ export function createGeneralImageTaskController(
       const relaxed = view.candidates.find(entry => entry.id === revisioned.id) ?? revisioned;
       const relaxedGate = settledGate(relaxed);
       if (deliveryGateDisposition(relaxed, relaxedGate) === 'hold-people-unchecked') {
-        holdUncheckedPeople(relaxed);
+        holdUncheckedPeople(relaxed, { current });
         return 'ready';
       }
       deadlineDelivery = view.taskId === null ? null : { taskId: view.taskId, candidateId: relaxed.id };
       running = false; set({ selectedCandidateId: relaxed.id, phase: 'ready', terminalReason: 'relaxed-accepted', summary: verdict.summary, question: null, delivery: deliveryOf(relaxed, 'relaxed-accept', null, { gate: relaxedGate, rank: generalImageDeliveryRank(relaxed, view.intentRevision, relaxedGate) ?? [] }) });
-      journal('review', GENERAL_IMAGE_TASK_TERMINAL_REASONS['relaxed-accepted'], relaxed.id, relaxed.measurement); recordTask('ready');
+      if (current?.() !== false) journal('review', GENERAL_IMAGE_TASK_TERMINAL_REASONS['relaxed-accepted'], relaxed.id, relaxed.measurement);
+      if (current?.() !== false) recordTask('ready');
       return 'ready';
     }
     if (verdict.verdict !== 'accept') {
@@ -3816,15 +3819,18 @@ export function createGeneralImageTaskController(
         const unmetList = Object.freeze([...new Set([...view.unmet, ...verdict.issues.filter(Boolean)])]);
         running = false;
         restoreIncumbent();
+        if (current?.() === false) return 'ready';
         const effort = currentIncumbent() === null ? bestEffortNow() : null;
         if (effort?.pick && deliveryGateDisposition(effort.pick.candidate, effort.pick.gate) === 'hold-people-unchecked') {
-          holdUncheckedPeople(effort.pick.candidate);
+          holdUncheckedPeople(effort.pick.candidate, { current });
           return 'ready';
         }
         const fields = effort ? bestEffortFields(effort.pick, 'stalled-no-progress', 'stalled-no-progress') : {};
         if (effort?.pick && view.taskId !== null) deadlineDelivery = { taskId: view.taskId, candidateId: effort.pick.candidate.id };
         set({ phase: 'partial', terminalReason: 'stalled-no-progress', ...fields, summary: explanation, unmet: unmetList, question: null });
+        if (current?.() === false) return 'ready';
         journal('review', explanation, revisioned.id, revisioned.measurement);
+        if (current?.() === false) return 'ready';
         recordTask('partial');
         if (effort) followPendingGates(effort.pending, 'stalled-no-progress', 'stalled-no-progress');
         return 'ready';
@@ -4058,7 +4064,7 @@ export function createGeneralImageTaskController(
       set({ phase: 'planning', summary: verdict.summary, question: null });
       return 'continue';
     }
-    running = false; set({ phase: 'ready', terminalReason: 'accepted', summary: verdict.summary, question: null, delivery: acceptedDelivery() }); recordTask('ready');
+    running = false; set({ phase: 'ready', terminalReason: 'accepted', summary: verdict.summary, question: null, delivery: acceptedDelivery() }); if (current?.() !== false) recordTask('ready');
     return 'ready';
   };
 
@@ -5570,7 +5576,7 @@ export function createGeneralImageTaskController(
           }
           running = false;
           set({ phase: 'ready', terminalReason: 'accepted', summary: winnerReview.summary, question: null, delivery: acceptedDelivery() });
-          recordTask('ready');
+          if (inBatch()) recordTask('ready');
           return;
         }
 
