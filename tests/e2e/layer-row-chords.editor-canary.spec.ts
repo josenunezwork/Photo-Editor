@@ -18,9 +18,9 @@ import {
  * `src/lib/shell/keymap.gridChords.test.tsx`; they cannot prove the premise, which
  * is browser behaviour — that a `tabIndex=0` div genuinely takes DOM focus from a
  * click, so the keydown that follows really is targeted at the row. This canary
- * proves exactly that, and that the bare tool keys still belong to the grid.
+ * proves that both tool keys and command chords work without leaving the row.
  */
-test('a command chord survives focus inside the Layers treegrid', async ({ page }) => {
+test('tool keys and command chords survive focus inside the Layers treegrid', async ({ page }) => {
   const browserErrors = collectBrowserErrors(page);
   await openFreshEditor(page);
   await openLayeredSample(page);
@@ -45,7 +45,7 @@ test('a command chord survives focus inside the Layers treegrid', async ({ page 
   await expect(layers).toBeVisible();
   const row = layers.getByRole('row', { name: 'Base gradient plate', exact: true });
   await expect(row).toBeVisible();
-  await row.click();
+  await row.click({ position: { x: 105, y: 3 } });
   await expect.poll(async () => (await getStatus(page)).activeLayer?.name).toBe('Base gradient plate');
 
   // The premise no unit test can reach: the click really did move DOM focus onto
@@ -54,9 +54,10 @@ test('a command chord survives focus inside the Layers treegrid', async ({ page 
     .poll(() => page.evaluate(() => document.activeElement?.getAttribute('role') ?? null))
     .toBe('row');
 
-  const toolBefore = (await getStatus(page)).activeTool;
   await page.keyboard.press('b');
-  await expect.poll(async () => (await getStatus(page)).activeTool).toBe(toolBefore);
+  await expect.poll(async () => (await getStatus(page)).activeTool).toBe('brush');
+  await page.keyboard.press('v');
+  await expect.poll(async () => (await getStatus(page)).activeTool).toBe('move');
 
   await page.keyboard.press('Control+z');
   await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore);
@@ -66,6 +67,11 @@ test('a command chord survives focus inside the Layers treegrid', async ({ page 
   await expect
     .poll(() => page.evaluate(() => document.activeElement?.getAttribute('role') ?? null))
     .toBe('row');
+
+  // The row still owns its navigation keys.
+  await page.keyboard.press('ArrowUp');
+  await expect(row).not.toBeFocused();
+  await expect.poll(async () => (await getStatus(page)).activeLayer?.name).not.toBe('Base gradient plate');
 
   browserErrors.assertClean();
 });

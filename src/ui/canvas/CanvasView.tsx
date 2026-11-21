@@ -153,6 +153,7 @@ import {
   sourceToDocumentPoint,
   trySourceToDocumentPoint,
 } from '@/lib/layer/layerTransform';
+import { HIDDEN_DRAWABLE_EDIT_NOTICE } from '@/ui/canvas/pixelOps/drawableEditCopy';
 import { textToSelection } from '@/lib/text/textSelection';
 import { layoutFrameColumns } from '@/model/LayoutFrame';
 import { penDraftToVectorPath } from '@/lib/shell/penDraft';
@@ -6668,6 +6669,10 @@ export function CanvasView() {
         showToast(messages.noLayer, 'error');
         return canvasActionNoOp(messages.noLayer, revisionBefore);
       }
+      if (!layerHasVisibleAncestry(currentDocument, layer)) {
+        showToast(HIDDEN_DRAWABLE_EDIT_NOTICE, 'info');
+        return canvasActionNoOp(HIDDEN_DRAWABLE_EDIT_NOTICE, revisionBefore);
+      }
       const selection = currentDocument.selection;
       if (!selection?.bounds) {
         showToast(messages.noSelection, 'info');
@@ -7278,6 +7283,10 @@ export function CanvasView() {
       || !bridge.applyImageRegion || !document.selection) {
       showToast('Select an unlocked raster layer and make a selection around the eye first.', 'info');
       return canvasActionNoOp('Select an unlocked raster layer and make a selection around the eye first.', document?.revision ?? null);
+    }
+    if (!layerHasVisibleAncestry(document, layer)) {
+      showToast(HIDDEN_DRAWABLE_EDIT_NOTICE, 'info');
+      return canvasActionNoOp(HIDDEN_DRAWABLE_EDIT_NOTICE, document.revision);
     }
     const plan = redEyeSelectionRegion(layer, document.selection);
     if (!plan) {

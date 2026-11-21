@@ -35,6 +35,16 @@ function contentAwareScaleBody(): string {
 }
 
 describe('the selection-fill heavy-work boundary in CanvasView', () => {
+  it('refuses hidden targets before deferring the fill or reading the layer', () => {
+    const body = runSelectionFillBody();
+    const start = body.indexOf('if (!layerHasVisibleAncestry(currentDocument, layer)) {');
+    expect(start).toBeGreaterThan(-1);
+    expect(start).toBeLessThan(body.indexOf('await pendingFill'));
+    const block = body.slice(start, body.indexOf('\n      }\n', start));
+    expect(block).toContain("showToast(HIDDEN_DRAWABLE_EDIT_NOTICE, 'info');");
+    expect(block).toContain('return canvasActionNoOp(HIDDEN_DRAWABLE_EDIT_NOTICE, revisionBefore);');
+  });
+
   it('holds the live-raster fence before admission and again after the yield', () => {
     // A paint, clone or liquify gesture writes GPU coverage on every pointer event and publishes
     // to history only when the gesture ends, so `document.revision` can be unchanged while the
@@ -91,6 +101,18 @@ describe('the selection-fill heavy-work boundary in CanvasView', () => {
     expect(block).toContain("showToast(reason, 'info');");
     expect(block, 'a live gesture is not an error').not.toMatch(/showToast\([^)]*'error'\)/);
     expect(block).toContain('return canvasActionNoOp(reason, revisionBefore);');
+  });
+});
+
+describe('red-eye removal admission in CanvasView', () => {
+  it('refuses hidden targets before planning or reading the retouch', () => {
+    const body = sliceBetween('const redEyeRemoval = useCallback(', 'const runWholeLayerPixelOp = useCallback(');
+    const start = body.indexOf('if (!layerHasVisibleAncestry(document, layer)) {');
+    expect(start).toBeGreaterThan(-1);
+    expect(start).toBeLessThan(body.indexOf('redEyeSelectionRegion('));
+    const block = body.slice(start, body.indexOf('\n    }\n', start));
+    expect(block).toContain("showToast(HIDDEN_DRAWABLE_EDIT_NOTICE, 'info');");
+    expect(block).toContain('return canvasActionNoOp(HIDDEN_DRAWABLE_EDIT_NOTICE, document.revision);');
   });
 });
 

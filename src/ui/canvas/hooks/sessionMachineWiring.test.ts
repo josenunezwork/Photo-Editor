@@ -464,7 +464,7 @@ describe('raster session-machine behavior wiring', () => {
     );
     const pointerCancel = sliceRequired(
       source,
-      "const cancelled = event.type === 'pointercancel';",
+      'const hidden = event.type',
       '// A cancelled quick-mask stroke needs no bridge work',
     );
     const cleanupOrder = [
@@ -475,7 +475,13 @@ describe('raster session-machine behavior wiring', () => {
     ];
 
     expectInOrder(touchCancel, ['straightPaintGesture?.retire()', 'zoomRegionGesture?.cancel()', 'const bridge =', ...cleanupOrder]);
-    expectInOrder(pointerCancel, ['if (cancelled)', 'straightPaintGesture?.retire()', 'const bridge =']);
+    expectInOrder(pointerCancel, [
+      'drawableStrokeIsHidden(event.pointerId)',
+      "const cancelled = event.type === 'pointercancel' || hidden;",
+      'if (cancelled)',
+      'straightPaintGesture?.retire()',
+      'const bridge =',
+    ]);
     expectInOrder(pointerCancel, cleanupOrder.map((token) => token.replace(')', '?.pointerId === event.pointerId)')));
 
     for (const [session, refName] of [
