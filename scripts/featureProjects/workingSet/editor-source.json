@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "2e5a8d548a91eb8cf53a91ee4112164034d87a77",
-  "editorRevision": "2e5a8d548a91eb8cf53a91ee4112164034d87a77",
+  "qualifiedBase": "d411a2bc385838413b8002eaf169707a661d9e6e",
+  "editorRevision": "d411a2bc385838413b8002eaf169707a661d9e6e",
   "files": [
     {
       "path": "index.html",
@@ -1701,8 +1701,8 @@
     },
     {
       "path": "scripts/generalImageWorker/modelContract.ts",
-      "sha256": "34ad68ac1d7fa699c2e004d35d1645666ca42cb14dd310366a5671424eddd881",
-      "bytes": 254447
+      "sha256": "1705bd412835955020f42e45eb442add5bf710a8ca1080b7267b719cf71587c3",
+      "bytes": 257835
     },
     {
       "path": "scripts/generalImageWorker/modelContractTestView.ts",
@@ -1781,8 +1781,8 @@
     },
     {
       "path": "scripts/generalImageWorker/pythonToolCatalog.ts",
-      "sha256": "78cedf7fd79ce4a63e7947b5d4788eda37fe26b4ef494a14374cfb9ff920aadd",
-      "bytes": 67276
+      "sha256": "3d9bf2ccb1f65257de959addcb3361fa99e30eabc64f1d16274ecffadb70ec99",
+      "bytes": 67630
     },
     {
       "path": "scripts/generalImageWorker/pythonToolContext.ts",
@@ -1821,13 +1821,13 @@
     },
     {
       "path": "scripts/generalImageWorker/recolorToTarget.py",
-      "sha256": "6d4d63c2cc5e586ad0acb6ac4aba0754bbec74aa89201276f46a8bccc857c7dc",
-      "bytes": 64485
+      "sha256": "2fbc4a5e208e368b22378d9a2ff127f292e515cb36430c0d546cf5ddd9104600",
+      "bytes": 70502
     },
     {
       "path": "scripts/generalImageWorker/recolorToTarget_test.py",
-      "sha256": "4a37d5a3f8217a5219ad1988b3312bf337f59deec084197d0e87e783f40bf89f",
-      "bytes": 48728
+      "sha256": "627f28bb6b9b9add304fc4445aa38a1fa46ea2733030c8719a39366020a45a5b",
+      "bytes": 53246
     },
     {
       "path": "scripts/generalImageWorker/refineMaskEdges.py",
@@ -2791,8 +2791,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageCriticEvidence.ts",
-      "sha256": "cdf20acda89bb0efeffe9190992252837a7c61f12cb5c2da78741be068ede257",
-      "bytes": 56017
+      "sha256": "8ccaa959eb91f51a25e60f3aac6c956f765702dec234d6a5ea9a71c667e1bfc3",
+      "bytes": 57200
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageCriticInspectionCopy.ts",
@@ -2946,8 +2946,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageRepairInput.ts",
-      "sha256": "2b507517dde5ac3d3e936bcfba87a484c613eeb0397462d57d22b2e5bdd208ba",
-      "bytes": 16297
+      "sha256": "6c12db18404aead52f32f3c3810d2bde07555236d5303008f04bfa6f6b51192d",
+      "bytes": 16604
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageRepairInputCopy.ts",
@@ -2966,8 +2966,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageTaskController.ts",
-      "sha256": "434c6d6ffae9c3aa7dcb7f0b7deebe756f006598b5e50695f6dd6d8f4467e647",
-      "bytes": 516868
+      "sha256": "126cb0fb48f6ca3c0a460bd1004118e068d8c4578c602eb00c6b33f0866b45d4",
+      "bytes": 523916
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageVariants.ts",
@@ -5356,8 +5356,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/findingScopedFootprint.ts",
-      "sha256": "3f9e4840f643526051548bd7fb646966a01efb977ec4cbfda49422866da59ea0",
-      "bytes": 34110
+      "sha256": "0ff00ea26d5956c94c813acf48756698df30942cdf8111895899f7b42c859a0e",
+      "bytes": 42251
     },
     {
       "path": "src/lib/automation/generalImage/finiteQualityStorage.ts",
@@ -5486,7 +5486,7 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "fb3bdbbc50a62bc080edf6179cc55a0401c10a875882d31c690f351599e5b576",
+      "sha256": "061f38e23f18127bbb223d3bfd2b14fe3b855e590160e26712f847a908aa40b6",
       "bytes": 10332
     },
     {
