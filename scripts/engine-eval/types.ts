@@ -34,6 +34,8 @@ export interface EvalTaskDefinition {
   /** Target area used to measure outside-target pixel deltas when approvedArea is "engine-finds-it". */
   readonly evaluationTargetBoxes?: readonly EvalBox[];
   readonly cropBoxes: readonly EvalCropBox[];
+  /** Native source rectangles for close inspection by the bench judge. */
+  readonly preservationCrops?: readonly EvalCropBox[];
   readonly paidCallCap: number;
   readonly rubric: readonly EvalRubricCheck[];
   readonly notes?: string;

@@ -17,6 +17,13 @@
         { "label": "right-windows", "x": 560, "y": 165, "width": 270, "height": 260 },
         { "label": "men-faces", "x": 830, "y": 125, "width": 265, "height": 135 }
       ],
+      "preservationCrops": [
+        { "label": "Left pane edges, shelves and keypads", "x": 55, "y": 115, "width": 345, "height": 270 },
+        { "label": "Center pane edges, shelves and keypads", "x": 375, "y": 110, "width": 260, "height": 245 },
+        { "label": "Right pane edges, shelves and keypads", "x": 580, "y": 120, "width": 260, "height": 245 },
+        { "label": "Lower-right pane edges and keypads", "x": 585, "y": 365, "width": 255, "height": 220 },
+        { "label": "Right locker edge beside the man's sleeve", "x": 775, "y": 150, "width": 245, "height": 240 }
+      ],
       "paidCallCap": 3,
       "rubric": [
         { "id": "interior-realism", "check": "Items inside the locker cubbies look physically seated in dim interiors behind real glass rather than flat pasted cutouts." },
@@ -40,6 +47,13 @@
         { "label": "locker-top-edge", "x": 580, "y": 50, "width": 300, "height": 240 },
         { "label": "men-faces", "x": 830, "y": 125, "width": 265, "height": 135 }
       ],
+      "preservationCrops": [
+        { "label": "Center locker base and concrete seam", "x": 265, "y": 525, "width": 360, "height": 173 },
+        { "label": "Lower-right locker panel, base and concrete", "x": 585, "y": 460, "width": 280, "height": 218 },
+        { "label": "Upper-right locker edge against the warehouse", "x": 590, "y": 40, "width": 290, "height": 160 },
+        { "label": "People's faces, shoulders and sleeve boundaries", "x": 790, "y": 125, "width": 360, "height": 300 },
+        { "label": "People's trouser cuffs, shoes and floor contact", "x": 810, "y": 500, "width": 325, "height": 183 }
+      ],
       "paidCallCap": 3,
       "rubric": [
         { "id": "floor-shadow", "check": "A believable contact and soft ambient shadow grounds the full locker base onto the concrete floor." },
@@ -61,6 +75,11 @@
         { "label": "top-custom", "x": 330, "y": 220, "width": 350, "height": 150 },
         { "label": "mid-colors", "x": 345, "y": 355, "width": 325, "height": 140 },
         { "label": "bot-available", "x": 305, "y": 485, "width": 395, "height": 135 }
+      ],
+      "preservationCrops": [
+        { "label": "Doors 1 and 2, tags, locks and seams", "x": 410, "y": 205, "width": 270, "height": 180 },
+        { "label": "Outgoing mail slot, U.S. Mail plate and rivets", "x": 420, "y": 336, "width": 260, "height": 163 },
+        { "label": "Doors 3 and 4, tags, locks and seams", "x": 410, "y": 485, "width": 269, "height": 165 }
       ],
       "paidCallCap": 3,
       "rubric": [
@@ -84,6 +103,11 @@
         { "label": "left-cu", "x": 135, "y": 520, "width": 270, "height": 270 },
         { "label": "right-om", "x": 600, "y": 175, "width": 280, "height": 250 }
       ],
+      "preservationCrops": [
+        { "label": "Door 3, outgoing slot, U.S. Mail plate and shelf edge", "x": 426, "y": 209, "width": 200, "height": 220 },
+        { "label": "Door 1P, number tag, lock and hinge", "x": 429, "y": 407, "width": 195, "height": 176 },
+        { "label": "Door 2P, number tag and lock", "x": 497, "y": 548, "width": 127, "height": 168 }
+      ],
       "paidCallCap": 3,
       "rubric": [
         { "id": "red-custom-gone", "check": "The entire diagonal red 'CUSTOM' text is removed cleanly from both the white background and the dark bronze mailbox." },
@@ -105,6 +129,12 @@
         { "label": "door-1p", "x": 335, "y": 370, "width": 270, "height": 270 },
         { "label": "mail-slot-plate", "x": 530, "y": 240, "width": 270, "height": 250 },
         { "label": "left-cu", "x": 135, "y": 520, "width": 250, "height": 270 }
+      ],
+      "preservationCrops": [
+        { "label": "Outgoing mail slot, U.S. Mail plate and rivets", "x": 538, "y": 286, "width": 212, "height": 159 },
+        { "label": "Door 1P and its tag, lock and seams by the open cavity", "x": 356, "y": 358, "width": 215, "height": 305 },
+        { "label": "Door 4P, number tag and lock", "x": 612, "y": 443, "width": 136, "height": 200 },
+        { "label": "Doors 2P and 5P, locks and bottom edges", "x": 350, "y": 642, "width": 400, "height": 265 }
       ],
       "paidCallCap": 3,
       "rubric": [
@@ -129,6 +159,11 @@
         { "label": "badge-corner", "x": 200, "y": 240, "width": 120, "height": 80 },
         { "label": "locker-handle", "x": 100, "y": 100, "width": 100, "height": 100 }
       ],
+      "preservationCrops": [
+        { "label": "Badge area and surrounding white background", "x": 220, "y": 265, "width": 100, "height": 55 },
+        { "label": "Recessed handle, side perforations and blue finish", "x": 82, "y": 68, "width": 82, "height": 160 },
+        { "label": "Lower grille and cabinet edge", "x": 84, "y": 233, "width": 130, "height": 76 }
+      ],
       "paidCallCap": 3,
       "rubric": [
         { "id": "badge-removed", "check": "The SALSBURY INDUSTRIES badge and its small tagline text in the bottom-right corner are completely removed to clean white." },
@@ -148,6 +183,10 @@
       "cropBoxes": [
         { "label": "badge-corner", "x": 200, "y": 240, "width": 120, "height": 80 },
         { "label": "locker-doors", "x": 90, "y": 100, "width": 140, "height": 140 }
+      ],
+      "preservationCrops": [
+        { "label": "Badge area, white background and nearby locker corner", "x": 210, "y": 264, "width": 110, "height": 56 },
+        { "label": "Lock cylinders and door seams", "x": 84, "y": 62, "width": 155, "height": 178 }
       ],
       "paidCallCap": 3,
       "rubric": [
@@ -169,6 +208,10 @@
         { "label": "badge-corner", "x": 200, "y": 240, "width": 120, "height": 80 },
         { "label": "wood-doors", "x": 80, "y": 80, "width": 160, "height": 160 }
       ],
+      "preservationCrops": [
+        { "label": "Badge area and adjoining black plinth", "x": 208, "y": 256, "width": 112, "height": 64 },
+        { "label": "Locks, door seams and wood grain", "x": 89, "y": 52, "width": 145, "height": 194 }
+      ],
       "paidCallCap": 3,
       "rubric": [
         { "id": "badge-removed", "check": "The SALSBURY INDUSTRIES badge and tagline in the bottom-right corner are completely removed." },
@@ -185,6 +228,11 @@
       "cropBoxes": [
         { "label": "top-louvers", "x": 90, "y": 15, "width": 140, "height": 120 },
         { "label": "handles", "x": 90, "y": 115, "width": 140, "height": 110 }
+      ],
+      "preservationCrops": [
+        { "label": "Upper louvers and door seams", "x": 117, "y": 7, "width": 120, "height": 51 },
+        { "label": "Recessed handles and adjacent seams", "x": 117, "y": 117, "width": 111, "height": 52 },
+        { "label": "Lower louvers and legs", "x": 117, "y": 229, "width": 120, "height": 83 }
       ],
       "paidCallCap": 3,
       "rubric": [
@@ -203,6 +251,11 @@
       "cropBoxes": [
         { "label": "upper-doors", "x": 95, "y": 20, "width": 135, "height": 135 },
         { "label": "lower-doors", "x": 95, "y": 160, "width": 135, "height": 135 }
+      ],
+      "preservationCrops": [
+        { "label": "Upper-tier louvers, labels and recessed handles", "x": 118, "y": 8, "width": 115, "height": 102 },
+        { "label": "Lower-tier louvers, labels and recessed handles", "x": 118, "y": 143, "width": 115, "height": 99 },
+        { "label": "Lower door edges and legs", "x": 118, "y": 247, "width": 117, "height": 71 }
       ],
       "paidCallCap": 3,
       "rubric": [
@@ -226,6 +279,11 @@
         { "label": "handles-plates", "x": 310, "y": 380, "width": 420, "height": 240 },
         { "label": "badge-corner", "x": 700, "y": 860, "width": 290, "height": 130 }
       ],
+      "preservationCrops": [
+        { "label": "Silver handle rims across the three doors", "x": 361, "y": 405, "width": 339, "height": 112 },
+        { "label": "Silver number plate rims and top perforations", "x": 381, "y": 43, "width": 329, "height": 101 },
+        { "label": "Perforations and lower door seams", "x": 365, "y": 725, "width": 356, "height": 158 }
+      ],
       "paidCallCap": 3,
       "rubric": [
         { "id": "dark-blue-finish", "check": "The entire painted locker body (doors, frame, side panel, legs) is a realistic, even dark blue finish with natural shading." },
@@ -247,6 +305,12 @@
         { "label": "upper-tier", "x": 280, "y": 130, "width": 440, "height": 310 },
         { "label": "lower-tier", "x": 280, "y": 480, "width": 440, "height": 310 },
         { "label": "badge-corner", "x": 700, "y": 860, "width": 290, "height": 130 }
+      ],
+      "preservationCrops": [
+        { "label": "Lower-tier silver handle rims across the three doors", "x": 347, "y": 553, "width": 373, "height": 145 },
+        { "label": "Upper-tier silver handle rims across the three doors", "x": 349, "y": 194, "width": 371, "height": 120 },
+        { "label": "Lower number plates, door seams and perforations", "x": 364, "y": 423, "width": 370, "height": 130 },
+        { "label": "Upper number plates and perforations", "x": 364, "y": 57, "width": 370, "height": 132 }
       ],
       "paidCallCap": 3,
       "rubric": [
@@ -271,6 +335,13 @@
         { "label": "center-windows", "x": 285, "y": 155, "width": 260, "height": 240 },
         { "label": "right-windows", "x": 560, "y": 165, "width": 270, "height": 260 },
         { "label": "men-faces", "x": 830, "y": 125, "width": 265, "height": 135 }
+      ],
+      "preservationCrops": [
+        { "label": "Left pane edges, shelves and keypads", "x": 55, "y": 115, "width": 345, "height": 270 },
+        { "label": "Center pane edges, shelves and keypads", "x": 375, "y": 110, "width": 260, "height": 245 },
+        { "label": "Right pane edges, shelves and keypads", "x": 580, "y": 120, "width": 260, "height": 245 },
+        { "label": "Lower-right pane edges and keypads", "x": 585, "y": 365, "width": 255, "height": 220 },
+        { "label": "Right locker edge beside the man's sleeve", "x": 775, "y": 150, "width": 245, "height": 240 }
       ],
       "paidCallCap": 3,
       "rubric": [

@@ -11,6 +11,8 @@ const VALID_CATEGORIES = new Set<EvalTaskDefinition['category']>([
   'upscale',
   'color-variant',
 ]);
+// Ten close-ups and two whole photos leave room for the rubric in the judge's input reservation.
+const MAX_PRESERVATION_CROPS = 5;
 
 function parseBox(value: unknown, label: string): EvalBox {
   if (!isRecord(value)) throw new Error(`${label} must be an object.`);
@@ -33,6 +35,20 @@ function parseCropBox(value: unknown, label: string): EvalCropBox {
     throw new Error(`${label}.label must be a non-empty string.`);
   }
   return Object.freeze({ ...box, label: rec.label.trim() });
+}
+
+function parsePreservationCrops(value: unknown, taskId: string): readonly EvalCropBox[] {
+  const field = `Task ${taskId}.preservationCrops`;
+  if (!Array.isArray(value) || value.length > MAX_PRESERVATION_CROPS) {
+    throw new Error(`${field} must be an array of at most ${MAX_PRESERVATION_CROPS} crop boxes.`);
+  }
+  const labels = new Set<string>();
+  return Object.freeze(value.map((item, index) => {
+    const box = parseCropBox(item, `${field}[${index}]`);
+    if (labels.has(box.label)) throw new Error(`${field} has duplicate label "${box.label}".`);
+    labels.add(box.label);
+    return box;
+  }));
 }
 
 function parseApprovedArea(value: unknown, taskId: string): EvalApprovedArea {
@@ -117,6 +133,9 @@ export function parseEvalTaskFile(raw: unknown): EvalTaskFile {
       throw new Error(`Task ${item.id}: cropBoxes must be a non-empty array.`);
     }
     const cropBoxes = Object.freeze(item.cropBoxes.map((b, i) => parseCropBox(b, `Task ${item.id}.cropBoxes[${i}]`)));
+    const preservationCrops = item.preservationCrops === undefined
+      ? undefined
+      : parsePreservationCrops(item.preservationCrops, item.id);
     const rubric = parseRubric(item.rubric, item.id);
     const notes = typeof item.notes === 'string' ? item.notes : undefined;
     return Object.freeze({
@@ -128,6 +147,7 @@ export function parseEvalTaskFile(raw: unknown): EvalTaskFile {
       approvedArea,
       ...(evaluationTargetBoxes ? { evaluationTargetBoxes } : {}),
       cropBoxes,
+      ...(preservationCrops ? { preservationCrops } : {}),
       paidCallCap: item.paidCallCap,
       rubric,
       ...(notes !== undefined ? { notes } : {}),
