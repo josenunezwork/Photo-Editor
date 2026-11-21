@@ -63,7 +63,9 @@ vi.mock('@/lib/export/encode', async (importOriginal) => {
 import { TOGGLE_GROUP_COARSE_FLOOR_CLASS } from '@/ui/primitives/ToggleGroup';
 
 import type { ExportPreviewPixelsRequest } from '@/ui/canvas/hooks/useCompositeExport';
-import { formatExportBytes } from '@/lib/export/workspace';
+import { exportTargetValidationError, formatExportBytes } from '@/lib/export/workspace';
+import { saveLastExportPreset, type QuickExportPreset } from '@/lib/export/quickPresets';
+import { dimensionText } from '@/lib/shell/copyFormat';
 import { ExportDialog } from './ExportDialog';
 import { EXPORT_FLOW_COPY } from './exportFlowCopy';
 import { EXPORT_WORKSPACE_COPY, exportActionLabel, exportFooterSummary, exportPrimaryActionLabel, exportQueueEditLabel, exportSelectedActionLabel, exportSelectedFileSummary, exportRecoveryChoiceLabel } from './exportWorkspaceCopy';
@@ -349,6 +351,59 @@ it('keeps an in-flight export preview through a thumbnail refresh', async () => 
 });
 
 describe('ExportDialog', () => {
+  const rememberedJpeg: QuickExportPreset = {
+    id: 'last-used', name: EXPORT_FLOW_COPY.lastUsed, format: 'jpeg', quality: 0.82,
+    background: 'white', metadataPolicy: 'strip-location', size: { kind: 'long-edge', pixels: 1_200 },
+  };
+
+  it('applies the remembered long edge to each visit’s reviewed source', async () => {
+    const actions = createCanvasActions();
+    const onSubmit = vi.fn(requestDownloads);
+    const props = { actions, onOpenChange: vi.fn(), onSubmit, documentWidth: 2_000, documentHeight: 1_341 };
+    const view = render(<ExportHarness {...props} />);
+    const expectSize = (width: number, height: number, scale: number) => {
+      expect(screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets })).toHaveProperty('value', 'last-used');
+      expect(screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.scale })).toHaveProperty('value', String(scale));
+      expect(screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.width })).toHaveProperty('value', String(width));
+      expect(screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.height })).toHaveProperty('value', String(height));
+      expect(screen.getByRole('region', { name: 'Live export preview' }).textContent).toContain(dimensionText(width, height));
+    };
+
+    expect(saveLastExportPreset(rememberedJpeg)).toBe(true);
+    try {
+      view.rerender(<ExportHarness {...props} open={false} />);
+      view.rerender(<ExportHarness {...props} />);
+      expectSize(1_200, 805, 60);
+      view.rerender(<ExportHarness {...props} open={false} />);
+      act(() => useEditorStore.getState().setDocument(createBlankDocument(1_000, 1_000, 'Second photo')));
+      view.rerender(<ExportHarness {...props} />);
+      expectSize(1_200, 1_200, 120);
+      await clickWhenEnabled(userEvent.setup(), screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+      expect(onSubmit.mock.calls[0]?.[0].targets[0]).toMatchObject({ width: 1_200, height: 1_200, scale: 1.2 });
+    } finally {
+      localStorage.removeItem('gimpshop:export-last-used:v1');
+    }
+  });
+
+  it('shows one effective size while refusing a remembered target over the memory limit', () => {
+    expect(saveLastExportPreset({ ...rememberedJpeg, size: { kind: 'long-edge', pixels: 32_000 } })).toBe(true);
+    try {
+      const { onSubmit } = renderExportDialog({ documentWidth: 2_000, documentHeight: 1_341, expandOptions: false });
+      const refusal = exportTargetValidationError(2_000, 1_341, 8)!;
+      expect(refusal).toContain('RGBA memory');
+      expect(screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.scale })).toHaveProperty('value', '800');
+      expect(screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.width })).toHaveProperty('value', '16000');
+      expect(screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.height })).toHaveProperty('value', '10728');
+      expect(screen.getByRole('region', { name: 'Live export preview' }).textContent).toContain(dimensionText(16_000, 10_728));
+      const exportButton = screen.getByRole('button', { name: exportActionLabel(exportSelectedActionLabel(1), refusal) });
+      expect(exportButton).toHaveProperty('disabled', true);
+      fireEvent.click(exportButton);
+      expect(onSubmit).not.toHaveBeenCalled();
+    } finally {
+      localStorage.removeItem('gimpshop:export-last-used:v1');
+    }
+  });
+
   it('shows the encoded native region and approximate size without encoding the full photograph', async () => {
     const originalCreate = URL.createObjectURL, originalRevoke = URL.revokeObjectURL;
     Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:region'), revokeObjectURL: vi.fn() });

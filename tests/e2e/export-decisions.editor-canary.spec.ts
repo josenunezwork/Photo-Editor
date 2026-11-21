@@ -1,12 +1,46 @@
 import { readFile } from 'node:fs/promises';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { formatExportBytes } from '@/lib/export/workspace';
+import { dimensionText } from '@/lib/shell/copyFormat';
 import { EXPORT_COMPLETION_COPY, exportCompletedFileLine } from '@/ui/dialogs/exportCompletionCopy';
 import { EXPORT_DELIVERY_RECEIPT_OWNER_COPY } from '@/ui/dialogs/exportDeliveryReceiptOwnerCopy';
 import { EXPORT_FLOW_COPY } from '@/ui/dialogs/exportFlowCopy';
 import { EXPORT_MORE_OPTIONS_LABEL } from '@/ui/dialogs/exportMoreOptions';
 import { EXPORT_WORKSPACE_COPY, exportSelectedActionLabel } from '@/ui/dialogs/exportWorkspaceCopy';
 import { collectBrowserErrors, getStatus, openFreshEditor, openLayeredSample } from './helpers';
+
+async function openExport(page: Page) {
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Export for Web…/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export for Web', exact: true });
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+async function expectExportDimensions(dialog: Locator, width: number, height: number, scale: number) {
+  await expect(dialog.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.scale, exact: true })).toHaveValue(String(scale));
+  await expect(dialog.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.width, exact: true })).toHaveValue(String(width));
+  await expect(dialog.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.height, exact: true })).toHaveValue(String(height));
+  await expect(dialog.locator('[data-export-preview] header').getByText(dimensionText(width, height), { exact: true })).toBeVisible();
+}
+
+async function downloadAndReadDimensions(page: Page, dialog: Locator) {
+  const event = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Export', exact: true }).click();
+  const download = await event;
+  const bytes = await readFile((await download.path())!);
+  const dimensions = await page.evaluate(async (data) => {
+    const image = await createImageBitmap(new Blob([new Uint8Array(data)], { type: 'image/jpeg' }));
+    try { return { width: image.width, height: image.height }; }
+    finally { image.close(); }
+  }, Array.from(bytes));
+  await expect(dialog.getByText(exportCompletedFileLine(download.suggestedFilename(), formatExportBytes(bytes.length)), { exact: true })).toBeVisible();
+  const done = dialog.getByRole('button', { name: EXPORT_DELIVERY_RECEIPT_OWNER_COPY.done, exact: true });
+  await expect(done).toBeFocused();
+  await done.click();
+  await expect(dialog).toBeHidden();
+  return dimensions;
+}
 
 for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }]) {
   test(`Export keeps the decision visible and finishes with a truthful receipt at ${viewport.width} × ${viewport.height}`, async ({ page }, testInfo) => {
@@ -15,9 +49,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
     await openFreshEditor(page);
     await openLayeredSample(page);
     const before = await getStatus(page);
-    await page.getByRole('button', { name: 'File', exact: true }).click();
-    await page.getByRole('menuitem', { name: /^Export for Web…/ }).click();
-    const dialog = page.getByRole('dialog', { name: 'Export for Web', exact: true });
+    const dialog = await openExport(page);
     const preview = dialog.locator('[data-export-preview]');
     await expect(preview).toHaveAttribute('data-export-preview', 'ready');
     await dialog.getByRole('combobox', { name: 'Export format', exact: true }).click();
@@ -71,6 +103,40 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
     const after = await getStatus(page);
     expect(after.history).toEqual(before.history);
     expect(after.document).toEqual(before.document);
+    errors.assertClean();
+  });
+
+  test(`Last used resolves the long edge on each reviewed source at ${viewport.width} × ${viewport.height}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    const errors = collectBrowserErrors(page);
+    await openFreshEditor(page);
+    const openSource = async (width: number, height: number, name: string) => {
+      await page.evaluate((size) => window.gimpshopAutomation!.createBlankDocument(size), { width, height, name });
+      await expect.poll(async () => (await getStatus(page)).document).toMatchObject({ width, height });
+      return getStatus(page);
+    };
+
+    const firstSource = await openSource(2_000, 1_341, 'First export source');
+    const dialog = await openExport(page);
+    await dialog.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets, exact: true }).selectOption('jpeg');
+    const longEdge = dialog.getByRole('spinbutton', { name: EXPORT_FLOW_COPY.longEdge, exact: true });
+    await longEdge.fill('1200');
+    await longEdge.press('Enter');
+    await expectExportDimensions(dialog, 1_200, 805, 60);
+    expect(await downloadAndReadDimensions(page, dialog)).toEqual({ width: 1_200, height: 805 });
+
+    await openExport(page);
+    await expect(dialog.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets, exact: true })).toHaveValue('last-used');
+    await expectExportDimensions(dialog, 1_200, 805, 60);
+    expect(await downloadAndReadDimensions(page, dialog)).toEqual({ width: 1_200, height: 805 });
+    expect(await getStatus(page)).toMatchObject({ document: firstSource.document, history: firstSource.history });
+
+    const nextSource = await openSource(1_000, 1_000, 'Second export source');
+    await openExport(page);
+    await expect(dialog.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets, exact: true })).toHaveValue('last-used');
+    await expectExportDimensions(dialog, 1_200, 1_200, 120);
+    expect(await downloadAndReadDimensions(page, dialog)).toEqual({ width: 1_200, height: 1_200 });
+    expect(await getStatus(page)).toMatchObject({ document: nextSource.document, history: nextSource.history });
     errors.assertClean();
   });
 }

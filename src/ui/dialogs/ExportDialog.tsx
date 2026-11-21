@@ -19,8 +19,10 @@ import {
 } from '@/lib/export/metadata';
 import { exportSummary, type ExportBackground } from '@/lib/export/summary';
 import {
+  clampExportScale,
   createExportWorkspacePreset,
   exportEstimateEligibility,
+  exportTargetDimensions,
   exportTargetValidationError,
   formatExportBytes,
   type ExportPreviewBackdrop,
@@ -254,7 +256,8 @@ export function ExportDialog({
   const [avifSupported, setAvifSupported] = useState<boolean | null>(null);
   const avifSupportPending = exportFormat === 'avif' && avifSupported === null;
   const avifExportBlocked = exportFormat === 'avif' && avifSupported !== true;
-  const wasOpenRef = useRef(false);
+  const [initializedVisit, setInitializedVisit] = useState<ExportDialogVisit | null>(null);
+  const openingSettingsPending = initializedVisit !== visit;
   const previewRequestRef = useRef(0);
   const regionCacheRef = useRef<{ key: string; snapshot: CompositeSnapshot } | null>(null);
   const snapshotInFlightRef = useRef<{ key: string; promise: Promise<CompositeSnapshot | null> } | null>(null);
@@ -334,15 +337,20 @@ export function ExportDialog({
     setMetadataPolicy(settings.metadataPolicy);
   };
   const applyQuickPreset = (preset: QuickExportPreset) => {
-    if (exportAbortRef.current || !visit.active) return;
+    if (exportAbortRef.current || !sourceIsCurrent(review)) return;
+    const { scope, notice } = availableExportScope(preset.scope ?? 'document', hasSelection, activeLayerExportable);
+    const scopedScale = scope === 'document' ? undefined : preset.scopedScale;
+    const { documentWidth: width, documentHeight: height } = review.summary;
+    const scale = clampExportScale(scopedScale ?? quickExportScale(preset, width, height));
     onFormatChange(preset.format);
     onQualityChange(preset.quality);
     onBackgroundChange(preset.background);
     setMetadataPolicy(preset.metadataPolicy);
     setSquareSize(preset.size.kind === 'square' ? preset.size.pixels : undefined);
     if (preset.sourceName === documentName && preset.fileName) onFileNameChange(preset.fileName);
-    setQueue(seedExportQueue([{ scale: preset.scopedScale ?? quickExportScale(preset, documentWidth ?? 1, documentHeight ?? 1), suffix: '' }]));
-    setExportScope(preset.scope ?? 'document');
+    setQueue(seedExportQueue([{ scale, suffix: '' }]));
+    setExportScope(scope);
+    setScopeFallbackNotice(notice);
     if (preset.metadata) setExportMetadata(preset.metadata);
     setBitDepth(preset.bitDepth ?? 8);
     setQuickPresetId(preset.id);
@@ -354,12 +362,12 @@ export function ExportDialog({
     restoreSettings(format);
   };
   useEffect(() => {
-    if (!open) return;
+    if (!open || openingSettingsPending) return;
     const timer = window.setTimeout(() => saveExportFlowSettings(exportFormat, {
       quality: exportQuality, scale: activeTarget.scale, background: exportBackground, metadataPolicy,
     }), 250);
     return () => window.clearTimeout(timer);
-  }, [open, exportFormat, exportQuality, activeTarget.scale, exportBackground, metadataPolicy]);
+  }, [open, openingSettingsPending, exportFormat, exportQuality, activeTarget.scale, exportBackground, metadataPolicy]);
 
 
   const comparisonBinding = JSON.stringify([
@@ -454,7 +462,10 @@ export function ExportDialog({
     sourceHeight: scopedSourceHeight,
     sourceWidth: scopedSourceWidth,
   });
-  if (!deepColor && squareSize !== undefined) summary.sizeText = dimensionText(squareSize, squareSize);
+  const activeDimensions = exportTargetDimensions(scopedSourceWidth, scopedSourceHeight, activeTarget.scale);
+  const outputDimensionsText = activeDimensions.width === null || activeDimensions.height === null ? '–'
+    : !deepColor && squareSize !== undefined ? dimensionText(squareSize, squareSize)
+      : dimensionText(activeDimensions.width, activeDimensions.height);
   const estimateEligibility = exportEstimateEligibility(scopedSourceWidth, scopedSourceHeight, activeTarget.scale);
   // The preview snapshot is 8-bit; measuring a 16-bit encode from it would lie.
   const deepMeasurementNote = deepColor
@@ -647,19 +658,26 @@ export function ExportDialog({
     setFormatSet({ primary: exportFormat, companions: [] });
   }, [exportFormat, open, visit]);
 
-  useEffect(() => {
-    const opening = open && !wasOpenRef.current;
-    wasOpenRef.current = open;
+  useLayoutEffect(() => {
+    if (!open || !visit.active) {
+      setInitializedVisit(null);
+      return;
+    }
+    if (!openingSettingsPending || !sourceIsCurrent(review)) return;
 
-    if (opening) {
-      const last = loadLastExportPreset();
-      if (last) applyQuickPreset({ ...last, id: 'last-used' });
-      else restoreSettings(exportFormat);
-      setExportError(null);
-      setBitDepth(last?.bitDepth ?? 8);
+    const last = loadLastExportPreset();
+    setExportError(null);
+    if (last) applyQuickPreset({ ...last, id: 'last-used' });
+    else {
+      restoreSettings(exportFormat);
+      setBitDepth(8);
       setScopeFallbackNotice(null);
     }
+    setInitializedVisit(visit);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Seed opening settings once per visit after the source is current; a later refresh preserves the person's edits.
+  }, [open, openingSettingsPending, review, sourceIsCurrent, visit]);
 
+  useEffect(() => {
     if (!open) {
       previewRequestRef.current += 1;
       snapshotCacheRef.current = null;
@@ -677,7 +695,6 @@ export function ExportDialog({
       setRunRecord(null);
       exportAbortRef.current = null;
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- Defaults seed only on the closed-to-open edge; the following effect handles live scope availability without resetting other form state.
   }, [open]);
 
   useEffect(() => {
@@ -697,7 +714,7 @@ export function ExportDialog({
   }, [open]);
 
   useEffect(() => {
-    if (!open || !sourceCurrent || !review) {
+    if (!open || openingSettingsPending || !sourceCurrent || !review) {
       return;
     }
 
@@ -1007,6 +1024,7 @@ export function ExportDialog({
     metadataForFormat,
     metadataFieldCount,
     open,
+    openingSettingsPending,
     previewRetryGeneration,
     review,
     sourceCurrent,
@@ -1093,7 +1111,7 @@ export function ExportDialog({
   // ── 6. Export Batch Recovery ─────────────────────────────────────────────────
 
   const submit = async (mode: 'fresh' | 'remaining' | 'revised' | 'restart' = 'fresh') => {
-    if (!open || !visit.active || !mountedRef.current || exportAbortRef.current || !sourceIsCurrent(review)
+    if (!open || openingSettingsPending || !visit.active || !mountedRef.current || exportAbortRef.current || !sourceIsCurrent(review)
       || byteLimit.error || queueError || selectedDownloadTargets.length === 0
       || formatPlan.error
       || downloadTargets.length !== formatPlan.queuedCount || exporting || avifExportBlocked) {
@@ -1499,7 +1517,7 @@ export function ExportDialog({
               <label className="flex items-center gap-3 text-[11px] text-secondary">
                 <span className="shrink-0">{EXPORT_FLOW_COPY.presets}</span>
                 <select aria-label={EXPORT_FLOW_COPY.presets} className="focus-ring h-9 min-w-0 flex-1 rounded border border-border bg-input px-2 text-[12px] text-primary"
-                  disabled={exporting} value={quickPresetId} onChange={(event) => {
+                  disabled={exporting || !sourceCurrent} value={quickPresetId} onChange={(event) => {
                     const id = event.currentTarget.value;
                     const preset = id === 'last-used' ? loadLastExportPreset() : quickPresets.find(value => value.id === id);
                     if (preset) applyQuickPreset({ ...preset, id });
@@ -1515,7 +1533,7 @@ export function ExportDialog({
                     const updated: QuickExportPreset = { ...preset, format: exportFormat, quality: exportQuality,
                       background: exportBackground, metadataPolicy, size: squareSize !== undefined ? { kind: 'square', pixels: squareSize }
                         : activeTarget.scale === 1 ? { kind: 'full' }
-                          : { kind: 'long-edge', pixels: Math.max(1, Math.round(Math.max(scopedSourceWidth ?? 1, scopedSourceHeight ?? 1) * activeTarget.scale)) } };
+                          : { kind: 'long-edge', pixels: Math.max(activeDimensions.width ?? 1, activeDimensions.height ?? 1) } };
                     const saved = saveQuickExportPreset(updated);
                     if (saved) setQuickPresets(loadQuickExportPresets());
                     setPresetSaveNotice(saved ? EXPORT_FLOW_COPY.presetSaved : EXPORT_FLOW_COPY.presetFailed);
@@ -1538,7 +1556,7 @@ export function ExportDialog({
                     </div>
                   </div>
                   <span className="numeric shrink-0 rounded border border-border bg-input px-2 py-1 text-[10px] text-secondary">
-                    {summary.sizeText}
+                    {outputDimensionsText}
                   </span>
                 </header>
 
@@ -1623,7 +1641,7 @@ export function ExportDialog({
                       const edge = Number(event.currentTarget.value);
                       if (!Number.isSafeInteger(edge) || edge < 1 || edge > 32768) return;
                       setSquareSize(edge);
-                      setQueue(seedExportQueue([{ scale: edge / Math.max(scopedSourceWidth ?? edge, scopedSourceHeight ?? edge), suffix: '' }]));
+                      setQueue(seedExportQueue([{ scale: clampExportScale(edge / Math.max(scopedSourceWidth ?? edge, scopedSourceHeight ?? edge)), suffix: '' }]));
                     }} />
                   <span className="mt-1 block text-[10px]">{EXPORT_FLOW_COPY.squareHint}</span>
                 </label> : null}
