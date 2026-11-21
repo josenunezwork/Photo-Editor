@@ -32,7 +32,7 @@ export function sourcePaths(previous, current, exists, configScripts = []) {
 export function viteConfigScripts(read, isFile) {
   const scripts = new Set();
   function visit(file) {
-    const { importedFiles } = ts.preProcessFile(read(file).toString(), true, true);
+    const { importedFiles } = ts.preProcessFile(read(file), true, true);
     for (const { fileName } of importedFiles) {
       if (!fileName.startsWith('./') && !fileName.startsWith('../')) continue;
       const path = posix.join(posix.dirname(file), fileName);
@@ -178,7 +178,10 @@ function main() {
     const pinPath = 'scripts/featureProjects/workingSet/editor-source.json';
     const oldPin = JSON.parse(read(pinPath));
     const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
-    const configScripts = viteConfigScripts(read, path => statSync(resolve(root, path), { throwIfNoEntry: false })?.isFile() === true);
+    const configScripts = viteConfigScripts(
+      path => read(path).toString('utf8'),
+      path => statSync(resolve(root, path), { throwIfNoEntry: false })?.isFile() === true,
+    );
     const paths = sourcePaths(oldPin.files.map(row => row.path), filesBelow('src'), path => existsSync(resolve(root, path)), configScripts);
     const priorRows = new Map(oldPin.files.map(row => [row.path, row]));
     const rows = paths.map(path => sourceRow(path, read(path), priorRows.get(path)));

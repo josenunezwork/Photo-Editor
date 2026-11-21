@@ -30,7 +30,7 @@ describe('mechanical source pin planning', () => {
       ['scripts/config-helper.mjs', "import './config-plugin';"],
       ['scripts/unrelated.ts', ''],
     ]);
-    const discover = () => viteConfigScripts(path => Buffer.from(files.get(path)!), path => files.has(path));
+    const discover = () => viteConfigScripts(path => files.get(path)!, path => files.has(path));
     expect(sourcePaths([], ['src/editor.ts', 'scripts/unrelated.ts'], path => files.has(path), discover()))
       .toEqual(['scripts/config-helper.mjs', 'scripts/config-plugin.ts', 'src/editor.ts']);
     files.delete('scripts/config-helper.mjs');

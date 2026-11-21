@@ -2631,7 +2631,7 @@ async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof pre
           workerErrors.push({ slot: failure.slot, stage: failure.stage, message: msg });
           process.stderr.write(`[eval] Worker slot ${failure.slot} failed (${failure.stage}).${roots.heldout ? '' : ` ${msg}`}\n`);
         },
-        beforeItem: async item => {
+        beforeItem: async () => {
           if (quotaStop.signal.aborted) return 'stop';
           if (options.dryRun) return 'continue';
           await budget.refresh();
