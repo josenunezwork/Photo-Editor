@@ -1,4 +1,5 @@
 import { checkedRgba16BufferByteLength } from '@/lib/dimensions';
+import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 
 import type { PixelBuffer16 } from './encode';
 import type { ExportMetadata } from './metadata';
@@ -142,21 +143,24 @@ export function encodeTiff16(pixels: PixelBuffer16, options: EncodeTiffOptions =
 }
 
 /**
- * Flatten unassociated alpha onto an opaque matte in the u16 domain — the same
- * formula as `encode.ts`'s 8-bit `flattenAlphaForOpaqueFormat`, run on the
- * already-quantized Uint16 values against a 0/65535-range matte.
+ * Match the linear-light 8-bit export matte while keeping a full 16-bit output.
  */
 export function flattenU16AlphaForOpaqueMatte(
   source: Uint16Array,
   matte: readonly [number, number, number],
 ): Uint16Array {
-  const flattened = new Uint16Array(source.length);
+  const flattened = source.slice();
+  const matteLinear = matte.map(code => srgbToLinearChannel(code / U16_MAX));
 
   for (let index = 0; index < source.length; index += 4) {
-    const alpha = (source[index + 3] ?? U16_MAX) / U16_MAX;
-    flattened[index] = Math.round((source[index] ?? 0) * alpha + matte[0] * (1 - alpha));
-    flattened[index + 1] = Math.round((source[index + 1] ?? 0) * alpha + matte[1] * (1 - alpha));
-    flattened[index + 2] = Math.round((source[index + 2] ?? 0) * alpha + matte[2] * (1 - alpha));
+    const coverage = source[index + 3]!;
+    if (coverage === U16_MAX) continue;
+    const alpha = coverage / U16_MAX;
+    for (let channel = 0; channel < 3; channel += 1) {
+      flattened[index + channel] = coverage === 0 ? matte[channel]! : Math.round(U16_MAX * linearToSrgbChannel(
+        srgbToLinearChannel(source[index + channel]! / U16_MAX) * alpha + matteLinear[channel]! * (1 - alpha),
+      ));
+    }
     flattened[index + 3] = U16_MAX;
   }
 
