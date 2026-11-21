@@ -63,7 +63,7 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
     }
     return mask;
   }
-  async function resolvePrepared(target: SubjectBackgroundTarget, signal: AbortSignal): Promise<ResolvedSubjectBackgroundMask | null> {
+  async function resolvePrepared(target: SubjectBackgroundTarget, signal: AbortSignal, buildFlippedFloatMask = true): Promise<ResolvedSubjectBackgroundMask | null> {
     failure = null;
     if (disposed || !ports.isLocal() || signal.aborted || !admitted()) return null;
     const source = ports.read();
@@ -95,7 +95,7 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
         width: source.width,
         height: source.height,
         complement: target === 'background',
-        buildFlippedFloatMask: true,
+        buildFlippedFloatMask,
         signal,
       });
       if (disposed || signal.aborted || !ports.isLocal()) return null;
@@ -147,17 +147,43 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
     propose,
     resolve,
     resolvePrepared,
-    async resolveReplacementBackground(signal: AbortSignal) {
+    async resolveReplacementBackground(signal: AbortSignal): Promise<(ResolvedSubjectBackgroundMask & {
+      forKeep: (signal: AbortSignal) => Promise<Uint8Array | null>;
+    }) | null> {
       failure = null;
       if (disposed || !ports.isLocal() || signal.aborted || !admitted()) return null;
       const source = ports.read();
-      const mask = await cache.getReplacementBackground(signal);
+      if (!source) return null;
+      const current = () => {
+        const live = ports.read();
+        return !disposed && ports.isLocal() && admitted() && live?.identity === source.identity && live.revision === source.revision
+          && live.versionKey === source.versionKey;
+      };
+      const draft = await cache.getReplacementBackgroundDraft(signal);
       if (disposed || signal.aborted || !ports.isLocal()) return null;
-      if (!admitted() || !source || ports.read()?.identity !== source.identity || ports.read()?.revision !== source.revision) {
+      if (!current()) {
         failure = SUBJECT_BACKGROUND_REFUSAL_COPY['stale-source']; return null;
       }
-      if (!mask && !cache.isSubjectLowConfidence()) recordMissingMaskFailure(source.sourceTier);
-      return mask;
+      if (!draft) {
+        if (!cache.isSubjectLowConfidence()) recordMissingMaskFailure(source.sourceTier);
+        return null;
+      }
+      const forKeep = async (keepSignal: AbortSignal) => {
+        if (keepSignal.aborted || !current()) return null;
+        const alpha = await cache.getReplacementBackground(keepSignal);
+        return !keepSignal.aborted && current() ? alpha : null;
+      };
+      if (draft.width === source.width && draft.height === source.height) return { alpha8: draft.alpha, forKeep };
+      // The admitted region still uses the document grid. Generate that carrier off-thread while
+      // the full edge refinement stays behind the explicit Keep action.
+      const expanded = await askPreparationWorkerClient.expandAndDigestMask({
+        workingAlpha: draft.alpha, workingWidth: draft.width, workingHeight: draft.height,
+        width: source.width, height: source.height, complement: false, buildFlippedFloatMask: true, signal,
+      });
+      if (!expanded?.admitted || !expanded.digest || signal.aborted || !current()) return null;
+      return { alpha8: expanded.alpha8, forKeep, precomputed: {
+        digest: expanded.digest, flippedFloatMask: expanded.flippedFloatMask, ownedAlpha8: true,
+      } };
     },
     peekWorking: (reliableProductOnly = false) => (!disposed && ports.isLocal() ? cache.peekWorking(reliableProductOnly) : null),
     prepareWorking: (signal: AbortSignal) => (!disposed && ports.isLocal() ? cache.getWorking(signal) : Promise.resolve(null)),
