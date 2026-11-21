@@ -198,6 +198,7 @@ export interface ProjectDocumentSnapshotHeader {
   document: Document;
   resourceIds: readonly string[];
   compositeResource?: ProjectDocumentSnapshotResourceRef;
+  readonly resourceRefs?: Readonly<Record<string, ProjectDocumentSnapshotResourceRef>>;
   /** Layer id -> tile resource id. Flattened heads point here at `__composite__`. */
   layerSourceResourceIds: ReadonlyMap<string, string>;
   /** Layer id -> mask resource id (editable heads only). */
@@ -838,7 +839,7 @@ async function persistPreparedProjectDocumentSnapshot(snapshot: PreparedProjectD
         documentId: tileDocumentId,
         estimatedBytes,
         payload: { version: 1, document, fidelity, resourceRefs },
-        resourceIds: orderedResourceIds,
+        resourceIds: [...orderedResourceIds],
         resourceHashes: uniqueHashes,
         savedAt,
         sessionKey: tileDocumentId,
@@ -1091,6 +1092,7 @@ export async function loadProjectDocumentSnapshotHeader(
     document,
     resourceIds: [...record.resourceIds],
     compositeResource: payload.resourceRefs?.[PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID],
+    resourceRefs: payload.resourceRefs,
     layerSourceResourceIds,
     layerMaskResourceIds,
   };

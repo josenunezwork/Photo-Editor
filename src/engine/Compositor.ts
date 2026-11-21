@@ -741,7 +741,7 @@ function setBlendIfUniforms(program: Program, layer: Layer): void {
 // ── 3. GPU Compositor ─────────────────────────────────────────────────────────
 
 export class Compositor {
-  private readonly canvas: HTMLCanvasElement;
+  private readonly canvas: HTMLCanvasElement | OffscreenCanvas;
   private askDraftSourceDocument: Document | null = null;
   private askDraftDocument: Document | null = null;
   private askDraftScale = 1;
@@ -915,7 +915,7 @@ export class Compositor {
   // sRGB backdrop for the area around the document; theme-driven (see setBackdrop).
   private backdrop: readonly [number, number, number] = [0.094, 0.094, 0.094];
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement | OffscreenCanvas) {
     this.canvas = canvas;
     const context = createGL(canvas);
     this.gl = context.gl;

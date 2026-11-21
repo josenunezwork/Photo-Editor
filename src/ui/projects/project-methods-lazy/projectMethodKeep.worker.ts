@@ -1,0 +1,158 @@
+import { Compositor } from '@/engine/Compositor';
+import { sha256Bytes } from '@/lib/automation/core/digest';
+import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
+import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
+import { methodJobJson, projectMethodTargetHead, sameProjectMethodSourceHead } from '@/lib/automation/project/jobs/projectMethodPlan';
+import { buildProjectMethodResources, sameVisibleProjectMethodPixels } from '@/lib/automation/project/jobs/projectMethodResultResources';
+import { projectMethodSource, type ProjectMethodTarget } from '@/lib/automation/project/jobs/projectMethodTypes';
+import { PROJECT_METHOD_SNAPSHOT_DECODER, readProjectMethodFileSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
+import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/encode';
+import {
+  estimateProjectSnapshotBytes, listProjectSnapshotCasHashes, loadProjectDocumentSnapshotHeader,
+  loadProjectDocumentSnapshotResource, MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES, prepareProjectDocumentSnapshot,
+  PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, type PreparedProjectDocumentSnapshot,
+} from '@/lib/library/projectDocuments';
+import { assertDocumentFitsTextureLimit } from '@/lib/platform/gpuTextureLimits';
+import { bumpRevision, remapImportedDocumentIds, type Document } from '@/model/Document';
+import { layerSourceSize } from '@/model/Layer';
+import { blobToDataUrl, snapshotRgbaToMask, assertSnapshotResourcePixels } from '@/ui/canvas/snapshot/snapshotEncode';
+import { ensureSnapshotMaskLayerResource } from '@/ui/canvas/snapshot/snapshotLayerHydration';
+
+export interface ProjectMethodKeepWork {
+  readonly jobId: string;
+  readonly ordinal: number;
+  readonly target: ProjectMethodTarget;
+  readonly title: string;
+  readonly sourceHandle?: FileSystemFileHandle;
+}
+
+export interface ProjectMethodKeepWorkResult {
+  readonly jobId: string;
+  readonly ordinal: number;
+  readonly candidateId: string;
+  readonly payloadDigest: string;
+  readonly snapshot: PreparedProjectDocumentSnapshot;
+  readonly originalSnapshot?: PreparedProjectDocumentSnapshot;
+  readonly thumbnail: string | null;
+}
+
+let compositor: Compositor | undefined;
+
+async function loadSnapshotSource(renderer: Compositor, tileId: string, target: ProjectMethodTarget,
+  title: string, ownedIds: string[]): Promise<{ before: Document; pixels: PixelBuffer } | null> {
+  const header = await loadProjectDocumentSnapshotHeader(tileId);
+  if (!header || target.revisionAtAdd !== null && header.document.revision !== target.revisionAtAdd) return null;
+  assertDocumentFitsTextureLimit(header.document, renderer.caps.maxTextureSize);
+  const source = projectMethodSource(target);
+  const pixels = await loadProjectDocumentSnapshotResource(tileId, PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID);
+  if (!pixels) return null;
+  const digest = await sha256Bytes(pixels.data);
+  if (methodJobJson(source) !== methodJobJson({
+    id: source.id, sourceIdentity: target.documentRefId, revision: `snapshot:${tileId}:${target.revisionAtAdd ?? 0}`,
+    originalByteDigest: digest, pixelDigest: digest, width: pixels.width, height: pixels.height,
+    decoder: PROJECT_METHOD_SNAPSHOT_DECODER, orientation: 1, profile: 'srgb', originalProfile: null,
+  })) return null;
+
+  const runtime = remapImportedDocumentIds(header.document);
+  const before = { ...runtime.document, name: title.trim() || runtime.document.name };
+  if (before.selection) return null;
+  for (const layer of before.layers) {
+    ownedIds.push(layer.id);
+    const originalId = runtime.sourceLayerIdByRuntimeId.get(layer.id)!;
+    const size = layerSourceSize(layer);
+    if (layer.type === 'raster') {
+      const id = header.layerSourceResourceIds.get(originalId);
+      const sharedComposite = header.compositeResource && id
+        && header.resourceRefs?.[id]?.contentHash === header.compositeResource.contentHash;
+      const sourcePixels = id === PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID || sharedComposite ? pixels : id
+        ? await loadProjectDocumentSnapshotResource(tileId, id) : null;
+      if (!sourcePixels) return null;
+      assertSnapshotResourcePixels(sourcePixels, size.w, size.h, 'source');
+      renderer.uploadPixelsToLayer(layer.id, size.w, size.h, sourcePixels.data);
+    } else {
+      ensureSnapshotMaskLayerResource(renderer.resources, layer);
+    }
+    if (layer.hasMask) {
+      const id = header.layerMaskResourceIds.get(originalId);
+      const mask = id && await loadProjectDocumentSnapshotResource(tileId, id);
+      if (!mask) return null;
+      assertSnapshotResourcePixels(mask, size.w, size.h, 'mask');
+      renderer.resources.uploadMaskDataTopDown(layer.id, size.w, size.h, snapshotRgbaToMask(mask.data, size.w, size.h));
+    }
+  }
+  return { before, pixels };
+}
+
+async function loadLinkedSource(renderer: Compositor, handle: FileSystemFileHandle, target: ProjectMethodTarget,
+  ownedIds: string[]): Promise<{ before: Document; pixels: PixelBuffer } | null> {
+  const expected = projectMethodSource(target);
+  const file = await handle.getFile();
+  const source = await readProjectMethodFileSource(file, target.documentRefId, expected.width * expected.height);
+  if (methodJobJson(await methodSampleWitness(expected.id, source)) !== methodJobJson(expected)) return null;
+  const { decodeToDocument } = await import('@/lib/image/open');
+  const { document: before } = await decodeToDocument(file, renderer.resources,
+    (id, image) => renderer.uploadImageToLayer(id, image),
+    { maxTextureSize: renderer.caps.maxTextureSize, allowTextureLimitResize: false, preserveExistingResources: true });
+  ownedIds.push(...before.layers.map(layer => layer.id));
+  if (target.revisionAtAdd !== null && before.revision !== target.revisionAtAdd) return null;
+  return { before, pixels: { width: source.width, height: source.height, data: source.rgba } };
+}
+
+async function prepare({ jobId, ordinal, target, title, sourceHandle }: ProjectMethodKeepWork): Promise<ProjectMethodKeepWorkResult | null> {
+  const tileId = target.headTileDocumentId;
+  if (!tileId && !sourceHandle) return null;
+  const candidate = await automationJobsDatabase.readMethodCandidate(jobId, ordinal);
+  if (!candidate || candidate.sourceHead && !sameProjectMethodSourceHead(candidate.sourceHead, projectMethodTargetHead(target))) return null;
+  const renderer = compositor ??= new Compositor(new OffscreenCanvas(1, 1));
+  const ownedIds: string[] = [];
+  let documentId = '';
+  try {
+    const original = tileId ? await loadSnapshotSource(renderer, tileId, target, title, ownedIds)
+      : await loadLinkedSource(renderer, sourceHandle!, target, ownedIds);
+    if (!original) return null;
+    const { before, pixels } = original;
+    documentId = before.id;
+    const reopened = renderer.readCompositePixelsSrgb(before);
+    if (reopened.width !== pixels.width || reopened.height !== pixels.height
+      || !sameVisibleProjectMethodPixels(reopened.data, pixels.data)) return null;
+
+    const resources = buildProjectMethodResources(candidate.candidate, before, candidate.nativePixels);
+    const after = bumpRevision(resources.after);
+    assertDocumentFitsTextureLimit(after, renderer.caps.maxTextureSize);
+    if (estimateProjectSnapshotBytes(after, 'editable') > MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES) return null;
+    const knownHashes = await listProjectSnapshotCasHashes();
+    const originalSnapshot = tileId ? undefined : prepareProjectDocumentSnapshot({ document: before, fidelity: 'editable',
+      composite: reopened, readLayerPixels: layer => renderer.readLayerPixelsSrgb(layer),
+      readMaskPixels: layer => renderer.readMaskPixelsSrgb(layer) }, knownHashes);
+    const newRasters = new Map(resources.rasters.map(raster => [raster.id, raster]));
+    ownedIds.push(...newRasters.keys());
+    resources.upload(renderer);
+    const composite = renderer.readCompositePixelsSrgb(after);
+    const snapshot = prepareProjectDocumentSnapshot({
+      document: after,
+      fidelity: 'editable',
+      composite,
+      readLayerPixels: layer => newRasters.get(layer.id) ?? renderer.readLayerPixelsSrgb(layer),
+      readMaskPixels: layer => renderer.readMaskPixelsSrgb(layer),
+    }, knownHashes);
+    let thumbnail: string | null = null;
+    try {
+      const sample = Math.max(after.width, after.height) > 192 ? renderer.captureCompositeSample(after, 192) : composite;
+      thumbnail = await blobToDataUrl(await encodePixelsToBlob(sample, { format: 'png', resolution: after.dpi }));
+    } catch { /* The existing thumbnail can remain when a new preview cannot be encoded. */ }
+    if (renderer.isContextLost()) return null;
+    return { jobId, ordinal, candidateId: candidate.id, payloadDigest: candidate.payloadDigest, snapshot, originalSnapshot, thumbnail };
+  } finally {
+    for (const id of ownedIds) renderer.disposeLayerResource(id);
+    renderer.releaseDocumentPagingResources(documentId, ownedIds, true);
+  }
+}
+
+globalThis.addEventListener('message', async (event: MessageEvent<ProjectMethodKeepWork>) => {
+  let prepared: ProjectMethodKeepWorkResult | null = null;
+  try { prepared = await prepare(event.data); }
+  catch { /* The main thread can fall back to the established renderer path before writing an intent. */ }
+  const transfer = [prepared?.snapshot, prepared?.originalSnapshot].flatMap(snapshot => snapshot?.casWrites.flatMap(entry =>
+    entry.data instanceof Uint8Array && entry.data.buffer instanceof ArrayBuffer ? [entry.data.buffer] : []) ?? []);
+  globalThis.postMessage(prepared, { transfer });
+});

@@ -38,10 +38,15 @@ export async function readProjectMethodSource(project: Pick<LibraryProject, 'doc
     }
     throw error;
   });
-  if (options.maxPixels !== undefined) {
+  return readProjectMethodFileSource(file, ref.id, options.maxPixels);
+}
+
+/** Verifies the same immutable File the detached Keep renderer is about to open. */
+export async function readProjectMethodFileSource(file: File, documentRefId: string, maxPixels?: number): Promise<LocalMethodSource> {
+  if (maxPixels !== undefined) {
     // A linked file can change since import, so the stored dimensions cannot bound its decode.
     const size = await probeImageDimensionsFast(file);
-    if (!size || size.width * size.height > options.maxPixels) {
+    if (!size || size.width * size.height > maxPixels) {
       throw new ProjectMethodSourceError('unsupported-source-intake', 'project-photo-decode-limit');
     }
   }
@@ -54,7 +59,7 @@ export async function readProjectMethodSource(project: Pick<LibraryProject, 'doc
     throw error;
   });
   try {
-    if (options.maxPixels !== undefined && bitmap.width * bitmap.height > options.maxPixels) {
+    if (maxPixels !== undefined && bitmap.width * bitmap.height > maxPixels) {
       throw new ProjectMethodSourceError('unsupported-source-intake', 'project-photo-decode-limit');
     }
     // A decode readback, not compositing: the editor's own open path uploads this same sRGB surface.
@@ -64,7 +69,7 @@ export async function readProjectMethodSource(project: Pick<LibraryProject, 'doc
     context.drawImage(bitmap, 0, 0);
     const data = context.getImageData(0, 0, bitmap.width, bitmap.height, { colorSpace: 'srgb' }).data;
     const rgba = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-    return { width: bitmap.width, height: bitmap.height, rgba, identity: ref.id,
+    return { width: bitmap.width, height: bitmap.height, rgba, identity: documentRefId,
       revision: `file:${file.lastModified}:${file.size}`, decoder: PROJECT_METHOD_FILE_DECODER, orientation: 1, profile: 'srgb',
       originalByteDigest: await sha256Bytes(bytes), originalByteLength: bytes.byteLength };
   } finally { bitmap.close(); }

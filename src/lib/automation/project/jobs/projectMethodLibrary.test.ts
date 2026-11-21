@@ -11,12 +11,13 @@ import * as editorStore from '@/state/editorStore';
 import { sha256Text } from '@/lib/automation/core/digest';
 import { projectPhotoLockKey } from '@/lib/library/projectPhotoOpenLock';
 import * as projectTabPresence from '@/lib/library/libraryNotifications';
+import { IndexedDbTileStore } from '@/lib/platform/tileStore';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
 import { AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_PUBLICATIONS_STORE, AutomationJobsDatabase } from './database';
 import { methodJobTestSetup } from './projectMethodTestFixtures';
 import { createProjectMethodLibraryPorts } from './projectMethodLibrary';
-import { keepProjectMethodResults, undoProjectMethodResult, reconcileProjectMethodKeep, reconcileProjectMethodUndo } from './projectMethodKeep';
-import { ProjectMethodEditorConflictError } from './projectMethodTypes';
+import { keepProjectMethodResults, undoProjectMethodResult, reconcileProjectMethodKeep, reconcileProjectMethodUndo, type ProjectMethodKeepPorts } from './projectMethodKeep';
+import { ProjectMethodEditorConflictError, projectMethodSource } from './projectMethodTypes';
 
 const initial = useEditorStore.getState();
 beforeEach(() => vi.stubGlobal('indexedDB', new IDBFactory()));
@@ -34,8 +35,16 @@ async function putLegacyRow(project: unknown) {
     };
   });
 }
-async function setup(handleSource = false, storeOriginal = false) {
-  const s = await methodJobTestSetup(undefined, handleSource); await s.coordinator.runNext();
+async function setup(handleSource = false, storeOriginal = false, pauseAfterFirst = false) {
+  const s = await methodJobTestSetup(undefined, handleSource);
+  if (pauseAfterFirst) {
+    const read = s.publication.readSource.getMockImplementation()!;
+    s.publication.readSource.mockImplementationOnce(async (project, id) => {
+      await s.database.requestControl('method-job', 'pause', 'person');
+      return read(project, id);
+    });
+  }
+  await s.coordinator.runNext();
   const source = s.sources[0]!;
   const before = createDocument({ name: 'Photo', width: source.width, height: source.height,
     layers: [createRasterLayer({ name: 'Original', width: source.width, height: source.height })] });
@@ -183,6 +192,172 @@ it('publishes one editable version/command and restores the exact project ref an
   expect((await loadProject(s.project.id))!.documents[0]).toEqual(before);
   expect(useEditorStore.getState().document).toBe(s.before);
   expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+});
+
+async function detachedPreparation(s: Awaited<ReturnType<typeof setup>>, order = [0]) {
+  const original = (await loadProject(s.project.id))!;
+  const bundles = await Promise.all(order.map(async ordinal => {
+    const candidate = (await s.database.readMethodCandidate('method-job', ordinal))!;
+    const ref = original.documents[ordinal]!;
+    const source = s.sources[ordinal]!;
+    const composite = { width: source.width, height: source.height, data: source.rgba };
+    const document = { ...createDocument({ name: ref.title, width: source.width, height: source.height,
+      layers: [createRasterLayer({ name: 'Original', width: source.width, height: source.height })] }), revision: s.before.revision + 1 };
+    const snapshot = snapshots.prepareProjectDocumentSnapshot({ document, composite,
+      fidelity: 'editable', readLayerPixels: () => composite }, new Set());
+    return { jobId: 'method-job', ordinal, candidateId: candidate.id, payloadDigest: candidate.payloadDigest, snapshot, ref,
+      thumbnail: 'data:image/png;base64,iVBORw0KGgoA' };
+  }));
+  const dispose = vi.fn();
+  const prepareKeep: NonNullable<ProjectMethodKeepPorts['prepareKeep']> = () => ({
+    async take(index) { return bundles[index] ?? null; },
+    dispose,
+  });
+  return { original, bundles, prepareKeep, dispose };
+}
+
+it('commits detached photos in selected order, preserves History, and restores the exact source and thumbnail', async () => {
+  const s = await setup(false, true);
+  s.setOpen(false);
+  const order = [2, 0, 1];
+  const { original, prepareKeep, dispose } = await detachedPreparation(s, order);
+  const originalThumbnail = await libraryThumbnailDataUrl(original.documents[0]!.thumbnail);
+  const write = vi.spyOn(s.database, 'writeMethodKeepJournal');
+  const state = useEditorStore.getState();
+  expect(await keepProjectMethodResults('method-job', order, { ...s.ports, prepareKeep }, undefined, 'ready-only')).toEqual(['kept', 'kept', 'kept']);
+  expect(write.mock.calls.map(([, ordinal, , journal]) => [ordinal, journal.state]))
+    .toEqual(order.flatMap(ordinal => [[ordinal, 'intent'], [ordinal, 'kept']]));
+  expect(dispose).toHaveBeenCalledOnce();
+  expect(s.captureSnapshot).not.toHaveBeenCalled();
+  expect(useEditorStore.getState().document).toBe(state.document);
+  expect(useEditorStore.getState().history).toBe(state.history);
+  expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('undone');
+  const restored = (await loadProject(s.project.id))!.documents[0]!;
+  expect({ ...restored, thumbnail: await libraryThumbnailDataUrl(restored.thumbnail) }).toEqual({ ...original.documents[0],
+    thumbnail: originalThumbnail });
+  expect(await snapshots.loadProjectDocumentComposite('head-0')).toEqual({
+    width: s.sources[0]!.width, height: s.sources[0]!.height, data: s.sources[0]!.rgba,
+  });
+});
+
+it('refuses publication when the prepared photo is renamed after the marker is written', async () => {
+  const s = await setup(false, true);
+  s.setOpen(false);
+  const { original, prepareKeep } = await detachedPreparation(s);
+  const write = s.database.writeMethodPublicationData.bind(s.database);
+  vi.spyOn(s.database, 'writeMethodPublicationData').mockImplementationOnce(async data => {
+    const written = await write(data);
+    await mutateProject(s.project.id, current => ({
+      ...current, documents: current.documents.map(ref => ref.id === data.priorRef.id ? { ...ref, title: 'Renamed during Keep' } : ref),
+    }));
+    return written;
+  });
+  expect(await keepProjectMethodResults('method-job', [0], { ...s.ports, prepareKeep })).toEqual(['not-kept']);
+  expect((await loadProject(s.project.id))?.documents[0]).toEqual({ ...original.documents[0], title: 'Renamed during Keep' });
+  expect((await s.database.loadItemWithJob('method-job', 0)).item?.methodKeep).toBeUndefined();
+  expect(await snapshots.loadProjectDocumentComposite('head-0')).toBeTruthy();
+});
+
+it('uses live History when a prepared photo opens before its turn', async () => {
+  const s = await setup(false, true);
+  s.setOpen(false);
+  const { bundles } = await detachedPreparation(s);
+  const prepareKeep = () => ({
+    async take() { s.setOpen(true); return bundles[0]!; },
+    dispose: () => undefined,
+  });
+  expect(await keepProjectMethodResults('method-job', [0], { ...s.ports, prepareKeep })).toEqual(['kept']);
+  expect(s.captureSnapshot).toHaveBeenCalledOnce();
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+  expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('undone');
+  expect(useEditorStore.getState().document).toBe(s.before);
+});
+
+it('discards prepared Keep work when a peer claims the paused job before commit', async () => {
+  const s = await setup(false, true, true);
+  s.setOpen(false);
+  const { original, bundles } = await detachedPreparation(s);
+  const publishPrepared = vi.spyOn(s.ports, 'publishPrepared');
+  const write = vi.spyOn(s.database, 'writeMethodKeepJournal');
+  const prepareKeep = () => ({
+    async take() {
+      expect(await s.database.requestControl('method-job', 'resume', 'person')).toMatchObject({ status: 'updated' });
+      expect(await s.database.claim('method-job', 'peer', 12_000)).toMatchObject({ status: 'claimed' });
+      return bundles[0]!;
+    },
+    dispose: () => undefined,
+  });
+  expect(await keepProjectMethodResults('method-job', [0], { ...s.ports, prepareKeep })).toEqual(['unavailable']);
+  expect(publishPrepared).not.toHaveBeenCalled();
+  expect(write).not.toHaveBeenCalled();
+  expect(await loadProject(s.project.id)).toEqual(original);
+  expect((await s.database.loadItemWithJob('method-job', 0)).item?.methodKeep).toBeUndefined();
+});
+
+it.each([false, true])('archives the same linked file and verifies its bytes at commit (changed=%s)', async changed => {
+  const s = await setup(true);
+  s.setOpen(false);
+  const { original, bundles } = await detachedPreparation(s);
+  const source = s.sources[0]!;
+  const bytes = new Uint8Array(source.rgba);
+  const file = new File([bytes], 'photo.png', { lastModified: 1234 });
+  const modified = bytes.slice();
+  modified[0] ^= 0xff;
+  const latestFile = new File([changed ? modified : bytes], file.name, { lastModified: file.lastModified });
+  const originalArchive = snapshots.prepareProjectDocumentSnapshot({ document: s.before,
+    composite: { width: source.width, height: source.height, data: bytes }, fidelity: 'editable',
+    readLayerPixels: () => ({ width: source.width, height: source.height, data: bytes }) }, new Set());
+  const prepareKeep = () => ({
+    async take() { return { ...bundles[0]!, originalSnapshot: originalArchive }; },
+    dispose: () => undefined,
+  });
+  const getProject = async () => {
+    const project = await loadProject(s.project.id);
+    const ref = project?.documents[0];
+    if (ref?.source.kind === 'handle') {
+      Object.defineProperties(ref.source.handle, {
+        getFile: { value: async () => latestFile },
+        isSameEntry: { value: async () => true },
+      });
+    }
+    return project;
+  };
+  const publishPrepared: NonNullable<ProjectMethodKeepPorts['publishPrepared']> = (request, ...args) => {
+    const witness = { ...projectMethodSource(request.target), revision: `file:${file.lastModified}:${file.size}` };
+    return s.ports.publishPrepared({ ...request, target: { ...request.target, sourceJson: JSON.stringify(witness) } }, ...args);
+  };
+  const editor = useEditorStore.getState();
+  expect(await keepProjectMethodResults('method-job', [0], { ...s.ports, getProject, prepareKeep, publishPrepared }))
+    .toEqual([changed ? 'stale-source' : 'kept']);
+  expect(s.captureSnapshot).not.toHaveBeenCalled();
+  expect(useEditorStore.getState().document).toBe(editor.document);
+  expect(useEditorStore.getState().history).toBe(editor.history);
+  const after = (await loadProject(s.project.id))!;
+  if (changed) {
+    expect(after).toEqual(original);
+    expect((await s.database.loadItemWithJob('method-job', 0)).item?.methodKeep).toBeUndefined();
+    const tiles = new IndexedDbTileStore({ databaseName: snapshots.PROJECT_SNAPSHOT_TILE_DATABASE });
+    expect(await tiles.loadDocuments()).toEqual([]);
+  } else {
+    const archived = after.documents[0]?.versions?.[0];
+    expect(archived).toBeTruthy();
+    expect((await snapshots.loadProjectDocumentComposite(archived!.tileDocumentId))?.data).toEqual(bytes);
+    expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('undone');
+    expect((await loadProject(s.project.id))!.documents[0]).toEqual(original.documents[0]);
+  }
+});
+
+it('does not save a prepared snapshot when the Jobs journal refuses its intent', async () => {
+  const s = await setup(false, true);
+  s.setOpen(false);
+  const { original, prepareKeep } = await detachedPreparation(s);
+  const save = vi.spyOn(snapshots, 'savePreparedProjectDocumentSnapshot');
+  vi.spyOn(s.database, 'writeMethodKeepJournal').mockResolvedValueOnce({ status: 'invalid-transition' });
+  try {
+    expect(await keepProjectMethodResults('method-job', [0], { ...s.ports, prepareKeep })).toEqual(['uncertain']);
+    expect(save).not.toHaveBeenCalled();
+    expect(await loadProject(s.project.id)).toEqual(original);
+  } finally { save.mockRestore(); }
 });
 
 it('does not publish a photo or write History when the Keep intent is refused', async () => {

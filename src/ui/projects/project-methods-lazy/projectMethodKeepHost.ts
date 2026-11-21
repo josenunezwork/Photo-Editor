@@ -22,12 +22,13 @@ import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/library
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { projectEditorSession, projectSessionHasUnsavedEdit } from '@/ui/projects/projectEditorSession';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { createProjectMethodKeepPool, projectMethodKeepPoolLimits } from './projectMethodKeepPool';
 
 export type ProjectMethodKeepEstimate = number | ProjectMethodKeepRefusal | null;
 export type ProjectMethodRekeepRefusal = 'stale-source' | 'storage-refused' | 'unavailable';
 
 let ports: (ReturnType<typeof createProjectMethodLibraryPorts> & Pick<ProjectMethodKeepPorts, 'refusePublication'>
-  & { estimatePublication: typeof estimatePublication; checkRekeepSource: typeof checkRekeepSource }) | null = null;
+  & { estimatePublication: typeof estimatePublication; checkRekeepSource: typeof checkRekeepSource; prepareKeep: typeof prepareKeep }) | null = null;
 let probedLimit: number | null | undefined;
 /** Before the editor's renderer exists, the same WebGL2 limit is read from a throwaway context. */
 function probedTextureLimit(): number | null {
@@ -122,15 +123,56 @@ async function refreshKeptProjectView(projectId: string, createdAt: number): Pro
 export async function withBulkProjectMethodKeepPorts<T>(current: CanvasActions, run: (ports: ProjectMethodKeepPorts) => Promise<T>): Promise<T> {
   const immediate = projectMethodKeepPorts(current);
   let pending: Pick<LibraryProject, 'id' | 'createdAt'> | undefined;
+  // Each closed photo already has a durable head. Show the latest project once when the loop stops.
+  const queueProject = (project: LibraryProject) => { pending = { id: project.id, createdAt: project.createdAt }; };
   try {
-    return await run({ ...immediate, publish: (request, start) => immediate.publish(request, start, project => {
-      // Each closed photo already has a durable head. Show the latest project once when the loop stops.
-      pending = { id: project.id, createdAt: project.createdAt };
-    }) });
+    return await run({
+      ...immediate,
+      publish: (request, start) => immediate.publish(request, start, queueProject),
+      publishPrepared: (request, project, prepared, start) => immediate.publishPrepared(request, project, prepared, start, queueProject),
+      undo: (request, start) => immediate.undo(request, start, queueProject),
+    });
   } finally {
     if (pending) await refreshKeptProjectView(pending.id, pending.createdAt);
   }
 }
+
+const prepareKeep: NonNullable<ProjectMethodKeepPorts['prepareKeep']> = (jobId, ordinals, project, plan, signal) => {
+  if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined'
+    || plan.version.definition.schema !== 'general-image-method-v6'
+    || projectSyncAuthorityProjection(useLibraryStore.getState(), project.id) !== 'local-only') return null;
+  const profile = plan.version.definition.artifact.targetProfile;
+  let maxPixels = profile.width * profile.height;
+  const refs = new Map<number, LibraryDocumentRef>();
+  const work = ordinals.map(ordinal => {
+    const target = plan.scope.targets[ordinal];
+    if (!target || !projectMethodTargetCurrent(project, plan.scope, target)) return null;
+    const ref = project.documents.find(row => row.id === target.documentRefId);
+    if (!ref || ref.source.kind === 'placeholder') return null;
+    const tabs = useDocumentTabsStore.getState();
+    if (projectEditorSession(project.id, ref.id, tabs.tabs, tabs.activeTabId, useEditorStore.getState().document)) return null;
+    refs.set(ordinal, ref);
+    const source = projectMethodSource(target);
+    maxPixels = Math.max(maxPixels, source.width * source.height);
+    return { jobId, ordinal, target, title: ref.title,
+      ...(ref.source.kind === 'handle' ? { sourceHandle: ref.source.handle } : {}) };
+  });
+  if (!refs.size) return null;
+  const limits = projectMethodKeepPoolLimits(refs.size, maxPixels, {
+    hardwareConcurrency: navigator.hardwareConcurrency,
+    deviceMemory: (navigator as Navigator & { deviceMemory?: number }).deviceMemory,
+    heapLimit: (performance as Performance & { memory?: { jsHeapSizeLimit: number } }).memory?.jsHeapSizeLimit,
+  });
+  const pool = createProjectMethodKeepPool(work, limits, signal);
+  return {
+    async take(index) {
+      const result = await pool.take(index);
+      const ref = result && refs.get(ordinals[index]!);
+      return result && ref ? { ...result, ref } : null;
+    },
+    dispose: pool.dispose,
+  };
+};
 
 /**
  * One adapter for the tab: its live History receipts must survive between a Keep and its Undo, even when a rerender
@@ -193,7 +235,7 @@ export function projectMethodKeepPorts(current: CanvasActions) {
     },
     cloudBackupEnabled: projectId => projectSyncAuthorityProjection(useLibraryStore.getState(), projectId) !== 'local-only',
   });
-  ports = { ...created, estimatePublication, checkRekeepSource, async refusePublication(project, target, profile, requireKnownCapacity) {
+  ports = { ...created, estimatePublication, checkRekeepSource, prepareKeep, async refusePublication(project, target, profile, requireKnownCapacity) {
     const required = await estimatePublication(project.id, target, profile);
     if (typeof required !== 'number') return required ?? (requireKnownCapacity ? 'keep-check-unavailable' : null);
     const free = await projectSnapshotStorageHeadroom();

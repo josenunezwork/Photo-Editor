@@ -1,4 +1,4 @@
-import { undoProjectMethodResult, type ProjectMethodKeepPorts, type ProjectMethodUndoOutcome } from './projectMethodKeep';
+import { createProjectMethodUndo, type ProjectMethodKeepPorts, type ProjectMethodUndoOutcome } from './projectMethodKeep';
 
 export interface ProjectMethodUndoAllResult {
   readonly ordinal: number;
@@ -32,10 +32,11 @@ export async function undoProjectMethodResults(jobId: string, ordinals: readonly
     return { results: [], notTried: selected };
   }
   const results: ProjectMethodUndoAllResult[] = [];
+  const undo = createProjectMethodUndo(jobId, ports);
   for (const [index, ordinal] of selected.entries()) {
     if (options.shouldStop?.()) return { results, notTried: selected.slice(index) };
     let outcome: ProjectMethodUndoOutcome;
-    try { outcome = await undoProjectMethodResult(jobId, ordinal, ports); }
+    try { outcome = await undo(ordinal); }
     // The per-photo Undo settles its own journal; an escaped error means its result is unknown, never that it was undone.
     catch { outcome = 'uncertain'; }
     const result = { ordinal, outcome };
