@@ -2,7 +2,21 @@
 
 Run these commands from the GIMPshop Web checkout with its npm dependencies installed.
 Use **Make These Consistent → Saved Looks → More → Save Look to a File…** to get a
-`.look.json` from the current editor. Use a folder containing only the source photos.
+`.look.json` from the current editor. To create an on-device look directly from the
+command line, choose a new look file and pass the settings you want to use.
+
+```sh
+npm --silent run method -- create --file /shop/studio.look.json --name "Shop studio" \
+  --size 1000x1000 --background "#ffffff" --margin 0.12 --shadow remove \
+  --replace-logo /shop/new-mark.png --logo-corner bottom-right --logo-width 0.16
+```
+
+Supply a still 8-bit sRGB PNG for the new mark. The run learns old marks from the
+source photos. Inspect the output before using it in a catalogue. The margin is
+the space on each side of the product's limiting axis. The look may move the
+product farther from a reserved logo corner to keep the two apart.
+
+Use a folder containing only the source photos.
 Nested product folders are supported. Choose a new output directory outside the input tree
 and put the redirected logs beside it.
 
@@ -50,6 +64,62 @@ confirmed on-product text overlays. Adding `--yes` writes `engine-queue.json` lo
 | 0 | All photos were written, or all files passed dry-run prechecks. |
 | 2 | The summary includes photos that need a check. Read their reasons and keep the successful rows. |
 | 1 | Invocation failed validation or the run could not finish. Read stderr and inspect the output directory before retrying. |
+
+## Package the written photos under SKU names
+
+Write a JSON object whose keys are the exact `source` paths in the run's receipt.
+Give each written photo a distinct name, including a view suffix when a product
+has multiple photos. For example, `{"lockers/front.jpg":"LKR-001-front"}`.
+Use up to 64 ASCII letters, digits, hyphens or underscores, starting with a
+letter or digit. Names must also be distinct when compared without case.
+
+```sh
+npm --silent run method -- package --in /shop/photos --out /shop/studio-results \
+  --file /shop/catalogue.zip --sku-map /shop/sku-map.json > /shop/catalogue-receipt.json
+```
+
+Use the same input folder and completed run. The command rechecks source and
+output hashes and writes a ZIP containing only the written PNGs. Choose a fresh
+file outside the source and run folders. The JSON receipt maps each ZIP name
+back to its source and includes the ZIP's SHA-256. Exit 2 means the ZIP was
+written with the successful subset. If nothing was written or verification
+fails, exit 1 means no new ZIP was delivered.
+
+## Open the run as a review project
+
+```sh
+npm --silent run method -- review-project --in /shop/photos --out /shop/studio-results \
+  --file /shop/studio-review.gimpshoproj --name "Shop catalogue review"
+```
+
+Open the `.gimpshoproj` with **Open File** in the editor. It imports as a fresh
+Local project. In its photo filters, search for **Needs check**. A **Draft** has
+the rendered result and the editable source. An **Original** is the unchanged
+input when the look could not make a draft. The title gives the first failed
+check. Written photos also retain Result and Original layers. Importing this
+project does not apply the look to an existing project or mark any photo as
+approved.
+
+The CLI reports what it packed. Exit 2 means the archive was written with
+exclusions. The editor reports separately what it could import from the archive.
+
+## Keep different brands in one delivery
+
+A look's replacement logo applies to the entire input folder, including nested
+photos. For a catalogue with different marks, run each direct child folder with
+its own look and output directory. Put a map like this in `/shop/runs.json`.
+Relative run paths are resolved beside that file.
+
+```json
+{"lockers":"lockers-results","mailboxes":"mailboxes-results"}
+```
+
+Use `--in /shop/photos --runs /shop/runs.json` in place of the single-run
+`--in` and `--out` arguments when packaging either artifact. The SKU map uses
+paths rooted at `/shop/photos`, such as `lockers/front.jpg`. The receipt
+identifies each folder and its look digest.
+
+## Continue a run
 
 To continue an interrupted run, use the same command, input and output with
 `--resume`. Keep the look, parameters, auxiliary inputs, `--allow-smaller` setting, and runtime settings

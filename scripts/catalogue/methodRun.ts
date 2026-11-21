@@ -3,6 +3,9 @@ import { constants } from 'node:fs';
 import { lstat, mkdir, mkdtemp, open, readdir, realpath, rename, rm } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { isProductSubjectPrompt } from '@/lib/automation/generalImage/methodRecipeProtocol';
+import { GENERAL_IMAGE_METHOD_RECIPE_LIMITS } from '@/lib/automation/generalImage/methodLocalCatalog';
+import { isRecord } from '@/lib/guards';
+import { MAX_ARCHIVE_COMPRESSED_BYTES } from '@/lib/platform/archiveLimits';
 import type { GeneralImageMethodCapabilityBinding } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { BRAND_MARK_RULES, createBrandMarkLearner, serializeBrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import { packCapabilitySetRasters } from '@/lib/automation/generalImage/methodCapabilitySessions';
@@ -15,6 +18,7 @@ import { openCatalogueSubjectSupport, reportMethodExecutionError } from './local
 import { assertMethodSubjectAdmission, methodSubjectAdmission, MethodSubjectAdmissionError, readMethodSubjectAdmission, STALE_METHOD_FILE } from './methodSubjectAdmission';
 import { createMethodWorker, methodWorkerCount, prepareMethodSetPhoto, type MethodWork, type MethodWorkResult } from './methodWorker';
 import { runOrderedMethodBatch } from './methodBatch';
+import { readRegularMethodFile as readOriginal } from './methodFileIO';
 import { legacyMethodExceptionReport, methodExceptionReport } from './report';
 
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
@@ -61,17 +65,6 @@ const jsonBytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(va
 
 export function assertMethodDestination(input: string, destination: string) {
   if (destination === input || destination.startsWith(input + sep) || input.startsWith(destination + sep)) throw new Error('Input and output must be separate.');
-}
-async function readOriginal(path: string, maximumBytes: number): Promise<Uint8Array> {
-  // Inspect the open descriptor without blocking on a named pipe in the input folder.
-  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  try {
-    const info = await file.stat();
-    if (!info.isFile() || info.size > maximumBytes) throw new Error('Source must be a regular file within the method byte limit.');
-    const bytes = await file.readFile();
-    if (bytes.byteLength > maximumBytes) throw new Error('Source exceeds the method byte limit.');
-    return bytes;
-  } finally { await file.close(); }
 }
 export async function verifyMethodOriginal(path: string, digest: string, maximumBytes: number) {
   if (hash(await readOriginal(path, maximumBytes)) !== digest) throw new Error('original-changed-during-run');
@@ -144,7 +137,7 @@ async function readSubjectMap(path: string, input: string, inputArgument: string
   if (unmatched.size) throw new Error('Unmatched --subject-map keys: ' + [...unmatched.values()].map(key => JSON.stringify(key)).join(', '));
   return subjects;
 }
-async function readOutput(destination: string, path: string) {
+async function readOutput(destination: string, path: string, maximumBytes = Number.MAX_SAFE_INTEGER) {
   if (!path || path !== relative(destination, resolve(destination, path)) || path.startsWith('..' + sep)) throw new Error('Invalid journal output path.');
   let parent = dirname(path);
   while (parent !== '.') {
@@ -152,7 +145,7 @@ async function readOutput(destination: string, path: string) {
     if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('Invalid journal output directory.');
     parent = dirname(parent);
   }
-  return readOriginal(join(destination, path), Number.MAX_SAFE_INTEGER);
+  return readOriginal(join(destination, path), maximumBytes);
 }
 async function deliver(destination: string, path: string, bytes: Uint8Array, digest: string, resume: boolean) {
   await directory(dirname(join(destination, path)));
@@ -167,6 +160,16 @@ function photoOutputBase(source: string, number: number, review: boolean) {
   return join(review ? 'needs-check' : '', dirname(source), `${String(number).padStart(4, '0')}-${basename(source)}`);
 }
 
+function numberMethodInputs(entries: readonly string[]) {
+  const folderCounts = new Map<string, number>();
+  return new Map(entries.map(source => {
+    const folder = dirname(source);
+    const number = (folderCounts.get(folder) ?? 0) + 1;
+    folderCounts.set(folder, number);
+    return [source, number];
+  }));
+}
+
 function resumeMismatch(reason: string, source?: string) {
   const photo = source === undefined ? '' : ` for ${JSON.stringify(source)}`;
   return new Error(`existing-output-hash-mismatch: ${reason}${photo}. Start a fresh run with a new --out directory and omit --resume.`);
@@ -174,6 +177,7 @@ function resumeMismatch(reason: string, source?: string) {
 
 async function readMethodJournal(
   destination: string, journalPath: string, input: string, entries: ReadonlyMap<string, number>, maximumBytes: number,
+  maximumOutputBytes = Number.MAX_SAFE_INTEGER,
 ) {
   const previous = new Map<string, MethodRunRow>();
   const reports = new Map<MethodReportName, Uint8Array>();
@@ -237,12 +241,57 @@ async function readMethodJournal(
     for (const output of row.outputs) {
       if (!output || !allowed.includes(output.path) || seen.has(output.path) || output.verified !== true
         || typeof output.sha256 !== 'string' || !isDigest(output.sha256)) throw resumeMismatch('Invalid journal output', source);
-      const outputBytes = await readOutput(destination, output.path).catch(() => null);
+      const outputBytes = await readOutput(destination, output.path, maximumOutputBytes).catch(() => null);
       if (!outputBytes || hash(outputBytes) !== output.sha256) throw resumeMismatch('resume-output-hash-mismatch', source);
       seen.add(output.path);
     }
   }
   return { previous, reports, receiptRows, truncateTo: complete === bytes.length ? undefined : complete };
+}
+
+/** Bind a delivery to a completed receipt, its journal, and the files the runner verified. */
+export async function openCompletedMethodRun(options: Pick<MethodRunOptions, 'input' | 'out'>) {
+  const { input, destination, existing } = await resolveMethodPaths(options);
+  if (!existing) throw new Error('--out must name a completed method run directory.');
+  const maxMetadataBytes = 64 * 1024 * 1024;
+  const receipt: unknown = JSON.parse(new TextDecoder().decode(await readOutput(destination, 'receipt.json', maxMetadataBytes)));
+  const binding: unknown = JSON.parse(new TextDecoder().decode(await readOutput(destination, 'run.json', maxMetadataBytes)));
+  if (!isRecord(receipt) || receipt.schema !== 'local-method-files-v1' || !Array.isArray(receipt.rows)
+    || receipt.localOnly !== true || receipt.providerRequests !== 0 || receipt.providerSpend !== 0
+    || typeof receipt.methodDigest !== 'string' || !isDigest(receipt.methodDigest)
+    || !isRecord(binding) || binding.schema !== 'local-method-journal-v1'
+    || binding.methodDigest !== receipt.methodDigest || binding.input !== input) {
+    throw new Error('The method receipt does not match this completed local run and input folder.');
+  }
+  const entries = await sourceEntries(input);
+  const journalPath = join(destination, 'rows.ndjson');
+  const journalInfo = await exists(journalPath);
+  if (!journalInfo?.isFile() || journalInfo.size > maxMetadataBytes) throw new Error('The method journal is missing or too large.');
+  const { previous, truncateTo } = await readMethodJournal(
+    destination, journalPath, input, numberMethodInputs(entries), GENERAL_IMAGE_METHOD_RECIPE_LIMITS.bytes,
+    MAX_ARCHIVE_COMPRESSED_BYTES,
+  );
+  if (truncateTo !== undefined || previous.size !== entries.length) throw new Error('The method journal is incomplete.');
+  const rows = entries.map(source => previous.get(source)!);
+  const written = rows.filter(row => row.status === 'written').length;
+  const needsCheck = rows.length - written;
+  if (receipt.count !== rows.length || receipt.written !== written || receipt.needsCheck !== needsCheck
+    || JSON.stringify(receipt.rows) !== JSON.stringify(rows)) {
+    throw new Error('The method receipt does not match its journal.');
+  }
+  return {
+    input, destination, rows, written, needsCheck, methodDigest: receipt.methodDigest,
+    async readResult(output: MethodRunRow['outputs'][number]) {
+      const bytes = await readOutput(destination, output.path, MAX_ARCHIVE_COMPRESSED_BYTES);
+      if (hash(bytes) !== output.sha256) throw new Error(`A method output changed: ${JSON.stringify(output.path)}.`);
+      return bytes;
+    },
+    async readSource(row: MethodRunRow) {
+      const bytes = await readOriginal(join(input, row.source), GENERAL_IMAGE_METHOD_RECIPE_LIMITS.bytes);
+      if (hash(bytes) !== row.sourceSha256) throw new Error(`An original changed: ${JSON.stringify(row.source)}.`);
+      return bytes;
+    },
+  };
 }
 
 function thresholdDistance(result: MethodWorkResult, invocation: Awaited<ReturnType<typeof resolveLocalMethodInvocation>>) {
@@ -375,7 +424,7 @@ async function reduceRunCapabilitySet(
   return summaries;
 }
 
-async function resolveMethodPaths(options: MethodRunOptions) {
+async function resolveMethodPaths(options: Pick<MethodRunOptions, 'input' | 'out'>) {
   if ((await lstat(options.input)).isSymbolicLink()) throw new Error('Input directory must not be a symlink.');
   const input = await realpath(options.input);
   if (!(await lstat(input)).isDirectory()) throw new Error('Input must be a directory.');
@@ -466,14 +515,7 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
   // An upgraded implementation can also invalidate the saved method. Explain the run mismatch first.
   if (savedAdmission) assertMethodSubjectAdmission(savedAdmission, subjectAdmission);
   const { invocation, entries, maximumBytes, subjects, matteDirectory } = await resolveMethodInputs(options, input);
-  const folderCounts = new Map<string, number>();
-  const numbers = new Map<string, number>();
-  for (const source of entries) {
-    const folder = dirname(source);
-    const number = (folderCounts.get(folder) ?? 0) + 1;
-    folderCounts.set(folder, number);
-    numbers.set(source, number);
-  }
+  const numbers = numberMethodInputs(entries);
   const journalPath = join(destination, 'rows.ndjson');
   const { previous, reports, receiptRows, truncateTo } = existing && options.resume
     ? await readMethodJournal(destination, journalPath, input, numbers, maximumBytes)

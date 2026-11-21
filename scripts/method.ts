@@ -9,10 +9,24 @@ import type { LocalMethodParameters } from '@/lib/automation/generalImage/method
 import type { MethodRunOptions, MethodRunRow } from './catalogue/methodRun';
 
 const usage = [
+  'npm --silent run method -- create --file FILE.look.json --name NAME --size WIDTHxHEIGHT [options]',
   'npm --silent run method -- run --method FILE --in DIR --out DIR [options]',
+  'npm --silent run method -- package --in DIR (--out RUN_DIR | --runs FILE) --file CATALOGUE.zip --sku-map FILE',
+  'npm --silent run method -- review-project --in DIR (--out RUN_DIR | --runs FILE) --file PROJECT.gimpshoproj --name NAME',
   'npm --silent run method -- proof-sheet --method FILE --in DIR --out DIR --file FILE [--photos written|all] [--pairs-per-page 6|12]',
   '',
   'Apply a saved .look.json locally to PNG, JPEG and WebP files in nested folders. No photos are uploaded.',
+  '',
+  'Create options',
+  '  --margin FRACTION      Margin on each side of the limiting axis (0.05–0.45, default 0.075).',
+  '  --background #RRGGBB  Background colour (default #ffffff).',
+  '  --shadow keep|remove  Contact shadow policy (default keep).',
+  '  --max-enlargement N   Maximum product scale (1–1.5, default 1.25).',
+  '  --replace-logo PNG    Replace learned marks with a still sRGB PNG (at most 1024 px per edge).',
+  '  --remove-logo         Remove learned marks without adding a replacement.',
+  '  --logo-corner CORNER  top-left, top-right, bottom-left or bottom-right (default bottom-right).',
+  '  --logo-width FRACTION Replacement width relative to canvas width (0.05–0.35).',
+  '  --logo-inset FRACTION Distance from both edges (0–0.15, default 0.02).',
   '',
   'Run options',
   '  --json                 Write one summary JSON object to stdout. Progress goes to stderr.',
@@ -35,6 +49,10 @@ const usage = [
   'Use --resume with the same inputs and settings. Delivered photos stay write-once.',
   'Without --json, stdout streams JSON lines for photo progress and totals.',
   'Exit 0 for all written or planned, 2 for photos that need a check, and 1 for invalid or fatal runs.',
+  'Package takes a JSON object from exact receipt source paths to unique SKUs. It includes written PNGs only.',
+  'A package with held photos exits 2 and still writes the verified ZIP. Zero written photos produce no ZIP.',
+  'Review-project packages editable results, held drafts, and originals for held photos without drafts.',
+  'For separate looks, --runs maps direct child photo folders to completed run directories.',
 ].join('\n');
 
 function usageError(message: string) {
@@ -103,6 +121,29 @@ async function main() {
     console.log(usage);
     return;
   }
+  if (subcommand === 'create') {
+    const flags = parseFlags(args, [
+      '--file', '--name', '--size', '--margin', '--background', '--shadow', '--max-enlargement',
+      '--replace-logo', '--logo-corner', '--logo-width', '--logo-inset',
+    ], ['--remove-logo']);
+    const { createMethodFile } = await import('./catalogue/methodCreate');
+    const result = await createMethodFile({
+      file: requiredFlag(flags, '--file'),
+      name: requiredFlag(flags, '--name'),
+      size: requiredFlag(flags, '--size'),
+      margin: flags.get('--margin'),
+      background: flags.get('--background'),
+      shadow: flags.get('--shadow'),
+      maxEnlargement: flags.get('--max-enlargement'),
+      replacement: flags.get('--replace-logo'),
+      removeLogo: flags.has('--remove-logo'),
+      logoCorner: flags.get('--logo-corner'),
+      logoWidth: flags.get('--logo-width'),
+      logoInset: flags.get('--logo-inset'),
+    });
+    console.log(JSON.stringify({ type: 'created-look', ...result }));
+    return;
+  }
   if (subcommand === 'proof-sheet') {
     const flags = parseFlags(args, ['--method', '--in', '--out', '--file', '--photos', '--pairs-per-page']);
     const pairs = flags.has('--pairs-per-page') ? Number(flags.get('--pairs-per-page')) : 12;
@@ -121,8 +162,36 @@ async function main() {
     console.log(JSON.stringify({ type: 'proof-sheet', ...summary }));
     return;
   }
+  if (subcommand === 'package') {
+    const flags = parseFlags(args, ['--in', '--out', '--runs', '--file', '--sku-map']);
+    const { packageMethodCatalogue } = await import('./catalogue/methodPackage');
+    const result = await packageMethodCatalogue({
+      input: requiredFlag(flags, '--in'),
+      out: flags.get('--out'),
+      runs: flags.get('--runs'),
+      file: requiredFlag(flags, '--file'),
+      skuMap: requiredFlag(flags, '--sku-map'),
+    });
+    console.log(JSON.stringify({ type: 'catalogue-package', ...result }));
+    process.exitCode = result.needsCheck ? 2 : 0;
+    return;
+  }
+  if (subcommand === 'review-project') {
+    const flags = parseFlags(args, ['--in', '--out', '--runs', '--file', '--name']);
+    const { exportMethodReviewProject } = await import('./catalogue/methodReviewProject');
+    const result = await exportMethodReviewProject({
+      input: requiredFlag(flags, '--in'),
+      out: flags.get('--out'),
+      runs: flags.get('--runs'),
+      file: requiredFlag(flags, '--file'),
+      name: requiredFlag(flags, '--name'),
+    });
+    console.log(JSON.stringify({ type: 'review-project', ...result }));
+    process.exitCode = result.excluded ? 2 : 0;
+    return;
+  }
 
-  if (subcommand !== 'run') throw usageError('Choose run or proof-sheet.');
+  if (subcommand !== 'run') throw usageError('Choose create, run, proof-sheet, package or review-project.');
   const flags = parseFlags(args, [
     '--method', '--in', '--out', '--parameters', '--jobs', '--mattes', '--subject-map', '--brand-marks',
     '--proof-sheet', '--image-cost-micros',

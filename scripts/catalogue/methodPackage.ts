@@ -1,0 +1,57 @@
+import { hasNoDuplicateJsonKeys } from '@/lib/automation/core/canonicalJson';
+import { isRecord } from '@/lib/guards';
+import { inspectPlainPngBytes } from '@/lib/image/plainPng';
+import { DEFAULT_ARCHIVE_LIMITS } from '@/lib/platform/archiveLimits';
+import { StreamingZipWriter } from '@/lib/project/projectArchiveZip';
+import { openMethodArtifactInput, type MethodArtifactOptions } from './methodArtifactInput';
+import { readRegularMethodFile, writeVerifiedMethodArchive } from './methodFileIO';
+
+async function sourceSkus(path: string, photos: Awaited<ReturnType<typeof openMethodArtifactInput>>['photos']) {
+  const text = new TextDecoder('utf-8', { fatal: true }).decode(await readRegularMethodFile(path, 8 * 1024 * 1024));
+  if (!hasNoDuplicateJsonKeys(text, 2)) throw new Error('--sku-map requires a JSON object with unique source paths.');
+  const raw: unknown = JSON.parse(text);
+  if (!isRecord(raw)) throw new Error('--sku-map requires a JSON object from source paths to SKUs.');
+  const skus = new Map<string, string>();
+  const names = new Set<string>();
+  const sources = new Set(photos.map(photo => photo.source));
+  for (const [source, sku] of Object.entries(raw)) {
+    if (!sources.has(source)) throw new Error(`Unknown --sku-map source ${JSON.stringify(source)}.`);
+    if (typeof sku !== 'string' || !/^[a-z\d][a-z\d_-]{0,63}$/i.test(sku)
+      || /^(?:aux|con|nul|prn|com[1-9]|lpt[1-9])$/i.test(sku)) {
+      throw new Error(`Invalid portable SKU for ${JSON.stringify(source)}. Use 1–64 letters, digits, hyphens or underscores.`);
+    }
+    const key = sku.toLowerCase();
+    if (names.has(key)) throw new Error(`Duplicate --sku-map SKU ${JSON.stringify(sku)}.`);
+    names.add(key);
+    skus.set(source, sku);
+  }
+  for (const { source, row } of photos) {
+    if (row.status === 'written' && !skus.has(source)) {
+      throw new Error(`Missing --sku-map SKU for ${JSON.stringify(source)}.`);
+    }
+  }
+  return skus;
+}
+
+export async function packageMethodCatalogue(options: MethodArtifactOptions & { skuMap: string }) {
+  const input = await openMethodArtifactInput(options, '.zip');
+  if (!input.written) throw new Error('There are no written photos to package. Review the photos that need a check.');
+  const skus = await sourceSkus(options.skuMap, input.photos);
+  const writer = new StreamingZipWriter({ label: 'catalogue ZIP', limits: DEFAULT_ARCHIVE_LIMITS });
+  const photos = [];
+  for (const { source, row, run } of input.photos) {
+    if (row.status !== 'written') continue;
+    const output = row.outputs.find(item => item.path.endsWith('.png'))!;
+    const bytes = await run.readResult(output);
+    const png = inspectPlainPngBytes(bytes, {
+      maxBytes: DEFAULT_ARCHIVE_LIMITS.maxEntryExpandedBytes,
+      maxDimension: 16384,
+    });
+    if (!png) throw new Error(`Written PNG is unreadable for ${JSON.stringify(source)}.`);
+    const name = `${skus.get(source)!}.png`;
+    writer.add(name, { bytes });
+    photos.push({ source, name, sha256: output.sha256, width: png.width, height: png.height });
+  }
+  return { ...await writeVerifiedMethodArchive(input.file, writer.finish()), ...input.binding,
+    count: input.photos.length, written: input.written, needsCheck: input.needsCheck, photos };
+}

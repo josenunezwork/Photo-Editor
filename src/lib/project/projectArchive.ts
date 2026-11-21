@@ -179,6 +179,47 @@ export interface BuiltProjectArchive {
   manifest: ProjectArchiveManifest;
 }
 
+type PreparedProjectArchiveEntry =
+  | { document: Omit<ProjectArchiveDocumentEntry, 'entry' | 'thumbnail'>; bytes: Uint8Array; fileName?: string }
+  | { excluded: ProjectArchiveExclusion };
+
+/** Packages detached documents whose bytes are already in the portable import format. */
+export async function buildPreparedProjectArchive(
+  project: ProjectArchiveManifest['project'],
+  contents: AsyncIterable<PreparedProjectArchiveEntry>,
+): Promise<BuiltProjectArchive> {
+  const writer = new StreamingZipWriter({ label: ARCHIVE_LABEL, limits: PROJECT_ARCHIVE_LIMITS });
+  const documents: ProjectArchiveDocumentEntry[] = [];
+  const excluded: ProjectArchiveExclusion[] = [];
+  for await (const item of contents) {
+    if ('excluded' in item) {
+      excluded.push(item.excluded);
+      continue;
+    }
+    assertProjectArchiveDocumentCount(documents.length + 1);
+    const { document, bytes, fileName } = item;
+    if (!/^[a-z\d_-]+$/iu.test(document.id)) throw new Error('A portable document has an invalid archive id.');
+    if (document.sourceKind === 'handle' && !fileName) throw new Error('A portable original must have a filename.');
+    const entry = document.sourceKind === 'snapshot'
+      ? `documents/${document.id}.gimpshop`
+      : `files/${document.id}/${sanitizePathSegment(fileName!)}`;
+    writer.add(entry, { bytes }, 1);
+    documents.push({ ...document, entry });
+  }
+  return finishProjectArchive(writer, project, documents, excluded);
+}
+
+function finishProjectArchive(
+  writer: StreamingZipWriter,
+  project: ProjectArchiveManifest['project'],
+  documents: ProjectArchiveDocumentEntry[],
+  excluded: ProjectArchiveExclusion[],
+): BuiltProjectArchive {
+  const manifest = { format: ARCHIVE_FORMAT, version: ARCHIVE_VERSION, project, documents, excluded } satisfies ProjectArchiveManifest;
+  writer.add(MANIFEST_PATH, { bytes: strToU8(JSON.stringify(manifest)), deflate: true });
+  return { archive: writer.finish(PROJECT_ARCHIVE_MIME), manifest };
+}
+
 /**
  * Packs an entire project into a portable `.gimpshoproj` byte array. Each
  * document is exported at full fidelity — snapshot sources as a `.gimpshop`
@@ -275,22 +316,13 @@ export async function buildProjectArchiveWithManifest(
     }
   }
 
-  const manifest: ProjectArchiveManifest = {
-    format: ARCHIVE_FORMAT,
-    version: ARCHIVE_VERSION,
-    project: {
-      name: project.name,
-      ...(project.notes !== undefined ? { notes: project.notes } : {}),
-      ...(project.colorTag !== undefined ? { colorTag: project.colorTag } : {}),
-      createdAt: project.createdAt,
-      updatedAt: project.updatedAt,
-    },
-    documents,
-    excluded,
-  };
-
-  writer.add(MANIFEST_PATH, { bytes: strToU8(JSON.stringify(manifest)), deflate: true });
-  return { archive: writer.finish(PROJECT_ARCHIVE_MIME), manifest };
+  return finishProjectArchive(writer, {
+    name: project.name,
+    ...(project.notes !== undefined ? { notes: project.notes } : {}),
+    ...(project.colorTag !== undefined ? { colorTag: project.colorTag } : {}),
+    createdAt: project.createdAt,
+    updatedAt: project.updatedAt,
+  }, documents, excluded);
 }
 
 /** An opened archive: its validated manifest, with entries read one at a time on demand. */
