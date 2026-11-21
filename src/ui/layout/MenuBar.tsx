@@ -158,6 +158,7 @@ import { openProjectHub } from '@/lib/shell/projectHub';
 import { detachedProjectPhotos, useProjectDocumentLinkStore, getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { DOCUMENT_NAVIGATOR_COPY } from './documentNavigatorCopy';
 import { useDocumentNavigatorLauncher } from './useDocumentNavigatorLauncher';
 import { DocumentNavigatorLoadBoundary, DocumentNavigatorLoadFailureNotice } from './DocumentNavigatorLoadBoundary';
@@ -317,6 +318,28 @@ const visibleDialogCommandTitles = new Set([
 
 function menuCommandTitle(item: DropdownItem): string {
   return stripMenuCommandTitle(item.label);
+}
+
+function commandNeedsFullPhoto(group: string, id: string, sideEffect?: ReturnType<typeof editorCommandAutomationMeta>['sideEffect']): boolean {
+  if (id.startsWith('preset:') || id.startsWith('tool-options:crop:')) return true;
+
+  switch (group) {
+    case 'Image':
+    case 'Layer':
+    case 'Select':
+    case 'Filter':
+      return sideEffect !== 'view' && sideEffect !== 'read';
+    case 'Edit':
+      if (id === 'editor.edit.paste-place-image') return true;
+      if (id === 'editor.edit.command-palette' || id === 'editor.edit.preferences' || id === 'editor.edit.free-transform') return false;
+      return sideEffect === 'reversible-edit' || sideEffect === 'destructive';
+    case 'File':
+      return id === 'editor.file.place-as-layer' || id === 'editor.file.replace-contents';
+    case 'View':
+      return sideEffect === 'reversible-edit' || id === 'editor.view.add-annotation';
+    default:
+      return false;
+  }
 }
 
 function mapDropdownItems(
@@ -3848,8 +3871,21 @@ export function MenuBar() {
     zenMode,
   }).visible;
 
+  const admitPhotoCommand = (needsFullPhoto: () => boolean) => {
+    const blocked = fullResolutionBlockReason(useEditorStore.getState().document?.id);
+    if (!blocked || !needsFullPhoto()) return true;
+    actions?.showToast(blocked, 'info');
+    return false;
+  };
+  const admitMenuItem = (group: string, item: DropdownItem) => admitPhotoCommand(() => {
+    const command = editorCommandAutomationMeta(group, menuCommandTitle(item), { id: item.commandId, sideEffect: item.sideEffect });
+    return commandNeedsFullPhoto(group, command.id, command.sideEffect);
+  });
+  const admitPaletteCommand = (command: PaletteCommand) => admitPhotoCommand(
+    () => commandNeedsFullPhoto(command.group, command.id, command.automation?.sideEffect),
+  );
   const runContextualAction = (suggestion: (typeof contextualSuggestions)[number]) => {
-    runContextualActionBarSuggestion(suggestion);
+    if (admitPaletteCommand(suggestion.command)) runContextualActionBarSuggestion(suggestion);
   };
 
   // Registers the *full* hub-scoped list (see the surface-boundary comment
@@ -3995,6 +4031,7 @@ export function MenuBar() {
       {commandPaletteOpen ? (
           <Suspense fallback={<p aria-live="polite" className="sr-only" role="status">Opening command palette…</p>}>
             <CommandPalette
+              beforeRun={admitPaletteCommand}
               commands={searchPaletteCommands}
               contextualSuggestions={contextualSuggestions}
               experienceMode={experienceMode}
@@ -4059,6 +4096,7 @@ export function MenuBar() {
           <div className="flex min-w-max items-center">
             {visibleMenus.map((menu) => (
               <Dropdown
+                beforeSelect={(item) => admitMenuItem(menu.label, item)}
                 items={menu.items}
                 key={menu.label}
                 trigger={

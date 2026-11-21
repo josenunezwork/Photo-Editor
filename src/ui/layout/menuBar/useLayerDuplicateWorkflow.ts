@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
+import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { LAYER_DUPLICATE_REQUEST } from '@/lib/layer/layerDuplicateRequest';
 import { clippingBaseForLayer } from '@/model/LayerClipping';
 import { expandedLayerTreeIds, operationLayerIdsForRequestedLayer } from '@/state/layerStateHelpers';
@@ -340,6 +341,11 @@ export function useLayerDuplicateWorkflow() {
     if (!document || !layer || before.hubOpen || before.effectDraft || before.opacityDraft
       || before.automationDocumentIsolationActive || before.automationIsolationQuarantine
       || before.studioPublicationTransitionQuarantine) return;
+    const blocked = fullResolutionBlockReason(document.id);
+    if (blocked) {
+      actions?.showToast(blocked, 'info');
+      return;
+    }
     const includeSelection = options.includeSelection ?? false;
     const roots = operationLayerIdsForRequestedLayer(document, before.selectedLayerIds, layer.id, 'structural', includeSelection);
     const included = expandedLayerTreeIds(document, roots);
@@ -358,7 +364,7 @@ export function useLayerDuplicateWorkflow() {
       : active instanceof HTMLElement && active !== globalThis.document.body
         && !active.closest('[role="menu"], [role="dialog"]') ? active : null;
     capture(opener ? new WeakRef(opener) : null, undefined, includeSelection);
-  }, [announceCopy, capture]);
+  }, [actions, announceCopy, capture]);
 
   useEffect(() => {
     const request = (event: Event) => {

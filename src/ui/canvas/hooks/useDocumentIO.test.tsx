@@ -1936,6 +1936,10 @@ describe('useDocumentLifecycle automation variant failure reporting', () => {
 
     expect(fullResolutionBlockReason(openedDoc.id)).toBe(FULL_RESOLUTION_COPY.pending);
     expect(() => useEditorStore.getState().setLayerOpacity(primaryLayer.id, 0.5)).toThrow(FULL_RESOLUTION_COPY.pending);
+    await expect(result.current.openImageInDocumentTab(file, 'place')).resolves.toBe(false);
+    expect(ports.showToast).toHaveBeenLastCalledWith(FULL_RESOLUTION_COPY.pending, 'info');
+    expect(useEditorStore.getState().document).toBe(openedDoc);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
     ports.dirtyRef.current = false;
     const closeFirst = vi.fn();
     const fullBitmap = { width: 4800, height: 3200 } as ImageBitmap;

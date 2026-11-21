@@ -1,7 +1,7 @@
 import { recentLibraryHandle } from '@/lib/library/recentAssetView';
 import { MAX_LIBRARY_PROJECT_DOCUMENTS } from '@/lib/library/libraryDb';
 import { pastedImageName, PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
-import { awaitPendingFullResolutionUpgrade, forgetFullResolutionUpgrade } from '@/lib/image/fullResolution';
+import { awaitPendingFullResolutionUpgrade, forgetFullResolutionUpgrade, fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
 import { loadPhotoshop, PhotoshopSupportUnavailableError } from '@/lib/project/photoshopLoader';
 import { photoshopSupportCopy } from '@/lib/project/photoshopCopy';
@@ -1706,6 +1706,13 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         return Boolean(after && before && after !== before && after.id === before.id && after.revision > before.revision);
       };
       const reportPlaceResult = async (): Promise<boolean> => {
+        if (!options.executionGateAlreadyOwned) {
+          const blocked = fullResolutionBlockReason(useEditorStore.getState().document?.id);
+          if (blocked) {
+            showToast(blocked, 'info');
+            return false;
+          }
+        }
         const opened = await placeImage();
         if (!opened) showToast(PLACE_IMAGE_UNAVAILABLE_MESSAGE, 'error');
         return opened;
@@ -4319,6 +4326,11 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     if (unsupported > 0) showToast(unsupportedDropMessage(unsupported), 'info');
 
     if (mode === 'replace-contents') {
+      const blocked = fullResolutionBlockReason(useEditorStore.getState().document?.id);
+      if (blocked) {
+        showToast(blocked, 'info');
+        return;
+      }
       // Replace Contents targets one layer, so extra files are ignored rather than opened as tabs.
       await replaceLayerContents(first);
       return;
