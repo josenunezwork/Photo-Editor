@@ -7,6 +7,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event';
 import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { EXPORT_DELIVERY_COPY, ExportRefusal } from '@/lib/export/exportDeliveryOutcome';
 
 type SelectStubProps = {
   disabled?: boolean;
@@ -555,7 +556,7 @@ describe('ExportDialog', () => {
     await screen.findByRole('img', { name: 'Campaign ' + EXPORT_PREVIEW_SOURCE_ERROR_LABEL.toLocaleLowerCase() });
     expect(screen.getByTestId('export-preview-source').getAttribute('data-export-preview-fallback')).toBe('error');
     expect(screen.getByTestId('export-preview-source').textContent).toBe(EXPORT_PREVIEW_SOURCE_ERROR_LABEL);
-    expect(screen.getByText('Preview ready, but encoded size could not be measured: Encoder rejected this preview.')).toBeTruthy();
+    expect(screen.queryByText(/Encoder rejected this preview/)).toBeNull();
   });
 
   it('rebuilds the encoded preview with the latest quality setting', async () => {
@@ -1095,7 +1096,7 @@ describe('ExportDialog', () => {
     await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(8) }));
 
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(
-      exportBatchOutcomeMessage(2, 8, 'Disk access was denied.'),
+      exportBatchOutcomeMessage(2, 8, EXPORT_DELIVERY_COPY.failed),
     ));
     expect(onOpenChange).not.toHaveBeenCalled();
   });
@@ -1265,10 +1266,9 @@ describe('ExportDialog', () => {
     // The footer's file-name preview is truncated on purpose; the refusal reason
     // beside it is the one string the operator has to read in full.
     const user = userEvent.setup();
-    const reason =
-      "16-bit export needs the float compositing pipeline, which this device's WebGL2 lacks.";
+    const reason = EXPORT_DELIVERY_COPY.deepUnavailable;
     const onSubmit = vi.fn(async () => {
-      throw new Error(reason);
+      throw new ExportRefusal(reason);
     });
     renderExportDialog({ onSubmit });
 
@@ -1475,7 +1475,7 @@ describe('Export for Web speaks its queue progress instead of writing it on the 
     });
 
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(
-      exportBatchOutcomeMessage(1, 2, 'Disk access was denied.'),
+      exportBatchOutcomeMessage(1, 2, EXPORT_DELIVERY_COPY.failed),
     ));
     expect(region?.textContent).toBe('');
     expect(screen.queryByRole('progressbar')).toBeNull();

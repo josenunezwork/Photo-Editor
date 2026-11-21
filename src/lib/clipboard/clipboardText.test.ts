@@ -1,3 +1,4 @@
+import { CLIPBOARD_COPY } from './clipboardCopy';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -45,6 +46,8 @@ describe('clipboard text helpers', () => {
       'Could not copy contrast summary.',
     )).toBe('Could not copy contrast summary. Click inside the editor and try again.');
     expect(clipboardErrorMessage(new Error('Color is not a valid HEX value.'), 'Could not copy color.')).toBe('Color is not a valid HEX value.');
+    expect(clipboardErrorMessage(new Error('private clipboard response 409'), 'Could not copy color.'))
+      .not.toContain('private clipboard response');
     expect(clipboardErrorMessage('nope', 'Could not copy color.')).toBe('Could not copy color.');
   });
 
@@ -78,7 +81,7 @@ describe('clipboard text helpers', () => {
   it('rejects empty generic text before touching the clipboard', async () => {
     const clipboard: TextClipboard = { writeText: vi.fn().mockResolvedValue(undefined) };
 
-    await expect(copyTextToClipboard('   ', clipboard)).rejects.toThrow('cannot be empty');
+    await expect(copyTextToClipboard('   ', clipboard)).rejects.toThrow(CLIPBOARD_COPY.empty);
     expect(clipboard.writeText).not.toHaveBeenCalled();
   });
 
@@ -90,7 +93,7 @@ describe('clipboard text helpers', () => {
   });
 
   it('rejects when text clipboard support is missing', async () => {
-    await expect(copyHexColorToClipboard('#abc', null)).rejects.toThrow('clipboard is not supported');
+    await expect(copyHexColorToClipboard('#abc', null)).rejects.toThrow(CLIPBOARD_COPY.writeUnavailable);
   });
 
   it('formats palettes as deduped uppercase HEX lines', () => {
@@ -108,7 +111,7 @@ describe('clipboard text helpers', () => {
   it('rejects empty palettes before touching the clipboard', async () => {
     const clipboard: TextClipboard = { writeText: vi.fn().mockResolvedValue(undefined) };
 
-    await expect(copyPaletteToClipboard([], clipboard)).rejects.toThrow('Palette');
+    await expect(copyPaletteToClipboard([], clipboard)).rejects.toThrow(CLIPBOARD_COPY.invalidPalette);
     expect(clipboard.writeText).not.toHaveBeenCalled();
   });
 
@@ -137,7 +140,7 @@ describe('clipboard text helpers', () => {
   it('rejects unsupported or empty palette reads', async () => {
     const clipboard: TextClipboardReader = { readText: vi.fn().mockResolvedValue('no colors here') };
 
-    await expect(readPaletteFromClipboard(null)).rejects.toThrow('clipboard is not supported');
+    await expect(readPaletteFromClipboard(null)).rejects.toThrow(CLIPBOARD_COPY.readUnavailable);
     await expect(readPaletteFromClipboard(clipboard)).rejects.toThrow('valid HEX');
   });
 });

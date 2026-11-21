@@ -22,8 +22,8 @@ describe('GPU texture preflight', () => {
       width: 4000,
     });
 
-    expect(documentTextureLimitError(document, 8192)).toBe(
-      'Document “Large poster” is 4000 × 9000 px, above this GPU\'s 8192 px texture limit.',
+    expect(documentTextureLimitError(document, 8192)).toEqual(
+      expect.stringMatching(/4000 × 9000 px.*8192 px per side.*smaller/i),
     );
     expect(() => assertDocumentFitsTextureLimit(document, 8192)).toThrow(/Large poster/);
   });

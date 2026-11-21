@@ -6,7 +6,6 @@ import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { AlertCircle, ChevronDown, Download, LoaderCircle, X } from 'lucide-react';
 import { clsx } from 'clsx';
 
-import { errorMessage } from '@/lib/platform/errors';
 import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
 import { ExportSourceChangedError } from '@/lib/export/exportSource';
 import { exportDeliveryReason } from '@/lib/export/exportDeliveryOutcome';
@@ -931,11 +930,9 @@ export function ExportDialog({
                 byteSize = encoded.size;
                 encodedPreviewBlob = encoded;
               }
-            } catch (error) {
-              measurementError = errorMessage(error, EXPORT_WORKSPACE_COPY.measurementFailed);
-              measurementNote = error instanceof Error
-                ? 'Preview ready, but encoded size could not be measured: ' + error.message
-                : 'Preview ready, but encoded size could not be measured.';
+            } catch {
+              measurementError = EXPORT_WORKSPACE_COPY.measurementFailed;
+              measurementNote = EXPORT_WORKSPACE_COPY.measurementFailed;
             }
           }
 
@@ -1002,12 +999,12 @@ export function ExportDialog({
                   comparisonNotice: comparisonNotice ? { encodingKey: comparisonEncodingKey, text: comparisonNotice } : null } : current);
             }
           }
-        } catch (error) {
+        } catch {
           if (!canceled && requestId === previewRequestRef.current && sourceIsCurrent(review)) {
             setPreview({
               ...INITIAL_EXPORT_PREVIEW_STATE,
-              error: errorMessage(error, 'Export preview failed.'),
-              measurementNote: 'Encoded size is unavailable because preview capture failed.',
+              error: EXPORT_WORKSPACE_COPY.previewFailed,
+              measurementNote: EXPORT_WORKSPACE_COPY.previewFailed,
               status: 'error',
             });
           }

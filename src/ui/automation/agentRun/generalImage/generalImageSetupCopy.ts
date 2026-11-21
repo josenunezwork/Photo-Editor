@@ -53,7 +53,7 @@ export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
   remove: 'Remove',
   sharing: 'Sharing and Allowance',
   noSharing: 'No image bytes leave this device before Start.',
-  modelSharing: 'Start sends your prompt and image names/dimensions to the displayed model provider. Model charges may apply: up to 24 model calls per request, 192 across a request and its follow-ups. Generated code may return to the same provider for debugging with visual evidence sharing off. Full images go to the local worker for computation.',
+  modelSharing: 'Start sends your prompt and image names/dimensions to the displayed model provider. Model charges may apply: up to 24 model calls per request, 192 across a request and its follow-ups. Generated code may return to the same provider for debugging with visual evidence sharing off. Full images go to the local engine for computation.',
   previews: 'Share previews of your photo with the model provider',
   previewsMeaning: 'Approved previews, close-ups, computed maps and local findings go to the displayed provider after Start. Shared maps can increase model usage within your spending limit.',
   imageServices: 'Allow optional image services',

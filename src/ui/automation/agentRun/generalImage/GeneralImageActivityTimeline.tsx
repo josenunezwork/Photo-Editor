@@ -9,7 +9,7 @@ import { GeneralImageAboutNumbers } from './GeneralImagePerformance';
 const initialEntries = 8;
 function localTime(at: number): string { return new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' }).format(new Date(at)); }
 function ordered(entries: readonly GeneralImageTaskJournalEntry[]): readonly GeneralImageTaskJournalEntry[] { return [...entries].sort((a, b) => b.at - a.at || b.sequence - a.sequence); }
-function summary(entry: GeneralImageTaskJournalEntry): string | null { const text = entry.summary.trim(); return text.length === 0 ? null : text; }
+function summary(entry: GeneralImageTaskJournalEntry): string | null { const text = entry.summary.trim(); return entry.event === 'failure' || text.length === 0 ? null : text; }
 
 /** Presents bounded local receipts; it intentionally does not infer progress or expose model reasoning. */
 export function GeneralImageActivityTimeline({ entries, tasks }: Readonly<ActivityTimelineProps>) {

@@ -12,8 +12,8 @@ export const PROJECT_LINKED_COPY = {
   saveProjectFile: 'Save Project File',
   viewProject: 'View Project',
   savedToProjects: (name: string) => `Saved “${name}” to Projects.`,
-  firstSaveFailed: 'Could not save to Projects. Your edits are still in the editor.',
-  firstSaveChanged: 'The document changed before it could be saved to Projects. Try again.',
+  firstSaveFailed: 'Could not confirm the save. Your edits are still open. Check Projects before trying again.',
+  firstSaveChanged: 'The photo changed before it could be saved to Projects. Try again.',
   firstSaveFromEditor: 'Return to the editor to save to Projects.',
   saveCopy: 'Save a Copy as File…',
   saveTo: (name: string) => `Save to ${name}`,
@@ -23,7 +23,7 @@ export const PROJECT_LINKED_COPY = {
   saveTitle: 'Save Edit to Project', editable: 'Editable version', rendered: 'Rendered version',
   renderedMeaning: 'A rendered version keeps the appearance in one layer. The original file stays available.',
   saveMeaning: 'Save a version of this photo. Existing versions and the original file stay available.',
-  saving: 'Saving edit…', failed: 'The edit could not be saved. It remains in its editor tab.',
+  saving: 'Saving edit…', failed: 'The edit could not be saved. It remains in its editor tab. Try again.',
   stalePhoto: 'This photo changed in another tab.',
   stalePhotoLocal: 'This photo changed in the project since you opened it.',
   conflictRecoveryUnavailable: 'Your edit is still in its editor tab.',
@@ -42,4 +42,19 @@ export function projectPhotoConflictMessage(origin: ProjectPhotoConflictOrigin):
 
 export function isProjectPhotoConflictMessage(message: string | null): boolean {
   return message === PROJECT_LINKED_COPY.stalePhoto || message === PROJECT_LINKED_COPY.stalePhotoLocal;
+}
+
+export function projectLinkedFailureMessage(error: unknown, fallback = PROJECT_LINKED_COPY.failed): string {
+  if (error instanceof Error && [
+    PROJECT_LINKED_COPY.changed,
+    PROJECT_LINKED_COPY.firstSaveChanged,
+    PROJECT_LINKED_COPY.full,
+    PROJECT_LINKED_COPY.saveBusy,
+    PROJECT_LINKED_COPY.finishEditing,
+    PROJECT_LINKED_COPY.stalePhoto,
+    PROJECT_LINKED_COPY.stalePhotoLocal,
+  ].some(message => message === error.message)) {
+    return error.message;
+  }
+  return fallback;
 }

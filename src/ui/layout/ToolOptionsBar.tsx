@@ -20,7 +20,7 @@ import { DEFAULT_GRADIENT_STOPS, GRADIENT_PRESETS, instantiateGradientPreset, no
 import type { GradientBlendSpace, GradientColorMode, GradientShape, GradientStop, LiquifyMode, SelectCriterion } from '@/model/ToolValueTypes';
 import { clipboardErrorMessage, copyHexColorToClipboard } from '@/lib/clipboard/clipboardText';
 import { decodeBrushTipPngFile, decodeStoredBrushTip, MAX_CUSTOM_BRUSH_TIPS } from '@/lib/shell/brushTipLibrary';
-import { errorMessage } from '@/lib/platform/errors';
+import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActionErrorCopy';
 import { ariaKeyShortcut } from '@/lib/shell/keymap';
 import { TEXT_FONT_OPTIONS } from '@/lib/text/textOptions';
 import { TEXT_STYLE_PRESETS, textStylePatchMatchesToolOptions, textStylePatchToToolOptions, type TextStylePreset } from '@/lib/text/textStylePresets';
@@ -2024,9 +2024,9 @@ function BrushTipPicker({
       if (tipSelectionIntentRef.current !== intent || !isCurrentStoredTip()) return;
       cacheDecodedBrushTip(tip);
       setTipId(id);
-    } catch (error) {
+    } catch {
       if (tipSelectionIntentRef.current === intent && isCurrentStoredTip()) {
-        actions?.showToast(errorMessage(error, 'Could not decode that brush tip.'), 'error');
+        actions?.showToast(EDITOR_ERROR.readBrushTip, 'error');
       }
     }
   };
@@ -2057,8 +2057,8 @@ function BrushTipPicker({
         setTipId(decoded.tip.id);
       }
       actions?.showToast('Imported brush tip “' + decoded.tip.name + '”.', 'success');
-    } catch (error) {
-      actions?.showToast(errorMessage(error, 'Could not import that brush tip.'), 'error');
+    } catch {
+      actions?.showToast(EDITOR_ERROR.importBrushTip, 'error');
     }
   };
 

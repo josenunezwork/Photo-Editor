@@ -2,7 +2,6 @@ import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { reserveProjectName } from '@/lib/library/projectNames';
 import { captureFittingLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { errorMessage } from '@/lib/platform/errors';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import type { Document } from '@/model/Document';
 import { createId } from '@/model/Layer';
@@ -13,7 +12,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { readLinkedProjectSaveAttempt, readProjectCollectionSave, recordLinkedProjectSaveAttempt } from './projectCollectionSaveState';
 import { detachedProjectPhotos, getProjectDocumentLink, linkedProjectPhoto, projectDocumentMatchesOpenHead, projectDocumentsAtOpen,
   projectPhotoConflictOrigin, useProjectDocumentLinkStore, type ProjectDocumentLink } from './projectDocumentLinkState';
-import { isProjectPhotoConflictMessage, projectPhotoConflictMessage, PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
+import { isProjectPhotoConflictMessage, projectLinkedFailureMessage, projectPhotoConflictMessage, PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
 import { claimProjectVersionWorkLease, releaseProjectVersionWorkLease } from './projectVersionWorkLease';
 
 type SavePorts = Pick<CanvasActions, 'captureLibrarySnapshot' | 'snapshotComposite' | 'showToast'>;
@@ -103,7 +102,7 @@ async function saveStandaloneProjectDocument(document: Document, actions: SavePo
       if (!committed) await discardFreshProjectDocumentSnapshotV1(saved);
     }
   } catch (error) {
-    actions.showToast(errorMessage(error, COPY.firstSaveFailed), 'error');
+    actions.showToast(projectLinkedFailureMessage(error, COPY.firstSaveFailed), 'error');
     return false;
   } finally {
     reservation.release();
@@ -192,7 +191,7 @@ export async function saveLinkedProjectDocument(
     recordLinkedProjectSaveAttempt(document, null);
     return true;
   } catch (error) {
-    const reason = errorMessage(error, COPY.failed);
+    const reason = projectLinkedFailureMessage(error);
     // The removal may have won while the editor was capturing the new head.
     if (!checkingTarget && reason === COPY.changed && current()) {
       await readLinkedProjectSaveTarget(document, link, current).catch(() => null);

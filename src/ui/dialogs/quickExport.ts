@@ -27,6 +27,6 @@ export async function runQuickExport(actions: CanvasActions, openSettings: () =>
       sourceExpectation: { document: new WeakRef(document), replacementEpoch: documentReplacementEpoch, retired: false },
     });
     if (result.status !== 'download-requested') actions.showToast(controller.signal.aborted ? QUICK_EXPORT_COPY.canceled : result.reason ?? QUICK_EXPORT_COPY.failed, 'error');
-  } catch (error) { actions.showToast(error instanceof Error ? error.message : QUICK_EXPORT_COPY.failed, 'error');
+  } catch { actions.showToast(controller.signal.aborted ? QUICK_EXPORT_COPY.canceled : QUICK_EXPORT_COPY.failed, 'error');
   } finally { window.clearTimeout(timer); active = false; }
 }

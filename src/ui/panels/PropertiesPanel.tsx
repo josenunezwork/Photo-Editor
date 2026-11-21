@@ -191,6 +191,9 @@ import {
   LUT_IMPORT_ACTION_LABEL,
   LUT_IMPORT_AVAILABLE_TOOLTIP,
   LUT_IMPORT_UNAVAILABLE_ERROR,
+  LUT_IMPORT_SIZE_ERROR,
+  LUT_IMPORT_CHANGED_ERROR,
+  LUT_IMPORT_FAILED,
   LUT_IMPORT_INPUT_LABEL,
   LUT_IMPORT_UNAVAILABLE_TOOLTIP,
   addPickerActiveOptionAnnouncement,
@@ -452,21 +455,29 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
 
   const importLut = useCallback(async (file: File | null) => {
     if (!file) return;
+    const expected = document && activeLayer ? { documentId: document.id, revision: document.revision, layerId: activeLayer.id } : null;
+    if (!canAddToLayer || !expected) {
+      actions?.showToast(LUT_IMPORT_UNAVAILABLE_ERROR, 'error');
+      return;
+    }
+    if (!Number.isFinite(file.size) || file.size <= 0 || file.size > 2 * 1024 * 1024) {
+      actions?.showToast(LUT_IMPORT_SIZE_ERROR, 'error');
+      return;
+    }
     try {
-      if (!canAddToLayer) throw new Error(LUT_IMPORT_UNAVAILABLE_ERROR);
-      const expected = document && activeLayer ? { documentId: document.id, revision: document.revision, layerId: activeLayer.id } : null;
-      if (!expected) throw new Error('Open or create a document before importing a 3D LUT.');
-      if (!Number.isFinite(file.size) || file.size <= 0 || file.size > 2 * 1024 * 1024) throw new Error('LUT files must be between 1 byte and 2 MiB.');
       // Parsing only begins after a person chooses a local file. It is an
       // optional picker surface, not part of opening/recovering/rendering an
       // existing LUT-bearing document.
       const { importLocalLutAsset } = await import('./properties/lutImport');
       const asset = await importLocalLutAsset(file, createId('lut'));
       const before = useEditorStore.getState();
-      if (!addLutEffect(asset, expected)) throw new Error('The document changed while the LUT was importing. Choose the file again.');
+      if (!addLutEffect(asset, expected)) {
+        actions?.showToast(LUT_IMPORT_CHANGED_ERROR, 'error');
+        return;
+      }
       showDocumentEditSuccess(actions?.showToast, 'Imported 3D LUT.', before);
-    } catch (error) {
-      actions?.showToast?.(error instanceof Error ? error.message : 'Unable to import 3D LUT.', 'error');
+    } catch {
+      actions?.showToast(LUT_IMPORT_FAILED, 'error');
     }
   }, [actions, activeLayer, addLutEffect, canAddToLayer, document]);
   const filteredBuiltInLookPresets = useMemo(() => filterEffectPresets(OP_PRESETS, lookPresetSearch), [lookPresetSearch]);

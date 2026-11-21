@@ -88,7 +88,7 @@ import {
   type RectShape,
   type Selection,
 } from '@/model/Selection';
-import { errorMessage } from '@/lib/platform/errors';
+import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActionErrorCopy';
 import {
   rendererFirstUseFailure,
   engineContextLostState,
@@ -2963,16 +2963,13 @@ export function CanvasView() {
       compositor.setBackdrop(canvasBackdropRgb(useEditorStore.getState().appearance.theme));
       const restoringContext = contextRestorePendingRef.current;
       let exactContextRestore = false;
-      let contextRestoreFailure: string | null = null;
 
       if (restoringContext) {
         const checkpoint = resourceCheckpointRef.current;
         const currentSignature = resourceCheckpointSignature(documentTabsRef.current);
 
         const resourceOwner = contextResourceOwnerRef.current;
-        if (!checkpoint || !resourceOwner || checkpoint.signature !== currentSignature || checkpoint.pagedSignature !== resourceOwner.pagedResourceSignature()) {
-          contextRestoreFailure = 'No exact raw checkpoint matches the current editor state.';
-        } else {
+        if (checkpoint && resourceOwner && checkpoint.signature === currentSignature && checkpoint.pagedSignature === resourceOwner.pagedResourceSignature()) {
           try {
             compositor.restoreResourceSnapshot(
               checkpoint.snapshot,
@@ -2981,9 +2978,7 @@ export function CanvasView() {
             resourceOwner.transferPagedResourcesTo(compositor.resources);
             contextResourceOwnerRef.current = null;
             exactContextRestore = true;
-          } catch (error) {
-            contextRestoreFailure = errorMessage(error, 'The raw GPU checkpoint could not be restored.');
-          }
+          } catch { /* The recovery notice below offers the saved copy. */ }
         }
       }
 
@@ -2993,7 +2988,7 @@ export function CanvasView() {
       if (!restoringContext || exactContextRestore) {
         setEngineError(null);
       } else {
-        setEngineError(engineDegradedState(contextRestoreFailure ?? 'unknown checkpoint error'));
+        setEngineError(engineDegradedState());
       }
       contextRestorePendingRef.current = false;
       const applyGpuBrushDabs: LayerResourceBridge['applyGpuBrushDabs'] = (...dabs) => compositor.applyGpuBrushDabsToDrawable(...dabs);
@@ -3111,7 +3106,7 @@ export function CanvasView() {
       revokeAllDisplayedTransientFrames();
       clearActiveTransientDocumentPreview('renderer-unavailable');
       setRenderPrecision(null);
-      setEngineError(engineInitFailureState(errorMessage(error, 'Unable to initialize WebGL2.')));
+      setEngineError(engineInitFailureState(error instanceof Error ? error.message : ''));
     }
 
     };
@@ -3430,11 +3425,11 @@ export function CanvasView() {
               }
             }
           }
-        } catch (error) {
+        } catch {
           renderHaltedRef.current = true;
           revokeAllDisplayedTransientFrames();
           clearActiveTransientDocumentPreview('renderer-unavailable');
-          setEngineError(engineFailureState(errorMessage(error, 'Rendering failed.')));
+          setEngineError(engineFailureState());
         }
       } else if (compositor && !renderHaltedRef.current && !compositor.isContextLost() && !retirementFailed) {
         // This tick is the only clock still running once `dirtyRef` goes false,
@@ -3447,7 +3442,7 @@ export function CanvasView() {
         // this is a cheap early return on all but one frame in ~900.
         try {
           compositor.pool.retireIdle(nowMs);
-        } catch (error) {
+        } catch {
           // Reclaiming memory must never cost the canvas its loop. The
           // reschedule below is outside the composite's own try/catch, so an
           // escape here would stop every future frame — a far worse outcome
@@ -3456,7 +3451,7 @@ export function CanvasView() {
           // its deadline when it throws and would otherwise raise this on every
           // subsequent tick.
           retirementFailed = true;
-          setEngineError(engineFailureState(errorMessage(error, 'Releasing idle GPU memory failed.')));
+          setEngineError(engineFailureState('idle-cleanup'));
         }
       }
     };
@@ -4794,12 +4789,12 @@ export function CanvasView() {
       if (current === expectedDocument && current.revision === expectedDocument.revision) {
         setPixelProvenanceResult(result);
       }
-    }).catch((error: unknown) => {
+    }).catch(() => {
       const current = useEditorStore.getState().document;
       if (current === expectedDocument) {
         setPixelProvenanceResult({
           status: 'error',
-          message: error instanceof Error ? `Pixel inspection could not complete: ${error.message}` : 'Pixel inspection could not complete.',
+          message: EDITOR_ERROR.inspectPixel,
         });
       }
     });
@@ -4925,14 +4920,14 @@ export function CanvasView() {
 
     const run = () => {
       try {
-        void Promise.resolve(command.run()).catch((error: unknown) => {
-          showToast(errorMessage(error, 'Could not open New Document setup.'), 'error', {
+        void Promise.resolve(command.run()).catch(() => {
+          showToast(EDITOR_ERROR.newDocumentSetup, 'error', {
             label: 'Try again',
             run,
           });
         });
-      } catch (error) {
-        showToast(errorMessage(error, 'Could not open New Document setup.'), 'error', {
+      } catch {
+        showToast(EDITOR_ERROR.newDocumentSetup, 'error', {
           label: 'Try again',
           run,
         });
@@ -6481,8 +6476,8 @@ export function CanvasView() {
       }
 
       showDocumentEditSuccess(showToast, clipboardImageSuccessMessage('cut-pixels', scale), witness);
-    } catch (error) {
-      showToast(errorMessage(error, 'Cut failed.'), 'error');
+    } catch {
+      showToast(EDITOR_ERROR.cut, 'error');
     }
   }, [commitCompletedResourceCommand, commitLayerTileCommand, planLayerTileHistory, showToast]);
 
@@ -8046,8 +8041,8 @@ export function CanvasView() {
       }
 
       await openImageInDocumentTab(file, intent);
-    } catch (error) {
-      showToast(errorMessage(error, 'Paste from clipboard failed.'), 'error');
+    } catch {
+      showToast(EDITOR_ERROR.paste, 'error');
     }
   }, [openImageInDocumentTab, showToast]);
 
@@ -8390,7 +8385,7 @@ export function CanvasView() {
       }
 
       if (safeWidth > compositor.caps.maxTextureSize || safeHeight > compositor.caps.maxTextureSize) {
-        showToast(`Image size exceeds this GPU's ${compositor.caps.maxTextureSize}px texture limit.`, 'error');
+        showToast(geometryEditCanvasLimitMessage(compositor.caps.maxTextureSize), 'error');
         return;
       }
 
@@ -9212,8 +9207,8 @@ export function CanvasView() {
       } else if (result.added > 0 && result.skipped.length === 0) {
         showToast(`Imported “${importedName}”.`, 'success');
       }
-    } catch (error) {
-      showToast(errorMessage(error, `Could not import ${file.name}.`), 'error');
+    } catch {
+      showToast(EDITOR_ERROR.importArchive, 'error');
     }
   }, [showToast]);
 
@@ -9227,8 +9222,8 @@ export function CanvasView() {
       setArchiveImportResult(null);
       openProjectHub({ section: 'projects' });
       showToast('Empty imported project deleted.', 'info');
-    } catch (error) {
-      showToast(errorMessage(error, 'Could not delete the empty imported project.'), 'error');
+    } catch {
+      showToast(EDITOR_ERROR.deleteImport, 'error');
     }
   }, [archiveImportResult, showToast]);
 

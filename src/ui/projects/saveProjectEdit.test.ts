@@ -231,7 +231,7 @@ describe('save a project photo edit', () => {
       expect(capture).toHaveBeenCalledOnce();
       expect(aborted).toBe(failure === 'project write aborted');
       expect(ports.saveProject).not.toHaveBeenCalled();
-      expect(ports.showToast).toHaveBeenCalledWith(expect.any(String), 'error');
+      expect(ports.showToast).toHaveBeenCalledWith(failure === 'document changed' ? COPY.firstSaveChanged : COPY.firstSaveFailed, 'error');
       expect(getProjectDocumentLink(document.id)).toBeUndefined();
       expect(await loadProjectsStrict()).toEqual(before);
       expect(await loadProjectDocumentSnapshotHeader('refused-first-save')).toBeNull();

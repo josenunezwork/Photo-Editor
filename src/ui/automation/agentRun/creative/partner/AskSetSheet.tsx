@@ -81,7 +81,11 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
             if (briefRules.protectLabelColours || briefRules.protectWhiteBackground) throw new Error(briefRules.protectLabelColours ? ASK_PROJECT_COPY.briefBlocked : ASK_PROJECT_COPY.whiteBlocked);
             const preview = await actionsRef.current.previewAskSetLook?.(item.document, look, mode);
             target = { id: item.id, name: item.name, ...(item.projectRefId ? { projectRefId: item.projectRefId } : {}), preview: preview ?? null, ...(preview ? {} : { reason: COPY.previewFailed }) };
-          } catch (error) { target = { id: entry.id, name: entry.name, preview: null, reason: error instanceof Error ? error.message : COPY.previewFailed }; }
+          } catch (error) {
+            const message = error instanceof Error ? error.message : '';
+            const reason = [ASK_PROJECT_COPY.briefBlocked, ASK_PROJECT_COPY.whiteBlocked, COPY.loadFailed].includes(message) ? message : COPY.previewFailed;
+            target = { id: entry.id, name: entry.name, preview: null, reason };
+          }
           if (abort.signal.aborted) return;
           prepared.push(target); setTargets([...prepared]);
           await new Promise<void>(resolve => setTimeout(resolve, 0));

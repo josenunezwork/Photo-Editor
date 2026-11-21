@@ -10,7 +10,7 @@ import { ProjectPhotoConflictNotice } from './projectPhotoConflictPlacement';
 import { projectPhotoIsStale } from './projectDocumentLinkage';
 import { projectEditorSession } from './projectEditorSession';
 import { saveProjectEdit } from './saveProjectEdit';
-import { isProjectPhotoConflictMessage, PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
+import { isProjectPhotoConflictMessage, projectLinkedFailureMessage, PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
 
 const BUTTON = 'focus-ring rounded border border-border bg-input px-3 py-2 text-[12px] hover:bg-hover disabled:opacity-50';
 export type ProjectExportChoice = 'edited' | 'originals' | null;
@@ -37,7 +37,7 @@ export function ProjectEditSaveDialog({ project, refId, actions, onClose }: { pr
       if (useEditorStore.getState().document !== session.document) throw new Error(COPY.changed);
       const saved = await saveProjectEdit(project.id, ref, session.document, actions, fidelity, { expectedHead });
       setMessage(saved === ref ? COPY.alreadySaved : COPY.saved);
-    } catch (error) { setMessage(error instanceof Error ? error.message : COPY.failed); }
+    } catch (error) { setMessage(projectLinkedFailureMessage(error)); }
     finally { setBusy(false); }
   };
   return <Dialog open title={COPY.saveTitle} description={COPY.saveMeaning} dismissable={!busy} onOpenChange={open => { if (!open && !busy) onClose(); }}>

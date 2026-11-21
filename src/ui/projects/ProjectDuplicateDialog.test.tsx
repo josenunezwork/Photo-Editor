@@ -104,7 +104,7 @@ describe('parent-owned project duplication', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
-  it('keeps rejection uncertain with bounded detail even when a copy is already displayed', async () => {
+  it('keeps rejection uncertain without exposing an exception even when a copy is already displayed', async () => {
     const held = deferred<LibraryProject | null>();
     const duplicateProject = vi.fn(() => held.promise);
     useLibraryStore.setState({ duplicateProject });
@@ -113,7 +113,7 @@ describe('parent-owned project duplication', () => {
     act(() => useLibraryStore.setState({ projects: [source, copy] }));
     await act(async () => held.reject(new Error('x'.repeat(2048))));
     expect(screen.getByText(COPY.duplicateUnconfirmed)).toBeTruthy();
-    expect(screen.getByRole('alert').textContent).toHaveLength(1024);
+    expect(screen.queryByText('x'.repeat(1024))).toBeNull();
     expect(screen.queryByRole('button', { name: COPY.duplicateOpen })).toBeNull();
     expect(duplicateProject).toHaveBeenCalledTimes(1);
   });

@@ -164,9 +164,8 @@ export function ProjectCard({
     void setProjectColor(project.id, colorTag).then(() => {
       const label = colorTag ? `${colorTag} color tag` : 'no color tag';
       actions?.showToast(`Updated “${project.name}” to ${label}.`, 'success');
-    }).catch((error: unknown) => {
-      const detail = error instanceof Error && error.message ? `: ${error.message}` : '';
-      actions?.showToast(`Could not update the color for “${project.name}”${detail}`, 'error');
+    }).catch(() => {
+      actions?.showToast(PROJECT_CARD_COPY.colorSaveFailed(project.name), 'error');
     });
   };
 

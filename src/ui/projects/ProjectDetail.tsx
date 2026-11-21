@@ -806,8 +806,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   );
 
   // --- Notes autosave (one retained draft and serialized writer per project) ---
-  const reportNotesFailure = useCallback((error: unknown) => {
-    actions?.showToast(error instanceof Error ? error.message : PROJECT_DETAIL_COPY.notesSaveFailedToast, 'error');
+  const reportNotesFailure = useCallback(() => {
+    actions?.showToast(PROJECT_DETAIL_COPY.notesSaveFailedToast, 'error');
   }, [actions]);
 
   const handleNotesChange = (value: string) => {
@@ -982,7 +982,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       onDeleted?.({ deletedProjectId: project.id });
       onBack();
     } catch (error) {
-      const message = error instanceof Error ? error.message : PROJECT_CLEANUP_COPY.deleteFailed;
+      const message = PROJECT_CLEANUP_COPY.deleteFailed;
       throw new Error(message);
     } finally {
       setDeleteBusy(false);
@@ -1016,7 +1016,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     try {
       await captureCurrentSnapshot(fidelity, activeDocument, project.id, project.name, actions);
     } catch (error) {
-      actions.showToast(error instanceof Error ? error.message : 'Could not add the document.', 'error');
+      actions.showToast(PROJECT_DETAIL_COPY.addDocumentFailed, 'error');
     } finally {
       setWorking(false);
     }
@@ -1052,7 +1052,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       }
     } catch (error) {
       if (request.phase === 'capturing' || (addCurrentRequestRef.current === request && shownProjectIdRef.current === request.projectId)) {
-        actions.showToast(error instanceof Error ? error.message : 'Could not add the document.', 'error');
+        actions.showToast(PROJECT_DETAIL_COPY.addDocumentFailed, 'error');
       }
     } finally {
       if (addCurrentRequestRef.current === request) {
@@ -1148,7 +1148,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       void touchProjectOpened(requestedProject.id, guarded.ref.id);
       if (!keepHubOpen) documentOpenWorkflow.opened(attempt);
     } catch (error) {
-      const message = error instanceof Error ? error.message : PROJECT_DETAIL_COPY.openDocumentFailed;
+      const message = PROJECT_DETAIL_COPY.openDocumentFailed;
       if (documentOpenWorkflow.report(attempt, 'refused', message)) actions.showToast(message, 'error');
     } finally {
       if (!didOpen && hadTransitionFrame) {
@@ -1194,7 +1194,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       }
       documentOpenWorkflow.opened(attempt);
     } catch (error) {
-      const message = error instanceof Error ? error.message : PROJECT_DETAIL_COPY.openVersionFailed;
+      const message = PROJECT_DETAIL_COPY.openVersionFailed;
       if (documentOpenWorkflow.report(attempt, 'refused', message)) actions.showToast(message, 'error');
     } finally {
       if (documentOpenWorkflow.finish(attempt)) setWorking(false);
@@ -1256,9 +1256,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       if (!mayRestore()) return { status: 'retired' };
       if (typeof outcome === 'string') return { status: outcome === 'editor-busy' ? 'busy' : outcome };
       return outcome;
-    } catch (error) {
+    } catch {
       if (!request.current() || restoreVisitRef.current !== visit || !visit.active) return { status: 'retired' };
-      return { status: 'unconfirmed', ...(error instanceof Error ? { reason: error.message.slice(0, 1024) } : {}) };
+      return { status: 'unconfirmed' };
     } finally { request.finish(); }
   };
   const viewRestoreVersions = (target: ProjectVersionRestoreTarget): ProjectVersionViewOutcome | Promise<ProjectVersionViewOutcome> => {
@@ -1298,7 +1298,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       }
       downloadBlob(file, file.name);
     } catch (error) {
-      actions.showToast(error instanceof Error ? error.message : 'Export failed.', 'error');
+      actions.showToast(PROJECT_DETAIL_COPY.exportFailed, 'error');
     } finally {
       setWorking(false);
     }
@@ -1516,7 +1516,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         const published = importResults?.publish(owner.resultTicket, { kind: 'incomplete', resolvedTotal: sources.length,
           stopped: owner.controller.signal.aborted, reason: PROJECT_IMPORT_RESULT_COPY.importFailed, scanLimitReached: owner.scanLimitReached }) ?? false;
         if (!published) {
-          projectImportFeedback(() => actions?.showToast(error instanceof Error ? error.message : 'Could not add the files.', 'error'));
+          projectImportFeedback(() => actions?.showToast(PROJECT_IMPORT_RESULT_COPY.importFailed, 'error'));
         }
       }
     } finally {
@@ -1541,7 +1541,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         if (isCurrentIngest(owner) && !owner.controller.signal.aborted) {
           const published = importResults?.publish(owner.resultTicket, { kind: 'incomplete', resolvedTotal: null, stopped: false,
             reason: PROJECT_IMPORT_RESULT_COPY.preparationFailed, scanLimitReached: owner.scanLimitReached }) ?? false;
-          if (!published) projectImportFeedback(() => actions?.showToast(error instanceof Error ? error.message : 'Could not add the files.', 'error'));
+          if (!published) projectImportFeedback(() => actions?.showToast(PROJECT_IMPORT_RESULT_COPY.importFailed, 'error'));
         }
       } finally {
         releaseIngest(owner);
@@ -1593,7 +1593,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       if (isCurrentIngest(owner) && !owner.controller.signal.aborted) {
         const published = importResults?.publish(owner.resultTicket, { kind: 'incomplete', resolvedTotal: null, stopped: false,
           reason: PROJECT_IMPORT_RESULT_COPY.preparationFailed, scanLimitReached: owner.scanLimitReached }) ?? false;
-        if (!published) projectImportFeedback(() => actions?.showToast(error instanceof Error ? error.message : 'Could not add the folder.', 'error'));
+        if (!published) projectImportFeedback(() => actions?.showToast(PROJECT_IMPORT_RESULT_COPY.preparationFailed, 'error'));
       }
     } finally {
       releaseIngest(owner);
@@ -2961,7 +2961,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       </div>
 
       <ConfirmDialog
-        body={projectDeleteConfirmationBody(project)} confirmLabel="Delete Project"
+        body={projectDeleteConfirmationBody(project)} confirmLabel="Delete Project" failureMessage={PROJECT_CLEANUP_COPY.deleteFailed}
         onConfirm={confirmDelete} onOpenChange={setDeleteOpen} open={deleteOpen} title="Delete Project"
       />
 
@@ -2969,6 +2969,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         <ConfirmDialog
           body={PROJECT_DOCUMENT_SELECTION_COPY.removeOneBody(removeTarget.title, project.name)}
           confirmLabel={PROJECT_DOCUMENT_SELECTION_COPY.removeOneTitle}
+          failureMessage={PROJECT_DETAIL_COPY.removeDocumentFailed}
           key={`${project.id}:${removeTarget.id}`}
           onConfirm={confirmRemoveDocument}
           onOpenChange={(open) => {

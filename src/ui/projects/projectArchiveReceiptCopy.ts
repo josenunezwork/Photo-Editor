@@ -30,6 +30,11 @@ export const PROJECT_ARCHIVE_RECEIPT_COPY = {
   buildFailed: 'The project archive could not be prepared. Any previous archive receipt remains available.',
   included: 'Included Documents',
   excluded: 'Excluded Documents',
+  excludedUnknown: 'This document could not be included. Check the source and export the project again.',
+  excludedPixels: 'Its pixels are not on this device. Recover the source and export the project again.',
+  excludedPermission: 'Its file could not be read. Grant access to the file and export the project again.',
+  excludedRemote: 'This file is on another device. Add it on this device and export the project again.',
+  excludedCloud: 'Its cloud copy has not been downloaded to this device. Download it and export the project again.',
   name: 'Project Name',
   filename: 'Suggested Filename',
   bytes: 'Archive Size',
@@ -59,4 +64,14 @@ export function projectArchiveByteCount(bytes: number): string {
 
 export function projectArchiveRowSize(width: number, height: number): string {
   return dimensionText(width, height);
+}
+
+export function projectArchiveExcludedReason(reason: string): string {
+  switch (reason) {
+    case 'Its pixels are not on this device.': return PROJECT_ARCHIVE_RECEIPT_COPY.excludedPixels;
+    case 'Its file could not be read (permission denied).': return PROJECT_ARCHIVE_RECEIPT_COPY.excludedPermission;
+    case 'It lives on another device (a file handle that never left its origin).': return PROJECT_ARCHIVE_RECEIPT_COPY.excludedRemote;
+    case 'Its cloud copy has not been downloaded to this device yet.': return PROJECT_ARCHIVE_RECEIPT_COPY.excludedCloud;
+    default: return PROJECT_ARCHIVE_RECEIPT_COPY.excludedUnknown;
+  }
 }

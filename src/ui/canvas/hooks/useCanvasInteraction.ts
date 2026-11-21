@@ -41,7 +41,7 @@ import {
   tightenTileRectsByCoverage,
   tileRectsForDirtyRect,
 } from '@/engine/gl/rawTextureTileSnapshot';
-import { errorMessage } from '@/lib/platform/errors';
+import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActionErrorCopy';
 import { operationNotificationPolicy, type ShowNotification } from '@/lib/platform/notifications';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
@@ -1983,7 +1983,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     ownsActiveCanvasDrag: () => marqueeGestureRef.current !== null
       || (interactionRef.current?.type === 'marquee' && Boolean(interactionRef.current.drag)),
     openImage: async (file: File, mode: 'open' | 'place') => { await openImageInDocumentTab(file, mode); },
-    showError: (error: unknown) => showToast(errorMessage(error, 'Paste from clipboard failed.'), 'error'),
+    showError: () => showToast(EDITOR_ERROR.paste, 'error'),
   }), [interactionRef, openImageInDocumentTab, setSpacePanning, showToast, spacePressedRef]);
   useCanvasKeyboardInteraction(canvasKeyboardInteractionPorts);
 
@@ -3501,7 +3501,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     selectionMathLoadFinishRef.current = cleanup;
     void loadWandSelectionMath().then(() => {
       if (selectionMathLoadEpochRef.current === epoch && useEditorStore.getState().document === expectedDocument) retry();
-    }).catch((error: unknown) => showToast(errorMessage(error, selectionLoadFailure), 'error')).finally(cleanup);
+    }).catch(() => showToast(selectionLoadFailure, 'error')).finally(cleanup);
     return true;
   }, [beginWandBusyOverlay, showToast]);
 
@@ -4699,8 +4699,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             color = samplePixels(pixels, layerPoint.x, layerPoint.y, toolOptions.pickerSampleSize);
           }
         }
-      } catch (error) {
-        showToast(errorMessage(error, 'Could not sample that pixel.'), 'error');
+      } catch {
+        showToast(EDITOR_ERROR.sample, 'error');
         return;
       }
 

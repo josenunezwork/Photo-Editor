@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { batchExportFirstFailureDetail } from '@/lib/library/batchExportCopy';
 import { runControlledProjectExport, type ControlledProjectExportProgress, type ControlledProjectExportResult, type ProjectExportDeliveryKind, type ProjectExportDeps } from '@/lib/library/batchExport';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
@@ -154,13 +155,13 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
       const failure = result.summary.failed[0];
       attempt.view = { ...attempt.view, current: null, processed: result.processed, requested: result.summary.succeeded,
         failed: result.summary.failed.length, unrequested: result.unrequested, phase: result.termination,
-        ...(failure ? { firstFailure: COPY.failure(failure.title.slice(0, 256), failure.reason.slice(0, 1024)) } : {}) };
+        ...(failure ? { firstFailure: failure.reason === COPY.sourceChanged ? COPY.failure(failure.title.slice(0, 256), COPY.sourceChanged) : batchExportFirstFailureDetail(failure.title, failure.reason) } : {}) };
       setView(attempt.view);
       return { ...result, current: attempt.current };
-    } catch (error) {
+    } catch {
       if (attempt.current()) {
         attempt.view = { ...attempt.view, phase: 'unconfirmed', current: null,
-          firstFailure: error instanceof Error ? error.message.slice(0, 1024) : COPY.unconfirmedDetail };
+          firstFailure: COPY.unconfirmedDetail };
         setView(attempt.view);
       }
       return null;

@@ -162,7 +162,7 @@ describe('persisted mask hydration entry points', () => {
 
     f.compositor.caps.maxTextureSize = 2;
     await expect(result.current.openLibrarySnapshotInTab('library/snapshot', 'Project photo name')).resolves.toMatchObject({
-      opened: false, reason: expect.stringContaining("3 × 2 px, above this GPU's 2 px texture limit"),
+      opened: false, reason: expect.stringContaining('3 × 2 px. This device supports up to 2 px per side.'),
     });
     expect(f.compositor.uploadPixelsToLayer).toHaveBeenCalledTimes(1);
     expect(ports.setLoadedDocument).toHaveBeenCalledTimes(1);

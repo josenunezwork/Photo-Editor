@@ -16,7 +16,7 @@ import { clsx } from 'clsx';
 
 import { editorCommandAutomationMeta, isEditorCommandParameters, type EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import { WHOLE_LAYER_FILTER_PARAMS } from '@/lib/wholeLayerFilterParams';
-import { errorMessage } from '@/lib/platform/errors';
+import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActionErrorCopy';
 import { clipboardErrorMessage, copyPaletteToClipboard, copyTextToClipboard, readPaletteFromClipboard } from '@/lib/clipboard/clipboardText';
 import { CLIPBOARD_IMAGE_DOWNSCALES, clipboardImageScalePercent } from '@/lib/clipboard/clipboardImage';
 import { cropToSelectionSummary } from '@/lib/cropToSelection';
@@ -1851,8 +1851,8 @@ export function MenuBar() {
         saveTextFile('gimpshop-automation-recipes.json', text);
         actions?.showToast('Downloaded automation recipe pack', 'success');
       })
-      .catch((error: unknown) => {
-        actions?.showToast(errorMessage(error, 'Could not download automation recipe pack.'), 'error');
+      .catch(() => {
+        actions?.showToast(EDITOR_ERROR.downloadRecipes, 'error');
       });
   }, [actions, automationRecipePackText]);
   const copyActiveLayerStatus = useCallback(() => {
@@ -2000,7 +2000,7 @@ export function MenuBar() {
       }
       state.focusPanel(item.targetPanel);
     } catch (error) {
-      actions?.showToast(errorMessage(error, 'Could not open the sample project.'), 'error');
+      actions?.showToast(EDITOR_ERROR.openSample, 'error');
       throw error;
     }
   }, [actions]);

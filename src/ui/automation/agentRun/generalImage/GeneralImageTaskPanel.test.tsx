@@ -661,6 +661,23 @@ describe('GeneralImageTaskPanel', () => {
     expect(second!.assets[0]).toBe(first!.assets[0]);
   });
 
+  it('keeps storage errors out of spending warnings and announcements', async () => {
+    const raw = 'RAW_PRIVATE_STORAGE_ERROR 409';
+    const task = liveController({ ...idle, ledgerState: 'locked', ledgerMessage: raw, error: raw });
+    await pairTask(task.controller);
+    expect(document.body.textContent).not.toContain(raw);
+    expect(liveStatus().textContent).not.toContain(raw);
+    expect(screen.getAllByText(COPY.spendLedgerLocked).length).toBeGreaterThan(0);
+  });
+
+  it('does not claim nothing was sent when spending records become unreadable after a request', async () => {
+    const task = liveController({ ...idle, taskId: 'task-1', phase: 'failed', ledgerState: 'unreadable', ledgerMessage: 'RAW_RECORD_ERROR', imageCostMicros: 100_000 });
+    await pairTask(task.controller);
+    expect(screen.getAllByText(COPY.spendLedgerUnreadable).length).toBeGreaterThan(0);
+    expect(document.body.textContent).not.toContain('RAW_RECORD_ERROR');
+    expect(COPY.spendLedgerUnreadable).not.toMatch(/nothing was sent/i);
+  });
+
   it('offers no Try Again when the panel did not start the request or the cause needs a change first', async () => {
     const task = liveController({ ...idle, taskId: 'task-1', phase: 'failed', source, terminalReason: 'provider-unavailable' });
     await pairTask(task.controller);
@@ -873,9 +890,9 @@ describe('GeneralImageTaskPanel', () => {
     await waitFor(() => expect(task.controller.continueAssignment).toHaveBeenCalledWith('Keep the original background'));
     expect(screen.queryByText(COPY.directionRefused)).toBeNull();
     await act(async () => { task.setView({ ...task.controller.getSnapshot(), taskId: 'task-2', phase: 'planning', canContinue: false, error: 'New task error.' }); });
-    expect(liveStatus().textContent).toContain('New task error.');
+    expect(liveStatus().textContent).toContain(RECOVERY_COPY.safeError);
     await act(async () => { resolveContinuation?.(); });
-    expect(liveStatus().textContent).toContain('New task error.');
+    expect(liveStatus().textContent).toContain(RECOVERY_COPY.safeError);
     expect(screen.queryByText(COPY.directionRefused)).toBeNull();
     expect(continuation.value).toBe('');
   });
