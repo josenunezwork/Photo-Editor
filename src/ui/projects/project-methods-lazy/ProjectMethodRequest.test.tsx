@@ -50,6 +50,7 @@ function Request({
   measuringMargin = false,
   markSet = null,
   firstSample,
+  photoSize,
   sizeScope,
   initialSettings,
   onSettingsCapture,
@@ -59,6 +60,7 @@ function Request({
   measuringMargin?: boolean;
   markSet?: BrandMarkSet | null;
   firstSample?: LibraryDocumentRef;
+  photoSize?: Size;
   sizeScope?: readonly Size[];
   initialSettings?: Partial<HandBuiltMethodSettings>;
   onSettingsCapture?: (settings: HandBuiltMethodSettings) => void;
@@ -67,6 +69,7 @@ function Request({
   return <ProjectMethodRequest project={{ ...project, brief }} samples={[]} readSource={vi.fn()}
     lastRun={null} onBusy={vi.fn()} onRunChange={vi.fn()} onAuthored={vi.fn()}
     firstSample={firstSample}
+    photoSize={photoSize}
     markSet={markSet}
     measuringMargin={measuringMargin}
     sampleCheckStatus={measuringMargin ? COPY.sampleCheckProgress(1, 3) : undefined}
@@ -75,6 +78,15 @@ function Request({
     onSettingsChange={next => { setSettings(next); onSettingsCapture?.(next); }}
     onTry={onTry} onUseOnDevice={vi.fn()} localOnly />;
 }
+
+it('keeps the next size option distinct from the automatic photo size', () => {
+  const photoSize = { width: 1000, height: 1000 };
+  const view = render(<Request photoSize={photoSize} initialSettings={{ size: photoSize }} />);
+  const picker = within(view.getByRole('combobox', { name: COPY.resultSizeLabel }));
+  expect(picker.getByRole('option', { selected: true })).toHaveProperty('value', 'photos');
+  expect(picker.queryByRole('option', { name: COPY.squareSize(1000) })).toBeNull();
+  expect(picker.getAllByRole('option')[1]?.textContent).toBe(COPY.squareSize(1200));
+});
 
 it('shows the white-background instruction only for a valid non-white choice and still lets the person try it', () => {
   const onTry = vi.fn();
@@ -397,7 +409,7 @@ it('has no blanket margin-text radio and shows approved marks with crops and per
   expect(withMarks.container.querySelector('[data-project-method-approved-margin-marks="true"]')).toBeNull();
 });
 
-it('offers Square · 1000 first, distinguishes exact vs majority vs fitted photo sizes, and applies Graphite tokens', () => {
+it('offers the next distinct square preset, distinguishes exact vs majority vs fitted photo sizes, and applies Graphite tokens', () => {
   const mixedScope: readonly Size[] = [
     { width: 1000, height: 1000 },
     { width: 1000, height: 1000 },
@@ -428,7 +440,7 @@ it('offers Square · 1000 first, distinguishes exact vs majority vs fitted photo
   expect(select.className).toContain('h-8');
   const options = within(select).getAllByRole('option');
   expect(options[0]?.textContent).toBe(COPY.mostPhotosSize(1000, 1000));
-  expect(options[1]?.textContent).toBe(COPY.squareSize(1000));
+  expect(options[1]?.textContent).toBe(COPY.squareSize(1200));
   for (const input of view.container.querySelectorAll('input[type="radio"], input[type="range"], input[type="checkbox"]')) {
     expect(input.className).toContain('accent-accent');
   }

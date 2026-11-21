@@ -205,7 +205,8 @@ export function ProjectsSection() {
   const addDocumentsToProject = useLibraryStore((state) => state.addDocumentsToProject);
   const actions = useCanvasActions();
   const duplicate = useProjectDuplicateWorkflow();
-  const creation = useProjectCreationWorkflow('hub');
+  const creationFocusProject = useRef<string | null>(null);
+  const creation = useProjectCreationWorkflow('hub', id => { creationFocusProject.current = id; });
   useEffect(() => {
     if (!hydrated) return;
     // Strict Mode replays mount effects; consume the gesture only after that replay.
@@ -741,6 +742,7 @@ export function ProjectsSection() {
   };
 
   useEffect(() => {
+    if (creationFocusProject.current !== hubProjectId) creationFocusProject.current = null;
     if (hubProjectId !== null) {
       returnFocusProjectIdRef.current = hubProjectId;
       return;
@@ -913,6 +915,7 @@ export function ProjectsSection() {
         <Suspense fallback={<ProjectDetailSkeleton />}>
           <ProjectDetailLazy
             cardIngest={cardIngest}
+            focusAfterCreation={creationFocusProject.current === selectedProject.id}
             importResults={{ capture: captureImportResult, publish: publishImportResult }}
             initialCullQuery={cullEntry?.projectId === selectedProject.id ? cullEntry.query : undefined}
             onBack={() => { setCullEntry(null); selectHubProject(null); }}

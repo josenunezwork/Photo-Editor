@@ -113,7 +113,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
         }
       }} />
     <TooltipProvider><Tooltip content={sendReason ?? askKeyTitle(submitLabel, shortcutDisplayLabel('Cmd+Enter'))} side="top"><span
-      className="absolute bottom-1.5 right-1.5 inline-flex h-11 w-11" tabIndex={sendReason ? 0 : -1}
+      className="focus-ring ask-focus-ring absolute bottom-1.5 right-1.5 inline-flex h-11 w-11 rounded" tabIndex={sendReason ? 0 : -1}
       role={sendReason ? 'group' : undefined} aria-label={sendReason ?? undefined} aria-describedby={describedReason ?? undefined}>
     <button className={`${primary ? ASK_PRIMARY_CLASS : `${ASK_CONTROL_CLASS} ask-send-quiet`} h-11 w-11 !p-0`}
       type="submit" aria-label={submitLabel} aria-keyshortcuts="Enter Meta+Enter Control+Enter" title={sendReason ?? submitLabel} aria-describedby={describedReason ?? undefined} disabled={!sendable || compositionActive}>

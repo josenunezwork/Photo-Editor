@@ -171,11 +171,14 @@ it('moves a committed card while Keep is running and refreshes the ledger once a
   const bulk = await footer.findByRole('button', { name: COPY.keepPassing(2) });
   await waitFor(() => expect(bulk).toHaveProperty('disabled', false));
   listItems.mockClear();
+  bulk.focus();
   fireEvent.click(bulk);
   await screen.findByRole('region', { name: COPY.keptSection(1) });
   expect(screen.getByRole('region', { name: COPY.readySection(1) })).toBeTruthy();
   expect(listItems).not.toHaveBeenCalled();
-  fireEvent.click(footer.getByRole('button', { name: COPY.keepStop }));
+  const stop = footer.getByRole('button', { name: COPY.keepStop });
+  expect(document.activeElement).toBe(stop);
+  fireEvent.click(stop);
   expect(footer.getByText(COPY.keepStopping)).toBeTruthy();
   await act(async () => finish());
   expect(await footer.findByRole('button', { name: COPY.keepPassing(1) })).toHaveProperty('disabled', false);

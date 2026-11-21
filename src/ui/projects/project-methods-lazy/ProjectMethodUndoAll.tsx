@@ -59,21 +59,26 @@ interface UndoAllDialogProps {
   readonly onStop: () => void;
   /** Closing while photos are being put back is a Stop: the photo under way finishes, the rest stay kept. */
   readonly onClose: () => void;
+  readonly returnFocusFallback: () => HTMLElement | null;
 }
 
-export function ProjectMethodUndoAllDialog({ phase, onConfirm, onStop, onClose }: UndoAllDialogProps) {
+export function ProjectMethodUndoAllDialog({ phase, onConfirm, onStop, onClose, returnFocusFallback }: UndoAllDialogProps) {
   const safeChoice = useRef<HTMLButtonElement>(null);
+  const progress = useRef<HTMLParagraphElement>(null);
   const running = phase.kind === 'running';
   // Confirming replaces Cancel with Stop; focus follows so a keyboard can stop at once.
   useEffect(() => { if (running) safeChoice.current?.focus(); }, [running]);
   return <Dialog description={running ? undefined : COPY.undoAllBody(phase.count)} initialFocusRef={safeChoice}
-    onOpenChange={open => { if (!open) onClose(); }} open role="alertdialog" showCloseButton={false} title={COPY.undoAllTitle}>
+    onOpenChange={open => { if (!open) onClose(); }} open returnFocusFallback={returnFocusFallback} role="alertdialog" showCloseButton={false} title={COPY.undoAllTitle}>
     <div className="grid gap-3 pt-3" data-project-method-undo-all={phase.kind}>
-      {running ? <p aria-live="polite" className="text-[12px] tabular-nums text-primary" role="status">
+      {running ? <p aria-live="polite" className="focus-ring rounded text-[12px] tabular-nums text-primary" ref={progress} role="status" tabIndex={-1}>
         {phase.stopping ? COPY.undoAllStopping : COPY.undoAllProgress(phase.done, phase.total)}</p> : null}
       <div className="flex justify-end gap-2">
         {running
-          ? <button className={BUTTON} disabled={phase.stopping} onClick={onStop} ref={safeChoice} type="button">{COPY.undoAllStop}</button>
+          ? <button className={BUTTON} disabled={phase.stopping} onClick={event => {
+            if (event.currentTarget.ownerDocument.activeElement === event.currentTarget) progress.current?.focus();
+            onStop();
+          }} ref={safeChoice} type="button">{COPY.undoAllStop}</button>
           : <>
             <button className={BUTTON} onClick={onClose} ref={safeChoice} type="button">{COPY.cancel}</button>
             <button className={PRIMARY} onClick={onConfirm} type="button">{COPY.undoAllConfirm}</button>

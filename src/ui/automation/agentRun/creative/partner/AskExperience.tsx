@@ -516,7 +516,14 @@ export function AskExperience(props: AskExperienceProps) {
   // MAGIC1 A2 item 1: strength of the newest unkept request, through the coordinator's own `set-strength`. A value the
   // person chose that has not landed yet keeps Keep in its quiet checking state (presentation only, never authority).
   const [strengthPending, setStrengthPending] = useState(false);
-  const keepControl = useAskKeep({ view, onKeep, progressing: showProgressive || strengthPending, comparing: holding || (photo?.auditioning ?? false) });
+  const keepControl = useAskKeep({ view, onKeep: review => {
+    const active = document.activeElement;
+    // Publishing replaces the bar and the panel action. Only move focus when one of them still owns it.
+    if (active?.matches('[data-ask-keep]') || (active !== null && active === draftBarRef.current)) {
+      inputRef.current?.focus({ preventScroll: true });
+    }
+    return onKeep(review);
+  }, progressing: showProgressive || strengthPending, comparing: holding || (photo?.auditioning ?? false) });
   const barDecision = view.decision === null || view.decision.kind === 'keep-review' || view.decision.kind === 'partial';
   const draftOnPhoto = !setReviewOpen && !taskWorkspaceActive && photo !== undefined && presentation === 'column' && view.sourceStatus === 'current'
     && barDecision && view.publication !== 'committed' && view.publication !== 'uncertain'
@@ -707,7 +714,10 @@ export function AskExperience(props: AskExperienceProps) {
   if (view.currentDraft === null && view.publication !== 'committed' && view.publication !== 'committing') retainedTransparentCutout.current = false;
   const exportsPng = !taskWorkspaceActive && retainedTransparentCutout.current;
   const keptAction = kept && !undone && (exportCommand || keptUndo?.available || props.onApplyToOtherPhotos)
-    ? <>{exportCommand ? <button type="button" data-ask-export-png={exportsPng ? 'true' : undefined} className={ASK_CONTROL_CLASS} disabled={!exportCommand.enabled} onClick={openKeptExport}>{exportsPng ? ASK_COPY.exportPng : ASK_COPY.export}</button> : null}{keptUndo?.available ? <button type="button" data-ask-kept-undo="true" className={ASK_CONTROL_CLASS} onClick={keptUndo.onUndo}>{ASK_COPY.undoKeep}</button> : null}{props.onApplyToOtherPhotos ? <button type="button" className={ASK_CONTROL_CLASS} onClick={props.onApplyToOtherPhotos}>{ASK_SET_COPY.action}</button> : null}</> : null;
+    ? <>{exportCommand ? <button type="button" data-ask-export-png={exportsPng ? 'true' : undefined} className={ASK_CONTROL_CLASS} disabled={!exportCommand.enabled} onClick={openKeptExport}>{exportsPng ? ASK_COPY.exportPng : ASK_COPY.export}</button> : null}{keptUndo?.available ? <button type="button" data-ask-kept-undo="true" className={ASK_CONTROL_CLASS} onClick={event => {
+      if (document.activeElement === event.currentTarget) inputRef.current?.focus({ preventScroll: true });
+      keptUndo.onUndo();
+    }}>{ASK_COPY.undoKeep}</button> : null}{props.onApplyToOtherPhotos ? <button type="button" className={ASK_CONTROL_CLASS} onClick={props.onApplyToOtherPhotos}>{ASK_SET_COPY.action}</button> : null}</> : null;
   const engineOneLineLink = enginePrompt.kind === 'one-line' ? (
     <button key="engine-one-line-link" type="button" data-ask-engine-link="true"
       className="focus-ring w-fit border-0 bg-transparent p-0 text-left text-[12px] leading-5 text-secondary underline underline-offset-2 hover:text-primary"

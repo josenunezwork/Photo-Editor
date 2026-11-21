@@ -155,6 +155,7 @@ export function ProjectProductFamiliesGrid({
     readonly updates: readonly DocumentProductFamilyUpdate[];
   } | null>(null);
   const [saving, setSaving] = useState(false);
+  const [focusedPhotoId, setFocusedPhotoId] = useState<string | null>(null);
   const savingRef = useRef(false);
   const pendingFocusPhotoIdRef = useRef<string | null>(null);
   const renameTargetRef = useRef<LibraryDocumentRef | null>(null);
@@ -213,6 +214,7 @@ export function ProjectProductFamiliesGrid({
     () => [...projection.families.flatMap(family => family.photos), ...projection.loose],
     [projection.families, projection.loose],
   );
+  const tabStopId = orderedPhotos.find(photo => photo.id === focusedPhotoId)?.id ?? orderedPhotos[0]?.id;
   const photoIdCounts = useMemo(() => {
     const counts = new Map<string, number>();
     for (const photo of photos) counts.set(photo.id, (counts.get(photo.id) ?? 0) + 1);
@@ -400,6 +402,8 @@ export function ProjectProductFamiliesGrid({
       : [];
     const hasMoveTargets = otherFamilies.length > 0 || looseCandidates.length > 0 || owningFamily !== null;
     const hasGroupingItems = owningFamily !== null || hasMoveTargets || hasOverride;
+    const tabStop = photo.id === tabStopId;
+    const accessoryTabIndex = tabStop ? undefined : -1;
 
     return (
       <ProjectPhotoContextMenu
@@ -418,6 +422,7 @@ export function ProjectProductFamiliesGrid({
         data-project-doc-tile={photo.id}
         draggable={!working}
         onDragEnd={() => setDropTargetId(null)}
+        onFocusCapture={() => setFocusedPhotoId(photo.id)}
         onDragOver={owningFamily === null ? event => {
           if (!isFamilyDrag(event)) return;
           event.preventDefault();
@@ -453,11 +458,12 @@ export function ProjectProductFamiliesGrid({
             aria-disabled={working || undefined}
             aria-label={PROJECT_GRID_COPY.select(photo.title)}
             aria-pressed={selected}
-            className={'focus-ring absolute h-full w-full ' + (square ? 'inset-0' : 'inset-0 p-1')}
+            className={'focus-ring focus-ring-overlay absolute h-full w-full ' + (square ? 'inset-0' : 'inset-0 p-1')}
             data-project-photo-target={photo.id}
             onClick={event => onActivatePhoto(photo, event, orderedPhotos)}
             onDoubleClick={() => { if (!working && !isPlaceholder) onOpenPhoto(photo); }}
             onKeyDown={event => onTileKeyDown(event, photo)}
+            tabIndex={tabStop ? 0 : -1}
             type="button"
           >
             <ProjectGridThumbnail photo={photo} preview={null} projectId={projectId} square={square} />
@@ -469,6 +475,7 @@ export function ProjectProductFamiliesGrid({
               className="focus-ring absolute left-1.5 top-1.5 z-10 h-4 w-4 accent-accent"
               disabled={working}
               onChange={event => onToggleCheckPhoto(photo, (event.nativeEvent as globalThis.MouseEvent).shiftKey, orderedPhotos)}
+              tabIndex={accessoryTabIndex}
               type="checkbox"
             />
           ) : null}
@@ -503,7 +510,7 @@ export function ProjectProductFamiliesGrid({
             </span>
           ) : null}
         </div>
-        <ProjectGridTileFooter photo={photo} hideVersion={lookState === 'kept'} showProductSlot={reserveProductSlot}
+        <ProjectGridTileFooter photo={photo} hideVersion={lookState === 'kept'} showProductSlot={reserveProductSlot} tabIndex={accessoryTabIndex}
           onRename={working ? undefined : () => onRenamePhoto(photo)}>
           <DropdownMenu.Root modal={false}>
             <DropdownMenu.Trigger asChild>
@@ -512,6 +519,7 @@ export function ProjectProductFamiliesGrid({
                 className="focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:opacity-40"
                 data-product-family-menu={photo.id}
                 disabled={working || saving}
+                tabIndex={accessoryTabIndex}
                 type="button"
               >
                 <MoreHorizontal aria-hidden="true" className="h-3.5 w-3.5" />

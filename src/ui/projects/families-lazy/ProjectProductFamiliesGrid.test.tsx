@@ -122,6 +122,13 @@ it('renders product rows and Not grouped as a read-only view, flags inconsistent
   expect(setDocumentProductFamilyMock).not.toHaveBeenCalled();
   expect(COPY.looseTitle).toBe('Not grouped');
   expect(screen.getByText(COPY.summary(2, 5, 2))).toBeTruthy();
+  const targets = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-project-photo-target]'));
+  expect(targets.filter(target => target.tabIndex === 0)).toEqual(targets.slice(0, 1));
+  targets[1]!.scrollIntoView = vi.fn();
+  targets[0]!.focus();
+  await user.keyboard('{ArrowRight}');
+  expect(document.activeElement).toBe(targets[1]);
+  expect(targets.filter(target => target.tabIndex === 0)).toEqual(targets.slice(1, 2));
 
   const doorRow = screen.getByRole('region', { name: 'Door Engraving' });
   const lockerRow = screen.getByRole('region', { name: 'Models 61362 – 62362' });

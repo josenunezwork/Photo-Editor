@@ -156,6 +156,8 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
     });
   };
   const preset = SIZE_PRESETS.find(([, value]) => value.width === size.width && value.height === size.height);
+  // Choosing an alias for the automatic size resolves back to "photos", so arrows could keep landing on the alias.
+  const sizeOptions = photoSize ? SIZE_PRESETS.filter(([, value]) => !sameProjectMethodSize(photoSize, value)) : SIZE_PRESETS;
   const selectedSize = editingCustomSize ? 'custom' : photoSize && sameProjectMethodSize(photoSize, size) ? 'photos' : preset?.[0] ?? 'custom';
   const photoSizeLabel = photoSize
     ? (exactPhotoSize
@@ -223,7 +225,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
               else if (selection) onSettingsChange({ ...settings, size: selection[1] });
             }} value={selectedSize}>
               {photoSize && photoSizeLabel ? <option value="photos">{photoSizeLabel}</option> : null}
-              {SIZE_PRESETS.map(([id, { width, height }]) => <option key={id} value={id}>
+              {sizeOptions.map(([id, { width, height }]) => <option key={id} value={id}>
                 {width === height ? COPY.squareSize(width) : COPY.portraitSize(width, height)}
               </option>)}
               <option value="custom">{COPY.customSize}</option>
@@ -357,7 +359,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
   </div>;
   return <section aria-labelledby="project-methods-request" className={SECTION}>
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h3 className="text-sm font-semibold text-primary" id="project-methods-request">{COPY.requestTitle}</h3>
+      <h3 className="focus-ring rounded text-sm font-semibold text-primary" data-project-method-step-heading id="project-methods-request" tabIndex={-1}>{COPY.requestTitle}</h3>
       {!canWrite ? tryAction : null}
     </div>
     {sampleCheckStatus ? <p className="text-[12px] text-secondary" data-project-method-sample-readiness="true" id={marginMeasuringId} role="status">{sampleCheckStatus}</p> : null}
