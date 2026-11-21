@@ -352,6 +352,7 @@ it('refuses to add a new binding to an existing journal with no run.json', async
   expect(await readdir(fixture.out)).not.toContain('run.json');
 });
 
+// The route check spans cold worker starts for both enabled and disabled settings.
 it('binds the actual CLI route settings and refuses to resume after either route is enabled or disabled', async () => {
   const fixture = await setup();
   const settings = join(fixture.root, 'engine.json');
@@ -374,7 +375,7 @@ it('binds the actual CLI route settings and refuses to resume after either route
   expect((await runMethodFiles({ ...fresh, resume: true })).written).toBe(1);
   vi.stubEnv('GIMPSHOP_LOCAL_OBJECT_MODEL', 'off');
   await expect(runMethodFiles({ ...fresh, resume: true })).rejects.toThrow(/IS-Net.*enabled state/i);
-});
+}, 90_000);
 
 it('stops when a worker sees different settings from the ones bound by the run', async () => {
   const fixture = await setup();
@@ -873,6 +874,7 @@ it('round-trips asymmetric replacement-logo insets (insetX, insetY) through the 
   expect(offReceipt).toMatchObject({ count: 3, written: 0, needsCheck: 3 });
 });
 
+// The parity check starts separate sandboxes for serial, parallel, and resumed runs.
 it('executes saved capabilities (including photo-and-set-summary) through the Node sandbox in runMethodFiles', async () => {
   const { buildMethodCapabilityBinding } = await import('@/lib/automation/generalImage/methodRecipeProtocol');
   const { CAPABILITY_RUNTIME_DIGEST } = await import('@/lib/automation/generalImage/capability/capabilityProof');
@@ -980,4 +982,4 @@ it('executes saved capabilities (including photo-and-set-summary) through the No
     concurrency.mockRestore();
     setSandbox.mockRestore();
   }
-}, 30_000);
+}, 60_000);
