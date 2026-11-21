@@ -2,6 +2,7 @@ import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { resolveBackgroundColourName } from '@/lib/selection/subjectBackgroundColours';
 import { COLOR_NEUTRAL, COLOR_RANGES } from '@/lib/automation/agent/creativePartner/colorTreatments';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { dilate, labelComponents } from '@/lib/marketplace/morphology';
 
 type Hsl = readonly [hue: number, saturation: number, lightness: number];
 export type SubjectRecolorOperation = Extract<CreativeAssignmentOperationValueV1, { kind: 'color-range' }>;
@@ -9,6 +10,7 @@ export type SubjectRecolorOperation = Extract<CreativeAssignmentOperationValueV1
 interface SubjectRecolorRequest {
   readonly source: Hsl | null;
   readonly destination: Hsl;
+  readonly destinationText: string;
   readonly preserve: Hsl | null;
 }
 
@@ -43,13 +45,14 @@ const NON_SURFACE_WORDS = /\b(?:background|backdrop|sky|except|without|preserve|
 function readSurfaceAndColor(text: string) {
   const words = text.split(' ');
   for (let length = Math.min(words.length - 1, 3); length > 0; length--) {
-    const color = colorHsl(words.slice(-length).join(' '));
+    const colorText = words.slice(-length).join(' ');
+    const color = colorHsl(colorText);
     if (!color) continue;
     const surface = words.slice(0, -length);
     if (surface.at(-1) === 'to') surface.pop();
     if (!surface.length || NON_SURFACE_WORDS.test(surface.join(' '))
       || !surface.every(word => /^[\p{L}'’-]+$/u.test(word))) return null;
-    return { surface, color };
+    return { surface, color, colorText };
   }
   return null;
 }
@@ -64,7 +67,7 @@ export function readSubjectRecolor(words: string): SubjectRecolorRequest | null 
   const { surface } = edit;
   const source = (surface.length > 2 ? colorHsl(surface.slice(0, 2).join(' ')) : null)
     ?? (surface.length > 1 ? colorHsl(surface[0]!) : null);
-  return { source, destination: edit.color, preserve: exclusion?.color ?? null };
+  return { source, destination: edit.color, destinationText: edit.colorText, preserve: exclusion?.color ?? null };
 }
 
 const hueDifference = (to: number, from: number): number => (to - from + 540) % 360 - 180;
@@ -73,20 +76,45 @@ const COLOR_MATCH_INNER_WIDTH = 32;
 const chromaCoverage = (chroma: number): number => Math.max(0, Math.min(1, (chroma - 16) / 20));
 const hslChroma = ([, saturation, lightness]: Hsl): number => saturation * (1 - Math.abs(2 * lightness - 1)) * 255;
 
+/** Studio cutouts can include labels printed alongside the product. Keep their color out of the subject match. */
+function mainSubjectCoverage(subject: Uint8Array, width: number, height: number) {
+  const scale = Math.min(1, 512 / Math.max(width, height));
+  const cols = Math.max(1, Math.round(width * scale)), rows = Math.max(1, Math.round(height * scale));
+  const core = new Uint8Array(cols * rows);
+  for (let y = 0; y < rows; y++) {
+    const row = Math.floor((y + 0.5) * height / rows) * width;
+    for (let x = 0; x < cols; x++) {
+      core[y * cols + x] = subject[row + Math.floor((x + 0.5) * width / cols)]! >= 128 ? 1 : 0;
+    }
+  }
+  const { labels, components } = labelComponents(core, cols, rows);
+  const main = components.reduce<typeof components[number] | null>((best, part) => !best || part.pixels > best.pixels ? part : best, null);
+  if (!main || main.pixels < 4 || components.some(part => part !== main && part.pixels >= main.pixels * 0.25)) return null;
+  const nearby = dilate(Uint8Array.from(labels, id => id === main.id ? 1 : 0), cols, rows, 1);
+  const colAt = Int32Array.from({ length: width }, (_, x) => Math.floor((x + 0.5) * cols / width));
+  const rowAt = Int32Array.from({ length: height }, (_, y) => Math.floor((y + 0.5) * rows / height) * cols);
+  return (pixel: number) => nearby[rowAt[Math.floor(pixel / width)]! + colAt[pixel % width]!] !== 0;
+}
+
 /** Measures the finish under the subject matte and produces a mask and an editable Hue–Saturation treatment. */
 export function prepareSubjectRecolor(
   request: SubjectRecolorRequest,
-  rgba: Uint8Array | Uint8ClampedArray,
+  sample: Readonly<{ width: number; height: number; data: Uint8Array | Uint8ClampedArray }>,
   subject: Uint8Array,
   signal: AbortSignal,
+  marked: boolean,
 ): Readonly<{ alpha8: Uint8Array; operation: SubjectRecolorOperation }> | null {
-  if (rgba.length !== subject.length * 4 || signal.aborted || request.source && hslChroma(request.source) <= 16) return null;
+  const { width, height, data: rgba } = sample;
+  if (subject.length !== width * height || rgba.length !== subject.length * 4
+    || signal.aborted || request.source && hslChroma(request.source) <= 16) return null;
+  const inMainSubject = marked ? null : mainSubjectCoverage(subject, width, height);
+  if (!marked && !inMainSubject) return null;
   let sourceHue = request.source?.[0];
   if (sourceHue === undefined) {
     const hueBins = new Float64Array(12);
     let total = 0;
     for (let i = 0; i < subject.length; i++) {
-      if (subject[i]! < 128) continue;
+      if (subject[i]! < 128 || inMainSubject && !inMainSubject(i)) continue;
       const r = rgba[i * 4]!, g = rgba[i * 4 + 1]!, b = rgba[i * 4 + 2]!;
       const max = Math.max(r, g, b), chroma = max - Math.min(r, g, b);
       if (chroma <= 16) continue;
@@ -107,7 +135,7 @@ export function prepareSubjectRecolor(
   const editedRanges = new Set<number>();
   let sumWeight = 0, sumHue = 0, sumSat = 0, sumLight = 0;
   for (let i = 0; i < subject.length; i++) {
-    if (!subject[i]) continue;
+    if (!subject[i] || inMainSubject && !inMainSubject(i)) continue;
     const r = rgba[i * 4]!, g = rgba[i * 4 + 1]!, b = rgba[i * 4 + 2]!;
     const max = Math.max(r, g, b), min = Math.min(r, g, b), chroma = max - min;
     if (chroma <= 16 || !rgba[i * 4 + 3]) continue;

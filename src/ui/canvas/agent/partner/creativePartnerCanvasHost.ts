@@ -889,7 +889,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             if (signal.aborted) return refused('cancelled');
             if (native !== adapter || !environmentCurrent()) return refused('stale-source');
             if (sample?.width !== width || sample.height !== height) return refused('proof-unavailable');
-            const prepared = prepareSubjectRecolor(target.recolor, sample.data, subject, signal);
+            const prepared = prepareSubjectRecolor(target.recolor, sample, subject, signal, confirmedTargetAlpha !== null);
             if (!prepared) return refused('unsupported');
             const digest = reviewedSelectionAlpha8DigestV1(width, height, prepared.alpha8);
             let region = request.graph.regions.find(candidate => candidate.provenance === 'local-match' && candidate.maskDigest === digest);

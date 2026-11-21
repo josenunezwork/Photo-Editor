@@ -2,6 +2,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { issueSubjectBackgroundCapabilityV1, type SubjectBackgroundCapabilityV1 } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundCapability';
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
 import { findWholePhotoCropV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
+import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from './creativePartnerSubjectBackgroundCopy';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Compositor } from '@/engine/Compositor';
@@ -111,11 +112,11 @@ describe('source-bound subject proposals through the canvas host', () => {
     const blue = [55, 97, 164, 255], silver = [150, 154, 159, 255];
     const inSubject = (i: number) => i % width >= 10 && i % width < 30 && i >= 5 * width && i < 25 * width;
     const handle = (i: number) => i % width >= 23 && i % width < 26 && i >= 12 * width && i < 18 * width;
-    const otherBlue = 3 * width + 4;
-    const alpha = Uint8Array.from({ length: width * height }, (_, i) => inSubject(i) ? 255 : 0);
+    const detachedMark = (i: number) => i % width >= 2 && i % width < 7 && i >= width && i < 5 * width;
+    const alpha = Uint8Array.from({ length: width * height }, (_, i) => inSubject(i) || detachedMark(i) ? 255 : 0);
     const data = new Uint8Array(width * height * 4);
     for (let i = 0; i < alpha.length; i++) {
-      data.set(handle(i) ? silver : inSubject(i) || i === otherBlue ? blue : [235, 235, 235, 255], i * 4);
+      data.set(handle(i) ? silver : inSubject(i) || detachedMark(i) ? blue : [235, 235, 235, 255], i * 4);
     }
     f.environment.renderer = { captureCompositeSample: () => ({ width, height, data }),
       deepColorReadbackSupported: () => false } as unknown as Compositor;
@@ -138,7 +139,7 @@ describe('source-bound subject proposals through the canvas host', () => {
     const admitted = vi.mocked(f.adapter.adoptLocalSubjectBackground).mock.calls[0]![0];
     expect(admitted.alpha8[15 * width + 15]).toBe(255);
     expect(admitted.alpha8[15 * width + 24]).toBe(0);
-    expect(admitted.alpha8[otherBlue]).toBe(0);
+    expect(admitted.alpha8[3 * width + 4]).toBe(0);
     const keepAlpha = await admitted.forKeep?.(new AbortController().signal) ?? admitted.alpha8;
     expect(keepAlpha[15 * width + 24]).toBe(0);
     const view = f.session.client.getView();
@@ -146,6 +147,7 @@ describe('source-bound subject proposals through the canvas host', () => {
       expect.objectContaining({ kind: 'color-range', scope: { kind: 'region', regionId: 'recolor-region' } }),
     ]);
     expect(view.brief?.clauses.map(clause => clause.wording)).toEqual([text]);
+    expect(view.reply).toMatchObject({ kind: 'draft', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.surfaceRecolored('forest green') });
     expect(f.adapter.keep).not.toHaveBeenCalled();
     expect(useEditorStore.getState().document).toBe(before.document);
     expect(useEditorStore.getState().history).toBe(before.history);
