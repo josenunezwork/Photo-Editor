@@ -1,5 +1,5 @@
 import { downloadBlob } from '@/lib/export/encode';
-import { batchExportBaseName, type BatchExportPlanEntry, type ProjectExportDeps, type ProjectExportWriter } from '@/lib/library/batchExport';
+import { batchExportBaseName, type BatchExportPlanEntry, type ProjectExportDeps, type ProjectExportFence, type ProjectExportWriter } from '@/lib/library/batchExport';
 import {
   BATCH_EXPORT_LIST_FILE_NAME,
   resolveBatchExportLongEdgePx,
@@ -119,7 +119,7 @@ export async function createFolderDelivery(
   const writeToDirectory = async (
     file: File,
     fileName: string,
-    current: () => boolean,
+    current: ProjectExportFence,
     notifyWritten: boolean,
   ): Promise<boolean> => {
     const write = async () => {
@@ -127,26 +127,26 @@ export async function createFolderDelivery(
       const stem = dot >= 0 ? fileName.slice(0, dot) : fileName;
       const extension = dot >= 0 ? fileName.slice(dot) : '';
       let name = fileName;
-      for (let suffix = 2; current(); suffix++) {
+      for (let suffix = 2; await current(); suffix++) {
         const key = nameKey(name);
         if (!names.has(key) && (name === fileName || !plannedNames.has(key)) && !await occupied(directory, name)) {
-          if (!current()) return false;
+          if (!await current()) return false;
           const handle = await directory.getFileHandle(name, { create: true });
           names.add(key);
-          if (!current()) return false;
+          if (!await current()) return false;
           // The create call can return a file placed here since the lookup.
           const emptyFile = await handle.getFile();
-          if (emptyFile.size === 0 && current()) {
+          if (emptyFile.size === 0 && await current()) {
             if (!handle.createWritable) throw new Error(COPY.folderWriteUnavailable);
             const lockOptions = { mode: 'exclusive', keepExistingData: false };
             const writer = await handle.createWritable(lockOptions);
             let closed = false;
             try {
-              if (!current()) return false;
+              if (!await current()) return false;
               await writer.write(file);
-              if (!current()) return false;
+              if (!await current()) return false;
               const checkEmpty = await handle.getFile();
-              if (checkEmpty.size === 0 && current()) {
+              if (checkEmpty.size === 0 && await current()) {
                 if (!handle.createWritable) throw new Error(COPY.folderWriteUnavailable);
                 await writer.close();
                 closed = true;
@@ -170,7 +170,7 @@ export async function createFolderDelivery(
     ...(options?.buildManifest
       ? {
           async finish(current) {
-            if (!current()) return false;
+            if (!await current()) return false;
             const manifest = options.buildManifest?.();
             return !manifest || await writeToDirectory(manifest, manifest.name, current, false);
           },
@@ -233,18 +233,18 @@ export async function createZipDelivery(
       return ok;
     },
     async finish(current) {
-      if (!current()) return false;
+      if (!await current()) return false;
       const manifest = options?.buildManifest?.();
       if (manifest) {
         const manifestName = reserveUniqueName(manifest.name, writtenNames);
         if (!await zip.add(manifestName, manifest, current)) return false;
       }
       await zip.finish();
-      if (!current()) return false;
+      if (!await current()) return false;
       await writer.close();
       closed = true;
       const archive = await handle.getFile();
-      if (!current()) return false;
+      if (!await current()) return false;
       downloadBlob(archive, `${batchExportBaseName(projectName)}.zip`);
       requested = true;
       return true;

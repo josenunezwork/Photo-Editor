@@ -203,15 +203,16 @@ interface ProjectExportPreparation {
    * `projectDocumentToFile`; handle refs re-request read permission then
    * `getFile()`.
    */
-  resolveFile: (ref: LibraryDocumentRef, current: () => boolean) => Promise<File | null>;
+  resolveFile: (ref: LibraryDocumentRef, current: ProjectExportFence) => Promise<File | null>;
 }
 
 export type ProjectExportDeliveryKind = 'folder' | 'zip';
 export type ProjectExportManifestIssue = 'stopped' | 'failed';
+export type ProjectExportFence = () => boolean | Promise<boolean>;
 
 export interface ProjectExportWriter {
-  write: (file: File, fileName: string, current: () => boolean) => Promise<boolean>;
-  finish?: (current: () => boolean) => Promise<boolean>;
+  write: (file: File, fileName: string, current: ProjectExportFence) => Promise<boolean>;
+  finish?: (current: ProjectExportFence) => Promise<boolean>;
   dispose?: () => Promise<void>;
 }
 
@@ -257,6 +258,8 @@ export interface ControlledProjectExportResult {
 export interface ProjectExportControl {
   current: () => boolean;
   sourceCurrent: (ref: LibraryDocumentRef) => boolean;
+  /** An identity check that is still pending for this source, if any. */
+  pendingSourceCheck?: (ref: LibraryDocumentRef) => Promise<void> | undefined;
   sourceChangedReason: string;
   progress: (value: ControlledProjectExportProgress) => void;
 }
@@ -288,15 +291,18 @@ async function executeProjectExport(
   let stopped = false;
   let manifestIssue: ProjectExportManifestIssue | undefined;
   const current = () => !control || control.current();
-  const sourceCurrent = (ref: LibraryDocumentRef) => {
+  const sourceCurrent = (ref: LibraryDocumentRef): boolean | Promise<boolean> => {
     if (!current()) return false;
-    if (control && !control.sourceCurrent(ref)) throw new Error(control.sourceChangedReason);
+    if (!control) return true;
+    const pending = control.pendingSourceCheck?.(ref);
+    if (pending) return pending.then(() => sourceCurrent(ref));
+    if (!control.sourceCurrent(ref)) throw new Error(control.sourceChangedReason);
     return true;
   };
   const prepare = async (ref: LibraryDocumentRef): Promise<PreparedExport> => {
     try {
       const canPrepare = () => sourceCurrent(ref);
-      return { file: canPrepare() ? await deps.resolveFile(ref, canPrepare) : null };
+      return { file: await canPrepare() ? await deps.resolveFile(ref, canPrepare) : null };
     } catch (error) {
       return { error };
     }
@@ -341,10 +347,10 @@ async function executeProjectExport(
           if ('error' in ready) throw ready.error;
           file = ready.file;
         } else {
-          if (!canHandoff()) { stopped = true; break; }
+          if (!await canHandoff()) { stopped = true; break; }
           file = await deps.resolveFile(ref, canHandoff);
         }
-        if (!canHandoff()) { stopped = true; break; }
+        if (!await canHandoff()) { stopped = true; break; }
         if (!file) {
           if (writer) skip(entry, DELIVERY_COPY.unreadable);
           else failed.push({ id: ref.id, title: ref.title, reason: DELIVERY_COPY.unreadable });
@@ -354,7 +360,7 @@ async function executeProjectExport(
           const fileName = !deps.extension && !deps.planFileNames && hasLinkedOriginal
             ? entry.fileName.slice(0, -PNG_EXTENSION.length) + linkedFileExportExtension(file.name)
             : entry.fileName;
-          if (!canHandoff()) { stopped = true; break; }
+          if (!await canHandoff()) { stopped = true; break; }
           handoffStarted = true;
           if (writer) {
             if (!await writer.write(file, fileName, canHandoff)) { stopped = true; break; }
@@ -384,12 +390,22 @@ async function executeProjectExport(
         manifestIssue = 'failed';
       }
     } else if (writer?.finish && written.length) {
-      const canPublish = () => {
-        if (!current()) return false;
-        if (control && written.some(entry => !control.sourceCurrent(byId.get(entry.id)!))) {
-          throw new Error(control.sourceChangedReason);
+      const canPublish = async () => {
+        if (!control) return current();
+        while (current()) {
+          const pending = written.flatMap(entry => {
+            const check = control.pendingSourceCheck?.(byId.get(entry.id)!);
+            return check ? [check] : [];
+          });
+          if (pending.length > 0) {
+            // A different staged source can change while a native identity check is pending.
+            await Promise.all(pending);
+            continue;
+          }
+          if (written.some(entry => !control.sourceCurrent(byId.get(entry.id)!))) throw new Error(control.sourceChangedReason);
+          return true;
         }
-        return true;
+        return false;
       };
       try {
         if (await writer.finish(canPublish)) succeeded = written.length;
