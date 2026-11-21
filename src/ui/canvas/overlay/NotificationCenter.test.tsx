@@ -18,39 +18,13 @@ const source = readFileSync(new URL('./NotificationCenter.tsx', import.meta.url)
  */
 const seats = readFileSync(new URL('./canvasCornerSeats.ts', import.meta.url), 'utf8');
 
-describe('NotificationCenter top-of-canvas band', () => {
-  it('keeps the live toast column out of the picture and off the controls below it', () => {
-    // Three overlays share the canvas top band. The Essentials selection HUD is
-    // a persistent control (`absolute left-3 top-14` in CanvasView; Pro
-    // bottom-stacks it instead) and the zoom readout sits at `top-12`. A 560px
-    // toast column at `top-14` covered the HUD's Fit / Deselect / Invert / Copy
-    // buttons at 1280x720 — and it takes the press as well as the pixels,
-    // because each card is `pointer-events-auto`, for the 4.2-5.2s the toast is
-    // up. Operation errors now use their declared timed ending.
-    //
-    // Round 3 moved the column down to `top-24` to clear them. That traded one
-    // collision for another: a fixed-width column with no `items-*` stretched a
-    // 29-character confirmation into a 556x45 slab and parked it 96px below the
-    // canvas top, across the optical centre of the first picture a user opens.
-    //
-    // The transient surface still moves rather than the persistent control, but
-    // it moves the other way: `items-center` lets every card size to its own
-    // sentence, and a card that is only as wide as its words clears the HUD's
-    // left column at `top-3` without covering the photograph at all.
-    expect(source).toContain('absolute left-1/2 z-30 flex w-[min(560px,calc(100%-24px))] -translate-x-1/2 flex-col items-center gap-2');
-    expect(source).toContain("style={{ top: 'var(--canvas-toast-top, 12px)' }}");
-    expect(source).not.toContain('top-14');
-    expect(source).not.toContain('top-24');
-  });
-});
-
 describe('NotificationCenter toast card', () => {
   it('arrives with the shared 220ms motion rather than appearing instantly', () => {
     // `animate-slide-up-fade` is the same utility the Zen hint, the panel sheet,
     // the Continue strip and the Hub sections use. The global reduced-motion cap
     // in `index.css` flattens every animation, so no per-component guard is
     // needed and none should be added here.
-    expect(source).toContain("const TOAST_CARD_CLASS = 'pointer-events-auto flex animate-slide-up-fade items-start");
+    expect(source).toContain("const TOAST_CARD_CLASS = EDITOR_NOTICE_CLASS + ' animate-slide-up-fade'");
     expect(source).not.toContain('TOAST_OVERFLOW_CLASS');
   });
 });

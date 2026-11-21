@@ -161,7 +161,8 @@ describe('CanvasView transient-document preview wiring', () => {
       source.indexOf('data-transient-document-preview-chip="true"') + 200,
     );
     expect(chip).toContain('aria-hidden="true"');
-    expect(chip).toContain('pointer-events-none');
+    expect(chip).toContain('EDITOR_NOTICE_CLASS');
+    expect(readFileSync(new URL('../layout/EditorNoticeSeat.tsx', import.meta.url), 'utf8')).toContain('editor-notice pointer-events-none');
     expect(chip).not.toContain('tabIndex');
     expect(chip).not.toContain('<button');
   });

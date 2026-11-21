@@ -562,7 +562,7 @@ interface KeymapDialogs {
 }
 
 const LOCAL_SHORTCUT_BOUNDARY_SELECTOR = '[role="listbox"], [role="option"], [role="treegrid"], [role="row"], [role="dialog"], [role="alertdialog"], [role="menu"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]';
-const EDITABLE_SHORTCUT_BOUNDARY_SELECTOR = '[role="combobox"], ' + LOCAL_SHORTCUT_BOUNDARY_SELECTOR;
+const EDITABLE_SHORTCUT_BOUNDARY_SELECTOR = '[role="combobox"], [data-editor-notice-seat], ' + LOCAL_SHORTCUT_BOUNDARY_SELECTOR;
 /** The grid roles whose keyboard model claims bare keys and arrows, but no command chord. */
 const GRID_NAVIGATION_BOUNDARY_SELECTOR = '[role="treegrid"], [role="row"]';
 /** Layered surfaces that own the WHOLE event, command chords included. */

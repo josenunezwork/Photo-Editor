@@ -6,6 +6,7 @@ import { Minimize2, PanelsLeftRight, RefreshCw, X } from 'lucide-react';
 import {
   Suspense,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -32,6 +33,7 @@ import { MenuBar } from '@/ui/layout/MenuBar';
 import { AskWorkspaceLoadBoundary, retryableLazy } from '@/ui/layout/AskWorkspaceLoadBoundary';
 import { AgentWorkspaceModalFrame } from '@/ui/layout/AgentWorkspaceModalFrame';
 import { EditorChromeSkeleton } from '@/ui/layout/EditorChromeSkeleton';
+import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNotice, EditorNoticeContentContext, EditorNoticeSeatContext } from './EditorNoticeSeat';
 import { isNarrowPanelOwnedFocus } from './narrowPanelFocus';
 import {
   ConfirmDialog,
@@ -736,6 +738,8 @@ export function AppShell() {
   const appChromeRef = useRef<HTMLDivElement | null>(null);
   const externalAutomationHostRef = useRef<HTMLDivElement | null>(null);
   const canvasStageRef = useRef<HTMLDivElement | null>(null);
+  const [noticeSeat, setNoticeSeat] = useState<HTMLDivElement | null>(null);
+  const outsideNotice = useContext(EditorNoticeContentContext);
   useAskStageFit(!hubOpen && agentWorkspaceActive && agentWorkspaceSurface === 'ask' && !agentSheetViewport, canvasStageRef);
   const agentWorkspaceHostRef = useRef<HTMLDivElement | null>(null);
   const agentWorkspaceModalFrameRef = useRef<HTMLDivElement | null>(null);
@@ -1217,6 +1221,7 @@ export function AppShell() {
             <AutomationRoot />
           </Suspense>
           <TooltipProvider>
+            <EditorNoticeSeatContext.Provider value={noticeSeat}>
             <div
               aria-hidden={creativeStudioOpen || undefined}
               className="app-chrome grid h-full w-full overflow-hidden bg-app text-primary"
@@ -1234,10 +1239,10 @@ export function AppShell() {
                 // Hub takes precedence over zen: MenuBar stays as the one global header
                 // (topbar row), everything else collapses to the full-bleed workspace.
                 gridTemplateRows: hubOpen
-                  ? 'var(--topbar-h) minmax(0, 1fr)'
+                  ? 'var(--topbar-h) var(--editor-notice-h) minmax(0, 1fr)'
                   : zenMode
-                    ? 'minmax(0, 1fr)'
-                    : 'var(--topbar-h) var(--optionsbar-h) minmax(0, 1fr) var(--statusbar-h)',
+                    ? 'var(--editor-notice-h) minmax(0, 1fr)'
+                    : 'var(--topbar-h) var(--optionsbar-h) var(--editor-notice-h) minmax(0, 1fr) var(--statusbar-h)',
               }}
             >
               {/*
@@ -1271,6 +1276,7 @@ export function AppShell() {
                   <ToolOptionsBar />
                 </Suspense>
               )}
+              <div className="editor-notice-seat" data-editor-notice-seat="true" ref={setNoticeSeat}>{outsideNotice}</div>
               <main
                 className="relative grid min-h-0 min-w-0 w-full overflow-hidden graphite-canvas-frame border-y border-strong"
                 data-agent-workspace={
@@ -1474,6 +1480,7 @@ export function AppShell() {
                 />
               </Suspense>
             ) : null}
+            </EditorNoticeSeatContext.Provider>
           </TooltipProvider>
           {/*
             The host consumes the job coordinator, which now arrives with the lazy
@@ -1737,7 +1744,8 @@ function HistoryTransitionAnnouncer() {
 }
 
 function CanvasProjectPhotoConflict() {
-  return <ProjectEditorPhotoConflictNotice actions={useOptionalCanvasActions()} />;
+  const actions = useOptionalCanvasActions();
+  return <EditorNotice><ProjectEditorPhotoConflictNotice actions={actions} /></EditorNotice>;
 }
 
 function ServiceWorkerUpdateBanner() {
@@ -1750,25 +1758,17 @@ function ServiceWorkerUpdateBanner() {
   }
 
   return (
-    <div
-      aria-live="polite"
-      // D3-6 — `bottom-3` put the banner's lower half across the status-bar row
-      // while outranking the Ask strip, the canvas floating controls and the
-      // isolation guard. The gutter round 3 published resolves to 0px in Zen and
-      // on the Hub, so neither gains a spurious gap.
-      className="pointer-events-none fixed bottom-[calc(var(--editor-bottom-gutter,0px)+0.75rem)] left-1/2 z-50 flex -translate-x-1/2 justify-center"
-      role="status"
-    >
-      <div className="pointer-events-auto flex items-center gap-3 rounded border border-accent bg-panel-raised px-3 py-2 text-[12px] text-primary shadow-xl shadow-black/40 backdrop-blur-sm">
+    <EditorNotice>
+      <div aria-live="polite" className={EDITOR_NOTICE_CLASS + ' border-accent bg-panel-raised'} role="status">
         <RefreshCw
           aria-hidden="true"
           className="h-3.5 w-3.5 shrink-0 text-accent"
         />
-        <span className="leading-4">
+        <span className={EDITOR_NOTICE_MESSAGE_CLASS}>
           A new version of GIMPshop Web is available.
         </span>
         <button
-          className="focus-ring h-6 shrink-0 rounded border border-action-border bg-action ring-1 ring-inset ring-action-border px-2.5 text-[11px] font-semibold text-white transition-colors duration-150 ease-pro hover:bg-action-hover"
+          className="focus-ring pointer-events-auto h-6 shrink-0 rounded border border-action-border bg-action ring-1 ring-inset ring-action-border px-2.5 text-[11px] font-semibold text-white transition-colors duration-150 ease-pro hover:bg-action-hover [@media(pointer:coarse)]:h-11"
           onClick={() => reloadForServiceWorkerUpdate()}
           type="button"
         >
@@ -1776,14 +1776,14 @@ function ServiceWorkerUpdateBanner() {
         </button>
         <button
           aria-label="Later: dismiss update notice"
-          className="focus-ring h-6 shrink-0 rounded border border-border bg-input px-2.5 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          className="focus-ring pointer-events-auto h-6 shrink-0 rounded border border-border bg-input px-2.5 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11"
           onClick={() => dismissUpdateNotice()}
           type="button"
         >
           Later
         </button>
       </div>
-    </div>
+    </EditorNotice>
   );
 }
 
@@ -2373,9 +2373,7 @@ function PanelDockRestoreButton({ onClick }: { onClick: () => void }) {
   );
 }
 
-// Distraction-free mode: a full-bleed canvas with all chrome hidden. A transient
-// hint teaches the exit shortcut, and a low-profile corner button guarantees a
-// pointer path out (so a user is never trapped without the keyboard).
+// Zen keeps a pointer path out in the same chrome as its shortcut hint.
 // ── 9. Zen Mode Chrome ─────────────────────────────────────────────────────────
 
 function ZenModeChrome({ onExit }: { onExit: () => void }) {
@@ -2388,10 +2386,10 @@ function ZenModeChrome({ onExit }: { onExit: () => void }) {
   }, []);
 
   return (
-    <>
+    <EditorNotice>
       {showHint ? (
         <div
-          className="pointer-events-none absolute left-1/2 top-4 z-40 flex -translate-x-1/2 animate-slide-up-fade items-center gap-1.5 rounded-full border border-border bg-panel px-3.5 py-1.5 text-[12px] font-medium text-secondary shadow-xl shadow-black/30 backdrop-blur-sm"
+          className={EDITOR_NOTICE_CLASS + ' animate-slide-up-fade border-border bg-panel font-medium'}
           role="status"
         >
           Zen mode ·
@@ -2405,7 +2403,7 @@ function ZenModeChrome({ onExit }: { onExit: () => void }) {
           to exit
         </div>
       ) : null}
-      <div className="absolute right-3 top-3 z-40">
+      <div className="ml-auto">
         <Tooltip content="Exit zen mode (F or Esc)" side="left">
           <IconButton
             className="border-border bg-panel opacity-50 shadow-lg shadow-black/20 backdrop-blur-sm transition-opacity duration-150 ease-pro hover:opacity-100 focus-visible:opacity-100"
@@ -2417,6 +2415,6 @@ function ZenModeChrome({ onExit }: { onExit: () => void }) {
           </IconButton>
         </Tooltip>
       </div>
-    </>
+    </EditorNotice>
   );
 }

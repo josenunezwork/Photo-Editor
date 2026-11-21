@@ -112,6 +112,7 @@ import {
 } from '@/lib/platform/sessionRecovery';
 import { hydrateRecoverySavedSelections } from '@/lib/platform/recoverySavedSelections';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
+import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNotice } from '@/ui/layout/EditorNoticeSeat';
 import { writeRecoveryCheckpointTabs } from './recoveryCheckpointWriter';
 import { registerRecoveryCheckpointWriter, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
 import {
@@ -1156,7 +1157,7 @@ function CanvasZoomReadout({
   }
 
   return (
-    <div className="pointer-events-none absolute left-1/2 top-12 z-30 -translate-x-1/2 rounded border border-border bg-panel px-3 py-1.5 text-[12px] text-primary shadow-xl shadow-black/30">
+    <div className={EDITOR_NOTICE_CLASS + ' border-border bg-panel'}>
       {Math.round(zoomReadout * 100)}%
     </div>
   );
@@ -9980,6 +9981,131 @@ export function CanvasView() {
         completionRef={cropPreviewCompletionRef}
       /></Suspense>
     ) : null}
+    <EditorNotice>
+      {showPerfHud && perfHudUnavailable ? (
+        <div className={EDITOR_NOTICE_CLASS + ' border-warn-border bg-warn-surface'} role="status">
+          <span className={EDITOR_NOTICE_MESSAGE_CLASS}>Performance diagnostics are unavailable offline.</span>
+          <button className="focus-ring pointer-events-auto shrink-0 rounded px-2 text-secondary hover:bg-hover [@media(pointer:coarse)]:h-11" onClick={() => { setPerfHudUnavailable(false); setPerfHudAttempt((attempt) => attempt + 1); }} type="button">Retry</button>
+        </div>
+      ) : null}
+      {transientDocumentPreviewState ? (
+        <div
+          aria-hidden="true"
+          className={EDITOR_NOTICE_CLASS + ' border-ask bg-ask-muted'}
+          data-transient-document-preview-chip="true"
+        >
+          <Sparkles className="h-3.5 w-3.5 shrink-0 text-ask" />
+          <span className="min-w-0 truncate">{transientDocumentPreviewState.visualLabel}</span>
+        </div>
+      ) : null}
+      {lookPresetPreviewVisible && lookPresetPreviewState ? (
+        <div
+          aria-hidden="true"
+          className={EDITOR_NOTICE_CLASS + ' border-accent-muted bg-panel'}
+          data-look-preview-hud="true"
+        >
+          <Sparkles className="h-3.5 w-3.5 shrink-0 text-accent-hover" />
+          <span className="min-w-0 truncate">
+            Previewing {lookPresetPreviewState.presetLabel} · {lookPresetPreviewNodeLabel}
+          </span>
+        </div>
+      ) : null}
+      {effectSoloPreviewVisible && effectSoloPreviewState ? (
+        <div
+          aria-hidden="true"
+          className={EDITOR_NOTICE_CLASS + ' border-accent-muted bg-panel'}
+          data-effect-solo-hud="true"
+        >
+          <Scan className="h-3.5 w-3.5 shrink-0 text-accent-hover" />
+          <span className="min-w-0 truncate">{effectSoloPreviewHudCopy}</span>
+        </div>
+      ) : null}
+      {pixelProvenanceResult ? (
+        pixelProvenanceInspectorUnavailable ? (
+          <div className={EDITOR_NOTICE_CLASS + ' border-warn-border bg-warn-surface'} role="status">
+            <span className={EDITOR_NOTICE_MESSAGE_CLASS}>Pixel provenance is unavailable offline until it has been opened once. Your document remains open.</span>
+            <button className="focus-ring pointer-events-auto shrink-0 rounded px-2 text-secondary hover:bg-hover [@media(pointer:coarse)]:h-11" onClick={() => setPixelProvenanceResult(null)} type="button">Dismiss</button>
+          </div>
+        ) : PixelProvenanceInspector ? (
+          <PixelProvenanceInspector
+            onOpenChange={(open) => {
+              if (!open) setPixelProvenanceResult(null);
+            }}
+            result={pixelProvenanceResult}
+          />
+        ) : (
+          <div className={EDITOR_NOTICE_CLASS + ' border-border bg-panel-raised'} role="status">
+            Loading pixel provenance inspector…
+          </div>
+        )
+      ) : null}
+      {dragActive ? (
+        <div
+          aria-label={dropOverlayMeta.ariaLabel}
+          className={EDITOR_NOTICE_CLASS + ' border-dashed border-accent bg-panel font-medium'}
+          role="status"
+        >
+          {dropOverlayMeta.label}
+        </div>
+      ) : null}
+      {busyLabel ? (
+        <div className={EDITOR_NOTICE_CLASS + ' border-border bg-panel font-medium'}>
+          <span aria-hidden="true" className="h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-accent-muted border-t-accent motion-reduce:animate-none" />
+          <span className={EDITOR_NOTICE_MESSAGE_CLASS}>{busyWorkAnnouncement(busyLabel)}</span>
+          {/* Only work that cooperates with Cancel exposes the control. */}
+          {cancellableBusyWork && cancellableBusyWork.label === busyLabel ? (
+            <button
+              aria-keyshortcuts={cancellableBusyWork.label === contentAwareScaleBusyLabel || cancellableBusyWork.label === wandSelectionBusyLabel ? 'Escape' : undefined}
+              aria-label={cancellableBusyWork.label === contentAwareScaleBusyLabel ? contentAwareScaleCancelLabel : cancelBusyWorkLabel(cancellableBusyWork.label)}
+              className="focus-ring pointer-events-auto h-8 rounded shrink-0 border border-border px-2 text-[11px] font-medium text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11"
+              onClick={cancellableBusyWork.cancel}
+              type="button"
+            >
+              {contentAwareScaleCancelButtonText}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      {/*
+        The canvas's busy channel, mounted whether or not the editor is working.
+        A live region created together with its text is announced by nothing, so
+        this one is present and empty at rest and the arrival of a label is the
+        content change a screen reader reads. `aria-busy` on the workspace is
+        the machine-readable half of the same fact.
+      */}
+      <span aria-atomic="true" aria-live="polite" className="sr-only" role="status">
+        {busyLabel ? busyWorkAnnouncement(busyLabel) : ''}
+      </span>
+      {/*
+        One panel, two meanings. A lost or restoring context is a wait the
+        browser is expected to end on its own, so it takes the busy overlay's
+        spinner and a status region; only a real verdict keeps the danger frame
+        and `role="alert"`. Reload is offered in every state — it is the only
+        way out of a wait that never ends — but it headlines only a verdict.
+      */}
+      {engineError && enginePanel ? (
+        <div
+          role={enginePanel.tone === 'wait' ? 'status' : 'alert'}
+          aria-live={enginePanel.tone === 'wait' ? 'polite' : undefined}
+          className={EDITOR_NOTICE_CLASS + ' bg-panel ' + (enginePanel.tone === 'wait' ? 'border-border' : 'border-danger')}
+        >
+          {enginePanel.tone === 'wait' ? (
+            <span aria-hidden="true" className="h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-accent-muted border-t-accent motion-reduce:animate-none" />
+          ) : null}
+          <p className={EDITOR_NOTICE_MESSAGE_CLASS + ' focus-ring whitespace-pre-line'} tabIndex={0}>{engineError.body}</p>
+          <button
+            className={'focus-ring pointer-events-auto h-8 shrink-0 rounded border px-3 [@media(pointer:coarse)]:h-11 ' + (enginePanel.reload === 'primary'
+              ? 'border-action-border bg-action ring-1 ring-inset ring-action-border font-semibold text-white hover:bg-action-hover'
+              : 'border-border bg-input text-secondary hover:bg-hover hover:text-primary')}
+            onClick={() => window.location.reload()}
+            type="button"
+          >
+            Reload
+          </button>
+        </div>
+      ) : null}
+      <CanvasZoomReadout controllerRef={zoomReadoutControllerRef} />
+    </EditorNotice>
     <section
       aria-busy={busyLabel !== null}
       aria-describedby="canvas-guide-instructions canvas-zoom-region-instructions canvas-straight-paint-instructions"
@@ -10216,38 +10342,6 @@ export function CanvasView() {
           className="pointer-events-none absolute z-[9] hidden border border-graph-neutral [:has(>[data-ask-draft-bar])>&]:block"
           style={{ left: outlineLeft, top: outlineTop, width: previewDoc.width * outlineZoom, height: previewDoc.height * outlineZoom }} />;
       })() : null}
-      {transientDocumentPreviewState ? (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute left-1/2 top-3 z-20 flex max-w-[calc(100%_-_24px)] -translate-x-1/2 items-center gap-1.5 rounded border border-ask bg-ask-muted px-2.5 py-1.5 text-[11px] text-primary shadow-sm [:has(>[data-ask-draft-bar])>&]:hidden"
-          data-transient-document-preview-chip="true"
-        >
-          <Sparkles className="h-3.5 w-3.5 shrink-0 text-ask" />
-          <span className="min-w-0 truncate">{transientDocumentPreviewState.visualLabel}</span>
-        </div>
-      ) : null}
-      {lookPresetPreviewVisible && lookPresetPreviewState ? (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute left-1/2 top-3 z-20 flex max-w-[calc(100%_-_24px)] -translate-x-1/2 items-center gap-1.5 rounded border border-accent-muted bg-panel px-2.5 py-1.5 text-[11px] text-primary shadow-sm"
-          data-look-preview-hud="true"
-        >
-          <Sparkles className="h-3.5 w-3.5 shrink-0 text-accent-hover" />
-          <span className="min-w-0 truncate">
-            Previewing {lookPresetPreviewState.presetLabel} · {lookPresetPreviewNodeLabel}
-          </span>
-        </div>
-      ) : null}
-      {effectSoloPreviewVisible && effectSoloPreviewState ? (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute left-1/2 top-3 z-20 flex max-w-[calc(100%_-_24px)] -translate-x-1/2 items-center gap-1.5 rounded border border-accent-muted bg-panel px-2.5 py-1.5 text-[11px] text-primary shadow-sm"
-          data-effect-solo-hud="true"
-        >
-          <Scan className="h-3.5 w-3.5 shrink-0 text-accent-hover" />
-          <span className="min-w-0 truncate">{effectSoloPreviewHudCopy}</span>
-        </div>
-      ) : null}
       {document && showGuides ? document.guides.map((guide) => {
         const position = guideDraft?.guideId === guide.id ? guideDraft.position : guide.position;
         const documentLeft = viewport.panX;
@@ -10444,12 +10538,8 @@ export function CanvasView() {
             </div>
         </>
       ) : null}
-      {showPerfHud ? (
-        perfHudUnavailable ? (
-          <div className="absolute left-2 top-2 z-30 rounded border border-warn-border bg-warn-surface p-2 text-[11px] text-primary shadow-lg shadow-black/30" role="status">
-            Performance diagnostics are unavailable offline. <button className="rounded px-1 text-secondary hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent" onClick={() => { setPerfHudUnavailable(false); setPerfHudAttempt((attempt) => attempt + 1); }} type="button">Retry</button>
-          </div>
-        ) : PerfHud ? <PerfHud /> : <div aria-live="polite" className="sr-only">Loading performance diagnostics…</div>
+      {showPerfHud && !perfHudUnavailable ? (
+        PerfHud ? <PerfHud /> : <div aria-live="polite" className="sr-only">Loading performance diagnostics…</div>
       ) : null}
       <input
         accept={OPEN_FILE_INPUT_ACCEPT}
@@ -10520,34 +10610,6 @@ export function CanvasView() {
             </div>
           </div>
         ) : CullMode ? <CullMode /> : <div aria-live="polite" className="sr-only">Loading Cull…</div>
-      ) : null}
-      {pixelProvenanceResult ? (
-        pixelProvenanceInspectorUnavailable ? (
-          <div className="absolute inset-x-4 bottom-4 z-40 rounded border border-warn-border bg-warn-surface px-3 py-2 text-[12px] text-primary shadow-xl shadow-black/30" role="status">
-            Pixel provenance is unavailable offline until it has been opened once. Your document remains open.
-            <button className="ml-3 rounded px-1 py-0.5 text-secondary hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent" onClick={() => setPixelProvenanceResult(null)} type="button">Dismiss</button>
-          </div>
-        ) : PixelProvenanceInspector ? (
-          <PixelProvenanceInspector
-            onOpenChange={(open) => {
-              if (!open) setPixelProvenanceResult(null);
-            }}
-            result={pixelProvenanceResult}
-          />
-        ) : (
-          <div className="absolute inset-x-4 bottom-4 z-40 rounded border border-border bg-panel-raised px-3 py-2 text-[12px] text-secondary shadow-xl shadow-black/30" role="status">
-            Loading pixel provenance inspector…
-          </div>
-        )
-      ) : null}
-      {dragActive ? (
-        <div
-          aria-label={dropOverlayMeta.ariaLabel}
-          className="pointer-events-none fixed inset-3 z-[60] grid place-items-center rounded-panel border-2 border-dashed border-accent bg-app px-6 text-center text-[20px] font-medium text-primary"
-          role="status"
-        >
-          {dropOverlayMeta.label}
-        </div>
       ) : null}
       {archiveImportResult && archiveImportResult.added > 0 ? (
         <Suspense fallback={null}><ProjectArchiveResultDialogLazy
@@ -10620,50 +10682,6 @@ export function CanvasView() {
         onLeaveDeletion={recoveryReview.leaveDeletion} onConfirmDeletion={recoveryReview.confirmDeletion}
         onReviewAllDeletion={recoveryReview.reviewAllDeletion} /></Suspense> : null}
       {geometryBusyWork ? <GeometryProgressDialog work={geometryBusyWork} /> : null}
-      {busyLabel ? (
-        <div className="pointer-events-none absolute inset-0 z-40 grid place-items-center">
-          <div className="flex items-center gap-2.5 rounded-lg border border-border bg-panel px-4 py-2.5 text-[12px] font-medium text-primary shadow-xl shadow-black/40 backdrop-blur-sm">
-            {/*
-              Plain visible text. The announcement is the always-mounted region
-              below, which is why this pill carries neither `role="status"` nor
-              `aria-live`: two live regions holding one sentence announce it
-              twice, and a region minted together with its text announces it
-              not at all.
-            */}
-            <span className="flex min-w-0 items-center gap-2.5">
-              <span aria-hidden="true" className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-accent-muted border-t-accent motion-reduce:animate-none" />
-              <span>{busyWorkAnnouncement(busyLabel)}</span>
-            </span>
-            {/*
-              Cancel is offered for worker filters and cooperative Content-Aware Scale.
-              Other `deferHeavyWork` callers still run one synchronous callback and cannot
-              stop mid-kernel. The container stays `pointer-events-none`; the button opts
-              itself back in.
-            */}
-            {cancellableBusyWork && cancellableBusyWork.label === busyLabel ? (
-              <button
-                aria-keyshortcuts={cancellableBusyWork.label === contentAwareScaleBusyLabel || cancellableBusyWork.label === wandSelectionBusyLabel ? 'Escape' : undefined}
-                aria-label={cancellableBusyWork.label === contentAwareScaleBusyLabel ? contentAwareScaleCancelLabel : cancelBusyWorkLabel(cancellableBusyWork.label)}
-                className="focus-ring pointer-events-auto h-8 rounded border border-border px-2 text-[11px] font-medium text-secondary hover:bg-hover hover:text-primary"
-                onClick={cancellableBusyWork.cancel}
-                type="button"
-              >
-                {contentAwareScaleCancelButtonText}
-              </button>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
-      {/*
-        The canvas's busy channel, mounted whether or not the editor is working.
-        A live region created together with its text is announced by nothing, so
-        this one is present and empty at rest and the arrival of a label is the
-        content change a screen reader reads. `aria-busy` on the section above is
-        the machine-readable half of the same fact.
-      */}
-      <span aria-atomic="true" aria-live="polite" className="sr-only" role="status">
-        {busyLabel ? busyWorkAnnouncement(busyLabel) : ''}
-      </span>
       {/*
         Corner ownership (keep new widgets a deliberate choice). The bottom-right
         is a FOUR-seat stack — the view bar above, this bell, the Jobs launcher,
@@ -10696,39 +10714,6 @@ export function CanvasView() {
         observation={editorGuardObservation}
         ports={editorGuardPorts}
       /></Suspense> : null}
-      {/*
-        One panel, two meanings. A lost or restoring context is a wait the
-        browser is expected to end on its own, so it takes the busy overlay's
-        spinner and a status region; only a real verdict keeps the danger frame
-        and `role="alert"`. Reload is offered in every state — it is the only
-        way out of a wait that never ends — but it headlines only a verdict.
-      */}
-      {engineError && enginePanel ? (
-        <div
-          role={enginePanel.tone === 'wait' ? 'status' : 'alert'}
-          aria-live={enginePanel.tone === 'wait' ? 'polite' : undefined}
-          className={`absolute left-1/2 top-1/2 z-40 w-[360px] -translate-x-1/2 -translate-y-1/2 rounded border bg-panel p-4 text-[12px] text-primary ${enginePanel.tone === 'wait' ? 'border-border' : 'border-danger'}`}
-        >
-          <div className="flex items-start gap-2.5">
-            {enginePanel.tone === 'wait' ? (
-              <span aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-accent-muted border-t-accent motion-reduce:animate-none" />
-            ) : null}
-            <p className="min-w-0 whitespace-pre-line">{engineError.body}</p>
-          </div>
-          <div className="mt-4 flex items-center justify-end">
-            <button
-              className={enginePanel.reload === 'primary'
-                ? 'focus-ring h-8 rounded border border-action-border bg-action ring-1 ring-inset ring-action-border px-3 text-[12px] font-semibold text-white transition-colors duration-150 ease-pro hover:bg-action-hover'
-                : 'focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary'}
-              onClick={() => window.location.reload()}
-              type="button"
-            >
-              Reload
-            </button>
-          </div>
-        </div>
-      ) : null}
-      <CanvasZoomReadout controllerRef={zoomReadoutControllerRef} />
       <div
         className="pointer-events-none absolute z-30 w-32 rounded border border-border bg-panel px-2 py-1 text-center text-xs text-primary shadow-lg"
         data-heal-edge-readout

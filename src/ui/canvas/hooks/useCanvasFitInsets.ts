@@ -1,5 +1,5 @@
 import { useLayoutEffect, type RefObject } from 'react';
-import { canvasFitInsets, CANVAS_DRAFT_TOP, CANVAS_SEAT_GAP, manualDraftTop, photoSeatRect, sameCanvasInsets, type CanvasFitInsets } from '@/lib/shell/canvasFitInsets';
+import { canvasFitInsets, CANVAS_DRAFT_TOP, manualDraftTop, photoSeatRect, sameCanvasInsets, type CanvasFitInsets } from '@/lib/shell/canvasFitInsets';
 import { useEditorStore } from '@/state/editorStore';
 
 const DRAFT_BAR = '[data-ask-draft-bar]';
@@ -72,12 +72,10 @@ export function useCanvasFitInsets(container: RefObject<HTMLElement | null>) {
           ? manualDraftTop(photoSeatRect(canvas, state.viewport, state.document.width, state.document.height), canvas, height, bottomInset, rulerInset)
           : CANVAS_DRAFT_TOP;
         css('--canvas-draft-top', top);
-        css('--canvas-toast-top', top + height + CANVAS_SEAT_GAP);
         const topSeats = [{ left: canvas.left, right: canvas.right, top: canvas.top + top, bottom: canvas.top + top + height }];
         next = { top: canvasFitInsets(canvas, topSeats, []).top, bottom: bottomInset };
       } else {
         css('--canvas-draft-top', CANVAS_DRAFT_TOP);
-        css('--canvas-toast-top', 12);
       }
 
       if (sameCanvasInsets(target, next)) {

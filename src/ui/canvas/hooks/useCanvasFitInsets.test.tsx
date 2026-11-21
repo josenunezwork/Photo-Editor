@@ -33,18 +33,16 @@ function setup(reduced = true, manual = false, withDraft = true) {
   return { host, draft, state };
 }
 
-it('reserves the measured bar immediately with reduced motion and offsets toasts instead of the bar', async () => {
+it('reserves the measured draft bar immediately and ignores notices in editor chrome', async () => {
   const { host, draft, state } = setup();
   expect(state.canvasSize.fitInsets).toEqual({ top: 114, bottom: 0 });
-  expect(host.style.getPropertyValue('--canvas-toast-top')).toBe('114px');
   const toast = document.createElement('div'); toast.dataset.canvasToastStack = 'true';
-  await act(async () => { host.append(toast); });
+  await act(async () => { host.before(toast); });
   act(() => { vi.advanceTimersByTime(20); });
   expect(state.canvasSize.fitInsets).toEqual({ top: 114, bottom: 0 });
   await act(async () => { draft.remove(); });
   act(() => { vi.advanceTimersByTime(20); });
   expect(state.canvasSize.fitInsets).toEqual({ top: 0, bottom: 0 });
-  expect(host.style.getPropertyValue('--canvas-toast-top')).toBe('12px');
 });
 
 it('eases a fitted view and reaches its exact final inset', () => {
