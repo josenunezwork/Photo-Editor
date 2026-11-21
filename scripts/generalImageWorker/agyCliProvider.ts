@@ -1,3 +1,4 @@
+import { runWorkerRaster } from './computePool';
 /**
  * Pinned Antigravity CLI (`agy`) planner/critic backend: the same status/propose surface as the Codex and Claude CLI
  * backends, served by the local signed-in `agy acp --stdio` server. Turns cost metered ledgers nothing ($0 estimate).
@@ -326,7 +327,7 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
       let turnResult: { proposal: NonNullable<ReturnType<typeof admitAgyStream>['proposal']>; receipt: GeneralImageModelReceipt };
       try {
         // Verified review contexts are keyed by the caller's request identity.
-        const projected = projectAgyRequest(request);
+        const projected = await runWorkerRaster(signal, () => projectAgyRequest(request));
         const sessionKey = resolveAgySessionKey(request, model, effort, projected.systemAppend);
         let admitted: VerifiedClaudeExecutable;
         try {

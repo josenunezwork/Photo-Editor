@@ -1,3 +1,4 @@
+import { runWorkerRaster } from './computePool';
 import { GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA } from '@/lib/automation/generalImage/collection/collectionSelectionTypes';
 import { collectionRepairUsageOverage, prepareGeneralImageCollectionRepairModelContract, validateGeneralImageCollectionRepairModelDecision } from './collectionRepairModelContract';
 import { Buffer } from 'node:buffer';
@@ -130,7 +131,7 @@ export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralIm
       catch (error) { if (signal.aborted) throw error; throw new GeneralImageModelTurnError('provider-refused', null, 'model routing could not be read', 'provider-unavailable'); }
       active();
       if (!matchesProviderRoutingPolicy(request, policy.policyId) || (request.role === 'critic' ? !['critic', 'expert-critic'].includes(request.routing.route) : request.role !== 'planner' || !['routine', 'repair'].includes(request.routing.route))) throw new GeneralImageModelTurnError('provider-refused');
-      const contract = prepareGeneralImageModelContract(request);
+      const contract = await runWorkerRaster(signal, () => prepareGeneralImageModelContract(request));
       const parts: Record<string, unknown>[] = generalImageModelInputParts(contract).map(part => {
         if ('text' in part) return { text: part.text };
         const match = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(part.image);
@@ -206,7 +207,7 @@ export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralIm
       catch (error) { if (signal.aborted) throw error; throw new GeneralImageModelTurnError('provider-refused'); }
       active();
       if (request.routingPolicyId !== policy.policyId || request.model !== policy.routine.model || request.modelCeilingMicros !== policy.routine.maxCostMicrosPerCall) throw new GeneralImageModelTurnError('provider-refused');
-      const contract = prepareGeneralImageCollectionSampleModelContract(request);
+      const contract = await runWorkerRaster(signal, () => prepareGeneralImageCollectionSampleModelContract(request));
       const parts: Record<string, unknown>[] = [{ text: contract.metadata }];
       for (const preview of [contract.preview]) {
         const match = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(preview.dataUrl);
@@ -283,7 +284,7 @@ export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralIm
       catch (error) { if (signal.aborted) throw error; throw new GeneralImageModelTurnError('provider-refused'); }
       active();
       if (request.routingPolicyId !== policy.policyId || request.model !== policy.routine.model || request.modelCeilingMicros !== policy.routine.maxCostMicrosPerCall) throw new GeneralImageModelTurnError('provider-refused');
-      const contract = prepareGeneralImageCollectionRepairModelContract(request);
+      const contract = await runWorkerRaster(signal, () => prepareGeneralImageCollectionRepairModelContract(request));
       const parts: Record<string, unknown>[] = [{ text: contract.metadata }];
       for (const preview of contract.previews) {
         const match = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(preview.dataUrl);

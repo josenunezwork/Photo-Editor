@@ -1,3 +1,4 @@
+import { runWorkerRaster } from './computePool';
 /**
  * Pinned Codex CLI planner/critic backend: the same status/propose surface as the Gemini backend, served by the local
  * subscription CLI. Turns cost the OpenAI/Gemini ledgers nothing; receipts carry exact tokens and a $0 estimate.
@@ -137,7 +138,7 @@ export function createCodexCliGeneralImageProviderBackend(options: CodexCliGener
       let turnResult: { proposal: NonNullable<ReturnType<typeof admitCodexStream>['proposal']>; receipt: GeneralImageModelReceipt };
       try {
         // Verified review contexts are keyed by the caller's request identity.
-        const projected = projectCodexRequest(request);
+        const projected = await runWorkerRaster(signal, () => projectCodexRequest(request));
         let admitted: VerifiedClaudeExecutable;
         try { admitted = await executable(signal, deadline - 5000); }
         catch (error) {

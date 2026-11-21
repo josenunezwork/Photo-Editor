@@ -1,3 +1,4 @@
+import { runWorkerRaster } from './computePool';
 import type { GeneralImageImageReceipt } from '@/lib/automation/generalImage/types';
 import { createGeneralImageMethodReferenceWitnessFromCollection, digestGeneralImageMethodReferenceWitness } from '@/lib/automation/generalImage/methodReferenceWitness';
 import { GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_RECEIPT_SCHEMA, GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_PROOF_REVISION, type GeneralImageMethodPreparedReferenceCapability } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
@@ -192,7 +193,7 @@ export class GeneralImageCollectionBroker {
     };
     try {
       if(!active())return await block('stopped');
-      if(this.parent(request)!==session||!await verifyCollectionSelectionSheet(request,manifest))return await block('unavailable');
+      if(this.parent(request)!==session||!await runWorkerRaster(callSignal, () => verifyCollectionSelectionSheet(request,manifest)))return await block('unavailable');
       if(!active())return await block('stopped');
       const projected=projectGeneralImageCollectionSelectionModelRequest(manifest,selectionId,request.sheetPngBase64);
       if(!projected||!backend.selectRepresentative)return await block('unavailable');

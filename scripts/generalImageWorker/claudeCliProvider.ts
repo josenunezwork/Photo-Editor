@@ -1,3 +1,4 @@
+import { runWorkerRaster } from './computePool';
 /**
  * Pinned Claude CLI planner/critic backend: the same status/propose surface as the Gemini backend, served by the local
  * subscription CLI. Turns cost the OpenAI/Gemini ledgers nothing; receipts carry exact tokens and a $0 estimate.
@@ -136,7 +137,7 @@ export function createClaudeCliGeneralImageProviderBackend(options: ClaudeCliGen
       try {
         // The caller's own request object: verified review contexts (continuation, mask boundary and coverage, partial application)
         // are keyed by it, so a copy loses them and every continuation review was refused (wave 37: 11 expert reviews).
-        const projected = projectClaudeRequest(request);
+        const projected = await runWorkerRaster(signal, () => projectClaudeRequest(request));
         let admitted: VerifiedClaudeExecutable;
         try { admitted = await executable(signal, deadline - 5000); }
         catch {

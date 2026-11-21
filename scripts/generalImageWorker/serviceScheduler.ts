@@ -1,5 +1,5 @@
 type Release = () => void;
-type SchedulerResource = 'task' | 'model' | 'image' | 'sandbox' | 'native';
+type SchedulerResource = 'task' | 'model' | 'image' | 'sandbox' | 'native' | 'compute' | 'sam';
 
 export class GeneralImageSchedulerBusyError extends Error {
   constructor(readonly resource: SchedulerResource) {
@@ -85,6 +85,7 @@ class Pool {
 
 export interface GeneralImageServiceSchedulerOptions {
   readonly maxQueuedPerTask?: number;
+  readonly maxResourceWaiters?: number;
   readonly serializeLocalCompute?: boolean;
   /** Maximum concurrent isolated Python sandbox containers (1..3); defaults to 1. */
   readonly sandboxConcurrency?: number;
@@ -93,11 +94,12 @@ export interface GeneralImageServiceSchedulerOptions {
 /** Callers acquire task ordering before resource pools and retain it through cleanup. */
 export class GeneralImageServiceScheduler {
   private readonly tasks = new Map<string, Pool>();
-  private readonly model = new Pool(4, 'model');
+  private readonly model: Pool;
+  private readonly sam: Pool;
   private readonly sandbox: Pool;
   private readonly branchSandbox = new Pool(3, 'sandbox');
   private readonly native: Pool;
-  private readonly image = new Pool(4, 'image');
+  private readonly image: Pool;
   private readonly maxQueuedPerTask: number;
 
   constructor(options: GeneralImageServiceSchedulerOptions = {}) {
@@ -109,8 +111,12 @@ export class GeneralImageServiceScheduler {
     if (!Number.isSafeInteger(sandboxConcurrency) || sandboxConcurrency < 1 || sandboxConcurrency > 3) {
       throw new RangeError('Invalid sandbox concurrency limit.');
     }
-    this.sandbox = new Pool(sandboxConcurrency, 'sandbox');
-    this.native = options.serializeLocalCompute ? this.sandbox : new Pool(1, 'native');
+    const maxResourceWaiters = options.maxResourceWaiters ?? 8;
+    this.model = new Pool(4, 'model', maxResourceWaiters);
+    this.image = new Pool(4, 'image', maxResourceWaiters);
+    this.sam = new Pool(1, 'sam', maxResourceWaiters);
+    this.sandbox = new Pool(sandboxConcurrency, 'sandbox', maxResourceWaiters);
+    this.native = options.serializeLocalCompute ? this.sandbox : new Pool(1, 'native', maxResourceWaiters);
   }
 
   setModelLimit(limit: number): void { this.model.setLimit(limit); }
@@ -119,6 +125,7 @@ export class GeneralImageServiceScheduler {
   acquireBranchSandbox(signal: AbortSignal): Promise<Release> { return this.branchSandbox.acquire(signal); }
   acquireNative(signal: AbortSignal): Promise<Release> { return this.native.acquire(signal); }
   acquireLocal(signal: AbortSignal): Promise<Release> { return this.acquireNative(signal); }
+  acquireSam(signal: AbortSignal): Promise<Release> { return this.sam.acquire(signal); }
   acquireImage(signal: AbortSignal): Promise<Release> { return this.image.acquire(signal); }
 
   /** Idle describes scheduler ownership only; grant retirement remains service-owned. */
