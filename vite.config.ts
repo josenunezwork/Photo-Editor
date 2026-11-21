@@ -570,6 +570,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // other, so keymap can read the Ask shortcuts before they initialize.
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/effect/effectHistoryCopy.ts' },
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/layer/layerDuplicateRequest.ts' },
+  { chunk: 'editor-core', match: 'exact', path: 'src/lib/layer/lutEffect.ts' },
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/shell/toneAdjustmentEntry.ts' },
   ...EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS.map(path => ({ chunk: 'export-dialog' as const, match: 'exact' as const, path })),
   // Layered Export opens only from File > Export Layered, after a click, behind the same

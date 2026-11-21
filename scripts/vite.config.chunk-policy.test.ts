@@ -248,9 +248,10 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     expect(manualChunkForPinnedSource('/project/node_modules/react/index.js')).toBeUndefined();
   });
 
-  it('keeps the synchronous tone shortcut with its editor store', () => {
+  it('keeps synchronous tone and LUT publishing helpers with their editor store', () => {
     for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
       expect(manualChunkForPinnedSource('/project/src/lib/shell/toneAdjustmentEntry.ts', mode)).toBe('editor-core');
+      expect(manualChunkForPinnedSource('/project/src/lib/layer/lutEffect.ts', mode)).toBe('editor-core');
     }
   });
 
