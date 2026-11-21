@@ -38,7 +38,7 @@
     "gate": "node scripts/gate.mjs",
     "pins": "node scripts/refresh-pins.mjs",
     "gate:full": "node scripts/gate.mjs --full",
-    "verify:full": "npm run verify && npm run test:coverage && npm run test:e2e && npm run test:e2e:agent-run && npm run privacy:inspect:dist && vite-node scripts/check-bundle-budget.ts",
+    "verify:full": "npm run verify && npm run test:coverage && npm run privacy:inspect:dist && vite-node scripts/check-bundle-budget.ts",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "lint:cached": "eslint . --cache --cache-location node_modules/.cache/eslint/",

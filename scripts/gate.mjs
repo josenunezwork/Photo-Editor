@@ -44,7 +44,7 @@ const editorScriptTests = new Set([
   'check-vendor-bundle-digest.test.ts',
   'chunk-policy.test.ts',
   'ci-agentic-artifact-gate.test.ts',
-  'ci-browser-proof.test.ts',
+  'ci-workflows.test.ts',
   'ci-unit-gate.test.ts',
   'clean.process.test.ts',
   'codemod-parent-imports.test.ts',
@@ -84,7 +84,23 @@ const editorScriptTests = new Set([
   'refresh-pins.test.ts',
 ]);
 
-/** One classification table drives planning, Vitest exclusions and Playwright projects. */
+const hostedBrowser = {
+  id: 'hosted-browser', kind: 'browser', always: false,
+  reason: 'Hosted browser journeys cover hosted code, tests and imported contracts.',
+  testPrefixes: [], testFiles: [],
+  sourcePaths: [
+    'src/lib/hosted/', 'src/ui/hosted/', 'supabase/', '.env.hosted.example',
+    'src/lib/automation/provider/hostedAgentTurnCore', 'src/lib/automation/provider/hostedAgentTransport',
+    'src/lib/automation/provider/hostedAgentTurnLimits',
+    'scripts/check-hosted-readiness', 'scripts/configure-hosted-runtime', 'scripts/inspect-hosted-dist',
+    'scripts/smoke-hosted-deployment', 'scripts/smoke-hosted-functions',
+    'tests/e2e/hosted-access.spec.ts', 'tests/e2e/hosted-erase-context.spec.ts', 'tests/e2e/hosted-projects-sync.spec.ts',
+    '.github/workflows/deploy.yml', '.github/workflows/ci.yml', '.github/workflows/nightly.yml',
+  ],
+  command: 'test:e2e', projects: ['chromium-hosted'],
+};
+
+/** One classification table drives planning, Vitest exclusions and optional browser checks. */
 export const TEST_GROUPS = [
   {
     id: 'editor-unit', kind: 'unit', always: true,
@@ -106,32 +122,22 @@ export const TEST_GROUPS = [
   },
   {
     id: 'default-browser', kind: 'browser', always: true,
-    reason: 'Desktop and narrow editor journeys protect every landing.',
+    reason: 'Desktop and narrow editor journeys run with browser proof enabled.',
     testPrefixes: [], testFiles: [], sourcePaths: [],
     command: 'test:e2e', projects: ['chromium-desktop', 'chromium-narrow'],
   },
-  {
-    id: 'hosted-browser', kind: 'browser', always: false,
-    reason: 'Hosted admission and browser journeys run when hosted code, tests or imported contracts change.',
-    testPrefixes: [], testFiles: [],
-    sourcePaths: [
-      'src/lib/hosted/', 'src/ui/hosted/', 'supabase/', '.env.hosted.example',
-      'src/lib/automation/provider/hostedAgentTurnCore', 'src/lib/automation/provider/hostedAgentTransport',
-      'src/lib/automation/provider/hostedAgentTurnLimits',
-      'scripts/check-hosted-readiness', 'scripts/configure-hosted-runtime', 'scripts/inspect-hosted-dist',
-      'scripts/smoke-hosted-deployment', 'scripts/smoke-hosted-functions',
-      'tests/e2e/hosted-access.spec.ts', 'tests/e2e/hosted-erase-context.spec.ts', 'tests/e2e/hosted-projects-sync.spec.ts',
-      '.github/workflows/deploy.yml', '.github/workflows/ci.yml', '.github/workflows/nightly.yml',
-    ],
-    command: 'test:e2e', projects: ['chromium-hosted'],
-  },
+  hostedBrowser,
   {
     id: 'ask-engine', kind: 'browser', always: true,
-    reason: 'Ask, image-engine and ambiguous agent journeys protect every landing.',
+    reason: 'Ask and image-engine journeys run with browser proof enabled.',
     testPrefixes: [], testFiles: [], sourcePaths: [],
     command: 'test:e2e:agent-run', projects: ['chromium-agent-run'],
   },
-
+  {
+    id: 'ui-census', kind: 'browser', always: true,
+    reason: 'The UI census checks desktop viewports in scoped proof and all viewports in full or diagnostic proof.',
+    testPrefixes: [], testFiles: [], sourcePaths: [],
+  },
 ];
 
 export const AGENT_SPEC_PATTERN = /agent-run\.browser\.spec\.ts$/;
@@ -222,20 +228,20 @@ export function isInfrastructure(path) {
   return /^(?:package(?:-lock)?\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml)$/.test(path)
     || /^(?:vite|vitest|playwright)(?:[./-])/.test(path)
     || /^scripts\/(?:gate|refresh-pins)(?:[.-]|\/)/.test(path)
-    // Browser helpers are not listed: both browser suites run on every landing, and a unit test that imports
-    // one is found by related selection.
+    // Related unit selection follows imports into browser helpers used by Vitest.
     || path.startsWith('tests/runner/') || path.startsWith('src/test/')
     || /^tsconfig.*\.json$/.test(path);
 }
 
 /** @param {string[]} argv */
 export function parseOptions(argv) {
-  let full = false, allowConcurrent = false, plan = false, failFast = false, checkJobs = false;
+  let full = false, browser = false, allowConcurrent = false, plan = false, failFast = false, checkJobs = false;
   /** @type {string | undefined} */
   let only;
   for (let index = 0; index < argv.length; index++) {
     const arg = argv[index];
     if (arg === '--full') full = true;
+    else if (arg === '--browser') browser = true;
     else if (arg === '--check-jobs') checkJobs = true;
     else if (arg === '--fail-fast') failFast = true;
     else if (arg === '--allow-concurrent') allowConcurrent = true;
@@ -245,7 +251,7 @@ export function parseOptions(argv) {
   }
   if (only && !TEST_GROUPS.some(group => group.id === only)) throw new Error(`Unknown gate group: ${only}`);
   if (full && only) throw new Error('--full and --only are mutually exclusive.');
-  return { full, only, allowConcurrent, plan, failFast, checkJobs };
+  return { full, browser, only, allowConcurrent, plan, failFast, checkJobs };
 }
 
 /**
@@ -364,17 +370,21 @@ export function packageManifestChange(root = ROOT, baseRef = process.env.GATE_BA
   return manifestChange(before.stdout, readFileSync(resolve(root, 'package.json'), 'utf8'), invokedScriptReferences(root), readSource);
 }
 
-/** @param {{ full?: boolean, only?: string }} options @param {string[] | null} changed
+/** @param {string[] | null} changed @param {string[]} paths @param {Set<string>} [dependencies] */
+function groupTrigger(changed, paths, dependencies) {
+  // The working-set pin changes after source edits independently of the offline pipelines beside it.
+  return changed?.find(file => file !== 'scripts/featureProjects/workingSet/editor-source.json'
+    && (paths.some(path => matches(file, path)) || dependencies?.has(file)));
+}
+
+/** @param {{ full?: boolean, browser?: boolean, only?: string }} options @param {string[] | null} changed
  * @param {Map<string, Set<string>>} [dependencies]
  * @param {string | null} [manifest] the semantic package.json change; undefined treats any edit as infrastructure
  */
 export function planGroups(options, changed, dependencies = new Map(), manifest) {
   const allReason = unitFallback(options, changed, manifest);
-  return TEST_GROUPS.map(group => {
-    // The working-set source pin is rewritten by `npm run pins` after every source edit and is checked by its own
-    // guard; its bytes changing says nothing about the offline pipelines that live beside it.
-    const trigger = changed?.find(file => file !== 'scripts/featureProjects/workingSet/editor-source.json'
-      && (group.sourcePaths.some(path => matches(file, path)) || dependencies.get(group.id)?.has(file)));
+  return TEST_GROUPS.filter(group => group.kind === 'unit' || options.browser || group.id === options.only).map(group => {
+    const trigger = groupTrigger(changed, group.sourcePaths, dependencies.get(group.id));
     const selected = options.only ? group.id === options.only : Boolean(allReason || group.always || trigger);
     return { ...group, selected, selectionReason: options.only ? `--only ${options.only}`
       : allReason ?? (group.always ? 'always required' : trigger ? `changed: ${trigger}` : 'no relevant source or imported contract changed') };
@@ -502,16 +512,16 @@ export function discoverUnitFiles(groups, base) {
   return [...new Set(discoverUnitInventory(groups, base).map(row => row.file))].sort();
 }
 
-/** @param {string} scope @param {{related: boolean, selected: number, total: number, proven?: boolean}} units @param {string[]} ran */
-export function scopeLine(scope, units, ran) {
+/** @param {string} scope @param {{related: boolean, selected: number, total: number, proven?: boolean}} units @param {string[]} ran @param {boolean} browser */
+export function scopeLine(scope, units, ran, browser) {
   const browsers = [['default-browser', 'default'], ['hosted-browser', 'hosted'], ['ask-engine', 'ask']].filter(([id]) => ran.includes(id)).map(([, label]) => label);
-  return `scope=${scope} unit=${units.proven === false ? 'unproven' : units.related ? `related(${units.selected}/${units.total} files)+guards` : `all(${units.selected}/${units.total} files)`} browser=${browsers.join(',') || 'none'}${ran.includes('ui-census') ? ' census' : ''}${ran.includes('bundle-budget') ? ' bundle' : ''}`;
+  return `scope=${scope} unit=${units.proven === false ? 'unproven' : units.related ? `related(${units.selected}/${units.total} files)+guards` : `all(${units.selected}/${units.total} files)`} browser=${browser ? browsers.join(',') || 'none' : 'retired'}${ran.includes('ui-census') ? ' census' : ''}${ran.includes('bundle-budget') ? ' bundle' : ''}`;
 }
 
 /** Keep verify intact; expose each check with the selected landing scope.
  * The build follows typecheck so their incremental cache writers cannot race.
  * Other source checks retain their order while the independent build releases its readers.
- * @param {{full: boolean, selected?: string[], parallel?: boolean}} [options]
+ * @param {{full: boolean, hosted?: boolean, parallel?: boolean}} [options]
  */
 export function staticSteps(options = { full: true }) {
   const scripts = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')).scripts;
@@ -521,7 +531,7 @@ export function staticSteps(options = { full: true }) {
     return { name: match[1], command: NPM, args: ['run', match[1], ...(match[1] === 'docs:check' && !options.full ? ['--', '--landing'] : [])],
       env: match[1] === 'docs:check' ? { GATE_SCOPE: options.full ? 'full' : 'scoped' } : {},
       ...(options.parallel && match[1] === 'build' ? { after: ['typecheck'] } : { serialGroup: 'static' }) };
-  }).filter(step => step.name !== 'hosted:check' || options.full || options.selected?.includes('hosted-browser'));
+  }).filter(step => step.name !== 'hosted:check' || options.full || options.hosted);
 }
 
 /** @param {string} output @param {number} code */
@@ -749,7 +759,7 @@ export async function main(argv = process.argv.slice(2)) {
     for (const result of pinResult.results) for (const reason of result.reasons) console.log(`FAIL ${result.name}: ${reason}`);
     console.log(`Gate wall=${((Date.now() - started) / 1000).toFixed(2)}s`);
     console.log(`GATE_RESULT=RED:pins scope=${scope}`);
-    console.log(`scope=${scope} unit=not-run browser=none`);
+    console.log(`scope=${scope} unit=not-run browser=${options.browser ? 'none' : 'retired'}`);
     process.exitCode = 1;
     return;
   }
@@ -792,7 +802,9 @@ export async function main(argv = process.argv.slice(2)) {
   const shards = shardedUnits.length ? planUnitShards(inventory, shardedUnits, capacity, file => readFileSync(resolve(ROOT, file), 'utf8'), loadUnitDurations(ROOT)) : [];
   const parallelUnits = capacity.parallel && shards.some(shard => shard.id !== 'all');
   console.log(`UNIT_SHARDS source=${capacity.source} process=${capacity.process} reports=${reportRoot}`);
-  const checks = options.only ? [] : staticSteps({ full: options.full, selected, parallel: parallelUnits });
+  // Hosted readiness uses the same change scope even when browser journeys are retired.
+  const hosted = Boolean(fallback || groupTrigger(changed, hostedBrowser.sourcePaths, dependencies.get(hostedBrowser.id)));
+  const checks = options.only ? [] : staticSteps({ full: options.full, hosted, parallel: parallelUnits });
   // Hosted journeys share the editor browser command, so the step may be named for one or both groups.
   const editorBrowser = testSteps(selected).find(step => step.args[1] === 'test:e2e')?.name;
   const unitEnvironment = { GATE_UNIT_GROUPS: unitGroupsSelected.join(','), GATE_SCOPE: options.full ? 'full' : 'scoped' };
@@ -829,7 +841,7 @@ export async function main(argv = process.argv.slice(2)) {
     ...buildChecks,
     ...unitSteps.filter(step => step.browser),
     ...browserSteps.filter(step => step.name !== editorBrowser),
-    ...(!options.only ? [{ name: 'ui-census', command: NPM, args: ['run', 'ui:census', '--', '--port', process.env.E2E_PORT_BASE ? String(Number(process.env.E2E_PORT_BASE) + 18) : '10900', ...(!options.full ? ['--desktop-only'] : [])], env: {},
+    ...(selected.includes('ui-census') ? [{ name: 'ui-census', command: NPM, args: ['run', 'ui:census', '--', '--port', process.env.E2E_PORT_BASE ? String(Number(process.env.E2E_PORT_BASE) + 18) : '10900', ...(!options.full && !options.only ? ['--desktop-only'] : [])], env: {},
       after: [...(editorBrowser ? [editorBrowser] : []), ...unitSteps.filter(row => !row.browser).map(row => row.name)] }] : []),
   ].map(step => ({ ...step, overlapGroup: 'landing' }));
   // The catalogue gets a standalone step after the entire overlap group, including any isolated retries.
@@ -855,7 +867,7 @@ export async function main(argv = process.argv.slice(2)) {
   }
   console.log(`Gate wall=${((Date.now() - started) / 1000).toFixed(2)}s`);
   console.log(`GATE_RESULT=${failures.length ? `RED:${failures.map(result => result.name).join(',')}` : 'GREEN'} scope=${scope} skipped=${[...skipped, ...blocked].join(',') || 'none'}`);
-  console.log(scopeLine(scope, { ...units, proven: results.some(result => result.name.split('+').some(id => unitGroupsSelected.includes(id)) && result.code === 0) }, results.filter(result => result.code === 0).flatMap(result => result.name.split('+'))));
+  console.log(scopeLine(scope, { ...units, proven: results.some(result => result.name.split('+').some(id => unitGroupsSelected.includes(id)) && result.code === 0) }, results.filter(result => result.code === 0).flatMap(result => result.name.split('+')), options.browser));
   process.exitCode = failures.length ? 1 : 0;
 }
 

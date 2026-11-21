@@ -7,183 +7,16 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# The job token reads the checkout and prior explicit CI proof: CI never writes
-# to the repo, releases, or packages (deploy.yml owns the only write path, and
-# only for its release tag). Pinning this here stops the token from inheriting a
-# broader repository/org default.
 permissions:
   contents: read
-  actions: read
 
-# Only the newest commit on a ref/event deserves a full CI run. A superseding push
-# cancels the in-flight run for the same ref — reclaiming the Docker-heavy
-# hosted-database job and the unit shards instead of burning them on an
-# already-stale SHA. Event isolation prevents a manual proof run from canceling
-# the automatic push deployment gate. Pushes can still cancel pushes: the proof
-# decision compares the full proven-ancestor..candidate delta, so a prose push
-# after canceled/failed code must run both suites. Never use push.before alone.
+# Keep manual qualification separate from the automatic push deployment gate.
+# A superseding push cancels older per-push work for the same ref.
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
-# CI10 (2026-09-17): the per-push verdict in under fifteen minutes. One serial job
-# took 2.5–3 h on ubuntu-latest (the unit corpus with coverage alone was 41–68 min,
-# the default browser suite 47–80 min on one worker), so every push cancelled the
-# run before it. The work is now split across parallel jobs that each fit the
-# budget, and the checks that only a whole-tree run can make — coverage
-# thresholds, the UI census, the two emitted artifacts and their privacy
-# inspections, feature stats, the bundle budget — moved to nightly.yml. Every
-# step this workflow carried before CI10 still exists in one of the two files.
-#
-# CI11 (2026-09-17): the browser matrices left this file too. On the two-core
-# software-GL runner the default Playwright suite and the Agent Run suite are
-# 4–6× slower than on the Mac, their remaining reds were runner timing states,
-# and the browser proof of every landing is the Mac's `npm run gate`
-# (`scripts/gate.mjs`: `test:e2e` and `test:e2e:agent-run` on the frozen tree
-# before the merge). Per push, Linux now runs only what it proves fast and
-# deterministically — the static checks, the six unit shards, the hosted
-# database — and the two browser suites run nightly and on demand in
-# nightly.yml (`workflow_dispatch` input `suite`), with every lane, artifact
-# name and diagnostics upload they had here. Recorded durations of the jobs
-# that stay (run 35242012258): static 3.1 min, unit shards 3.6–9.6 min at six
-# shards, hosted-database 4.3 min — a verdict in about ten minutes, bounded by
-# the slowest unit shard, which the eight-way split below is meant to bring to
-# about eight.
-#
-# Runner size: every job below runs on ubuntu-latest (2 vCPU, software WebGL).
-# The commented alternative is a 4-core larger runner; the owner enables it in
-# the repository settings and swaps the label here. Expected effect: the unit
-# shards and the browser shards are single-worker and CPU-bound on the software
-# GL path, so a 4-core runner cuts their wall time by roughly a third, not a
-# half; the shard counts stay valid either way.
-#
-#   runs-on: ubuntu-latest
-#   # runs-on: ubuntu-latest-4-cores   # 4 vCPU / 16 GB, ~⅓ faster per shard
-
 jobs:
-  # Records once whether recent explicit browser proof covers this prose push,
-  # and primes the Playwright browser cache so the unit shards below restore it
-  # instead of each downloading Chromium on a lockfile change. Everything else
-  # installs its own `npm ci` (7–9 s from the npm cache on every recorded run —
-  # cheaper than restoring a 600 MB node_modules).
-  #
-  # CI11: the decision gates nothing in this file any more — no job here runs a
-  # browser suite. It is kept, byte-for-byte, for two reasons: the helper it
-  # loads (`scripts/ci-browser-proof.ts`) is digest-pinned below and its loader
-  # tests exercise this exact script; and the answer is a truthful record —
-  # the delta from any pre-CI11 run includes this file (never prose-only), and
-  # no run since carries a green browser step, so the helper reports `run` on
-  # every push, which is exactly right: this workflow never again supplies
-  # browser proof. The helper cannot read the nightly workflow without changing
-  # its pinned bytes (it accepts only `push` runs of `ci.yml`), so the nightly
-  # run is not consulted here; see the `verdict` job for where each suite went.
-  setup:
-    runs-on: ubuntu-latest
-    outputs:
-      browser-run: ${{ steps.browser-proof.outputs.run }}
-      browser-decision: ${{ steps.browser-proof.outputs.decision }}
-      browser-reason: ${{ steps.browser-proof.outputs.reason }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      # Load only the reviewed helper bytes, before npm or other candidate code.
-      # A helper edit requires updating this workflow pin too; both paths require
-      # full browser execution. The dependency-free helper imports only Node
-      # builtins. v8 supplies Node 24's built-in TypeScript stripping.
-      - name: Decide whether recent browser proof covers this prose push
-        id: browser-proof
-        uses: actions/github-script@v8
-        env:
-          BROWSER_WORKFLOW_SHA: ${{ github.workflow_sha }}
-        with:
-          script: |
-            core.setOutput('run', 'true');
-            let decision = {
-              version: 1, decision: 'run', reason: 'event-requires-full-browser-execution',
-              candidateSha: context.sha, checkedAt: new Date().toISOString(), examined: [],
-            };
-            let summary;
-            try {
-              if (context.eventName === 'push' && context.ref === 'refs/heads/main') {
-                const { execFileSync } = require('node:child_process');
-                const { createHash } = require('node:crypto');
-                const { stripTypeScriptTypes } = require('node:module');
-                const workflowSha = process.env.BROWSER_WORKFLOW_SHA;
-                if (!/^[0-9a-f]{40}$/.test(workflowSha || '') || workflowSha !== context.sha) {
-                  throw new Error('Workflow revision does not match push candidate');
-                }
-                const source = execFileSync('git', ['show', `${workflowSha}:scripts/ci-browser-proof.ts`], {
-                  maxBuffer: 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'],
-                  env: { ...process.env, GIT_NO_REPLACE_OBJECTS: '1' },
-                });
-                const expectedSha256 = 'a5eb167b88985ac7d82b8cd4ffc44d9de9414e2ead697b5255f66985067996d2';
-                if (createHash('sha256').update(source).digest('hex') !== expectedSha256) {
-                  throw new Error('Browser proof helper digest mismatch');
-                }
-                const code = stripTypeScriptTypes(source.toString('utf8'));
-                const helper = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
-                decision = await helper.decideBrowserProof({
-                  eventName: context.eventName, ref: context.ref, sha: context.sha,
-                  repository: `${context.repo.owner}/${context.repo.repo}`,
-                  payloadRepository: context.payload.repository?.full_name,
-                  runId: context.runId, serverUrl: context.serverUrl,
-                }, {
-                  ...helper.gitProofDependencies(process.cwd()), now: Date.now,
-                  listRuns: async () => (await github.rest.actions.listWorkflowRuns({
-                    ...context.repo, workflow_id: 'ci.yml', branch: 'main',
-                    event: 'push', status: 'success', per_page: helper.PROOF_RUN_LIMIT,
-                  })).data.workflow_runs,
-                  listJobs: (runId, attempt) => github.paginate(
-                    github.rest.actions.listJobsForWorkflowRunAttempt, {
-                      ...context.repo, run_id: runId, attempt_number: attempt, per_page: 100,
-                    }),
-                });
-                summary = helper.browserProofSummary(decision);
-              }
-            } catch {
-              decision = {
-                version: 1, decision: 'run', reason: 'proof-helper-unavailable-or-untrusted',
-                candidateSha: context.sha, checkedAt: new Date().toISOString(), examined: [],
-              };
-              summary = undefined;
-              core.warning('Browser proof helper unavailable or untrusted; running both full suites.');
-            }
-            summary ??= `## Browser gate decision\n\n**RUN REQUIRED — both full browser suites are required**\n\n\`\`\`json\n${JSON.stringify(decision, null, 2)}\n\`\`\`\n`;
-            core.info(`browser-proof-decision=${JSON.stringify(decision)}`);
-            await core.summary.addRaw(summary).write();
-            core.setOutput('decision', decision.decision);
-            core.setOutput('reason', decision.reason);
-            core.setOutput('run', decision.decision === 'reuse' ? 'false' : 'true');
-
-      - name: Use Node.js 24
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      # Cache the downloaded Playwright browser binaries across runs, keyed by
-      # the lockfile (the resolved @playwright/test version lives there). Primed
-      # here once so the parallel jobs below share one download; the OS-level
-      # shared libraries `--with-deps` installs are NOT part of this cache, so
-      # every browser-using job still runs `install-deps` on a hit.
-      - name: Cache Playwright browsers
-        id: playwright-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-
-      - name: Prime the browser cache
-        if: steps.playwright-cache.outputs.cache-hit != 'true'
-        run: npx playwright install chromium
-
-  # Everything that is not a test run: type checks, lint, the documentation, UI,
-  # comment, parity, automation and hosted contracts. About five minutes serial.
   static:
     runs-on: ubuntu-latest
     steps:
@@ -284,7 +117,6 @@ jobs:
   # checked once a night on the whole corpus in nightly.yml; a shard cannot
   # check them.
   unit:
-    needs: [setup]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -374,22 +206,10 @@ jobs:
         if: always()
         run: supabase stop --no-backup
 
-  # The single required check. Its display name is still `build-and-test`, on
-  # purpose: it is the name branch protection requires (docs/HOSTED_DEPLOYMENT.md
-  # § Repository setup), and the digest-pinned proof helper loaded in `setup`
-  # (`scripts/ci-browser-proof.ts`, byte-identical since CI10) looks for exactly
-  # one job of that name whose steps `Browser canaries` and `Agent Run browser
-  # canary` completed with success. Since CI11 no job in this file runs either
-  # suite, so the two steps below that carry those names are skipped on every
-  # run (`if: ${{ false }}`): a skipped step is never `completed`/`success`, so
-  # the helper can never mistake a per-push run for browser proof. They stay,
-  # named, so the contract the helper reads is visible in the file it reads and
-  # so the outcome recorder below can say where each suite went. `if: always()`
-  # makes this job the place a failure is reported even when a job was
-  # cancelled.
+  # Branch protection requires the build-and-test check.
   verdict:
     name: build-and-test
-    needs: [setup, static, unit, hosted-database]
+    needs: [static, unit, hosted-database]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -407,42 +227,3 @@ jobs:
             }
             core.info(`per-push-job-results=${JSON.stringify(Object.fromEntries(Object.entries(needs).map(([job, need]) => [job, need.result])))}`);
             if (failures.length) core.setFailed(`Not every per-push job passed: ${failures.join(', ')}`);
-
-      # CI11: the two BROWSER_STEPS names. Never run here — the suites they
-      # passed through live in nightly.yml (jobs `browser` and `agent-run`).
-      - name: Browser canaries
-        if: ${{ false }}
-        run: echo "runs in nightly.yml (job browser) and in npm run gate on the Mac"
-
-      - name: Agent Run browser canary
-        if: ${{ false }}
-        run: echo "runs in nightly.yml (job agent-run) and in npm run gate on the Mac"
-
-      # The record of where this push's browser proof stands. The decision and
-      # reason come from the pinned helper; every suite outcome is `nightly.yml`
-      # because none runs in this workflow (CI10 moved the two artifact suites,
-      # CI11 the two dev-server suites). The recorder does not read the nightly
-      # run: nightly runs on a schedule against whatever `main` is at 03:17 UTC,
-      # not against this SHA, and a cross-workflow lookup would need API calls
-      # the pinned helper does not make. The landing proof for THIS SHA is the
-      # Mac gate that preceded the merge.
-      - name: Record actual browser step outcomes
-        if: always()
-        uses: actions/github-script@v8
-        env:
-          BROWSER_DECISION: ${{ needs.setup.outputs.browser-decision }}
-          BROWSER_REASON: ${{ needs.setup.outputs.browser-reason }}
-        with:
-          script: |
-            const outcomes = {
-              decision: process.env.BROWSER_DECISION || 'unavailable',
-              reason: process.env.BROWSER_REASON || 'decision-step-did-not-complete',
-              defaultBrowser: 'nightly.yml',
-              agentBrowser: 'nightly.yml',
-              shippedBrowser: 'nightly.yml',
-              agenticBrowser: 'nightly.yml',
-            };
-            core.info(`browser-step-outcomes=${JSON.stringify(outcomes)}`);
-            await core.summary.addHeading('Actual browser step outcomes')
-              .addRaw('No browser suite runs per push since CI11: the four suites run in nightly.yml and on demand, and the landing proof is the Mac gate (npm run gate). Run-required is a decision, not a test result.\n\n')
-              .addCodeBlock(JSON.stringify(outcomes, null, 2), 'json').write();

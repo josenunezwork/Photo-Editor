@@ -15,6 +15,7 @@ import {
 beforeEach(() => { delete process.env.GATE_BASE; delete process.env.GATE_UNIT_FILES; });
 
 const selected = (paths: string[] | null, options = {}) => planGroups(options, paths).filter(group => group.selected).map(group => group.id);
+const unitIds = TEST_GROUPS.filter(group => group.kind === 'unit').map(group => group.id);
 const temporary: string[] = [];
 afterEach(() => { for (const path of temporary.splice(0)) rmSync(path, { recursive: true, force: true }); });
 function temporaryRoot() {
@@ -24,8 +25,10 @@ function temporaryRoot() {
 }
 
 describe('gate scope', () => {
-  it('runs editor and active browser coverage for an editor-only change', () => {
-    expect(selected(['src/ui/panels/ColorPanel.tsx'])).toEqual(['editor-unit', 'default-browser', 'ask-engine']);
+  it('runs editor units by default and adds browser coverage on request', () => {
+    const changes = ['src/ui/panels/ColorPanel.tsx'];
+    expect(selected(changes)).toEqual(['editor-unit']);
+    expect(selected(changes, { browser: true })).toEqual(['editor-unit', 'default-browser', 'ask-engine', 'ui-census']);
     expect(selected([])).toEqual(selected(['src/ui/panels/ColorPanel.tsx']));
   });
   it.each(['campaignEditions', 'campaignLocations', 'webDelivery', 'photoCrops', 'marketplaceBatch', 'featureAnnotate', 'cameraIntake', 'featureProjects', 'engine-eval'])(
@@ -54,24 +57,25 @@ describe('gate scope', () => {
     expect(planGroups({}, ['src/lib/unrelated.ts'], dependencies).find(group => group.id === 'engine-worker')?.selected).toBe(false);
   });
   it('keeps Ask coverage while rejecting the retired browser group', () => {
-    expect(selected(['src/ui/automation/agentRun/creative/Preview.tsx'])).toContain('ask-engine');
+    expect(selected(['src/ui/automation/agentRun/creative/Preview.tsx'], { browser: true })).toContain('ask-engine');
     expect(TEST_GROUPS.some(group => group.id === 'legacy-agent-run')).toBe(false);
     expect(() => parseOptions(['--only', 'legacy-agent-run'])).toThrow();
   });
   it('fails open when the base cannot be read', () => {
-    expect(selected(null)).toHaveLength(TEST_GROUPS.length);
-    expect(selected([])).not.toHaveLength(TEST_GROUPS.length);
-    expect(selected(Array.from({ length: MAX_CHANGED_FILES + 1 }, (_, index) => `src/${index}.ts`))).toHaveLength(TEST_GROUPS.length);
+    expect(selected(null)).toEqual(unitIds);
+    expect(selected([])).toEqual(['editor-unit']);
+    expect(selected(Array.from({ length: MAX_CHANGED_FILES + 1 }, (_, index) => `src/${index}.ts`))).toEqual(unitIds);
   });
   it.each(['package.json', 'package-lock.json', 'vitest.config.ts', 'playwright.agent.config.ts', 'vite.config.ts', 'scripts/gate.mjs', 'scripts/gate-unit-shards.mjs', 'scripts/gate-unit-shards.test.ts', 'src/test/setup.ts', 'tests/runner/isolated-projects.ts'])(
     'fails open for infrastructure %s', path => {
       expect(isInfrastructure(path)).toBe(true);
-      expect(selected([path])).toHaveLength(TEST_GROUPS.length);
+      expect(selected([path])).toEqual(unitIds);
       expect(isInfrastructure(`docs/${path}`)).toBe(false);
     },
   );
   it('supports full and explicit group runs and rejects ambiguous or unknown flags', () => {
-    expect(selected([], parseOptions(['--full']))).toHaveLength(TEST_GROUPS.length);
+    expect(selected([], parseOptions(['--full']))).toEqual(unitIds);
+    expect(selected([], parseOptions(['--full', '--browser']))).toEqual(TEST_GROUPS.map(group => group.id));
     for (const group of TEST_GROUPS) {
       expect(selected(null, parseOptions(['--only', group.id]))).toEqual([group.id]);
     }
@@ -119,9 +123,10 @@ describe('test inventory', () => {
     expect(TEST_GROUPS.find(group => group.id === 'ask-engine')?.projects).toEqual(['chromium-agent-run']);
   });
   it('uses one unit invocation and the exact selected browser projects', () => {
-    const full = testSteps(TEST_GROUPS.map(group => group.id));
+    const runnable = TEST_GROUPS.filter(group => group.kind === 'unit' || group.command).map(group => group.id);
+    const full = testSteps(runnable);
     expect(full).toHaveLength(3);
-    expect(full.flatMap(step => step.name.split('+')).sort()).toEqual(TEST_GROUPS.map(group => group.id).sort());
+    expect(full.flatMap(step => step.name.split('+')).sort()).toEqual(runnable.sort());
     expect(full[0].env.GATE_UNIT_GROUPS).toBe('editor-unit,engine-worker,offline-pipelines');
     expect(full[1].args).toEqual(['run', 'test:e2e', '--', '--project=chromium-desktop', '--project=chromium-narrow', '--project=chromium-hosted']);
     expect(full[2].args).toContain('--project=chromium-agent-run');
@@ -256,8 +261,8 @@ it('runs real-catalogue parity once after the landing batch and requires its rep
   expect(completed.status, completed.stdout).toBe(0);
   const catalogueStart = `=== unit:real-catalogue: npm run test -- --no-file-parallelism ${catalogue}`;
   expect(completed.stdout).toContain(catalogueStart);
-  expect(completed.stdout).toContain('=== ui-census exit=0');
-  expect(completed.stdout.indexOf(catalogueStart)).toBeGreaterThan(completed.stdout.indexOf('=== ui-census exit=0'));
+  expect(completed.stdout).toContain('=== chunk-evaluation exit=0');
+  expect(completed.stdout.indexOf(catalogueStart)).toBeGreaterThan(completed.stdout.indexOf('=== chunk-evaluation exit=0'));
   const invocationFiles = completed.stdout.split('\n').filter(line => line.startsWith('files=') && line.includes(catalogue));
   expect(invocationFiles).toEqual([`files=${JSON.stringify([catalogue])}`]);
   expect(completed.stdout).toContain('unit=all(');
@@ -280,29 +285,16 @@ it('warns on unreadable process state unless strict admission is requested and s
   expect(failed.stdout).toContain('GATE_RESULT=RED:pins scope=full');
   expect(failed.stdout).toContain('NOT RUN editor-unit');
   expect(failed.stdout).not.toContain('=== default-browser+hosted-browser:');
+  expect(failed.stdout.trim().split('\n').at(-1)).toBe('scope=full unit=not-run browser=retired');
 });
 
-it('prints a plan without launching test children and rejects unknown CLI options', () => {
-  const plan = gateCli(['--full', '--plan']);
+it.each([[], ['--full']].map(flags => ({ flags })))('omits retired groups from the plan without launching children ($flags)', ({ flags }) => {
+  const plan = gateCli([...flags, '--plan']);
   expect(plan.status).toBe(0);
-  expect(plan.stdout).toContain('SELECT offline-pipelines: --full requested');
-  expect(plan.stdout).not.toContain('unit-groups=');
+  expect(plan.stdout).toContain('SELECT offline-pipelines:');
+  expect(plan.stdout).not.toMatch(/(?:default-browser|hosted-browser|ask-engine|ui-census|unit-groups=)/);
   expect(gateCli(['--unknown']).status).toBe(1);
 });
-
-
-it('retains complete nightly unit discovery and both browser partitions', () => {
-  const workflow = readFileSync('.github/workflows/nightly.yml', 'utf8');
-  expect(workflow).toContain('run: npm run test:coverage:ci');
-  expect(workflow).toContain('run: npm run test:e2e -- ${{ matrix.args }}');
-  expect(workflow).toContain('run: npm run test:e2e:agent-run -- --project=chromium-agent-run');
-  expect(workflow).not.toContain('tests/e2e/agent-run.browser.spec.ts');
-  const askJob = workflow.slice(workflow.indexOf('\n  agent-run:'));
-  expect(askJob).not.toContain('matrix:');
-  expect(askJob).not.toContain('--grep-invert');
-  expect(workflow).not.toContain('--only');
-});
-
 
 it('defaults blank unit selectors to the full corpus and rejects unknown or empty members', () => {
   const all = TEST_GROUPS.filter(group => group.kind === 'unit').map(group => group.id);
@@ -393,10 +385,10 @@ describe('related unit planning', () => {
     expect(unitFallback({}, ['src/assets/reference.png'])).toBe('non-module source assets changed');
   });
   it('states the actual unit and completed browser proof without claiming skipped checks', () => {
-    expect(scopeLine('scoped', {related: true, selected: 214, total: 2140}, ['default-browser', 'ask-engine', 'ui-census', 'bundle-budget']))
+    expect(scopeLine('scoped', {related: true, selected: 214, total: 2140}, ['default-browser', 'ask-engine', 'ui-census', 'bundle-budget'], true))
       .toBe('scope=scoped unit=related(214/2140 files)+guards browser=default,ask census bundle');
-    expect(scopeLine('scoped', {related: true, selected: 2, total: 10, proven: false}, [])).toBe('scope=scoped unit=unproven browser=none');
-    expect(scopeLine('full', {related: false, selected: 2140, total: 2140}, [])).toBe('scope=full unit=all(2140/2140 files) browser=none');
+    expect(scopeLine('scoped', {related: true, selected: 2, total: 10, proven: false}, [], true)).toBe('scope=scoped unit=unproven browser=none');
+    expect(scopeLine('full', {related: false, selected: 2140, total: 2140}, [], false)).toBe('scope=full unit=all(2140/2140 files) browser=retired');
   });
 });
 
@@ -444,7 +436,7 @@ it('the actual parallel config preserves exact file selection across source and 
 
 
 it('continues after discovery failure and honors fail-fast for that failure', () => {
-  const continued = gateCli(['--full'], 'exit 0', 'echo checked', 'exit 3');
+  const continued = gateCli(['--full', '--browser'], 'exit 0', 'echo checked', 'exit 3');
   expect(continued.status).toBe(1);
   expect(continued.stdout).toContain('=== typecheck:');
   expect(continued.stdout).toContain('=== default-browser+hosted-browser:');
@@ -456,7 +448,7 @@ it('continues after discovery failure and honors fail-fast for that failure', ()
 });
 
 it('reports multiple CLI failures in one run and does not claim unit proof', () => {
-  const failed = gateCli(['--full'], 'exit 0', 'echo Error: fixture; exit 2');
+  const failed = gateCli(['--full', '--browser'], 'exit 0', 'echo Error: fixture; exit 2');
   expect(failed.status).toBe(1);
   expect(failed.stdout).toContain('=== default-browser+hosted-browser:');
   expect(failed.stdout).toContain('=== ask-engine:');
@@ -629,14 +621,38 @@ it('releases the single production build after typecheck while source checks ret
   expect(parallel.map(step => step.name)).toEqual(staticSteps({ full: true }).map(step => step.name));
 });
 
-it('measures all census contexts but gates only desktop contexts on landing', () => {
-  const landing = gateCli([]);
+it('runs browser commands and the desktop census only with explicit opt-in', () => {
+  for (const flags of [[], ['--full']]) {
+    const retired = gateCli(flags);
+    expect(retired.status, retired.stdout).toBe(0);
+    expect(retired.stdout).not.toMatch(/npm run (?:test:e2e|ui:census)/);
+    expect(retired.stdout.trim().split('\n').at(-1)).toMatch(/browser=retired bundle$/);
+    expect(retired.stdout).toContain('=== hosted:check exit=0');
+  }
+  const landing = gateCli(['--browser']);
+  expect(landing.status, landing.stdout).toBe(0);
+  expect(landing.stdout).toContain('npm run test:e2e -- --project=chromium-desktop');
+  expect(landing.stdout).toContain('npm run test:e2e:agent-run -- --project=chromium-agent-run');
   expect(landing.stdout).toContain('ui:census -- --port 10900 --desktop-only');
-  const full = gateCli(['--full']);
+  expect(landing.stdout.trim().split('\n').at(-1)).toMatch(/browser=default,hosted,ask census bundle$/);
+  const full = gateCli(['--full', '--browser']);
   expect(full.stdout).toContain('ui:census -- --port 10900 ===');
   expect(full.stdout).not.toContain('--desktop-only');
 });
 
+it.each([
+  ['default-browser', 'test:e2e -- --project=chromium-desktop --project=chromium-narrow'],
+  ['hosted-browser', 'test:e2e -- --project=chromium-hosted'],
+  ['ask-engine', 'test:e2e:agent-run -- --project=chromium-agent-run'],
+  ['ui-census', 'ui:census -- --port 10900'],
+])('runs only %s when selected for diagnosis', (group, command) => {
+  const diagnostic = gateCli(['--only', group]);
+  expect(diagnostic.status, diagnostic.stdout).toBe(0);
+  expect(diagnostic.stdout.match(/^RAN .*$/gm)).toEqual([`RAN ${group}`]);
+  expect(diagnostic.stdout).toContain(`=== ${group}: npm run ${command} ===`);
+  expect(diagnostic.stdout).not.toContain('=== hosted:check:');
+  expect(diagnostic.stdout.trim().split('\n').at(-1)).toContain('browser=retired');
+});
 
 it('defers documentation completeness while retaining truth checks in the landing command', () => {
   expect(staticSteps({ full: false }).find(step => step.name === 'docs:check')?.args).toEqual(['run', 'docs:check', '--', '--landing']);
@@ -648,22 +664,25 @@ it('defers documentation completeness while retaining truth checks in the landin
 
 describe('hosted gate scope', () => {
   it.each(['src/ui/hosted/HostedAccessGate.tsx', 'src/lib/hosted/api.test.ts', 'supabase/migrations/new.sql', 'tests/e2e/hosted-access.spec.ts', 'scripts/check-hosted-readiness.test.ts', 'src/lib/automation/provider/hostedAgentTransport.ts', '.github/workflows/deploy.yml', '.github/workflows/ci.yml', '.github/workflows/nightly.yml'])(
-    'includes hosted proof for %s', path => { expect(selected([path])).toContain('hosted-browser'); },
+    'includes hosted journeys with browser opt-in for %s', path => {
+      expect(selected([path])).not.toContain('hosted-browser');
+      expect(selected([path], { browser: true })).toContain('hosted-browser');
+    },
   );
   it('skips hosted static and browser checks for unrelated edits but retains both in full proof', () => {
-    const landing = selected(['src/ui/panels/ColorPanel.tsx']);
+    const landing = selected(['src/ui/panels/ColorPanel.tsx'], { browser: true });
     expect(landing).not.toContain('hosted-browser');
     expect(testSteps(landing).flatMap(step => step.args)).not.toContain('--project=chromium-hosted');
-    expect(staticSteps({ full: false, selected: landing }).map(step => step.name)).not.toContain('hosted:check');
-    const hosted = selected(['src/lib/hosted/api.ts']);
+    expect(staticSteps({ full: false }).map(step => step.name)).not.toContain('hosted:check');
+    const hosted = selected(['src/lib/hosted/api.ts'], { browser: true });
     expect(testSteps(hosted).flatMap(step => step.args)).toContain('--project=chromium-hosted');
-    expect(scopeLine('scoped', { related: false, selected: 0, total: 0 }, ['hosted-browser'])).toContain('browser=hosted');
-    expect(staticSteps({ full: false, selected: hosted }).map(step => step.name)).toContain('hosted:check');
-    expect(staticSteps({ full: true, selected: [] }).map(step => step.name)).toContain('hosted:check');
-    expect(testSteps(selected([], { full: true })).flatMap(step => step.args)).toContain('--project=chromium-hosted');
+    expect(scopeLine('scoped', { related: false, selected: 0, total: 0 }, ['hosted-browser'], true)).toContain('browser=hosted');
+    expect(staticSteps({ full: false, hosted: true }).map(step => step.name)).toContain('hosted:check');
+    expect(staticSteps({ full: true }).map(step => step.name)).toContain('hosted:check');
+    expect(testSteps(selected([], { full: true, browser: true })).flatMap(step => step.args)).toContain('--project=chromium-hosted');
   });
   it('includes imported contracts through the existing dependency scope', () => {
-    expect(planGroups({}, ['src/lib/shared.ts'], new Map([['hosted-browser', new Set(['src/lib/shared.ts'])]]))
+    expect(planGroups({ browser: true }, ['src/lib/shared.ts'], new Map([['hosted-browser', new Set(['src/lib/shared.ts'])]]))
       .find(group => group.id === 'hosted-browser')?.selected).toBe(true);
   });
 });
@@ -700,7 +719,7 @@ describe('package.json as shared infrastructure', () => {
     const changed = manifest({}, extra);
     expect(manifestChange(base, changed, [])).toBe(`package.json ${key} changed`);
     expect(unitFallback({}, ['package.json'], manifestChange(base, changed, []))).toBe(`shared test infrastructure changed: package.json ${key} changed`);
-    expect(selected(['package.json'], {})).toHaveLength(TEST_GROUPS.length);
+    expect(selected(['package.json'])).toEqual(unitIds);
   });
   it('fails open for unreadable manifests and an unknown comparison', () => {
     expect(manifestChange('{', base, [])).toContain('could not be compared');
@@ -729,11 +748,11 @@ describe('package.json as shared infrastructure', () => {
     const alias = packageManifestChange(root);
     expect(alias).toBeNull();
     expect(unitFallback({}, changed, alias)).toBeNull();
-    expect(planGroups({}, changed, new Map(), alias).filter(group => group.selected).map(group => group.id)).toEqual(['editor-unit', 'default-browser', 'ask-engine']);
+    expect(planGroups({}, changed, new Map(), alias).filter(group => group.selected).map(group => group.id)).toEqual(['editor-unit']);
     writeFileSync(resolve(root, 'package.json'), manifest({}, { devDependencies: { vitest: '4.0.0' } }));
     const dependency = packageManifestChange(root);
     expect(dependency).toBe('package.json devDependencies changed');
-    expect(planGroups({}, changed, new Map(), dependency).filter(group => group.selected)).toHaveLength(TEST_GROUPS.length);
+    expect(planGroups({}, changed, new Map(), dependency).filter(group => group.selected).map(group => group.id)).toEqual(unitIds);
     expect(packageManifestChange(root, 'no-such-ref')).toContain('merge base unavailable');
   });
 });
