@@ -1,4 +1,5 @@
 import { expandLightBackgroundMask, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
+import { creativeAssignmentGraphsLookAlikeV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { compileAskLightBackgroundGraphDocumentV1 } from '@/ui/canvas/agent/partner/askStarterThumbnails';
 import { askPreparationWorkerClient } from '@/ui/canvas/agent/partner/askPreparationWorkerClient';
 import { proveCreativePartnerKeptComplementV1 } from './creativePartnerKeptProof';
@@ -542,7 +543,10 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       if (!absent(c)) return refused('ownership-changed');
       const allowDimensionChange = previewDocument.width !== anchor.document.width || previewDocument.height !== anchor.document.height;
       // A draft that has returned to the live photo uses the same display sampling as that photo.
-      const previewAtViewport = c.attempt.origin === 'local' && (previewDocument !== c.compiled.document || c.model !== anchorModel);
+      const baselineGraph = committedDraft?.graph ?? { ...c.draft.graph, operations: [], regions: [], protection: null };
+      const previewAtViewport = c.attempt.origin === 'local'
+        && (previewDocument !== c.compiled.document || c.model !== anchorModel)
+        && !creativeAssignmentGraphsLookAlikeV1(c.draft.graph, baselineGraph);
       const shown = ports.previewTransientDocument({ kind: 'show', ownerToken: ports.ownerToken, sourceDocument: anchor.document,
         previewDocument, affectedEffectNodeIds: c.compiled.affectedEffectIds, presentation: { ...ports.presentation, previewAtViewport, ...(allowDimensionChange ? { allowDimensionChange: true } : {}) },
         onCleared() { if (active === c && c.lease === ownLease) { active = null; c.lease = null; c.displayed = null; if (!releasePreviewOwners(c) || !absent(c)) block(); } } });

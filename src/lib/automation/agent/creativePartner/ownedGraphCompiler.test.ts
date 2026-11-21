@@ -126,13 +126,21 @@ describe('Creative Partner owned graph compiler', () => {
     expect(compile({ ...initial, anchorDocument: anchor, graph: changed }).document).toEqual(next.document);
   });
 
-  it('distinguishes absent temperature from an explicit zero-temperature pass', () => {
+  it('keeps explicit zero-temperature slots and bypasses the local no-op at render time', () => {
     const request = input();
     const absent = compile({ ...request, graph: { ...request.graph, operations: request.graph.operations.slice(0, 1) }, ownedIds: { ...request.ownedIds, globalEffects: request.ownedIds.globalEffects.slice(0, 1) } });
-    const zero = compile({ ...request, graph: { ...request.graph, operations: [request.graph.operations[0]!, { ...globalOperations()[1]!, kind: 'temperature', temperaturePermille: 0, tintPermille: 0 }] } });
+    const zeroGraph: CreativeAssignmentGraphV1 = { ...request.graph, operations: [
+      request.graph.operations[0]!, { ...globalOperations()[1]!, kind: 'temperature', temperaturePermille: 0, tintPermille: 0 },
+    ] };
+    const zero = compile({ ...request, graph: zeroGraph });
+    const local = compile({ ...request, graph: zeroGraph, attemptOrigin: 'local' });
     expect(absent.nativeNodeCount).toBe(1);
     expect(zero.nativeNodeCount).toBe(2);
-    expect(zero.document.layers[0]!.effects[1]!.params.temperature).toBe(0);
+    expect(zero.document.layers[0]!.effects[1]).toMatchObject({ enabled: true, params: { temperature: 0 } });
+    expect(local.document.layers[0]!.effects).toMatchObject([
+      { type: 'exposure', enabled: true },
+      { type: 'color-temperature', enabled: false, params: { temperature: 0, tint: 0 } },
+    ]);
   });
 
   it('accepts a privately resolved area bound to a later kept anchor, retaining the immutable base', () => {

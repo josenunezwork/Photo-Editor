@@ -1715,7 +1715,7 @@ export function isCreativeAssignmentInspectionQuestionV1(wording: string): boole
 
 type WordedItem = ParsedItem & Readonly<{ wording: string }>;
 
-function isNeutralOperationValue(operation: CreativeAssignmentOperationValueV1): boolean {
+export function isCreativeAssignmentNeutralOperationV1(operation: CreativeAssignmentOperationValueV1): boolean {
   if (operation.kind === 'invert') return operation.enabled === false;
   const values = valuesOf(operation);
   return values !== null && CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[operation.kind].every(field => (values[field] ?? 0) === 0);
@@ -1742,7 +1742,7 @@ function combineClauses(words: readonly string[], request: InterpretInput, allow
         const leadItems: WordedItem[] = leadRaw.map(item => {
           const op = item.operation!;
           const remove = item.remove === true
-            || (isNeutralOperationValue(op) && (!targetGraph || !findOperation(targetGraph, op.kind, item.scope)));
+            || (isCreativeAssignmentNeutralOperationV1(op) && (!targetGraph || !findOperation(targetGraph, op.kind, item.scope)));
           return remove ? { wording: leadWording, ...item, remove: true } : { wording: leadWording, ...item };
         });
         const steppedOps = [...request.graph.operations];
@@ -1750,7 +1750,7 @@ function combineClauses(words: readonly string[], request: InterpretInput, allow
           const item = leadItems[i]!;
           const op = item.operation!;
           const slot = steppedOps.findIndex(existing => existing.kind === op.kind && sameScope(existing.scope, item.scope));
-          if (item.remove || isNeutralOperationValue(op)) {
+          if (item.remove || isCreativeAssignmentNeutralOperationV1(op)) {
             if (slot >= 0) steppedOps.splice(slot, 1);
           } else {
             const instanceId = slot >= 0 ? steppedOps[slot]!.instanceId : `stepped-${request.attempt.intentRevision}-${i}`;
