@@ -68,7 +68,9 @@ it('refuses a missing product, unsafe enlargement, and a product with no floor b
   expect(await checkCreativePartnerProductDraftV1({ ...input, edits: tooLarge })).toBe('enlargement');
   expect(await prepareCreativePartnerProductPreviewV1({ ...t.input, edits: tooLarge })).toBeNull();
   const edgeMatte = t.alpha.slice();
-  edgeMatte.fill(255, edgeMatte.length - t.before.width);
+  for (let y = 86; y < t.before.height; y++) {
+    edgeMatte.fill(255, y * t.before.width + 16, y * t.before.width + 55);
+  }
   expect(await checkCreativePartnerProductDraftV1({
     ...input, edits: { shadow }, context: {
       ...input.context, getWorking: async () => ({ width: t.before.width, height: t.before.height, alpha: edgeMatte }),
@@ -89,7 +91,7 @@ it('uses the product for the frame and leaves detached captions behind', async (
   const installed = t.raster.get(product.id)!;
   expect(installed[(30 * t.before.width + 2) * 4 + 3]).toBe(0);
   expect(installed[(30 * t.before.width + 20) * 4 + 3]).toBe(255);
-  expect(product.offset.x + (16 + 39 / 2) * product.size.w / t.before.width).toBeCloseTo(50);
+  expect(product.offset.x + (15 + 40 / 2) * product.size.w / t.before.width).toBeCloseTo(50);
 });
 
 it('refuses to choose between two comparably sized separated products', async () => {
