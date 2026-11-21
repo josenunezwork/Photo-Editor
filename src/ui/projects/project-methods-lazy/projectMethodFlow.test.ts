@@ -18,6 +18,7 @@ import { sha256Text } from '@/lib/automation/core/digest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import * as methodRunner from '@/lib/automation/generalImage/methodLocalRunner';
 import { editMethodVersion } from '@/lib/automation/generalImage/methodVersionModel';
+import type { readValidPhotoPreps } from '@/lib/library/projectPhotoPrepStore';
 import type { LibraryProject } from '@/lib/library/types';
 import { catalogueSubjectPhoto, matchingShoes } from '@/test/localMethodSamFixture';
 import { acceptProjectSample, passingOrdinals, ProjectMethodStaleSampleError, projectMethodResultRows, projectMethodRowsFromItems, projectMethodRunSubmission, projectSampleFeatures, projectSampleOption, proveProjectMethod,
@@ -310,7 +311,7 @@ describe('project method runs', () => {
     const s = await methodJobTestSetup();
     const ids = Array.from({ length: 600 }, (_, i) => `ref-${i}`);
     const windows: string[][] = [];
-    const readPrepared = vi.fn(async (_project: LibraryProject, chunk: readonly string[]) => {
+    const readPrepared = vi.fn<typeof readValidPhotoPreps>(async (_project, chunk) => {
       windows.push([...chunk]);
       return new Map();
     });
