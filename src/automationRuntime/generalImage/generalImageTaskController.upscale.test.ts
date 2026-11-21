@@ -111,6 +111,24 @@ describe('on-device upscale delivery', () => {
     } finally { fixture.controller.dispose(); }
   });
 
+  it('holds the enlargement before delivery and resumes without a worker turn', async () => {
+    let finish!: (pixels: GeneralImagePixels) => void;
+    const upscale = vi.fn<GeneralImageUpscaler>(() => new Promise(resolve => { finish = resolve; }));
+    const fixture = setup({ upscale });
+    try {
+      const run = fixture.start();
+      await vi.waitFor(() => expect(upscale).toHaveBeenCalledOnce());
+      expect(fixture.controller.hold()).toBe(true);
+      finish(pixels(25, 25));
+      await vi.waitFor(() => expect(fixture.controller.getSnapshot().phase).toBe('held'));
+      expect(fixture.controller.getSnapshot().candidates).toEqual([]);
+      await fixture.controller.resume();
+      await run;
+      expect(fixture.controller.getSnapshot().phase).toBe('ready');
+      expect(fixture.remote).not.toHaveBeenCalled();
+    } finally { fixture.controller.dispose(); }
+  });
+
   it('can replace the draft with a new scale while retaining the captured original', async () => {
     const fixture = setup();
     try {

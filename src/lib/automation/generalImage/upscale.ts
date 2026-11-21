@@ -10,17 +10,18 @@ export const GENERAL_IMAGE_UPSCALE_COPY = Object.freeze({
   start: 'Upscale on This Device',
   preparing: 'Upscaling on this device…',
   layer: 'Upscaled Photo',
+  keepHistory: 'Keep upscaled photo',
   ready: (width: number, height: number) => `Upscaled to ${dimensionText(width, height)} on this device. Review the estimated detail before keeping.`,
   scope: 'Upscaling changes the whole photo. Clear the marked area, remove reference photos and deselect project methods to try it.',
   ratio: 'Use dimensions that keep the photo’s proportions and enlarge both sides, or ask for a scale such as 2×.',
   size: 'On-device upscaling supports source photos up to 1 megapixel and results up to 4 megapixels, 4096 pixels per side, and 4× the original size.',
   unavailable: 'On-device upscaling could not run on this device.',
   fidelity: 'The enlargement did not pass the source fidelity check.',
-  first: 'Keep the enlargement before requesting another edit.',
+  first: 'Ask for another size, or keep the enlargement before requesting another edit.',
 });
 
 interface Dimensions { readonly width: number; readonly height: number }
-type Request = Dimensions | Readonly<{ scale: number }>;
+export type GeneralImageUpscaleRequest = Dimensions | Readonly<{ scale: number }>;
 
 const PAIR = String.raw`(\d{1,9})\s*[×x]\s*(\d{1,9})(?:\s*(?:px|pixels))?`;
 const PHOTO = String.raw`(?:it|this(?: (?:image|photo|picture|product photo))?|the (?:image|photo|picture|product photo))`;
@@ -32,7 +33,7 @@ const BY_SCALE = new RegExp(String.raw`^(?:upscale|enlarge|super[- ]?resolve)(?:
 const DEFAULT_SCALE = new RegExp(String.raw`^(?:upscale|enlarge|super[- ]?resolve)(?: ${PHOTO})?$`, 'iu');
 
 /** Admit standalone enlargements only. A size embedded in an edit or its preservation instructions is not authorization. */
-export function parseGeneralImageUpscaleRequest(text: string): Request | null {
+export function parseGeneralImageUpscaleRequest(text: string): GeneralImageUpscaleRequest | null {
   const goal = text.trim().replace(/\s+/gu, ' ').replace(/^please /iu, '').replace(PRESERVE, '').trim();
   const dimensions = TO_SIZE.exec(goal) ?? MAKE_SIZE.exec(goal);
   if (dimensions) return { width: Number(dimensions[1]), height: Number(dimensions[2]) };
@@ -41,7 +42,7 @@ export function parseGeneralImageUpscaleRequest(text: string): Request | null {
   return DEFAULT_SCALE.test(goal) ? { scale: 2 } : null;
 }
 
-export function generalImageUpscaleRequestForSource(text: string, source: Dimensions): Request | null {
+export function generalImageUpscaleRequestForSource(text: string, source: Dimensions): GeneralImageUpscaleRequest | null {
   const request = parseGeneralImageUpscaleRequest(text);
   if (!request || 'scale' in request || /^(?:please )?(?:upscale|enlarge|super[- ]?resolve)\b/iu.test(text.trim())) return request;
   return request.width > source.width || request.height > source.height ? request : null;
@@ -62,7 +63,7 @@ export function generalImageUpscaleRefusal(source: Dimensions, target: Dimension
   return null;
 }
 
-export function generalImageUpscaleDimensions(source: Dimensions, request: Request): Dimensions {
+export function generalImageUpscaleDimensions(source: Dimensions, request: GeneralImageUpscaleRequest): Dimensions {
   return 'scale' in request
     ? { width: Math.round(source.width * request.scale), height: Math.round(source.height * request.scale) }
     : request;

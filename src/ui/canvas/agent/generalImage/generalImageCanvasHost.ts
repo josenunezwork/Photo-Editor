@@ -1,5 +1,5 @@
 import { materializeDocumentGeometryPlan, planDocumentGeometry } from '@/lib/document/documentGeometry';
-import { verifyGeneralImageUpscaleKeep, type GeneralImageUpscaleKeep } from '@/lib/automation/generalImage/upscale';
+import { GENERAL_IMAGE_UPSCALE_COPY, verifyGeneralImageUpscaleKeep, type GeneralImageUpscaleKeep } from '@/lib/automation/generalImage/upscale';
 import { rememberGeneralImageInspectionCapture } from '@/lib/automation/generalImage/nativeInspection';
 import type { GeneralImageCapture } from '@/lib/automation/generalImage/types';
 import { Compositor } from '@/engine/Compositor';
@@ -794,9 +794,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
   );
   /**
    * Single internal commit boundary for every Keep path in this host.
-   * Requires a VerifiedKeepScope (verified canonical region, recorded whole-photo click,
-   * or re-verified on-device local-program Keep scope); no unscoped path can commit to
-   * the document or History.
+   * Requires the verified scope associated with the candidate and its captured source.
    */
   const commitKeepDocument = (input: Readonly<{
     label: string;
@@ -2083,7 +2081,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           || environment.compositor() !== compositor || environment.generation() !== capture.generation
           || !compositor.layerResourceWitnessMatches(installedResources)
           || !generalImageBindingMatches(binding, beforeCommit.document, environment.generation())) { dispose(); return Object.freeze({ status: 'stale' as const }); }
-        const label = upscaleKeep ? 'Keep upscaled photo' : 'Keep general image candidate';
+        const label = upscaleKeep ? GENERAL_IMAGE_UPSCALE_COPY.keepHistory : 'Keep general image candidate';
         let commitAttempted = false;
         try {
           commitAttempted = true;

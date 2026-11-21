@@ -1,4 +1,4 @@
-import { GENERAL_IMAGE_UPSCALE_COPY as UPSCALE_COPY, generalImageUpscaleDimensions, generalImageUpscaleRefusal, generalImageUpscaleRequestForSource, issueGeneralImageUpscaleKeep, parseGeneralImageUpscaleRequest, verifyGeneralImageUpscaleKeep, type GeneralImageUpscaleKeep } from '@/lib/automation/generalImage/upscale';
+import { GENERAL_IMAGE_UPSCALE_COPY as UPSCALE_COPY, generalImageUpscaleDimensions, generalImageUpscaleRefusal, generalImageUpscaleRequestForSource, issueGeneralImageUpscaleKeep, verifyGeneralImageUpscaleKeep, type GeneralImageUpscaleKeep, type GeneralImageUpscaleRequest } from '@/lib/automation/generalImage/upscale';
 import { measureGeneralImageUpscale, type GeneralImageUpscaler } from '@/lib/automation/generalImage/upscaleRaster';
 import { isGeneralImageGlassContentsIntent } from '@/lib/automation/generalImage/glassContentsIntent';
 import { copyGeneralImageInspectionCapture } from '@/lib/automation/generalImage/nativeInspection';
@@ -6916,7 +6916,7 @@ export function createGeneralImageTaskController(
     }
   };
 
-  const runLocalUpscale = async (request: NonNullable<ReturnType<typeof parseGeneralImageUpscaleRequest>>) => {
+  const runLocalUpscale = async (request: GeneralImageUpscaleRequest) => {
     const captured = input!;
     const source = sourceAsset(captured.assets)!;
     const binding = captured.binding!;
@@ -6949,6 +6949,7 @@ export function createGeneralImageTaskController(
       if (!upscale) { fail(run, 'planner-unsupported', UPSCALE_COPY.unavailable, 'unsupported'); return; }
       const rendered = await upscale(source, target, controller.signal);
       if (!current()) return;
+      if (view.holdRequested && !await suspendAt(run, 'before-critic', 'experimenting', false, current)) return;
       const pixels = Object.freeze({ width: rendered.width, height: rendered.height, rgbaBase64: rendered.rgbaBase64 });
       const fidelity = pixels.width === target.width && pixels.height === target.height ? measureGeneralImageUpscale(source, pixels) : null;
       // The source-grid round trip catches gross divergence after ordinary interpolation softens edges.
@@ -7296,7 +7297,7 @@ export function createGeneralImageTaskController(
         if (disposed || epoch !== startEpoch || startAbort.signal.aborted || view.taskId !== nextTaskId) return;
         const startedAt = now();
         deadline = startedAt + taskTimeoutMs;
-        set({ startedAt, deadlineAt: deadline, notice: null });
+        set({ startedAt, deadlineAt: deadline, notice: null, pendingPaidTurn: null });
         if (!disposed && epoch === startEpoch && !startAbort.signal.aborted) await runLocalUpscale(localUpscale);
         return;
       }
@@ -7480,7 +7481,7 @@ export function createGeneralImageTaskController(
     async correct(correction) {
       if (stopTeardown || taskRetired()) return;
       if (isLocalUpscaleTask()) {
-        if (input && view.source && generalImageUpscaleRequestForSource(correction, view.source) && !running && ['ready', 'unsupported'].includes(view.phase)) {
+        if (input && view.source && correction.length <= GENERAL_IMAGE_LIMITS.maxGoalCharacters && generalImageUpscaleRequestForSource(correction, view.source) && !running && ['ready', 'unsupported'].includes(view.phase)) {
           await this.start({ ...input, goal: correction });
         }
         return;
@@ -7508,7 +7509,7 @@ export function createGeneralImageTaskController(
       if (stopTeardown || taskRetired()) return 'refused';
       const direction = text.trim();
       if (isLocalUpscaleTask()) {
-        if (!input || running || keeping || transition || !['ready', 'unsupported'].includes(view.phase) || !view.source || !generalImageUpscaleRequestForSource(direction, view.source)) return 'refused';
+        if (disposed || !input || running || keeping || transition || direction.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters || !['ready', 'unsupported'].includes(view.phase) || !view.source || !generalImageUpscaleRequestForSource(direction, view.source)) return 'refused';
         void this.correct(direction);
         return 'started';
       }
@@ -7545,7 +7546,7 @@ export function createGeneralImageTaskController(
       journal('plan', 'The pending direction was withdrawn before dispatch.');
     },
     hold() {
-      if (disposed || isLocalUpscaleTask() || !running || !['planning', 'experimenting', 'reviewing'].includes(view.phase)) return false;
+      if (disposed || !running || !['planning', 'experimenting', 'reviewing'].includes(view.phase)) return false;
       set({ holdRequested: true });
       return true;
     },

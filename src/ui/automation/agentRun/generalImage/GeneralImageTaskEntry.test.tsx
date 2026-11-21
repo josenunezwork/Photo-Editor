@@ -14,8 +14,8 @@ import { generalImageSessionSetup } from './generalImageSessionSetup';
 vi.mock('./generalImageConnection', () => ({ generalImageConnection: { discover: vi.fn(async () => {}) } }));
 
 vi.mock('./GeneralImageTaskHost', () => ({
-  GeneralImageTaskHost: ({ initialGoal, express, revealAddress, confirmFromAsk, reviewBeforeSend, onClose, onComplete }: { initialGoal: string; express?: boolean; revealAddress?: boolean; confirmFromAsk?: boolean; reviewBeforeSend?: boolean; onClose: () => void; onComplete?: (result: GeneralImageTaskCompletion) => void }) =>
-    <div data-testid="task-host" data-express={String(!!express)} data-reveal-address={String(!!revealAddress)} data-confirm={String(!!confirmFromAsk)} data-review-before-send={String(!!reviewBeforeSend)}><section tabIndex={-1} data-general-image-send-card={confirmFromAsk ? 'true' : undefined}><textarea defaultValue={initialGoal} /></section><button type="button" onClick={onClose}>close</button><button type="button" onClick={() => onComplete?.({ outcome: 'discarded' })}>discard</button><button type="button" onClick={() => {
+  GeneralImageTaskHost: ({ initialGoal, express, autoStartLocalUpscale, revealAddress, confirmFromAsk, reviewBeforeSend, onClose, onComplete }: { initialGoal: string; express?: boolean; autoStartLocalUpscale?: boolean; revealAddress?: boolean; confirmFromAsk?: boolean; reviewBeforeSend?: boolean; onClose: () => void; onComplete?: (result: GeneralImageTaskCompletion) => void }) =>
+    <div data-testid="task-host" data-express={String(!!express)} data-local-upscale={String(!!autoStartLocalUpscale)} data-reveal-address={String(!!revealAddress)} data-confirm={String(!!confirmFromAsk)} data-review-before-send={String(!!reviewBeforeSend)}><section tabIndex={-1} data-general-image-send-card={confirmFromAsk ? 'true' : undefined}><textarea defaultValue={initialGoal} /></section><button type="button" onClick={onClose}>close</button><button type="button" onClick={() => onComplete?.({ outcome: 'discarded' })}>discard</button><button type="button" onClick={() => {
       const history = useEditorStore.getState().history;
       const before = { undo: [...history.undoStack], redo: [...history.redoStack] };
       useEditorStore.getState().addLayer({ name: 'Engine result' });
@@ -38,6 +38,15 @@ describe('GeneralImageTaskEntry (ASK2)', () => {
     expect(document.activeElement).toBe(host.querySelector('[data-general-image-send-card]'));
     expect(host.dataset.reviewBeforeSend).toBe('true');
     expect(generalImageSessionSetup.get()).toBeNull();
+  });
+
+  it('opens a local upscale directly from Ask even when paid preferences are remembered', async () => {
+    act(() => generalImageSessionSetup.set({ ...setup, allowImageServices: true, maxImageCostMicros: 1_000_000, imageServiceName: 'gemini / image-model' }));
+    const goal = 'Upscale to 1000 × 1000';
+    render(<GeneralImageTaskEntry {...base} openRequest={{ id: 1, goal, localUpscale: true }} />);
+    const host = await screen.findByTestId('task-host');
+    expect(host.dataset).toMatchObject({ localUpscale: 'true', express: 'false', confirm: 'false', revealAddress: 'false' });
+    expect(host.querySelector('textarea')!.value).toBe(goal);
   });
 
   it('says whether the engine is connected and lets the person disconnect', () => {

@@ -1,11 +1,10 @@
-import type { GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { generalImageConnection } from './generalImageConnection';
 import type { GeneralImageTaskCompletion } from './generalImageTaskCompletion';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import type { GeneralImageCollectionHandoff } from './generalImageCollectionHandoff';
 import { collectionLearningRequestGoal } from './generalImageCollectionLearningCopy';
-import type { GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import type { GeneralImageWorkerPort, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
 import { GeneralImageDeliveryGateStatusError } from '@/lib/automation/generalImage/errors';

@@ -1297,7 +1297,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     if (!createLocalUpscaleController || !editorDocument || captureRequest.current || startingRef.current || pairing || locked) return;
     const operation = generalImageUpscaleRequestForSource(words, editorDocument);
     if (!operation) return;
-    if (activeAskArea.hasArea && selectionChoice !== 'ignore' || assets.some(asset => asset.role !== 'source') || selectedMethods.length > 0) {
+    if ((activeAskArea.hasArea && selectionChoice !== 'ignore') || assets.some(asset => asset.role !== 'source') || selectedMethods.length > 0) {
       setError(UPSCALE_COPY.scope);
       return;
     }
