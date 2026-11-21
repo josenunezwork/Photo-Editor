@@ -436,7 +436,7 @@ export class WorkingInputRegistry {
         if (!parentIdentity || parentIdentity.pixels !== lineage.inputPixelDigest || !this.#live(scope.intentEpoch, generation, signal) || this.#output(output.outputId) !== output || this.#lineage.get(output) !== lineage) return null;
         parent = { pixels: requestedParent.parent, binding: Object.freeze({ taskId: scope.taskId, intentEpoch: scope.intentEpoch, childOutputId: output.outputId, parentOutputId, kind, scopeDigest, sourceSha256: scope.sourceSha256, protectionMaskSha256: scope.protectionMaskSha256, parentPixelDigest: parentIdentity.pixels }) };
       }
-      const canonical = await reconstructWorkingInputReview(request, this.#source, this.#mask, binding.candidate, () => this.#live(scope.intentEpoch, generation, signal), parent);
+      const canonical = await runWorkerRaster(signal, () => reconstructWorkingInputReview(request, this.#source, this.#mask, binding.candidate, () => this.#live(scope.intentEpoch, generation, signal), parent));
       if (!canonical || Buffer.byteLength(JSON.stringify(canonical), 'utf8') > GENERAL_IMAGE_MAX_WIRE_BYTES || !this.#live(scope.intentEpoch, generation, signal)) return null;
       const coverage = this.#maskCoverage.get(output);
       if (coverage) bindVerifiedMaskCoverageReview(canonical, coverage, () => this.#live(scope.intentEpoch, generation, signal) && this.#scope === scope && this.#scopeDigest === scopeDigest && this.#output(output.outputId) === output && this.#maskCoverage.get(output) === coverage);

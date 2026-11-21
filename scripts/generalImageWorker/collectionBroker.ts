@@ -397,7 +397,8 @@ export class GeneralImageCollectionBroker {
     repair.phase='proposing-repair';repair.repairId=unique();child.conclusive=false;
     await this.exclusive(async()=>{if(!this.current(child)||child.terminal)return;await this.record({eventId:unique(),kind:'repair-start',collectionId:child.binding.collectionId,attemptId:child.binding.attemptId,repairId:repair.repairId!,negativeDigest:repair.negativeDigest});});live(signal);if(!this.current(child)||child.terminal)return null;
     const manifest=child.session.manifest;
-    const [source,rejectedResult]=await Promise.all([createGeneralImagePreview(child.source,'source','source'),createGeneralImagePreview(child.candidate,'candidate','candidate')]);live(signal);if(!this.current(child)||child.terminal)return null;
+    const sourcePixels = child.source, rejectedPixels = child.candidate;
+    const [source,rejectedResult]=await runWorkerRaster(signal, () => Promise.all([createGeneralImagePreview(sourcePixels,'source','source'),createGeneralImagePreview(rejectedPixels,'candidate','candidate')]));live(signal);if(!this.current(child)||child.terminal)return null;
     const model=projectGeneralImageCollectionRepairModelRequest(manifest,child.member.memberId,child.taskId,repair.negative,{source,rejectedResult},this.receipt(child.session));return model?{child,model}:null;
   }
   async repairDecision(child:CollectionChild,result:GeneralImageCollectionRepairModelResult,signal:AbortSignal):Promise<GeneralImageCollectionRepairProposeResult|null>{

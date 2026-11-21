@@ -37,7 +37,7 @@ describe('General Image worker scheduling', () => {
 
   it('allows independent model work while local compute is occupied', async () => {
     const scheduler = new GeneralImageServiceScheduler();
-    const local = await scheduler.acquireLocal(new AbortController().signal);
+    const local = await scheduler.acquireNative(new AbortController().signal);
     const model = await scheduler.acquireModel(new AbortController().signal);
     model();
     local();
@@ -50,7 +50,7 @@ describe('General Image worker scheduling', () => {
     const fourth = await scheduler.acquireImage(new AbortController().signal);
     const abort = new AbortController();
     const waiting = scheduler.acquireImage(abort.signal);
-    const local = await scheduler.acquireLocal(new AbortController().signal);
+    const local = await scheduler.acquireNative(new AbortController().signal);
     abort.abort();
     await expect(waiting).rejects.toMatchObject({ name: 'AbortError' });
     local(); first(); second(); third(); fourth();
@@ -58,20 +58,19 @@ describe('General Image worker scheduling', () => {
     next();
   });
 
-  it('allows sandbox and native work to overlap on independent tasks', async () => {
+  it('keeps task ordering independent of the single-child SAM queue', async () => {
     const scheduler = new GeneralImageServiceScheduler();
     const taskA = await scheduler.acquireTask('a', new AbortController().signal);
-    const sandbox = await scheduler.acquireSandbox(new AbortController().signal);
+    const sam = await scheduler.acquireSam(new AbortController().signal);
     const taskB = await scheduler.acquireTask('b', new AbortController().signal);
-    const native = await scheduler.acquireNative(new AbortController().signal);
     expect(scheduler.isTaskIdle('a')).toBe(false);
     expect(scheduler.isTaskIdle('b')).toBe(false);
-    native(); taskB(); sandbox(); taskA();
+    taskB(); sam(); taskA();
     expect(scheduler.isTaskIdle('a')).toBe(true);
     expect(scheduler.isTaskIdle('b')).toBe(true);
   });
 
-  it.each(['acquireSandbox', 'acquireNative'] as const)('serializes %s owners with idempotent release', async acquire => {
+  it.each(['acquireSam', 'acquireNative'] as const)('serializes %s owners with idempotent release', async acquire => {
     const scheduler = new GeneralImageServiceScheduler();
     const first = await scheduler[acquire](new AbortController().signal);
     const order: number[] = [];
@@ -86,18 +85,6 @@ describe('General Image worker scheduling', () => {
     const releaseThird = await third;
     expect(order).toEqual([2, 3]);
     releaseThird();
-  });
-
-  it('can explicitly serialize sandbox and native compute', async () => {
-    const scheduler = new GeneralImageServiceScheduler({ serializeLocalCompute: true });
-    const sandbox = await scheduler.acquireSandbox(new AbortController().signal);
-    let entered = false;
-    const native = scheduler.acquireNative(new AbortController().signal).then(release => { entered = true; return release; });
-    await Promise.resolve();
-    expect(entered).toBe(false);
-    sandbox();
-    (await native)();
-    expect(entered).toBe(true);
   });
 
   it('removes each repeatedly aborted task waiter without consuming queue capacity or releasing its owner', async () => {

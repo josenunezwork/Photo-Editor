@@ -1,3 +1,4 @@
+import { runWorkerRaster } from './computePool';
 import { cleanSamMask } from './samMaskCleanup';
 import { createHash } from 'node:crypto';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
@@ -68,25 +69,27 @@ export class GeneralImageDeliveryGateCache {
             const requestId = `delivery-gate-${++this.sequence}`;
             const response = await this.options.segmenter.segment({ version: SAM31_VERSION, requestId, source: { width, height, rgbaBase64, sha256: sourceSha256 }, mode: 'text', text }, signal);
             signal.throwIfAborted();
-            if (response.version !== SAM31_VERSION || response.requestId !== requestId || response.mode !== 'text' || response.sourceSha256 !== sourceSha256 || response.width !== width || response.height !== height || response.modelId !== SAM31_MODEL_ID || response.checkpointSha256 !== SAM31_CHECKPOINT_SHA256) throw new DeliveryGateUnavailableError();
-            const masks = readDenseDataArray(response.masks, SAM31_MAX_TEXT_CANDIDATES);
-            if (!masks) throw new DeliveryGateUnavailableError();
-            for (const raw of masks) {
-              const m = readExactDataRecord(raw, { required: ['alpha8Base64', 'score', 'scoreKind'] });
-              if (!m || typeof m.alpha8Base64 !== 'string' || typeof m.score !== 'number' || !Number.isFinite(m.score) || m.score < 0 || m.score > 1 || m.scoreKind !== 'detector-confidence') throw new DeliveryGateUnavailableError();
-              const decoded = decodeGeneralImageBytes(m.alpha8Base64, width * height);
-              if (!decoded) throw new DeliveryGateUnavailableError();
-              // The same cleanup every other SAM 3.1 mask gets: a stray speck is not part of the product the gate protects.
-              const mask = Uint8Array.from(cleanSamMask(decoded, width, height).alpha);
-              let area = 0;
-              for (let i = 0; i < mask.length; i++) { mask[i] = mask[i]! > 127 ? 1 : 0; area += mask[i]!; }
-              const minRequiredArea = kind === 'person'
-                ? Math.min(DELIVERY_GATE_ADMISSION.minArea * mask.length, DELIVERY_GATE_ADMISSION.minPersonPx)
-                : DELIVERY_GATE_ADMISSION.minArea * mask.length;
-              const maxAllowedArea = (kind === 'person' ? DELIVERY_GATE_ADMISSION.maxPersonArea : DELIVERY_GATE_ADMISSION.maxArea) * mask.length;
-              if (m.score < DELIVERY_GATE_ADMISSION.minScore || area < minRequiredArea || area > maxAllowedArea) continue;
-              admitted.push({ mask, area, score: m.score });
-            }
+            await runWorkerRaster(signal, () => {
+              if (response.version !== SAM31_VERSION || response.requestId !== requestId || response.mode !== 'text' || response.sourceSha256 !== sourceSha256 || response.width !== width || response.height !== height || response.modelId !== SAM31_MODEL_ID || response.checkpointSha256 !== SAM31_CHECKPOINT_SHA256) throw new DeliveryGateUnavailableError();
+              const masks = readDenseDataArray(response.masks, SAM31_MAX_TEXT_CANDIDATES);
+              if (!masks) throw new DeliveryGateUnavailableError();
+              for (const raw of masks) {
+                const m = readExactDataRecord(raw, { required: ['alpha8Base64', 'score', 'scoreKind'] });
+                if (!m || typeof m.alpha8Base64 !== 'string' || typeof m.score !== 'number' || !Number.isFinite(m.score) || m.score < 0 || m.score > 1 || m.scoreKind !== 'detector-confidence') throw new DeliveryGateUnavailableError();
+                const decoded = decodeGeneralImageBytes(m.alpha8Base64, width * height);
+                if (!decoded) throw new DeliveryGateUnavailableError();
+                // The same cleanup every other SAM 3.1 mask gets: a stray speck is not part of the product the gate protects.
+                const mask = Uint8Array.from(cleanSamMask(decoded, width, height).alpha);
+                let area = 0;
+                for (let i = 0; i < mask.length; i++) { mask[i] = mask[i]! > 127 ? 1 : 0; area += mask[i]!; }
+                const minRequiredArea = kind === 'person'
+                  ? Math.min(DELIVERY_GATE_ADMISSION.minArea * mask.length, DELIVERY_GATE_ADMISSION.minPersonPx)
+                  : DELIVERY_GATE_ADMISSION.minArea * mask.length;
+                const maxAllowedArea = (kind === 'person' ? DELIVERY_GATE_ADMISSION.maxPersonArea : DELIVERY_GATE_ADMISSION.maxArea) * mask.length;
+                if (m.score < DELIVERY_GATE_ADMISSION.minScore || area < minRequiredArea || area > maxAllowedArea) continue;
+                admitted.push({ mask, area, score: m.score });
+              }
+            });
           }
           const kept: Mask[] = [];
           for (const mask of admitted.sort((a, b) => a.area - b.area)) {

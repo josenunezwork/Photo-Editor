@@ -979,6 +979,10 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         runSam(signal, () => rawSam.prewarmPhoto!(source, signal, shutdown))),
     },
   };
+  async function segmentWithMaskCleanup(request: Sam31Request, signal: AbortSignal): Promise<Sam31Response> {
+    const raw = await options.sam31!.segment(request, signal);
+    return await runWorkerRaster(signal, () => cleanSam31ResponseMasks(raw));
+  }
   const taskTimeoutMs = options.taskTimeoutMs ?? GENERAL_IMAGE_LIMITS.taskTimeoutMs;
   if (!Number.isSafeInteger(taskTimeoutMs) || taskTimeoutMs < 10_000 || taskTimeoutMs > 7_200_000) throw new TypeError('Invalid local worker task timeout.');
   const deliveryGateCache = options.sam31 ? new GeneralImageDeliveryGateCache({ segmenter: options.sam31 }) : null;
@@ -1161,8 +1165,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
     try {
       const status = await options.sam31!.status(signal);
       if (status.state !== 'ready' || !status.capabilities.includes('text') || signal.aborted) return null;
-      const raw = await options.sam31!.segment({ version: SAM31_VERSION, requestId, source: input, mode: 'text', text: label }, signal);
-      named = await runWorkerRaster(signal, () => cleanSam31ResponseMasks(raw));
+      named = await segmentWithMaskCleanup({ version: SAM31_VERSION, requestId, source: input, mode: 'text', text: label }, signal);
     } catch { return null; }
     if (named.mode !== 'text' || named.sourceSha256 !== input.sha256 || named.width !== input.width || named.height !== input.height || named.modelId !== SAM31_MODEL_ID || named.checkpointSha256 !== SAM31_CHECKPOINT_SHA256) return null;
     let top = 0; for (let index = 1; index < box.length; index += 1) if (box[index]!.score > box[top]!.score) top = index;
@@ -1270,7 +1273,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         finalized.push({ ...ref, alpha8Base64: Buffer.from(raw).toString('base64') });
         continue;
       }
-      const subtracted = samMaskSubtract(raw, personMasks, source.width, source.height, 2);
+      const subtracted = await runWorkerRaster(signal, () => samMaskSubtract(raw, personMasks, source.width, source.height, 2));
       if (!subtracted.some(value => value > 0)) {
         registry.removeRegion(id);
         grant.unfinalizedEngineRegionIds?.delete(id);
@@ -1306,7 +1309,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
     if (isRegionPersonByGeometry(rawAlpha, detection.masks)) {
       return mask;
     }
-    const subtracted = samMaskSubtract(rawAlpha, detection.masks, source.width, source.height, 2);
+    const subtracted = await runWorkerRaster(signal, () => samMaskSubtract(rawAlpha, detection.masks, source.width, source.height, 2));
     if (!subtracted.some(value => value > 0)) {
       return null;
     }
@@ -1404,9 +1407,9 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         }
         const primarySamText = prompt.kind === 'text' ? (textBadgeIntent ? textBadgeIntent.plainNoun : prompt.text) : '';
         // Cleanup precedes every digest, bound and coverage the region carries (samMaskCleanup).
-        let response = cleanSam31ResponseMasks(await options.sam31.segment(prompt.kind === 'geometric'
+        let response = await segmentWithMaskCleanup(prompt.kind === 'geometric'
           ? { version: SAM31_VERSION, requestId: `region_${grant.regionCalls}`, source: input, mode: 'interactive', prompts: { foreground: prompt.foreground, background: prompt.background, box: prompt.box } }
-          : { version: SAM31_VERSION, requestId: `region_${grant.regionCalls}`, source: input, mode: 'text', text: primarySamText }, signal));
+          : { version: SAM31_VERSION, requestId: `region_${grant.regionCalls}`, source: input, mode: 'text', text: primarySamText }, signal);
         if (response.sourceSha256 !== sourceSha256 || response.width !== source.width || response.height !== source.height || response.modelId !== SAM31_MODEL_ID || response.checkpointSha256 !== SAM31_CHECKPOINT_SHA256) return null;
         if (strictCensus && (response.mode !== 'text' || !Number.isSafeInteger(response.detectedCount) || typeof response.hasMore !== 'boolean' || response.detectedCount !== response.masks.length || response.hasMore || response.masks.length < 1 || response.masks.length > 4)) return null;
         const discovered = response as Sam31Response & Readonly<{ detectedCount?: number; hasMore?: boolean }>;
@@ -1443,7 +1446,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         } else if (prompt.kind === 'text' && textBadgeIntent) {
           const queryAuxiliary = async (noun: string, suffix: string): Promise<Sam31Response | null> => {
             try {
-              const aux = cleanSam31ResponseMasks(await options.sam31!.segment({ version: SAM31_VERSION, requestId: `region_${grant.regionCalls}_${suffix}`, source: input, mode: 'text', text: noun }, signal));
+              const aux = await segmentWithMaskCleanup({ version: SAM31_VERSION, requestId: `region_${grant.regionCalls}_${suffix}`, source: input, mode: 'text', text: noun }, signal);
               return aux.sourceSha256 === sourceSha256 && aux.width === source.width && aux.height === source.height ? aux : null;
             } catch {
               return null;
@@ -1556,7 +1559,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
             if (response.acceptedBoxes.length >= SAM_BANK_MIN_INSTANCES) {
               const queryHardware = async (label: string, maxSelfIou: number): Promise<Uint8Array[]> => {
                 try {
-                  const occ = cleanSam31ResponseMasks(await options.sam31!.segment({ version: SAM31_VERSION, requestId: `region_${grant.regionCalls}_occ_${label}`, source: input, mode: 'text', text: label }, signal));
+                  const occ = await segmentWithMaskCleanup({ version: SAM31_VERSION, requestId: `region_${grant.regionCalls}_occ_${label}`, source: input, mode: 'text', text: label }, signal);
                   if (occ.sourceSha256 !== sourceSha256 || occ.width !== source.width || occ.height !== source.height) return [];
                   const rawMasks = occ.acceptedUnion
                     ? [new Uint8Array(Buffer.from(occ.acceptedUnion.alpha8Base64, 'base64'))]
@@ -2416,7 +2419,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         grant.experiments++;operation.computeStarted=true;
         try{
           const outcome=parseGeneralImageExperimentOutcome(await options.runner.experiment(consumed.request,controller.signal));
-          if(!outcome||outcome.kind!=='candidate'||!await collection.candidate(consumed.child,outcome.pixels)){collection.finish(consumed.child);if(beforeDeadline(grant))send(response,502,{code:'invalid-worker-result'},origin);return;}
+          if(!outcome||outcome.kind!=='candidate'||!await runWorkerRaster(controller.signal, () => collection.candidate(consumed.child,outcome.pixels))){collection.finish(consumed.child);if(beforeDeadline(grant))send(response,502,{code:'invalid-worker-result'},origin);return;}
           if(outcome&&beforeDeadline(grant)&&liveGrant(parsed.taskId)===grant)send(response,200,{variant:consumed.variant,outcome},origin);
         }catch(error){collection.finish(consumed.child);throw error;}
         return;
@@ -2612,7 +2615,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         const binding=collectionChild?JSON.stringify(collectionChild.binding):null;
         const qualityCurrent=()=>beforeDeadline(grants.get(child.taskId))&&child.current()&&!child.terminal&&(child.kind==='collection'?collection?.child(child.taskId):null)===retained&&retained?.source===source&&retained?.candidate===candidate&&retained?.candidateDigest===candidateDigest&&(!collectionChild||!!collection?.current(collectionChild)&&JSON.stringify(collectionChild.binding)===binding);
         if(turn.qualityEvidence&&(!source||!candidate||!candidateDigest||sourceDigest(candidate)!==candidateDigest||turn.qualityEvidence.reviewUnitId!=='candidate'||!await runWorkerRaster(opSignal, () => verifyWorkerQualityReview(requestedTurn,source,candidate,qualityCurrent))||!qualityCurrent())){send(response,409,{code:'quality-evidence-unavailable'},origin);return;}
-        turn = await child.criticRequest(turn);
+        turn = await runWorkerRaster(opSignal, () => child.criticRequest(requestedTurn));
         if (!turn || !beforeDeadline(grants.get(child.taskId)) || !child.current()) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
         if(qualityContext&&(!turn.qualityEvidence||JSON.stringify(turn.qualityEvidence)!==JSON.stringify(qualityContext)||!qualityCurrent())){send(response,409,{code:'quality-evidence-unavailable'},origin);return;}
         const reviewedTurn = turn;
@@ -3272,7 +3275,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         if (enforced?.kind==='candidate'&&enforced.workingOutput) { if(child) child.finish(); send(response,502,{code:'invalid-worker-result'},origin); return; }
         if (child) {
           if (enforced?.kind === 'candidate') {
-            if (!authorizationCurrent() || !await child.candidate(enforced.pixels) || !authorizationCurrent()) {
+            if (!authorizationCurrent() || !await runWorkerRaster(controller.signal, () => child.candidate(enforced.pixels)) || !authorizationCurrent()) {
               child.finish(); send(response,409,{code:'task-unavailable'},origin); return;
             }
           } else child.finish();
@@ -3641,7 +3644,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           return;
         }
         if (child && result.costStatus === 'actual' && result.chargedMicros > ceiling) { sendImageOutcome(200, {...result,...(method?{method:{contentDigest:method.contentDigest,invocationDigest:method.invocationDigest,serviceContextDigest:method.serviceContextDigest!}}:{})}); return; }
-        if (child && (!child.current() || child.terminal || !await child.candidate(result.pixels) || !beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant || !child.current() || child.terminal)) {
+        if (child && (!child.current() || child.terminal || !await runWorkerRaster(controller.signal, () => child.candidate(result.pixels)) || !beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant || !child.current() || child.terminal)) {
           child.finish(); sendImageOutcome(409,{code:'task-unavailable'}); return;
         }
         if (parsed.workingInput||parsed.repairInput) {

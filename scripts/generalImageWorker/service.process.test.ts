@@ -203,7 +203,7 @@ describe('paired worker HTTP boundary', () => {
   const f=await sampleServiceFixture();expect(f.receipt).toMatchObject({canaryMemberId:null,authorizedMemberIds:[],continued:false,selection:{state:'pending'}});
   expect((await f.call('collection/item',f.item(0))).status).toBe(409);expect(f.events.some(event=>event.kind==='attempt')).toBe(false);
   const acquire=vi.spyOn(GeneralImageServiceScheduler.prototype,'acquireModel');
-  try{const response=await f.call('collection/select-trial',f.selection);expect(response.status).toBe(200);expect(await response.json()).toMatchObject({canaryMemberId:'sample-member-1',selection:{state:'selected'},retained:{modelMicros:21000}});expect(acquire).toHaveBeenCalledExactlyOnceWith('raster', expect.any(AbortSignal), expect.any(Function));}finally{acquire.mockRestore();}
+  try{const response=await f.call('collection/select-trial',f.selection);expect(response.status).toBe(200);expect(await response.json()).toMatchObject({canaryMemberId:'sample-member-1',selection:{state:'selected'},retained:{modelMicros:21000}});expect(acquire).toHaveBeenCalledTimes(1);}finally{acquire.mockRestore();}
   expect(vi.mocked(f.backend.selectRepresentative!).mock.calls[0]![0]).toMatchObject({sampleContext:{kind:'collection-sample'}});
   expect((await f.call('collection/select-trial',f.selection)).status).toBe(409);expect(f.backend.selectRepresentative).toHaveBeenCalledTimes(1);
   expect((await f.call('collection/item',f.item(0))).status).toBe(409);expect((await f.call('collection/item',f.item(1))).status).toBe(200);expect(f.runner.experiment).not.toHaveBeenCalled();
@@ -728,27 +728,35 @@ describe('paired worker HTTP boundary', () => {
   expect((await blocked).status).toBe(200);
   expect(vi.mocked(backend.propose).mock.calls.map(([request]) => request.taskId)).toEqual(['task','other','task']);
  });
- it('serializes local compute across tasks and cancellation releases the next task', async () => {
-  const {call,runner} = await fixture();
-  expect((await call('turn',payload)).status).toBe(200);
-  expect((await call('turn',{...payload,taskId:'second'})).status).toBe(200);
-  const finish = new Map<string, () => void>();
-  runner.experiment = vi.fn<GeneralImageComputeRunner['experiment']>(async (request, signal) => {
-   await new Promise<void>(resolve => { finish.set(request.taskId, resolve); signal.addEventListener('abort', () => resolve(), {once:true}); });
-   return {kind:'candidate',pixels:{width:request.assets[0]!.width,height:request.assets[0]!.height,rgbaBase64:request.assets[0]!.rgbaBase64},report:{summary:'computed',measurements:{}}};
-  });
-  const experiment = { version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,program:'def edit(images, context): return {}',assets:[{id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='}] };
-  const first=call('experiment',experiment);
-  await vi.waitFor(() => expect(runner.experiment).toHaveBeenCalledTimes(1));
-  const second=call('experiment',{...experiment,taskId:'second'});
-  const unrelated=call('turn',{...payload,taskId:'third'});
-  expect((await unrelated).status).toBe(200);
-  expect(runner.experiment).toHaveBeenCalledTimes(1);
-  expect((await call('cancel',{taskId:'task'})).status).toBe(200);
-  expect((await first).status).toBe(409);
-  await vi.waitFor(() => expect(runner.experiment).toHaveBeenCalledTimes(2));
-  finish.get('second')!();
-  expect((await second).status).toBe(200);
+ it('queues local compute at the configured limit and cancellation releases the next task', async () => {
+  const pool = new WorkerComputePool({ slots: 1 });
+  const {call,runner} = await fixture(undefined, undefined, true, undefined, { computePool: pool });
+  try {
+   expect((await call('turn',payload)).status).toBe(200);
+   expect((await call('turn',{...payload,taskId:'second'})).status).toBe(200);
+   const finish = new Map<string, () => void>();
+   runner.experiment = vi.fn<GeneralImageComputeRunner['experiment']>(async (request, signal) => {
+    await new Promise<void>(resolve => { finish.set(request.taskId, resolve); signal.addEventListener('abort', () => resolve(), {once:true}); });
+    return {kind:'candidate',pixels:{width:request.assets[0]!.width,height:request.assets[0]!.height,rgbaBase64:request.assets[0]!.rgbaBase64},report:{summary:'computed',measurements:{}}};
+   });
+   const experiment = { version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,program:'def edit(images, context): return {}',assets:[{id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='}] };
+   const first=call('experiment',experiment);
+   await vi.waitFor(() => expect(runner.experiment).toHaveBeenCalledTimes(1));
+   const second=call('experiment',{...experiment,taskId:'second'});
+   await vi.waitFor(() => expect(pool.status()).toMatchObject({ inUse: 1, queued: 1 }));
+   const unrelated=call('turn',{...payload,taskId:'third'});
+   expect((await unrelated).status).toBe(200);
+   expect(runner.experiment).toHaveBeenCalledTimes(1);
+   expect((await call('cancel',{taskId:'task'})).status).toBe(200);
+   expect((await first).status).toBe(409);
+   await vi.waitFor(() => expect(runner.experiment).toHaveBeenCalledTimes(2));
+   finish.get('second')!();
+   expect((await second).status).toBe(200);
+  } finally {
+   await service!.close();
+   service = null;
+   pool.close();
+  }
  });
  it('limits repair dispatches without resetting them on a new intent', async () => {
   const {call,backend}=await fixture();
