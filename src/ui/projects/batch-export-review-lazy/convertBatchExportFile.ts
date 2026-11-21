@@ -1,4 +1,4 @@
-import { decodeBlobToImageData, encodePixelsToBlob, exportMimeType, type PixelBuffer } from '@/lib/export/encode';
+import { decodeBlobToImageData, encodePixelsToBlob, exportMimeType, type EncodeOptions, type PixelBuffer } from '@/lib/export/encode';
 import { PNG_SIGNATURE } from '@/lib/image/encodedDimensions';
 import {
   resolveBatchExportLongEdgePx,
@@ -68,6 +68,8 @@ export async function exportConfiguredProjectPhotoDetailed(
 ): Promise<DetailedConfiguredExportPhoto | null> {
   const targetLongEdge = resolveBatchExportLongEdgePx(settings);
   const original = settings.sourceChoice === 'originals' ? projectExportOriginalHandle(ref) : undefined;
+  const matte: EncodeOptions['matte'] = settings.background === 'black' ? [0, 0, 0]
+    : settings.background === 'white' ? [255, 255, 255] : undefined;
 
   let pixels: PixelBuffer | null = null;
 
@@ -88,7 +90,7 @@ export async function exportConfiguredProjectPhotoDetailed(
       const detail = error instanceof Error ? error.message : '';
       throw new Error(COPY.couldNotDecode(detail), { cause: error });
     });
-    if (targetLongEdge === null && settings.format === 'png' && png) {
+    if (targetLongEdge === null && settings.format === 'png' && png && !matte) {
       return {
         file: new File([sourceFile], fileName, { type: 'image/png' }),
         width: decoded.width,
@@ -108,6 +110,7 @@ export async function exportConfiguredProjectPhotoDetailed(
     {
       format: settings.format,
       ...(settings.format === 'png' ? {} : { quality: settings.quality / 100 }),
+      ...(matte ? { matte, flattenAlpha: true } : {}),
     },
     true,
   );

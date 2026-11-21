@@ -1,4 +1,5 @@
 import type {
+  BatchExportBackground,
   BatchExportFormat,
   BatchExportLongEdgePreset,
   BatchExportNamingPattern,
@@ -41,6 +42,14 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   qualityLabel: 'Quality',
   qualityValue: (quality: number) => `${quality.toString()}%`,
   losslessNote: 'PNG exports lossless pixels without compression loss.',
+  backgroundLabel: 'Background',
+  backgrounds: {
+    auto: 'Automatic',
+    white: 'White',
+    black: 'Black',
+  } satisfies Record<BatchExportBackground, string>,
+  jpegBackgroundHelp: 'JPEG fills transparent areas with white by default.',
+  alphaBackgroundHelp: 'Automatic keeps transparency.',
   namingLabel: 'Naming pattern',
   namingPatterns: {
     title: 'Photo name — name.ext',
@@ -55,6 +64,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   includeExportListHelp: 'Includes file name, SKU, and pixel size.',
   prefixLabel: 'Custom prefix',
   prefixPlaceholder: 'Enter a filename prefix…',
+  suffixLabel: 'Filename suffix (optional)',
   previewLabel: 'Filename preview',
   previewMore: (example: string, remaining: number) =>
     remaining > 0 ? `${example} (+${countNoun(remaining, 'more file')})` : example,

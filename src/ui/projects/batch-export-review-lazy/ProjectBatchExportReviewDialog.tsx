@@ -10,9 +10,11 @@ import {
   MAX_BATCH_EXPORT_QUALITY,
   MIN_BATCH_EXPORT_LONG_EDGE_PX,
   MIN_BATCH_EXPORT_QUALITY,
+  normalizeBatchExportSettings,
   planConfiguredBatchExportNames,
   readRememberedBatchExportSettings,
   writeRememberedBatchExportSettings,
+  type BatchExportBackground,
   type BatchExportDestination,
   type BatchExportFormat,
   type BatchExportLongEdgePreset,
@@ -38,6 +40,9 @@ const FIELD_CLASS =
 const SELECT_CLASS = 'h-8 w-full border-border [@media(pointer:coarse)]:min-h-11';
 const PRIMARY_BUTTON_CLASS =
   `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-action-border bg-action px-4 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover [@media(pointer:coarse)]:min-h-11`;
+const BACKGROUND_OPTIONS = (Object.keys(COPY.backgrounds) as BatchExportBackground[]).map(value => ({
+  value, label: COPY.backgrounds[value],
+}));
 
 export type BatchExportScopeId = keyof typeof PROJECT_BATCH_EXPORT_COPY.photoScopes;
 
@@ -133,7 +138,7 @@ export function ProjectBatchExportReviewDialog({
   }, [defaultScopeId, initialSettings, open]);
 
   const previewNames = useMemo(
-    () => planConfiguredBatchExportNames(activeDocuments, projectName, draft),
+    () => planConfiguredBatchExportNames(activeDocuments, projectName, normalizeBatchExportSettings(draft)),
     [activeDocuments, draft, projectName],
   );
   const previewExample = useMemo(() => {
@@ -364,38 +369,53 @@ export function ProjectBatchExportReviewDialog({
           <p className="-mt-1 text-[11px] text-secondary">{COPY.longEdgeHelp}</p>
         ) : null}
 
-        <div className="grid gap-1">
-          <div className="flex items-center justify-between gap-2">
-            <label className="text-[11px] font-medium text-secondary" htmlFor={`${formId}-quality`}>
-              {COPY.qualityLabel}
-            </label>
+        <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
+          <div className="grid gap-1">
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-[11px] font-medium text-secondary" htmlFor={`${formId}-quality`}>
+                {COPY.qualityLabel}
+              </label>
+              {supportsQuality ? (
+                <span className="numeric text-[11px] font-medium text-primary">
+                  {COPY.qualityValue(draft.quality)}
+                </span>
+              ) : null}
+            </div>
             {supportsQuality ? (
-              <span className="numeric text-[11px] font-medium text-primary">
-                {COPY.qualityValue(draft.quality)}
-              </span>
-            ) : null}
+              <input
+                aria-valuetext={COPY.qualityValue(draft.quality)}
+                className="focus-ring h-7 w-full accent-accent"
+                id={`${formId}-quality`}
+                max={MAX_BATCH_EXPORT_QUALITY}
+                min={MIN_BATCH_EXPORT_QUALITY}
+                onChange={(event) =>
+                  setDraft((current) => ({
+                    ...current,
+                    quality: clampBatchExportQuality(Number(event.currentTarget.value)),
+                  }))
+                }
+                type="range"
+                value={draft.quality}
+              />
+            ) : (
+              <p className="rounded border border-border bg-panel-raised px-2.5 py-1.5 text-[11px] text-secondary">
+                {COPY.losslessNote}
+              </p>
+            )}
           </div>
-          {supportsQuality ? (
-            <input
-              aria-valuetext={COPY.qualityValue(draft.quality)}
-              className="focus-ring h-7 w-full accent-accent"
-              id={`${formId}-quality`}
-              max={MAX_BATCH_EXPORT_QUALITY}
-              min={MIN_BATCH_EXPORT_QUALITY}
-              onChange={(event) =>
-                setDraft((current) => ({
-                  ...current,
-                  quality: clampBatchExportQuality(Number(event.currentTarget.value)),
-                }))
-              }
-              type="range"
-              value={draft.quality}
+          <div className="grid gap-1">
+            <span className="text-[11px] font-medium text-secondary">{COPY.backgroundLabel}</span>
+            <Select
+              className={SELECT_CLASS}
+              label={COPY.backgroundLabel}
+              onChange={value => setDraft(current => ({ ...current, background: value as BatchExportBackground }))}
+              options={BACKGROUND_OPTIONS}
+              value={draft.background ?? 'auto'}
             />
-          ) : (
-            <p className="rounded border border-border bg-panel-raised px-2.5 py-1.5 text-[11px] text-secondary">
-              {COPY.losslessNote}
+            <p className="text-[11px] text-secondary">
+              {draft.format === 'jpeg' ? COPY.jpegBackgroundHelp : COPY.alphaBackgroundHelp}
             </p>
-          )}
+          </div>
         </div>
 
         <div className="grid gap-1">
@@ -419,27 +439,37 @@ export function ProjectBatchExportReviewDialog({
           ) : null}
         </div>
 
-        {usesPrefix ? (
+        <div className={usesPrefix ? 'grid grid-cols-1 gap-3 sm:grid-cols-2' : 'grid'}>
+          {usesPrefix ? (
+            <div className="grid gap-1">
+              <label className="text-[11px] font-medium text-secondary" htmlFor={`${formId}-prefix`}>
+                {COPY.prefixLabel}
+              </label>
+              <input
+                className={FIELD_CLASS}
+                id={`${formId}-prefix`}
+                maxLength={64}
+                onChange={event => setDraft(current => ({ ...current, customPrefix: event.target.value }))}
+                placeholder={COPY.prefixPlaceholder}
+                type="text"
+                value={draft.customPrefix}
+              />
+            </div>
+          ) : null}
           <div className="grid gap-1">
-            <label className="text-[11px] font-medium text-secondary" htmlFor={`${formId}-prefix`}>
-              {COPY.prefixLabel}
+            <label className="text-[11px] font-medium text-secondary" htmlFor={`${formId}-suffix`}>
+              {COPY.suffixLabel}
             </label>
             <input
               className={FIELD_CLASS}
-              id={`${formId}-prefix`}
+              id={`${formId}-suffix`}
               maxLength={64}
-              onChange={(event) =>
-                setDraft((current) => ({
-                  ...current,
-                  customPrefix: event.currentTarget.value,
-                }))
-              }
-              placeholder={COPY.prefixPlaceholder}
+              onChange={event => setDraft(current => ({ ...current, customSuffix: event.target.value }))}
               type="text"
-              value={draft.customPrefix}
+              value={draft.customSuffix ?? ''}
             />
           </div>
-        ) : null}
+        </div>
 
         {previewExample ? (
           <div className="rounded border border-border bg-panel-raised px-2.5 py-2">

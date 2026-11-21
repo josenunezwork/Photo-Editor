@@ -32,6 +32,17 @@ describe('exportConfiguredProjectPhotoDetailed', () => {
     vi.unstubAllGlobals();
   });
 
+  it('applies an explicit opaque background even on full-size PNG originals', async () => {
+    const rgba = new Uint8Array([220, 20, 30, 0, 12, 34, 56, 255]);
+    const bytes = encodeRgba8PngFastBytes({ width: 2, height: 1, data: rgba });
+    const source = new File([bytes], 'product.png', { type: 'image/png' });
+    const exported = await exportConfiguredProjectPhotoDetailed(linkedRef, 'product.png', {
+      ...DEFAULT_BATCH_EXPORT_SETTINGS, format: 'png', background: 'black',
+    }, async () => source);
+    const decoded = await decodeRgba8Png(new Uint8Array(await exported!.file.arrayBuffer()));
+    expect(decoded.data).toEqual(new Uint8Array([0, 0, 0, 255, 12, 34, 56, 255]));
+  });
+
   it.each([
     [
       { width: 2, height: 1, bitDepth: 1, colorType: 3, palette: [200, 100, 37, 40, 50, 60], transparency: [1], sample: (x: number) => x },

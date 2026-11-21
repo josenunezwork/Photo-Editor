@@ -51,10 +51,13 @@ export function batchExportBaseName(title: string): string {
   const withoutExtension = title
     .replace(EDGE_UNSAFE_OR_DOT_SPACE, '')
     .replace(TRAILING_EXTENSION, '');
-  const trimmedEdges = withoutExtension.replace(EDGE_UNSAFE_OR_DOT_SPACE, '');
-  const sanitized = trimmedEdges.replace(UNSAFE_FILENAME_CHARS, '_');
+  const sanitized = sanitizeBatchExportStem(withoutExtension);
   if (sanitized.length === 0) return 'document';
   return WINDOWS_RESERVED_STEM.test(sanitized) ? `_${sanitized}` : sanitized;
+}
+
+export function sanitizeBatchExportStem(value: string): string {
+  return value.replace(EDGE_UNSAFE_OR_DOT_SPACE, '').replace(UNSAFE_FILENAME_CHARS, '_');
 }
 
 /** A planned per-document export: its source ref id, title, and unique filename. */

@@ -81,12 +81,14 @@ describe('ProjectBatchExportReviewDialog', () => {
     );
 
     await chooseSelectOption(user, COPY.formatLabel, COPY.formats.webp);
+    await chooseSelectOption(user, COPY.backgroundLabel, COPY.backgrounds.black);
     await chooseSelectOption(user, COPY.longEdgeLabel, COPY.longEdgePresets['2048']);
     fireEvent.change(screen.getByLabelText(COPY.qualityLabel), { target: { value: '82' } });
     await chooseSelectOption(user, COPY.namingLabel, COPY.namingPatterns['prefix-seq']);
     fireEvent.change(screen.getByLabelText(COPY.prefixLabel), { target: { value: 'lookbook' } });
+    fireEvent.change(screen.getByLabelText(COPY.suffixLabel), { target: { value: 'listing' } });
 
-    expect(screen.getByText('lookbook_001.webp (+1 more file)')).toBeTruthy();
+    expect(screen.getByText('lookbook_001_listing.webp (+1 more file)')).toBeTruthy();
 
     const confirmButton = screen.getByRole('button', { name: COPY.confirm(2) });
     expect(confirmButton.className).toContain('rounded');
@@ -102,10 +104,13 @@ describe('ProjectBatchExportReviewDialog', () => {
         quality: 82,
         namingPattern: 'prefix-seq',
         customPrefix: 'lookbook',
+        customSuffix: 'listing',
+        background: 'black',
       }),
     });
     expect(readRememberedBatchExportSettings().format).toBe('webp');
     expect(readRememberedBatchExportSettings().longEdgePreset).toBe('2048');
+    expect(readRememberedBatchExportSettings().background).toBe('black');
 
     unmount();
 
