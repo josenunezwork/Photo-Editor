@@ -438,7 +438,7 @@ export function AskExperience(props: AskExperienceProps) {
       onClick={() => chooseStarter(starter)}>
       <span aria-hidden="true"
         data-ask-starter-thumb={lookUrl ? 'ready' : plainUrl ? 'placeholder' : 'empty'}
-        className={`relative w-full overflow-hidden rounded-t ${lookUrl ? 'bg-canvas' : 'bg-surface/70 animate-pulse'} ${frameHeight}`}>
+        className={`relative w-full overflow-hidden rounded-t ${lookUrl ? 'bg-canvas' : 'bg-panel-raised animate-pulse'} ${frameHeight}`}>
         {imageUrl ? <img src={imageUrl} alt="" decoding="async"
           className={`h-full w-full object-cover ${lookUrl ? 'opacity-100' : 'opacity-65'}`} /> : null}
         {lookUrl ? <span data-ask-starter-split="true" className="absolute inset-y-0 left-1/2 w-px bg-graph-neutral" /> : null}
