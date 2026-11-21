@@ -1354,21 +1354,27 @@ export class IndexedDbTileStore {
       const transaction = db.transaction(RESOURCE_STORE, 'readwrite');
       const store = transaction.objectStore(RESOURCE_STORE);
       let written = false;
+      let writeError: unknown;
       const keyReq = store.getKey(record.contentHash);
       keyReq.onsuccess = () => {
         if (keyReq.result !== undefined) {
           return;
         }
-        written = true;
-        store.put(record, record.contentHash);
+        try {
+          store.put(record, record.contentHash);
+          written = true;
+        } catch (error) {
+          writeError = error;
+          transaction.abort();
+        }
       };
       transaction.oncomplete = () => {
         this.release(db);
         resolve({ written, byteLength: written ? record.byteLength : 0 });
       };
-      transaction.onerror = () => {
+      transaction.onerror = (event) => {
         this.release(db);
-        reject(transaction.error ?? new Error('Unable to store recovery pixel resource.'));
+        reject(writeError ?? transaction.error ?? requestErrorOf(event) ?? new Error('Unable to store recovery pixel resource.'));
       };
       transaction.onabort = transaction.onerror;
     });
@@ -1403,7 +1409,7 @@ export class IndexedDbTileStore {
       const manifests = transaction.objectStore(MANIFEST_STORE);
       const tiles = transaction.objectStore(TILE_STORE);
       const resources = transaction.objectStore(RESOURCE_STORE);
-      let admissionError: Error | undefined;
+      let admissionError: unknown;
 
       const expectedReads = 2 + uniqueHashes.length;
       let completedReads = 0;
@@ -1414,28 +1420,25 @@ export class IndexedDbTileStore {
       const finishRead = () => {
         completedReads += 1;
         if (completedReads !== expectedReads) return;
-        if (missingHashes.length > 0) {
-          admissionError = new Error(`Cannot commit checkpoint with missing pixel resource "${missingHashes[0]}".`);
+        try {
+          if (missingHashes.length > 0) throw new Error(`Cannot commit checkpoint with missing pixel resource "${missingHashes[0]}".`);
+          documents.put(
+            {
+              ...record,
+              resourceIds: [...record.resourceIds],
+              resourceHashes: uniqueHashes,
+            },
+            record.documentId,
+          );
+          for (const key of legacyManifestKeys.result) {
+            if (typeof key === 'string' && key.startsWith(prefix)) manifests.delete(key);
+          }
+          for (const key of legacyTileKeys.result) {
+            if (typeof key === 'string' && key.startsWith(prefix)) tiles.delete(key);
+          }
+        } catch (error) {
+          admissionError = error;
           transaction.abort();
-          return;
-        }
-        documents.put(
-          {
-            ...record,
-            resourceIds: [...record.resourceIds],
-            resourceHashes: uniqueHashes,
-          },
-          record.documentId,
-        );
-        for (const key of legacyManifestKeys.result) {
-          if (typeof key === 'string' && key.startsWith(prefix)) {
-            manifests.delete(key);
-          }
-        }
-        for (const key of legacyTileKeys.result) {
-          if (typeof key === 'string' && key.startsWith(prefix)) {
-            tiles.delete(key);
-          }
         }
       };
 
@@ -1455,9 +1458,9 @@ export class IndexedDbTileStore {
         this.release(db);
         resolve();
       };
-      transaction.onerror = () => {
+      transaction.onerror = (event) => {
         this.release(db);
-        reject(admissionError ?? transaction.error ?? new Error('Unable to commit recovery checkpoint.'));
+        reject(admissionError ?? transaction.error ?? requestErrorOf(event) ?? new Error('Unable to commit recovery checkpoint.'));
       };
       transaction.onabort = transaction.onerror;
     });

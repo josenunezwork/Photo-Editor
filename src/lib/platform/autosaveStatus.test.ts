@@ -181,9 +181,8 @@ describe('autosaveProtectionMeta', () => {
       { tabId: 'tab-a', code: 'quota', documentName: 'Mountain Sunset' },
       { tabId: 'tab-b', code: 'quota', documentName: 'Studio Portrait' },
     ]);
-    expect(autosaveDocumentProtectionMessage('quota', 'Mountain Sunset')).toBe(
-      'Device storage is full, so crash recovery could not save “Mountain Sunset”. Save the project to keep your work.',
-    );
+    expect(autosaveDocumentProtectionMessage('quota', 'Mountain Sunset', 4096))
+      .toMatch(/Crash recovery for “Mountain Sunset” needs about 4\.0 KB.*Projects/u);
 
     for (const entry of getDiagnostics()) {
       expect(entry.message).not.toContain('Mountain Sunset');

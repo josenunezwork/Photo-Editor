@@ -229,6 +229,7 @@ import {
   type NotificationPolicy,
 } from '@/lib/platform/notifications';
 import { recordDiagnostic } from '@/lib/platform/errorLog';
+import { OPEN_PROJECTS_FOR_STORAGE } from '@/lib/platform/storageFullCopy';
 import { brushCursorMetrics } from '@/lib/shell/brushCursor';
 import { toolHasFamily } from '@/model/toolRegistry';
 import { strokeCoverageSource, strokeDirtyRect } from '@/tools/paint/brush';
@@ -4897,12 +4898,17 @@ export function CanvasView() {
 
       if (shown) retire(shown.documentId);
       toasted.set(entry.tabId, { code: entry.code, documentId });
-      showToast(autosaveDocumentProtectionMessage(entry.code, entry.documentName), 'error', {
+      const action = entry.code === 'quota' ? {
+        label: OPEN_PROJECTS_FOR_STORAGE,
+        run: () => openProjectHub({ section: 'projects' }),
+      } : {
         label: AUTOSAVE_SAVE_PROJECT_ACTION_LABEL,
         run: () => {
           autosaveSaveProjectActionRef.current(entry.tabId);
         },
-      }, undefined, conditionNotificationPolicy(documentId, 'autosave-protection'));
+      };
+      showToast(autosaveDocumentProtectionMessage(entry.code, entry.documentName, entry.requiredBytes), 'error', action,
+        undefined, conditionNotificationPolicy(documentId, 'autosave-protection'));
     }
   }, [activeDocumentTabId, autosaveUnprotectedTabs, document?.id, documentTabsRef, showToast]);
 

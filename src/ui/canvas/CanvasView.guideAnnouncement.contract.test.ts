@@ -82,7 +82,8 @@ describe('lost crash protection reaches the user', () => {
     // The explicit ending keeps the warning until its own document is protected,
     // and files it under that document so another tab's photo is not warned over.
     expect(effect).toContain("conditionNotificationPolicy(documentId, 'autosave-protection')");
-    expect(effect).toContain('showToast(autosaveDocumentProtectionMessage(entry.code, entry.documentName), \'error\', {');
+    expect(effect).toContain('showToast(autosaveDocumentProtectionMessage(entry.code, entry.documentName, entry.requiredBytes), \'error\', action');
+    expect(effect).toContain('label: OPEN_PROJECTS_FOR_STORAGE');
     expect(effect).toContain('label: AUTOSAVE_SAVE_PROJECT_ACTION_LABEL');
     expect(effect).toContain('autosaveSaveProjectActionRef.current(entry.tabId)');
 
