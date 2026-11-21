@@ -280,6 +280,38 @@ describe('GeneralImageTaskController approved reference photo consent & digest r
     }
   });
 
+  it('keeps the settled charge and stops writing result activity when Stop lands on the draft notification', async () => {
+    const { controller, worker, source, mask } = makeHarness();
+    const reference = solidAsset('ref-locker', 'lockers.png', 'reference', 4, 4, [20, 40, 80, 255]);
+    let stopped: ReturnType<typeof controller.getSnapshot> | undefined;
+    const unsubscribe = controller.subscribe(() => {
+      const view = controller.getSnapshot();
+      if (view.phase === 'experimenting' && view.candidates.length > 0) {
+        controller.stop();
+        stopped = controller.getSnapshot();
+      }
+    });
+    try {
+      await controller.start({
+        goal: 'Make the locker glass look real',
+        assets: [source, mask, reference],
+        binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+        sourceKey: 'doc-1',
+        areaOrigin: 'person',
+        sharePreviews: false,
+        maxImageCostMicros: 2_000_000,
+        maxModelCostMicros: 1_500_000,
+        approvedImageReferences: [{ assetId: reference.id, purpose: GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE, disclosed: true }],
+      });
+      expect(worker.imageEdit).toHaveBeenCalledOnce();
+      expect(stopped).toMatchObject({ phase: 'stopped', imageCostMicros: 50_000, imageHeldMicros: 0 });
+      expect(controller.getSnapshot()).toMatchObject({ journal: stopped?.journal, attempts: stopped?.attempts });
+    } finally {
+      unsubscribe();
+      controller.dispose();
+    }
+  });
+
   it('fails closed at start when approvedImageReferences has disclosed !== true or unknown assetId, with zero worker calls', async () => {
     const { controller, worker, source, mask } = makeHarness();
     const refA = solidAsset('ref-locker', 'lockers.png', 'reference', 4, 4, [20, 40, 80, 255]);

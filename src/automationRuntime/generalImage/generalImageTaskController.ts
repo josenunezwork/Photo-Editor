@@ -3033,12 +3033,13 @@ export function createGeneralImageTaskController(
     if (batchCurrent?.() === false || !pixelsEqualShape(source, result.pixels)) return null;
     const detached = Object.freeze({ width: result.pixels.width, height: result.pixels.height, rgbaBase64: result.pixels.rgbaBase64 });
     const capturedInput = input, capturedEpoch = epoch, capturedRevision = view.intentRevision;
+    const candidateCurrent = () => live(capturedEpoch) && input === capturedInput && view.intentRevision === capturedRevision && batchCurrent?.() !== false;
     const originalMask = input === null ? null : maskAsset(input.assets);
     const measured = canPreparePixelsInWorker() ? await preparePixelsInWorker({ kind: 'measure', source, candidate: detached, mask: originalMask, baseline: comparison?.baseline ?? source, comparisonMask: comparison ? comparison.mask : mask }) : {
       measurement: measureGeneralImageCandidate(comparison?.baseline ?? source, detached, comparison ? comparison.mask : mask),
       verifiedFacts: measureGeneralImageVerifiedFacts(source, detached, originalMask),
     };
-    if (batchCurrent?.() === false || input !== capturedInput || epoch !== capturedEpoch || view.intentRevision !== capturedRevision || !live(capturedEpoch)) return null;
+    if (!candidateCurrent()) return null;
     if ('quickPreviewDataUrl' in measured && typeof measured.quickPreviewDataUrl === 'string') {
       seedQuickGeneralImagePreviewUrl(detached.width, detached.height, detached.rgbaBase64, measured.quickPreviewDataUrl);
     }
@@ -3088,7 +3089,7 @@ export function createGeneralImageTaskController(
           const maskBytes = decodeGeneralImagePixels(effectiveMaskForRegion);
           if (maskBytes) {
             const region = await createCanonicalApprovedRegion(maskBytes, effectiveMaskForRegion.width, effectiveMaskForRegion.height);
-            if (batchCurrent?.() === false) return null;
+            if (!candidateCurrent()) return null;
             const registered = await canvas.registerCanonicalRegion({
               binding: input.binding,
               region,
@@ -3101,7 +3102,7 @@ export function createGeneralImageTaskController(
           }
         }
       }
-      if (batchCurrent?.() === false || input !== capturedInput || epoch !== capturedEpoch || view.intentRevision !== capturedRevision || !live(capturedEpoch)) return null;
+      if (!candidateCurrent()) return null;
     }
     let pixelLock = undefined;
     const canonicalMatchesSource = !input?.canonicalRegion
@@ -3130,7 +3131,7 @@ export function createGeneralImageTaskController(
       ...(native === undefined ? {} : { nativeAdjustmentStep: native.step, stagedCompositionId: native.stagedId }),
     });
     if (deferPublication) return candidate;
-    return publishCandidate(candidate, effectiveMaskForRegion) ? candidate : null;
+    return publishCandidate(candidate, effectiveMaskForRegion, candidateCurrent) ? candidate : null;
   };
 
   const publishCandidate = (candidate: GeneralImageCandidate, effectiveMask: GeneralImageAsset | null, current?: () => boolean): boolean => {
@@ -3656,19 +3657,24 @@ export function createGeneralImageTaskController(
   };
 
   const rejectLocalCandidate = (candidate: GeneralImageCandidate, revision: number, native: boolean, repeated?: GeneralImageCandidate, attemptKind: 'experiment' | 'image-edit' = 'experiment', claimed: readonly string[] = []): boolean => {
+    const rejectionEpoch = epoch;
     const isRepeat = repeated !== undefined;
     const summary = isRepeat ? 'The candidate exactly repeats an earlier rejected result.' : 'The candidate made no pixel changes.';
     if (pendingMethod) { methods.finish(pendingMethod.invocationId, 'failed-here', { reason: 'hard-check-failed', summary }); pendingMethod = null; syncMethods(); }
     routingReason = 'no-progress';
     const rejected = updateCandidate(candidate, repeated?.review ?? 'rejected', summary, []);
+    if (!live(rejectionEpoch)) return true;
     if (isRepeat && native) {
       set({ candidates: Object.freeze(view.candidates.map(entry => entry.id === candidate.id ? Object.freeze({ ...rejected, reviewRevision: view.intentRevision }) : entry)) });
       modelRejectedCandidates.add(candidate.id);
     }
+    if (!live(rejectionEpoch)) return true;
     if (native || isRepeat) updateAttempt(rejected, isRepeat ? 'repeat' : 'no-change', repeated?.id ?? null);
     else recordAttempt(attemptKind, 'no-change', claimed, rejected, summary);
     if (native) { releaseCandidateComposition(candidate.id); restoreIncumbent(); }
+    if (!live(rejectionEpoch)) return true;
     journal('review', isRepeat ? 'An exact rejected candidate was not sent to the critic again.' : 'A zero-change candidate was rejected locally before critic review.', candidate.id, candidate.measurement, isRepeat ? 'repeat' : 'no-change');
+    if (!live(rejectionEpoch)) return true;
     if (!isRepeat && !input!.sharePreviews) {
       running = false; set({ phase: 'ready', terminalReason: 'planner-complete', summary: rejected.reviewSummary, question: null, ...(native ? {} : { requirements: candidateRequirements([]) }) }); recordTask('ready');
       return true;
@@ -6254,6 +6260,7 @@ export function createGeneralImageTaskController(
       } else { fail(runEpoch, 'internal', 'The planner returned an unsupported response.'); return; }
       if (!live(runEpoch)) return;
       set({ activeRequirementIds: [] });
+      if (!live(runEpoch)) return;
       if (requestRevision !== view.intentRevision) { feedback = 'Direction changed. Re-plan before dispatching work.'; continue; }
       if (result.kind === 'observation') {
         if (candidateProgram !== null) { lastProgram = candidateProgram; lastFailedProgram = ''; }
@@ -6302,6 +6309,7 @@ export function createGeneralImageTaskController(
       const candidateMask = localSelection ? localSelection.footprint : repairSelection ? repairSelection.footprint : targetRegion === null ? mask : effectiveRegionMaskAsset(targetRegion, mask);
       if (targetRegion !== null && candidateMask === null) {
         recordAttempt(attemptKind, 'invalid', claimed, null, 'The selected object region could not be bounded against the original protection mask.');
+        if (!live(runEpoch)) return;
         journal('failure', 'The selected object region could not be bounded against the original protection mask.');
         feedback = 'The selected object region is no longer valid for this task.';
         continue;
@@ -6313,8 +6321,15 @@ export function createGeneralImageTaskController(
       const candidate = await addCandidate(result, source, candidateMask, claimed, undefined, undefined, regionSelection ? { baseline: workingBase!, mask: candidateMask } : localSelection ? { baseline: localSelection.findingScope ? localSelection.input.pixels : workingBase!, mask: localSelection.footprint } : repairSelection ? { baseline: repairSelection.input.pixels, mask: repairSelection.footprint } : undefined, undefined, false, localFallback, dispatchedEditScope, parentForCandidate);
       if (!live(runEpoch)) return;
       if (requestRevision !== view.intentRevision || pendingDirection !== null) continue;
-      if (candidate === null) { retainObservation({ report: result.report }, requestRevision); recordAttempt(attemptKind, 'invalid', claimed, null, 'The candidate dimensions or bytes were invalid.'); journal('failure', 'The worker returned malformed candidate pixels.'); feedback = 'Candidate bytes or dimensions invalid.'; continue; }
+      if (candidate === null) {
+        retainObservation({ report: result.report }, requestRevision);
+        if (!live(runEpoch)) return;
+        recordAttempt(attemptKind, 'invalid', claimed, null, 'The candidate dimensions or bytes were invalid.');
+        if (!live(runEpoch)) return;
+        journal('failure', 'The worker returned malformed candidate pixels.'); feedback = 'Candidate bytes or dimensions invalid.'; continue;
+      }
       retainObservation({ report: result.report }, requestRevision, candidate.id);
+      if (!live(runEpoch)) return;
       if (attemptKind === 'image-edit') paidImageCandidateIds.add(candidate.id);
       if (attemptRestartedFromSource) candidateRestartedFromSource.add(candidate.id);
       let continuationAssociated = false;
@@ -6386,6 +6401,7 @@ export function createGeneralImageTaskController(
         feedback = ''; continue;
       }
       recordAttempt(attemptKind, 'candidate', claimed, candidate, candidate.reviewSummary, null, view.intentRevision, dispatchedApprovedReferenceDigests);
+      if (!live(runEpoch)) return;
       const repeated = view.candidates.find(entry => entry.id !== candidate.id
         && modelRejectedCandidates.has(entry.id)
         && entry.reviewRevision === view.intentRevision
@@ -6446,7 +6462,7 @@ export function createGeneralImageTaskController(
       if (critique.kind !== 'critique') { fail(runEpoch, 'internal', 'The critic returned a planner response.'); return; }
       if ((relaxedAcceptOn || gateVetoesAccept) && !(await deliveryGateSettled(runEpoch, candidate))) return;
       if (gateVetoesAccept && critiqueResult.revision !== view.intentRevision) { feedback = 'Review predates the current direction. Re-plan before dispatching work.'; continue; }
-      const settlement = settleCritique(candidate, critique, critiqueResult.revision, false, critiqueResult.scopeDigest, critiqueResult.expertReceipt, critiqueResult.reviewBasis, critiqueResult.quality);
+      const settlement = settleCritique(candidate, critique, critiqueResult.revision, false, critiqueResult.scopeDigest, critiqueResult.expertReceipt, critiqueResult.reviewBasis, critiqueResult.quality, () => live(runEpoch));
       if (settlement === 'ready') return;
       feedback = settlement === 'continue' ? 'Accepted result retained; open requirements remain. Take one task action.' : '';
     }
