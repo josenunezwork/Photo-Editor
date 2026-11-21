@@ -418,7 +418,8 @@ it.each(['stale-source', 'storage-refused', 'keep-storage', 'keep-check-unavaila
       target.documentRefId === 'a' ? refusal : null);
     const onApplyAgain = vi.fn();
     const footer = renderReview({ onApplyAgain });
-    const note = await screen.findByText(COPY.keepOutcome[refusal]);
+    const note = await screen.findByText(refusal === 'keep-storage'
+      ? storageFullMessage(STORAGE_FULL_OPERATION.keep, 110, 100) : COPY.keepOutcome[refusal]);
     const card = within(note.closest('li')!);
     expect(card.queryByRole('button', { name: COPY.keep })).toBeNull();
     if (refusal === 'stale-source' || refusal === 'rekeep-fresh') {

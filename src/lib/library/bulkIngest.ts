@@ -654,8 +654,8 @@ export async function ingestFilesToProject(
 
 /**
  * The sentence a person sees when an import ends because storage is full, or
- * `null` when `error` is an ordinary per-file failure. Browser quota errors
- * report how much room the browser says is left, when it says.
+ * `null` when `error` is an ordinary per-file failure. Include an estimate of
+ * free space only when it agrees with the refused write.
  */
 async function storageFullSentence(error: unknown, deps: Pick<IngestDeps, 'estimateStorage'>, requiredBytes?: number): Promise<string | null> {
   const message = error instanceof Error ? error.message : '';
@@ -666,17 +666,18 @@ async function storageFullSentence(error: unknown, deps: Pick<IngestDeps, 'estim
   // The snapshot writer's sentence already says how much room is needed and free.
   if (name === 'ProjectSnapshotCapacityError' && message) return 'Stopped. ' + message;
   if (!isQuotaExceededError(error)) return null;
-  let left: number | null = null;
+  const writeBytes = error instanceof StorageFullError ? error.requiredBytes ?? requiredBytes : requiredBytes;
+  let left: number | undefined;
   try {
     const estimate = await (deps.estimateStorage ?? defaultStorageEstimate)();
     if (estimate && typeof estimate.quota === 'number' && typeof estimate.usage === 'number') {
-      left = Math.max(0, estimate.quota - estimate.usage);
+      const free = Math.max(0, estimate.quota - estimate.usage);
+      if (Number.isFinite(free) && writeBytes !== undefined && free < writeBytes) left = free;
     }
   } catch {
     // Without an estimate the sentence still says storage is full.
   }
-  return 'Stopped. ' + storageFullMessage(STORAGE_FULL_OPERATION.importPhoto,
-    error instanceof StorageFullError ? error.requiredBytes ?? requiredBytes : requiredBytes, left ?? undefined);
+  return 'Stopped. ' + storageFullMessage(STORAGE_FULL_OPERATION.importPhoto, writeBytes, left);
 }
 
 function defaultStorageEstimate(): Promise<{ quota?: number; usage?: number } | undefined> {
