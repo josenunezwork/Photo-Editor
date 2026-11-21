@@ -3,7 +3,7 @@ import { readWholeFrameLook } from './lightBackground';
 import { repairAskSpellingV1, type AskSpellingRepairV1 } from './spellingRepair';
 import { COLOR_RANGES, readColorTreatment } from './colorTreatments';
 import { describeColorFillLabelV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
-import { isSkyScopeFollowUpV1, type DraftScopeRegionTargetV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
+import { isSkyScopeFollowUpV1, readDraftScopeFollowUpV1, type DraftScopeRegionTargetV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import { isBackgroundBlurOnlyRequestV1, readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { autoCorrectionKind } from './autoCorrectionRequest';
 import { isCompositeIntegrationRequestV1 } from './compositeRequest';
@@ -49,6 +49,7 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   inverted: 'Inverted', inversionRemoved: 'Inversion removed', inversion: 'inversion',
   vignetteWholePhoto: 'A vignette works on the whole photo. Choose Use Whole Photo, then ask again.',
   geometryWholePhoto: 'Cropping and straightening change the whole photo. Your draft is still ready.',
+  backgroundAtFullStrength: 'The background replacement is at full strength.',
   noLastChange: 'Say what to change first, for example “Make it warmer” or “More contrast”.',
   nothingToUndo: 'There is no draft change to undo yet; try “Make it warmer” or “Brighter”.',
   /** Said only when Ask cannot undo the Keep itself: something else has landed in History since. */
@@ -554,7 +555,8 @@ export function describeCreativeAssignmentHintV1(input: Readonly<{
       if (range) return hint('not-understood', copy.absentColor(range === 'yellows' ? 'yellow or orange' : range.slice(0, -1)));
     }
     if (clause.support === 'guided' && clause.operation?.kind === 'vignette') return hint('not-understood', copy.vignetteWholePhoto);
-    if (clause.support === 'guided' && (clause.operation?.kind === 'crop' || clause.operation?.kind === 'straighten')) return hint('not-understood', copy.geometryWholePhoto);
+    if (clause.support === 'guided' && (clause.operation?.kind === 'crop' || clause.operation?.kind === 'straighten')
+      && readDraftScopeFollowUpV1(clause.wording, 'local') !== null) return hint('not-understood', copy.geometryWholePhoto);
     if (clause.support === 'guided' && autoCorrectionKind(clause.wording) === 'colour') return hint('needs-area', copy.noAreaColourCorrection);
     const follow = creativeAssignmentFollowUpV1(clause.wording);
     const changesOf = (change: Readonly<{ before: CreativeAssignmentGraphV1; after: CreativeAssignmentGraphV1 }> | null | undefined) => {
@@ -664,6 +666,9 @@ export function describeCreativeAssignmentInspectionV1(
  */
 export function describeCreativeAssignmentUnchangedHintV1(operations: readonly CreativeAssignmentOperationValueV1[]): CreativeAssignmentReplyV1 {
   const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;
+  if (operations.some(operation => operation.kind === 'color-fill' && operation.opacityPermille === 1000)) {
+    return hintOf('at-limit', copy.backgroundAtFullStrength);
+  }
   const qualities: string[] = operations.some(operation => operation.kind === 'invert') ? [copy.inversion] : [];
   for (const operation of operations) {
     const values = operation as unknown as Readonly<Record<string, number>>;

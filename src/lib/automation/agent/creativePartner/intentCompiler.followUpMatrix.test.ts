@@ -33,9 +33,10 @@ for (const row of rows) {
   for (const words of ['a bit less', 'more', 'undo that', 'only the left side', 'warmer'] as const) {
     it(`${row.name} → ${words}`, () => {
       const attempt = { ...fixture, source };
-      const before = 'marked' in row ? { ...base, regions: [baseRegion] } : base;
+      const marked = { ...baseRegion, provenance: 'drawn' as const };
+      const before = 'marked' in row ? { ...base, regions: [marked] } : base;
       const brief = { ...creativeAssignmentBriefFixtureV1(), originalText: row.words, clauses: [] };
-      const capability = issueSubjectBackgroundCapabilityV1(attempt, [baseRegion, left])!;
+      const capability = issueSubjectBackgroundCapabilityV1(attempt, ['marked' in row ? marked : baseRegion, left])!;
       const initial = {
         attempt, brief, graph: before, currentDraft: null, scope: 'marked' in row ? scoped : whole,
         text: row.words, straightenProposal: { confident: true, angleMillidegrees: 2000 }, subjectBackgroundCapability: capability, hasMarkedTarget: 'marked' in row,
@@ -44,19 +45,19 @@ for (const row of rows) {
         ? interpretSubjectBackgroundRequestV1(initial, [{ target: 'background', region: baseRegion }])
         : interpretCreativeAssignmentLocallyV1(initial);
       if (first.code !== 'interpreted' || !first.graph.operations.length) throw new Error(`No first draft for ${row.words}: ${JSON.stringify(first)}`);
-      const step = { before, after: first.graph };
+      const step = { before: base, after: first.graph };
       const request = {
         ...initial, scope: whole, text: words,
         attempt: { ...attempt, intentRevision: 2 }, brief: { ...first.brief, intentRevision: 2 }, graph: first.graph,
-        conversation: { lastChange: { ...step, wordings: [row.words] }, lastStep: step, baselineGraph: before },
+        conversation: { lastChange: { ...step, wordings: [row.words] }, lastStep: step, baselineGraph: base },
       };
       const next = words === 'only the left side'
-        ? relocateDraftOperationsToScopeV1({ request, baselineGraph: before, target: 'left', region: left, subjectBackgroundCapability: capability })
+        ? relocateDraftOperationsToScopeV1({ request, baselineGraph: base, target: 'left', region: left, subjectBackgroundCapability: capability })
         : interpretCreativeAssignmentLocallyV1(request);
       expect(next?.code).toBe('interpreted');
       if (next?.code !== 'interpreted') return;
       if (words === 'undo that') {
-        expect(creativeAssignmentGraphsLookAlikeV1(next.graph, before)).toBe(true);
+        expect(creativeAssignmentGraphsLookAlikeV1(next.graph, base)).toBe(true);
       } else if (words === 'warmer') {
         // An unnamed area continues a single-area draft. Geometry is whole-photo by definition.
         const scope = row.name === 'white background' ? whole : first.graph.operations[0]!.scope;

@@ -687,7 +687,7 @@ function followUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, reques
     }
     const current = valuesOf(findOperation(request.graph, change.kind, change.scope)) ?? valuesOf(findOperation(after, change.kind, change.scope)) ?? { ...NEUTRAL[change.kind] };
     const prior = kind === 'undo' ? valuesOf(findOperation(before, change.kind, change.scope)) : null;
-    const entry = byOperation.get(key) ?? { kind: change.kind, scope: change.scope, values: { ...prior ?? current } };
+    const entry = byOperation.get(key) ?? { kind: change.kind, scope: change.scope, values: { ...(prior ?? current) } };
     const delta = change.to - change.from;
     if (change.kind === 'straighten') {
       entry.values[change.field] = clampField(request.attempt.origin, 'straighten', change.field, stepStraightenFollowUpV1(kind, change.from, delta, current[change.field] ?? 0));
@@ -2039,7 +2039,7 @@ function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | '
       ...postFoldRegionIds,
       ...targetRegions.map(r => r.regionId),
     ]);
-    nextRegions = graph.regions.filter(r => r.provenance !== 'local-match' || usedIds.has(r.regionId));
+    nextRegions = graph.regions.filter(r => usedIds.has(r.regionId));
   } else if (preFoldRegionIds.size > postFoldRegionIds.size) {
     nextRegions = graph.regions.filter(
       r => r.provenance !== 'local-match' || !preFoldRegionIds.has(r.regionId) || postFoldRegionIds.has(r.regionId),
