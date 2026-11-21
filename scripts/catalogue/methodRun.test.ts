@@ -1,7 +1,10 @@
-import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { constants } from 'node:fs';
+import { mkdtemp, mkdir, open, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
+import { promisify } from 'node:util';
 import { unzipSync } from 'fflate';
 import { afterEach, expect, it, vi } from 'vitest';
 import { localMethodFixture, localMethodPixels } from '@/test/localMethodFixture';
@@ -79,6 +82,29 @@ it('continues after corrupt, unsupported and symlink inputs without touching the
   expect(result.rows.filter(row => row.status === 'needs-check').every(row => row.outputs.length === 0)).toBe(true);
   expect(await readFile(join(fixture.input, 'notes.txt'), 'utf8')).toBe('private');
 });
+
+it.skipIf(process.platform === 'win32')('reports a named pipe and continues without waiting for a writer', async () => {
+  const fixture = await setup();
+  const pipe = join(fixture.input, 'a-pipe.png');
+  await promisify(execFile)('mkfifo', [pipe]);
+
+  // Rescue a blocked open so a regression can fail without leaving the test worker hung.
+  let rescue: ReturnType<typeof open> | undefined;
+  const deadline = setTimeout(() => { rescue = open(pipe, constants.O_RDWR | constants.O_NONBLOCK); }, 5_000);
+  try {
+    const receipt = await runMethodFiles({ ...fixture, brandMarks: 'off' });
+    expect(rescue).toBeUndefined();
+    expect(receipt).toMatchObject({ count: 2, written: 1, needsCheck: 1 });
+    expect(receipt.rows).toMatchObject([
+      { source: 'a-pipe.png', status: 'needs-check', failures: [expect.stringMatching(/regular file/)], outputs: [] },
+      { source: 'product.png', status: 'written' },
+    ]);
+  } finally {
+    clearTimeout(deadline);
+    await (await rescue)?.close();
+  }
+});
+
 it('journals a corrupt photo separately from an internal method error and writes the next photo', async () => {
   const fixture = await setup();
   const broken = fixture.bytes.slice();
@@ -562,8 +588,6 @@ it('round-trips a look with logos, maxEnlargement and whenTooSmall and supports 
   })).rejects.toThrow(/--brand-marks.*auto.*off/i);
 
   // CLI help documents auto|off only and notes that marks are learned from the input set (at least three different photos).
-  const { execFile } = await import('node:child_process');
-  const { promisify } = await import('node:util');
   const execFileAsync = promisify(execFile);
   const helpResult = await execFileAsync(process.execPath, [
     './node_modules/vite-node/vite-node.mjs',
