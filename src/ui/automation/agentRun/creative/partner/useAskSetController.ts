@@ -29,6 +29,7 @@ import { projectPhotoSelection, projectPhotoSelectionRevision, subscribeProjectP
 import type { LibraryDocumentRef, LibraryProject, SnapshotFidelity } from '@/lib/library/types';
 import { TONE_KEPT_NO_PEERS, type ImageToneAdjustment, type ProductToneSample } from '@/lib/marketplace/toneMatch';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
+import { TextureLimitError } from '@/lib/platform/gpuTextureLimits';
 import { createId } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore';
@@ -1713,13 +1714,13 @@ export function useAskSetController(options: {
             colorRangeFractions: analyzed.statistics?.colorRangeFractions,
             note: internal.defaultNote,
           }));
-        } catch (error) {
+        } catch {
           if (abort.signal.aborted) return;
           patchTile(entry.id, prev => ({
             ...prev,
             status: 'error',
             checked: false,
-            note: error instanceof Error ? error.message : COPY.noteSaveFailed,
+            note: ASK_SET_COPY.previewFailed,
           }));
         }
 
@@ -2127,17 +2128,17 @@ export function useAskSetController(options: {
         }
         return true;
       } catch (error) {
+        const sizeLimited = error instanceof TextureLimitError || error instanceof Error && (/texture limit/i.test(error.message) || /device supports up to \d+ px per side/i.test(error.message));
         const message = error instanceof Error && error.message === PROJECT_LINKED_COPY.full
           ? COPY.noteCapacityFull
-          : error instanceof Error
-            ? error.message
-            : COPY.noteSaveFailed;
+          : error instanceof Error && error.message === ASK_SET_COPY.changed ? ASK_SET_COPY.changed
+            : sizeLimited ? COPY.smallerVersionMeaning(COPY.deviceSizeLimit) : COPY.noteSaveFailed;
         if (isStillCurrent()) {
           commitTiles(current =>
             current.map(item =>
               item.id === tileId
-                ? { ...item, busyAction: null, note: message.includes('texture limit') ? COPY.smallerVersionMeaning(message) : message,
-                    smallerVersionAvailable: message.includes('texture limit') && internal.projectId !== null }
+                ? { ...item, busyAction: null, note: message,
+                    smallerVersionAvailable: sizeLimited && internal.projectId !== null }
                 : item,
             ),
           );
@@ -2261,8 +2262,8 @@ export function useAskSetController(options: {
         );
       }
       return true;
-    } catch (error) {
-      const note = error instanceof Error && error.message ? error.message : COPY.noteUndoRefused;
+    } catch {
+      const note = COPY.noteUndoFailed;
       if (internalMapRef.current.get(tileId) === internal) {
         commitTiles(current =>
           current.map(item => (item.id === tileId ? { ...item, busyAction: null, note } : item)),
@@ -2553,7 +2554,7 @@ export function useAskSetController(options: {
             ? {
                 ...current,
                 loading: false,
-                error: error instanceof Error ? error.message : COPY.noteSaveFailed,
+                error: error instanceof Error && error.message === ASK_SET_COPY.changed ? ASK_SET_COPY.changed : ASK_SET_COPY.previewFailed,
               }
             : current,
         );

@@ -1,6 +1,6 @@
 export const GENERAL_IMAGE_COLLECTION_LEARNING_COPY = Object.freeze({
   back: 'Back to Collection',
-  ready: 'This photo is open as a new document. Review the request, check the worker, and choose sharing and allowances before starting. Learning uses its own allowance; the collection remains a separate draft.',
+  ready: 'This photo is open as a new document. Review the request, check the engine, and choose sharing and allowances before starting. Learning uses its own allowance; the collection remains a separate draft.',
   stale: 'This learning photo or collection draft has changed. Use Current Photo to capture a fresh source before starting.',
   criteria: 'Visual criteria:',
 });

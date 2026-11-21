@@ -7,7 +7,7 @@ export const COLLECTION_NUMERIC_REPAIR_COPY = {
   ineligible: 'This method does not support automatic settings adjustments.',
   eligibilityDetails: 'Settings Adjustment Requirements',
   eligibilityMeaning: 'This option needs a source-only V1 or V2 Python method with one to eight bounded numeric settings and no references, target regions, localization, or image service.',
-  unavailable: 'The paired worker does not advertise numeric settings adjustment support. Check the worker or leave this option off.',
+  unavailable: 'The paired engine does not advertise numeric settings adjustment support. Check the engine or leave this option off.',
   frozenNames: (names: readonly string[]) => `Eligible numeric settings: ${names.join(' · ')}`,
   meaning: 'The model may change one or two listed settings within their saved ranges. The method, source, other settings, and original deadline stay fixed. Each new result receives independent checks and review.',
   activity: 'Settings Adjustment Activity',

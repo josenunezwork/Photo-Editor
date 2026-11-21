@@ -322,10 +322,13 @@ it('settles a replaced preparation on its own request without leaving a stale pr
   expect(firstReply).toHaveBeenLastCalledWith(COPY.replyPreparationStopped, false);
 });
 
-it('requires the smaller-version action after a texture refusal and never lets Keep All choose it', async () => {
+it.each([
+  "Document is 8495 × 5663 px, above this GPU's 8192 px texture limit.",
+  'This device supports up to 8192 px per side. Try a smaller copy.',
+])('requires the smaller-version action after a size refusal and never lets Keep All choose it (%s)', async (sizeError) => {
   storage.available = Infinity;
   storage.materialize.mockResolvedValue(new File(['pixels'], 'smaller.png', { type: 'image/png' }));
-  const visit = vi.fn().mockRejectedValue(new Error("Document is 8495 × 5663 px, above this GPU's 8192 px texture limit."));
+  const visit = vi.fn().mockRejectedValue(new Error(sizeError));
   const opened = createBlankDocument(20, 20, 'Smaller');
   const smallerVisit = vi.fn(async (_file: File, callback: () => Promise<unknown>) => callback());
   const apply = vi.fn(async () => opened);
@@ -336,7 +339,7 @@ it('requires the smaller-version action after a texture refusal and never lets K
   const tile = result.current.view.tiles[0]!;
   await act(() => result.current.keepTile(tile.id));
   expect(result.current.view.tiles[0]?.smallerVersionAvailable).toBe(true);
-  expect(result.current.view.tiles[0]?.note).toBe(COPY.smallerVersionMeaning("Document is 8495 × 5663 px, above this GPU's 8192 px texture limit."));
+  expect(result.current.view.tiles[0]?.note).toBe(COPY.smallerVersionMeaning(COPY.deviceSizeLimit));
   expect(smallerVisit).not.toHaveBeenCalled();
   await act(() => result.current.keepAll());
   expect(smallerVisit).not.toHaveBeenCalled();

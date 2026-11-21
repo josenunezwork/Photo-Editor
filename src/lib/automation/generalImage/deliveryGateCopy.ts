@@ -1,4 +1,4 @@
-export const GENERAL_IMAGE_DELIVERY_GATE_STATUS_RETRY_COPY = 'The worker identity check could not be verified. Retry pairing before starting the task.';
+export const GENERAL_IMAGE_DELIVERY_GATE_STATUS_RETRY_COPY = 'The engine connection could not be verified. Your photo is unchanged. Connect again before starting.';
 /** Gate note emitted when a regional edit changed people together with their surrounding area. */
 export const GENERAL_IMAGE_DELIVERY_GATE_REGIONAL_PEOPLE_NOTE = 'people in the edited area were changed with it';
 export const GENERAL_IMAGE_DELIVERY_GATE_REGIONAL_PEOPLE_COPY = 'People in the edited area were changed with it.';

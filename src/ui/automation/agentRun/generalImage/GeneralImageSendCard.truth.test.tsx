@@ -51,6 +51,15 @@ function cardFaceText(container: HTMLElement): string {
   return clone.textContent ?? '';
 }
 
+it('explains provider refusals without exposing reason codes', () => {
+  for (const reason of ['billing', 'quota'] as const) {
+    const message = GENERAL_IMAGE_PROVIDER_REFUSAL_COPY.declined({ provider: 'gemini', reason });
+    expect(message).not.toContain(`(${reason})`);
+    expect(message).toMatch(/account/i);
+  }
+  expect(GENERAL_IMAGE_PROVIDER_REFUSAL_COPY.declined({ provider: 'gemini', reason: 'not-billed' })).toMatch(/did not charge/i);
+});
+
 it('names the declined provider and offers the next one before image sharing is enabled', () => {
   const refusal = { provider: 'gemini', reason: 'billing' } as const;
   const onConsent = vi.fn();
