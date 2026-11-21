@@ -20,16 +20,21 @@ The catalogue task adds nine photo trials to each dev repeat. Three repeats give
 
 ## Main baseline and repeatability
 
-| Run | Engine revision | Status | Image spend |
-| --- | --- | --- | ---: |
-| Main A | `06114bb6772c85c94471fb29f0bebb1fe2f2edb9` | Pending a confirmed upstream charge bound | $0.00 |
-| Main B | Same revision | Pending Main A | $0.00 |
+Both attempts on 2026-11-21 used engine revision `06114bb6772c85c94471fb29f0bebb1fe2f2edb9` and evaluator revision `87b01c494`. They planned 177 photo trials each with three repeats of both splits, eight workers, Codex Sol `gpt-6.2-sol` at ultrafast for planner, critic and judge, and OpenAI `gpt-image-2.6-sunburst` for image edits.
+
+| Run | Dev receipts | Held-out receipts | Command wall time | Status | Settled image spend |
+| --- | ---: | ---: | ---: | --- | ---: |
+| Main A | 60 / 120 | 22 / 57 | 32m 19s | Invalid, Codex planner refusal, exit 2 | $1.222791 |
+| Main B | 13 / 120 | 0 / 57 | 2m 52s | Invalid, Codex planner refusal, exit 2 | $0.000000 |
+| Combined | | | | Zero open reservations | $1.222791 |
+
+Codex subscription probes succeeded before each attempt and after Main A’s stop. Both runs stopped on `provider-refused` in different trials. The refusal receipts carried no HTTP status or quota classification. The evaluator produced no `score.json` for either run, so the baseline and run-to-run differences remain pending.
 
 | Family coverage | Pass count difference | Mean rubric difference | Measured-check differences | First-draft median difference | USD/task difference |
 | --- | --- | --- | --- | --- | --- |
-| All dev and held-out families | Pending | Pending | Pending | Pending | Pending |
+| All dev, held-out and fresh held-out families | Unavailable | Unavailable | Unavailable | Unavailable | Unavailable |
 
-The Codex subscription probe succeeded on `gpt-6.2-sol` at ultrafast. The evaluator’s shared ledger enforces a pre-dispatch cap on settled plus reserved spend. The current OpenAI adapter estimates input tokens and can receive a charge above the authorized reservation after dispatch. OpenAI’s project stop also takes effect after spend is tracked. A provable $8.00 total requires a provider-enforced per-call price bound or an equivalent authorization mechanism. [Image pricing and usage](https://developers.openai.com/api/docs/guides/image-generation#cost-and-latency) · [OpenAI project spend enforcement](https://help.openai.com/en/articles/9186755-managing-projects-in-the-api-platform)
+The benchmark operator authorized a shared $6.00 admission cap with $0.50 reserved per edit. The evaluator counts settled charges and open reservations before each paid dispatch and stops when a reported edit charge exceeds its reservation. Main A settled 21 edits at $0.054188–$0.086352 each, with no fail-closed charges. The partial family summaries, stop receipts and shared budget ledger are in the private experiment archive under `loopnoise1.report/`. Use those summaries for diagnosis. Qualification requires two complete scores for the noise measurement.
 
 Historical evidence for context. The hard set fell from 9/39 Sol visual passes in round 16 to 7/39 in round 18b. All seven passes in round 18b were badge removals. The earlier everyday, ladder and follow-up run judged 63 delivered images with 15 passes from 72 trials. It logged eight Codex planner or critic rate refusals and is ineligible as a baseline. Neither historical run used the full split and three-repeat scoring protocol. Sources are `engbench18b-report.md` and `benchset2-report.md` in the experiment report archive.
 
