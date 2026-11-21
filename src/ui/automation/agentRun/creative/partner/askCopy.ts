@@ -9,10 +9,7 @@ import type { AskRequestDraftRefusal } from './askPresentationTypes';
 export const ASK_CONTROL_CLASS = 'focus-ring inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border bg-panel px-3 py-2 text-[12px] text-primary transition-colors duration-150 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50';
 export const ASK_PRIMARY_CLASS = 'focus-ring ask-focus-ring inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-ask-action bg-ask-action px-3 py-2 text-[12px] font-medium text-on-ask-action transition-colors duration-150 hover:bg-ask-action-hover disabled:cursor-not-allowed disabled:opacity-50';
 
-const formatEngineSnippet = (request: string): string => {
-  const cleaned = request.trim().replace(/\s+/g, ' ');
-  return cleaned.length > 60 ? `${cleaned.slice(0, 59).trimEnd()}…` : cleaned;
-};
+const formatEngineRequest = (request: string): string => request.trim().replace(/\s+/g, ' ');
 
 export const ASK_COPY = Object.freeze({
   requestNotApplied: (reason: string) => `That request wasn’t applied. ${reason} Keep keeps the draft you see; try another request to change it.`,
@@ -22,15 +19,15 @@ export const ASK_COPY = Object.freeze({
   enginePromptForRequest: (request: string) => {
     const fallback = describeImageEngineFallback(request);
     if (fallback) return `${fallback} Nothing is sent until you choose.`;
-    const snippet = formatEngineSnippet(request);
-    return snippet
-      ? `The optional image engine can try “${snippet}”, and nothing is sent until you choose.`
+    const words = formatEngineRequest(request);
+    return words
+      ? `The optional image engine can try “${words}”, and nothing is sent until you choose.`
       : 'The optional image engine can try this change, and nothing is sent until you choose.';
   },
   engineOneLineLink: (request: string) => {
-    const snippet = formatEngineSnippet(request);
-    return snippet
-      ? `Try “${snippet}” with the image engine…`
+    const words = formatEngineRequest(request);
+    return words
+      ? `Try “${words}” with the image engine…`
       : 'Try this with the image engine…';
   },
   connectEngine: 'Connect Image Engine…',

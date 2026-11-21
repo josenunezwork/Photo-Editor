@@ -9,6 +9,7 @@ import {
 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import { findSolidSubjectBackdropV1, readBackgroundReplacementRequestV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { readSubjectBackgroundRequest, interpretSubjectBackgroundRequestV1, type SubjectBackgroundTarget } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
+import { prepareSubjectRecolor, type SubjectRecolorOperation } from '@/lib/automation/agent/creativePartner/regions/subjectRecolor';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
@@ -565,9 +566,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       const activeAskArea = request.attempt.origin === 'local' ? resolveActiveAskArea(liveDoc) : null;
       const hasMarkedAskArea = activeAskArea !== null && activeAskArea.source === 'ask' && activeAskArea.featheredMask !== null;
       // A face request keeps its own route with a marked area: the drag becomes the face mask.
-      let targets = hasMarkedAskArea && !/\b(?:subject|background|faces?)\b/iu.test(request.text)
-        ? null
-        : readSubjectBackgroundRequest(request.text, request.attempt.origin, request.attempt.source);
+      let targets = readSubjectBackgroundRequest(request.text, request.attempt.origin, request.attempt.source);
+      if (hasMarkedAskArea && !targets?.some(target => target.recolor) && !/\b(?:subject|background|faces?)\b/iu.test(request.text)) targets = null;
       let interpreted: ReturnType<typeof interpretCreativeAssignmentLocallyV1> | null = null;
       const readDraggedAreaAlpha8 = (width: number, height: number): Uint8Array | null => {
         const activeArea = bound ? resolveActiveAskArea(bound.document) : null;
@@ -862,7 +862,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         }
         const adapter = native;
         const preparation = await loadSubjectBackground();
-        const bindings: { target: SubjectBackgroundTarget; region: CreativeAssignmentRegionV1 }[] = [];
+        const bindings: { target: SubjectBackgroundTarget; region: CreativeAssignmentRegionV1; recolorOperation?: SubjectRecolorOperation }[] = [];
         const supersededBackgroundRegionIds = new Set<string>();
         const priorBackgroundRegion = subjectBackgroundRegions.get('background');
         for (const target of targets) {
@@ -873,6 +873,35 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           const confirmedTargetAlpha = markedSubject
             ? (target.target === 'background' ? regionComplementMaskV1(markedSubject) : markedSubject)
             : null;
+          if (target.recolor) {
+            const subject = confirmedTargetAlpha ?? (await preparation.resolvePrepared('subject', signal))?.alpha8;
+            if (signal.aborted) return refused('cancelled');
+            if (!subject) return preparation.isSubjectLowConfidence() ? faceNeedsAreaInterpretation() : refused('unsupported');
+            const env = bound;
+            if (!env || native !== adapter || !environmentCurrent()) return refused('stale-source');
+            const { width, height } = request.attempt.source;
+            const sourceDocument = creativePartnerDocumentWithoutSelectionV1(env.document);
+            const maxEdge = Math.max(width, height);
+            const sample = typeof env.renderer.captureCompositeSampleAsync === 'function'
+              ? await env.renderer.captureCompositeSampleAsync(sourceDocument, maxEdge, signal)
+              : env.renderer.captureCompositeSample(sourceDocument, maxEdge);
+            ports.markDirty();
+            if (signal.aborted) return refused('cancelled');
+            if (native !== adapter || !environmentCurrent()) return refused('stale-source');
+            if (sample?.width !== width || sample.height !== height) return refused('proof-unavailable');
+            const prepared = prepareSubjectRecolor(target.recolor, sample.data, subject, signal);
+            if (!prepared) return refused('unsupported');
+            const digest = reviewedSelectionAlpha8DigestV1(width, height, prepared.alpha8);
+            let region = request.graph.regions.find(candidate => candidate.provenance === 'local-match' && candidate.maskDigest === digest);
+            if (!region) {
+              const admitted = await adapter.adoptLocalSubjectBackground({ attempt: request.attempt,
+                target: 'subject', alpha8: prepared.alpha8 }, signal);
+              if (admitted.code !== 'accepted') return admitted;
+              region = admitted.region;
+            }
+            bindings.push({ target: 'subject', region, recolorOperation: prepared.operation });
+            continue;
+          }
           const draggedFace = target.target === 'face' ? readDraggedAreaAlpha8(request.attempt.source.width, request.attempt.source.height) : null;
           const replacementBg = isColorFillReplacement && !confirmedTargetAlpha ? await preparation.resolveReplacementBackground(signal) : null;
           if (isColorFillReplacement && !confirmedTargetAlpha && !replacementBg) {

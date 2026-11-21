@@ -105,6 +105,52 @@ it('readmits the exact same photo over a restored draft and retires that draftâ€
 });
 
 describe('source-bound subject proposals through the canvas host', () => {
+  it('recolors only the requested finish of the subject and carries the exclusion into Keep', async () => {
+    const width = 40, height = 30;
+    const f = fixture(width, height);
+    const blue = [55, 97, 164, 255], silver = [150, 154, 159, 255];
+    const inSubject = (i: number) => i % width >= 10 && i % width < 30 && i >= 5 * width && i < 25 * width;
+    const handle = (i: number) => i % width >= 23 && i % width < 26 && i >= 12 * width && i < 18 * width;
+    const otherBlue = 3 * width + 4;
+    const alpha = Uint8Array.from({ length: width * height }, (_, i) => inSubject(i) ? 255 : 0);
+    const data = new Uint8Array(width * height * 4);
+    for (let i = 0; i < alpha.length; i++) {
+      data.set(handle(i) ? silver : inSubject(i) || i === otherBlue ? blue : [235, 235, 235, 255], i * 4);
+    }
+    f.environment.renderer = { captureCompositeSample: () => ({ width, height, data }),
+      deepColorReadbackSupported: () => false } as unknown as Compositor;
+    subjectCutout.compute.mockResolvedValue({ alpha, method: 'portrait' });
+    let capability: SubjectBackgroundCapabilityV1 | undefined;
+    vi.mocked(f.adapter.adoptLocalSubjectBackground).mockImplementation(async ({ attempt, alpha8 }) => {
+      const region = { regionId: 'recolor-region', acceptanceId: 'recolor-acceptance', source: attempt.source,
+        referenceBranchId: 'recolor-source', referenceFrameId: 'recolor-frame', width, height,
+        mapping: 'identity-v1' as const, maskGeneration: 0, maskDigest: reviewedSelectionAlpha8DigestV1(width, height, alpha8)!,
+        provenance: 'local-match' as const, polarity: 'edit-inside' as const };
+      capability = issueSubjectBackgroundCapabilityV1(attempt, [region]) ?? undefined;
+      return { code: 'accepted', region, capability: capability! };
+    });
+    f.adapter.getSubjectBackgroundCapability = () => capability;
+    await f.session.admitSource(f.document);
+    const before = useEditorStore.getState();
+    const text = 'Recolor the blue locker forest green, keeping the handles silver';
+    expect(f.session.client.dispatch({ type: 'submit', text, context: f.session.client.getView().inputContext }).code).toBe('accepted');
+    await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+    const admitted = vi.mocked(f.adapter.adoptLocalSubjectBackground).mock.calls[0]![0];
+    expect(admitted.alpha8[15 * width + 15]).toBe(255);
+    expect(admitted.alpha8[15 * width + 24]).toBe(0);
+    expect(admitted.alpha8[otherBlue]).toBe(0);
+    const keepAlpha = await admitted.forKeep?.(new AbortController().signal) ?? admitted.alpha8;
+    expect(keepAlpha[15 * width + 24]).toBe(0);
+    const view = f.session.client.getView();
+    expect(view.currentDraft?.graph.operations).toEqual([
+      expect.objectContaining({ kind: 'color-range', scope: { kind: 'region', regionId: 'recolor-region' } }),
+    ]);
+    expect(view.brief?.clauses.map(clause => clause.wording)).toEqual([text]);
+    expect(f.adapter.keep).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document).toBe(before.document);
+    expect(useEditorStore.getState().history).toBe(before.history);
+  });
+
   it('restores a checked local draft through the native host after the next render is refused', async () => {
     const f = fixture();
     const firstReview = await f.ready();

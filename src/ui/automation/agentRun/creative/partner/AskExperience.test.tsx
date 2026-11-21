@@ -990,6 +990,12 @@ it('keeps protection options in More Options for a subject draft and preserves o
   expect(screen.getByTestId('source-actions').closest('details')).toBeNull();
 });
 
+it('keeps all of a preservation clause in the engine fallback', () => {
+  const text = 'Recolor the blue locker forest green, keeping the long brushed steel handles silver';
+  expect(ASK_COPY.enginePromptForRequest(text)).toContain(text);
+  expect(ASK_COPY.engineOneLineLink(text)).toContain(text);
+});
+
 it('shows one disconnected-engine reply, announces it once, and waits for the connect click', async () => {
   const connect = vi.fn();
   const base = creativeAssignmentViewFixtureV1({ refusal: 'unsupported', reply: { kind: 'hint', reason: 'not-understood', text: 'Old fallback' } });

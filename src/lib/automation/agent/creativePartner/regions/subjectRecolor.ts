@@ -1,0 +1,141 @@
+import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
+import { resolveBackgroundColourName } from '@/lib/selection/subjectBackgroundColours';
+import { COLOR_NEUTRAL, COLOR_RANGES } from '@/lib/automation/agent/creativePartner/colorTreatments';
+import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+
+type Hsl = readonly [hue: number, saturation: number, lightness: number];
+export type SubjectRecolorOperation = Extract<CreativeAssignmentOperationValueV1, { kind: 'color-range' }>;
+
+interface SubjectRecolorRequest {
+  readonly source: Hsl | null;
+  readonly destination: Hsl;
+  readonly preserve: Hsl | null;
+}
+
+function hueOf(r: number, g: number, b: number, max: number, chroma: number): number {
+  if (chroma === 0) return 0;
+  const sector = max === r ? (g - b) / chroma : max === g ? 2 + (b - r) / chroma : 4 + (r - g) / chroma;
+  return (sector * 60 + 360) % 360;
+}
+
+function lightnessOf(max: number, min: number): number {
+  return (max + min) / 510;
+}
+
+function saturationOf(max: number, min: number): number {
+  return max === min ? 0 : (max - min) / (255 - Math.abs(max + min - 255));
+}
+
+function colorHsl(words: string): Hsl | null {
+  const hex = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/u.exec(words);
+  const rgb = hex ? [Number.parseInt(hex[1]!, 16), Number.parseInt(hex[2]!, 16), Number.parseInt(hex[3]!, 16)] as const
+    : words === 'forest green' ? [34, 139, 34] as const
+    : resolveBackgroundColourName(words)?.rgb;
+  if (!rgb || /^(?:transparent|clear|alpha|png|plain|studio|clean studio)$/u.test(words)) return null;
+  const [r, g, b] = rgb;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  return [hueOf(r, g, b, max, max - min), saturationOf(max, min), lightnessOf(max, min)];
+}
+
+const RECOLOR = /^(?:recolou?r|repaint) (?:the |this |that |my )?(?<surface>.+?)(?:,? (?:but )?keep(?:ing)? (?:the )?(?<exclusion>.+))?$/u;
+const NON_SURFACE_WORDS = /\b(?:background|backdrop|sky|except|without|preserve|unchanged|only|and|then|with|into|on|in|of|keep|keeping)\b/u;
+
+function readSurfaceAndColor(text: string) {
+  const words = text.split(' ');
+  for (let length = Math.min(words.length - 1, 3); length > 0; length--) {
+    const color = colorHsl(words.slice(-length).join(' '));
+    if (!color) continue;
+    const surface = words.slice(0, -length);
+    if (surface.at(-1) === 'to') surface.pop();
+    if (!surface.length || NON_SURFACE_WORDS.test(surface.join(' '))
+      || !surface.every(word => /^[\p{L}'’-]+$/u.test(word))) return null;
+    return { surface, color };
+  }
+  return null;
+}
+
+/** A named color constrains a surface match inside a single admitted subject. */
+export function readSubjectRecolor(words: string): SubjectRecolorRequest | null {
+  const match = RECOLOR.exec(stripConversationalEdgesV1(words))?.groups;
+  if (!match?.surface) return null;
+  const edit = readSurfaceAndColor(match.surface);
+  const exclusion = match.exclusion ? readSurfaceAndColor(match.exclusion) : null;
+  if (!edit || match.exclusion && !exclusion) return null;
+  const { surface } = edit;
+  const source = (surface.length > 2 ? colorHsl(surface.slice(0, 2).join(' ')) : null)
+    ?? (surface.length > 1 ? colorHsl(surface[0]!) : null);
+  return { source, destination: edit.color, preserve: exclusion?.color ?? null };
+}
+
+const hueDifference = (to: number, from: number): number => (to - from + 540) % 360 - 180;
+const COLOR_MATCH_WIDTH = 45;
+const COLOR_MATCH_INNER_WIDTH = 32;
+const chromaCoverage = (chroma: number): number => Math.max(0, Math.min(1, (chroma - 16) / 20));
+const hslChroma = ([, saturation, lightness]: Hsl): number => saturation * (1 - Math.abs(2 * lightness - 1)) * 255;
+
+/** Measures the finish under the subject matte and produces a mask and an editable Hue–Saturation treatment. */
+export function prepareSubjectRecolor(
+  request: SubjectRecolorRequest,
+  rgba: Uint8Array | Uint8ClampedArray,
+  subject: Uint8Array,
+  signal: AbortSignal,
+): Readonly<{ alpha8: Uint8Array; operation: SubjectRecolorOperation }> | null {
+  if (rgba.length !== subject.length * 4 || signal.aborted || request.source && hslChroma(request.source) <= 16) return null;
+  let sourceHue = request.source?.[0];
+  if (sourceHue === undefined) {
+    const hueBins = new Float64Array(12);
+    let total = 0;
+    for (let i = 0; i < subject.length; i++) {
+      if (subject[i]! < 128) continue;
+      const r = rgba[i * 4]!, g = rgba[i * 4 + 1]!, b = rgba[i * 4 + 2]!;
+      const max = Math.max(r, g, b), chroma = max - Math.min(r, g, b);
+      if (chroma <= 16) continue;
+      const bin = Math.round(hueOf(r, g, b, max, chroma) / 30) % hueBins.length;
+      const weight = chromaCoverage(chroma);
+      hueBins[bin] = hueBins[bin]! + weight;
+      total += weight;
+    }
+    // Two adjacent bins can describe one finish straddling a boundary.
+    const peaks = hueBins.map((weight, bin) => weight + hueBins[(bin + 1) % hueBins.length]!);
+    const peak = Math.max(...peaks);
+    if (peak < 4 || peak < total * 0.65) return null;
+    sourceHue = (peaks.indexOf(peak) * 30 + 15) % 360;
+  }
+  const preserveHue = request.preserve && hslChroma(request.preserve) > 16 ? request.preserve[0] : null;
+  if (preserveHue !== null && Math.abs(hueDifference(preserveHue, sourceHue)) <= COLOR_MATCH_WIDTH) return null;
+  const alpha8 = new Uint8Array(subject.length);
+  const editedRanges = new Set<number>();
+  let sumWeight = 0, sumHue = 0, sumSat = 0, sumLight = 0;
+  for (let i = 0; i < subject.length; i++) {
+    if (!subject[i]) continue;
+    const r = rgba[i * 4]!, g = rgba[i * 4 + 1]!, b = rgba[i * 4 + 2]!;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b), chroma = max - min;
+    if (chroma <= 16 || !rgba[i * 4 + 3]) continue;
+    const hue = hueOf(r, g, b, max, chroma);
+    const offset = hueDifference(hue, sourceHue);
+    if (Math.abs(offset) >= COLOR_MATCH_WIDTH || preserveHue !== null && Math.abs(hueDifference(hue, preserveHue)) < 30) continue;
+    const hueCoverage = Math.min(1, (COLOR_MATCH_WIDTH - Math.abs(offset)) / (COLOR_MATCH_WIDTH - COLOR_MATCH_INNER_WIDTH));
+    const weight = Math.round(subject[i]! * chromaCoverage(chroma) * hueCoverage);
+    if (!weight) continue;
+    alpha8[i] = weight;
+    editedRanges.add(Math.round(hue / 60) % COLOR_RANGES.length);
+    sumWeight += weight;
+    sumHue += weight * offset;
+    sumSat += weight * saturationOf(max, min);
+    sumLight += weight * lightnessOf(max, min);
+  }
+  if (sumWeight < 4 * 255 || signal.aborted) return null;
+  const [targetHue, targetSat, targetLight] = request.destination;
+  const sourceSat = sumSat / sumWeight, sourceLight = sumLight / sumWeight;
+  const hue = targetSat === 0 ? 0 : hueDifference(targetHue, (sourceHue + sumHue / sumWeight + 360) % 360) / 180;
+  const saturation = targetSat / sourceSat - 1;
+  const lightness = (targetLight - sourceLight) / (targetLight < sourceLight ? sourceLight : 1 - sourceLight);
+  const operation = { ...COLOR_NEUTRAL, kind: 'color-range' as const };
+  for (const index of editedRanges) {
+    const range = COLOR_RANGES[index]!;
+    operation[`${range}HuePermille`] = Math.round(hue * 1000);
+    operation[`${range}SaturationPermille`] = Math.round(Math.max(-1, Math.min(1, saturation)) * 1000);
+    operation[`${range}LightnessPermille`] = Math.round(lightness * 1000);
+  }
+  return { alpha8, operation };
+}
