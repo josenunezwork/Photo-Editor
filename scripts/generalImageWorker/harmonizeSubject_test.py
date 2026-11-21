@@ -191,6 +191,33 @@ class HarmonizeTest(unittest.TestCase):
         self.assertTrue((out[core] == solid["pixels"][core]).all())
         self.assertTrue((out[core] != img[core]).any())
 
+    def test_recovers_a_notch_in_a_flat_panel_at_a_visible_scene_edge(self):
+        img, panel = scene(10)
+        img[panel, :3] = (63, 61, 58)
+        mask = panel.copy()
+        mask[72:92, 92:] = False
+        floor = ~panel
+        floor[72:92, 99:] = True
+        protected = np.zeros_like(panel)
+        protected[74:80, 98:100] = True
+        allowed = np.ones_like(panel)
+        allowed[85:89, 95:97] = False
+        result = harmonize(img, mask, scene_mask=floor, protect_mask=protected, edit_mask=allowed, close_px=12)
+        out = result["pixels"]
+        self.assertTrue(result["subjectMask"][81, 102])
+        np.testing.assert_array_equal(out[81, 101], out[81, 87])
+        np.testing.assert_array_equal(out[~panel | protected | ~allowed], img[~panel | protected | ~allowed])
+        np.testing.assert_array_equal(out[..., 3], img[..., 3])
+
+    def test_leaves_an_ambiguous_transition_unchanged(self):
+        img, panel = scene(11)
+        mask = panel.copy()
+        mask[64:100, 92:] = False
+        img[68:96, 84:132, :3] = (70, 70, 70)
+        result = harmonize(img, mask, scene_mask=~panel, close_px=2)
+        self.assertFalse(result["subjectMask"][82, 101])
+        np.testing.assert_array_equal(result["pixels"][82, 101], img[82, 101])
+
 
 if __name__ == "__main__":
     unittest.main()

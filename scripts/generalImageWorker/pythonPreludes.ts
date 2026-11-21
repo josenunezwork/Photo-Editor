@@ -12,7 +12,7 @@ import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
  */
 export const GENERAL_IMAGE_DEFRINGE_HELPER_REVISION = 'defringe-subject-edges-v6' as const;
 export const GENERAL_IMAGE_DEFRINGE_HELPER_NAME = 'defringe_subject_edges' as const;
-export const GENERAL_IMAGE_HARMONIZE_HELPER_REVISION = 'harmonize-subject-to-scene-v2' as const;
+export const GENERAL_IMAGE_HARMONIZE_HELPER_REVISION = 'harmonize-subject-to-scene-v3' as const;
 export const GENERAL_IMAGE_HARMONIZE_HELPER_NAME = 'harmonize_subject_to_scene' as const;
 export const GENERAL_IMAGE_CONTACT_SHADOW_HELPER_REVISION = 'add-contact-shadow-v8' as const;
 export const GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME = 'add_contact_shadow' as const;
