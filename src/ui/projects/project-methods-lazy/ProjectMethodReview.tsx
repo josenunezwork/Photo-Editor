@@ -593,8 +593,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   const staleBecauseStepsChanged = supersededCapabilityProof && !staleJobVersion && !blockedByStaleLook;
   const staleLook = blockedByStaleLook || staleJobVersion || supersededCapabilityProof || rows.some(row => row.staleLook);
   const enabledLatestCapabilityIds = useMemo(() => {
-    const caps = latestSavedArtifact?.capabilities;
-    if (!caps?.length) return undefined;
+    if (!latestSavedArtifact) return undefined;
+    const caps = latestSavedArtifact.capabilities ?? [];
     return new Set(caps.filter(isMethodCapabilityBindingEnabled).map(cap => cap.capabilityId));
   }, [latestSavedArtifact]);
   const stepActivityParts = useMemo(() => {
