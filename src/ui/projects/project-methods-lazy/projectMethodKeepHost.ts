@@ -10,7 +10,7 @@ import type { ProjectMethodReviewRasters } from '@/lib/automation/project/jobs/p
 import { checkUndoneProjectMethodSource, type ProjectMethodKeepPorts, type ProjectMethodKeepRefusal, type ProjectMethodStagedSnapshot } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { PROJECT_METHOD_APPLY_CHUNK_SIZE, ProjectMethodEditorConflictError, ProjectMethodNotPublishedError, projectMethodSource, type ProjectMethodScope, type ProjectMethodTarget } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { PROJECT_METHOD_COPY as COPY } from '@/lib/automation/project/jobs/projectMethodCopy';
-import { loadProjectStrict, MAX_DOCUMENT_VERSIONS, readLibraryThumbnailRecords } from '@/lib/library/libraryDb';
+import { createCurrentProjectReader, loadProjectStrict, MAX_DOCUMENT_VERSIONS, readLibraryThumbnailRecords } from '@/lib/library/libraryDb';
 import { parseLibraryThumbnailReference, storedThumbnailDataUrl } from '@/lib/library/documentThumbnailStore';
 import { estimateProjectSnapshotBytes, loadProjectDocumentSnapshotHeader, MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES,
   projectSnapshotStorageHeadroom, type ProjectSnapshotReadMode } from '@/lib/library/projectDocuments';
@@ -139,12 +139,22 @@ async function refreshKeptProjectView(projectId: string, createdAt: number): Pro
 export async function withBulkProjectMethodKeepPorts<T>(current: CanvasActions, run: (ports: ProjectMethodKeepPorts) => Promise<T>,
   takeWarmWorker?: () => Worker | undefined): Promise<T> {
   const immediate = projectMethodKeepPorts(current);
+  const projectReaders = new Map<string, ReturnType<typeof createCurrentProjectReader>>();
   let pending: Pick<LibraryProject, 'id' | 'createdAt'> | undefined;
   // Each closed photo already has a durable head. Show the latest project once when the loop stops.
   const queueProject = (project: LibraryProject) => { pending = { id: project.id, createdAt: project.createdAt }; };
   try {
     return await run({
       ...immediate,
+      getProject(projectId) {
+        // Undo's postimage is also the next photo's preimage when the durable row is still current.
+        let read = projectReaders.get(projectId);
+        if (!read) {
+          read = createCurrentProjectReader(projectId);
+          projectReaders.set(projectId, read);
+        }
+        return read();
+      },
       prepareKeep: (jobId, ordinals, project, plan, signal, reviewRasters) =>
         prepareKeep(jobId, ordinals, project, plan, signal, () => takeWarmWorker?.() ?? createProjectMethodKeepWorker(), true, reviewRasters),
       publish: (request, start) => immediate.publish(request, start, queueProject),
