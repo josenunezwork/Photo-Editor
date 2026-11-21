@@ -668,9 +668,9 @@ it('defaults Use One Size for All to the majority size, suggests modal samples, 
   }
 });
 
-it.each([false, true])('uses the chosen photo IDs from setup through Apply (include outside sizes: %s)', async includeOutside => {
+it.each(['single scope', 'size choice', 'all photos'] as const)('uses the chosen photo IDs from setup through Apply (%s)', async scope => {
   stubPickerChecks();
-  const documents = mixedSizeDocuments();
+  const documents = scope === 'single scope' ? mixedSizeDocuments().slice(0, 40) : mixedSizeDocuments();
   mocks.tryOnSamples.mockImplementation(async (_project, _version, _parameters, refIds: readonly string[], _read, onProgress) => {
     refIds.forEach((refId, index) => onProgress(index + 1, {
       refId, witness: null, reason: null, trial: { sample: { id: refId }, result: { status: 'checks-passed', receipt: { checks: [] } } },
@@ -688,7 +688,7 @@ it.each([false, true])('uses the chosen photo IDs from setup through Apply (incl
   const continueButton = await screen.findByRole('button', { name: COPY.continue });
   await waitFor(() => expect(continueButton).toHaveProperty('disabled', false));
   expect(screen.getByText(COPY.includedSizeMix(31, 9, 1000, 1000))).toBeTruthy();
-  expect(screen.getByText(COPY.mixedSizesOthers(2))).toBeTruthy();
+  if (scope !== 'single scope') expect(screen.getByText(COPY.mixedSizesOthers(2))).toBeTruthy();
   expect(screen.getByText(COPY.smallerPhotos(9, 1000, 1000))).toBeTruthy();
   fireEvent.click(continueButton);
   fireEvent.click(screen.getByRole('button', { name: COPY.tryOnSamples }));
@@ -698,18 +698,23 @@ it.each([false, true])('uses the chosen photo IDs from setup through Apply (incl
   const saveButton = screen.getByRole('button', { name: COPY.saveLook });
   await waitFor(() => expect(saveButton).toHaveProperty('disabled', false));
   fireEvent.click(saveButton);
-  const included = await screen.findByRole('radio', { name: COPY.runSizeChoice(40) });
-  const all = screen.getByRole('radio', { name: COPY.runProjectIncludingOutside(42, 2) });
-  expect(included).toHaveProperty('checked', true);
-  expect(all).toHaveProperty('checked', false);
-  expect(screen.getByText(COPY.includedSizeMix(31, 9, 1000, 1000))).toBeTruthy();
-  expect(screen.getByText(COPY.mixedSizesOthers(2))).toBeTruthy();
+  expect(await screen.findByText(COPY.includedSizeMix(31, 9, 1000, 1000))).toBeTruthy();
   expect(screen.getByText(COPY.smallerPhotos(9, 1000, 1000))).toBeTruthy();
-  if (includeOutside) fireEvent.click(all);
-  expect(all).toHaveProperty('checked', includeOutside);
+  if (scope === 'single scope') {
+    expect(await screen.findByText(COPY.runSizeChoice(40))).toBeTruthy();
+    expect(screen.queryByRole('radio')).toBeNull();
+  } else {
+    const included = await screen.findByRole('radio', { name: COPY.runSizeChoice(40) });
+    const all = screen.getByRole('radio', { name: COPY.runProjectIncludingOutside(42, 2) });
+    expect(included).toHaveProperty('checked', true);
+    expect(all).toHaveProperty('checked', false);
+    expect(screen.getByText(COPY.mixedSizesOthers(2))).toBeTruthy();
+    if (scope === 'all photos') fireEvent.click(all);
+    expect(all).toHaveProperty('checked', scope === 'all photos');
+  }
   fireEvent.click(screen.getByRole('button', { name: COPY.run }));
   await waitFor(() => expect(mocks.submit).toHaveBeenCalledExactlyOnceWith(submission));
-  expect(mocks.runSubmission.mock.calls[0]![3]).toEqual(documents.slice(0, includeOutside ? 42 : 40).map(doc => doc.id));
+  expect(mocks.runSubmission.mock.calls[0]![3]).toEqual(documents.slice(0, scope === 'all photos' ? 42 : 40).map(doc => doc.id));
 });
 
 it('shows the detected logo crop on Samples, reports fewer than 3 different photos, and builds logos: keep when none is found', async () => {

@@ -1519,8 +1519,8 @@ it('shows per-photo look state pills, compact dimensions, full filename text, au
     });
 
     // Look-kept tile replaces V<n> with the Kept pill while showing compact pixel dimensions.
-    expect(document.querySelector('[data-project-doc-meta="p-kept"]')?.textContent).toBe('1000 × 1000');
-    expect(document.querySelector('[data-project-doc-meta="p-check"]')?.textContent).toBe('525 × 639');
+    expect(document.querySelector('[data-project-doc-meta="p-kept"]')?.textContent).toBe('1000 × 1000 px');
+    expect(document.querySelector('[data-project-doc-meta="p-check"]')?.textContent).toBe('525 × 639 px');
     const keptTitle = document.querySelector<HTMLButtonElement>('[data-project-doc-title="p-kept"]')!;
     expect(keptTitle.textContent).toBe(docs[0]!.title);
     expect(keptTitle.textContent).toContain('_f2');

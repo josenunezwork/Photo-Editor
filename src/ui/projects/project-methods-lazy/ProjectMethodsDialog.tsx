@@ -460,6 +460,25 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     return projectPhotoIds;
   }, [scopedRunIds, effectiveRunScope, runNewPhotoIds, runWaitingIds, runSizeChoiceIds, runMatchingGroupIds, selectedRunIds, projectPhotoIds]);
   const runProgress = start?.state === 'reading' ? start : null;
+  const runScopeOptions: { scope: RunScope; label: string }[] = [];
+  if (view === 'run' && runTarget && !runProgress && !scopedRunIds) {
+    if (runNewPhotoIds?.length) runScopeOptions.push({ scope: 'new', label: COPY.runNew(runNewPhotoIds.length) });
+    if (runWaitingIds.length && !runSizeChoiceIds) runScopeOptions.push({ scope: 'waiting', label: COPY.runWaiting(runWaitingIds.length) });
+    if (runSizeChoice && runSizeChoiceIds) {
+      const label = runSizeChoice.choice.kind === 'group'
+        ? COPY.runSizeGroup(runSizeChoiceIds.length, runSizeChoice.choice.group.displaySize.width, runSizeChoice.choice.group.displaySize.height)
+        : COPY.runSizeChoice(runSizeChoiceIds.length);
+      runScopeOptions.push({ scope: 'size-choice', label });
+    }
+    if (runMatchingGroup && runMatchingGroupIds?.length) {
+      runScopeOptions.push({ scope: 'group', label: COPY.runSizeGroup(runMatchingGroupIds.length, runMatchingGroup.displaySize.width, runMatchingGroup.displaySize.height) });
+    }
+    if (selectedRunIds.length) runScopeOptions.push({ scope: 'selection', label: COPY.runSelection(selectedRunIds.length) });
+    if (!runSizeChoiceIds || runOutsideSizeChoice > 0) {
+      const label = runSizeChoiceIds ? COPY.runProjectIncludingOutside(projectPhotoIds.length, runOutsideSizeChoice) : COPY.runProject(projectPhotoIds.length);
+      runScopeOptions.push({ scope: 'project', label });
+    }
+  }
   const [jobId, setJobId] = useState<string | null>(reviewJobId);
   const methodJobsKey = methodJobs.map(job => `${job.id}:${job.status}:${job.updatedAt}`).join('|');
   const projectHeadsKey = useMemo(() => project.documents.map(ref => `${ref.id}:${ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : 'h'}:${ref.revisionAtAdd ?? ''}:${ref.versions?.length ?? 0}`).join('|'), [project.documents]);
@@ -1961,24 +1980,15 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
           <p className="text-[12px] text-secondary">{COPY.staleLook}</p>
           {!fixedScope && !runTarget.offlineOnly && runMethod && runEntry ? <button className={`${PRIMARY} w-fit`} onClick={() => void retryStale(runMethod, runEntry)} type="button">{COPY.retryStaleLook}</button> : null}
         </> : <>
-          {runTarget && !runProgress && !scopedRunIds ? <fieldset className="grid gap-1 text-[12px] text-primary">
-            {runNewPhotoIds?.length ? <label className="flex items-center gap-1.5"><input checked={effectiveRunScope === 'new'} className="focus-ring accent-accent" name="project-method-scope" onChange={() => { pendingAutoNewScope.current = false; setRunScope('new'); }} type="radio" />{COPY.runNew(runNewPhotoIds.length)}</label> : null}
-            {runWaitingIds.length > 0 && !runSizeChoiceIds ? <label className="flex items-center gap-1.5">
-              <input checked={effectiveRunScope === 'waiting'} className="focus-ring accent-accent" name="project-method-scope" onChange={() => { pendingAutoNewScope.current = false; setRunScope('waiting'); }} type="radio" />{COPY.runWaiting(runWaitingIds.length)}
-            </label> : null}
-            {runSizeChoice && runSizeChoiceIds ? <label className="flex items-center gap-1.5">
-              <input checked={effectiveRunScope === 'size-choice'} className="focus-ring accent-accent" name="project-method-scope" onChange={() => { pendingAutoNewScope.current = false; setRunScope('size-choice'); }} type="radio" />
-              {runSizeChoice.choice.kind === 'group'
-                ? COPY.runSizeGroup(runSizeChoiceIds.length, runSizeChoice.choice.group.displaySize.width, runSizeChoice.choice.group.displaySize.height)
-                : COPY.runSizeChoice(runSizeChoiceIds.length)}
-            </label> : null}
-            {runMatchingGroup && runMatchingGroupIds?.length ? <label className="flex items-center gap-1.5"><input checked={effectiveRunScope === 'group'} className="focus-ring accent-accent" name="project-method-scope" onChange={() => { pendingAutoNewScope.current = false; setRunScope('group'); }} type="radio" />{COPY.runSizeGroup(runMatchingGroupIds.length, runMatchingGroup.displaySize.width, runMatchingGroup.displaySize.height)}</label> : null}
-            {selectedRunIds.length ? <label className="flex items-center gap-1.5"><input checked={effectiveRunScope === 'selection'} className="focus-ring accent-accent" name="project-method-scope" onChange={() => { pendingAutoNewScope.current = false; setRunScope('selection'); }} type="radio" />{COPY.runSelection(selectedRunIds.length)}</label> : null}
-            {!runSizeChoiceIds || runOutsideSizeChoice > 0 ? <label className="flex items-center gap-1.5">
-              <input checked={effectiveRunScope === 'project'} className="focus-ring accent-accent" name="project-method-scope" onChange={() => { pendingAutoNewScope.current = false; setRunScope('project'); }} type="radio" />
-              {runSizeChoiceIds ? COPY.runProjectIncludingOutside(projectPhotoIds.length, runOutsideSizeChoice) : COPY.runProject(projectPhotoIds.length)}
-            </label> : null}
-          </fieldset> : null}
+          {runScopeOptions.length === 1
+            ? <p className="text-[12px] text-primary">{runScopeOptions[0]!.label}</p>
+            : runScopeOptions.length > 1 ? <fieldset className="grid gap-1 text-[12px] text-primary">
+              {runScopeOptions.map(({ scope, label }) => <label className="flex items-center gap-1.5" key={scope}>
+                <input checked={effectiveRunScope === scope} className="focus-ring accent-accent" name="project-method-scope"
+                  onChange={() => { pendingAutoNewScope.current = false; setRunScope(scope); }} type="radio" />
+                {label}
+              </label>)}
+            </fieldset> : null}
           {scopedRunIds ? <p className="text-[12px] text-primary">{scopedRunIds.length
             ? runTarget?.retryPhotoId
               ? COPY.runAgainPhoto(documentById.get(runTarget.retryPhotoId)?.title ?? runTarget.retryPhotoId)
