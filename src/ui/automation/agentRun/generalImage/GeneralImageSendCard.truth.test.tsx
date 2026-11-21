@@ -60,7 +60,7 @@ it('names the declined provider and offers the next one before image sharing is 
   expect(cardFaceText(container)).toContain(GENERAL_IMAGE_PROVIDER_REFUSAL_COPY.declined(refusal));
   expect(cardFaceText(container)).toContain(GENERAL_IMAGE_PROVIDER_REFUSAL_COPY.next('openai'));
   const consent = screen.getByRole('checkbox', { name: GENERAL_IMAGE_SETUP_COPY.imageServiceConsent });
-  expect(consent).not.toBeChecked();
+  expect((consent as HTMLInputElement).checked).toBe(false);
   expect(container.querySelector('[data-general-image-send-service-recipient]')).toBeNull();
   fireEvent.click(consent);
   expect(onConsent).toHaveBeenCalledExactlyOnceWith(true);
