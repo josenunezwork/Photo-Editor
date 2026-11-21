@@ -35,6 +35,7 @@ import { FindLargerOriginalsDialog, type LargerOriginalFileItem } from './FindLa
 import { prepareMethodComparison, ProjectMethodComparison } from './ProjectMethodComparison';
 import { deriveProjectMethodRowFreshness, passingOrdinals, projectMethodResultRows, type ProjectMethodResultRow, type SavedProjectMethod } from './projectMethodFlow';
 import { projectMethodKeepPorts, projectMethodRekeepCardState, withBulkProjectMethodKeepPorts, type ProjectMethodKeepEstimate, type ProjectMethodRekeepRefusal } from './projectMethodKeepHost';
+import { warmProjectMethodKeepWorker } from './projectMethodKeepPool';
 import {
   resolveNeedCheckGroupInReview,
   saveApprovedMarginMarksToLook,
@@ -303,6 +304,14 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     })();
   }, [actions, busy, jobId, rows, previews, projectId, scope, settlingPhotos, targets, terminal, undoneCheckCurrent]);
   const changed = useMemo(() => terminal ? passingOrdinals(rows) : [], [rows, terminal]);
+  const warmKeep = useRef<ReturnType<typeof warmProjectMethodKeepWorker> | null>(null);
+  const canWarmKeep = !!actions && !!profile && changed.length > 1;
+  useEffect(() => {
+    if (!canWarmKeep || typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined') return;
+    const warm = warmProjectMethodKeepWorker();
+    warmKeep.current = warm;
+    return () => { warm.dispose(); warmKeep.current = null; };
+  }, [canWarmKeep, jobId]);
   const refreshHeadroom = useCallback(() => {
     const request = projectSnapshotStorageHeadroom().catch(() => null);
     headroomRequest.current = request;
@@ -371,7 +380,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
       };
       const outcomes = ordinals.length > 1
         ? await measureProjectMethodTiming('review.bulk-keep', () => withBulkProjectMethodKeepPorts(actions,
-          ports => keepProjectMethodResults(jobId, ordinals, ports, onResult, mode, controller.signal)))
+          ports => keepProjectMethodResults(jobId, ordinals, ports, onResult, mode, controller.signal), () => warmKeep.current?.take()))
         : await keepProjectMethodResults(jobId, ordinals, projectMethodKeepPorts(actions), onResult, mode, controller.signal);
       setMessages(current => {
         const next = new Map(current);

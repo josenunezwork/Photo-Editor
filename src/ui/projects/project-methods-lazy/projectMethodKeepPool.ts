@@ -3,6 +3,39 @@ import type { ProjectMethodKeepWork, ProjectMethodKeepWorkResult } from './proje
 const MiB = 1024 * 1024;
 const GiB = 1024 * MiB;
 
+export const createProjectMethodKeepWorker = () =>
+  new Worker(new URL('./projectMethodKeep.worker.ts', import.meta.url), { type: 'module' });
+
+/** Load the worker graph during Review. A worker acquires photos only from a later explicit Keep. */
+export function warmProjectMethodKeepWorker(makeWorker = createProjectMethodKeepWorker) {
+  let worker: Worker | undefined;
+  let expiry: number | undefined;
+  const warm = () => {
+    try { worker = makeWorker(); } catch { return; }
+    worker.onerror = dispose;
+    expiry = window.setTimeout(dispose, 30_000);
+  };
+  const idle = typeof window.requestIdleCallback === 'function';
+  const token = idle ? window.requestIdleCallback(warm) : window.setTimeout(warm, 0);
+  function dispose() {
+    if (idle) window.cancelIdleCallback(token);
+    else window.clearTimeout(token);
+    window.clearTimeout(expiry);
+    worker?.terminate();
+    worker = undefined;
+  }
+  return {
+    take() {
+      const warmed = worker;
+      worker = undefined;
+      dispose();
+      if (warmed) warmed.onerror = null;
+      return warmed;
+    },
+    dispose,
+  };
+}
+
 interface PoolCapacity {
   readonly hardwareConcurrency: number;
   readonly deviceMemory?: number;
@@ -47,7 +80,7 @@ export function createProjectMethodKeepPool(
   work: readonly (ProjectMethodKeepWork | null)[],
   limits: { readonly workers: number; readonly window: number; readonly budget: number },
   signal?: AbortSignal,
-  makeWorker = () => new Worker(new URL('./projectMethodKeep.worker.ts', import.meta.url), { type: 'module' }),
+  makeWorker = createProjectMethodKeepWorker,
 ): ProjectMethodKeepPreparation {
   const active = new Set<ActiveWorker>();
   const pending = new Map<number, {

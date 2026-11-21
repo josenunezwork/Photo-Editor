@@ -3,7 +3,7 @@ import { recordProjectDocumentCommit, projectPhotoIsStale } from '@/ui/projects/
 import type { GeneralImageMethodRecipeArtifact } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { createProjectMethodLibraryPorts, type ProjectMethodPhotoContext, type ProjectMethodRekeepEditorState } from '@/lib/automation/project/jobs/projectMethodLibrary';
-import { projectMethodTargetCurrent } from '@/lib/automation/project/jobs/projectMethodPlan';
+import { projectMethodTargetCurrent, type readProjectMethodPlan } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import { checkUndoneProjectMethodSource, type ProjectMethodKeepPorts, type ProjectMethodKeepRefusal } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { ProjectMethodEditorConflictError, projectMethodSource, type ProjectMethodScope, type ProjectMethodTarget } from '@/lib/automation/project/jobs/projectMethodTypes';
@@ -22,7 +22,7 @@ import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/library
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { projectEditorSession, projectSessionHasUnsavedEdit } from '@/ui/projects/projectEditorSession';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
-import { createProjectMethodKeepPool, projectMethodKeepPoolLimits, projectMethodKeepWorkingBytes } from './projectMethodKeepPool';
+import { createProjectMethodKeepPool, createProjectMethodKeepWorker, projectMethodKeepPoolLimits, projectMethodKeepWorkingBytes } from './projectMethodKeepPool';
 
 export type ProjectMethodKeepEstimate = number | ProjectMethodKeepRefusal | null;
 export type ProjectMethodRekeepRefusal = 'stale-source' | 'storage-refused' | 'unavailable';
@@ -120,7 +120,8 @@ async function refreshKeptProjectView(projectId: string, createdAt: number): Pro
   }
 }
 
-export async function withBulkProjectMethodKeepPorts<T>(current: CanvasActions, run: (ports: ProjectMethodKeepPorts) => Promise<T>): Promise<T> {
+export async function withBulkProjectMethodKeepPorts<T>(current: CanvasActions, run: (ports: ProjectMethodKeepPorts) => Promise<T>,
+  takeWarmWorker?: () => Worker | undefined): Promise<T> {
   const immediate = projectMethodKeepPorts(current);
   let pending: Pick<LibraryProject, 'id' | 'createdAt'> | undefined;
   // Each closed photo already has a durable head. Show the latest project once when the loop stops.
@@ -128,6 +129,8 @@ export async function withBulkProjectMethodKeepPorts<T>(current: CanvasActions, 
   try {
     return await run({
       ...immediate,
+      prepareKeep: takeWarmWorker ? (jobId, ordinals, project, plan, signal) =>
+        prepareKeep(jobId, ordinals, project, plan, signal, () => takeWarmWorker() ?? createProjectMethodKeepWorker()) : immediate.prepareKeep,
       publish: (request, start) => immediate.publish(request, start, queueProject),
       publishPrepared: (request, project, prepared, start) => immediate.publishPrepared(request, project, prepared, start, queueProject),
       undo: (request, start) => immediate.undo(request, start, queueProject),
@@ -137,7 +140,8 @@ export async function withBulkProjectMethodKeepPorts<T>(current: CanvasActions, 
   }
 }
 
-const prepareKeep: NonNullable<ProjectMethodKeepPorts['prepareKeep']> = (jobId, ordinals, project, plan, signal) => {
+function prepareKeep(jobId: string, ordinals: readonly number[], project: LibraryProject,
+  plan: Awaited<ReturnType<typeof readProjectMethodPlan>>, signal?: AbortSignal, makeWorker?: () => Worker) {
   if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined'
     || plan.version.definition.schema !== 'general-image-method-v6'
     || projectSyncAuthorityProjection(useLibraryStore.getState(), project.id) !== 'local-only') return null;
@@ -164,16 +168,16 @@ const prepareKeep: NonNullable<ProjectMethodKeepPorts['prepareKeep']> = (jobId, 
     heapLimit: memory?.jsHeapSizeLimit,
     heapUsed: memory?.usedJSHeapSize,
   });
-  const pool = createProjectMethodKeepPool(work, limits, signal);
+  const pool = createProjectMethodKeepPool(work, limits, signal, makeWorker);
   return {
-    async takeNext(remaining) {
+    async takeNext(remaining: ReadonlySet<number>) {
       const { index, result } = await pool.takeNext(remaining);
       const ref = result && refs.get(ordinals[index]!);
       return { index, result: result && ref ? { ...result, ref } : null };
     },
     dispose: pool.dispose,
   };
-};
+}
 
 /**
  * One adapter for the tab: its live History receipts must survive between a Keep and its Undo, even when a rerender

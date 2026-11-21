@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
-import { createProjectMethodKeepPool, projectMethodKeepPoolLimits, projectMethodKeepWorkingBytes } from './projectMethodKeepPool';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createProjectMethodKeepPool, projectMethodKeepPoolLimits, projectMethodKeepWorkingBytes, warmProjectMethodKeepWorker } from './projectMethodKeepPool';
 import type { ProjectMethodKeepWork, ProjectMethodKeepWorkResult } from './projectMethodKeep.worker';
 
 const work = Array.from({ length: 5 }, (_value, ordinal): ProjectMethodKeepWork => ({
@@ -17,6 +17,34 @@ class FakeWorker {
     this.onmessage?.({ data: { ordinal, snapshot: { casWrites: [{ byteLength }] } } as unknown as ProjectMethodKeepWorkResult });
   }
 }
+
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+
+describe('Keep worker warmup', () => {
+  it('posts no photo work until Keep claims the worker, and disposes an unused worker', () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('window', { setTimeout, clearTimeout });
+    const claimed = new FakeWorker();
+    const unused = new FakeWorker();
+    const cancelled = new FakeWorker();
+    const workers = [claimed, unused, cancelled];
+    const start = vi.fn(() => workers.shift()! as unknown as Worker);
+    const first = warmProjectMethodKeepWorker(start);
+    vi.advanceTimersByTime(1);
+    expect(first.take()).toBe(claimed);
+    first.dispose();
+    expect(claimed.postMessage).not.toHaveBeenCalled();
+    expect(claimed.terminate).not.toHaveBeenCalled();
+    const second = warmProjectMethodKeepWorker(start);
+    vi.advanceTimersByTime(30_001);
+    expect(second.take()).toBeUndefined();
+    expect(unused.terminate).toHaveBeenCalledOnce();
+    expect(unused.postMessage).not.toHaveBeenCalled();
+    warmProjectMethodKeepWorker(start).dispose();
+    vi.advanceTimersByTime(1);
+    expect(start).toHaveBeenCalledTimes(2);
+  });
+});
 
 describe('Keep preparation window', () => {
   it('starts a second camera photo only when the device and page have headroom', () => {
