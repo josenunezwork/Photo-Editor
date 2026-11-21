@@ -174,3 +174,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0165 | [Ask Uses the Alpha of Cutout Photos](0165-ask-uses-the-alpha-of-cutout-photos.md) |
 | 0166 | [Ask Keeps an Initial Refusal in the Conversation](0166-ask-keeps-an-initial-refusal-in-the-conversation.md) |
 | 0167 | [Configure the Image Service and Benchmark Judge Independently](0167-configure-the-image-service-and-benchmark-judge-independently.md) |
+| 0168 | [Upgrade the Local Jobs Database to v7](0168-upgrade-the-local-jobs-database-to-v7.md) |
