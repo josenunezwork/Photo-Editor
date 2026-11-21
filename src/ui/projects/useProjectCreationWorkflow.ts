@@ -32,7 +32,7 @@ function isCreationSurface(destination: Destination): boolean {
  * keeps its reservation until settlement. A rejection is not proof of absence:
  * useLibraryStore.createProject persists before publishing its cache.
  */
-export function useProjectCreationWorkflow(destination: Destination) {
+export function useProjectCreationWorkflow(destination: Destination, onOpenProjectIntent?: (projectId: string | null) => void) {
   const mounted = useRef(false);
   const owner = useRef<CreationOwner | null>(null);
   const [view, setView] = useState<ProjectCreationView | null>(null);
@@ -105,6 +105,7 @@ export function useProjectCreationWorkflow(destination: Destination) {
     }
     // Feedback leaves before the explicit handoff. A publication failure may
     // reopen only its exact created outcome, and only in the same owned grid.
+    onOpenProjectIntent?.(shown.project.id);
     setView(null);
     try {
       useLibraryStore.getState().selectHubProject(shown.project.id);
@@ -115,8 +116,9 @@ export function useProjectCreationWorkflow(destination: Destination) {
     if (useEditorStore.getState().hubOpen && library.hubSection === 'projects'
       && library.hubProjectId === shown.project.id) {
       retire();
-    } else if (current(request)) {
-      publish(request, { ...shown, canOpen: library.projects.some(project => project.id === shown.project.id) });
+    } else {
+      onOpenProjectIntent?.(null);
+      if (current(request)) publish(request, { ...shown, canOpen: library.projects.some(project => project.id === shown.project.id) });
     }
   };
 

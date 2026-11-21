@@ -127,14 +127,14 @@ function InstallActions({ actions }: { actions: CanvasActions }) {
   return null;
 }
 
-function renderDetail(shown: LibraryProject, actions?: CanvasActions, strict = false) {
+function renderDetail(shown: LibraryProject, actions?: CanvasActions, strict = false, focusAfterCreation = false) {
   const Mode = strict ? StrictMode : Fragment;
   return render(
     <Mode><CanvasActionsProvider>
       {actions ? <InstallActions actions={actions} /> : null}
       <HostedAccessGate>
         <TooltipProvider>
-          <ProjectDetail onBack={() => undefined} onDialogOpenChange={() => undefined} project={shown} />
+          <ProjectDetail focusAfterCreation={focusAfterCreation} onBack={() => undefined} onDialogOpenChange={() => undefined} project={shown} />
         </TooltipProvider>
       </HostedAccessGate>
     </CanvasActionsProvider></Mode>,
@@ -790,6 +790,46 @@ describe('Project Detail title row and Options', () => {
 });
 
 describe('Project Detail entry focus ownership', () => {
+  it('moves from the canvas fallback into the project after creation', () => {
+    const frames = controlledAnimationFrames();
+    const workspace = document.createElement('section');
+    workspace.id = 'canvas-workspace';
+    workspace.tabIndex = -1;
+    document.body.append(workspace);
+    const view = renderDetail(project('project-1', []));
+    try {
+      workspace.append(view.container);
+      workspace.focus();
+      frames.flush();
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Back to all projects' }));
+    } finally {
+      view.unmount();
+      workspace.remove();
+      frames.restore();
+    }
+  });
+
+  it('moves from the restored Projects rail into a newly created project', () => {
+    const frames = controlledAnimationFrames();
+    const hub = document.createElement('section');
+    hub.id = 'project-hub';
+    const rail = document.createElement('button');
+    rail.dataset.hubSectionFocus = 'projects';
+    hub.append(rail);
+    document.body.append(hub);
+    const view = renderDetail(project('project-1', []), undefined, false, true);
+    try {
+      hub.append(view.container);
+      rail.focus();
+      frames.flush();
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Back to all projects' }));
+    } finally {
+      view.unmount();
+      hub.remove();
+      frames.restore();
+    }
+  });
+
   it('keeps the title out of entry focus and lets Tab reach its editable field', async () => {
     const user = userEvent.setup();
     const frames = controlledAnimationFrames();

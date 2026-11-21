@@ -280,6 +280,7 @@ export interface ProjectDetailCardIngest {
 
 interface ProjectDetailProps {
   initialCullQuery?: ProjectPhotoQuery;
+  focusAfterCreation?: boolean;
   waitingInputs?: ProjectWaitingInputs;
   onLooksChanged?: () => void;
   cardIngest?: ProjectDetailCardIngest;
@@ -330,7 +331,7 @@ interface DetailIngestOwner {
  */
 // ── 3. Project Detail Workspace Closure ───────────────────────────────────────
 
-export function ProjectDetail({ project, cardIngest, importResults, initialCullQuery, onBack, onDeleted, onDialogOpenChange, waitingInputs, onLooksChanged }: ProjectDetailProps) {
+export function ProjectDetail({ project, cardIngest, focusAfterCreation, importResults, initialCullQuery, onBack, onDeleted, onDialogOpenChange, waitingInputs, onLooksChanged }: ProjectDetailProps) {
   const setProjectNotes = useLibraryStore((state) => state.setProjectNotes);
   const setProjectColor = useLibraryStore((state) => state.setProjectColor);
   const deleteProject = useLibraryStore((state) => state.deleteProject);
@@ -866,8 +867,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Keyed on the project id only: re-seeding on every `project` identity change, such as a re-sort after this surface's own save, would clobber typing.
   }, [project.id]);
 
-  // A project card unmounts on navigation. Keep the keyboard in the new pane
-  // when the departing card leaves focus unclaimed.
+  // A project card or creation dialog can disappear before the lazy detail mounts.
   useEffect(() => {
     const projectId = project.id;
     const frame = window.requestAnimationFrame(() => {
@@ -875,11 +875,15 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
       if (!back?.isConnected || shownProjectIdRef.current !== projectId || back.closest('[inert]')) return;
       const document = back.ownerDocument;
       const active = document.activeElement;
-      if (active?.isConnected && active !== document.body && active !== document.documentElement) return;
+      const workspaceFallback = active?.id === 'canvas-workspace' && active.contains(back);
+      // Closing the creation dialog can return to the Projects rail while Detail loads.
+      const creationFallback = focusAfterCreation && active?.matches('[data-hub-section-focus="projects"]')
+        && back.closest('#project-hub')?.contains(active);
+      if (active?.isConnected && active !== document.body && active !== document.documentElement && !workspaceFallback && !creationFallback) return;
       back.focus({ preventScroll: true });
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [project.id]);
+  }, [focusAfterCreation, project.id]);
 
   useEffect(() => {
     if (!optionsOpen && !contextOpen) return;
