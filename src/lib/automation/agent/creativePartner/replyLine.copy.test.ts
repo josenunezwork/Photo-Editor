@@ -40,6 +40,13 @@ it.each([
   [COPY.skipped(['add a border', 'remove a sign']), 'These parts weren’t applied here: add a border or remove a sign.'],
   [COPY.atLimit(['warmth', 'contrast']), 'That’s as far as Ask can take warmth and contrast here.'],
   [COPY.filmInLooks('Black and White Film'), 'For grain and a vignette too, choose Black and White Film in Looks.'],
+  [COPY.framedEvenMargin, 'Centred with an even margin'],
+  [COPY.framedEvenMarginReply, 'Centred with an even margin.'],
+  [COPY.extendedSquare, 'Extended to 1:1'],
+  [COPY.extendedSquareReply, 'Extended to 1:1 from the backdrop.'],
+  [COPY.floorShadowAdded, 'Added a soft floor shadow'],
+  [COPY.floorShadowAddedReply, 'Added a soft floor shadow.'],
+  [COPY.keptUndoneAndDrafted('Warmer.'), 'Undid the kept edit and drafted Warmer.'],
 ])('uses plain copy: %s', (actual, expected) => expect(actual).toBe(expected));
 
 const EMPTY: CreativeAssignmentGraphV1 = { version: 'creative-assignment-graph-v1', sourceDigest: 'a'.repeat(64), operations: [], regions: [], protection: null };

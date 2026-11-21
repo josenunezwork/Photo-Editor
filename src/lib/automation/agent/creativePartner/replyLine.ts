@@ -38,6 +38,12 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   backgroundReplaced: (label: string, percent?: number) => percent !== undefined && percent < 100
     ? `Made the background ${label.toLowerCase()}, ${percent} %.`
     : `Made the background ${label.toLowerCase()}.`,
+  framedEvenMargin: 'Centred with an even margin',
+  framedEvenMarginReply: 'Centred with an even margin.',
+  extendedSquare: 'Extended to 1:1',
+  extendedSquareReply: 'Extended to 1:1 from the backdrop.',
+  floorShadowAdded: 'Added a soft floor shadow',
+  floorShadowAddedReply: 'Added a soft floor shadow.',
   subjectStandOut: 'Brought out with more contrast and colour',
   subjectPopped: 'Brought out the subject and dimmed the background',
   inverted: 'Inverted', inversionRemoved: 'Inversion removed', inversion: 'inversion',
@@ -51,6 +57,8 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
     redoChanged ? ' and the steps Redo offered before are gone' : ''}. You can undo either in History.`,
   /** Ask undoes the Keep (one History step) and puts the kept edit back on the photo as a draft. */
   keptUndone: 'Undone, so nothing is kept. Your edit is back as a draft to keep refining, then Keep or Discard.',
+  /** Ask undoes a Keep (one History step) and immediately drafts a follow-up request in its place. */
+  keptUndoneAndDrafted: (draftDescription: string) => `Undid the kept edit and drafted ${draftDescription.trim().replace(/[.!?]+$/u, '')}.`,
   /** Ask took an earlier visit's Keep off the photo exactly, as one History step. */
   earlierKeepRemoved: (words: string | null) => `Took off what you kept last time${words ? ` (“${words}”)` : ''}. Undo puts it back.`,
   whichQuality: (direction: 'more' | 'less', qualities: readonly string[]) =>
