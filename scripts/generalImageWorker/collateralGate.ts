@@ -122,6 +122,8 @@ export function srgbToLab(r: number, g: number, b: number): [number, number, num
 const DEG = Math.PI / 180;
 /** CIEDE2000 with kL = kC = kH = 1 (skimage deltaE_ciede2000). */
 export function ciede2000(L1: number, a1: number, b1: number, L2: number, a2: number, b2: number): number {
+  // Compare the blurred Lab samples, since an unchanged RGB pixel can still have changed neighbours.
+  if (L1 === L2 && a1 === a2 && b1 === b2) return 0;
   const cbar0 = 0.5 * (Math.hypot(a1, b1) + Math.hypot(a2, b2)), c7 = cbar0 ** 7;
   const scale = 1 + 0.5 * (1 - Math.sqrt(c7 / (c7 + 25 ** 7)));
   const C1 = Math.hypot(a1 * scale, b1), C2 = Math.hypot(a2 * scale, b2);
@@ -152,13 +154,32 @@ export function ciede2000(L1: number, a1: number, b1: number, L2: number, a2: nu
 function reflect(i: number, n: number): number { const period = 2 * n; const r = ((i % period) + period) % period; return r < n ? r : period - 1 - r; }
 /** scipy.ndimage.gaussian_filter (truncate 4, mode reflect) on one plane. */
 function gaussianPlane(plane: Float32Array, w: number, h: number, sigma: number): Float32Array {
-  const radius = Math.floor(4 * sigma + 0.5), kernel = new Float64Array(2 * radius + 1);
+  const radius = Math.floor(4 * sigma + 0.5);
+  const kernel = new Float64Array(2 * radius + 1);
   let total = 0;
   for (let i = -radius; i <= radius; i++) total += kernel[i + radius] = Math.exp(-0.5 * (i * i) / (sigma * sigma));
   for (let i = 0; i < kernel.length; i++) kernel[i]! /= total;
-  const temp = new Float32Array(w * h), out = new Float32Array(w * h);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let s = 0; for (let i = -radius; i <= radius; i++) s += kernel[i + radius]! * plane[y * w + reflect(x + i, w)]!; temp[y * w + x] = s; }
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let s = 0; for (let i = -radius; i <= radius; i++) s += kernel[i + radius]! * temp[reflect(y + i, h) * w + x]!; out[y * w + x] = s; }
+  // Reflect the padded axes once. Keeping the tap order and Float32 intermediate preserves the gate scores.
+  const columns = Int32Array.from({ length: w + 2 * radius }, (_, i) => reflect(i - radius, w));
+  const rows = Int32Array.from({ length: h + 2 * radius }, (_, i) => reflect(i - radius, h) * w);
+  const temp = new Float32Array(w * h);
+  const out = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    for (let x = 0; x < w; x++) {
+      let sum = 0;
+      for (let k = 0; k < kernel.length; k++) sum += kernel[k]! * plane[row + columns[x + k]!]!;
+      temp[row + x] = sum;
+    }
+  }
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    for (let x = 0; x < w; x++) {
+      let sum = 0;
+      for (let k = 0; k < kernel.length; k++) sum += kernel[k]! * temp[rows[y + k]! + x]!;
+      out[row + x] = sum;
+    }
+  }
   return out;
 }
 /** Lab planes of an RGBA image after a sigma-1 blur in float sRGB (alpha ignored, as the calibration loaded RGB). */
