@@ -103,6 +103,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - **Ask moods protect bright skies, studio sweeps and dark interiors.** Cinematic, Moody and Noir adapt their contrast and exposure to the photo’s highlight and shadow headroom so skies, sunlit faces and off-white paper stay unbleached and dim shadows keep detail unless stark contrast or darkness is explicitly asked for.
 
 ### Fixed
+- Local image-engine edits keep glass reflections coherent across panes, carry floor shadows through small gaps in floor masks, and protect metal fittings when recolouring with detail preservation.
 - **Pending integration — Image engine** checks that overlay text removal preserves underlying seams, locks and original plates before a result can be delivered or kept.
 - An initial, standalone request **Ask** cannot fulfil stays in the conversation without leaving an unrelated **Still to Address** item on the next draft. Inline **Undo** reopens the draft for refinement, and keyboard or menu Undo restores the photo and opens Ask ready for a new edit.
 - **Ask** shows engine starting points only while connected. A small corner mark leads straight to **Healing Brush** and **Clone**. Larger retouch requests can also open a fresh Send review.
