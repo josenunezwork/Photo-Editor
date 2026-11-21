@@ -15,7 +15,8 @@ export function assertValidTextureDimensions(width: number, height: number, labe
 }
 
 export function getTexImageSourceSize(source: TexImageSource): { width: number; height: number } {
-  if (source instanceof HTMLVideoElement) {
+  // OffscreenCanvas renderers can upload bitmaps without having DOM element constructors.
+  if (typeof HTMLVideoElement !== 'undefined' && source instanceof HTMLVideoElement) {
     return { width: source.videoWidth, height: source.videoHeight };
   }
 

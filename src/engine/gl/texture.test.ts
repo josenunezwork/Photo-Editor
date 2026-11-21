@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { Texture } from './texture';
+import { getTexImageSourceSize, Texture } from './texture';
 
 function fakeGl(): WebGL2RenderingContext {
   return {
@@ -31,6 +31,12 @@ function fakeGl(): WebGL2RenderingContext {
 
 describe('Texture storage mutation generation', () => {
   afterEach(() => vi.unstubAllGlobals());
+
+  it('reads bitmap dimensions in a worker without DOM video elements', () => {
+    vi.stubGlobal('HTMLVideoElement', undefined);
+    const bitmap = { width: 1600, height: 1200 } as ImageBitmap;
+    expect(getTexImageSourceSize(bitmap)).toEqual({ width: 1600, height: 1200 });
+  });
 
   it('advances for every storage write and effective resize, but not sampling-only changes', () => {
     vi.stubGlobal('HTMLVideoElement', class HTMLVideoElement {});
