@@ -135,12 +135,12 @@ describe('GeneralImageActionBar', () => {
   it('shows a prospective send hold with a direction, and retains disclosure for an empty Resume', () => {
     const hold = '1 image · up to $0.50 held';
     const input = props({ selected: candidate, view: view('ready'), sendHoldSummary: hold });
-    const { container, rerender } = render(<GeneralImageActionBar {...input} />);
+    const { container, rerender } = render(<GeneralImageActionBar {...input} refiningResult />);
     const disclosure = () => container.querySelector('[data-general-image-paid-hold="send"]');
     expect(disclosure()).toBeNull();
-    rerender(<GeneralImageActionBar {...input} direction="Clean the edge" />);
+    rerender(<GeneralImageActionBar {...input} refiningResult direction="Clean the edge" />);
     expect(disclosure()?.textContent).toBe(COPY.possibleFollowupHold(hold));
-    rerender(<GeneralImageActionBar {...input} view={view('held')} />);
+    rerender(<GeneralImageActionBar {...input} refiningResult view={view('held')} />);
     expect(disclosure()?.textContent).toBe(hold);
   });
 
