@@ -44,6 +44,15 @@ export function fitViewport(document: Document | null, canvasSize: InsetCanvasSi
   };
 }
 
+export function fitViewportForDocument(document: Document, state: Pick<ViewportSliceState, 'canvasSize' | 'viewport'>) {
+  const measured = hasMeasuredCanvas(state.canvasSize);
+  return {
+    pendingInitialFit: !measured,
+    viewport: measured ? fitViewport(document, state.canvasSize) : state.viewport,
+    viewportFollowsCanvas: measured,
+  };
+}
+
 /**
  * Pan is an absolute offset in canvas-box pixels — `fitViewport` centres with
  * `(canvasSize.width - document.width * zoom) / 2` — so a pan is only correct

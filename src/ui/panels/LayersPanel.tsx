@@ -87,6 +87,7 @@ import { parentForNewLayer } from '@/state/layerStateHelpers';
 import type { LayerDropPosition } from '@/model/EditorValueTypes';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ConfirmDialog, Dropdown, IconButton, SearchInput, Select, Tooltip, TooltipIconButton } from '@/ui/primitives';
+import { LayerName } from '@/ui/primitives/LayerName';
 import { dropdownItemDisabledMeta } from '@/ui/primitives/dropdownMeta';
 import { LayerBlendModeControl } from './LayerBlendModeControl';
 import { LayerBlendModeExplanation } from './LayerBlendModeExplanation';
@@ -3197,15 +3198,10 @@ function LayerRow({
                 ) : null}
                 <Tooltip content={layer.name} side="left">
                   <button
+                    aria-label={layer.name}
                     aria-current={active ? 'true' : undefined}
                     className={clsx(
-                      // UX9 G4 class 1: the name button is the largest target class in the census
-                      // (7 rows x 3 surfaces per context) and it measured 16px tall — the text's own
-                      // line box. `min-h-6`/`leading-6` give it the 24px floor without a wrapper:
-                      // `truncate` needs the block box it already has, so the line box grows instead
-                      // of the button gaining a flex centre. The row's `min-h-[48px]` still holds; the
-                      // name line goes 20 -> 24, which is the row's only change.
-                      'focus-ring min-h-6 min-w-0 flex-1 truncate rounded px-1 text-left text-[12px] font-medium leading-6',
+                      'focus-ring min-h-6 min-w-0 flex-1 rounded px-1 text-left text-[12px] font-medium leading-6 group-hover:pr-7 group-focus-within:pr-7 [@media(pointer:coarse)]:pr-7',
                       matchedSearch ? 'text-accent-hover' : 'text-primary',
                     )}
                     onClick={(event) => {
@@ -3226,25 +3222,13 @@ function LayerRow({
                     tabIndex={focusable ? 0 : -1}
                     type="button"
                   >
-                    {layer.name}
+                    <LayerName name={layer.name} />
                   </button>
                 </Tooltip>
                 <Tooltip content="Rename layer" side="left">
                   <button
-                    // Round 7: `opacity-0` hides pixels, not layout. While this was `shrink-0` inside
-                    // the name row's flex, 24px of a ~166px name cell was held open for a control
-                    // nobody could see, on every row, always — which is why "Editable headline text"
-                    // needed 133px and got 129 (G3). `absolute`, against the container's `relative`,
-                    // takes it out of flow and returns that width to the name; `bg-hover` gives the
-                    // revealed pencil an opaque backing over whatever it now overlays, and `h-6 w-6`
-                    // clears the 24px SC 2.5.8 floor the 20px box failed on a tablet (G14). It keeps
-                    // a non-zero box, which `w-0` or `hidden` would not — e2e clicks this by name.
                     aria-label={'Rename ' + layer.name}
-                    // Revealed on row hover or keyboard focus. Double-click and F2 already rename, so a
-                    // permanently visible pencil was spending scarce name width on a third way to do it.
-                    // `opacity-0` keeps it focusable and clickable, so the keyboard path is unchanged.
-                    // A coarse pointer has no hover at all, so touch keeps it permanently visible —
-                    // otherwise the affordance would simply vanish on a tablet.
+                    // The name makes room for the pencil on hover, focus, and touch so it cannot cover a copy suffix.
                     className="focus-ring absolute right-0 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded bg-hover text-muted opacity-0 transition-[color,background-color,opacity] duration-150 ease-pro hover:bg-hover hover:text-primary focus-visible:opacity-100 group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100"
                     onClick={(event) => {
                       event.stopPropagation();

@@ -48,7 +48,7 @@ import { createLayerStyleSlice, type LayerStyleSlice } from './slices/layerStyle
 import { createLayerPlacementSlice, type LayerPlacementSlice } from './slices/layerPlacementSlice';
 import { createLayerAlignmentSlice, type LayerAlignmentSlice } from './slices/layerAlignmentSlice';
 import { createLayerStyleSelectionSlice, type LayerStyleSelectionSlice } from './slices/layerStyleSelectionSlice';
-import { createViewportSlice, fitViewport, hasMeasuredCanvas, type ViewportSlice } from './slices/viewportSlice';
+import { createViewportSlice, fitViewport, fitViewportForDocument, hasMeasuredCanvas, type ViewportSlice } from './slices/viewportSlice';
 import { createLayerThumbnailSlice, type LayerThumbnail, type LayerThumbnailSlice } from './slices/layerThumbnailSlice';
 import { estimateDocumentRetainedBytes, type DocumentSaveDestination } from '@/lib/document/documentTabs';
 import { billRetainedSelectionMask } from './selectionMemoryBilling';
@@ -752,6 +752,8 @@ export interface DocumentMutationOptions {
  * history; ordinary undo and redo keep that data available.
  */
 export interface CompletedDocumentResourceCommandOptions extends DocumentMutationOptions {
+  /** Refit when reorienting an image between portrait and landscape. */
+  readonly fitViewportOnAspectChange?: boolean;
   readonly spillController?: CommandSpillController;
   /** Preferred explicit name for releasing retained Agent/raw-CPU snapshots. */
   readonly disposeRetainedSnapshots?: () => void;
@@ -1347,6 +1349,7 @@ interface CompletedDocumentCommandWitness {
   readonly after: Document;
   readonly supportsIsolatedResourceReplay?: boolean;
   readonly requiresNativeReplayPublication?: boolean;
+  readonly refitViewport?: boolean;
   nativeReplayPublication?: 'undo' | 'redo' | null;
   /**
    * `pushCompletedCommand` bumps the already-completed model independently of
@@ -2231,6 +2234,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     isolationToken?: DocumentIsolationToken,
     selectedLayerIds?: readonly string[],
     activeEditTarget?: ActiveEditTarget | null,
+    refitViewport?: boolean,
   ) => {
     assertDocumentMutationAllowed(isolationToken);
     try {
@@ -2241,7 +2245,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         // Record the exact native edge after preparation, before subscribers
         // can replace either endpoint. This grants no History ownership.
         linkCommandFileLineage(state, document);
-        return mutation;
+        return refitViewport && (state.viewportFollowsCanvas || state.pendingInitialFit)
+          ? { ...mutation, ...fitViewportForDocument(document, state) }
+          : mutation;
       });
     } finally {
       // Zustand applies state before notifying subscribers. Run this in finally
@@ -2826,6 +2832,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           ...(savedSelections ? { savedSelections } : {}),
           ...(completedEffectDraft ? { effectDraft: null } : {}),
           ...(completedOpacityDraft ? { opacityDraft: null } : {}),
+          ...(completedDocumentWitness?.refitViewport && document ? fitViewportForDocument(document, state) : {}),
           document,
           activeLayerId: layerMutationState?.activeLayerId ?? null,
           selectedLayerIds: layerMutationState?.selectedLayerIds ?? [],
@@ -4513,6 +4520,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       return pushCompletedCommand(command, options, after, before, afterSelectedLayerIds);
     },
     commitCompletedDocumentResourceCommand: (label, before, after, redo, undo, backupIds, memoryBytes, options) => {
+      const refitViewport = options?.fitViewportOnAspectChange === true
+        && before.width * after.height !== after.width * before.height;
       const replayRecovery = options?.resourceReplayRecovery
         ? Object.freeze({
           compensateRedo: options.resourceReplayRecovery.compensateRedo,
@@ -4533,6 +4542,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const commandWitness: CompletedDocumentCommandWitness = {
         before,
         after: committedAfter,
+        refitViewport,
         supportsIsolatedResourceReplay: options?.isolationToken !== undefined && !replayRecovery,
         initialPublishedAfter: null,
         resourceReplayPublication: null,
@@ -4547,7 +4557,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         const isolationToken = options?.isolationToken;
         if (isolationToken === undefined && !replayRecovery) {
           mutateResources();
-          setDocumentFromCommand(target, undefined, selectedLayerIds);
+          setDocumentFromCommand(target, undefined, selectedLayerIds, undefined, refitViewport);
           return;
         }
 
@@ -4561,7 +4571,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           // rejects before any retained resource callback can run.
           assertDocumentMutationAllowed(isolationToken);
           mutateResources();
-          setDocumentFromCommand(target, isolationToken, selectedLayerIds);
+          setDocumentFromCommand(target, isolationToken, selectedLayerIds, undefined, refitViewport);
           return;
         }
 
@@ -4606,7 +4616,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
             assertReplayAdmitted();
             let modelPublicationError: unknown | null = null;
             try {
-              setDocumentFromCommand(target, replayToken, selectedLayerIds);
+              setDocumentFromCommand(target, replayToken, selectedLayerIds, undefined, refitViewport);
             } catch (error) {
               modelPublicationError = error;
             }

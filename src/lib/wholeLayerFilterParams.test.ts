@@ -20,6 +20,7 @@ import { WHOLE_LAYER_FILTER_CATALOG } from '@/ui/canvas/pixelOps/wholeLayerFilte
 import { resolveWholeLayerFilterParams } from '@/ui/canvas/pixelOps/wholeLayerFilterResolvedParams';
 import { EDITOR_COMMAND_PARAMETERS_V1 } from '@/lib/automation/recipe/editorCommands';
 import { PINNED_EDITOR_COMMANDS } from '@/lib/automation/recipe/editorCommandCatalogPin';
+import { DENOISE_PHOTO_ACTION_COPY } from './wholeLayerFilterCopy';
 
 import {
   WHOLE_LAYER_FILTER_COMMAND_IDS,
@@ -135,9 +136,10 @@ describe('running at defaults is unchanged (the no-regression proof)', () => {
 
 describe('photoActionHistoryLabel', () => {
   it('names only the parameters that moved', () => {
-    expect(photoActionHistoryLabel('denoiseImage', 'Non-local means denoise', {
+    const copy = DENOISE_PHOTO_ACTION_COPY;
+    expect(photoActionHistoryLabel('denoiseImage', copy.title, {
       patchRadius: 2, searchRadius: 5, h: 48,
-    })).toBe('Non-local means denoise (h 48)');
+    })).toBe(`${copy.title} (${copy.params.h} 48)`);
   });
 
   it('keeps integers integral and trims float noise', () => {

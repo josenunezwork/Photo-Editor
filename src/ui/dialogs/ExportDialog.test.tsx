@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -1921,6 +1921,17 @@ describe('Export for Web in Essentials', () => {
     await user.type(screen.getByRole('textbox', { name: EXPORT_BYTE_LIMIT_COPY.value }), '2');
     await user.tab();
   }
+
+  it('keeps the active-layer copy suffix visible in the export preview', async () => {
+    const name = 'Long original product name in an export preview copy 2';
+    localStorage.setItem('gimpshop:exportMoreOptions', 'true');
+    const user = userEvent.setup();
+    renderExportDialog({ activeLayerExportable: true, activeLayerName: name });
+
+    await clickWhenEnabled(user, screen.getByRole('radio', { name: 'Layer' }));
+    const preview = screen.getByRole('region', { name: 'Live export preview' });
+    expect(within(preview).getByTitle(name).contains(within(preview).getByText('copy 2'))).toBe(true);
+  });
 
   it('exports exactly what the full form would from the same state, and names what it does not show', async () => {
     const requests: ExportSubmission[] = [];

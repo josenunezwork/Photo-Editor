@@ -7,6 +7,7 @@ import { planDocumentGeometryResources } from '@/engine/documentGeometryResource
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
+import { fitViewport } from '@/state/slices/viewportSlice';
 
 const CANVAS_VIEW = readFileSync(new URL('./CanvasView.tsx', import.meta.url), 'utf8');
 const INTERACTION_HOOK = readFileSync(new URL('./hooks/useCanvasInteraction.ts', import.meta.url), 'utf8');
@@ -25,6 +26,46 @@ function resourceFreeResizeSource() {
 }
 
 describe('manual document geometry history', () => {
+  it.each([
+    { kind: 'rotate-90-cw', swapsAspect: true },
+    { kind: 'rotate-90-ccw', swapsAspect: true },
+    { kind: 'rotate-180', swapsAspect: false },
+    { kind: 'flip-horizontal', swapsAspect: false },
+    { kind: 'flip-vertical', swapsAspect: false },
+  ] as const)('refits only on a changed aspect after $kind', ({ kind, swapsAspect }) => {
+    const source = resourceFreeResizeSource();
+    const store = useEditorStore.getState;
+    store().setCanvasSize({ width: 800, height: 600, dpr: 1 });
+    store().setDocument(source);
+    const before = store().document!;
+    store().actualSize();
+    const originalView = store().viewport;
+    const plan = planDocumentGeometry(before, { kind });
+    if (plan.kind !== 'planned') throw new Error('fixture geometry plan was unexpectedly unavailable');
+    const after = materializeDocumentGeometryPlan(plan, before)!;
+    const fitted = (document: typeof before) => fitViewport(document, store().canvasSize);
+    const options = { fitViewportOnAspectChange: true };
+    const token = store().acquireDocumentIsolation(before.id, { mode: 'strict' });
+    const witness = store().commitCompletedDocumentResourceCommand(
+      'Reorient image', before, after, vi.fn(), vi.fn(), undefined, 0, { ...options, isolationToken: token },
+    );
+    const published = store().document;
+    store().releaseDocumentIsolation(token, () => store().document === published);
+
+    expect(witness).not.toBeNull();
+    expect(store().viewport).toEqual(swapsAspect ? fitted(after) : originalView);
+    expect(store().history.undoStack).toHaveLength(1);
+    store().undo();
+    expect(store().document).toBe(before);
+    expect(store().viewport).toEqual(swapsAspect ? fitted(before) : originalView);
+    store().redo();
+    expect(store().viewport).toEqual(swapsAspect ? fitted(after) : originalView);
+    store().actualSize();
+    const handHeldView = store().viewport;
+    store().undo();
+    expect(store().viewport).toBe(handHeldView);
+  });
+
   it('routes resource-free geometry through completed-resource history and keeps crop preflight interaction-free', () => {
     const resourceFreeBranch = CANVAS_VIEW.slice(
       CANVAS_VIEW.indexOf('if (work.beforePlan.length === 0)'),

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { shortenName } from '@/lib/shell/copyFormat';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { useEditorStore } from '@/state/editorStore';
 import { Dialog } from '@/ui/primitives';
@@ -27,7 +28,12 @@ export function MaskCommandDialog({ request }: { request: MaskCommandRequest }) 
   </div>}>
     {!current ? <p role="status">{COPY.unavailable}</p> : null}
     {request.kind === 'copyTo' ? <label>{COPY.destination}<select aria-label={COPY.destination} value={target} onChange={event => setTarget(event.target.value)} className="ml-2 rounded border border-control bg-input p-2">
-      {destinations.map(candidate => <option key={candidate.id} value={candidate.id}>{request.document.layers.indexOf(candidate) + 1}. {candidate.name}</option>)}
+      {destinations.map(candidate => {
+        const ordinal = request.document.layers.indexOf(candidate) + 1;
+        return <option key={candidate.id} value={candidate.id} aria-label={`${ordinal}. ${candidate.name}`} title={candidate.name}>
+          {ordinal}. {shortenName(candidate.name)}
+        </option>;
+      })}
     </select></label> : <label>{label}<input aria-label={label} type="number" min={0} max={request.kind === 'density' ? 100 : 1000} value={value} onChange={event => setValue(event.target.value)} className="ml-2 w-24 rounded border border-control bg-input p-2" /></label>}
   </Dialog>;
 }

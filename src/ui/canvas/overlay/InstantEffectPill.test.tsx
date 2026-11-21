@@ -46,6 +46,22 @@ afterEach(() => {
 });
 
 describe('InstantEffectPill', () => {
+  it('darkens from neutral and uses More to bring exposure back to zero', async () => {
+    await run(() => store().addEffectToActiveLayer('exposure'));
+    const less = screen.getByRole('button', { name: 'Less Exposure' });
+    const more = screen.getByRole('button', { name: 'More Exposure' });
+    expect(less).toHaveProperty('disabled', false);
+    expect(more).toHaveProperty('disabled', false);
+    expect(pill()?.textContent).toContain('Exposure 0 stops');
+
+    fireEvent.click(less);
+    expect(effects()[0]?.params.exposure).toBe(-0.25);
+    expect(labels()).toHaveLength(2);
+    fireEvent.click(more);
+    expect(effects()[0]?.params.exposure).toBe(0);
+    expect(labels()).toHaveLength(3);
+  });
+
   it('More increases the filter at its default and fallback explicitly names opacity', async () => {
     await run(() => store().addEffectToActiveLayer('gaussian-blur'));
     fireEvent.click(screen.getByRole('button', { name: 'More Gaussian Blur' }));

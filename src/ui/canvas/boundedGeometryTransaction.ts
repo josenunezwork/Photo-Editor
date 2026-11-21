@@ -31,6 +31,7 @@ export interface BoundedGeometryHost {
   readonly currentRuntime: () => Compositor | null;
   readonly plan: DocumentGeometryPlan;
   readonly afterTransform?: (after: Document) => Document;
+  readonly fitViewportOnAspectChange?: boolean;
   readonly isEditing: () => boolean;
   readonly pauseRendering: (paused: boolean) => void;
   readonly busy: (label: string | null, cancel: (() => void) | null) => void;
@@ -181,6 +182,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
         0,
         {
           isolationToken: token,
+          fitViewportOnAspectChange: host.fitViewportOnAspectChange,
           resourceReplayRecovery: {
             compensateRedo: () => compensateInvertible(true),
             compensateUndo: () => compensateInvertible(false),
@@ -288,6 +290,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
       0,
       {
         isolationToken: token,
+        fitViewportOnAspectChange: host.fitViewportOnAspectChange,
         spillController: spill,
         disposeRetainedSnapshots: () => { disposeGeometryCheckpoint(retainedBefore); },
         resourceReplayRecovery: {

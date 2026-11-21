@@ -20,6 +20,7 @@ import { NewGroupDialog } from './NewGroupDialog';
 import { NewGuideDialog } from './NewGuideDialog';
 import { NewLayerDialog } from './NewLayerDialog';
 import { PhotoActionDialog } from './PhotoActionDialog';
+import { DENOISE_PHOTO_ACTION_COPY } from '@/lib/wholeLayerFilterCopy';
 import { PreferencesDialog } from './PreferencesDialog';
 import { RecentFilesDialog } from './RecentFilesDialog';
 import { RenameLayerDialog } from './RenameLayerDialog';
@@ -313,6 +314,27 @@ describe('dialog initial focus for numeric and parameter dialogs', () => {
     );
 
     await expectControlToReceiveFocus(screen.getByRole('spinbutton', { name: 'Threshold' }));
+  });
+
+  it('shows Denoise controls and changed settings with human labels', async () => {
+    const copy = DENOISE_PHOTO_ACTION_COPY;
+    renderDialog(
+      <PhotoActionDialog
+        label={copy.title}
+        method="denoiseImage"
+        onOpenChange={vi.fn()}
+        onSubmit={vi.fn()}
+        onValuesChange={vi.fn()}
+        open
+        values={{ patchRadius: 1, searchRadius: 4, h: 48 }}
+      />,
+    );
+
+    for (const label of Object.values(copy.params)) {
+      expect(screen.getByRole('slider', { name: label })).toBeTruthy();
+    }
+    expect(screen.getByText(`${copy.title} (${copy.params.patchRadius} 1, ${copy.params.searchRadius} 4, ${copy.params.h} 48)`)).toBeTruthy();
+    await expectControlToReceiveFocus(screen.getByRole('slider', { name: copy.params.patchRadius }));
   });
 
   it('opens a photo action on its first parameter control, not on an inert wrapper', async () => {
