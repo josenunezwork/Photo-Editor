@@ -176,6 +176,86 @@ def measure_pane_streak_repetition(src_rgba, cand_rgba, mask_bool):
 
 
 class GlassRecessTests(unittest.TestCase):
+    def test_contents_separates_windows_joined_over_door_metal(self):
+        glass_recess, _ = load_helper()
+        src, mask, [(x0, y0, x1, y1), (next_x, _, next_right, _)] = make_pane_bank(rows=1, cols=2, pw=64, ph=100)
+        for bridge_height in (3, 32):
+            with self.subTest(bridge_height=bridge_height):
+                loose = mask.copy()
+                loose[y0 + 40:y0 + 40 + bridge_height, x1:next_x] = True
+                result = glass_recess(src, loose, mode="contents")
+                out = result["pixels"]
+                self.assertEqual(result["measurements"]["paneCount"], 2)
+                self.assertTrue(np.array_equal(out[~mask], src[~mask]))
+                self.assertFalse(np.array_equal(out[y0:y1, x0:x1], src[y0:y1, x0:x1]))
+                self.assertFalse(np.array_equal(out[y0:y1, next_x:next_right], src[y0:y1, next_x:next_right]))
+
+    def test_contents_preserves_side_rails_and_keypad_inside_a_loose_mask(self):
+        glass_recess, _ = load_helper()
+        src, mask, [(x0, y0, x1, y1)] = make_pane_bank(rows=1, cols=1, pw=64, ph=100, margin=24)
+        loose = mask.copy()
+        loose[y0:y1, x0 - 12:x1 + 10] = True
+        src[y0 + 38:y0 + 75, x0 - 10:x0, :3] = (28, 26, 24)
+        src[y0 + 41:y0 + 71:4, x0 - 8:x0 - 3, :3] = (179, 176, 168)
+        out = glass_recess(src, loose, mode="contents")["pixels"]
+        self.assertTrue(np.array_equal(out[~mask], src[~mask]))
+        self.assertFalse(np.array_equal(out[mask], src[mask]))
+
+    def test_contents_adds_contact_only_where_an_item_reaches_a_shelf(self):
+        glass_recess, _ = load_helper()
+        src, mask, [(x0, y0, x1, y1)] = make_pane_bank(rows=1, cols=1, pw=84, ph=100)
+        shelf_y = y0 + 76
+        src[y0:shelf_y, x0:x1, :3] = (63, 62, 61)
+        src[shelf_y:y1, x0:x1, :3] = (104, 103, 102)
+        src[y0 + 34:shelf_y - 12, x0 + 9:x0 + 35, :3] = (225, 162, 53)
+        src[y0 + 45:shelf_y, x0 + 50:x0 + 75, :3] = (136, 187, 227)
+        for mode in ("contents", "through-glass"):
+            with self.subTest(mode=mode):
+                with_contact = glass_recess(src, mask, mode=mode)["pixels"]
+                without_contact = glass_recess(src, mask, mode=mode, contact_strength=0)["pixels"]
+                delta = luma(with_contact) - luma(without_contact)
+                self.assertTrue(np.all(delta[y0 + 46:shelf_y + 3, x0 + 13:x0 + 31] == 0))
+                self.assertLess(float(delta[shelf_y:shelf_y + 3, x0 + 54:x0 + 70].mean()), -12)
+                self.assertLess(float(delta[shelf_y - 5:shelf_y - 2, x0 + 54:x0 + 70].mean()), -2)
+
+    def test_through_glass_samples_one_field_across_panes_inside_both_masks(self):
+        glass_recess, _ = load_helper()
+        src, mask, boxes = make_pane_bank(rows=2, cols=3, pw=70, ph=80, gap_x=12)
+        src[..., :3] = (30, 31, 32)
+        reference_mask = np.zeros_like(mask)
+        reference_mask[boxes[0][1]:boxes[-1][3], boxes[0][0]:boxes[-1][2]] = True
+        allowed = mask.copy()
+        allowed[40:48, 41:49] = False
+        src[..., 3] = 203
+        out = glass_recess(src, mask, mode="through-glass", edit_mask=allowed)["pixels"]
+        reference = glass_recess(src, reference_mask, mode="through-glass")["pixels"]
+        self.assertTrue(np.array_equal(out[~allowed], src[~allowed]))
+        self.assertTrue(np.array_equal(out[..., 3], src[..., 3]))
+        field = luma(out) - luma(src)
+        self.assertGreater(float(field.max()), 4)
+        self.assertLess(float(field.max()), 13)
+        for x0, y0, x1, y1 in boxes:
+            row, col = (y0 + y1) // 2, (x0 + x1) // 2
+            self.assertTrue(np.array_equal(out[row, col], reference[row, col]))
+            self.assertTrue(np.array_equal(out[y0, x0:x1], src[y0, x0:x1]))
+        self.assertTrue(np.array_equal(
+            glass_recess(src, mask, mode="through-glass", reflection_strength=0)["pixels"], src
+        ))
+
+    def test_through_glass_uses_consistent_transmission_on_items_and_back_wall(self):
+        glass_recess, _ = load_helper()
+        src, mask, [(x0, y0, x1, y1)] = make_pane_bank(rows=1, cols=1, pw=112, ph=100)
+        src[y0:y1, x0:x1, :3] = (72, 78, 84)
+        src[y0 + 21:y0 + 67, x0 + 43:x0 + 83, :3] = (151, 168, 184)
+        out = glass_recess(src, mask, mode="through-glass", light_dir="top",
+                           contact_strength=0, reflection_strength=0)["pixels"]
+        row = y0 + 46
+        wall, item = x0 + 20, x0 + 64
+        gain = luma(out[row]) / luma(src[row])
+        self.assertLess(float(gain[item]), 0.90)
+        self.assertLess(float(abs(gain[wall] - gain[item])), 0.07)
+        self.assertTrue(np.array_equal(out[~mask], src[~mask]))
+
     def test_contents_relights_the_object_softens_its_edge_and_removes_white_fringe(self):
         glass_recess, _ = load_helper()
         src, mask, [(x0, y0, _, _)] = make_pane_bank(rows=1, cols=1, pw=74, ph=100)
@@ -266,6 +346,13 @@ class GlassRecessTests(unittest.TestCase):
             self.assertGreater(int(item[0]) - int(item[2]), 65)
         self.assertTrue(np.array_equal(out[~allowed], src[~allowed]))
         self.assertTrue(np.array_equal(out[..., 3], src[..., 3]))
+        through = dict(params, mode="through-glass", light_dir="top")
+        reflected = glass_recess(src, mask, reference_rgba=ref, **through)["pixels"]
+        reflected_reversed = glass_recess(src, mask, reference_rgba=mirrored, **through)["pixels"]
+        for x0, y0, x1, _ in boxes:
+            self.assertGreater(luma(reflected[y0 + 13, x1 - 14]), luma(reflected_reversed[y0 + 13, x1 - 14]))
+        self.assertTrue(np.array_equal(reflected[~allowed], src[~allowed]))
+        self.assertTrue(np.array_equal(reflected[..., 3], src[..., 3]))
 
         # A small white mark within the reference and arbitrary pixels outside
         # the sampled aperture do not change its robust light fit.
@@ -280,7 +367,7 @@ class GlassRecessTests(unittest.TestCase):
         ref = np.full((32, 32, 4), 255, dtype=np.uint8)
         with self.assertRaisesRegex(ValueError, "supplied together"):
             glass_recess(src, mask, mode="contents", reference_rgba=ref)
-        with self.assertRaisesRegex(ValueError, "require contents mode"):
+        with self.assertRaisesRegex(ValueError, "require contents or through-glass mode"):
             glass_recess(src, mask, reference_rgba=ref, reference_pane=(0, 0, 1, 1))
         with self.assertRaisesRegex(ValueError, "normalized"):
             glass_recess(src, mask, mode="contents", reference_rgba=ref, reference_pane=(0.5, 0, 1, 1))
@@ -380,7 +467,7 @@ class GlassRecessTests(unittest.TestCase):
         src[10:25, 10:25, 3] = 180
         res = glass_recess(src, mask, light_dir="top-right")
         self.assertEqual(res["revision"], rev)
-        self.assertEqual(rev, "glass-recess-v4")
+        self.assertEqual(rev, "glass-recess-v5")
         out = res["pixels"]
         self.assertEqual(out.shape, src.shape)
         self.assertEqual(out.dtype, np.uint8)

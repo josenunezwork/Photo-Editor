@@ -736,6 +736,14 @@ export function evaluateGeneralImageFineDetailInspection(
 }
 
 // ── 4. Intent-Specific Guidance and Repairs ──────────────────────────────────
+function glassRelightMode(request: GeneralImageModelRequest, intent: string): 'contents' | 'through-glass' {
+  const glassProtected = /\b(?:keep|leave|preserve|retain|do not (?:alter|change|touch)|don['’]t (?:alter|change|touch))\b[^.!?;\n]{0,35}\b(?:glass|reflections?)\b/i;
+  const reflectionForbidden = /\b(?:do not|don['’]t|never|without|avoid|no)\s+(?:(?:add|create|introduce)(?:ing)?\s+)?(?:\w+\s+){0,2}(?:reflections?|sheen)\b/i;
+  const keepGlass = [intent, ...request.userDirections].some(text => preservesGlassAppearance(text) || glassProtected.test(text) || reflectionForbidden.test(text))
+    || (hasVisibleGlassReference(request) && !generalImageGlassEffectRequested(intent));
+  return keepGlass ? 'contents' : 'through-glass';
+}
+
 function criticIntentGuidance(request: GeneralImageModelRequest, quality: GeneralImageQualityReviewContext | null, overlayPlateReview: VerifiedOverlayPlateReview | null): string {
   if (request.role !== 'critic') return '';
   const intent = classifyGeneralImageTaskIntent(request.goal, request.userDirections);
@@ -775,9 +783,12 @@ function criticIntentGuidance(request: GeneralImageModelRequest, quality: Genera
       if (!isGeneralImageGlassContentsIntent(activeIntent)) {
         return ` Intent: composite realism.${floorNote}${missingCropNote}${overlayPlateNote}${barelyChangedNote} Compare lighting, edges, contact, and protected details at 100%.`;
       }
-      const glassCheck = preservesGlassAppearance(activeIntent)
-        ? ' Preserve the existing glass appearance. Added haze, frost, sheen, or reflections are defects.'
-        : ' Clear glass can carry one faint continuous reflection that varies smoothly across adjacent panes. Inspect any explicitly requested glass effect for plausibility. Treat unrequested haze or frost, repeated streaks, and per-pane diagonal stripes as defects.';
+      const mode = glassRelightMode(request, activeIntent);
+      const glassCheck = mode === 'contents'
+        ? ' Preserve the existing glass appearance. Added haze, frost, sheen, or reflections are defects. Check for repeated streaks and per-pane diagonal stripes.'
+        : generalImageGlassEffectRequested(activeIntent)
+          ? ' Judge any explicitly requested glass effect for plausibility and treat unrequested haze or streaks as defects.'
+          : ' The local relight can add one faint continuous reflection that varies smoothly across adjacent panes. Flag per-pane diagonal stripes. Check alignment through adjacent panes and clear detail beneath it. Flag added haze, frost, repeated stripes, and reflections that follow item silhouettes.';
       const report = request.batchReview
         ? 'Record the evidence in each candidate’s findings'
         : 'Report per crop in sourceComparison.requirements[].candidateObservation';
@@ -920,13 +931,16 @@ function plannerIntentGuidance(request: GeneralImageModelRequest, pythonTools: G
         glassEffectRequested: generalImageGlassEffectRequested(activeIntent),
       });
       const referenceFit = hasVisibleGlassReference(request)
-        ? ' Use the attached image in the first local experiment: choose a representative dim, empty pane visible in the reference preview. Pass reference_rgba=images[<the attached reference asset ID>] and reference_pane=(x, y, width, height), as fractions of the full reference width and height. Select a rectangle fully inside the aperture, covering most of its interior without frames, objects, keypads or logos. The helper fits its broad light falloff and ambient colour to the verified source panes independently. If there is no suitable patch, use the ordinary contents treatment.'
+        ? ' Use the attached image in the first local experiment: choose a representative dim, empty pane visible in the reference preview. Pass reference_rgba=images[<the attached reference asset ID>] and reference_pane=(x, y, width, height), as fractions of the full reference width and height. Select a rectangle fully inside the aperture, covering most of its interior without frames, objects, keypads or logos. The helper fits its broad light falloff and ambient colour to the verified source panes independently. If there is no suitable patch, use the same treatment without a reference fit.'
         : '';
-      const preserveGlass = preservesGlassAppearance(activeIntent) || (hasVisibleGlassReference(request) && !generalImageGlassEffectRequested(activeIntent));
+      const mode = glassRelightMode(request, activeIntent);
+      const reflection = mode === 'through-glass'
+        ? ' It applies one faint reflection field across the entire pane bank. Keep that field continuous when refining the mask.'
+        : ' It preserves the existing glass appearance.';
       const local = hasToolkit
-        ? ` Run glass_recess FIRST on device. Segment the full bank of window interiors as separate pane components in one union. Verify the overlay at native resolution. If it clips a stored item in a pane or covers a rail, keypad, label or person, refine the aperture mask within original permission. Keep the frame, keypad, nameplate and people outside the mask. Set targetRegionId to the verified pane union so images["mask"] is the effective pane support. Call glass_recess(src, images["mask"][..., 3], mode="contents", light_dir="top", reflection_strength=${preserveGlass ? '0' : '0.20'}) once on the union. It tightens the mask against the source rails and keypads, relights stored items with dim cubby colour and top-down falloff, softens hard item edges, removes bright matte rims, and places contact shadows beneath individual items at the shelf. ${preserveGlass ? 'Preserve the existing glass appearance.' : 'Use one faint continuous reflection across the bank, including adjacent panes, without adding haze or repeated streaks.'}${referenceFit} If the first attempt fails, make a second distinct on-device attempt from the original with the reviewed mask, edge or lighting correction.`
+        ? ` Run glass_recess FIRST on device. Segment the full bank of window interiors as separate pane components in one union. Verify the overlay at native resolution. Refine cropped items and subtract any steel, keypad, nameplate or person still in the mask within original permission. Keep the frame, keypad, nameplate and people outside the mask. Set targetRegionId to the verified pane union so images["mask"] is the effective pane support. Call glass_recess(src, images["mask"][..., 3], mode="${mode}", light_dir="top", reflection_strength=${mode === 'contents' ? '0' : '0.20'}) once on the union. Use that mode explicitly in every local branch. It relights the items, softens their hard edges and places contact shadows where their bases reach each shelf.${reflection}${referenceFit} If the first attempt fails, make a second distinct on-device attempt from the original with the reviewed mask, edge or lighting correction.`
         : ' If the qualified local helper is unavailable, use another admitted on-device experiment or finish with the limitation stated.';
-      return ` Intent: composite and glass realism. Relight and soften the edges of the items seen through the glass.${local} Use the paid image service only after two on-device attempts fail, and only when already authorized. ${glassImageEditGuidance}`;
+      return ` Intent: composite and glass realism. Relight and soften the edges of the items seen through the glass.${local} Use the paid image service only after two on-device attempts fail, and only when already authorized. Instructions for that paid fallback follow. ${glassImageEditGuidance}`;
     }
     case 'composite-grounding':
       if (hasToolkit && multiPlan) return COMPOSITE_MULTI_PLAN_GUIDANCE;
