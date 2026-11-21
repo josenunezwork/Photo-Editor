@@ -2,6 +2,7 @@ import { ASK_COPY } from './askCopy';
 import { isCompositeIntegrationRequestV1 } from '@/lib/automation/agent/creativePartner/compositeRequest';
 import { imageEngineFallbackKind } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import { isRetouchRemoveRequest, readRetouchRemoveTarget } from '@/lib/command/spotHealRequest';
+import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 
 export interface AskEnginePromptInput {
   readonly canConnect: boolean;
@@ -29,13 +30,28 @@ export type AskEnginePromptDecision =
 
 const NON_GENERATION_NOUNS = /^(?:contrast|brightness|exposure|warmth|temperature|tint|saturation|vibrance|clarity|sharpness|grain|vignette|highlights|shadows|light|color|colour|tone|mood)\b/i;
 
+const DOCUMENT_OR_DATA = /\b(?:spreadsheet|workbook|csv|database|customer list|mailing list|contact list|to-do list|grocery list|invoice|budget|presentation|email|e-mail|calendar|appointment|meeting|account|sales figures|sales data|report|program|essay|poem|memo|joke)s?\b/u;
+const PHOTO_CONTENT = /\b(?:in|on|onto|into|over|from|off) (?:the |this |that |my )?(?:photos?|images?|pictures?|canvas|frames?|background|foreground|scene|desk|table|wall|door|sign)\b/u;
+const NON_PHOTO_ACTION = /^(?:export|import|download|save|write|draft|compose|email|send|book|schedule|calculate|summari[sz]e|translate|list|update|sort|organize|add|delete|remove|replace|find|look up|show me|tell me|open|create|make|give me|generate)\b/u;
+const PHOTO_QUESTION = /\b(?:photos?|images?|pictures?|draft|edit|changed?|colour|color|contrast|exposure|lighting|background|foreground|crop|layer|selection|mask|canvas|undo)\b/u;
+const INFORMATION_REQUEST = /^(?:(?:what|who|where|when|why|how|is|are|do|does)\b|tell me (?:about|the)\b|explain\b|calculate\b)/u;
+
+/** Requests for other kinds of work should never open the image engine. */
+export function isNonPhotoRequest(text: string): boolean {
+  const words = stripConversationalEdgesV1(text);
+  if (/^(?:hello|hi|hey|good morning|good evening)$/u.test(words)) return true;
+  if (INFORMATION_REQUEST.test(words) && !PHOTO_QUESTION.test(words)) return true;
+  if (!NON_PHOTO_ACTION.test(words) || !DOCUMENT_OR_DATA.test(words)) return false;
+  return !PHOTO_CONTENT.test(words);
+}
+
 /**
  * True when the text asks for something only image generation can do:
  * adding, removing, or replacing an object, or extending the photo.
  */
 export function isGenerationOnlyRequest(text: string): boolean {
   const normalized = text.trim().replace(/\s+/g, ' ');
-  if (!normalized) return false;
+  if (!normalized || isNonPhotoRequest(normalized)) return false;
   if (imageEngineFallbackKind(normalized)) return true;
   if (isCompositeIntegrationRequestV1(normalized)) return true;
   if (/\b(?:outpaint|inpaint|uncrop)\b/i.test(normalized)) return true;
@@ -60,6 +76,7 @@ export function isGenerationOnlyRequest(text: string): boolean {
  */
 export function decideAskEnginePrompt(input: AskEnginePromptInput): AskEnginePromptDecision {
   const requestText = input.requestText.trim();
+  if (isNonPhotoRequest(requestText)) return { kind: 'none' };
   // The engine keeps the photo's size, so it cannot extend one; Ask's on-device extension is the whole answer.
   if (imageEngineFallbackKind(requestText) === 'extension') return { kind: 'none' };
   if (input.hasTools && readRetouchRemoveTarget(requestText)?.toolsOnly) return { kind: 'none' };

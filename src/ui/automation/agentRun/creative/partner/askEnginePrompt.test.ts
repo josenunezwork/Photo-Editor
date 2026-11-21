@@ -1,7 +1,7 @@
 import { describeImageEngineFallback } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import { describe, expect, it } from 'vitest';
 import { ASK_COPY } from './askCopy';
-import { decideAskEnginePrompt, isGenerationOnlyRequest, type AskEnginePromptDecision, type AskEnginePromptInput } from './askEnginePrompt';
+import { decideAskEnginePrompt, isGenerationOnlyRequest, isNonPhotoRequest, type AskEnginePromptDecision, type AskEnginePromptInput } from './askEnginePrompt';
 
 describe('decideAskEnginePrompt', () => {
   const cases: ReadonlyArray<{
@@ -143,6 +143,20 @@ describe('decideAskEnginePrompt', () => {
     expect(isGenerationOnlyRequest('Blend the cut-out edges of the lockers into the background')).toBe(true);
   });
 });
+
+it.each(['Add a column to my spreadsheet', 'Schedule a meeting', 'What is 34 times 17?', 'Tell me a joke'])(
+  'does not treat a request for other work as generation: %s', requestText => {
+    expect(isNonPhotoRequest(requestText)).toBe(true);
+    expect(isGenerationOnlyRequest(requestText)).toBe(false);
+    expect(decideAskEnginePrompt({ canConnect: true, requestText, hasDraft: false, hasTools: false, onDeviceCannot: true, alreadyPrompted: false })).toEqual({ kind: 'none' });
+  },
+);
+
+it.each(['Remove the email address from the sign', 'Put a spreadsheet on the desk', 'What changed?', 'Export the corrected photo as a JPEG'])(
+  'leaves photo requests with the editor: %s', requestText => {
+    expect(isNonPhotoRequest(requestText)).toBe(false);
+  },
+);
 
 it('never offers the engine for an extension, which the engine cannot make at the photo’s size', () => {
   const requestText = 'Extend to square and fill naturally';

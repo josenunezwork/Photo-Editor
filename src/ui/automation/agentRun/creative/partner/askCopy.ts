@@ -12,6 +12,7 @@ export const ASK_PRIMARY_CLASS = 'focus-ring ask-focus-ring inline-flex min-h-11
 const formatEngineRequest = (request: string): string => request.trim().replace(/\s+/g, ' ');
 
 export const ASK_COPY = Object.freeze({
+  photoEditsOnly: 'I can help with photo edits.',
   requestNotApplied: (reason: string) => `That request wasn’t applied. ${reason} Keep keeps the draft you see; try another request to change it.`,
   previousDraftStillReady: 'I couldn’t show the latest change. Your earlier draft is still on the photo and ready to keep.',
   discarded: 'Discarded',

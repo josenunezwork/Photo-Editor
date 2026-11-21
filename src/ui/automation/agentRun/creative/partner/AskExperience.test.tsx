@@ -990,6 +990,21 @@ it('keeps protection options in More Options for a subject draft and preserves o
   expect(screen.getByTestId('source-actions').closest('details')).toBeNull();
 });
 
+it.each(['Export my shop customer list as a spreadsheet', 'Draft an email to my supplier', 'Add a column to the spreadsheet'])(
+  'answers a non-photo request without an engine offer: %s', text => {
+    const onConnectEngine = vi.fn(), onOpenEngine = vi.fn(), onCheckEngine = vi.fn();
+    render(<AskExperience {...props({
+      view: creativeAssignmentViewFixtureV1({ refusal: 'unsupported', reply: { kind: 'hint', reason: 'not-understood', text: 'Old fallback' } }),
+      messages: [{ id: 'one', role: 'user', text }], onConnectEngine, onOpenEngine, onCheckEngine,
+    })} />);
+    expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(ASK_COPY.photoEditsOnly);
+    expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
+    expect(screen.queryByRole('button', { name: ASK_COPY.openInEngine })).toBeNull();
+    expect(onCheckEngine).not.toHaveBeenCalled();
+    expect(onOpenEngine).not.toHaveBeenCalled();
+  },
+);
+
 it('keeps all of a preservation clause in the engine fallback', () => {
   const text = 'Recolor the blue locker forest green, keeping the long brushed steel handles silver';
   expect(ASK_COPY.enginePromptForRequest(text)).toContain(text);

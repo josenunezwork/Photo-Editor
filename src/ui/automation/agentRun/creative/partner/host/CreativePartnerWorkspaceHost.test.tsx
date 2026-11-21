@@ -704,6 +704,25 @@ describe('Ask production workspace host', () => {
     } finally { generalImageSessionSetup.clear(); }
   });
 
+  it('answers a spreadsheet export in Ask even with a remembered engine', async () => {
+    const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
+    const { dispatch, admitSource } = sessionFixture();
+    useEditorStore.setState({ document: createBlankDocument(9, 5, 'Product') });
+    generalImageSessionSetup.set({ pairingAddress: 'pair', sharePreviews: true, maxModelCostMicros: 900_000,
+      pace: 'until-accepted', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null });
+    try {
+      render(<CreativePartnerWorkspaceHost active presentation="column" />);
+      const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+      fireEvent.change(composer, { target: { value: 'Export my shop customer list as a spreadsheet' } });
+      fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+      await waitFor(() => expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(ASK_COPY.photoEditsOnly));
+      expect(screen.queryByTestId('engine-task')).toBeNull();
+      expect(engineConnection.discover).not.toHaveBeenCalled();
+      expect(dispatch).not.toHaveBeenCalled();
+      expect(admitSource).not.toHaveBeenCalled();
+    } finally { generalImageSessionSetup.clear(); }
+  });
+
   it('keeps a typed retouch local and requires a send review even with a remembered engine', async () => {
     const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
     const words = 'Remove the red promotional text';
