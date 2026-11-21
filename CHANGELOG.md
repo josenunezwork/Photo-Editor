@@ -48,6 +48,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Dropping a photo over the app header or Ask now uses the same import path as the canvas, with a window-wide drop hint that clears after dropping or cancelling.
 
 ### Changed
+- **Pending integration — Project looks** carry the chosen samples and size group into Proof and Apply. Review links jump to the matching result group, and older checks remain available by batch.
+- **Pending integration — Teach a Step** asks again before sharing when the examples or engine recipient change. **Export Photos** uses the confirmed photo scope and saved appearance, and retries confirm only the files that failed.
 - The **image engine** can compare several local approaches for difficult glass and composite edits. It retains the best checked draft through a stalled repair and limits suitable local repairs to the area where the reviewer found a problem.
 - **Ask** follows the requested set when you say “every photo” and carries the displayed or kept edit to other photos when you ask for the same change. **Match to Others** names the matching product group and what it adjusted. Set review distinguishes edge checks, photos that need you to choose the product, and scene photos you can skip.
 - Returning to the **Project Hub** keeps unsaved photo tabs open. Dropping multiple photos into the Hub opens the full project grid with **Make These Consistent** available.
