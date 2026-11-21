@@ -6,7 +6,7 @@ import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { ENGINE_CONNECTION_COPY as ENGINE } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
 import { PROJECT_METHODS_COPY as COPY } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
 import { PROJECT_METHOD_TEACH_STEP_COPY as TEACH } from '@/ui/projects/project-methods-lazy/projectMethodTeachStepCopy';
-import { collectBrowserErrors, libraryApi, openFreshEditor } from './helpers';
+import { collectBrowserErrors, expectProjectHub, libraryApi } from './helpers';
 import { catalogueDocuments, catalogueOriginals, dropMethodPhotos, saveCatalogueLook, useOnDeviceMethodFixture } from './project-methods-fixtures';
 
 const worker = 'http://127.0.0.1:48732';
@@ -85,7 +85,9 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
     });
 
     await page.setViewportSize(viewport);
-    await openFreshEditor(page);
+    await page.goto('/');
+    await expectProjectHub(page);
+    await expect.poll(() => page.evaluate(() => window.gimpshopAutomation?.readiness.state)).toBe('ready');
     const project = await libraryApi(page).createProject('Teach catalogue');
     await page.locator('[data-hub-nav="projects"]').click();
     await page.locator(`[data-project-card="${project.id}"]`).click();
