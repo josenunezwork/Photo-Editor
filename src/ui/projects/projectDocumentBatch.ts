@@ -1,4 +1,4 @@
-import type { ProjectExportDeliveryKind } from '@/lib/library/batchExport';
+import type { ProjectExportDeliveryKind, ProjectExportManifestIssue } from '@/lib/library/batchExport';
 import type { BatchExportResume } from '@/lib/library/batchExportSettings';
 import type { ProjectDocumentRemovalGuard, ProjectMutationResult } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
@@ -27,7 +27,7 @@ export interface ProjectDocumentBatchResult {
   operation: ProjectDocumentBatchOperation;
   outcomes: ProjectDocumentOutcome[];
   exportDelivery?: ProjectExportDeliveryKind;
-  exportManifestFailed?: true;
+  exportManifestIssue?: ProjectExportManifestIssue;
 }
 
 export function isRetryableProjectDocumentOutcome(operation: ProjectDocumentBatchOperation, outcome: ProjectDocumentOutcome): boolean {

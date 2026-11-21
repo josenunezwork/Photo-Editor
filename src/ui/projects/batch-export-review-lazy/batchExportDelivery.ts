@@ -340,8 +340,16 @@ export async function runConfiguredBatchExport(input: {
     request,
     progress,
   );
-  if (downloadsDeliverer && outcome?.termination === 'completed') {
+  if (!downloadsDeliverer || !outcome || !settings.includeExportListCsv || outcome.summary.succeeded === 0) {
+    return outcome;
+  }
+  if (outcome.termination === 'stopped' || !request.current() || !outcome.current()) {
+    return { ...outcome, manifestIssue: 'stopped' };
+  }
+  try {
     downloadsDeliverer.finish();
+  } catch {
+    return { ...outcome, manifestIssue: 'failed' };
   }
   return outcome;
 }

@@ -3,13 +3,17 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { runControlledProjectExport } from '@/lib/library/batchExport';
 import { PROJECT_EXPORT_DELIVERY_COPY } from '@/lib/library/batchExportCopy';
+import { DEFAULT_BATCH_EXPORT_SETTINGS } from '@/lib/library/batchExportSettings';
+import * as encoding from '@/lib/export/encode';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 
 import {
   createDownloadsDeliverer,
   createFolderDelivery,
   resetSessionDownloadedNamesForTests,
+  runConfiguredBatchExport,
 } from './batchExportDelivery';
+import * as conversion from './convertBatchExportFile';
 import { createStoredZip } from './storedZip';
 
 const MiB = 1024 * 1024;
@@ -300,7 +304,61 @@ it.each(['stop', 'csv-error'] as const)('keeps folder saves in the receipt after
   expect(result.termination).toBe(ending === 'stop' ? 'stopped' : 'completed');
   if (ending === 'stop') {
     expect(finish).not.toHaveBeenCalled();
+    expect(result.manifestIssue).toBe('stopped');
   } else {
-    expect(result.delivery?.manifestFailed).toBe(true);
+    expect(result.manifestIssue).toBe('failed');
+  }
+});
+
+it('reports a stopped CSV after every folder photo was already saved', async () => {
+  let running = true;
+  const result = await runControlledProjectExport(photos.slice(0, 2), {
+    resolveFile: async ref => new File([ref.id], ref.title),
+    delivery: { kind: 'folder', open: async () => ({
+      write: async () => true,
+      finish: async () => {
+        running = false;
+        return false;
+      },
+    }) },
+  }, {
+    current: () => running, sourceCurrent: () => true, sourceChangedReason: 'Source changed', progress: vi.fn(),
+  });
+  expect(result.summary).toMatchObject({ succeeded: 2, failed: [] });
+  expect(result.termination).toBe('stopped');
+  expect(result).toMatchObject({ manifestIssue: 'stopped' });
+});
+
+it('keeps an individual download receipt when the optional CSV fails', async () => {
+  const [ref] = photos;
+  const photo = new File(['photo'], 'photo.jpg', { type: 'image/jpeg' });
+  const convert = vi.spyOn(conversion, 'exportConfiguredProjectPhotoDetailed')
+    .mockResolvedValue({ file: photo, width: 1, height: 1 });
+  const download = vi.spyOn(encoding, 'downloadBlob').mockImplementation((_blob, name) => {
+    if (name.endsWith('.csv')) throw new Error('Could not request the CSV download');
+  });
+  const current = () => true;
+  try {
+    const result = await runConfiguredBatchExport({
+      project: { id: 'shop', name: 'Shop', createdAt: 1, documents: [ref!] },
+      scope: 'Single',
+      refs: [ref!],
+      names: [{ id: ref!.id, title: ref!.title, fileName: photo.name }],
+      settings: { ...DEFAULT_BATCH_EXPORT_SETTINGS, includeExportListCsv: true },
+      destination: { kind: 'downloads' },
+      resolveDocumentFile: async () => photo,
+      runBatch: async (_project, _scope, refs, deps) => ({
+        ...await runControlledProjectExport(refs, deps, {
+          current, sourceCurrent: current, sourceChangedReason: 'Source changed', progress: vi.fn(),
+        }),
+        current,
+      }),
+      request: { current },
+    });
+    expect(result).toMatchObject({ summary: { succeeded: 1 }, manifestIssue: 'failed' });
+  } finally {
+    convert.mockRestore();
+    download.mockRestore();
+    resetSessionDownloadedNamesForTests();
   }
 });

@@ -207,6 +207,7 @@ interface ProjectExportPreparation {
 }
 
 export type ProjectExportDeliveryKind = 'folder' | 'zip';
+export type ProjectExportManifestIssue = 'stopped' | 'failed';
 
 export interface ProjectExportWriter {
   write: (file: File, fileName: string, current: () => boolean) => Promise<boolean>;
@@ -245,11 +246,11 @@ export interface ControlledProjectExportResult {
   processed: number;
   termination: 'completed' | 'stopped';
   unrequested: number;
+  manifestIssue?: ProjectExportManifestIssue;
   delivery?: {
     kind: ProjectExportDeliveryKind;
     written: readonly string[];
     skipped: readonly BatchExportFailure[];
-    manifestFailed?: true;
   };
 }
 
@@ -285,7 +286,7 @@ async function executeProjectExport(
   let succeeded = 0;
   let processed = 0;
   let stopped = false;
-  let manifestFailed = false;
+  let manifestIssue: ProjectExportManifestIssue | undefined;
   const current = () => !control || control.current();
   const sourceCurrent = (ref: LibraryDocumentRef) => {
     if (!current()) return false;
@@ -375,9 +376,12 @@ async function executeProjectExport(
     if (deps.delivery?.kind === 'folder' && writer?.finish && written.length) {
       // The folder already contains these photos. Only the optional CSV is still pending.
       try {
-        if (!current() || !await writer.finish(current)) stopped = true;
+        if (!current() || !await writer.finish(current)) {
+          manifestIssue = 'stopped';
+          stopped = true;
+        }
       } catch {
-        manifestFailed = true;
+        manifestIssue = 'failed';
       }
     } else if (writer?.finish && written.length) {
       const canPublish = () => {
@@ -415,11 +419,11 @@ async function executeProjectExport(
     summary: { total: documents.length, succeeded, failed }, processed,
     termination: stopped ? 'stopped' : 'completed',
     unrequested: documents.length - succeeded - failed.length,
+    ...(manifestIssue ? { manifestIssue } : {}),
     ...(deps.delivery ? { delivery: {
       kind: deps.delivery.kind,
       written: written.map(entry => entry.id),
       skipped,
-      ...(manifestFailed ? { manifestFailed: true } : {}),
     } } : {}),
   };
 }

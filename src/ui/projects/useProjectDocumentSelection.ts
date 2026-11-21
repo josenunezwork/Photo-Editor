@@ -171,7 +171,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
         completed = {
           projectId, operation,
           ...(delivery ? { exportDelivery: delivery.kind } : {}),
-          ...(delivery?.manifestFailed ? { exportManifestFailed: true } : {}),
+          ...(exported.manifestIssue ? { exportManifestIssue: exported.manifestIssue } : {}),
           outcomes: targets.map<ProjectDocumentOutcome>((target, index) => {
             const failure = failures.get(target.id);
             if (failure) return { target, status: 'unconfirmed', reason: failure };

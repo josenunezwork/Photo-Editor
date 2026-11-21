@@ -70,7 +70,7 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
     return { outcomes, targets, written, summary };
   }, [result]);
   const compactExport = result?.operation.kind === 'export' && result.outcomes.length > 0
-    && !result.exportManifestFailed
+    && !result.exportManifestIssue
     && result.outcomes.every(wasExported);
   const exportScope = result?.operation.kind === 'export'
     ? PROJECT_BATCH_EXPORT_COPY.photoScopeCount(result.operation.scope, result.outcomes.length)
@@ -114,7 +114,11 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
         {result.operation.kind === 'flag' ? ' · ' + (result.operation.value === 'pick' ? COPY.pick : result.operation.value === 'reject' ? COPY.reject : COPY.clearFlag) : null}</p>
       {exportScope ? <p className="text-[11px] text-secondary">{exportScope}</p> : null}
       {result.operation.kind === 'export' && exportNotice ? <p className="mt-2 text-[11px] leading-5 text-secondary">{exportNotice}</p> : null}
-      {result.exportManifestFailed ? <p role="alert" className="mt-2 text-[11px] text-primary">{PROJECT_BATCH_EXPORT_COPY.manifestFailed}</p> : null}
+      {result.exportManifestIssue ? (
+        <p role={result.exportManifestIssue === 'failed' ? 'alert' : undefined} className="mt-2 text-[11px] text-primary">
+          {result.exportManifestIssue === 'failed' ? PROJECT_BATCH_EXPORT_COPY.manifestFailed : PROJECT_BATCH_EXPORT_COPY.manifestStopped}
+        </p>
+      ) : null}
       <TargetPages items={projection.targets} render={renderOutcome} />
       {!isExport ? <p className="mt-2 text-[11px] leading-5 text-secondary">{COPY.retryNotice}</p> : null}
       <div className="mt-3 flex flex-wrap gap-2">
