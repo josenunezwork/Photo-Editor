@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDocument, type Document } from '@/model/Document';
 import { createGroupLayer, createRasterLayer, createTextContent, type Layer } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
+import type { ShowNotification } from '@/lib/platform/notifications';
 import { type LayerResourceBridge, useEditorStore } from '@/state/editorStore';
 import {
   CanvasActionsProvider,
@@ -1650,7 +1651,7 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     const { hero } = installStandardDocument();
     const copyMask = vi.fn();
     const deleteMask = vi.fn();
-    const showToast = vi.fn();
+    const showToast = vi.fn<ShowNotification>();
     useEditorStore.getState().setResourceBridge({
       copyMask,
       deleteMask,
@@ -1667,11 +1668,15 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     expect(deleteMask).toHaveBeenCalledWith(hero.id);
     expect(layerById(hero.id).hasMask).toBe(false);
     expect(lastHistoryLabel()).toBe('Delete layer mask');
+    const state = useEditorStore.getState();
     expect(showToast).toHaveBeenCalledWith(
       MASK_COPY.deleted,
       'success',
       expect.objectContaining({ label: MASK_COPY.undoAction }),
+      undefined,
+      expect.objectContaining({ subject: { kind: 'document', documentId: state.document?.id } }),
     );
+    expect(showToast.mock.calls[0]?.[4]?.undoCommand?.deref()).toBe(state.history.undoStack.at(-1));
   });
 
   it('gates context-menu mask deletion behind confirmation when consequences exist', async () => {
