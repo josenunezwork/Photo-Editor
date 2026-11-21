@@ -64,7 +64,8 @@ async function fixture(fault?: Fault) {
       if (fault === 'tool-approval') return send({ id: 999, method: 'item/commandExecution/requestApproval', params: identity });
       if (fault === 'usage-limit') return notify('error', { willRetry: true, error: { codexErrorInfo: 'usageLimitExceeded' } });
       if (fault === 'upstream-retry' || fault === 'unauthorized-stream') {
-        notify('error', { willRetry: true, error: { codexErrorInfo: { responseStreamDisconnected: { httpStatusCode: fault === 'unauthorized-stream' ? 401 : null } } } });
+        const terminal = fault === 'unauthorized-stream';
+        notify('error', { willRetry: !terminal, error: { codexErrorInfo: { responseStreamDisconnected: { httpStatusCode: terminal ? 401 : 403 } } } });
       }
       const text = '{"proposal":{"kind":"finish","summary":"Vision ✓"}}';
       notify('item/started', { item: { type: 'agentMessage', id: 'msg_answer' } });
@@ -203,12 +204,12 @@ describe('Codex app-server lifecycle', () => {
     expect((await events()).filter(event => event.startup)).toHaveLength(1);
   });
 
-  it('refuses a stream authorization error even when the server marks it retryable', async () => {
+  it('refuses a terminal stream authorization error', async () => {
     const { run, events } = await fixture('unauthorized-stream');
     const result = await run();
     expect(result.receipt).toMatchObject({
       dispatched: true, failure: 'protocol-error',
-      protocolFailure: { category: 'error', serverError: 'responseStreamDisconnected', httpStatus: 401, serverWillRetry: true },
+      protocolFailure: { category: 'error', serverError: 'responseStreamDisconnected', httpStatus: 401, serverWillRetry: false },
     });
     expect(result.restartAfter).toBeUndefined();
     expect((await events()).filter(event => event.startup)).toHaveLength(1);

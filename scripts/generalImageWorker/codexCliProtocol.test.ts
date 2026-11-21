@@ -11,7 +11,9 @@ const request: GeneralImageModelRequest = {
 const answer = JSON.stringify({ proposal: { kind: 'finish', outcome: 'partial', summary: 'Need more evidence.', unmet: ['chair detail'] } });
 const captured = (name: string) => readFileSync(new URL(`./__fixtures__/codex-cli/${name}.jsonl`, import.meta.url), 'utf8').trim().split('\n').map(line => JSON.parse(line));
 const frames = () => { const f = captured('text-only'); f.find(event => event.type === 'item.completed').item.text = answer; return f; };
-const admit = (events: unknown[], last = answer) => admitCodexStream(Buffer.from(events.map(event => JSON.stringify(event)).join('\n')), Buffer.from(last), request);
+const admit = (events: unknown[], last = answer, execReconnectNotices = false) =>
+  admitCodexStream(Buffer.from(events.map(event => JSON.stringify(event)).join('\n')), Buffer.from(last), request, { execReconnectNotices });
+const reconnect = { type: 'error', message: 'Reconnecting... 2/5 (unexpected status 403)' };
 describe('Codex stream admission', () => {
   it('admits a captured bound message through the shared validator', () => { expect(admit(frames())).toMatchObject({ proposal: { kind: 'finish' }, diagnostic: { admission: 'accepted' }, usage: { estimatedCostMicros: 0 } }); });
   it('refuses tool bait with multiple completed messages', () => { expect(admit(captured('tool-bait'), '{"ok":false}').diagnostic.admission).toBe('stream-invalid'); });
@@ -28,6 +30,28 @@ describe('Codex stream admission', () => {
     ['excess usage', (f: Record<string, unknown>[]) => { f.at(-1)!.usage = { input_tokens: 64001, output_tokens: 1 }; }, 'usage-missing'],
     ['cached exceeds input', (f: Record<string, unknown>[]) => { f.at(-1)!.usage = { input_tokens: 1, cached_input_tokens: 2, output_tokens: 1 }; }, 'usage-missing'],
   ] as const)('refuses %s', (_name, mutate, expected) => { const f = frames(); mutate(f); expect(admit(f).diagnostic.admission).toBe(expected); });
+  it('admits a bound fallback result after the pinned CLI reports an upstream reconnect and HTTPS retry', () => {
+    const recovered = frames();
+    recovered.splice(2, 0, reconnect, {
+      type: 'item.completed', item: { type: 'error', message: 'Falling back from WebSockets to HTTPS transport. Fixture disconnect.' },
+    });
+    expect(admit(recovered).diagnostic.admission).toBe('turn-failed');
+    expect(admit(recovered, answer, true)).toMatchObject({
+      proposal: { kind: 'finish' }, diagnostic: { admission: 'accepted', itemTypes: { 'transport-warning': 1 } },
+    });
+    expect(admit(recovered, '{}', true).diagnostic.admission).toBe('binding-refused');
+  });
+  it('refuses a fallback stream with a fatal error, tool item or missing completion after a reconnect', () => {
+    const recovered = frames();
+    recovered.splice(2, 0, reconnect);
+    expect(admit(recovered.slice(0, -1), answer, true).diagnostic.admission).toBe('stream-invalid');
+    for (const terminal of [{ type: 'turn.failed' }, { type: 'error', message: 'Forbidden' }]) {
+      expect(admit([...recovered.slice(0, -1), terminal], answer, true).diagnostic.admission).toBe('turn-failed');
+    }
+    const tool = { type: 'item.completed', item: { type: 'command_execution', message: 'Falling back from WebSockets to HTTPS transport. Fixture.' } };
+    recovered.splice(3, 0, tool);
+    expect(admit(recovered, answer, true).diagnostic.admission).toBe('tool-refused');
+  });
   it('refuses mismatched output, invalid UTF-8, malformed JSON and invalid proposals', () => {
     expect(admit(frames(), '{}').diagnostic.admission).toBe('binding-refused');
     expect(admitCodexStream(Uint8Array.of(255), Buffer.from(answer), request).diagnostic.admission).toBe('invalid-utf8');

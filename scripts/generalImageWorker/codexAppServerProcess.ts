@@ -271,10 +271,10 @@ class AppServer {
     try {
       const params = codexObject(event.params);
       if (event.method === 'error') {
-        const { serverError, httpStatus } = serverErrorDetails(params.error);
+        const { serverError } = serverErrorDetails(params.error);
         this.checkUsageLimit(params.error);
-        // The server owns upstream reconnects. Keep listening when it explicitly retries this turn.
-        if (params.willRetry === true && this.running && !this.usageLimited && !isAuthOrRateLimit(httpStatus)
+        // A WebSocket handshake rejection can be recoverable within the same Codex turn.
+        if (params.willRetry === true && this.running && !this.usageLimited
           && (serverError === undefined || isRetryableServerError(serverError))) {
           this.running.stream.receive('error', params);
           const category = serverError ?? 'unclassified';

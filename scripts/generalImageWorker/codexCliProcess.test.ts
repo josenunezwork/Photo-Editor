@@ -106,7 +106,7 @@ describe('Codex process owner', () => {
     expect(value).toMatchObject({ mode: 0o700, target: authFile, overrides: [] });
     expect(value.argv).toEqual(expect.arrayContaining([
       'model_provider="openai"', 'cli_auth_credentials_store="file"', 'forced_login_method="chatgpt"', '--ignore-user-config', '--ephemeral',
-      'analytics.enabled=false', 'skills.bundled.enabled=false', '--enable', 'skip_host_skill_discovery',
+      'analytics.enabled=false', 'skills.bundled.enabled=false', 'suppress_unstable_features_warning=true', '--enable', 'skip_host_skill_discovery',
     ]));
     expect(result.receipt).toMatchObject({ groupAbsent: true, workspaceRemoved: true });
     await expect(stat(value.home)).rejects.toMatchObject({ code: 'ENOENT' });

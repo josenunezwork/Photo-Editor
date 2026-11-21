@@ -241,7 +241,7 @@ export function createCodexCliGeneralImageProviderBackend(options: CodexCliGener
             throw new GeneralImageModelTurnError('provider-refused', dispatched ? hold : null, `codex-cli:process:${process.failure ?? 'exit'}`, result.usageLimited ? 'provider-rate-limited' : process.failure === 'deadline' ? 'turn-deadline' : null);
           }
           stage = 'admission';
-          const admission = admitCodexStream(result.stdout, result.lastMessage, request);
+          const admission = admitCodexStream(result.stdout, result.lastMessage, request, { execReconnectNotices: useExec });
           stream = admission.diagnostic; usage = admission.usage;
           const receipt: GeneralImageModelReceipt = { ...hold, usage };
           if (admission.error || admission.proposal === null) {

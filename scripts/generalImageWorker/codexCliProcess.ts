@@ -101,7 +101,7 @@ export function codexCliArguments(input: { model: string; effort: CodexCliEffort
   if (input.subscriptionOnly || input.nativeFileAuth) fixed.push('-c', 'forced_login_method="chatgpt"');
   if (input.nativeFileAuth) {
     fixed.push('-c', 'model_provider="openai"', '-c', 'cli_auth_credentials_store="file"', '-c', 'analytics.enabled=false',
-      '-c', 'skills.bundled.enabled=false', '--enable', 'skip_host_skill_discovery');
+      '-c', 'skills.bundled.enabled=false', '-c', 'suppress_unstable_features_warning=true', '--enable', 'skip_host_skill_discovery');
   }
   // The disposable cwd and clock add no photo evidence and break the shared prefix.
   if (input.engineInstructions) fixed.push('-c', `model_instructions_file="${ENGINE_INSTRUCTIONS_FILE}"`, '-c', 'include_environment_context=false');
