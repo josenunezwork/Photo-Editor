@@ -26,7 +26,7 @@ import type { GeneralImageLocalRepairActivationRequest, GeneralImageLocalRepairA
 import { parseGeneralImageRepairActivationRequest, parseGeneralImageRepairServiceInput } from '@/lib/automation/generalImage/repairInputProtocol';
 import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, type GeneralImageRepairReviewReceipt, type GeneralImageRepairActivationRequest, type GeneralImageRepairActivation } from '@/lib/automation/generalImage/repairInputTypes';
 import { GENERAL_IMAGE_WORKING_INPUT_SCHEMA, type GeneralImageWorkingAcceptedReview, type GeneralImageWorkingActivation, type GeneralImageWorkingActivationRequest, type GeneralImageWorkingOutputProof, type GeneralImageWorkingScope } from '@/lib/automation/generalImage/workingInputTypes';
-import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, generalImageModelCallCap, type GeneralImageAsset, type GeneralImageExperimentRequest, type GeneralImageImageServiceDescriptor, type GeneralImageModelRequest, type GeneralImageModelRoutingPolicy, type GeneralImageModelTurnResult, type GeneralImagePixels, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, generalImageModelCallCap, type GeneralImageExperimentOutcome, type GeneralImageAsset, type GeneralImageExperimentRequest, type GeneralImageImageServiceDescriptor, type GeneralImageModelRequest, type GeneralImageModelRoutingPolicy, type GeneralImageModelTurnResult, type GeneralImagePixels, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 import { prepareGeneralImageModelContract } from './modelContract';
 import { reconstructWorkingInputReview, getVerifiedContinuationReview, bindVerifiedMaskCoverageReview, bindVerifiedPartialApplicationReview, bindVerifiedOverlayPlateReview, type OverlayPlateEvidence, type RegisteredOutputOverlayPlates, type RegisteredOutputPartialApplication, type VerifiedWorkingInputParent } from './workingInputReview';
 import { verifyWorkingImagePreservation } from './workingImagePreservation';
@@ -49,7 +49,8 @@ export interface WorkingInputRegistryOptions {
   readonly isCurrent: (intentEpoch: number) => boolean;
 }
 export interface WorkingInputVariantReservation { readonly reservationId: string }
-export interface WorkingInputOutputRegistration { readonly variantReservation?: WorkingInputVariantReservation; readonly kind: 'python' | 'image-service'; readonly pixels: GeneralImagePixels; readonly input: GeneralImagePixels; readonly effectiveMask: GeneralImagePixels | null; readonly inputToken?: WorkingInputExecutionToken; readonly pythonReference?: GeneralImageAsset; readonly pythonReferenceToken?: WorkingInputPythonReferenceToken; readonly donorReference?: GeneralImageAsset; readonly donorReferenceToken?: WorkingInputPythonReferenceToken; readonly overlayPlates?: OverlayPlateEvidence | null; readonly findingScopedProposal?: GeneralImagePixels }
+export interface WorkingInputOutputRegistration {
+  readonly batch?: true; readonly variantReservation?: WorkingInputVariantReservation; readonly kind: 'python' | 'image-service'; readonly pixels: GeneralImagePixels; readonly input: GeneralImagePixels; readonly effectiveMask: GeneralImagePixels | null; readonly inputToken?: WorkingInputExecutionToken; readonly pythonReference?: GeneralImageAsset; readonly pythonReferenceToken?: WorkingInputPythonReferenceToken; readonly donorReference?: GeneralImageAsset; readonly donorReferenceToken?: WorkingInputPythonReferenceToken; readonly overlayPlates?: OverlayPlateEvidence | null; readonly findingScopedProposal?: GeneralImagePixels }
 /** Only the exact Node-held object is a pending review authority. */
 export interface WorkingInputPythonReferenceToken { readonly pythonReferenceId: string }
 export interface PreparedWorkingInputPythonReference { readonly asset: GeneralImageAsset; readonly token: WorkingInputPythonReferenceToken }
@@ -137,6 +138,7 @@ export class WorkingInputRegistry {
   #overlayPlates = new WeakMap<GeneralImageWorkingOutputProof, RegisteredOutputOverlayPlates>();
   #reviews = new Map<WorkingInputReviewToken, Review>();
   #batchReviews = new Map<WorkingInputReviewToken, BatchReview>();
+  #batchReviewRasters = new Map<string, string>();
   #accepted = new Map<string, Readonly<{ review: GeneralImageWorkingAcceptedReview; output: GeneralImageWorkingOutputProof; variantEvidence: VariantReviewEvidence | null }>>();
   #activations = new Map<string, GeneralImageWorkingActivation>();
   #latest: string | null = null;
@@ -180,7 +182,7 @@ export class WorkingInputRegistry {
   }
 
   revoke(): void { this.#revoked = true; this.#clear(); this.#source = Object.freeze({ ...this.#source, rgbaBase64: '' }); if (this.#mask) this.#mask = Object.freeze({ ...this.#mask, rgbaBase64: '' }); }
-  #clear(): void { this.#diagnosticCursor=null;this.#diagnosticRevision=-1; this.#generation += 1; this.#outputs.clear(); this.#variantReservations.clear(); this.#maskCoverage = new WeakMap(); this.#partialApplication = new WeakMap(); this.#overlayPlates = new WeakMap(); this.#reviews.clear(); this.#batchReviews.clear(); this.#accepted.clear(); this.#activations.clear(); this.#latest = null; this.#activeHostSelection = null; this.#executions.clear(); this.#pythonReferences.clear(); this.#nativeBases.clear(); this.#selectedBase = null; this.#rasterSelectionId = null; this.#nativeSelectionRevision = -1; this.#imageSelectionRevision = -1; this.#selectionRevision = -1; this.#repairReviews.clear(); this.#repairDispositions.clear(); this.#repairActivations.clear(); this.#activeRepair = null; this.#repairSelectionRevision = -1; }
+  #clear(): void { this.#diagnosticCursor=null;this.#diagnosticRevision=-1; this.#generation += 1; this.#outputs.clear(); this.#variantReservations.clear(); this.#maskCoverage = new WeakMap(); this.#partialApplication = new WeakMap(); this.#overlayPlates = new WeakMap(); this.#reviews.clear(); this.#batchReviews.clear(); this.#batchReviewRasters.clear(); this.#accepted.clear(); this.#activations.clear(); this.#latest = null; this.#activeHostSelection = null; this.#executions.clear(); this.#pythonReferences.clear(); this.#nativeBases.clear(); this.#selectedBase = null; this.#rasterSelectionId = null; this.#nativeSelectionRevision = -1; this.#imageSelectionRevision = -1; this.#selectionRevision = -1; this.#repairReviews.clear(); this.#repairDispositions.clear(); this.#repairActivations.clear(); this.#activeRepair = null; this.#repairSelectionRevision = -1; }
   #live(epoch: number, generation = this.#generation, signal?: AbortSignal): boolean {
     if (this.#revoked || generation !== this.#generation || signal?.aborted || this.#intentEpoch >= 0 && epoch !== this.#intentEpoch) return false;
     let live = false;
@@ -345,7 +347,7 @@ export class WorkingInputRegistry {
     if ((raw.pythonReference === undefined) !== (raw.pythonReferenceToken === undefined) || raw.pythonReference !== undefined && (!pythonReference || raw.kind !== 'python' || raw.inputToken !== undefined)) return null;
     if ((raw.donorReference === undefined) !== (raw.donorReferenceToken === undefined) || raw.donorReference !== undefined && (!donorReference || raw.kind !== 'python' || raw.inputToken !== undefined)) return null;
     if (raw.findingScopedProposal !== undefined && (!findingScopedProposal || raw.kind !== 'python' || raw.inputToken === undefined)) return null;
-    if (!pixels || !input || raw.effectiveMask !== null && !effective || Buffer.byteLength(JSON.stringify({ pixels, input, effective, pythonReference, donorReference }), 'utf8') > GENERAL_IMAGE_MAX_WIRE_BYTES || !verifyWorkingImagePreservation(this.#source, findingScopedProposal ?? input, pixels, this.#mask, effective)) return null;
+    if (!pixels || !input || raw.effectiveMask !== null && !effective || (!raw.batch && Buffer.byteLength(JSON.stringify({ pixels, input, effective, pythonReference, donorReference }), 'utf8') > GENERAL_IMAGE_MAX_WIRE_BYTES) || !verifyWorkingImagePreservation(this.#source, findingScopedProposal ?? input, pixels, this.#mask, effective)) return null;
     const execution = raw.inputToken ? this.#executions.get(raw.inputToken) : null;
     if (raw.inputToken) this.#executions.delete(raw.inputToken);
     const reference = raw.pythonReferenceToken ? this.#pythonReferences.get(raw.pythonReferenceToken) : null;
@@ -487,8 +489,18 @@ export class WorkingInputRegistry {
     return { workingAcceptedReview: null, workingRepairReview: review };
   }
 
-  /** Verifies every bound batch candidate against registered working outputs and strips pixel payloads before provider projection. */
-  async prepareBatchReview(raw: GeneralImageModelRequest, signal: AbortSignal): Promise<PreparedWorkingInputReview | null> {
+  retainBatchReviewRasters(outcomes: readonly GeneralImageExperimentOutcome[], signal: AbortSignal): void {
+    if (!this.#scope || !this.#live(this.#scope.intentEpoch, this.#generation, signal)) return;
+    // The latest round keeps its already registered rasters live through the crop and verdict turns.
+    this.#batchReviewRasters.clear();
+    for (const outcome of outcomes) {
+      if (outcome.kind !== 'candidate' || !outcome.workingOutput || this.#output(outcome.workingOutput.outputId) !== outcome.workingOutput) continue;
+      this.#batchReviewRasters.set(outcome.workingOutput.outputId, outcome.pixels.rgbaBase64);
+    }
+  }
+
+  /** Rebuilds bound evidence from worker-cached rasters rather than trusting the submitted previews. */
+  async prepareBatchReview(raw: GeneralImageModelRequest, signal: AbortSignal, readRaster: (digest: string) => string | undefined): Promise<PreparedWorkingInputReview | null> {
     const request = parseGeneralImageModelRequest(raw), scope = this.#scope, scopeDigest = this.#scopeDigest, generation = this.#generation;
     const bindings = request?.batchWorkingReviews;
     if (!request || !request.batchReview || !bindings || bindings.length === 0 || !scope || !scopeDigest || request.taskId !== scope.taskId || request.intentEpoch !== scope.intentEpoch || request.routingPolicyId !== this.#policy.policyId || (request.routing.route !== 'critic' && request.routing.route !== 'expert-critic') || !this.#live(scope.intentEpoch, generation, signal) || this.#reviewCount >= this.#maxModelCalls) return null;
@@ -497,17 +509,12 @@ export class WorkingInputRegistry {
     const resolved: Array<{ label: GeneralImageMultiPlanLabel; candidateId: string; output: GeneralImageWorkingOutputProof; candidate: GeneralImagePixels }> = [];
     for (const binding of bindings) {
       const output = this.#output(binding.outputId);
-      if (!output || binding.scopeDigest !== scopeDigest || output.scopeDigest !== scopeDigest || binding.candidate.width !== scope.width || binding.candidate.height !== scope.height) return null;
+      if (!output || binding.scopeDigest !== scopeDigest || output.scopeDigest !== scopeDigest || binding.candidatePixelDigest !== output.candidatePixelDigest || output.width !== scope.width || output.height !== scope.height) return null;
       if (this.#requiresExpertReview(output) && (request.routing.route !== 'expert-critic' || request.routing.reason !== 'generative-review')) return null;
-      if (!verifyWorkingImagePreservation(this.#source, binding.candidate, binding.candidate, this.#mask, this.#mask)) return null;
-      resolved.push({ label: binding.label, candidateId: binding.candidateId, output, candidate: binding.candidate });
+      const rgbaBase64 = this.#batchReviewRasters.get(output.outputId) ?? readRaster(output.candidatePixelDigest);
+      if (!rgbaBase64) return null;
+      resolved.push({ label: binding.label, candidateId: binding.candidateId, output, candidate: { width: output.width, height: output.height, rgbaBase64 } });
     }
-    if (this.#reviewSequence + resolved.length >= Number.MAX_SAFE_INTEGER) return null;
-    const entries: BatchReviewEntry[] = resolved.map(item => {
-      const sequence = ++this.#reviewSequence;
-      this.#invalidateRepair(item.output.outputId, sequence, 'pending');
-      return Object.freeze({ label: item.label, candidateId: item.candidateId, sequence, output: item.output });
-    });
     try {
       const byCandidateId = new Map<string, GeneralImagePixels>();
       for (const item of resolved) {
@@ -556,7 +563,13 @@ export class WorkingInputRegistry {
         model: this.#policy[request.routing.route].model,
       }, jsonBudget), { domain: 'general-image-working-review-v1' });
       if (!this.#live(scope.intentEpoch, generation, signal)) return null;
-      if (this.#reviewCount >= this.#maxModelCalls || entries.some(entry => this.#output(entry.output.outputId) !== entry.output)) return null;
+      if (this.#reviewCount >= this.#maxModelCalls || resolved.some(entry => this.#output(entry.output.outputId) !== entry.output)) return null;
+      if (this.#reviewSequence + resolved.length >= Number.MAX_SAFE_INTEGER) return null;
+      const entries: BatchReviewEntry[] = resolved.map(item => {
+        const sequence = ++this.#reviewSequence;
+        this.#invalidateRepair(item.output.outputId, sequence, 'pending');
+        return Object.freeze({ label: item.label, candidateId: item.candidateId, sequence, output: item.output });
+      });
       const token = Object.freeze({ reviewId: unique('batch_review') });
       this.#batchReviews.set(token, Object.freeze({ entries: Object.freeze(entries), scope, inputDigest, route: request.routing.route, model: this.#policy[request.routing.route].model }));
       this.#reviewCount += 1;

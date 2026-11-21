@@ -106,6 +106,11 @@ export class GeneralImageWorkingInputs {
     const record = this.records.get(candidate.id);
     return record && record.pixels === candidate.pixels && !record.fenced && record.source === context.source && record.mask === context.mask && record.context === contextKey(context) ? { outputId: record.output.outputId, scopeDigest: record.output.scopeDigest, candidate: candidate.pixels } : undefined;
   }
+  batchReviewBinding(candidate: GeneralImageCandidate, context: GeneralImageWorkingContext) {
+    const binding = this.reviewBinding(candidate, context);
+    const record = this.records.get(candidate.id);
+    return binding && record ? { outputId: binding.outputId, scopeDigest: binding.scopeDigest, candidatePixelDigest: record.output.candidatePixelDigest } : undefined;
+  }
   /** Registered pixels are readable without acceptance; observation never changes execution selection. */
   async diagnosticSelection(candidate: GeneralImageCandidate, context: GeneralImageWorkingContext, observationRevision: number, signal: AbortSignal, isCurrent: () => boolean): Promise<GeneralImageDiagnosticSelection | null> {
     const record = this.records.get(candidate.id), pixels = candidate.pixels;
@@ -203,9 +208,9 @@ export class GeneralImageWorkingInputs {
         if (parsed) repairByOutput.set(parsed.outputId, parsed);
       }
       for (const binding of request.batchWorkingReviews) {
-        const record = [...this.records.values()].find(entry => !entry.fenced && entry.output.outputId === binding.outputId);
+        const record = this.records.get(binding.candidateId);
         const candReview = result.proposal.candidates.find(cand => cand.label === binding.label);
-        if (!record || !candReview || binding.scopeDigest !== record.output.scopeDigest || binding.candidate !== record.pixels || request.taskId !== record.output.taskId || request.intentEpoch !== record.output.intentEpoch) continue;
+        if (!record || record.fenced || binding.outputId !== record.output.outputId || !candReview || binding.scopeDigest !== record.output.scopeDigest || binding.candidatePixelDigest !== record.output.candidatePixelDigest || request.taskId !== record.output.taskId || request.intentEpoch !== record.output.intentEpoch) continue;
         if (candReview.verdict === 'accept') {
           const accepted = acceptedByOutput.get(record.output.outputId);
           if (accepted && accepted.taskId === request.taskId && accepted.intentEpoch === request.intentEpoch && accepted.outputId === record.output.outputId && accepted.scopeDigest === record.output.scopeDigest && accepted.candidatePixelDigest === record.output.candidatePixelDigest && accepted.routingPolicyId === request.routingPolicyId && accepted.model === receipt.model && sameIds(accepted.metRequirementIds, candReview.metRequirementIds) && sameIds(accepted.unmetRequirementIds, candReview.unmetRequirementIds)) {

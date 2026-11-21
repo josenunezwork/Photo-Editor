@@ -117,7 +117,7 @@ describe('modelContract multi-plan and batch-review contracts', () => {
         trigger: 'hard-intent',
         minPlans: 2,
         maxPlans: 3,
-        maxPaidImageBranches: 1,
+        maxPaidImageBranches: 0,
         maxConcurrentOnDevice: 3,
       },
     }));
@@ -157,21 +157,21 @@ describe('modelContract multi-plan and batch-review contracts', () => {
     expect(merging.turnGuidance).toContain('donor-candidate');
   });
 
-  it('validates K=3 distinct plans in one call and rejects near-duplicates or >1 paid branch', () => {
+  it('validates K=3 distinct plans in one call and rejects near-duplicates or any paid branch', () => {
     const request = makePlannerRequest({
       multiPlan: {
         version: GENERAL_IMAGE_MULTI_PLAN_SCHEMA,
         trigger: 'hard-intent',
         minPlans: 2,
         maxPlans: 3,
-        maxPaidImageBranches: 1,
+        maxPaidImageBranches: 0,
         maxConcurrentOnDevice: 3,
       },
     });
     const valid = validateGeneralImageModelProposal({
       proposal: {
         kind: 'multi-plan',
-        explanation: 'Run two distinct Python helpers and one bounded image-edit.',
+        explanation: 'Run three distinct Python helpers.',
         plans: [
           {
             id: 'plan-a',
@@ -189,10 +189,10 @@ describe('modelContract multi-plan and batch-review contracts', () => {
           },
           {
             id: 'plan-c',
-            strategy: 'bounded-image-edit',
+            strategy: 'contact-shadow',
             base: 'source',
-            helpers: [],
-            action: { kind: 'image-edit', prompt: 'LOCAL EDIT: Realistic recessed glass.', sourceAssetId: 'source', maskAssetId: 'mask', explanation: 'Bounded edit.', targetRegionId: null, requirementIds: ['req-1'] },
+            helpers: ['add_contact_shadow'],
+            action: { kind: 'experiment', program: 'add_contact_shadow()', explanation: 'Ground the object.', targetRegionId: null, requirementIds: ['req-1'] },
           },
         ],
       },
@@ -271,13 +271,14 @@ describe('modelContract multi-plan and batch-review contracts', () => {
       'B:candidate-2',
       'C:candidate-3',
     ]);
-    expect(contract.turnGuidance).toContain('AT MOST the top 2 candidates');
+    expect(contract.turnGuidance).toContain('declare exactly two candidate labels');
     expect(JSON.stringify(contract.schema)).toContain('batch-critique');
 
     // Inspecting top-2 candidates is allowed.
     const top2Inspect = validateGeneralImageModelProposal({
       proposal: {
         kind: 'inspect',
+        shortlist: ['A', 'C'],
         views: [
           { assetId: 'candidate-1', rect: { x: 10, y: 10, width: 200, height: 200 }, zoom: 2 },
           { assetId: 'candidate-3', rect: { x: 10, y: 10, width: 200, height: 200 }, zoom: 2 },
@@ -286,19 +287,9 @@ describe('modelContract multi-plan and batch-review contracts', () => {
     }, request);
     expect(top2Inspect.kind).toBe('inspect');
 
-    // Requesting crops for a 3rd candidate after 2 were already inspected is refused.
-    const alreadyInspected2 = makeBatchCriticRequest({
-      batchReview: {
-        ...request.batchReview!,
-        inspectedCandidateIds: ['candidate-1', 'candidate-3'],
-      },
-    });
-    expect(() => validateGeneralImageModelProposal({
-      proposal: {
-        kind: 'inspect',
-        views: [{ assetId: 'candidate-2', rect: { x: 10, y: 10, width: 200, height: 200 } }],
-      },
-    }, alreadyInspected2)).toThrow(expect.objectContaining({ reason: 'invalid-proposal', detail: expect.stringMatching(/at most 2 candidates/) }));
+    const views = [{ assetId: 'candidate-2', rect: { x: 10, y: 10, width: 200, height: 200 } }];
+    expect(() => validateGeneralImageModelProposal({ proposal: { kind: 'inspect', views } }, request)).toThrow(expect.objectContaining({ reason: 'invalid-proposal', detail: expect.stringMatching(/shortlist/) }));
+    expect(() => validateGeneralImageModelProposal({ proposal: { kind: 'inspect', shortlist: ['A', 'C'], views } }, request)).toThrow(expect.objectContaining({ reason: 'invalid-proposal', detail: expect.stringMatching(/shortlist/) }));
 
     // Batch critique validates ranking + per-candidate findings.
     const ranked = validateGeneralImageModelProposal({
@@ -320,7 +311,7 @@ describe('modelContract multi-plan and batch-review contracts', () => {
     const inspectedCOnly = makeBatchCriticRequest({
       batchReview: {
         ...request.batchReview!,
-        inspectedCandidateIds: ['candidate-3'],
+        shortlistedCandidateIds: ['candidate-1', 'candidate-3'],
       },
     });
     expect(() => validateGeneralImageModelProposal({
@@ -378,14 +369,15 @@ describe('modelContract multi-plan and batch-review contracts', () => {
     expect(sheetMeta.overviewDownsampled).toBe(true);
     expect(contract.previews[0]!.detail).toBe('low');
 
-    // Critic MUST still keep crop inspection access to source and all batch candidates!
+    // Critic retains detail access to every candidate; the editor pairs the source crop.
     const turnMeta = JSON.parse(contract.turnMetadata) as { inspectionAssetIds?: string[] };
-    expect(turnMeta.inspectionAssetIds).toEqual(expect.arrayContaining(['source', 'candidate-1', 'candidate-2', 'candidate-3']));
+    expect(turnMeta.inspectionAssetIds).toEqual(['candidate-1', 'candidate-2', 'candidate-3']);
     expect(JSON.stringify(contract.schema)).toContain('"inspect"');
 
     const cropInspect = validateGeneralImageModelProposal({
       proposal: {
         kind: 'inspect',
+        shortlist: ['A', 'B'],
         views: [
           { assetId: 'candidate-1', rect: { x: 20, y: 20, width: 120, height: 120 }, zoom: 2 },
           { assetId: 'candidate-2', rect: { x: 20, y: 20, width: 120, height: 120 }, zoom: 2 },

@@ -19,13 +19,13 @@ import { getVerifiedContinuationReview, getVerifiedMaskBoundaryReview, getVerifi
 import { isOverlayTextRemovalTask } from './overlayPlateRestore';
 import { buildBeforeAfterOverviewSheet, buildMultiCandidateOverviewSheet, buildRegionOverviewSheet, downsampleOverviewPng } from './overviewSheet';
 import {
-  countMultiPlanPaidBranches,
   findNearDuplicateMultiPlanBranches,
+  batchInspectionShortlist,
+  batchRankingMatchesShortlist,
   parseGeneralImageBatchReviewContext,
   parseGeneralImageMultiPlanPlanningContext,
 } from '@/lib/automation/generalImage/multiPlanPolicy';
 import {
-  GENERAL_IMAGE_MULTI_PLAN_BASES,
   GENERAL_IMAGE_MULTI_PLAN_LIMITS,
   type GeneralImageBatchReviewContext,
   type GeneralImageComplementaryMergeHint,
@@ -65,17 +65,18 @@ import { GENERAL_IMAGE_LIMITS, type GeneralImageInspectionRect, type GeneralImag
 // ── 1. Planner Guidance and Request Context ──────────────────────────────────
 const IMAGE_VARIANTS_GUIDANCE = ' The optional imageVariants projection permits image-edit-variants only when maxVariantsNow is at least two. It is one optional batch of two or three meaningfully differentiated prompts over the exact ORIGINAL source and original task mask. Single image-edit remains available. Do not use CURRENT, REPAIR, references, methods, regions, intermediate artifacts, cohorts or collections. Every prompt must independently describe the full requested result and relevant preservation requirements; no arm may depend on another. All image calls, first expert reviews and one restricted selection call must fit existing task allowances before generation. Extra inspections or malformed reviews still use remaining capacity. A selector can express preference only among canonically accepted variants; it cannot establish acceptance or visual superiority. Capacity is advisory, never execution authority or a guarantee of improvement. Do not silently shrink a requested batch, retry an arm, create child tasks, choose a first arrival or claim unreviewed output succeeded.';
 
-const MULTI_PLAN_GUIDANCE = ' Hard-task branching is active (multiPlan): you may return one multi-plan proposal containing 2 to 3 clearly distinct candidate plans in a single response. Each plan must specify a unique id, a distinct strategy label, its base (source, repair-integration, CURRENT, or REPAIR), its helpers list, and a concrete experiment or (at most ONE, only when maxPaidImageBranches is 1) image-edit action. Near-duplicate plans with the same base and same helpers are refused. On-device Python plans execute concurrently in a bounded worker pool, and all resulting candidates are ranked together on ONE review sheet.';
+const MULTI_PLAN_GUIDANCE = ' Hard-task branching is active (multiPlan). You may run 2 to 3 distinct on-device Python experiments together. Each branch uses base source and needs the task mask or a targetRegionId on the original source. The previous candidate is a read-only reference when available. Use distinct helpers or strategies. Paid image edits, CURRENT, REPAIR, and complementary merges use ordinary single actions. After the local batch review, propose one ordinary action if more work is needed.';
 
-const BATCH_REVIEW_GUIDANCE = ' You are reviewing multiple candidate attempts together on ONE contact sheet (ORIG plus candidates labelled A, B, and optionally C at overview size). Return batch-critique with ranking (best to worst across every listed label), winnerLabel (equal to ranking[0]), a concise summary, and per-candidate verdict, summary, issues, met/unmet visual requirement IDs, and localized findings. When 100% or 200% zoom detail is needed to judge fine edges, glass, or text, request inspect crops for AT MOST the top 2 candidates (never inspect a 3rd candidate). Record per-candidate findings for non-winners honestly so the host can combine complementary regions or avoid dead ends.';
+const BATCH_REVIEW_GUIDANCE = ' Review ORIG and the labeled candidates on one overview sheet. Return batch-critique with a complete ranking, winnerLabel equal to ranking[0], and a verdict and localized findings per candidate. For 100% or 200% detail, first declare exactly two candidate labels in the inspect shortlist. Include only shortlisted candidate assets in views; the editor supplies their matching source crops. Keep both shortlisted candidates at the top of the final ranking. Record findings for the other candidates from the overview.';
 
 function complementaryMergeGuidance(merge: GeneralImageComplementaryMergeHint): string {
-  return ` Two prior candidates satisfied different requirements (${merge.primaryCandidateId} as images["${merge.primaryAssetId}"]: ${merge.primaryStrengths.join(', ')}; ${merge.donorCandidateId} as images["${merge.donorAssetId}"]: ${merge.donorStrengths.join(', ')}). Combine their strengths with pythonTools merge_candidate_regions(images["${merge.primaryAssetId}"], images["${merge.donorAssetId}"], donor_mask, source_rgba=images[context["sourceAssetId"]], mode=..., protect_mask=..., edit_mask=...) in an on-device experiment (or include a merge_candidate_regions branch in multi-plan) instead of restarting from source and discarding either strength.`;
+  return ` Two prior candidates satisfied different requirements (${merge.primaryCandidateId} as images["${merge.primaryAssetId}"]: ${merge.primaryStrengths.join(', ')}; ${merge.donorCandidateId} as images["${merge.donorAssetId}"]: ${merge.donorStrengths.join(', ')}). Combine their strengths with pythonTools merge_candidate_regions(images["${merge.primaryAssetId}"], images["${merge.donorAssetId}"], donor_mask, source_rgba=images[context["sourceAssetId"]], mode=..., protect_mask=..., edit_mask=...) in an on-device experiment instead of restarting from source and discarding either strength.`;
 }
 
 function multiPlanPlanning(request: GeneralImageModelRequest): GeneralImageMultiPlanPlanningContext | null {
   if (request.role !== 'planner' || !request.shareEvidence || request.planRequired || request.criteriaRevision
-    || request.loadedMethod || request.collectionBinding || request.browserCompositionEvidence) return null;
+    || request.loadedMethod || request.collectionBinding || request.browserCompositionEvidence
+    || !request.assets.some(asset => asset.role === 'mask') && !request.regions?.some(region => region.sourceAssetId === request.assets.find(asset => asset.role === 'source')?.id)) return null;
   return request.multiPlan === undefined ? null : parseGeneralImageMultiPlanPlanningContext(request.multiPlan);
 }
 
@@ -1001,6 +1002,8 @@ function criticHasEveryPixel(request: GeneralImageModelRequest, id: string): boo
 
 function inspectionAssetIds(request: GeneralImageModelRequest): readonly string[] {
   if (!request.shareEvidence || request.remainingInspections === 0) return [];
+  const batch = batchReviewContext(request);
+  if (batch) return batch.shortlistedCandidateIds ? [] : batch.candidates.map(candidate => candidate.candidateId);
   const localRepair = localRepairInputContext(request);
   const repairAllowed = repairInputContext(request) !== null || localRepair !== null;
   const currentAllowed = currentRegionInputContext(request) !== null || workingInputAllowed(request);
@@ -1186,13 +1189,6 @@ function responseSchema(role: GeneralImageModelRequest['role'], planAllowed: boo
   const currentImageEdit = closedObject({ kind: { type: 'string', enum: ['image-edit'] }, prompt: { type: 'string' }, sourceAssetId: { type: 'string', enum: [GENERAL_IMAGE_CURRENT_ASSET_ID] }, maskAssetId: { type: ['string', 'null'] }, explanation: { type: 'string' }, targetRegionId: { type: 'null' }, requirementIds: nullableRequirementIds }, ['kind', 'prompt', 'sourceAssetId', 'maskAssetId', 'explanation', 'targetRegionId', 'requirementIds']);
   const repairImageEdit = closedObject({ kind: { type: 'string', enum: ['image-edit'] }, prompt: { type: 'string' }, sourceAssetId: { type: 'string', enum: [GENERAL_IMAGE_REPAIR_ASSET_ID] }, maskAssetId: { type: ['string', 'null'] }, explanation: { type: 'string' }, targetRegionId: { type: 'null' }, requirementIds: nullableRequirementIds }, ['kind', 'prompt', 'sourceAssetId', 'maskAssetId', 'explanation', 'targetRegionId', 'requirementIds']);
   const critique = closedObject({ ...(role === 'critic' ? { sourceComparison } : {}), kind: { type: 'string', enum: ['critique'] }, verdict: { type: 'string', enum: ['accept', 'revise', 'reject', 'uncertain'] }, uncertainReason: { type: ['string', 'null'], enum: ['insufficient-evidence', 'ambiguous-result', null] }, summary: { type: 'string' }, issues: { type: 'array', items: { type: 'string' }, maxItems: 12 }, metRequirementIds: nullableRequirementIds, unmetRequirementIds: nullableRequirementIds }, [...(role === 'critic' ? ['sourceComparison'] : []), 'kind', 'verdict', 'uncertainReason', 'summary', 'issues', 'metRequirementIds', 'unmetRequirementIds']);
-  const multiPlanActions: Record<string, unknown>[] = [
-    experiment,
-    ...(regionMaskCapacity > 0 ? [regionMaskExperiment] : []),
-    ...(localRepairAllowed ? [localRepairExperiment, localRepairScopedExperiment, ...(localRepairRegionMaskCap > 0 ? [localRepairRegionMaskExperiment, localRepairScopedRegionMaskExperiment] : [])] : []),
-    ...(currentRegionIds?.length ? [currentRegionExperiment] : []),
-    ...(multiPlan && multiPlan.maxPaidImageBranches > 0 && imageServicesAllowed ? [imageEdit, ...(currentAllowed ? [currentImageEdit] : []), ...(repairAllowed ? [repairImageEdit] : [])] : []),
-  ];
   const multiPlanProposal = multiPlan ? closedObject({
     kind: { type: 'string', enum: ['multi-plan'] },
     explanation: { type: 'string', minLength: 1, maxLength: 4000 },
@@ -1203,13 +1199,17 @@ function responseSchema(role: GeneralImageModelRequest['role'], planAllowed: boo
       items: closedObject({
         id: ASSET_ID,
         strategy: { type: 'string', minLength: 1, maxLength: GENERAL_IMAGE_MULTI_PLAN_LIMITS.maxStrategyCharacters },
-        base: { type: 'string', enum: [...GENERAL_IMAGE_MULTI_PLAN_BASES] },
+        base: { type: 'string', enum: ['source'] },
         helpers: { type: 'array', maxItems: GENERAL_IMAGE_MULTI_PLAN_LIMITS.maxHelpersPerBranch, items: { type: 'string', pattern: '^[a-zA-Z0-9_.-]{1,64}$' } },
-        action: { anyOf: multiPlanActions },
+        action: { anyOf: [experiment, ...(regionMaskCapacity > 0 ? [regionMaskExperiment] : [])] },
       }, ['id', 'strategy', 'base', 'helpers', 'action']),
     },
   }, ['kind', 'explanation', 'plans']) : null;
   const batchLabels = batchReview ? batchReview.candidates.map(candidate => candidate.label) : [];
+  const batchInspect = batchReview && inspectableIds.length > 0 ? closedObject({
+    ...inspect.properties,
+    shortlist: { type: 'array', minItems: 2, maxItems: 2, items: { type: 'string', enum: batchLabels } },
+  }, [...inspect.required, 'shortlist']) : null;
   const batchFindingSchema = closedObject({
     requirementId: { type: 'string', enum: currentRequirementIds },
     bbox: closedObject({ x: { type: 'number', minimum: 0, maximum: 1 }, y: { type: 'number', minimum: 0, maximum: 1 }, width: { type: 'number', exclusiveMinimum: 0, maximum: 1 }, height: { type: 'number', exclusiveMinimum: 0, maximum: 1 } }, ['x', 'y', 'width', 'height']),
@@ -1247,7 +1247,7 @@ function responseSchema(role: GeneralImageModelRequest['role'], planAllowed: boo
     type: 'object',
     additionalProperties: false,
     ...(role === 'planner' && regionsAllowed ? { $defs: { geometricRegionPrompt: geometric, geometricUnlabelledRegionPrompt: geometricUnlabelled } } : {}),
-    properties: { proposal: { anyOf: role === 'critic' ? [...(batchCritique ? [batchCritique] : [critique]), ...(inspectableIds.length ? [inspect] : [])] : reconciliation.length ? [...reconciliation, question, unsupported] : planRequired ? [plan, ...(planDifficultyAllowed || multiPlan ? [planWithDifficulty] : []), question, unsupported] : [...(planAllowed ? [plan, ...(planDifficultyAllowed || multiPlan ? [planWithDifficulty] : [])] : []), ...(regionsAllowed ? regionVariants : []), ...(regionChainCapacity > 0 ? [chain] : []), ...(multiPlanProposal ? [multiPlanProposal] : []), compose, ...nativeAdjustmentSchemas(composition, nativeAdjustment, currentRequirementIds), experiment, ...(regionMaskCapacity > 0 ? [regionMaskExperiment] : []), ...(localRepairAllowed ? [localRepairExperiment, localRepairScopedExperiment, ...(localRepairRegionMaskCap > 0 ? [localRepairRegionMaskExperiment, localRepairScopedRegionMaskExperiment] : [])] : []), ...(currentRegionIds?.length ? [currentRegionExperiment] : []), ...diagnostics, ...(expertAuthor ? methods : methods.slice(1)), ...(variantsMax >= 2 ? [imageVariants] : []), ...(imageServicesAllowed ? [imageEdit, ...(currentAllowed ? [currentImageEdit, ...(originalReferenceTargets.includes(GENERAL_IMAGE_CURRENT_ASSET_ID) ? [originalReferenceSchema(currentImageEdit)] : [])] : []), ...(repairAllowed ? [repairImageEdit, ...(originalReferenceTargets.includes(GENERAL_IMAGE_REPAIR_ASSET_ID) ? [originalReferenceSchema(repairImageEdit)] : [])] : [])] : []), ...(inspectableIds.length ? [inspect] : []), question, finish] } },
+    properties: { proposal: { anyOf: role === 'critic' ? [...(batchCritique ? [batchCritique, ...(batchInspect ? [batchInspect] : [])] : [critique, ...(inspectableIds.length ? [inspect] : [])])] : reconciliation.length ? [...reconciliation, question, unsupported] : planRequired ? [plan, ...(planDifficultyAllowed || multiPlan ? [planWithDifficulty] : []), question, unsupported] : [...(planAllowed ? [plan, ...(planDifficultyAllowed || multiPlan ? [planWithDifficulty] : [])] : []), ...(regionsAllowed ? regionVariants : []), ...(regionChainCapacity > 0 ? [chain] : []), ...(multiPlanProposal ? [multiPlanProposal] : []), compose, ...nativeAdjustmentSchemas(composition, nativeAdjustment, currentRequirementIds), experiment, ...(regionMaskCapacity > 0 ? [regionMaskExperiment] : []), ...(localRepairAllowed ? [localRepairExperiment, localRepairScopedExperiment, ...(localRepairRegionMaskCap > 0 ? [localRepairRegionMaskExperiment, localRepairScopedRegionMaskExperiment] : [])] : []), ...(currentRegionIds?.length ? [currentRegionExperiment] : []), ...diagnostics, ...(expertAuthor ? methods : methods.slice(1)), ...(variantsMax >= 2 ? [imageVariants] : []), ...(imageServicesAllowed ? [imageEdit, ...(currentAllowed ? [currentImageEdit, ...(originalReferenceTargets.includes(GENERAL_IMAGE_CURRENT_ASSET_ID) ? [originalReferenceSchema(currentImageEdit)] : [])] : []), ...(repairAllowed ? [repairImageEdit, ...(originalReferenceTargets.includes(GENERAL_IMAGE_REPAIR_ASSET_ID) ? [originalReferenceSchema(repairImageEdit)] : [])] : [])] : []), ...(inspectableIds.length ? [inspect] : []), question, finish] } },
     required: ['proposal'],
   };
 }
@@ -2046,15 +2046,8 @@ export function validateGeneralImageModelProposal(value: unknown, request: Gener
   const batchReview = batchReviewContext(request);
   if (request.role === 'critic' && batchReview) {
     if (proposal.kind === 'critique') throw notAllowed(proposal);
-    if (proposal.kind === 'inspect') {
-      const candidateIds = new Set(batchReview.candidates.map(candidate => candidate.candidateId));
-      const inspected = new Set(batchReview.inspectedCandidateIds ?? []);
-      for (const view of proposal.views) {
-        if (candidateIds.has(view.assetId)) inspected.add(view.assetId);
-      }
-      if (inspected.size > batchReview.maxCropCandidates) {
-        throw new GeneralImageModelTurnError('invalid-proposal', null, `batch review inspect may request crops for at most ${batchReview.maxCropCandidates} candidates`);
-      }
+    if (proposal.kind === 'inspect' && !batchInspectionShortlist(batchReview, proposal)) {
+      throw new GeneralImageModelTurnError('invalid-proposal', null, 'batch crops require a declared shortlist of two candidates and may only cite those candidates');
     }
     if (proposal.kind === 'batch-critique') {
       const expectedLabels = batchReview.candidates.map(candidate => candidate.label);
@@ -2062,12 +2055,8 @@ export function validateGeneralImageModelProposal(value: unknown, request: Gener
       if (proposal.ranking.length !== expectedLabels.length || proposal.ranking.some(label => !labelSet.has(label)) || proposal.winnerLabel !== proposal.ranking[0]) {
         throw new GeneralImageModelTurnError('invalid-proposal', null, 'batch-critique ranking must list every batch candidate label exactly once');
       }
-      if (batchReview.inspectedCandidateIds && batchReview.inspectedCandidateIds.length > 0) {
-        const topShortlist = new Set(proposal.ranking.slice(0, batchReview.maxCropCandidates));
-        const idToLabel = new Map(batchReview.candidates.map(candidate => [candidate.candidateId, candidate.label]));
-        if (batchReview.inspectedCandidateIds.some(cid => { const label = idToLabel.get(cid); return !label || !topShortlist.has(label); })) {
-          throw new GeneralImageModelTurnError('invalid-proposal', null, `batch-critique final ranking must place inspected candidates within the top ${batchReview.maxCropCandidates} shortlist`);
-        }
+      if (!batchRankingMatchesShortlist(batchReview, proposal.ranking)) {
+        throw new GeneralImageModelTurnError('invalid-proposal', null, 'batch-critique ranking must retain the declared top two');
       }
       const visualReqIds = new Set(request.requirements.filter(requirement => !requirement.proof || requirement.proof.kind === 'visual').map(requirement => requirement.id));
       for (const entry of proposal.candidates) {
@@ -2080,7 +2069,7 @@ export function validateGeneralImageModelProposal(value: unknown, request: Gener
         }
       }
     }
-  } else if (proposal.kind === 'batch-critique') {
+  } else if (proposal.kind === 'batch-critique' || proposal.kind === 'inspect' && proposal.shortlist) {
     throw notAllowed(proposal);
   }
   if (proposal.kind === 'multi-plan') {
@@ -2090,15 +2079,14 @@ export function validateGeneralImageModelProposal(value: unknown, request: Gener
     if (duplicate !== null) {
       throw new GeneralImageModelTurnError('invalid-proposal', null, `multi-plan contains near-duplicate branches (${duplicate.reason})`);
     }
-    const paidBranches = countMultiPlanPaidBranches(proposal.plans);
-    const paidBlocked = !request.imageServicesAllowed || upscaleExceedsSourceDimensions(request) !== null || isRecolorPerimeterFleckRepair(request) || isCornerBadgeFleckRepair(request);
-    if (paidBranches > multiPlan.maxPaidImageBranches || (paidBranches > 0 && paidBlocked)) {
-      throw new GeneralImageModelTurnError('invalid-proposal', null, 'multi-plan exceeds admitted paid image-edit branch cap');
-    }
     const visualReqIds = new Set(request.requirements.filter(requirement => !requirement.proof || requirement.proof.kind === 'visual').map(requirement => requirement.id));
     for (const branch of proposal.plans) {
       const action = branch.action;
-      if (action.requirementIds?.some(id => !visualReqIds.has(id))) throw notAllowed(proposal);
+      const sourceId = request.assets.find(asset => asset.role === 'source')?.id;
+      const sourceRegion = (id: string) => request.regions?.some(region => region.id === id && region.sourceAssetId === sourceId);
+      if (action.requirementIds?.some(id => !visualReqIds.has(id))
+        || (action.targetRegionId ? !sourceRegion(action.targetRegionId) : !request.assets.some(asset => asset.role === 'mask'))
+        || action.maskRegionIds?.some(id => !sourceRegion(id))) throw notAllowed(proposal);
       // Validate every branch action through the exact same single-action capability checks.
       validateGeneralImageModelProposal({ proposal: action }, { ...request, planRequired: false, multiPlan: undefined });
     }

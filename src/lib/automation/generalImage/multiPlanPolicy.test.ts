@@ -195,10 +195,10 @@ describe('hard-task branching trigger rules', () => {
 });
 
 describe('multi-plan proposal parsing and near-duplicate rejection', () => {
-  it('accepts K=2..3 clearly distinct plans including at most 1 paid image-edit', () => {
+  it('accepts K=2..3 clearly distinct source Python plans', () => {
     const proposal = parseGeneralImageMultiPlanProposal({
       kind: 'multi-plan',
-      explanation: 'Try two distinct on-device helpers plus one bounded image-edit.',
+      explanation: 'Try three distinct on-device helpers.',
       plans: [
         makeBranch({ id: 'plan-a', strategy: 'glass-recess-helper', base: 'source', helpers: ['glass_recess'] }),
         makeBranch({
@@ -215,17 +215,10 @@ describe('multi-plan proposal parsing and near-duplicate rejection', () => {
         }),
         makeBranch({
           id: 'plan-c',
-          strategy: 'bounded-image-edit',
+          strategy: 'floor-shadow',
           base: 'source',
-          helpers: [],
-          action: {
-            kind: 'image-edit',
-            prompt: 'LOCAL EDIT: Make the glass compartments look naturally recessed with soft reflections.',
-            sourceAssetId: 'source',
-            maskAssetId: 'mask',
-            explanation: 'Bounded generative glass realism.',
-            requirementIds: ['req-1'],
-          },
+          helpers: ['add_contact_shadow'],
+          action: { kind: 'experiment', program: 'add_contact_shadow()', explanation: 'Ground the object.' },
         }),
       ],
     });
@@ -252,41 +245,14 @@ describe('multi-plan proposal parsing and near-duplicate rejection', () => {
     expect(parseGeneralImageMultiPlanProposal({ kind: 'multi-plan', explanation: 'Dup.', plans: [a, b] })).toBeNull();
   });
 
-  it('allows same helper when starting from different bases (source vs repair-integration)', () => {
-    const a = makeBranch({ id: 'plan-a', strategy: 'from-source', base: 'source', helpers: ['glass_recess'] });
-    const b = makeBranch({
-      id: 'plan-b',
-      strategy: 'from-repair',
-      base: 'repair-integration',
-      helpers: ['glass_recess'],
-      action: {
-        kind: 'experiment',
-        input: 'repair-integration',
-        program: 'def edit(images, context):\n    return glass_recess(images["REPAIR"], images["mask"][..., 3] > 0)',
-        explanation: 'Refine prior candidate.',
-        requirementIds: ['req-1'],
-      },
-    });
-    expect(findNearDuplicateMultiPlanBranches([a, b])).toBeNull();
-    expect(parseGeneralImageMultiPlanProposal({ kind: 'multi-plan', explanation: 'Distinct bases.', plans: [a, b] })).not.toBeNull();
-  });
-
-  it('rejects more than 1 paid image-edit branch in a single multi-plan response', () => {
-    const ie1 = makeBranch({
-      id: 'plan-a',
-      strategy: 'edit-1',
-      base: 'source',
-      helpers: [],
-      action: { kind: 'image-edit', prompt: 'LOCAL EDIT: A', sourceAssetId: 'source', maskAssetId: null, explanation: 'A', requirementIds: ['req-1'] },
-    });
-    const ie2 = makeBranch({
-      id: 'plan-b',
-      strategy: 'edit-2',
-      base: 'REPAIR',
-      helpers: [],
-      action: { kind: 'image-edit', prompt: 'LOCAL EDIT: B', sourceAssetId: 'REPAIR', maskAssetId: null, explanation: 'B', requirementIds: ['req-1'] },
-    });
-    expect(parseGeneralImageMultiPlanProposal({ kind: 'multi-plan', explanation: 'Two paid edits.', plans: [ie1, ie2] })).toBeNull();
+  it.each([
+    { kind: 'image-edit', prompt: 'Improve glass.', sourceAssetId: 'source', maskAssetId: 'mask' },
+    { kind: 'experiment', input: 'CURRENT', targetRegionId: 'r1', program: 'edit_current()' },
+    { kind: 'experiment', input: 'repair-integration', program: 'repair()' },
+  ])('rejects serial actions in a parallel plan (%j)', action => {
+    const a = makeBranch({ id: 'plan-a', strategy: 'from-source' });
+    const b = { ...makeBranch({ id: 'plan-b', strategy: 'continuation' }), action: { ...action, explanation: 'Follow-up.' } };
+    expect(parseGeneralImageMultiPlanProposal({ kind: 'multi-plan', explanation: 'Mixed.', plans: [a, b] })).toBeNull();
   });
 
   it('parses multiPlan planning context, batchReview context, and batch-critique proposals', () => {
@@ -295,7 +261,7 @@ describe('multi-plan proposal parsing and near-duplicate rejection', () => {
       trigger: 'hard-intent',
       minPlans: 2,
       maxPlans: 3,
-      maxPaidImageBranches: 1,
+      maxPaidImageBranches: 0,
       maxConcurrentOnDevice: 3,
     });
     expect(ctx).not.toBeNull();

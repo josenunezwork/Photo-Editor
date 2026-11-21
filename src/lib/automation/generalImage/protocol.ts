@@ -301,7 +301,7 @@ export function parseGeneralImageProposal(value: unknown, preparedReferenceCapab
       return v && text(v.question) && options ? { kind: 'question', question: v.question, options } : null;
     }
     case 'inspect': {
-      const v = readExactDataRecord(value, { required: ['kind', 'views'] });
+      const v = readExactDataRecord(value, { required: ['kind', 'views'], optional: ['shortlist'] });
       const views = v ? readDenseDataArray(v.views, LIMIT.maxPlannerInspectionViews) : null;
       if (!v || !views || views.length === 0) return null;
       const parsed = views.map((view) => {
@@ -316,7 +316,10 @@ export function parseGeneralImageProposal(value: unknown, preparedReferenceCapab
           ? { assetId: entry.assetId, rect: { x, y, width, height }, ...(zoom === 2 ? { zoom: 2 as const } : {}) }
           : null;
       });
-      return parsed.some((view) => !view) ? null : { kind: 'inspect', views: parsed as NonNullable<typeof parsed[number]>[] };
+      const shortlist = v.shortlist === undefined ? null : readDenseDataArray(v.shortlist, GENERAL_IMAGE_MULTI_PLAN_LIMITS.maxCropCandidates);
+      const validShortlist = shortlist?.filter((label): label is typeof GENERAL_IMAGE_MULTI_PLAN_LABELS[number] => GENERAL_IMAGE_MULTI_PLAN_LABELS.some(known => known === label));
+      if (v.shortlist !== undefined && (validShortlist?.length !== GENERAL_IMAGE_MULTI_PLAN_LIMITS.maxCropCandidates || new Set(validShortlist).size !== validShortlist.length)) return null;
+      return parsed.some((view) => !view) ? null : { kind: 'inspect', views: parsed as NonNullable<typeof parsed[number]>[], ...(validShortlist ? { shortlist: Object.freeze(validShortlist) } : {}) };
     }
     case 'finish': {
       const v = readExactDataRecord(value, { required: ['kind', 'outcome', 'summary', 'unmet'] });
@@ -337,7 +340,7 @@ export function parseGeneralImageProposal(value: unknown, preparedReferenceCapab
 }
 export function parseGeneralImageProposalForRole(value: unknown, role: GeneralImageModelRequest['role'], preparedReferenceCapability?: unknown, supportSetCapability?: unknown): GeneralImageProposal | null {
   const proposal = parseGeneralImageProposal(value, preparedReferenceCapability, supportSetCapability);
-  if (!proposal || (role === 'planner' && (proposal.kind === 'critique' || proposal.kind === 'batch-critique')) || (role === 'critic' && (proposal.kind !== 'critique' && proposal.kind !== 'batch-critique' && proposal.kind !== 'inspect' || proposal.kind === 'inspect' && proposal.views.length > LIMIT.maxInspectionViews))) return null;
+  if (!proposal || (role === 'planner' && (proposal.kind === 'critique' || proposal.kind === 'batch-critique' || proposal.kind === 'inspect' && proposal.shortlist)) || (role === 'critic' && (proposal.kind !== 'critique' && proposal.kind !== 'batch-critique' && proposal.kind !== 'inspect' || proposal.kind === 'inspect' && proposal.views.length > LIMIT.maxInspectionViews))) return null;
   return proposal;
 }
 function measurement(value: unknown): GeneralImageMeasurement | null {
@@ -496,12 +499,11 @@ export function parseGeneralImageModelRequest(value: unknown): GeneralImageModel
     const seenOutputs = new Set<string>();
     const parsed: GeneralImageBatchWorkingReviewBinding[] = [];
     for (const item of rawBatchWorkingReviews) {
-      const entry = readExactDataRecord(item, { required: ['label', 'candidateId', 'outputId', 'scopeDigest', 'candidate'] });
+      const entry = readExactDataRecord(item, { required: ['label', 'candidateId', 'outputId', 'scopeDigest', 'candidatePixelDigest'] });
       if (!entry || typeof entry.label !== 'string' || !(GENERAL_IMAGE_MULTI_PLAN_LABELS as readonly string[]).includes(entry.label) || seenLabels.has(entry.label)) return null;
       if (!id(entry.candidateId) || seenIds.has(entry.candidateId) || !id(entry.outputId) || seenOutputs.has(entry.outputId)) return null;
       if (typeof entry.scopeDigest !== 'string' || !/^[a-f0-9]{64}$/.test(entry.scopeDigest)) return null;
-      const candidatePixels = parseGeneralImagePixels(entry.candidate);
-      if (!candidatePixels) return null;
+      if (typeof entry.candidatePixelDigest !== 'string' || !/^[a-f0-9]{64}$/.test(entry.candidatePixelDigest)) return null;
       if (!batchReview.candidates.some(cand => cand.label === entry.label && cand.candidateId === entry.candidateId)) return null;
       seenLabels.add(entry.label);
       seenIds.add(entry.candidateId);
@@ -511,7 +513,7 @@ export function parseGeneralImageModelRequest(value: unknown): GeneralImageModel
         candidateId: entry.candidateId,
         outputId: entry.outputId,
         scopeDigest: entry.scopeDigest,
-        candidate: candidatePixels,
+        candidatePixelDigest: entry.candidatePixelDigest,
       }));
     }
     return Object.freeze(parsed);
@@ -609,9 +611,18 @@ export function parseGeneralImageModelRequest(value: unknown): GeneralImageModel
   if (browserRegionMeasurement && !regions.some(region => region?.id === browserRegionMeasurement.regionId && region.taskId === v.taskId && region.intentEpoch === v.intentEpoch && region.sourceSha256 === browserRegionMeasurement.sourceSha256 && region.maskSha256 === browserRegionMeasurement.maskSha256 && browserRegionMeasurement.insidePixels <= region.width * region.height && (browserRegionMeasurement.insidePixels < region.width * region.height || browserRegionMeasurement.maxOutsideRegionDelta === 0))) return null;
   if (previews.some(item => item?.role === 'region' && !regions.some(region => region?.id === item.assetId && region.overlayPreviewId === item.assetId))) return null;
   if (criteriaRevision && !userDirections.includes(criteriaRevision.direction)) return null;
-  if (batchWorkingReviews) {
+  if (batchReview) {
     const source = assets.find(asset => asset?.role === 'source');
-    if (!source || batchWorkingReviews.some(entry => entry.candidate.width !== source.width || entry.candidate.height !== source.height)) return null;
+    const crops = previews.filter(item => item?.crop);
+    const shortlisted = batchReview.shortlistedCandidateIds;
+    if (shortlisted && v.remainingInspections !== 0 || crops.length > 0 && !shortlisted) return null;
+    const sameCrop = (a: GeneralImagePreviewCrop | undefined, b: GeneralImagePreviewCrop | undefined) => a && b
+      && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height && a.zoom === b.zoom;
+    const candidateCrops = crops.filter(item => item?.role === 'candidate' && shortlisted?.includes(item.assetId));
+    const sourceCrops = crops.filter(item => item?.role === 'source' && item.assetId === source?.id);
+    if (crops.length !== candidateCrops.length + sourceCrops.length
+      || sourceCrops.some(item => !candidateCrops.some(other => sameCrop(item?.crop, other?.crop)))
+      || candidateCrops.some(item => !sourceCrops.some(other => sameCrop(item?.crop, other?.crop)))) return null;
   }
   const result: GeneralImageModelRequest = { version: VERSION, ...(typeof v.assignmentId === 'string' ? { assignmentId: v.assignmentId } : {}), ...(typeof v.assignmentAllowanceMicros === 'number' ? { assignmentAllowanceMicros: v.assignmentAllowanceMicros } : {}), ...(imageVariants ? { imageVariants } : {}), ...(originalReference ? { originalReference } : {}), ...(originalReferenceAdmission ? { originalReferenceAdmission } : {}), ...(typeof v.originalReferenceEligible === 'boolean' ? { originalReferenceEligible: v.originalReferenceEligible } : {}), ...(diagnosticCandidate ? { diagnosticCandidate } : {}), ...(diagnosticCandidateSelection ? { diagnosticCandidateSelection } : {}), ...(diagnosticCandidateTarget ? { diagnosticCandidateTarget } : {}), ...(diagnosticCandidates.length ? { diagnosticCandidates: diagnosticCandidates as NonNullable<typeof diagnosticCandidates[number]>[] } : {}), ...(criteriaRevision ? { criteriaRevision } : {}), ...(diagnosticRaster ? { diagnosticRaster } : {}), ...(diagnosticRasters.length ? { diagnosticRasters: diagnosticRasters as NonNullable<typeof diagnosticRasters[number]>[] } : {}), taskId: v.taskId, intentEpoch: v.intentEpoch, role: v.role, ...(continuationReview ? { continuationReview } : {}), ...(qualityEvidence ? { qualityEvidence } : {}), ...(multiPlan ? { multiPlan } : {}), ...(batchReview ? { batchReview } : {}), ...(batchWorkingReviews ? { batchWorkingReviews } : {}), ...(priorFindings ? { priorOpenFindings: priorFindings } : {}), ...(repairInput ? { repairInput } : {}), ...(localRepairInput ? { localRepairInput } : {}), ...(currentRegionInput ? { currentRegionInput } : {}), ...(v.repairReviewVersion === GENERAL_IMAGE_REPAIR_INPUT_SCHEMA ? { repairReviewVersion: GENERAL_IMAGE_REPAIR_INPUT_SCHEMA } : {}), ...(nativeAdjustmentStep ? { nativeAdjustmentStep } : {}), ...(workingInput ? { workingInput } : {}), ...(workingReview ? { workingReview } : {}), routingPolicyId: v.routingPolicyId, routing, maxModelCostMicros: v.maxModelCostMicros, ...(typeof v.maxModelCalls === 'number' ? { maxModelCalls: v.maxModelCalls } : {}), planAllowed: v.planAllowed, ...(v.planRequired === undefined ? {} : { planRequired: v.planRequired }), ...(v.planDifficultyAllowed === undefined ? {} : { planDifficultyAllowed: v.planDifficultyAllowed }), goal: v.goal, assets: assets as GeneralImageAssetInfo[], journal: entries as GeneralImageJournalEntry[], previews: previews as GeneralImagePreview[], feedback: v.feedback, previousProgram: v.previousProgram, shareEvidence: v.shareEvidence, remainingExperiments: v.remainingExperiments, remainingInspections: v.remainingInspections, ...(typeof v.remainingRegionOperations === 'number' ? { remainingRegionOperations: v.remainingRegionOperations } : {}), ...(typeof v.remainingMethodCreations === 'number' ? { remainingMethodCreations: v.remainingMethodCreations } : {}), ...(typeof v.remainingTaskMs === 'number' ? { remainingTaskMs: v.remainingTaskMs } : {}), ...(typeof v.cycleEstimateMs === 'number' ? { cycleEstimateMs: v.cycleEstimateMs } : {}), ...(typeof v.remainingModelCalls === 'number' ? { remainingModelCalls: v.remainingModelCalls } : {}), ...(modelCallCapacity ? { modelCallCapacity } : {}), ...(collectionBinding && collectionRaw ? { collectionBinding: { ...collectionBinding, candidatePixelDigest: collectionRaw.candidatePixelDigest as string } } : {}), observations: observations as GeneralImageObservation[], userDirections, imageServicesAllowed: v.imageServicesAllowed, ...(imageService ? { imageService } : {}), maxImageCostMicros: v.maxImageCostMicros, requirements: requestRequirements, step: v.step, browserMeasurement, ...(browserRegionMeasurement ? { browserRegionMeasurement } : {}), ...(admittedVerifiedFacts ? { verifiedFacts: admittedVerifiedFacts } : {}), ...(browserCompositionEvidence ? { browserCompositionEvidence } : {}), ...(regions.length ? { regions: regions as NonNullable<typeof regions[number]>[] } : {}), ...(capabilities.length ? { regionCapabilities: capabilities } : {}), ...(methods.length ? { methods: methods as NonNullable<typeof methods[number]>[] } : {}), ...(loadedMethod ? { loadedMethod } : {}), ...(methodLearning ? { methodLearning } : {}), ...(methodPreparedReference ? { methodPreparedReference } : {}), ...(methodSupportSet ? { methodSupportSet } : {}), ...(methodRegionPreparation ? { methodRegionPreparation } : {}) };
   if ((continuationReview || diagnosticCandidateSelection || batchWorkingReviews) && new TextEncoder().encode(JSON.stringify(result)).byteLength > GENERAL_IMAGE_MAX_WIRE_BYTES) return null;
@@ -640,9 +651,7 @@ function parseVerifiedCleanBoxesForExperiment(value: unknown, width: number, hei
   return boxes.every(box => box !== null) ? Object.freeze(boxes as GeneralImageInspectionRect[]) : null;
 }
 export function parseGeneralImageExperimentRequest(value: unknown, preparedReferenceCapability?: unknown, supportSetCapability?: unknown): GeneralImageExperimentRequest | null {
-  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'program', 'assets'], optional: ['targetRegionId', 'maskOrigin', 'method', 'collectionBinding', 'localRepairInput', 'currentRegionInput', 'maskRegionIds', 'repairScope', 'openFindingBoxes', 'verifiedCleanBoxes'] });
-  const maskOrigin = v?.maskOrigin === undefined ? undefined : parseGeneralImageAreaOrigin(v.maskOrigin);
-  if (v?.maskOrigin !== undefined && !maskOrigin) return null;
+  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'program', 'assets'], optional: ['targetRegionId', 'method', 'collectionBinding', 'localRepairInput', 'currentRegionInput', 'maskRegionIds', 'repairScope', 'openFindingBoxes', 'verifiedCleanBoxes'] });
   const assets = v ? parseGeneralImageAssets(v.assets) : null;
   const collectionBinding = v?.collectionBinding === undefined ? null : parseGeneralImageCollectionExecutionBinding(v.collectionBinding);
   const localRepairInput = v?.localRepairInput === undefined ? null : parseGeneralImageLocalRepairInput(v.localRepairInput);
@@ -684,7 +693,7 @@ export function parseGeneralImageExperimentRequest(value: unknown, preparedRefer
   if (collectionBinding?.referenceSetDigest !== undefined && (!method || (method.definition.schema !== 'general-image-method-v1' && method.definition.schema !== 'general-image-method-v4') || method.definition.artifact.kind !== 'python' || (method.definition.schema === 'general-image-method-v1' ? !!method.preparation || v.targetRegionId != null : !method.preparation || v.targetRegionId !== method.preparation.targetRegionId) || method.definition.referenceSlots.length < 1 || method.definition.referenceSlots.length > 4 || method.invocation.referenceBindings.length !== method.definition.referenceSlots.length || !method.definition.referenceSlots.every((slot, index) => method.invocation.referenceBindings[index]?.name === slot.name && method.invocation.referenceBindings[index]?.assetId === 'collection-reference'))) return null;
   if (method?.definition.schema === 'general-image-method-v4' && (assets.length < 2 || assets.length > 3 || assets.filter(asset => asset.role === 'reference').length !== 1 || assets.some(asset => asset.role !== 'source' && asset.role !== 'reference' && asset.role !== 'mask') || method.invocation.referenceBindings[0]?.assetId !== assets.find(asset => asset.role === 'reference')?.id)) return null;
   if (v.method !== undefined && (!method || method.definition.artifact.kind !== 'python' || method.definition.artifact.program !== v.program || !validateGeneralImageMethodInvocation(method.definition, method.invocation, assets) || (method.invocation.targetRegionId ?? null) !== (v.targetRegionId ?? null))) return null;
-  return { version: VERSION, taskId: v.taskId, intentEpoch: v.intentEpoch, program: v.program, assets, ...(maskOrigin ? { maskOrigin } : {}), ...(currentRegionInput ? { currentRegionInput } : {}), ...(localRepairInput ? { localRepairInput } : {}), ...(v.repairScope === 'finding-boxes' || v.repairScope === 'full-mask' ? { repairScope: v.repairScope as GeneralImageLocalRepairScope } : {}), ...(openFindingBoxes ? { openFindingBoxes } : {}), ...(verifiedCleanBoxes ? { verifiedCleanBoxes } : {}), ...(typeof v.targetRegionId === 'string' ? { targetRegionId: v.targetRegionId } : {}), ...(maskRegionIds(v.maskRegionIds) ? { maskRegionIds: Object.freeze([...v.maskRegionIds]) } : {}), ...(method ? { method } : {}), ...(collectionBinding ? { collectionBinding } : {}) };
+  return { version: VERSION, taskId: v.taskId, intentEpoch: v.intentEpoch, program: v.program, assets, ...(currentRegionInput ? { currentRegionInput } : {}), ...(localRepairInput ? { localRepairInput } : {}), ...(v.repairScope === 'finding-boxes' || v.repairScope === 'full-mask' ? { repairScope: v.repairScope as GeneralImageLocalRepairScope } : {}), ...(openFindingBoxes ? { openFindingBoxes } : {}), ...(verifiedCleanBoxes ? { verifiedCleanBoxes } : {}), ...(typeof v.targetRegionId === 'string' ? { targetRegionId: v.targetRegionId } : {}), ...(maskRegionIds(v.maskRegionIds) ? { maskRegionIds: Object.freeze([...v.maskRegionIds]) } : {}), ...(method ? { method } : {}), ...(collectionBinding ? { collectionBinding } : {}) };
 }
 function validCurrentRegionAssets(assets: readonly GeneralImageAsset[], pixels: GeneralImagePixels): boolean {
   const source = assets.find(asset => asset.role === 'source');
@@ -774,13 +783,55 @@ export function parseGeneralImageExperimentOutcome(value: unknown): GeneralImage
   }
   return null;
 }
+export function maxGeneralImageBatchPlans(width: number, height: number): 2 | 3 {
+  const rasterBytes = Math.ceil(width * height * 4 / 3) * 4;
+  // Leave room for reports and proofs even when a client uses the JSON raster transport.
+  return width * height * 3 <= LIMIT.maxTotalPixels && rasterBytes * 3 + 64 * 1024 <= GENERAL_IMAGE_MAX_WIRE_BYTES ? 3 : 2;
+}
+
+/** Shared source and permission rasters travel once, including on clients without binary transport. */
+export function packGeneralImageExperimentBatchRequest(batch: import('./types').GeneralImageExperimentBatchRequest): unknown {
+  const sameAsset = (left: GeneralImageAsset, right: GeneralImageAsset) => left.id === right.id && left.name === right.name
+    && left.role === right.role && left.width === right.width && left.height === right.height && left.rgbaBase64 === right.rgbaBase64;
+  const shared = batch.experiments[0]!.assets.filter(asset => asset.role !== 'reference');
+  const previous = batch.experiments.flatMap(entry => entry.assets).find(asset => asset.role === 'reference');
+  if (!batch.experiments.every(entry => {
+    const base = entry.assets.filter(asset => asset.role !== 'reference');
+    return base.length === shared.length && base.every((asset, index) => sameAsset(asset, shared[index]!))
+      && entry.assets.every(asset => asset.role !== 'reference' || previous && sameAsset(asset, previous));
+  })) return batch;
+  return {
+    ...batch,
+    sharedAssets: previous ? [...shared, previous] : shared,
+    experiments: batch.experiments.map(({ assets, ...entry }) => ({
+      ...entry,
+      usePreviousCandidate: assets.some(asset => asset.role === 'reference'),
+    })),
+  };
+}
+
 export function parseGeneralImageExperimentBatchRequest(value: unknown, preparedReferenceCapability?: unknown, supportSetCapability?: unknown): import('./types').GeneralImageExperimentBatchRequest | null {
-  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'experiments'] });
+  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'experiments'], optional: ['sharedAssets'] });
   if (!v || v.version !== VERSION || !id(v.taskId) || !count(v.intentEpoch)) return null;
   const raw = readDenseDataArray(v.experiments, GENERAL_IMAGE_MULTI_PLAN_LIMITS.maxConcurrentOnDevice);
-  if (!raw || raw.length === 0) return null;
-  const experiments = raw.map(entry => parseGeneralImageExperimentRequest(entry, preparedReferenceCapability, supportSetCapability));
-  if (experiments.some(exp => exp === null || exp.taskId !== v.taskId || exp.intentEpoch !== v.intentEpoch || exp.method !== undefined || exp.collectionBinding !== undefined)) return null;
+  if (!raw || raw.length < GENERAL_IMAGE_MULTI_PLAN_LIMITS.minPlans) return null;
+  const shared = v.sharedAssets === undefined ? null : parseGeneralImageAssets(v.sharedAssets);
+  if (v.sharedAssets !== undefined && !shared) return null;
+  const experiments = raw.map(entry => {
+    if (!shared) return parseGeneralImageExperimentRequest(entry, preparedReferenceCapability, supportSetCapability);
+    if (!isExactDataRecord(entry) || 'assets' in entry || typeof entry.usePreviousCandidate !== 'boolean') return null;
+    const { usePreviousCandidate, ...fields } = entry;
+    if (usePreviousCandidate && !shared.some(asset => asset.role === 'reference')) return null;
+    return parseGeneralImageExperimentRequest({
+      ...fields,
+      assets: usePreviousCandidate ? shared : shared.filter(asset => asset.role !== 'reference'),
+    }, preparedReferenceCapability, supportSetCapability);
+  });
+  if (experiments.some(exp => !exp || exp.taskId !== v.taskId || exp.intentEpoch !== v.intentEpoch
+    || exp.method !== undefined || exp.collectionBinding !== undefined || exp.currentRegionInput !== undefined
+    || exp.localRepairInput !== undefined
+    || exp.targetRegionId === undefined && !exp.assets.some(asset => asset.role === 'mask')
+    || exp.assets.some(asset => asset.role === 'reference' && asset.id !== 'previous-candidate'))) return null;
   return Object.freeze({
     version: VERSION,
     taskId: v.taskId,

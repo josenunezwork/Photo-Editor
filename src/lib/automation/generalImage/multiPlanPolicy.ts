@@ -8,12 +8,10 @@ import {
   GENERAL_IMAGE_QUALITY_ORIGINS,
   GENERAL_IMAGE_QUALITY_SEVERITIES,
 } from './qualityEvidenceTypes';
-import { parseGeneralImageOriginalReferenceSelection } from './originalReferenceProtocol';
 import {
   GENERAL_IMAGE_BATCH_REVIEW_SCHEMA,
   GENERAL_IMAGE_DONOR_CANDIDATE_ASSET_ID,
   GENERAL_IMAGE_HARD_TASK_INTENTS,
-  GENERAL_IMAGE_MULTI_PLAN_BASES,
   GENERAL_IMAGE_MULTI_PLAN_LABELS,
   GENERAL_IMAGE_MULTI_PLAN_LIMITS,
   GENERAL_IMAGE_MULTI_PLAN_SCHEMA,
@@ -25,7 +23,6 @@ import {
   type GeneralImageBranchingTrigger,
   type GeneralImageComplementaryMergeHint,
   type GeneralImageHardTaskIntent,
-  type GeneralImageMultiPlanBase,
   type GeneralImageMultiPlanBranch,
   type GeneralImageMultiPlanBranchAction,
   type GeneralImageMultiPlanLabel,
@@ -36,7 +33,7 @@ import {
 import type {
   GeneralImageCandidate,
   GeneralImageDeliveryGateResult,
-  GeneralImageLocalRepairScope,
+  GeneralImageProposal,
   GeneralImageRequirementInfo,
 } from './types';
 import { GENERAL_IMAGE_LIMITS } from './types';
@@ -198,12 +195,8 @@ function normalizedHelpersForBranch(branch: Pick<GeneralImageMultiPlanBranch, 'h
     const normalized = helper.trim().toLowerCase();
     if (normalized.length > 0) combined.add(normalized);
   }
-  if (branch.action.kind === 'experiment') {
-    for (const extracted of extractGeneralImageProgramHelpers(branch.action.program, 16)) {
-      combined.add(extracted.toLowerCase());
-    }
-  } else {
-    combined.add('image-edit');
+  for (const extracted of extractGeneralImageProgramHelpers(branch.action.program, 16)) {
+    combined.add(extracted.toLowerCase());
   }
   return Object.freeze([...combined].sort());
 }
@@ -239,59 +232,26 @@ export function findNearDuplicateMultiPlanBranches(
   return null;
 }
 
-/** Counts how many branches in a multi-plan proposal use paid `image-edit`. */
-export function countMultiPlanPaidBranches(plans: readonly GeneralImageMultiPlanBranch[]): number {
-  return plans.filter(plan => plan.action.kind === 'image-edit').length;
-}
-
-/** Parses one branch action inside a `multi-plan` proposal. */
 function parseMultiPlanBranchAction(value: unknown): GeneralImageMultiPlanBranchAction | null {
-  if (!isExactDataRecord(value)) return null;
-  if (value.kind === 'experiment') {
-    const v = readExactDataRecord(value, {
-      required: ['kind', 'program', 'explanation'],
-      optional: ['requirementIds', 'targetRegionId', 'input', 'maskRegionIds', 'repairScope'],
-    });
-    const ids = v ? requirementIds(v.requirementIds) : null;
-    if (v?.maskRegionIds !== undefined && (!maskRegionIds(v.maskRegionIds) || (v.input !== undefined && v.input !== 'repair-integration') || v.targetRegionId != null)) return null;
-    if (v?.input !== undefined && (v.input !== 'repair-integration' && v.input !== 'CURRENT' || v.input === 'repair-integration' && v.targetRegionId != null || v.input === 'CURRENT' && !id(v.targetRegionId))) return null;
-    if (v?.repairScope !== undefined && (v.input !== 'repair-integration' || (v.repairScope !== 'finding-boxes' && v.repairScope !== 'full-mask'))) return null;
-    if (!v || !ids || !text(v.program, GENERAL_IMAGE_LIMITS.maxProgramCharacters) || !text(v.explanation) || !(v.targetRegionId === undefined || v.targetRegionId === null || id(v.targetRegionId))) return null;
-    return Object.freeze({
-      kind: 'experiment' as const,
-      ...(v.input === 'repair-integration' || v.input === 'CURRENT' ? { input: v.input } : {}),
-      ...(v.repairScope === 'finding-boxes' || v.repairScope === 'full-mask' ? { repairScope: v.repairScope as GeneralImageLocalRepairScope } : {}),
-      program: v.program,
-      explanation: v.explanation,
-      ...(typeof v.targetRegionId === 'string' ? { targetRegionId: v.targetRegionId } : {}),
-      ...(maskRegionIds(v.maskRegionIds) ? { maskRegionIds: Object.freeze([...v.maskRegionIds]) } : {}),
-      requirementIds: ids,
-    });
-  }
-  if (value.kind === 'image-edit') {
-    const v = readExactDataRecord(value, {
-      required: ['kind', 'prompt', 'sourceAssetId', 'maskAssetId', 'explanation'],
-      optional: ['requirementIds', 'targetRegionId', 'reference'],
-    });
-    const ids = v ? requirementIds(v.requirementIds) : null;
-    const reference = v?.reference === undefined || v.reference === null ? null : parseGeneralImageOriginalReferenceSelection(v.reference);
-    if (v?.reference !== undefined && v.reference !== null && (!reference || !['CURRENT', 'REPAIR'].includes(String(v.sourceAssetId)))) return null;
-    if (!v || !ids || !text(v.prompt) || !id(v.sourceAssetId) || !(v.maskAssetId === null || id(v.maskAssetId)) || !text(v.explanation) || !(v.targetRegionId === undefined || v.targetRegionId === null || id(v.targetRegionId)) || (['CURRENT', 'REPAIR'].includes(v.sourceAssetId) && v.targetRegionId != null)) return null;
-    return Object.freeze({
-      kind: 'image-edit' as const,
-      ...(reference ? { reference } : {}),
-      prompt: v.prompt,
-      sourceAssetId: v.sourceAssetId,
-      maskAssetId: v.maskAssetId,
-      explanation: v.explanation,
-      ...(typeof v.targetRegionId === 'string' ? { targetRegionId: v.targetRegionId } : {}),
-      requirementIds: ids,
-    });
-  }
-  return null;
+  const v = readExactDataRecord(value, {
+    required: ['kind', 'program', 'explanation'],
+    optional: ['requirementIds', 'targetRegionId', 'maskRegionIds'],
+  });
+  if (!v || v.kind !== 'experiment' || !text(v.program, GENERAL_IMAGE_LIMITS.maxProgramCharacters) || !text(v.explanation)
+    || !(v.targetRegionId == null || id(v.targetRegionId))) return null;
+  const ids = requirementIds(v.requirementIds);
+  if (!ids || v.maskRegionIds !== undefined && (!maskRegionIds(v.maskRegionIds) || v.targetRegionId != null)) return null;
+  return Object.freeze({
+    kind: 'experiment',
+    program: v.program,
+    explanation: v.explanation,
+    ...(typeof v.targetRegionId === 'string' ? { targetRegionId: v.targetRegionId } : {}),
+    ...(maskRegionIds(v.maskRegionIds) ? { maskRegionIds: Object.freeze([...v.maskRegionIds]) } : {}),
+    requirementIds: ids,
+  });
 }
 
-/** Parses and validates a closed `multi-plan` proposal, rejecting near-duplicates and >1 paid image-edit branch. */
+/** Batch branches use only the original source as their execution base. */
 export function parseGeneralImageMultiPlanProposal(value: unknown): GeneralImageMultiPlanProposal | null {
   const v = readExactDataRecord(value, { required: ['kind', 'explanation', 'plans'] });
   if (!v || v.kind !== 'multi-plan' || !text(v.explanation)) return null;
@@ -301,37 +261,19 @@ export function parseGeneralImageMultiPlanProposal(value: unknown): GeneralImage
   for (const item of rawPlans) {
     const entry = readExactDataRecord(item, { required: ['id', 'strategy', 'base', 'helpers', 'action'] });
     if (!entry || !id(entry.id) || !text(entry.strategy, GENERAL_IMAGE_MULTI_PLAN_LIMITS.maxStrategyCharacters)) return null;
-    if (typeof entry.base !== 'string' || !(GENERAL_IMAGE_MULTI_PLAN_BASES as readonly string[]).includes(entry.base)) return null;
+    if (entry.base !== 'source') return null;
     const rawHelpers = readDenseDataArray(entry.helpers, GENERAL_IMAGE_MULTI_PLAN_LIMITS.maxHelpersPerBranch);
     if (!rawHelpers || !rawHelpers.every((h): h is string => typeof h === 'string' && /^[a-zA-Z0-9_.-]{1,64}$/.test(h))) return null;
     const action = parseMultiPlanBranchAction(entry.action);
     if (!action) return null;
-    const base = entry.base as GeneralImageMultiPlanBase;
-    // Keep declared base consistent with the concrete action's input/sourceAssetId.
-    if (action.kind === 'experiment') {
-      const expectedBase: GeneralImageMultiPlanBase = action.input === 'repair-integration'
-        ? 'repair-integration'
-        : action.input === 'CURRENT'
-          ? 'CURRENT'
-          : 'source';
-      if (base !== expectedBase) return null;
-    } else {
-      const expectedBase: GeneralImageMultiPlanBase = action.sourceAssetId === 'REPAIR'
-        ? 'REPAIR'
-        : action.sourceAssetId === 'CURRENT'
-          ? 'CURRENT'
-          : 'source';
-      if (base !== expectedBase) return null;
-    }
     plans.push(Object.freeze({
       id: entry.id,
       strategy: entry.strategy,
-      base,
+      base: entry.base,
       helpers: Object.freeze([...rawHelpers]),
       action,
     }));
   }
-  if (countMultiPlanPaidBranches(plans) > GENERAL_IMAGE_MULTI_PLAN_LIMITS.maxPaidImageBranches) return null;
   if (findNearDuplicateMultiPlanBranches(plans) !== null) return null;
   return Object.freeze({
     kind: 'multi-plan' as const,
@@ -375,7 +317,7 @@ export function parseGeneralImageMultiPlanPlanningContext(value: unknown): Gener
   if (!v || v.version !== GENERAL_IMAGE_MULTI_PLAN_SCHEMA) return null;
   if (typeof v.trigger !== 'string' || !BRANCHING_TRIGGERS.includes(v.trigger as GeneralImageBranchingTrigger)) return null;
   if (v.minPlans !== 2 || (v.maxPlans !== 2 && v.maxPlans !== 3)) return null;
-  if (v.maxPaidImageBranches !== 0 && v.maxPaidImageBranches !== 1) return null;
+  if (v.maxPaidImageBranches !== 0) return null;
   if (!count(v.maxConcurrentOnDevice, GENERAL_IMAGE_MULTI_PLAN_LIMITS.maxConcurrentOnDevice) || v.maxConcurrentOnDevice < 1) return null;
   const complementaryMerge = v.complementaryMerge === undefined ? undefined : parseComplementaryMergeHint(v.complementaryMerge);
   if (v.complementaryMerge !== undefined && !complementaryMerge) return null;
@@ -384,7 +326,7 @@ export function parseGeneralImageMultiPlanPlanningContext(value: unknown): Gener
     trigger: v.trigger as GeneralImageBranchingTrigger,
     minPlans: 2 as const,
     maxPlans: v.maxPlans as 2 | 3,
-    maxPaidImageBranches: v.maxPaidImageBranches as 0 | 1,
+    maxPaidImageBranches: 0,
     maxConcurrentOnDevice: v.maxConcurrentOnDevice,
     ...(complementaryMerge ? { complementaryMerge } : {}),
   });
@@ -393,7 +335,7 @@ export function parseGeneralImageMultiPlanPlanningContext(value: unknown): Gener
 export function parseGeneralImageBatchReviewContext(value: unknown): GeneralImageBatchReviewContext | null {
   const v = readExactDataRecord(value, {
     required: ['version', 'candidates', 'maxCropCandidates'],
-    optional: ['inspectedCandidateIds'],
+    optional: ['shortlistedCandidateIds'],
   });
   if (!v || v.version !== GENERAL_IMAGE_BATCH_REVIEW_SCHEMA || v.maxCropCandidates !== 2) return null;
   const rawCandidates = readDenseDataArray(v.candidates, GENERAL_IMAGE_MULTI_PLAN_LIMITS.maxPlans);
@@ -409,7 +351,7 @@ export function parseGeneralImageBatchReviewContext(value: unknown): GeneralImag
     if (typeof entry.label !== 'string' || !(GENERAL_IMAGE_MULTI_PLAN_LABELS as readonly string[]).includes(entry.label) || seenLabels.has(entry.label)) return null;
     if (!id(entry.candidateId) || seenIds.has(entry.candidateId)) return null;
     if (!text(entry.strategy, GENERAL_IMAGE_MULTI_PLAN_LIMITS.maxStrategyCharacters)) return null;
-    if (typeof entry.base !== 'string' || !(GENERAL_IMAGE_MULTI_PLAN_BASES as readonly string[]).includes(entry.base)) return null;
+    if (entry.base !== 'source') return null;
     const helpers = readDenseDataArray(entry.helpers, GENERAL_IMAGE_MULTI_PLAN_LIMITS.maxHelpersPerBranch);
     if (!helpers || !helpers.every((h): h is string => typeof h === 'string' && /^[a-zA-Z0-9_.-]{1,64}$/.test(h))) return null;
     if (!count(entry.changedPixels, GENERAL_IMAGE_LIMITS.maxPixels)) return null;
@@ -422,7 +364,7 @@ export function parseGeneralImageBatchReviewContext(value: unknown): GeneralImag
       label: entry.label as GeneralImageMultiPlanLabel,
       candidateId: entry.candidateId,
       strategy: entry.strategy,
-      base: entry.base as GeneralImageMultiPlanBase,
+      base: entry.base,
       helpers: Object.freeze([...helpers]),
       changedPixels: entry.changedPixels,
       meanAbsoluteDelta: entry.meanAbsoluteDelta,
@@ -430,14 +372,31 @@ export function parseGeneralImageBatchReviewContext(value: unknown): GeneralImag
       gateSummary: entry.gateSummary,
     }));
   }
-  const inspected = v.inspectedCandidateIds === undefined ? undefined : strings(v.inspectedCandidateIds, GENERAL_IMAGE_MULTI_PLAN_LIMITS.maxCropCandidates, 80);
-  if (v.inspectedCandidateIds !== undefined && (!inspected || inspected.some(cid => !seenIds.has(cid)) || new Set(inspected).size !== inspected.length)) return null;
+  const inspected = v.shortlistedCandidateIds === undefined ? undefined : strings(v.shortlistedCandidateIds, GENERAL_IMAGE_MULTI_PLAN_LIMITS.maxCropCandidates, 80);
+  if (v.shortlistedCandidateIds !== undefined && (!inspected || inspected.length !== GENERAL_IMAGE_MULTI_PLAN_LIMITS.maxCropCandidates || inspected.some(cid => !seenIds.has(cid)) || new Set(inspected).size !== inspected.length)) return null;
   return Object.freeze({
     version: GENERAL_IMAGE_BATCH_REVIEW_SCHEMA,
     candidates: Object.freeze(candidates),
     maxCropCandidates: 2 as const,
-    ...(inspected ? { inspectedCandidateIds: inspected } : {}),
+    ...(inspected ? { shortlistedCandidateIds: inspected } : {}),
   });
+}
+
+/** Authorizes a crop command against the shortlist declared on that overview response. */
+export function batchInspectionShortlist(
+  batch: GeneralImageBatchReviewContext,
+  proposal: Extract<GeneralImageProposal, { kind: 'inspect' }>,
+): readonly string[] | null {
+  if (batch.shortlistedCandidateIds || proposal.shortlist?.length !== batch.maxCropCandidates || new Set(proposal.shortlist).size !== batch.maxCropCandidates
+    || proposal.views.length === 0 || proposal.views.length > GENERAL_IMAGE_LIMITS.maxInspectionViews) return null;
+  const ids = batch.candidates.filter(candidate => proposal.shortlist!.includes(candidate.label)).map(candidate => candidate.candidateId);
+  return ids.length === batch.maxCropCandidates && proposal.views.every(view => ids.includes(view.assetId)) ? Object.freeze(ids) : null;
+}
+
+export function batchRankingMatchesShortlist(batch: GeneralImageBatchReviewContext, ranking: readonly GeneralImageMultiPlanLabel[]): boolean {
+  if (!batch.shortlistedCandidateIds) return true;
+  const top = ranking.slice(0, batch.maxCropCandidates);
+  return batch.shortlistedCandidateIds.every(id => batch.candidates.some(candidate => candidate.candidateId === id && top.includes(candidate.label)));
 }
 
 function parseBatchFinding(value: unknown): GeneralImageBatchCandidateFinding | null {

@@ -1,5 +1,3 @@
-import type { GeneralImageLocalRepairScope, GeneralImagePixels } from './types';
-import type { GeneralImageOriginalReferenceSelection } from './originalReferenceTypes';
 import type { GeneralImageQualityBox, GeneralImageQualityEvidence } from './qualityEvidenceTypes';
 
 export const GENERAL_IMAGE_MULTI_PLAN_SCHEMA = 'general-image-multi-plan-v1' as const;
@@ -37,18 +35,11 @@ export type GeneralImageBranchingTrigger =
 export const GENERAL_IMAGE_MULTI_PLAN_LABELS = /*#__PURE__*/ Object.freeze(['A', 'B', 'C'] as const);
 export type GeneralImageMultiPlanLabel = (typeof GENERAL_IMAGE_MULTI_PLAN_LABELS)[number];
 
-export const GENERAL_IMAGE_MULTI_PLAN_BASES = /*#__PURE__*/ Object.freeze([
-  'source',
-  'repair-integration',
-  'CURRENT',
-  'REPAIR',
-] as const);
-export type GeneralImageMultiPlanBase = (typeof GENERAL_IMAGE_MULTI_PLAN_BASES)[number];
+export type GeneralImageMultiPlanBase = 'source';
 
 export const GENERAL_IMAGE_MULTI_PLAN_LIMITS = /*#__PURE__*/ Object.freeze({
   minPlans: 2,
   maxPlans: 3,
-  maxPaidImageBranches: 1,
   maxConcurrentOnDevice: 3,
   maxCropCandidates: 2,
   maxStrategyCharacters: 120,
@@ -57,27 +48,14 @@ export const GENERAL_IMAGE_MULTI_PLAN_LIMITS = /*#__PURE__*/ Object.freeze({
   globalFindingAreaFloor: 0.35,
 });
 
-export type GeneralImageMultiPlanBranchAction =
-  | Readonly<{
-      kind: 'experiment';
-      program: string;
-      explanation: string;
-      input?: 'repair-integration' | 'CURRENT';
-      repairScope?: GeneralImageLocalRepairScope;
-      targetRegionId?: string;
-      maskRegionIds?: readonly string[];
-      requirementIds?: readonly string[];
-    }>
-  | Readonly<{
-      kind: 'image-edit';
-      prompt: string;
-      sourceAssetId: string;
-      maskAssetId: string | null;
-      explanation: string;
-      targetRegionId?: string;
-      reference?: GeneralImageOriginalReferenceSelection;
-      requirementIds?: readonly string[];
-    }>;
+export interface GeneralImageMultiPlanBranchAction {
+  readonly kind: 'experiment';
+  readonly program: string;
+  readonly explanation: string;
+  readonly targetRegionId?: string;
+  readonly maskRegionIds?: readonly string[];
+  readonly requirementIds?: readonly string[];
+}
 
 export interface GeneralImageMultiPlanBranch {
   readonly id: string;
@@ -108,7 +86,7 @@ export interface GeneralImageMultiPlanPlanningContext {
   readonly trigger: GeneralImageBranchingTrigger;
   readonly minPlans: 2;
   readonly maxPlans: 2 | 3;
-  readonly maxPaidImageBranches: 0 | 1;
+  readonly maxPaidImageBranches: 0;
   readonly maxConcurrentOnDevice: number;
   readonly complementaryMerge?: GeneralImageComplementaryMergeHint;
 }
@@ -129,7 +107,7 @@ export interface GeneralImageBatchReviewContext {
   readonly version: typeof GENERAL_IMAGE_BATCH_REVIEW_SCHEMA;
   readonly candidates: readonly GeneralImageBatchReviewCandidateInfo[];
   readonly maxCropCandidates: 2;
-  readonly inspectedCandidateIds?: readonly string[];
+  readonly shortlistedCandidateIds?: readonly string[];
 }
 
 /** Browser-to-worker binding for batch review receipts; stripped before provider projection. */
@@ -138,7 +116,7 @@ export interface GeneralImageBatchWorkingReviewBinding {
   readonly candidateId: string;
   readonly outputId: string;
   readonly scopeDigest: string;
-  readonly candidate: GeneralImagePixels;
+  readonly candidatePixelDigest: string;
 }
 
 export interface GeneralImageBatchCandidateFinding {
