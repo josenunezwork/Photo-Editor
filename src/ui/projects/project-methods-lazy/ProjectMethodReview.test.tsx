@@ -394,7 +394,8 @@ it('keeps and undoes only the clicked card, and updates the pinned counts', asyn
   expect(within(ready).queryByText(COPY.undone)).toBeNull();
   expect((await undone.findByRole('button', { name: COPY.keep })).className).toBe(BUTTON);
   fireEvent.click(await footer.findByRole('button', { name: COPY.keepPassing(1) }));
-  expect(keep.mock.calls[1]!.slice(1)).toEqual([[0], ports, expect.any(Function), 'ready-only', expect.any(AbortSignal), expect.any(Function)]);
+  expect(keep.mock.calls[1]!.slice(1)).toEqual([[0], expect.objectContaining({ ...ports, onStorageRefusal: expect.any(Function) }),
+    expect.any(Function), 'ready-only', expect.any(AbortSignal), expect.any(Function)]);
   await footer.findByText(COPY.keptCount(1, 2));
   expect(undone.getByText(COPY.undone)).toBeTruthy();
   fireEvent.click(undone.getByRole('button', { name: COPY.keep }));

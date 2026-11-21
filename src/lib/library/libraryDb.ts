@@ -1038,6 +1038,7 @@ function loadCreativeCompanionActions(): Promise<CreativeCompanionActions> {
     transact: runCreativeExampleTransactionV1,
     continuityProjectId: creativeContinuityProjectIdV1,
     jsonBytes: creativeContinuityJsonBytes,
+    isPhotoJournalKey: key => methodSettlementProjectId(key) !== null,
   }));
   creativeCompanionActionsPromise = loading.catch((error) => {
     creativeCompanionActionsPromise = undefined;
