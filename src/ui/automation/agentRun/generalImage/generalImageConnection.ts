@@ -28,7 +28,6 @@ const probeEngineConnection = (input: EngineProbeInput): Promise<EngineProbeResu
 async function probe(): Promise<void> {
   // The worker transport cannot run in offline-only builds; keep its protocols behind that boundary.
   if (!(typeof __AGENTIC_PROVIDERS__ !== 'undefined' && __AGENTIC_PROVIDERS__)) return;
-  let lostPairing = false;
   try {
     const setup = generalImageSessionSetup.get();
     const address = generalImageSessionAddress();
@@ -40,18 +39,18 @@ async function probe(): Promise<void> {
         publish({ phase: 'connected', worker: result.worker }); return;
       } catch {
         if (generalImageSessionAddress() !== address) return probe();
-        lostPairing = setup !== null || current.phase === 'connected';
+        if (setup || current.phase === 'connected') generalImageConnection.transportFailed();
         generalImageSessionSetup.clear();
       }
     }
     const response = await probeEngineConnection({ kind: 'discover' });
     if (response?.kind !== 'response') throw Error();
-    if (response.status === 403) { challenge = null; publish({ phase: 'origin-refused', worker: null, needsReconnect: lostPairing || undefined }); return; }
+    if (response.status === 403) { challenge = null; publish({ phase: 'origin-refused', worker: null }); return; }
     const value = response.value as { version?: unknown; challenge?: unknown };
     if (!response.ok || value.version !== 'engine-connect-v1' || !validSecret(value.challenge)) throw Error();
     challenge = value.challenge;
-    publish({ phase: 'found', worker: null, needsReconnect: lostPairing || undefined });
-  } catch { challenge = null; publish({ phase: 'absent', worker: null, needsReconnect: lostPairing || undefined }); }
+    publish({ phase: 'found', worker: null });
+  } catch { challenge = null; publish({ phase: 'absent', worker: null }); }
 }
 
 export const generalImageConnection = {
