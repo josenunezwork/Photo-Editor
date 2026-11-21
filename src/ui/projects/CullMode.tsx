@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
-import { ChevronLeft, ChevronRight, Columns2, Flag, ImageIcon, Lock, Pin, Star, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Columns2, Flag, Lock, Pin, Star, X } from 'lucide-react';
 
 import { cullActionAdvances, cullKeyAction, type CullAction } from '@/lib/shell/cullKeys';
 import { isTextEntryTarget } from '@/lib/shell/keymap';
@@ -13,7 +13,7 @@ import { documentFlag, documentRating, orderCullDocuments } from './browserModel
 import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
 import { useCullPreviewCache, useCullPreviewPrefetch, useCullPreviewWorkflow } from './useCullPreviewWorkflow';
 import { CullPreviewPane } from './CullPreviewPane';
-import { LibraryThumbnailImage } from './LibraryThumbnailImage';
+import { CullFilmstrip } from './CullFilmstrip';
 import { useCullPaneZoom } from './useCullPaneZoom';
 import { useCullArrivalHighlight } from './useCullArrivalHighlight';
 import {
@@ -35,7 +35,6 @@ import {
   cullCompleteStatus,
   cullCurrentPhotoStatus,
   cullFocusPhoto,
-  cullPhotoIdentity,
 } from './cullModeCopy';
 import {
   CULL_PERSISTENCE_CLOSE_NOW_EXPLANATION,
@@ -192,7 +191,6 @@ export function CullMode() {
 
   const count = documents.length;
   const rootRef = useRef<HTMLDivElement>(null);
-  const filmRef = useRef<HTMLDivElement>(null);
   const continueWithoutSavingRef = useRef<HTMLButtonElement>(null);
   const retrySaveRef = useRef<HTMLButtonElement>(null);
   const hasDocuments = count > 0;
@@ -747,18 +745,6 @@ export function CullMode() {
     if (root && root.ownerDocument.activeElement === root.ownerDocument.body && !hasOpenModalAboveCull(root)) root.focus();
   }, [count]);
 
-  // Keep the current filmstrip item scrolled into view as culling advances.
-  useEffect(() => {
-    const strip = filmRef.current;
-    const active = strip?.querySelector<HTMLElement>('[data-cull-film-current="true"]');
-    active?.scrollIntoView({ block: 'nearest', inline: 'center' });
-    // A filmstrip selection can move the roving option while it owns focus.
-    // Keep focus on the replacement instead of leaving it at tabIndex -1.
-    if (strip?.contains(document.activeElement)) {
-      active?.focus();
-    }
-  }, [safeIndex]);
-
   useEffect(() => {
     if (!current || announcedDocumentIdRef.current === current.id) {
       return;
@@ -1125,75 +1111,13 @@ export function CullMode() {
         </section>
       ) : null}
 
-      {/* Filmstrip */}
-      <div
-        aria-busy={persistencePending ? true : undefined}
-        aria-label="Documents to cull"
-        className="shrink-0 overflow-x-auto border-t border-border bg-panel px-3 py-2.5"
-        data-cull-film="true"
-        ref={filmRef}
-        // Roving-tabindex listbox: the filmstrip is a single Tab stop — only the
-        // current thumbnail is tabbable, and the global cull keys (which move
-        // `index`) move the tabbable stop with it. Arrow keys are owned by the
-        // window-capture keydown, not the browser's default option roving.
-        role="listbox"
-      >
-        <div className="flex items-stretch gap-2">
-          {documents.map((ref, itemIndex) => {
-            const isCurrent = itemIndex === safeIndex;
-            const itemRating = documentRating(ref);
-            const itemFlag = documentFlag(ref);
-            return (
-              <button
-                aria-label={`Cull ${cullPhotoIdentity(ref.title, { flag: itemFlag, rating: itemRating })}`}
-                aria-selected={isCurrent}
-                className={
-                  'focus-ring focus-ring-overlay group relative h-[108px] w-[144px] shrink-0 overflow-hidden rounded border transition-colors duration-150 ease-pro aria-disabled:cursor-wait aria-disabled:opacity-60 ' +
-                  (isCurrent ? 'border-accent ring-2 ring-accent' : 'border-border hover:border-secondary')
-                }
-                data-cull-film-current={isCurrent ? 'true' : undefined}
-                data-cull-film-item={ref.id}
-                aria-disabled={interactionBlocked}
-                data-cull-persistence-disabled={interactionBlocked ? 'true' : undefined}
-                key={ref.id}
-                onClick={() => selectIndex(itemIndex)}
-                role="option"
-                // Roving tabindex: only the current option is tabbable, so the
-                // filmstrip is one Tab stop and cull's arrow keys move it.
-                tabIndex={isCurrent ? 0 : -1}
-                type="button"
-              >
-                <LibraryThumbnailImage
-                  className="h-full w-full object-cover"
-                  fallback={(
-                    <div className="grid h-full w-full place-items-center bg-input text-muted">
-                      <ImageIcon aria-hidden="true" className="h-6 w-6" />
-                    </div>
-                  )}
-                  value={ref.thumbnail}
-                />
-                {itemFlag ? (
-                  <span
-                    className={
-                      'absolute right-1 top-1 rounded border px-1 py-0.5 text-[8px] font-semibold text-primary ' +
-                      (itemFlag === 'pick'
-                        ? 'border-accent bg-accent-surface'
-                        : 'border-danger bg-danger-surface')
-                    }
-                  >
-                    {itemFlag === 'pick' ? 'Pick' : 'Reject'}
-                  </span>
-                ) : null}
-                {itemRating !== null ? (
-                  <span className="numeric absolute bottom-1 left-1 rounded bg-black/60 px-1 py-0.5 text-[8px] font-medium text-amber-300">
-                    {'★'.repeat(itemRating)}
-                  </span>
-                ) : null}
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      <CullFilmstrip
+        documents={documents}
+        currentIndex={safeIndex}
+        interactionBlocked={interactionBlocked}
+        persistencePending={persistencePending}
+        selectIndex={selectIndex}
+      />
     </div>
   );
 }
