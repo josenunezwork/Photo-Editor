@@ -25,15 +25,12 @@ function renderStrip(completionRef = createRef<CropPreviewCompletion>()) {
         <CropActionStrip
           completionRef={completionRef}
           canvasFocusRef={canvasFocusRef}
-          bottomControlsInsetPx={0}
-          canvasSize={{ width: 320, height: 240, dpr: 1 }}
           documentSize={{ width: 200, height: 160 }}
           onApply={onApply}
           onCancel={onCancel}
           onRectChange={vi.fn()}
           onAngleChange={vi.fn()}
           rect={rect}
-          viewport={{ panX: 0, panY: 0, zoom: 1 }}
         />
       </div>
     </TooltipProvider>,
@@ -42,6 +39,23 @@ function renderStrip(completionRef = createRef<CropPreviewCompletion>()) {
 }
 
 describe('CropActionStrip geometry shortcuts', () => {
+  it('shows both exit labels and returns focus to the canvas after a completed exit', () => {
+    const { onApply, onCancel } = renderStrip();
+    onApply.mockReturnValue(true);
+    onCancel.mockReturnValue(true);
+    const apply = screen.getByRole('button', { name: cropActionStripCopy.apply });
+    const cancel = screen.getByRole('button', { name: cropActionStripCopy.cancel });
+    expect(apply.textContent).toBe(cropActionStripCopy.applyText);
+    expect(cancel.textContent).toBe(cropActionStripCopy.cancelText);
+    for (const button of [apply, cancel]) {
+      button.focus();
+      fireEvent.click(button);
+      expect(document.activeElement?.id).toBe('canvas-workspace');
+    }
+    expect(onApply).toHaveBeenCalledExactlyOnceWith(rect);
+    expect(onCancel).toHaveBeenCalledOnce();
+  });
+
   it('exposes draft completion through the normal prop used by the lazy surface', () => {
     const completionRef = createRef<CropPreviewCompletion>();
     const { onApply } = renderStrip(completionRef);

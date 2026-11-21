@@ -17,6 +17,7 @@ import {
 } from '@/model/Document';
 import {
   activeLayerOf,
+  createGroupLayer,
   createRasterLayer,
   createSmartObjectContent,
   createTextContent,
@@ -24,6 +25,7 @@ import {
 import type { Compositor } from '@/engine/Compositor';
 import { type LayerResourceBridge, useEditorStore } from '@/state/editorStore';
 import { lockedTextLayerEditRefusalMessage } from '@/ui/canvas/textEditCopy';
+import { HIDDEN_DRAWABLE_EDIT_NOTICE } from '@/ui/canvas/pixelOps/drawableEditCopy';
 import { toolOptionsBarCopy } from '@/ui/layout/toolOptionsBarCopy';
 import { GRADIENT_TARGET_REQUIRED_TOAST } from '@/lib/shell/toolHints';
 import {
@@ -401,6 +403,176 @@ describe('Gradient target eligibility', () => {
   });
 });
 
+describe('Healing edge feedback', () => {
+  it('shows the fitting size on hover and offers one size change without reading pixels or adding History', () => {
+    const showToast = vi.fn<CanvasInteractionPorts['showToast']>();
+    const readLayerRegionPixelsSrgb = vi.fn<Compositor['readLayerRegionPixelsSrgb']>(() => null);
+    const bridge = {
+      ...resourceBridge(),
+      captureDrawableTiles: vi.fn(() => []),
+      restoreDrawableTilesChecked: vi.fn(),
+      applyImageRegion: vi.fn(),
+    } satisfies LayerResourceBridge;
+    const editor = useEditorStore.getState();
+    editor.setDocument(createBlankDocument(128, 128, 'Healing edge'));
+    editor.setActiveTool('heal');
+    editor.updateToolOptions({ brushSize: 48, healAutomatic: true, cloneSampleMerged: false, cloneSourceArmed: false });
+    useEditorStore.setState({ resourceBridge: bridge, viewport: { zoom: 1, panX: 0, panY: 0 } });
+    const before = useEditorStore.getState().history;
+    const { result, unmount } = renderHook(useHarness, {
+      initialProps: { activeTool: 'heal', showToast, compositor: { readLayerRegionPixelsSrgb } as unknown as Compositor },
+    });
+    const readout = globalThis.document.createElement('div');
+    result.current.healEdgeReadoutRef.current = readout;
+    const edge = pointerDown(16, 32);
+
+    act(() => result.current.onPointerMove({ ...pointerDown(32, 5), buttons: 0 }));
+    expect(readout.hidden).toBe(false);
+    expect(readout.style.top).toContain('37px');
+    act(() => result.current.onPointerMove({ ...edge, buttons: 0 }));
+    expect(readout.hidden).toBe(false);
+    expect(readout.textContent).toBe(toolOptionsBarCopy.healEdgeCapacity(24));
+    expect(showToast).not.toHaveBeenCalled();
+    act(() => {
+      result.current.onPointerDown(edge);
+      result.current.onPointerDown(edge);
+    });
+    const replacementPolicy = expect.objectContaining({ replaceKey: 'healing-refusal' });
+    expect(showToast).toHaveBeenCalledTimes(2);
+    expect(showToast).toHaveBeenLastCalledWith(toolOptionsBarCopy.healEdgeRefusal, 'info', {
+      label: toolOptionsBarCopy.healUseFittingSize(24),
+      run: expect.any(Function),
+    }, undefined, replacementPolicy);
+    expect(readLayerRegionPixelsSrgb).not.toHaveBeenCalled();
+    expect(bridge.applyImageRegion).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().history).toBe(before);
+
+    act(() => showToast.mock.lastCall?.[2]?.run());
+    expect(useEditorStore.getState().toolOptions.brushSize).toBe(24);
+    expect(readout.hidden).toBe(true);
+    expect(useEditorStore.getState().history).toBe(before);
+
+    readLayerRegionPixelsSrgb.mockImplementation((_layer, rect) => ({
+      width: rect.w, height: rect.h, data: new Uint8Array(rect.w * rect.h * 4).fill(255),
+    }));
+    const inside = pointerDown(32, 32);
+    const corner = pointerDown(1, 32);
+    act(() => {
+      result.current.onPointerDown(inside);
+      result.current.onPointerMove(corner);
+    });
+    expect(inside.currentTarget.setPointerCapture).toHaveBeenCalled();
+    expect(showToast).toHaveBeenCalledTimes(2);
+    act(() => result.current.endPointer({ ...corner, type: 'pointerup', buttons: 0 }));
+    expect(showToast).toHaveBeenCalledTimes(3);
+    expect(showToast).toHaveBeenLastCalledWith(toolOptionsBarCopy.healEdgeRefusal, 'info', {
+      label: toolOptionsBarCopy.healUseFittingSize(2),
+      run: expect.any(Function),
+    }, undefined, replacementPolicy);
+    expect(useEditorStore.getState().history).toBe(before);
+    unmount();
+    editor.setResourceBridge(null);
+  });
+});
+
+describe('hidden drawable refusal', () => {
+  beforeEach(() => {
+    selectionMath.loaded = true;
+    useEditorStore.getState().setDocument(null);
+    useEditorStore.setState({
+      resourceBridge: resourceBridge(),
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+    });
+  });
+  afterEach(() => {
+    selectionMath.loaded = false;
+    useEditorStore.getState().setResourceBridge(null);
+  });
+
+  function hiddenLayerDocument() {
+    const blank = createBlankDocument(64, 64, 'hidden');
+    return updateLayer(blank, blank.activeLayerId!, (layer) => ({ ...layer, visible: false, hasMask: true }));
+  }
+
+  it.each([
+    'brush', 'pencil', 'eraser', 'dodgeBurn', 'sponge', 'blurSharpen',
+    'smudge', 'heal', 'clone', 'liquify', 'bucket', 'gradient',
+  ] as const)('refuses a %s gesture on a hidden layer before writing pixels or History', (activeTool) => {
+    act(() => useEditorStore.getState().setDocument(hiddenLayerDocument()));
+    const { document: before, history, resourceBridge: bridge } = useEditorStore.getState();
+    const showToast = vi.fn();
+    const { result, unmount } = renderHook(useHarness, { initialProps: { activeTool, showToast } });
+
+    const press = pointerDown(12, 12);
+    act(() => result.current.onPointerDown(press));
+    act(() => result.current.endPointer({ ...press, type: 'pointerup', buttons: 0 }));
+
+    expect(showToast).toHaveBeenCalledExactlyOnceWith(HIDDEN_DRAWABLE_EDIT_NOTICE, 'info');
+    expect(bridge?.copyLayer).not.toHaveBeenCalled();
+    expect(bridge?.applyCoverageRegion).not.toHaveBeenCalled();
+    expect(bridge?.applyCoverage).not.toHaveBeenCalled();
+    expect(bridge?.applyImage).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document).toBe(before);
+    expect(useEditorStore.getState().history).toBe(history);
+    unmount();
+  });
+
+  it('refuses painting the mask of a visible child under a hidden group', () => {
+    const blank = createBlankDocument(64, 64, 'hidden-group');
+    const group = createGroupLayer({ name: 'Hidden group', width: 64, height: 64, visible: false });
+    const child = createRasterLayer({ name: 'Child layer', width: 64, height: 64, parentId: group.id, hasMask: true });
+    act(() => {
+      useEditorStore.getState().setDocument(replaceLayers(blank, [group, child], child.id));
+      useEditorStore.getState().setActiveEditTarget({ kind: 'mask', layerId: child.id });
+    });
+    const { history, resourceBridge: bridge } = useEditorStore.getState();
+    const showToast = vi.fn();
+    const { result, unmount } = renderHook(useHarness, { initialProps: { activeTool: 'brush', showToast } });
+    const press = pointerDown(12, 12);
+    act(() => result.current.onPointerDown(press));
+    act(() => result.current.endPointer({ ...press, type: 'pointerup', buttons: 0 }));
+
+    expect(showToast).toHaveBeenCalledExactlyOnceWith(HIDDEN_DRAWABLE_EDIT_NOTICE, 'info');
+    expect(bridge?.copyMask).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().history).toBe(history);
+    unmount();
+  });
+
+  it('rolls back an unfinished stroke if its layer is hidden before release', () => {
+    const blank = createBlankDocument(64, 64, 'hide-during-stroke');
+    act(() => useEditorStore.getState().setDocument(blank));
+    const bridge = useEditorStore.getState().resourceBridge;
+    const layerId = blank.activeLayerId!;
+    const showToast = vi.fn();
+    const { result, unmount } = renderHook(useHarness, { initialProps: { activeTool: 'brush', showToast } });
+    const press = pointerDown(12, 12);
+    act(() => result.current.onPointerDown(press));
+    expect(bridge?.copyLayer).toHaveBeenCalledWith(layerId, expect.any(String));
+    act(() => useEditorStore.getState().setLayerVisibility(layerId, false));
+    const history = useEditorStore.getState().history;
+
+    act(() => result.current.endPointer({ ...press, type: 'pointerup', buttons: 0 }));
+
+    expect(bridge?.restoreLayer).toHaveBeenCalledWith(expect.stringMatching(/^paint-backup/), layerId);
+    expect(bridge?.disposeBackup).toHaveBeenCalledWith(expect.stringMatching(/^paint-backup/));
+    expect(showToast).toHaveBeenCalledExactlyOnceWith(HIDDEN_DRAWABLE_EDIT_NOTICE, 'info');
+    expect(useEditorStore.getState().history).toBe(history);
+    unmount();
+  });
+
+  it('lets Clone set a sample point while its paint destination is hidden', () => {
+    act(() => useEditorStore.getState().setDocument(hiddenLayerDocument()));
+    const showToast = vi.fn();
+    const { result, unmount } = renderHook(useHarness, { initialProps: { activeTool: 'clone', showToast } });
+    act(() => result.current.onPointerDown(pointerDown(12, 12, true)));
+
+    expect(showToast).toHaveBeenCalledExactlyOnceWith(toolOptionsBarCopy.cloneSourceSet, 'success', undefined, undefined,
+      expect.objectContaining({ replaceKey: 'clone-source' }));
+    expect(useEditorStore.getState().resourceBridge?.copyLayer).not.toHaveBeenCalled();
+    unmount();
+  });
+});
+
 describe('the Clone source refusal points at the canvas', () => {
   beforeEach(() => {
     useEditorStore.getState().setDocument(null);
@@ -427,7 +599,8 @@ describe('the Clone source refusal points at the canvas', () => {
 
     act(() => result.current.onPointerDown(pointerDown(12, 12)));
     expect(showToast).toHaveBeenCalledTimes(1);
-    expect(showToast).toHaveBeenLastCalledWith(cloneSourceRefusalCopy, 'info');
+    expect(showToast).toHaveBeenLastCalledWith(cloneSourceRefusalCopy, 'info', undefined, undefined,
+      expect.objectContaining({ replaceKey: 'clone-source' }));
     expect(cloneSourceRefusalCopy).not.toContain('Clone tool');
     // And it names a route a device without an Alt key can take, because the
     // tablet this refusal reaches has no other way to answer it.
@@ -468,10 +641,14 @@ describe('the clone source can be set without an Alt key', () => {
     // The same success the Alt gesture reports — the branch that assigns the
     // source point is the only place this sentence is spoken.
     expect(showToast).toHaveBeenCalledTimes(1);
-    expect(showToast).toHaveBeenLastCalledWith('Clone source set', 'success');
+    expect(showToast).toHaveBeenLastCalledWith(toolOptionsBarCopy.cloneSourceSet, 'success', undefined, undefined,
+      expect.objectContaining({ replaceKey: 'clone-source' }));
     expect(press.preventDefault).toHaveBeenCalled();
     // Armed state never survives the press that spends it: the next drag paints.
     expect(useEditorStore.getState().toolOptions.cloneSourceArmed).toBe(false);
+    const { history, cloneSource, document } = useEditorStore.getState();
+    expect(cloneSource).toEqual({ documentId: document?.id, point: { x: 12, y: 12 } });
+    expect(history.undoStack).toHaveLength(0);
 
     unmount();
   });
@@ -489,7 +666,7 @@ describe('the clone source can be set without an Alt key', () => {
     });
 
     act(() => result.current.onPointerDown(pointerDown(12, 12, true)));
-    expect(showToast).toHaveBeenLastCalledWith('Heal source set', 'success');
+    expect(showToast).toHaveBeenLastCalledWith(toolOptionsBarCopy.healSourceSet, 'success');
     expect(useEditorStore.getState().toolOptions.cloneSourceArmed).toBe(false);
 
     unmount();

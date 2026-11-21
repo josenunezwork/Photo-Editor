@@ -216,6 +216,30 @@ describe('brush changed-since-flush uploads', () => {
     unmount();
   });
 
+  it('drops queued dabs and rolls back on the next move if the stroke layer is hidden', () => {
+    const applyGpuBrushDabs = vi.fn<NonNullable<LayerResourceBridge['applyGpuBrushDabs']>>(() => true);
+    const bridge = { ...bridgeRecorder(), applyGpuBrushDabs };
+    const document = createBlankDocument(96, 96, 'hidden-queued-dabs');
+    useEditorStore.setState({ resourceBridge: bridge, document });
+    const schedulePaintFrameFlush = vi.fn<(flush: () => void) => void>();
+    const { result, unmount } = renderHook(() => useHarness(schedulePaintFrameFlush));
+
+    act(() => result.current.onPointerDown(event('pointerdown', 12, 12)));
+    act(() => result.current.onPointerMove(event('pointermove', 36, 12)));
+    expect(applyGpuBrushDabs).toHaveBeenCalledOnce();
+    expect(schedulePaintFrameFlush).toHaveBeenCalledOnce();
+    act(() => useEditorStore.getState().setLayerVisibility(document.activeLayerId!, false));
+    const { history } = useEditorStore.getState();
+
+    act(() => schedulePaintFrameFlush.mock.calls[0]![0]());
+    act(() => result.current.onPointerMove(event('pointermove', 60, 12)));
+    expect(applyGpuBrushDabs).toHaveBeenCalledOnce();
+    expect(bridge.restoreLayer).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^paint-backup/), document.activeLayerId);
+    act(() => result.current.endPointer(event('pointerup', 60, 12)));
+    expect(useEditorStore.getState().history).toBe(history);
+    unmount();
+  });
+
   it('flushes a pending async PBO stroke commit synchronously on immediate Undo and tab session capture', () => {
     vi.useFakeTimers();
     try {

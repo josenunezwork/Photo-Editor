@@ -25,6 +25,7 @@ const canvasActionsMock = vi.hoisted(() => ({
     copyCompositeToClipboard?: (scale?: number) => Promise<void>;
     cutPixelsToClipboard?: (scale?: number) => Promise<void>;
     previewSelectionOverlay?: (selection: unknown) => void;
+    previewLookPreset?: (request: unknown) => boolean;
     saveProject?: () => Promise<boolean>;
     saveCurrentDocument?: () => Promise<boolean>;
     showToast?: (message: string, tone?: string) => void;
@@ -39,6 +40,7 @@ type TestDropdownItem = {
   label: string;
   managesFocusOnClose?: boolean;
   onSelect?: () => unknown;
+  preview?: { show: () => boolean };
   shortcut?: string;
   sideEffect?: string;
 };
@@ -237,6 +239,7 @@ import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeSt
 import { createBlankDocument, createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { layerMaskCreateOptions } from '@/lib/layer/layerMaskActions';
+import { DENOISE_PHOTO_ACTION_COPY } from '@/lib/wholeLayerFilterCopy';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { MENU_BAR_SELECTION_COPY } from './menuBarSelectionCopy';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
@@ -318,6 +321,69 @@ describe('explicit panel focus commands', () => {
         panelDockFocusRequest: null,
         showPanels: previous.showPanels,
       });
+    }
+  });
+});
+
+describe('named tone adjustments', () => {
+  it.each([
+    { type: 'levels', entry: 'auditioned menu', experienceMode: 'essentials', askSeat: 'rail' },
+    { type: 'curves', entry: 'menu', experienceMode: 'pro', askSeat: 'column' },
+    { type: 'levels', entry: 'shortcut', experienceMode: 'pro', askSeat: 'closed' },
+    { type: 'curves', entry: 'shortcut', experienceMode: 'essentials', askSeat: 'closed' },
+  ] as const)('opens the $type editor directly in $experienceMode from the $entry', ({ type, entry, experienceMode, askSeat }) => {
+    const previous = useEditorStore.getState();
+    const previousAsk = useAgentWorkspaceStore.getState();
+    const definition = opDefinitionsByCategory().find(group => group.category === 'Tone')!.ops.find(op => op.type === type)!;
+    const document = createBlankDocument(64, 48, 'Tone entry');
+    useEditorStore.setState({
+      document, activeLayerId: document.activeLayerId, selectedEffectId: null, hubOpen: false, experienceMode,
+      activeEssentialPanel: 'layers', collapsedPanels: { ...previous.collapsedPanels, layers: false, properties: true },
+      showPanels: false, panelDockFocusRequest: null,
+    });
+    useAgentWorkspaceStore.setState({
+      open: askSeat !== 'closed', surface: 'ask', sharedRowAvailable: askSeat === 'rail',
+      askDockExpanded: false, editorPanelsVisible: false,
+    });
+    useEditorStore.getState().clearHistory();
+    canvasActionsMock.current = { previewLookPreset: () => true };
+    const view = render(<MenuBar />);
+
+    try {
+      const item = capturedMenu('Image').find(row => row.label === 'Tone')!.children!.find(row => row.label === definition.label)!;
+      if (entry === 'auditioned menu') {
+        expect(item.preview?.show()).toBe(true);
+        expect(useEditorStore.getState().document).toBe(document);
+        expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+        expect(useEditorStore.getState().panelDockFocusRequest).toBeNull();
+      }
+      expect(item.managesFocusOnClose).toBe(true);
+      if (entry === 'shortcut') {
+        fireEvent.keyDown(window.document.body, { key: type === 'levels' ? 'l' : 'm', ctrlKey: true });
+      } else {
+        act(() => item.onSelect?.());
+      }
+
+      const state = useEditorStore.getState();
+      expect(state.experienceMode).toBe(experienceMode);
+      expect(state.showPanels).toBe(true);
+      if (experienceMode === 'essentials') expect(state.activeEssentialPanel).toBe('properties');
+      else expect(state.collapsedPanels).toMatchObject({ layers: false, properties: false });
+      expect(useAgentWorkspaceStore.getState()).toMatchObject({
+        open: askSeat !== 'closed', askDockExpanded: askSeat === 'rail', editorPanelsVisible: askSeat === 'column',
+      });
+      expect(state.history.undoStack).toHaveLength(1);
+      expect(state.document?.layers[0]?.effects).toEqual([expect.objectContaining({ type, id: state.selectedEffectId })]);
+      expect(state.panelDockFocusRequest).toMatchObject({
+        panel: 'properties',
+        effect: { documentId: document.id, layerId: document.activeLayerId, nodeId: state.selectedEffectId },
+      });
+      act(() => state.undo());
+      expect(useEditorStore.getState().document?.layers[0]?.effects).toEqual([]);
+    } finally {
+      view.unmount();
+      useEditorStore.setState(previous);
+      useAgentWorkspaceStore.setState(previousAsk);
     }
   });
 });
@@ -837,11 +903,14 @@ describe('menu information architecture', () => {
   // read it directly, so the expectation is derived rather than transcribed: a
   // new op joins its category's submenu without editing this test, while a
   // category losing its grouping fails it.
-  function expectedOpRows(categories: readonly OpCategory[]): string[] {
+  function expectedOpRows(categories: readonly OpCategory[], extras: Partial<Record<OpCategory, number>> = {}): string[] {
     return opDefinitionsByCategory()
       .map((group) => ({ ...group, ops: group.ops.filter((op) => op.type !== '3d-lut') }))
       .filter((group) => categories.includes(group.category) && group.ops.length > 0)
-      .map((group) => (group.ops.length === 1 ? group.ops[0].label : `${group.category} ▸${group.ops.length}`));
+      .map((group) => {
+        const count = group.ops.length + (extras[group.category] ?? 0);
+        return count === 1 ? group.ops[0].label : `${group.category} ▸${count}`;
+      });
   }
 
   function renderMenusWithDocument(): void {
@@ -858,9 +927,22 @@ describe('menu information architecture', () => {
 
     const filter = capturedMenu('Filter');
 
-    expect(filter.map(menuRowShape)).toEqual(expectedOpRows(['Blur', 'Sharpen', 'Noise', 'Pixel', 'Stylize', 'Distort']));
+    expect(filter.map(menuRowShape)).toEqual(expectedOpRows(['Blur', 'Sharpen', 'Noise', 'Pixel', 'Stylize', 'Distort'], { Noise: 1 }));
     // The submenu boundary is the grouping now, so no separator survives.
     expect(filter.some((item) => item.label === '-')).toBe(false);
+  });
+
+  it('offers Denoise from Noise and Repair & Detail with one registered command', () => {
+    renderMenusWithDocument();
+    const label = DENOISE_PHOTO_ACTION_COPY.title + '…';
+    const imageItem = capturedMenu('Image').find((item) => item.label === 'Repair & Detail')?.children?.find((item) => item.label === label);
+    const filterItem = capturedMenu('Filter').find((item) => item.label === 'Noise')?.children?.find((item) => item.label === label);
+
+    expect(filterItem).toMatchObject({ opensDialog: true, disabled: false, onSelect: expect.any(Function) });
+    expect(filterItem).toMatchObject({ label: imageItem?.label, opensDialog: true, disabled: imageItem?.disabled });
+    const commands = registeredCommands.current.filter((command) => command.title === DENOISE_PHOTO_ACTION_COPY.title);
+    expect([...new Set(commands.map((command) => command.id))]).toEqual(['editor.image.denoise-non-local-means']);
+    expect([...new Set(commands.map((command) => command.group))]).toEqual(['Image']);
   });
 
   it('folds Image into 23 rows: Auto, the op categories, geometry, then the grouped photo actions', () => {

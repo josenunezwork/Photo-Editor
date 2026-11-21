@@ -561,6 +561,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // other, so keymap can read the Ask shortcuts before they initialize.
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/effect/effectHistoryCopy.ts' },
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/layer/layerDuplicateRequest.ts' },
+  { chunk: 'editor-core', match: 'exact', path: 'src/lib/shell/toneAdjustmentEntry.ts' },
   ...EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS.map(path => ({ chunk: 'export-dialog' as const, match: 'exact' as const, path })),
   // Layered Export opens only from File > Export Layered, after a click, behind the same
   // retryable seat as Export; its copy stays precached because useDocumentIO reads it.
@@ -1124,6 +1125,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodNativePixels.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodPlan.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodResources.ts' },
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodResultResources.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodStorage.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodSourceReader.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodAutomation.ts' },

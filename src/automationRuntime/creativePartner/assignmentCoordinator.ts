@@ -355,9 +355,11 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     for (const item of retained.values()) release(item.attempt);
     retained.clear();
     const clauses = keptBrief?.graph === baselineGraph ? [...(keptBrief?.brief?.clauses ?? [])] : [];
+    const dismissingQuestion = state.view.decision?.kind === 'clarification' || state.view.decision?.kind === 'constraint';
     update({ presentation: 'live-document', currentDraft: null, retainedDrafts: [], displayedFrame: null,
       publication: state.view.publication === 'committed' ? 'committed' : 'none', publicationReview: null,
       decision: null, reply: null, strength: null, successor: nextInput ? state.view.successor : null,
+      ...(dismissingQuestion ? { execution: 'idle' as const, refusal: null, announcement: announce('idle') } : {}),
       brief: state.view.brief ? Object.freeze({ ...state.view.brief, clauses: Object.freeze(clauses) }) : null,
       inputContext: state.view.source ? Object.freeze({ ...context(), parentBranchId: null, decisionId: null }) : null,
     }, { graph: baselineGraph, pendingInput: nextInput, lastInput: null });
@@ -1804,6 +1806,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           }
           keptIsNewest = true;
           update({ source: anchor, sourceStatus: 'current', publication: 'committed', publicationReview: null, strength: null,
+            ...(state.view.refusal === 'needs-clarification' ? { refusal: null } : {}),
             ...(rebasedGraph ? { currentDraft: null, retainedDrafts: [], brief: state.view.brief ? Object.freeze({ ...state.view.brief, clauses: Object.freeze([]) }) : null } : {}),
             presentation: 'live-document', displayedFrame: null, execution: stopped ? 'stopped' : 'idle',
             inputContext: Object.freeze({ ...context(), sourceDigest: anchor.sourceDigest, ...(rebasedGraph ? { parentBranchId: null } : {}) }),

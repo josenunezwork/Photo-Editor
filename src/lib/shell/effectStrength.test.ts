@@ -21,8 +21,8 @@ describe('filter strength choices', () => {
     for (const direction of ['less', 'more'] as const) {
       const values = steppedEffectParams(node, control, direction);
       for (const value of Object.values(values)) {
-        expect(control.signed ? Math.abs(value) : value).toBeGreaterThanOrEqual(control.min);
-        expect(control.signed ? Math.abs(value) : value).toBeLessThanOrEqual(control.max);
+        expect(control.preserveSign ? Math.abs(value) : value).toBeGreaterThanOrEqual(control.min);
+        expect(control.preserveSign ? Math.abs(value) : value).toBeLessThanOrEqual(control.max);
       }
     }
   });
@@ -32,6 +32,18 @@ describe('filter strength choices', () => {
     const control = effectStrengthControl(node)!;
     expect(steppedEffectParams(node, control, 'less')).toEqual({ amount: -0.4 });
     expect(steppedEffectParams(node, control, 'more')).toEqual({ amount: -0.6 });
+  });
+
+  it('steps exposure across zero and clamps both ends of its signed range', () => {
+    const node = createAdjustmentNode('exposure');
+    const control = effectStrengthControl(node)!;
+    const withExposure = (exposure: number) => ({ ...node, params: { ...node.params, exposure } });
+
+    expect(steppedEffectParams(node, control, 'less')).toEqual({ exposure: -0.25 });
+    expect(steppedEffectParams(node, control, 'more')).toEqual({ exposure: 0.25 });
+    expect(steppedEffectParams(withExposure(-0.25), control, 'more')).toEqual({ exposure: 0 });
+    expect(steppedEffectParams(withExposure(-7.9), control, 'less')).toEqual({ exposure: -8 });
+    expect(steppedEffectParams(withExposure(7.9), control, 'more')).toEqual({ exposure: 8 });
   });
 
   it('fewer posterize levels means a stronger effect', () => {

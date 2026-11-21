@@ -1,6 +1,8 @@
 export const EXPORT_FLOW_COPY = {
-  actualPixels: '100% — actual pixels',
-  fit: 'Fit preview',
+  previewMode: 'Preview mode',
+  actualPixels: 'Actual pixels (100%)',
+  fit: 'Fit whole image',
+  wholeSourcePreview: 'Whole image source preview',
   samplePreview: 'Encoded region at actual pixels',
   regionEstimate: 'Estimated from encoded sample tiles; the final file size may differ.',
   presets: 'Export preset',

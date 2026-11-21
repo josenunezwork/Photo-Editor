@@ -12,6 +12,7 @@ import { normalizeHexColor, hexToRgba, lumaSrgb } from '@/lib/color/color';
 import type { Document } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
 import type { ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
+import type { CloneSource } from '@/lib/shell/cloneSource';
 
 type SetState<State> = (partial: Partial<WorkspaceSliceState> | ((state: State) => Partial<WorkspaceSliceState>)) => void;
 
@@ -30,6 +31,7 @@ export interface WorkspaceSliceState {
   /** The immediately preceding persisted palette, retained for a user-visible reversal. */
   savedPaletteUndo: string[] | null;
   toolOptions: ToolOptionsState;
+  cloneSource: CloneSource | null;
   textFontSizeAutomatic: boolean;
   activeEssentialPanel: EssentialPanelDockPanelId;
   collapsedPanels: Record<PanelDockPanelId, boolean>;
@@ -79,10 +81,11 @@ export interface WorkspaceSliceActions {
   swapColors(): void;
   resetColors(): void;
   updateToolOptions(options: Partial<ToolOptionsState>): void;
+  setCloneSource(source: CloneSource | null): void;
   setActiveEssentialPanel(panel: EssentialPanelDockPanelId): void;
   setAllPanelsCollapsed(collapsed: boolean): void;
   focusPanel(panel: PanelDockPanelId): void;
-  requestPanelDockFocus(panel: PanelDockPanelId): void;
+  requestPanelDockFocus(panel: PanelDockPanelId, effect?: PanelDockFocusRequest['effect']): void;
   acknowledgePanelDockFocus(generation: number): void;
   setPanelWidth(width: number): void;
   togglePanel(panel: PanelDockPanelId): void;
@@ -108,6 +111,7 @@ export interface WorkspaceSliceActions {
 export interface PanelDockFocusRequest {
   generation: number;
   panel: PanelDockPanelId;
+  effect?: { documentId: string; layerId: string; nodeId: string };
 }
 
 export type WorkspaceSlice = Omit<WorkspaceSliceState, 'document' | 'selectedEffectId'> & WorkspaceSliceActions;
@@ -203,6 +207,8 @@ export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: W
   const panelsCollapsedState = (current: Record<PanelDockPanelId, boolean>, mode: ExperienceMode, collapsed: boolean) => Object.fromEntries(visiblePanelDockPanelIds(mode).map((panel) => [panel, collapsed])) as Record<PanelDockPanelId, boolean> & typeof current;
 
   return {
+    cloneSource: null,
+    setCloneSource: (cloneSource) => set({ cloneSource }),
     activeTool: 'move', appearance: loadAppearance(), experienceMode: loadExperienceMode(), maskForegroundWhite: false, foregroundColor: DEFAULT_FOREGROUND_COLOR, backgroundColor: DEFAULT_BACKGROUND_COLOR, recentColors: [], savedColors: loadSavedColors(), savedPaletteUndo: null, toolOptions: DEFAULT_TOOL_OPTIONS, textFontSizeAutomatic: true, activeEssentialPanel: panelDockLayout.activeEssentialPanel, collapsedPanels: { ...panelDockLayout.collapsedPanels }, panelDockFocusRequest: null, panelDockFocusGeneration: 0, panelWidth: loadPanelDockWidth(), showRulers: canvasViewPreferences.showRulers, showGuides: true, showAnnotations: true, snapToGuides: true, showPixelGrid: canvasViewPreferences.showPixelGrid, showPanels: panelDockLayout.showPanels, showPerfHud: false, zenMode: false, hubOpen: true, compareEffectsEnabled: false, compareEffectsSplit: 0.5, compareEffectsPeek: false, effectSoloTarget: null,
     setActiveTool: (activeTool) => set((state) => ({ activeTool,
       ...(activeTool === 'text' && state.textFontSizeAutomatic && state.document
@@ -240,12 +246,12 @@ export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: W
     setActiveEssentialPanel: (activeEssentialPanel) => set((state) => { if (activeEssentialPanel === state.activeEssentialPanel) return {}; persistPanelLayout(activeEssentialPanel, state.collapsedPanels, state.showPanels); return { activeEssentialPanel }; }),
     setAllPanelsCollapsed: (collapsed) => set((state) => { if (state.experienceMode === 'essentials') return {}; const collapsedPanels = { ...state.collapsedPanels, ...panelsCollapsedState(state.collapsedPanels, state.experienceMode, collapsed) }; persistPanelLayout(state.activeEssentialPanel, collapsedPanels, state.showPanels); return { collapsedPanels }; }),
     focusPanel: (panel) => set((state) => { if (state.experienceMode === 'essentials') { if (!isEssentialPanelDockPanelId(panel) || panel === state.activeEssentialPanel) return {}; persistPanelLayout(panel, state.collapsedPanels, state.showPanels); return { activeEssentialPanel: panel }; } const visible = visiblePanelDockPanelIds(state.experienceMode); if (!visible.includes(panel)) return {}; const collapsedPanels = { ...state.collapsedPanels }; for (const id of visible) collapsedPanels[id] = id !== panel; persistPanelLayout(state.activeEssentialPanel, collapsedPanels, state.showPanels); return { collapsedPanels }; }),
-    requestPanelDockFocus: (panel) => set((state) => {
+    requestPanelDockFocus: (panel, effect) => set((state) => {
       if (!visiblePanelDockPanelIds(state.experienceMode).includes(panel)) return {};
       const generation = state.panelDockFocusGeneration + 1;
       return {
         panelDockFocusGeneration: generation,
-        panelDockFocusRequest: { generation, panel },
+        panelDockFocusRequest: { generation, panel, ...(effect ? { effect } : {}) },
       };
     }),
     acknowledgePanelDockFocus: (generation) => set((state) => (

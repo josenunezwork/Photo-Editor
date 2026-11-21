@@ -1,10 +1,7 @@
-import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
+import { forwardRef, useImperativeHandle, useRef, useState, type MutableRefObject } from 'react';
 
-import { Check, X } from 'lucide-react';
-
-import type { CanvasSize, Viewport } from '@/model/EditorValueTypes';
 import type { RectShape } from '@/model/Selection';
-import { IconButton, Tooltip } from '@/ui/primitives';
+import { Tooltip } from '@/ui/primitives';
 import { CropGeometryInput } from '@/ui/canvas/geometry/rectTransform';
 import { cropActionStripCopy } from './cropActionStripCopy';
 
@@ -17,10 +14,7 @@ interface CropActionStripProps {
   /** React 18 reserves ref on the lazy wrapper, so the completion handle travels as a prop. */
   completionRef?: MutableRefObject<CropPreviewCompletion | null>;
   rect: RectShape;
-  canvasSize: CanvasSize;
   documentSize: { width: number; height: number };
-  viewport: Viewport;
-  bottomControlsInsetPx: number;
   canvasFocusRef: MutableRefObject<HTMLElement | null>;
   onRectChange: (rect: RectShape, edge?: 'width' | 'height') => void;
   onApply: (rect: RectShape) => boolean;
@@ -37,10 +31,7 @@ interface CropActionStripProps {
 
 export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStripProps>(function CropActionStrip({
   rect,
-  canvasSize,
   documentSize,
-  viewport,
-  bottomControlsInsetPx,
   canvasFocusRef,
   completionRef,
   onRectChange,
@@ -88,48 +79,14 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
     },
   }));
 
-  useLayoutEffect(() => {
-    const strip = stripRef.current;
-    if (!strip) return;
-
-    const workspace = strip.closest<HTMLElement>('#canvas-workspace');
-    const bottomControls = workspace?.querySelector<HTMLElement>('[data-canvas-bottom-controls="true"]');
-    const place = () => {
-      const size = strip.getBoundingClientRect();
-      const workspaceBox = workspace?.getBoundingClientRect();
-      const controlsBox = bottomControls?.getBoundingClientRect();
-      const controlsTop = workspaceBox && controlsBox
-        ? controlsBox.top - workspaceBox.top
-        : canvasSize.height;
-      const safeBottom = Math.max(6, Math.min(
-        canvasSize.height - 6,
-        canvasSize.height - bottomControlsInsetPx - 6,
-        controlsTop - 6,
-      ));
-      const right = viewport.panX + (rect.x + rect.w) * viewport.zoom;
-      const cropTop = viewport.panY + rect.y * viewport.zoom;
-      const cropBottom = viewport.panY + (rect.y + rect.h) * viewport.zoom;
-      const below = cropBottom + 10;
-      const above = cropTop - size.height - 10;
-      const maxTop = Math.max(6, safeBottom - size.height);
-      const preferredTop = below + size.height <= safeBottom ? below : above >= 6 ? above : 6;
-
-      strip.style.left = `${Math.min(Math.max(right - size.width, 6), Math.max(6, canvasSize.width - size.width - 6))}px`;
-      strip.style.top = `${Math.min(Math.max(preferredTop, 6), maxTop)}px`;
-    };
-
-    place();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(place);
-    observer.observe(strip);
-    if (bottomControls) observer.observe(bottomControls);
-    return () => observer.disconnect();
-  }, [rect.x, rect.y, rect.w, rect.h, canvasSize.width, canvasSize.height, viewport.panX, viewport.panY, viewport.zoom, bottomControlsInsetPx]);
+  const status = finishFields ? cropActionStripCopy.finishFields
+    : straightenDisabled ? cropActionStripCopy.unsupported
+      : drawing ? cropActionStripCopy.drawing : autoMessage;
 
   return (
     <div
       aria-label={cropActionStripCopy.preview}
-      className="absolute z-20 flex w-[420px] max-w-[calc(100%-12px)] flex-col gap-1 rounded border border-border bg-panel p-1 shadow-xl shadow-black/30"
+      className="flex w-full min-w-0 shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-border bg-panel px-2 pt-1"
       data-crop-preview="true"
       onChangeCapture={() => setFinishFields(false)}
       onClick={(event) => event.stopPropagation()}
@@ -155,9 +112,8 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
       }}
       ref={stripRef}
       role="group"
-      style={{ left: 6, top: 6 }}
     >
-      <div className="flex w-full items-center gap-2">
+      <div className="flex min-w-0 flex-[1_1_460px] items-center gap-2">
         <div
           className="min-w-0 flex-1 overflow-x-auto"
           data-crop-geometry-scroll="true"
@@ -180,7 +136,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
           }}
           ref={geometryScrollRef}
         >
-          <div className="flex w-max items-center gap-2 border-r border-border pr-2">
+          <div className="flex w-max items-center gap-2">
             <CropGeometryInput
               accessibleLabel={cropActionStripCopy.x}
               label="X"
@@ -213,29 +169,29 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
         </div>
         <div className="flex shrink-0 items-center gap-1">
           <Tooltip content={cropActionStripCopy.applyHint} side="top">
-            <IconButton
-              className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
-              label={cropActionStripCopy.apply}
+            <button
+              aria-label={cropActionStripCopy.apply}
+              className="focus-ring h-7 shrink-0 rounded border border-accent-muted bg-active px-2 text-[11px] font-medium text-primary hover:bg-hover [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11"
               onClick={() => applyPreview(true)}
-              size="sm"
+              type="button"
             >
-              <Check aria-hidden="true" className="h-3.5 w-3.5" />
-            </IconButton>
+              {cropActionStripCopy.applyText}
+            </button>
           </Tooltip>
           <Tooltip content={cropActionStripCopy.cancelHint} side="top">
-            <IconButton
-              className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
-              label={cropActionStripCopy.cancel}
+            <button
+              aria-label={cropActionStripCopy.cancel}
+              className="focus-ring h-7 shrink-0 rounded border border-border px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11"
               onClick={cancelPreview}
-              size="sm"
+              type="button"
             >
-              <X aria-hidden="true" className="h-3.5 w-3.5" />
-            </IconButton>
+              {cropActionStripCopy.cancelText}
+            </button>
           </Tooltip>
         </div>
       </div>
-      {onAngleChange ? <div className="flex flex-wrap items-center gap-2 border-t border-border px-1 pt-1 text-[11px]">
-        <label className="flex w-full items-center gap-2">
+      {onAngleChange ? <div className="flex min-w-0 flex-[1_1_420px] flex-wrap items-center gap-2 text-[11px]">
+        <label className="flex min-w-40 flex-1 items-center gap-2">
           {cropActionStripCopy.straighten}
           <input aria-label={cropActionStripCopy.straighten} className="min-w-12 flex-1 accent-accent" disabled={straightenDisabled} max="45" min="-45" onChange={event => onAngleChange(Number(event.target.value) * Math.PI / 180)} step="0.1" type="range" value={angle * 180 / Math.PI} />
           <output className="w-12 shrink-0 text-right tabular-nums">{(angle * 180 / Math.PI).toFixed(1)}°</output>
@@ -246,9 +202,9 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
         }} title={cropActionStripCopy.autoHint} type="button">{cropActionStripCopy.auto}{analysing ? '…' : ''}</button>
         <button aria-pressed={drawing} className="focus-ring rounded border border-border px-2 py-1 disabled:opacity-40" disabled={straightenDisabled} onClick={onDrawHorizon} type="button">{cropActionStripCopy.draw}</button>
         <label className="flex items-center gap-1"><input checked={constrain} onChange={event => onConstrainChange?.(event.target.checked)} type="checkbox" />{cropActionStripCopy.constrain}</label>
-        {straightenDisabled || drawing || autoMessage ? <p className="w-full text-secondary" role="status">{straightenDisabled ? cropActionStripCopy.unsupported : drawing ? cropActionStripCopy.drawing : autoMessage}</p> : null}
       </div> : null}
-      {finishFields ? <p className="w-full px-1 text-[11px] text-secondary" role="status">{cropActionStripCopy.finishFields}</p> : null}
+      {/* Reserve prompt space so entering and finishing horizon mode leaves the photo under the pointer. */}
+      <p className="min-h-4 w-full text-[11px] leading-4 text-secondary" role="status">{status}</p>
     </div>
   );
 });

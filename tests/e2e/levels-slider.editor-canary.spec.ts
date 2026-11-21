@@ -1,10 +1,14 @@
+import { resolve } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { ADJUSTMENT_CONTROL_COPY } from '@/ui/panels/properties/adjustmentControlCopy';
 import { ADJUSTMENT_BEFORE_COPY } from '@/ui/canvas/adjustmentBeforeCopy';
 import { EFFECT_DRAFT_COPY } from '@/lib/effect/effectDraftCopy';
+import { effectWorkspaceEditorLabel } from '@/ui/panels/properties/effectWorkspaceCopy';
+import { CURVE_EDIT_COPY, LEVELS_INLINE_COPY } from '@/ui/panels/properties/toneWidgetsCopy';
+import type { CurveMap, LevelsMap } from '@/model/AdjustmentNode';
 
-import { collectBrowserErrors, openFreshEditor, settleRender } from './helpers';
+import { collectBrowserErrors, getStatus, openFreshEditor, settleRender } from './helpers';
 
 interface LevelsProbe {
   draft: boolean;
@@ -140,6 +144,95 @@ async function sliderTrack(slider: Locator): Promise<Locator> {
   return track;
 }
 
+function toneProbe(page: Page, type: 'levels' | 'curves') {
+  return page.evaluate(async (type) => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    const state = useEditorStore.getState();
+    const node = state.document?.layers.find(layer => layer.id === state.activeLayerId)
+      ?.effects.find(effect => effect.id === state.selectedEffectId);
+    return {
+      draft: state.effectDraft !== null,
+      history: state.history.undoStack.length,
+      value: node?.type === type ? node.params[type] as LevelsMap | CurveMap : null,
+    };
+  }, type);
+}
+
+for (const [width, height] of [[1440, 900], [1280, 720]] as const) {
+  test.describe(`Tone menu at ${width} × ${height}`, () => {
+    test.use({ viewport: { width, height } });
+
+    test('opens each tone editor directly and commits each live gesture once', async ({ page }) => {
+      const errors = collectBrowserErrors(page);
+      await openFreshEditor(page);
+      await page.locator('input[type=file]').first().setInputFiles(resolve('samples/scene.png'));
+      await expect(page.locator('[data-document-state="ready"]').first()).toBeVisible();
+      const start = await getStatus(page);
+      const image = page.getByRole('button', { name: 'Image', exact: true });
+      const tone = page.getByRole('menuitem', { name: 'Tone', exact: true });
+      const toneMenu = page.getByRole('menu', { name: 'Tone', exact: true });
+
+      await image.click();
+      await tone.click();
+      await toneMenu.getByRole('menuitem', { name: /^Levels\b/u }).click();
+      const levelsEditor = page.getByRole('region', { name: effectWorkspaceEditorLabel('Levels') });
+      await expect(levelsEditor).toBeFocused();
+      const black = levelsEditor.getByRole('slider', { name: LEVELS_INLINE_COPY.fields.lowInput, exact: true });
+      const input = levelsEditor.getByRole('spinbutton', { name: LEVELS_INLINE_COPY.fields.lowInput + ' value', exact: true });
+      await expect(black).toBeInViewport({ ratio: 1 });
+      await expect(input).toBeInViewport({ ratio: 1 });
+      const levelsBefore = await toneProbe(page, 'levels');
+      expect(levelsBefore.history).toBe(start.history.undoCount + 1);
+      expect((await getStatus(page)).structure.effectCount).toBe(start.structure.effectCount + 1);
+
+      const track = await sliderTrack(black);
+      await track.hover();
+      const trackBox = (await track.boundingBox())!;
+      expect(trackBox.width).toBeGreaterThan((await levelsEditor.boundingBox())!.width * 0.45);
+      const x = trackBox.x + trackBox.width * 0.3;
+      const y = trackBox.y + trackBox.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      const initialDragValue = Number(await black.getAttribute('aria-valuenow'));
+      await page.mouse.move(x + 6, y);
+      await expect.poll(async () => Number(await black.getAttribute('aria-valuenow'))).toBeGreaterThan(initialDragValue);
+      expect(Number(await black.getAttribute('aria-valuenow')) - initialDragValue).toBeLessThanOrEqual(0.06);
+      expect(await toneProbe(page, 'levels')).toMatchObject({ draft: true, history: levelsBefore.history });
+      await page.mouse.up();
+      await expect.poll(() => toneProbe(page, 'levels')).toMatchObject({ draft: false, history: levelsBefore.history + 1 });
+      await levelsEditor.press('ControlOrMeta+z');
+      await expect.poll(() => toneProbe(page, 'levels')).toEqual(levelsBefore);
+
+      await image.press('Enter');
+      await tone.press('ArrowRight');
+      await toneMenu.getByRole('menuitem', { name: /^Curves\b/u }).press('Enter');
+      const curvesEditor = page.getByRole('region', { name: effectWorkspaceEditorLabel('Curves') });
+      await expect(curvesEditor).toBeFocused();
+      const graph = curvesEditor.getByRole('group', { name: CURVE_EDIT_COPY.editor, exact: true });
+      await expect(graph).toBeInViewport({ ratio: 1 });
+      const curvesBefore = await toneProbe(page, 'curves');
+      expect(curvesBefore.history).toBe(levelsBefore.history + 1);
+      expect((await getStatus(page)).structure.effectCount).toBe(start.structure.effectCount + 2);
+      expect((curvesBefore.value as CurveMap).value).toHaveLength(2);
+
+      await graph.hover();
+      const graphBox = (await graph.boundingBox())!;
+      await page.mouse.move(graphBox.x + graphBox.width / 2, graphBox.y + graphBox.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(graphBox.x + graphBox.width * 0.55, graphBox.y + graphBox.height * 0.3);
+      await expect.poll(async () => (await toneProbe(page, 'curves')).value?.value).toEqual([
+        expect.anything(), expect.objectContaining({ y: expect.closeTo(0.7, 1) }), expect.anything(),
+      ]);
+      expect(await toneProbe(page, 'curves')).toMatchObject({ draft: true, history: curvesBefore.history });
+      await page.mouse.up();
+      await expect.poll(() => toneProbe(page, 'curves')).toMatchObject({ draft: false, history: curvesBefore.history + 1 });
+      await curvesEditor.press('ControlOrMeta+z');
+      await expect.poll(() => toneProbe(page, 'curves')).toEqual(curvesBefore);
+      errors.assertClean();
+    });
+  });
+}
+
 test.describe('Effect slider browser lifecycle', () => {
   test('a no-move thumb release clears pointer ownership before an endpoint keyboard no-op', async ({ page }) => {
     const errors = collectBrowserErrors(page);
@@ -186,6 +279,7 @@ test.describe('Effect slider browser lifecycle', () => {
     await page.mouse.move(box.x + box.width * 0.3, box.y + box.height / 2);
     await page.mouse.down();
     await page.mouse.move(box.x + box.width + 160, box.y + box.height / 2);
+    await expect.poll(() => levelsProbe(page)).toMatchObject({ draft: true, history: 0 });
     await page.mouse.up();
 
     await expect.poll(() => levelsProbe(page)).toMatchObject({ draft: false, history: 1 });

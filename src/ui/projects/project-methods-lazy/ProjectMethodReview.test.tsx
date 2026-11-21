@@ -141,12 +141,12 @@ it('moves a committed card while Keep is running and refreshes the ledger once a
   await capacityJob();
   vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
   let finish!: () => void;
-  keep.mockImplementationOnce(async (_jobId, ordinals, _ports, notify, _mode, shouldStop) => {
+  keep.mockImplementationOnce(async (_jobId, ordinals, _ports, notify, _mode, signal) => {
     const first = ordinals[0]!;
     items.value[first] = item(first, 'succeeded', { methodResult: {}, methodKeep: { state: 'kept' } });
     await (notify as (ordinal: number, outcome: ProjectMethodKeepOutcome, done: number) => Promise<void>)(first, 'kept', 1);
     await new Promise<void>(resolve => { finish = resolve; });
-    expect((shouldStop as () => boolean)()).toBe(true);
+    expect((signal as AbortSignal).aborted).toBe(true);
     return ['kept'];
   });
   const footer = renderReview();
@@ -352,7 +352,7 @@ it('keeps and undoes only the clicked card, and updates the pinned counts', asyn
   expect(within(ready).queryByText(COPY.undone)).toBeNull();
   expect((await undone.findByRole('button', { name: COPY.keep })).className).toBe(BUTTON);
   fireEvent.click(await footer.findByRole('button', { name: COPY.keepPassing(1) }));
-  expect(keep.mock.calls[1]!.slice(1)).toEqual([[0], ports, expect.any(Function), 'ready-only']);
+  expect(keep.mock.calls[1]!.slice(1)).toEqual([[0], ports, expect.any(Function), 'ready-only', expect.any(AbortSignal), expect.any(Function)]);
   await footer.findByText(COPY.keptCount(1, 2));
   expect(undone.getByText(COPY.undone)).toBeTruthy();
   fireEvent.click(undone.getByRole('button', { name: COPY.keep }));
@@ -525,10 +525,10 @@ it('shows a determinate progress bar and Stop button during multi-photo Keep All
     ...options: unknown[]
   ) => {
     const onResult = options[1] as ((ordinal: number, outcome: string, done: number) => Promise<void>) | undefined;
-    const shouldStop = options[3] as (() => boolean) | undefined;
+    const signal = options[3] as AbortSignal;
     const outcomes: string[] = [];
     for (const ordinal of ordinals) {
-      if (shouldStop?.()) break;
+      if (signal.aborted) break;
       if (ordinal === 0) await new Promise<void>(resolve => { finishFirst = resolve; });
       items.value[ordinal] = item(ordinal, 'succeeded', { methodResult: {}, methodKeep: { state: 'kept' } });
       outcomes.push('kept');
@@ -707,12 +707,12 @@ it('reconciles a stale Undo record when the review opens', async () => {
 });
 
 it('shows a busy peer row without blocking other results and refreshes on lock release', async () => {
-  items.value[0] = item(0, 'succeeded', { methodKeep: { state: 'kept' } });
-  items.value[2] = item(2, 'succeeded', { methodKeep: { state: 'kept' } });
-  renderReview();
+  items.value[0] = item(0, 'succeeded', { methodResult: {}, methodKeep: { state: 'kept' } });
+  items.value[2] = item(2, 'succeeded', { methodResult: {}, methodKeep: { state: 'kept' } });
+  const footer = renderReview();
   expect(await screen.findAllByRole('button', { name: COPY.undo })).toHaveLength(2);
   reconcileUndo.mockResolvedValue('peer-busy');
-  items.value[0] = item(0, 'succeeded', { methodKeep: { state: 'undo-intent', operationId: 'operation' } });
+  items.value[0] = item(0, 'succeeded', { methodResult: {}, methodKeep: { state: 'undo-intent', operationId: 'operation' } });
   await act(async () => {
     useAutomationJobsStore.setState({ jobs: [{ ...completedJob('job'), updatedAt: 2 }] });
   });
@@ -720,6 +720,7 @@ it('shows a busy peer row without blocking other results and refreshes on lock r
   expect(await screen.findByText(busyHeading)).toBeTruthy();
   expect(await screen.findByRole('heading', { name: 'Photo a' })).toBeTruthy();
   expect(screen.getAllByRole('button', { name: COPY.undo })).toHaveLength(1);
+  expect(footer.getByText(COPY.keptCount(1, 2))).toBeTruthy();
 
   reconcileUndo.mockResolvedValue('undone');
   expect(await screen.findByText(COPY.undone)).toBeTruthy();

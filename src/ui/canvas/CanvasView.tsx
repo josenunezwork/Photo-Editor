@@ -38,13 +38,14 @@ import { isEditableTarget } from '@/lib/shell/keymap';
 import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
 import type { RegionNavigationGestureV1 } from '@/ui/automation/agentRun/creative/partner/regions/RegionMaskOverlay';
 import { useCanvasFitInsets } from './hooks/useCanvasFitInsets';
-import { Component, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SetStateAction } from 'react';
+import { Component, Suspense, lazy, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SetStateAction } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Blend, Copy, GripVertical, Scan, Sparkles, X } from 'lucide-react';
 
 import { useSelectionOutline } from './overlay/useSelectionOutline';
 import { CloneCursorPreview } from './overlay/cloneCursorPreview';
+import { clonePaintLayerIsEligible, cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
 import {
   drawLassoDragOverlay,
   drawMagneticLassoDragOverlay,
@@ -58,7 +59,7 @@ import type { PixelProvenanceResult } from '@/lib/pixelOps/pixelProvenance';
 import type { ResourceManager, ResourceManagerSnapshot } from '@/engine/ResourceManager';
 import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureSnapshot';
 import type { AgentDocumentGeometryResourceBundle } from '@/engine/agentDocumentGeometryResources';
-import { addLayer, getLayerAndDescendantIds, replaceLayers, type Document as EditorDocument } from '@/model/Document';
+import { addLayer, getLayerAndDescendantIds, replaceLayers, remapImportedDocumentIds as remapImportedProjectIds, type Document as EditorDocument } from '@/model/Document';
 import { activeLayerOf, createId, createRasterLayer, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
 import { applyTextDraftMutation, beginTextDraftComposition, createTextDraftSession, finishTextDraftComposition, redoTextDraft, setTextDraftSelection, undoTextDraft, type TextDraftSession } from '@/lib/text/textDraft';
 import type { TextInputCompositionChange, TextInputRejected } from '@/ui/hooks/useTextInputSplices';
@@ -111,6 +112,7 @@ import {
 } from '@/lib/platform/sessionRecovery';
 import { hydrateRecoverySavedSelections } from '@/lib/platform/recoverySavedSelections';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
+import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNotice } from '@/ui/layout/EditorNoticeSeat';
 import { writeRecoveryCheckpointTabs } from './recoveryCheckpointWriter';
 import { registerRecoveryCheckpointWriter, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
 import {
@@ -147,8 +149,11 @@ import { selectionRetainedBytes } from '@/model/Selection';
 import {
   documentToSourcePoint,
   layerContainsDocumentPoint,
+  layerHasVisibleAncestry,
   sourceToDocumentPoint,
+  trySourceToDocumentPoint,
 } from '@/lib/layer/layerTransform';
+import { HIDDEN_DRAWABLE_EDIT_NOTICE } from '@/ui/canvas/pixelOps/drawableEditCopy';
 import { textToSelection } from '@/lib/text/textSelection';
 import { layoutFrameColumns } from '@/model/LayoutFrame';
 import { penDraftToVectorPath } from '@/lib/shell/penDraft';
@@ -199,6 +204,7 @@ import {
 } from '@/lib/shell/hubOpenTransition';
 import { useEditorCommandRegistry } from '@/ui/automation/shared/EditorCommandRegistry';
 import { ConfirmDialog, Dialog, IconButton, Tooltip } from '@/ui/primitives';
+import { LayerName } from '@/ui/primitives/LayerName';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import type { ArchiveResultItem } from '@/ui/projects/projectArchiveResultModel';
 import { buildRulerTicks } from '@/lib/shell/rulers';
@@ -382,7 +388,7 @@ import { shouldMountNotificationCenter } from './overlay/notificationCenterMount
 import { CanvasViewBar } from './overlay/CanvasViewBar';
 import { InstantEffectPill } from './overlay/InstantEffectPill';
 import type { CropPreviewCompletion } from './overlay/CropActionStrip';
-import { CANVAS_PEEK_INSET_VARIABLE, SELECTION_HUD_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';
+import { SELECTION_HUD_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';
 import { SELECTION_HUD_JOBS_CLEARANCE_CLASS } from './overlay/canvasCornerSeats';
 import {
   clampRectToDocument,
@@ -605,6 +611,7 @@ const RecoveryReviewDialog = retryableSurface(async () => ({ default: (await imp
 const ProjectsSection = retryableSurface(async () => ({ default: (await import('@/ui/hub/ProjectsSection')).ProjectsSection }), 'Projects', 'inline');
 const CropActionStrip = retryableSurface(async () => ({ default: (await import('./overlay/CropActionStrip')).CropActionStrip }), 'Crop', 'inline');
 const SelectionRefinementMount = retryableSurface(async () => ({ default: (await import('./SelectionRefinementMount')).SelectionRefinementMount }), 'Selection Refinement', 'inline');
+const SubjectPartsReview = lazy(async () => ({ default: (await import('./segmentation-lazy/LocalSegmentationSelectionHost')).SubjectPartsReview }));
 const NotificationCenterLazy = retryableSurface(async () => ({ default: (await import('./overlay/NotificationCenter')).NotificationCenter }), 'Notifications', 'inline');
 /*
  * CR8 Cut B — the editor coach's one lazy seam.
@@ -896,37 +903,6 @@ function normalizeProjectFileName(name: string): string {
   return sanitizeFileName(withoutExtension) + '.gimpshop';
 }
 
-function remapImportedProjectIds(document: EditorDocument): {
-  document: EditorDocument;
-  sourceLayerIdByRuntimeId: Map<string, string>;
-} {
-  const layerIdMap = new Map(document.layers.map((layer) => [layer.id, createId('layer')]));
-  const sourceLayerIdByRuntimeId = new Map<string, string>();
-  const layers = document.layers.map((layer) => {
-    const id = layerIdMap.get(layer.id) ?? createId('layer');
-    sourceLayerIdByRuntimeId.set(id, layer.id);
-    return {
-      ...layer,
-      id,
-      parentId: layer.parentId ? layerIdMap.get(layer.parentId) ?? null : null,
-      effects: layer.effects.map((effect) => ({ ...effect, id: createId('effect') })),
-      styles: layer.styles.map((style) => ({ ...style, id: createId('style') })),
-    };
-  });
-
-  return {
-    sourceLayerIdByRuntimeId,
-    document: {
-      ...document,
-      id: createId('doc'),
-      layers,
-      activeLayerId: document.activeLayerId ? layerIdMap.get(document.activeLayerId) ?? null : null,
-      guides: document.guides.map((guide) => ({ ...guide, id: createId('guide') })),
-      selection: document.selection ? { ...document.selection, id: createId('selection') } : null,
-    },
-  };
-}
-
 async function readImageFileFromClipboard(): Promise<File | null> {
   if (!navigator.clipboard || typeof navigator.clipboard.read !== 'function') {
     throw new Error('Reading images from the clipboard is not supported in this browser.');
@@ -1066,7 +1042,7 @@ export interface OverlayLiveSignature {
   readonly viewportZoom: number;
   /** `brushCursorRef.current`. */
   readonly cursor: unknown;
-  /** `cloneSourceRef.current`. */
+  /** Sampling point in document coordinates. */
   readonly cloneSource: unknown;
   /** `cloneAlignedOffsetRef.current`. */
   readonly cloneAlignedOffset: unknown;
@@ -1152,7 +1128,7 @@ function CanvasZoomReadout({
   }
 
   return (
-    <div className="pointer-events-none absolute left-1/2 top-12 z-30 -translate-x-1/2 rounded border border-border bg-panel px-3 py-1.5 text-[12px] text-primary shadow-xl shadow-black/30">
+    <div className={EDITOR_NOTICE_CLASS + ' border-border bg-panel'}>
       {Math.round(zoomReadout * 100)}%
     </div>
   );
@@ -1338,13 +1314,15 @@ export function LayerPickerMenu({ layers, onClose, onSelectLayer, openerRef, pic
           </DropdownMenu.Label>
           {entries.map((layer) => (
             <DropdownMenu.Item
+              aria-label={layer.name + (layer.text ? ' Text' : ' Layer')}
               className={LAYER_PICKER_ITEM_CLASS}
               key={layer.id}
+              title={layer.name}
               onSelect={() => {
                 onSelectLayer(layer.id);
               }}
             >
-              <span className="truncate">{layer.name}</span>
+              <LayerName name={layer.name} />
               <span className="shrink-0 text-[9px] uppercase text-muted">{layer.text ? 'Text' : 'Layer'}</span>
             </DropdownMenu.Item>
           ))}
@@ -1516,7 +1494,6 @@ export function CanvasView() {
     healStrokeRef,
     cloneAlignedOffsetRef,
     cloneRef,
-    cloneSourceRef,
     convolveRef,
     commitCropRef,
     guideDraft,
@@ -1543,6 +1520,8 @@ export function CanvasView() {
   // the canvas exactly like the wand's hover preview: it renders as provisional
   // marching ants and never becomes document.selection until the dialog submits.
   const [overlayPreviewSelection, setOverlayPreviewSelection] = useState<Selection | null>(null);
+  const [subjectSelectionPreview, setSubjectSelectionPreview] = useState<Selection | null>(null);
+  const displayedOverlayPreview = subjectSelectionPreview ?? overlayPreviewSelection;
   const [historyScrubPreview, setHistoryScrubPreview] = useState<HistoryScrubPreview | null>(null);
   const [annotationPlacementActive, setAnnotationPlacementActive] = useState(false);
   const [openAnnotationId, setOpenAnnotationId] = useState<string | null>(null);
@@ -1733,6 +1712,7 @@ export function CanvasView() {
   const setLayerThumbnails = useEditorStore((state) => state.setLayerThumbnails);
   const activeEditTarget = useEditorStore((state) => state.activeEditTarget);
   const toolOptions = useEditorStore((state) => state.toolOptions);
+  const cloneSource = useEditorStore((state) => state.cloneSource);
   const foregroundColor = useEditorStore(paintForegroundColor);
   const backgroundColor = useEditorStore(paintBackgroundColor);
   const setForegroundColor = useEditorStore((state) => state.setForegroundColor);
@@ -1826,7 +1806,7 @@ export function CanvasView() {
   const [toasts, setToasts] = useState<EditorNotification[]>([]);
   const [notificationHistory, setNotificationHistory] = useState<EditorNotification[]>([]);
   const [workBusyLabel, setBusyLabel] = useState<string | null>(null);
-  const { outline: { selectionBoundary, drawMarchingAnts, advanceSelectionBoundary }, loading: selectionOutlineLoading, failed: selectionOutlineFailed, retry: retrySelectionOutline } = useSelectionOutline(Boolean(document?.selection?.bounds || wandPreviewSelection?.bounds || overlayPreviewSelection?.bounds));
+  const { outline: { selectionBoundary, drawMarchingAnts, advanceSelectionBoundary }, loading: selectionOutlineLoading, failed: selectionOutlineFailed, retry: retrySelectionOutline } = useSelectionOutline(Boolean(document?.selection?.bounds || wandPreviewSelection?.bounds || displayedOverlayPreview?.bounds));
   const busyLabel = workBusyLabel ?? (selectionOutlineLoading ? selectionOutlineBusyLabel : null);
   const [lookPresetPreviewState, setLookPresetPreviewState] = useState<LookPresetPreviewSummary | null>(null);
   const [transientDocumentPreviewState, setTransientDocumentPreviewState] = useState<{
@@ -2857,7 +2837,8 @@ export function CanvasView() {
   };
 
   useEffect(() => {
-    cloneSourceRef.current = null;
+    const live = useEditorStore.getState();
+    if (live.cloneSource && live.cloneSource.documentId !== document?.id) live.setCloneSource(null);
     cloneAlignedOffsetRef.current = null;
     guideDragRef.current = null;
     setGuideDraft(null);
@@ -2868,7 +2849,7 @@ export function CanvasView() {
     setPixelProvenanceResult(null);
     disposeAbandonedStrokeBackups();
   // eslint-disable-next-line react-hooks/exhaustive-deps -- The render-local disposer must not turn document-identity cleanup into every-render cleanup that abandons in-flight stroke backups.
-  }, [cloneAlignedOffsetRef, cloneSourceRef, document?.id, guideDragRef, setGuideDraft, setSelectedGuideId]);
+  }, [cloneAlignedOffsetRef, document?.id, guideDragRef, setGuideDraft, setSelectedGuideId]);
 
   useEffect(() => {
     if (selectedGuideId && !document?.guides.some((guide) => guide.id === selectedGuideId)) {
@@ -3543,14 +3524,14 @@ export function CanvasView() {
     // While quick mask is active the committed selection renders as the red
     // tint instead of marching ants, so the boundary extraction is skipped
     // outright; wand/overlay *preview* boundaries keep drawing.
-    let committedSelectionBoundary = !quickMaskActive && !selectionRefinement.view?.preview && document?.selection?.bounds
+    let committedSelectionBoundary = !quickMaskActive && !subjectSelectionPreview && !selectionRefinement.view?.preview && document?.selection?.bounds
       ? selectionBoundary(document.selection, viewport, canvasSize, 'committed')
       : null;
-    let wandPreviewBoundary = wandPreviewSelection?.bounds
+    let wandPreviewBoundary = !subjectSelectionPreview && wandPreviewSelection?.bounds
       ? selectionBoundary(wandPreviewSelection, viewport, canvasSize, 'preview')
       : null;
-    let overlayPreviewBoundary = overlayPreviewSelection?.bounds
-      ? selectionBoundary(overlayPreviewSelection, viewport, canvasSize, 'preview')
+    let overlayPreviewBoundary = displayedOverlayPreview?.bounds
+      ? selectionBoundary(displayedOverlayPreview, viewport, canvasSize, 'preview')
       : null;
 
     /*
@@ -4185,6 +4166,14 @@ export function CanvasView() {
       context.fillText(detailText, panelX + 39, panelY + 30);
     };
 
+    const pickedSource = cloneSourcePoint(cloneSource, document?.id);
+    const cloneLayer = activeTool === 'clone' ? activeRasterLayer(document) : null;
+    const cloningMask = Boolean(cloneLayer?.hasMask && activeEditTarget?.layerId === cloneLayer.id && activeEditTarget.kind === 'mask');
+    const sourcePoint = activeTool === 'clone' && pickedSource
+      && (!document || !clonePaintLayerIsEligible(cloneLayer, cloningMask)
+        || !cloneSourceBufferPoint(pickedSource, document, cloneLayer, toolOptions.cloneSampleMerged))
+      ? null : pickedSource;
+
     const draw = () => {
       /*
         PERF/F10 — read every live input this frame could draw from, then skip
@@ -4202,7 +4191,7 @@ export function CanvasView() {
         viewportPanY: viewport.panY,
         viewportZoom: viewport.zoom,
         cursor: brushCursorRef.current,
-        cloneSource: cloneSourceRef.current,
+        cloneSource: sourcePoint,
         cloneAlignedOffset: cloneAlignedOffsetRef.current,
         quickMaskSession,
         quickMaskRevision: quickMaskSession ? quickMaskSession.revision : -1,
@@ -4226,14 +4215,14 @@ export function CanvasView() {
         || boundaryViewport.zoom !== viewport.zoom
       ) {
         boundaryViewport = viewport;
-        committedSelectionBoundary = !quickMaskActive && !selectionRefinement.view?.preview && document?.selection?.bounds
+        committedSelectionBoundary = !quickMaskActive && !subjectSelectionPreview && !selectionRefinement.view?.preview && document?.selection?.bounds
           ? selectionBoundary(document.selection, viewport, canvasSize, 'committed')
           : null;
-        wandPreviewBoundary = wandPreviewSelection?.bounds
+        wandPreviewBoundary = !subjectSelectionPreview && wandPreviewSelection?.bounds
           ? selectionBoundary(wandPreviewSelection, viewport, canvasSize, 'preview')
           : null;
-        overlayPreviewBoundary = overlayPreviewSelection?.bounds
-          ? selectionBoundary(overlayPreviewSelection, viewport, canvasSize, 'preview')
+        overlayPreviewBoundary = displayedOverlayPreview?.bounds
+          ? selectionBoundary(displayedOverlayPreview, viewport, canvasSize, 'preview')
           : null;
       }
 
@@ -4424,8 +4413,7 @@ export function CanvasView() {
 
       drawPickedColorHud();
 
-      if ((activeTool === 'clone' || activeTool === 'heal') && cloneSourceRef.current && document) {
-        const sourcePoint = cloneSourceRef.current;
+      if ((activeTool === 'clone' || activeTool === 'heal') && sourcePoint && document) {
         const source = toScreen(sourcePoint);
         const markerSize = 7;
         const panelWidth = 142;
@@ -4584,7 +4572,7 @@ export function CanvasView() {
       window.removeEventListener(APPEARANCE_RESOLVED_EVENT, refreshHandleInk);
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Whole canvasSize/toolOptions objects would restart the load-order-sensitive overlay rAF for unrelated changes; every scalar render input is listed explicitly.
-  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, activeTool, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneSourceRef, document, guideDraft, interaction, lastPickedColor, overlayPreviewSelection, quickMaskActive, quickMaskStrokeRef, selectionRefinement.view?.preview, selectedGuideId, showGuides, showPixelGrid, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, vectorSelection, wandPreviewSelection]);
+  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, activeEditTarget, activeTool, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneSource, displayedOverlayPreview, document, guideDraft, interaction, lastPickedColor, quickMaskActive, quickMaskStrokeRef, selectionRefinement.view?.preview, selectedGuideId, showGuides, showPixelGrid, subjectSelectionPreview, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, vectorSelection, wandPreviewSelection]);
 
   const thumbnailDocumentId = document?.id ?? null;
   const thumbnailDocumentRevision = document?.revision ?? null;
@@ -4967,9 +4955,8 @@ export function CanvasView() {
       h: Math.min(sourceSize.h, Math.max(48, layer.text.fontSize * layer.text.lineHeight * 2)),
     };
     useEditorStore.getState().setActiveLayer(layer.id);
-    // `setActiveLayer` publishes a fresh document object even when this layer
-    // was already active. Capture the post-publication identity that the text
-    // transaction must fence, never the pre-call object.
+    // Selecting another layer can publish a new document object. Fence the
+    // text draft against the document after selection settles.
     const editDocument = useEditorStore.getState().document;
     const editLayer = findLayerById(editDocument?.layers, layer.id);
     if (!editDocument || !editLayer?.text || editLayer.locked) return false;
@@ -5011,6 +4998,30 @@ export function CanvasView() {
     if (edit?.creationCommand) useEditorStore.getState().cancelTextLayerCreation(edit.layerId, edit.creationCommand);
     setInlineTextEdit(null);
   }, [setInlineTextEdit]);
+
+  const editActiveTextOnCanvas = useCallback((documentId: string, layerId: string): boolean => {
+    const state = useEditorStore.getState();
+    const tabs = useDocumentTabsStore.getState();
+    const document = state.document;
+    if (!document || document.id !== documentId || state.activeLayerId !== layerId
+      || tabs.busy || tabs.transitioning || state.automationDocumentIsolationActive
+      || state.automationIsolationQuarantine || state.studioPublicationTransitionQuarantine
+      || renderHaltedRef.current || guideWorkflowEditIsActive()) return false;
+
+    const layer = findLayerById(document.layers, layerId);
+    if (!layer?.text || layer.locked || !layerHasVisibleAncestry(document, layer)) return false;
+    const origin = trySourceToDocumentPoint(layer, layer.text);
+    const workspace = containerRef.current;
+    if (!origin || !workspace || !beginInlineTextEdit(layer)) return false;
+
+    const { panX, panY, zoom } = state.viewport;
+    const screenX = panX + origin.x * zoom;
+    const screenY = panY + origin.y * zoom;
+    if (screenX < 0 || screenX >= workspace.clientWidth || screenY < 0 || screenY >= workspace.clientHeight) {
+      state.setViewport({ panX: workspace.clientWidth / 2 - origin.x * zoom, panY: workspace.clientHeight / 2 - origin.y * zoom, zoom });
+    }
+    return true;
+  }, [beginInlineTextEdit, guideWorkflowEditIsActive]);
 
   const commitInlineTextEdit = useCallback((): InlineTextEditSettlement => {
     if (inlineTextComposingRef.current) {
@@ -6658,6 +6669,10 @@ export function CanvasView() {
         showToast(messages.noLayer, 'error');
         return canvasActionNoOp(messages.noLayer, revisionBefore);
       }
+      if (!layerHasVisibleAncestry(currentDocument, layer)) {
+        showToast(HIDDEN_DRAWABLE_EDIT_NOTICE, 'info');
+        return canvasActionNoOp(HIDDEN_DRAWABLE_EDIT_NOTICE, revisionBefore);
+      }
       const selection = currentDocument.selection;
       if (!selection?.bounds) {
         showToast(messages.noSelection, 'info');
@@ -7268,6 +7283,10 @@ export function CanvasView() {
       || !bridge.applyImageRegion || !document.selection) {
       showToast('Select an unlocked raster layer and make a selection around the eye first.', 'info');
       return canvasActionNoOp('Select an unlocked raster layer and make a selection around the eye first.', document?.revision ?? null);
+    }
+    if (!layerHasVisibleAncestry(document, layer)) {
+      showToast(HIDDEN_DRAWABLE_EDIT_NOTICE, 'info');
+      return canvasActionNoOp(HIDDEN_DRAWABLE_EDIT_NOTICE, document.revision);
     }
     const plan = redEyeSelectionRegion(layer, document.selection);
     if (!plan) {
@@ -8031,7 +8050,11 @@ export function CanvasView() {
    * are deliberately before the lazy codec and strict isolation; once checked
    * resource work starts every failure restores the exact captured predecessor.
    */
-  const executeManualDocumentGeometry = useCallback((operationInput: DocumentGeometryOperation, afterTransform?: (after: EditorDocument) => EditorDocument): Promise<DocumentCommitWitness | undefined> => {
+  const executeManualDocumentGeometry = useCallback((
+    operationInput: DocumentGeometryOperation,
+    afterTransform?: (after: EditorDocument) => EditorDocument,
+    fitViewportOnAspectChange = false,
+  ): Promise<DocumentCommitWitness | undefined> => {
     const operation = Object.freeze({ ...operationInput }) as DocumentGeometryOperation;
     return (async (): Promise<DocumentCommitWitness | undefined> => {
       const initial = useEditorStore.getState();
@@ -8080,7 +8103,8 @@ export function CanvasView() {
             return;
           }
           const { executeBoundedGeometry } = await import('./boundedGeometryTransaction');
-          return await executeBoundedGeometry({ runtime, precision: renderPrecision, plan: planned, afterTransform, currentRuntime: () => compositorRef.current,
+          return await executeBoundedGeometry({ runtime, precision: renderPrecision, plan: planned, afterTransform, fitViewportOnAspectChange,
+            currentRuntime: () => compositorRef.current,
             isEditing: sourceDocumentEditIsActive,
             pauseRendering: paused => {
               renderHaltedRef.current = paused || runtime.isContextLost() || !!useEditorStore.getState().automationIsolationQuarantine;
@@ -8190,7 +8214,7 @@ export function CanvasView() {
             () => {},
             undefined,
             0,
-            { isolationToken: token },
+            { isolationToken: token, fitViewportOnAspectChange },
           );
           const published = useEditorStore.getState().document;
           publicationStarted = witness !== null || published !== beforeDocument || useEditorStore.getState().history !== initial.history;
@@ -8258,6 +8282,7 @@ export function CanvasView() {
           accounting.retainedCpuBytes,
           {
             isolationToken: token,
+            fitViewportOnAspectChange,
             disposeRetainedSnapshots: retire,
             resourceReplayRecovery: {
               compensateRedo: () => compensate(work.beforePlan, retainedBefore),
@@ -8310,7 +8335,9 @@ export function CanvasView() {
       }
     })();
   }, [renderPrecision, showToast, sourceDocumentEditIsActive]);
-  manualDocumentGeometryRef.current = executeManualDocumentGeometry;
+  manualDocumentGeometryRef.current = (operation) => executeManualDocumentGeometry(
+    operation, undefined, operation.kind.startsWith('rotate-') || operation.kind.startsWith('flip-'),
+  );
 
   const resizeCanvasAction = useCallback(
     ({ width, height, anchor }: SizeRequest, options?: CanvasMutationOptions) => {
@@ -8744,15 +8771,16 @@ export function CanvasView() {
     return useEditorStore.getState().document === expectedDocument && !signal.aborted ? fallback : null;
   }, [resolveWandWorkerHost]);
 
-  const selectSubject = useSubjectSelectionCommand(compositorRef, guideWorkflowEditIsActive, message => showToast(message, 'info'), () => { dirtyRef.current = true; },
+  const subjectSelection = useSubjectSelectionCommand(compositorRef, guideWorkflowEditIsActive, message => showToast(message, 'info'), () => { dirtyRef.current = true; },
     () => !!latestRef.current.document && !tabTransitionRef.current && !dirtyRef.current && !renderHaltedRef.current && !guideWorkflowEditIsActive()
       && deferHeavyWorkRef.current.size === 0 && !wholeLayerWorkerHostRef.current?.busy && contentAwareScaleOperationRef.current === null
       && !globalThis.document.querySelector(OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR)
       && canvasInteractionState.panRef.current === null && pinchRef.current === null
       && Date.now() - lastViewportActivityAtRef.current >= 600 && !useEditorStore.getState().hubOpen,
-    beginWandBusyOverlay);
-  const openLocalSegmentationSelection = useCallback(async (initialKind: 'subject' | 'background' | 'sky-estimate' = 'subject', mode?: import('@/model/Selection').SelectionCombineMode) => {
-    if (initialKind !== 'sky-estimate') return selectSubject(initialKind, mode);
+    beginWandBusyOverlay, setSubjectSelectionPreview);
+  const { select: selectSubject } = subjectSelection;
+  const openLocalSegmentationSelection = useCallback(async (initialKind: 'subject' | 'background' | 'sky-estimate' = 'subject', mode?: import('@/model/Selection').SelectionCombineMode, reviewDetachedParts = true) => {
+    if (initialKind !== 'sky-estimate') return selectSubject(initialKind, mode, reviewDetachedParts);
     const currentDocument = useEditorStore.getState().document;
     if (!compositorRef.current || !currentDocument) return;
     if (currentDocument.width * currentDocument.height > 16 * 1024 * 1024) {
@@ -9504,6 +9532,7 @@ export function CanvasView() {
       closeDocumentTab,
       reviewRecoveryCheckpoints: recoveryReview.review,
       startCropPreview: cropPreviewEntry.start,
+      editActiveTextOnCanvas,
       openSelectionRefinement: selectionRefinement.open,
       openFilePicker,
       openNewDocumentSetup,
@@ -9671,10 +9700,12 @@ export function CanvasView() {
   });
   const {
     cancelPaintGesture,
+    clearHealEdgeReadout,
     clearPointerCursor,
     commitCrop,
     cursorClass,
     endPointer,
+    healEdgeReadoutRef,
     onCanvasContextMenu,
     onCanvasDoubleClick,
     onPointerDown,
@@ -9801,36 +9832,6 @@ export function CanvasView() {
   const comparisonGeometry = comparisonActive
     ? effectComparisonVisibleGeometry(document, viewport, canvasSize, compareEffectsPeek ? 1 : compareEffectsSplit)
     : null;
-  // Circle It positions its anchors in canvas coordinates. Measure the
-  // bottom controls when Ask lifts them so the anchors clear both surfaces.
-  const [bottomControlsInsetPx, setBottomControlsInsetPx] = useState(0);
-  useEffect(() => {
-    const node = containerRef.current;
-    if (!node || typeof window === 'undefined') return;
-    const controls = node.querySelector<HTMLElement>('[data-canvas-bottom-controls="true"]');
-    const read = () => {
-      const published = Number.parseFloat(
-        window.getComputedStyle(node).getPropertyValue(CANVAS_PEEK_INSET_VARIABLE),
-      );
-      const strip = Number.isFinite(published) && published > 0 ? published : 0;
-      if (strip <= 0) { setBottomControlsInsetPx(0); return; }
-      const chrome = controls?.getBoundingClientRect();
-      const box = node.getBoundingClientRect();
-      setBottomControlsInsetPx(
-        chrome && chrome.height > 0 ? Math.max(strip, box.bottom - chrome.top) : strip,
-      );
-    };
-    read();
-    const resize = new ResizeObserver(read);
-    if (controls) resize.observe(controls);
-    let declaring: HTMLElement | null = node;
-    while (declaring && declaring.style.getPropertyValue(CANVAS_PEEK_INSET_VARIABLE) === '') {
-      declaring = declaring.parentElement;
-    }
-    const style = declaring === null ? null : new MutationObserver(read);
-    if (declaring && style) style.observe(declaring, { attributeFilter: ['style'], attributes: true });
-    return () => { resize.disconnect(); style?.disconnect(); };
-  }, []);
   useCanvasFitInsets(containerRef);
 
   const comparisonValueText = effectComparisonSliderValueText(compareEffectsSplit);
@@ -9888,10 +9889,15 @@ export function CanvasView() {
       dirtyRef.current = true;
     }
   }, [interaction]);
-  const cropPreview = interaction?.type === 'crop' && document
+  const cropPreview = interaction?.type === 'crop' && document && !hubOpen
     ? (() => {
+        // A new strip would resize the canvas under the pointer. During a redraw,
+        // keep the existing strip seated until the replacement rectangle is ready.
+        const redrawBase = interaction.drag?.kind === 'draw' ? interaction.drag.baseRect : null;
+        if (redrawBase && !rectHasArea(redrawBase)) return null;
         const rect = cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false);
-        return rectHasArea(rect) ? { ...interaction, rect } : null;
+        if (rectHasArea(rect)) return { ...interaction, rect };
+        return redrawBase ? { ...interaction, rect: redrawBase } : null;
       })()
     : null;
   const inlineTextActionsPosition = inlineTextScreenBounds
@@ -9911,7 +9917,184 @@ export function CanvasView() {
   const PerfHud = perfHud;
   const CullMode = cullMode;
   const notificationCenterMounted = shouldMountNotificationCenter(toasts, notificationHistory);
-  return (
+  return <>
+    {cropPreview && document ? (
+      <Suspense fallback={null}><CropActionStrip
+        canvasFocusRef={containerRef}
+        documentSize={document}
+        angle={cropPreview.angle}
+        constrain={cropPreview.constrain !== false}
+        drawing={cropPreview.drawHorizon}
+        straightenDisabled={document.layers.some(layer => layer.type !== 'raster' && layer.hasMask)}
+        onAngleChange={(angle) => {
+          if (!cropPreviewEntry.current()) return;
+          setInteraction(current => current?.type === 'crop' ? { ...current, angle } : current);
+          dirtyRef.current = true;
+        }}
+        onConstrainChange={(constrain) => {
+          useCropSession.setState({ constrain });
+          if (cropPreviewEntry.current()) setInteraction(current => current?.type === 'crop' ? { ...current, constrain } : current);
+        }}
+        onDrawHorizon={() => {
+          if (cropPreviewEntry.current()) setInteraction(current => current?.type === 'crop' ? { ...current, drawHorizon: !current.drawHorizon } : current);
+          containerRef.current?.focus({ preventScroll: true });
+        }}
+        onAuto={async () => {
+          const source = useEditorStore.getState().document;
+          const original = interactionRef.current;
+          if (!source || original?.type !== 'crop' || !cropPreviewEntry.current()) return null;
+          const { proposeStraighten } = await import('@/tools/autoStraighten');
+          if (useEditorStore.getState().document !== source || interactionRef.current !== original || !cropPreviewEntry.current()) return null;
+          const sample = compositorRef.current?.captureCompositeSample(source, 384);
+          dirtyRef.current = true;
+          const proposal = sample ? proposeStraighten(sample) : null;
+          if (proposal) setInteraction(current => current === original ? { ...original, angle: proposal.angle } : current);
+          return proposal !== null;
+        }}
+        onApply={(rect) => {
+          if (!cropPreviewEntry.current()) return false;
+          if (interactionRef.current?.type !== 'crop') return false;
+          commitCrop(rect, { angle: interactionRef.current.angle, constrain: interactionRef.current.constrain });
+          return interactionRef.current === null;
+        }}
+        onCancel={() => {
+          if (interactionRef.current?.type !== 'crop') return false;
+          interactionRef.current = null;
+          setInteraction(null);
+          return true;
+        }}
+        onRectChange={(rect, edge) => {
+          if (cropPreviewEntry.current()) updateCropPreviewRect(rect, edge);
+        }}
+        rect={cropPreview.rect}
+        completionRef={cropPreviewCompletionRef}
+      /></Suspense>
+    ) : null}
+    <EditorNotice>
+      {showPerfHud && perfHudUnavailable ? (
+        <div className={EDITOR_NOTICE_CLASS + ' border-warn-border bg-warn-surface'} role="status">
+          <span className={EDITOR_NOTICE_MESSAGE_CLASS}>Performance diagnostics are unavailable offline.</span>
+          <button className="focus-ring pointer-events-auto shrink-0 rounded px-2 text-secondary hover:bg-hover [@media(pointer:coarse)]:h-11" onClick={() => { setPerfHudUnavailable(false); setPerfHudAttempt((attempt) => attempt + 1); }} type="button">Retry</button>
+        </div>
+      ) : null}
+      {transientDocumentPreviewState ? (
+        <div
+          aria-hidden="true"
+          className={EDITOR_NOTICE_CLASS + ' border-ask bg-ask-muted'}
+          data-transient-document-preview-chip="true"
+        >
+          <Sparkles className="h-3.5 w-3.5 shrink-0 text-ask" />
+          <span className="min-w-0 truncate">{transientDocumentPreviewState.visualLabel}</span>
+        </div>
+      ) : null}
+      {lookPresetPreviewVisible && lookPresetPreviewState ? (
+        <div
+          aria-hidden="true"
+          className={EDITOR_NOTICE_CLASS + ' border-accent-muted bg-panel'}
+          data-look-preview-hud="true"
+        >
+          <Sparkles className="h-3.5 w-3.5 shrink-0 text-accent-hover" />
+          <span className="min-w-0 truncate">
+            Previewing {lookPresetPreviewState.presetLabel} · {lookPresetPreviewNodeLabel}
+          </span>
+        </div>
+      ) : null}
+      {effectSoloPreviewVisible && effectSoloPreviewState ? (
+        <div
+          aria-hidden="true"
+          className={EDITOR_NOTICE_CLASS + ' border-accent-muted bg-panel'}
+          data-effect-solo-hud="true"
+        >
+          <Scan className="h-3.5 w-3.5 shrink-0 text-accent-hover" />
+          <span className="min-w-0 truncate">{effectSoloPreviewHudCopy}</span>
+        </div>
+      ) : null}
+      {pixelProvenanceResult ? (
+        pixelProvenanceInspectorUnavailable ? (
+          <div className={EDITOR_NOTICE_CLASS + ' border-warn-border bg-warn-surface'} role="status">
+            <span className={EDITOR_NOTICE_MESSAGE_CLASS}>Pixel provenance is unavailable offline until it has been opened once. Your document remains open.</span>
+            <button className="focus-ring pointer-events-auto shrink-0 rounded px-2 text-secondary hover:bg-hover [@media(pointer:coarse)]:h-11" onClick={() => setPixelProvenanceResult(null)} type="button">Dismiss</button>
+          </div>
+        ) : PixelProvenanceInspector ? (
+          <PixelProvenanceInspector
+            onOpenChange={(open) => {
+              if (!open) setPixelProvenanceResult(null);
+            }}
+            result={pixelProvenanceResult}
+          />
+        ) : (
+          <div className={EDITOR_NOTICE_CLASS + ' border-border bg-panel-raised'} role="status">
+            Loading pixel provenance inspector…
+          </div>
+        )
+      ) : null}
+      {dragActive ? (
+        <div
+          aria-label={dropOverlayMeta.ariaLabel}
+          className={EDITOR_NOTICE_CLASS + ' border-dashed border-accent bg-panel font-medium'}
+          role="status"
+        >
+          {dropOverlayMeta.label}
+        </div>
+      ) : null}
+      {busyLabel ? (
+        <div className={EDITOR_NOTICE_CLASS + ' border-border bg-panel font-medium'}>
+          <span aria-hidden="true" className="h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-accent-muted border-t-accent motion-reduce:animate-none" />
+          <span className={EDITOR_NOTICE_MESSAGE_CLASS}>{busyWorkAnnouncement(busyLabel)}</span>
+          {/* Only work that cooperates with Cancel exposes the control. */}
+          {cancellableBusyWork && cancellableBusyWork.label === busyLabel ? (
+            <button
+              aria-keyshortcuts={cancellableBusyWork.label === contentAwareScaleBusyLabel || cancellableBusyWork.label === wandSelectionBusyLabel ? 'Escape' : undefined}
+              aria-label={cancellableBusyWork.label === contentAwareScaleBusyLabel ? contentAwareScaleCancelLabel : cancelBusyWorkLabel(cancellableBusyWork.label)}
+              className="focus-ring pointer-events-auto h-8 rounded shrink-0 border border-border px-2 text-[11px] font-medium text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11"
+              onClick={cancellableBusyWork.cancel}
+              type="button"
+            >
+              {contentAwareScaleCancelButtonText}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      {/*
+        The canvas's busy channel, mounted whether or not the editor is working.
+        A live region created together with its text is announced by nothing, so
+        this one is present and empty at rest and the arrival of a label is the
+        content change a screen reader reads. `aria-busy` on the workspace is
+        the machine-readable half of the same fact.
+      */}
+      <span aria-atomic="true" aria-live="polite" className="sr-only" role="status">
+        {busyLabel ? busyWorkAnnouncement(busyLabel) : ''}
+      </span>
+      {/*
+        One panel, two meanings. A lost or restoring context is a wait the
+        browser is expected to end on its own, so it takes the busy overlay's
+        spinner and a status region; only a real verdict keeps the danger frame
+        and `role="alert"`. Reload is offered in every state — it is the only
+        way out of a wait that never ends — but it headlines only a verdict.
+      */}
+      {engineError && enginePanel ? (
+        <div
+          role={enginePanel.tone === 'wait' ? 'status' : 'alert'}
+          aria-live={enginePanel.tone === 'wait' ? 'polite' : undefined}
+          className={EDITOR_NOTICE_CLASS + ' bg-panel ' + (enginePanel.tone === 'wait' ? 'border-border' : 'border-danger')}
+        >
+          {enginePanel.tone === 'wait' ? (
+            <span aria-hidden="true" className="h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-accent-muted border-t-accent motion-reduce:animate-none" />
+          ) : null}
+          <p className={EDITOR_NOTICE_MESSAGE_CLASS + ' focus-ring whitespace-pre-line'} tabIndex={0}>{engineError.body}</p>
+          <button
+            className={'focus-ring pointer-events-auto h-8 shrink-0 rounded border px-3 [@media(pointer:coarse)]:h-11 ' + (enginePanel.reload === 'primary'
+              ? 'border-action-border bg-action ring-1 ring-inset ring-action-border font-semibold text-white hover:bg-action-hover'
+              : 'border-border bg-input text-secondary hover:bg-hover hover:text-primary')}
+            onClick={() => window.location.reload()}
+            type="button"
+          >
+            Reload
+          </button>
+        </div>
+      ) : null}
+      <CanvasZoomReadout controllerRef={zoomReadoutControllerRef} />
+    </EditorNotice>
     <section
       aria-busy={busyLabel !== null}
       aria-describedby="canvas-guide-instructions canvas-zoom-region-instructions canvas-straight-paint-instructions"
@@ -9959,7 +10142,10 @@ export function CanvasView() {
       onPointerDownCapture={canvasPointerBoundary.onPointerDownCapture}
       onPointerDown={handleCanvasPointerDown}
       onPointerLeave={clearPointerCursor}
-      onPointerMove={(event) => { if (canvasPointerBoundary.ownsPointerEvent(event)) onPointerMove(event); }}
+      onPointerMove={(event) => {
+        if (canvasPointerBoundary.ownsPointerEvent(event)) onPointerMove(event);
+        else clearHealEdgeReadout();
+      }}
       onPointerUp={(event) => { if (canvasPointerBoundary.ownsPointerEvent(event)) endPointer(event); }}
       onWheel={(event) => { if (isCanvasToolTarget(event)) onWheel(event); }}
       ref={containerRef}
@@ -10075,7 +10261,6 @@ export function CanvasView() {
           <Suspense fallback={null}>
             <InlineTextEditorPlaneLazy
               onLoadClose={cancelInlineTextEdit}
-              ariaLabel={'Edit text on canvas for ' + inlineTextLayer.name}
               containerRef={containerRef}
               controlsHost={inlineTextActionsRef}
               fallbackHeight={inlineTextEdit.bounds.h}
@@ -10089,6 +10274,7 @@ export function CanvasView() {
               onInputRejected={rejectInlineTextInput}
               onHistoryIntent={handleInlineTextHistoryIntent}
               onLayoutChange={inlineTextBox.changeLayout}
+              placing={inlineTextEdit.newLayer !== undefined}
               text={inlineTextEdit.currentText}
               value={inlineTextEdit.draft}
               viewport={viewport}
@@ -10145,38 +10331,6 @@ export function CanvasView() {
           className="pointer-events-none absolute z-[9] hidden border border-graph-neutral [:has(>[data-ask-draft-bar])>&]:block"
           style={{ left: outlineLeft, top: outlineTop, width: previewDoc.width * outlineZoom, height: previewDoc.height * outlineZoom }} />;
       })() : null}
-      {transientDocumentPreviewState ? (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute left-1/2 top-3 z-20 flex max-w-[calc(100%_-_24px)] -translate-x-1/2 items-center gap-1.5 rounded border border-ask bg-ask-muted px-2.5 py-1.5 text-[11px] text-primary shadow-sm [:has(>[data-ask-draft-bar])>&]:hidden"
-          data-transient-document-preview-chip="true"
-        >
-          <Sparkles className="h-3.5 w-3.5 shrink-0 text-ask" />
-          <span className="min-w-0 truncate">{transientDocumentPreviewState.visualLabel}</span>
-        </div>
-      ) : null}
-      {lookPresetPreviewVisible && lookPresetPreviewState ? (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute left-1/2 top-3 z-20 flex max-w-[calc(100%_-_24px)] -translate-x-1/2 items-center gap-1.5 rounded border border-accent-muted bg-panel px-2.5 py-1.5 text-[11px] text-primary shadow-sm"
-          data-look-preview-hud="true"
-        >
-          <Sparkles className="h-3.5 w-3.5 shrink-0 text-accent-hover" />
-          <span className="min-w-0 truncate">
-            Previewing {lookPresetPreviewState.presetLabel} · {lookPresetPreviewNodeLabel}
-          </span>
-        </div>
-      ) : null}
-      {effectSoloPreviewVisible && effectSoloPreviewState ? (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute left-1/2 top-3 z-20 flex max-w-[calc(100%_-_24px)] -translate-x-1/2 items-center gap-1.5 rounded border border-accent-muted bg-panel px-2.5 py-1.5 text-[11px] text-primary shadow-sm"
-          data-effect-solo-hud="true"
-        >
-          <Scan className="h-3.5 w-3.5 shrink-0 text-accent-hover" />
-          <span className="min-w-0 truncate">{effectSoloPreviewHudCopy}</span>
-        </div>
-      ) : null}
       {document && showGuides ? document.guides.map((guide) => {
         const position = guideDraft?.guideId === guide.id ? guideDraft.position : guide.position;
         const documentLeft = viewport.panX;
@@ -10373,67 +10527,8 @@ export function CanvasView() {
             </div>
         </>
       ) : null}
-      {showPerfHud ? (
-        perfHudUnavailable ? (
-          <div className="absolute left-2 top-2 z-30 rounded border border-warn-border bg-warn-surface p-2 text-[11px] text-primary shadow-lg shadow-black/30" role="status">
-            Performance diagnostics are unavailable offline. <button className="rounded px-1 text-secondary hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent" onClick={() => { setPerfHudUnavailable(false); setPerfHudAttempt((attempt) => attempt + 1); }} type="button">Retry</button>
-          </div>
-        ) : PerfHud ? <PerfHud /> : <div aria-live="polite" className="sr-only">Loading performance diagnostics…</div>
-      ) : null}
-      {cropPreview && document ? (
-        <Suspense fallback={null}><CropActionStrip
-          bottomControlsInsetPx={bottomControlsInsetPx}
-          canvasSize={canvasSize}
-          canvasFocusRef={containerRef}
-          documentSize={document}
-          angle={cropPreview.angle}
-          constrain={cropPreview.constrain !== false}
-          drawing={cropPreview.drawHorizon}
-          straightenDisabled={document.layers.some(layer => layer.type !== 'raster' && layer.hasMask)}
-          onAngleChange={(angle) => {
-            if (!cropPreviewEntry.current()) return;
-            setInteraction(current => current?.type === 'crop' ? { ...current, angle } : current);
-            dirtyRef.current = true;
-          }}
-          onConstrainChange={(constrain) => {
-            useCropSession.setState({ constrain });
-            if (cropPreviewEntry.current()) setInteraction(current => current?.type === 'crop' ? { ...current, constrain } : current);
-          }}
-          onDrawHorizon={() => {
-            if (cropPreviewEntry.current()) setInteraction(current => current?.type === 'crop' ? { ...current, drawHorizon: !current.drawHorizon } : current);
-            containerRef.current?.focus();
-          }}
-          onAuto={async () => {
-            const source = useEditorStore.getState().document;
-            const original = interactionRef.current;
-            if (!source || original?.type !== 'crop' || !cropPreviewEntry.current()) return null;
-            const { proposeStraighten } = await import('@/tools/autoStraighten');
-            if (useEditorStore.getState().document !== source || interactionRef.current !== original || !cropPreviewEntry.current()) return null;
-            const sample = compositorRef.current?.captureCompositeSample(source, 384);
-            dirtyRef.current = true;
-            const proposal = sample ? proposeStraighten(sample) : null;
-            if (proposal) setInteraction(current => current === original ? { ...original, angle: proposal.angle } : current);
-            return proposal !== null;
-          }}
-          onApply={(rect) => {
-            if (!cropPreviewEntry.current()) return false;
-            if (interactionRef.current?.type !== 'crop') return false;
-            commitCrop(rect, { angle: interactionRef.current.angle, constrain: interactionRef.current.constrain });
-            return interactionRef.current === null;
-          }}
-          onCancel={() => {
-            if (interactionRef.current?.type !== 'crop') return false;
-            interactionRef.current = null;
-            setInteraction(null);
-            return true;
-          }}
-          onRectChange={(rect, edge) => {
-            if (cropPreviewEntry.current()) updateCropPreviewRect(rect, edge);
-          }}
-          rect={cropPreview.rect}
-          completionRef={cropPreviewCompletionRef}
-          viewport={viewport}
-        /></Suspense>
+      {showPerfHud && !perfHudUnavailable ? (
+        PerfHud ? <PerfHud /> : <div aria-live="polite" className="sr-only">Loading performance diagnostics…</div>
       ) : null}
       <input
         accept={OPEN_FILE_INPUT_ACCEPT}
@@ -10504,34 +10599,6 @@ export function CanvasView() {
             </div>
           </div>
         ) : CullMode ? <CullMode /> : <div aria-live="polite" className="sr-only">Loading Cull…</div>
-      ) : null}
-      {pixelProvenanceResult ? (
-        pixelProvenanceInspectorUnavailable ? (
-          <div className="absolute inset-x-4 bottom-4 z-40 rounded border border-warn-border bg-warn-surface px-3 py-2 text-[12px] text-primary shadow-xl shadow-black/30" role="status">
-            Pixel provenance is unavailable offline until it has been opened once. Your document remains open.
-            <button className="ml-3 rounded px-1 py-0.5 text-secondary hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent" onClick={() => setPixelProvenanceResult(null)} type="button">Dismiss</button>
-          </div>
-        ) : PixelProvenanceInspector ? (
-          <PixelProvenanceInspector
-            onOpenChange={(open) => {
-              if (!open) setPixelProvenanceResult(null);
-            }}
-            result={pixelProvenanceResult}
-          />
-        ) : (
-          <div className="absolute inset-x-4 bottom-4 z-40 rounded border border-border bg-panel-raised px-3 py-2 text-[12px] text-secondary shadow-xl shadow-black/30" role="status">
-            Loading pixel provenance inspector…
-          </div>
-        )
-      ) : null}
-      {dragActive ? (
-        <div
-          aria-label={dropOverlayMeta.ariaLabel}
-          className="pointer-events-none fixed inset-3 z-[60] grid place-items-center rounded-panel border-2 border-dashed border-accent bg-app px-6 text-center text-[20px] font-medium text-primary"
-          role="status"
-        >
-          {dropOverlayMeta.label}
-        </div>
       ) : null}
       {archiveImportResult && archiveImportResult.added > 0 ? (
         <Suspense fallback={null}><ProjectArchiveResultDialogLazy
@@ -10604,50 +10671,6 @@ export function CanvasView() {
         onLeaveDeletion={recoveryReview.leaveDeletion} onConfirmDeletion={recoveryReview.confirmDeletion}
         onReviewAllDeletion={recoveryReview.reviewAllDeletion} /></Suspense> : null}
       {geometryBusyWork ? <GeometryProgressDialog work={geometryBusyWork} /> : null}
-      {busyLabel ? (
-        <div className="pointer-events-none absolute inset-0 z-40 grid place-items-center">
-          <div className="flex items-center gap-2.5 rounded-lg border border-border bg-panel px-4 py-2.5 text-[12px] font-medium text-primary shadow-xl shadow-black/40 backdrop-blur-sm">
-            {/*
-              Plain visible text. The announcement is the always-mounted region
-              below, which is why this pill carries neither `role="status"` nor
-              `aria-live`: two live regions holding one sentence announce it
-              twice, and a region minted together with its text announces it
-              not at all.
-            */}
-            <span className="flex min-w-0 items-center gap-2.5">
-              <span aria-hidden="true" className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-accent-muted border-t-accent motion-reduce:animate-none" />
-              <span>{busyWorkAnnouncement(busyLabel)}</span>
-            </span>
-            {/*
-              Cancel is offered for worker filters and cooperative Content-Aware Scale.
-              Other `deferHeavyWork` callers still run one synchronous callback and cannot
-              stop mid-kernel. The container stays `pointer-events-none`; the button opts
-              itself back in.
-            */}
-            {cancellableBusyWork && cancellableBusyWork.label === busyLabel ? (
-              <button
-                aria-keyshortcuts={cancellableBusyWork.label === contentAwareScaleBusyLabel || cancellableBusyWork.label === wandSelectionBusyLabel ? 'Escape' : undefined}
-                aria-label={cancellableBusyWork.label === contentAwareScaleBusyLabel ? contentAwareScaleCancelLabel : cancelBusyWorkLabel(cancellableBusyWork.label)}
-                className="focus-ring pointer-events-auto h-8 rounded border border-border px-2 text-[11px] font-medium text-secondary hover:bg-hover hover:text-primary"
-                onClick={cancellableBusyWork.cancel}
-                type="button"
-              >
-                {contentAwareScaleCancelButtonText}
-              </button>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
-      {/*
-        The canvas's busy channel, mounted whether or not the editor is working.
-        A live region created together with its text is announced by nothing, so
-        this one is present and empty at rest and the arrival of a label is the
-        content change a screen reader reads. `aria-busy` on the section above is
-        the machine-readable half of the same fact.
-      */}
-      <span aria-atomic="true" aria-live="polite" className="sr-only" role="status">
-        {busyLabel ? busyWorkAnnouncement(busyLabel) : ''}
-      </span>
       {/*
         Corner ownership (keep new widgets a deliberate choice). The bottom-right
         is a FOUR-seat stack — the view bar above, this bell, the Jobs launcher,
@@ -10680,39 +10703,12 @@ export function CanvasView() {
         observation={editorGuardObservation}
         ports={editorGuardPorts}
       /></Suspense> : null}
-      {/*
-        One panel, two meanings. A lost or restoring context is a wait the
-        browser is expected to end on its own, so it takes the busy overlay's
-        spinner and a status region; only a real verdict keeps the danger frame
-        and `role="alert"`. Reload is offered in every state — it is the only
-        way out of a wait that never ends — but it headlines only a verdict.
-      */}
-      {engineError && enginePanel ? (
-        <div
-          role={enginePanel.tone === 'wait' ? 'status' : 'alert'}
-          aria-live={enginePanel.tone === 'wait' ? 'polite' : undefined}
-          className={`absolute left-1/2 top-1/2 z-40 w-[360px] -translate-x-1/2 -translate-y-1/2 rounded border bg-panel p-4 text-[12px] text-primary ${enginePanel.tone === 'wait' ? 'border-border' : 'border-danger'}`}
-        >
-          <div className="flex items-start gap-2.5">
-            {enginePanel.tone === 'wait' ? (
-              <span aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-accent-muted border-t-accent motion-reduce:animate-none" />
-            ) : null}
-            <p className="min-w-0 whitespace-pre-line">{engineError.body}</p>
-          </div>
-          <div className="mt-4 flex items-center justify-end">
-            <button
-              className={enginePanel.reload === 'primary'
-                ? 'focus-ring h-8 rounded border border-action-border bg-action ring-1 ring-inset ring-action-border px-3 text-[12px] font-semibold text-white transition-colors duration-150 ease-pro hover:bg-action-hover'
-                : 'focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary'}
-              onClick={() => window.location.reload()}
-              type="button"
-            >
-              Reload
-            </button>
-          </div>
-        </div>
-      ) : null}
-      <CanvasZoomReadout controllerRef={zoomReadoutControllerRef} />
+      <div
+        className="pointer-events-none absolute z-30 w-32 rounded border border-border bg-panel px-2 py-1 text-center text-xs text-primary shadow-lg"
+        data-heal-edge-readout
+        hidden
+        ref={healEdgeReadoutRef}
+      />
       {document && (selectionBounds || selectionIsEmpty) ? (
         <div
           className={experienceMode === 'essentials'
@@ -10762,6 +10758,11 @@ export function CanvasView() {
         </div>
       ) : null}
       {selectionRefinement.view ? <Suspense fallback={null}><SelectionRefinementMount workflow={selectionRefinement} /></Suspense> : null}
+      {subjectSelection.review ? (
+        <Suspense fallback={null}>
+          <SubjectPartsReview {...subjectSelection.review} choose={subjectSelection.choose} keep={subjectSelection.keepReview} cancel={subjectSelection.closeReview} />
+        </Suspense>
+      ) : null}
       <CanvasViewBar onZoomReadout={showZoomReadout} guideEditIsActive={guideWorkflowEditIsActive} />
       <InstantEffectPill />
       {circleItRegion ? (
@@ -10923,5 +10924,5 @@ export function CanvasView() {
         </div>
       </Dialog>
     </section>
-  );
+  </>;
 }

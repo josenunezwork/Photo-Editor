@@ -2,8 +2,16 @@ import { useLayoutEffect, type RefObject } from 'react';
 import { canvasFitInsets, CANVAS_DRAFT_TOP, manualDraftTop, photoSeatRect, sameCanvasInsets, type CanvasFitInsets } from '@/lib/shell/canvasFitInsets';
 import { useEditorStore } from '@/state/editorStore';
 
-const BOTTOM_SEATS = '[data-contextual-action-bar], [data-contextual-action-bar-collapsed], [data-instant-effect-pill], [data-canvas-bottom-controls]';
+const DRAFT_BAR = '[data-ask-draft-bar]';
+const RULER = '[data-canvas-horizontal-ruler]';
+const INSTANT_EFFECT_PILL = '[data-instant-effect-pill]';
+const BOTTOM_SEATS = `[data-contextual-action-seat], [data-canvas-bottom-controls], ${INSTANT_EFFECT_PILL}`;
+const FIT_SEATS = `${BOTTOM_SEATS}, ${DRAFT_BAR}, ${RULER}`;
 const ZERO_INSETS: CanvasFitInsets = { top: 0, bottom: 0 };
+
+function containsFitSeat(node: Node): boolean {
+  return node instanceof Element && (node.matches(FIT_SEATS) || node.querySelector(FIT_SEATS) !== null);
+}
 
 /** Measure shared canvas seats; only views still following Fit change their framing. */
 export function useCanvasFitInsets(container: RefObject<HTMLElement | null>) {
@@ -13,70 +21,74 @@ export function useCanvasFitInsets(container: RefObject<HTMLElement | null>) {
     const host: HTMLElement = node;
     let measureFrame = 0;
     let motionFrame = 0;
-    let target: CanvasFitInsets = ZERO_INSETS;
-    let hasDraft = host.querySelector('[data-ask-draft-bar]') !== null;
+    let target = useEditorStore.getState().canvasSize.fitInsets ?? ZERO_INSETS;
+    let transientFitBottom = 0;
+    let draft: HTMLElement | null = null;
     const observed = new Set<Element>();
     const publish = (insets: CanvasFitInsets) => {
       const state = useEditorStore.getState();
-      if (!sameCanvasInsets(state.canvasSize.fitInsets, insets)) state.setCanvasSize({ ...state.canvasSize, fitInsets: insets });
+      const size = state.canvasSize;
+      const changed = !sameCanvasInsets(size.fitInsets, insets) || (size.transientFitBottom ?? 0) !== transientFitBottom;
+      // A hidden canvas can still hold its last measured size while its controls have no layout.
+      if (changed && host.getClientRects().length > 0) {
+        state.setCanvasSize({ ...size, fitInsets: insets, transientFitBottom });
+      }
     };
     const schedule = () => { if (!measureFrame) measureFrame = requestAnimationFrame(measure); };
     const resize = new ResizeObserver(schedule);
+    resize.observe(host);
     const css = (name: string, value: number) => {
       const text = `${value}px`;
       if (host.style.getPropertyValue(name) !== text) host.style.setProperty(name, text);
     };
     function measure() {
       measureFrame = 0;
-      const draft = host.querySelector<HTMLElement>('[data-ask-draft-bar]');
-      hasDraft = draft !== null;
-      if (!draft) {
-        for (const element of observed) { resize.unobserve(element); }
-        observed.clear();
-        css('--canvas-draft-top', CANVAS_DRAFT_TOP);
-        css('--canvas-toast-top', 12);
-        if (sameCanvasInsets(target, ZERO_INSETS)) return;
-        target = ZERO_INSETS;
-        cancelAnimationFrame(motionFrame);
-        const state = useEditorStore.getState();
-        const from = state.canvasSize.fitInsets ?? ZERO_INSETS;
-        if (!state.viewportFollowsCanvas || window.matchMedia('(prefers-reduced-motion: reduce)').matches) { publish(ZERO_INSETS); return; }
-        const start = performance.now();
-        const animate = (now: number) => {
-          const progress = Math.min(1, (now - start) / 150);
-          const eased = 1 - (1 - progress) ** 3;
-          publish({ top: from.top * (1 - eased), bottom: from.bottom * (1 - eased) });
-          if (progress < 1) motionFrame = requestAnimationFrame(animate);
-        };
-        motionFrame = requestAnimationFrame(animate);
-        return;
-      }
-      const canvas = host.getBoundingClientRect();
-      const ruler = host.querySelector<HTMLElement>('[data-canvas-horizontal-ruler]');
-      const seats = [...globalThis.document.querySelectorAll<HTMLElement>(BOTTOM_SEATS)].filter(element => element.getClientRects().length > 0);
-      const elements = new Set<Element>([host, ...seats, draft]);
+      draft = host.querySelector<HTMLElement>(DRAFT_BAR);
+      const ruler = draft ? host.querySelector<HTMLElement>(RULER) : null;
+      const seats = [...globalThis.document.querySelectorAll<HTMLElement>(BOTTOM_SEATS)];
+      const elements = new Set<Element>(seats);
+      if (draft) elements.add(draft);
       if (ruler) elements.add(ruler);
       for (const element of observed) if (!elements.has(element)) { resize.unobserve(element); observed.delete(element); }
       for (const element of elements) if (!observed.has(element)) { resize.observe(element); observed.add(element); }
-      // The photo is refitted only for the moment a draft is on it. In ordinary editing the strip, the pill and the
-      // view controls come and go, and a photo that moved each time would feel loose under the cursor.
-      const bottom = seats.map(element => element.getBoundingClientRect());
+
+      const bottomSeats: DOMRect[] = [];
+      const transientSeats: DOMRect[] = [];
+      for (const seat of seats) {
+        if (!seat.getClientRects().length) continue;
+        (seat.matches(INSTANT_EFFECT_PILL) ? transientSeats : bottomSeats).push(seat.getBoundingClientRect());
+      }
+      const canvas = draft || bottomSeats.length || transientSeats.length ? host.getBoundingClientRect() : null;
+      const bottom = canvas ? canvasFitInsets(canvas, [], bottomSeats).bottom : 0;
+      transientFitBottom = canvas ? canvasFitInsets(canvas, [], transientSeats).bottom : 0;
       const state = useEditorStore.getState();
-      const height = draft.getBoundingClientRect().height;
-      const bottomInset = canvasFitInsets(canvas, [], bottom).bottom;
-      const topInset = ruler ? Math.max(0, ruler.getBoundingClientRect().bottom - canvas.top) : 0;
-      const top = !state.viewportFollowsCanvas && state.document
-        ? manualDraftTop(photoSeatRect(canvas, state.viewport, state.document.width, state.document.height), canvas, height, bottomInset, topInset)
-        : CANVAS_DRAFT_TOP;
-      css('--canvas-draft-top', top);
-      css('--canvas-toast-top', top + height + 8);
-      const topSeats = [{ left: canvas.left, right: canvas.right, top: canvas.top + top, bottom: canvas.top + top + height }];
-      const next = canvasFitInsets(canvas, topSeats, bottom);
-      if (sameCanvasInsets(target, next)) return;
+      const from = state.canvasSize.fitInsets ?? ZERO_INSETS;
+      let next: CanvasFitInsets = { top: 0, bottom };
+      if (draft && canvas) {
+        const height = draft.getBoundingClientRect().height;
+        const bottomInset = Math.max(bottom, transientFitBottom);
+        const rulerInset = ruler ? Math.max(0, ruler.getBoundingClientRect().bottom - canvas.top) : 0;
+        const top = !state.viewportFollowsCanvas && state.document
+          ? manualDraftTop(photoSeatRect(canvas, state.viewport, state.document.width, state.document.height), canvas, height, bottomInset, rulerInset)
+          : CANVAS_DRAFT_TOP;
+        css('--canvas-draft-top', top);
+        const topSeats = [{ left: canvas.left, right: canvas.right, top: canvas.top + top, bottom: canvas.top + top + height }];
+        next = { top: canvasFitInsets(canvas, topSeats, []).top, bottom: bottomInset };
+      } else {
+        css('--canvas-draft-top', CANVAS_DRAFT_TOP);
+      }
+
+      if (sameCanvasInsets(target, next)) {
+        publish(from);
+        return;
+      }
       target = next;
       cancelAnimationFrame(motionFrame);
-      const from = state.canvasSize.fitInsets ?? ZERO_INSETS;
-      if (!state.viewportFollowsCanvas || window.matchMedia('(prefers-reduced-motion: reduce)').matches) { publish(next); return; }
+      if (from.top === next.top || !state.viewportFollowsCanvas || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        publish(next);
+        return;
+      }
+      publish(from);
       const start = performance.now();
       const animate = (now: number) => {
         const progress = Math.min(1, (now - start) / 150);
@@ -87,32 +99,18 @@ export function useCanvasFitInsets(container: RefObject<HTMLElement | null>) {
       motionFrame = requestAnimationFrame(animate);
     }
     const mutations = new MutationObserver((records) => {
-      if (records.every((record) => record.type === 'attributes' && record.target === host && record.attributeName === 'style')) {
-        return;
-      }
-      if (!hasDraft && records.every((record) => record.type === 'attributes')) {
-        if (host.querySelector('[data-ask-draft-bar]') === null) return;
-      }
-      schedule();
+      // The portal sits outside the canvas. A seat can move when an ancestor's gutter changes
+      // without resizing the seat itself, so watch its ancestor chain as well as mount and removal.
+      if (records.some(record => {
+        if (record.type === 'childList') return [...record.addedNodes, ...record.removedNodes].some(containsFitSeat);
+        if (record.target === host && record.attributeName === 'style') return false;
+        return [...observed].some(element => record.target.contains(element));
+      })) schedule();
     });
     mutations.observe(globalThis.document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
-    let previousState = useEditorStore.getState();
-    const unsubscribe = useEditorStore.subscribe((nextState) => {
-      const prev = previousState;
-      previousState = nextState;
-      if (
-        prev
-        && prev.document === nextState.document
-        && prev.viewport === nextState.viewport
-        && prev.viewportFollowsCanvas === nextState.viewportFollowsCanvas
-        && prev.canvasSize === nextState.canvasSize
-      ) {
-        return;
-      }
-      if (!hasDraft && sameCanvasInsets(target, ZERO_INSETS)) {
-        return;
-      }
-      schedule();
+    const unsubscribe = useEditorStore.subscribe((next, prev) => {
+      if (draft && (next.viewportFollowsCanvas !== prev.viewportFollowsCanvas
+        || (!next.viewportFollowsCanvas && (next.document !== prev.document || next.viewport !== prev.viewport)))) schedule();
     });
     window.addEventListener('resize', schedule);
     measure();

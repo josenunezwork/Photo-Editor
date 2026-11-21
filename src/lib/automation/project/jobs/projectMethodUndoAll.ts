@@ -1,4 +1,5 @@
-import { undoProjectMethodResult, type ProjectMethodKeepPorts, type ProjectMethodUndoOutcome } from './projectMethodKeep';
+import { createProjectMethodJournalBatch, createProjectMethodUndo, type ProjectMethodKeepPorts, type ProjectMethodUndoOutcome } from './projectMethodKeep';
+import { measureProjectMethodTiming } from './projectMethodTiming';
 
 export interface ProjectMethodUndoAllResult {
   readonly ordinal: number;
@@ -15,33 +16,55 @@ export interface ProjectMethodUndoAllReport {
 export interface ProjectMethodUndoAllOptions {
   /** Read before each photo. The photo already under way finishes through its own fences. */
   readonly shouldStop?: () => boolean;
+  /** Reports attempts as they finish, before the batch of successful journal settlements. */
+  readonly onProgress?: (done: number, total: number) => void;
   readonly onResult?: (result: ProjectMethodUndoAllResult, done: number, total: number) => void | Promise<void>;
 }
 
 /**
- * Called only by the person's Undo All Kept action. It is the per-photo Undo, run for each photo in order and one at a
- * time, so every photo passes the same item lock, photo write lock, History check and stored-head comparison inside the
- * write transaction as the card's own Undo. There is deliberately no batch write: a batch would need fences of its own,
- * and a refusal or failure on one photo must leave that photo kept, with its journal as its own Undo left it, while the
- * rest continue.
+ * Prefetch journals for the person's Undo All Kept action. Each restore still runs in order through the item lock,
+ * photo write lock, live journal comparison, History check and stored-head comparison of the card's own Undo.
  */
 export async function undoProjectMethodResults(jobId: string, ordinals: readonly number[], ports: ProjectMethodKeepPorts,
   options: ProjectMethodUndoAllOptions = {}): Promise<ProjectMethodUndoAllReport> {
   const selected = [...ordinals];
-  if (selected.some(n => !Number.isSafeInteger(n) || n < 0) || new Set(selected).size !== selected.length) {
+  if (!selected.length || selected.some(n => !Number.isSafeInteger(n) || n < 0)
+    || new Set(selected).size !== selected.length || options.shouldStop?.()) {
     return { results: [], notTried: selected };
   }
   const results: ProjectMethodUndoAllResult[] = [];
-  for (const [index, ordinal] of selected.entries()) {
-    if (options.shouldStop?.()) return { results, notTried: selected.slice(index) };
-    let outcome: ProjectMethodUndoOutcome;
-    try { outcome = await undoProjectMethodResult(jobId, ordinal, ports); }
-    // The per-photo Undo settles its own journal; an escaped error means its result is unknown, never that it was undone.
-    catch { outcome = 'uncertain'; }
-    const result = { ordinal, outcome };
-    results.push(result);
-    // A display failure must not stop the photos still waiting.
-    try { await options.onResult?.(result, results.length, selected.length); } catch { /* The report still carries the outcome. */ }
+  let prefetched: Awaited<ReturnType<ProjectMethodKeepPorts['database']['loadItemsWithJob']>> | undefined;
+  if (selected.length > 1) {
+    try { prefetched = await measureProjectMethodTiming('undo.prefetch', () => ports.database.loadItemsWithJob(jobId, selected)); }
+    catch { /* The per-photo reader can still retry individual reads. */ }
   }
-  return { results, notTried: [] };
+  const batch = options.onProgress && selected.length > 1
+    ? createProjectMethodJournalBatch(jobId, ports.database, 'undo.journal-commit') : undefined;
+  const undo = createProjectMethodUndo(jobId, ports, prefetched, batch);
+  const notify = async (result: ProjectMethodUndoAllResult, done: number) => {
+    try { await options.onResult?.(result, done, selected.length); } catch { /* The report still carries the outcome. */ }
+  };
+  let refused: ReadonlySet<number> | undefined;
+  try {
+    for (const ordinal of selected) {
+      if (options.shouldStop?.()) break;
+      let outcome: ProjectMethodUndoOutcome;
+      try { outcome = await undo(ordinal); }
+      catch { outcome = 'uncertain'; }
+      const result = { ordinal, outcome };
+      results.push(result);
+      try { options.onProgress?.(results.length, selected.length); } catch { /* Progress is advisory. */ }
+      if (!batch) await notify(result, results.length);
+    }
+  } finally {
+    refused = await batch?.flush();
+  }
+  if (batch) {
+    for (const [index, result] of results.entries()) {
+      const acknowledged = refused?.has(result.ordinal) ? { ...result, outcome: 'uncertain' as const } : result;
+      results[index] = acknowledged;
+      await notify(acknowledged, index + 1);
+    }
+  }
+  return { results, notTried: selected.slice(results.length) };
 }

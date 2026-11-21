@@ -7,6 +7,7 @@ import {
   type MutableRefObject,
   type RefObject,
 } from 'react';
+import { createPortal } from 'react-dom';
 
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import {
@@ -26,6 +27,7 @@ import {
 } from '@/ui/automation/agentRun/workspace/AgentWorkspacePeekContext';
 import { AGENT_CANVAS_REPLY_PEEK_REGION_LABEL_COPY } from '@/ui/automation/agentRun/workspace/copy';
 import { askCardStandsOnCanvasCorner, CANVAS_VIEW_BAR_SELECTOR } from '@/ui/canvas/overlay/canvasCornerSeats';
+import { useEditorNoticeSeat } from '@/ui/layout/EditorNoticeSeat';
 
 /**
  * The first thing a person should be able to touch when the workspace opens is
@@ -225,6 +227,8 @@ export function AgentWorkspaceShell({
   const peekHostRef = useRef<HTMLElement | null>(null);
   const sheetPresentation = presentation === 'sheet' && active && !editorPanelsVisible;
   const peekOwner = agentWorkspacePeekOwnerV1(peekRegistrations);
+  const noticeSeat = useEditorNoticeSeat();
+  const peekInChrome = peekOwner?.kind === 'creative-partner' && noticeSeat != null;
   const manualPresentation = active && editorPanelsVisible;
   const peekRequested = (sheetPresentation || manualPresentation) && peekOwner !== null;
   const peekActive = peekRequested && (manualPresentation || sheetMode === 'peek');
@@ -279,6 +283,10 @@ export function AgentWorkspaceShell({
       request({ mode: 'review', insetPx: 0 });
       return;
     }
+    if (peekInChrome) {
+      request({ mode: 'peek', insetPx: 0 });
+      return;
+    }
     const host = peekHostRef.current;
     if (!host) return;
     const viewBar = () => document.querySelector<HTMLElement>(CANVAS_VIEW_BAR_SELECTOR);
@@ -297,7 +305,7 @@ export function AgentWorkspaceShell({
     if (bar) observer.observe(bar);
     if (bar?.parentElement) observer.observe(bar.parentElement);
     return () => { observer.disconnect(); window.removeEventListener('resize', publish); };
-  }, [onRequestSheetMode, peekHost, peekRequested]);
+  }, [onRequestSheetMode, peekHost, peekInChrome, peekRequested]);
 
   /**
    * In peek the entire review subtree — header with Ledger and Close, the body,
@@ -399,12 +407,28 @@ export function AgentWorkspaceShell({
     </div>
   );
 
+  // A peek control must stay outside the inert review subtree. Canvas reviews
+  // measure their own seat before opening; Ask status has a reserved chrome row.
+  const peekSurface = peekRequested && (!peekInChrome || peekActive) ? (
+    <div
+      aria-label={AGENT_CANVAS_REPLY_PEEK_REGION_LABEL_COPY}
+      className={peekInChrome ? 'min-w-0 max-w-full' : peekActive ? peekOwner?.kind === 'creative-session' ? 'min-h-0 flex-1 overflow-hidden bg-panel' : 'shrink-0 bg-panel' : 'pointer-events-none absolute bottom-0 left-0 right-0 opacity-0'}
+      data-agent-canvas-reply-peek-host="true"
+      data-automation-workspace-host="true"
+      ref={bindPeekHost}
+      role="region"
+      tabIndex={-1}
+    />
+  ) : null;
+
   return (
     <div
       className={
         // With nothing to show (Ask idle, no peek owner) the manual strip is not drawn at all:
         // an empty bordered box would still stand on the canvas corner.
-        manualPresentation && !peekRequested
+        peekInChrome && peekActive
+          ? 'contents'
+          : manualPresentation && !peekRequested
           ? 'hidden'
           : manualPresentation
           ? 'fixed bottom-[var(--statusbar-h)] left-[var(--toolbar-w)] right-auto top-auto z-30 flex h-auto max-h-[35vh] w-[min(420px,calc(100vw-var(--toolbar-w)))] flex-col border border-strong bg-panel shadow-xl shadow-black/30 outline-none'
@@ -428,25 +452,7 @@ export function AgentWorkspaceShell({
       </span> : null}
       <AgentWorkspacePeekProvider value={peekContext}>
       {column}
-      {/*
-        The peek host is a SIBLING of the review subtree, never a descendant:
-        a portalled control inside content that peek marks `inert` would be a
-        focus trap with no way out. It is mounted while a proposal wants the
-        canvas so the Shell can measure it before asking for the transition.
-      */}
-      {peekRequested ? (
-        <div
-          aria-label={AGENT_CANVAS_REPLY_PEEK_REGION_LABEL_COPY}
-          className={peekActive ? peekOwner?.kind === 'creative-session' ? 'min-h-0 flex-1 overflow-hidden bg-panel' : 'shrink-0 bg-panel' : 'pointer-events-none absolute bottom-0 left-0 right-0 opacity-0'}
-          data-agent-canvas-reply-peek-host="true"
-          // Keyboard ownership is DOM-based, not React-tree-based, so the
-          // marker has to travel with the portal target.
-          data-automation-workspace-host="true"
-          ref={bindPeekHost}
-          role="region"
-          tabIndex={-1}
-        />
-      ) : null}
+      {peekInChrome ? createPortal(peekSurface, noticeSeat) : peekSurface}
       </AgentWorkspacePeekProvider>
     </div>
   );

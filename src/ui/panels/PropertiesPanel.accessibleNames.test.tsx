@@ -148,7 +148,7 @@ describe('Inspector leads with the layer it is acting on', () => {
       throw new Error('Expected an active layer');
     }
 
-    return within(card).getByText(activeLayer.name + ' · Raster layer');
+    return within(card).getByText((_, element) => element?.textContent === activeLayer.name + ' · Raster layer');
   }
 
   it('renders the layer identity in mixed case at the card lead weight', () => {

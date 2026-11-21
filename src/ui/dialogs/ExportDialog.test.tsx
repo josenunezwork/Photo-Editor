@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -63,7 +63,9 @@ vi.mock('@/lib/export/encode', async (importOriginal) => {
 import { TOGGLE_GROUP_COARSE_FLOOR_CLASS } from '@/ui/primitives/ToggleGroup';
 
 import type { ExportPreviewPixelsRequest } from '@/ui/canvas/hooks/useCompositeExport';
-import { formatExportBytes } from '@/lib/export/workspace';
+import { exportTargetValidationError, formatExportBytes } from '@/lib/export/workspace';
+import { saveLastExportPreset, type QuickExportPreset } from '@/lib/export/quickPresets';
+import { dimensionText } from '@/lib/shell/copyFormat';
 import { ExportDialog } from './ExportDialog';
 import { EXPORT_FLOW_COPY } from './exportFlowCopy';
 import { EXPORT_WORKSPACE_COPY, exportActionLabel, exportFooterSummary, exportPrimaryActionLabel, exportQueueEditLabel, exportSelectedActionLabel, exportSelectedFileSummary, exportRecoveryChoiceLabel } from './exportWorkspaceCopy';
@@ -349,7 +351,71 @@ it('keeps an in-flight export preview through a thumbnail refresh', async () => 
 });
 
 describe('ExportDialog', () => {
-  it('shows the encoded native region and approximate size without encoding the full photograph', async () => {
+  const rememberedJpeg: QuickExportPreset = {
+    id: 'last-used', name: EXPORT_FLOW_COPY.lastUsed, format: 'jpeg', quality: 0.82,
+    background: 'white', metadataPolicy: 'strip-location', size: { kind: 'long-edge', pixels: 1_200 },
+  };
+
+  it('applies the remembered long edge once per visit and preserves edits on source refresh', async () => {
+    const user = userEvent.setup();
+    const actions = createCanvasActions();
+    const onSubmit = vi.fn(requestDownloads);
+    const props = { actions, onOpenChange: vi.fn(), onSubmit, documentWidth: 2_000, documentHeight: 1_341 };
+    const view = render(<ExportHarness {...props} />);
+    const expectSize = (width: number, height: number, scale: number) => {
+      expect(screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets })).toHaveProperty('value', 'last-used');
+      expect(screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.scale })).toHaveProperty('value', String(scale));
+      expect(screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.width })).toHaveProperty('value', String(width));
+      expect(screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.height })).toHaveProperty('value', String(height));
+      expect(screen.getByRole('region', { name: 'Live export preview' }).textContent).toContain(dimensionText(width, height));
+    };
+
+    expect(saveLastExportPreset(rememberedJpeg)).toBe(true);
+    try {
+      view.rerender(<ExportHarness {...props} open={false} />);
+      view.rerender(<ExportHarness {...props} />);
+      expectSize(1_200, 805, 60);
+      const scale = screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.scale });
+      await user.click(scale);
+      fireEvent.change(scale, { target: { value: '50' } });
+      await user.tab();
+      expect(screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.width })).toHaveProperty('value', '1000');
+      act(() => useEditorStore.getState().setDocument({ ...useEditorStore.getState().document! }));
+      await user.click(screen.getByRole('button', { name: EXPORT_SOURCE_REVIEW_COPY.refresh }));
+      expect(screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.scale })).toHaveProperty('value', '50');
+      expect(screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.width })).toHaveProperty('value', '1000');
+      view.rerender(<ExportHarness {...props} open={false} />);
+      act(() => useEditorStore.getState().setDocument(createBlankDocument(1_000, 1_000, 'Second photo')));
+      view.rerender(<ExportHarness {...props} />);
+      expectSize(1_200, 1_200, 120);
+      await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+      expect(onSubmit.mock.calls[0]?.[0].targets[0]).toMatchObject({ width: 1_200, height: 1_200, scale: 1.2 });
+    } finally {
+      localStorage.removeItem('gimpshop:export-last-used:v1');
+    }
+  });
+
+  it('shows one effective size while refusing a remembered target over the memory limit', () => {
+    expect(saveLastExportPreset({ ...rememberedJpeg, size: { kind: 'long-edge', pixels: 32_000 } })).toBe(true);
+    try {
+      const { onSubmit } = renderExportDialog({ documentWidth: 2_000, documentHeight: 1_341, expandOptions: false });
+      const refusal = exportTargetValidationError(2_000, 1_341, 8)!;
+      expect(refusal).toContain('RGBA memory');
+      expect(screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.scale })).toHaveProperty('value', '800');
+      expect(screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.width })).toHaveProperty('value', '16000');
+      expect(screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.height })).toHaveProperty('value', '10728');
+      expect(screen.getByRole('region', { name: 'Live export preview' }).textContent).toContain(dimensionText(16_000, 10_728));
+      const exportButton = screen.getByRole('button', { name: exportActionLabel(exportSelectedActionLabel(1), refusal) });
+      expect(exportButton).toHaveProperty('disabled', true);
+      fireEvent.click(exportButton);
+      expect(onSubmit).not.toHaveBeenCalled();
+    } finally {
+      localStorage.removeItem('gimpshop:export-last-used:v1');
+    }
+  });
+
+  it('fits a bounded whole-image preview and offers a native region without encoding the full photograph', async () => {
+    const user = userEvent.setup();
     const originalCreate = URL.createObjectURL, originalRevoke = URL.revokeObjectURL;
     Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:region'), revokeObjectURL: vi.fn() });
     class PreviewWorker {
@@ -371,15 +437,28 @@ describe('ExportDialog', () => {
       : new Promise<PixelBuffer>(resolve => { finishRead = resolve; }));
     try {
       renderExportDialog({ actions, documentWidth: 6000, documentHeight: 4000 });
-      const region = await screen.findByRole('img', { name: EXPORT_FLOW_COPY.samplePreview });
-      expect(region.style.width).toBe('640px');
+      const fit = screen.getByRole('radio', { name: EXPORT_FLOW_COPY.fit });
+      expect(fit.getAttribute('aria-checked')).toBe('true');
+      const whole = await screen.findByRole('img', { name: 'Campaign ' + EXPORT_FLOW_COPY.wholeSourcePreview.toLowerCase() });
+      expect(whole.getAttribute('src')).toBe(createSnapshot().dataUrl);
+      expect(screen.getByTestId('export-preview-source').getAttribute('data-export-preview-source')).toBe('source');
       expect(screen.getByText(EXPORT_FLOW_COPY.regionEstimate)).toBeTruthy();
       expect(screen.getByText('≈ ' + formatExportBytes(800_000))).toBeTruthy();
-      expect(actions.snapshotComposite).not.toHaveBeenCalled();
+      expect(actions.snapshotComposite).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ maxEdge: 960, scope: 'document' }));
       expect(finishRead).toBeUndefined();
       expect(vi.mocked(actions.readExportPreviewPixels).mock.calls.every(([request]) => request.rect || request.rects)).toBe(true);
       expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
-      expect(region.style.width).toBe('640px');
+
+      const actual = screen.getByRole('radio', { name: EXPORT_FLOW_COPY.actualPixels });
+      await user.click(actual);
+      expect(actual.getAttribute('aria-checked')).toBe('true');
+      const region = screen.getByRole('img', { name: EXPORT_FLOW_COPY.samplePreview });
+      expect(region.getAttribute('src')).toBe('blob:region');
+      expect(region.className).toContain('max-w-none');
+      expect(screen.getByTestId('export-preview-source').getAttribute('data-export-preview-source')).toBe('encoded');
+      await user.click(fit);
+      expect(screen.getByRole('img').getAttribute('src')).toBe(createSnapshot().dataUrl);
+      expect(actions.snapshotComposite).toHaveBeenCalledOnce();
     } finally {
       cleanup(); vi.unstubAllGlobals();
       Object.assign(URL, { createObjectURL: originalCreate, revokeObjectURL: originalRevoke });
@@ -1104,12 +1183,12 @@ describe('ExportDialog', () => {
 
   // UX9 G9. Every toggle in this dialog was 28 px tall on a touch screen, half
   // the 44 px the dialog's own close button and footer already honour. The
-  // primitive's default stays put for the 40 px options bar; the four groups
+  // primitive's default stays put for the 40 px options bar; the groups
   // that live in this dialog opt into the floor.
-  it('gives its four toggle groups the 44px coarse-pointer floor the rest of the dialog has', () => {
+  it('gives its toggle groups the 44px coarse-pointer floor the rest of the dialog has', () => {
     renderExportDialog({ actions: createCanvasActions(true), initialFormat: 'tiff' });
 
-    for (const label of ['Preview backdrop', 'Export scope', 'Export output matte', 'TIFF bit depth']) {
+    for (const label of [EXPORT_FLOW_COPY.previewMode, 'Preview backdrop', 'Export scope', 'Export output matte', 'TIFF bit depth']) {
       const group = document.querySelector('[aria-label="' + label + '"][role="radiogroup"]');
       expect(group, label).toBeTruthy();
 
@@ -1842,6 +1921,17 @@ describe('Export for Web in Essentials', () => {
     await user.type(screen.getByRole('textbox', { name: EXPORT_BYTE_LIMIT_COPY.value }), '2');
     await user.tab();
   }
+
+  it('keeps the active-layer copy suffix visible in the export preview', async () => {
+    const name = 'Long original product name in an export preview copy 2';
+    localStorage.setItem('gimpshop:exportMoreOptions', 'true');
+    const user = userEvent.setup();
+    renderExportDialog({ activeLayerExportable: true, activeLayerName: name });
+
+    await clickWhenEnabled(user, screen.getByRole('radio', { name: 'Layer' }));
+    const preview = screen.getByRole('region', { name: 'Live export preview' });
+    expect(within(preview).getByTitle(name).contains(within(preview).getByText('copy 2'))).toBe(true);
+  });
 
   it('exports exactly what the full form would from the same state, and names what it does not show', async () => {
     const requests: ExportSubmission[] = [];

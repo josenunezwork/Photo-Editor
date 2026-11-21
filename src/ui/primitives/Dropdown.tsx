@@ -34,6 +34,8 @@ export interface DropdownItem {
   standaloneToggle?: boolean;
   commandAliasTitle?: string;
   commandId?: string;
+  /** An alternate menu location for a command already registered by another row. */
+  menuOnly?: boolean;
   /** Visible to the operator and command palette, never registered for agent automation. */
   humanOnly?: boolean;
   disabled?: boolean;

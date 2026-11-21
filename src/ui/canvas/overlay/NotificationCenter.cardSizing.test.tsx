@@ -1,88 +1,45 @@
 // @vitest-environment jsdom
-import { operationNotificationPolicy } from '@/lib/platform/notifications';
-import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { useState } from 'react';
+import { afterEach, expect, it, vi } from 'vitest';
 
-import type { EditorNotification } from '@/lib/platform/notifications';
+import { operationNotificationPolicy, type EditorNotification } from '@/lib/platform/notifications';
+import { EditorNoticeSeatContext } from '@/ui/layout/EditorNoticeSeat';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { NotificationCenter } from './NotificationCenter';
 
-/**
- * A toast is as wide as its sentence, not as wide as the column.
- *
- * The stack is a fixed `w-[min(560px,calc(100%-24px))]` flex column. A flex
- * column stretches its children across its own width unless the cross axis
- * says otherwise, so a 29-character confirmation shipped as a 556x45 slab laid
- * across the optical centre of the first picture a user opens.
- *
- * jsdom runs no layout, so the rendered width cannot be measured here — the
- * mechanism that produces it can. Every flex ancestor between a card and the
- * stack has to carry `items-center`; the live region alone is not enough,
- * because it is itself a stretched child of the stack.
- */
-beforeEach(() => {
-  vi.stubGlobal('ResizeObserver', class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  });
-});
+afterEach(cleanup);
 
-afterEach(() => {
-  cleanup();
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
-});
+it('renders simultaneous notices in chrome and keeps their actions reachable there', () => {
+  const run = vi.fn();
+  const dismiss = vi.fn();
+  const active: EditorNotification[] = [
+    { ...operationNotificationPolicy(null, 'info'), createdAt: 1, id: 1, message: 'Saved.', tone: 'info' },
+    { ...operationNotificationPolicy(null, 'error'), createdAt: 2, id: 2, message: 'Import failed.', tone: 'error', action: { label: 'Retry', run } },
+  ];
 
-function toast(id: number, message: string, tone: EditorNotification['tone'] = 'info'): EditorNotification {
-  return { ...operationNotificationPolicy(null, 'info'), createdAt: id, id, message, tone };
-}
+  function Editor() {
+    const [seat, setSeat] = useState<HTMLDivElement | null>(null);
+    return (
+      <TooltipProvider>
+        <EditorNoticeSeatContext.Provider value={seat}>
+          <div data-testid="notice-seat" ref={setSeat} />
+          <section aria-label="Canvas workspace">
+            <NotificationCenter active={active} history={[]} onClearHistory={vi.fn()} onDismiss={dismiss} />
+          </section>
+        </EditorNoticeSeatContext.Provider>
+      </TooltipProvider>
+    );
+  }
 
-const SHORT = 'Opened layered sample project.';
-const LONG = 'Export for Web finished writing every selected size into the folder you chose a moment ago.';
-
-function stackOf(active: readonly EditorNotification[]) {
-  render(
-    <TooltipProvider>
-      <div id="canvas-workspace" tabIndex={-1}>
-        <NotificationCenter active={active} history={active} onClearHistory={vi.fn()} onDismiss={vi.fn()} />
-      </div>
-    </TooltipProvider>,
-  );
-
-  const stack = document.querySelector('[data-canvas-toast-stack="true"]');
-  expect(stack).not.toBeNull();
-
-  return stack as HTMLElement;
-}
-
-describe('canvas toast card sizing', () => {
-  it('centres every card on the cross axis instead of stretching it to the column', () => {
-    const stack = stackOf([toast(1, SHORT), toast(2, LONG)]);
-
-    expect(stack.className).toContain('items-center');
-
-    for (const message of [SHORT, LONG]) {
-      const card = screen.getByText(message).closest('div.pointer-events-auto');
-      expect(card).not.toBeNull();
-      expect(card!.className).not.toContain('w-full');
-
-      // Walk the flex parents up to the stack: the live region and the stack.
-      let ancestor = card!.parentElement;
-      let checked = 0;
-      while (ancestor && ancestor !== stack.parentElement) {
-        expect(ancestor.className).toContain('items-center');
-        checked += 1;
-        ancestor = ancestor.parentElement;
-      }
-      expect(checked).toBe(2);
-    }
-  });
-
-  it('centres the assertive region as well, so an error toast never widens alone', () => {
-    stackOf([toast(1, SHORT, 'error')]);
-
-    expect(screen.getByRole('alert').className).toContain('items-center');
-  });
+  render(<Editor />);
+  const notices = within(screen.getByTestId('notice-seat'));
+  expect(notices.getByRole('status').textContent).toContain(active[0]!.message);
+  expect(notices.getByRole('alert').textContent).toContain(active[1]!.message);
+  expect(screen.getByRole('region', { name: 'Canvas workspace' }).children).toHaveLength(0);
+  fireEvent.click(notices.getByRole('button', { name: 'Retry' }));
+  fireEvent.click(notices.getByRole('button', { name: 'Dismiss notification: ' + active[0]!.message }));
+  expect(dismiss.mock.calls).toEqual([[2], [1]]);
+  expect(run).toHaveBeenCalledOnce();
 });

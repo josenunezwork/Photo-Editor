@@ -35,6 +35,7 @@ const TARGET_LABEL: Readonly<Record<DraftScopeRegionTargetV1, string>> = Object.
 export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   scoped: (target: DraftScopeRegionTargetV1, description: string) => scopedSentence(target, description),
   backgroundWhitened: 'Cleaner and whiter',
+  surfaceRecolored: (color: string) => `Recolored the surface to ${color}.`,
   backgroundReplaced: (label: string, percent?: number) => percent !== undefined && percent < 100
     ? `Made the background ${label.toLowerCase()}, ${percent} %.`
     : `Made the background ${label.toLowerCase()}.`,
@@ -359,6 +360,10 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   if (input.undone === true) return reply(copy.undone(undoneChanges(changes), target), false);
   if (readWholeFrameLook(repairedInput.text).includingBackground) return reply(copy.includingBackground);
   if (changes.length === 0) return reply(copy.noChange);
+  const recolor = requests?.[0]?.recolor;
+  if (recolor && target === 'subject' && changes.every(change => change.kind === 'color-range')) {
+    return reply(copy.surfaceRecolored(recolor.destinationText), false);
+  }
   const cast = readColourCastRequest(repairedInput.text);
   if (cast) {
     const colourChanges = changes.filter(change => change.kind === 'temperature');

@@ -1,6 +1,7 @@
 import { useMemo, useRef, type ReactNode, type RefObject } from 'react';
 
 import type { EditorCommandParamSpec, EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
+import { photoActionParamLabel } from '@/lib/wholeLayerFilterCopy';
 import {
   WHOLE_LAYER_FILTER_PARAMS,
   photoActionHistoryLabel,
@@ -55,10 +56,12 @@ function displayValue(value: number, integer: boolean): string {
 }
 
 function ParamControl({
+  label,
   onChange,
   spec,
   value,
 }: {
+  readonly label: string;
   readonly onChange: (name: string, value: boolean | number | string) => void;
   readonly spec: EditorCommandParamSpec;
   readonly value: boolean | number | string | undefined;
@@ -67,9 +70,9 @@ function ParamControl({
     const current = typeof value === 'number' ? value : spec.min;
     return (
       <div className="grid grid-cols-[92px_1fr_44px] items-center gap-2">
-        <span className="truncate text-[11px] text-secondary">{spec.name}</span>
+        <span className="truncate text-[11px] text-secondary">{label}</span>
         <Slider
-          label={spec.name}
+          label={label}
           max={spec.max}
           min={spec.min}
           onChange={(next) => onChange(spec.name, next)}
@@ -88,14 +91,14 @@ function ParamControl({
     const current = value === true;
     return (
       <div className="grid grid-cols-[92px_1fr] items-center gap-2">
-        <span className="truncate text-[11px] text-secondary">{spec.name}</span>
+        <span className="truncate text-[11px] text-secondary">{label}</span>
         <ToggleGroup
           coarse="floor"
           items={[
             { value: 'on', label: 'On' },
             { value: 'off', label: 'Off' },
           ]}
-          label={spec.name}
+          label={label}
           onValueChange={(next) => onChange(spec.name, next === 'on')}
           value={current ? 'on' : 'off'}
         />
@@ -108,18 +111,18 @@ function ParamControl({
     // Three or fewer reads better as a visible row than as a collapsed menu.
     return (
       <div className="grid grid-cols-[92px_1fr] items-center gap-2">
-        <span className="truncate text-[11px] text-secondary">{spec.name}</span>
+        <span className="truncate text-[11px] text-secondary">{label}</span>
         {spec.options.length <= 3 ? (
           <ToggleGroup
             coarse="floor"
             items={spec.options.map((option) => ({ value: option, label: option }))}
-            label={spec.name}
+            label={label}
             onValueChange={(next) => onChange(spec.name, next)}
             value={current}
           />
         ) : (
           <Select
-            label={spec.name}
+            label={label}
             onChange={(next) => onChange(spec.name, next)}
             options={spec.options.map((option) => ({ value: option, label: option }))}
             value={current}
@@ -177,7 +180,7 @@ export function PhotoActionDialog({
         {preview}
         <div className="space-y-2" ref={paramsRef}>
           {table.params.map((spec) => (
-            <ParamControl key={spec.name} onChange={setValue} spec={spec} value={values[spec.name]} />
+            <ParamControl key={spec.name} label={photoActionParamLabel(method, spec.name)} onChange={setValue} spec={spec} value={values[spec.name]} />
           ))}
         </div>
 

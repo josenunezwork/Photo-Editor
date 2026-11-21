@@ -17,6 +17,10 @@ vi.mock('@/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspace
     // CR1 — the mock registers a peek owner the way the real workspace does,
     // so the Shell's peek transition can be exercised without the run loop.
     const peek = useAgentWorkspacePeek();
+    const registerPeek = peek.registerPeek;
+    useEffect(() => {
+      if (askStatusActive.value) return registerPeek({ kind: 'creative-partner', ownerToken: 'creative-partner:test', active: true });
+    }, [registerPeek]);
     // CR4-peek repair — the same registration CR1 always made, with its
     // presence as state so a test can make the offer ARRIVE and LEAVE while
     // the sheet is standing. `absent` is a third value on purpose: an owner
@@ -82,6 +86,7 @@ const revealAskComposer: { current: (() => void) | null } = { current: null };
 
 /** Flipped by a test before rendering to simulate "a proposal wants the canvas". */
 const peekOwnerActive = { value: false };
+const askStatusActive = { value: false };
 /**
  * CR4-peek repair — starts the mount with CR1's owner not registered at all,
  * so a test can order the two arrivals instead of taking the effect order the
@@ -110,6 +115,7 @@ import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { TooltipProvider } from '@/ui/primitives';
 import { AgentWorkspaceModalFrame } from '@/ui/layout/AgentWorkspaceModalFrame';
+import { EditorNoticeSeatContext } from '@/ui/layout/EditorNoticeSeat';
 import { AgentWorkspaceShell, type AgentWorkspaceShellProps } from './AgentWorkspaceShell';
 import { useAgentWorkspacePeek } from './AgentWorkspacePeekContext';
 import { AGENT_CANVAS_REPLY_PEEK_REGION_LABEL_COPY } from './copy';
@@ -126,6 +132,7 @@ vi.stubGlobal(
 afterEach(() => {
   cleanup();
   peekOwnerActive.value = false;
+  askStatusActive.value = false;
   askComposerInitiallyReady.value = true;
   revealAskComposer.current = null;
   canvasReplyOwnerAbsent.value = false;
@@ -441,6 +448,23 @@ describe('AgentWorkspaceShell phone peek', () => {
     expect(sheet.getAttribute('aria-modal')).toBe('true');
     expect(sheet.getAttribute('data-agent-workspace-sheet')).toBe('open');
     expect(document.querySelector('[data-agent-canvas-reply-peek-host]')).toBeNull();
+  });
+
+  it('seats Ask status in chrome without an inset or an inert ancestor', async () => {
+    askStatusActive.value = true;
+    const request = vi.fn();
+    function ShellWithNoticeSeat() {
+      const [seat, setSeat] = useState<HTMLDivElement | null>(null);
+      return <TooltipProvider><EditorNoticeSeatContext.Provider value={seat}>
+        <div data-testid="notice-seat" ref={setSeat} />
+        <FramedShell onClose={vi.fn()} onRequestSheetMode={request} presentation="sheet" sheetMode="peek" />
+      </EditorNoticeSeatContext.Provider></TooltipProvider>;
+    }
+    render(<ShellWithNoticeSeat />);
+    await waitFor(() => expect(request).toHaveBeenCalledWith({ mode: 'peek', insetPx: 0 }));
+    const host = document.querySelector('[data-agent-canvas-reply-peek-host]');
+    expect(host?.parentElement).toBe(screen.getByTestId('notice-seat'));
+    expect(host?.closest('[inert]')).toBeNull();
   });
 
   it('mounts and measures a dormant peek host, then asks AppShell for the transition', async () => {

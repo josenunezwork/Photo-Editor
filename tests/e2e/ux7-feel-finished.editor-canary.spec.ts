@@ -47,6 +47,9 @@ import {
 } from './helpers';
 import { LAYER_FIND_TOOLS_COPY } from '@/ui/panels/layerFindTools';
 import { LAYER_MOVE_COPY } from '@/ui/panels/layerMoveCopy';
+import { cropActionStripCopy } from '@/ui/canvas/overlay/cropActionStripCopy';
+import { toolOptionsBarCopy } from '@/ui/layout/toolOptionsBarCopy';
+import { createCropDocument } from './crop-fixtures';
 
 interface Box {
   height: number;
@@ -413,9 +416,10 @@ test.describe('UX7 at 1440 x 900 on a fine pointer', () => {
       stack: Box;
     } | null>((resolve, reject) => {
       const workspace = document.getElementById('canvas-workspace');
+      const noticeSeat = document.querySelector('[data-editor-notice-seat]');
 
-      if (!workspace) {
-        reject(new Error('#canvas-workspace is not mounted.'));
+      if (!workspace || !noticeSeat) {
+        reject(new Error('The canvas workspace and notice seat must be mounted.'));
         return;
       }
 
@@ -424,7 +428,7 @@ test.describe('UX7 at 1440 x 900 on a fine pointer', () => {
         return { height: rect.height, width: rect.width, x: rect.x, y: rect.y };
       };
       const observer = new MutationObserver(() => {
-        const stack = workspace.querySelector('[data-canvas-toast-stack="true"]');
+        const stack = noticeSeat.querySelector('[data-canvas-toast-stack="true"]');
         const card = stack?.querySelector('[role="alert"] > *, [role="status"] > *') ?? null;
 
         if (!stack || !(card instanceof HTMLElement)) {
@@ -463,7 +467,7 @@ test.describe('UX7 at 1440 x 900 on a fine pointer', () => {
           const canvas = workspace.querySelector('canvas[data-effect-comparison-active]');
           const sample = (): string => JSON.stringify([
             rectOf(card),
-            rectOf(stack),
+            rectOf(noticeSeat),
             canvas === null ? null : rectOf(canvas),
           ]);
           let previous = sample();
@@ -498,12 +502,12 @@ test.describe('UX7 at 1440 x 900 on a fine pointer', () => {
             canvas: canvas === null ? null : rectOf(canvas),
             card: rectOf(card),
             centreCoveredByToast: centre !== null && stack.contains(centre),
-            stack: rectOf(stack),
+            stack: rectOf(noticeSeat),
           });
         })();
       });
 
-      observer.observe(workspace, { childList: true, subtree: true });
+      observer.observe(noticeSeat, { childList: true, subtree: true });
     }));
 
     await openLayeredSample(page);
@@ -527,16 +531,90 @@ test.describe('UX7 at 1440 x 900 on a fine pointer', () => {
       `the toast card (${fmt(toast.card)}) must shrink-wrap its sentence inside the stack (${fmt(toast.stack)}), not stretch to a slab`,
     ).toBeLessThan(toast.stack.width);
     expect(toast.centreCoveredByToast, 'the toast must not cover the centre of the picture').toBe(false);
-    // The stack is `top-3` inside the workspace, so the card rides the top band
-    // above the picture (the ruler strip at worst), not the optical centre it
-    // occupied at 210-255 against a 113-873 canvas in the tour (G9). Measured
-    // here at 12px below the canvas top.
     expect(
-      toast.card.y - canvas.y,
-      `the toast card (${fmt(toast.card)}) must sit in the canvas top band (${fmt(canvas)})`,
-    ).toBeLessThanOrEqual(40);
+      toast.card.y + toast.card.height,
+      `the toast card (${fmt(toast.card)}) must sit above the canvas (${fmt(canvas)})`,
+    ).toBeLessThanOrEqual(canvas.y);
     browserErrors.assertClean();
   });
+
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }]) {
+    test(`notices leave all eight crop handles reachable at ${viewport.width} × ${viewport.height}`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await page.addInitScript(() => {
+        Object.defineProperty(window, 'showSaveFilePicker', { value: undefined, configurable: true });
+      });
+      await openFreshEditor(page);
+      await createCropDocument(page, 600, 400, 'White');
+      await page.getByRole('button', { name: 'Crop tool, shortcut C', exact: true }).click();
+      const workspace = page.locator('#canvas-workspace');
+      const beforeSave = await workspace.boundingBox();
+      const viewBeforeSave = (await getStatus(page)).viewport;
+      await page.getByRole('button', { name: 'File', exact: true }).click();
+      const downloaded = page.waitForEvent('download', { timeout: 15_000 });
+      await page.getByRole('menuitem', { name: /^Save Project(?! As)/ }).click();
+      await downloaded;
+      const toast = page.getByRole('button', { name: /^Dismiss notification: Sent .* to your browser downloads/u });
+      await expect(toast).toBeVisible();
+      expect(await workspace.boundingBox()).toEqual(beforeSave);
+      expect((await getStatus(page)).viewport).toEqual(viewBeforeSave);
+
+      await page.getByRole('button', { name: toolOptionsBarCopy.cropStartCanvas, exact: true }).click();
+      const crop = page.getByRole('group', { name: cropActionStripCopy.preview, exact: true });
+      const height = crop.getByRole('spinbutton', { name: cropActionStripCopy.height, exact: true });
+      await height.fill('220');
+      await height.press('Tab');
+      await expect(height).toHaveValue('220');
+      // Put the top edge under the former toast band while leaving space for the crop controls below.
+      await page.evaluate(async () => {
+        const { useEditorStore } = await import('/src/state/editorStore.ts');
+        useEditorStore.getState().setViewport({ panY: 28 });
+      });
+      const before = await workspace.boundingBox();
+      const beforeView = (await getStatus(page)).viewport;
+
+      await page.evaluate(async () => {
+        const { markServiceWorkerUpdateReady } = await import('/src/lib/platform/swUpdate.ts');
+        markServiceWorkerUpdateReady(() => undefined);
+      });
+      const later = page.getByRole('button', { name: 'Later: dismiss update notice' });
+      await expect(later).toBeInViewport();
+      await expect(toast).toBeInViewport();
+
+      const handles = await workspace.evaluate((element, view) => {
+        const box = element.getBoundingClientRect();
+        return [[0, 0], [300, 0], [600, 0], [0, 110], [600, 110], [0, 220], [300, 220], [600, 220]].map(([x, y]) => {
+          const screen = { x: box.left + view.panX + x! * view.zoom, y: box.top + view.panY + y! * view.zoom };
+          const target = document.elementFromPoint(screen.x, screen.y);
+          return {
+            ...screen,
+            reachable: target === element || (target?.parentElement === element && target.hasAttribute('data-canvas-tool-surface')),
+          };
+        });
+      }, beforeView);
+      expect(handles.map(handle => handle.reachable)).toEqual(Array<boolean>(8).fill(true));
+      expect(await workspace.boundingBox()).toEqual(before);
+      expect((await getStatus(page)).viewport).toEqual(beforeView);
+
+      const top = handles[1]!;
+      await page.mouse.move(top.x, top.y);
+      await expect(workspace).toHaveClass(/\bcursor-crop-ns\b/);
+      await page.mouse.down();
+      await page.mouse.move(top.x, top.y + 14, { steps: 3 });
+      await page.mouse.up();
+      await expect.poll(async () => Number(await height.inputValue())).toBeLessThan(220);
+      await toast.press('Enter');
+      await expect(toast).toHaveCount(0);
+      expect(await workspace.boundingBox()).toEqual(before);
+      await crop.getByRole('button', { name: cropActionStripCopy.cancel, exact: true }).click();
+      await page.getByRole('button', { name: 'Move tool, shortcut V', exact: true }).click();
+      const history = (await getStatus(page)).history;
+      await later.press('ArrowUp');
+      expect((await getStatus(page)).history).toEqual(history);
+      await later.press('Enter');
+      await expect(later).toHaveCount(0);
+    });
+  }
 
   test('the Layers footer fits the dock, and the row meta stops repeating the stripe', async ({ page }) => {
     const browserErrors = collectBrowserErrors(page);

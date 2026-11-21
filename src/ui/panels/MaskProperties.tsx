@@ -4,6 +4,7 @@ import type { Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { MASK_PROPERTIES_COPY as COPY } from './maskPropertiesCopy';
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
+import { shortenName } from '@/lib/shell/copyFormat';
 
 function MaskNumber({ label, value, max, onCommit }: { label: string; value: number; max: number; onCommit: (value: number) => void }) {
   const [draft, setDraft] = useState<string | null>(null);
@@ -54,7 +55,11 @@ export function MaskProperties({ layer, documentId, maskActive }: { layer: Layer
       <div className="mt-2 flex gap-1">
         <select aria-label={COPY.copyTo} value={destinationId} onChange={event => setCopyTarget(event.target.value)}
           className="focus-ring min-w-0 flex-1 rounded border border-control bg-input p-1 text-primary">
-          {destinations.map((candidate, index) => <option key={candidate.id} value={candidate.id}>{index + 1}. {candidate.name}</option>)}
+          {destinations.map((candidate, index) => (
+            <option key={candidate.id} value={candidate.id} aria-label={`${index + 1}. ${candidate.name}`} title={candidate.name}>
+              {index + 1}. {shortenName(candidate.name)}
+            </option>
+          ))}
         </select>
         <button className={button} type="button" onClick={() => useEditorStore.getState().copyLayerMask(layer.id, destinationId)}>{COPY.copy}</button>
       </div>

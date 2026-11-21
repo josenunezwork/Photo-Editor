@@ -1,7 +1,8 @@
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
+import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS } from '@/ui/layout/EditorNoticeSeat';
 
 import type { AskExperienceProps } from './askPresentationTypes';
-import { ASK_CONTROL_CLASS, ASK_COPY, askCanvasStatusLine } from './askCopy';
+import { ASK_COPY, askCanvasStatusLine, askUnavailableFollowUpHint } from './askCopy';
 
 export type AskCanvasStatusProps = Pick<AskExperienceProps, 'view' | 'onInput' | 'onRequestReview' | 'canAdmitCurrentPhoto'>;
 
@@ -34,14 +35,15 @@ export function askCanvasStatusNeedsPersonV1(view: CreativeAssignmentViewV1): bo
   return view.presentation !== 'live-document';
 }
 
-/** Only this status seat moves into the existing peek portal. Keep stays in its one review slot. */
+const STATUS_BUTTON_CLASS = 'focus-ring pointer-events-auto h-8 shrink-0 rounded border border-border bg-input px-2.5 text-[12px] text-primary hover:bg-hover [@media(pointer:coarse)]:h-11';
+
 export function AskCanvasStatus({ view, onInput, onRequestReview, canAdmitCurrentPhoto = false }: AskCanvasStatusProps) {
+  const needsAnswer = view.decision?.kind === 'clarification' || view.decision?.kind === 'constraint'
+    || (view.refusal === 'needs-clarification' && askUnavailableFollowUpHint(view) === null);
   return <section aria-label={ASK_COPY.title} data-ask-canvas-status="true" data-automation-workspace-host="true"
-    className="grid gap-2 border-t border-border bg-panel px-3 pt-2 [padding-bottom:max(0.5rem,env(safe-area-inset-bottom))]">
-    <p className="text-[12px] leading-5 text-primary" role="status" aria-atomic="true">{askCanvasStatusLine(view, canAdmitCurrentPhoto)}</p>
-    <div className="flex flex-wrap gap-3">
-      <button type="button" className={`${ASK_CONTROL_CLASS} flex-1`} onClick={onRequestReview}>{ASK_COPY.openAsk}</button>
-      {askCanvasStatusStopVisibleV1(view) ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => { onInput({ type: 'stop' }); }}>{ASK_COPY.stop}</button> : null}
-    </div>
+    className={EDITOR_NOTICE_CLASS + ' border-ask bg-panel'}>
+    <p className={EDITOR_NOTICE_MESSAGE_CLASS} role="status" aria-atomic="true">{askCanvasStatusLine(view, canAdmitCurrentPhoto)}</p>
+    <button type="button" className={STATUS_BUTTON_CLASS} onClick={onRequestReview}>{needsAnswer ? ASK_COPY.answerInAsk : ASK_COPY.openAsk}</button>
+    {askCanvasStatusStopVisibleV1(view) ? <button type="button" className={STATUS_BUTTON_CLASS} onClick={() => { onInput({ type: 'stop' }); }}>{ASK_COPY.stop}</button> : null}
   </section>;
 }

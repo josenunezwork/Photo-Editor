@@ -87,11 +87,12 @@ beforeEach(() => vi.clearAllMocks());
 describe('bounded geometry transaction publication and recovery', () => {
   it('applies invertible flips and rotations without pixel checkpoints or progress flash, and replays via inverse GPU work', async () => {
     const { host, adapter, state, getUndo, getRedo, getOptions } = harness({ kind: 'rotate-90-cw' }, 3);
-    await executeBoundedGeometry(host);
+    await executeBoundedGeometry({ ...host, fitViewportOnAspectChange: true });
 
     expect(adapter.capture).not.toHaveBeenCalled();
     expect(adapter.transform).toHaveBeenCalledTimes(1);
     expect(state.commitCompletedDocumentResourceCommand).toHaveBeenCalledTimes(1);
+    expect(getOptions()?.fitViewportOnAspectChange).toBe(true);
     expect(getOptions()?.spillController).toBeUndefined();
     expect(state.releaseDocumentIsolation).toHaveBeenCalledTimes(1);
     expect(state.quarantineDocumentIsolation).not.toHaveBeenCalled();

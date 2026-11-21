@@ -102,6 +102,7 @@ import {
 } from '@/lib/shell/experienceMode';
 import { hubPaletteCommandAvailability, isHubFileMenuCommandTitle, menuItemRequiresInput, stripMenuCommandTitle } from '@/lib/shell/menuCommands';
 import { useMenuEffectPreviewBindings } from '@/lib/shell/menuEffectPreview';
+import { openToneAdjustment } from '@/lib/shell/toneAdjustmentEntry';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { layerStylePresetPaletteCommandMeta, lookPresetPaletteCommandMeta, textStylePresetPaletteCommandMeta } from '@/lib/shell/presetPaletteCommands';
 import { recentFilesClearSummary } from '@/lib/recent/recent';
@@ -133,6 +134,7 @@ import { HostedAccountButton } from '@/ui/hosted/HostedAccessGate';
 import { useEditorCommandRegistry } from '@/ui/automation/shared/EditorCommandRegistry';
 import { ConfirmDialog, Dropdown, Tooltip, type DropdownItem } from '@/ui/primitives';
 import { menuPhotoActionCommand } from './menuPhotoActionCommand';
+import { DENOISE_PHOTO_ACTION_COPY } from '@/lib/wholeLayerFilterCopy';
 import { withRememberedDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { useHistoryClearWorkflow } from '@/ui/hooks/useHistoryClearWorkflow';
 import { retryableLazy } from '@/lib/platform/retryableLazy';
@@ -2062,12 +2064,12 @@ export function MenuBar() {
       desaturate: SHORTCUTS.desaturate,
     };
 
-    const addEffectItem = (label: string, type: AdjustmentOpType): DropdownItem => ({
-      label,
-      shortcut: effectShortcuts[type],
-      disabled: !canAddEffect,
-      ...menuEffectPreview({ type }, label, () => addEffectToActiveLayer(type)),
-    });
+    const addEffectItem = (label: string, type: AdjustmentOpType): DropdownItem => {
+      const binding = menuEffectPreview({ type }, label, () => addEffectToActiveLayer(type));
+      const item = { label, shortcut: effectShortcuts[type], disabled: !canAddEffect, ...binding };
+      if (type !== 'levels' && type !== 'curves') return item;
+      return { ...item, managesFocusOnClose: true, onSelect: () => openToneAdjustment(binding.onSelect) };
+    };
 
     const addAdjustmentLayerItem = (label: string, type: AdjustmentOpType): DropdownItem => ({
       label,
@@ -2075,7 +2077,10 @@ export function MenuBar() {
       onSelect: () => addAdjustmentLayer(type),
     });
 
-    const opItemsForCategories = (categories: OpCategory[]): DropdownItem[] => {
+    const opItemsForCategories = (
+      categories: OpCategory[],
+      additionalItems: Partial<Record<OpCategory, DropdownItem[]>> = {},
+    ): DropdownItem[] => {
       const groups = opDefinitionsByCategory()
         .map((group) => ({ ...group, ops: group.ops.filter((op) => op.type !== '3d-lut') }))
         .filter((group) => categories.includes(group.category) && group.ops.length > 0);
@@ -2087,11 +2092,10 @@ export function MenuBar() {
       // already say. The wrapper carries no `onSelect`, `commandId` or
       // `disabled`, so an unavailable group still opens and each child keeps
       // explaining itself through its own disabled reason.
-      return groups.map((group) => (
-        group.ops.length === 1
-          ? addEffectItem(group.ops[0].label, group.ops[0].type)
-          : { children: group.ops.map((op) => addEffectItem(op.label, op.type)), label: group.category }
-      ));
+      return groups.map((group) => {
+        const children = [...group.ops.map((op) => addEffectItem(op.label, op.type)), ...(additionalItems[group.category] ?? [])];
+        return children.length === 1 ? children[0] : { children, label: group.category };
+      });
     };
 
     // The Layers panel already derives these rows' availability AND their
@@ -2345,6 +2349,14 @@ export function MenuBar() {
     };
     const paletteDisabledReason = (menuLabel: string, title: string): string =>
       resolvePaletteDisabledReason(menuLabel, title, paletteDisabledReasonContext);
+
+    const denoiseItem: DropdownItem = {
+      label: DENOISE_PHOTO_ACTION_COPY.title + '…',
+      opensDialog: true,
+      disabled: !canCutPixels,
+      disabledReason: canCutPixels ? undefined : paletteDisabledReason('Image', DENOISE_PHOTO_ACTION_COPY.title),
+      onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'denoiseImage', DENOISE_PHOTO_ACTION_COPY.title),
+    };
 
     const menus: Array<{ label: string; items: DropdownItem[] }> = [
       {
@@ -2642,7 +2654,7 @@ export function MenuBar() {
               { label: 'Dehaze…', opensDialog: true, disabled: !canCutPixels, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'dehazeImage', 'Dehaze') },
               { label: 'Match Color to Layer Below', disabled: !canMatchColor, onSelect: () => actions?.matchColorToBelow() },
               { label: 'Surface Blur…', opensDialog: true, disabled: !canCutPixels, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'surfaceBlur', 'Surface Blur') },
-              { label: 'Denoise (Non-Local Means)…', opensDialog: true, disabled: !canCutPixels, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'denoiseImage', 'Denoise (Non-Local Means)') },
+              denoiseItem,
               { label: 'Retinex (MSRCR)…', opensDialog: true, disabled: !canCutPixels, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'retinexImage', 'Retinex (MSRCR)') },
               { label: 'Edge-Preserving Smooth (Anisotropic)…', opensDialog: true, disabled: !canCutPixels, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'anisotropicSmooth', 'Edge-Preserving Smooth (Anisotropic)') },
               { label: 'Total Variation Denoise…', opensDialog: true, disabled: !canCutPixels, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'tvDenoise', 'Total Variation Denoise') },
@@ -3384,7 +3396,9 @@ export function MenuBar() {
       },
       {
         label: 'Filter',
-        items: opItemsForCategories(['Blur', 'Sharpen', 'Noise', 'Pixel', 'Stylize', 'Distort']),
+        items: opItemsForCategories(['Blur', 'Sharpen', 'Noise', 'Pixel', 'Stylize', 'Distort'], {
+          Noise: [{ ...denoiseItem, menuOnly: true }],
+        }),
       },
       {
         label: 'View',
@@ -3672,7 +3686,7 @@ export function MenuBar() {
       forEachDropdownLeaf(menu.items, (item) => {
         const onSelect = item.onSelect;
 
-        if (item.label === '-' || !onSelect) {
+        if (item.label === '-' || !onSelect || item.menuOnly) {
           return;
         }
 
@@ -3790,6 +3804,8 @@ export function MenuBar() {
       if (command.id === 'editor.file.save-project-as') return { ...command, title: 'Save Project As' };
       if (command.id === 'editor.file.export-as') return { ...command, title: 'Export for Web' };
       if (command.id === 'editor.window.project-hub') return { ...command, run: openProjectHub };
+      // Automation awaits the whole selection in one call; only manual entry points offer a choice.
+      if (command.id === 'editor.select.subject') return { ...command, run: () => actions?.openLocalSegmentationSelection('subject', undefined, false) };
       return command;
     }),
     [actions, hubScopedPaletteCommands],

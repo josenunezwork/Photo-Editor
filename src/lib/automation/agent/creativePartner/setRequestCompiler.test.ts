@@ -267,6 +267,16 @@ it('classifies universal all/every/each targets as project scope while keeping o
   expect(readAskSetRequest('make them all brighter', editorOpts)?.scope).toBe('auto');
 });
 
+it.each(['three', '3'])('keeps “all %s open photos” on the local open-tab adjustment path', count => {
+  const text = `Make all ${count} open photos a little warmer`;
+  expect(readAskSetRequest(text, { hasOpenDocument: true, availableSetCount: 3 })).toMatchObject({
+    originalText: text,
+    scope: 'tabs',
+    directAdjustmentWords: 'make it a little warmer',
+    engineStepWords: null,
+  });
+});
+
 it('compiles deictic whole-set reuse phrases locally instead of sending "do this to it" to the engine', () => {
   const editorOpts = { hasOpenDocument: true, availableSetCount: 12 };
   for (const phrase of [

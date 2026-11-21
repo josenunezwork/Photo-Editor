@@ -1,4 +1,5 @@
 import { transformGeometryCopy } from '@/lib/shell/transformGeometryCopy';
+import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
 import { EXPORT_COMPLETION_COPY } from '@/ui/dialogs/exportCompletionCopy';
 import {
   PNG_SIGNATURE,
@@ -208,9 +209,9 @@ test('a warped styled layer keeps history, and Reset clears the perspective', as
     await api.runEditorCommand({ id: 'editor.view.fit-on-screen' });
   });
   await settleRender(page);
-  // The perspective row and Reset control live inside the Properties panel's
-  // collapsed "Position & transform" disclosure.
-  const positionSection = page.getByRole('button', { name: /^Position & transform/ });
+  // The sample opens with its headline selected. The Inspector keeps the
+  // position disclosure open when the active layer changes.
+  const positionSection = page.getByRole('button', { name: new RegExp('^' + textPlacementCopy.canvasPosition) });
   if ((await positionSection.getAttribute('aria-expanded')) !== 'true')
     await positionSection.click();
 

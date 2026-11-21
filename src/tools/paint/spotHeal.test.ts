@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { findSpotHealSource, spotHealAutomaticSearchPlan, spotHealSourceRegionIsOpaque, SPOT_HEAL_AUTOMATIC_MAX_RADIUS, SPOT_HEAL_MAX_CANDIDATES } from './spotHeal';
+import { findSpotHealSource, largestFittingHealDiameter, spotHealAutomaticSearchPlan, spotHealDabRect, spotHealSearchHasRoom, spotHealSearchRect, spotHealSourceRegionIsOpaque, SPOT_HEAL_AUTOMATIC_MAX_RADIUS, SPOT_HEAL_MAX_CANDIDATES } from './spotHeal';
 
 function image(width: number, height: number, fill: (x: number, y: number) => readonly [number, number, number, number]) {
   const data = new Uint8ClampedArray(width * height * 4);
@@ -10,6 +10,53 @@ function image(width: number, height: number, fill: (x: number, y: number) => re
   }
   return { width, height, data };
 }
+
+describe('healing edge capacity', () => {
+  it.each([
+    [{ x: 16.75, y: 500 }, 25],
+    [{ x: 500, y: 982.4 }, 26],
+    [{ x: 500, y: 999 }, 0],
+  ])('fits the dab and its comparison ring at %j up to %i px', (center, capacity) => {
+    const space = { center, width: 1000, height: 1000 };
+    const fits = (diameter: number) => Boolean(spotHealDabRect(space, diameter)
+      && spotHealSearchRect(space, spotHealAutomaticSearchPlan(diameter / 2)!));
+    expect(largestFittingHealDiameter(48, fits)).toBe(capacity);
+    if (capacity) expect(fits(capacity)).toBe(true);
+    expect(fits(capacity + 1)).toBe(false);
+  });
+
+  it('allows clipped search windows and agrees with source lookup at fractional edges', () => {
+    const center = { x: 30.25, y: 982.4 };
+    const space = { center, width: 1000, height: 1000 };
+    const rect = spotHealSearchRect(space, spotHealAutomaticSearchPlan(12.5)!)!;
+    expect(rect.x).toBe(0);
+    expect(rect.y + rect.h).toBe(1000);
+    const pixels = image(rect.w, rect.h, () => [80, 90, 100, 255]);
+    const target = { x: center.x - rect.x, y: center.y - rect.y };
+    expect(findSpotHealSource(pixels, target, { radius: 12.5 })).not.toBeNull();
+    expect(spotHealDabRect(space, 26)).not.toBeNull();
+    expect(spotHealSearchRect(space, spotHealAutomaticSearchPlan(13)!)).not.toBeNull();
+    expect(spotHealSearchRect(space, spotHealAutomaticSearchPlan(13.5)!)).toBeNull();
+  });
+
+  it('offers only sizes with room for an automatic source on small drawables', () => {
+    const center = { x: 25, y: 25 };
+    const pixels = image(50, 50, () => [80, 90, 100, 255]);
+    const space = { ...pixels, center };
+    const footprintFits = (diameter: number) => Boolean(spotHealDabRect(space, diameter)
+      && spotHealSearchRect(space, spotHealAutomaticSearchPlan(diameter / 2)!));
+    const sourceFits = (diameter: number) => {
+      const plan = spotHealAutomaticSearchPlan(diameter / 2)!;
+      const rect = spotHealSearchRect(space, plan)!;
+      return spotHealSearchHasRoom({ center: { x: center.x - rect.x, y: center.y - rect.y }, width: rect.w, height: rect.h }, plan);
+    };
+    expect(largestFittingHealDiameter(48, footprintFits)).toBe(38);
+    const capacity = largestFittingHealDiameter(48, footprintFits, sourceFits);
+    expect(capacity).toBe(16);
+    expect(findSpotHealSource(pixels, center, { radius: capacity / 2 })).not.toBeNull();
+    expect(findSpotHealSource(pixels, center, { radius: (capacity + 1) / 2 })).toBeNull();
+  });
+});
 
 describe('findSpotHealSource', () => {
   it('chooses a deterministic non-overlapping source from the closest suitable ring', () => {

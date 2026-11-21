@@ -17,10 +17,11 @@ import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, compactToolNumberMeta } from '@/lib/she
 import { activeLayerOf } from '@/model/Layer';
 import { TOOL_IDS, TOOL_LABELS, type ToolId } from '@/model/toolRegistry';
 import type { ToolOptionsState } from '@/model/EditorValueTypes';
-import { createBlankDocument } from '@/model/Document';
+import { createBlankDocument, updateLayer } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { getStarterBrushTips } from '@/tools/paint/brushTip';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
+import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
 
 const canvasActionsMock = vi.hoisted(() => ({ isCanvasEditActive: vi.fn(() => false), showToast: vi.fn(), startCropPreview: undefined as undefined | (() => boolean) }));
 
@@ -350,6 +351,20 @@ afterEach(() => {
   });
   vi.clearAllMocks();
   ResizeObserverMock.callbacks.clear();
+});
+
+it('labels starting text as a default and changes it without editing the document', () => {
+  renderReadyBar('text');
+  const before = useEditorStore.getState();
+
+  fireEvent.change(screen.getByRole('textbox', { name: textPlacementCopy.newTextDefaults }), {
+    target: { value: 'Starting caption' },
+  });
+
+  const after = useEditorStore.getState();
+  expect(after.toolOptions.textContent).toBe('Starting caption');
+  expect(after.document).toBe(before.document);
+  expect(after.history).toBe(before.history);
 });
 
 describe('ToolOptionsBar overflow into More', () => {
@@ -1435,7 +1450,7 @@ describe('preset and specialist controls', () => {
     const user = userEvent.setup();
     renderReadyBar('text');
 
-    const content = screen.getByRole('textbox', { name: 'Text' }) as HTMLInputElement;
+    const content = screen.getByRole('textbox', { name: textPlacementCopy.newTextDefaults }) as HTMLInputElement;
     fireEvent.change(content, { target: { value: 'A precise title' } });
     await clickEnabled(user, 'Turn bold text off');
     await clickEnabled(user, 'Center text');
@@ -1596,6 +1611,43 @@ describe('the brush-tip picker says which tip is chosen', () => {
 });
 
 describe('the clone and healing source have a control, not only a key', () => {
+  it('shows the source state before painting and checks the active sample space', async () => {
+    const user = userEvent.setup();
+    renderReadyBar('clone');
+    const editor = useEditorStore.getState();
+    const document = editor.document!;
+    const layer = activeLayerOf(document)!;
+    const toggle = screen.getByRole('button', { name: toolOptionsBarCopy.cloneSourceArm });
+    const status = screen.getByText(toolOptionsBarCopy.cloneSourceNeeded);
+    expect(status.getAttribute('role')).toBe('status');
+    expect(toggle.getAttribute('aria-describedby')).toBe(status.id);
+
+    toggle.focus();
+    await user.keyboard(' ');
+    expect(screen.getByText(toolOptionsBarCopy.cloneSourcePicking).getAttribute('role')).toBe('status');
+    act(() => {
+      editor.setCloneSource({ documentId: document.id, point: { x: 12, y: 12 } });
+      editor.updateToolOptions({ cloneSourceArmed: false });
+    });
+    expect(screen.getByText(toolOptionsBarCopy.cloneSourceReady).getAttribute('role')).toBe('status');
+
+    act(() => editor.setDocument(updateLayer(document, layer.id, (current) => ({
+      ...current, offset: { x: 24, y: 0 },
+    }))));
+    expect(screen.getByText(toolOptionsBarCopy.cloneSourceInvalid).getAttribute('role')).toBe('status');
+    setOptions({ cloneSampleMerged: true });
+    expect(screen.getByText(toolOptionsBarCopy.cloneSourceReady).getAttribute('role')).toBe('status');
+    act(() => editor.setDocument(updateLayer(document, layer.id, (current) => ({ ...current, locked: true }))));
+    expect(screen.getByText(toolOptionsBarCopy.cloneTargetNeeded).getAttribute('role')).toBe('status');
+    const disabledToggle = screen.getByRole('button', { name: toolOptionsBarCopy.cloneSourceArm });
+    expect(disabledToggle.hasAttribute('disabled')).toBe(true);
+    expect(disabledToggle.getAttribute('aria-describedby')).toBe(status.id);
+
+    act(() => editor.setDocument(createBlankDocument(128, 96, 'Another photo')));
+    expect(screen.getByText(toolOptionsBarCopy.cloneSourceNeeded).getAttribute('role')).toBe('status');
+    act(() => editor.setCloneSource(null));
+  });
+
   it('renders an armable Set source toggle for both tools and keeps it at the touch floor', async () => {
     const user = userEvent.setup();
     renderReadyBar('clone');

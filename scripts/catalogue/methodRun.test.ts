@@ -17,7 +17,9 @@ import * as methodBrandMarksModule from '@/lib/automation/generalImage/methodBra
 import { LOCAL_METHOD_IMPLEMENTATION_DIGEST } from '@/lib/automation/generalImage/methodLocalCatalog';
 import { SAM31_BACKEND, SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID } from '@/lib/segmentation/localSamIdentity';
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
+import * as capabilitySandbox from './capabilityNodeSandbox';
 import * as localMethod from './localMethod';
+import * as methodWorker from './methodWorker';
 import { executeMethodWork, methodWorkerCount } from './methodWorker';
 import { assertMethodDestination, runMethodFiles, verifyMethodOriginal, writeVerified } from './methodRun';
 
@@ -147,21 +149,73 @@ it('resumes a completed destination only after verifying source, method, paramet
   expect(execute).not.toHaveBeenCalled();
   expect(await readFile(output, 'utf8')).toBe('corrupt');
 });
-it('syncs each photo before progress and resumes at photo four after an interruption with a torn journal tail', async () => {
+it.each([1, 2])('syncs each photo before progress and resumes after a torn journal tail with %i jobs', async jobs => {
+  const concurrency = vi.spyOn(methodWorker, 'methodWorkerCount').mockReturnValue(jobs);
+  try {
+    await checkInterruptedRun(jobs);
+  } finally {
+    concurrency.mockRestore();
+  }
+});
+
+async function checkInterruptedRun(jobs: number) {
   const fixture = await setup();
   for (let i = 0; i < 4; i++) await writeFile(join(fixture.input, `${i}.png`), fixture.bytes);
-  await expect(runMethodFiles({ ...fixture, onProgress: async progress => {
+  await expect(runMethodFiles({ ...fixture, jobs, onProgress: async progress => {
     const lines = (await readFile(join(fixture.out, 'rows.ndjson'), 'utf8')).trim().split('\n');
     expect(lines).toHaveLength(progress.completed);
-    if (progress.completed === 3) throw new Error('simulated-crash');
+    if (progress.completed === 3) {
+      expect((await readdir(fixture.out)).some(file => file.startsWith('0004-'))).toBe(false);
+      throw new Error('simulated-crash');
+    }
   } })).rejects.toThrow('simulated-crash');
   await writeFile(join(fixture.out, 'rows.ndjson'), '{"torn":', { flag: 'a' });
   const execute = vi.fn(executeMethodWork), progress = vi.fn();
-  const result = await runMethodFiles({ ...fixture, resume: true, execute, onProgress: progress });
+  const result = await runMethodFiles({ ...fixture, jobs, resume: true, execute, onProgress: progress });
   expect(result).toMatchObject({ count: 5, written: 5 });
   expect(execute).toHaveBeenCalledTimes(2);
   expect(progress.mock.calls.slice(0, 3).every(([item]) => item.skipped)).toBe(true);
-  expect((await readFile(join(fixture.out, 'rows.ndjson'), 'utf8')).trim().split('\n')).toHaveLength(5);
+  expect((await readFile(join(fixture.out, 'rows.ndjson'), 'utf8')).trim().split('\n').map(line => JSON.parse(line).source))
+    .toEqual(['0.png', '1.png', '2.png', '3.png', 'product.png']);
+}
+
+it('publishes in input order even when another photo fails before the first photo finishes', async () => {
+  const fixture = await setup();
+  await writeFile(join(fixture.input, 'a.png'), fixture.bytes);
+  await writeFile(join(fixture.input, 'b.png'), fixture.bytes);
+  const subjectMap = join(fixture.root, 'subjects.json');
+  await writeFile(subjectMap, JSON.stringify({ 'a.png': 'locker', 'b.png': 'mailbox' }));
+  const callbackOrder: string[] = [];
+  const computeOrder: string[] = [];
+  let releaseFirst!: () => void;
+  const secondFailed = new Promise<void>(resolve => { releaseFirst = resolve; });
+  const concurrency = vi.spyOn(methodWorker, 'methodWorkerCount').mockReturnValue(2);
+  try {
+    const receipt = await runMethodFiles({
+      ...fixture, subjectMap, brandMarks: 'off', jobs: 2,
+      async execute(work) {
+        if (work.subjectOverride === 'mailbox') {
+          computeOrder.push('b.png');
+          releaseFirst();
+          throw new Error('decoder crashed on one photo');
+        }
+        if (work.subjectOverride === 'locker') {
+          await secondFailed;
+          computeOrder.push('a.png');
+        }
+        return executeMethodWork(work);
+      },
+      onProgress: progress => { callbackOrder.push(progress.row.source); },
+    });
+    expect(computeOrder).toEqual(['b.png', 'a.png']);
+    expect(callbackOrder).toEqual(['a.png', 'b.png', 'product.png']);
+    expect(receipt.rows.map(row => row.status)).toEqual(['written', 'needs-check', 'written']);
+    expect(receipt.rows[1]?.failures).toEqual(['internal-method-error']);
+    expect((await readFile(join(fixture.out, 'rows.ndjson'), 'utf8')).trim().split('\n').map(line => JSON.parse(line).source))
+      .toEqual(callbackOrder);
+  } finally {
+    concurrency.mockRestore();
+  }
 });
 
 const admission = {
@@ -309,9 +363,15 @@ it('verifies an orphan output after a crash and never overwrites conflicting byt
   expect(await readFile(join(fixture.out, '0001-product.png-result.png'))).toEqual(firstBytes);
 });
 it('caps workers to a bounded memory allowance and validates jobs', () => {
-  expect(methodWorkerCount(32, 100 * 1024 ** 3)).toBe(4);
-  expect(methodWorkerCount(2, 6 * 1024 ** 3)).toBe(1);
-  expect(methodWorkerCount(2, 11 * 1024 ** 3)).toBe(2);
+  const gib = 1024 ** 3;
+  expect(methodWorkerCount(undefined, 100 * gib, 18)).toBe(18);
+  expect(methodWorkerCount(undefined, 35 * gib, 18)).toBe(6);
+  expect(methodWorkerCount(32, 100 * gib, 12)).toBe(12);
+  expect(methodWorkerCount(32, 300 * gib, 64)).toBe(32);
+  expect(methodWorkerCount(2, 100 * gib, 1)).toBe(1);
+  expect(methodWorkerCount(2, 35 * gib, 18)).toBe(2);
+  expect(methodWorkerCount(2, 6 * gib, 18)).toBe(1);
+  expect(methodWorkerCount(2, 11 * gib, 18)).toBe(2);
   expect(() => methodWorkerCount(0)).toThrow('Jobs');
   expect(() => methodWorkerCount(1.5)).toThrow('Jobs');
 });
@@ -806,17 +866,37 @@ it('executes saved capabilities (including photo-and-set-summary) through the No
     },
   };
 
-  const receipt = await runMethodFiles({ method, input, out, jobs: 1, execute: executeMethodWork, brandMarks: 'off' });
-  expect(receipt.rows.map(r => ({ source: r.source, status: r.status, failures: r.failures }))).toEqual([
-    { source: 'a-normal-1.png', status: 'written', failures: [] },
-    { source: 'b-normal-2.png', status: 'written', failures: [] },
-    { source: 'c-normal-3.png', status: 'written', failures: [] },
-    { source: 'd-wide-4.png', status: 'needs-check', failures: [`capability-verdict:${setVerdictCap.name}`] },
-  ]);
-  expect(receipt).toMatchObject({ count: 4, written: 3, needsCheck: 1 });
-  expect(receipt.rows.every(r => !r.failures.includes('capability-sandbox-unavailable'))).toBe(true);
+  const settings = join(root, 'engine.json');
+  vi.stubEnv('GIMPSHOP_ENGINE_SETTINGS', settings);
+  vi.stubEnv('GIMPSHOP_LOCAL_OBJECT_MODEL', 'off');
+  const setSandbox = vi.spyOn(capabilitySandbox, 'openNodeCapabilitySandbox');
+  const concurrency = vi.spyOn(methodWorker, 'methodWorkerCount').mockReturnValue(2);
+  concurrency.mockReturnValueOnce(1);
+  try {
+    const receipt = await runMethodFiles({ method, input, out, jobs: 1 });
+    expect(receipt.rows.map(r => ({ source: r.source, status: r.status, failures: r.failures }))).toEqual([
+      { source: 'a-normal-1.png', status: 'written', failures: [] },
+      { source: 'b-normal-2.png', status: 'written', failures: [] },
+      { source: 'c-normal-3.png', status: 'written', failures: [] },
+      { source: 'd-wide-4.png', status: 'needs-check', failures: [`capability-verdict:${setVerdictCap.name}`] },
+    ]);
+    expect(receipt).toMatchObject({ count: 4, written: 3, needsCheck: 1 });
+    expect(setSandbox).toHaveBeenCalledTimes(1);
 
-  // Resume verifies run.json (including capabilitySummariesDigest) and skips already-written rows.
-  const resumed = await runMethodFiles({ method, input, out, jobs: 1, resume: true, execute: executeMethodWork, brandMarks: 'off' });
-  expect(resumed).toEqual(receipt);
+    const parallelOut = join(root, 'parallel');
+    const parallel = await runMethodFiles({ method, input, out: parallelOut, jobs: 2 });
+    expect(parallel).toEqual(receipt);
+    expect(setSandbox).toHaveBeenCalledTimes(2);
+    const paths = ['run.json', 'rows.ndjson', 'receipt.json', 'exceptions.json', 'needs-check.html',
+      ...receipt.rows.flatMap(row => row.outputs.map(output => output.path))];
+    for (const path of paths) {
+      expect(hash(await readFile(join(parallelOut, path)))).toBe(hash(await readFile(join(out, path))));
+    }
+    const resumed = await runMethodFiles({ method, input, out, jobs: 2, resume: true });
+    expect(resumed).toEqual(receipt);
+    expect(setSandbox).toHaveBeenCalledTimes(3);
+  } finally {
+    concurrency.mockRestore();
+    setSandbox.mockRestore();
+  }
 }, 30_000);

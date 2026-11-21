@@ -1,10 +1,11 @@
 import type { SubjectBackgroundSource } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation';
 import type { Compositor } from '@/engine/Compositor';
-import { createSubjectSelection } from '@/lib/selection/subjectSelection';
+import { labelComponents } from '@/lib/marketplace/morphology';
+import { createSubjectSelection, type SubjectSelectionPorts } from '@/lib/selection/subjectSelection';
 import { useEditorStore } from '@/state/editorStore';
 import type { Document } from '@/model/Document';
 import { startSubjectCutoutIdle } from './subjectCutoutIdle';
-import type { SelectionCombineMode } from '@/model/Selection';
+import { combineSelectionsOwned, createSelectionFromNormalizedMask, type Selection, type SelectionCombineMode } from '@/model/Selection';
 import { subjectPhotoContentKey } from '@/lib/selection/subjectPhotoKey';
 
 const publicationTokens = new WeakMap<object, object>();
@@ -18,8 +19,44 @@ function withoutSelection(document: Document): Document {
   return neutral;
 }
 
+export type SubjectPartsChoice = 'all' | 'largest';
+
+export interface SubjectPartsReview {
+  readonly mode: SelectionCombineMode;
+  preview(choice: SubjectPartsChoice): Selection | null;
+  keep(): boolean;
+}
+
+function separateLargestPart(selection: Selection): Selection | null {
+  const { width, height, bounds, data } = selection;
+  if (!bounds) return null;
+  const { x, y, w, h } = bounds;
+  const covered = new Uint8Array(w * h);
+  for (let row = 0; row < h; row++) {
+    const offset = (y + row) * width + x;
+    for (let col = 0; col < w; col++) {
+      if (data[offset + col]! > 0) covered[row * w + col] = 1;
+    }
+  }
+  // Label all positive coverage so the largest part retains its soft edges.
+  const { labels, components } = labelComponents(covered, w, h);
+  if (components.length < 2) return null;
+  const largest = components.reduce((best, part) => part.pixels > best.pixels ? part : best);
+  const box = largest.box;
+  const isolated = new Float32Array(data.length);
+  for (let row = box.y; row < box.y + box.height; row++) {
+    const offset = (y + row) * width + x;
+    for (let col = box.x; col < box.x + box.width; col++) {
+      if (labels[row * w + col] === largest.id) isolated[offset + col] = data[offset + col]!;
+    }
+  }
+  return createSelectionFromNormalizedMask(width, height, isolated, selection.feather,
+    { x: x + box.x, y: y + box.y, w: box.width, h: box.height });
+}
+
 export function createCanvasSubjectSelection(readRenderer: () => Compositor | null, editIsActive: () => boolean, notify: (message: string) => void, markDirty: () => void) {
   let warming = false;
+  let reviewEpoch = 0;
   const read = (): SubjectBackgroundSource | null => {
     const state = useEditorStore.getState(), renderer = readRenderer(), document = state.document;
     if (!renderer || !document || editIsActive() || state.studioPublicationTransitionQuarantine) return null;
@@ -27,6 +64,20 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
     if (!publicationToken) { publicationToken = {}; publicationTokens.set(state.history, publicationToken); }
     return { publicationToken, publicationEpoch: state.documentReplacementEpoch, identity: document, revision: document.revision, width: document.width, height: document.height,
       sourceTier: 'S0', versionKey: subjectPhotoContentKey(document, renderer), cacheScope: renderer };
+  };
+  const validate = (source: SubjectBackgroundSource) => {
+    const live = read();
+    return live && live.identity === source.identity && live.revision === source.revision && live.versionKey === source.versionKey
+      && live.cacheScope === source.cacheScope && live.publicationToken === source.publicationToken && live.publicationEpoch === source.publicationEpoch;
+  };
+  const publish = (source: SubjectBackgroundSource, selection: Selection, mode: SelectionCombineMode, label: string) => {
+    if (!validate(source)) return false;
+    const state = useEditorStore.getState();
+    if (mode === 'replace') state.setSelectionDirect(selection, label);
+    else state.applySelection(selection, mode, label);
+    markDirty();
+    const after = useEditorStore.getState().document;
+    return !!after && after.id === state.document?.id && after.revision !== source.revision && after.selection !== null;
   };
   const selection = createSubjectSelection({
     read,
@@ -87,20 +138,37 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
       );
       return outcome ?? (refusalReason ? { alpha: null, refusalReason } : null);
     },
-    publish: (source, selection, mode, label) => {
-      const live = read();
-      if (!live || live.identity !== source.identity || live.revision !== source.revision || live.versionKey !== source.versionKey || live.cacheScope !== source.cacheScope
-        || live.publicationToken !== source.publicationToken || live.publicationEpoch !== source.publicationEpoch) return false;
-      const state = useEditorStore.getState();
-      if (mode === 'replace') state.setSelectionDirect(selection, label);
-      else state.applySelection(selection, mode, label);
-      markDirty();
-      const after = useEditorStore.getState().document;
-      return !!after && after.id === state.document?.id && after.revision !== source.revision && after.selection !== null;
-    },
+    publish,
     notify,
   });
   return { ...selection,
+    async select(target: 'subject' | 'background', mode: SelectionCombineMode, signal?: AbortSignal,
+      onReview?: (review: SubjectPartsReview) => void) {
+      const epoch = ++reviewEpoch;
+      if (target === 'background' || !onReview) return selection.select(target, mode, signal);
+      const reviewOrPublish: SubjectSelectionPorts['publish'] = (source, allParts, mode, label) => {
+        if (!validate(source)) return false;
+        const largestPart = separateLargestPart(allParts);
+        if (!largestPart) return publish(source, allParts, mode, label);
+        const preceding = useEditorStore.getState().document?.selection ?? null;
+        let preview: Selection | null = null;
+        onReview({
+          mode,
+          preview(choice) {
+            preview = combineSelectionsOwned(preceding, choice === 'largest' ? largestPart : allParts, mode, source.width, source.height);
+            return preview;
+          },
+          keep() {
+            if (!preview || epoch !== reviewEpoch || signal?.aborted) return false;
+            reviewEpoch += 1;
+            return publish(source, preview, 'replace', label);
+          },
+        });
+        return 'review';
+      };
+      return selection.select(target, mode, signal, reviewOrPublish);
+    },
+    dispose() { reviewEpoch += 1; selection.dispose(); },
     async warmPhoto(signal: AbortSignal) {
       warming = true;
       try { await selection.warmPhoto(signal); }
@@ -130,9 +198,9 @@ export function createCanvasSubjectSelectionController(readRenderer: () => Compo
   return {
     pause: idle.pause,
     resume: idle.resume,
-    async select(target: 'subject' | 'background', mode: SelectionCombineMode, signal: AbortSignal) {
+    async select(target: 'subject' | 'background', mode: SelectionCombineMode, signal: AbortSignal, onReview?: (review: SubjectPartsReview) => void) {
       selecting = true; idle.pause();
-      try { return await service.select(target, mode, signal); }
+      try { return await service.select(target, mode, signal, onReview); }
       finally { selecting = false; idle.resume(); }
     },
     dispose() { idle.dispose(); service.dispose(); },

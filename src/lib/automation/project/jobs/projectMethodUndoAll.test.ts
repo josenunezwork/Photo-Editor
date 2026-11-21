@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi, type Mock } from 'vitest';
 import { sampleTestSources } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { projectPhotoLockKey } from '@/lib/library/projectPhotoOpenLock';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
+import { AUTOMATION_JOBS_STORE } from './database';
 import { readProjectMethodCoverage } from './projectMethodCoverage';
 import { keepProjectMethodResults, reconcileProjectMethodUndo, type ProjectMethodKeepPorts } from './projectMethodKeep';
 import { methodJobTestSetup } from './projectMethodTestFixtures';
@@ -32,16 +33,60 @@ it('puts back every kept photo in order through the per-photo Undo, and coverage
   const coverage = async () => (await readProjectMethodCoverage(s.project, [s.version.methodId], s.database)).get(s.version.methodId);
   expect(await coverage()).toMatchObject({ kept: ALL.length, total: ALL.length });
   const seen: [number, string, number, number][] = [];
+  const prefetch = vi.spyOn(s.database, 'loadItemsWithJob');
+  const readOne = vi.spyOn(s.database, 'loadItemWithJob');
+  const settle = vi.spyOn(s.database, 'settleMethodKeepJournals');
+  const progress: number[] = [];
   const report = await undoProjectMethodResults('method-job', ALL, s.ports, {
-    onResult: (result, done, total) => { seen.push([result.ordinal, result.outcome, done, total]); },
+    onProgress: done => { progress.push(done); },
+    onResult: async (result, done, total) => {
+      expect((await s.journals()).get(result.ordinal)?.state).toBe('undone');
+      seen.push([result.ordinal, result.outcome, done, total]);
+    },
   });
   expect(report).toEqual({ results: ALL.map(ordinal => ({ ordinal, outcome: 'undone' })), notTried: [] });
+  expect(prefetch.mock.calls).toEqual([['method-job', ALL]]);
+  expect(readOne).not.toHaveBeenCalled();
+  expect(progress).toEqual(ALL.map(ordinal => ordinal + 1));
+  expect(settle).toHaveBeenCalledExactlyOnceWith('method-job', ALL.map(ordinal => ({
+    ordinal, expected: { ...s.keptJournals.get(ordinal), state: 'undo-intent' },
+    journal: { ...s.keptJournals.get(ordinal), state: 'undone' },
+  })));
   expect(seen).toEqual(ALL.map((ordinal, i) => [ordinal, 'undone', i + 1, ALL.length]));
   expect(s.publication.undo.mock.calls.map(([request]) => request.documentRefId)).toEqual(s.originals.map(ref => ref.id));
   expect(s.project.documents).toEqual(s.originals);
   for (const journal of (await s.journals()).values()) expect(journal?.state).toBe('undone');
   expect(await coverage())
     .toEqual({ kept: 0, prepared: 0, total: ALL.length, newPhotoIds: [] });
+});
+
+it('refuses an Undo All intent when the prefetched project target no longer matches the live job', async () => {
+  const s = await keptRun();
+  const read = s.database.loadItemsWithJob.bind(s.database);
+  vi.spyOn(s.database, 'loadItemsWithJob').mockImplementationOnce(async (...args) => {
+    const result = await read(...args);
+    const job = result.job!;
+    const scope = job.plan.projectMethod!;
+    const alteredTarget = { ...scope.targets[0]!, versionCount: scope.targets[0]!.versionCount + 1 };
+    await new Promise<void>((resolve, reject) => {
+      const open = s.indexedDb.open(s.databaseName);
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result;
+        const tx = db.transaction(AUTOMATION_JOBS_STORE, 'readwrite');
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onabort = () => { db.close(); reject(tx.error); };
+        tx.objectStore(AUTOMATION_JOBS_STORE).put({ ...job, plan: {
+          ...job.plan, projectMethod: { ...scope, targets: [alteredTarget, ...scope.targets.slice(1)] },
+        } });
+      };
+    });
+    return result;
+  });
+  expect((await undoProjectMethodResults('method-job', [0, 1], s.ports)).results)
+    .toEqual([{ ordinal: 0, outcome: 'uncertain' }, { ordinal: 1, outcome: 'undone' }]);
+  expect(s.project.documents[0]).toEqual(s.kept[0]);
+  expect((await s.journals()).get(0)).toEqual(s.keptJournals.get(0));
 });
 
 it('leaves each refused photo kept with its own reason and writes nothing for it, while the rest are put back', async () => {
@@ -104,12 +149,13 @@ it('Stop halts before the next photo and leaves the untried ones kept and unread
   const writes = vi.spyOn(s.database, 'writeMethodKeepJournal');
   const report = await undoProjectMethodResults('method-job', ALL, s.ports, {
     shouldStop: () => stop,
-    onResult: (_result, done) => { if (done === 3) stop = true; },
+    onProgress: done => { if (done === 3) stop = true; },
   });
   expect(report.results.map(result => result.ordinal)).toEqual([0, 1, 2]);
   expect(report.notTried).toEqual([3, 4, 5, 6]);
   expect(s.publication.undo).toHaveBeenCalledTimes(3);
-  expect(new Set(writes.mock.calls.map(([, ordinal]) => ordinal))).toEqual(new Set([0, 1, 2]));
+  expect(writes.mock.calls.map(([, ordinal, , journal]) => [ordinal, journal.state]))
+    .toEqual([[0, 'undo-intent'], [1, 'undo-intent'], [2, 'undo-intent']]);
   expect(s.project.documents.slice(0, 3)).toEqual(s.originals.slice(0, 3));
   expect(s.project.documents.slice(3)).toEqual(s.kept.slice(3));
   const journals = await s.journals();
@@ -135,6 +181,30 @@ it('a failure on one photo does not stop the rest and leaves that photo’s jour
   expect(item.methodKeep).toEqual({ ...s.keptJournals.get(2), state: 'undo-intent' });
   expect(await reconcileProjectMethodUndo('method-job', item, s.ports, 'review')).toBe('kept');
   expect((await s.journals()).get(2)).toEqual(s.keptJournals.get(2));
+});
+
+it('recovers a finished Undo batch when the settlement write is lost', async () => {
+  const s = await keptRun();
+  vi.spyOn(s.database, 'settleMethodKeepJournals').mockRejectedValueOnce(new Error('Lost the connection before journal settlement'));
+  const report = await undoProjectMethodResults('method-job', [0, 1], s.ports, { onProgress: () => undefined });
+  expect(report.results.map(result => result.outcome)).toEqual(['uncertain', 'uncertain']);
+  expect(s.project.documents.slice(0, 2)).toEqual(s.originals.slice(0, 2));
+  for (const item of (await s.database.listItems('method-job')).items.slice(0, 2)) {
+    expect(item.methodKeep?.state).toBe('undo-intent');
+    expect(await reconcileProjectMethodUndo('method-job', item, s.ports)).toBe('undone');
+  }
+});
+
+it('leaves a mismatched journal intact while settling the other rows', async () => {
+  const s = await keptRun();
+  const settle = s.database.settleMethodKeepJournals.bind(s.database);
+  vi.spyOn(s.database, 'settleMethodKeepJournals').mockImplementationOnce((jobId, [first, second]) =>
+    settle(jobId, [{ ...first!, expected: first!.journal }, second!]));
+  const report = await undoProjectMethodResults('method-job', [0, 1], s.ports, { onProgress: () => undefined });
+  expect(report.results.map(result => result.outcome)).toEqual(['uncertain', 'undone']);
+  const journals = await s.journals();
+  expect(journals.get(0)?.state).toBe('undo-intent');
+  expect(journals.get(1)?.state).toBe('undone');
 });
 
 it('refuses a malformed request without touching any photo', async () => {

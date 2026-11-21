@@ -2,14 +2,14 @@ import { projectPhotoConflictOrigin } from '@/ui/projects/projectDocumentLinkSta
 import { recordProjectDocumentCommit, projectPhotoIsStale } from '@/ui/projects/projectDocumentLinkage';
 import type { GeneralImageMethodRecipeArtifact } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
-import { createProjectMethodLibraryPorts, type ProjectMethodPhotoContext, type ProjectMethodRekeepEditorState } from '@/lib/automation/project/jobs/projectMethodLibrary';
-import { projectMethodTargetCurrent } from '@/lib/automation/project/jobs/projectMethodPlan';
+import { createProjectMethodLibraryPorts, stageProjectMethodSnapshot, type ProjectMethodPhotoContext, type ProjectMethodRekeepEditorState } from '@/lib/automation/project/jobs/projectMethodLibrary';
+import { projectMethodTargetCurrent, type readProjectMethodPlan } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
-import { checkUndoneProjectMethodSource, type ProjectMethodKeepPorts, type ProjectMethodKeepRefusal } from '@/lib/automation/project/jobs/projectMethodKeep';
+import { checkUndoneProjectMethodSource, type ProjectMethodKeepPorts, type ProjectMethodKeepRefusal, type ProjectMethodStagedSnapshot } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { ProjectMethodEditorConflictError, projectMethodSource, type ProjectMethodScope, type ProjectMethodTarget } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { loadProjectStrict, MAX_DOCUMENT_VERSIONS } from '@/lib/library/libraryDb';
 import { estimateProjectSnapshotBytes, loadProjectDocumentSnapshotHeader, MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES,
-  projectSnapshotStorageHeadroom } from '@/lib/library/projectDocuments';
+  projectSnapshotStorageHeadroom, type ProjectSnapshotReadMode } from '@/lib/library/projectDocuments';
 import { projectMethodResultDocument } from '@/lib/automation/project/jobs/projectMethodResources';
 import { captureFittingLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
@@ -22,12 +22,14 @@ import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/library
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { projectEditorSession, projectSessionHasUnsavedEdit } from '@/ui/projects/projectEditorSession';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { createProjectMethodKeepPool, createProjectMethodKeepWorker, projectMethodKeepPoolLimits, projectMethodKeepWorkingBytes } from './projectMethodKeepPool';
+import type { ProjectMethodKeepWorkResult } from './projectMethodKeep.worker';
 
 export type ProjectMethodKeepEstimate = number | ProjectMethodKeepRefusal | null;
 export type ProjectMethodRekeepRefusal = 'stale-source' | 'storage-refused' | 'unavailable';
 
 let ports: (ReturnType<typeof createProjectMethodLibraryPorts> & Pick<ProjectMethodKeepPorts, 'refusePublication'>
-  & { estimatePublication: typeof estimatePublication; checkRekeepSource: typeof checkRekeepSource }) | null = null;
+  & { estimatePublication: typeof estimatePublication; checkRekeepSource: typeof checkRekeepSource; prepareKeep: typeof prepareKeep }) | null = null;
 let probedLimit: number | null | undefined;
 /** Before the editor's renderer exists, the same WebGL2 limit is read from a throwaway context. */
 function probedTextureLimit(): number | null {
@@ -74,7 +76,7 @@ export function projectMethodRekeepCardState(project: LibraryProject, scope: Pro
 }
 
 async function estimatePublication(projectId: string, target: ProjectMethodTarget,
-  profile: GeneralImageMethodRecipeArtifact['targetProfile']): Promise<ProjectMethodKeepEstimate> {
+  profile: GeneralImageMethodRecipeArtifact['targetProfile'], snapshotReadMode?: ProjectSnapshotReadMode): Promise<ProjectMethodKeepEstimate> {
   try {
     const limit = actions().projectMethodRenderer?.()?.maxTextureSize ?? probedTextureLimit();
     const source = projectMethodSource(target);
@@ -84,7 +86,7 @@ async function estimatePublication(projectId: string, target: ProjectMethodTarge
     const tabs = useDocumentTabsStore.getState();
     const open = projectEditorSession(projectId, target.documentRefId, tabs.tabs, tabs.activeTabId, useEditorStore.getState().document);
     const original = (open && open.document.revision === (target.revisionAtAdd ?? open.revisionAtOpen) ? open.document : null) ?? (target.headTileDocumentId
-      ? (await loadProjectDocumentSnapshotHeader(target.headTileDocumentId))?.document
+      ? (await loadProjectDocumentSnapshotHeader(target.headTileDocumentId, snapshotReadMode))?.document
       : createDocument({ name: target.documentRefId, width: source.width, height: source.height,
         layers: [createRasterLayer({ name: target.documentRefId, width: source.width, height: source.height })] }));
     if (!original) return null;
@@ -98,6 +100,16 @@ async function estimatePublication(projectId: string, target: ProjectMethodTarge
   } catch {
     return null;
   }
+}
+
+async function refusePublication(project: LibraryProject, target: ProjectMethodTarget,
+  profile: GeneralImageMethodRecipeArtifact['targetProfile'], requireKnownCapacity: boolean,
+  snapshotReadMode?: ProjectSnapshotReadMode): Promise<ProjectMethodKeepRefusal | null> {
+  const required = await estimatePublication(project.id, target, profile, snapshotReadMode);
+  if (typeof required !== 'number') return required ?? (requireKnownCapacity ? 'keep-check-unavailable' : null);
+  const free = await projectSnapshotStorageHeadroom(snapshotReadMode);
+  if (free === null && requireKnownCapacity) return 'keep-check-unavailable';
+  return free !== null && required > free ? 'keep-storage' : null;
 }
 
 function showCommittedProject(project: LibraryProject): void {
@@ -119,17 +131,96 @@ async function refreshKeptProjectView(projectId: string, createdAt: number): Pro
   }
 }
 
-export async function withBulkProjectMethodKeepPorts<T>(current: CanvasActions, run: (ports: ProjectMethodKeepPorts) => Promise<T>): Promise<T> {
+export async function withBulkProjectMethodKeepPorts<T>(current: CanvasActions, run: (ports: ProjectMethodKeepPorts) => Promise<T>,
+  takeWarmWorker?: () => Worker | undefined): Promise<T> {
   const immediate = projectMethodKeepPorts(current);
   let pending: Pick<LibraryProject, 'id' | 'createdAt'> | undefined;
+  // Each closed photo already has a durable head. Show the latest project once when the loop stops.
+  const queueProject = (project: LibraryProject) => { pending = { id: project.id, createdAt: project.createdAt }; };
   try {
-    return await run({ ...immediate, publish: (request, start) => immediate.publish(request, start, project => {
-      // Each closed photo already has a durable head. Show the latest project once when the loop stops.
-      pending = { id: project.id, createdAt: project.createdAt };
-    }) });
+    return await run({
+      ...immediate,
+      prepareKeep: (jobId, ordinals, project, plan, signal) =>
+        prepareKeep(jobId, ordinals, project, plan, signal, () => takeWarmWorker?.() ?? createProjectMethodKeepWorker(), true),
+      publish: (request, start) => immediate.publish(request, start, queueProject),
+      publishPrepared: (request, project, prepared, start) => immediate.publishPrepared(request, project, prepared, start, queueProject),
+      undo: (request, start) => immediate.undo(request, start, queueProject),
+    });
   } finally {
     if (pending) await refreshKeptProjectView(pending.id, pending.createdAt);
   }
+}
+
+function prepareKeep(jobId: string, ordinals: readonly number[], project: LibraryProject,
+  plan: Awaited<ReturnType<typeof readProjectMethodPlan>>, signal?: AbortSignal, makeWorker?: () => Worker,
+  stageSnapshots = false) {
+  if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined'
+    || plan.version.definition.schema !== 'general-image-method-v6'
+    || projectSyncAuthorityProjection(useLibraryStore.getState(), project.id) !== 'local-only') return null;
+  const profile = plan.version.definition.artifact.targetProfile;
+  const refs = new Map<number, LibraryDocumentRef>();
+  const work = ordinals.map(ordinal => {
+    const target = plan.scope.targets[ordinal];
+    if (!target || !projectMethodTargetCurrent(project, plan.scope, target)) return null;
+    const ref = project.documents.find(row => row.id === target.documentRefId);
+    if (!ref || ref.source.kind === 'placeholder') return null;
+    const tabs = useDocumentTabsStore.getState();
+    if (projectEditorSession(project.id, ref.id, tabs.tabs, tabs.activeTabId, useEditorStore.getState().document)) return null;
+    refs.set(ordinal, ref);
+    const source = projectMethodSource(target);
+    const workingBytes = projectMethodKeepWorkingBytes(Math.max(profile.width * profile.height, source.width * source.height));
+    return { jobId, ordinal, target, title: ref.title, workingBytes,
+      ...(ref.source.kind === 'handle' ? { sourceHandle: ref.source.handle } : {}) };
+  });
+  if (!refs.size) return null;
+  const memory = (performance as Performance & { memory?: { jsHeapSizeLimit: number; usedJSHeapSize: number } }).memory;
+  const limits = projectMethodKeepPoolLimits(refs.size, {
+    hardwareConcurrency: navigator.hardwareConcurrency,
+    deviceMemory: (navigator as Navigator & { deviceMemory?: number }).deviceMemory,
+    heapLimit: memory?.jsHeapSizeLimit,
+    heapUsed: memory?.usedJSHeapSize,
+  });
+  const stages = new Map<number, ProjectMethodStagedSnapshot>();
+  const ready = new Map<number, ProjectMethodKeepWorkResult>();
+  let lastTaken: number | undefined;
+  const stageReady = () => {
+    if (signal?.aborted) return;
+    for (const [index, result] of ready) {
+      // Keep at most two outputs staged. The worker pool still owns publication order.
+      if (stages.size >= 2) return;
+      ready.delete(index);
+      const request = work[index]!;
+      // The source head is already attached. Waiting for unrelated output writes here serializes the pipeline.
+      stages.set(index, stageProjectMethodSnapshot(result.snapshot,
+        () => refusePublication(project, request.target, profile, false, 'committed-only'), signal));
+    }
+  };
+  const pool = createProjectMethodKeepPool(work, limits, signal, makeWorker, stageSnapshots ? (index, result) => {
+    const request = work[index];
+    if (request?.jobId !== result.jobId || request.ordinal !== result.ordinal || refs.get(result.ordinal)?.source.kind !== 'snapshot') return;
+    ready.set(index, result);
+    stageReady();
+  } : undefined);
+  return {
+    async takeNext(remaining: ReadonlySet<number>) {
+      if (lastTaken !== undefined) {
+        await stages.get(lastTaken)?.discard();
+        stages.delete(lastTaken);
+      }
+      stageReady();
+      const { index, result } = await pool.takeNext(remaining);
+      lastTaken = index;
+      ready.delete(index);
+      const ref = result && refs.get(ordinals[index]!);
+      return { index, result: result && ref ? { ...result, ref, staged: stages.get(index) } : null };
+    },
+    async dispose() {
+      pool.dispose();
+      ready.clear();
+      await Promise.all([...stages.values()].map(stage => stage.discard()));
+      stages.clear();
+    },
+  };
 }
 
 /**
@@ -193,12 +284,6 @@ export function projectMethodKeepPorts(current: CanvasActions) {
     },
     cloudBackupEnabled: projectId => projectSyncAuthorityProjection(useLibraryStore.getState(), projectId) !== 'local-only',
   });
-  ports = { ...created, estimatePublication, checkRekeepSource, async refusePublication(project, target, profile, requireKnownCapacity) {
-    const required = await estimatePublication(project.id, target, profile);
-    if (typeof required !== 'number') return required ?? (requireKnownCapacity ? 'keep-check-unavailable' : null);
-    const free = await projectSnapshotStorageHeadroom();
-    if (free === null && requireKnownCapacity) return 'keep-check-unavailable';
-    return free !== null && required > free ? 'keep-storage' : null;
-  } };
+  ports = { ...created, estimatePublication, checkRekeepSource, prepareKeep, refusePublication };
   return ports;
 }

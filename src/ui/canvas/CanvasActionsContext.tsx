@@ -276,6 +276,7 @@ export interface CanvasActions extends AutomationCanvasActions {
   /** Human-only fresh checkpoint review; absent from AutomationCanvasActions. */
   reviewRecoveryCheckpoints?: () => void;
   startCropPreview?: (source: 'canvas' | 'selection', opener?: HTMLElement, reset?: boolean, drawHorizon?: boolean) => boolean;
+  editActiveTextOnCanvas?: (documentId: string, layerId: string) => boolean;
   openFilePicker: () => Promise<void>;
   /** Opens the existing human document setup dialog; creates nothing by itself. */
   openNewDocumentSetup?: () => void;
@@ -530,7 +531,7 @@ export interface CanvasActions extends AutomationCanvasActions {
     signal: AbortSignal,
   ) => Promise<Selection | null>;
   /** Selects the cached subject/background directly; Sky opens local review. */
-  openLocalSegmentationSelection: (kind?: 'subject' | 'background' | 'sky-estimate', mode?: import('@/model/Selection').SelectionCombineMode) => unknown | Promise<unknown>;
+  openLocalSegmentationSelection: (kind?: 'subject' | 'background' | 'sky-estimate', mode?: import('@/model/Selection').SelectionCombineMode, reviewDetachedParts?: boolean) => unknown | Promise<unknown>;
   /** Opens the paired, human-reviewed SAM 3.1 selection workflow. */
   openSamSelection: () => void;
   /*

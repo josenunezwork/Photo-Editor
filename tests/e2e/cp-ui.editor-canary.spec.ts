@@ -472,18 +472,24 @@ test('the Ask canvas card shows only when Ask needs the person, states the truth
   await expect(card.getByRole('button', { exact: true, name: ASK_COPY.stop })).toHaveCount(0);
   await expectHitTarget(card.getByRole('button', { exact: true, name: ASK_COPY.openAsk }));
 
-  // D3-3 — at 1279 the card ends near x=472, nowhere near the canvas's
-  // bottom-right corner, so nothing there may move for it.
-  expect(await canvasBottomLift(page), 'the zoom bar must not move for a card that is not over it').toBe(restingLift);
+  const noticeSeat = page.locator('[data-editor-notice-seat]');
+  const assertStatusAboveCanvas = async () => {
+    await expect(noticeSeat.locator('[data-ask-canvas-status]')).toBeInViewport();
+    const canvas = await page.locator('#canvas-workspace').boundingBox();
+    const status = await card.boundingBox();
+    expect(status!.y + status!.height).toBeLessThanOrEqual(canvas!.y);
+  };
+  await assertStatusAboveCanvas();
+  expect(await canvasBottomLift(page), 'the reserved status row must leave the zoom bar in place').toBe(restingLift);
   await expectHitTarget(jobs);
   await attachCpEvidence(testInfo, 'ux3-strip-1279.png', await page.screenshot(), 'image/png');
 
-  // At 375 the same card spans the whole canvas width, so it owes its height
-  // and the corner's three tiers all lift with it.
+  await page.evaluate(async () => {
+    const { markServiceWorkerUpdateReady } = await import('/src/lib/platform/swUpdate.ts');
+    markServiceWorkerUpdateReady(() => undefined);
+  });
   await page.setViewportSize({ height: 812, width: 375 });
-  await expect(card).toBeVisible();
-  await expect.poll(() => canvasBottomLift(page),
-    'the zoom bar must clear a card that does cover it').toBeGreaterThan(restingLift!);
+  await assertStatusAboveCanvas();
   await expectHitTarget(card.getByRole('button', { exact: true, name: ASK_COPY.openAsk }));
   await attachCpEvidence(testInfo, 'ux3-strip-375.png', await page.screenshot(), 'image/png');
 
@@ -585,10 +591,11 @@ for (const screen of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }
             const state = useEditorStore.getState();
             const canvas = document.querySelector('#canvas-workspace')!.getBoundingClientRect();
             const bar = document.querySelector('[data-ask-draft-bar]');
-            const seats = [...document.querySelectorAll('[data-contextual-action-bar], [data-contextual-action-bar-collapsed], [data-instant-effect-pill], [data-canvas-bottom-controls]')]
+            const seats = [...document.querySelectorAll(bar
+              ? '[data-contextual-action-seat], [data-instant-effect-pill], [data-canvas-bottom-controls]'
+              : '[data-contextual-action-seat], [data-canvas-bottom-controls]')]
               .filter(element => element.getClientRects().length > 0).map(element => element.getBoundingClientRect());
-            // Space is reserved only while a draft is on the photo; ordinary chrome never refits it.
-            const expected = canvasFitInsets(canvas, bar ? [bar.getBoundingClientRect()] : [], bar ? seats : []);
+            const expected = canvasFitInsets(canvas, bar ? [bar.getBoundingClientRect()] : [], seats);
             return (state.canvasSize.fitInsets?.top ?? 0) === expected.top && (state.canvasSize.fitInsets?.bottom ?? 0) === expected.bottom;
           })).toBe(true);
         };

@@ -671,9 +671,12 @@ export function executeOrderedToolPairMatrix(
       });
     });
     if (activeTool === 'clone' || activeTool === 'heal') {
-      latestState!.cloneSourceRef.current = extraOptions?.cloneSampleMerged
+      const point = extraOptions?.cloneSampleMerged
         ? { x: 600, y: 200 }
         : { x: 96, y: 96 };
+      const { document, setCloneSource } = useEditorStore.getState();
+      if (!document) throw new Error('No raster document for source sampling');
+      flushSync(() => setCloneSource({ documentId: document.id, point }));
       latestState!.cloneAlignedOffsetRef.current = null;
     }
     flushSync(() => { latestApi!.onPointerDown(makePointerEvent(stageEl, 'pointerdown', from.x, from.y, pointerId)); });

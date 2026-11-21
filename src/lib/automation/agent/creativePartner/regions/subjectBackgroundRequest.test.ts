@@ -5,6 +5,9 @@ describe('local subject and background words', () => {
   it.each([
     ['blur the background', 'background', 'gaussian-blur'], ['soften the background', 'background', 'gaussian-blur'],
     ['darken the background', 'background', 'exposure'], ['dim the background', 'background', 'exposure'],
+    ['Darken the background without changing the mailbox', 'background', 'exposure'],
+    ['Make the background darker, keeping the bicycle unchanged', 'background', 'exposure'],
+    ['Dim the background but leave the display stand alone', 'background', 'exposure'],
     ['brighter background', 'background', 'exposure'], ['brighten the background', 'background', 'exposure'],
     ['whiter background', 'background', 'exposure'], ['make the background whiter', 'background', 'exposure'],
     ['cleaner background', 'background', 'exposure'],
@@ -45,7 +48,8 @@ describe('local subject and background words', () => {
     expect(pop?.[1]?.operations).toEqual([{ kind: 'exposure', exposureMilliEv: -180 }]);
   });
   it.each(['blur the sky', 'darken the grass', 'brighten her dress', 'warm up the car', 'blur the background behind the car',
-    'brighten the subject and erase the sign', 'do not blur the background', 'make it pop', 'keep the subject unchanged', 'more', 'less', ''])(
+    'brighten the subject and erase the sign', 'darken the background without changing its color',
+    'darken the background, keeping the mailboxes blue', 'do not blur the background', 'make it pop', 'keep the subject unchanged', 'more', 'less', ''])(
     'does not discard unserved meaning from %s', text => {
     expect(readSubjectBackgroundRequest(text, 'local')).toBeNull();
   });

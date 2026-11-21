@@ -10,7 +10,8 @@ export function AskSelectedAreaAction({ session, isCurrent, onInput }: {
   onInput: AskExperienceProps['onInput'];
 }) {
   const [pending, setPending] = useState(false);
-  if (session.selectedArea?.getView().status !== 'available') return null;
+  const selection = session.selectedArea?.getView();
+  if (selection?.status !== 'available' || selection.regionId) return null;
   const accept = async () => {
     if (pending || !isCurrent()) return;
     setPending(true);

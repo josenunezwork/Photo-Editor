@@ -1,13 +1,14 @@
 import { subjectSelectionMode } from '@/lib/selection/subjectSelectionMode';
 import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
 import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/workspaceSlice';
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode, type RefObject } from 'react';
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode, type RefObject } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
 import { AlignCenter, AlignLeft, AlignRight, ArrowRightLeft, Bold, ChevronDown, Copy, GripVertical, Image, Italic, Maximize2, Plus, RotateCcw, SlidersHorizontal, Trash2, Upload, ZoomIn, ZoomOut } from 'lucide-react';
 import { clsx } from 'clsx';
 
 import { HEAL_AUTOMATIC_MAX_DIAMETER, HEAL_MAX_DIAMETER, healEffectiveDiameter } from '@/lib/shell/healReadout';
+import { clonePaintLayerIsEligible, cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
 import { CropSessionOptions } from './CropSessionOptions';
 import { CROP_PRESETS } from '@/tools/cropPresets';
 import { selectCropPreset } from '@/lib/command/cropPresetCommands';
@@ -86,6 +87,7 @@ import type { CropAspectRatioPreset, BlurSharpenMode, DodgeBurnMode, DodgeBurnRa
 import { VECTOR_POLYGON_DEFAULT_SIDES, VECTOR_POLYGON_MAX_SIDES, VECTOR_POLYGON_MIN_SIDES, VECTOR_SHAPE_MAX_CORNER_RADIUS } from '@/model/VectorContent';
 import { getStarterBrushTips, type BrushTip } from '@/tools/paint/brushTip';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
 import { ConfirmDialog, DraftNumberInput, NumberInput, ScrubValue, Select, Separator, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 
@@ -151,6 +153,7 @@ export function ToolOptionsBar() {
   const document = useEditorStore((state) => state.document);
   const activeTool = useEditorStore((state) => state.activeTool);
   const activeEditTarget = useEditorStore((state) => state.activeEditTarget);
+  const cloneSourceStatusId = useId();
   const options = useEditorStore((state) => state.toolOptions);
   // Narrowed to `.zoom`: the pan path replaces the viewport object on every
   // pointermove, and this bar only ever reads the zoom factor.
@@ -171,6 +174,7 @@ export function ToolOptionsBar() {
   const activeLayer = activeLayerOf(document);
   const hasDocument = document !== null;
   const editingMask = Boolean(activeLayer && activeEditTarget?.layerId === activeLayer.id && activeEditTarget.kind === 'mask' && activeLayer.hasMask);
+  const cloneCanPaint = activeTool === 'clone' && clonePaintLayerIsEligible(activeLayer, editingMask);
   const pickerLayerSampleAvailability = activeLayer?.type === 'raster'
     ? activeLayer.locked ? 'locked' : 'available'
     : 'missing';
@@ -541,9 +545,14 @@ export function ToolOptionsBar() {
           {(activeTool === 'clone' || activeTool === 'heal') && !quickMaskPausesTool ? (
             <CloneSourceArmToggle
               armed={options.cloneSourceArmed}
+              descriptionId={activeTool === 'clone' ? cloneSourceStatusId : undefined}
+              disabled={activeTool === 'clone' && !cloneCanPaint}
               onToggle={() => updateToolOptions({ cloneSourceArmed: !options.cloneSourceArmed })}
               tool={activeTool}
             />
+          ) : null}
+          {activeTool === 'clone' && !quickMaskPausesTool ? (
+            <CloneSourceStatus armed={options.cloneSourceArmed} editingMask={editingMask} id={cloneSourceStatusId} sampleMerged={options.cloneSampleMerged} />
           ) : null}
           {activeTool === 'heal' && !quickMaskPausesTool ? (
             <ToggleGroup
@@ -1631,7 +1640,7 @@ function textToolControls({
         </div>,
       )}
       <label className="flex w-[220px] items-center gap-2 text-[11px] text-secondary">
-        <span className="text-secondary">Text</span>
+        <span className="shrink-0 text-secondary">{textPlacementCopy.newTextDefaults}</span>
         <input
           className="focus-ring h-7 min-w-0 flex-1 rounded border border-border bg-input px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover"
           onChange={(event) => onContentChange(event.currentTarget.value)}
@@ -2265,40 +2274,63 @@ function PickerLayerSampleWarningPill({
 /**
  * The pointer route to a clone or healing source point.
  *
- * Alt-click on the canvas was the only assignment of `cloneSourceRef`, so on a
- * device with no Alt key the Clone Stamp accepted every drag and painted
- * nothing, and each refusal named a key the hardware cannot emit. Arming this
- * toggle makes the next canvas press set the source; that press clears it.
- * The shape is the one `pickerTarget` already ships for the colour picker's
- * Alt behaviour — an Alt gesture with a control beside it.
+ * Arming makes the next canvas press set the source, so a pointer without an
+ * Alt key can use the same sampling gesture. That press clears the toggle.
  *
  * `h-10` on a coarse pointer is this repository's shipped touch floor and the
  * tallest control `--optionsbar-h` (40 px) can hold without clipping.
  */
 function CloneSourceArmToggle({
   armed,
+  descriptionId,
+  disabled,
   onToggle,
   tool,
 }: {
   armed: boolean;
+  descriptionId?: string;
+  disabled: boolean;
   onToggle: () => void;
   tool: 'clone' | 'heal';
 }) {
-  return (
+  const button = (
+    <button
+      aria-describedby={descriptionId}
+      aria-pressed={armed}
+      className={clsx(
+        'focus-ring h-7 shrink-0 rounded border border-border px-2 text-[11px] transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:opacity-50 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10',
+        armed ? 'bg-active text-primary' : 'bg-input text-secondary',
+      )}
+      disabled={disabled}
+      onClick={onToggle}
+      type="button"
+    >
+      {toolOptionsBarCopy.cloneSourceArm}
+    </button>
+  );
+  return disabled ? button : (
     <Tooltip content={tool === 'heal' ? toolOptionsBarCopy.healSourceArmTooltip : toolOptionsBarCopy.cloneSourceArmTooltip}>
-      <button
-        aria-pressed={armed}
-        className={clsx(
-          'focus-ring h-7 shrink-0 rounded border border-border px-2 text-[11px] transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10',
-          armed ? 'bg-active text-primary' : 'bg-input text-secondary',
-        )}
-        onClick={onToggle}
-        type="button"
-      >
-        {toolOptionsBarCopy.cloneSourceArm}
-      </button>
+      {button}
     </Tooltip>
   );
+}
+
+function CloneSourceStatus({ armed, editingMask, id, sampleMerged }: { armed: boolean; editingMask: boolean; id: string; sampleMerged: boolean }) {
+  const document = useEditorStore((state) => state.document);
+  const source = useEditorStore((state) => state.cloneSource);
+  const point = cloneSourcePoint(source, document?.id);
+  const layer = activeLayerOf(document);
+  let text: string = toolOptionsBarCopy.cloneSourceNeeded;
+  if (!clonePaintLayerIsEligible(layer, editingMask)) {
+    text = editingMask ? toolOptionsBarCopy.cloneMaskTarget : toolOptionsBarCopy.cloneTargetNeeded;
+  } else if (armed) {
+    text = toolOptionsBarCopy.cloneSourcePicking;
+  } else if (point && document) {
+    text = cloneSourceBufferPoint(point, document, layer, sampleMerged)
+      ? toolOptionsBarCopy.cloneSourceReady
+      : toolOptionsBarCopy.cloneSourceInvalid;
+  }
+  return <span className="shrink-0 whitespace-nowrap text-[11px] text-secondary" id={id} role="status">{text}</span>;
 }
 
 function ToolGuidePill({ content, text }: { content: string; text: string }) {

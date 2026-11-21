@@ -14,15 +14,19 @@ import { PRIMARY } from './projectMethodsStyles';
 const items = vi.hoisted(() => ({ value: [] as unknown[] }));
 const keep = vi.hoisted(() => vi.fn());
 const undo = vi.hoisted(() => vi.fn());
+const readItems = vi.hoisted(() => vi.fn(async () => ({ items: items.value, corruptCount: 0 })));
 const ports = vi.hoisted(() => ({ estimatePublication: vi.fn(), checkRekeepSource: vi.fn(), rekeepCardState: vi.fn() }));
 vi.mock('@/lib/automation/project/jobs/database', () => ({ automationJobsDatabase: {
-  listItems: async () => ({ items: items.value, corruptCount: 0 }),
+  listItems: readItems,
   readMethodCandidate: async () => ({ candidate: {}, receipt: {} }),
 } }));
 // The real Undo All loop runs; only the per-photo Undo beneath it is replaced.
-vi.mock('@/lib/automation/project/jobs/projectMethodKeep', () => ({ keepProjectMethodResults: keep, undoProjectMethodResult: undo,
+vi.mock('@/lib/automation/project/jobs/projectMethodKeep', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/automation/project/jobs/projectMethodKeep')>(),
+  keepProjectMethodResults: keep, undoProjectMethodResult: undo,
+  createProjectMethodUndo: (id: string, given: unknown) => (ordinal: number) => undo(id, ordinal, given),
   reconcileProjectMethodKeep: vi.fn(), reconcileProjectMethodUndo: vi.fn() }));
-vi.mock('./projectMethodKeepHost', () => ({ projectMethodKeepPorts: () => ports, projectMethodRekeepCardState: ports.rekeepCardState }));
+vi.mock('./projectMethodKeepHost', () => ({ projectMethodKeepPorts: () => ports, withBulkProjectMethodKeepPorts: (_: unknown, run: (given: unknown) => unknown) => run(ports), projectMethodRekeepCardState: ports.rekeepCardState }));
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ generalImageConnection: {
   get: () => ({ phase: 'absent' }), subscribe: () => () => undefined,
 } }));
@@ -91,6 +95,30 @@ it('asks once in plain words, then puts back every kept photo in order, each thr
   expect(footer.getByRole('button', { name: COPY.done }).className).toBe(PRIMARY);
   expect(await card('Photo a').findByRole('button', { name: COPY.keep })).toBeTruthy();
   expect(keep).not.toHaveBeenCalled();
+});
+
+it('shows Undo progress before settlement and moves rows to Undone after the batch without rereading the ledger mid-run', async () => {
+  let finish!: () => void;
+  undo.mockImplementation(async (_jobId: string, ordinal: number) => {
+    if (ordinal === 1) await new Promise<void>(resolve => { finish = resolve; });
+    return putBack(ordinal);
+  });
+  const footer = renderReview();
+  const { user, dialog } = await openUndoAll(footer, 4);
+  const reads = readItems.mock.calls.length;
+  await user.click(dialog.getByRole('button', { name: COPY.undoAllConfirm }));
+  try {
+    await waitFor(() => expect(undo).toHaveBeenCalledTimes(2));
+    expect(footer.getByText(COPY.undoAllProgress(1, 4))).toBeTruthy();
+    expect(document.querySelector('[data-project-method-result="a"]')?.getAttribute('data-project-method-result-state')).toBe('kept');
+    expect(footer.getByText(COPY.keptCount(4, 4))).toBeTruthy();
+    expect(readItems).toHaveBeenCalledTimes(reads);
+  } finally {
+    await act(async () => { finish(); });
+  }
+  await screen.findByText(COPY.undoAllSummary(4, 0));
+  expect(footer.getByText(COPY.keptCount(0, 4))).toBeTruthy();
+  expect(readItems).toHaveBeenCalledTimes(reads + 1);
 });
 
 it('shows each refused photo’s own reason, counts what is still kept, and Show Those filters to them', async () => {

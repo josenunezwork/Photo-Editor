@@ -8,6 +8,7 @@ import type { Document } from '@/model/Document';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS } from '@/ui/layout/EditorNoticeSeat';
 import { projectDocumentLink, projectPhotoIsStale, rememberProjectDocumentLink } from './projectDocumentLinkage';
 import { projectPhotoConflictOrigin } from './projectDocumentLinkState';
 import { isProjectPhotoConflictMessage, projectPhotoConflictMessage, PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
@@ -74,25 +75,28 @@ export interface ProjectPhotoConflictNoticeProps {
 }
 
 const BUTTON = 'focus-ring min-h-8 rounded border border-border bg-input px-2 py-1 text-[11px] text-primary hover:bg-hover disabled:opacity-50';
+const EDITOR_BUTTON = BUTTON + ' pointer-events-auto shrink-0 [@media(pointer:coarse)]:min-h-11';
 
 export function ProjectPhotoConflictNotice({ actions, project, photo, document, tabId, busy, forced, onSaveAsNew, onReloaded, editor }: ProjectPhotoConflictNoticeProps) {
   const [reloading, setReloading] = useState(false);
   const [failure, setFailure] = useState(false);
   const head = projectPhotoHead(photo);
   if (!document || !tabId || !head || (!forced && !projectPhotoIsStale(document, project, photo))) return null;
-  return <div className={editor ? 'flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-danger bg-danger-surface px-3 py-2 text-[12px] text-primary' : 'space-y-1 text-[12px]'}
+  return <div className={editor ? EDITOR_NOTICE_CLASS + ' border-danger bg-danger-surface' : 'space-y-1 text-[12px]'}
     data-project-photo-conflict="true">
-    <p role="alert">{projectPhotoConflictMessage(projectPhotoConflictOrigin(project, photo, document))}</p>
-    {failure ? <p role="status">{COPY.reloadFailed}</p> : null}
-    <div className="flex flex-wrap gap-1.5">
+    <div className={editor ? EDITOR_NOTICE_MESSAGE_CLASS + ' focus-ring' : undefined} tabIndex={editor ? 0 : undefined}>
+      <p role="alert">{projectPhotoConflictMessage(projectPhotoConflictOrigin(project, photo, document))}</p>
+      {failure ? <p role="status">{COPY.reloadFailed}</p> : null}
+    </div>
+    <div className={editor ? 'flex shrink-0 gap-1.5' : 'flex flex-wrap gap-1.5'}>
       <button type="button" id={editor ? RELOAD_BUTTON_ID : undefined} ref={editor ? setCanvasConflictTarget : undefined}
-        className={BUTTON} disabled={busy || reloading} onClick={() => {
+        className={editor ? EDITOR_BUTTON : BUTTON} disabled={busy || reloading} onClick={() => {
         setReloading(true); setFailure(false);
         void reloadLatest(actions, project, photo.id, document, tabId)
           .then(reloaded => { if (reloaded) onReloaded?.(); })
           .catch(() => setFailure(true)).finally(() => setReloading(false));
       }}>{COPY.reloadLatest}</button>
-      <button type="button" className={BUTTON} disabled={busy || reloading} onClick={event => onSaveAsNew(head, event)}>{COPY.saveAsNewVersion}</button>
+      <button type="button" className={editor ? EDITOR_BUTTON : BUTTON} disabled={busy || reloading} onClick={event => onSaveAsNew(head, event)}>{COPY.saveAsNewVersion}</button>
     </div>
   </div>;
 }
@@ -128,7 +132,7 @@ export function EditorConflictRecovery({ actions, document, photo, project, tabI
   return <>
     <ProjectPhotoConflictNotice editor actions={actions} project={project} photo={photo} document={document} tabId={tabId}
       busy={busy} onSaveAsNew={head => { void save(head, 'editable'); }} />
-    {failure ? <p className="bg-danger-surface px-3 pb-2 text-[12px] text-primary" role="status">{failure}</p> : null}
+    {failure ? <div className={EDITOR_NOTICE_CLASS + ' border-danger bg-danger-surface'} role="status"><p className={EDITOR_NOTICE_MESSAGE_CLASS + ' focus-ring'} tabIndex={0}>{failure}</p></div> : null}
     <ProjectSnapshotFallbackDialog open={fallback?.document === document} onOpenChange={open => { if (!open) setFallback(null); }}
       onConfirm={() => { if (fallback?.document === document) void save(fallback.head, 'flattened'); }} />
   </>;

@@ -57,7 +57,7 @@ describe('protected layer gesture refusal', () => {
   it('refuses text and vector sidecars at the gesture seam while leaving masks paintable', () => {
     const guard = sliceRequired(
       source,
-      'if (isProtectedLayerRasterMutationTool(activeTool))',
+      'const protectedTarget = getDrawableTarget()',
       "if (activeTool === 'brush' || activeTool === 'pencil'",
     );
 

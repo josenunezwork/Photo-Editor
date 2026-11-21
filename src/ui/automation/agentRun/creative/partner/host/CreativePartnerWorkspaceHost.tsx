@@ -79,7 +79,8 @@ import { AskOpenQuestions } from '@/ui/automation/agentRun/creative/partner/acti
 import { useAskOpenQuestionsNavigation } from '@/ui/automation/agentRun/creative/partner/context/useProjectOpenQuestions';
 import { projectAssignmentActivity } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
 import { AskCanvasStatus, askCanvasStatusNeedsPersonV1 } from '@/ui/automation/agentRun/creative/partner/AskCanvasStatus';
-import { ASK_CONTROL_CLASS, ASK_REFUSAL_COPY, askSourceRefusalCopy } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_CONTROL_CLASS, ASK_COPY, ASK_REFUSAL_COPY, askSourceRefusalCopy } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { isNonPhotoRequest } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
 import { AskOptionAction } from '@/ui/automation/agentRun/creative/partner/askOptionsClose';
 import type { AskBodyView, AskDraft, AskDraftFocusHandoff, AskMessage, AskPhotoPorts, AskPresentation, AskProgressiveDisplay, AskRequestDraftRefusal, AskRequestDraftResult } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import { askOnDeviceGraphV1, askOnDeviceServesV1, type AskOnDevicePhotoV1 } from '@/ui/automation/agentRun/creative/partner/askOnDevice';
@@ -1318,6 +1319,14 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         setConnectionGoal(null);
       }
       setReuseReplyOverride(null);
+      if (isNonPhotoRequest(input.text)) {
+        const generation = initialRequest.captureDraftGeneration();
+        retireInitialRequest();
+        consumeSubmittedKeepUndoWords(input, generation);
+        setFailure(null);
+        setMessages(current => retainAskReply(current, ASK_COPY.photoEditsOnly, false));
+        return { code: 'accepted' as const };
+      }
     }
     if (!live) return { code: 'refused' as const, reason: 'needs-source' as const };
     if (expectedSession && expectedSession !== live) return { code: 'refused' as const, reason: 'stale-attempt' as const };
@@ -1581,6 +1590,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         return;
       }
       if (projectWorkspace && askProjectExportRequest(input.text)) { requestProjectExport(input.text); return; }
+      if (isNonPhotoRequest(input.text)) return onInput(input, scopeSettled, expectedSession);
       const reuse = askPhotoReuseRequest(input.text);
       if (reuse === 'all') {
         if (!documentWorkspace.currentLook()) {

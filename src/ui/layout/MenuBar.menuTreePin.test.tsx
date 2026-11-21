@@ -31,6 +31,7 @@ interface CapturedItem {
   disabled?: boolean;
   disabledReason?: string;
   humanOnly?: boolean;
+  menuOnly?: boolean;
   opensDialog?: boolean;
   shortcut?: string;
   sideEffect?: string;
@@ -121,6 +122,7 @@ function serializeItems(items: readonly CapturedItem[]): unknown[] {
     if (item.sideEffect !== undefined) row.sideEffect = item.sideEffect;
     if (item.opensDialog !== undefined) row.opensDialog = item.opensDialog;
     if (item.humanOnly !== undefined) row.humanOnly = item.humanOnly;
+    if (item.menuOnly !== undefined) row.menuOnly = item.menuOnly;
     if (item.children !== undefined) row.children = serializeItems(item.children);
 
     return row;

@@ -603,7 +603,9 @@ describe('Ask controlled continuity and admission', () => {
     const input = props({ view, draft: { text: 'that one', context: view.inputContext }, onInput: vi.fn(() => ({ code: 'refused' as const, reason: 'needs-clarification' as const })) });
     render(<AskExperience {...input} />);
     fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter', ctrlKey: true });
-    expect(screen.getByText(ASK_REFUSAL_COPY['needs-clarification'])).not.toBeNull();
+    expect(screen.getByText(ASK_COPY.clarification('that one'))).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.setRequestAside }));
+    expect(screen.queryByText(ASK_COPY.clarification('that one'))).toBeNull();
     expect(input.onDraftChange).not.toHaveBeenCalled();
     expect(input.onKeep).not.toHaveBeenCalled();
   });
@@ -651,6 +653,27 @@ describe('Ask controlled continuity and admission', () => {
     rendered.rerender(<AskCanvasStatus view={{ ...idle, execution: 'rendering' }} onInput={input.onInput} onRequestReview={input.onRequestReview} />);
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.stop }));
     expect(input.onInput).toHaveBeenCalledExactlyOnceWith({ type: 'stop' });
+  });
+
+  it('shows the question beside the editor panels and opens Ask to answer it', () => {
+    const view = creativeAssignmentViewFixtureV1({ refusal: 'needs-clarification' });
+    const onRequestReview = vi.fn();
+    render(<AskCanvasStatus view={view} onInput={vi.fn()} onRequestReview={onRequestReview} />);
+    expect(screen.getByRole('status').textContent).toBe(ASK_COPY.clarification(view.brief!.originalText));
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.answerInAsk }));
+    expect(onRequestReview).toHaveBeenCalledOnce();
+  });
+
+  it('shows the undo hint beside the editor panels when there is no change to undo', () => {
+    const text = CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nothingToUndo;
+    const view = creativeAssignmentViewFixtureV1({
+      refusal: 'needs-clarification',
+      reply: { kind: 'hint', reason: 'nothing-to-undo', text },
+    });
+    render(<AskCanvasStatus view={view} onInput={vi.fn()} onRequestReview={vi.fn()} />);
+    expect(screen.getByRole('status').textContent).toBe(text);
+    expect(screen.getByRole('button', { name: ASK_COPY.openAsk })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: ASK_COPY.answerInAsk })).toBeNull();
   });
 
   it('UX10 F1: the editor-panels card is owed only while Ask needs the person', () => {
@@ -796,8 +819,7 @@ describe('Ask after a request (UX10)', () => {
     }
     // Standing state about the photo is not an option: it stays above the box.
     expect(outsideOptions(screen.getByText('Held protection'))).toBe(true);
-    // One visible status sentence: the refusal; the stage line is kept for assistive technology only.
-    expect(screen.getByRole('status').textContent).toBe(ASK_REFUSAL_COPY['needs-clarification']);
+    expect(screen.getByRole('status').textContent).toBe(ASK_COPY.clarification(request));
     expect(screen.getByRole('status').className).not.toContain('sr-only');
     expect(screen.getByText(ASK_COPY.readyNext).className).toContain('sr-only');
   });
@@ -816,10 +838,10 @@ describe('Ask after a request (UX10)', () => {
   it('answers a request the quick edits cannot make with one sentence and one button that opens the engine with the words', () => {
     const onOpenEngine = vi.fn();
     const onInput = vi.fn();
-    const view = creativeAssignmentViewFixtureV1({ refusal: 'needs-clarification' });
+    const view = creativeAssignmentViewFixtureV1({ refusal: 'unsupported' });
     const rendered = render(<AskExperience {...props({ view, messages, onOpenEngine, onInput })} />);
     expect(screen.getByRole('status').textContent).toBe(ASK_COPY.engineReply);
-    expect(screen.queryByText(ASK_REFUSAL_COPY['needs-clarification'])).toBeNull();
+    expect(screen.queryByText(ASK_REFUSAL_COPY.unsupported)).toBeNull();
     const reply = document.querySelector('[data-ask-help="engine"]')!;
     expect(within(reply as HTMLElement).getAllByRole('button')).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.openInEngine }));
@@ -836,11 +858,16 @@ describe('Ask after a request (UX10)', () => {
     expect(screen.queryByRole('region', { name: ASK_COPY.help })).toBeNull();
   });
 
-  it('keeps the refusal and offers no engine when none is offered, or when nothing was refused', () => {
+  it('asks for a revision and offers no engine even when one is available', () => {
     const view = creativeAssignmentViewFixtureV1({ refusal: 'needs-clarification' });
-    const rendered = render(<AskExperience {...props({ view, messages })} />);
+    const onReply = vi.fn();
+    const rendered = render(<AskExperience {...props({ view, messages, onReply, onOpenEngine: vi.fn(), onConnectEngine: vi.fn() })} />);
     expect(screen.queryByRole('button', { name: ASK_COPY.openInEngine })).toBeNull();
-    expect(screen.getByRole('status').textContent).toBe(ASK_REFUSAL_COPY['needs-clarification']);
+    expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe(ASK_COPY.clarification(request));
+    expect(onReply).toHaveBeenLastCalledWith(ASK_COPY.clarification(request), false);
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.writeReply }));
+    expect(document.activeElement).toBe(screen.getByRole('textbox'));
     rendered.rerender(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1(), messages, onOpenEngine: vi.fn() })} />);
     expect(screen.queryByRole('button', { name: ASK_COPY.openInEngine })).toBeNull();
   });
@@ -988,6 +1015,43 @@ it('keeps protection options in More Options for a subject draft and preserves o
   expect(screen.getByTestId('source-actions').closest('details')).toBeTruthy();
   mounted.rerender(<AskExperience {...props({ view, slots })} />);
   expect(screen.getByTestId('source-actions').closest('details')).toBeNull();
+});
+
+it.each(['Export my shop customer list as a spreadsheet', 'Draft an email to my supplier', 'Add a column to the spreadsheet'])(
+  'answers a non-photo request without an engine offer: %s', text => {
+    const onConnectEngine = vi.fn(), onOpenEngine = vi.fn(), onCheckEngine = vi.fn();
+    render(<AskExperience {...props({
+      view: creativeAssignmentViewFixtureV1({ refusal: 'unsupported', reply: { kind: 'hint', reason: 'not-understood', text: 'Old fallback' } }),
+      messages: [{ id: 'one', role: 'user', text }], onConnectEngine, onOpenEngine, onCheckEngine,
+    })} />);
+    expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(ASK_COPY.photoEditsOnly);
+    expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
+    expect(screen.queryByRole('button', { name: ASK_COPY.openInEngine })).toBeNull();
+    expect(onCheckEngine).not.toHaveBeenCalled();
+    expect(onOpenEngine).not.toHaveBeenCalled();
+  },
+);
+
+it('keeps all of a preservation clause in the engine fallback', () => {
+  const text = 'Recolor the blue locker forest green, keeping the long brushed steel handles silver';
+  expect(ASK_COPY.enginePromptForRequest(text)).toContain(text);
+  expect(ASK_COPY.engineOneLineLink(text)).toContain(text);
+});
+
+it.each([false, true])('makes opposing directions answerable over the current photo or a retained draft (%s)', async retained => {
+  const base = retained ? await creativeAssignmentCheckedViewFixtureV1() : creativeAssignmentViewFixtureV1();
+  const text = 'Make it warmer and cooler';
+  const onInput = vi.fn(), onOpenEngine = vi.fn();
+  render(<AskExperience {...props({
+    view: { ...base, refusal: 'needs-clarification', reply: { kind: 'hint', reason: 'unclear', text: 'Unclear' } },
+    messages: [{ id: 'questioned', role: 'user', text }], onInput, onOpenEngine,
+  })} />);
+  expect(screen.getByText(ASK_COPY.temperatureQuestion)).toBeTruthy();
+  expect(screen.getByRole('button', { name: ASK_COPY.warmerAnswer.label })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: ASK_COPY.coolerAnswer.label }));
+  expect(onInput).toHaveBeenCalledWith(expect.objectContaining({ text: ASK_COPY.coolerAnswer.words, context: base.inputContext }));
+  expect(screen.queryByRole('button', { name: ASK_COPY.keep }) !== null).toBe(retained);
+  expect(onOpenEngine).not.toHaveBeenCalled();
 });
 
 it('shows one disconnected-engine reply, announces it once, and waits for the connect click', async () => {
@@ -1261,7 +1325,7 @@ it('offers editor tools without asking to connect the disconnected image engine'
   const crop = { id: 'tool-options:crop:square', title: 'Crop: Square (1:1)', group: 'Tool Options', enabled: true, run: vi.fn() };
   const view = creativeAssignmentViewFixtureV1({
     brief: null,
-    refusal: 'needs-clarification',
+    refusal: 'unsupported',
     reply: { kind: 'hint', reason: 'not-understood', text: 'Fallback' },
   });
   render(

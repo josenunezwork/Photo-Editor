@@ -23,6 +23,7 @@ export type NotificationEnding =
 export interface NotificationPolicy {
   readonly subject: NotificationSubject;
   readonly ending: NotificationEnding;
+  readonly replaceKey?: string;
 }
 
 export type ShowNotification = (
@@ -65,15 +66,21 @@ export function snapshotNotificationDetails(details: readonly NotificationDetail
   })));
 }
 
-/** History keeps each occurrence; only identical live errors share a card.
- * Action identity and detail equality prevent hiding a different remedy.
+/** History keeps each occurrence. A replacement key updates one live remedy.
+ * Identical errors without a key share a card only when they offer the same action.
  */
 export function appendActiveNotification(
   current: readonly EditorNotification[],
   notification: EditorNotification,
 ): EditorNotification[] {
+  if (notification.replaceKey) {
+    const subject = JSON.stringify(notification.subject);
+    const index = current.findIndex((item) => item.replaceKey === notification.replaceKey
+      && JSON.stringify(item.subject) === subject);
+    return index === -1 ? [...current, notification] : current.map((item, position) => position === index ? notification : item);
+  }
   if (notification.tone !== 'error') return [...current, notification];
-  const previous = current.find((item) => item.tone === notification.tone
+  const previous = current.find((item) => !item.replaceKey && item.tone === notification.tone
     && item.message === notification.message
     && JSON.stringify(item.subject) === JSON.stringify(notification.subject)
     && JSON.stringify(item.ending) === JSON.stringify(notification.ending)

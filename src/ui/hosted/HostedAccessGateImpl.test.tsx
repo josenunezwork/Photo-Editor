@@ -52,6 +52,7 @@ import { billingReturnNotice } from '@/lib/hosted/sessionState';
 import { HostedApiError, type HostedAccessGrant, type HostedCapacityResponse } from '@/lib/hosted/types';
 import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 import { registerProjectSyncBackend, type ProjectSyncBackend } from '@/state/libraryStore';
+import { EditorNoticeContentContext } from '@/ui/layout/EditorNoticeSeat';
 
 import { useHostedAccess } from './HostedAccessContext';
 import HostedAccessGateImpl from './HostedAccessGateImpl';
@@ -513,6 +514,18 @@ describe('HostedAccessGateImpl admission states', () => {
     expect(screen.getByText('Support request ID: request-error-7')).toBeTruthy();
     expect(screen.queryByText('Editor workspace')).toBeNull();
     expect(hostedMocks.syncController).not.toHaveBeenCalled();
+  });
+
+  it('hands a dismissible billing return notice to the admitted editor', async () => {
+    window.history.replaceState(null, '', '/?billing=canceled');
+    installClient({ data: { session: signedInSession }, error: null });
+    hostedMocks.accessSession.mockResolvedValue(accessGrant());
+    renderGate(<EditorNoticeContentContext.Consumer>{notice => <section aria-label="Notice seat">{notice}</section>}</EditorNoticeContentContext.Consumer>);
+
+    const message = billingReturnNotice('canceled')!;
+    expect((await screen.findByText(message)).closest('section')).toBe(screen.getByRole('region', { name: 'Notice seat' }));
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Dismiss billing notice' }));
+    expect(screen.queryByText(message)).toBeNull();
   });
 
   it('keeps the billing notice on the error screen when a checkout return fails its admission claim', async () => {

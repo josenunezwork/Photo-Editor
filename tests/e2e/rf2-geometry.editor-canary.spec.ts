@@ -4,6 +4,7 @@ import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { writePsdUint8Array, type Psd } from 'ag-psd';
 import { strFromU8, unzipSync } from 'fflate';
 import { PNG } from 'pngjs';
+import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
 
 import {
   type CanvasArtifact,
@@ -261,6 +262,7 @@ test('RF2 whole-document menu flips and quarter-turns preserve exact asymmetric 
 
   for (const operation of ['flip-horizontal', 'flip-vertical', 'rotate-90-cw', 'rotate-90-ccw'] as const) {
     const before = await readRasterState(page);
+    const beforeViewport = (await getStatus(page)).viewport;
     const beforeArtifact = await canvasArtifact(page, testInfo, operation + '-before');
     await chooseImageMenu(page, operation === 'flip-horizontal' ? 'Flip Horizontal'
       : operation === 'flip-vertical' ? 'Flip Vertical'
@@ -277,10 +279,20 @@ test('RF2 whole-document menu flips and quarter-turns preserve exact asymmetric 
       expect(after.pixels.width).toBe(before.pixels.height);
       expect(after.pixels.height).toBe(before.pixels.width);
       expect(after.selection).toMatchObject({ width: before.selection?.height, height: before.selection?.width });
+      const expectedFit = await page.evaluate(async () => {
+        const { useEditorStore } = await import('/src/state/editorStore.ts');
+        const { fitViewport } = await import('/src/state/slices/viewportSlice.ts');
+        const { document, canvasSize } = useEditorStore.getState();
+        return fitViewport(document, canvasSize);
+      });
+      expect((await getStatus(page)).viewport).toEqual(expectedFit);
+    } else {
+      expect((await getStatus(page)).viewport).toEqual(beforeViewport);
     }
     await page.keyboard.press('ControlOrMeta+z');
     await expect.poll(async () => (await readRasterState(page)).history.redo).toBe(1);
     expect({ ...(await readRasterState(page)), history: before.history }).toEqual(before);
+    expect((await getStatus(page)).viewport).toEqual(beforeViewport);
     expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, operation + '-undone'), beforeArtifact);
     await page.keyboard.press('ControlOrMeta+Shift+z');
     await expect.poll(async () => (await readRasterState(page)).history.undo).toBe(before.history.undo + 1);
@@ -478,7 +490,7 @@ test('RF2 rotated editable text and vector layers retain a perspective quad and 
   const inspectorPanel = page.getByRole('button', { name: /^(?:Expand|Collapse) Inspector panel/ });
   await expect(inspectorPanel).toBeVisible();
   if ((await inspectorPanel.getAttribute('aria-expanded')) !== 'true') await inspectorPanel.click();
-  const positionSection = page.getByRole('button', { name: /^Position & transform/ });
+  const positionSection = page.getByRole('button', { name: new RegExp('^' + textPlacementCopy.canvasPosition) });
   if ((await positionSection.getAttribute('aria-expanded')) !== 'true') await positionSection.click();
 
   // Ctrl/Cmd-drag explicitly distorts one corner. Editable raster layers retain

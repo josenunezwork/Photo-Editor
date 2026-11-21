@@ -98,6 +98,21 @@ describe('transactional document snapshots', () => {
 });
 
 describe('snapshot save failures keep their cause', () => {
+  it('admits a fresh snapshot in its own write transaction and cannot replace a concurrent creator', async () => {
+    const store = new IndexedDbTileStore({ databaseName, reuseConnection: true });
+    const tx = vi.spyOn(IDBDatabase.prototype, 'transaction');
+    const create = (revision: number) =>
+      store.saveCasDocument({ ...record(revision), resourceIds: [] }, [], [], { mode: 'create-only' });
+    const results = await Promise.allSettled([create(1), create(2)]);
+    expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1);
+    expect(results.filter(result => result.status === 'rejected')).toEqual([
+      expect.objectContaining({ reason: expect.objectContaining({ message: expect.stringContaining('already exists') }) }),
+    ]);
+    expect(tx.mock.calls.some(([, mode]) => mode === 'readonly')).toBe(false);
+    const winner = results[0]!.status === 'fulfilled' ? 1 : 2;
+    expect(await store.loadDocument('doc')).toMatchObject({ payload: { revision: winner } });
+  });
+
   it('names an aggregate-budget refusal so a caller can tell it from other failures', async () => {
     const store = new IndexedDbTileStore({ databaseName });
     const { TILE_AGGREGATE_BUDGET_ERROR } = await import('./tileStore');

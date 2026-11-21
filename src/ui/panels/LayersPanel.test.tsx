@@ -1,4 +1,5 @@
 import { LAYER_OPACITY_DRAFT_COPY } from '@/lib/layer/layerOpacityDraftCopy';
+import { LAYER_MASK_TARGET_COPY } from '@/lib/layer/layerMaskActions';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 // @vitest-environment jsdom
 import { useEffect, type ReactNode } from 'react';
@@ -9,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createDocument, type Document } from '@/model/Document';
 import { createGroupLayer, createRasterLayer, createTextContent, type Layer } from '@/model/Layer';
+import { createSelectionFromMask } from '@/model/Selection';
 import { type LayerResourceBridge, useEditorStore } from '@/state/editorStore';
 import {
   CanvasActionsProvider,
@@ -473,6 +475,18 @@ describe('LayersPanel document and row presentation', () => {
     expect(within(selectedControls as HTMLElement).getByRole('button', { name: /clipping mask$/ })).toBeTruthy();
     expect(screen.getByRole('combobox', { name: 'Blend mode for layer Hero Glow' }).textContent).toContain('Multiply');
     expect(screen.getByRole('slider', { name: 'Opacity for layer Hero Glow' }).getAttribute('aria-valuetext')).toBe('42%');
+  });
+
+  it('reserves room for a numbered copy suffix and keeps the full layer name accessible', () => {
+    const { hero } = installStandardDocument();
+    const base = '02-recessed-mounted-horizontal-mailbox-6-door-high-unit';
+    const name = base + ' copy 2';
+    useEditorStore.getState().setLayerName(hero.id, name);
+    renderPanel();
+
+    const label = within(row(name)).getByRole('button', { name });
+    expect(within(label).getByText(base).className).toContain('truncate');
+    expect(within(label).getByText('copy 2').className).toContain('shrink-0');
   });
 
   it('spends the row meta line on what distinguishes a layer and keeps the full detail in its tooltip', async () => {
@@ -1435,6 +1449,73 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     expect(layerById(base.id).hasMask).toBe(true);
     expect(useEditorStore.getState().activeEditTarget).toEqual({ kind: 'mask', layerId: base.id });
     expect(lastHistoryLabel()).toBe('Add white mask');
+  });
+
+  it('creates a mask from the nearby selection action and follows the edit target and lower layer', async () => {
+    const base = createRasterLayer({ id: 'original', name: 'Original', width: 2, height: 1 });
+    const copy = { ...base, id: 'copy', name: 'Copy' };
+    installDocument(createDocument({ name: 'Selection mask', layers: [base, copy], activeLayerId: copy.id, width: 2, height: 1 }));
+    const uploadMask = vi.fn();
+    const deleteMask = vi.fn();
+    const state = useEditorStore.getState;
+    state().setResourceBridge({ createMask: vi.fn(), uploadMask, deleteMask } as unknown as LayerResourceBridge);
+    const user = userEvent.setup();
+    renderPanel();
+
+    const copyRow = within(row(copy.name));
+    const { backdrop, editingMask, editingPixels, fromSelection } = LAYER_MASK_TARGET_COPY;
+    expect(copyRow.getByText(editingPixels)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: fromSelection })).toBeNull();
+    act(() => state().setSelectionDirect(createSelectionFromMask(2, 1, new Float32Array([1, 0]))));
+    const before = state().document;
+    const historyBefore = state().history.undoStack.length;
+    const action = screen.getByRole('button', { name: fromSelection });
+    action.focus();
+    expect(state().history.undoStack).toHaveLength(historyBefore);
+    await user.keyboard('{Enter}');
+
+    expect(uploadMask).toHaveBeenCalledWith(copy.id, 2, 1, new Float32Array([1, 0]));
+    expect(state().document?.selection).toBe(before?.selection);
+    expect(state().history.undoStack).toHaveLength(historyBefore + 1);
+    expect(screen.queryByRole('button', { name: fromSelection })).toBeNull();
+    expect(copyRow.getByText(editingMask)).toBeTruthy();
+    expect(screen.getByText(backdrop)).toBeTruthy();
+
+    act(() => state().undo());
+    expect(deleteMask).toHaveBeenCalledWith(copy.id);
+    expect(state().document).toBe(before);
+    expect(copyRow.getByText(editingPixels)).toBeTruthy();
+    expect(screen.queryByText(backdrop)).toBeNull();
+    act(() => state().redo());
+
+    const count = state().history.undoStack.length;
+    await user.click(copyRow.getByRole('button', { name: 'Select pixels for layer Copy' }));
+    expect(copyRow.getByText(editingPixels)).toBeTruthy();
+    await user.click(copyRow.getByRole('button', { name: /^Select layer mask for Copy/ }));
+    expect(copyRow.getByText(editingMask)).toBeTruthy();
+    expect(state().history.undoStack).toHaveLength(count);
+    await user.click(within(row(base.name)).getByRole('button', { name: /^Hide layer Original/ }));
+    expect(screen.queryByText(backdrop)).toBeNull();
+    expect(copyRow.getByText(editingMask)).toBeTruthy();
+  });
+
+  it('refuses the selection mask action if a different layer takes over before the click is handled', () => {
+    const base = createRasterLayer({ id: 'original', name: 'Original', width: 2, height: 1 });
+    const copy = { ...base, id: 'copy', name: 'Copy' };
+    installDocument(createDocument({ name: 'Selection mask', layers: [base, copy], activeLayerId: copy.id, width: 2, height: 1 }));
+    const createMask = vi.fn();
+    const state = useEditorStore.getState;
+    state().setResourceBridge({ createMask, uploadMask: vi.fn() } as unknown as LayerResourceBridge);
+    state().setSelectionDirect(createSelectionFromMask(2, 1, new Float32Array([1, 0])));
+    const history = state().history;
+    renderPanel();
+
+    const action = screen.getByRole('button', { name: LAYER_MASK_TARGET_COPY.fromSelection });
+    action.addEventListener('click', () => state().setActiveLayer(base.id), { once: true });
+    fireEvent.click(action);
+    expect(state().activeLayerId).toBe(base.id);
+    expect(createMask).not.toHaveBeenCalled();
+    expect(state().history).toBe(history);
   });
 
   it('copies the exact whole-stack and filtered handoff payloads and reports success', async () => {

@@ -40,7 +40,7 @@ const SUGGESTION: ContextualCommandSuggestion = {
   rationale: 'You just painted a stroke.',
 };
 
-function placementClass(collapsed: boolean): string {
+function placementSeat(collapsed: boolean): HTMLElement {
   const { container } = render(
     <TooltipProvider>
       <ContextualActionBar
@@ -53,16 +53,16 @@ function placementClass(collapsed: boolean): string {
       />
     </TooltipProvider>,
   );
-  const root = container.firstElementChild;
+  const root = container.querySelector<HTMLElement>('[data-contextual-action-seat="true"]');
 
   expect(root).not.toBeNull();
 
-  return (root as HTMLElement).className;
+  return root!;
 }
 
 describe('contextual action bar placement', () => {
   it('takes its right inset from the stage gutter, not from a private panel width', () => {
-    const expanded = placementClass(false);
+    const expanded = placementSeat(false).className;
 
     // UX11 D1: one column for the bell and the 44px Jobs launcher on BOTH
     // pointers. The fine-only 3.25rem tier ran the strip 4px under the
@@ -77,12 +77,20 @@ describe('contextual action bar placement', () => {
   it('sits above the Jobs launcher on the phone tier of the same corner stack', () => {
     // 11.5rem = the launcher's 8.25rem plus a 44px control (2.75rem) and air,
     // lifted by the same peek inset that lifts the launcher (UX10 F1).
-    expect(placementClass(false)).toContain('bottom-[calc(var(--statusbar-h)+11.5rem+var(--agent-canvas-reply-peek-inset,0px))]');
-    expect(placementClass(false)).not.toContain('+96px)');
+    const expanded = placementSeat(false).className;
+    expect(expanded).toContain('bottom-[calc(var(--statusbar-h)+11.5rem+var(--agent-canvas-reply-peek-inset,0px))]');
+    expect(expanded).not.toContain('+96px)');
   });
 
-  it('places the collapsed disclosure exactly where the expanded strip sits', () => {
-    expect(placementClass(true)).toBe(placementClass(false));
+  it('reserves a full row at the same bottom edge in both disclosure states', () => {
+    const expanded = placementSeat(false);
+    const collapsed = placementSeat(true);
+    expect(collapsed.className).toBe(expanded.className);
+    expect(expanded.classList.contains('min-h-11')).toBe(true);
+    expect(expanded.classList.contains('items-end')).toBe(true);
+    expect(expanded.classList.contains('pointer-events-none')).toBe(true);
+    expect(expanded.querySelector('[data-contextual-action-bar]')).not.toBeNull();
+    expect(collapsed.querySelector('[data-contextual-action-bar-collapsed]')).not.toBeNull();
   });
 
   it('carries no inline style, so nothing can re-introduce a second source of truth', () => {

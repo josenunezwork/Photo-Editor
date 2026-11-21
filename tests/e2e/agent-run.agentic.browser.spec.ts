@@ -15,6 +15,7 @@ import { ASK_ASSESSMENT_COPY, ASK_COPY, ASK_REFUSAL_COPY, ASK_SUPPORT_COPY } fro
 import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
 import { PROVIDER_KEY_CONTROL_COPY } from '@/ui/automation/agentRun/provider/providerKeyControlCopy';
 import { studioExitCopy } from '@/ui/creativeStudio/creativeStudioCopy';
+import { CAPABILITY_SANDBOX_FRAME_SCRIPT_HASH } from '@/lib/security/cspPolicy';
 
 /* -------------------------------------------------------------------------- *
  * FA1 stage F — the `agentic` artifact (ADR 0046).
@@ -164,17 +165,17 @@ async function waitForCanvasToFit(page: Page): Promise<void> {
       if (!status?.document || !canvas) return null;
       const box = canvas.getBoundingClientRect();
       const draft = canvas.querySelector('[data-ask-draft-bar]');
-      const bottom = [...document.querySelectorAll<HTMLElement>(
-        '[data-contextual-action-bar], [data-contextual-action-bar-collapsed], [data-instant-effect-pill], [data-canvas-bottom-controls]',
+      const bottom = [...document.querySelectorAll<HTMLElement>(draft
+        ? '[data-contextual-action-seat], [data-instant-effect-pill], [data-canvas-bottom-controls]'
+        : '[data-contextual-action-seat], [data-canvas-bottom-controls]',
       )].filter(element => element.getClientRects().length > 0);
       return { document: status.document, viewport: status.viewport, box: box.toJSON() as DOMRect,
         top: draft ? [draft.getBoundingClientRect().toJSON() as DOMRect] : [],
         bottom: bottom.map(element => element.getBoundingClientRect().toJSON() as DOMRect), dpr: devicePixelRatio };
     });
     if (!state) return false;
-    // Ordinary editing uses the normal fit margin; only a visible draft reserves the measured chrome seats.
     const canvasSize = { width: state.box.width, height: state.box.height, dpr: state.dpr,
-      fitInsets: state.top.length > 0 ? canvasFitInsets(state.box, state.top, state.bottom) : undefined };
+      fitInsets: canvasFitInsets(state.box, state.top, state.bottom) };
     const fitted = fitViewport(createDocument(state.document), canvasSize);
     return state.viewport.panX === fitted.panX && state.viewport.panY === fitted.panY
       && Math.abs(state.viewport.zoom - fitted.zoom) < 0.000001;
@@ -350,11 +351,12 @@ test('serves a CSP naming exactly two provider origins and the fixed paired work
     // every host on the web, and agent web fetch is a separate, later decision.
     expect(connect).not.toContain('https:');
     expect(connect).not.toContain('*');
-    // The agentic artifact inherits standalone's script policy verbatim: no
-    // `unsafe-eval`, no Turnstile frame-src, no Supabase.
+    // The agentic artifact inherits standalone's script policy, including the
+    // exact bootstrap script for the local capability sandbox.
     expect(cspDirective(policy, 'script-src')).toEqual([
       "'self'",
       "'wasm-unsafe-eval'",
+      CAPABILITY_SANDBOX_FRAME_SCRIPT_HASH,
     ]);
     expect(policy).not.toContain('supabase.co');
     expect(policy).not.toContain('challenges.cloudflare.com');
@@ -803,6 +805,7 @@ test('CP3 §12 Creative Studio in the agentic artifact: three local previews, th
   const errors = collectBrowserErrors(page);
   const provider = await recordAndBlockProviderTraffic(page);
   await prepareProLayeredDocument(page);
+  await waitForCanvasToFit(page);
   const before = await agenticStatus(page);
 
   const openStudio = async (): Promise<Locator> => {
