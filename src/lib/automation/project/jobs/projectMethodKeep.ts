@@ -6,7 +6,7 @@ import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
 import { projectMethodResultSize, projectMethodSource } from './projectMethodTypes';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
-import { readProjectMethods } from '@/lib/automation/generalImage/methodLibrary';
+import { createProjectMethodReader, readProjectMethods } from '@/lib/automation/generalImage/methodLibrary';
 import { smallerLocalMethodCanvas } from '@/lib/automation/generalImage/methodLocalFraming';
 import type { LocalMethodReceipt } from '@/lib/automation/generalImage/methodLocalRunner';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
@@ -170,6 +170,7 @@ export async function keepProjectMethodResults(jobId: string, ordinals: readonly
   let pool: import('./projectMethodBatchPool').ProjectMethodBatchPool | undefined;
   const keepPorts: ActiveProjectMethodKeepPorts = {
     ...ports,
+    readSavedLooks: preparation?.lookahead ? createProjectMethodReader() : readProjectMethods,
     materializeCandidate: ports.materializeCandidate ?? (async (plan, candidate) => {
       if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined') return materializeProjectMethodCandidate(plan, candidate);
       const { ProjectMethodBatchPool } = await import('./projectMethodBatchPool');
@@ -267,7 +268,9 @@ export async function keepProjectMethodResults(jobId: string, ordinals: readonly
   markProjectMethodTiming('keep.complete');
   return outcomes;
 }
-type ActiveProjectMethodKeepPorts = ProjectMethodKeepPorts & Required<Pick<ProjectMethodKeepPorts, 'materializeCandidate'>>;
+type ActiveProjectMethodKeepPorts = ProjectMethodKeepPorts & Required<Pick<ProjectMethodKeepPorts, 'materializeCandidate'>> & {
+  readonly readSavedLooks: typeof readProjectMethods;
+};
 
 async function keepOne(jobId: string, ordinal: number, ports: ActiveProjectMethodKeepPorts, readyOnly: boolean,
   loadPlan: typeof readProjectMethodPlan, checkLook: (version: GeneralImageMethodVersion) => Promise<void>,
@@ -298,7 +301,7 @@ async function keepOne(jobId: string, ordinal: number, ports: ActiveProjectMetho
       if (ports.currentLookVersion) {
         latestVersion = await measureProjectMethodTiming('keep.saved-look-read', () => ports.currentLookVersion!(projectId, version.methodId), ordinal);
       } else {
-        const stored = await measureProjectMethodTiming('keep.saved-look-read', () => readProjectMethods(projectId), ordinal);
+        const stored = await measureProjectMethodTiming('keep.saved-look-read', () => ports.readSavedLooks(projectId), ordinal);
         if (stored.status === 'corrupt') return 'stale-look';
         if (stored.status === 'ready') {
           for (const candidateVersion of stored.methods) {

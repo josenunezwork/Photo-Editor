@@ -360,6 +360,7 @@ it('refuses a staged snapshot whose provisioning reservation is lost before the 
   s.setOpen(false);
   const { original, bundles } = await detachedPreparation(s);
   const staged = stageProjectMethodSnapshot(bundles[0]!.snapshot, async () => null);
+  const jobRevision = (await s.database.load('method-job')).job!.updatedAt;
   const prepareKeep: NonNullable<ProjectMethodKeepPorts['prepareKeep']> = () => ({
     async takeNext() { return { index: 0, result: { ...bundles[0]!, staged } }; },
     dispose: staged.discard,
@@ -369,6 +370,7 @@ it('refuses a staged snapshot whose provisioning reservation is lost before the 
     const data = args[6]!;
     const recorded = await write(...args);
     expect(recorded.status).toBe('updated');
+    expect((await s.database.load('method-job')).job?.updatedAt).toBe(jobRevision);
     expect(await s.database.readMethodPublicationData(data.operationId)).toEqual(data);
     const reservation = (await loadTileMaintenanceRecords()).find(row => row.tileDocumentId === data.nextTileDocumentId);
     expect(reservation?.phase).toBe('provisioning');

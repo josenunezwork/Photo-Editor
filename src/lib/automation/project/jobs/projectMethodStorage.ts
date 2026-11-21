@@ -429,7 +429,12 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
             || record.plan.target.kind !== 'project' || record.plan.target.projectId !== undoTarget.projectId
             || record.plan.projectMethod?.projectCreatedAt !== undoTarget.projectCreatedAt || item.documentRefId !== undoTarget.target.documentRefId
             || canonicalJson(record.plan.projectMethod.targets[ordinal]) !== canonicalJson(undoTarget.target))) return null;
-          if (!await requestResult(store(AUTOMATION_METHOD_CANDIDATES_STORE).getKey(item.methodResult.candidateId))) return null;
+          const publications = store(AUTOMATION_METHOD_PUBLICATIONS_STORE);
+          const [candidateKey, existingMarker] = await Promise.all([
+            requestResult(store(AUTOMATION_METHOD_CANDIDATES_STORE).getKey(item.methodResult.candidateId)),
+            marker ? requestResult(publications.getKey(marker.id)) : undefined,
+          ]);
+          if (!candidateKey) return null;
           const from = item.methodKeep;
           const startsKeep = journal.state === 'intent' && journal.retryFrom !== undefined
             && (!from || from.state === 'undone' && from.operationId !== journal.operationId)
@@ -447,15 +452,13 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
           if (!startsKeep && (!continuesAttempt || !keepsRasterProof
             || from?.publication && canonicalJson(from.publication) !== canonicalJson(journal.publication))) return null;
           if (marker) {
-            if (!startsKeep || !methodPublicationMatchesTarget(record, journal, marker)) return null;
-            const publications = store(AUTOMATION_METHOD_PUBLICATIONS_STORE);
-            if (await requestResult(publications.getKey(marker.id))) return null;
+            if (existingMarker || !startsKeep || !methodPublicationMatchesTarget(record, journal, marker)) return null;
             // A detached result already has both tile reservations. Recover its intent and preimage together.
-            await requestResult(publications.add(marker));
+            await Promise.all([requestResult(publications.add(marker)), requestResult(items.put({ ...item, methodKeep: journal }))]);
+            return journal;
           }
           // A settled Undo needs only its journal. Retire this attempt's marker in the same transaction.
           if (journal.state === 'undone') {
-            const publications = store(AUTOMATION_METHOD_PUBLICATIONS_STORE);
             const marker = await requestResult(publications.get(projectMethodPublicationId(journal.operationId))) as ProjectMethodPublicationData | undefined;
             if (marker?.jobId === jobId && marker.ordinal === ordinal) await requestResult(publications.delete(marker.id));
           }
@@ -463,8 +466,9 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
           return journal;
         }));
         if (!updated.some(Boolean)) return writes.map(() => invalid);
-        const next = ports.advanceJournalRevision(record);
-        await requestResult(jobs.put(next));
+        // Staged intents notify no view. Their eventual settlement advances the Jobs revision.
+        const next = marker ? record : ports.advanceJournalRevision(record);
+        if (!marker) await requestResult(jobs.put(next));
         return updated.map(journal => journal ? { status: 'updated', job: next } : invalid);
       });
       // Intent is still in flight across two databases. Peers show the settled transition.
