@@ -36,6 +36,7 @@ export const COLLECTION_COPY = {
   modelBudget: 'Model allowance (USD)',
   imageBudget: 'Image-service allowance (USD)',
   totalBudget: 'Total allowance (USD)',
+  parallelAllowanceStatus: (active: number, limit: number) => `Up to ${countNoun(limit, 'photo')} run at once inside this allowance (${active} active).`,
   allowanceMeaning: 'One allowance covers this whole collection. Failed or uncertain requests retain their recorded reservations; Resume does not create a new allowance.',
   sample: 'Choose the trial photo from a bounded preview sample',
   sampleMeaning: 'The selection model sees only the displayed sample. It does not inspect or establish compatibility for all collection photos. Selection uses the same allowance.',

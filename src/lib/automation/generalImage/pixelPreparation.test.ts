@@ -17,6 +17,8 @@ describe('off-thread pixel preparation math', () => {
     const pixels = encodeGeneralImagePixels(2, 2, rgba)!;
     const png = await preparePixels({ kind: 'png', width: 2, height: 2, rgba });
     expect((await decodeRgba8Png(png as Uint8Array)).data).toEqual(rgba);
+    const staged = await preparePixels({ kind: 'collectionEncodePng', width: 2, height: 2, rgba });
+    expect(await preparePixels({ kind: 'collectionDecodePng', bytes: staged })).toEqual(encoded);
     expect(await preparePixels({ kind: 'digest', pixels })).toBe(await digestGeneralImagePixelBytes(rgba));
     expect(decodeGeneralImagePixels(pixels)).toEqual(rgba);
   });

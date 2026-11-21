@@ -1,5 +1,5 @@
 type Release = () => void;
-type SchedulerResource = 'task' | 'model' | 'image' | 'native' | 'compute' | 'sam';
+type SchedulerResource = 'task' | 'model' | 'image' | 'native' | 'sandbox' | 'compute' | 'sam';
 
 export class GeneralImageSchedulerBusyError extends Error {
   constructor(readonly resource: SchedulerResource) {
@@ -86,6 +86,8 @@ class Pool {
 export interface GeneralImageServiceSchedulerOptions {
   readonly maxQueuedPerTask?: number;
   readonly maxResourceWaiters?: number;
+  readonly maxLocalResourceWaiters?: number;
+  readonly sandboxConcurrency?: number;
 }
 
 /** Callers acquire task ordering before resource pools and retain it through cleanup. */
@@ -95,6 +97,7 @@ export class GeneralImageServiceScheduler {
   private readonly sam: Pool;
   private readonly native: Pool;
   private readonly image: Pool;
+  private readonly sandbox: Pool;
   private readonly maxQueuedPerTask: number;
 
   constructor(options: GeneralImageServiceSchedulerOptions = {}) {
@@ -102,15 +105,19 @@ export class GeneralImageServiceScheduler {
     if (!Number.isSafeInteger(this.maxQueuedPerTask) || this.maxQueuedPerTask < 0 || this.maxQueuedPerTask > 8) {
       throw new RangeError('Invalid task scheduling queue limit.');
     }
-    const maxResourceWaiters = options.maxResourceWaiters ?? 8;
-    this.model = new Pool(4, 'model', maxResourceWaiters);
-    this.image = new Pool(4, 'image', maxResourceWaiters);
-    this.sam = new Pool(1, 'sam', maxResourceWaiters);
-    this.native = new Pool(1, 'native', maxResourceWaiters);
+    const maxLocalWaiters = options.maxLocalResourceWaiters ?? options.maxResourceWaiters ?? 8;
+    const paidResourceWaiters = options.maxResourceWaiters ?? 32;
+    this.model = new Pool(4, 'model', paidResourceWaiters);
+    this.image = new Pool(4, 'image', paidResourceWaiters);
+    this.sandbox = new Pool(1, 'sandbox', options.maxResourceWaiters ?? 32);
+    this.sandbox.setLimit(options.sandboxConcurrency ?? 1);
+    this.sam = new Pool(1, 'sam', maxLocalWaiters);
+    this.native = new Pool(1, 'native', maxLocalWaiters);
   }
 
   setModelLimit(limit: number): void { this.model.setLimit(limit); }
   acquireModel(signal: AbortSignal): Promise<Release> { return this.model.acquire(signal); }
+  acquireSandbox(signal: AbortSignal): Promise<Release> { return this.sandbox.acquire(signal); }
   acquireNative(signal: AbortSignal): Promise<Release> { return this.native.acquire(signal); }
   acquireSam(signal: AbortSignal): Promise<Release> { return this.sam.acquire(signal); }
   acquireImage(signal: AbortSignal): Promise<Release> { return this.image.acquire(signal); }

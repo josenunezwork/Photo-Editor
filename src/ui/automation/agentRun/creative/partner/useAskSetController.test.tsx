@@ -20,6 +20,10 @@ import { ASK_SET_COPY, ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
 import { AskDocumentConversations, bindActiveAskDocumentConversations, bindAskPhotoLook } from './host/askDocumentConversations';
 import { replanSetToneAdjustments, useAskSetController, type AskSetReplanTileData } from './useAskSetController';
 import type { FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
+import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
+import { GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
+import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
+import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 
 const segmentation = vi.hoisted(() => ({
   face: null as FaceConfidenceGridV1 | null,
@@ -94,6 +98,19 @@ function compile(text: string) {
 }
 
 describe('whole-set controller', () => {
+  it('refuses a stale engine confirmation before capturing a photo', async () => {
+    const capture = vi.fn();
+    generalImageSessionSetup.set({ pairingAddress: 'test', sharePreviews: true, maxModelCostMicros: 1_000,
+      pace: 'until-complete', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null });
+    generalImageConnection.paired({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready',
+      provider: 'openai', model: 'model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null });
+    const { result } = renderHook(() => useAskSetController({ actions: { generalImage: { capture } } as unknown as CanvasActions }));
+    await act(() => result.current.startSetDraft(compile('replace the background with a beach')));
+    await act(() => result.current.startEngine('stale-consent'));
+    expect(capture).not.toHaveBeenCalled();
+    expect(result.current.view.engineStarted).toBe(false);
+    generalImageSessionSetup.clear();
+  });
   it('leaves an engine-only set without drafts and lets the next request start a new on-device draft', async () => {
     const apply = vi.fn();
     const reply = vi.fn();

@@ -1,3 +1,4 @@
+import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA, GENERAL_IMAGE_IMAGE_VARIANTS_REVISION, GENERAL_IMAGE_IMAGE_VARIANTS_SELECTION, GENERAL_IMAGE_IMAGE_VARIANTS_REVOCATION } from '@/lib/automation/generalImage/imageVariantTypes';
 import { digestGeneralImagePixels, seedGeneralImagePixelDigest } from '@/lib/automation/generalImage/pixelDigest';
 import { generalImagePixelStringCacheBytes } from '@/lib/automation/generalImage/pixelStringCache';
 import { sha256Bytes } from '@/lib/automation/core/digest';
@@ -42,6 +43,31 @@ function input(source: GeneralImageAsset, extras: readonly GeneralImageAsset[] =
 }
 
 describe('general image task controller', () => {
+  it('passes shared allowances and offers one image edit when the worker advertises variants', async () => {
+    const { controller, worker, source } = fixture();
+    vi.mocked(worker.status).mockResolvedValue({
+      version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai',
+      model: GENERAL_IMAGE_TEST_POLICY.routine.model, providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY,
+      imageService: { provider: 'fixture', model: 'image', maxCostMicrosPerCall: 250_000, executionRevision: 'fixture-v1' },
+      imageVariants: { version: GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA, executionRevision: GENERAL_IMAGE_IMAGE_VARIANTS_REVISION,
+        ready: true, maxVariants: 3, selection: GENERAL_IMAGE_IMAGE_VARIANTS_SELECTION, revocation: GENERAL_IMAGE_IMAGE_VARIANTS_REVOCATION },
+    });
+    worker.spendLedger = vi.fn().mockResolvedValue({ ledgerState: 'ready', assignment: null, unconfirmed: [] });
+    worker.setSpendAllowance = vi.fn();
+    vi.mocked(worker.propose).mockImplementation(async request => generalImageTestTurn(request, {
+      kind: 'finish', outcome: 'unsupported', summary: 'No result.', unmet: [],
+    }));
+    await controller.start({ ...input(source), sharePreviews: true, candidateCount: 1, maxImageCostMicros: 400_000,
+      maxModelCostMicros: 600_000, assignmentId: 'shared', assignmentAllowanceMicros: 400_000,
+      assignmentModelAllowanceMicros: 600_000, assignmentTotalAllowanceMicros: 1_000_000 });
+    expect(worker.setSpendAllowance).not.toHaveBeenCalled();
+    expect(worker.propose).toHaveBeenCalledWith(expect.objectContaining({ assignmentId: 'shared',
+      assignmentAllowanceMicros: 400_000, assignmentModelAllowanceMicros: 600_000,
+      assignmentTotalAllowanceMicros: 1_000_000, imageServicesAllowed: true }), expect.any(AbortSignal));
+    expect(vi.mocked(worker.propose).mock.calls[0]?.[0]).not.toHaveProperty('imageVariants');
+    controller.dispose();
+  });
+
   it('takes a broad image request through experiment, browser check, critic, and one Keep', async () => {
     const { controller, worker, canvas, source } = fixture();
     vi.mocked(worker.propose)

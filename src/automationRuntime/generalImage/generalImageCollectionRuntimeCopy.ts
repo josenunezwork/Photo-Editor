@@ -10,6 +10,7 @@ export const COLLECTION_RUNTIME_COPY = Object.freeze({
   selectionChanged: 'The sample trial evidence changed.',
   workerLedger: 'The worker ledger does not confirm that some members are unattempted.',
   remainingSources: 'Reattach the remaining originals and explicitly resume this collection.',
+  allowanceExhausted: 'The remaining allowance cannot cover another photo.',
   canaryAttention: 'The trial photo needs attention before the collection can continue.',
   paused: 'The collection paused without retrying an uncertain attempt.',
   otherTab: 'This collection is active in another tab.',

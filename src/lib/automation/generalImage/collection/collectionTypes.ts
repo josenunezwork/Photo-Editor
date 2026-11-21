@@ -10,7 +10,7 @@ import type { GeneralImageMethodRegionPreparationRequest, GeneralImageMethodRegi
 export const GENERAL_IMAGE_COLLECTION_SCHEMA = 'general-image-collection-v1' as const;
 export const GENERAL_IMAGE_COLLECTION_SOURCE_NAME = 'Source' as const;
 export const GENERAL_IMAGE_COLLECTION_DECODE_REVISION = 'general-image-raster-decode-v1' as const;
-export const GENERAL_IMAGE_COLLECTION_LIMITS = Object.freeze({ members: 500, encodedBytesPerMember: 32 * 1024 * 1024, pixelsPerMember: 2_000_000, stagedMembers: 12, stagedPixels: 12_000_000, activeItems: 2, metadataBytes: 4 * 1024 * 1024, pixelBytes: 128 * 1024 * 1024, jobsPerProject: 2 });
+export const GENERAL_IMAGE_COLLECTION_LIMITS = Object.freeze({ members: 500, encodedBytesPerMember: 32 * 1024 * 1024, pixelsPerMember: 2_000_000, stagedMembers: 12, stagedPixels: 12_000_000, activeItems: 4, metadataBytes: 4 * 1024 * 1024, pixelBytes: 128 * 1024 * 1024, jobsPerProject: 2 });
 export interface GeneralImageCollectionBudgets { readonly modelMicros: number; readonly imageMicros: number; readonly totalMicros: number }
 export interface GeneralImageCollectionSourceIdentity {
   readonly originalSha256: string;
