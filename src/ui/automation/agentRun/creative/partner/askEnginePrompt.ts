@@ -121,16 +121,18 @@ export function decideAskEnginePrompt(input: AskEnginePromptInput): AskEnginePro
 export function askCompoundHandoffs(
   text: string,
   clauses: readonly CreativeAssignmentClauseV1[],
-): Readonly<{ engineWords: string; upscaleWords: string | null }> | null {
+): Readonly<{ engineWords: string; upscaleWords: string | null; clauseIds: readonly string[] }> | null {
   const steps = splitCreativeAssignmentSubmissionV1(text);
   if (steps.length < 2) return null;
   const sameText = (left: string, right: string) => stripConversationalEdgesV1(left) === stripConversationalEdgesV1(right);
-  const pending = steps.filter(step => clauses.some(clause =>
-    (clause.support === 'unsupported' || clause.support === 'guided') && sameText(step, clause.wording)));
+  const unmet = clauses.filter(clause => clause.support === 'unsupported' || clause.support === 'guided');
+  const pending = steps.filter(step => unmet.some(clause => sameText(step, clause.wording)));
   const upscaleWords = pending.find(wording => parseGeneralImageUpscaleRequest(wording) !== null) ?? null;
-  const engineWords = pending.filter(wording => isGenerationOnlyRequest(wording)
+  const engineSteps = pending.filter(wording => isGenerationOnlyRequest(wording)
     && imageEngineFallbackKind(wording) !== 'extension' && !readRetouchRemoveTarget(wording)?.toolsOnly
-    && parseGeneralImageUpscaleRequest(wording) === null).join('. ');
-  if ((pending.length === steps.length && !upscaleWords) || (!engineWords && !upscaleWords)) return null;
-  return { engineWords, upscaleWords };
+    && parseGeneralImageUpscaleRequest(wording) === null);
+  if ((pending.length === steps.length && !upscaleWords) || (engineSteps.length === 0 && !upscaleWords)) return null;
+  const clauseIds = unmet.filter(clause => (upscaleWords !== null && sameText(upscaleWords, clause.wording))
+    || engineSteps.some(step => sameText(step, clause.wording))).map(clause => clause.clauseId);
+  return { engineWords: engineSteps.join('. '), upscaleWords, clauseIds };
 }

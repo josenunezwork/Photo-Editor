@@ -53,7 +53,7 @@ describe('compound Ask request classes', () => {
 
   it('retains all unsupported generation edits, with their arguments, outside the native draft', () => {
     const text = 'Brighten it and add a plant and replace the floor with marble';
-    expect(askCompoundHandoffs(text, compile(text).brief.clauses)).toEqual({
+    expect(askCompoundHandoffs(text, compile(text).brief.clauses)).toMatchObject({
       engineWords: 'add a plant. replace the floor with marble', upscaleWords: null,
     });
   });
@@ -61,7 +61,7 @@ describe('compound Ask request classes', () => {
   it('keeps the local upscale action separate from the text removal send review', () => {
     const text = 'Remove the text, then upscale';
     expect(askOnDeviceServesV1(text, photo)).toBe(true);
-    expect(askCompoundHandoffs(text, compile(text).brief.clauses)).toEqual({
+    expect(askCompoundHandoffs(text, compile(text).brief.clauses)).toMatchObject({
       engineWords: 'Remove the text', upscaleWords: 'upscale',
     });
   });

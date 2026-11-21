@@ -80,7 +80,7 @@ import { useAskOpenQuestionsNavigation } from '@/ui/automation/agentRun/creative
 import { projectAssignmentActivity } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
 import { AskCanvasStatus, askCanvasStatusNeedsPersonV1 } from '@/ui/automation/agentRun/creative/partner/AskCanvasStatus';
 import { ASK_CONTROL_CLASS, ASK_COPY, ASK_REFUSAL_COPY, askSourceRefusalCopy } from '@/ui/automation/agentRun/creative/partner/askCopy';
-import { isNonPhotoRequest } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
+import { askCompoundHandoffs, isNonPhotoRequest } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
 import { AskOptionAction } from '@/ui/automation/agentRun/creative/partner/askOptionsClose';
 import type { AskBodyView, AskDraft, AskDraftFocusHandoff, AskMessage, AskPhotoPorts, AskPresentation, AskProgressiveDisplay, AskRequestDraftRefusal, AskRequestDraftResult } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import { askOnDeviceGraphV1, askOnDeviceServesV1, type AskOnDevicePhotoV1 } from '@/ui/automation/agentRun/creative/partner/askOnDevice';
@@ -872,10 +872,13 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     : null;
   const latestUserMessage = useMemo(() => [...messages].reverse().find(message => message.role === 'user') ?? null, [messages]);
   const [clearedUnmetIds, setClearedUnmetIds] = useState<ReadonlySet<string>>(() => new Set());
-  const retireUnmetClauses = (sourceView: CreativeAssignmentViewV1 | null | undefined) => {
-    const ids = sourceView?.brief?.clauses
-      .filter(clause => clause.support !== 'executable' && clause.support !== 'already-satisfied')
-      .map(clause => clause.clauseId) ?? [];
+  const retireUnmetClauses = (sourceView: CreativeAssignmentViewV1 | null | undefined, keepHandoffs = false) => {
+    const clauses = sourceView?.brief?.clauses ?? [];
+    const handoffs = new Set(keepHandoffs ? messages.flatMap(message => message.role === 'user' && !message.discarded
+      ? askCompoundHandoffs(message.text, clauses)?.clauseIds ?? [] : []) : []);
+    const ids = clauses
+      .filter(clause => clause.support !== 'executable' && clause.support !== 'already-satisfied' && !handoffs.has(clause.clauseId))
+      .map(clause => clause.clauseId);
     if (!ids.length) return;
     setClearedUnmetIds(previous => {
       const next = new Set(previous);
@@ -1935,7 +1938,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       recordAskKeepCommand(outcome.historyCommand);
       rememberKeep(keepingView, beforeKeep);
       if (!mounted.current) return !batch;
-      retireUnmetClauses(keepingView);
+      retireUnmetClauses(keepingView, true);
       clearAskMarkedArea();
       const keptRequests = conversation.pending;
       conversation.draftLook = null;
