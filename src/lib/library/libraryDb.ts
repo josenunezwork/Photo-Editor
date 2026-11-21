@@ -128,10 +128,12 @@ const DB_NAME = 'gimpshop-library';
 // Version 8 adds bounded collection envelopes and spool stores without rewriting old rows.
 // Version 9 adds the per-document thumbnail store. Old rows keep their inline
 // thumbnails until their next write moves them (see documentThumbnailStore).
-// Rollback requires a v9-compatible opener and cleanup; older binaries cannot
-// open an installed v9 database. Never downgrade or rewrite old rows.
-const DB_VERSION = 9;
+// Version 10 adds an index for checking an unchanged project without cloning its
+// linked-file handles. Older rows remain readable without the index entry.
+// An installed database cannot be reopened by an earlier-version editor.
+const DB_VERSION = 10;
 const PROJECTS_STORE = 'projects';
+const PROJECT_STORAGE_REVISION_INDEX = 'byStorageRevision';
 const CREATIVE_EXAMPLES_STORE = 'creativeExamples';
 const CREATIVE_CONTINUITY_STORE = 'creativeContinuity';
 const IMAGE_METHODS_STORE = 'imageMethods';
@@ -274,17 +276,12 @@ export function isLibraryStorageUnavailableError(error: unknown): boolean {
 const libraryDb = createIndexedDbEnvelope({
   databaseName: DB_NAME,
   version: DB_VERSION,
-  upgrade: (db) => {
-
-      // Every upgrade this database has ever needed is additive: v2 only added
-      // *optional* fields to existing records; v3 through v9 add empty stores,
-      // so there is nothing to migrate here — a v1 record is already a valid v9
-      // record. We therefore run the same idempotent, oldVersion-agnostic
-      // store-creation as the initial install (guarded by `contains`), which
-      // covers a fresh v9 install and an in-place open from any older
-      // version with one code path.
-      if (!db.objectStoreNames.contains(PROJECTS_STORE)) {
-        db.createObjectStore(PROJECTS_STORE, { keyPath: KEY_PATH });
+  upgrade: (db, tx) => {
+      const projects = db.objectStoreNames.contains(PROJECTS_STORE)
+        ? tx!.objectStore(PROJECTS_STORE)
+        : db.createObjectStore(PROJECTS_STORE, { keyPath: KEY_PATH });
+      if (!projects.indexNames.contains(PROJECT_STORAGE_REVISION_INDEX)) {
+        projects.createIndex(PROJECT_STORAGE_REVISION_INDEX, ['id', 'storageRevision']);
       }
 
       if (!db.objectStoreNames.contains(RECENT_ASSETS_STORE)) {
@@ -614,13 +611,20 @@ function sanitizeLoadedDocument(doc: LibraryDocumentRef): LibraryDocumentRef {
   };
 }
 
+function withoutProjectStorageRevision(project: LibraryProject): LibraryProject {
+  if (!('storageRevision' in project)) return project;
+  const { storageRevision: _revision, ...rest } = project;
+  return rest;
+}
+
 /**
  * Strips any stored `product`, `productFamily`, or `replacedSource` entry that
  * fails its closed-key and bounds contract from the in-memory projection without
  * rewriting storage on read, so malformed optional metadata never hides a project,
  * blocks a mutation, or drops tile references.
  */
-function sanitizeLoadedProject(project: LibraryProject): LibraryProject {
+function sanitizeLoadedProject(row: LibraryProject): LibraryProject {
+  const project = withoutProjectStorageRevision(row);
   let changed = false;
   const documents = project.documents.map((doc) => {
     const next = sanitizeLoadedDocument(doc);
@@ -731,13 +735,13 @@ function notifyProjectWrite(tx: IDBTransaction, project: LibraryProject, previou
  * limit refuses growth only; the byte cap measures the row as written, since a
  * thumbnail that cannot be reproduced stays inline.
  */
-function splitProjectRow(tx: IDBTransaction, project: LibraryProject): LibraryProject {
+function splitProjectRow(tx: IDBTransaction, project: LibraryProject): LibraryProject & { storageRevision: string } {
   if (project.documents.length > MAX_LIBRARY_PROJECT_DOCUMENTS && project.documents.length > documentCountRead(tx, project.id)) {
     throw new Error(LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE);
   }
   const row = stripProjectThumbnails(tx, project);
   if (projectMetadataBytes(row) > MAX_LIBRARY_PROJECT_BYTES) throw new Error(LIBRARY_PROJECT_BYTES_MESSAGE);
-  return row;
+  return { ...row, storageRevision: crypto.randomUUID() };
 }
 
 /** Writes one project row through the thumbnail split. */
@@ -962,7 +966,7 @@ export async function runImageMethodTransaction<T>(projectId: string, mode: IDBT
       idbRequestResult(projects.get(projectIncarnationKey(projectId)), 'Failed to read the image method project identity.'),
       idbRequestResult(store.getAll(), 'Failed to read project image methods.'),
     ]);
-    const durableProject = isLibraryProject(project) ? project : null;
+    const durableProject = isLibraryProject(project) ? withoutProjectStorageRevision(project) : null;
     const incarnation = durableProject && isRecord(identity) && typeof identity.incarnation === 'string' && UUID_V1.test(identity.incarnation) ? identity.incarnation : null;
     return work(incarnation, (rows as unknown[]).filter(row => isRecord(row) && imageMethodProjectId(row.id as IDBValidKey) === projectId), store, durableProject);
   });
@@ -1845,6 +1849,33 @@ async function loadProjectFromStorage(id: string): Promise<LibraryProject | null
     const value: unknown = await idbRequestResult(tx.objectStore(PROJECTS_STORE).get(id), 'Library store operation failed.');
     return isLibraryProject(value) ? loadedProjectRow(tx, value) : null;
   });
+}
+
+/**
+ * Reads the project's current durable state for a single operation. The index
+ * check and fallback row read share a snapshot, so deletion or a write from
+ * another connection cannot leave a cached project looking current.
+ */
+export function createCurrentProjectReader(projectId: string): () => Promise<LibraryProject | null> {
+  let previous: { revision: string; project: LibraryProject } | undefined;
+  return async () => {
+    requireIdb('read the Library project');
+    await libraryMutationQueue;
+    return libraryDb.transact([PROJECTS_STORE, DOCUMENT_THUMBNAILS_STORE], 'readonly', async tx => {
+      const store = tx.objectStore(PROJECTS_STORE);
+      const cached = previous;
+      if (cached && await idbRequestResult(
+        store.index(PROJECT_STORAGE_REVISION_INDEX).getKey([projectId, cached.revision]),
+        'Failed to check the Library project revision.',
+      ) === projectId) return cached.project;
+
+      const value: unknown = await idbRequestResult(store.get(projectId), 'Library store operation failed.');
+      const project = isLibraryProject(value) ? loadedProjectRow(tx, value) : null;
+      const revision = isRecord(value) ? value.storageRevision : undefined;
+      previous = project && typeof revision === 'string' && UUID_V1.test(revision) ? { revision, project } : undefined;
+      return project;
+    });
+  };
 }
 
 /** Strict single-project loader for durable job preflight. */

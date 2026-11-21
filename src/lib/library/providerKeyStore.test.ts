@@ -141,7 +141,7 @@ describe('provider key store', () => {
     await setProviderKey('openai', KEY);
 
     expect(await currentLibrarySchema()).toEqual({
-      version: 9,
+      version: 10,
       stores: ['creativeContinuity', 'creativeExamples', 'documentThumbnails', 'imageCohorts', 'imageCollectionItems', 'imageCollectionSources', 'imageCollectionSpool', 'imageCollections', 'imageMethods', 'projects', 'providerKeys', 'recentAssets'],
       creativeIndexes: ['assignmentId', 'projectId'],
       continuityIndexes: ['assignmentId', 'projectId'],

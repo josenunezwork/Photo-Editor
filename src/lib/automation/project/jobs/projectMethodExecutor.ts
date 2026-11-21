@@ -78,6 +78,7 @@ export interface ProjectMethodExecutionPorts {
   ) => Promise<BrandMarkSet | null | undefined>;
   readonly browserWorker?: {
     readonly ensureReadPermission: ProjectMethodReadPermission;
+    readonly createCurrentProjectReader?: (projectId: string) => () => Promise<LibraryProject | null>;
     readonly getPairedSam?: () => Promise<MethodSamPort | undefined>;
     readonly openObjectSegmentation?: OpenObjectSegmentation;
   };

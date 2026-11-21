@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { getPreset } from '@/engine/ops/presets';
-import { loadProjectStrict } from '@/lib/library/libraryDb';
+import { createCurrentProjectReader, loadProjectStrict } from '@/lib/library/libraryDb';
 import { publishLibraryChange, subscribeLibraryChanges } from '@/lib/library/libraryNotifications';
 import type { LibraryProject } from '@/lib/library/types';
 import {
@@ -548,6 +548,7 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
       projectMethod: {
         browserWorker: {
           ensureReadPermission: queryOnlyReadPermission,
+          createCurrentProjectReader,
           async openObjectSegmentation(onFailure, signal) {
             const { connectObjectSegmentation } = await import('@/ui/canvas/segmentation-lazy/objectSegmentationClient');
             signal.throwIfAborted();

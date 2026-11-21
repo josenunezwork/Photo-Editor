@@ -24,6 +24,7 @@ import {
   failTileDeletion,
   duplicateProjectWithTileIntegrity,
   createProjectSubsetWithTileIntegrity,
+  createCurrentProjectReader,
   loadProject,
   loadProjectStrict,
   loadProjects,
@@ -282,17 +283,52 @@ describe('libraryDb projects', () => {
     expect(await loadProjects()).toEqual([]);
   });
 
-  it('creates the complete v7 schema through the public one-store project entry', async () => {
+  it('creates the current schema through the public one-store project entry', async () => {
     const project = makeProject({ id: 'fresh-schema-project' });
     await saveProject(project);
 
     expect(await currentLibrarySchema()).toEqual({
-      version: 9,
+      version: 10,
       stores: ['creativeContinuity', 'creativeExamples', 'documentThumbnails', 'imageCohorts', 'imageCollectionItems', 'imageCollectionSources', 'imageCollectionSpool', 'imageCollections', 'imageMethods', 'projects', 'providerKeys', 'recentAssets'],
       creativeIndexes: ['assignmentId', 'projectId'],
       continuityIndexes: ['assignmentId', 'projectId'],
     });
     expect(await resolved(await loadProjectStrict(project.id))).toEqual(project);
+  });
+
+  it('reuses a checked row until another transaction writes or deletes that project', async () => {
+    const input = makeProject();
+    await saveProject(input);
+    const read = createCurrentProjectReader(input.id);
+    const first = await read();
+    expect(first).toEqual(await loadProjectStrict(input.id));
+    expect(first).not.toHaveProperty('storageRevision');
+    expect(await read()).toBe(first);
+
+    await mutateProjectTileReferences(input.id, project => ({
+      ...project,
+      documents: [{ ...project.documents[0]!, source: { kind: 'snapshot', tileDocumentId: 'library/new-head' } }],
+    }), 'project-replace');
+    const replaced = await read();
+    expect(replaced?.updatedAt).toBe(first?.updatedAt);
+    expect(replaced?.documents[0]?.source).toEqual({ kind: 'snapshot', tileDocumentId: 'library/new-head' });
+    expect(await read()).toBe(replaced);
+
+    await deleteProjectWithTileIntegrity(input.id);
+    await expect(read()).resolves.toBeNull();
+  });
+
+  it('reads unstamped version 9 projects live and refuses a malformed replacement', async () => {
+    const input = makeProject({ documents: [] });
+    await putRaw('projects', input, 9);
+    const read = createCurrentProjectReader(input.id);
+    await expect(read()).resolves.toEqual(input);
+
+    await putRaw('projects', { ...input, name: 'Written without a revision' });
+    await expect(read()).resolves.toEqual({ ...input, name: 'Written without a revision' });
+
+    await putRaw('projects', { ...input, documents: [null] });
+    await expect(read()).resolves.toBeNull();
   });
 
   it('keeps compatibility reads empty but lets strict reads surface unavailable storage', async () => {
@@ -1458,7 +1494,7 @@ describe('libraryDb projects', () => {
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
-    expect(db.version).toBe(9);
+    expect(db.version).toBe(10);
     expect([...db.objectStoreNames].sort()).toEqual(['creativeContinuity', 'creativeExamples', 'documentThumbnails', 'imageCohorts', 'imageCollectionItems', 'imageCollectionSources', 'imageCollectionSpool', 'imageCollections', 'imageMethods', 'projects', 'providerKeys', 'recentAssets']);
     db.close();
   });
