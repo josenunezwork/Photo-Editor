@@ -189,14 +189,24 @@ async function keepOne(jobId: string, ordinal: number, ports: ActiveProjectMetho
         const { targetProfile } = version.definition.artifact;
         const refusal = await measureProjectMethodTiming('keep.capacity', async () => ports.refusePublication?.(project!, target, targetProfile, previous !== null));
         if (refusal) return refusal;
-        const candidate = await measureProjectMethodTiming('keep.candidate-read', () => ports.database.readMethodCandidate(jobId, ordinal));
+        const revalidateSource = () => measureProjectMethodTiming('keep.source-revalidation', () => projectMethodSourceMatches(project!, target, ports.readSource));
+        const [candidate, snapshotMatches] = await Promise.all([
+          measureProjectMethodTiming('keep.candidate-read', () => ports.database.readMethodCandidate(jobId, ordinal)),
+          // Snapshot reads are local and can run alongside the draft read. Linked originals can prompt for permission.
+          ports.reviewRasters && target.headTileDocumentId !== null
+            ? revalidateSource().catch(() => 'storage-refused' as const) : undefined,
+        ]);
         if (!candidate || candidate.payloadDigest !== methodResult.payloadDigest) return 'storage-refused';
         if (candidate.sourceHead && !sameProjectMethodSourceHead(candidate.sourceHead, expectedHead)) return 'stale-source';
-        if (!await measureProjectMethodTiming('keep.source-revalidation', () => projectMethodSourceMatches(project!, target, ports.readSource))) return 'stale-source';
+        if (snapshotMatches === 'storage-refused') return snapshotMatches;
+        if (!(snapshotMatches ?? await revalidateSource())) return 'stale-source';
         let publishable: MaterializedProjectMethodCandidate;
         if (candidate.candidate.deferredRaster) {
-          const result = await measureProjectMethodTiming('keep.materialize', async () =>
-            await ports.reviewRasters?.take(job.plan, candidate) ?? ports.materializeCandidate(job.plan, candidate));
+          const { result, checkedInReview } = await measureProjectMethodTiming('keep.materialize', async () => {
+            const prepared = await ports.reviewRasters?.take(job.plan, candidate);
+            return prepared ? { result: prepared, checkedInReview: true }
+              : { result: await ports.materializeCandidate(job.plan, candidate), checkedInReview: false };
+          });
           if (result.kind === 'needs-check') {
             const latest = await ports.getProject(projectId);
             if (!projectMethodTargetCurrent(latest, scope, target)) return 'stale-source';
@@ -208,7 +218,7 @@ async function keepOne(jobId: string, ordinal: number, ports: ActiveProjectMetho
           if (result.kind !== 'full' || result.record.id !== candidate.id
             || result.record.receipt.planDigest !== candidate.receipt.planDigest
             || result.record.candidate.deferredRaster || !result.record.nativePixels
-            || !await validateMethodCandidate(job.plan, result.record)) return 'storage-refused';
+            || (!checkedInReview && !await validateMethodCandidate(job.plan, result.record))) return 'storage-refused';
           publishable = result.record;
         } else {
           if (!candidate.nativePixels) return 'storage-refused';

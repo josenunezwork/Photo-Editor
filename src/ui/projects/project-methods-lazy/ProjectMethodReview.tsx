@@ -130,7 +130,13 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   const [undoAllSummary, setUndoAllSummary] = useState<{ ordinals: readonly number[]; leftKept: ReadonlySet<number> } | null>(null);
   const [showOnly, setShowOnly] = useState<ReadonlySet<number> | null>(null);
   // Leaving the review stops before the next photo; the photo under way finishes through its own fences.
-  useEffect(() => () => { stopKeepRef.current = true; stopUndoAll.current = true; groupResolveAbort.current?.abort(); }, []);
+  useEffect(() => () => {
+    stopKeepRef.current = true;
+    stopUndoAll.current = true;
+    groupResolveAbort.current?.abort();
+    reviewRasters.current?.dispose();
+    reviewRasters.current = null;
+  }, []);
   const [messages, setMessages] = useState<ReadonlyMap<number, ResultMessage>>(new Map());
   const [keepChecks, setKeepChecks] = useState<ReadonlyMap<number, ProjectMethodKeepEstimate>>(new Map());
   const [undoneChecks, setUndoneChecks] = useState<ReadonlyMap<number, {
@@ -380,7 +386,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   const keep = async (ordinals: readonly number[], mode: 'card' | 'ready-only') => {
     if (!actions || busy || keepInProgress.current || !ordinals.length) return;
     const rasters = reviewRasters.current ?? (reviewPlan && profile
-      ? new ProjectMethodReviewRasters(reviewPlan, jobId, automationJobsDatabase, profile.width * profile.height, ordinals) : undefined);
+      ? new ProjectMethodReviewRasters(reviewPlan, jobId, automationJobsDatabase, profile.width * profile.height) : undefined);
     stopKeepRef.current = false;
     keepInProgress.current = true;
     // A Keep owns its selected work until the loop stops, even as completed cards leave the Ready section.
@@ -648,18 +654,19 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   const blockedByStaleLook = blockedByStaleRun || (job?.outcome?.kind === 'failed' && job.outcome.error === COPY.staleLook);
   const staleBecauseStepsChanged = supersededCapabilityProof && !staleJobVersion && !blockedByStaleLook;
   const staleLook = blockedByStaleLook || staleJobVersion || supersededCapabilityProof || rows.some(row => row.staleLook);
-  const rasterOrdinals = changed.filter(ordinal => !showOnly || showOnly.has(ordinal)).join(',');
+  const rasterOrdinals = (terminal ? changed : passingOrdinals(rows)).filter(ordinal => !showOnly || showOnly.has(ordinal)).join(',');
   useEffect(() => {
-    if (!reviewPlan || !actions || !profile || !rasterOrdinals || busy || staleLook || keepInProgress.current) return;
-    const rasters = new ProjectMethodReviewRasters(reviewPlan, jobId, automationJobsDatabase, profile.width * profile.height,
-      rasterOrdinals.split(',').map(Number));
-    reviewRasters.current = rasters;
-    return () => {
-      if (reviewRasters.current !== rasters) return;
+    if (!reviewPlan || !actions || !profile || !rasterOrdinals || busy || staleLook || keepInProgress.current) {
+      reviewRasters.current?.dispose();
       reviewRasters.current = null;
-      rasters.dispose();
-    };
-  }, [actions, busy, jobId, profile, rasterOrdinals, reviewPlan, staleLook]);
+      return;
+    }
+    if (!reviewRasters.current?.matches(reviewPlan, jobId)) {
+      reviewRasters.current?.dispose();
+      reviewRasters.current = new ProjectMethodReviewRasters(reviewPlan, jobId, automationJobsDatabase, profile.width * profile.height);
+    }
+    reviewRasters.current.updateReview(rasterOrdinals.split(',').map(Number), terminal);
+  }, [actions, busy, jobId, profile, rasterOrdinals, reviewPlan, staleLook, terminal]);
   const enabledLatestCapabilityIds = useMemo(() => {
     if (!latestSavedArtifact) return undefined;
     const caps = latestSavedArtifact.capabilities ?? [];

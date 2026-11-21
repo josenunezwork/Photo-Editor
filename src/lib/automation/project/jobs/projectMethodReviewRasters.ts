@@ -1,5 +1,5 @@
 import { browserProjectBatchPoolLimits, ProjectMethodBatchPool } from './projectMethodBatchPool';
-import { methodCandidateByteLength, type ProjectMethodMaterialization } from './projectMethodCandidate';
+import { methodCandidateByteLength, validateMethodCandidate, type ProjectMethodMaterialization } from './projectMethodCandidate';
 import type { AutomationJobsDatabase } from './database';
 import { markProjectMethodTiming, measureProjectMethodTiming } from './projectMethodTiming';
 import { projectMethodSource, type ProjectMethodCandidateRecord } from './projectMethodTypes';
@@ -23,33 +23,47 @@ export class ProjectMethodReviewRasters {
   private readonly pool: ProjectMethodBatchPool;
   private readonly byteLimit: number;
   private readonly sourcePixels: readonly number[];
-  private pending: number[];
+  private pending: number[] = [];
   private bytes = 0;
   private running = 0;
+  private workerLimit = 1;
   private background = true;
   private closed = false;
   private cancelDispatch: (() => void) | undefined;
 
   constructor(private readonly plan: AutomationJobPlan, private readonly jobId: string,
     private readonly database: Pick<AutomationJobsDatabase, 'readMethodCandidate'>,
-    private readonly outputPixels: number, ordinals: readonly number[]) {
+    private readonly outputPixels: number) {
     this.planKey = JSON.stringify(plan);
     this.sourcePixels = plan.projectMethod?.targets.map(target => {
       const { width, height } = projectMethodSource(target);
       return width * height;
     }) ?? [];
-    const maxPixels = Math.max(outputPixels, ...ordinals.map(ordinal => this.sourcePixels[ordinal] ?? 0));
-    const limits = browserProjectBatchPoolLimits(maxPixels, ordinals.length);
+    const maxPixels = Math.max(outputPixels, ...this.sourcePixels);
+    const limits = browserProjectBatchPoolLimits(maxPixels, this.sourcePixels.length);
     this.pool = new ProjectMethodBatchPool(limits.keepWorkers);
     this.byteLimit = limits.maxInFlightCandidateBytes;
-    this.pending = [...ordinals];
-    this.schedule();
+  }
+
+  matches(plan: AutomationJobPlan, jobId: string): boolean {
+    return !this.closed && this.jobId === jobId && this.planKey === JSON.stringify(plan);
+  }
+
+  updateReview(ordinals: readonly number[], terminal: boolean): void {
+    // Apply still has its own pool while cards arrive. Leave it the CPU it needs to finish.
+    this.workerLimit = terminal ? this.pool.width : 1;
+    this.select(ordinals);
   }
 
   beginKeep(ordinals: readonly number[]): void {
     this.background = false;
+    this.workerLimit = this.pool.width;
     this.cancelDispatch?.();
     this.cancelDispatch = undefined;
+    this.select(ordinals);
+  }
+
+  private select(ordinals: readonly number[]): void {
     const selected = new Set(ordinals);
     for (const ordinal of this.entries.keys()) {
       if (!selected.has(ordinal)) this.drop(ordinal);
@@ -59,7 +73,7 @@ export class ProjectMethodReviewRasters {
   }
 
   async take(plan: AutomationJobPlan, draft: ProjectMethodCandidateRecord): Promise<ProjectMethodMaterialization | undefined> {
-    if (this.closed || this.jobId !== draft.jobId || this.planKey !== JSON.stringify(plan)) return undefined;
+    if (!this.matches(plan, draft.jobId)) return undefined;
     const entry = this.entries.get(draft.ordinal);
     const prepared = await entry?.ready;
     return this.entries.get(draft.ordinal) === entry && prepared?.draftDigest === draft.payloadDigest ? prepared.result : undefined;
@@ -96,7 +110,7 @@ export class ProjectMethodReviewRasters {
 
   private canDispatch(): boolean {
     const next = this.pending[0];
-    return !this.closed && next !== undefined && this.running < this.pool.width
+    return !this.closed && next !== undefined && this.running < this.workerLimit
       && (!this.bytes || this.bytes + this.size(next) <= this.byteLimit);
   }
 
@@ -143,6 +157,9 @@ export class ProjectMethodReviewRasters {
     if (!draft?.candidate.deferredRaster) return undefined;
     const result = await measureProjectMethodTiming('review.raster-prepare', () => this.pool.materialize(this.plan, draft, signal));
     if (result.kind === 'unavailable' || (result.kind === 'needs-check' && result.receipt.failures.includes('execution-time-limit'))) return undefined;
+    // Check the transferred bytes before making the result available to Keep.
+    if (result.kind === 'full' && !await validateMethodCandidate(this.plan, result.record)) return undefined;
+    signal.throwIfAborted();
     markProjectMethodTiming('review.raster-ready');
     return { draftDigest: draft.payloadDigest, result };
   }

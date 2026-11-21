@@ -133,12 +133,15 @@ it('renders the review grid first and publishes exactly the serial candidate aft
   const idle = vi.fn<(callback: IdleRequestCallback) => number>(() => 1);
   vi.stubGlobal('requestIdleCallback', idle);
   vi.stubGlobal('cancelIdleCallback', vi.fn());
-  const reviewRasters = new ProjectMethodReviewRasters(plan, draft.jobId, setup.database, 720 ** 2, [draft.ordinal]);
+  const reviewRasters = new ProjectMethodReviewRasters(plan, draft.jobId, setup.database, 720 ** 2);
   const fallback = vi.fn(materializeProjectMethodCandidate);
   const ports = { database: setup.database, ...setup.publication, reviewRasters, materializeCandidate: fallback };
   try {
+    reviewRasters.updateReview([draft.ordinal], false);
     idle.mock.calls[0]![0]({ didTimeout: false, timeRemaining: () => 10 });
     expect(await reviewRasters.take(plan, draft)).toMatchObject({ kind: 'full', record: { payloadDigest: expected.payloadDigest } });
+    expect(reviewRasters.matches(structuredClone(plan), draft.jobId)).toBe(true);
+    reviewRasters.updateReview([draft.ordinal], true);
     expect(await reviewRasters.take(plan, { ...draft, payloadDigest: '0'.repeat(64) })).toBeUndefined();
     expect(await reviewRasters.take({ ...plan, recipeId: 'other-method' }, draft)).toBeUndefined();
     expect((await setup.database.loadItemWithJob(draft.jobId, draft.ordinal)).item?.methodKeep).toBeUndefined();
@@ -179,8 +182,9 @@ it('cancels unselected raster workers and prepares the explicitly selected photo
   vi.stubGlobal('requestIdleCallback', idle);
   vi.stubGlobal('cancelIdleCallback', vi.fn());
   const readMethodCandidate = vi.fn(async (_jobId: string, ordinal: number) => ({ ...draft, ordinal }));
-  const reviewRasters = new ProjectMethodReviewRasters(plan, draft.jobId, { readMethodCandidate }, 720 ** 2, [2, 0, 1]);
+  const reviewRasters = new ProjectMethodReviewRasters(plan, draft.jobId, { readMethodCandidate }, 720 ** 2);
   try {
+    reviewRasters.updateReview([2, 0, 1], false);
     idle.mock.calls[0]![0]({ didTimeout: false, timeRemaining: () => 10 });
     await vi.waitFor(() => expect([...pending.keys()]).toEqual([2]));
     reviewRasters.beginKeep([1, 0]);
@@ -227,17 +231,29 @@ it('moves a full-size raster refusal to Needs a Check without an intent or publi
   expect(job?.batchSummary).toMatchObject({ candidateStorageBytes: 0, completed: 1, processed: 0, skipped: 1, needsCheck: 1 });
 }, 20_000);
 
-it('rejects a modified full candidate before the journal starts', async () => {
+it.each(['foreground', 'review'] as const)('rejects a modified %s full candidate before the journal starts', async mode => {
   const { setup, plan, draft } = await stageReviewDraft();
   const writeJournal = vi.spyOn(setup.database, 'writeMethodKeepJournal');
   const full = await materializeProjectMethodCandidate(plan, draft);
   if (full.kind !== 'full') throw new Error('Expected a full-size candidate.');
   full.record.nativePixels.foreground[0] = full.record.nativePixels.foreground[0]! ^ 1;
-  expect(await keepProjectMethodResults(draft.jobId, [draft.ordinal], { database: setup.database, ...setup.publication,
-    materializeCandidate: async () => full,
-  })).toEqual(['storage-refused']);
-  expect(writeJournal).not.toHaveBeenCalled();
-  expect(setup.publication.publish).not.toHaveBeenCalled();
+  const reviewRasters = mode === 'review' ? new ProjectMethodReviewRasters(plan, draft.jobId, setup.database, 720 ** 2) : undefined;
+  try {
+    if (reviewRasters) {
+      const idle = vi.fn<(callback: IdleRequestCallback) => number>(() => 1);
+      vi.stubGlobal('requestIdleCallback', idle);
+      vi.stubGlobal('cancelIdleCallback', vi.fn());
+      vi.spyOn(ProjectMethodBatchPool.prototype, 'materialize').mockResolvedValue(full);
+      reviewRasters.updateReview([draft.ordinal], true);
+      idle.mock.calls[0]![0]({ didTimeout: false, timeRemaining: () => 10 });
+      expect(await reviewRasters.take(plan, draft)).toBeUndefined();
+    }
+    expect(await keepProjectMethodResults(draft.jobId, [draft.ordinal], { database: setup.database, ...setup.publication, reviewRasters,
+      materializeCandidate: async () => full,
+    })).toEqual(['storage-refused']);
+    expect(writeJournal).not.toHaveBeenCalled();
+    expect(setup.publication.publish).not.toHaveBeenCalled();
+  } finally { reviewRasters?.dispose(); }
 }, 20_000);
 
 it('fences the Keep intent when the staged result changes during full-size checks', async () => {
