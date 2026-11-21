@@ -10,7 +10,8 @@ import type { ProjectMethodReviewRasters } from '@/lib/automation/project/jobs/p
 import { checkUndoneProjectMethodSource, type ProjectMethodKeepPorts, type ProjectMethodKeepRefusal, type ProjectMethodStagedSnapshot } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { ProjectMethodEditorConflictError, ProjectMethodNotPublishedError, projectMethodSource, type ProjectMethodScope, type ProjectMethodTarget } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { PROJECT_METHOD_COPY as COPY } from '@/lib/automation/project/jobs/projectMethodCopy';
-import { loadProjectStrict, MAX_DOCUMENT_VERSIONS } from '@/lib/library/libraryDb';
+import { loadProjectStrict, MAX_DOCUMENT_VERSIONS, readLibraryThumbnailRecords } from '@/lib/library/libraryDb';
+import { parseLibraryThumbnailReference, storedThumbnailDataUrl } from '@/lib/library/documentThumbnailStore';
 import { estimateProjectSnapshotBytes, loadProjectDocumentSnapshotHeader, MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES,
   projectSnapshotStorageHeadroom, type ProjectSnapshotReadMode } from '@/lib/library/projectDocuments';
 import { projectMethodResultDocument } from '@/lib/automation/project/jobs/projectMethodResources';
@@ -177,6 +178,8 @@ function prepareKeep(jobId: string, ordinals: readonly number[], project: Librar
       ...(ref.source.kind === 'handle' ? { sourceHandle: ref.source.handle } : {}) };
   });
   if (!refs.size) return null;
+  const priorThumbnails = stageSnapshots ? measureProjectMethodTiming('keep.prior-thumbnails',
+    () => readLibraryThumbnailRecords([...refs.values()].map(ref => ref.thumbnail))).catch(() => null) : null;
   const memory = (performance as Performance & { memory?: { jsHeapSizeLimit: number; usedJSHeapSize: number } }).memory;
   const limits = projectMethodKeepPoolLimits(refs.size, {
     hardwareConcurrency: navigator.hardwareConcurrency,
@@ -222,7 +225,12 @@ function prepareKeep(jobId: string, ordinals: readonly number[], project: Librar
       const { index, result } = await pool.takeNext(remaining);
       ready.delete(index);
       const ref = result && refs.get(ordinals[index]!);
-      return { index, result: result && ref ? { ...result, ref, staged: stages.get(index) } : null };
+      if (!result || !ref) return { index, result: null };
+      const record = ref.thumbnail ? (await priorThumbnails)?.get(ref.thumbnail) : null;
+      const reference = parseLibraryThumbnailReference(ref.thumbnail);
+      // The fresh Library row must still name this exact revision before publishing.
+      const priorThumbnail = record && reference?.rev === record.rev ? storedThumbnailDataUrl(record) : undefined;
+      return { index, result: { ...result, ref, priorThumbnail, staged: stages.get(index) } };
     }),
     ...(stageSnapshots ? { lookahead: limits.workers } : {}),
     async release(index: number) {

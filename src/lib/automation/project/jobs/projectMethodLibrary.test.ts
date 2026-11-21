@@ -1,6 +1,7 @@
 import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cancelFreshTileProvisioningV1, libraryThumbnailDataUrl, loadProject, loadTileMaintenanceRecords, saveProject, mutateProject, mutateProjectTileReferences } from '@/lib/library/libraryDb';
+import * as libraryDb from '@/lib/library/libraryDb';
 import { loadProjectDocumentSnapshotResource, PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, saveProjectDocumentSnapshotAtIdV1 } from '@/lib/library/projectDocuments';
 import * as snapshots from '@/lib/library/projectDocuments';
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
@@ -225,9 +226,23 @@ it('commits a ready detached photo ahead of a slow one, preserves History, and r
   const order = [2, 0, 1];
   const { original, prepareKeep, dispose } = await detachedPreparation(s, order, [1, 0, 2]);
   const originalThumbnail = await libraryThumbnailDataUrl(original.documents[0]!.thumbnail);
+  expect(originalThumbnail).toBeTruthy();
+  const prepareWithThumbnail: NonNullable<ProjectMethodKeepPorts['prepareKeep']> = (...args) => {
+    const prepared = prepareKeep(...args)!;
+    return { ...prepared, async takeNext(remaining) {
+      const selection = await prepared.takeNext(remaining);
+      return selection.result?.ordinal === 0
+        ? { ...selection, result: { ...selection.result, priorThumbnail: originalThumbnail! } } : selection;
+    } };
+  };
   const write = vi.spyOn(s.database, 'writeMethodKeepJournal');
   const state = useEditorStore.getState();
-  expect(await keepProjectMethodResults('method-job', order, { ...s.ports, prepareKeep }, undefined, 'ready-only')).toEqual(['kept', 'kept', 'kept']);
+  const readThumbnail = vi.spyOn(libraryDb, 'libraryThumbnailDataUrl');
+  try {
+    expect(await keepProjectMethodResults('method-job', order, { ...s.ports, prepareKeep: prepareWithThumbnail }, undefined, 'ready-only'))
+      .toEqual(['kept', 'kept', 'kept']);
+    expect(readThumbnail).not.toHaveBeenCalledWith(original.documents[0]!.thumbnail);
+  } finally { readThumbnail.mockRestore(); }
   expect(write.mock.calls.map(([, ordinal, , journal]) => [ordinal, journal.state]))
     .toEqual([0, 2, 1].flatMap(ordinal => [[ordinal, 'intent'], [ordinal, 'kept']]));
   expect(dispose).toHaveBeenCalledOnce();

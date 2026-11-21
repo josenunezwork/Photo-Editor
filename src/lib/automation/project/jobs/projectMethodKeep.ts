@@ -47,6 +47,7 @@ export interface PreparedProjectMethodKeep {
   readonly originalSnapshot?: PreparedProjectDocumentSnapshot;
   readonly thumbnail: string | null;
   readonly ref: LibraryDocumentRef;
+  readonly priorThumbnail?: string;
   readonly staged?: ProjectMethodStagedSnapshot;
 }
 

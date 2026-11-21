@@ -247,7 +247,7 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
           return prefetched;
         };
         const thumbnails = measureProjectMethodTiming('keep.prepared-thumbnails', () => Promise.all([
-          captureFittingLibraryThumbnail(async () => prepared.thumbnail), libraryThumbnailDataUrl(ref.thumbnail),
+          captureFittingLibraryThumbnail(async () => prepared.thumbnail), prepared.priorThumbnail ?? libraryThumbnailDataUrl(ref.thumbnail),
         ]), prepared.ordinal);
         // Even a failed thumbnail read must wait for the reservation receipt so cleanup owns it.
         void thumbnails.catch(() => undefined);
