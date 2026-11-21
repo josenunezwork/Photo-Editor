@@ -1041,7 +1041,7 @@ export interface EditorState extends AlphaSelectionSlice, AnnotationSlice, Brush
   setActiveEssentialPanel: (panel: EssentialPanelDockPanelId) => void;
   setAllPanelsCollapsed: (collapsed: boolean) => void;
   focusPanel: (panel: PanelId) => void;
-  requestPanelDockFocus: (panel: PanelId) => void;
+  requestPanelDockFocus: (panel: PanelId, effect?: PanelDockFocusRequest['effect']) => void;
   acknowledgePanelDockFocus: (generation: number) => void;
   setPanelWidth: (width: number) => void;
   togglePanel: (panel: PanelId) => void;

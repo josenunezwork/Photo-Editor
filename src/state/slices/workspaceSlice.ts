@@ -82,7 +82,7 @@ export interface WorkspaceSliceActions {
   setActiveEssentialPanel(panel: EssentialPanelDockPanelId): void;
   setAllPanelsCollapsed(collapsed: boolean): void;
   focusPanel(panel: PanelDockPanelId): void;
-  requestPanelDockFocus(panel: PanelDockPanelId): void;
+  requestPanelDockFocus(panel: PanelDockPanelId, effect?: PanelDockFocusRequest['effect']): void;
   acknowledgePanelDockFocus(generation: number): void;
   setPanelWidth(width: number): void;
   togglePanel(panel: PanelDockPanelId): void;
@@ -108,6 +108,7 @@ export interface WorkspaceSliceActions {
 export interface PanelDockFocusRequest {
   generation: number;
   panel: PanelDockPanelId;
+  effect?: { documentId: string; layerId: string; nodeId: string };
 }
 
 export type WorkspaceSlice = Omit<WorkspaceSliceState, 'document' | 'selectedEffectId'> & WorkspaceSliceActions;
@@ -240,12 +241,12 @@ export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: W
     setActiveEssentialPanel: (activeEssentialPanel) => set((state) => { if (activeEssentialPanel === state.activeEssentialPanel) return {}; persistPanelLayout(activeEssentialPanel, state.collapsedPanels, state.showPanels); return { activeEssentialPanel }; }),
     setAllPanelsCollapsed: (collapsed) => set((state) => { if (state.experienceMode === 'essentials') return {}; const collapsedPanels = { ...state.collapsedPanels, ...panelsCollapsedState(state.collapsedPanels, state.experienceMode, collapsed) }; persistPanelLayout(state.activeEssentialPanel, collapsedPanels, state.showPanels); return { collapsedPanels }; }),
     focusPanel: (panel) => set((state) => { if (state.experienceMode === 'essentials') { if (!isEssentialPanelDockPanelId(panel) || panel === state.activeEssentialPanel) return {}; persistPanelLayout(panel, state.collapsedPanels, state.showPanels); return { activeEssentialPanel: panel }; } const visible = visiblePanelDockPanelIds(state.experienceMode); if (!visible.includes(panel)) return {}; const collapsedPanels = { ...state.collapsedPanels }; for (const id of visible) collapsedPanels[id] = id !== panel; persistPanelLayout(state.activeEssentialPanel, collapsedPanels, state.showPanels); return { collapsedPanels }; }),
-    requestPanelDockFocus: (panel) => set((state) => {
+    requestPanelDockFocus: (panel, effect) => set((state) => {
       if (!visiblePanelDockPanelIds(state.experienceMode).includes(panel)) return {};
       const generation = state.panelDockFocusGeneration + 1;
       return {
         panelDockFocusGeneration: generation,
-        panelDockFocusRequest: { generation, panel },
+        panelDockFocusRequest: { generation, panel, ...(effect ? { effect } : {}) },
       };
     }),
     acknowledgePanelDockFocus: (generation) => set((state) => (
