@@ -1,4 +1,4 @@
-import { MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES } from '@/lib/library/projectDocumentAccess';
+import { MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES } from '@/lib/library/projectSnapshotLimits';
 import type { Size } from '@/lib/marketplace/types';
 
 export const HAND_BUILT_MIN_MARGIN = 0.05;

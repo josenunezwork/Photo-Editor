@@ -496,6 +496,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   ...AUTOMATION_RUNTIME_SOURCE_PATHS.map(path => ({ chunk: 'AutomationRoot' as const, match: 'exact' as const, path })),
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/platform/swPreload.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/platform/recoveryResourceHash.ts' },
+  { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/library/projectSnapshotLimits.ts' },
   { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/PhotoActionDialog.tsx' },
   { chunk: 'native-selection', match: 'exact', path: 'src/lib/automation/agent/selection/agentColorRangeSelection.ts' },
   { chunk: 'native-selection', match: 'exact', path: 'src/ui/dialogs/ColorRangeDialogHost.tsx' },
