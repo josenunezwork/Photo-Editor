@@ -1162,7 +1162,7 @@ describe('useDocumentLifecycle close ordering', () => {
     expect(useDocumentTabsStore.getState().tabs).toHaveLength(1);
   });
 
-  it.each([false, true])('offers the linked project save once when closing or leaving, leaving=%s', async (leaving) => {
+  it('prompts to save the linked project when closing the tab, but opens the Hub directly when leaving with the tab mounted', async () => {
     const document = createBlankDocument(8, 8, 'Linked photo');
     useEditorStore.getState().setDocument(document, { dirty: true });
     useEditorStore.setState({ hubOpen: false });
@@ -1180,8 +1180,18 @@ describe('useDocumentLifecycle close ordering', () => {
     try {
       const ports = { ...lifecyclePorts(document, vi.fn(), request => { captured.current = request; }), saveLinkedProject };
       const { result } = renderHook(() => useDocumentLifecycle(ports));
-      const pending = leaving ? result.current.leaveEditorForProjectHub() : result.current.closeDocumentTab('source');
-      await waitFor(() => expect(captured.current).toMatchObject({ saveToProject: 'Catalogue', leavingEditor: leaving }));
+
+      // Returning to the Project Hub keeps the dirty tab mounted in memory without a close modal.
+      await result.current.leaveEditorForProjectHub();
+      expect(captured.current).toBeNull();
+      expect(saveLinkedProject).not.toHaveBeenCalled();
+      expect(useEditorStore.getState().hubOpen).toBe(true);
+      expect(useDocumentTabsStore.getState().tabs).toHaveLength(1);
+
+      // Closing the tab itself still prompts to save the linked project.
+      useEditorStore.setState({ hubOpen: false });
+      const pending = result.current.closeDocumentTab('source');
+      await waitFor(() => expect(captured.current).toMatchObject({ saveToProject: 'Catalogue', leavingEditor: false }));
       captured.current!.resolve('save-to-project');
       await pending;
       expect(captured.current).toBeNull();

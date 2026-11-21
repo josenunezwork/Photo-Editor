@@ -3180,19 +3180,15 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     }
     const tabId = activeDocumentTabIdRef.current;
     const tab = documentTabsRef.current.find(candidate => candidate.id === tabId);
-    if (!tab || closeInFlightRef.current || tabOperationBusyRef.current) return;
-    closeInFlightRef.current = true;
-    try {
-      const choice = await confirmCloseDocumentTab(tab, undefined, false, true);
-      const current = () => activeDocumentTabIdRef.current === tabId && useEditorStore.getState().document === doc;
-      if (choice.action === 'cancel' || !current()) return;
-      if (choice.action === 'save-to-project' && !await saveLinkedProject?.(choice.document, choice.link)) return;
-      if (choice.action === 'save-copy' && !await saveProject(projectDownloadName(choice.document))) return;
-      if (current()) openProjectHub(options);
-    } finally {
-      closeInFlightRef.current = false;
+    if (tab) {
+      // Returning to the Project Hub keeps the tab mounted in memory (its unsaved edits stay live
+      // and badged on the project grid); only closing the tab prompts to save.
+      openProjectHub(options);
+      return;
     }
-  }, [activeDocumentTabIdRef, confirmCloseDocumentTab, documentTabsRef, saveLinkedProject, saveProject, tabOperationBusyRef]);
+    if (closeInFlightRef.current || tabOperationBusyRef.current) return;
+    openProjectHub(options);
+  }, [activeDocumentTabIdRef, documentTabsRef, tabOperationBusyRef]);
 
   // This scope ends before review waits, releasing source and readback references.
   const prepareLayeredExport = useCallback(async (mode: LayeredExportMode, requestedFileName: string | undefined,
