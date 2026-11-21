@@ -74,3 +74,25 @@ it('always shows dimensions and only shows bytes when they distinguish the copie
     COPY.dimensions(400, 400),
   ]);
 });
+
+it('preselects only the same-size copy and lets the user opt into removing a size variant', async () => {
+  const keeper = photo('keeper');
+  const copy = photo('copy');
+  const variant = photo('variant');
+  const smaller = { ...variant, exact: 'other', ref: { ...variant.ref, width: 200, height: 200 } };
+  const project: LibraryProject = { id: 'p', name: 'Catalogue', createdAt: 1, updatedAt: 1,
+    documents: [keeper.ref, copy.ref, smaller.ref] };
+  vi.mocked(scanProjectDuplicates).mockResolvedValue({ groups: [[keeper, copy, smaller]], unavailable: 0 });
+  const onRemove = vi.fn(() => true);
+  const user = userEvent.setup();
+  render(<TooltipProvider><ProjectDuplicatesDialog project={project} busy={false} onClose={vi.fn()} onRemove={onRemove} /></TooltipProvider>);
+
+  const copyBox = await screen.findByRole<HTMLInputElement>('checkbox', { name: COPY.select(copy.ref.title) });
+  const variantBox = screen.getByRole<HTMLInputElement>('checkbox', { name: COPY.select(smaller.ref.title) });
+  expect(copyBox.checked).toBe(true);
+  expect(variantBox.checked).toBe(false);
+  expect(screen.getByText(COPY.hasExtras([COPY.otherDimensions]))).toBeTruthy();
+  await user.click(variantBox);
+  await user.click(screen.getByRole('button', { name: COPY.remove(2) }));
+  expect(onRemove).toHaveBeenCalledWith([expect.objectContaining({ id: 'copy' }), expect.objectContaining({ id: 'variant' })]);
+});
