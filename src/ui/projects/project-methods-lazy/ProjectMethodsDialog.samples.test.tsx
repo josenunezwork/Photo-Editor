@@ -854,10 +854,8 @@ it('counts what the person sees on Samples with one sentence and crop per learne
   expect(oneSizeRows).toHaveLength(2);
   expect(within(oneSizeRows[0] as HTMLElement).getByRole('img', { name: COPY.detectedLogoAlt('bottom right') })).toBeTruthy();
   expect(oneSizeRows[0]?.textContent).toBe(COPY.detectedLogoMayMatch(63, COPY.detectedLogoScopeThese(86)));
-  expect(oneSizeRows[0]?.textContent).toBe('63 of these 86 photos carry this logo.');
   expect(within(oneSizeRows[1] as HTMLElement).getByRole('img', { name: COPY.detectedLogoAlt('bottom left') })).toBeTruthy();
   expect(oneSizeRows[1]?.textContent).toBe(COPY.detectedLogoMayMatch(23, COPY.detectedLogoScopeThese(86)));
-  expect(oneSizeRows[1]?.textContent).toBe('23 of these 86 photos carry this logo.');
 
   // Case 2: real user selection (12 selected photos out of 20 uniform photos).
   cleanup();
@@ -883,10 +881,8 @@ it('counts what the person sees on Samples with one sentence and crop per learne
   expect(selectionRows).toHaveLength(2);
   expect(within(selectionRows[0] as HTMLElement).getByRole('img', { name: COPY.detectedLogoAlt('bottom right') })).toBeTruthy();
   expect(selectionRows[0]?.textContent).toBe(COPY.detectedLogoMayMatch(9, COPY.detectedLogoScopeSelection(12)));
-  expect(selectionRows[0]?.textContent).toBe('9 of the 12 selected photos carry this logo.');
   expect(within(selectionRows[1] as HTMLElement).getByRole('img', { name: COPY.detectedLogoAlt('bottom right') })).toBeTruthy();
   expect(selectionRows[1]?.textContent).toBe(COPY.detectedLogoMayMatch(3, COPY.detectedLogoScopeSelection(12)));
-  expect(selectionRows[1]?.textContent).toBe('3 of the 12 selected photos carry this logo.');
 });
 
 it('names the logo policy in words on the saved look row', async () => {

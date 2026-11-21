@@ -236,7 +236,8 @@ it('offers all 600 photos and opens a single Review for the entire job', async (
   mount({ project, selectedIds: [] });
 
   fireEvent.click(await screen.findByRole('button', { name: COPY.apply }));
-  expect(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runProject(ids.length) }).checked).toBe(true);
+  expect(screen.getByText(COPY.runProject(ids.length))).toBeTruthy();
+  expect(screen.queryByRole('radio')).toBeNull();
   expect(ports.readSource).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: COPY.run }));
 
@@ -349,7 +350,8 @@ it('keeps the selected-photos entry scoped by default when no higher-priority sc
   ports.readSource.mockClear();
   const wholeProject = mount({ project, selectedIds: [] });
   fireEvent.click(await screen.findByRole('button', { name: COPY.apply }));
-  expect(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runProject(5) }).checked).toBe(true);
+  expect(screen.getByText(COPY.runProject(5))).toBeTruthy();
+  expect(screen.queryByRole('radio')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: COPY.run }));
   await waitFor(() => expect(ports.submit).toHaveBeenCalledTimes(1));
   const projectSubmission = ports.submit.mock.calls[0]![0] as AutomationJobSubmission;
