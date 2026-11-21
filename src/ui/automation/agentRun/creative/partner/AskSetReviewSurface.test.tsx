@@ -358,6 +358,48 @@ function surfaceProps(view: AskSetSessionView) {
     onChangeScope: vi.fn(), onChangeFidelity: vi.fn(), onStop: vi.fn(), onClose: vi.fn() };
 }
 
+it('requires a visible confirmation before starting a set engine task', () => {
+  const base = makeView();
+  const view = makeView({ intent: { ...base.intent!, engineStepWords: 'Change the background' },
+    tiles: base.tiles.map(tile => ({ ...tile, status: 'needs-engine', afterUrl: null })) });
+  const start = vi.fn();
+  render(<AskSetReviewSurface {...surfaceProps(view)} onStartEngine={start} engineCost={{ connectionState: 'connected',
+    perPhotoCostMicros: null, spendingLimitMicros: 500_000, onOpenEngine: vi.fn(), consentKey: 'chosen-policy',
+    recipients: 'Example provider', sharePreviews: true, imageServiceEnabled: true }} />);
+  fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.runEngine }));
+  expect(start).not.toHaveBeenCalled();
+  expect(screen.getByText(ASK_SET_REVIEW_COPY.engineRecipient('Example provider'))).toBeTruthy();
+  expect(screen.getByText(ASK_SET_REVIEW_COPY.enginePreviewSharing)).toBeTruthy();
+  expect(screen.getByText(ASK_SET_REVIEW_COPY.engineImageSharing)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.confirmEngine }));
+  expect(start).toHaveBeenCalledExactlyOnceWith('chosen-policy');
+});
+
+it('sends an answer only from its photo’s question', () => {
+  const base = makeView();
+  const question = { text: 'Which color?', intentRevision: 7 };
+  const view = makeView({ tiles: [{ ...base.tiles[0]!, status: 'needs-engine', engineQuestion: question, note: question.text }] });
+  const answer = vi.fn();
+  render(<AskSetReviewSurface {...surfaceProps(view)} onAnswerEngineQuestion={answer} />);
+  fireEvent.change(screen.getByRole('textbox', { name: ASK_SET_REVIEW_COPY.engineAnswerLabel }), { target: { value: ' Blue ' } });
+  expect(answer).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.engineSendAnswer }));
+  expect(answer).toHaveBeenCalledExactlyOnceWith('t-1', question, 'Blue');
+});
+
+it('reports an engine preview only after its image has loaded and hides local inspection', () => {
+  const base = makeView();
+  const view = makeView({ tiles: [{ ...base.tiles[0]!, status: 'needs-engine', engineDraft: true,
+    enginePreviewCandidateId: 'candidate', afterUrl: 'blob:engine' }] });
+  const presented = vi.fn();
+  render(<AskSetReviewSurface {...surfaceProps(view)} onEnginePreviewPresented={presented} />);
+  expect(presented).not.toHaveBeenCalled();
+  const image = document.querySelector('img[src="blob:engine"]') as HTMLImageElement;
+  fireEvent.load(image);
+  expect(presented).toHaveBeenCalledExactlyOnceWith('t-1', 'blob:engine');
+  expect(screen.queryByRole('button', { name: /Inspect #1/u })).toBeNull();
+});
+
 it('uses the canvas text token for a 100% inspection refusal', () => {
   const error = 'Image exceeds the GPU texture limit.';
   render(<AskSetReviewSurface {...surfaceProps(makeView({ inspection: {

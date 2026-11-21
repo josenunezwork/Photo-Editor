@@ -65,5 +65,9 @@ export function AskSetRuntime(props: {
     onUndoTile={id => { void controller.undoTile(id); }} onInspectTile100={id => { void controller.inspectTile100(id); }}
     onFixTileAtPoint={(id, point) => { void controller.fixTileAtPoint(id, point); }}
     onCloseInspection={controller.closeInspection} onChangeScope={controller.changeScope}
-    onChangeFidelity={controller.setFidelity} onStop={controller.stop} onClose={controller.close} />;
+    onChangeFidelity={controller.setFidelity} onStop={controller.stop} onClose={controller.close}
+    onStartEngine={key => { void controller.startEngine(key); }}
+    onAuthorizeEngineWholePhoto={id => { void controller.authorizeEngineWholePhoto(id); }}
+    onAnswerEngineQuestion={(id, question, answer) => { void controller.answerEngineQuestion(id, question, answer); }}
+    onEnginePreviewPresented={(id, url) => { void controller.markEnginePreviewPresented(id, url); }} />;
 }

@@ -336,8 +336,17 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
     connectionState: setConnectionState,
     perPhotoCostMicros: engineSetup?.allowImageServices ? null : setEstimate.costMicros,
     spendingLimitMicros: engineSetup ? engineSetup.maxModelCostMicros + engineSetup.maxImageCostMicros : null,
+    ...(engineSetup && connection.worker ? {
+      consentKey: JSON.stringify([connection.worker.workerId, connection.worker.provider, connection.worker.model, connection.worker.modelRouting, connection.worker.imageService,
+        engineSetup.sharePreviews, engineSetup.allowImageServices, engineSetup.maxModelCostMicros, engineSetup.maxImageCostMicros, engineSetup.imageServiceName]),
+      recipients: [...new Set([connection.worker.modelRouting.plannerProvider,
+        ...(['routine', 'repair', 'critic', 'expert-critic'] as const).map(route => connection.worker!.modelRouting[route].provider ?? connection.worker!.modelRouting.plannerProvider),
+        ...(engineSetup.allowImageServices && connection.worker.imageService ? [connection.worker.imageService.provider] : [])])].join(', '),
+      sharePreviews: engineSetup.sharePreviews,
+      imageServiceEnabled: engineSetup.allowImageServices,
+    } : {}),
     onOpenEngine: (words: string) => openSetEngineRef.current?.(words),
-  }) : null, [engineSetup, setConnectionState, setEstimate.costMicros]);
+  }) : null, [connection.worker, engineSetup, setConnectionState, setEstimate.costMicros]);
   const inlineSetReview = props.presentation === 'sheet-review' || props.presentation === 'sheet-peek';
   const [enginePanelOpen, setEnginePanelOpen] = useState(false);
   const { askSet, surface: setReviewSurface } = useDeferredAskSet({ actions, visible: props.active && (!hubOpen || projectScopeId !== null) && !(inlineSetReview && enginePanelOpen), inline: inlineSetReview,

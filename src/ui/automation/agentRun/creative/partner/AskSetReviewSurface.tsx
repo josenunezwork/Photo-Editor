@@ -22,6 +22,10 @@ export interface AskSetEngineCostSummary {
   readonly perPhotoCostMicros: number | null;
   readonly spendingLimitMicros: number | null;
   readonly onOpenEngine: (words: string) => void;
+  readonly recipients?: string;
+  readonly sharePreviews?: boolean;
+  readonly imageServiceEnabled?: boolean;
+  readonly consentKey?: string;
 }
 
 export interface AskSetReviewSurfaceProps {
@@ -41,6 +45,10 @@ export interface AskSetReviewSurfaceProps {
   readonly onChangeScope: (scope: AskSetResolvedScope) => void;
   readonly onChangeFidelity: (fidelity: SnapshotFidelity) => void;
   readonly onStop: () => void;
+  readonly onStartEngine?: (consentKey: string) => void;
+  readonly onAuthorizeEngineWholePhoto?: (tileId: string) => void;
+  readonly onAnswerEngineQuestion?: (tileId: string, question: NonNullable<AskSetTileView['engineQuestion']>, answer: string) => void;
+  readonly onEnginePreviewPresented?: (tileId: string, url: string) => void;
   readonly onClose: () => void;
 }
 
@@ -262,6 +270,9 @@ function SetTileCard({
   onUndo,
   onInspect100,
   onPointFix,
+  onAuthorizeEngineWholePhoto,
+  onAnswerEngineQuestion,
+  onEnginePreviewPresented,
 }: {
   readonly tile: AskSetTileView;
   readonly disabled: boolean;
@@ -274,6 +285,9 @@ function SetTileCard({
   readonly onUndo: () => void;
   readonly onInspect100: () => void;
   readonly onPointFix?: (point: PhotoPoint) => void;
+  readonly onAuthorizeEngineWholePhoto?: () => void;
+  readonly onAnswerEngineQuestion?: (question: NonNullable<AskSetTileView['engineQuestion']>, answer: string) => void;
+  readonly onEnginePreviewPresented?: (url: string) => void;
 }) {
   const beforeImageRef = useRef<HTMLImageElement>(null);
   const [loadedBeforeUrl, setLoadedBeforeUrl] = useState<string | null>(null);
@@ -282,7 +296,7 @@ function SetTileCard({
     if (tile.beforeUrl && img?.complete && img.naturalWidth > 0) setLoadedBeforeUrl(tile.beforeUrl);
   }, [tile.beforeUrl]);
   const beforeLoaded = Boolean(tile.beforeUrl && loadedBeforeUrl === tile.beforeUrl);
-  const needsEngine = tile.status === 'needs-engine';
+  const needsEngine = tile.status === 'needs-engine' && !tile.afterUrl;
   const ready = isReadySetDraft(tile);
   const needsCheck = tile.matteConfidence === 'low' && !tile.skipped && tile.status !== 'kept';
   const pointable = Boolean(onPointFix && beforeLoaded) && canPointFix(tile) && !disabled && !keepLocked;
@@ -381,13 +395,14 @@ function SetTileCard({
               src={tile.afterUrl}
               alt=""
               decoding="async"
+              onLoad={() => { if (tile.engineDraft && tile.afterUrl) onEnginePreviewPresented?.(tile.afterUrl); }}
               className="h-full w-full object-contain"
             />
           ) : null}
           <span className="pointer-events-none absolute bottom-1 left-1 rounded border border-border bg-panel px-1.5 py-0.5 text-[10px] font-medium text-primary shadow-sm">
             {COPY.afterTag}
           </span>
-          {tile.status === 'ready' || tile.status === 'kept' ? (
+          {(tile.status === 'ready' || tile.status === 'kept') && !tile.engineDraft ? (
             <button
               type="button"
               data-ask-set-inspect={tile.ordinal}
@@ -410,6 +425,18 @@ function SetTileCard({
         {tile.note}
       </p> : null}
 
+      {tile.engineWholePhotoQuestion && onAuthorizeEngineWholePhoto ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onAuthorizeEngineWholePhoto}>{COPY.engineAuthorizeWhole}</button> : null}
+      {tile.engineQuestion && onAnswerEngineQuestion ? (
+        <form key={tile.engineQuestion.intentRevision} className="flex flex-wrap gap-1.5" onSubmit={event => {
+          event.preventDefault();
+          const answer = new FormData(event.currentTarget).get('answer');
+          if (tile.engineQuestion && typeof answer === 'string' && answer.trim()) onAnswerEngineQuestion(tile.engineQuestion, answer.trim());
+        }}>
+          <input name="answer" aria-label={COPY.engineAnswerLabel} required maxLength={4000}
+            className="focus-ring min-w-0 flex-1 rounded border border-border bg-input px-2 text-primary" />
+          <button type="submit" className={ASK_CONTROL_CLASS}>{COPY.engineSendAnswer}</button>
+        </form>
+      ) : null}
       {!needsEngine ? <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-0.5">
         {tile.status === 'kept' ? (
           <button
@@ -467,12 +494,17 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
     onChangeScope,
     onChangeFidelity,
     onStop,
+    onStartEngine,
+    onAuthorizeEngineWholePhoto,
+    onAnswerEngineQuestion,
+    onEnginePreviewPresented,
     onClose,
   } = props;
   const headingId = useId();
   const [portalHost, setPortalHost] = useState<HTMLElement | null>(null);
   const [mode, setMode] = useState<ReviewMode>('results');
   const [setupOpen, setSetupOpen] = useState(false);
+  const [confirmEngine, setConfirmEngine] = useState(false);
   const reviewEngineButton = useRef<HTMLButtonElement>(null);
   const engineState = engineCost?.connectionState;
   const engineWords = view.intent?.engineStepWords;
@@ -594,7 +626,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             </select>
           ) : null}
 
-          {!awaitingEngineDrafts ? <div role="group" aria-label={ASK_SET_COMPARE_COPY.modeLabel} data-ask-set-mode={mode} className="inline-flex">
+          {!awaitingEngineDrafts && !view.tiles.some(tile => tile.engineDraft) ? <div role="group" aria-label={ASK_SET_COMPARE_COPY.modeLabel} data-ask-set-mode={mode} className="inline-flex">
             {(['results', 'compare'] as const).map((option, index) => (
               <button
                 key={option}
@@ -608,7 +640,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             ))}
           </div> : null}
 
-          {view.preparing || view.keepingAll ? (
+          {view.preparing || view.keepingAll || view.engineRunning || view.engineStarted && view.tiles.some(tile => tile.status === 'needs-engine') ? (
             <button type="button" className={ASK_CONTROL_CLASS} onClick={onStop}>
               {COPY.stopPreparing}
             </button>
@@ -667,11 +699,13 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
                   : COPY.engineCost(activeEnginePhotos, formattedEngineCost)}
               </p>
               {overEngineBudget ? (
-                <p className="text-[11px] font-medium text-primary">{COPY.engineOverBudget}</p>
+                <p className="text-[11px] font-medium text-primary">{onStartEngine && engineCost?.consentKey ? COPY.engineSetOverBudget : COPY.engineOverBudget}</p>
               ) : null}
             </> : null}
           </div>
-          {engineCost && canReviewEngine ? (
+          {view.engineStarted ? null : engineCost && canReviewEngine && onStartEngine && engineCost.spendingLimitMicros !== null && engineCost.recipients && engineCost.consentKey ? (
+            <button type="button" className={ASK_CONTROL_CLASS} disabled={view.engineRunning || view.keepingAll || view.preparing} onClick={() => setConfirmEngine(true)}>{COPY.runEngine}</button>
+          ) : engineCost && canReviewEngine ? (
             <button
               ref={reviewEngineButton}
               type="button"
@@ -688,6 +722,16 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
               {setupOpen ? ENGINE_CONNECTION_COPY.hideSetup : ENGINE_CONNECTION_COPY.showSetup}
             </button>
           ) : null}
+          {confirmEngine && engineCost?.recipients && engineCost.spendingLimitMicros !== null ? <div className="w-full grid gap-1" role="group" aria-label={COPY.runEngine}>
+            <p>{COPY.engineRecipient(engineCost.recipients)}</p>
+            <p>{engineCost.sharePreviews ? COPY.enginePreviewSharing : COPY.engineNoPreviewSharing}</p>
+            {engineCost.imageServiceEnabled ? <p>{COPY.engineImageSharing}</p> : null}
+            <p>{COPY.engineLimit(generalImageMoney(engineCost.spendingLimitMicros))}</p>
+            <p>{COPY.engineConcurrency}</p>
+            <div className="flex gap-2"><button type="button" className={ASK_PRIMARY_CLASS} onClick={() => { setConfirmEngine(false); if (engineCost.consentKey) onStartEngine?.(engineCost.consentKey); }}>{COPY.confirmEngine}</button><button type="button" className={ASK_CONTROL_CLASS} onClick={() => setConfirmEngine(false)}>{COPY.cancelEngine}</button></div>
+          </div> : null}
+          {view.engineSpend ? <p className="w-full" role="status">{COPY.engineSpend(generalImageMoney(view.engineSpend.heldMicros + view.engineSpend.unconfirmedMicros), generalImageMoney(view.engineSpend.settledMicros + (view.engineSpend.unmatchedMicros ?? 0)), generalImageMoney(view.engineSpend.remainingMicros))}</p> : null}
+          {view.engineSpendUnavailable ? <p className="w-full" role="status">{COPY.engineSpendUnavailable}</p> : null}
           {engineStatus && setupOpen && !canReviewEngine ? (
             <div className="w-full" id={`${headingId}-engine-setup`}>
               <GeneralImageConnectionStatus variant="project" setupRequest={1} />
@@ -702,7 +746,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
       >
         {view.tiles.length === 0 ? (
           <p className="p-4 text-[12px] text-secondary">{ASK_SET_COPY.empty}</p>
-        ) : mode === 'compare' && !awaitingEngineDrafts ? (
+        ) : mode === 'compare' && !awaitingEngineDrafts && !view.tiles.some(tile => tile.engineDraft) ? (
           <Suspense fallback={<p role="status" className="p-4 text-[12px] text-secondary">{ASK_SET_COMPARE_COPY.loading}</p>}>
             <AskSetCompareView tiles={view.tiles} disabled={view.keepingAll} onInspect={onInspectTile100} />
           </Suspense>
@@ -721,6 +765,9 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
                 onUndo={() => onUndoTile(tile.id)}
                 onInspect100={() => onInspectTile100(tile.id)}
                 onPointFix={view.intent?.backgroundFill && onFixTileAtPoint ? point => onFixTileAtPoint(tile.id, point) : undefined}
+                onAuthorizeEngineWholePhoto={onAuthorizeEngineWholePhoto ? () => onAuthorizeEngineWholePhoto(tile.id) : undefined}
+                onAnswerEngineQuestion={onAnswerEngineQuestion ? (question, answer) => onAnswerEngineQuestion(tile.id, question, answer) : undefined}
+                onEnginePreviewPresented={onEnginePreviewPresented ? url => onEnginePreviewPresented(tile.id, url) : undefined}
               />
             ))}
           </div>

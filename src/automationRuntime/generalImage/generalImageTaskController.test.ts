@@ -42,6 +42,22 @@ function input(source: GeneralImageAsset, extras: readonly GeneralImageAsset[] =
 }
 
 describe('general image task controller', () => {
+  it('passes a shared assignment allowance to the worker without creating an image-only ledger', async () => {
+    const { controller, worker, source } = fixture();
+    worker.spendLedger = vi.fn().mockResolvedValue({ ledgerState: 'ready', assignment: null, unconfirmed: [] });
+    worker.setSpendAllowance = vi.fn();
+    vi.mocked(worker.propose).mockImplementation(async request => generalImageTestTurn(request, {
+      kind: 'finish', outcome: 'unsupported', summary: 'No result.', unmet: [],
+    }));
+    await controller.start({ ...input(source), assignmentId: 'shared', assignmentAllowanceMicros: 400_000,
+      assignmentModelAllowanceMicros: 600_000, assignmentTotalAllowanceMicros: 1_000_000 });
+    expect(worker.setSpendAllowance).not.toHaveBeenCalled();
+    expect(worker.propose).toHaveBeenCalledWith(expect.objectContaining({ assignmentId: 'shared',
+      assignmentAllowanceMicros: 400_000, assignmentModelAllowanceMicros: 600_000,
+      assignmentTotalAllowanceMicros: 1_000_000 }), expect.any(AbortSignal));
+    controller.dispose();
+  });
+
   it('takes a broad image request through experiment, browser check, critic, and one Keep', async () => {
     const { controller, worker, canvas, source } = fixture();
     vi.mocked(worker.propose)
