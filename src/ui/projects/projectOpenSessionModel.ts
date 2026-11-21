@@ -1,7 +1,7 @@
 import type { Document } from '@/model/Document';
 import type { DocumentTabsState } from '@/state/documentTabsStore';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
-import { readProjectCollectionSave } from './projectCollectionSaveState';
+import { projectCollectionSavepointMatches } from './projectCollectionSaveState';
 import { getProjectDocumentLink, type ProjectDocumentLink } from './projectDocumentLinkage';
 
 /** Origin links identify a session, never equality with a saved Library head. */
@@ -37,9 +37,7 @@ export function projectOpenSessionIndex(
     const reference = link?.projectId === project.id ? refs.get(link.refId) : null;
     if (!link || !reference) return;
     const rawDirty = current ? liveDirty && tabs.savedDocumentByTabId.get(tab.id) !== document : tab.dirty;
-    const savedReceipt = readProjectCollectionSave(document, [project]);
-    const savedInProject = (savedReceipt?.refId === reference.id)
-      || (!rawDirty && document.revision === (reference.revisionAtAdd ?? link.revisionAtOpen ?? document.revision));
+    const savedInProject = projectCollectionSavepointMatches(document, [project]);
     const target: ProjectOpenSessionTarget = {
       projectId: project.id, refId: reference.id, tabId: tab.id,
       title: current ? document.name.trim() || tab.title : tab.title,

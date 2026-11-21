@@ -174,6 +174,7 @@ export function createCreativePartnerNativeResourceRegistryV1(onRecovery: () => 
 interface CreativePartnerMaskOwnerInputV1 {
   readonly layer: Layer; readonly mask: CreativePartnerAcceptedMaskV1; readonly renderer: Compositor; readonly bridge: LayerResourceBridge;
   readonly sourceIsCurrent: () => boolean; readonly bridgeIsCurrent: () => boolean; readonly onRecovery: () => void;
+  readonly retainAcrossPaging?: boolean;
 }
 
 /** One fresh masked backdrop adjustment; canonical mask bytes are the only retained pixel data. */
@@ -204,20 +205,27 @@ function createMaskResourceOwner(input: CreativePartnerMaskOwnerInputV1, referen
   const id = layer.id; const retainedMemoryBytes = snapshot.approvedAlpha8.byteLength + (reference?.data.byteLength ?? 0);
   const binding = snapshot.binding; const resourceGeneration = snapshot.resourceGeneration;
   let bytes: Uint8Array | null = snapshot.approvedAlpha8;
-  let witness: LayerResourceResidencyWitnessV1 | null = null;
+  let installedProof: (() => boolean) | null = null;
   let retired = false; let ownsAllocation = false;
   let phase: 'absent' | 'installed' | 'blocked' = 'absent';
   const safe = (read: () => boolean) => { try { return read(); } catch { return false; } };
   const sourceCurrent = () => !retired && bridgeIsCurrent() && sourceIsCurrent();
-  const absent = () => safe(() => renderer.layerResourceAbsent(id));
+  const absent = () => safe(() => renderer.layerResourceAbsent(id) && (!input.retainAcrossPaging || !renderer.resources.isLayerResourcePaged(id)));
   const block = () => { phase = 'blocked'; try { onRecovery(); } catch { /* Quarantine is already sticky. */ } };
-  const verifyInstalled = () => phase === 'installed' && !!witness
-    && safe(() => sourceCurrent() && renderer.layerResourceWitnessMatches(witness!));
+  const verifyInstalled = () => phase === 'installed' && safe(() => sourceCurrent() && installedProof?.() === true);
+  const proveInstallation = () => {
+    if (input.retainAcrossPaging) installedProof = renderer.captureLayerHistoryResourceProof(id, width, height);
+    else {
+      const witness: LayerResourceResidencyWitnessV1 | null = renderer.captureLayerResourceWitness(id, width, height);
+      installedProof = witness && (() => renderer.layerResourceWitnessMatches(witness));
+    }
+    if (!safe(() => sourceCurrent() && installedProof?.() === true)) throw new Error('cp-mask-witness-unavailable');
+  };
   const clean = () => {
     if (!ownsAllocation) return absent();
     try { bridge.disposeLayer(id); } catch { /* The entire dummy source and mask must be absent. */ }
     if (!absent()) return false;
-    witness = null; ownsAllocation = false; return true;
+    installedProof = null; ownsAllocation = false; return true;
   };
   const install = () => {
     if (!bytes || !safe(sourceCurrent) || !absent()) throw new Error('cp-mask-resource-unavailable');
@@ -231,8 +239,7 @@ function createMaskResourceOwner(input: CreativePartnerMaskOwnerInputV1, referen
     bridge.uploadMask(id, width, height, upload.data);
     if (!safe(sourceCurrent) || !bridge.readMaskPixels || !creativeMaskReadbackMatchesRegionV1(currentMask, bridge.readMaskPixels(layer), maximumPixels)
       || !safe(sourceCurrent)) throw new Error('cp-mask-readback-mismatch');
-    witness = renderer.captureLayerResourceWitness(id, width, height);
-    if (!witness || !safe(() => sourceCurrent() && renderer.layerResourceWitnessMatches(witness!))) throw new Error('cp-mask-witness-unavailable');
+    proveInstallation();
     phase = 'installed';
   };
   const rollback = () => {
@@ -252,8 +259,7 @@ function createMaskResourceOwner(input: CreativePartnerMaskOwnerInputV1, referen
         try {
           const ok = await bridge.installLayerMaskCheckedAsync!(layer, width, height, bytes!, { signal });
           if (!ok || retired || signal?.aborted || !safe(sourceCurrent)) throw new Error('cp-mask-async-install-failed');
-          witness = renderer.captureLayerResourceWitness(id, width, height);
-          if (!witness || !safe(() => sourceCurrent() && renderer.layerResourceWitnessMatches(witness!))) throw new Error('cp-mask-witness-unavailable');
+          proveInstallation();
           phase = 'installed';
           return true;
         } catch { rollback(); return false; }
@@ -265,7 +271,7 @@ function createMaskResourceOwner(input: CreativePartnerMaskOwnerInputV1, referen
       if (!verifyInstalled()) { block(); throw new Error('cp-mask-undo-unavailable'); }
       let disposalFailed = false;
       try { bridge.disposeLayer(id); } catch { disposalFailed = true; }
-      if (!disposalFailed && absent() && safe(sourceCurrent)) { ownsAllocation = false; witness = null; phase = 'absent'; return; }
+      if (!disposalFailed && absent() && safe(sourceCurrent)) { ownsAllocation = false; installedProof = null; phase = 'absent'; return; }
       // Failed native Undo restores the exact after resource before History may retain its cursor.
       if (clean() && safe(sourceCurrent)) { try { install(); } catch { block(); } } else block();
       throw new Error('cp-mask-undo-compensated-or-blocked');

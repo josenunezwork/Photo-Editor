@@ -26,7 +26,6 @@ export function AskProjectSave({ actions, active }: Readonly<{ actions: CanvasAc
   const document = useEditorStore(state => state.document);
   const editorDirty = useEditorStore(state => state.dirty);
   const tabId = useDocumentTabsStore(state => state.activeTabId);
-  const tabs = useDocumentTabsStore(state => state.tabs);
   const projects = useLibraryStore(state => state.projects);
   const savedProjectTabIds = useSavedProjectTabIds();
   useProjectCollectionSaveStore(state => state.epoch);
@@ -48,10 +47,8 @@ export function AskProjectSave({ actions, active }: Readonly<{ actions: CanvasAc
   }, [document, active]);
   if (!active || !document || !project || !ref || ref.source.kind === 'placeholder' || !actions) return null;
 
-  const activeTab = tabId !== null ? tabs.find(tab => tab.id === tabId) : undefined;
-  const tabDirty = activeTab ? activeTab.dirty : editorDirty;
   const dirtyInProject = !(tabId !== null && savedProjectTabIds.has(tabId))
-    && documentTabHasUnsavedWork({ dirty: tabDirty, session: { document } }, projects);
+    && documentTabHasUnsavedWork({ dirty: editorDirty, session: { document } }, projects);
   const stale = isProjectPhotoConflictMessage(notice) || projectPhotoIsStale(document, project, ref);
   if (!dirtyInProject && !stale && !notice) return null;
   const openNextPhoto = async (projectId: string, nextRefId: string) => {

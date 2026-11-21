@@ -1532,6 +1532,21 @@ describe('Ask production workspace host', () => {
     expect(await host.sayUndo()).toBe(host.snapshots.at(-1));
   });
 
+  it('readmits exactly the photo restored by editor Undo of Ask Keep', async () => {
+    const host = await keepUndoHost();
+    const original = useEditorStore.getState().document;
+    await host.keep();
+    host.fixture.admitSource.mockClear();
+    act(() => useEditorStore.getState().undo());
+    await waitFor(() => expect(host.fixture.admitSource).toHaveBeenCalledExactlyOnceWith(original));
+    const { document, history } = useEditorStore.getState();
+    expect(document).toBe(original);
+    expect(history.undoStack).toHaveLength(0);
+    expect(history.redoStack).toHaveLength(1);
+    act(() => useEditorStore.getState().setLayerName(original!.activeLayerId!, 'Manual edit'));
+    expect(host.fixture.admitSource).toHaveBeenCalledTimes(1);
+  });
+
   it('reports a disk-backed Keep Undo that fails after it started, and restores no draft', async () => {
     const host = await keepUndoHost();
     await host.keep();
@@ -2516,6 +2531,7 @@ it.each([
             presentation: 'exact-draft',
             currentDraft: draft,
             displayedFrame: { ...checked.displayedFrame!, branchId: draft.branchId, graphDigest: draft.graphDigest },
+            publicationReview: { ...checked.publicationReview!, branchId: draft.branchId, graphDigest: draft.graphDigest },
             inputContext: { ...checked.inputContext!, intentRevision: nextRev, sourceDigest: source.sourceDigest },
             reply: {
               kind: 'draft',
@@ -2593,7 +2609,7 @@ it.each([
     await submitWords(words);
     expect(await screen.findByText(words)).toBeTruthy();
     await waitFor(() => expect(productSession.client.dispatch).toHaveBeenCalledWith(expect.objectContaining({
-      type: 'submit', text: copyPrevious ? 'make it brighter and warmer' : words,
+      type: 'submit', text: copyPrevious ? 'brightness +16% and temperature +20%' : words,
     })));
     if (copyPrevious) {
       await waitFor(() => expect(workspace.querySelector('[data-ask-draft-name="true"]')?.textContent).toMatch(/Brighter, warmer/i));

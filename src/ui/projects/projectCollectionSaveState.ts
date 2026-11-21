@@ -6,7 +6,7 @@ import type { Document } from '@/model/Document';
 import { useDocumentTabsStore, type DocumentTabsState } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
-import { detachedProjectPhotos, getProjectDocumentLink, projectDocumentsAtOpen } from './projectDocumentLinkState';
+import { detachedProjectPhotos, getProjectDocumentLink, linkedProjectPhoto, projectDocumentMatchesOpenHead, projectDocumentsAtOpen, useProjectDocumentLinkStore } from './projectDocumentLinkState';
 
 /**
  * Tracks exact immutable {@link Document} savepoints committed to a local
@@ -118,7 +118,7 @@ export function collectSavedProjectTabIds(
   for (const tab of tabsState.tabs) {
     if (tab.kind !== 'document') continue;
     const doc = tab.id === tabsState.activeTabId ? liveDocument : tab.session?.document ?? null;
-    if (readProjectCollectionSave(doc, projects)) {
+    if (projectCollectionSavepointMatches(doc, projects)) {
       matched ??= new Set<string>();
       matched.add(tab.id);
     }
@@ -126,14 +126,28 @@ export function collectSavedProjectTabIds(
   return matched ?? EMPTY_TAB_IDS;
 }
 
+/** An opening and a later editable save each identify the exact project head they loaded or wrote. */
+export function projectCollectionSavepointMatches(document: Document | null, projects: readonly LibraryProject[]): boolean {
+  if (!document) return false;
+  const link = getProjectDocumentLink(document.id);
+  const saved = readProjectCollectionSave(document, projects);
+  if (saved && (!link || saved.projectId === link.projectId && saved.refId === link.refId)) return true;
+  if (!link || !projectDocumentsAtOpen.has(document)) return false;
+  const project = projects.find(item => item.id === link.projectId);
+  const ref = linkedProjectPhoto(project, link);
+  return !!project && !!ref && projectDocumentMatchesOpenHead(document, project, ref);
+}
+
 export function useSavedProjectTabIds(): ReadonlySet<string> {
-  const epoch = useProjectCollectionSaveStore((state) => state.epoch);
-  const tabs = useDocumentTabsStore((state) => (epoch > 0 ? state.tabs : null));
-  const activeTabId = useDocumentTabsStore((state) => (epoch > 0 ? state.activeTabId : null));
-  const liveDocument = useEditorStore((state) => (epoch > 0 ? state.document : null));
-  const projects = useLibraryStore((state) => (epoch > 0 ? state.projects : null));
+  const saveEpoch = useProjectCollectionSaveStore((state) => state.epoch);
+  const linkEpoch = useProjectDocumentLinkStore(state => state.epoch);
+  const hasProjectState = saveEpoch > 0 || linkEpoch > 0;
+  const tabs = useDocumentTabsStore(state => hasProjectState ? state.tabs : null);
+  const activeTabId = useDocumentTabsStore(state => hasProjectState ? state.activeTabId : null);
+  const liveDocument = useEditorStore(state => hasProjectState ? state.document : null);
+  const projects = useLibraryStore(state => hasProjectState ? state.projects : null);
   return useMemo(() => {
-    if (epoch === 0 || !tabs || !projects) return EMPTY_TAB_IDS;
+    if (!tabs || !projects) return EMPTY_TAB_IDS;
     return collectSavedProjectTabIds({ tabs, activeTabId }, liveDocument, projects);
-  }, [activeTabId, epoch, liveDocument, projects, tabs]);
+  }, [activeTabId, linkEpoch, liveDocument, projects, saveEpoch, tabs]);
 }

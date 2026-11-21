@@ -1,4 +1,5 @@
 import { arrowText, countNoun, dimensionText } from '@/lib/shell/copyFormat';
+import { ASK_DOCUMENT_COPY } from './host/askDocumentCopy';
 
 export const ASK_SET_COPY = {
   action: 'Apply to other photos…', title: 'Apply to Other Photos',
@@ -119,7 +120,7 @@ export const ASK_SET_REVIEW_COPY = {
   engineOverBudget: 'The estimated cost for the set is higher than your engine spending limit for one photo. Review Engine Options before sending.',
   openEngineButton: 'Review in Image Engine…',
   noDraft: 'No draft was made.',
-  noReusableEdit: 'Make an edit on a photo first, then ask to apply it across the set.',
+  noReusableEdit: ASK_DOCUMENT_COPY.noEditToRepeat,
   legacyUndoHint: ' Undo is beside each kept photo.',
   savedPhotos: (count: number) => `Review ${countNoun(count, 'saved photo')}`,
   savedPhotoVersions: (name: string) => `View versions of ${name}`,

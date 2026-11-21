@@ -1782,6 +1782,11 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       const source = next.getSource();
       provider.bindSource(source);
       controller.host.notify({ type: 'source-changed', source });
+      if (controller.client.getView().sourceStatus === 'current') {
+        // Replacing the adapter retires its frames even when the source bytes are identical.
+        controller.host.notify({ type: 'source-invalidated', available: true });
+        controller.host.notify({ type: 'source-changed', source });
+      }
       const result = controller.client.dispatch({ type: 'reconcile-source', source });
       return result.code === 'refused' ? result : { code: 'admitted' as const };
       } finally {

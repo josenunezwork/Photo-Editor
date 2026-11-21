@@ -3329,6 +3329,18 @@ export class Compositor {
       && this.gl.getError() === this.gl.NO_ERROR;
   }
 
+  /** Only exact local tab pages carry this proof to a new WebGL allocation. */
+  captureLayerHistoryResourceProof(layerId: string, width: number, height: number): (() => boolean) | null {
+    const witness = this.captureLayerResourceWitness(layerId, width, height);
+    const identity = witness && this.resources.captureHistoryResourceIdentity(layerId);
+    if (!identity) return null;
+    const revision = this.getSourceRevision(layerId);
+    return () => !this.disposed && !this.gl.isContextLost()
+      && this.getSourceRevision(layerId) === revision
+      && this.resources.historyResourceIdentityMatches(layerId, identity)
+      && this.gl.getError() === this.gl.NO_ERROR;
+  }
+
   /** Exact resource-map absence proof; dimensions and GL error cannot masquerade as cleanup. */
   layerResourceAbsent(layerId: string): boolean {
     return this.resources.getTexture(layerId) === null;

@@ -91,6 +91,18 @@ function fixture(width = 9, height = 5, deferPreparation = false) {
   return { session, adapter, document, environment, ready, ports, deps: () => candidateDeps, setAdmissionAvailable: (value: boolean) => { admissionAvailable = value; }, originalReview: () => originalReview };
 }
 
+it('readmits the exact same photo over a restored draft and retires that draft’s Keep review', async () => {
+  const f = fixture();
+  const retired = await f.ready();
+  expect(await f.session.admitSource(f.document)).toEqual({ code: 'admitted' });
+  expect(f.session.client.getView()).toMatchObject({ sourceStatus: 'current', currentDraft: null, publicationReview: null });
+  expect(await f.session.keep(retired)).toMatchObject({ code: 'refused', reason: 'stale-frame' });
+  expect(f.adapter.keep).not.toHaveBeenCalled();
+  expect(f.session.client.dispatch({ type: 'submit', text: 'Cooler overall', context: f.session.client.getView().inputContext })).toMatchObject({ code: 'accepted' });
+  await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+  expect(f.session.client.getView().publicationReview?.finalFrameId).not.toBe(retired.finalFrameId);
+});
+
 describe('source-bound subject proposals through the canvas host', () => {
   it('adopts the first typed mask and shows its draft together without a prior draft or History', async () => {
     const f = fixture(30, 20);

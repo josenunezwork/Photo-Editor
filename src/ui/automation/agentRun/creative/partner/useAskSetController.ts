@@ -41,6 +41,7 @@ import { projectEditorSession } from '@/ui/projects/projectEditorSession';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { saveProjectEdit } from '@/ui/projects/saveProjectEdit';
 import { peekReusablePhotoLook } from './host/askDocumentConversations';
+import { ASK_DOCUMENT_COPY } from './host/askDocumentCopy';
 import { askSetStorageFit } from './askSetStorage';
 import type { AskSetReplyHandler } from './askSetReplies';
 import { ASK_SET_COPY, ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
@@ -785,6 +786,32 @@ export function useAskSetController(options: {
       const actionReply = captureReply();
       const actionId = createId('ask-set');
       const reply: AskSetReplyHandler = requestReply ?? ((text, drafted) => actionReply?.(text, drafted, actionId));
+      const openDoc = useEditorStore.getState().document;
+      const library = useLibraryStore.getState();
+      const projectScopeId = readEffectiveAskProjectScopeId();
+      if (compiled.reuseCurrentLook) {
+        const source = projectScopeId ? null : openDoc;
+        const storageKey = source ? projectAskPhotoStorageKey(source.id, library.projects) : null;
+        const reusable = peekReusablePhotoLook(source?.id ?? null, storageKey, source);
+        if (!reusable) { reply(COPY.noReusableEdit, false); return; }
+
+        const reusableText = reusable.requests.join(' and ').trim();
+        const recompiled = reusableText
+          ? readAskSetRequest(reusableText, { hasOpenDocument: false, availableSetCount: 2 })
+          : null;
+        if (!recompiled && !reusable.operations.length) { reply(COPY.noDraft, false); return; }
+        const summary = recompiled?.summaryLabel ?? (reusableText || compiled.summaryLabel);
+        compiled = Object.freeze({
+          ...(recompiled ?? compiled),
+          originalText: compiled.originalText,
+          scope: compiled.scope,
+          subjectFilter: compiled.subjectFilter,
+          reuseCurrentLook: false,
+          summaryLabel: ASK_DOCUMENT_COPY.setLookFrom(summary, reusable.sourceName, !reusable.portable),
+          ...(reusable.portable ? { directAdjustmentWords: null, engineStepWords: null } : {}),
+          ...(reusable.operations.length > 0 ? { reusedOperations: reusable.operations } : {}),
+        });
+      }
       prepAbortRef.current?.abort();
       keepAbortRef.current?.abort();
       fixAbortRef.current?.abort();
@@ -801,12 +828,9 @@ export function useAskSetController(options: {
       pendingReferenceRef.current = null;
       setStorageNotice(null);
       const t0 = performance.now();
-      const openDoc = useEditorStore.getState().document;
       const linkedLink = openDoc ? getProjectDocumentLink(openDoc.id) : null;
       const linkedProjectId = linkedLink?.projectId ?? null;
       const linkedProjectRefId = linkedLink?.refId ?? null;
-      const library = useLibraryStore.getState();
-      const projectScopeId = readEffectiveAskProjectScopeId();
       const referenceDocument = projectScopeId ? null : openDoc;
       const activeProjectId = projectScopeId ?? linkedProjectId ?? library.hubProjectId;
       const project = activeProjectId
@@ -821,47 +845,6 @@ export function useAskSetController(options: {
         const doc = tab.id === tabsState.activeTabId ? openDoc : tab.session?.document;
         return doc ? [{ tabId: tab.id, name: tab.title, doc }] : [];
       });
-
-      if (compiled.reuseCurrentLook) {
-        const storageKey = openDoc ? projectAskPhotoStorageKey(openDoc.id, library.projects) : null;
-        const reusable = peekReusablePhotoLook(openDoc?.id ?? null, storageKey, openDoc);
-        if (!reusable || (reusable.requests.length === 0 && reusable.operations.length === 0)) {
-          reply(COPY.noReusableEdit, false);
-          return;
-        }
-        const reusableText = reusable.requests.join(' and ').trim();
-        const recompiled = reusableText
-          ? readAskSetRequest(reusableText, { hasOpenDocument: false, availableSetCount: 2 })
-          : null;
-        if (recompiled && !isEngineOnlySetIntent(recompiled)) {
-          compiled = Object.freeze({
-            ...recompiled,
-            originalText: compiled.originalText,
-            scope: compiled.scope,
-            subjectFilter: compiled.subjectFilter,
-            reuseCurrentLook: false,
-            ...(reusable.operations.length > 0 ? { reusedOperations: reusable.operations } : {}),
-          });
-        } else if (reusable.operations.length > 0) {
-          compiled = Object.freeze({
-            ...compiled,
-            reuseCurrentLook: false,
-            reusedOperations: reusable.operations,
-            summaryLabel: reusableText || compiled.summaryLabel,
-          });
-        } else if (recompiled) {
-          compiled = Object.freeze({
-            ...recompiled,
-            originalText: compiled.originalText,
-            scope: compiled.scope,
-            subjectFilter: compiled.subjectFilter,
-            reuseCurrentLook: false,
-          });
-        } else {
-          reply(COPY.noReusableEdit, false);
-          return;
-        }
-      }
 
       // Double-clicking a tile in ProjectDetail leaves that 1 open photo selected; editor-mode
       // auto-scope set requests must not collapse to that single open photo.
