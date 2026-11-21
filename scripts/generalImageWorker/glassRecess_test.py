@@ -176,6 +176,98 @@ def measure_pane_streak_repetition(src_rgba, cand_rgba, mask_bool):
 
 
 class GlassRecessTests(unittest.TestCase):
+    def test_contents_relights_the_object_softens_its_edge_and_removes_white_fringe(self):
+        glass_recess, _ = load_helper()
+        src, mask, [(x0, y0, _, _)] = make_pane_bank(rows=1, cols=1, pw=74, ph=100)
+        left, right, top, bottom = x0 + 12, x0 + 61, y0 + 26, y0 + 76
+        src[y0:y0 + 76, x0 + 7:x0 + 68, :3] = (75, 82, 91)
+        src[top:bottom, left:right, :3] = (237, 181, 92)
+        src[top:bottom, left, :3] = (252, 249, 245)
+        src[top:bottom, right - 1, :3] = (252, 249, 245)
+        out = glass_recess(src, mask, mode="contents")["pixels"]
+        y = top + 20
+        self.assertLess(luma(out[y, left]), luma(out[y, left + 4]))
+        self.assertLess(luma(out[y, right - 1]), luma(out[y, right - 5]))
+        self.assertLess(float(np.abs(np.diff(luma(out[y, left - 2:left + 5]))).max()), 85)
+        self.assertGreater(luma(out[top + 6, x0 + 35]), luma(out[bottom - 8, x0 + 35]) + 12)
+        self.assertLess(luma(out[bottom + 1, x0 + 35]), luma(out[bottom + 1, x0 + 9]) - 10)
+        self.assertLess(luma(out[y, left - 2]), luma(src[y, left - 2]) - 3)
+        self.assertTrue(np.array_equal(out[~mask], src[~mask]))
+
+    def test_contents_preserves_empty_panes_and_has_no_reflection_pattern(self):
+        glass_recess, _ = load_helper()
+        src, mask, boxes = make_pane_bank(rows=2, cols=3)
+        x0, y0, x1, y1 = boxes[0]
+        src[y0:y1, x0:x1, :3] = (31, 33, 37)
+        no_reflection = glass_recess(src, mask, mode="contents", reflection_strength=0)
+        alternate_seed = glass_recess(src, mask, mode="contents", reflection_strength=1, seed=29)
+        out = no_reflection["pixels"]
+        self.assertTrue(np.array_equal(out, alternate_seed["pixels"]))
+        self.assertTrue(np.array_equal(out[y0:y1, x0:x1], src[y0:y1, x0:x1]))
+        evidence = measure_pane_streak_repetition(src, out, mask)
+        self.assertFalse(evidence["repeated"])
+        self.assertFalse(evidence["uniformHaze"])
+        self.assertGreater(no_reflection["measurements"]["panesEdited"], 4)
+
+    def test_contents_leaves_smooth_empty_cubby_with_shelf_unchanged(self):
+        glass_recess, _ = load_helper()
+        src, mask, [(x0, y0, x1, y1)] = make_pane_bank(rows=1, cols=1, pw=80, ph=140)
+        u = np.linspace(0, 1, x1 - x0)[None, :]
+        v = np.linspace(0, 1, y1 - y0)[:, None]
+        field = 48 + 46 * (0.55 * v + 0.45 * np.sin(np.pi * u))
+        field[66:70] += 27
+        src[y0:y1, x0:x1, :3] = np.stack([field + 16, field + 8, field], axis=-1)
+        src[y0 + 90:y0 + 92, x0 + 30:x0 + 32, :3] = (151, 131, 118)
+        out = glass_recess(src, mask, mode="contents")["pixels"]
+        self.assertTrue(np.array_equal(out, src))
+
+    def test_contents_tightens_loose_panes_and_respects_explicit_protection(self):
+        glass_recess, _ = load_helper()
+        src, mask, [(x0, y0, x1, _)] = make_pane_bank(rows=1, cols=1)
+        src[..., 3] = 201
+        # A shiny keypad nub and nameplate are briefly included by the pane mask.
+        mask[y0 + 24:y0 + 31, x1:x1 + 7] = True
+        src[y0 + 24:y0 + 31, x1:x1 + 7, :3] = (210, 218, 211)
+        mask[y0 - 6:y0, x0 + 19:x0 + 27] = True
+        src[y0 - 6:y0, x0 + 19:x0 + 27, :3] = (200, 200, 202)
+        allowed = mask.copy()
+        allowed[y0 + 34:y0 + 40, x0 + 20:x0 + 26] = False
+        out = glass_recess(src, mask, mode="contents", edit_mask=allowed)["pixels"]
+        self.assertTrue(np.array_equal(out[y0 + 24:y0 + 31, x1 + 2:x1 + 7], src[y0 + 24:y0 + 31, x1 + 2:x1 + 7]))
+        self.assertTrue(np.array_equal(out[y0 - 6:y0 - 2], src[y0 - 6:y0 - 2]))
+        self.assertTrue(np.array_equal(out[~allowed], src[~allowed]))
+        self.assertTrue(np.array_equal(out[..., 3], src[..., 3]))
+        self.assertTrue(np.any(out[allowed] != src[allowed]))
+
+    def test_contents_clears_a_whole_masked_bezel_and_nameplate(self):
+        glass_recess, _ = load_helper()
+        src, mask, [(x0, y0, x1, y1)] = make_pane_bank(rows=1, cols=1, pw=60, ph=80, margin=24)
+        src[..., :3][~mask] = (63, 62, 60)
+        src[y0:y1, x0:x1, :3] = (30, 29, 28)
+        src[y0 + 18:y1, x0 + 7:x1 - 7, :3] = (135, 168, 195)
+        # A loose detection covers the metal beyond both cubby edges.
+        loose = mask.copy()
+        loose[y0 - 15:y1 + 15, x0:x1] = True
+        src[y0 - 7:y0 - 4, x0 + 24:x0 + 36, :3] = (174, 174, 170)
+        src[y1 + 2:y1 + 6, x0 + 24:x0 + 36, :3] = (82, 80, 77)
+        out = glass_recess(src, loose, mode="contents")["pixels"]
+        self.assertTrue(np.array_equal(out[~mask], src[~mask]))
+        self.assertTrue(np.any(out[mask] != src[mask]))
+
+    def test_contents_does_not_draw_a_dark_line_where_permission_clips_an_item(self):
+        glass_recess, _ = load_helper()
+        src = np.full((120, 100, 4), 255, dtype=np.uint8)
+        src[..., :3] = (54, 51, 49)
+        mask = np.zeros(src.shape[:2], dtype=bool)
+        mask[10:108, 28:74] = True
+        src[10:108, 28:74, :3] = (20, 20, 19)
+        src[42:99, 24:74, :3] = (222, 177, 82)
+        out = glass_recess(src, mask, mode="contents", light_dir="top")["pixels"]
+        profile = luma(out[66, 26:40])
+        self.assertLess(float(np.abs(np.diff(profile)).max()), 16.0)
+        self.assertGreater(profile[0] - profile[-1], 30.0)
+        self.assertTrue(np.array_equal(out[~mask], src[~mask]))
+
     def test_changes_stay_strictly_inside_pane_mask_and_preserve_alpha(self):
         glass_recess, rev = load_helper()
         src, mask, _ = make_pane_bank(rows=2, cols=3)
@@ -183,7 +275,7 @@ class GlassRecessTests(unittest.TestCase):
         src[10:25, 10:25, 3] = 180
         res = glass_recess(src, mask, light_dir="top-right")
         self.assertEqual(res["revision"], rev)
-        self.assertEqual(rev, "glass-recess-v2")
+        self.assertEqual(rev, "glass-recess-v3")
         out = res["pixels"]
         self.assertEqual(out.shape, src.shape)
         self.assertEqual(out.dtype, np.uint8)

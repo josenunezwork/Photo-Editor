@@ -945,6 +945,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
           const { width, height } = request.source;
           if (!source || request.mask !== null && (!mask || request.mask.width !== width || request.mask.height !== height)) throw new ImageServiceFailure('input', 'notSent', 'Gemini image dimensions are unsupported.');
           const fullPlan = fullFrame ? selectGeminiFullFramePlan(width, height, mask, request.prompt, imageSize, focusMode, lite, source) : null;
+          if (request.singlePaneCrop && !fullPlan?.focus) throw new ImageServiceFailure('input', 'notSent', 'A registered single-cubby crop is unavailable.');
           const effectiveImageSize: '1K' | '2K' = fullPlan ? fullPlan.imageSize : (imageSize === '2K' ? '2K' : '1K');
           const boundMicros = geminiImageCostBound(imageModel, effectiveImageSize);
           const publishedImagePriceMicros = geminiImagePublishedPrice(imageModel, effectiveImageSize);

@@ -281,13 +281,14 @@ describe('intent-calibrated critic instructions and per-crop checklists', () => 
   it('emits concrete per-crop realism questions for glass/composite-realism and composite-grounding in turnGuidance', () => {
     const glass = prepareGeneralImageModelContract(makeCriticRequest(glassGoal));
     expect(glass.turnGuidance).toContain('Intent: composite and glass realism.');
-    expect(glass.turnGuidance).toContain('real interior depth and darkening toward the back');
-    expect(glass.turnGuidance).toContain('single coherent bank-wide reflection');
+    expect(glass.turnGuidance).toContain('items are lit by the cubby');
+    expect(glass.turnGuidance).toContain('hard cut-out outlines, bright rims or smeared texture');
+    expect(glass.turnGuidance).toContain('items sit on the shelf');
+    expect(glass.turnGuidance).toContain('soft occlusion on the back wall');
+    expect(glass.turnGuidance).toContain('Added haze, frost, sheen, or reflections');
     expect(glass.turnGuidance).toContain('per-pane diagonal stripes');
-    expect(glass.turnGuidance).toContain('vertical edge smudges');
-    expect(glass.turnGuidance).toContain('repeated streak');
-    expect(glass.turnGuidance).toContain('milky');
     expect(glass.turnGuidance).toContain('Glass streak repetition');
+    expect(glass.turnGuidance).toContain('Return verdict revise when an intended pane still looks pasted in');
 
     const grounding = prepareGeneralImageModelContract(makeCriticRequest(groundingGoal, {
       browserMeasurement: {
