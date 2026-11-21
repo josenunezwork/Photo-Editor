@@ -20,6 +20,7 @@ import {
   type BatchExportSettings,
   type BatchExportSourceChoice,
 } from '@/lib/library/batchExportSettings';
+import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { Select } from '@/ui/primitives/Select';
@@ -27,6 +28,8 @@ import {
   DIALOG_ACTION_HEIGHT_CLASS,
   DIALOG_CANCEL_BUTTON_CLASS,
 } from '@/ui/primitives/dialogLayout';
+import { PROJECT_BATCH_EXPORT_COPY } from '@/ui/projects/projectBatchExportCopy';
+import { projectExportOriginalHandle } from '@/ui/projects/projectEditExport';
 
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 
@@ -41,34 +44,28 @@ export type BatchExportScopeId = 'all' | 'edited-kept' | 'selected';
 export interface BatchExportScopeOption {
   readonly id: BatchExportScopeId;
   readonly documents: readonly LibraryDocumentRef[];
-  readonly hasEdits: boolean;
 }
 
-function batchExportScopeLabel(option: BatchExportScopeOption): string {
-  switch (option.id) {
-    case 'all':
-      return COPY.scopeAll(option.documents.length);
-    case 'edited-kept':
-      return COPY.scopeEditedKept(option.documents.length);
-    case 'selected':
-      return COPY.scopeSelected(option.documents.length);
-  }
-}
-
-export interface ProjectBatchExportReviewDialogProps {
-  readonly open: boolean;
-  readonly projectName: string;
+export interface ConfirmedBatchExportReview {
+  readonly settings: BatchExportSettings;
+  readonly destination: BatchExportDestination;
   readonly documents: readonly LibraryDocumentRef[];
-  readonly hasEdits: boolean;
+  readonly scope: string;
+}
+
+export interface BatchExportReviewRequest {
+  readonly documents: readonly LibraryDocumentRef[];
+  readonly scope: string;
+  readonly lookStates: ReadonlyMap<string, ProjectPhotoLookState>;
   readonly scopeOptions?: readonly BatchExportScopeOption[];
-  readonly initialScopeId?: BatchExportScopeId;
   readonly initialSettings?: BatchExportSettings;
   readonly lookName?: string;
-  readonly onConfirm: (
-    settings: BatchExportSettings,
-    destination?: BatchExportDestination,
-    selectedDocuments?: readonly LibraryDocumentRef[],
-  ) => void;
+}
+
+export interface ProjectBatchExportReviewDialogProps extends BatchExportReviewRequest {
+  readonly open: boolean;
+  readonly projectName: string;
+  readonly onConfirm: (review: ConfirmedBatchExportReview) => void;
   readonly onCancel: () => void;
 }
 
@@ -76,9 +73,9 @@ export function ProjectBatchExportReviewDialog({
   open,
   projectName,
   documents,
-  hasEdits,
+  scope,
+  lookStates,
   scopeOptions,
-  initialScopeId,
   initialSettings,
   lookName,
   onConfirm,
@@ -88,21 +85,35 @@ export function ProjectBatchExportReviewDialog({
   const [draft, setDraft] = useState<BatchExportSettings>(() =>
     initialSettings ?? readRememberedBatchExportSettings(),
   );
-  const defaultScopeId = initialScopeId ?? scopeOptions?.[0]?.id ?? 'all';
+  const defaultScopeId = scopeOptions?.[0]?.id ?? 'all';
   const [scopeId, setScopeId] = useState<BatchExportScopeId>(defaultScopeId);
 
   const folderPending = useRef(false);
   const mounted = useRef(false);
   const [picking, setPicking] = useState(false);
   const [folderError, setFolderError] = useState(false);
-  const hasScopes = Boolean(scopeOptions && scopeOptions.length > 0);
-  const activeScope = hasScopes
-    ? (scopeOptions!.find((option) => option.id === scopeId) ?? scopeOptions![0]!)
-    : null;
-  const activeDocuments = activeScope ? activeScope.documents : documents;
-  const activeHasEdits = activeScope ? activeScope.hasEdits : hasEdits;
-  const individual = activeDocuments.length <= INDIVIDUAL_BATCH_EXPORT_LIMIT;
+  const activeScope = scopeOptions?.find(option => option.id === scopeId) ?? scopeOptions?.[0];
+  const activeDocuments = activeScope?.documents ?? documents;
+  const activeLabel = activeScope ? PROJECT_BATCH_EXPORT_COPY.photoScopes[activeScope.id] : scope;
+  const count = activeDocuments.length;
+  const individual = count <= INDIVIDUAL_BATCH_EXPORT_LIMIT;
   const canPickFolder = typeof window.showDirectoryPicker === 'function';
+  const appearance = useMemo(() => {
+    let kept = 0;
+    let needsCheck = 0;
+    let withoutOriginal = 0;
+    let distinctOriginal = false;
+    for (const photo of activeDocuments) {
+      const state = lookStates.get(photo.id);
+      if (state === 'kept') kept += 1;
+      if (state === 'needs-check') needsCheck += 1;
+      const original = projectExportOriginalHandle(photo);
+      if (!original) withoutOriginal += 1;
+      else if (photo.source.kind === 'snapshot') distinctOriginal = true;
+    }
+    return { kept, needsCheck, withoutOriginal, distinctOriginal };
+  }, [activeDocuments, lookStates]);
+  const canChooseSource = !lookName && appearance.distinctOriginal;
 
   useEffect(() => {
     mounted.current = true;
@@ -116,17 +127,12 @@ export function ProjectBatchExportReviewDialog({
     }
   }, [defaultScopeId, initialSettings, open]);
 
-  const effectiveSettings: BatchExportSettings = useMemo(
-    () => (activeHasEdits ? draft : { ...draft, sourceChoice: 'originals' }),
-    [activeHasEdits, draft],
-  );
-
   const previewNames = useMemo(
-    () => planConfiguredBatchExportNames(activeDocuments, projectName, effectiveSettings),
-    [activeDocuments, effectiveSettings, projectName],
+    () => planConfiguredBatchExportNames(activeDocuments, projectName, draft),
+    [activeDocuments, draft, projectName],
   );
   const previewExample = useMemo(() => {
-    if (effectiveSettings.namingPattern === 'sku') {
+    if (draft.namingPattern === 'sku') {
       const matchedIndex = activeDocuments.findIndex(
         (doc) => Boolean(doc.product?.sku?.trim() || doc.product?.handle?.trim()),
       );
@@ -135,19 +141,16 @@ export function ProjectBatchExportReviewDialog({
       }
     }
     return previewNames[0];
-  }, [activeDocuments, effectiveSettings.namingPattern, previewNames]);
+  }, [activeDocuments, draft.namingPattern, previewNames]);
 
   const supportsQuality = batchExportFormatSupportsQuality(draft.format);
   const usesPrefix = batchExportUsesPrefix(draft.namingPattern);
 
-  const submit = (destination?: BatchExportDestination) => {
-    const saved = writeRememberedBatchExportSettings(effectiveSettings);
-    if (hasScopes) {
-      onConfirm(saved, destination, activeDocuments);
-      return;
-    }
-    if (destination) onConfirm(saved, destination);
-    else onConfirm(saved);
+  const submit = (destination: BatchExportDestination) => {
+    if (count === 0) return;
+    const saved = writeRememberedBatchExportSettings(draft);
+    const settings: BatchExportSettings = canChooseSource ? saved : { ...saved, sourceChoice: 'edited' };
+    onConfirm({ settings, destination, documents: activeDocuments, scope: activeLabel });
   };
 
   const pickFolder = async () => {
@@ -197,7 +200,7 @@ export function ProjectBatchExportReviewDialog({
   const scopeSelectOptions = useMemo(
     () => (scopeOptions ?? []).map((option) => ({
       value: option.id,
-      label: batchExportScopeLabel(option),
+      label: COPY.scopeOption(PROJECT_BATCH_EXPORT_COPY.photoScopes[option.id], option.documents.length),
       disabled: option.documents.length === 0,
     })),
     [scopeOptions],
@@ -205,7 +208,7 @@ export function ProjectBatchExportReviewDialog({
 
   return (
     <Dialog
-      description={hasScopes ? COPY.projectDescription(activeDocuments.length) : COPY.description(activeDocuments.length)}
+      description={COPY.description}
       footer={
         <>
           <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={picking} onClick={onCancel} type="button">
@@ -213,17 +216,17 @@ export function ProjectBatchExportReviewDialog({
           </button>
           {!individual && canPickFolder ? (
             <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={picking} onClick={() => void pickFolder()} type="button">
-              {COPY.saveToFolder}
+              {COPY.saveToFolder(count)}
             </button>
           ) : null}
           <button
             className={PRIMARY_BUTTON_CLASS}
             data-batch-export-confirm="true"
-            disabled={picking || activeDocuments.length === 0}
-            onClick={() => submit(individual ? undefined : { kind: 'zip' })}
+            disabled={picking || count === 0}
+            onClick={() => submit({ kind: individual ? 'downloads' : 'zip' })}
             type="button"
           >
-            {individual ? COPY.confirm(activeDocuments.length) : COPY.zip}
+            {individual ? COPY.confirm(count) : COPY.zip(count)}
           </button>
         </>
       }
@@ -234,16 +237,11 @@ export function ProjectBatchExportReviewDialog({
       showCloseButton={!picking}
       open={open}
       surfaceWidthClass="w-[min(480px,calc(100vw-2rem))]"
-      title={hasScopes ? COPY.projectTitle : COPY.title}
+      title={activeScope ? COPY.projectTitle : lookName ? COPY.lookTitle : COPY.title}
     >
       <div className="mt-3 grid gap-3 text-[12px] text-primary">
-        {lookName ? (
-          <p className="font-medium text-primary" data-batch-export-look-context="true">
-            {COPY.lookContext(activeDocuments.length, lookName)}
-          </p>
-        ) : null}
         {folderError ? <p role="alert" className="text-secondary">{COPY.folderError}</p> : null}
-        {hasScopes && activeScope ? (
+        {activeScope ? (
           <div className="grid gap-1" data-batch-export-scope="true">
             <span className="text-[11px] font-medium text-secondary">
               {COPY.scopeLabel}
@@ -256,8 +254,15 @@ export function ProjectBatchExportReviewDialog({
               value={activeScope.id}
             />
           </div>
-        ) : null}
-        {activeHasEdits ? (
+        ) : (
+          <p className="font-medium text-primary" data-batch-export-scope="true">
+            {PROJECT_BATCH_EXPORT_COPY.photoScopeCount(activeLabel, count)}
+          </p>
+        )}
+        <p aria-live="polite" className="-mt-1 text-[11px] text-secondary" data-batch-export-appearance="true">
+          {COPY.scopeAppearance(appearance.kept, appearance.needsCheck)}
+        </p>
+        {canChooseSource ? (
           <div className="grid gap-1">
             <span className="text-[11px] font-medium text-secondary">
               {COPY.sourceLabel}
@@ -274,9 +279,13 @@ export function ProjectBatchExportReviewDialog({
               options={sourceSelectOptions}
               value={draft.sourceChoice}
             />
-            <p className="text-[11px] text-secondary">{COPY.sourceHelp}</p>
           </div>
         ) : null}
+        {!canChooseSource || draft.sourceChoice === 'edited'
+          ? <p className="-mt-1 text-[11px] text-secondary">{COPY.savedAppearanceHelp}</p>
+          : appearance.withoutOriginal > 0
+            ? <p className="-mt-1 text-[11px] text-secondary">{COPY.originalFallback(appearance.withoutOriginal)}</p>
+            : null}
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="grid gap-1">

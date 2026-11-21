@@ -9,7 +9,6 @@ import {
   type BatchExportSettings,
 } from '@/lib/library/batchExportSettings';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
-import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { ProjectBatchExportOutcome, ProjectExportReservation } from '@/ui/projects/useProjectBatchExportWorkflow';
 
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
@@ -266,7 +265,6 @@ export async function runConfiguredBatchExport(input: {
   readonly refs: readonly LibraryDocumentRef[];
   readonly settings: BatchExportSettings;
   readonly destination: BatchExportDestination;
-  readonly actions: CanvasActions;
   readonly resolveDocumentFile: (ref: LibraryDocumentRef) => Promise<File | null>;
   readonly runBatch: (
     project: Pick<LibraryProject, 'id' | 'name' | 'createdAt'>,
@@ -279,7 +277,7 @@ export async function runConfiguredBatchExport(input: {
   readonly request: ProjectExportReservation;
   readonly progress?: (done: number) => void;
 }): Promise<ProjectBatchExportOutcome | null> {
-  const { project, scope, refs, settings, destination, actions, resolveDocumentFile, runBatch, request, progress } = input;
+  const { project, scope, refs, settings, destination, resolveDocumentFile, runBatch, request, progress } = input;
   const plan = planConfiguredBatchExportNames(refs, project.name, settings);
   const plannedById = new Map(plan.map(entry => [entry.id, entry.fileName]));
   const resolvedByFile = new WeakMap<File, { sku: string; width: number; height: number }>();
@@ -324,7 +322,7 @@ export async function runConfiguredBatchExport(input: {
       resolveFile: async ref => {
         const plannedName = plannedById.get(ref.id) ?? ref.title;
         const detailed = await exportConfiguredProjectPhotoDetailed(
-          project.id, ref, plannedName, settings, actions, resolveDocumentFile,
+          ref, plannedName, settings, resolveDocumentFile,
         );
         if (!detailed) return null;
         const meta = {

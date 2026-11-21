@@ -194,6 +194,8 @@ test('rates and flags documents by real click, filters to picks, exports them, a
   await page.getByRole('button', { exact: true, name: PROJECT_PHOTO_QUERY_COPY.exportPicks }).click();
   const exportDialog = page.getByRole('dialog', { name: BATCH_EXPORT_REVIEW_COPY.title });
   await expect(exportDialog).toBeVisible();
+  const exportScope = PROJECT_BATCH_EXPORT_COPY.photoScopeCount(PROJECT_PHOTO_QUERY_COPY.exportPicks, 1);
+  await expect(exportDialog.locator('[data-batch-export-scope]')).toHaveText(exportScope);
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     exportDialog.getByRole('button', { exact: true, name: BATCH_EXPORT_REVIEW_COPY.confirm(1) }).click(),
@@ -201,6 +203,7 @@ test('rates and flags documents by real click, filters to picks, exports them, a
   expect(download.suggestedFilename()).toBe('bravo.jpg');
   expect(await download.failure()).toBeNull();
   const exportStatus = page.getByRole('region', { exact: true, name: PROJECT_DOCUMENT_SELECTION_COPY.results });
+  await expect(exportStatus).toContainText(exportScope);
   await expect(exportStatus).toContainText(PROJECT_BATCH_EXPORT_COPY.requestedPhotos(1));
   await expect(exportStatus.locator('details')).not.toHaveAttribute('open');
   await exportStatus.locator('summary').click();

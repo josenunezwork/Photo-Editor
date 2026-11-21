@@ -56,16 +56,25 @@ async function setup(handleSource = false, storeOriginal = false) {
   const captureThumbnail = vi.fn(async () => storeOriginal ? 'data:image/png;base64,iVBORw0KGgoA' : null);
   const captureSnapshot = vi.fn(async (_document: typeof before): Promise<snapshots.AuthoritativeSavedProjectDocumentSnapshot> =>
     ({ tileDocumentId: String(crypto.randomUUID()), estimatedBytes: 1000, fidelity: 'editable' }));
+  const onProjectChanged = vi.fn();
+  let transient = false;
   const ports = createProjectMethodLibraryPorts({ database: s.database, readSource: s.publication.readSource, getProject: loadProject,
     withPhoto: async (_projectId, _refId, run) => {
       if (editorConflict) throw editorConflict;
       if (!active) throw new Error('Editor tab switch refused');
-      return run({ document: useEditorStore.getState().document!, renderer, assertActive: () => active, captureSnapshot, captureThumbnail });
+      const editor = useEditorStore.getState();
+      const isolationToken = transient ? editor.acquireDocumentIsolation(editor.document!.id) : undefined;
+      try {
+        return await run({ document: editor.document!, renderer, isolationToken, assertActive: () => active, captureSnapshot, captureThumbnail });
+      } finally {
+        if (isolationToken) editor.releaseDocumentIsolation(isolationToken, () => true);
+      }
     },
     openPhotoHistory: () => open ? background ?? { document: useEditorStore.getState().document!, history: useEditorStore.getState().history } : null,
-    onProjectChanged: () => undefined, cloudBackupEnabled: () => false });
+    onProjectChanged, cloudBackupEnabled: () => false });
   let background: { document: typeof before; history: typeof initial.history } | null = null;
-  return { ...s, before, ports, captureSnapshot, readCompositePixelsSrgb, uploadAndVerifyPixelsToLayerChecked,
+  return { ...s, before, ports, captureSnapshot, readCompositePixelsSrgb, uploadAndVerifyPixelsToLayerChecked, onProjectChanged,
+    setTransient: () => { transient = true; },
     setActive: (v: boolean) => { active = v; }, setOpen: (v: boolean) => { open = v; },
     setEditorConflict: (error: ProjectMethodEditorConflictError) => { editorConflict = error; },
     setBackground: (v: typeof background) => { background = v; } };
@@ -174,6 +183,29 @@ it('publishes one editable version/command and restores the exact project ref an
   expect((await loadProject(s.project.id))!.documents[0]).toEqual(before);
   expect(useEditorStore.getState().document).toBe(s.before);
   expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+});
+
+it('does not publish a photo or write History when the Keep intent is refused', async () => {
+  const s = await setup();
+  const stored = await loadProject(s.project.id);
+  vi.spyOn(s.database, 'writeMethodKeepJournal').mockResolvedValueOnce({ status: 'invalid-transition' });
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['uncertain']);
+  expect(s.captureSnapshot).not.toHaveBeenCalled();
+  expect(await loadProject(s.project.id)).toEqual(stored);
+  expect(useEditorStore.getState().document).toBe(s.before);
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+});
+
+it.each([false, true])('defers only the committed transient project view (transient=%s)', async transient => {
+  const s = await setup();
+  if (transient) s.setTransient();
+  const enqueue = vi.fn();
+  const ports = { ...s.ports, publish: ((request, start) => s.ports.publish(request, start, enqueue)) satisfies typeof s.ports.publish };
+  expect(await keepProjectMethodResults('method-job', [0], ports)).toEqual(['kept']);
+  const project = (await loadProject(s.project.id))!;
+  expect(project.documents[0]!.versions).toHaveLength(1);
+  expect(s.onProjectChanged).toHaveBeenCalledExactlyOnceWith(project, useEditorStore.getState().document,
+    s.project.documents[0]!.id, 'capture', transient ? enqueue : undefined);
 });
 
 it('keeps the same candidate again and restores the original bytes, versions and thumbnail after both Undos', async () => {

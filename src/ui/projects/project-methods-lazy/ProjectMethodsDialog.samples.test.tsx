@@ -11,9 +11,10 @@ import { successorProjectMethod, type ProjectSampleTrial } from './projectMethod
 import { UNASSESSED_PROJECT_SAMPLE, type ProjectSampleSubject } from './projectMethodSampleSubject';
 import type { ProjectSampleSubjectRequest } from './projectMethodSampleSubject.worker';
 import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText } from './projectMethodsCopy';
-import { HAND_BUILT_DEFAULTS, HAND_BUILT_MAX_EDGE, handBuiltMethodVersion } from './projectMethodHandBuilt';
+import { HAND_BUILT_DEFAULTS, HAND_BUILT_MAX_EDGE, handBuiltMethodVersion, newProjectMethodVersion } from './projectMethodHandBuilt';
 
-const mocks = vi.hoisted(() => ({ tryOnSamples: vi.fn(), readSaved: vi.fn(), readSource: vi.fn(), accept: vi.fn(), prove: vi.fn(), save: vi.fn(), learnBrandMarks: vi.fn(), connection: { phase: 'absent' } }));
+const mocks = vi.hoisted(() => ({ tryOnSamples: vi.fn(), readSaved: vi.fn(), readSource: vi.fn(), accept: vi.fn(), prove: vi.fn(), save: vi.fn(),
+  learnBrandMarks: vi.fn(), runSubmission: vi.fn(), submit: vi.fn(), connection: { phase: 'absent' } }));
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ generalImageConnection: {
   get: () => mocks.connection, subscribe: () => () => undefined, discover: vi.fn(), connect: vi.fn(),
 } }));
@@ -24,12 +25,13 @@ vi.mock('./projectMethodBrandMarks', async importOriginal => ({
 vi.mock('./projectMethodFlow', async importOriginal => ({
   ...await importOriginal<typeof import('./projectMethodFlow')>(), readSavedProjectMethods: mocks.readSaved, tryProjectMethodOnSamples: mocks.tryOnSamples,
   acceptProjectSample: mocks.accept, proveProjectMethod: mocks.prove, saveProvenProjectMethod: mocks.save,
+  projectMethodRunSubmission: mocks.runSubmission,
 }));
 vi.mock('@/lib/automation/project/jobs/projectMethodSourceReader', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/automation/project/jobs/projectMethodSourceReader')>(),
   readProjectMethodSource: mocks.readSource,
 }));
-vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({ useAutomationJobCoordinator: () => ({}) }));
+vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({ useAutomationJobCoordinator: () => ({ submitProjectMethod: mocks.submit }) }));
 
 const ids = ['a', 'b', 'c', 'd'];
 const project = { id: 'catalogue', documents: ids.map(id => ({ id, title: `Photo ${id}`, width: 2, height: 2,
@@ -188,6 +190,8 @@ it('suggests three samples at once without waiting for originals, checks only ch
   await waitFor(() => expect(workers[0]?.reads()).toHaveLength(1));
   const proceed = screen.getByRole('button', { name: COPY.continue });
   expect(proceed).toHaveProperty('disabled', false);
+  expect(proceed.getAttribute('aria-describedby')).toBe('project-method-sample-readiness');
+  expect(screen.getByText(`${COPY.sampleCheckProgress(0, 3)} ${COPY.sampleSuggestionsProvisional}`)).toBeTruthy();
   expect(suggestions()).toEqual(['a', 'b', 'c']);
   expect(chosen().sort()).toEqual(['a', 'b', 'c']);
   expect(within(tile('d')).queryByText(warning)).toBeNull();
@@ -200,6 +204,7 @@ it('suggests three samples at once without waiting for originals, checks only ch
   expect(within(tile('b')).getByText(warning)).toBeTruthy();
   expect(suggestions()).toEqual(['a', 'c', 'd']);
   expect(chosen().sort()).toEqual(['a', 'c', 'd']);
+  expect(screen.getByText(text => text.includes(COPY.sampleSuggestionChanged('Photo b', 'Photo d')))).toBeTruthy();
   await waitFor(() => expect(workers.at(-1)?.reads().at(-1)).toBe('d'));
   workers.at(-1)!.finish(found);
   expect(workers.at(-1)!.terminate).toHaveBeenCalledOnce();
@@ -225,6 +230,8 @@ it('checks newly chosen photos, skips unselected ones, and keeps an in-flight ch
   worker.finish(refusal);
   expect(within(tile('d')).getByText(warning)).toBeTruthy();
   expect(chosen().sort()).toEqual(['a', 'c', 'd']);
+  expect(screen.getByText(COPY.sampleCheckProgress(3, 3))).toBeTruthy();
+  expect(screen.queryByText(text => text.includes(COPY.sampleSuggestionsProvisional))).toBeNull();
   expect(worker.terminate).toHaveBeenCalledOnce();
 });
 
@@ -276,7 +283,7 @@ it('cancels queued chosen checks when the picker closes and discards a late work
   expect(worker.reads()).toEqual(['a', 'b']);
 });
 
-it('keeps Continue and Try on Samples interactive while chosen photos finish measuring beside Margin', async () => {
+it('carries the local check count into settings and updates the measured margin', async () => {
   const { photos, workers } = stubPickerChecks({ missing: 'a' });
   const documents = photos.documents.map(photo => ({ ...photo, width: 1000, height: 1000 }));
   const framing = { sourceSize: { width: 1000, height: 1000 }, bounds: { x: 120, y: 120, width: 760, height: 760 } };
@@ -291,15 +298,71 @@ it('keeps Continue and Try on Samples interactive while chosen photos finish mea
   fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
   expect(screen.getByRole('heading', { name: COPY.requestTitle })).toBeTruthy();
   expect(screen.getByRole('option', { name: COPY.sameAsPhotos(1000, 1000) })).toHaveProperty('selected', true);
-  expect(screen.getByText(COPY.measuringChosenPhotos)).toBeTruthy();
+  expect(screen.getByText(COPY.sampleCheckProgress(0, 3))).toBeTruthy();
   expect(screen.getByRole('button', { name: COPY.tryOnSamples })).toHaveProperty('disabled', false);
 
-  while (screen.queryByText(COPY.measuringChosenPhotos)) {
+  while (!screen.queryByText(COPY.sampleCheckProgress(3, 3))) {
     workers.at(-1)!.finish({ ...found, framing });
   }
   expect(screen.getByRole('slider', { name: COPY.margin })).toHaveProperty('value', '12');
   expect(screen.getByText(new RegExp(COPY.measuredMargin))).toBeTruthy();
   expect(workers.at(-1)!.terminate).toHaveBeenCalledOnce();
+});
+
+it.each(['on-device', 'test-engine'])('keeps accepted comparisons on the checked substitute retry for a %s look', async model => {
+  const { photos, workers } = stubPickerChecks({ misses: ['b', 'd'] });
+  const blueLocker = '64-18-23364BLU_f';
+  const catalogue = { ...photos, documents: photos.documents.map(ref => ref.id === 'b' ? { ...ref, title: blueLocker } : ref) };
+  const reason = projectMethodReasonText(['overlay-text']);
+  mocks.accept.mockResolvedValue(true);
+  mocks.tryOnSamples.mockImplementation(async (_project, _version, _parameters, refIds: readonly string[], _read, onProgress) =>
+    refIds.map((refId, index) => {
+      const trial = refId === 'b' ? { refId, trial: null, reason } : {
+        refId, reason: null, trial: { sample: { id: refId }, result: { status: 'checks-passed', receipt: { checks: [] }, candidate: {
+          transform: { scale: 1, translateX: 0, translateY: 0 }, source: { width: 1, height: 1, rgba: new Uint8Array(4) },
+          preview: { width: 1, height: 1, rgba: new Uint8Array(4) },
+        } } },
+      };
+      onProgress(index + 1, trial);
+      return trial;
+    }));
+  const canvas = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  const build = handBuiltMethodVersion;
+  const engineVersion = model === 'on-device' ? null : vi.spyOn(await import('./projectMethodHandBuilt'), 'handBuiltMethodVersion')
+    .mockImplementationOnce(async settings => newProjectMethodVersion((await build(settings)).definition, model));
+  vi.stubGlobal('ImageData', class {});
+  try {
+    render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={catalogue} selectedIds={[]} /></TooltipProvider>);
+    await waitFor(() => expect(workers[0]?.reads()).toEqual(['a']));
+    fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
+    expect(screen.getByText(COPY.sampleCheckProgress(0, 3))).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: COPY.tryOnSamples }));
+    await screen.findByText(reason);
+    expect(screen.getByText(COPY.sampleCheckProgress(0, 3))).toBeTruthy();
+    const firstComparison = document.querySelector('[data-project-method-sample="a"]');
+    fireEvent.click(screen.getByRole('button', { name: COPY.acceptRemaining }));
+    await screen.findByText(COPY.acceptedCount(2, 3));
+    expect(screen.queryByRole('button', { name: COPY.sampleSubstitute('Photo d') })).toBeNull();
+    workers[0]!.finish(found);
+    workers[0]!.finish(found);
+    workers[0]!.finish({ subjectConfidence: 0, subjectRefusal: { reason: 'overlay-text', route: 'mark-evidence' } });
+    await waitFor(() => expect(workers.at(-1)?.reads().at(-1)).toBe('d'));
+    workers.at(-1)!.finish(found);
+    const refusedCard = document.querySelector<HTMLElement>('[data-project-method-sample="b"]')!;
+    fireEvent.click(await within(refusedCard).findByRole('button', { name: COPY.sampleSubstitute('Photo d') }));
+    await screen.findByText(COPY.sampleSubstituteUsed(blueLocker, 'Photo d'));
+    await waitFor(() => expect(cards()).toEqual(['a', 'c', 'd']));
+    expect(mocks.tryOnSamples.mock.calls[0]![1].provenance.model).toBe(model);
+    expect(mocks.tryOnSamples.mock.calls[0]![3]).toEqual(['a', 'c', 'b']);
+    expect(mocks.tryOnSamples.mock.calls[1]![3]).toEqual(['d']);
+    expect(mocks.tryOnSamples.mock.calls[1]![1]).toBe(mocks.tryOnSamples.mock.calls[0]![1]);
+    expect(document.querySelector('[data-project-method-sample="a"]')).toBe(firstComparison);
+    expect(mocks.accept.mock.calls.map(([trial]) => trial.refId)).toEqual(['a', 'c']);
+    expect(screen.getByText(COPY.acceptedCount(2, 3))).toBeTruthy();
+  } finally {
+    engineVersion?.mockRestore();
+    canvas.mockRestore();
+  }
 });
 
 it('shows each sample result as it arrives and, after a replacement, tries only the new sample', async () => {
@@ -519,9 +582,8 @@ it('prompts before sample selection on mixed sizes, scopes to the chosen group, 
   expect(screen.getByRole('option', { name: COPY.sameAsPhotos(1000, 1000) })).toHaveProperty('selected', true);
 });
 
-it('defaults Use One Size for All to the majority size, suggests modal samples, labels Most photos here, and offers Remove Logo and Try Again on mark-overlap', async () => {
-  stubPickerChecks();
-  const documents = [
+function mixedSizeDocuments() {
+  return [
     ...Array.from({ length: 31 }, (_, index) => ({
       id: `m-${index}`, title: `Locker ${index}`, width: 1000, height: 1000, layerCount: 1,
       thumbnail: 'data:image/png;base64,AAAa', addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: `m-${index}` },
@@ -534,7 +596,16 @@ it('defaults Use One Size for All to the majority size, suggests modal samples, 
       id: `d-${index}`, title: `Diagram ${index}`, width: 525, height: 639, layerCount: 1,
       thumbnail: 'data:image/png;base64,AAAb', addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: `d-${index}` },
     })),
+    ...Array.from({ length: 2 }, (_, index) => ({
+      id: `room-${index}`, title: `Room ${index}`, width: 900, height: 500, layerCount: 1,
+      thumbnail: 'data:image/png;base64,AAAb', addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: `room-${index}` },
+    })),
   ];
+}
+
+it('defaults Use One Size for All to the majority size, suggests modal samples, labels Most photos here, and offers Remove Logo and Try Again on mark-overlap', async () => {
+  stubPickerChecks();
+  const documents = mixedSizeDocuments();
   const overlapReason = projectMethodReasonText(['mark-overlap']);
   mocks.tryOnSamples.mockImplementation(async (_project, version, _parameters, refIds: readonly string[], _read, onProgress) => {
     const keepingLogo = version.definition.artifact.logos?.policy !== 'remove';
@@ -580,14 +651,60 @@ it('defaults Use One Size for All to the majority size, suggests modal samples, 
 
     fireEvent.click(screen.getByRole('button', { name: COPY.tryOnSamples }));
     const removeBtn = await screen.findByRole('button', { name: COPY.fixSampleRemoveLogo });
+    expect(screen.getByText(COPY.fixSampleRemoveLogoHelp)).toBeTruthy();
     expect(screen.getByText(overlapReason)).toBeTruthy();
     fireEvent.click(removeBtn);
     await waitFor(() => expect(mocks.tryOnSamples).toHaveBeenCalledTimes(2));
     expect(mocks.tryOnSamples.mock.calls[1]![1].definition.artifact.logos).toEqual({ policy: 'remove' });
+    expect(mocks.tryOnSamples.mock.calls[1]![3]).toEqual(mocks.tryOnSamples.mock.calls[0]![3]);
     await waitFor(() => expect(screen.queryByRole('button', { name: COPY.fixSampleRemoveLogo })).toBeNull());
   } finally {
     canvas.mockRestore();
   }
+});
+
+it.each([false, true])('uses the chosen photo IDs from setup through Apply (include outside sizes: %s)', async includeOutside => {
+  stubPickerChecks();
+  const documents = mixedSizeDocuments();
+  mocks.tryOnSamples.mockImplementation(async (_project, _version, _parameters, refIds: readonly string[], _read, onProgress) => {
+    refIds.forEach((refId, index) => onProgress(index + 1, {
+      refId, witness: null, reason: null, trial: { sample: { id: refId }, result: { status: 'checks-passed', receipt: { checks: [] } } },
+    }));
+  });
+  mocks.accept.mockResolvedValue(true);
+  mocks.prove.mockImplementation(async (version, parameters) => ({ context: { version, parameters }, proof: { trials: [] } }));
+  mocks.save.mockResolvedValue('saved');
+  const submission = {};
+  mocks.runSubmission.mockResolvedValue({ submission, unreadable: [] });
+  mocks.submit.mockResolvedValue({ status: 'created', job: { id: 'scoped-run' } });
+
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...project, documents }} selectedIds={[]} /></TooltipProvider>);
+  fireEvent.click(await screen.findByRole('button', { name: COPY.useOneSizeForAll }));
+  const continueButton = await screen.findByRole('button', { name: COPY.continue });
+  await waitFor(() => expect(continueButton).toHaveProperty('disabled', false));
+  expect(screen.getByText(COPY.includedSizeMix(31, 9, 1000, 1000))).toBeTruthy();
+  expect(screen.getByText(COPY.mixedSizesOthers(2))).toBeTruthy();
+  expect(screen.getByText(COPY.smallerPhotos(9, 1000, 1000))).toBeTruthy();
+  fireEvent.click(continueButton);
+  fireEvent.click(screen.getByRole('button', { name: COPY.tryOnSamples }));
+  const acceptRemaining = await screen.findByRole('button', { name: COPY.acceptRemaining });
+  await waitFor(() => expect(acceptRemaining).toHaveProperty('disabled', false));
+  fireEvent.click(acceptRemaining);
+  const saveButton = screen.getByRole('button', { name: COPY.saveLook });
+  await waitFor(() => expect(saveButton).toHaveProperty('disabled', false));
+  fireEvent.click(saveButton);
+  const included = await screen.findByRole('radio', { name: COPY.runSizeChoice(40) });
+  const all = screen.getByRole('radio', { name: COPY.runProjectIncludingOutside(42, 2) });
+  expect(included).toHaveProperty('checked', true);
+  expect(all).toHaveProperty('checked', false);
+  expect(screen.getByText(COPY.includedSizeMix(31, 9, 1000, 1000))).toBeTruthy();
+  expect(screen.getByText(COPY.mixedSizesOthers(2))).toBeTruthy();
+  expect(screen.getByText(COPY.smallerPhotos(9, 1000, 1000))).toBeTruthy();
+  if (includeOutside) fireEvent.click(all);
+  expect(all).toHaveProperty('checked', includeOutside);
+  fireEvent.click(screen.getByRole('button', { name: COPY.run }));
+  await waitFor(() => expect(mocks.submit).toHaveBeenCalledExactlyOnceWith(submission));
+  expect(mocks.runSubmission.mock.calls[0]![3]).toEqual(documents.slice(0, includeOutside ? 42 : 40).map(doc => doc.id));
 });
 
 it('shows the detected logo crop on Samples, reports fewer than 3 different photos, and builds logos: keep when none is found', async () => {

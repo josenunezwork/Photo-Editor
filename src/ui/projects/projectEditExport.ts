@@ -7,6 +7,16 @@ import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { projectEditorSession, projectSessionHasUnsavedEdit } from './projectEditorSession';
 import { PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
 
+export function projectExportOriginalHandle(ref: LibraryDocumentRef): FileSystemFileHandle | undefined {
+  if (ref.source.kind === 'handle') return ref.source.handle;
+  return photoReplacementEpoch(ref) === 0 ? ref.originalHandle : undefined;
+}
+
+export async function readProjectExportOriginal(handle: FileSystemFileHandle): Promise<File> {
+  if (!await ensureReadPermission(handle)) throw new Error(COPY.changed);
+  return handle.getFile();
+}
+
 /**
  * True when a project photo has both an exportable original and a distinct
  * edited appearance: an active retained original file, or an unsaved edit in an
@@ -24,14 +34,8 @@ export function projectDocumentHasEdits(
 
 export async function projectEditExportFile(projectId: string, ref: LibraryDocumentRef, choice: 'edited' | 'originals', actions: CanvasActions, original: (ref: LibraryDocumentRef) => Promise<File | null>): Promise<File | null> {
   if (choice === 'originals') {
-    const handle = ref.source.kind === 'handle'
-      ? ref.source.handle
-      : photoReplacementEpoch(ref) > 0 ? undefined : ref.originalHandle;
-    if (handle) {
-      if (!await ensureReadPermission(handle)) throw new Error(COPY.changed);
-      return handle.getFile();
-    }
-    return original(ref);
+    const handle = projectExportOriginalHandle(ref);
+    return handle ? readProjectExportOriginal(handle) : original(ref);
   }
   const tabs = useDocumentTabsStore.getState();
   const session = projectEditorSession(projectId, ref.id, tabs.tabs, tabs.activeTabId, useEditorStore.getState().document);

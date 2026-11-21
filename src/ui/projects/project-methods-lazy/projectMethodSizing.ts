@@ -113,6 +113,12 @@ export function representativeProjectMethodSize(photos: readonly Size[]): Size |
     || b.size.width * b.size.height - a.size.width * a.size.height || b.size.width - a.size.width)[0]?.size;
 }
 
+export function projectMethodSizeMix(photos: readonly Size[]) {
+  const size = representativeProjectMethodSize(photos);
+  const modalCount = size ? photos.filter(photo => sameProjectMethodSize(photo, size)).length : 0;
+  return size && modalCount < photos.length ? { size, modalCount, otherCount: photos.length - modalCount } : undefined;
+}
+
 export function smallestFittingProjectMethodSize(photos: readonly Size[]): Size | undefined {
   const valid = photos.filter(photo => Number.isSafeInteger(photo.width) && Number.isSafeInteger(photo.height) && photo.width > 0 && photo.height > 0);
   const sizes = new Map<string, { size: Size; count: number }>();

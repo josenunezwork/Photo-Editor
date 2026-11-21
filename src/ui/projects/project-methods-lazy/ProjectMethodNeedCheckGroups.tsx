@@ -8,7 +8,7 @@
  *
  * Pointer: grouping and near-miss ordering live in `./projectMethodNeedCheckModel`.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { queryOnlyReadPermission } from '@/automationRuntime/AutomationJobCoordinatorProvider';
 import type { CapabilitySandboxFactory } from '@/lib/automation/generalImage/capability/capabilityProof';
@@ -30,6 +30,7 @@ import { projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethod
 import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import { readCachedProjectThumbnail } from '@/lib/library/projectThumbnailCache';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { ProjectEngineStatusLazy } from '@/ui/projects/ProjectEngineStatusLazy';
 import { useLibraryThumbnail } from '@/ui/projects/useLibraryThumbnailSource';
 import type { ProjectMethodResultRow, ProjectMethodSourceReader } from './projectMethodFlow';
 import { groupNeedCheckRows, needCheckCardDetail, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
@@ -42,6 +43,7 @@ import { formatMethodResultCardMarks, PROJECT_METHODS_COPY as COPY } from './pro
 import { PROJECT_METHOD_TEACH_STEP_COPY as TEACH_COPY } from './projectMethodTeachStepCopy';
 import { BUTTON, marginMarkPreviewStyle, PRIMARY, TOGGLE } from './projectMethodsStyles';
 import { ProjectMethodMaskLegend } from './ProjectMethodMaskLegend';
+import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
 import { downscaleRgba, RgbaView, type RgbaPixels } from './RgbaView';
 
 const CARD = 'grid min-w-0 grid-cols-1 content-start gap-2 rounded border border-border bg-panel-raised p-3';
@@ -161,6 +163,7 @@ export function ProjectMethodNeedCheckGroups({
   enabledCapabilityIds,
   turningOffCapabilityId = null,
 }: ProjectMethodNeedCheckGroupsProps) {
+  const groupId = useId();
   const [drafts, setDrafts] = useState<ReadonlyMap<number, RgbaPixels | null>>(() => new Map());
   const [cardViewMode, setCardViewMode] = useState<ReadonlyMap<number, 'original' | 'mask'>>(() => new Map());
   const [maskPreviews, setMaskPreviews] = useState<ReadonlyMap<string, MaskPreviewEntry>>(() => new Map());
@@ -188,6 +191,11 @@ export function ProjectMethodNeedCheckGroups({
     () => groupNeedCheckRows(rows, { lookDefinition, parameters, photoSizes }),
     [rows, lookDefinition, parameters, photoSizes],
   );
+  const teachStepHasEnoughPhotos = eligiblePhotoIds.size >= 6;
+  const canOfferTeachStep = __AGENTIC_PROVIDERS__ && terminal && Boolean(onTeachStep);
+  const showTeachEngine = canOfferTeachStep && teachStepHasEnoughPhotos && groups.some(group => (
+    group.kind !== 'peer-busy' && group.rows.some(row => eligiblePhotoIds.has(row.documentRefId))
+  ));
 
   const hasLeaveOutMarginText = Boolean(onLeaveOutMarginText);
   const marginTextGroupOrdinalsRaw = useMemo(() => {
@@ -528,7 +536,20 @@ export function ProjectMethodNeedCheckGroups({
 
   return (
     <div className="grid gap-3" data-project-method-check-groups="true">
-      {groups.map(group => {
+      {groups.length > 1 ? <nav aria-label={REVIEW_COPY.reasons} className="flex flex-wrap gap-2">
+        {groups.map((group, index) => <button className={BUTTON} key={group.groupKey} onClick={() => {
+          const summary = document.getElementById(`${groupId}-${index}`);
+          summary?.focus({ preventScroll: true });
+          summary?.scrollIntoView?.({ block: 'start' });
+        }} type="button">{REVIEW_COPY.reason(COPY.needCheckGroupHeading(group.title, group.rows.length))}</button>)}
+      </nav> : null}
+      {showTeachEngine ? (
+        <div className="grid gap-1.5 rounded border border-border bg-panel p-3" data-project-method-teach-entry-engine="true">
+          <p className="text-[12px] text-primary">{TEACH_COPY.engineRequired}</p>
+          <ProjectEngineStatusLazy />
+        </div>
+      ) : null}
+      {groups.map((group, index) => {
         const groupPhotoIds = [...new Set(
           group.rows.map(row => row.documentRefId).filter(id => eligiblePhotoIds.has(id)),
         )];
@@ -565,8 +586,8 @@ export function ProjectMethodNeedCheckGroups({
           && (enabledCapabilityIds === undefined || enabledCapabilityIds.has(heldCapability.capabilityId)),
         );
         const isTurningOffThisStep = Boolean(heldCapability && turningOffCapabilityId === heldCapability.capabilityId);
-        const canTeachStep = __AGENTIC_PROVIDERS__ && terminal && Boolean(onTeachStep) && groupPhotoIds.length > 0 && group.kind !== 'peer-busy';
-        const teachStepHasEnoughPhotos = eligiblePhotoIds.size >= 6;
+        const turnOffEffectId = `project-method-step-effect-${group.groupKey}`;
+        const canTeachStep = canOfferTeachStep && groupPhotoIds.length > 0 && group.kind !== 'peer-busy';
 
         return (
           <details
@@ -576,7 +597,7 @@ export function ProjectMethodNeedCheckGroups({
             key={group.groupKey}
             open
           >
-            <summary className="focus-ring flex cursor-pointer list-none flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded select-none [&::-webkit-details-marker]:hidden">
+            <summary id={`${groupId}-${index}`} className="focus-ring scroll-mt-12 flex cursor-pointer list-none flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded select-none [&::-webkit-details-marker]:hidden">
               <span
                 className="flex items-center gap-1.5 text-[12px] font-semibold text-primary"
                 role={group.kind === 'peer-busy' ? 'status' : undefined}
@@ -706,6 +727,7 @@ export function ProjectMethodNeedCheckGroups({
                 <div className="flex flex-wrap items-center gap-2">
                   {canTurnOffStep && heldCapability ? (
                     <button
+                      aria-describedby={turnOffEffectId}
                       className={BUTTON}
                       data-project-method-group-action="turn-off-step"
                       disabled={busy || Boolean(turningOffCapabilityId)}
@@ -776,6 +798,11 @@ export function ProjectMethodNeedCheckGroups({
                     <p className="text-[11px] text-secondary">{COPY.tryGroupTooFew}</p>
                   ) : null}
                 </div>
+              ) : null}
+              {canTurnOffStep && heldCapability ? (
+                <p className="text-[11px] text-secondary" id={turnOffEffectId}>
+                  {TEACH_COPY.turnOffStepVersionEffect}
+                </p>
               ) : null}
               <ul className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
                 {group.rows.map(row => renderCard(row, group))}

@@ -266,7 +266,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
     } else if (operation.kind === 'export') void execute(operation, targets, refs, exportRun);
     else void execute(operation, targets);
   };
-  const retry = (exportRun: ProjectSelectionExport, reviewExport?: (refs: readonly LibraryDocumentRef[]) => void) => {
+  const retry = (reviewExport?: (refs: readonly LibraryDocumentRef[]) => void) => {
     if (!result || result.projectId !== projectId || owner.current) return;
     const failed = new Set(result.outcomes.filter(outcome => outcome.status === 'unconfirmed').map(outcome => outcome.target.id));
     const available = useLibraryStore.getState().projects.find(project => project.id === projectId)?.documents ?? [];
@@ -275,8 +275,8 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
       const ref = byId.get(outcome.target.id); return ref ? [ref] : [];
     });
     if (result.operation.kind === 'remove' && result.outcomes.some(outcome => outcome.target.removalGuard)) return;
-    if (result.operation.kind === 'export' && reviewExport) reviewExport(refs);
-    else run(result.operation, refs, exportRun);
+    if (result.operation.kind === 'export') reviewExport?.(refs);
+    else run(result.operation, refs);
   };
   return {
     inspectionId, inspectionTriggerRef, inspecting: inspection.projectId === projectId && inspection.visit === visit && inspection.open,

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { sampleTestProof, sampleTestVersion, staleSampleTestLook } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { readProjectMethodCoverage, type ProjectMethodCoverage } from '@/lib/automation/project/jobs/projectMethodCoverage';
@@ -65,6 +66,15 @@ async function catalogue() {
   return { project, ids, method, sources, version, proof };
 }
 
+function withArrivals(project: LibraryProject, methodId: string, photoIds: readonly string[]): LibraryProject {
+  useAutomationJobsStore.setState({ jobs: [{
+    id: 'previous-run', status: 'succeeded', createdAt: 2, updatedAt: 2,
+    plan: { kind: 'project-method-v1', recipeId: methodId, target: { kind: 'project', projectId: project.id },
+      projectMethod: { projectCreatedAt: project.createdAt, targets: [] } },
+  } as unknown as AutomationJobRecord] });
+  return { ...project, documents: project.documents.map(ref => photoIds.includes(ref.id) ? { ...ref, addedAt: 3 } : ref) };
+}
+
 function mount(props: Pick<ProjectMethodsDialogProps, 'newPhotos' | 'project' | 'selectedIds' | 'reviewJobId' | 'staleLookId' | 'onExportKept' | 'targetPhotoIds'>) {
   return render(<TooltipProvider><ProjectMethodsDialog {...props} actions={null} onClose={vi.fn()} /></TooltipProvider>);
 }
@@ -99,8 +109,9 @@ it('refreshes saved looks from a scoped peer hint and keeps an unsaved rename av
 });
 
 it('opens directly at Apply, uses exactly the notice photos even with an unrelated selection, and opens their review', async () => {
-  const { ids, method, project } = await catalogue();
+  const { ids, method, project: base } = await catalogue();
   const photoIds = ids.slice(3);
+  const project = withArrivals(base, method.methodId, photoIds);
   const { container } = mount({ project, selectedIds: ids.slice(0, 3), newPhotos: { methodId: method.methodId, photoIds } });
   await screen.findByRole('heading', { name: COPY.runTitle });
   await screen.findByText(COPY.runNew(2));
@@ -111,6 +122,34 @@ it('opens directly at Apply, uses exactly the notice photos even with an unrelat
   const submission: AutomationJobSubmission = ports.submit.mock.calls[0]![0];
   expect(submission.plan.projectMethod).toMatchObject({ browserOnly: true, targets: photoIds.map(documentRefId => ({ documentRefId })) });
   expect(ports.readSource.mock.calls.map(([, id]) => id)).toEqual(photoIds);
+});
+
+it.each([true, false])('describes first-run notice photos as waiting to try the look (preselected look: %s)', async preselected => {
+  const { ids, method, project } = await catalogue();
+  mount({ project, selectedIds: [], newPhotos: {
+    ...(preselected && { methodId: method.methodId }), photoIds: ids.slice(3), waitingToTry: true,
+  } });
+  if (!preselected) {
+    await screen.findByText(COPY.coverage(2, 5, 1, 0, 2));
+    expect(screen.queryByText(COPY.coverage(2, 5, 1, 2))).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: COPY.applyWaiting(2) }));
+  }
+  await screen.findByText(PROJECT_CARD_COPY.tryPhotoScope(2));
+  expect(screen.queryByText(COPY.runNew(2))).toBeNull();
+});
+
+it('keeps the arrival wording when the notice opens a chooser and the chosen look has never run', async () => {
+  const { ids, project, method } = await catalogue();
+  const arrivals = ids.slice(3);
+  mount({ project: withArrivals(project, 'another-look', arrivals), selectedIds: [], newPhotos: { photoIds: arrivals } });
+  await screen.findByText(COPY.coverage(2, 5, 1, 2));
+  fireEvent.click(await screen.findByRole('button', { name: COPY.applyNew(arrivals.length) }));
+  await screen.findByText(COPY.runNew(arrivals.length));
+  fireEvent.click(screen.getByRole('button', { name: COPY.run }));
+  await waitFor(() => expect(ports.submit).toHaveBeenCalledTimes(1));
+  const submission: AutomationJobSubmission = ports.submit.mock.calls[0]![0];
+  expect(submission.plan.recipeId).toBe(method.methodId);
+  expect(submission.plan.projectMethod).toMatchObject({ browserOnly: true, targets: arrivals.map(documentRefId => ({ documentRefId })) });
 });
 
 it('keeps a two-photo finding on-device and scoped through applying a saved look', async () => {
@@ -172,7 +211,8 @@ it.each(['as review opens', 'at Run'] as const)('keeps an unsaved Redo out of a 
 });
 
 it('shows per-look coverage and both actions from the normal list, then uses only the requested subset from a scoped list', async () => {
-  const { ids, method, project } = await catalogue();
+  const { ids, method, project: base } = await catalogue();
+  const project = withArrivals(base, method.methodId, ids.slice(3));
   const ordinary = mount({ project, selectedIds: ids.slice(0, 3) });
   await screen.findByText(COPY.coverage(2, 5, 1, 2));
   const row = document.querySelector(`[data-project-method-saved="${method.methodId}"]`) as HTMLElement;
@@ -252,7 +292,8 @@ it('keeps the selected-photos entry scoped by default when no higher-priority sc
       thumbnail: null, addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: `m-${i}` },
     })),
   ];
-  const mixedProject: LibraryProject = { id: 'mixed-priority', name: 'Mixed Priority', createdAt: 1, updatedAt: 1, documents: mixedDocs };
+  const mixedProject = withArrivals({ id: 'mixed-priority', name: 'Mixed Priority', createdAt: 1, updatedAt: 1, documents: mixedDocs },
+    method.methodId, smallIds.slice(2));
   ports.saved.mockResolvedValue({ methods: [method] });
 
   // 1) New photos beats matching size group, selection, and project.
@@ -613,7 +654,7 @@ it('selects just a need-check group’s photos in the project and closes without
   }
 });
 
-it('feeds replacement and target-head coverage into Apply… and the N new photos radio', async () => {
+it('offers arrivals and replacements as new while an older edited original waits to be tried', async () => {
   const { ids, project: baseProject, sources, version, proof } = await catalogue();
   const seededProject: LibraryProject = {
     ...baseProject,
@@ -715,7 +756,7 @@ it('feeds replacement and target-head coverage into Apply… and the N new photo
           versions: [{ id: 'ver-extra-3', tileDocumentId: 'older-3', savedAt: 17, estimatedBytes: 64, revisionAtSave: 1 }],
         };
       }
-      return doc;
+      return { ...doc, addedAt: 12 };
     }),
   };
 
@@ -735,13 +776,15 @@ it('feeds replacement and target-head coverage into Apply… and the N new photo
     return enabled ? result : null;
   });
 
+  useAutomationJobsStore.setState({ jobs: [jobRecord] });
   mount({ project: evolvedProject, selectedIds: [ids[0]!, ids[2]!] });
-  await screen.findByText(COPY.coverage(1, 5, 1, 3));
-  expect(screen.getByRole('button', { name: COPY.applyNew(3) })).toBeTruthy();
+  await screen.findByText(COPY.coverage(1, 5, 1, 2, 1));
+  expect(screen.getByRole('button', { name: COPY.applyNew(2) })).toBeTruthy();
 
   fireEvent.click(screen.getByRole('button', { name: COPY.apply }));
-  const newRadio = await screen.findByRole<HTMLInputElement>('radio', { name: COPY.runNew(3) });
+  const newRadio = await screen.findByRole<HTMLInputElement>('radio', { name: COPY.runNew(2) });
   expect(newRadio.checked).toBe(true);
+  expect(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runWaiting(1) }).checked).toBe(false);
   expect(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runSelection(2) }).checked).toBe(false);
   expect(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runProject(5) }).checked).toBe(false);
 
@@ -750,7 +793,30 @@ it('feeds replacement and target-head coverage into Apply… and the N new photo
   const submitted = ports.submit.mock.calls[0]![0] as AutomationJobSubmission;
   expect(submitted.plan.projectMethod).toMatchObject({
     browserOnly: true,
-    targets: [ids[1]!, ids[3]!, ids[4]!].map(documentRefId => ({ documentRefId })),
+    targets: [ids[1]!, ids[4]!].map(documentRefId => ({ documentRefId })),
+  });
+});
+
+it('labels existing photos as waiting on the first run and preserves their scoped Apply action', async () => {
+  const { ids, method, project } = await catalogue();
+  ports.coverage.mockReturnValue(new Map([[method.methodId, { kept: 0, prepared: 0, total: 5, newPhotoIds: ids }]]));
+  const first = mount({ project, selectedIds: [] });
+  await screen.findByText(COPY.coverage(0, 5, 0, 0, 5));
+  expect(screen.queryByRole('button', { name: COPY.applyNew(5) })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: COPY.apply }));
+  expect(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runWaiting(5) }).checked).toBe(true);
+  expect(screen.queryByRole('radio', { name: COPY.runNew(5) })).toBeNull();
+  first.unmount();
+
+  const noticeIds = [ids[1]!];
+  mount({ project, selectedIds: [], newPhotos: { photoIds: noticeIds } });
+  fireEvent.click(await screen.findByRole('button', { name: COPY.applyWaiting(1) }));
+  await screen.findByText(COPY.runWaiting(1));
+  fireEvent.click(screen.getByRole('button', { name: COPY.run }));
+  await waitFor(() => expect(ports.submit).toHaveBeenCalledTimes(1));
+  const submission: AutomationJobSubmission = ports.submit.mock.calls[0]![0];
+  expect(submission.plan.projectMethod).toMatchObject({
+    browserOnly: true, targets: noticeIds.map(documentRefId => ({ documentRefId })),
   });
 });
 

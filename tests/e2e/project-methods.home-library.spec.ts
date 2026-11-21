@@ -1,15 +1,24 @@
-import { existsSync, readdirSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { PNG } from 'pngjs';
+import { DEFAULT_ARCHIVE_LIMITS } from '@/lib/platform/archiveLimits';
+import { openZipReader } from '@/lib/project/projectArchiveZip';
 import { PROJECT_METHODS_COPY as COPY, PROJECT_METHOD_NEED_CHECK_GROUPS } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
+import { PROJECT_METHOD_REVIEW_COPY as SECTIONS } from '@/ui/projects/project-methods-lazy/projectMethodReviewCopy';
+import { PROJECT_METHOD_TEACH_STEP_COPY as TEACH } from '@/ui/projects/project-methods-lazy/projectMethodTeachStepCopy';
+import { BATCH_EXPORT_REVIEW_COPY as EXPORT } from '@/ui/projects/batch-export-review-lazy/batchExportReviewCopy';
+import { PROJECT_BATCH_EXPORT_COPY as EXPORT_SCOPE } from '@/ui/projects/projectBatchExportCopy';
+import { PROJECT_DOCUMENT_SELECTION_COPY } from '@/ui/projects/projectDetailCopy';
 import { PROJECT_CARD_COPY as WAITING } from '@/ui/projects/projectCardCopy';
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
 import { PROJECT_METHODS_LAUNCH } from '@/ui/projects/projectMethodsRequest';
 import { collectBrowserErrors, libraryApi, openFreshEditor } from './helpers';
+import { catalogueArrivals, catalogueDocuments, catalogueOriginals, dropMethodPhotos, photoPaths, saveCatalogueLook, useOnDeviceMethodFixture } from './project-methods-fixtures';
 
 // Real product photographs are git-ignored; the journey runs only where they are present on this device.
-const PHOTO_ROOT = resolve(process.env.GIMPSHOP_OPEN_PHOTOS ?? 'tests/fixtures/photos/open', 'product');
-const photos = existsSync(PHOTO_ROOT) ? readdirSync(PHOTO_ROOT).filter(name => /\.(jpe?g|png)$/i.test(name)).sort().map(name => join(PHOTO_ROOT, name)) : [];
+const photos = photoPaths(resolve(process.env.GIMPSHOP_OPEN_PHOTOS ?? 'tests/fixtures/photos/open', 'product'));
 
 type StoredRef = { id: string; source: { kind: string; tileDocumentId?: string }; versions?: unknown[]; revisionAtAdd?: number };
 function storedRefs(page: Page, projectId: string): Promise<StoredRef[]> {
@@ -24,14 +33,62 @@ function storedRefs(page: Page, projectId: string): Promise<StoredRef[]> {
     };
   }), projectId);
 }
-async function dropPhotos(page: Page, target: Locator, paths: readonly string[]) {
-  // A drop is the only way a test can hand real files to the project pane; buttons below use real input.
-  await page.evaluate(() => { const input = document.createElement('input'); input.type = 'file'; input.multiple = true; input.id = 'method-photos'; input.hidden = true; document.body.append(input); });
-  await page.locator('#method-photos').setInputFiles([...paths]);
-  const transfer = await page.evaluateHandle(() => { const input = document.getElementById('method-photos') as HTMLInputElement; const t = new DataTransfer(); for (const file of input.files ?? []) t.items.add(file); input.remove(); return t; });
-  await target.dispatchEvent('dragover', { dataTransfer: transfer });
-  await target.dispatchEvent('drop', { dataTransfer: transfer });
-  await transfer.dispose();
+async function storedRuns(page: Page, projectId: string) {
+  return page.evaluate(async id => {
+    const { automationJobsDatabase } = await import('/src/lib/automation/project/jobs/database.ts') as typeof import('@/lib/automation/project/jobs/database');
+    const { jobs } = await automationJobsDatabase.list();
+    return jobs.filter(job => job.plan.target.kind === 'project' && job.plan.target.projectId === id && job.plan.projectMethod)
+      .map(job => job.plan.projectMethod!.targets.map(target => target.documentRefId));
+  }, projectId);
+}
+
+function resultIds(root: Locator, state: string): Promise<string[]> {
+  return root.locator(`[data-project-method-result-state="${state}"]`).evaluateAll(rows =>
+    rows.map(row => row.getAttribute('data-project-method-result')!).sort());
+}
+
+function savedPixels(page: Page, tileDocumentId: string) {
+  return page.evaluate(async id => {
+    const { loadProjectDocumentComposite } = await import('/src/lib/library/projectDocuments.ts') as typeof import('@/lib/library/projectDocuments');
+    const pixels = await loadProjectDocumentComposite(id);
+    if (!pixels) throw new Error(`Saved composite missing for ${id}.`);
+    const { width, height, data } = pixels;
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array(data)));
+    return { width, height, sha256: Array.from(digest, value => value.toString(16).padStart(2, '0')).join('') };
+  }, tileDocumentId);
+}
+
+async function exportProjectPhotos(page: Page, detail: Locator, scope: string, count: number, appearance: string) {
+  await detail.locator('[data-project-export-photos]').click();
+  const dialog = page.getByRole('dialog', { name: EXPORT.projectTitle, exact: true });
+  const choose = async (label: string, option: string) => {
+    await dialog.getByRole('combobox', { name: label, exact: true }).click();
+    await page.getByRole('option', { name: option, exact: true }).click();
+  };
+  const option = EXPORT.scopeOption(scope, count);
+  await choose(EXPORT.scopeLabel, option);
+  await expect(dialog.getByRole('combobox', { name: EXPORT.scopeLabel })).toHaveText(option);
+  await expect(dialog.locator('[data-batch-export-appearance]')).toHaveText(appearance);
+  await choose(EXPORT.formatLabel, EXPORT.formats.png);
+  if (scope === EXPORT_SCOPE.photoScopes.selected) {
+    await choose(EXPORT.longEdgeLabel, EXPORT.longEdgePresets.full);
+  } else {
+    await choose(EXPORT.longEdgeLabel, EXPORT.longEdgePresets.custom);
+    await dialog.getByLabel(EXPORT.customLongEdgeLabel).fill('320');
+  }
+  const [download] = await Promise.all([
+    page.waitForEvent('download', { timeout: 120_000 }),
+    dialog.getByRole('button', { name: EXPORT.zip(count), exact: true }).click({ timeout: 15_000 }),
+  ]);
+  expect(await download.failure()).toBeNull();
+  const receipt = page.getByRole('region', { name: PROJECT_DOCUMENT_SELECTION_COPY.results, exact: true });
+  await expect(receipt).toContainText(EXPORT_SCOPE.photoScopeCount(scope, count));
+  await expect(receipt).toContainText(PROJECT_DOCUMENT_SELECTION_COPY.deliverySummary(count, 0, 0));
+  await receipt.getByRole('button', { name: EXPORT_SCOPE.dismiss }).click();
+  const file = await download.path();
+  if (!file) throw new Error('The export download has no local file.');
+  const bytes = await readFile(file);
+  return openZipReader(new Blob([new Uint8Array(bytes)]), 'Project export fixture', DEFAULT_ARCHIVE_LIMITS);
 }
 
 test.setTimeout(30 * 60_000);
@@ -104,7 +161,7 @@ test('samples → proof → saved method → run → review → Keep → Undo �
   const external: string[] = [];
   // The pinned model answers with bytes that fail its SHA-256 check, so IS-Net is exercised and refused without a
   // network error in the console; the method falls back to its classical/SAM result exactly as without the model.
-  await page.route(SALIENT_OBJECT_MODEL.url, route => route.fulfill({ status: 200, contentType: 'application/octet-stream', body: Buffer.from('not the pinned model') }));
+  await useOnDeviceMethodFixture(page);
   page.on('request', request => {
     const url = new URL(request.url());
     if (!url.protocol.startsWith('http') || url.hostname === '127.0.0.1') return;
@@ -118,7 +175,7 @@ test('samples → proof → saved method → run → review → Keep → Undo �
   const detail = page.locator(`[data-project-detail="${project.id}"]`);
   await expect(detail).toBeVisible();
   await expect(detail.locator('[data-engine-status-badge], [data-engine-connection]')).toHaveCount(0);
-  await dropPhotos(page, detail, photos.slice(0, 8));
+  await dropMethodPhotos(page, detail, photos.slice(0, 8));
   await expect(page.locator('[data-project-doc-tile]')).toHaveCount(8, { timeout: 180_000 });
 
   // Tiles can be chosen while originals are checked, even before three products have been found.
@@ -127,7 +184,8 @@ test('samples → proof → saved method → run → review → Keep → Undo �
   await expect(dialog.locator('[data-project-methods-view="samples"]')).toBeVisible({ timeout: 30_000 });
   const options = dialog.locator('[data-project-method-sample-option]');
   await expect(options).toHaveCount(8);
-  await expect(dialog.locator('[data-project-method-sample-check-progress]')).toHaveCount(0, { timeout: 90_000 });
+  await expect(dialog.getByRole('status').and(dialog.locator('[data-project-method-sample-readiness]')))
+    .toContainText(COPY.sampleCheckProgress(3, 3), { timeout: 90_000 });
   const chosen = () => dialog.locator('[data-project-method-sample-option][aria-pressed="true"]').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-project-method-sample-option')!));
   const allIds = await options.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-project-method-sample-option')!));
   const tried = new Set<string>();
@@ -211,6 +269,7 @@ test('samples → proof → saved method → run → review → Keep → Undo �
   const changed = await ready.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-project-method-result')!));
   const needsCheck = dialog.locator('[data-project-method-result-state="needs-check"]');
   await expect(needsCheck).toHaveCount(3);
+  const checkedIds = await resultIds(review, 'needs-check');
   const waiting = detail.locator('[data-project-waiting]');
   await expect(waiting).toContainText(WAITING.ready(5));
   await expect(waiting.locator('[data-project-method-review-open]')).toHaveText(WAITING.reviewWaiting);
@@ -224,14 +283,33 @@ test('samples → proof → saved method → run → review → Keep → Undo �
   await expect(checksSection.locator('[data-project-method-result]')).toHaveCount(3);
   await expect(checksSection.getByText(new RegExp(`^${PROJECT_METHOD_NEED_CHECK_GROUPS['possible-overlay-text'].title} \\(\\d+\\)$`))).toHaveCount(0);
   await expect(checksSection.getByText(new RegExp(`^${PROJECT_METHOD_NEED_CHECK_GROUPS['overlay-text'].title} \\(\\d+\\)$`))).toHaveCount(0);
-  await expect(checksSection.getByText(COPY.needCheckGroupHeading(PROJECT_METHOD_NEED_CHECK_GROUPS['cropped-at-edge'].title, 1))).toBeVisible();
-  await expect(checksSection.getByText(COPY.needCheckGroupHeading(PROJECT_METHOD_NEED_CHECK_GROUPS['multiple-products'].title, 1))).toBeVisible();
+  const edgeReason = COPY.needCheckGroupHeading(PROJECT_METHOD_NEED_CHECK_GROUPS['cropped-at-edge'].title, 1);
+  await expect(checksSection.getByText(edgeReason, { exact: true })).toBeVisible();
+  await expect(checksSection.getByText(COPY.needCheckGroupHeading(PROJECT_METHOD_NEED_CHECK_GROUPS['multiple-products'].title, 1), { exact: true })).toBeVisible();
   await expect(checksSection.getByRole('button', { name: COPY.openInEditor })).toHaveCount(3);
   await expect(dialog.getByRole('button', { name: COPY.openInAsk })).toHaveCount(0);
+  await expect(checksSection.getByRole('button', { name: TEACH.teachStepAction, exact: true })).toHaveCount(0);
+  await expect(checksSection.locator('[data-project-method-teach-entry-engine]')).toHaveCount(0);
   await expect(footer.getByText(COPY.keptCount(0, 5))).toBeVisible();
   await expect(footer.getByRole('button', { name: COPY.keepPassing(5), exact: true })).toBeEnabled();
-  await page.screenshot({ path: testInfo.outputPath('review-1440.png') });
-  await page.setViewportSize({ width: 1280, height: 720 });
+  const nav = review.getByRole('navigation', { name: SECTIONS.navigation });
+  const readyLink = nav.getByRole('link', { name: SECTIONS.ready(5) });
+  const checksLink = nav.getByRole('link', { name: SECTIONS.checks(3) });
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }]) {
+    await page.setViewportSize(viewport);
+    await expect(checksLink).toBeInViewport();
+    await expect(readyLink).toBeInViewport();
+    await expect(nav.getByRole('link')).toHaveCount(2);
+    await page.screenshot({ path: testInfo.outputPath(`review-${viewport.width}.png`) });
+    if (viewport.width === 1440) await checksLink.click();
+    else await checksLink.press('Enter');
+    await expect(checksSection.getByRole('heading', { name: COPY.checksSection(3), exact: true })).toBeFocused();
+    await checksSection.getByRole('button', { name: SECTIONS.reason(edgeReason), exact: true }).press('Enter');
+    await expect(checksSection.locator('summary').filter({ hasText: edgeReason })).toBeFocused();
+    await readyLink.press('Enter');
+    await expect(readySection.getByRole('heading', { name: COPY.readySection(5), exact: true })).toBeFocused();
+    await review.locator('#project-method-review-title').scrollIntoViewIfNeeded();
+  }
   await expect(footer.getByRole('button', { name: COPY.keepPassing(5), exact: true })).toBeInViewport();
   await expect(footer.getByRole('button', { name: COPY.done })).toBeInViewport();
   await page.screenshot({ path: testInfo.outputPath('review-1280.png') });
@@ -265,8 +343,19 @@ test('samples → proof → saved method → run → review → Keep → Undo �
   await expect(footer.getByText(COPY.keptCount(1, 5))).toBeVisible();
   await expect(review.getByRole('heading', { name: COPY.readySection(4), exact: true })).toBeVisible();
 
-  // The other four results each get one saved version.
+  // Stop after the first bulk commit. Only the in-flight photo can also settle.
   await footer.getByRole('button', { name: COPY.keepPassing(4), exact: true }).click();
+  await expect(review.locator('[data-project-method-result-state="kept"]')).toHaveCount(2, { timeout: 120_000 });
+  await footer.getByRole('button', { name: COPY.keepStop, exact: true }).click();
+  await expect(dialog.locator('[data-project-method-activity="keep"]')).toHaveCount(0, { timeout: 120_000 });
+  const stopped = await storedRefs(page, project.id);
+  const published = stopped.filter(ref => ref.source.tileDocumentId !== before.find(prior => prior.id === ref.id)?.source.tileDocumentId);
+  expect(published.length).toBeGreaterThanOrEqual(2);
+  expect(published.length).toBeLessThanOrEqual(3);
+  const remaining = changed.filter(id => !published.some(ref => ref.id === id)).sort();
+  expect(await resultIds(review, 'changed')).toEqual(remaining);
+  await expect(nav.getByRole('link', { name: SECTIONS.kept(published.length) })).toBeInViewport();
+  await footer.getByRole('button', { name: COPY.keepPassing(remaining.length), exact: true }).click();
   await expect(footer.getByText(COPY.keptCount(5, 5))).toBeVisible({ timeout: 600_000 });
   await expect(dialog.locator('[data-project-method-activity="keep"]')).toHaveCount(0, { timeout: 600_000 });
   await expect(footer.getByRole('button', { name: COPY.keepPassing(0), exact: true })).toHaveCount(0);
@@ -295,8 +384,38 @@ test('samples → proof → saved method → run → review → Keep → Undo �
   await expect(dialog).toHaveCount(0);
   await expect(detail).toBeVisible();
 
+  const docs = await catalogueDocuments(page, project.id, 8);
+  const sourceRefs = await storedRefs(page, project.id);
+  const heldId = docs.filter(doc => checkedIds.includes(doc.id))
+    .sort((left, right) => left.width * left.height - right.width * right.height)[0]!.id;
+  const keptIds = changed.slice(1, 3);
+  // Two photos use individual downloads. The third selection exercises the ZIP path.
+  const selectedIds = [...keptIds, heldId];
+  const all = await exportProjectPhotos(page, detail, EXPORT_SCOPE.photoScopes.all, 8, EXPORT.scopeAppearance(4, 3));
+  expect(all.entries.size).toBe(8);
+  const edited = await exportProjectPhotos(page, detail, EXPORT_SCOPE.photoScopes['edited-kept'], 4, EXPORT.scopeAppearance(4, 0));
+  const fileName = (id: string) => `${docs.find(doc => doc.id === id)!.title.replace(/\.[^.]+$/, '')}.png`;
+  expect([...edited.entries.keys()].sort()).toEqual(changed.slice(1).map(fileName).sort());
+  const tile = (id: string) => detail.locator(`[data-project-doc-tile="${id}"]`);
+  for (const [index, id] of selectedIds.entries()) {
+    await tile(id).click({ modifiers: index === 0 ? [] : ['ControlOrMeta'] });
+  }
+  const selected = await exportProjectPhotos(page, detail, EXPORT_SCOPE.photoScopes.selected, 3, EXPORT.scopeAppearance(2, 1));
+  expect([...selected.entries.keys()].sort()).toEqual(selectedIds.map(fileName).sort());
+  for (const id of selectedIds) {
+    const ref = sourceRefs.find(candidate => candidate.id === id)!;
+    const original = before.find(candidate => candidate.id === id)!;
+    const bytes = await selected.read(fileName(id));
+    expect(bytes).not.toBeNull();
+    const { width, height, data } = PNG.sync.read(Buffer.from(bytes!));
+    const expectedPixels = await savedPixels(page, id === heldId ? original.source.tileDocumentId! : ref.source.tileDocumentId!);
+    expect({ width, height, sha256: createHash('sha256').update(data).digest('hex') }).toEqual(expectedPixels);
+    if (id !== heldId) expect(expectedPixels).not.toEqual(await savedPixels(page, original.source.tileDocumentId!));
+  }
+  expect(await storedRefs(page, project.id)).toEqual(sourceRefs);
+
   // The waiting line surfaces the new arrivals ahead of lingering checks while keeping checks beside it.
-  await dropPhotos(page, detail, photos.slice(8, 10));
+  await dropMethodPhotos(page, detail, photos.slice(8, 10));
   await expect(page.locator('[data-project-doc-tile]')).toHaveCount(10, { timeout: 180_000 });
   const beforeRerun = await storedRefs(page, project.id);
   const ids = beforeRerun.map(ref => ref.id).filter(id => !before.some(ref => ref.id === id));
@@ -320,3 +439,130 @@ test('samples → proof → saved method → run → review → Keep → Undo �
   expect(external).toEqual([]);
   errors.assertClean();
 });
+
+const outsideSizeChoice = new Set(['71-WoodLockers_Premier_FogLockers', '73-92368BLU-A_Featured']);
+const catalogueCases = [
+  { title: 'default 40, then five arrivals', width: 1440, height: 900, margin: 7.5, all: false, laterChecks: 0 },
+  { title: 'opt in to 42 and review 16 + 1 checks', width: 1440, height: 900, margin: 7.5, all: true, laterChecks: 1 },
+  { title: 'opt in to 42 and review 16 + 2 checks', width: 1280, height: 720, margin: 5, all: true, laterChecks: 2 },
+] as const;
+
+for (const scenario of catalogueCases) {
+  test(`mixed-size catalogue: ${scenario.title}`, async ({ page }, testInfo) => {
+    test.skip(catalogueOriginals.length !== 42 || catalogueArrivals.length !== 5,
+      'Needs the local 42-photo locker and mailbox catalogue plus five mailbox arrivals.');
+    const errors = collectBrowserErrors(page);
+    await useOnDeviceMethodFixture(page);
+    await page.setViewportSize({ width: scenario.width, height: scenario.height });
+    await openFreshEditor(page);
+    const project = await libraryApi(page).createProject('Lockers & Mailboxes Catalogue');
+    await page.locator('[data-hub-nav="projects"]').click();
+    await page.locator(`[data-project-card="${project.id}"]`).click();
+    const detail = page.locator(`[data-project-detail="${project.id}"]`);
+    await dropMethodPhotos(page, detail, catalogueOriginals);
+    const original = await catalogueDocuments(page, project.id, 42);
+    expect(original.filter(doc => doc.width === 1000 && doc.height === 1000)).toHaveLength(31);
+    const included = original.filter(doc => !outsideSizeChoice.has(doc.title));
+    expect(included).toHaveLength(40);
+
+    const openLooks = detail.locator('[data-project-methods-open]');
+    const dialog = page.getByRole('dialog', { name: COPY.title, exact: true });
+    const review = dialog.locator('[data-project-method-review]');
+    const footer = dialog.locator('[data-project-method-review-footer]');
+    const lookName = 'Catalogue White';
+    await openLooks.click();
+    await saveCatalogueLook(dialog, lookName, scenario.margin);
+    const sized = dialog.getByRole('radio', { name: COPY.runSizeChoice(40), exact: true });
+    const all = dialog.getByRole('radio', { name: COPY.runProjectIncludingOutside(42, 2), exact: true });
+    await expect(sized).toBeChecked();
+    await expect(all).not.toBeChecked();
+    await expect(dialog.getByText(COPY.includedSizeMix(31, 9, 1000, 1000))).toBeVisible();
+    await expect(dialog.getByText(COPY.mixedSizesOthers(2))).toBeVisible();
+    const waiting = detail.locator('[data-project-waiting]');
+    await expect(waiting).toContainText(WAITING.photosToTry(42, lookName));
+    if (scenario.all) {
+      await all.press('Space');
+      await expect(all).toBeChecked();
+    }
+    const apply = async (targetIds: readonly string[]) => {
+      const refs = await storedRefs(page, project.id);
+      const prior = await storedRuns(page, project.id);
+      await dialog.getByRole('button', { name: COPY.run, exact: true }).click();
+      await expect(review).toHaveAttribute('data-project-method-review', 'ready', { timeout: 300_000 });
+      const runs = await storedRuns(page, project.id);
+      expect(runs).toHaveLength(prior.length + 1);
+      const next = runs.find(ids => !prior.some(previous => previous.join() === ids.join()));
+      expect(next?.slice().sort()).toEqual(targetIds.slice().sort());
+      expect(await storedRefs(page, project.id)).toEqual(refs);
+      await expect(review.locator('[data-project-method-result]')).toHaveCount(targetIds.length);
+      return resultIds(review, 'needs-check');
+    };
+    const keep = async (count: number) => {
+      await footer.getByRole('button', { name: COPY.keepPassing(count), exact: true }).click();
+      await expect(review.locator('[data-project-method-result-state="kept"]')).toHaveCount(count, { timeout: 300_000 });
+      await expect(dialog.locator('[data-project-method-activity]')).toHaveCount(0);
+    };
+    const done = async () => {
+      await footer.getByRole('button', { name: COPY.done, exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+    };
+    const firstChecks = await apply((scenario.all ? original : included).map(doc => doc.id));
+    if (scenario.all) {
+      expect(firstChecks).toHaveLength(16);
+      await keep(26);
+    }
+    await done();
+
+    await dropMethodPhotos(page, detail, catalogueArrivals);
+    const after = await catalogueDocuments(page, project.id, 47);
+    const arrivalIds = after.filter(doc => !original.some(before => before.id === doc.id)).map(doc => doc.id);
+    expect(arrivalIds).toHaveLength(5);
+    if (scenario.all) {
+      await expect(waiting).toContainText(WAITING.newPhotos(5, lookName));
+      await waiting.getByRole('button', { name: WAITING.applyToPhotos(5), exact: true }).click();
+      await expect(dialog.getByText(COPY.runNew(5), { exact: true })).toBeVisible();
+    } else {
+      await openLooks.click();
+      await dialog.locator('[data-project-method-saved]').filter({ hasText: lookName }).getByRole('button', { name: COPY.apply, exact: true }).click();
+      await expect(dialog.getByRole('radio', { name: COPY.runNew(5), exact: true })).toBeChecked();
+      await expect(dialog.getByRole('radio', { name: COPY.runWaiting(2), exact: true })).not.toBeChecked();
+    }
+    const laterChecks = await apply(arrivalIds);
+    if (!scenario.all) {
+      errors.assertClean();
+      return;
+    }
+    expect(laterChecks).toHaveLength(scenario.laterChecks);
+    await keep(5 - scenario.laterChecks);
+    await done();
+
+    const reviewButton = waiting.getByRole('button', { name: WAITING.reviewWaiting, exact: true });
+    await expect(waiting).toContainText(WAITING.checks(16 + scenario.laterChecks));
+    await expect(reviewButton).toHaveCount(1);
+    const earlier = page.getByRole('menuitem', { name: WAITING.reviewBatch(lookName, 16, 42), exact: true });
+    const later = page.getByRole('menuitem', { name: WAITING.reviewBatch(lookName, scenario.laterChecks, 5), exact: true });
+    const assertChecks = async (scope: number, ids: string[]) => {
+      await expect(review.locator('[data-project-method-result]')).toHaveCount(scope);
+      await expect(review.getByRole('heading', { name: COPY.checksSection(ids.length), exact: true })).toBeFocused();
+      expect(await resultIds(review, 'needs-check')).toEqual(ids);
+    };
+    await reviewButton.click();
+    await expect(page.getByRole('menuitem')).toHaveCount(2);
+    await expect(later).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('outstanding-review-menu.png') });
+    await earlier.click();
+    await assertChecks(42, firstChecks);
+    await done();
+    await expect(reviewButton).toBeFocused();
+    await reviewButton.press('Enter');
+    await expect(later).toBeFocused();
+    await page.keyboard.press('Enter');
+    await assertChecks(5, laterChecks);
+    await done();
+    await detail.locator('[data-project-detail-back]').click();
+    await page.locator(`[data-project-card-status="${project.id}"]`).click();
+    await earlier.click();
+    await assertChecks(42, firstChecks);
+    errors.assertClean();
+  });
+}

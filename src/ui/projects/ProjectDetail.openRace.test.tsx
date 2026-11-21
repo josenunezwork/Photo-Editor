@@ -260,7 +260,7 @@ describe('ProjectDetail open vs replace Web Locks coordination', () => {
     const replaceResult = await replacePromise;
     expect(replaceResult.replacedCount).toBe(1);
 
-    // Opener now proceeds and opens the CURRENT head (tile-1200), never the stale tile-320.
+    // The guarded open confirms the replacement head before recording the link for the mounted document.
     await waitFor(() => {
       expect(openedTiles).toEqual(['tile-1200']);
       const liveDoc = useEditorStore.getState().document;

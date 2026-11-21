@@ -18,6 +18,7 @@ import type { ProjectMethodPublicationRequest, ProjectMethodUndoRefusal, Project
 import { applyProjectMethodCandidate, type ProjectMethodResourcePort } from './projectMethodResources';
 import { methodJobJson } from './projectMethodPlan';
 import { ProjectMethodNotPublishedError, type ProjectMethodRekeepEditorRefusal } from './projectMethodTypes';
+import { measureProjectMethodTiming, startProjectMethodTiming } from './projectMethodTiming';
 
 export interface ProjectMethodPublicationData {
   readonly id: string;
@@ -55,7 +56,8 @@ export interface ProjectMethodLibraryHost extends ProjectMethodExecutionPorts {
   readonly getProject: (projectId: string) => Promise<LibraryProject | null>;
   readonly withPhoto: <T>(projectId: string, documentRefId: string, run: (context: ProjectMethodPhotoContext) => Promise<T>) => Promise<T>;
   readonly openPhotoHistory: (projectId: string, documentRefId: string) => { document: Document; history: HistoryState } | null;
-  readonly onProjectChanged: (project: LibraryProject, document: Document | undefined, refId: string, kind: 'capture' | 'restore') => void;
+  readonly onProjectChanged: (project: LibraryProject, document: Document | undefined, refId: string, kind: 'capture' | 'restore',
+    queueProjectView?: (project: LibraryProject) => void) => void;
   readonly cloudBackupEnabled: (projectId: string) => boolean;
 }
 
@@ -118,15 +120,18 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
       const open = host.openPhotoHistory(projectId, documentRefId);
       return open ? repeatHistory(open, operationId, ref).state : null;
     },
-    async publish(request: ProjectMethodPublicationRequest, start: () => Promise<boolean>) {
+    async publish(request: ProjectMethodPublicationRequest, start: () => Promise<boolean>,
+      queueProjectView?: (project: LibraryProject) => void) {
       if (host.cloudBackupEnabled(request.projectId)) throw new ProjectMethodNotPublishedError(COPY.cloudBackup);
       if (useEditorStore.getState().automationDocumentIsolationActive) throw new ProjectMethodNotPublishedError(COPY.keepRefused, false, true);
       let applying = false;
       let publicationAttempted = false;
       const staged: AuthoritativeSavedProjectDocumentSnapshot[] = [];
+      const finishBorrow = startProjectMethodTiming('keep.renderer-borrow');
       try {
       return await host.withPhoto(request.projectId, request.target.documentRefId, async context => {
-        const project = await host.getProject(request.projectId);
+        finishBorrow();
+        const project = await measureProjectMethodTiming('keep.head-read', () => host.getProject(request.projectId));
         const ref = uniqueRef(project, request.target.documentRefId);
         const changedSource = () => new ProjectMethodNotPublishedError(COPY.changedDuringKeep, false, false, false, !!request.undoneOperationId);
         if (!project || !ref || !request.assertCurrent(project) || !context.assertActive()
@@ -143,7 +148,9 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
         const sourceRevision = request.target.revisionAtAdd ?? (request.undoneOperationId ? context.revisionAtOpen : undefined);
         if (sourceRevision !== undefined && before.revision !== sourceRevision) throw changedSource();
         if (!redone) {
+          const finish = startProjectMethodTiming('keep.renderer-source-read');
           const pixels = context.renderer.readCompositePixelsSrgb(before);
+          finish();
           if (pixels.width !== source.width || pixels.height !== source.height) throw changedSource();
           const storedPixels = request.candidate.candidate.source.rgba;
           if (await sha256Bytes(pixels.data) !== source.pixelDigest
@@ -165,7 +172,7 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
           if (!await start()) throw new Error(COPY.publicationStorage);
           if (!context.assertActive() || useEditorStore.getState().document !== context.document) throw changedSource();
           const capture = async (document: Document) => {
-            const snapshot = await context.captureSnapshot(document);
+            const snapshot = await measureProjectMethodTiming('keep.editable-snapshot', () => context.captureSnapshot(document));
             staged.push(snapshot);
             return snapshot;
           };
@@ -174,9 +181,11 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
           const priorHeadTileDocumentId = ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : originalSnapshot!.tileDocumentId;
           applying = true;
           // Project Undo identifies this command; History verifies the exact documents it replays.
+          const finishHistory = startProjectMethodTiming('keep.history');
           if (live && !redone) editor.redo({ token: isolation, command: live.command });
           const applied = live ? { after: useEditorStore.getState().document!, command: live.command }
             : applyProjectMethodCandidate(request.candidate.candidate, context.document, context.renderer, { isolationToken: isolation }, request.candidate.nativePixels);
+          finishHistory();
           if (!applied || applied.after === before || useEditorStore.getState().document !== applied.after
             || live && !matchesDocumentResourceRedo(live.command, before, applied.after)
             || useEditorStore.getState().history.undoStack.at(-1) !== applied.command) {
@@ -193,25 +202,26 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
           try {
             const saved = await capture(applied.after);
             if (saved.fidelity !== 'editable' || !isCurrent()) throw new Error(COPY.captureRefused);
-            const thumbnail = await context.captureThumbnail?.(applied.after) ?? null;
+            const thumbnail = await measureProjectMethodTiming('keep.thumbnail', async () => context.captureThumbnail?.(applied.after)) ?? null;
             if (!isCurrent()) throw new Error(COPY.captureRefused);
             // Undo writes the prior row back, so it must carry the prior thumbnail's bytes: the stored record is replaced by Keep.
             const priorThumbnail = await libraryThumbnailDataUrl(ref.thumbnail);
-            const sourceProject = await host.getProject(request.projectId);
+            const sourceProject = await measureProjectMethodTiming('keep.head-read', () => host.getProject(request.projectId));
             if (!sourceProject || !request.assertCurrent(sourceProject)) throw new Error(COPY.changedDuringKeep);
-            const currentSource = await host.readSource(sourceProject, ref.id);
-            if (methodJobJson(await methodSampleWitness(source.id, currentSource)) !== methodJobJson(source)
+            const currentWitness = await measureProjectMethodTiming('keep.source-revalidation',
+              async () => methodSampleWitness(source.id, await host.readSource(sourceProject, ref.id)));
+            if (methodJobJson(currentWitness) !== methodJobJson(source)
               || !isCurrent()) throw new Error(COPY.changedDuringKeep);
             const { originalHandle: _originalHandle, ...priorRef } = { ...ref, thumbnail: priorThumbnail };
             const data: ProjectMethodPublicationData = { id: projectMethodPublicationId(request.operationId),
               jobId: request.candidate.jobId, ordinal: request.candidate.ordinal, projectId: request.projectId, operationId: request.operationId, commandId: request.operationId,
               priorRef: ref.source.kind === 'snapshot' ? structuredClone(priorRef) : { ...structuredClone(priorRef), source: { kind: 'snapshot', tileDocumentId: priorHeadTileDocumentId, fidelity: 'editable' } }, priorSourceKind: ref.source.kind === 'handle' ? 'handle' : 'snapshot', nextTileDocumentId: saved.tileDocumentId, nextRevision: applied.after.revision };
-            if (!await host.database.writeMethodPublicationData(data)) throw new Error(COPY.publicationStorage);
+            if (!await measureProjectMethodTiming('keep.publication-marker', () => host.database.writeMethodPublicationData(data))) throw new Error(COPY.publicationStorage);
             markerWritten = true;
             const preimage = rowJson(ref);
             const now = Date.now();
             publicationAttempted = true;
-            const changed = await mutateProjectTileReferences(request.projectId, fresh => {
+            const changed = await measureProjectMethodTiming('keep.library-commit', () => mutateProjectTileReferences(request.projectId, fresh => {
               if (!isCurrent() || host.cloudBackupEnabled(request.projectId)
                 || !request.assertCurrent(fresh)) return null;
               // The receipt above records this exact row; any other change since (a rename, a new thumbnail) refuses.
@@ -234,11 +244,13 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
               MAX_DOCUMENT_VERSIONS, { mode: 'archive-head', expectedHeadTileDocumentId: priorHeadTileDocumentId,
                 expectedHeadRevisionAtAdd: request.target.revisionAtAdd, expectedVersionCount: request.target.versionCount }).project;
               return planned && thumbnail ? { ...planned, documents: planned.documents.map(row => row.id === ref.id ? { ...row, thumbnail } : row) } : planned;
-            }, 'version-eviction', now, undefined, undefined, committed => { publicationAttempted = committed; });
+            }, 'version-eviction', now, undefined, undefined, committed => { publicationAttempted = committed; }));
             if (changed.status !== 'changed') { publicationAttempted = false; throw new Error(COPY.changedDuringKeep); }
             liveCommands.set(request.operationId, { command: applied.command, before });
             undoneCommands.delete(applied.command);
-            host.onProjectChanged(changed.project, applied.after, ref.id, 'capture');
+            const finishNotify = startProjectMethodTiming('keep.library-notify');
+            host.onProjectChanged(changed.project, applied.after, ref.id, 'capture', context.isolationToken ? queueProjectView : undefined);
+            finishNotify();
             return { operationId: request.operationId, commandId: request.operationId, versionId: request.operationId,
               headTileDocumentId: saved.tileDocumentId, priorHeadTileDocumentId, documentRevision: applied.after.revision,
               replacementEpoch: photoReplacementEpoch(ref) };

@@ -35,6 +35,7 @@ export function takeProjectMethodsRequest(projectId: string): boolean {
 export interface ProjectMethodNewPhotoScope {
   readonly methodId?: string;
   readonly photoIds: readonly string[];
+  readonly waitingToTry?: true;
 }
 export type ProjectMethodReviewSection = 'progress' | 'ready' | 'stopped' | 'checks';
 

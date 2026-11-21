@@ -27,14 +27,16 @@ interface Session {
 export function useProjectSampleSubjectChecks(
   active: boolean,
   options: readonly ProjectSampleOption[] | null,
-  manualSamples: readonly string[] | null,
+  selectedSamples: readonly string[] | null,
   suggest: (results: ReadonlyMap<string, ProjectSampleSubject | null> | null) => readonly string[],
   documents: LibraryProject['documents'],
   anchorClipped: boolean,
   markSet: BrandMarkSet | null = null,
+  chooseSubstitute?: (results: ReadonlyMap<string, ProjectSampleSubject | null> | null) => string | undefined,
 ): {
   readonly exactSubjects: ReadonlyMap<string, ProjectSampleSubject | null> | null;
   readonly suggested: readonly string[];
+  readonly substituteId: string | undefined;
 } {
   const [completed, setCompleted] = useState<CheckResults | null>(null);
   const latestDocuments = useRef(documents);
@@ -44,7 +46,8 @@ export function useProjectSampleSubjectChecks(
     && completed.anchorClipped === anchorClipped
     && completed.markSet === markSet ? completed.results : null;
   const suggested = useMemo(() => suggest(exactSubjects), [suggest, exactSubjects]);
-  const samples = manualSamples ?? suggested;
+  const samples = selectedSamples ?? suggested;
+  const substituteId = chooseSubstitute?.(exactSubjects);
   const sessionRef = useRef<Session | null>(null);
 
   useEffect(() => {
@@ -135,13 +138,16 @@ export function useProjectSampleSubjectChecks(
     }
     const known = new Set(options.map(option => option.sample.id));
     session.pending = samples.filter(id => known.has(id) && !session.results.has(id) && id !== session.running);
+    if (substituteId && known.has(substituteId) && !session.results.has(substituteId) && substituteId !== session.running) {
+      session.pending.push(substituteId);
+    }
     session.pump();
-  }, [active, options, anchorClipped, markSet, samples]);
+  }, [active, options, anchorClipped, markSet, samples, substituteId]);
 
   useEffect(() => () => {
     sessionRef.current?.stop();
     sessionRef.current = null;
   }, []);
 
-  return { exactSubjects, suggested };
+  return { exactSubjects, suggested, substituteId };
 }

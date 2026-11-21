@@ -10,6 +10,8 @@ import {
 } from '@/lib/library/batchExportSettings';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 
+import { PROJECT_BATCH_EXPORT_COPY as PROJECT_COPY } from '@/ui/projects/projectBatchExportCopy';
+
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 import { ProjectBatchExportReviewDialog } from './ProjectBatchExportReviewDialog';
 
@@ -22,6 +24,8 @@ async function chooseSelectOption(
   await user.click(await screen.findByRole('option', { name: optionLabel }));
 }
 
+const reviewScope = { scope: PROJECT_COPY.photoScopes.selected, lookStates: new Map() };
+const originalHandle = { kind: 'file', name: 'shoe-front.png' } as FileSystemFileHandle;
 const docs: LibraryDocumentRef[] = [
   {
     id: 'a',
@@ -67,7 +71,7 @@ describe('ProjectBatchExportReviewDialog', () => {
       <TooltipPrimitive.Provider>
         <ProjectBatchExportReviewDialog
           documents={docs}
-          hasEdits={true}
+          {...reviewScope}
           onCancel={onCancel}
           onConfirm={onConfirm}
           open={true}
@@ -88,15 +92,18 @@ describe('ProjectBatchExportReviewDialog', () => {
     expect(confirmButton.className).toContain('rounded');
     expect(confirmButton.className).not.toContain('rounded-full');
     await user.click(confirmButton);
-    expect(onConfirm).toHaveBeenCalledWith(
-      expect.objectContaining({
+    expect(onConfirm).toHaveBeenCalledWith({
+      scope: reviewScope.scope,
+      documents: docs,
+      destination: { kind: 'downloads' },
+      settings: expect.objectContaining({
         format: 'webp',
         longEdgePreset: '2048',
         quality: 82,
         namingPattern: 'prefix-seq',
         customPrefix: 'lookbook',
       }),
-    );
+    });
     expect(readRememberedBatchExportSettings().format).toBe('webp');
     expect(readRememberedBatchExportSettings().longEdgePreset).toBe('2048');
 
@@ -106,7 +113,7 @@ describe('ProjectBatchExportReviewDialog', () => {
       <TooltipPrimitive.Provider>
         <ProjectBatchExportReviewDialog
           documents={docs}
-          hasEdits={false}
+          {...reviewScope}
           onCancel={onCancel}
           onConfirm={vi.fn()}
           open={true}
@@ -126,7 +133,7 @@ describe('ProjectBatchExportReviewDialog', () => {
       <TooltipPrimitive.Provider>
         <ProjectBatchExportReviewDialog
           documents={[...docs, { ...docs[0]!, id: 'c' }]}
-          hasEdits={false}
+          {...reviewScope}
           onCancel={vi.fn()}
           onConfirm={onConfirm}
           open={true}
@@ -135,8 +142,11 @@ describe('ProjectBatchExportReviewDialog', () => {
       </TooltipPrimitive.Provider>,
     );
     expect(screen.queryByRole('button', { name: COPY.confirm(3) })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: COPY.zip }));
-    expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ format: 'jpeg' }), { kind: 'zip' });
+    fireEvent.click(screen.getByRole('button', { name: COPY.zip(3) }));
+    expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({
+      destination: { kind: 'zip' },
+      settings: expect.objectContaining({ format: 'jpeg' }),
+    }));
   });
 
   it('opens the directory picker from the folder button and keeps the review open after cancellation', async () => {
@@ -150,7 +160,7 @@ describe('ProjectBatchExportReviewDialog', () => {
       <TooltipPrimitive.Provider>
         <ProjectBatchExportReviewDialog
           documents={[...docs, { ...docs[0]!, id: 'c' }]}
-          hasEdits={false}
+          {...reviewScope}
           onCancel={vi.fn()}
           onConfirm={onConfirm}
           open={true}
@@ -159,7 +169,7 @@ describe('ProjectBatchExportReviewDialog', () => {
       </TooltipPrimitive.Provider>,
     );
 
-    const folder = screen.getByRole<HTMLButtonElement>('button', { name: COPY.saveToFolder });
+    const folder = screen.getByRole<HTMLButtonElement>('button', { name: COPY.saveToFolder(3) });
     fireEvent.click(folder);
     expect(picker).toHaveBeenCalledExactlyOnceWith({ mode: 'readwrite' });
     await waitFor(() => expect(folder.disabled).toBe(false));
@@ -167,19 +177,21 @@ describe('ProjectBatchExportReviewDialog', () => {
 
     fireEvent.click(folder);
     await waitFor(() => expect(onConfirm).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ format: 'jpeg' }),
-      { kind: 'folder', directory },
+      expect.objectContaining({
+        destination: { kind: 'folder', directory },
+        settings: expect.objectContaining({ format: 'jpeg' }),
+      }),
     ));
   });
 
-  it('presents edited vs original photo source choice when snapshot-backed photos have saved edits', async () => {
+  it('names the number of saved copies substituted when some linked originals are unavailable', async () => {
     const user = userEvent.setup();
     const onConfirm = vi.fn();
     render(
       <TooltipPrimitive.Provider>
         <ProjectBatchExportReviewDialog
-          documents={docs}
-          hasEdits={true}
+          {...reviewScope}
+          documents={[{ ...docs[0]!, originalHandle }, docs[1]!]}
           onCancel={vi.fn()}
           onConfirm={onConfirm}
           open={true}
@@ -190,13 +202,14 @@ describe('ProjectBatchExportReviewDialog', () => {
 
     const sourceSelect = screen.getByRole('combobox', { name: COPY.sourceLabel });
     expect(sourceSelect.textContent).toContain(COPY.sourceEdited);
-    expect(screen.getByText(COPY.sourceHelp)).toBeTruthy();
+    expect(screen.getByText(COPY.savedAppearanceHelp)).toBeTruthy();
 
     await chooseSelectOption(user, COPY.sourceLabel, COPY.sourceOriginals);
+    expect(screen.getByText(COPY.originalFallback(1))).toBeTruthy();
     await user.click(screen.getByRole('button', { name: COPY.confirm(2) }));
-    expect(onConfirm).toHaveBeenCalledWith(
-      expect.objectContaining({ sourceChoice: 'originals' }),
-    );
+    expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({
+      settings: expect.objectContaining({ sourceChoice: 'originals' }),
+    }));
   });
 
   it('offers Name files by SKU and optional exported-files CSV list', async () => {
@@ -212,7 +225,7 @@ describe('ProjectBatchExportReviewDialog', () => {
       <TooltipPrimitive.Provider>
         <ProjectBatchExportReviewDialog
           documents={skuDocs}
-          hasEdits={false}
+          {...reviewScope}
           onCancel={vi.fn()}
           onConfirm={onConfirm}
           open={true}
@@ -229,33 +242,40 @@ describe('ProjectBatchExportReviewDialog', () => {
 
     const csvCheckbox = document.querySelector<HTMLInputElement>('[data-batch-export-include-csv="true"]')!;
     fireEvent.click(csvCheckbox);
-    fireEvent.click(screen.getByRole('button', { name: COPY.zip }));
+    fireEvent.click(screen.getByRole('button', { name: COPY.zip(3) }));
 
-    expect(onConfirm).toHaveBeenCalledWith(
-      expect.objectContaining({
-        namingPattern: 'sku',
-        includeExportListCsv: true,
-      }),
-      { kind: 'zip' },
-    );
+    expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({
+      destination: { kind: 'zip' },
+      settings: expect.objectContaining({ namingPattern: 'sku', includeExportListCsv: true }),
+    }));
   });
 
-  it('shows the look context line when opened from a kept look', () => {
+  it('binds a named look export to its saved appearance even when originals exist', async () => {
+    const onConfirm = vi.fn();
+    const scope = PROJECT_COPY.lookScope('White Catalogue');
     render(
       <TooltipPrimitive.Provider>
         <ProjectBatchExportReviewDialog
-          documents={docs}
-          hasEdits={true}
+          lookStates={new Map([['a', 'kept'], ['b', 'kept']])}
+          documents={[{ ...docs[0]!, originalHandle }, docs[1]!]}
+          scope={scope}
           lookName="White Catalogue"
           onCancel={vi.fn()}
-          onConfirm={vi.fn()}
+          onConfirm={onConfirm}
           open={true}
           projectName="Autumn Catalogue"
         />
       </TooltipPrimitive.Provider>,
     );
 
-    expect(screen.getByText(COPY.lookContext(2, 'White Catalogue'))).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: COPY.lookTitle })).toBeTruthy();
+    expect(screen.getByText(PROJECT_COPY.photoScopeCount(scope, 2))).toBeTruthy();
+    expect(screen.getByText(COPY.scopeAppearance(2, 0))).toBeTruthy();
+    expect(screen.queryByRole('combobox', { name: COPY.sourceLabel })).toBeNull();
+    await userEvent.setup().click(screen.getByRole('button', { name: COPY.confirm(2) }));
+    expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({
+      scope, settings: expect.objectContaining({ sourceChoice: 'edited' }),
+    }));
   });
 
   it('offers Photos to include scope choices at project scope and passes the chosen subset to onConfirm', async () => {
@@ -264,41 +284,46 @@ describe('ProjectBatchExportReviewDialog', () => {
     const third: LibraryDocumentRef = { ...docs[0]!, id: 'c', title: 'locker-3.png' };
     const allDocs = [...docs, third];
     const editedKept = [docs[0]!];
+    const scopeNames = PROJECT_COPY.photoScopes;
     const selectedDocs = [docs[1]!, third];
 
     render(
       <TooltipPrimitive.Provider>
         <ProjectBatchExportReviewDialog
           documents={allDocs}
-          hasEdits={true}
-          initialScopeId="all"
+          scope={scopeNames.all}
+          lookStates={new Map([['a', 'kept'], ['b', 'needs-check'], ['c', 'ready']])}
           onCancel={vi.fn()}
           onConfirm={onConfirm}
           open={true}
           projectName="Catalogue"
           scopeOptions={[
-            { id: 'all', documents: allDocs, hasEdits: true },
-            { id: 'edited-kept', documents: editedKept, hasEdits: true },
-            { id: 'selected', documents: selectedDocs, hasEdits: false },
+            { id: 'all', documents: allDocs },
+            { id: 'edited-kept', documents: editedKept },
+            { id: 'selected', documents: selectedDocs },
           ]}
         />
       </TooltipPrimitive.Provider>,
     );
 
     expect(screen.getByRole('dialog', { name: COPY.projectTitle })).toBeTruthy();
-    expect(screen.getByRole('combobox', { name: COPY.scopeLabel }).textContent).toContain(COPY.scopeAll(3));
-    expect(screen.getByRole('button', { name: COPY.zip })).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: COPY.scopeLabel }).textContent).toContain(COPY.scopeOption(scopeNames.all, 3));
+    expect(screen.getByRole('button', { name: COPY.zip(3) })).toBeTruthy();
 
-    await chooseSelectOption(user, COPY.scopeLabel, COPY.scopeEditedKept(1));
+    expect(screen.getByText(COPY.scopeAppearance(1, 1))).toBeTruthy();
+    await chooseSelectOption(user, COPY.scopeLabel, COPY.scopeOption(scopeNames['edited-kept'], 1));
+    expect(screen.getByText(COPY.scopeAppearance(1, 0))).toBeTruthy();
     expect(screen.getByRole('button', { name: COPY.confirm(1) })).toBeTruthy();
 
-    await chooseSelectOption(user, COPY.scopeLabel, COPY.scopeSelected(2));
+    await chooseSelectOption(user, COPY.scopeLabel, COPY.scopeOption(scopeNames.selected, 2));
     expect(screen.queryByRole('combobox', { name: COPY.sourceLabel })).toBeNull();
     await user.click(screen.getByRole('button', { name: COPY.confirm(2) }));
-    expect(onConfirm).toHaveBeenCalledWith(
-      expect.objectContaining({ format: 'jpeg' }),
-      undefined,
-      selectedDocs,
-    );
+    expect(screen.getByText(COPY.scopeAppearance(0, 1))).toBeTruthy();
+    expect(onConfirm).toHaveBeenCalledWith({
+      scope: scopeNames.selected,
+      settings: expect.objectContaining({ format: 'jpeg' }),
+      destination: { kind: 'downloads' },
+      documents: selectedDocs,
+    });
   });
 });
