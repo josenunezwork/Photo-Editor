@@ -1,3 +1,13 @@
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+// 1. Adapter Contracts — host ports, draft witnesses, and retained resources.
+// 2. Source Admission and Ownership — native source binding and candidate lifetimes.
+// 3. Draft Display and Proof — resource IDs, preview presentation, and evidence.
+// 4. Publication Resources — adjustment publication and History resource ownership.
+// 5. Host Routes and Masks — native preparation, captures, and accepted regions.
+// 6. Keep Review and Publication — review claims and full-size document changes.
+// 7. Preview Cleanup — audition leases, dismissal, and disposal.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+
 import { creativeAssignmentOperationStagesV1, usesOrderedAdjustmentStagesV1 } from '@/lib/automation/agent/creativePartner/orderedOperations';
 import { expandLightBackgroundMask, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
 import { creativeAssignmentGraphsLookAlikeV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
@@ -61,6 +71,8 @@ import {
   type SplitCreativeAssignmentGraphV1,
   type SubjectFrameRenderContextV1,
 } from './creativePartnerGeometryAndDenoise';
+
+// ── 1. Adapter Contracts ────────────────────────────────────────────────────
 
 /** Host-only closure over the actual accepted project context ticket; never a serializable grant. */
 export interface CreativePartnerPublicationContextV1 {
@@ -227,6 +239,8 @@ const same = (left: unknown, right: unknown) => {
 };
 
 /** Native S0 and whole-photo S2/S3/S4 adapter. The immutable source, live anchor and reviewed region reference have independent lifetimes. */
+// ── 2. Source Admission and Ownership ───────────────────────────────────────
+
 export async function createCreativePartnerCandidateAdapterV1(ports: CreativePartnerCandidateAdapterDependenciesV1): Promise<CreativePartnerCandidateAdapterV1 | null> {
   const initial = ports.readEnvironment();
   if (!initial || initial.document !== ports.expectedDocument) return null;
@@ -446,6 +460,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     auditionLease(); audition = null;
     if (resume && active !== resume.c) clear(resume.c);
   };
+  // ── 3. Draft Display and Proof ─────────────────────────────────────────────
+
   function ids(graph: CreativeAssignmentGraphV1, commit: boolean): CreativeAssignmentNativeIdsV1 {
     const prior = commit ? committedIds : null;
     const ordered = usesOrderedAdjustmentStagesV1(graph);
@@ -680,6 +696,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       ports.markDirty();
     }
   }
+  // ── 4. Publication Resources ──────────────────────────────────────────────
+
   const executeKeep = createCreativePartnerNativeKeepV1({ compiler, documentModel: creativePartnerDocumentModelV1,
     withPublication(p, action) {
       const c = claimCandidates.get(p); if (!c) return undefined;
@@ -770,6 +788,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       source = Object.freeze({ ...source, revision: publication.published.revision, historyEpoch: source.historyEpoch + 1, sourceDigest: c.proof!.nativeDigest ?? source.sourceDigest });
     },
   });
+  // ── 5. Host Routes and Masks ───────────────────────────────────────────────
+
   function capturePixels(document: Document, edge: number) {
     renderer.invalidate();
     const captured = renderer.captureCompositeSample(document, edge);
@@ -1221,6 +1241,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         && !committedDraft?.graph.regions.some(value => value.acceptanceId === region.acceptanceId)
         && frozenProtection?.binding.regionId !== region.regionId) masks.delete(region.acceptanceId);
     },
+    // ── 6. Keep Review and Publication ──────────────────────────────────────
+
     preparePublicationReview(attempt, branchId) {
       const c = candidates.get(branchId);
       if (!c || c.inputAttempt !== attempt || !c.frame || !c.proof || !displayedCurrent(c)) return refused('stale-frame');
@@ -1440,6 +1462,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         pendingResources = null; pendingOwner = null;
       }
     },
+    // ── 7. Preview Cleanup ───────────────────────────────────────────────────
+
     dismissPreview() { dropAudition(); return !active || clear(active); },
     recoveryRequired: () => recovery,
     sourceIsCurrent: () => anchorCurrent(),
