@@ -1,4 +1,6 @@
-import { GENERAL_IMAGE_UPSCALE_COPY as UPSCALE_COPY, generalImageUpscaleDimensions, generalImageUpscaleRefusal, generalImageUpscaleRequestForSource } from '@/lib/automation/generalImage/upscale';
+import { GENERAL_IMAGE_UPSCALE_COPY as UPSCALE_COPY, generalImageUpscaleDimensions, generalImageUpscaleRefusal, generalImageUpscaleRequestForSource, steerGeneralImageUpscale } from '@/lib/automation/generalImage/upscale';
+import { CREATIVE_ASSIGNMENT_FOLLOW_UP_SCALE_V1, creativeAssignmentFollowUpV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { isAskKeepConfirmation } from '@/lib/automation/agent/creativePartner/steeringPhrases';
 import { GENERAL_IMAGE_PROVIDER_REFUSAL_COPY as PROVIDER_REFUSAL_COPY } from '@/lib/automation/generalImage/imageProviderRefusalCopy';
 import { generalImageSpendCopy, generalImageStopSettlementCopy, generalImageUnconfirmedHoldCopy } from '@/lib/automation/generalImage/imageSpend';
 import { ENGINE_CONNECTION_COPY } from './generalImageConnectionCopy';
@@ -194,6 +196,10 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   // What the layers over the photo report as mounted; the panel repeats neither the result nor the photo while they are.
   const [resultLayerId, setResultLayerId] = useState<string | null>(null);
   const canvasReviewRef = useRef<GeneralImageCanvasReview | null>(null);
+  const upscaleSteps = useRef<Readonly<{
+    reference: Readonly<{ width: number; height: number }>;
+    prior: readonly Readonly<{ goal: string; reference: Readonly<{ width: number; height: number }> }>[];
+  }> | null>(null);
   const [progressLayerShown, setProgressLayerShown] = useState(false);
   const [panelElement, setPanelElement] = useState<HTMLElement | null>(null);
   const [clockNow, setClockNow] = useState(() => Date.now());
@@ -1017,6 +1023,48 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     if (!controller || !text || state.view?.transitionPending) return;
     const followupSession = generalImageFollowups(controller);
     const current = controller.getSnapshot();
+    if (selected?.upscale && current.source && current.phase === 'ready') {
+      if (current.taskId !== state.view?.taskId || current.selectedCandidateId !== selected.id) return;
+      if (reason === undefined && isAskKeepConfirmation(text)) {
+        if (resultOnPhoto && canvasReviewRef.current && !canvasReviewRef.current.before
+          && canKeepGeneralImageSelection({ selected, view: current })) {
+          setDirection('');
+          void keepCandidate('human');
+        }
+        return;
+      }
+      const follow = creativeAssignmentFollowUpV1(text);
+      const steps = upscaleSteps.current ?? { reference: selected.pixels, prior: [] };
+      if (follow?.kind === 'undo') {
+        const previous = steps.prior.at(-1);
+        if (!previous) { discardResult(); return; }
+        if (controller.steer(previous.goal) !== 'refused') {
+          upscaleSteps.current = { reference: previous.reference, prior: steps.prior.slice(0, -1) };
+          setError(null);
+        }
+        setDirection('');
+        return;
+      }
+      const requested = generalImageUpscaleRequestForSource(text, current.source);
+      const scale = CREATIVE_ASSIGNMENT_FOLLOW_UP_SCALE_V1;
+      const factor = follow?.kind === 'more' ? follow.small ? scale.littleMore : scale.more
+        : follow?.kind === 'less' ? follow.small ? scale.littleLess : scale.less
+          : follow?.kind === 'much-more' ? scale.muchMore : follow?.kind === 'much-less' ? scale.muchLess
+            : follow?.kind === 'half' ? 0.5 : follow?.kind === 'double' ? 2 : null;
+      const dimensions = requested ? generalImageUpscaleDimensions(current.source, requested)
+        : factor === null ? null : steerGeneralImageUpscale(current.source, selected.pixels, steps.reference, factor, follow?.kind === 'half' || follow?.kind === 'double');
+      const refusal = dimensions ? generalImageUpscaleRefusal(current.source, dimensions)
+        : factor === null ? UPSCALE_COPY.first : UPSCALE_COPY.atLimit;
+      if (!dimensions || refusal) { setError(refusal); return; }
+      const goal = `upscale to ${dimensions.width} × ${dimensions.height}`;
+      if (controller.steer(goal) !== 'refused') {
+        upscaleSteps.current = { reference: requested ? dimensions : steps.reference,
+          prior: [...steps.prior, { goal: current.goal ?? initialGoal, reference: steps.reference }].slice(-12) };
+        setError(null);
+        if (reason === undefined) setDirection('');
+      }
+      return;
+    }
     // An overdue request still reaches steer, whose deadline refusal retains the person's words.
     const inTime = current.deadlineAt === null || current.deadlineAt > Date.now();
     if (reason === undefined && followupSession?.snapshot().count && (current.phase === 'published' || inTime && ['ready', 'partial'].includes(current.phase))) {
@@ -1330,6 +1378,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         return;
       }
       const controller = createLocalUpscaleController();
+      upscaleSteps.current = null;
       setSourceCapture(capture);
       setSelectionNeedsRecapture(false);
       setAssets([capture.asset]);

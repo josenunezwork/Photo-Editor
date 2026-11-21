@@ -18,6 +18,7 @@ export const GENERAL_IMAGE_UPSCALE_COPY = Object.freeze({
   unavailable: 'On-device upscaling could not run on this device.',
   fidelity: 'The enlargement did not pass the source fidelity check.',
   first: 'Ask for another size, or keep the enlargement before requesting another edit.',
+  atLimit: 'This is the closest supported size. The current enlargement is still ready to keep.',
 });
 
 interface Dimensions { readonly width: number; readonly height: number }
@@ -67,6 +68,23 @@ export function generalImageUpscaleDimensions(source: Dimensions, request: Gener
   return 'scale' in request
     ? { width: Math.round(source.width * request.scale), height: Math.round(source.height * request.scale) }
     : request;
+}
+
+/** Relative strength changes the enlargement above the source size, preserving its aspect ratio. */
+export function steerGeneralImageUpscale(
+  source: Dimensions, current: Dimensions, reference: Dimensions, factor: number, absolute: boolean,
+): Dimensions | null {
+  const horizontal = source.width >= source.height;
+  const length = (size: Dimensions) => horizontal ? size.width : size.height;
+  const base = length(source);
+  const other = horizontal ? source.height : source.width;
+  const amount = length(reference) - base;
+  const target = absolute ? base + factor * amount : length(current) + factor * amount;
+  const limit = Math.floor(Math.min(base * UPSCALE_MODEL_SCALE, UPSCALE_MAX_EDGE, Math.sqrt(UPSCALE_MAX_OUTPUT_PIXELS * base / other)));
+  const edge = Math.max(base + 1, Math.min(limit, Math.round(target)));
+  const cross = Math.round(other * edge / base);
+  const next = horizontal ? { width: edge, height: cross } : { width: cross, height: edge };
+  return generalImageUpscaleRefusal(source, next) === null && edge !== length(current) ? next : null;
 }
 
 export interface GeneralImageUpscaleKeep {

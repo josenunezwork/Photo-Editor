@@ -585,7 +585,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (graph && askCanReviewKeep(view) && view.displayedFrame?.attempt.origin === 'local') {
       const operations = askWholePhotoOperations(graph);
       conversation.draftLook = bindAskPhotoLook(currentDocumentRevision, 'draft', conversation.pending, operations,
-        operations.length === graph.operations.length && !graph.protection);
+        operations.length === graph.operations.length && !graph.protection,
+        graph.regions.some(region => region.provenance === 'drawn')
+          || operations.length < graph.operations.length && conversation.draftLook?.look.requiresMarkedArea === true);
     } else if (!graph || view.sourceStatus !== 'current' || view.publication === 'committed') {
       conversation.draftLook = null;
     }
@@ -1582,7 +1584,11 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       }
       if (projectWorkspace && askProjectExportRequest(input.text)) { requestProjectExport(input.text); return; }
       const reuse = askPhotoReuseRequest(input.text);
-      if (reuse === 'all') {
+      if (askSet.view.open && reuse === 'others') {
+        recordSetSubmission(input.text)(ASK_SET_REVIEW_COPY.replyRepeatSet, false);
+        return { code: 'accepted' as const };
+      }
+      if (reuse === 'all' || reuse === 'others') {
         if (!documentWorkspace.currentLook()) {
           recordMessage(input.text);
           changeDraft({ text: '', context: null });
@@ -1591,7 +1597,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         }
         if (askSet.view.open) askSet.close();
         recordMessage(input.text);
-        documentWorkspace.onAllPhotos(input.text);
+        documentWorkspace.onAllPhotos(input.text, reuse === 'others');
         changeDraft({ text: '', context: null });
         return;
       }
@@ -1624,10 +1630,10 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       const ownEarlierKeep = reference?.thisPhoto === true
         || (reuse === 'previous' && !previousLook && reference?.same === true && readEarlierKeep() !== null);
       if (reuse === 'previous' && !ownEarlierKeep) {
-        if (!previousLook) {
+        if (!previousLook || previousLook.requiresMarkedArea) {
           recordMessage(input.text);
           changeDraft({ text: '', context: null });
-          setFailure(ASK_DOCUMENT_COPY.noEditToRepeat);
+          setFailure(previousLook ? ASK_DOCUMENT_COPY.repeatMarkedArea : ASK_DOCUMENT_COPY.noEditToRepeat);
           return;
         }
         if (askSet.view.open) askSet.close();
@@ -1917,6 +1923,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (!live || askSet.view.open) return false;
     const keepingView = live.client.getView();
     const keptGraph = keepingView.displayedFrame?.attempt.origin === 'local' ? keepingView.currentDraft?.graph : null;
+    const requiresMarkedArea = conversation.draftLook?.look.requiresMarkedArea === true;
     const lookName = keepingView.brief?.originalText ?? '';
     const beforeKeep = useEditorStore.getState().document;
     setUndone(false);
@@ -1943,7 +1950,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         if (keptGraph) {
           const operations = askWholePhotoOperations(keptGraph);
           const look = bindAskPhotoLook(keptDocument, 'kept', keptRequests, operations,
-            operations.length === keptGraph.operations.length && !keptGraph.protection);
+            operations.length === keptGraph.operations.length && !keptGraph.protection, requiresMarkedArea);
           if (look) conversation.keptLooks.set(outcome.historyCommand, look);
         }
         // History may have trimmed an earlier Keep while publishing this one.
@@ -2089,7 +2096,10 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         slots={{ project: <>{currentDocumentId && !projectWorkspace?.thread && (messages.length > 0 || photoStorageFailed) ? <p className="mb-3 text-[11px] text-secondary">{photoStorageFailed ? ASK_PROJECT_COPY.storageFailed : documentWorkspace.storageKey ? ASK_PROJECT_COPY.local : ASK_PROJECT_COPY.notSaved}</p> : null}{projectWorkspace?.controls}</>, engineSetup: generalImageTasksAvailable && engineSetupRequest > 0 && !generalImageOpen ? <GeneralImageConnectionStatus setupRequest={engineSetupRequest} active={active} working={false} onDismiss={() => { setEngineSetupRequest(0); setConnectionGoal(null); }} onConnected={() => { setEngineSetupRequest(0); openEngine(connectionGoal ?? draftRef.current.text); }} /> : null,
           engineStatus: generalImageTasksAvailable && !(generalImageOpen && localUpscaleOpen) && (engineSetupRequest === 0 || generalImageOpen) ? <GeneralImageConnectionStatus compact={generalImageOpen} setupRequest={engineSetupRequest} active={active} working={connection.working === true} onConnected={() => { if (connectionGoal !== null || engineWordsPending) openEngine(connectionGoal ?? draft.text); }} /> : null,
           engineEstimate: generalImageTasksAvailable && !(generalImageOpen && localUpscaleOpen) && connection.phase === 'connected' && (estimate.minutes !== null || estimate.costMicros !== null) && (engineWordsPending || draft.text.trim().length === 0) ? <div data-engine-estimate="true" className="text-[11px] leading-4 text-secondary"><span className="inline-block rounded-full border border-border px-2 py-1">{ENGINE_CONNECTION_COPY.estimate(estimate.minutes, engineSetup?.allowImageServices ? null : estimate.costMicros)}</span>{engineSetup && estimate.costMicros !== null && estimate.costMicros > engineSetup.maxModelCostMicros + engineSetup.maxImageCostMicros ? <p>{ENGINE_CONNECTION_COPY.exceeds}</p> : null}</div> : null,
-          selectedAreaAction: session ? <AskSelectedAreaAction session={session} isCurrent={() => sessionRef.current === session} onInput={onInput} /> : null, workspaceSwitch: <>{!generalImageTasksAvailable && import.meta.env.DEV ? <p data-general-image-engine="absent" className="mb-3 border-b border-border pb-3 text-[12px] leading-5 text-secondary">{COPY.engineAbsent}</p> : null}{generalImageTasksAvailable ? <GeneralImageTaskEntry onKept={() => changeDraft({ text: '', context: null })} renderQuickVersion={renderQuickVersion} initialGoal={connectionGoal ?? draft.text} expressRequest={engineRequest} openRequest={engineOpenRequest} actions={actions} projectId={consumedProjectId && libraryProjects.some(project => project.id === consumedProjectId) ? consumedProjectId : null} projects={libraryProjects.map(({ id, name }) => ({ id, name }))} onOpenChange={changeGeneralImageOpen} onTryOnDevice={goalText => { setGeneralImageOpen(false); setBody('conversation'); changeDraft({ text: goalText, context: sessionRef.current?.client.getView().inputContext ?? null }); window.requestAnimationFrame(() => composerRef.current?.focus()); }} /> : null}</>, context: session ? <>{pendingContext && <section className="space-y-2 rounded border border-border p-3">
+          selectedAreaAction: session ? <AskSelectedAreaAction session={session} isCurrent={() => sessionRef.current === session} onInput={onInput} /> : null, workspaceSwitch: <>{!generalImageTasksAvailable && import.meta.env.DEV ? <p data-general-image-engine="absent" className="mb-3 border-b border-border pb-3 text-[12px] leading-5 text-secondary">{COPY.engineAbsent}</p> : null}{generalImageTasksAvailable ? <GeneralImageTaskEntry onKept={result => {
+            if (result.upscale) keptUndo.admit(result.before, result.layerId);
+            changeDraft({ text: '', context: null });
+          }} renderQuickVersion={renderQuickVersion} initialGoal={connectionGoal ?? draft.text} expressRequest={engineRequest} openRequest={engineOpenRequest} actions={actions} projectId={consumedProjectId && libraryProjects.some(project => project.id === consumedProjectId) ? consumedProjectId : null} projects={libraryProjects.map(({ id, name }) => ({ id, name }))} onOpenChange={changeGeneralImageOpen} onTryOnDevice={goalText => { setGeneralImageOpen(false); setBody('conversation'); changeDraft({ text: goalText, context: sessionRef.current?.client.getView().inputContext ?? null }); window.requestAnimationFrame(() => composerRef.current?.focus()); }} /> : null}</>, context: session ? <>{pendingContext && <section className="space-y-2 rounded border border-border p-3">
           <p className="text-[12px] text-secondary">{assignmentOccupied ? COPY.contextQueued : COPY.contextReady}</p>
           <button type="button" className={ASK_CONTROL_CLASS} disabled={assignmentOccupied} onClick={() => {
             const claimed = claimProjectContextHandoffV1(pendingContext.id); if (claimed) setContextHandoff(claimed);

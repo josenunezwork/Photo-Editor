@@ -104,6 +104,7 @@ export const ASK_COPY = Object.freeze({
   export: 'Export…', exportPng: 'Export PNG…', exportUnavailable: 'Export could not open. Try File → Export for Web.',
   kept: 'Kept', keptPartial: 'Kept Supported Changes', keptReceipt: 'Kept.', undoKeep: 'Undo',
   keep: 'Keep',
+  noDraftToKeep: 'Make a draft first, then keep the result you want.',
   keepPartialDetail: 'Keep applies these edits in one step. Unfinished parts stay listed.',
   keeping: 'Keeping This Draft…', keepQueued: 'Keeping this edit. Your next direction is ready.',
   successorBlocked: 'Your next words are saved. Resolve this issue to continue.',

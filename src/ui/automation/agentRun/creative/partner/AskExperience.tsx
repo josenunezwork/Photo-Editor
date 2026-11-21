@@ -33,6 +33,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { AskDecisionSlot } from './AskDecisionSlot';
 import { AskDraftBar } from './AskPhotoDraft';
 import { askCanReviewKeep, useAskKeep } from './useAskKeep';
+import { isAskKeepConfirmation } from '@/lib/automation/agent/creativePartner/steeringPhrases';
 import { AskHeader, AskHeaderOptions } from './AskHeader';
 import { AskOptionAction, AskOptionsCloseContext } from './askOptionsClose';
 import { AskWorkspaceFrame, ASK_SHORT_CHROME } from './AskWorkspaceFrame';
@@ -195,6 +196,13 @@ export function AskExperience(props: AskExperienceProps) {
   const submit = () => {
     if (!canSubmit) return;
     if (projectRequestReady && props.projectRequest) { props.projectRequest.submit(draft.text); closeOptions(); return; }
+    if (!setReviewOpen && !taskWorkspaceActive && isAskKeepConfirmation(draft.text)) {
+      if (displayedFrame?.attempt.origin === 'local' && keepControl.canKeep && activeAskArea.toolMode === 'idle') {
+        keepControl.keep();
+        onDraftChange({ text: '', context: null });
+      } else publishFailure(currentDraft ? keepControl.reason ?? ASK_COPY.failedAction : ASK_COPY.noDraftToKeep);
+      return;
+    }
     cancelAskAreaPendingRequest();
     setSentOnce(true); setSendCount(count => count + 1);
     closeOptions();

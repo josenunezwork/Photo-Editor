@@ -21,6 +21,7 @@ import {
 } from '@/lib/automation/agent/creativePartner/setPhotoOperations';
 import { SET_FRAMING_COPY } from '@/lib/automation/agent/creativePartner/setFramingCopy';
 import { readAskSetRequest, type AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
+import { isAskKeepConfirmation } from '@/lib/automation/agent/creativePartner/steeringPhrases';
 import { MAX_DOCUMENT_VERSIONS, libraryThumbnailDataUrl, mutateProjectTileReferences, refsWithLibraryThumbnailDataUrls } from '@/lib/library/libraryDb';
 import type { AskSetProjectRevertReceipt } from './askSetProjectRevert';
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
@@ -332,9 +333,12 @@ function compileTileOperations(
     referenceProfile,
   });
   const undoDraftStack: (readonly CreativeAssignmentOperationValueV1[])[] = [];
-  for (const words of internal.steerWords) {
+  for (const [index, words] of internal.steerWords.entries()) {
+    const steered = appendSetPhotoFollowUpWords(operations, words, size, internal.statistics, {
+      words: internal.steerWords.slice(0, index), undo: undoDraftStack,
+    });
     undoDraftStack.push(operations);
-    operations = appendSetPhotoFollowUpWords(operations, words, size, internal.statistics);
+    operations = steered;
   }
   internal.operations = operations;
   internal.undoDraftStack = undoDraftStack;
@@ -1190,6 +1194,7 @@ export function useAskSetController(options: {
         const storageKey = source ? projectAskPhotoStorageKey(source.id, library.projects) : null;
         const reusable = peekReusablePhotoLook(source?.id ?? null, storageKey, source);
         if (!reusable) { reply(COPY.noReusableEdit, false); return; }
+        if (reusable.requiresMarkedArea) { reply(ASK_DOCUMENT_COPY.repeatMarkedArea, false); return; }
 
         const reusableText = reusable.requests.join(' and ').trim();
         const recompiled = reusableText
@@ -2305,6 +2310,7 @@ export function useAskSetController(options: {
         }))
         && reviewRevisionRef.current === capturedReviewRevision
       ) {
+        followUpStateRef.current = { ...followUpStateRef.current, lastChangedOrdinals: [tile.ordinal] };
         actionReply?.(COPY.replyKeptSet(1, 1), false, createId('ask-set'), savedPhotosForTiles([tileId]));
       }
     },
@@ -2360,7 +2366,7 @@ export function useAskSetController(options: {
         return;
       }
       setStorageNotice(null);
-      let keptCount = 0;
+      const keptOrdinals: number[] = [];
       reply(COPY.keepingAll(0, batchSnapshots.length), false);
       for (let i = 0; i < batchSnapshots.length; i += 1) {
         if (controller.signal.aborted || reviewRevisionRef.current !== batchReviewRevision) break;
@@ -2370,15 +2376,16 @@ export function useAskSetController(options: {
           internal: snap.internal,
           tileRevision: snap.tileRevision,
         }));
-        if (kept) keptCount += 1;
+        if (kept) keptOrdinals.push(snap.tile.ordinal);
         if (controller.signal.aborted || reviewRevisionRef.current !== batchReviewRevision) break;
         setKeepProgress({ done: i + 1, total: batchSnapshots.length });
         reply(COPY.keepingAll(i + 1, batchSnapshots.length), false);
         await new Promise<void>(resolve => setTimeout(resolve, 0));
       }
       if (!controller.signal.aborted && reviewRevisionRef.current === batchReviewRevision) {
+        if (keptOrdinals.length > 0) followUpStateRef.current = { ...followUpStateRef.current, lastChangedOrdinals: keptOrdinals };
         actionReply?.(
-          COPY.replyKeptSet(keptCount, batchSnapshots.length),
+          COPY.replyKeptSet(keptOrdinals.length, batchSnapshots.length),
           false,
           actionId,
           savedPhotosForTiles(batchSnapshots.map(({ tile }) => tile.id)),
@@ -2720,6 +2727,13 @@ export function useAskSetController(options: {
   const handleFollowUp = useCallback(
     async (text: string, onAccepted?: () => AskSetReplyHandler | void): Promise<boolean> => {
       if (!open || !intent || isEngineOnlySetIntent(intent) || tilesRef.current.length === 0) return false;
+      if (isAskKeepConfirmation(text)) {
+        const reply = onAccepted?.() ?? captureReply();
+        if (preparingRef.current || engineStarted || tilesRef.current.some(tile => tile.engineDraft) || !tilesRef.current.some(canKeepSetTileInBatch)) {
+          reply?.(COPY.replyKeepUnavailable, false);
+        } else await keepAll();
+        return true;
+      }
 
       const pendingReference = pendingReferenceRef.current;
       if (pendingReference?.referenceLook) {
@@ -2753,6 +2767,11 @@ export function useAskSetController(options: {
       if (!resolved) return false;
 
       const reply = onAccepted?.() ?? captureReply();
+
+      if (resolved.kind === 'photo-area') {
+        reply?.(COPY.replyAreaOnOnePhoto, false);
+        return true;
+      }
 
       if (resolved.kind === 'clarify-once') {
         followUpStateRef.current = {
@@ -2794,6 +2813,7 @@ export function useAskSetController(options: {
           words,
           { width: internal.workingWidth, height: internal.workingHeight },
           internal.statistics,
+          { words: internal.steerWords, undo: internal.undoDraftStack },
         );
         if (operations === internal.operations) return null;
         return {
@@ -2821,6 +2841,7 @@ export function useAskSetController(options: {
           if (outcome === 'updated') updatedOrdinals.push(tile.ordinal);
         }
         if (reviewRevisionRef.current !== activeReviewRevision) return true;
+        if (updatedOrdinals.length) followUpStateRef.current = { ...followUpStateRef.current, lastChangedOrdinals: updatedOrdinals };
         reply?.(updatedOrdinals.length > 0 ? COPY.replyAdjustedTiles(updatedOrdinals, resolved.words) : COPY.replyNoAdjustments,
           updatedOrdinals.length > 0);
         return true;
@@ -2828,6 +2849,7 @@ export function useAskSetController(options: {
 
       // `resolved.kind === 'resolved'`
       followUpStateRef.current = {
+        ...followUpStateRef.current,
         lastFocusedOrdinals: resolved.focusOrdinals,
         pendingClarification: null,
       };
@@ -2908,6 +2930,7 @@ export function useAskSetController(options: {
           else if (outcome === 'frozen') heldOrdinals.push(tile.ordinal);
         }
         if (reviewRevisionRef.current !== activeReviewRevision) return true;
+        if (updatedOrdinals.length) followUpStateRef.current = { ...followUpStateRef.current, lastChangedOrdinals: updatedOrdinals };
         const parts = [
           ...(updatedOrdinals.length > 0 ? [COPY.replyAdjustedTiles(updatedOrdinals, action.words)] : []),
           ...(heldOrdinals.length > 0 ? [COPY.replyKeptUnchanged(heldOrdinals)] : []),
@@ -2971,7 +2994,7 @@ export function useAskSetController(options: {
 
       return false;
     },
-    [captureReply, commitTileDraftChange, commitTiles, intent, isTileFrozen, open, runPreparation, scope, undoSingleTileInternal],
+    [captureReply, commitTileDraftChange, commitTiles, engineStarted, intent, isTileFrozen, keepAll, open, runPreparation, scope, undoSingleTileInternal],
   );
 
   const changeScope = useCallback(

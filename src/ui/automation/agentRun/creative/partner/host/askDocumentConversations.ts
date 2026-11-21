@@ -95,6 +95,7 @@ export interface AskReusablePhotoLook {
   readonly requests: readonly string[];
   readonly operations: readonly CreativeAssignmentOperationValueV1[];
   readonly portable: boolean;
+  readonly requiresMarkedArea?: true;
 }
 
 interface AskBoundPhotoLook {
@@ -112,6 +113,7 @@ export function bindAskPhotoLook(
   requests: readonly string[],
   operations: readonly CreativeAssignmentOperationValueV1[],
   allWholePhoto: boolean,
+  requiresMarkedArea = false,
 ): AskBoundPhotoLook | null {
   const words = collapseAskPhotoRequests(requests);
   if (!words.length && !operations.length) return null;
@@ -119,6 +121,7 @@ export function bindAskPhotoLook(
     document: new WeakRef(document),
     look: Object.freeze({ sourceDocumentId: document.id, sourceName: document.name, kind,
       requests: Object.freeze([...words]), operations: Object.freeze(structuredClone(operations)),
+      ...(requiresMarkedArea ? { requiresMarkedArea: true as const } : {}),
       portable: allWholePhoto && operations.length > 0 && new Set(operations.map(operation => operation.kind)).size === operations.length
         && operations.every(operation => formatAskOperationsAsWords([operation]).length > 0) }),
   };
@@ -203,9 +206,10 @@ export function peekReusablePhotoLook(
   return earlier?.onPhoto ? bindAskPhotoLook(document, 'kept', earlier.wordings, earlier.operations, true)?.look ?? null : null;
 }
 
-export function askPhotoReuseRequest(text: string): 'previous' | 'all' | 'next' | null {
+export function askPhotoReuseRequest(text: string): 'previous' | 'all' | 'others' | 'next' | null {
   const words = text.toLowerCase().trim().replace(/[.!?]+$/u, '').replace(/\s+/gu, ' ');
   if (/^apply (?:this|that|the same(?: edit)?) to all (?:the )?open photos$/u.test(words)) return 'all';
+  if (/^(?:do|apply|try|use|repeat|copy) (?:this|that|it|the same(?: (?:edit|look|changes?|adjustments?|treatment))?) (?:to|on|for) (?:the )?other (?:open )?(?:photos|images|pictures|tabs)$/u.test(words)) return 'others';
   if (
     /^(?:do|apply|try|use|repeat|copy) (?:this|that|it|the same(?: (?:edit|look|changes?|adjustments?|treatment))?) (?:to|on|for) the next (?:photo|image|picture|shot|tab|one)$/u.test(words)
     || /^next (?:photo|image|tab|one)[,:]?\s*(?:do |apply |try |use )?(?:this|that|it|the same(?: (?:edit|look|changes?))?|same(?: (?:edit|look))?)$/u.test(words)

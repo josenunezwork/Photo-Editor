@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { encodeGeneralImagePixels, decodeGeneralImagePixels } from './pixels';
-import { GENERAL_IMAGE_UPSCALE_COPY, generalImageUpscaleDimensions, generalImageUpscaleRefusal, generalImageUpscaleRequestForSource, parseGeneralImageUpscaleRequest } from './upscale';
+import { GENERAL_IMAGE_UPSCALE_COPY, generalImageUpscaleDimensions, generalImageUpscaleRefusal, generalImageUpscaleRequestForSource, parseGeneralImageUpscaleRequest, steerGeneralImageUpscale } from './upscale';
 import { UPSCALE_TILE_SIZE, renderGeneralImageUpscale } from './upscaleRaster';
 
 describe('upscale request', () => {
@@ -22,6 +22,16 @@ describe('upscale request', () => {
     expect(generalImageUpscaleRefusal({ width: 2048, height: 2048 }, { width: 4096, height: 4096 })).toBe(GENERAL_IMAGE_UPSCALE_COPY.size);
     expect(generalImageUpscaleRequestForSource('Resize to 128 × 128', { width: 256, height: 256 })).toBeNull();
     expect(generalImageUpscaleRequestForSource('Make this a sharp 256 × 256 photo', { width: 256, height: 256 })).toBeNull();
+  });
+
+  it('steers the enlargement above the source size and stays inside the local pixel limits', () => {
+    const source = { width: 320, height: 240 };
+    const twoTimes = { width: 640, height: 480 };
+    const less = steerGeneralImageUpscale(source, twoTimes, twoTimes, -1 / 6, false)!;
+    expect(less).toEqual({ width: 587, height: 440 });
+    expect(steerGeneralImageUpscale(source, less, twoTimes, 0.5, false)).toEqual({ width: 747, height: 560 });
+    expect(steerGeneralImageUpscale(source, less, twoTimes, 0.5, true)).toEqual({ width: 480, height: 360 });
+    expect(steerGeneralImageUpscale(source, { width: 1280, height: 960 }, twoTimes, 0.5, false)).toBeNull();
   });
 });
 

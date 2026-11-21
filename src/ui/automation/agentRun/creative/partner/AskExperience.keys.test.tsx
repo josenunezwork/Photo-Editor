@@ -51,6 +51,34 @@ describe('Ask review keys', () => {
     expect(onKeep).toHaveBeenCalledTimes(1);
   });
 
+  it('submitting a Keep confirmation uses the displayed review and leaves ordinary requests in the planner', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const onKeep = vi.fn();
+    const onInput = vi.fn();
+    const renderWords = (text: string) => <AskExperience {...props(checked, {
+      onKeep, onInput, draft: { text, context: checked.inputContext },
+    })} />;
+    const rendered = render(renderWords('keep it warm'));
+    fireEvent.keyDown(composer(), { key: 'Enter', ctrlKey: true });
+    expect(onInput).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ text: 'keep it warm' }));
+    expect(onKeep).not.toHaveBeenCalled();
+    rendered.rerender(renderWords('keep it'));
+    fireEvent.keyDown(composer(), { key: 'Enter', ctrlKey: true });
+    expect(onKeep).toHaveBeenCalledExactlyOnceWith(checked.publicationReview);
+    expect(onInput).toHaveBeenCalledTimes(1);
+  });
+
+  it('cannot Keep by typing while an audition covers the reviewed draft', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const onKeep = vi.fn(), onInput = vi.fn();
+    render(<AskExperience {...props(checked, {
+      onKeep, onInput, photo: ports({ auditioning: true }), draft: { text: 'Keep it.', context: checked.inputContext },
+    })} />);
+    fireEvent.keyDown(composer(), { key: 'Enter', ctrlKey: true });
+    expect(onKeep).not.toHaveBeenCalled();
+    expect(onInput).not.toHaveBeenCalled();
+  });
+
   it('K does nothing, and is not consumed, while Keep is unavailable or there is no draft', async () => {
     const checked = await creativeAssignmentCheckedViewFixtureV1();
     const onKeep = vi.fn();
