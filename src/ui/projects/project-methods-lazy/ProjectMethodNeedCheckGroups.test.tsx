@@ -424,6 +424,58 @@ describe('ProjectMethodNeedCheckGroups', () => {
     expect(tinyOnly.queryByRole('button', { name: /Keep at .*Own Size/i })).toBeNull();
   });
 
+  it('keeps the verified margin-mark scan through other photos’ writes and rescans a changed held photo once Review is idle', async () => {
+    const project = makeProject(['held', 'kept']);
+    const rows = [row(0, 'held', { failure: { failures: ['margin-text'] } })];
+    const mark = { pngBase64: THUMB.slice(22), sha256: 'a'.repeat(64), width: 4, height: 4 };
+    const markSetDigest = 'b'.repeat(64);
+    const scanMarginMarks = vi.fn().mockResolvedValue({
+      overflow: false,
+      marks: [{ id: mark.sha256, photoCount: 1, mark }],
+      markIdsByOrdinal: new Map([[0, [mark.sha256]]]),
+      snapshotMarkSetDigest: markSetDigest,
+    });
+    const onLeaveOutMarginText = vi.fn();
+    const groups = (current: LibraryProject, busy: boolean) => <ProjectMethodNeedCheckGroups
+      busy={busy}
+      connected={false}
+      jobId="job-margin-scan"
+      marginMarkSetDigest={markSetDigest}
+      onLeaveOutMarginText={onLeaveOutMarginText}
+      project={current}
+      rows={rows}
+      scanMarginMarks={scanMarginMarks}
+      terminal
+    />;
+    const changeHead = (current: LibraryProject, id: string, tileDocumentId: string): LibraryProject => ({
+      ...current,
+      updatedAt: current.updatedAt + 1,
+      documents: current.documents.map(photo => photo.id === id
+        ? { ...photo, source: { kind: 'snapshot', tileDocumentId } }
+        : photo),
+    });
+    const { rerender } = render(groups(project, false));
+    const name = COPY.marginMarkCheckboxLabel(0, 1);
+    const tick = await screen.findByRole<HTMLInputElement>('checkbox', { name });
+    fireEvent.click(tick);
+    expect(tick.checked).toBe(true);
+
+    const kept = changeHead(project, 'kept', 'kept-result');
+    rerender(groups(project, true));
+    rerender(groups(kept, true));
+    rerender(groups(kept, false));
+    expect(scanMarginMarks).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name }).checked).toBe(true);
+
+    const changed = changeHead(kept, 'held', 'different-held-original');
+    rerender(groups(changed, true));
+    expect(scanMarginMarks).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('checkbox', { name })).toBeNull();
+    rerender(groups(changed, false));
+    expect((await screen.findByRole<HTMLInputElement>('checkbox', { name })).checked).toBe(false);
+    expect(scanMarginMarks).toHaveBeenCalledTimes(2);
+  });
+
   it('shows ambiguous margin marks with "Can’t separate this mark", no checkbox, and keeps their photos held', async () => {
     const project = makeProject(['ambig-1']);
     const rows: ProjectMethodResultRow[] = [

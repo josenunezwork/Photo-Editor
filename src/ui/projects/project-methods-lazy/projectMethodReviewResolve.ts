@@ -71,6 +71,8 @@ export interface ScannedMarginTextMarks {
   readonly marks: readonly ReviewMarginMarkOption[];
   /** Maps each scanned ordinal to the distinct mark IDs that must all be ticked before that photo is eligible, or null if held. */
   readonly markIdsByOrdinal: ReadonlyMap<number, readonly string[] | null>;
+  /** Present when the scan used only verified snapshots and the run's stored mark set. */
+  readonly snapshotMarkSetDigest?: string;
 }
 
 /** A photo becomes eligible only when every detached mark proposed on it is ticked by the person. */
@@ -114,19 +116,26 @@ export async function scanMarginTextGroupMarks(input: {
   const existingRasters: readonly BrandMarkRaster[] = decodedExisting.status === 'approved' ? decodedExisting.marks : [];
 
   let learnedMarkSet: BrandMarkSet | null = null;
+  let storedMarkSetDigest: string | undefined;
   const markLearning = job.methodMarkLearning;
   if (markLearning?.status === 'ok' && markLearning.markSetDigest !== NONE_MARK_SET_DIGEST) {
     const persisted = await database.readProjectMethodMarkSetJson?.(jobId).catch(() => null);
-    if (persisted) learnedMarkSet = deserializeBrandMarkSet(persisted);
+    if (persisted) {
+      learnedMarkSet = deserializeBrandMarkSet(persisted);
+      if (learnedMarkSet) storedMarkSetDigest = markLearning.markSetDigest;
+    }
     if (!learnedMarkSet && project.documents.length > 0) {
       learnedMarkSet = await learnProjectBrandMarks(project, readSource, signal).catch(() => null);
     }
   } else if (markLearning?.status === 'ok') {
     learnedMarkSet = { photos: 0, distinctPhotos: 0, templates: [] };
+    storedMarkSetDigest = markLearning.markSetDigest;
   }
 
   const perPhoto: { readonly photoId: string; readonly image: BrandMarkRaster; readonly proposal: DetachedMarginMarkProposal }[] = [];
   const markIdsByOrdinal = new Map<number, readonly string[] | null>();
+  const snapshots = new Set(project.documents.filter(ref => ref.source.kind === 'snapshot').map(ref => ref.id));
+  let verifiedSnapshots = 0;
 
   for (const ordinal of ordinals) {
     signal?.throwIfAborted();
@@ -153,17 +162,13 @@ export async function scanMarginTextGroupMarks(input: {
       }
       const workingRaster: BrandMarkRaster = { width: source.width, height: source.height, rgba: workingRgba };
       const proposal = proposeDetachedMarginMarks(workingRaster);
-      if (!proposal.found || proposal.marks.length === 0) continue;
-
-      const unseen = existingRasters.length > 0
-        ? proposal.marks.filter(proposed => !existingRasters.some(template => matchApprovedMarginMark(workingRaster, proposed, template)))
-        : proposal.marks;
-      if (unseen.length === 0) continue;
-      perPhoto.push({
-        photoId: String(ordinal),
-        image: workingRaster,
-        proposal: { ...proposal, marks: unseen },
-      });
+      if (proposal.found && proposal.marks.length > 0) {
+        const unseen = existingRasters.length > 0
+          ? proposal.marks.filter(proposed => !existingRasters.some(template => matchApprovedMarginMark(workingRaster, proposed, template)))
+          : proposal.marks;
+        if (unseen.length > 0) perPhoto.push({ photoId: String(ordinal), image: workingRaster, proposal: { ...proposal, marks: unseen } });
+      }
+      if (snapshots.has(target.documentRefId)) verifiedSnapshots++;
     } catch {
       if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     }
@@ -171,8 +176,9 @@ export async function scanMarginTextGroupMarks(input: {
 
   const remainingSlots = Math.max(0, APPROVED_MARGIN_MARK_RULES.maxReviewableMarks - existingMarks.length);
   const grouped = groupProposedMarginMarks(perPhoto, remainingSlots);
+  let snapshotMarkSetDigest = verifiedSnapshots === ordinals.length && decodedExisting.status !== 'invalid' ? storedMarkSetDigest : undefined;
   if (grouped.overflow) {
-    return { overflow: true, marks: [], markIdsByOrdinal: new Map() };
+    return { overflow: true, marks: [], markIdsByOrdinal: new Map(), ...(snapshotMarkSetDigest ? { snapshotMarkSetDigest } : {}) };
   }
 
   const optionById = new Map<string, { readonly mark: GeneralImageMethodApprovedMarginMark; readonly photos: Set<string>; readonly ambiguous: boolean }>();
@@ -193,6 +199,7 @@ export async function scanMarginTextGroupMarks(input: {
     } catch {
       // A crop that cannot be encoded inside the plain-PNG cap stays unselectable and holds its photos.
       shaByGroupId.set(group.id, null);
+      snapshotMarkSetDigest = undefined;
     }
   }
 
@@ -224,7 +231,7 @@ export async function scanMarginTextGroupMarks(input: {
     }))
     .sort((a, b) => Number(Boolean(a.ambiguous)) - Number(Boolean(b.ambiguous)) || b.photoCount - a.photoCount || a.id.localeCompare(b.id));
 
-  return { overflow: false, marks, markIdsByOrdinal };
+  return { overflow: false, marks, markIdsByOrdinal, ...(snapshotMarkSetDigest ? { snapshotMarkSetDigest } : {}) };
 }
 
 export interface ReviewGroupResolveOutcome {

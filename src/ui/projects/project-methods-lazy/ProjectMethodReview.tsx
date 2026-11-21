@@ -534,15 +534,15 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     await resolveGroup({ kind: 'margin-text-leave-out', marginText }, ordinals);
   };
   const scanReviewMarginMarks = useCallback(
-    (ordinals: readonly number[], signal: AbortSignal) => scanMarginTextGroupMarks({
+    (scanProject: LibraryProject, ordinals: readonly number[], signal: AbortSignal) => scanMarginTextGroupMarks({
       jobId,
       ordinals,
-      project,
+      project: scanProject,
       database: automationJobsDatabase,
       readSource: (proj, id) => readProjectMethodSource(proj, id, { ensureReadPermission }),
       signal,
     }),
-    [jobId, project],
+    [jobId],
   );
   const saveMarginTextToLook = async () => {
     if (busy || !savedMethod || !isMarginTextReviewOverride(groupResolveNotice?.override)) return;
@@ -892,6 +892,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
         enabledCapabilityIds={enabledLatestCapabilityIds}
         jobId={jobId}
         lookDefinition={lookDefinition}
+        marginMarkSetDigest={markSetDigest}
         onFindLargerOriginals={groupRows => {
           setLargerOriginalsFiles(groupRows.map(item => {
             const ref = refs.get(item.documentRefId);

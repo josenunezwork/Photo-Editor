@@ -99,7 +99,8 @@ export interface ProjectMethodNeedCheckGroupsProps {
   readonly onOpenInAsk?: (documentRefId: string) => void;
   readonly onTryGroupAgain?: (photoIds: readonly string[]) => void;
   readonly onSelectInProject?: (photoIds: readonly string[]) => void;
-  readonly scanMarginMarks?: (ordinals: readonly number[], signal: AbortSignal) => Promise<ScannedMarginTextMarks>;
+  readonly scanMarginMarks?: (project: LibraryProject, ordinals: readonly number[], signal: AbortSignal) => Promise<ScannedMarginTextMarks>;
+  readonly marginMarkSetDigest?: string | null;
   readonly onLeaveOutMarginText?: (ordinals: readonly number[], marks: readonly GeneralImageMethodApprovedMarginMark[]) => void;
   readonly onFindLargerOriginals?: (rows: readonly ProjectMethodResultRow[]) => void;
   readonly onKeepOwnSize?: (ordinals: readonly number[]) => void;
@@ -155,6 +156,7 @@ export function ProjectMethodNeedCheckGroups({
   onTryGroupAgain,
   onSelectInProject,
   scanMarginMarks,
+  marginMarkSetDigest,
   onLeaveOutMarginText,
   onFindLargerOriginals,
   onKeepOwnSize,
@@ -179,6 +181,14 @@ export function ProjectMethodNeedCheckGroups({
     readonly loading: boolean;
   }>({ key: '', result: null, loading: false });
   const [tickedMarginMarks, setTickedMarginMarks] = useState<ReadonlySet<string>>(() => new Set());
+  const completedMarginScan = useRef<{
+    readonly key: string;
+    readonly project: LibraryProject;
+    readonly definition: typeof lookDefinition;
+    readonly readSource: typeof readDraftSource;
+    readonly scan: typeof scanMarginMarks;
+    readonly snapshotMarkSetDigest?: string;
+  }>();
 
   const refs = useMemo(() => new Map(project.documents.map(ref => [ref.id, ref])), [project.documents]);
   const photoSizes = useMemo(
@@ -198,28 +208,46 @@ export function ProjectMethodNeedCheckGroups({
   ));
 
   const hasLeaveOutMarginText = Boolean(onLeaveOutMarginText);
-  const marginTextGroupOrdinalsRaw = useMemo(() => {
+  const marginTextGroupRows = useMemo(() => {
     const group = groups.find(entry => entry.kind === 'margin-text');
     if (!group || !terminal || !hasLeaveOutMarginText) return [];
-    return group.rows.filter(row => eligiblePhotoIds.has(row.documentRefId)).map(row => row.ordinal);
+    return group.rows.filter(row => eligiblePhotoIds.has(row.documentRefId));
   }, [eligiblePhotoIds, groups, hasLeaveOutMarginText, terminal]);
-  const marginScanKey = marginTextGroupOrdinalsRaw.length > 0 ? `${jobId}:${marginTextGroupOrdinalsRaw.join(',')}` : '';
+  const marginOrdinalsKey = marginTextGroupRows.map(row => row.ordinal).join(',');
   const marginTextGroupOrdinals = useMemo(
-    () => (marginScanKey ? marginScanKey.slice(jobId.length + 1).split(',').map(Number) : []),
-    [jobId, marginScanKey],
+    () => marginOrdinalsKey ? marginOrdinalsKey.split(',').map(Number) : [],
+    [marginOrdinalsKey],
   );
+  const marginScanKey = useMemo(() => {
+    if (!marginTextGroupRows.length) return '';
+    const photoIds = new Set(marginTextGroupRows.map(row => row.documentRefId));
+    const heads = project.documents.filter(ref => photoIds.has(ref.id)).map(ref => [
+      ref.id, ref.source.kind, ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : null,
+      ref.revisionAtAdd ?? null, ref.versions?.length ?? 0,
+    ]);
+    return JSON.stringify([jobId, project.id, project.createdAt, marginMarkSetDigest,
+      marginTextGroupRows.map(row => [row.ordinal, row.documentRefId]), heads]);
+  }, [jobId, marginMarkSetDigest, marginTextGroupRows, project]);
 
   useEffect(() => {
+    // A bulk action can publish many unrelated heads; wait for its settled project before scanning pixels.
+    if (busy) return;
     if (!marginScanKey) {
+      completedMarginScan.current = undefined;
       setMarginScan({ key: '', result: null, loading: false });
       setTickedMarginMarks(new Set());
       return;
     }
+    const previous = completedMarginScan.current;
+    if (previous?.key === marginScanKey && previous.definition === lookDefinition
+      && previous.readSource === readDraftSource && previous.scan === scanMarginMarks
+      && (previous.project === project || (marginMarkSetDigest && previous.snapshotMarkSetDigest === marginMarkSetDigest))) return;
+    completedMarginScan.current = undefined;
     const controller = new AbortController();
     setMarginScan({ key: marginScanKey, result: null, loading: true });
     setTickedMarginMarks(new Set());
     const runScan = scanMarginMarks
-      ? scanMarginMarks(marginTextGroupOrdinals, controller.signal)
+      ? scanMarginMarks(project, marginTextGroupOrdinals, controller.signal)
       : scanMarginTextGroupMarks({
           jobId,
           ordinals: marginTextGroupOrdinals,
@@ -231,6 +259,8 @@ export function ProjectMethodNeedCheckGroups({
     void runScan
       .then(result => {
         if (!controller.signal.aborted) {
+          completedMarginScan.current = { key: marginScanKey, project, definition: lookDefinition,
+            readSource: readDraftSource, scan: scanMarginMarks, snapshotMarkSetDigest: result.snapshotMarkSetDigest };
           setMarginScan({ key: marginScanKey, result, loading: false });
         }
       })
@@ -240,7 +270,7 @@ export function ProjectMethodNeedCheckGroups({
         }
       });
     return () => controller.abort();
-  }, [jobId, marginScanKey, marginTextGroupOrdinals, project, readDraftSource, scanMarginMarks]);
+  }, [busy, jobId, lookDefinition, marginMarkSetDigest, marginScanKey, marginTextGroupOrdinals, project, readDraftSource, scanMarginMarks]);
 
   const capabilitySessionsRef = useRef<{
     readonly key: string;

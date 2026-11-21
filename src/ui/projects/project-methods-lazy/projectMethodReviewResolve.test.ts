@@ -74,6 +74,35 @@ async function makeSmallEligibleSource(identity: string, productHeight: number):
 }
 
 describe('resolveNeedCheckGroupInReview', () => {
+  it('offers reusable scan results only when the stored mark set and every snapshot witness are verified', async () => {
+    const source = await makeMarginTextSource('margin-1');
+    const s = await methodJobTestSetup(undefined, false, [source]);
+    expect(await s.coordinator.runNext()).toMatchObject({ status: 'ran' });
+    const loaded = await s.database.load('method-job');
+    const ordinal = loaded.job!.plan.projectMethod!.targets.findIndex(target => target.documentRefId === source.identity);
+    const scan = {
+      jobId: 'method-job',
+      ordinals: [ordinal],
+      project: s.project,
+      database: s.database,
+      readSource: s.publication.readSource,
+    };
+    expect((await scanMarginTextGroupMarks(scan)).snapshotMarkSetDigest).toBeUndefined();
+
+    const markSetDigest = '0'.repeat(64);
+    const database = {
+      load: async () => ({ ...loaded, job: { ...loaded.job!, methodMarkLearning: {
+        status: 'ok' as const, markSetDigest, photoSetDigest: '1'.repeat(64),
+      } } }),
+      listItems: s.database.listItems.bind(s.database),
+      readProjectMethodMarkSetJson: s.database.readProjectMethodMarkSetJson.bind(s.database),
+    };
+    expect((await scanMarginTextGroupMarks({ ...scan, database })).snapshotMarkSetDigest).toBe(markSetDigest);
+    const stale = await scanMarginTextGroupMarks({ ...scan, database, readSource: async () => ({ ...source, revision: 'changed' }) });
+    expect(stale.markIdsByOrdinal.get(ordinal)).toBeNull();
+    expect(stale.snapshotMarkSetDigest).toBeUndefined();
+  });
+
   it('promotes margin-text rows to Ready without touching Library or History until Keep, and supports exact Undo', async () => {
     const marginSource = await makeMarginTextSource('margin-1');
     const s = await methodJobTestSetup(undefined, false, [marginSource]);
