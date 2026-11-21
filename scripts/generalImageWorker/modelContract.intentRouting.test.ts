@@ -276,6 +276,12 @@ describe('intent-split planner and critic guidance', () => {
     expect(repairOverlay.turnGuidance).toContain('images[context["sourceAssetId"]]');
     expect(repairOverlay.turnGuidance).toContain('cited finding boxes');
     expect(repairOverlay.turnGuidance).toContain('Do NOT restart text removal from the source');
+    expect(repairOverlay.turnGuidance).toContain('boxes=context["openFindingBoxes"]');
+    expect(repairOverlay.turnGuidance).toContain('Keep already-crisp print byte-identical');
+
+    const initialOverlay = prepareGeneralImageModelContract(makePlannerRequest(BENCH_PROMPTS[4]!.prompt));
+    expect(initialOverlay.turnGuidance).toContain('"red text"');
+    expect(initialOverlay.turnGuidance).toContain('standalone region before using geometric points');
 
     // The general "refine the best candidate, use the original as the map" rule applies across intents in role-static planner instructions.
     const generalTask = prepareGeneralImageModelContract(makePlannerRequest('Replace the old logo on the truck.'));

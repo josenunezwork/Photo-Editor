@@ -196,6 +196,13 @@ describe('overlay-text critic 100% plate inspection gate', () => {
     }));
   });
 
+  it('keeps small print inspectable even when the whole photo is native', () => {
+    const req = makeOverlayCriticRequest({ crops: [], fullIsNative: true, plateRects: [T5_US_MAIL], remainingInspections: 1 });
+    const contract = prepareGeneralImageModelContract(req);
+    expect(contract.turnGuidance).toContain('softened micro-text');
+    expect(() => validateGeneralImageModelProposal(acceptProposal(), req)).toThrow(expect.objectContaining({ reason: 'invalid-proposal' }));
+  });
+
   it('requires localized 100% native findings covering every recovered plate when qualityEvidence is negotiated', () => {
     // Wide 512x512 native crop covers both OUTGOING MAIL and U.S. MAIL, as auto-crops do on 1000x1000 photos.
     const wideCrop: GeneralImageInspectionRect = { x: 244, y: 244, width: 512, height: 512 };

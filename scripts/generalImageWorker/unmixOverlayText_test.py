@@ -67,7 +67,7 @@ class UnmixOverlayTextTests(unittest.TestCase):
         unmix = load_helper()
         clean, composited, stroke = make_scene_with_translucent_red()
         res = unmix(composited, stroke)
-        self.assertEqual(res["revision"], "unmix-overlay-text-v2")
+        self.assertEqual(res["revision"], "unmix-overlay-text-v3")
         m = res["measurements"]
         self.assertLessEqual(len(m), 20)
         for k, v in m.items():
@@ -115,6 +115,33 @@ class UnmixOverlayTextTests(unittest.TestCase):
         self.assertLess(plate_mae, 5.0)
         # Unrelated silver door region away from plates keeps base_rgba exact.
         self.assertTrue(np.array_equal(out[210:260, 100:150], gemini_cand[210:260, 100:150]))
+
+    def test_local_plate_restore_analyzes_full_nameplate_but_writes_only_inside_both_masks(self):
+        unmix = load_helper()
+        clean, composited, stroke = make_scene_with_translucent_red()
+        base = clean.copy()
+        base[158:164, 210:215, :3] = (220, 100, 90)
+        base[..., 3] = 199
+        allowed = np.zeros(stroke.shape, dtype=bool)
+        allowed[158:164, 210:215] = True
+        result = unmix(composited, stroke, mode="plates", base_rgba=base, edit_mask=allowed)
+        out = result["pixels"]
+        self.assertLess(np.abs(out[allowed, :3].astype(float) - clean[allowed, :3]).mean(), 5.0)
+        np.testing.assert_array_equal(out[~allowed], base[~allowed])
+        np.testing.assert_array_equal(out[..., 3], base[..., 3])
+
+    def test_plate_restore_does_not_paste_source_detail_back_onto_a_plain_rail(self):
+        unmix = load_helper()
+        clean, composited, stroke = make_scene_with_translucent_red()
+        clean[154:182, 117:133, :3] = 243
+        clean[156:180, 122:124, :3] = 48
+        region = np.s_[154:182, 117:133, :3]
+        composited[region] = np.rint(0.64 * np.array([205, 68, 48]) + 0.36 * clean[region])
+        base = clean.copy()
+        base[region] = 200
+        result = unmix(composited, stroke, mode="plates", base_rgba=base)
+        self.assertTrue(any(rect[0] <= 205 < rect[2] for rect in result["plateRects"]))
+        np.testing.assert_array_equal(result["pixels"][region], base[region])
 
     def test_plates_mode_cleans_exterior_white_backdrop_speckles_and_spares_nonwhite_backdrops(self):
         unmix = load_helper()

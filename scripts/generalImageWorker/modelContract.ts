@@ -604,7 +604,8 @@ function evaluateOverlayTextPlateInspection(
     height: Math.max(0, Math.min(1 - Math.max(0, bbox.y / height), bbox.height / height)),
   });
   const plates: EvaluatedOverlayPlateEntry[] = (overlayPlateReview?.plateRects ?? []).map(bbox => {
-    const coveredByNativeView = native.fullIsNative || native.rects.some(rect => rectCoversPlate(rect, bbox));
+    const coveredByNativeView = (native.fullIsNative && Math.max(width, height) < FLAT_PANEL_ZOOM_MIN_FRAME_DIM)
+      || native.croppedRects.some(rect => rectCoversPlate(rect, bbox));
     const coveringNativeViewPairs = coveringNativeQualityViewPairs(quality, bbox);
     return {
       bbox,
@@ -712,7 +713,9 @@ function criticIntentGuidance(request: GeneralImageModelRequest, quality: Genera
   const flatPanelZoomNote = overlayInspection && overlayInspection.uncoveredFlatPanels.length > 0
     ? ` Flat-panel 2× zoom gate: full-frame or wide 512 px views hide subtle grey tonal variation on cleaned flat panels. You MUST NOT return accept until a paired 2× zoom crop (<= ${Math.floor(overlayInspection.width / 2)}×${Math.floor(overlayInspection.height / 2)} px) covers every cleaned flat panel (source pixels): ${formatPlateRects(overlayInspection.uncoveredFlatPanels)}. Request an inspect view covering these flat panels before accepting.`
     : '';
-  const overlayPlateNote = `${overlayBaseNote}${flatPanelZoomNote}`;
+  const overlayDetailNote = overlayInspection === null ? ''
+    : ' For overlay removal, group nearby targets into paired close-ups. Inspect at 200% where a stroke crosses smooth side panels, a door seam or rail junction, or small original print. On the current candidate, look for diagonal scratches or grey smudges on the panel, steps or spurs through straight seams, and colored flecks, doubled strokes, or softened micro-text on original labels. Compare the same locations on the source to distinguish real construction and print from residue. If multiple defects matter, report their separate tight boxes in the same review so a repair can address them together. Recheck nearby lettering after any repair that touched it.';
+  const overlayPlateNote = `${overlayBaseNote}${flatPanelZoomNote}${overlayDetailNote}`;
   const barelyChangedNote = change?.belowMinimum
     ? ` Measured target change is below the minimum for ${threshold.label} (barely changed: ${change.reason ?? `mean target change ${change.targetMeanAbsoluteDelta.toFixed(2)}/255`}). You MUST NOT return accept; return revise naming the measured change.`
     : '';
@@ -875,8 +878,9 @@ function subjectHelperPlanning(request: GeneralImageModelRequest, pythonTools: G
 }
 const harmonizePlannerGuidance = () => helperFirstContract() ? HARMONIZE_PLANNER_GUIDANCE : LEGACY_HARMONIZE_PLANNER_GUIDANCE;
 const contactShadowPlannerGuidance = () => helperFirstContract() ? CONTACT_SHADOW_PLANNER_GUIDANCE : LEGACY_CONTACT_SHADOW_PLANNER_GUIDANCE;
-const OVERLAY_RESIDUE_FEEDBACK_RE = /\b(?:ghost(?:s|ed|ing)?|outlines?|traces?|mottl(?:ed|ing)|blotch(?:es|y)?|smudg(?:e|es|ed|ing)|remnants?|specks?|speckles?|edge\s+ticks?|faint\s+(?:letter|text|grey|gray|pink|red|rim|line))\b/i;
-const OVERLAY_RESIDUE_PLANNER_GUIDANCE = ' The latest review cites remaining traces, faint ghost outlines, edge ticks, or mottling after overlay-text removal. Do NOT restart text removal from the source: refine that reviewed candidate on device using refine_overlay_residue(base_rgba, source_rgba, overlay_mask, edit_mask=..., boxes=...) with base_rgba set to images["REPAIR"] (in repair-integration) or images["previous-candidate"], source_rgba set to images[context["sourceAssetId"]] (the original photo as the exact letter-footprint map), and boxes set to the critic\'s cited finding boxes (from localRepairInput.findings / repairInput.findings or the open repair finding boxes in feedback) so refinement stays limited to them.';
+const OVERLAY_RESIDUE_FEEDBACK_RE = /\b(?:ghost(?:s|ed|ing)?|outlines?|traces?|mottl(?:ed|ing)|blotch(?:es|y)?|smudg(?:e|es|ed|ing)|remnants?|specks?|speckles?|scratches?|jagged|spurs?|edge\s+ticks?|faint\s+(?:letter|text|grey|gray|pink|red|rim|line))\b/i;
+const OVERLAY_TEXT_REGION_GUIDANCE = ' For coloured promotional lettering crossing a product, use a text segment query with the colour and plain noun (for example, "red text"). This selects the grown colour-stroke mask. If a chain finds zero matches, try that query as a standalone region before using geometric points. Check all strokes and tiny holes where the overlay crosses original print. Use a complete already-grown mask directly.';
+const OVERLAY_RESIDUE_PLANNER_GUIDANCE = ' Do NOT restart text removal from the source. For scratches, ghosts, seam ticks or mottling, call refine_overlay_residue once on images["REPAIR"] for repair-integration, or on images["previous-candidate"] if that is the reviewed candidate and REPAIR is unavailable. Use images[context["sourceAssetId"]] as the footprint map and pass the retained, full overlay region through maskRegionIds. Use the cited finding boxes as boxes=context["openFindingBoxes"], edit_mask=images["mask"][..., 3] > 0 intersected with finding_mask when present, and protect_mask=images["verified_clean_mask"][..., 3] > 0. Keep the original grid and return an observation if no supported pixels change. On a seam, keep sampling along the same door lip or rail and use separate tight boxes on each side of a junction. Derive panel and rail pixels from the reviewed candidate. Limit source-based recovery to a defective original plate: use mode="plates", the full overlay region for the fit, and only the admitted plate finding as edit_mask. Keep already-crisp print byte-identical.';
 function overlayResiduePlanning(request: GeneralImageModelRequest, pythonTools: GeneralImageQualifiedPythonTools | null): boolean {
   if (request.role !== 'planner' || pythonTools?.toolkitRevision !== GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION || request.remainingExperiments === 0) return false;
   if (!isOverlayTextRemovalTask([request.goal, ...request.userDirections])) return false;
@@ -1004,11 +1008,11 @@ function inspectionAssetIds(request: GeneralImageModelRequest): readonly string[
   const repairAllowed = repairInputContext(request) !== null || localRepair !== null;
   const currentAllowed = currentRegionInputContext(request) !== null || workingInputAllowed(request);
   const continuation=continuationReviewContext(request);
-  // Keep source/candidate inspectable on >=800 px photos with cleaned flat panels even when the whole preview is native so the critic can zoom 2x onto panels.
+  // A native overview still hides label print and small panel artifacts on larger photos.
   const overlayReview = request.role === 'critic' ? getVerifiedOverlayPlateReview(request) : null;
-  const allowFlatPanelZoomOnFull = overlayReview !== null
+  const allowOverlayDetailOnFull = overlayReview !== null
     && Math.max(overlayReview.width, overlayReview.height) >= FLAT_PANEL_ZOOM_MIN_FRAME_DIM
-    && (overlayReview.flatPanelRects?.length ?? 0) > 0;
+    && (overlayReview.plateRects.length > 0 || (overlayReview.flatPanelRects?.length ?? 0) > 0);
   return [...new Set([
     ...request.assets.filter(asset => asset.role === 'source' || asset.role === 'reference').map(asset => asset.id),
     ...request.previews.filter(preview => preview.role === 'candidate').map(preview => preview.assetId),
@@ -1016,7 +1020,7 @@ function inspectionAssetIds(request: GeneralImageModelRequest): readonly string[
     ...(continuation?[continuation.assetId]:[]),
     ...(localRepair?.parentAssetId === GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID ? [GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID] : []),
     ...(request.regions ?? []).flatMap(region => region.overlayPreviewId === null ? [] : [region.overlayPreviewId]),
-  ])].filter(id => !isDiagnosticCandidateId(id) && !(request.role === 'critic' && !allowFlatPanelZoomOnFull && criticHasEveryPixel(request, id)) && (id !== GENERAL_IMAGE_CURRENT_ASSET_ID || currentAllowed) && (id !== GENERAL_IMAGE_REPAIR_ASSET_ID || repairAllowed) && (id !== GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID || localRepair?.parentAssetId === GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID)&&(id!==GENERAL_IMAGE_CONTINUATION_PARENT_ID||continuation!==null));
+  ])].filter(id => !isDiagnosticCandidateId(id) && !(request.role === 'critic' && !allowOverlayDetailOnFull && criticHasEveryPixel(request, id)) && (id !== GENERAL_IMAGE_CURRENT_ASSET_ID || currentAllowed) && (id !== GENERAL_IMAGE_REPAIR_ASSET_ID || repairAllowed) && (id !== GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID || localRepair?.parentAssetId === GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID)&&(id!==GENERAL_IMAGE_CONTINUATION_PARENT_ID||continuation!==null));
 }
 
 /**
@@ -1562,7 +1566,7 @@ function projectSourceComparison(value: unknown, request: GeneralImageModelReque
     }
     if (overlayInspection.plates.length > 0 && localized) {
       const plateVerifiedAtNative = (plate: EvaluatedOverlayPlateEntry) => localized.findings.some(finding =>
-        overlaps(finding.bbox, plate.normalizedBbox)
+        finding.disposition === 'nonissue' && overlaps(finding.bbox, plate.normalizedBbox)
         && plate.coveringNativeViewPairs.some(([srcId, candId]) => finding.viewIds.includes(srcId) && finding.viewIds.includes(candId)),
       );
       if (overlayInspection.plates.some(plate => !plateVerifiedAtNative(plate))) {
@@ -2020,6 +2024,7 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
     plannerPythonInputsTurnGuidance(request),
     (isPostCandidateRepairRequest(request) ? POST_CANDIDATE_REPAIR_CONCISENESS_GUIDANCE : ''),
     (defringePlanning(request, pythonTools) ? DEFRINGE_PLANNER_GUIDANCE : ''),
+    (request.role === 'planner' && isOverlayTextRemovalTask([request.goal, ...request.userDirections]) && regionMaskIds(request).length === 0 ? OVERLAY_TEXT_REGION_GUIDANCE : ''),
     (overlayResiduePlanning(request, pythonTools) ? OVERLAY_RESIDUE_PLANNER_GUIDANCE : ''),
     (subjectHelperPlanning(request, pythonTools, SUBJECT_HARMONY_FEEDBACK_RE) ? harmonizePlannerGuidance() : ''),
     (subjectHelperPlanning(request, pythonTools, SUBJECT_SHADOW_FEEDBACK_RE) ? contactShadowPlannerGuidance() : ''),
