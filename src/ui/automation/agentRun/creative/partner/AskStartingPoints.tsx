@@ -88,7 +88,7 @@ export function AskStartingPoints({
   const backgroundGroup = !area && subjectBackground ? <div role="group" aria-label={ASK_COPY.subjectBackground}
     data-ask-starter-group="background" className="grid gap-1">
     <p className="text-[11px] leading-4 text-secondary">{ASK_COPY.subjectBackground}</p>
-    <div className="grid grid-cols-3 gap-1" data-ask-starter-tiles="background">
+    <div className="grid grid-cols-2 gap-1" data-ask-starter-tiles="background">
       {ASK_SUBJECT_STARTERS.map(starter => renderBackgroundStarter
         ? renderBackgroundStarter(starter, {
             ariaDisabled: noSubject,

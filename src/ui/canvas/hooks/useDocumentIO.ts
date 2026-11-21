@@ -4035,6 +4035,9 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         } else {
           compositor.resources.updateSelectionTexture(runtimeDocument.width, runtimeDocument.height, null);
         }
+        if (!tabOptions.retainBusyOnSuccess && !tabOptions.executionGateAlreadyOwned) {
+          flushSync(() => announceAskPhotoOpened(runtimeDocument.id));
+        }
         setLoadedDocument(runtimeDocument, { dirty: false, savedProjectName: null, transitionToken });
         compositor.invalidate();
       } catch (error) {

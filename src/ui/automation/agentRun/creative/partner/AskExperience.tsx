@@ -52,7 +52,7 @@ const AskBeforePreview = retryableSurface(async () => ({ default: (await import(
 /** The on-device version Ask sent for an engine-only request, and how far it has got. */
 type AskSubstitute = { sessionId: string; requestId: string; request: string; plan: ImageEngineFallbackPlan; index: number; sent: string; step: 'words' | 'then' | 'done'; revision: number };
 
-export type AskExperienceProps = BaseAskExperienceProps & Readonly<{ canReviewProject?: boolean; subjectBackgroundFailure?: string | null; subjectBackgroundDraft?: boolean; subjectBackgroundEligible?: boolean; onOpenEngineStarter?: (text: string) => void; canAdmitProjectSet?: boolean; projectSetLabel?: string | null; projectScopeLabel?: string | null; setReviewOpen?: boolean; setReviewStatus?: string | null; onMakeConsistent?: () => void; hideEditorPanels?: boolean }>;
+export type AskExperienceProps = BaseAskExperienceProps & Readonly<{ canReviewProject?: boolean; subjectBackgroundFailure?: string | null; subjectBackgroundDraft?: boolean; subjectBackgroundEligible?: boolean; engineConnected?: boolean; onOpenEngineStarter?: (text: string) => void; canAdmitProjectSet?: boolean; projectSetLabel?: string | null; projectScopeLabel?: string | null; setReviewOpen?: boolean; setReviewStatus?: string | null; onMakeConsistent?: () => void; hideEditorPanels?: boolean }>;
 
 function assignRef<T>(ref: Ref<T> | undefined, value: T | null): void {
   if (typeof ref === 'function') ref(value);
@@ -357,7 +357,7 @@ export function AskExperience(props: AskExperienceProps) {
     openedEngineFor.current = sendCount;
     onOpenEngine?.(engineWords);
   }, [subjectBackgroundFailure, hasTools, engineReply, engineWords, onOpenEngine, sendCount]);
-  const engineStarters = props.onOpenEngineStarter ? [...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS] : [];
+  const engineStarters = props.onOpenEngineStarter && props.engineConnected !== false ? [...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS] : [];
   const openDocument = useEditorStore(s => s.document);
   const activeAskArea = useActiveAskArea(openDocument);
   const selectedAreaView = selectedArea?.getView();
@@ -428,7 +428,7 @@ export function AskExperience(props: AskExperienceProps) {
     const imageUrl = lookUrl ?? plainUrl;
     const frameHeight = `h-[68px] ${ASK_SHORT_CHROME.starterMoodThumb}`;
     return <button type="button" key={starter.id}
-      className={`focus-ring ask-focus-ring group flex min-w-0 flex-col items-stretch rounded border border-border bg-panel p-0 text-left transition-colors duration-150 hover:border-ask focus:border-ask focus:bg-ask-muted hover:bg-ask-muted ${lookUrl ? '' : 'invisible'}`}
+      className="focus-ring ask-focus-ring group flex min-w-0 flex-col items-stretch rounded border border-border bg-panel p-0 text-left transition-colors duration-150 hover:border-ask focus:border-ask focus:bg-ask-muted hover:bg-ask-muted"
       data-ask-starter={onDeviceStarterIds.has(starter.id) ? 'on-device' : 'engine'}
       data-ask-starter-tile={room}
       onPointerEnter={event => { if (event.pointerType !== 'touch') hoverStarter(starter); }}
@@ -438,7 +438,7 @@ export function AskExperience(props: AskExperienceProps) {
       onClick={() => chooseStarter(starter)}>
       <span aria-hidden="true"
         data-ask-starter-thumb={lookUrl ? 'ready' : plainUrl ? 'placeholder' : 'empty'}
-        className={`relative w-full overflow-hidden rounded-t bg-canvas ${frameHeight}`}>
+        className={`relative w-full overflow-hidden rounded-t ${lookUrl ? 'bg-canvas' : 'bg-surface/70 animate-pulse'} ${frameHeight}`}>
         {imageUrl ? <img src={imageUrl} alt="" decoding="async"
           className={`h-full w-full object-cover ${lookUrl ? 'opacity-100' : 'opacity-65'}`} /> : null}
         {lookUrl ? <span data-ask-starter-split="true" className="absolute inset-y-0 left-1/2 w-px bg-graph-neutral" /> : null}

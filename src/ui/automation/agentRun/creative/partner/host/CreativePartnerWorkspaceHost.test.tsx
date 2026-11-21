@@ -601,7 +601,7 @@ describe('Ask production workspace host', () => {
       expect(root.querySelector('[data-engine-estimate]')).toBeNull();
       expect(screen.queryByRole('button', { name: ENGINE_CONNECTION_COPY.copy })).toBeNull();
       expect(visible('button').map(button => button.getAttribute('aria-label') ?? button.textContent))
-        .toEqual([ASK_COPY.showEditorPanels, ...ASK_STARTERS.filter(starter => ['enhance', 'golden-hour', 'vignette'].includes(starter.id)).map(starter => starter.label), ...ASK_ENGINE_STARTERS.map(starter => starter.label), ...ASK_IMAGE_STARTERS.map(starter => starter.label), ASK_COPY.submit, ASK_AREA_COPY.pointTool, ASK_AREA_COPY.brushTool]);
+        .toEqual([ASK_COPY.showEditorPanels, ...ASK_STARTERS.filter(starter => ['enhance', 'golden-hour', 'vignette'].includes(starter.id)).map(starter => starter.label), ASK_COPY.submit, ASK_AREA_COPY.pointTool, ASK_AREA_COPY.brushTool]);
       const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
       expect(screen.queryByRole('button', { name: ENGINE_CONNECTION_COPY.showSetup })).toBeNull();
       expect(options.querySelectorAll('[aria-pressed]')).not.toHaveLength(0);
@@ -1541,8 +1541,9 @@ describe('Ask production workspace host', () => {
     expect(screen.queryByText(ASK_COPY.staleDraft)).toBeNull();
   });
 
-  it('retains image-service starting points without changing the remembered sharing choice', async () => {
+  it('retains image-service starting points while connected without changing the remembered sharing choice', async () => {
     const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
+    engineConnection.state = { phase: 'connected', worker: null };
     sessionFixture();
     useEditorStore.setState({ document: createBlankDocument(9, 5, 'Product') });
     render(<CreativePartnerWorkspaceHost active presentation="column" />);
@@ -1932,6 +1933,7 @@ it('requires a fresh interaction for a later automatically opened photo', async 
 
 it('sends a connected engine starter directly after sharing choices are confirmed', async () => {
   const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
+  engineConnection.state = { phase: 'connected', worker: null };
   const { dispatch } = sessionFixture();
   useEditorStore.setState({ document: createBlankDocument(9, 5, 'Product') });
   generalImageSessionSetup.set({ pairingAddress: 'pair', sharePreviews: true, maxModelCostMicros: 900_000,

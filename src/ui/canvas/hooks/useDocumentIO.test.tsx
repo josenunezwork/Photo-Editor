@@ -495,6 +495,7 @@ describe('useDocumentIO', () => {
     }));
 
     const callback = vi.fn().mockResolvedValue('editable result');
+    useAgentWorkspaceStore.setState({ open: false, showAskOnPhotoOpen: true, pendingPhotoId: null });
     try {
       await expect(result.current.withTransientLibrarySnapshotDocument(
         { tileDocumentId: 'library/tile-1', title: 'Hero' }, callback,
@@ -504,10 +505,17 @@ describe('useDocumentIO', () => {
       expect(setLoadedDocument).toHaveBeenCalledWith({ ...document, name: 'Hero' }, expect.objectContaining({ transitionToken: 'transition-token' }));
       expect(callback).toHaveBeenCalledOnce();
       expect(leased).toHaveLength(1);
+      // Transient automation leases never open Ask panels.
+      expect(useAgentWorkspaceStore.getState().pendingPhotoId).toBeNull();
       compositorRef.current = null;
       await expect(result.current.openLibrarySnapshotInTab('library/tile-1', 'Hero')).resolves.toMatchObject({ opened: true });
       expect(runAsNewDocumentTab).toHaveBeenCalledTimes(2);
-    } finally { header.mockRestore(); }
+      // Interactive library snapshot opens reserve Ask just like file opens from disk.
+      expect(useAgentWorkspaceStore.getState().pendingPhotoId).toBe(document.id);
+    } finally {
+      useAgentWorkspaceStore.setState({ pendingPhotoId: null, showAskOnPhotoOpen: false });
+      header.mockRestore();
+    }
   });
 });
 

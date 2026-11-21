@@ -1792,7 +1792,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         setReviewOpen={askSet.view.open}
         setReviewStatus={askSet.status}
         subjectBackgroundEligible={subjectBackgroundEligible}
-        onOpenEngineStarter={generalImageTasksAvailable && !generalImageOpen ? openEngine : undefined}
+        engineConnected={connection.phase === 'connected'}
+        onOpenEngineStarter={generalImageTasksAvailable && !generalImageOpen && connection.phase === 'connected' ? openEngine : undefined}
         onKeep={async review => { await keepPhotoDraft(review); }}
         onApplyToOtherPhotos={setLook && askSetLook.receipt === currentDocumentRevision ? askSetLook.open : undefined}
         photo={photoPorts}
