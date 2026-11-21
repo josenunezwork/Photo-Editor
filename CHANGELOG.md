@@ -15,6 +15,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
+- **Pending integration — Image engine sets** can prepare separate raster drafts across photos under one confirmed allowance. A Collection starts with one test photo and can work on up to four at once after you continue.
 - In the agentic build, **Teach a Step** can use the optional image engine to write a step for a saved look. The editor checks sample and held-out photos on this device before you can save the step. Saved steps run locally, and portable look files leave out photo-specific proofs.
 - The optional **image engine** can use OpenAI Images with any supported planner. Its standalone image service can use reference photos explicitly selected for sending. The evaluation bench can select its image service and rubric judge separately.
 - **Ask** can edit single-layer transparent cutout PNGs on this device, using their own transparency as the subject boundary. Ask can also add a grounded product shadow and extend cutouts or simple studio backdrops to a square.
