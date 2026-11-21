@@ -2499,7 +2499,7 @@ export function createGeneralImageTaskController(
       remainingInspections: Math.max(0, Math.min(GENERAL_IMAGE_LIMITS.maxInspections, generalImageTaskInspectionLimit(view) - view.inspections, plannerCritiqueInspections === null ? GENERAL_IMAGE_LIMITS.maxInspections : GENERAL_IMAGE_POST_CRITIQUE_PLANNER_INSPECTIONS - plannerCritiqueInspections)),
       ...plannerCallBudgetFields(routingReason !== 'routine'),
       ...(worker.regionChain && !polish && input.sharePreviews && input.candidateCount !== 3 && !observedRead && !methods.loadedMethod()
-        && status?.regionCapabilities?.length ? { regionChainMaxSteps: GENERAL_IMAGE_REGION_CHAIN_MAX_STEPS } : {}),
+        && status?.regionCapabilities?.length ? { regionChainMaxSteps: GENERAL_IMAGE_REGION_CHAIN_MAX_STEPS, regionChainExperiment: true as const } : {}),
       remainingRegionOperations: worker.region === undefined || polish ? 0 : Math.max(0, GENERAL_IMAGE_REGION_LIMITS.maxRegionOperations - regionState.operations),
       remainingMethodCreations: !methodPlanning ? 0 : methods.remainingCreations(),
       remainingTaskMs: Math.min(GENERAL_IMAGE_LIMITS.taskTimeoutMs, Math.max(0, Math.round(deadline - requestedAt))), cycleEstimateMs,
@@ -5185,7 +5185,10 @@ export function createGeneralImageTaskController(
           set({ regions: regionState.references, regionCapabilities: status?.regionCapabilities ?? [], regionPreviews, activeRequirementIds: [] });
           feedback = result.feedback;
           if (!canEdit || !chain.edit || result.targetRegionId === null) continue;
-          proposal = { kind: 'image-edit', sourceAssetId: source.id, maskAssetId: mask?.id ?? null, prompt: chain.edit.prompt, explanation: chain.explanation, targetRegionId: result.targetRegionId, requirementIds: chain.edit.requirementIds };
+          const action = { explanation: chain.explanation, targetRegionId: result.targetRegionId, requirementIds: chain.edit.requirementIds };
+          proposal = 'program' in chain.edit
+            ? { kind: 'experiment', program: chain.edit.program, ...action }
+            : { kind: 'image-edit', sourceAssetId: source.id, maskAssetId: mask?.id ?? null, prompt: chain.edit.prompt, ...action };
         } catch {
           if (!live(runEpoch)) return;
           feedback = 'The region chain could not complete. Use an individual region operation.';

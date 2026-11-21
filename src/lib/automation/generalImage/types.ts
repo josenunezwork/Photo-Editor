@@ -215,6 +215,8 @@ export type GeneralImagePriorOpenFinding = Readonly<{ bbox: GeneralImageQualityB
 export interface GeneralImageModelRequest {
   /** Negotiated on the turn URL. The worker replaces it with its admitted step capacity. */
   readonly regionChainMaxSteps?: number;
+  /** Negotiated alongside the region chain; never part of the model request body. */
+  readonly regionChainExperiment?: true;
   readonly imageVariants?: GeneralImageImageVariantsCapacity;
   readonly originalReference?: GeneralImageOriginalReferenceCapability;
   readonly originalReferenceEligible?: boolean;
@@ -318,6 +320,7 @@ export interface GeneralImageModelRequest {
 }
 export type GeneralImageRegionFallback = Readonly<{ modelId: string; prompt: Extract<import('./regionTypes').GeneralImageRegionPrompt, { kind: 'geometric' }> }>;
 export const GENERAL_IMAGE_REGION_CHAIN_FEATURE = 'region-chain-v1';
+export const GENERAL_IMAGE_REGION_CHAIN_EXPERIMENT = 'application/json;profile=region-chain-experiment-v1';
 export const GENERAL_IMAGE_REGION_CHAIN_MAX_STEPS = 4;
 export type GeneralImageRegionChainStep = Readonly<{
   id: string;
@@ -330,7 +333,10 @@ export type GeneralImageRegionChainStep = Readonly<{
 export type GeneralImageRegionChainProposal = Readonly<{
   kind: 'chain';
   steps: readonly GeneralImageRegionChainStep[];
-  edit: Readonly<{ stepId: string; prompt: string; requirementIds?: readonly string[] }> | null;
+  edit: Readonly<{
+    stepId: string;
+    requirementIds?: readonly string[];
+  } & ({ prompt: string } | { program: string })> | null;
   explanation: string;
 }>;
 export interface GeneralImageRegionChainRequest {

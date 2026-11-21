@@ -132,7 +132,7 @@ import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { isExactDataRecord } from '@/lib/automation/guards';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { GENERAL_IMAGE_PROTOCOL, GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_REGION_CHAIN_FEATURE, GENERAL_IMAGE_REGION_CHAIN_MAX_STEPS, generalImageModelCallCap, type GeneralImageAsset, type GeneralImageExperimentOutcome, type GeneralImageExperimentRequest, type GeneralImageModelRequest, type GeneralImageModelRoutingPolicy, type GeneralImageModelTurnResult, type GeneralImageModelReceipt, type GeneralImagePartialPreviewListener, type GeneralImageServiceRequest, type GeneralImageServiceResult, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_PROTOCOL, GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_REGION_CHAIN_EXPERIMENT, GENERAL_IMAGE_REGION_CHAIN_FEATURE, GENERAL_IMAGE_REGION_CHAIN_MAX_STEPS, generalImageModelCallCap, type GeneralImageAsset, type GeneralImageExperimentOutcome, type GeneralImageExperimentRequest, type GeneralImageModelRequest, type GeneralImageModelRoutingPolicy, type GeneralImageModelTurnResult, type GeneralImageModelReceipt, type GeneralImagePartialPreviewListener, type GeneralImageServiceRequest, type GeneralImageServiceResult, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS, GENERAL_IMAGE_MAX_WIRE_BYTES, generalImageRegionChainProposalAllowed, parseGeneralImageRegionChainRequest, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageImageServiceDescriptor, parseGeneralImageModelRequest, parseGeneralImageModelTurnResult, parseGeneralImagePartialPreview, parseGeneralImageProposalForRole, parseGeneralImageRegionRequest, parseGeneralImageServiceRequest, parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
 import { isModelUsageWithinPolicy, parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy, receiptMatchesRouteProvider } from '@/lib/automation/generalImage/modelRouting';
 import type { GeneralImageRegionCapability, GeneralImageRegionDetectionUnion, GeneralImageRegionOutcome, GeneralImageRegionPrompt, GeneralImageRegionRefusalReason, GeneralImageRegionResource, GeneralImageRegionResult } from '@/lib/automation/generalImage/regionTypes';
@@ -1579,6 +1579,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       const experimentStreamId = requestedExperimentStream && /^[a-f0-9-]{36}$/.test(requestedExperimentStream) ? requestedExperimentStream : null;
       const experimentStreamStop = request.method === 'POST' && path === '/v1/experiment-batch/stop';
       const requestsRegionChain = path === '/v1/turn' && requestUrl.searchParams.size === 1 && requestUrl.searchParams.get('features') === GENERAL_IMAGE_REGION_CHAIN_FEATURE;
+      const requestsRegionChainExperiment = requestsRegionChain && request.headers.accept?.split(',').some(value => value.trim() === GENERAL_IMAGE_REGION_CHAIN_EXPERIMENT);
       // An image edit names its features in one fixed order; the local critic report is an optional last entry, so a worker
       // without it still serves a newer page (it only loses the failure diagnostic) and an older page never receives the report.
       const imageEditFeatures=request.method==='POST'&&path==='/v1/image-edit'&&requestUrl.searchParams.size===1?requestUrl.searchParams.get('features'):null;
@@ -2646,7 +2647,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         copyVerifiedContinuationReview(backendRequest,referenceProjection);backendRequest=referenceProjection;
         if (requestsRegionChain && !child && options.sam31 && parsed.role === 'planner') {
           const max = Math.min(GENERAL_IMAGE_REGION_CHAIN_MAX_STEPS, GENERAL_IMAGE_REGION_LIMITS.maxRegionOperations - grant.regionCalls - grant.reservedRegionCalls);
-          const chainProjection = { ...backendRequest, regionChainMaxSteps: max };
+          const chainProjection: GeneralImageModelRequest = { ...backendRequest, regionChainMaxSteps: max, ...(requestsRegionChainExperiment ? { regionChainExperiment: true } : {}) };
           copyVerifiedContinuationReview(backendRequest, chainProjection);
           backendRequest = chainProjection;
         }
@@ -3107,6 +3108,14 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         if (!await validMethodExecution(parsed, grant.assets,preparedReferenceCap,supportSetCap) || !beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) { if(child) child.finish(); send(response, 409, { code: 'task-unavailable' }, origin); return; }
         const registry = taskRegions(grant, parsed.taskId, parsed.assets);
         if (!advanceIntent(grant, parsed.intentEpoch)) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
+        const chain = grant.regionChain;
+        const chainEdit = chain?.proposal.edit;
+        const chainedExperiment = chain && chainEdit && 'program' in chainEdit ? { chain, program: chainEdit.program } : null;
+        if (chainedExperiment && (!chainedExperiment.chain.executed || chainedExperiment.chain.targetRegionId === null
+          || parsed.targetRegionId !== chainedExperiment.chain.targetRegionId || parsed.program !== chainedExperiment.program
+          || parsed.currentRegionInput || parsed.localRepairInput || parsed.method || parsed.maskRegionIds)) {
+          send(response, 409, { code: 'region-chain-unavailable' }, origin); return;
+        }
         if (registry && !parsed.currentRegionInput && parsed.targetRegionId !== undefined && grant.unfinalizedEngineRegionIds?.has(parsed.targetRegionId)) {
           let finalized: readonly GeneralImageRegionResource[];
           try {
@@ -3185,6 +3194,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
             return;
           }
         }
+        if (chainedExperiment) chainedExperiment.chain.targetRegionId = null;
         grant.experiments += 1; operation!.taskId = parsed.taskId; armTaskDeadline(grant);
         const executionAssets=localRepair?[...parsed.assets,{...localRepair.proposal,id:'REPAIR',name:'Repair proposal',role:'reference' as const},...(parsed.localRepairInput!.parent.kind==='registered-parent'?[{...localRepair.pixels,id:'REPAIR_PARENT',name:'Repair parent',role:'reference' as const}]:[])]:validatedPythonRefs.size>0?parsed.assets.map(asset=>validatedPythonRefs.get(asset)??asset):parsed.assets;
         const localMask=localRepair?.effectiveMask;
