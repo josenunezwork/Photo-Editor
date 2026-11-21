@@ -120,6 +120,7 @@ it('uses a saved look from another project through sample trials and records Fro
     fireEvent.click(otherButton);
 
     await screen.findByRole('heading', { name: COPY.otherProjectsTitle });
+    expect(screen.getByText(COPY.otherProjectsHelp)).toBeTruthy();
     const card = await screen.findByText('Mailboxes Look');
     const row = card.closest('[data-project-method-other-look]') as HTMLElement;
     expect(within(row).getByText(COPY.fromProject('Mailboxes Catalogue'))).toBeTruthy();
@@ -131,6 +132,7 @@ it('uses a saved look from another project through sample trials and records Fro
     fireEvent.click(within(row).getByRole('button', { name: COPY.useThisLook }));
     await screen.findByRole('heading', { name: COPY.samplesTitle });
     expect(screen.getByText(COPY.importedLookBanner('Mailboxes Look', 'Mailboxes Catalogue'))).toBeTruthy();
+    expect(screen.getByText(COPY.importedSamplesNeeded)).toBeTruthy();
     expect((await readSavedProjectMethods(lockers.id))?.methods).toEqual([]);
 
     const wanted = new Set(sources.slice(0, 3).map(source => source.identity));

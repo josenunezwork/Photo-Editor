@@ -32,6 +32,7 @@ interface Props extends Omit<ProjectMethodEngineCardProps, 'engine' | 'request' 
   readonly exactPhotoSize?: boolean;
   readonly measuredMargin?: boolean;
   readonly measuringMargin?: boolean;
+  readonly sampleCheckStatus?: string;
   readonly sizeScope?: readonly Size[];
   readonly onUsePhotoSize?: () => void;
   readonly markSet?: BrandMarkSet | null;
@@ -86,7 +87,7 @@ export function projectMethodSettingsName(settings: HandBuiltMethodSettings): st
 const INPUT = 'focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary';
 const SIZE_PRESETS = Object.entries(HAND_BUILT_SIZES);
 
-export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSettingsChange, onTry, onUseOnDevice, onReturnToResults, localOnly, photoSize, exactPhotoSize, measuredMargin, measuringMargin, sizeScope, onUsePhotoSize, markSet, markScopeLabel, firstSample, capabilityProofs, capabilityUpdatedAt, lookVersion, proofSampleCount, ...engineProps }: Props) {
+export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSettingsChange, onTry, onUseOnDevice, onReturnToResults, localOnly, photoSize, exactPhotoSize, measuredMargin, measuringMargin, sampleCheckStatus, sizeScope, onUsePhotoSize, markSet, markScopeLabel, firstSample, capabilityProofs, capabilityUpdatedAt, lookVersion, proofSampleCount, ...engineProps }: Props) {
   const engine = useProjectMethodAuthoringConnection(!localOnly);
   const canWrite = !localOnly && engine.client !== null && engine.canReserve;
   const blockedReasonId = useId();
@@ -270,11 +271,10 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
         <div className="grid w-56 gap-1">
           <label className="grid gap-1 text-[12px] text-primary">
             <span>{COPY.margin} <span aria-hidden="true" className="ml-1 tabular-nums text-secondary">{COPY.marginValue(marginPercent(settings.margin))}</span></span>
-            <input aria-describedby={measuringMargin ? marginMeasuringId : undefined} className="focus-ring accent-accent" max={HAND_BUILT_MAX_MARGIN * 100} min={HAND_BUILT_MIN_MARGIN * 100}
+            <input aria-describedby={measuringMargin && sampleCheckStatus ? marginMeasuringId : undefined} className="focus-ring accent-accent" max={HAND_BUILT_MAX_MARGIN * 100} min={HAND_BUILT_MIN_MARGIN * 100}
               onChange={event => onSettingsChange({ ...settings, margin: Number(event.currentTarget.value) / 100 })}
               ref={marginSlider} step="any" type="range" value={marginPercent(settings.margin)} />
           </label>
-          {measuringMargin ? <p className="text-[11px] text-secondary" data-project-method-measuring-margin="true" id={marginMeasuringId} role="status">{COPY.measuringChosenPhotos}</p> : null}
         </div>
         <fieldset aria-describedby={backgroundConflictsWithBrief ? backgroundBriefId : undefined} className="grid min-w-0 gap-1.5 text-[12px] text-primary"><legend className="mb-1">{COPY.background}</legend>
           <div className="flex flex-wrap items-center gap-3">
@@ -357,6 +357,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
   </div>;
   return <section aria-labelledby="project-methods-request" className={SECTION}>
     <h3 className="text-sm font-semibold text-primary" id="project-methods-request">{COPY.requestTitle}</h3>
+    {sampleCheckStatus ? <p className="text-[12px] text-secondary" data-project-method-sample-readiness="true" id={marginMeasuringId} role="status">{sampleCheckStatus}</p> : null}
     {canWrite ? [
       <div className="grid gap-3" key="description">
         <label className="grid gap-1 text-[12px] text-primary">{COPY.requestLabel}

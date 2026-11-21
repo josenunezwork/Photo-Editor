@@ -69,6 +69,7 @@ function Request({
     firstSample={firstSample}
     markSet={markSet}
     measuringMargin={measuringMargin}
+    sampleCheckStatus={measuringMargin ? COPY.sampleCheckProgress(1, 3) : undefined}
     sizeScope={sizeScope}
     settings={settings} engineBusy={false} blockedReason={null}
     onSettingsChange={next => { setSettings(next); onSettingsCapture?.(next); }}
@@ -94,11 +95,11 @@ it('does not show the background note for an unrelated instruction', () => {
   expect(view.queryByText(COPY.whiteBackgroundBrief)).toBeNull();
 });
 
-it('shows sample measurement progress beside Margin without blocking Try on Samples', () => {
+it('links Margin to the sample check status without blocking Try on Samples', () => {
   const onTry = vi.fn();
   const view = render(<Request measuringMargin onTry={onTry} />);
   const slider = view.getByRole('slider', { name: COPY.margin });
-  const note = view.getByText(COPY.measuringChosenPhotos);
+  const note = view.getByText(COPY.sampleCheckProgress(1, 3));
   expect(slider.getAttribute('aria-describedby')).toBe(note.id);
   const tryButton = view.getByRole('button', { name: COPY.tryOnSamples });
   expect(tryButton).toHaveProperty('disabled', false);
