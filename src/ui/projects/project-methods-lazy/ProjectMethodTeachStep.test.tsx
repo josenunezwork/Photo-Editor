@@ -661,9 +661,14 @@ describe('ProjectMethodTeachStep & Need-a-check entry', () => {
       statusOverride={{ version: PROJECT_CAPABILITY_AUTHORING.version, ready: true, recipient: 'openai', model: 'mock-model' }}
       onCancel={vi.fn()} onSaved={vi.fn()}
     />);
-    await waitFor(() => expect(document.querySelector('[data-teach-step-blocker]')).not.toBeNull());
-    const missingInSample = Boolean(document.querySelector('[data-teach-step-blocker="missing-sample-polarity"]'));
+    const blocker = await waitFor(() => {
+      const note = document.querySelector('[data-teach-step-blocker]');
+      expect(note).not.toBeNull();
+      return note!;
+    });
+    const missingInSample = blocker.getAttribute('data-teach-step-blocker') === 'missing-sample-polarity';
     const split = missingInSample ? 'sample' : 'heldOut';
+    expect(blocker.parentElement?.querySelector(`[data-teach-step-split="${split}"]`)).not.toBeNull();
     const target = document.querySelector<HTMLElement>(`[data-teach-step-split="${split}"]`)!;
     await user.click(within(target).getByRole('button', { name: /^Replace / }));
     const picker = within(target).getByLabelText(COPY.replacementPhotoLabel) as HTMLSelectElement;

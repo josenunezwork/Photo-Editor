@@ -617,6 +617,16 @@ function ProjectMethodTeachStepBody({
     : diagnostics?.blocker === 'missing-boxes' ? COPY.readinessMissingBoxes(diagnostics.missingBoxes.length)
     : diagnostics?.blocker === 'missing-verdict-reasons' ? COPY.readinessMissingVerdictReasons(diagnostics.missingVerdictReasons.length)
     : null;
+  const blockerSplit = diagnostics?.blocker === 'missing-sample-polarity' ? 'sample'
+    : diagnostics?.blocker === 'too-few-distinct-held-out'
+      || diagnostics?.blocker === 'missing-held-out-positive'
+      || diagnostics?.blocker === 'missing-held-out-negative' ? 'heldOut'
+    : null;
+  const blockerNote = blockerText ? (
+    <p className="text-[11px] text-primary" data-teach-step-blocker={diagnostics?.blocker ?? undefined} role="status">
+      {blockerText}
+    </p>
+  ) : null;
 
   const progressText = progress?.phase === 'writing'
     ? COPY.writingCall(progress.attempt, progress.maxAttempts)
@@ -1020,6 +1030,7 @@ function ProjectMethodTeachStepBody({
                   <h4 className="text-[12px] font-semibold text-primary">{COPY.samplesHeading(sampleExamples.length)}</h4>
                   <span className="text-[11px] text-secondary">{COPY.samplesHelp}</span>
                 </div>
+                {blockerSplit === 'sample' ? blockerNote : null}
                 <ul className="grid gap-2 sm:grid-cols-2 md:grid-cols-4">
                   {sampleExamples.map(renderExampleCard)}
                 </ul>
@@ -1029,6 +1040,7 @@ function ProjectMethodTeachStepBody({
                   <h4 className="text-[12px] font-semibold text-primary">{COPY.heldOutHeading(heldOutExamples.length)}</h4>
                   <span className="text-[11px] text-secondary">{COPY.heldOutHelp}</span>
                 </div>
+                {blockerSplit === 'heldOut' ? blockerNote : null}
                 <ul className="grid gap-2 sm:grid-cols-2 md:grid-cols-4">
                   {heldOutExamples.map(renderExampleCard)}
                 </ul>
@@ -1039,11 +1051,8 @@ function ProjectMethodTeachStepBody({
                   {COPY.cornerLogoNudge}
                 </p>
               ) : null}
-              {blockerText ? (
-                <p className="text-[11px] text-primary" data-teach-step-blocker={diagnostics?.blocker ?? undefined} role="status">
-                  {blockerText}
-                </p>
-              ) : diagnostics ? (
+              {blockerSplit === null ? blockerNote : null}
+              {diagnostics?.ready ? (
                 <p className="text-[11px] text-secondary" data-teach-step-readiness="ready">
                   {COPY.readinessDistinctOk(diagnostics.distinctHeldOut)}
                 </p>
