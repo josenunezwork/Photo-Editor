@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "261a4cc1919baf0f5b165feef914c7c273362f78",
-  "editorRevision": "261a4cc1919baf0f5b165feef914c7c273362f78",
+  "qualifiedBase": "e787d494623f1f1bed2a77fe7eedc47a8046ccbd",
+  "editorRevision": "e787d494623f1f1bed2a77fe7eedc47a8046ccbd",
   "files": [
     {
       "path": "index.html",
@@ -8861,8 +8861,8 @@
     },
     {
       "path": "src/lib/shell/canvasFitInsets.ts",
-      "sha256": "cba5ce175c1f278bfb05a781b1c5a4468b9c0d9ecddd20708cfc45b8a7872c52",
-      "bytes": 2372
+      "sha256": "c35fa42163a52ab6fa83ebf3823304d746381878d1c47e08cf8227a6f85ae280",
+      "bytes": 2471
     },
     {
       "path": "src/lib/shell/canvasHud.ts",
@@ -12096,8 +12096,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasFitInsets.ts",
-      "sha256": "c7fb44abb8cb456d4ba788cfc7832b85b6fcce5d80c1f3f124d0581e7128a315",
-      "bytes": 6419
+      "sha256": "7055aa63153231a98e7982f27b181be198736650ac3ee8c8fdb42c39d3e53e07",
+      "bytes": 6653
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
@@ -12346,8 +12346,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/overlayPainters.tsx",
-      "sha256": "a1cfe8896f825b0fbe7bd6ab7d585c631a7fa318efec1e9390e3bdbe1ee0298f",
-      "bytes": 15911
+      "sha256": "c83e8614212f2c604ae2cf975096de844c5b5eba6912eea78e8434a1424f25b7",
+      "bytes": 15947
     },
     {
       "path": "src/ui/canvas/overlay/pixelProvenancePlacement.ts",
