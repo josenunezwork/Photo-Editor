@@ -4,7 +4,7 @@ Iterate on dev receipts and native crops. Freeze the candidate before the benchm
 
 ## Accept rule
 
-A change qualifies when the relevant fresh-photo family’s visual pass gain over main exceeds the absolute A-to-B change on main. Use the same rule for the mean rubric to check that the pass gain reflects improved results across repeats. Check the full held-out cohort for quality regressions beyond the main-to-main differences, and check measured preservation, coverage, draft latency and spend alongside the visual scores. A change that improves only dev or the older tasks on previously used photos remains unproven. Qualifying a family without a fresh case requires adding one before the candidate is scored. An incomplete or provider-refused run cannot qualify a candidate. Review visual quality on the intended evidence before making product claims.
+A change qualifies when the relevant fresh-photo family’s visual pass gain over main exceeds the absolute A-to-B change on main. Use the same rule for the mean rubric to check that the pass gain reflects improved results across repeats. Check the full held-out cohort for quality regressions beyond the main-to-main differences, and check measured preservation, coverage, draft latency and spend alongside the visual scores. A change that improves only dev or the older tasks on previously used photos remains unproven. Qualifying a family without a fresh case requires adding one before the candidate is scored. Qualification requires complete scores. The scorer counts terminal model or transport refusals as failed photo trials and invalidates a run above 5%. Review visual quality on the intended evidence before making product claims.
 
 ## Split
 
@@ -19,6 +19,63 @@ A change qualifies when the relevant fresh-photo family’s visual pass gain ove
 The catalogue task adds nine photo trials to each dev repeat. Three repeats give 120 dev and 57 held-out photo trials per score. The ladder and follow-up reuse some hard-set photos. The fresh-photo family breakdown is therefore required for acceptance. The ten added sources are distinct from all earlier manifest sources and references.
 
 ## Main baseline and repeatability
+
+### Main at `ecc445d01` on 2026-11-21
+
+Both commands used the merged scoring revision `26382ecbc` with Node 24.20.0, Codex CLI 0.169.0, and `gpt-6.2-sol` at ultrafast for planner, critic and judge. They ran both splits three times with eight workers and used OpenAI `gpt-image-2.6-sunburst` for image edits. Main B started with Main A’s `score.json` as its baseline.
+
+| Run | Dev receipts | Held-out receipts | Terminal model or transport refusals | Wall time | Settled image spend | Outcome |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Main A | 120/120 | 57/57 | 0 | 1h 17m 44s | $2.924909 | Valid score, exit 0 |
+| Main B | 47/120 | 19/57 | 0 | 27m 54s | $1.086921 | Budget stop, exit 2 |
+| Combined | | | | | $4.011830 | Zero open reservations |
+
+Both commands used the same $4.50 admission ledger with $0.50 reserved per paid edit. The 71 paid edits settled between $0.033339 and $0.086797. Main B stopped when the $0.488170 still available could no longer cover a new reservation. All dispatched edits settled and the ledger retained zero uncertain charges.
+
+#### Main A per-family baseline
+
+The pass denominator is task repeats. Brackets give the number judged, the observed and planned measurements, or the number of drafts that contributed a timing.
+
+| Cohort | Family | Pass / planned (judged) | Mean rubric | Measured means (observed / planned) | Median first draft s (count) | USD / task |
+| --- | --- | ---: | ---: | --- | ---: | ---: |
+| dev | background | 0/3 [0] | 0.000 | size 0.000 [0/3], white 0.000 [0/3] | — [0] | 0.000000 |
+| dev | catalogue | 0/3 [2] | 0.625 | margin 0.629 [29/30], size 0.967 [29/30], white 0.920 [29/30] | 16.45 [30] | 0.000000 |
+| dev | color-variant | 3/12 [12] | 0.736 | color 0.955 [6/6], edge 0.500 [6/6], outside 0.979 [6/6], size 1.000 [12/12] | 11.41 [12] | 0.013611 |
+| dev | composite | 0/9 [9] | 0.389 | edge 1.000 [6/6], outside 0.971 [9/9], size 1.000 [9/9] | 59.83 [9] | 0.049010 |
+| dev | exposure | 0/3 [3] | 0.667 | edge 0.884 [3/3], size 1.000 [3/3], tone 0.973 [3/3] | 14.21 [3] | 0.000000 |
+| dev | framing | 0/6 [6] | 0.500 | margin 0.683 [6/6], size 0.000 [6/6], white 0.784 [6/6] | 8.68 [6] | 0.000000 |
+| dev | glass | 0/12 [12] | 0.583 | edge 1.000 [6/6], outside 0.914 [12/12], size 1.000 [12/12] | 47.75 [12] | 0.004552 |
+| dev | old-badge | 13/18 [18] | 0.907 | edge 1.000 [6/6], outside 1.000 [18/18], size 1.000 [18/18], white 0.923 [9/9] | 11.87 [18] | 0.000000 |
+| dev | overlay-text | 6/18 [18] | 0.500 | edge 0.959 [9/9], outside 1.000 [18/18], overlay 0.891 [6/6], size 1.000 [18/18], white 1.000 [6/6] | 29.41 [18] | 0.030629 |
+| dev | straighten | 0/3 [0] | 0.000 | size 0.000 [0/3] | 32.31 [3] | 0.000000 |
+| dev | upscale | 0/6 [6] | 0.542 | size 1.000 [6/6] | 1.97 [6] | 0.000000 |
+| heldout | background | 0/6 [2] | 0.111 | size 0.333 [2/6], white 0.333 [2/6] | 59.78 [4] | 0.062579 |
+| heldout | color-variant | 1/6 [6] | 0.667 | color 0.962 [6/6], edge 0.993 [6/6], size 1.000 [6/6] | 24.66 [6] | 0.027205 |
+| heldout | composite | 1/6 [6] | 0.667 | edge 1.000 [6/6], outside 0.999 [6/6], size 1.000 [6/6] | 55.92 [6] | 0.054658 |
+| heldout | exposure | 0/3 [3] | 0.667 | edge 1.000 [3/3], size 1.000 [3/3], tone 1.000 [3/3] | 11.35 [3] | 0.046913 |
+| heldout | framing | 0/3 [3] | 0.667 | margin 0.000 [3/3], size 1.000 [3/3], white 1.000 [3/3] | 15.77 [3] | 0.000000 |
+| heldout | glass | 2/9 [9] | 0.667 | edge 1.000 [6/6], outside 0.996 [9/9], size 1.000 [9/9] | 39.96 [9] | 0.054431 |
+| heldout | old-badge | 5/6 [6] | 0.944 | edge 1.000 [6/6], outside 1.000 [6/6], size 1.000 [6/6], white 0.992 [6/6] | 12.46 [6] | 0.000000 |
+| heldout | overlay-text | 5/15 [9] | 0.400 | edge 0.600 [9/15], outside 0.600 [9/15], overlay 0.824 [6/6], size 0.600 [9/15], white 0.329 [3/9] | 14.07 [9] | 0.014484 |
+| heldout | upscale | 0/3 [0] | 0.000 | size 0.000 [0/3] | — [0] | 0.000000 |
+| heldout-fresh | background | 0/3 [0] | 0.000 | size 0.000 [0/3], white 0.000 [0/3] | 80.51 [1] | 0.062901 |
+| heldout-fresh | color-variant | 0/3 [3] | 0.556 | color 0.924 [3/3], edge 0.986 [3/3], size 1.000 [3/3] | 18.14 [3] | 0.054410 |
+| heldout-fresh | composite | 0/3 [3] | 0.556 | edge 1.000 [3/3], outside 0.999 [3/3], size 1.000 [3/3] | 27.87 [3] | 0.054461 |
+| heldout-fresh | framing | 0/3 [3] | 0.667 | margin 0.000 [3/3], size 1.000 [3/3], white 1.000 [3/3] | 15.77 [3] | 0.000000 |
+| heldout-fresh | glass | 2/6 [6] | 0.778 | edge 1.000 [3/3], outside 1.000 [6/6], size 1.000 [6/6] | 39.70 [6] | 0.054384 |
+| heldout-fresh | old-badge | 3/3 [3] | 1.000 | edge 1.000 [3/3], outside 1.000 [3/3], size 1.000 [3/3], white 1.000 [3/3] | 10.37 [3] | 0.000000 |
+| heldout-fresh | overlay-text | 2/6 [3] | 0.444 | edge 0.500 [3/6], outside 0.500 [3/6], overlay 1.000 [3/3], size 0.500 [3/6], white 0.000 [0/3] | 12.06 [3] | 0.018086 |
+| heldout-fresh | upscale | 0/3 [0] | 0.000 | size 0.000 [0/3] | — [0] | 0.000000 |
+
+#### Main A versus Main B repeatability
+
+| Family coverage | Absolute pass difference | Absolute mean rubric difference | Absolute measured-check differences | Absolute first-draft median difference | Absolute USD/task difference |
+| --- | --- | --- | --- | --- | --- |
+| All 28 dev, held-out and fresh held-out family rows | Unavailable | Unavailable | Unavailable | Unavailable | Unavailable |
+
+Main A establishes the baseline. Main B has 66 of 177 receipts and produced no score, so the run-to-run thresholds remain open for every family. The score, partial receipts and shared ledger are saved in the private experiment archive under `loopnoise2.report/`.
+
+### Earlier attempts
 
 Both attempts on 2026-11-21 used engine revision `06114bb6772c85c94471fb29f0bebb1fe2f2edb9` and evaluator revision `87b01c494`. They planned 177 photo trials each with three repeats of both splits, eight workers, Codex Sol `gpt-6.2-sol` at ultrafast for planner, critic and judge, and OpenAI `gpt-image-2.6-sunburst` for image edits.
 
