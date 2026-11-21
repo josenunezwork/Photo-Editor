@@ -1037,10 +1037,14 @@ export async function createGeneralImageTargetCropPairs(
   createCrop: CropPreviewFactory = createGeneralImagePreviewCrop,
 ): Promise<readonly GeneralImagePreview[]> {
   if (rects.length === 0) return Object.freeze([]);
-  const previews = await Promise.all(rects.flatMap(rect => [
-    createCrop(source.pixels, source.id, 'source', rect),
-    createCrop(candidate.pixels, candidate.id, 'candidate', rect),
-  ]));
+  const previews = await Promise.all(rects.flatMap(({ x, y, width, height }) => {
+    // Preservation labels belong in critic feedback. Crop previews carry only geometry.
+    const rect = { x, y, width, height };
+    return [
+      createCrop(source.pixels, source.id, 'source', rect),
+      createCrop(candidate.pixels, candidate.id, 'candidate', rect),
+    ];
+  }));
   return Object.freeze(previews);
 }
 

@@ -218,6 +218,7 @@ describe('per-target 100% critic crop evidence and change measurements', () => {
     const srcPx = encodeGeneralImagePixels(640, 640, solidRgba(640, 640, 100, 100, 100, 255))!;
     const candPx = encodeGeneralImagePixels(640, 640, solidRgba(640, 640, 120, 120, 120, 255))!;
     const rects = [{ x: 0, y: 0, width: 128, height: 128 }, { x: 512, y: 512, width: 128, height: 128 }];
+    const labelledRects = rects.map((rect, index) => ({ ...rect, label: `Detail ${index + 1}` }));
     const stubFactory = async (_pixels: typeof srcPx, assetId: string, role: 'source' | 'candidate', rect: typeof rects[number]): Promise<GeneralImagePreview> => ({
       assetId, role, width: rect.width, height: rect.height, dataUrl: 'data:image/png;base64,AA==',
       crop: { ...rect, sourceWidth: 640, sourceHeight: 640 },
@@ -225,7 +226,7 @@ describe('per-target 100% critic crop evidence and change measurements', () => {
     const pairs = await createGeneralImageTargetCropPairs(
       { id: 'source', pixels: srcPx },
       { id: 'candidate-1', pixels: candPx },
-      rects,
+      labelledRects,
       stubFactory,
     );
     expect(pairs).toHaveLength(4);
@@ -235,6 +236,9 @@ describe('per-target 100% critic crop evidence and change measurements', () => {
       ['source', 'source', 512, 512],
       ['candidate-1', 'candidate', 512, 512],
     ]);
+    expect(pairs.map(pair => pair.crop)).toEqual(
+      rects.flatMap(rect => Array.from({ length: 2 }, () => ({ ...rect, sourceWidth: 640, sourceHeight: 640 }))),
+    );
   });
 
   it('flags uneven drop-shadow blotches inside a cleaned flat panel and reports variance vs surrounding panel in critic evidence', () => {
