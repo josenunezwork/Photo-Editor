@@ -309,18 +309,20 @@ describe('ProjectMethodTeachStep & Need-a-check entry', () => {
     expect(teachView.container.firstChild).toBeNull();
   });
 
-  it('offers engine setup before labeling and keeps labels when authoring becomes available', async () => {
+  it('offers engine setup within Teach a Step and keeps labels when authoring becomes available', async () => {
     const user = userEvent.setup();
     connectionState = { phase: 'absent', worker: null };
     const { project, group, readyPhotoIds, readSource, savedMethod, heldRows } = makeFixture();
+    const onTeachStep = vi.fn();
     const groupsView = render(
       <ProjectMethodNeedCheckGroups
-        busy={false} connected={false} jobId="job-offline" onTeachStep={vi.fn()} project={project} rows={heldRows} terminal
+        busy={false} connected={false} jobId="job-offline" onTeachStep={onTeachStep} project={project} rows={heldRows} terminal
       />,
     );
-    expect(screen.getByText(COPY.engineRequired)).toBeTruthy();
-    await user.click(await screen.findByRole('button', { name: ENGINE_CONNECTION_COPY.showSetup }));
-    expect(screen.getByText(ENGINE_CONNECTION_COPY.setup)).toBeTruthy();
+    expect(screen.queryByText(COPY.engineRequired)).toBeNull();
+    expect(screen.queryByRole('button', { name: ENGINE_CONNECTION_COPY.showSetup })).toBeNull();
+    await user.click(screen.getByRole('button', { name: COPY.teachStepAction }));
+    expect(onTeachStep).toHaveBeenCalledOnce();
     groupsView.unmount();
 
     const props = { group, onCancel: vi.fn(), onSaved: vi.fn(), project, readSource, readyPhotoIds, savedMethod };

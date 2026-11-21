@@ -30,7 +30,6 @@ import { projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethod
 import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import { readCachedProjectThumbnail } from '@/lib/library/projectThumbnailCache';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
-import { ProjectEngineStatusLazy } from '@/ui/projects/ProjectEngineStatusLazy';
 import { useLibraryThumbnail } from '@/ui/projects/useLibraryThumbnailSource';
 import type { ProjectMethodResultRow, ProjectMethodSourceReader } from './projectMethodFlow';
 import { canvasEnlargement, groupNeedCheckRows, needCheckCardDetail, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
@@ -205,9 +204,6 @@ export function ProjectMethodNeedCheckGroups({
   );
   const teachStepHasEnoughPhotos = eligiblePhotoIds.size >= 6;
   const canOfferTeachStep = __AGENTIC_PROVIDERS__ && terminal && Boolean(onTeachStep);
-  const showTeachEngine = canOfferTeachStep && teachStepHasEnoughPhotos && groups.some(group => (
-    group.kind !== 'peer-busy' && group.rows.some(row => eligiblePhotoIds.has(row.documentRefId))
-  ));
 
   const hasLeaveOutMarginText = Boolean(onLeaveOutMarginText);
   const marginTextGroupRows = useMemo(() => {
@@ -584,12 +580,6 @@ export function ProjectMethodNeedCheckGroups({
           summary?.scrollIntoView?.({ block: 'start' });
         }} type="button">{REVIEW_COPY.reason(COPY.needCheckGroupHeading(group.title, group.rows.length))}</button>)}
       </nav> : null}
-      {showTeachEngine ? (
-        <div className="grid gap-1.5 rounded border border-border bg-panel p-3" data-project-method-teach-entry-engine="true">
-          <p className="text-[12px] text-primary">{TEACH_COPY.engineRequired}</p>
-          <ProjectEngineStatusLazy />
-        </div>
-      ) : null}
       {groups.map((group, index) => {
         const groupPhotoIds = [...new Set(
           group.rows.map(row => row.documentRefId).filter(id => eligiblePhotoIds.has(id)),
