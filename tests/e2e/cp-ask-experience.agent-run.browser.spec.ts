@@ -1352,12 +1352,14 @@ test('Ask drafts a detached corner logo removal and keeps one editable repair', 
   expect(kept?.layers[1]?.sourceWidth).toBeLessThan(100);
   await page.locator('[data-ask-kept-undo="true"]').click();
   await expectExactAskUndo(page, source);
+  await expect(host.locator('[data-ask-reply]')).toHaveText(ASK_COPY.replyUndone);
+  await expect(keep).toHaveCount(0);
 });
 
-function colourTestPhoto(colourAt: (x: number) => readonly number[]) {
+function colourTestPhoto(colourAt: (x: number, y: number) => readonly number[]) {
   const image = new PNG({ width: 480, height: 320 });
   for (let y = 0; y < image.height; y++) {
-    for (let x = 0; x < image.width; x++) image.data.set([...colourAt(x), 255], (y * image.width + x) * 4);
+    for (let x = 0; x < image.width; x++) image.data.set([...colourAt(x, y), 255], (y * image.width + x) * 4);
   }
   return image;
 }

@@ -119,7 +119,7 @@ test('reveals the command on setup, hides offline engine starters, and offers di
   await composer.fill('Remove the red promotional text');
   await composer.press('Enter');
   await expect(composer).toHaveValue('');
-  await expect(host.locator('[data-ask-reply]')).toHaveText(ASK_COPY.retouchTools('text', true));
+  await expect(host.locator('[data-ask-reply]')).toHaveText(`${ASK_COPY.markRemovalDeclined('text')} ${ASK_COPY.retouchTools('text', true)}`);
   await expect(host.getByRole('button', { name: 'Healing Brush', exact: true })).toBeEnabled();
   await expect(host.getByRole('button', { name: 'Clone', exact: true })).toBeEnabled();
   await host.getByRole('button', { name: ASK_COPY.connectEngine, exact: true }).click();
