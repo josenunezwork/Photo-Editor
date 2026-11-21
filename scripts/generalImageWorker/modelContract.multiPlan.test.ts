@@ -353,4 +353,45 @@ describe('modelContract multi-plan and batch-review contracts', () => {
       expect(new Set(choice.required)).toEqual(new Set(Object.keys(choice.properties)));
     }
   });
+
+  it('never removes critic crop access when a batch overview sheet downsamples full-resolution previews into <=254px low-detail panels', () => {
+    const src300 = pngDataUrl(300, 300, [40, 40, 40]);
+    const a300 = pngDataUrl(300, 300, [180, 50, 50]);
+    const b300 = pngDataUrl(300, 300, [50, 180, 60]);
+    const c300 = pngDataUrl(300, 300, [50, 70, 200]);
+
+    const request = makeBatchCriticRequest({
+      assets: [{ id: 'source', name: 'Source', role: 'source', width: 300, height: 300 }],
+      previews: [
+        { assetId: 'source', role: 'source', dataUrl: src300, width: 300, height: 300 },
+        { assetId: 'candidate-1', role: 'candidate', dataUrl: a300, width: 300, height: 300 },
+        { assetId: 'candidate-2', role: 'candidate', dataUrl: b300, width: 300, height: 300 },
+        { assetId: 'candidate-3', role: 'candidate', dataUrl: c300, width: 300, height: 300 },
+      ],
+    });
+
+    const contract = prepareGeneralImageModelContract(request);
+    // Overview sheet packed the 300x300 previews into <=254px low-detail panels.
+    const sheetMeta = JSON.parse(contract.previews[0]!.metadata) as { kind: string; cellWidth: number; cellHeight: number; overviewDownsampled: boolean };
+    expect(sheetMeta.kind).toBe('multi-candidate-overview-sheet');
+    expect(sheetMeta.cellWidth).toBeLessThanOrEqual(254);
+    expect(sheetMeta.overviewDownsampled).toBe(true);
+    expect(contract.previews[0]!.detail).toBe('low');
+
+    // Critic MUST still keep crop inspection access to source and all batch candidates!
+    const turnMeta = JSON.parse(contract.turnMetadata) as { inspectionAssetIds?: string[] };
+    expect(turnMeta.inspectionAssetIds).toEqual(expect.arrayContaining(['source', 'candidate-1', 'candidate-2', 'candidate-3']));
+    expect(JSON.stringify(contract.schema)).toContain('"inspect"');
+
+    const cropInspect = validateGeneralImageModelProposal({
+      proposal: {
+        kind: 'inspect',
+        views: [
+          { assetId: 'candidate-1', rect: { x: 20, y: 20, width: 120, height: 120 }, zoom: 2 },
+          { assetId: 'candidate-2', rect: { x: 20, y: 20, width: 120, height: 120 }, zoom: 2 },
+        ],
+      },
+    }, request);
+    expect(cropInspect.kind).toBe('inspect');
+  });
 });
