@@ -295,11 +295,12 @@ describe('PaidImageCallRunner (Rulings 3, 6, 7)', () => {
     await ledger.checkOrCreateAssignment(assignmentId, 1_500_000, { modelMicros: 0, totalMicros: 1_500_000 });
     const runner = createPaidImageCallRunner(() => ledger, 30);
     const reservationId = (await runner.reserveSingle({ assignmentId, taskId: 't-1', reservedMicros: 1_500_000 }))!;
-    const preparation = Promise.withResolvers<void>();
+    let finishPreparation!: () => void;
+    const preparation = new Promise<void>(resolve => { finishPreparation = resolve; });
     const outcome = await runner.dispatchReserved({
       assignmentId, reservationId, reservedMicros: 1_500_000, signal: new AbortController().signal,
       dispatch: async signal => {
-        await preparation.promise;
+        await preparation;
         expect(signal.aborted).toBe(true);
         throw new ImageServiceFailure('unknown', 'notSent');
       },
@@ -309,7 +310,7 @@ describe('PaidImageCallRunner (Rulings 3, 6, 7)', () => {
     expect(ledger.assignmentSnapshot(assignmentId).blocked).toBe(true);
     await expect(ledger.release(reservationId)).resolves.toBe(false);
 
-    preparation.resolve();
+    finishPreparation();
     await vi.waitFor(() => expect(ledger.get(reservationId)?.status).toBe('released'));
     const settled = ledger.assignmentSnapshot(assignmentId);
     expect(settled.blocked).not.toBe(true);
