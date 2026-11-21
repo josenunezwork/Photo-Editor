@@ -44,6 +44,7 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
   const continuation = CONTINUATION_PHASES.has(phase);
   const result = RESULT_PHASES.has(phase);
   const canSendDirection = direction.length > 0 && !composing && !fenced && !(view?.imageVariantsPending && RESULT_PHASES.has(phase));
+  const sendHold = props.sendHoldSummary !== undefined ? props.sendHoldSummary : props.continueHoldSummary;
   const continuationBlocked = continuation && Boolean(props.continuationDisabledReason);
   const canContinueNow = !fenced && !view?.imageVariantsPending && Boolean(view?.canContinue) && !continuationBlocked;
   const publishing = phase === 'publishing';
@@ -169,7 +170,7 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
     </div> : null}
 
     {inputVisible && !props.suppressDirection && answering ? <GeneralImagePaidHoldDisclosure entry="answer" summary={props.answerHoldSummary !== undefined ? props.answerHoldSummary : (props.sendHoldSummary ?? props.continueHoldSummary)} /> : null}
-    {inputVisible && !props.suppressDirection && !answering && !(continuation && !props.refiningResult) ? <GeneralImagePaidHoldDisclosure entry="send" summary={props.sendHoldSummary !== undefined ? props.sendHoldSummary : props.continueHoldSummary} /> : null}
+    {inputVisible && !props.suppressDirection && !answering && !(continuation && !props.refiningResult) && (!result || direction) ? <GeneralImagePaidHoldDisclosure entry="send" summary={result && sendHold ? COPY.possibleFollowupHold(sendHold) : sendHold} /> : null}
     {inputVisible && !props.suppressDirection ? <form className="flex flex-wrap gap-1" onSubmit={event => {
         event.preventDefault();
         if (answering) { if (canSendDirection) props.onAnswer(direction); return; }
