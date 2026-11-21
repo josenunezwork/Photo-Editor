@@ -945,9 +945,8 @@ const MARK_MATTE_CONTACT_ALPHA = 2;
  * Inspects and clears a verified plain-background mark from the product matte.
  *
  * When `clearDetached` is true, measures 8-way connectivity on the matte BEFORE clearing anything (treating verified
- * ink as the only allowed bridge). If anything inside `mark.box` is not explained by verified ink plus a 3-px margin,
- * or if product matte connected outside `mark.box` touches or crosses verified ink, returns `{ ok: false, reason: 'mark-overlap' }`
- * without mutating `alpha`. Otherwise clears only pixels strictly inside `mark.box` that were not connected outside it.
+ * ink as a bridge). A connected product can extend into the box's empty padding and stay intact. Unexplained
+ * detached matte or product matte on verified ink returns `mark-overlap` without changing `alpha`.
  */
 export function clearMarkFromAlpha(
   alpha: Uint8Array,
@@ -1020,10 +1019,8 @@ export function clearMarkFromAlpha(
     const iRow = ly * bw;
     for (let lx = 0; lx < bw; lx++) {
       const idx = row + lx;
-      if (onMatte[idx] && !explained[iRow + lx]) {
-        return { ok: false, reason: 'mark-overlap' };
-      }
-      if (mark.ink[iRow + lx] && connectedProduct.has(labels[idx]!)) {
+      const connected = connectedProduct.has(labels[idx]!);
+      if (onMatte[idx] && (connected ? mark.ink[iRow + lx] : !explained[iRow + lx])) {
         return { ok: false, reason: 'mark-overlap' };
       }
     }
