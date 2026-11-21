@@ -2028,6 +2028,12 @@
                 "label": "Film Grain",
                 "disabled": true,
                 "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Denoise (Non-Local Means)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
               }
             ]
           },
@@ -4571,6 +4577,12 @@
                 "label": "Film Grain",
                 "disabled": true,
                 "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Denoise (Non-Local Means)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
               }
             ]
           },
@@ -7071,6 +7083,12 @@
                 "label": "Film Grain",
                 "disabled": true,
                 "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Denoise (Non-Local Means)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
               }
             ]
           },
