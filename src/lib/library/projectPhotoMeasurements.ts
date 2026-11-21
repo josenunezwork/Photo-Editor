@@ -49,12 +49,29 @@ async function measureProjectPhotos(projectId: string, options: MeasurementOptio
   };
   options.progress?.(0, refs.length);
   try {
+    options.signal?.throwIfAborted();
+    const preparedPhotos = options.subject ? null : await import('./projectPhotoPrepStore')
+      .then(({ readValidPhotoPreps }) => readValidPhotoPreps(project, refs.map(ref => ref.id), { signal: options.signal }))
+      .catch(() => null);
     for (const ref of refs) {
       options.signal?.throwIfAborted();
       try {
         const sourceKey = photoMeasurementSourceKey(ref);
         if (ref.source.kind === 'snapshot' && reusablePhotoMeasurements(ref.photoMeasurements, sourceKey, sourceKey) && (!options.subject || ref.photoMeasurements.evidence.faceDetected !== undefined)) {
           results.push({ id: ref.id, title: ref.title, evidence: ref.photoMeasurements.evidence, sourceKey, fileKey: sourceKey });
+          options.progress?.(results.length, refs.length);
+          continue;
+        }
+        const prepared = preparedPhotos?.get(ref.id);
+        const preparedFileKey = ref.source.kind === 'snapshot' ? sourceKey : prepared?.measurementFileKey;
+        const cached = prepared?.measurements && preparedFileKey && { sourceKey, fileKey: preparedFileKey, evidence: prepared.measurements };
+        if (cached && reusablePhotoMeasurements(cached, sourceKey, preparedFileKey)) {
+          const current = await loadProjectStrict(projectId);
+          options.signal?.throwIfAborted();
+          const live = current?.documents.find(photo => photo.id === ref.id);
+          if (!live || current?.createdAt !== project.createdAt || photoMeasurementSourceKey(live) !== sourceKey
+            || live.sourceByteHash !== ref.sourceByteHash) throw new Error('Photo changed during review.');
+          results.push({ id: ref.id, title: live.title, ...cached });
           options.progress?.(results.length, refs.length);
           continue;
         }

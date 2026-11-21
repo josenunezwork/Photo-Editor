@@ -2,6 +2,7 @@ import { IDBDatabase, IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readProjectLookLabels, runImageMethodTransaction, saveProject } from '@/lib/library/libraryDb';
 import { listProjectMethods } from '@/lib/automation/generalImage/methodLibrary';
+import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import { sampleTestSources, sampleTestVersion, staleSampleTestLook } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { readProjectMethodCoverage } from '@/lib/automation/project/jobs/projectMethodCoverage';
@@ -393,6 +394,23 @@ describe('project method runs', () => {
     expect(unreadable).toEqual([s.project.documents[1]!.id]);
     expect(submission.plan.projectMethod?.targets.map(t => t.documentRefId)).toEqual([s.project.documents[0]!.id, s.project.documents[2]!.id]);
     await expect(projectMethodRunSubmission(s.project, s.version, s.proof, ['missing'], read)).rejects.toThrow();
+  });
+
+  it('stages identical ordered witnesses with a warm hit and a serial fallback', async () => {
+    const s = await methodJobTestSetup();
+    const ids = s.project.documents.map(ref => ref.id);
+    const read = s.publication.readSource;
+    const serial = await projectMethodRunSubmission(s.project, s.version, s.proof, ids, read);
+    const witness = (await methodSampleWitness(ids[1]!, s.sources[1]!))!;
+    read.mockClear();
+    const progress = vi.fn();
+    const readPrepared = vi.fn(async () => new Map([[ids[1]!, { witness }]]));
+    const warm = await projectMethodRunSubmission(s.project, s.version, s.proof, ids, read, progress, undefined, undefined, readPrepared);
+    expect(readPrepared).toHaveBeenCalledOnce();
+    expect(read.mock.calls.map(([, id]) => id)).toEqual([ids[0], ids[2]]);
+    expect(warm.submission.plan.projectMethod).toEqual(serial.submission.plan.projectMethod);
+    expect(warm.unreadable).toEqual(serial.unreadable);
+    expect(progress.mock.calls).toEqual([[1], [2], [3]]);
   });
 
   it('yields through a message channel while reading each source', async () => {

@@ -1,0 +1,295 @@
+import { LOCAL_METHOD_IMPLEMENTATION_DIGEST } from '@/lib/automation/generalImage/methodLocalCatalog';
+import { sha256Bytes } from '@/lib/automation/core/digest';
+import { parseMethodSampleWitness, type MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
+import type { LocalSubjectEvidence } from '@/lib/automation/generalImage/methodLocalSubject';
+import type { BrandMarkPhotoSummary } from '@/lib/marketplace/brandMarks';
+import { createIndexedDbEnvelope, idbRequestResult } from '@/lib/platform/indexedDb';
+import type { SalientObjectProbability } from '@/lib/segmentation/salientObjectModel';
+import type { ProjectSampleSubject } from './projectPhotoPrepSubject';
+import type { PhotoMeasurements } from './photoMeasurements';
+import { estimateBrowserStorage } from './storageUsage';
+import type { LibraryDocumentRef, LibraryProject } from './types';
+
+const DATABASE = 'gimpshop-project-prep';
+const PHOTO_PREP = 'photoPrep';
+const BRAND_MARKS = 'brandMarks';
+const MATTES = 'mattes';
+const EVICTION = 'eviction';
+const STORES = [PHOTO_PREP, BRAND_MARKS, MATTES, EVICTION] as const;
+const TOTAL_BYTES_KEY = 'totalBytes';
+const MAX_BYTES = 256 * 1024 * 1024;
+const READ_FAILED = 'Photo preparation cache is unavailable.';
+
+type ProjectSource = Pick<LibraryProject, 'id' | 'createdAt' | 'documents'>;
+type Matte = { readonly bytes: Uint8Array; readonly length: number };
+
+export interface PreparedClassicalSubject {
+  readonly evidence: Omit<LocalSubjectEvidence, 'alpha'>;
+  readonly alpha: Matte | null;
+  readonly workingAlpha: Matte | null;
+  readonly hasAlpha: boolean;
+  readonly busy: boolean;
+}
+
+export type PreparedObjectProbability = Omit<SalientObjectProbability, 'alpha'> & { readonly alpha: Matte };
+
+interface PreparedMattes {
+  readonly pixelDigest: string;
+  readonly classical: PreparedClassicalSubject;
+  readonly probability?: PreparedObjectProbability;
+}
+
+interface PreparedPhotoMetadata {
+  readonly witness: MethodSampleWitness;
+  readonly measurements?: PhotoMeasurements;
+  readonly measurementFileKey?: string;
+  readonly sampleSubjects?: readonly [ProjectSampleSubject, ProjectSampleSubject];
+  readonly objectModelEligible?: true;
+}
+
+export interface ProjectPhotoPreparation extends PreparedPhotoMetadata {
+  readonly brandSummary?: BrandMarkPhotoSummary;
+  readonly mattes?: PreparedMattes;
+}
+
+interface PrepIndex {
+  readonly prepKey: string;
+  readonly projectId: string;
+  readonly projectCreatedAt: number;
+  readonly docId: string;
+  readonly accessedAt: number;
+  readonly bytes: number;
+}
+
+interface PrepMetadataRow extends PreparedPhotoMetadata {
+  readonly prepKey: string;
+  readonly projectCreatedAt: number;
+  readonly implementationDigest: string;
+}
+
+export function projectPhotoPrepKey(projectId: string, ref: LibraryDocumentRef): string | null {
+  const content = ref.source.kind === 'snapshot'
+    ? `snap:${ref.source.tileDocumentId}:${ref.revisionAtAdd ?? 0}`
+    // Linked Library rows have a source hash, while storageBytes describes locally stored tiles.
+    : ref.source.kind === 'handle' && /^[0-9a-f]{64}$/u.test(ref.sourceByteHash ?? '')
+      ? `handle:${ref.sourceByteHash}:${ref.storageBytes ?? ''}`
+      : null;
+  return content === null ? null : `v1:${JSON.stringify([projectId, ref.id, ref.width, ref.height, content])}`;
+}
+
+const database = createIndexedDbEnvelope({
+  databaseName: DATABASE,
+  version: 1,
+  messages: {
+    unavailable: READ_FAILED, openFailed: READ_FAILED, blocked: READ_FAILED,
+    timeout: READ_FAILED, transactionAborted: READ_FAILED, transactionFailed: READ_FAILED,
+  },
+  upgrade(db) {
+    const photos = db.createObjectStore(PHOTO_PREP, { keyPath: 'prepKey' });
+    photos.createIndex('byProjectId', 'projectId');
+    photos.createIndex('byDocId', 'docId');
+    // Access times are kept apart so touching an entry never rewrites its pixel evidence.
+    const eviction = db.createObjectStore(EVICTION, { keyPath: 'prepKey' });
+    eviction.createIndex('byProjectId', 'projectId');
+    eviction.createIndex('byAccessedAt', 'accessedAt');
+    db.createObjectStore(BRAND_MARKS);
+    db.createObjectStore(MATTES);
+  },
+});
+
+function witnessMatches(ref: LibraryDocumentRef, witness: MethodSampleWitness): boolean {
+  if (witness.id !== ref.id || witness.sourceIdentity !== ref.id
+    || witness.width !== ref.width || witness.height !== ref.height) return false;
+  if (ref.source.kind === 'snapshot') {
+    return witness.revision === `snapshot:${ref.source.tileDocumentId}:${ref.revisionAtAdd ?? 0}`
+      && witness.decoder === 'library-snapshot-composite-v1'
+      && witness.originalByteDigest === witness.pixelDigest;
+  }
+  return ref.source.kind === 'handle' && witness.decoder === 'browser-srgb-file-v1'
+    && witness.originalByteDigest === ref.sourceByteHash;
+}
+
+async function verifyHandleUnchanged(ref: LibraryDocumentRef, witness: MethodSampleWitness): Promise<boolean> {
+  if (ref.source.kind !== 'handle') return true;
+  const { handle } = ref.source;
+  try {
+    if (await handle.queryPermission?.({ mode: 'read' }) !== 'granted') return false;
+    const file = await handle.getFile();
+    // File size and timestamp short-circuit obvious replacements. The original-file hash also catches same-size rewrites.
+    if (witness.revision !== `file:${file.lastModified}:${file.size}`) return false;
+    return await sha256Bytes(new Uint8Array(await file.arrayBuffer())) === witness.originalByteDigest;
+  } catch { return false; }
+}
+
+const request = <T>(req: IDBRequest<T>) => idbRequestResult(req, READ_FAILED);
+
+function entrySize(value: unknown): number {
+  if (ArrayBuffer.isView(value)) return 64 + value.byteLength;
+  if (typeof value === 'string') return 32 + 2 * value.length;
+  if (value === null || typeof value !== 'object') return 16;
+  return Object.entries(value).reduce((sum, [key, item]) => sum + entrySize(key) + entrySize(item), 64);
+}
+
+async function discard(tx: IDBTransaction, prepKey: string): Promise<void> {
+  await Promise.all(STORES.map(name => request(tx.objectStore(name).delete(prepKey))));
+}
+
+async function withAbort<T>(tx: IDBTransaction, signal: AbortSignal | undefined, work: () => Promise<T>): Promise<T> {
+  if (!signal) return work();
+  signal.throwIfAborted();
+  const stop = () => { try { tx.abort(); } catch { /* The write already ended. */ } };
+  signal.addEventListener('abort', stop, { once: true });
+  const cleanup = () => signal.removeEventListener('abort', stop);
+  tx.addEventListener('complete', cleanup, { once: true });
+  tx.addEventListener('abort', cleanup, { once: true });
+  return work();
+}
+
+/** All cache data and its eviction accounting commit together, including across tabs. */
+export async function writeProjectPhotoPrep(
+  project: Pick<LibraryProject, 'id' | 'createdAt'>,
+  ref: LibraryDocumentRef,
+  prep: ProjectPhotoPreparation,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  const prepKey = projectPhotoPrepKey(project.id, ref);
+  const witness = parseMethodSampleWitness(prep.witness);
+  if (!prepKey || !witness || !witnessMatches(ref, witness) || signal?.aborted) return false;
+  if (prep.mattes && prep.mattes.pixelDigest !== witness.pixelDigest) return false;
+  const { brandSummary, mattes, ...metadata } = prep;
+  const row = { ...metadata, prepKey, projectId: project.id, docId: ref.id, projectCreatedAt: project.createdAt,
+    implementationDigest: LOCAL_METHOD_IMPLEMENTATION_DIGEST };
+  const size = entrySize(row) + entrySize(brandSummary) + entrySize(mattes) + 512 + 6 * prepKey.length;
+  const storage = await estimateBrowserStorage();
+  const limit = storage ? Math.min(MAX_BYTES, Math.max(0, (storage.quotaBytes - storage.usageBytes) * 0.1)) : 0;
+  if (signal?.aborted || !storage) return false;
+  try {
+    return await database.transact(STORES, 'readwrite', tx => withAbort(tx, signal, async () => {
+      const eviction = tx.objectStore(EVICTION);
+      const [storedTotal, previous] = await Promise.all([
+        request(eviction.get(TOTAL_BYTES_KEY)) as Promise<{ bytes: number } | undefined>,
+        request(eviction.get(prepKey)) as Promise<PrepIndex | undefined>,
+      ]);
+      let total = storedTotal?.bytes ?? 0;
+      const fits = size <= limit;
+      if (fits) total += size - (previous?.bytes ?? 0);
+      if (total > limit) {
+        const rows: PrepIndex[] = await request(eviction.index('byAccessedAt').getAll());
+        for (const entry of rows) {
+          if (total <= limit) break;
+          if (fits && entry.prepKey === prepKey) continue;
+          await discard(tx, entry.prepKey);
+          total -= entry.bytes;
+        }
+      }
+      await request(eviction.put({ prepKey: TOTAL_BYTES_KEY, bytes: total }));
+      if (!fits) return false;
+      await Promise.all([
+        request(tx.objectStore(PHOTO_PREP).put(row)),
+        brandSummary ? request(tx.objectStore(BRAND_MARKS).put(brandSummary, prepKey)) : request(tx.objectStore(BRAND_MARKS).delete(prepKey)),
+        mattes ? request(tx.objectStore(MATTES).put(mattes, prepKey)) : request(tx.objectStore(MATTES).delete(prepKey)),
+        request(eviction.put({ prepKey, projectId: project.id, projectCreatedAt: project.createdAt,
+          docId: ref.id, accessedAt: Date.now(), bytes: size } satisfies PrepIndex)),
+      ]);
+      return true;
+    }));
+  } catch { return false; }
+}
+
+function uniquePhotos(project: ProjectSource): Map<string, LibraryDocumentRef> {
+  const refs = new Map<string, LibraryDocumentRef>();
+  const ambiguous = new Set<string>();
+  for (const ref of project.documents) {
+    if (refs.has(ref.id)) ambiguous.add(ref.id);
+    else refs.set(ref.id, ref);
+  }
+  for (const id of ambiguous) refs.delete(id);
+  return refs;
+}
+
+export interface PhotoPrepReadOptions {
+  readonly brandSummary?: boolean;
+  readonly mattes?: boolean;
+  readonly signal?: AbortSignal;
+}
+
+/** Snapshot hits read only disposable storage. Linked hits must still prove the original file bytes. */
+export async function readValidPhotoPreps(
+  project: ProjectSource,
+  ids: readonly string[],
+  options: PhotoPrepReadOptions = {},
+): Promise<ReadonlyMap<string, ProjectPhotoPreparation>> {
+  const { signal } = options;
+  if (signal?.aborted || !globalThis.indexedDB) return new Map();
+  const photos = uniquePhotos(project);
+  const keys = [...new Set(ids)].flatMap(id => {
+    const ref = photos.get(id);
+    const prepKey = ref && projectPhotoPrepKey(project.id, ref);
+    return prepKey && ref ? [{ ref, prepKey }] : [];
+  });
+  if (!keys.length) return new Map();
+
+  try {
+    const names = [PHOTO_PREP, EVICTION, ...(options.brandSummary ? [BRAND_MARKS] : []), ...(options.mattes ? [MATTES] : [])];
+    const rows = await database.transact(names, 'readwrite', tx => withAbort(tx, signal, async () => {
+      const metadata = tx.objectStore(PHOTO_PREP);
+      const eviction = tx.objectStore(EVICTION);
+      return Promise.all(keys.map(async ({ ref, prepKey }) => {
+        const row: PrepMetadataRow | undefined = await request(metadata.get(prepKey));
+        if (!row || row.projectCreatedAt !== project.createdAt
+          || row.implementationDigest !== LOCAL_METHOD_IMPLEMENTATION_DIGEST) return null;
+        const witness = parseMethodSampleWitness(row.witness);
+        if (!witness || !witnessMatches(ref, witness)) return null;
+        const [brandSummary, mattes, index] = await Promise.all([
+          options.brandSummary ? request(tx.objectStore(BRAND_MARKS).get(prepKey)) as Promise<BrandMarkPhotoSummary | undefined> : undefined,
+          options.mattes ? request(tx.objectStore(MATTES).get(prepKey)) as Promise<PreparedMattes | undefined> : undefined,
+          request(eviction.get(prepKey)) as Promise<PrepIndex | undefined>,
+        ]);
+        if (!index) return null;
+        await request(eviction.put({ ...index, accessedAt: Date.now() }));
+        const prep: ProjectPhotoPreparation = { witness, measurements: row.measurements, sampleSubjects: row.sampleSubjects,
+          measurementFileKey: row.measurementFileKey, objectModelEligible: row.objectModelEligible, brandSummary, mattes: mattes?.pixelDigest === witness.pixelDigest ? mattes : undefined };
+        return { ref, prep };
+      }));
+    }));
+    const results = new Map<string, ProjectPhotoPreparation>();
+    for (const entry of rows) {
+      if (signal?.aborted) return new Map();
+      if (entry && await verifyHandleUnchanged(entry.ref, entry.prep.witness)) results.set(entry.ref.id, entry.prep);
+    }
+    return signal?.aborted ? new Map() : results;
+  } catch { return new Map(); }
+}
+
+export async function readValidPhotoPrep(project: ProjectSource, refId: string, options?: PhotoPrepReadOptions): Promise<ProjectPhotoPreparation | null> {
+  return (await readValidPhotoPreps(project, [refId], options)).get(refId) ?? null;
+}
+
+async function removeWhere(projectId: string, remove: (entry: PrepIndex) => boolean, signal?: AbortSignal): Promise<void> {
+  try {
+    await database.transact(STORES, 'readwrite', tx => withAbort(tx, signal, async () => {
+      const eviction = tx.objectStore(EVICTION);
+      const entries: PrepIndex[] = await request(eviction.index('byProjectId').getAll(projectId));
+      const removed = entries.filter(remove);
+      if (!removed.length) return;
+      const stored: { bytes: number } | undefined = await request(eviction.get(TOTAL_BYTES_KEY));
+      await Promise.all(removed.map(entry => discard(tx, entry.prepKey)));
+      const bytes = Math.max(0, (stored?.bytes ?? 0) - removed.reduce((sum, entry) => sum + entry.bytes, 0));
+      await request(eviction.put({ prepKey: TOTAL_BYTES_KEY, bytes }));
+    }));
+  } catch { /* Quota eviction can reclaim any derivatives left behind. */ }
+}
+
+export function pruneProjectPhotoPrep(project: ProjectSource, signal?: AbortSignal): Promise<void> {
+  const current = new Set([...uniquePhotos(project).values()].map(ref => projectPhotoPrepKey(project.id, ref)));
+  return removeWhere(project.id, entry => entry.projectCreatedAt !== project.createdAt || !current.has(entry.prepKey), signal);
+}
+
+export function deleteProjectPrep(projectId: string, projectCreatedAt: number): Promise<void> {
+  return removeWhere(projectId, entry => entry.projectCreatedAt === projectCreatedAt);
+}
+
+/** A head movement invalidates its previous derivatives even when Undo returns to an earlier tile. */
+export function invalidateProjectPhotoPrep(projectId: string, projectCreatedAt: number, refId: string): Promise<void> {
+  return removeWhere(projectId, entry => entry.projectCreatedAt === projectCreatedAt && entry.docId === refId);
+}

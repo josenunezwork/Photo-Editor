@@ -1,4 +1,6 @@
 import type { BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
+import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
+import { readPreparedProjectClassical } from '@/lib/library/projectPhotoPrepClassical';
 import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import type { LibraryProject } from '@/lib/library/types';
 import { runCatalogueRequest, type CatalogueRequest, type CatalogueResponse } from '@/ui/projects/catalogue-check-lazy/catalogueWorkerRequests';
@@ -6,6 +8,8 @@ import { assessProjectSampleSubject, type ProjectSampleSubject } from './project
 
 export interface ProjectSampleSubjectRequest {
   readonly id: string;
+  readonly projectId: string;
+  readonly projectCreatedAt: number;
   readonly documents: LibraryProject['documents'];
   readonly anchorClipped: boolean;
   readonly markSet?: BrandMarkSet | null;
@@ -25,9 +29,15 @@ scope.onmessage = ({ data }) => {
     void runCatalogueRequest(data).then(result => scope.postMessage(result), () => scope.postMessage(null));
     return;
   }
-  const { id, documents, anchorClipped, markSet } = data;
+  const { id, documents, anchorClipped, markSet, projectId, projectCreatedAt } = data;
   // No permission prompt, model port or proof is needed to summarize the original.
   void readProjectMethodSource({ documents }, id, { maxPixels: MAX_SAMPLE_SOURCE_PIXELS })
-    .then(source => assessProjectSampleSubject(source, true, anchorClipped, markSet))
+    .then(async source => {
+      const witness = await methodSampleWitness(id, source);
+      const classical = witness ? await readPreparedProjectClassical(
+        { id: projectId, createdAt: projectCreatedAt, documents }, id, source, witness, anchorClipped,
+      ) : undefined;
+      return assessProjectSampleSubject(source, true, anchorClipped, markSet, classical);
+    })
     .then(result => scope.postMessage(result), () => scope.postMessage(null));
 };

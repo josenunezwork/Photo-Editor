@@ -15,7 +15,7 @@ export class ProjectMethodSourceError extends Error {
 
 /** Reads one project photo on this device. Nothing here prompts for access or leaves the device. */
 export async function readProjectMethodSource(project: Pick<LibraryProject, 'documents'>, documentRefId: string,
-  options: { readonly ensureReadPermission?: (handle: FileSystemFileHandle) => Promise<boolean>; readonly maxPixels?: number } = {}): Promise<LocalMethodSource> {
+  options: { readonly ensureReadPermission?: (handle: FileSystemFileHandle) => Promise<boolean>; readonly maxPixels?: number; readonly file?: File } = {}): Promise<LocalMethodSource> {
   // Older rows can share a ref ID; reading the first match could bind a method to the wrong photo.
   const matches = project.documents.filter(row => row.id === documentRefId);
   if (matches.length > 1) throw new ProjectMethodSourceError('source-unavailable', 'project-photo-ambiguous');
@@ -32,7 +32,7 @@ export async function readProjectMethodSource(project: Pick<LibraryProject, 'doc
   if (ref.source.kind !== 'handle') throw new ProjectMethodSourceError('source-unavailable', 'project-photo-unavailable');
   const handle = ref.source.handle;
   if (options.ensureReadPermission && !await options.ensureReadPermission(handle)) throw new ProjectMethodSourceError('source-unavailable', 'project-photo-unavailable');
-  const file = await handle.getFile().catch((error: unknown) => {
+  const file = options.file ?? await handle.getFile().catch((error: unknown) => {
     if (error instanceof DOMException && ['NotFoundError', 'NotAllowedError', 'SecurityError'].includes(error.name)) {
       throw new ProjectMethodSourceError('source-unavailable', 'project-photo-unavailable', { cause: error });
     }

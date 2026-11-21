@@ -52,6 +52,7 @@ import {
   type LocalMethodMarkEvidence,
   type LocalMethodMarkNotCheckedReason,
   type LocalSubjectEvidence,
+  type PreparedClassicalReader,
   type LocalSubjectExcludedMask,
   type ValidatedLocalMethodMark,
 } from './methodLocalSubject';
@@ -174,6 +175,7 @@ export interface LocalMethodCapabilitySessionHandle {
   readonly setSummary?: Uint8Array;
 }
 export interface LocalMethodRunOptions {
+  readonly readClassical?: PreparedClassicalReader;
   /** Pre-opened sandbox sessions keyed by `binding.capabilityId`; caller owns lifecycle. */
   readonly capabilitySessions?: ReadonlyMap<string, LocalMethodCapabilitySessionHandle>;
   /** Optional sandbox opener used when no pre-opened session was supplied; opened sessions close in `finally`. */
@@ -868,7 +870,9 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     const requiresSubject = methodRequiresSubject(artifact);
     const frame = artifact.helpers.find(h => h.op === 'frame-subject');
     const anchorClipped = frame?.edgeClipped === 'anchor-flush';
-    let subject = requiresSubject ? deriveLocalSubjectEvidence(cleanSource, admitted, anchorClipped) : null;
+    const prepared = requiresSubject && !cleanedPixels && !admitted?.alpha && !admitted?.reason
+      ? await options?.readClassical?.(pixelDigest, anchorClipped) : undefined;
+    let subject = requiresSubject ? prepared?.evidence ?? deriveLocalSubjectEvidence(cleanSource, admitted, anchorClipped) : null;
 
     // Slot 2: optional post-subject subject-mask replaces the finder's subject ONLY when non-empty AND
     // independent host checks agree (edge agreement >= 0.85, coverage 0.005..0.80, no frame contact, no person).

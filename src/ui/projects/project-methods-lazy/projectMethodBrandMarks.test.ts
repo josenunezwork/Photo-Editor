@@ -187,12 +187,13 @@ describe('projectMethodBrandMarks shared learner', () => {
   }, 30_000);
 
   it('prevents the sample step and job run from diverging onto separate brand-mark learners', async () => {
-    const [dialogSrc, flowSrc, coordinatorSrc, marksSrc, markUiSrc] = await Promise.all([
+    const [dialogSrc, flowSrc, coordinatorSrc, marksSrc, markUiSrc, rasterSrc] = await Promise.all([
       readFile(resolve(process.cwd(), 'src/ui/projects/project-methods-lazy/ProjectMethodsDialog.tsx'), 'utf8'),
       readFile(resolve(process.cwd(), 'src/ui/projects/project-methods-lazy/projectMethodFlow.ts'), 'utf8'),
       readFile(resolve(process.cwd(), 'src/automationRuntime/AutomationJobCoordinatorProvider.tsx'), 'utf8'),
       readFile(resolve(process.cwd(), 'src/ui/projects/project-methods-lazy/projectMethodBrandMarks.ts'), 'utf8'),
       readFile(resolve(process.cwd(), 'src/ui/projects/project-methods-lazy/projectMethodBrandMarkUi.ts'), 'utf8'),
+      readFile(resolve(process.cwd(), 'src/lib/library/projectPhotoBrandRaster.ts'), 'utf8'),
     ]);
 
     expect(dialogSrc).toContain('learnProjectBrandMarks');
@@ -202,7 +203,9 @@ describe('projectMethodBrandMarks shared learner', () => {
 
     expect(marksSrc).not.toMatch(/\bfetch\s*\(/);
     expect(marksSrc).not.toContain('localThumbnailDataUrl');
-    expect(marksSrc).toContain('loadProjectDocumentFittedComposite');
+    expect(marksSrc).toContain('decodeProjectPhotoForBrandMarks');
+    expect(rasterSrc).toContain('loadProjectDocumentFittedComposite');
+    expect(rasterSrc).not.toMatch(/\bfetch\s*\(/);
 
     expect(markUiSrc).not.toContain('createBrandMarkLearner');
     expect(markUiSrc).not.toContain('learnProjectThumbnailBrandMarks');
@@ -290,6 +293,22 @@ describe('projectMethodBrandMarks shared learner', () => {
     const reordered = await learnProjectBrandMarks(reorderedProject, undefined, undefined, sameDigest);
     expect(reordered).toEqual(second);
     expect(fittedSpy).toHaveBeenCalledTimes(15);
+  });
+
+  it('caches a fully readable result with no templates', async () => {
+    clearLearnedBrandMarkCache();
+    const photo = makeSyntheticCornerLogoPhoto(320, 320, 1);
+    const decode = vi.spyOn(projectDocuments, 'loadProjectDocumentFittedComposite').mockResolvedValue({
+      pixels: { width: photo.width, height: photo.height, data: photo.rgba },
+      sourceWidth: photo.width, sourceHeight: photo.height,
+    });
+    const project: LibraryProject = { id: 'one-mark', name: 'One Mark', createdAt: 1, updatedAt: 1,
+      documents: [{ id: 'one-photo', title: 'Photo', width: photo.width, height: photo.height, thumbnail: null,
+        layerCount: 1, addedAt: 1, source: { kind: 'snapshot', tileDocumentId: 'one-tile' } }] };
+    const result = await learnProjectBrandMarks(project);
+    expect(result).toEqual({ templates: [], photos: 1, distinctPhotos: 1 });
+    expect(await learnProjectBrandMarks(project)).toEqual(result);
+    expect(decode).toHaveBeenCalledOnce();
   });
 
   it('invalidates the shared learner cache when a handle-backed photo changes content under the same filename and mtime', async () => {

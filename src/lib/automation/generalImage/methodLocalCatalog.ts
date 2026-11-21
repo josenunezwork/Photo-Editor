@@ -82,6 +82,12 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/ui/projects/project-methods-lazy/projectMethodFlow.ts',
   'src/ui/projects/project-methods-lazy/projectMethodReviewResolve.ts',
   'src/ui/projects/project-methods-lazy/projectMethodSampleSubject.ts',
+  'src/ui/projects/project-methods-lazy/projectMethodSampleSubject.worker.ts',
+  'src/lib/library/projectPhotoBrandRaster.ts',
+  'src/lib/library/projectPhotoPrep.worker.ts',
+  'src/lib/library/projectPhotoPrepClassical.ts',
+  'src/lib/library/projectPhotoPrepStore.ts',
+  'src/lib/library/projectPhotoPrepSubject.ts',
   'src/lib/export/pngWriter.ts',
   'src/lib/image/colorProfile.ts',
   'src/lib/image/decode.worker.ts',
@@ -124,7 +130,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/engine/ops/registry.ts',
   'src/engine/ops/presets.ts',
 ] as const;
-export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = 'bc006536b18d09f378cd363fd5dd58215b20cb88e3a8f6e4409b0c4b054a7e41';
+export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = 'cbde083366cbd20ae19fd46fc42cd09c97d4dab7de230b5af377e309c158edc8';
 
 const helpers = {
   'measure-source': 'Fresh source bounds, exterior statistics and linear subject tone; unknown stays unavailable.',

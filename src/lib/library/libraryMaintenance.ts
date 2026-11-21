@@ -277,6 +277,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
       if (!deferred) await automationJobsDatabase.cancelSeriesDraftCleanupV1(capture);
       return null;
     }
+    void import('./projectPhotoPrepStore').then(({ deleteProjectPrep }) => deleteProjectPrep(project.id, project.createdAt)).catch(() => undefined);
     for (const photo of project.documents) {
       const key = askPhotoConversationKey(project.id, project.createdAt, photo.id);
       clearAskPhotoConversation(key);
