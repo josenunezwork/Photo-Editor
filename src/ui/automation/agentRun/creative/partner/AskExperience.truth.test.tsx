@@ -99,7 +99,7 @@ it.each([
     decision: null, presentation: 'live-document' as const, publication: 'committed' as const };
   mounted.rerender(<AskExperience {...props} view={kept} messages={[priorRequest, failedRequest]}
     keptUndo={{ available: true, undone: false, onUndo }} />);
-  fireEvent.click(screen.getByRole('button', { name: ASK_COPY.undoKeep, exact: true }));
+  fireEvent.click(screen.getByRole('button', { name: ASK_COPY.undoKeep }));
   expect(onUndo).toHaveBeenCalledOnce();
 
   mounted.rerender(<AskExperience {...props} view={{ ...initial, brief: failure.brief, viewRevision: failure.viewRevision + 1 }}
