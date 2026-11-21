@@ -562,7 +562,7 @@ interface KeymapDialogs {
 
 const LOCAL_SHORTCUT_BOUNDARY_SELECTOR = '[role="listbox"], [role="option"], [role="treegrid"], [role="row"], [role="dialog"], [role="alertdialog"], [role="menu"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]';
 const EDITABLE_SHORTCUT_BOUNDARY_SELECTOR = '[role="combobox"], ' + LOCAL_SHORTCUT_BOUNDARY_SELECTOR;
-/** The grid roles whose keyboard model claims bare keys and arrows, but no command chord. */
+/** The grid roles whose keyboard model owns row navigation. */
 const GRID_NAVIGATION_BOUNDARY_SELECTOR = '[role="treegrid"], [role="row"]';
 const DOCUMENT_NAVIGATION_BOUNDARY_SELECTOR = GRID_NAVIGATION_BOUNDARY_SELECTOR + ', [role="option"][data-history-index]';
 /** Layered surfaces that own the WHOLE event, command chords included. */
@@ -639,8 +639,7 @@ export function isEditableTarget(target: EventTarget | null): boolean {
 }
 
 /**
- * Whether the target sits in a grid that owns bare keys but has no command-chord
- * model of its own — the Layers treegrid and its rows, and nothing else in `src`.
+ * Whether the target sits in the Layers treegrid or one of its navigable rows.
  *
  * Deliberately narrower than {@link isEditableTarget}: it excludes real text entry
  * (the same distinction {@link isTextEntryTarget} was written for) and excludes a
@@ -791,6 +790,17 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
             && store.activeEditTarget?.kind === 'mask' && isGridNavigationBoundary(event.target)))
         || event.repeat && event.code === 'Space'
       ) {
+        // Layers handles its keys before this window listener. Route only tool
+        // bindings here so unclaimed keys cannot change opacity or edit the canvas.
+        if (!event.defaultPrevented && !event.isComposing && event.keyCode !== 229
+          && !event.metaKey && !event.ctrlKey && !event.altKey
+          && isDocumentNavigationBoundary(event.target, '[role="treegrid"]')) {
+          const tool = toolForKey(event.key.toLowerCase(), event.shiftKey, store.activeTool);
+          if (tool) {
+            store.setActiveTool(tool);
+            event.preventDefault();
+          }
+        }
         return;
       }
 

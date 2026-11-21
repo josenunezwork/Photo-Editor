@@ -5,15 +5,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useEditorStore } from '@/state/editorStore';
 import { useGlobalKeymap } from './keymap';
 
-/**
- * The predicate is pinned in `keymap.test.ts`; this file proves the whole path.
- * Clicking a layer row is the most common gesture in the editor and it focuses a
- * `tabIndex=0` `role="row"` div, so every command chord silently died there until
- * the user clicked the canvas again. What the row must KEEP owning is the bare
- * key: `b` inside the grid must not switch tools, while the same press on the
- * canvas still does — the control case below, which is what makes the first two
- * assertions mean anything.
- */
 function makeDialogs() {
   return {
     toggleCommandPalette: vi.fn(),
@@ -30,14 +21,27 @@ function makeDialogs() {
   };
 }
 
-function Harness({ dialogs }: { dialogs: ReturnType<typeof makeDialogs> }) {
+function Harness({ dialogs, onLayerKey }: { dialogs: ReturnType<typeof makeDialogs>; onLayerKey?: (key: string) => void }) {
   useGlobalKeymap(null, dialogs);
 
   return (
     <div>
       <div data-testid="canvas" tabIndex={-1} />
       <div role="treegrid" aria-label="Layers">
-        <div data-testid="layer-row" role="row" tabIndex={0} />
+        <div
+          data-testid="layer-row"
+          onKeyDown={(event) => {
+            if (event.target !== event.currentTarget) return;
+            if (event.key === 'ArrowDown' || event.key === 'b' && onLayerKey) {
+              event.preventDefault();
+              onLayerKey?.(event.key);
+            }
+          }}
+          role="row"
+          tabIndex={0}
+        >
+          <input aria-label="Rename layer" />
+        </div>
       </div>
       <div role="listbox" aria-label="History timeline">
         <button aria-selected="true" data-history-index={0} role="option" type="button">Current history state</button>
@@ -106,14 +110,37 @@ describe('command chords inside the Layers treegrid', () => {
     expect(dialogs.openMergeDown).not.toHaveBeenCalled();
   });
 
-  it('leaves the bare tool keys with the grid', () => {
+  it('switches tools without moving focus away from the Layers row', () => {
     const setActiveTool = vi.fn();
     useEditorStore.setState({ hubOpen: false, setActiveTool });
     const dialogs = makeDialogs();
     render(<Harness dialogs={dialogs} />);
 
-    fireEvent.keyDown(screen.getByTestId('layer-row'), { key: 'b' });
+    const row = screen.getByTestId('layer-row');
+    row.focus();
+    fireEvent.keyDown(row, { key: 'b' });
+    fireEvent.keyDown(row, { key: 'v' });
+    fireEvent.keyDown(row, { key: 'G', shiftKey: true });
 
+    expect(setActiveTool.mock.calls).toEqual([['brush'], ['move'], ['bucket']]);
+    expect(document.activeElement).toBe(row);
+  });
+
+  it('honors a claimed Layers action and leaves text entry and dialogs alone', () => {
+    const setActiveTool = vi.fn();
+    const onLayerKey = vi.fn();
+    useEditorStore.setState({ hubOpen: false, setActiveTool });
+    const dialogs = makeDialogs();
+    render(<Harness dialogs={dialogs} onLayerKey={onLayerKey} />);
+
+    const row = screen.getByTestId('layer-row');
+    fireEvent.keyDown(row, { key: 'ArrowDown' });
+    fireEvent.keyDown(row, { key: 'b' });
+    fireEvent.keyDown(row, { key: 'v', isComposing: true });
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Rename layer' }), { key: 'v' });
+    fireEvent.keyDown(screen.getByTestId('dialog-row'), { key: 'v' });
+
+    expect(onLayerKey.mock.calls).toEqual([['ArrowDown'], ['b']]);
     expect(setActiveTool).not.toHaveBeenCalled();
   });
 
