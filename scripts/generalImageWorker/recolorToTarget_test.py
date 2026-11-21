@@ -798,6 +798,32 @@ class RecolorToTarget(unittest.TestCase):
         self.assertGreater(float(opted_out["pixels"][plates[0], 2].mean()), float(opted_out["pixels"][plates[0], 0].mean()) + 30.0)
         self.assertRaises(ValueError, lambda: recolor(image, panel, (35, 62, 105), protect_hardware=1))
 
+    def test_recessed_handles_keep_their_silver_core_and_recolour_neutral_paint_beside_them(self):
+        image = np.full((165, 240, 4), 255, np.uint8)
+        panel = np.zeros(image.shape[:2], bool)
+        panel[15:150, 20:220] = True
+        paint = np.array([173, 171, 166]) + (np.arange(240) // 25)[None, :, None]
+        image[panel, :3] = np.broadcast_to(paint, image.shape[:2] + (3,))[panel]
+        core = np.zeros_like(panel)
+        neutral_paint = np.zeros_like(panel)
+        for x in (50, 108, 166):
+            handle = image[54:94, x:x + 25, :3]
+            handle[:] = 132
+            handle[3:-3, 3:-3] = 106
+            handle[:3, 2:-2] = 215
+            handle[-3:, 2:-2] = 65
+            handle[5:-5, -3:] = 201
+            handle[7:14, 8:16] = 48
+            handle[-7:-4, 2:-2] = 223
+            core[59:90, x + 4:x + 21] = True
+            neutral_paint[65:75, x - 5:x - 2] = True
+            image[64:76, x - 5:x, :3] = image[64:76, x - 5:x, 1:2]
+
+        out = recolor(image, panel, (29, 55, 95))["pixels"]
+        np.testing.assert_array_equal(out[core], image[core])
+        rim = out[neutral_paint].astype(np.int16)
+        self.assertGreater(float(np.median(rim[:, 2] - rim[:, 0])), 40.0)
+
     def test_real_t11_and_t12_lockers_auto_protect_all_handles_and_number_plates(self):
         root = "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers"
         t11_path = os.path.join(root, "92-vented-single-tier-3wide-71368gy-u_f.jpg")
@@ -809,7 +835,7 @@ class RecolorToTarget(unittest.TestCase):
             (
                 "T11",
                 t11_path,
-                [(410, 58, 22, 11), (538, 65, 22, 11), (666, 67, 20, 11), (384, 434, 38, 58), (512, 431, 38, 58), (642, 425, 36, 56)],
+                [(410, 58, 22, 11), (538, 65, 22, 11), (667, 73, 18, 7), (384, 434, 38, 58), (512, 431, 38, 58), (642, 425, 36, 56)],
             ),
             (
                 "T12",
@@ -829,6 +855,8 @@ class RecolorToTarget(unittest.TestCase):
             m = res["measurements"]
             self.assertGreater(m["protectedPixels"], 8000, label)
             self.assertLess(m["deltaE2000After"], 2.0, label)
+            if label == "T11":
+                self.assertLess(m["protectEdgeFlecks"], 50)
             out_lab = lab(res["pixels"][..., :3])
             for x, y, w, h in hw_boxes:
                 patch_c = np.hypot(out_lab[y:y + h, x:x + w, 1], out_lab[y:y + h, x:x + w, 2])
