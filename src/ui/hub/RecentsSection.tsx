@@ -8,23 +8,11 @@ import {
   recentAssetThumbnail,
 } from '@/lib/library/recentAssetView';
 import type { RecentAsset } from '@/lib/library/types';
-import type { RecentFileEntry } from '@/lib/recent/recent';
+import { recentFileKindLabel, type RecentFileEntry } from '@/lib/recent/recent';
 import { warmEditorEntry } from '@/lib/shell/hubOpenTransition';
 import { Tooltip } from '@/ui/primitives';
 
 import { RECENTS_SECTION_COPY } from './recentsSectionCopy';
-
-function recentKindLabel(kind: RecentFileEntry['kind']): string {
-  if (kind === 'project') {
-    return 'Project';
-  }
-
-  if (kind === 'export') {
-    return 'Export';
-  }
-
-  return 'Image';
-}
 
 export interface RecentsSectionProps {
   /** Recent-file entries to show, newest first (cap enforced by the caller). */
@@ -87,11 +75,12 @@ export function RecentsSection({
         {recentPreview.map((entry) => {
           const thumbnail = recentAssetThumbnail(recentAssets, entry);
           const hasHandle = recentAssetHasHandle(recentAssets, entry) || !!recentLibraryHandle(entry, projects);
+          const action = hasHandle ? RECENTS_SECTION_COPY.reopenLabel(entry.name) : RECENTS_SECTION_COPY.pickAgainLabel(entry.name);
 
           return (
-            <Tooltip content={hasHandle ? `Reopen ${entry.name}` : `Pick ${entry.name} again`} key={entry.id} side="top">
+            <Tooltip content={action} key={entry.id} side="top">
               <button
-                aria-label={hasHandle ? `Reopen ${entry.name}` : `Pick ${entry.name} again`}
+                aria-label={action}
                 className="group focus-ring overflow-hidden rounded border border-border bg-input text-left transition-colors duration-150 ease-pro hover:border-accent-muted hover:bg-hover"
                 onClick={() => onOpenRecent(entry)}
                 onFocus={warmEditorEntry}
@@ -111,9 +100,10 @@ export function RecentsSection({
                 <span className="block px-2 py-1.5">
                   <span className="block truncate text-[11px] font-medium text-primary">{entry.name}</span>
                   <span className="mt-0.5 flex items-center justify-between gap-2 text-[9px] uppercase tracking-normal text-muted">
-                    <span>{recentKindLabel(entry.kind)}</span>
+                    <span>{recentFileKindLabel(entry.kind)}</span>
                     <span className="numeric normal-case">{formatRecentRelativeTime(entry.timestamp)}</span>
                   </span>
+                  <span className="mt-1 block text-[11px] text-secondary">{hasHandle ? RECENTS_SECTION_COPY.reopenAction : RECENTS_SECTION_COPY.pickAgainAction}</span>
                 </span>
               </button>
             </Tooltip>
