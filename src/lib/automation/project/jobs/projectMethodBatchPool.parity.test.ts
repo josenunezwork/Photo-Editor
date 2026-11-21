@@ -9,6 +9,7 @@ import { prepareProjectMethodItem } from './projectMethodPrepareItem';
 import { projectMethodSource } from './projectMethodTypes';
 import { undoProjectMethodResults } from './projectMethodUndoAll';
 import { applyProjectMethodItems } from './projectMethodApplyParallel';
+import type { ProjectMethodWorkerRequest, ProjectMethodWorkerResponse } from './projectMethodBatchProtocol';
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
@@ -189,4 +190,49 @@ it('withdraws the settled prefix at the first mark error and skips the remaining
   });
   expect((await s.database.listItems(claim.job.id)).items.map(item => item.status)).toEqual(['skipped', 'skipped', 'skipped']);
   expect(s.commands()).toBe(0);
+});
+
+it('cancels the active paired SAM request when its worker deadline ends', async () => {
+  const s = await methodJobTestSetup();
+  let worker!: TestWorker;
+  let signal!: AbortSignal;
+  let requestStarted!: () => void;
+  const started = new Promise<void>(resolve => { requestStarted = resolve; });
+  class TestWorker {
+    id = 0;
+    onmessage?: (event: MessageEvent<ProjectMethodWorkerResponse>) => void;
+
+    constructor() { worker = this; }
+
+    emit(data: ProjectMethodWorkerResponse) { this.onmessage?.({ data } as MessageEvent<ProjectMethodWorkerResponse>); }
+
+    postMessage(message: ProjectMethodWorkerRequest) {
+      if (message.kind === 'task') {
+        this.id = message.id;
+        this.emit({ kind: 'call', id: this.id, callId: 1, call: { service: 'sam', request: {
+          version: 'method-sam-v1', requestId: 'method-photo-0', mode: 'text', text: 'product',
+          source: { width: 1, height: 1, rgbaBase64: 'AAAA/w==', sha256: '0'.repeat(64) },
+        } } });
+      } else if (message.kind === 'reply' && 'error' in message) {
+        this.emit({ kind: 'result', id: this.id, result: { kind: 'skip', reason: 'Request aborted' } });
+      }
+    }
+    terminate() {}
+  }
+  vi.stubGlobal('Worker', TestWorker);
+  const pool = new ProjectMethodBatchPool(1);
+  const paired = { segment: vi.fn((_request, requestSignal: AbortSignal): Promise<never> => {
+    signal = requestSignal;
+    requestStarted();
+    return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+  }) };
+  try {
+    pool.configure({ jobId: 'method-job', plan: s.submission.plan, markSet: null, useBrowserSubject: true, capabilitySummaries: [] }, 0);
+    const pending = pool.prepare(0, { kind: 'snapshot', id: 'photo-0', tileDocumentId: 'head-0' }, paired, new Map());
+    await started;
+    expect(signal.aborted).toBe(false);
+    worker.emit({ kind: 'call-abort', id: worker.id, callId: 1 });
+    await expect(pending).resolves.toEqual({ kind: 'skip', reason: 'Request aborted' });
+    expect(signal.aborted).toBe(true);
+  } finally { pool.dispose(); }
 });

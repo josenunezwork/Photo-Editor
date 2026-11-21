@@ -30,7 +30,7 @@ type CapabilityResult = Awaited<ReturnType<CapabilitySandboxSession['executePhot
 
 export type ProjectMethodWorkerCall =
   | { readonly service: 'model' }
-  | { readonly service: 'sam'; readonly request: MethodSamRequest; readonly timeoutMs: number }
+  | { readonly service: 'sam'; readonly request: MethodSamRequest }
   | { readonly service: 'capability'; readonly capabilityId: string; readonly photo: CapabilityPhoto };
 
 export type ProjectMethodWorkerCallValue = MessagePort | MethodSamResponse | CapabilityResult;
@@ -46,4 +46,5 @@ export type ProjectMethodWorkerResponse =
   | { readonly kind: 'result'; readonly id: number; readonly result: ProjectMethodWorkerResult }
   | { readonly kind: 'failed'; readonly id: number; readonly error: string }
   | { readonly kind: 'call'; readonly id: number; readonly callId: number; readonly call: ProjectMethodWorkerCall }
+  | { readonly kind: 'call-abort'; readonly id: number; readonly callId: number }
   | { readonly kind: 'ports-done'; readonly id: number };

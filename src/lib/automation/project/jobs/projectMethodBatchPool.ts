@@ -112,31 +112,36 @@ export async function runOrderedProjectMethodWindow<T>(input: {
 /** Capability, SAM, and the first mixed-backend model inference observe the serial photo order. */
 class ProjectMethodPortTurns {
   private readonly finished = new Set<number>();
-  private readonly waiting = new Map<number, () => void>();
+  private readonly waiting = new Map<number, { promise: Promise<void>; release: () => void }>();
 
   constructor(private next: number) {}
 
   wait(ordinal: number): Promise<void> {
-    return ordinal <= this.next ? Promise.resolve()
-      : new Promise<void>(resolve => this.waiting.set(ordinal, resolve));
+    if (ordinal <= this.next) return Promise.resolve();
+    const waiting = this.waiting.get(ordinal);
+    if (waiting) return waiting.promise;
+    let release!: () => void;
+    const promise = new Promise<void>(resolve => { release = resolve; });
+    this.waiting.set(ordinal, { promise, release });
+    return promise;
   }
 
   finish(ordinal: number): void {
     if (ordinal < this.next) return;
     this.finished.add(ordinal);
     while (this.finished.delete(this.next)) this.next++;
-    this.waiting.get(this.next)?.();
+    this.waiting.get(this.next)?.release();
     this.waiting.delete(this.next);
   }
 
   dispose(): void {
-    for (const ready of this.waiting.values()) ready();
+    for (const { release } of this.waiting.values()) release();
     this.waiting.clear();
   }
 }
 
 type Post = (message: ProjectMethodWorkerRequest, transfer?: Transferable[]) => void;
-type Service = (call: ProjectMethodWorkerCall, post: Post, id: number) => Promise<{ value: ProjectMethodWorkerCallValue; transfer?: Transferable[] }>;
+type Service = (call: ProjectMethodWorkerCall, post: Post, id: number, signal: AbortSignal) => Promise<{ value: ProjectMethodWorkerCallValue; transfer?: Transferable[] }>;
 interface WorkerSlot {
   readonly worker: Worker;
   failed?: boolean;
@@ -190,7 +195,10 @@ export class ProjectMethodBatchPool {
       if (slot.pending?.id === id) worker.postMessage(message, transfer);
     };
     return new Promise((resolve, reject) => {
+      const calls = new Map<number, AbortController>();
       const finish = () => {
+        for (const controller of calls.values()) controller.abort();
+        calls.clear();
         slot.pending = undefined;
         worker.onmessage = worker.onerror = worker.onmessageerror = null;
         options.portsDone?.();
@@ -209,17 +217,20 @@ export class ProjectMethodBatchPool {
         if (data.kind === 'ports-done') { options.portsDone?.(); return; }
         if (data.kind === 'result') { finish(); resolve(data.result); return; }
         if (data.kind === 'failed') { fail(new Error(data.error)); return; }
+        if (data.kind === 'call-abort') { calls.get(data.callId)?.abort(); return; }
         const { call, callId } = data;
+        const controller = new AbortController();
+        calls.set(callId, controller);
         void Promise.resolve().then(() => {
           if (!options.service) throw new Error('This method worker task does not have a service port.');
-          return options.service(call, post, id);
+          return options.service(call, post, id, controller.signal);
         }).then(
           response => post({ kind: 'reply', id, callId, value: response.value }, response.transfer),
           (error: unknown) => post({ kind: 'reply', id, callId, error: {
             message: error instanceof Error ? error.message : 'The local method service failed.',
             code: typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string' ? error.code : undefined,
           } }),
-        ).catch(fail);
+        ).catch(fail).finally(() => calls.delete(callId));
       };
       try { post({ kind: 'task', id, task }); }
       catch (error) { fail(error); }
@@ -236,10 +247,11 @@ export class ProjectMethodBatchPool {
     sessions: ReadonlyMap<string, LocalMethodCapabilitySessionHandle>): Promise<ProjectMethodWorkerOutcome> {
     if (!this.turns) throw new Error('The method pool has no active job.');
     const turns = this.turns;
-    const signal = this.aborter.signal;
+    const lifetime = this.aborter.signal;
     let connection: ReturnType<typeof import('@/ui/canvas/segmentation-lazy/objectSegmentationClient')['connectObjectSegmentation']> | undefined;
     const result = await this.send({ kind: 'prepare', source, ordinal, usePairedSam: sam !== undefined }, {
-      async service(call, post, id) {
+      async service(call, post, id, callerSignal) {
+        const signal = AbortSignal.any([lifetime, callerSignal]);
         await turns.wait(ordinal);
         signal.throwIfAborted();
         if (call.service === 'model') {
@@ -250,7 +262,7 @@ export class ProjectMethodBatchPool {
         }
         if (call.service === 'sam') {
           if (!sam) throw new Error('The local SAM session is unavailable.');
-          return { value: await sam.segment(call.request, AbortSignal.any([signal, AbortSignal.timeout(call.timeoutMs)])) };
+          return { value: await sam.segment(call.request, signal) };
         }
         const handle = sessions.get(call.capabilityId);
         if (!handle) throw new Error('The proven capability session is unavailable.');

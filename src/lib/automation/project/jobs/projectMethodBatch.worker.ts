@@ -51,15 +51,27 @@ let activeId = 0;
 let nextCall = 0;
 const replies = new Map<number, (message: CallReply) => void>();
 
-function request<T extends ProjectMethodWorkerCallValue>(call: ProjectMethodWorkerCall): Promise<T> {
+function request<T extends ProjectMethodWorkerCallValue>(call: ProjectMethodWorkerCall, signal?: AbortSignal): Promise<T> {
+  signal?.throwIfAborted();
   const callId = ++nextCall;
   return new Promise<T>((resolve, reject) => {
-    replies.set(callId, result => {
+    const finish = () => {
       replies.delete(callId);
+      signal?.removeEventListener('abort', abort);
+    };
+    const abort = () => {
+      finish();
+      reply({ kind: 'call-abort', id: activeId, callId });
+      reject(signal?.reason);
+    };
+    replies.set(callId, result => {
+      finish();
       if ('error' in result) reject(Object.assign(new Error(result.error.message), { code: result.error.code }));
       else resolve(result.value as T);
     });
-    reply({ kind: 'call', id: activeId, callId, call });
+    signal?.addEventListener('abort', abort, { once: true });
+    try { reply({ kind: 'call', id: activeId, callId, call }); }
+    catch (error) { finish(); reject(error); }
   });
 }
 
@@ -90,10 +102,7 @@ async function prepare(task: Extract<ProjectMethodWorkerTask, { kind: 'prepare' 
     } });
   }
   const segmenter: MethodSamPort | undefined = task.usePairedSam ? {
-    segment: (input, signal) => {
-      signal.throwIfAborted();
-      return request({ service: 'sam', request: input, timeoutMs: 180_000 });
-    },
+    segment: (input, signal) => request({ service: 'sam', request: input }, signal),
   } : undefined;
   const definition = version.definition;
   const artifact = definition.schema === 'general-image-method-v6' ? definition.artifact : null;
