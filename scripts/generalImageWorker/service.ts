@@ -117,7 +117,7 @@ import { sam31ToSamSelection, samSelectionStatus, samSelectionToSam31 } from './
 import { buildGeneralImageVerifiedCleanMask, deriveGeneralImageFindingScopedMask, GENERAL_IMAGE_FINDING_SCOPE_LIMITS, GENERAL_IMAGE_REPAIR_PERSON_MARGIN_PX, trimRectsOutsidePersonMasks } from '@/lib/automation/generalImage/findingScopedFootprint';
 import { cleanSam31ResponseMasks, erodePaneMaskClearOfFrames, isRegionPersonByGeometry, refineRecolorProductMask, samMaskSubtract } from './samMaskCleanup';
 import { classifyGeneralImageTaskIntent } from './modelContract';
-import { blendCompositeRepairNearPeople, compositeQualitySummary } from './compositeQuality';
+import { blendCompositeRepairNearPeople, compositeQualitySummary, requestsAddedContactShadow } from './compositeQuality';
 import { filterRepeatedPaneBank, SAM_BANK_MIN_INSTANCES } from './samBankRegularity';
 import { isUnreliableSamMask, samDetectionUnion, samMaskIou, samNameCheck } from './samRegionCheck';
 import {
@@ -3251,7 +3251,10 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           const subject = subjectId ? registry.getRawMask(subjectId) : null;
           const people = grant.personMasksBySource?.get(sourceDigest(original) ?? '') ?? [];
           const candidate = enforced;
-          const summary = await runWorkerRaster(controller.signal, () => compositeQualitySummary(candidate.report.summary, original, candidate.pixels, subject, people));
+          const expectAddedContactShadow = requestsAddedContactShadow(grant.workingContext.goal, grant.workingContext.userDirections);
+          const summary = await runWorkerRaster(controller.signal, () => compositeQualitySummary(
+            candidate.report.summary, original, candidate.pixels, subject, people, { expectAddedContactShadow },
+          ));
           enforced = { ...candidate, report: { ...candidate.report, summary } };
           if (authorizationCurrent() && subjectId && subject) grant.compositeSubject = { id: subjectId, intentEpoch: parsed.intentEpoch };
         }
@@ -3703,7 +3706,10 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           const subjectId = grant.compositeSubject?.intentEpoch === parsed.intentEpoch ? grant.compositeSubject.id : parsed.targetRegionId;
           const subject = subjectId ? registry.getRawMask(subjectId) : null;
           const original = registry.sourceAsset();
-          const summary = await runWorkerRaster(controller.signal, () => compositeQualitySummary(result.summary, original, result.pixels, subject, activePersonMasks ?? []));
+          const expectAddedContactShadow = requestsAddedContactShadow(compositeContext.goal, compositeContext.userDirections);
+          const summary = await runWorkerRaster(controller.signal, () => compositeQualitySummary(
+            result.summary, original, result.pixels, subject, activePersonMasks ?? [], { expectAddedContactShadow },
+          ));
           finalResult = { ...result, summary };
         }
         let overlayPlates: OverlayPlateRestoreReview | null = null;
