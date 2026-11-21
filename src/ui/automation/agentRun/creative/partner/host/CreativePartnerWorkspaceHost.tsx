@@ -227,6 +227,22 @@ export function rebindDemonstratedDraftV1(draft: AskDraft, captured: CreativePar
   return { text: draft.text, context: live.client.getView().inputContext };
 }
 
+/**
+ * Splits a compound post-Keep undo (e.g. "undo that and try cooler") into its undo prefix
+ * and replacement direction so Ask can undo the Keep and draft the replacement on the preimage.
+ */
+export function splitKeepUndoPrefix(text: string): Readonly<{ undoText: string; followUpText: string | null }> | null {
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+  const match = /^(undo(?: that| it| last)?|go back|step back)\s*(?:,?\s+(?:and|then)\s+|,\s+)(.+)$/iu.exec(trimmed);
+  if (!match) return null;
+  const undoText = match[1]!.trim();
+  const rawFollowUp = match[2]!.trim();
+  if (!rawFollowUp) return null;
+  const followUpText = rawFollowUp.replace(/^try(?:\s+to)?\s+/iu, '').trim() || rawFollowUp;
+  return { undoText, followUpText };
+}
+
 // ── 2. Project and Photo Bindings ────────────────────────────────────────────
 
 /**
@@ -450,6 +466,14 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   useEffect(() => () => onEnginePanelOpenChange(false), [onEnginePanelOpenChange]);
   const [engineSetupRequest, setEngineSetupRequest] = useState(0);
   const [connectionGoal, setConnectionGoal] = useState<string | null>(null);
+  useEffect(() => {
+    setEngineSetupRequest(0);
+    setConnectionGoal(null);
+    if (!generalImageTasksAvailable || generalImageConnection.get().phase !== 'connected') {
+      setGeneralImageOpen(false);
+      onEnginePanelOpenChange(false);
+    }
+  }, [currentDocumentId, onEnginePanelOpenChange]);
   const [engineRequest, setEngineRequest] = useState<Readonly<{ id: number; goal: string }> | null>(null);
   // The words Ask's engine reply carries into the engine's ordinary (non-express) panel; a new id opens it again.
   const [engineOpenRequest, setEngineOpenRequest] = useState<Readonly<{ id: number; goal: string }> | null>(null);
@@ -810,10 +834,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     refusal: CreativeAssignmentRefusalV1 | null;
     reply: CreativeAssignmentReplyV1 | null;
   }> | null>(null);
-  // Held through admission until the coordinator publishes its own brief for the same words, so the
-  // answer does not blink out between the source binding and that dispatch.
+  // Held while the coordinator has no brief yet so single-clause unserved replies stay visible
+  // without polluting `brief.clauses` for subsequent on-device requests.
   const activeInstantUnserved = view !== null
-    && (!view.source || initialRequest.status === 'pending')
     && view.brief === null
     && currentDocumentRevision !== null
     && instantUnserved?.document === currentDocumentRevision
@@ -1079,7 +1102,18 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (!live || !keptUndo.available) return false;
     if (live.refersToKeep?.(text)) return true;
     const currentView = live.client.getView();
-    return currentView.brief === null && currentView.currentDraft === null && creativeAssignmentFollowUpV1(text)?.kind === 'undo';
+    return (currentView.brief === null || currentView.publication === 'committed')
+      && currentView.currentDraft === null
+      && creativeAssignmentFollowUpV1(text)?.kind === 'undo';
+  };
+  const matchKeepUndo = (live: CreativePartnerCanvasSessionV1 | null, text: string): Readonly<{ followUpText: string | null }> | null => {
+    if (!live || !keptUndo.available) return null;
+    if (refersToKeepWord(live, text)) return { followUpText: null };
+    const compound = splitKeepUndoPrefix(text);
+    if (compound && refersToKeepWord(live, compound.undoText)) {
+      return { followUpText: compound.followUpText };
+    }
+    return null;
   };
   const consumeSubmittedKeepUndoWords = (
     input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>,
@@ -1098,6 +1132,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     settled: import('@/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo').GeneralImageKeptUndoSettled<import('./askDocumentConversations').AskKeptUndoReceipt>,
     fromButton: boolean,
     hadSubmittedWords: boolean,
+    followUpText: string | null = null,
   ): void => {
     if (settled.code === 'refused') {
       if (!mounted.current) return;
@@ -1117,8 +1152,30 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     // Wait for the restored photo to render: admitting in the same task as Undo reads the photo mid-change and refuses.
     window.setTimeout(() => {
       if (!mounted.current || useEditorStore.getState().document !== preimage) return;
-      void admitSource(undefined, preimage).then(admitted => {
+      void admitSource(followUpText ?? undefined, preimage).then(admitted => {
         if (!admitted || !mounted.current || sessionRef.current !== live || useEditorStore.getState().document !== preimage) return;
+        if (followUpText) {
+          setUndone(false);
+          if (!live) return;
+          const liveView = live.client.getView();
+          const result = live.client.dispatch(
+            liveView.actions.steer.enabled && liveView.inputContext !== null
+              ? { type: 'steer', text: followUpText, context: liveView.inputContext }
+              : { type: 'submit', text: followUpText, context: liveView.inputContext },
+          );
+          if (result.code === 'refused') {
+            const answer = ASK_REFUSAL_COPY[result.reason];
+            setFailure(answer);
+            setMessages(current => retainAskReply(current, answer, false));
+          } else if (result.code === 'accepted' || result.code === 'queued') {
+            setFailure(null);
+            conversation.generation++;
+            conversation.strength = null;
+            conversation.pending = [followUpText];
+            conversation.candidate = [followUpText];
+          }
+          return;
+        }
         if (!live?.restoreUndoneKeep?.(receipt?.restorable ?? null)) return;
         setUndone(false);
         if (fromButton) {
@@ -1136,7 +1193,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   };
   const undoKeep = (
     fromButton = false,
-    submitted?: Readonly<{ input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>; generation: number }>,
+    submitted?: Readonly<{ input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>; generation: number; followUpText?: string | null }>,
   ): void => {
     const live = sessionRef.current;
     // A replay that fails once started has already been held for recovery by History; Ask says the action did
@@ -1153,12 +1210,13 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       if (outcome?.code !== 'refused') { conversation.pending = []; conversation.candidate = []; }
     }
     if (!outcome) { replayFailed(); return; }
+    const followUpText = submitted?.followUpText ?? null;
     if (outcome.code === 'hydrating') {
       setFailure(null);
-      void outcome.settled.then(settled => settleUndoneKeep(live, settled, fromButton, Boolean(submitted)), replayFailed);
+      void outcome.settled.then(settled => settleUndoneKeep(live, settled, fromButton, Boolean(submitted), followUpText), replayFailed);
       return;
     }
-    settleUndoneKeep(live, outcome, fromButton, Boolean(submitted));
+    settleUndoneKeep(live, outcome, fromButton, Boolean(submitted), followUpText);
   };
   const takeOffEarlierKeep = (live: CreativePartnerCanvasSessionV1, input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>): boolean => {
     const current = live.client.getView();
@@ -1184,15 +1242,21 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       clearPendingInitialPreview();
       setInstantUnserved(null);
       setSubjectSourceFailure(null);
+      if (engineSetupRequest > 0) {
+        setEngineSetupRequest(0);
+        setConnectionGoal(null);
+      }
     }
     if (!live) return { code: 'refused' as const, reason: 'needs-source' as const };
     if (expectedSession && expectedSession !== live) return { code: 'refused' as const, reason: 'stale-attempt' as const };
     if (input.type === 'submit' && checkingRef.current) return { code: 'refused' as const, reason: 'busy' as const };
-    // "Undo that" with no unkept step over the newest Keep means that Keep: Ask runs its own Undo of it.
-    if ((input.type === 'submit' || input.type === 'steer') && refersToKeepWord(live, input.text)) {
+    // "Undo that" (or "undo that and try cooler") with no unkept step over the newest Keep means that Keep:
+    // Ask runs its own Undo of it, then drafts any replacement direction on the restored preimage.
+    const keepUndoMatch = (input.type === 'submit' || input.type === 'steer') ? matchKeepUndo(live, input.text) : null;
+    if (keepUndoMatch && (input.type === 'submit' || input.type === 'steer')) {
       const generation = initialRequest.captureDraftGeneration();
       retireInitialRequest();
-      undoKeep(false, { input, generation });
+      undoKeep(false, { input, generation, followUpText: keepUndoMatch.followUpText });
       return { code: 'accepted' as const };
     }
     // After a reload History no longer holds the Keep, but the photo may still carry an earlier visit's Keep
@@ -1216,79 +1280,95 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       setMessages(current => retainAskReply(current, answer, false));
       return { code: 'accepted' as const };
     }
-    if (input.type === 'submit' && !live.client.getView().source) {
+    const currentLiveView = live.client.getView();
+    if (input.type === 'submit' && currentLiveView.brief === null) {
       const requestedDocument = useEditorStore.getState().document;
       const fast = live.provider.getView().route === 'local'
         ? inspectInitialLocalSubmissionV1({
             text: input.text,
             document: requestedDocument,
             photoStatistics: live.peekPhotoStatistics?.() ?? null,
-            assignmentId: live.client.getView().assignmentId,
+            assignmentId: currentLiveView.assignmentId,
             earlierKeep: readEarlierKeep(),
           })
         : { kind: 'admit-first' as const };
-      if (fast.kind === 'instant-unserved' && requestedDocument) {
-        const pending = initialRequest.begin(live, input.text);
-        if (!pending) return { code: 'refused' as const, reason: 'busy' as const };
+      if (fast.kind === 'instant-unserved' && requestedDocument && fast.refusal !== null && fast.brief.clauses.length === 1) {
+        // Single-clause unserved turns stay conversational: committing them to `brief.clauses`
+        // would turn a clean later draft into a Partial Draft with a stale Still to Address card.
+        const generation = initialRequest.captureDraftGeneration();
+        retireInitialRequest();
         setFailure(null);
         setInstantUnserved({
           document: requestedDocument,
-          assignmentId: live.client.getView().assignmentId,
+          assignmentId: currentLiveView.assignmentId,
           brief: fast.brief,
           refusal: fast.refusal,
           reply: fast.reply,
         });
-        recordSubmission(input, pending.draftGeneration);
-        // The instant answer is presentation only. The coordinator's brief is the clause ledger: an
-        // unmet clause stays listed until the person withdraws it (CP1 §5), so the request still
-        // enters the coordinator once the photo is admitted. Without this dispatch the next request
-        // starts from an empty brief and the unmet clause is silently forgotten.
-        void admitSource(pending.text).then(admitted => {
-          if (!initialRequest.settle(pending, sessionRef.current, admitted && useEditorStore.getState().document === requestedDocument)) return;
-          const result = live.client.dispatch({ type: 'submit', text: pending.text, context: live.client.getView().inputContext });
-          if (result.code === 'refused') setFailure(ASK_REFUSAL_COPY[result.reason]);
-        });
+        consumeSubmittedKeepUndoWords(input, generation);
         return { code: 'accepted' as const };
       }
-      const request = initialRequest.begin(live, input.text);
-      if (!request) return { code: 'refused' as const, reason: 'busy' as const };
-      let previewRetired = false;
-      const dropInitialPreview = () => {
-        previewRetired = true;
-        clearPendingInitialPreview();
-      };
-      if (fast.kind === 'instant-global-preview' && live.audition) {
-        void live.audition(fast.graph, {
-          presentation: { visualLabel: COPY.draftPreview, announceShown: COPY.draftShown, announceCleared: '' },
-        }).then(shown => {
-          if (shown.code !== 'auditioning') return;
-          if (previewRetired || !mounted.current || sessionRef.current !== live || useEditorStore.getState().document !== requestedDocument) {
-            void shown.clear().catch(() => 'failed' as const);
+      if (!currentLiveView.source) {
+        if (fast.kind === 'instant-unserved' && requestedDocument) {
+          const pending = initialRequest.begin(live, input.text);
+          if (!pending) return { code: 'refused' as const, reason: 'busy' as const };
+          setFailure(null);
+          setInstantUnserved({
+            document: requestedDocument,
+            assignmentId: currentLiveView.assignmentId,
+            brief: fast.brief,
+            refusal: fast.refusal,
+            reply: fast.reply,
+          });
+          recordSubmission(input, pending.draftGeneration);
+          // Multi-clause unserved turns still enter the coordinator so every unmet clause stays withdrawable.
+          void admitSource(pending.text).then(admitted => {
+            if (!initialRequest.settle(pending, sessionRef.current, admitted && useEditorStore.getState().document === requestedDocument)) return;
+            const result = live.client.dispatch({ type: 'submit', text: pending.text, context: live.client.getView().inputContext });
+            if (result.code === 'refused') setFailure(ASK_REFUSAL_COPY[result.reason]);
+          });
+          return { code: 'accepted' as const };
+        }
+        const request = initialRequest.begin(live, input.text);
+        if (!request) return { code: 'refused' as const, reason: 'busy' as const };
+        let previewRetired = false;
+        const dropInitialPreview = () => {
+          previewRetired = true;
+          clearPendingInitialPreview();
+        };
+        if (fast.kind === 'instant-global-preview' && live.audition) {
+          void live.audition(fast.graph, {
+            presentation: { visualLabel: COPY.draftPreview, announceShown: COPY.draftShown, announceCleared: '' },
+          }).then(shown => {
+            if (shown.code !== 'auditioning') return;
+            if (previewRetired || !mounted.current || sessionRef.current !== live || useEditorStore.getState().document !== requestedDocument) {
+              void shown.clear().catch(() => 'failed' as const);
+              return;
+            }
+            pendingInitialPreviewRef.current = shown;
+          }).catch(() => undefined);
+        } else if (fast.kind === 'subject-background') {
+          void live.subjectBackground?.warmWorking?.();
+        }
+        void admitSource(request.text).then(admitted => {
+          if (!initialRequest.settle(request, sessionRef.current, admitted && useEditorStore.getState().document === requestedDocument)) {
+            dropInitialPreview();
             return;
           }
-          pendingInitialPreviewRef.current = shown;
-        }).catch(() => undefined);
-      } else if (fast.kind === 'subject-background') {
-        void live.subjectBackground?.warmWorking?.();
+          const rebound = { type: 'submit' as const, text: request.text, context: live.client.getView().inputContext };
+          const result = live.client.dispatch(rebound);
+          if (result.code === 'refused') {
+            dropInitialPreview();
+            setFailure(ASK_REFUSAL_COPY[result.reason]);
+          } else if (result.code === 'accepted' || result.code === 'queued') {
+            previewRetired = true;
+            pendingInitialPreviewRef.current = null;
+            setFailure(null);
+            recordSubmission(rebound, request.draftGeneration);
+          }
+        });
+        return;
       }
-      void admitSource(request.text).then(admitted => {
-        if (!initialRequest.settle(request, sessionRef.current, admitted && useEditorStore.getState().document === requestedDocument)) {
-          dropInitialPreview();
-          return;
-        }
-        const rebound = { type: 'submit' as const, text: request.text, context: live.client.getView().inputContext };
-        const result = live.client.dispatch(rebound);
-        if (result.code === 'refused') {
-          dropInitialPreview();
-          setFailure(ASK_REFUSAL_COPY[result.reason]);
-        } else if (result.code === 'accepted' || result.code === 'queued') {
-          previewRetired = true;
-          pendingInitialPreviewRef.current = null;
-          setFailure(null);
-          recordSubmission(rebound, request.draftGeneration);
-        }
-      });
-      return;
     }
     const generation = initialRequest.captureDraftGeneration();
     const dismissingView = input.type === 'dismiss-preview' ? live.client.getView() : null;
@@ -1343,6 +1423,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     return document !== null && (autoCorrectionKind(text) !== null || readStraightenIntentV1(text) !== null || readSubjectBackgroundRequest(text, 'local') !== null
       || (activeArea.hasArea && canDraftCreativeAssignmentInRegionV1(text, view?.source ?? undefined))
       || creativeAssignmentFollowUpV1(text)?.kind === 'undo'
+      || (keptUndo.available && splitKeepUndoPrefix(text) !== null)
       || photo !== null && askOnDeviceServesV1(text, photo, sessionRef.current?.peekPhotoStatistics?.() ?? null,
         readCreativeAssignmentEarlierReferenceV1(text) ? readEarlierKeep() : null));
   };
@@ -1601,7 +1682,6 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const openEngine = (text: string) => {
     void generalImageConnection.discover();
     if (!generalImageSessionSetup.get() && !generalImageSessionSetup.getOffer()) {
-      changeDraft({ text, context: draftRef.current.context ?? sessionRef.current?.client.getView().inputContext ?? null });
       setConnectionGoal(text);
       setEngineSetupRequest(value => value + 1);
       return;
@@ -1792,7 +1872,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         setReviewOpen={askSet.view.open}
         setReviewStatus={askSet.status}
         subjectBackgroundEligible={subjectBackgroundEligible}
-        onOpenEngineStarter={generalImageTasksAvailable && !generalImageOpen ? openEngine : undefined}
+        engineConnected={connection.phase === 'connected'}
+        engineSetupOpen={engineSetupRequest > 0}
+        onOpenEngineStarter={generalImageTasksAvailable && !generalImageOpen && connection.phase === 'connected' ? openEngine : undefined}
         onKeep={async review => { await keepPhotoDraft(review); }}
         onApplyToOtherPhotos={setLook && askSetLook.receipt === currentDocumentRevision ? askSetLook.open : undefined}
         photo={photoPorts}
@@ -1818,7 +1900,6 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         onReply={retainReply}
         onCheckEngine={generalImageTasksAvailable && !generalImageOpen ? text => { if (!onDeviceServes(text)) void generalImageConnection.discover(); } : undefined}
         onConnectEngine={generalImageTasksAvailable && engineSetupRequest === 0 && connection.phase !== 'connected' && connection.phase !== 'checking' && !generalImageOpen && !engineOffered ? text => {
-          changeDraft({ text, context: draftRef.current.context ?? sessionRef.current?.client.getView().inputContext ?? null });
           setConnectionGoal(text);
           setEngineSetupRequest(value => value + 1);
           if (connection.phase === 'found') void generalImageConnection.connect().then(() => { if (generalImageConnection.get().phase === 'connected') { setEngineSetupRequest(0); openEngine(text); } });
@@ -1834,7 +1915,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           else setFailure(ASK_SET_REVIEW_COPY.savedPhotoUnavailable);
         }}
         messages={messages} composerRef={composerRef} onMarkArea={startRegion}
-        slots={{ project: <>{currentDocumentId && !projectWorkspace?.thread && (messages.length > 0 || photoStorageFailed) ? <p className="mb-3 text-[11px] text-secondary">{photoStorageFailed ? ASK_PROJECT_COPY.storageFailed : documentWorkspace.storageKey ? ASK_PROJECT_COPY.local : ASK_PROJECT_COPY.notSaved}</p> : null}{projectWorkspace?.controls}</>, engineSetup: generalImageTasksAvailable && engineSetupRequest > 0 && !generalImageOpen ? <GeneralImageConnectionStatus setupRequest={engineSetupRequest} active={active} working={false} onConnected={() => { setEngineSetupRequest(0); openEngine(connectionGoal ?? draftRef.current.text); }} /> : null,
+        slots={{ project: <>{currentDocumentId && !projectWorkspace?.thread && (messages.length > 0 || photoStorageFailed) ? <p className="mb-3 text-[11px] text-secondary">{photoStorageFailed ? ASK_PROJECT_COPY.storageFailed : documentWorkspace.storageKey ? ASK_PROJECT_COPY.local : ASK_PROJECT_COPY.notSaved}</p> : null}{projectWorkspace?.controls}</>, engineSetup: generalImageTasksAvailable && engineSetupRequest > 0 && !generalImageOpen ? <GeneralImageConnectionStatus setupRequest={engineSetupRequest} active={active} working={false} onDismiss={() => { setEngineSetupRequest(0); setConnectionGoal(null); }} onConnected={() => { setEngineSetupRequest(0); openEngine(connectionGoal ?? draftRef.current.text); }} /> : null,
           engineStatus: generalImageTasksAvailable && (engineSetupRequest === 0 || generalImageOpen) ? <GeneralImageConnectionStatus compact={generalImageOpen} setupRequest={engineSetupRequest} active={active} working={connection.working === true} onConnected={() => { if (connectionGoal !== null || engineWordsPending) openEngine(connectionGoal ?? draft.text); }} /> : null,
           engineEstimate: generalImageTasksAvailable && connection.phase === 'connected' && (estimate.minutes !== null || estimate.costMicros !== null) && (engineWordsPending || draft.text.trim().length === 0) ? <div data-engine-estimate="true" className="text-[11px] leading-4 text-secondary"><span className="inline-block rounded-full border border-border px-2 py-1">{ENGINE_CONNECTION_COPY.estimate(estimate.minutes, engineSetup?.allowImageServices ? null : estimate.costMicros)}</span>{engineSetup && estimate.costMicros !== null && estimate.costMicros > engineSetup.maxModelCostMicros + engineSetup.maxImageCostMicros ? <p>{ENGINE_CONNECTION_COPY.exceeds}</p> : null}</div> : null,
           selectedAreaAction: session ? <AskSelectedAreaAction session={session} isCurrent={() => sessionRef.current === session} onInput={onInput} /> : null, workspaceSwitch: <>{!generalImageTasksAvailable && import.meta.env.DEV ? <p data-general-image-engine="absent" className="mb-3 border-b border-border pb-3 text-[12px] leading-5 text-secondary">{COPY.engineAbsent}</p> : null}{generalImageTasksAvailable ? <GeneralImageTaskEntry onKept={() => changeDraft({ text: '', context: null })} renderQuickVersion={renderQuickVersion} initialGoal={connectionGoal ?? draft.text} expressRequest={engineRequest} openRequest={engineOpenRequest} actions={actions} projectId={consumedProjectId && libraryProjects.some(project => project.id === consumedProjectId) ? consumedProjectId : null} projects={libraryProjects.map(({ id, name }) => ({ id, name }))} onOpenChange={changeGeneralImageOpen} onTryOnDevice={goalText => { setGeneralImageOpen(false); setBody('conversation'); changeDraft({ text: goalText, context: sessionRef.current?.client.getView().inputContext ?? null }); window.requestAnimationFrame(() => composerRef.current?.focus()); }} /> : null}</>, context: session ? <>{pendingContext && <section className="space-y-2 rounded border border-border p-3">

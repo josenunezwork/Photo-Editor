@@ -8,7 +8,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { recordProjectCollectionSave } from '@/ui/projects/projectCollectionSaveState';
-import { clearProjectDocumentLinks, projectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
+import { clearProjectDocumentLinks, getProjectDocumentLink, projectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { ProjectEditorPhotoConflictNotice, ProjectPhotoConflictCanvasContext } from '@/ui/projects/projectPhotoConflictPlacement';
 import { AskProjectSave } from './AskProjectSave';
@@ -182,4 +182,62 @@ it('does not silently flatten a photo to fit storage', async () => {
   fireEvent.click(screen.getByRole('button', { name: COPY.saveToProject(project.name) }));
   await screen.findByText(COPY.editableRequired);
   expect(mocks.save).not.toHaveBeenCalled();
+});
+
+it('renders Save & Next Photo when a next photo exists, saves the current photo, and opens the next snapshot', async () => {
+  const nextDoc = createBlankDocument(4000, 3000, 'Photo 2');
+  const multiProject: LibraryProject = {
+    ...project,
+    documents: [
+      { ...project.documents[0]!, source: { kind: 'snapshot', tileDocumentId: 'tile-1', fidelity: 'editable' } },
+      { id: 'photo-2', title: 'Photo 2', width: 4000, height: 3000, layerCount: 1, thumbnail: null, addedAt: 2, revisionAtAdd: 0,
+        source: { kind: 'snapshot', tileDocumentId: 'tile-2', fidelity: 'editable' } },
+    ],
+  };
+  useLibraryStore.setState({ projects: [multiProject] });
+  const openLibrarySnapshotInTab = vi.fn(async () => {
+    useEditorStore.setState({ document: nextDoc, dirty: false });
+    return { opened: true as const, fidelity: 'editable' as const };
+  });
+  const touchSpy = vi.spyOn(useLibraryStore.getState(), 'touchProjectOpened').mockResolvedValue();
+  const nextActions = { openLibrarySnapshotInTab, switchDocumentTab: vi.fn() } as unknown as CanvasActions;
+
+  try {
+    render(<AskProjectSave actions={nextActions} active />);
+    const nextButton = screen.getByRole('button', { name: COPY.saveAndNext });
+    expect(nextButton.getAttribute('title')).toBe(COPY.saveAndNextTooltip);
+    fireEvent.click(nextButton);
+    await waitFor(() => expect(openLibrarySnapshotInTab).toHaveBeenCalledExactlyOnceWith('tile-2', 'Photo 2'));
+    expect(mocks.save).toHaveBeenCalledWith('project', multiProject.documents[0], document, nextActions, 'editable', { assertMaySave: expect.any(Function) });
+    expect(getProjectDocumentLink(nextDoc.id)).toMatchObject({ projectId: 'project', refId: 'photo-2' });
+  } finally {
+    touchSpy.mockRestore();
+  }
+});
+
+it('omits Save & Next Photo on the last photo and does not open the next photo when save fails', async () => {
+  const multiProject: LibraryProject = {
+    ...project,
+    documents: [
+      { ...project.documents[0]!, source: { kind: 'snapshot', tileDocumentId: 'tile-1', fidelity: 'editable' } },
+      { id: 'photo-2', title: 'Photo 2', width: 4000, height: 3000, layerCount: 1, thumbnail: null, addedAt: 2, revisionAtAdd: 0,
+        source: { kind: 'snapshot', tileDocumentId: 'tile-2', fidelity: 'editable' } },
+    ],
+  };
+  useLibraryStore.setState({ projects: [multiProject] });
+  const openLibrarySnapshotInTab = vi.fn(async () => ({ opened: true as const, fidelity: 'editable' as const }));
+  const nextActions = { openLibrarySnapshotInTab, switchDocumentTab: vi.fn() } as unknown as CanvasActions;
+
+  mocks.save.mockRejectedValueOnce(new Error(PROJECT_LINKED_COPY.full));
+  const rendered = render(<AskProjectSave actions={nextActions} active />);
+  fireEvent.click(screen.getByRole('button', { name: COPY.saveAndNext }));
+  await screen.findByText(PROJECT_LINKED_COPY.full);
+  expect(openLibrarySnapshotInTab).not.toHaveBeenCalled();
+
+  const lastDoc = createBlankDocument(4000, 3000, 'Photo 2');
+  rememberProjectDocumentLink(lastDoc.id, { projectId: multiProject.id, refId: 'photo-2' });
+  act(() => useEditorStore.setState({ document: lastDoc, dirty: true }));
+  rendered.rerender(<AskProjectSave actions={nextActions} active />);
+  expect(screen.getByRole('button', { name: COPY.saveToProject(multiProject.name) })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: COPY.saveAndNext })).toBeNull();
 });

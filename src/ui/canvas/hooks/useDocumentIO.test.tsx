@@ -495,6 +495,7 @@ describe('useDocumentIO', () => {
     }));
 
     const callback = vi.fn().mockResolvedValue('editable result');
+    useAgentWorkspaceStore.setState({ open: false, showAskOnPhotoOpen: true, pendingPhotoId: null });
     try {
       await expect(result.current.withTransientLibrarySnapshotDocument(
         { tileDocumentId: 'library/tile-1', title: 'Hero' }, callback,
@@ -504,10 +505,17 @@ describe('useDocumentIO', () => {
       expect(setLoadedDocument).toHaveBeenCalledWith({ ...document, name: 'Hero' }, expect.objectContaining({ transitionToken: 'transition-token' }));
       expect(callback).toHaveBeenCalledOnce();
       expect(leased).toHaveLength(1);
+      // Transient automation leases never open Ask panels.
+      expect(useAgentWorkspaceStore.getState().pendingPhotoId).toBeNull();
       compositorRef.current = null;
       await expect(result.current.openLibrarySnapshotInTab('library/tile-1', 'Hero')).resolves.toMatchObject({ opened: true });
       expect(runAsNewDocumentTab).toHaveBeenCalledTimes(2);
-    } finally { header.mockRestore(); }
+      // Interactive library snapshot opens reserve Ask just like file opens from disk.
+      expect(useAgentWorkspaceStore.getState().pendingPhotoId).toBe(document.id);
+    } finally {
+      useAgentWorkspaceStore.setState({ pendingPhotoId: null, showAskOnPhotoOpen: false });
+      header.mockRestore();
+    }
   });
 });
 
@@ -1154,7 +1162,7 @@ describe('useDocumentLifecycle close ordering', () => {
     expect(useDocumentTabsStore.getState().tabs).toHaveLength(1);
   });
 
-  it.each([false, true])('offers the linked project save once when closing or leaving, leaving=%s', async (leaving) => {
+  it('prompts to save the linked project when closing the tab, but opens the Hub directly when leaving with the tab mounted', async () => {
     const document = createBlankDocument(8, 8, 'Linked photo');
     useEditorStore.getState().setDocument(document, { dirty: true });
     useEditorStore.setState({ hubOpen: false });
@@ -1172,8 +1180,18 @@ describe('useDocumentLifecycle close ordering', () => {
     try {
       const ports = { ...lifecyclePorts(document, vi.fn(), request => { captured.current = request; }), saveLinkedProject };
       const { result } = renderHook(() => useDocumentLifecycle(ports));
-      const pending = leaving ? result.current.leaveEditorForProjectHub() : result.current.closeDocumentTab('source');
-      await waitFor(() => expect(captured.current).toMatchObject({ saveToProject: 'Catalogue', leavingEditor: leaving }));
+
+      // Returning to the Project Hub keeps the dirty tab mounted in memory without a close modal.
+      await result.current.leaveEditorForProjectHub();
+      expect(captured.current).toBeNull();
+      expect(saveLinkedProject).not.toHaveBeenCalled();
+      expect(useEditorStore.getState().hubOpen).toBe(true);
+      expect(useDocumentTabsStore.getState().tabs).toHaveLength(1);
+
+      // Closing the tab itself still prompts to save the linked project.
+      useEditorStore.setState({ hubOpen: false });
+      const pending = result.current.closeDocumentTab('source');
+      await waitFor(() => expect(captured.current).toMatchObject({ saveToProject: 'Catalogue', leavingEditor: false }));
       captured.current!.resolve('save-to-project');
       await pending;
       expect(captured.current).toBeNull();

@@ -13,11 +13,12 @@ export interface GeneralImageConnectionStatusProps {
   readonly variant?: 'header' | 'inline' | 'project';
   readonly methodStatus?: 'checking' | 'unavailable';
   readonly onUseOnDevice?: () => void;
+  readonly onDismiss?: () => void;
 }
 
 export function GeneralImageConnectionStatus({
   working = false, onConnected, active = true, setupRequest = 0, compact = false,
-  variant = 'inline', methodStatus, onUseOnDevice,
+  variant = 'inline', methodStatus, onUseOnDevice, onDismiss,
 }: GeneralImageConnectionStatusProps) {
   const state = useSyncExternalStore(generalImageConnection.subscribe, generalImageConnection.get);
   const [open, setOpen] = useState(false);
@@ -67,13 +68,17 @@ export function GeneralImageConnectionStatus({
   };
 
   const checkConnection = <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => void check()}>{COPY.checkAgain}</button>;
+  const dismissButton = onDismiss ? <button type="button" className={`${ASK_CONTROL_CLASS} shrink-0`} aria-label={COPY.dismissAriaLabel} onClick={onDismiss}>{COPY.dismiss}</button> : null;
   const dot = <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${info.live && !unavailable ? 'bg-ask' : 'bg-muted'}`} />;
   const details = <div data-engine-connection={phase} className="grid gap-2 text-[11px] leading-4 text-secondary">
-    <p ref={statusRef} tabIndex={-1} role="status" className="flex min-w-0 items-center gap-1.5"
-      aria-description={compact && imageServiceOff ? COPY.imageServiceOff : undefined}>
-      {dot}<span className={compact ? 'truncate' : undefined}
-        title={compact ? imageServiceOff ? `${sentence} ${COPY.imageServiceOff}` : sentence : undefined}>{sentence}</span>
-    </p>
+    <div className="flex min-w-0 items-center justify-between gap-2">
+      <p ref={statusRef} tabIndex={-1} role="status" className="flex min-w-0 items-center gap-1.5"
+        aria-description={compact && imageServiceOff ? COPY.imageServiceOff : undefined}>
+        {dot}<span className={compact ? 'truncate' : undefined}
+          title={compact ? imageServiceOff ? `${sentence} ${COPY.imageServiceOff}` : sentence : undefined}>{sentence}</span>
+      </p>
+      {!compact && !setupVisible ? dismissButton : null}
+    </div>
     {!compact ? <>
       {info.next === 'connect' ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => void check(true)}>{COPY.connect}</button> : null}
       {unavailable && onUseOnDevice ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => {
@@ -86,7 +91,10 @@ export function GeneralImageConnectionStatus({
         type="button" className={`${ASK_CONTROL_CLASS} w-fit`} aria-controls={setupVisible ? setupId : undefined} aria-expanded={setupOpen}
         onClick={() => { setSetupOpen(value => !value); setCopyOutcome(null); }}>{setupVisible ? COPY.hideSetup : COPY.showSetup}</button> : null}
       {setupVisible ? <div className="grid gap-2 rounded border border-border bg-panel-raised p-2" data-engine-setup="true" id={setupId}>
-        {phase !== 'origin-refused' ? <><p className="font-medium text-primary">{COPY.setup}</p><p>{COPY.prerequisites}</p></> : null}
+        {phase !== 'origin-refused' ? <div className="flex items-start justify-between gap-2">
+          <div className="grid gap-1"><p className="font-medium text-primary">{COPY.setup}</p><p>{COPY.prerequisites}</p></div>
+          {dismissButton}
+        </div> : dismissButton ? <div className="flex justify-end">{dismissButton}</div> : null}
         {COPY.repositoryLocation ? <p>{COPY.repositoryLocation}</p> : null}
         <CopyCommand command={COPY.command} label={phase === 'origin-refused' ? COPY.copyRestart : COPY.copy} onOutcome={setCopyOutcome}>
           {checkConnection}

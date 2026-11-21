@@ -1125,9 +1125,50 @@ it('drafts subject requests on click but never auditions or prepares them on hov
   } finally { vi.useRealTimers(); }
 });
 
-it('opens engine starting points without sending or keeping, and retains them while disconnected', () => {
+it('offers White background on-device, shows skeleton starters immediately, and gates engine starters on connection', () => {
+  const onOpenEngineStarter = vi.fn(), onInput = vi.fn();
+  const base = props({
+    view: creativeAssignmentViewFixtureV1({ brief: null }),
+    subjectBackgroundEligible: true,
+    engineConnected: false,
+    onOpenEngineStarter,
+    onInput,
+    photo: {
+      audition: vi.fn(),
+      endAudition: vi.fn(),
+      auditioning: false,
+      captureBefore: vi.fn(),
+      starterThumbnails: { plainUrl: null, looks: {} },
+    },
+  });
+  const mounted = render(<AskExperience {...base} />);
+
+  const whiteBg = screen.getByRole('button', { name: 'White background' });
+  expect(whiteBg.getAttribute('data-ask-starter')).toBe('on-device');
+  expect(whiteBg.getAttribute('data-ask-starter-tile')).toBe('background');
+
+  const featuredTiles = [...document.querySelectorAll<HTMLButtonElement>('[data-ask-starter-tile="featured"]')];
+  expect(featuredTiles.length).toBeGreaterThan(0);
+  for (const tile of featuredTiles) {
+    expect(tile.className).not.toContain('invisible');
+    expect(tile.querySelector('[data-ask-starter-thumb="empty"]')?.className).toContain('animate-pulse');
+  }
+
+  expect(screen.queryByRole('group', { name: ASK_COPY.withEngine })).toBeNull();
+  for (const starter of ASK_ENGINE_STARTERS) {
+    expect(screen.queryByRole('button', { name: starter.label })).toBeNull();
+  }
+
+  mounted.rerender(<AskExperience {...base} engineConnected />);
+  expect(screen.getByRole('group', { name: ASK_COPY.withEngine })).toBeTruthy();
+  for (const starter of ASK_ENGINE_STARTERS) {
+    expect(screen.getByRole('button', { name: starter.label }).getAttribute('data-ask-starter')).toBe('engine');
+  }
+});
+
+it('opens engine starting points without sending or keeping, and hides them when disconnected', () => {
   const onOpenEngineStarter = vi.fn(), onSendToEngine = vi.fn(), onInput = vi.fn(), onKeep = vi.fn();
-  const input = props({ view: creativeAssignmentViewFixtureV1({ brief: null }), onOpenEngineStarter, onSendToEngine, onInput, onKeep });
+  const input = props({ view: creativeAssignmentViewFixtureV1({ brief: null }), engineConnected: true, onOpenEngineStarter, onSendToEngine, onInput, onKeep });
   const mounted = render(<AskExperience {...input} />);
   expect(screen.getByRole('group', { name: ASK_COPY.withEngine })).toBeTruthy();
   for (const starter of ASK_ENGINE_STARTERS) {
@@ -1139,6 +1180,8 @@ it('opens engine starting points without sending or keeping, and retains them wh
   expect(onKeep).not.toHaveBeenCalled();
   mounted.rerender(<AskExperience {...input} onSendToEngine={undefined} />);
   expect(screen.getByRole('group', { name: ASK_COPY.withEngine })).toBeTruthy();
+  mounted.rerender(<AskExperience {...input} engineConnected={false} />);
+  expect(screen.queryByRole('group', { name: ASK_COPY.withEngine })).toBeNull();
   mounted.rerender(<AskExperience {...input} onOpenEngineStarter={undefined} />);
   expect(screen.queryByRole('group', { name: ASK_COPY.withEngine })).toBeNull();
 });
@@ -1189,12 +1232,14 @@ it('shows decorative live look thumbnails on starting points when a photo is ope
   expect(goldenThumb.querySelector('img')?.getAttribute('src')).toBe('data:image/jpeg;base64,GOLDEN');
   expect(goldenThumb.querySelector('img')?.getAttribute('alt')).toBe('');
 
-  // Pending looks show the quiet plain-photo placeholder first.
+  // Pending looks remain visible with a quiet skeleton placeholder and label while thumbnails compute.
   const cinematic = screen.getByRole('button', { name: 'Cinematic' });
   const cinematicThumb = cinematic.querySelector('[data-ask-starter-thumb="placeholder"]')!;
   expect(cinematicThumb.querySelector('img')?.getAttribute('src')).toBe('data:image/jpeg;base64,PLAIN');
-  expect(cinematic.className).toContain('invisible');
+  expect(cinematic.className).not.toContain('invisible');
+  expect(cinematicThumb.className).toContain('animate-pulse');
   expect(goldenHour.className).not.toContain('invisible');
+  expect(goldenThumb.className).not.toContain('animate-pulse');
 
   // Engine work has no local result to compare before the person chooses sharing.
   const whiteBg = screen.getByRole('button', { name: ASK_ENGINE_STARTERS[0]!.label });
@@ -1339,7 +1384,7 @@ it('keeps background starters reachable as plain buttons before thumbnails arriv
   const blurBtn = screen.getByRole('button', { name: 'Blur background' });
   expect(blurBtn.className).not.toContain('invisible');
   expect(blurBtn.querySelector('[data-ask-starter-thumb]')).toBeNull();
-  expect(bgGroup.querySelectorAll('button')).toHaveLength(3);
+  expect(bgGroup.querySelectorAll('button')).toHaveLength(ASK_SUBJECT_STARTERS.length);
 
   // Late-arrival: thumbnail fills in without reordering.
   mounted.rerender(
