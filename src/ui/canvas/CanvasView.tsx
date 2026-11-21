@@ -5291,7 +5291,7 @@ export function CanvasView() {
   const autosaveRecovery = useCallback(async (): Promise<RecoveryCheckpointResult> => {
     const compositor = compositorRef.current;
 
-    if (tabTransitionRef.current || !compositor || compositor.isContextLost()) {
+    if (tabTransitionRef.current || useEditorStore.getState().automationDocumentIsolationActive || !compositor || compositor.isContextLost()) {
       return { ok: false, saved: 0, failed: documentTabsRef.current.filter((tab) => tab.session?.dirty).map((tab) => tab.title) };
     }
 
@@ -5572,6 +5572,7 @@ export function CanvasView() {
         canvasInteractionState.panRef.current !== null
         || pinchRef.current !== null
         || sourceDocumentEditIsActive()
+        || useEditorStore.getState().automationDocumentIsolationActive
         || Date.now() - lastViewportActivityAtRef.current < 1200
       ) {
         timer = window.setTimeout(runOrDefer, 1000);
