@@ -363,7 +363,7 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
 
   it('keeps method execution and output encoding off the installed paths in every build mode', () => {
     for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
-      for (const file of ['projectMethodCandidate', 'projectMethodExecutor', 'projectMethodKeep', 'projectMethodLibrary', 'projectMethodStorage']) {
+      for (const file of ['projectMethodCandidate', 'projectMethodExecutor', 'projectMethodKeep', 'projectMethodLibrary', 'projectMethodResultResources', 'projectMethodStorage']) {
         expect(manualChunkForPinnedSource(`/project/src/lib/automation/project/jobs/${file}.ts`, mode))
           .toBe('project-method');
       }
