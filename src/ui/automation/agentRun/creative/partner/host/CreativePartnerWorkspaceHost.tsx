@@ -1890,9 +1890,12 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     : view?.refusal ? session?.subjectBackground?.getFailure?.() ?? null : null;
   const estimate = generalImageTasksAvailable ? engineEstimate(connection.worker) : emptyEngineEstimate;
   // Recompute on-device routing only when the draft words, photo or statistics change, never on unrelated renders.
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- `onDeviceServes` reads current store/session refs for `draft.text`.
-  const engineWordsPending = useMemo(() => generalImageTasksAvailable && draft.text.trim().length > 0
-    && !readMarkRemovalRequest(draft.text) && !onDeviceServes(draft.text), [currentDocumentId, draft.text, measuredStatistics]);
+  const engineWordsPending = useMemo(
+    () => generalImageTasksAvailable && draft.text.trim().length > 0
+      && !readMarkRemovalRequest(draft.text) && !onDeviceServes(draft.text),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `onDeviceServes` reads current store/session refs for `draft.text`.
+    [currentDocumentId, draft.text, measuredStatistics],
+  );
   const engineOffered = generalImageTasksAvailable && !generalImageOpen && (engineSetup !== null || engineOffer !== null);
   const consumedContext = session?.context.getConsumed() ?? null;
   const taste = view?.decision?.kind === 'taste' ? session?.getTasteReview(view.decision.decisionId) : null;

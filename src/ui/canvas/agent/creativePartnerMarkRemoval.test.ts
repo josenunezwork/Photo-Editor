@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, assert, expect, it, vi } from 'vitest';
 import type { Compositor } from '@/engine/Compositor';
 import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { createBlankDocument } from '@/model/Document';
@@ -45,7 +45,8 @@ it('publishes a bounded editable layer in one command and undoes its resource an
   const live = useEditorStore.getState();
   expect(live.history.undoStack).toHaveLength(history.undoStack.length + 1);
   expect(live.document?.layers[0]).toEqual(document.layers[0]);
-  const layer = live.document?.layers.at(-1)!;
+  const layer = live.document?.layers.at(-1);
+  assert(layer, 'Keep publishes the repair layer');
   expect(layer.offset).toEqual({ x: 294, y: 253 });
   expect(resident.get(layer.id)).toEqual(fixture.pixels);
   live.history.undoStack.at(-1)!.undo();
