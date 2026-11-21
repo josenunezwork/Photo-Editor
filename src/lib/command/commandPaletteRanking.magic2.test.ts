@@ -12,7 +12,7 @@ import { commandPaletteRowAppliesAtOnce, rankPaletteCommands, type PaletteComman
  * below were recorded from the alias table as it stood before MAGIC2 added request phrases to it; adding an alias
  * must not move an ordinary search.
  */
-interface PinnedItem { label: string; commandId?: string; children?: PinnedItem[] }
+interface PinnedItem { label: string; commandId?: string; menuOnly?: boolean; children?: PinnedItem[] }
 interface PinnedSurface { surface: string; menus: Array<{ label: string; items: PinnedItem[] }> }
 
 const pin = JSON.parse(readFileSync(resolve(process.cwd(), 'src/ui/layout/MenuBar.menuTreePin.json'), 'utf8')) as PinnedSurface[];
@@ -24,7 +24,7 @@ function menuCorpus(): PaletteCommand[] {
   const seen = new Set<string>();
   const visit = (group: string, items: readonly PinnedItem[]) => {
     for (const item of items) {
-      if (item.label === '-') continue;
+      if (item.label === '-' || item.menuOnly) continue;
       if (item.children) { visit(group, item.children); continue; }
       const title = item.label.replace(/^✓\s*/u, '').replace(/…$/u, '').trim();
       const id = item.commandId ?? `human:${group}:${title}`;

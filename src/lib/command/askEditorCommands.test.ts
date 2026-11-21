@@ -8,14 +8,14 @@ import { commandPaletteToolTitle } from './commandPaletteCore';
 import { commandAliasKeywords } from './commandAliases';
 import { rankPaletteCommands, type PaletteCommand } from './commandPalette';
 
-interface Item { label: string; commandId?: string; children?: Item[] }
+interface Item { label: string; commandId?: string; menuOnly?: boolean; children?: Item[] }
 interface Surface { surface: string; menus: { label: string; items: Item[] }[] }
 const surfaces = JSON.parse(readFileSync('src/ui/layout/MenuBar.menuTreePin.json', 'utf8')) as Surface[];
 const commands: PaletteCommand[] = [];
 function visit(items: Item[], group: string) {
   for (const item of items) {
     if (item.children) { visit(item.children, group); continue; }
-    if (item.label === '-') continue;
+    if (item.label === '-' || item.menuOnly) continue;
     const title = item.label.replace(/^✓\s*/u, '').replace(/…$/u, '').trim();
     const id = item.commandId ?? editorCommandAutomationMeta(group, title).id;
     commands.push({ id, title, group, keywords: commandAliasKeywords(title), enabled: true, run: () => {} });
