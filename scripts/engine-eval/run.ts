@@ -136,12 +136,12 @@ export function detectAgyQuotaBlock(record: Pick<EvalTaskRunRecord, 'runKey' | '
 }
 
 /** Stops new work across slots while dispatched calls finish settlement and write their evidence. */
-export function createEvalQuotaStop() {
+export function createEvalQuotaStop(stopOnProviderRefusal = false) {
   const stop = new AbortController();
-  let blocked: { readonly runKey: string; readonly status: 402 | 429 | null; readonly reason: string } | null = null;
-  const record = (runKey: string, status: 402 | 429 | null, reason: string) => {
+  let blocked: { readonly runKey: string; readonly status: number | null; readonly reason: string; readonly kind: 'quota' | 'provider-refusal' } | null = null;
+  const record = (runKey: string, status: number | null, reason: string, kind: 'quota' | 'provider-refusal' = 'quota') => {
     if (blocked) return;
-    blocked = Object.freeze({ runKey, status, reason });
+    blocked = Object.freeze({ runKey, status, reason, kind });
     stop.abort(new Error(reason));
   };
   return {
@@ -153,17 +153,26 @@ export function createEvalQuotaStop() {
       // OpenAI exposes some HTTP 429 billing responses only through a fixed billing category.
       const status = upstream === 402 || upstream === 429 ? upstream
         : provider !== 'openai' ? null : failure.kind === 'billing' ? 402 : failure.kind === 'rate' ? 429 : null;
-      if (status === null) return;
-      record(runKey, status, `${provider ?? 'Image service'} HTTP ${status}${upstream === status ? '' : ' (inferred from refusal category)'} on ${runKey}`);
+      if (status !== null) {
+        record(runKey, status, `${provider ?? 'Image service'} HTTP ${status}${upstream === status ? '' : ' (inferred from refusal category)'} on ${runKey}`);
+      } else if (stopOnProviderRefusal && (upstream != null || ['auth', 'model-unavailable', 'content'].includes(failure.kind))) {
+        record(runKey, upstream ?? null, `${provider ?? 'Image service'} refused ${runKey} (${upstream ?? failure.kind})`, 'provider-refusal');
+      }
     },
     observeModel(runKey: string, provider: string, error: unknown): void {
       if (error instanceof GeneralImageModelTurnError && error.refusalCause === 'provider-rate-limited') {
         record(runKey, null, `${provider} reported a model usage or rate limit on ${runKey}`);
+      } else if (stopOnProviderRefusal && error instanceof GeneralImageModelTurnError && error.reason === 'provider-refused'
+        && !['request-too-large', 'call-over-limit', 'allowance-exhausted', 'turn-deadline'].includes(error.refusalCause ?? '')) {
+        record(runKey, null, `${provider} refused a model turn on ${runKey} (${formatModelTurnError(error)})`, 'provider-refusal');
       }
     },
     observeJudge(runKey: string, provider: EvalJudgeProvider, status: 402 | 429 | null): void {
       const label = status === null ? 'reported a subscription usage limit' : `returned HTTP ${status}`;
       record(runKey, status, `${provider} judge ${label} on ${runKey}`);
+    },
+    observeJudgeProcessFailure(runKey: string, provider: EvalJudgeProvider, label: string): void {
+      if (stopOnProviderRefusal) record(runKey, null, `${provider} judge could not complete its provider turn on ${runKey} (${label})`, 'provider-refusal');
     },
     async reserve(
       budget: EvalBudgetTracker,
@@ -276,6 +285,7 @@ export interface CliOptions {
   readonly modelServiceTier: 'default' | 'fast' | null;
   readonly dockerImage: string | null;
   readonly requireReadyWorkers: boolean;
+  readonly stopOnProviderRefusal: boolean;
 }
 
 export function parseCliArgs(args: readonly string[]): CliOptions {
@@ -436,6 +446,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     modelServiceTier: rawServiceTier,
     dockerImage,
     requireReadyWorkers,
+    stopOnProviderRefusal: args.includes('--stop-on-provider-refusal'),
   });
 }
 
@@ -1185,6 +1196,7 @@ async function runSingleTask(input: {
           } catch (error) {
             const routeProvider = status.modelRouting[request.routing.route].provider ?? status.provider;
             quotaStop?.observeModel(runKey, routeProvider, error);
+            const refusedReceipt = error instanceof GeneralImageModelTurnError ? error.receipt : null;
             plannerTurns.push({
               turnIndex,
               role: request.role,
@@ -1192,8 +1204,8 @@ async function runSingleTask(input: {
               startedAtMs: t0,
               durationMs: relMs() - t0,
               provider: routeProvider,
-              model: null,
-              usage: null,
+              model: refusedReceipt?.model ?? null,
+              usage: refusedReceipt?.usage ? { ...refusedReceipt.usage } : null,
               proposalKind: null,
               explanation: null,
               summary: null,
@@ -1848,6 +1860,7 @@ async function runSingleTask(input: {
   const judgeQuota = quotaStop ? {
     signal: quotaStop.signal,
     onRefusal: (status: 402 | 429 | null) => quotaStop.observeJudge(runKey, input.judgeProvider, status),
+    onProcessFailure: (label: string) => quotaStop.observeJudgeProcessFailure(runKey, input.judgeProvider, label),
   } : undefined;
   let judgeResult = null;
   if (!dryRun && !input.skipJudge && !quotaStop?.signal.aborted && resultImage) {
@@ -2320,7 +2333,7 @@ async function main(): Promise<void> {
 
   const router = createLoopbackPortRouter();
   const concurrency = options.inFlight ?? options.concurrency;
-  const quotaStop = createEvalQuotaStop();
+  const quotaStop = createEvalQuotaStop(options.stopOnProviderRefusal);
   let closeSharedWorker: (() => Promise<void>) | undefined;
   let stopReason: string | null = null;
 
@@ -2498,9 +2511,10 @@ async function main(): Promise<void> {
       const refusal = quotaStop.block();
       if (refusal) {
         stopReason = refusal.reason;
-        process.stdout.write(`[eval] QUOTA-BLOCKED STOP: ${refusal.reason}\n`);
+        const marker = refusal.kind === 'quota' ? 'quota-blocked' : 'provider-refused';
+        process.stdout.write(`[eval] ${marker.toUpperCase()} STOP: ${refusal.reason}\n`);
         await writeFile(
-          join(options.outRoot, 'quota-blocked.json'),
+          join(options.outRoot, `${marker}.json`),
           JSON.stringify({ ...refusal, recordedAt: new Date().toISOString() }, null, 2) + '\n',
           'utf8',
         );

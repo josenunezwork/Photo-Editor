@@ -1389,6 +1389,30 @@ describe('eval runner flags and planner matrix comparison', () => {
       expect(tracker.settledMicros()).toBe(500_000);
     }
   });
+
+  it('stops the opt-in comparison on the first provider refusal without treating a repair or local limit as a refusal', async () => {
+    const flag = parseCliArgs(['--out', '/tmp/eval', '--stop-on-provider-refusal']).stopOnProviderRefusal;
+    const stop = createEvalQuotaStop(flag);
+    stop.observeModel('repair', 'agy-cli', new GeneralImageModelTurnError('invalid-proposal'));
+    stop.observeModel('local', 'agy-cli', new GeneralImageModelTurnError('provider-refused', null, null, 'call-over-limit'));
+    stop.observeImage('local-image', 'openai', new GeneralImageImageServiceError('input', 'notSent'));
+    expect(stop.block()).toBeNull();
+    stop.observeModel('first', 'agy-cli', new GeneralImageModelTurnError('provider-refused', null, null, 'provider-auth'));
+    stop.observeJudgeProcessFailure('later', 'codex-cli', 'exit');
+    expect(stop.block()).toMatchObject({ runKey: 'first', status: null, kind: 'provider-refusal' });
+    await expect(stop.reserve(new EvalBudgetTracker({ budgetMicros: 6_000_000 }), {
+      taskRunId: 'next', kind: 'image-edit', holdMicros: 500_000,
+    }, true)).rejects.toThrow('agy-cli refused a model turn on first');
+  });
+
+  it('stops the opt-in comparison on a sent image rejection or judge process failure', () => {
+    const image = createEvalQuotaStop(true);
+    image.observeImage('image', 'openai', new GeneralImageImageServiceError('content', 'sent'));
+    expect(image.block()).toMatchObject({ runKey: 'image', kind: 'provider-refusal' });
+    const judge = createEvalQuotaStop(true);
+    judge.observeJudgeProcessFailure('judge', 'codex-cli', 'exit');
+    expect(judge.block()).toMatchObject({ runKey: 'judge', kind: 'provider-refusal' });
+  });
 });
 
 describe('parallel bench execution, atomic budget cap, failure recovery, and report determinism', () => {

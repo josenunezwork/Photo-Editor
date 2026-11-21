@@ -71,7 +71,11 @@ interface JudgeInput {
   readonly source: RgbaImage;
   readonly result: RgbaImage;
   readonly original?: RgbaImage;
-  readonly quota?: { readonly signal: AbortSignal; readonly onRefusal: (status: 402 | 429 | null) => void };
+  readonly quota?: {
+    readonly signal: AbortSignal;
+    readonly onRefusal: (status: 402 | 429 | null) => void;
+    readonly onProcessFailure?: (label: string) => void;
+  };
   readonly signal?: AbortSignal;
 }
 
@@ -217,6 +221,9 @@ export async function runCodexCliJudge(input: JudgeInput): Promise<JudgeResult> 
       throw new Error('Codex CLI subscription usage limit reached.');
     }
     if (processResult.receipt.exitCode !== 0 || processResult.receipt.failure) {
+      if (!signal.aborted && !input.quota?.signal.aborted) {
+        input.quota?.onProcessFailure?.(processResult.receipt.failure ?? 'exit');
+      }
       throw new Error(`Codex CLI judge failed (${processResult.receipt.failure ?? 'exit'}).`);
     }
     const verdict = parseJudgeVerdict(new TextDecoder('utf-8', { fatal: true }).decode(processResult.lastMessage), input.task);
