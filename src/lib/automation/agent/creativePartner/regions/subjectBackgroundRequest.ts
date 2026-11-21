@@ -22,7 +22,9 @@ export interface SubjectBackgroundRequest {
 const DARKER_BACKGROUND = /^(?:(?:only )?(?:darken|dim) (?:the )?background|make (?:the )?background (?:darker|dimmer))(?<amount> a little| a bit| slightly)?(?:,? (?:(?:without (?:changing|affecting|touching) )(?<protected>.+)|(?:but )?(?:keep(?:ing)?|leav(?:e|ing)) (?<intact>.+) (?:unchanged|intact|alone|as it is)))?$/u;
 
 function readBackgroundDarkening(text: string): number | null {
-  const match = DARKER_BACKGROUND.exec(text)?.groups;
+  // A background-only edit keeps the existing finish of hardware inside the subject matte.
+  const guarded = text.replace(/\b(keep(?:ing)? (?:the )?(?:handles?|hardware)) (?:silver|chrome|metallic)$/u, '$1 unchanged');
+  const match = DARKER_BACKGROUND.exec(guarded)?.groups;
   if (!match) return null;
   const preserved = match.protected ?? match.intact;
   if (preserved && (!/^(?:the |this |that )?[\p{L}'’-]+(?: [\p{L}'’-]+)*$/u.test(preserved)
@@ -176,6 +178,7 @@ export function isBackgroundBlurOnlyRequestV1(wording: string, origin: CreativeA
 export function interpretSubjectBackgroundRequestV1(
   request: import('@/lib/automation/agent/creativePartner/assignmentPorts').CreativeAssignmentStageRequestV1 & Readonly<{
     text: string;
+    stepOffset?: number;
     studioLightBackground?: boolean;
     nearWhiteBackground?: boolean;
     supersededBackgroundRegionIds?: ReadonlySet<string>;
@@ -235,13 +238,13 @@ export function interpretSubjectBackgroundRequestV1(
         && clause.scope.kind === 'region'
         && (clause.scope.regionId === regionId || (description.target === 'background' && isBackgroundRegion(clause.scope.regionId))),
       );
-      const clauseId = previous < 0 ? `intent-${request.attempt.intentRevision}-${index}` : clauses[previous]!.clauseId;
+      const clauseId = previous < 0 ? `intent-${request.attempt.intentRevision}-${index + (request.stepOffset ?? 0)}` : clauses[previous]!.clauseId;
       const slot = operations.findIndex(operation =>
         operation.kind === value.kind
         && operation.scope.kind === 'region'
         && (operation.scope.regionId === regionId || (description.target === 'background' && isBackgroundRegion(operation.scope.regionId))),
       );
-      const operation = { ...value, scope: { kind: 'region' as const, regionId }, instanceId: slot < 0 ? `owned-${request.attempt.intentRevision}-${index}` : operations[slot]!.instanceId };
+      const operation = { ...value, scope: { kind: 'region' as const, regionId }, instanceId: slot < 0 ? `owned-${request.attempt.intentRevision}-${index + (request.stepOffset ?? 0)}` : operations[slot]!.instanceId };
       if (slot < 0) operations.push(operation); else operations[slot] = operation;
       const clause = { clauseId, wording: request.text, required: true, acceptanceMethod: 'mechanical' as const, operation: { ...value }, scope: { kind: 'region' as const, regionId }, support: 'executable' as const, assessment: 'unattempted' as const, dependsOn: [], conflictsWith: [] };
       if (previous < 0) clauses.push(clause); else clauses[previous] = clause;
@@ -264,14 +267,17 @@ export function interpretSubjectBackgroundRequestV1(
     if (scope.kind === 'whole-photo') return -1;
     return activeRegions.findIndex(region => region.regionId === scope.regionId);
   };
-  operations.sort((a, b) => scopeOrder(a.scope) - scopeOrder(b.scope) || order.indexOf(a.kind) - order.indexOf(b.kind));
+  const ordered = request.stepOffset !== undefined || request.graph.operationOrder === 'request';
+  if (!ordered) {
+    operations.sort((a, b) => scopeOrder(a.scope) - scopeOrder(b.scope) || order.indexOf(a.kind) - order.indexOf(b.kind));
+  }
   const boundedSubmitted = submittedClauseIds.slice(0, 8);
   const consolidatedClauses = consolidateCreativeAssignmentClausesV1({
     clauses,
     operations,
     submittedIds: new Set(boundedSubmitted),
   });
-  const graph = parseCreativeAssignmentGraphV1({ ...request.graph, regions: activeRegions, operations });
+  const graph = parseCreativeAssignmentGraphV1({ ...request.graph, regions: activeRegions, operations, ...(ordered ? { operationOrder: 'request' } : {}) });
   const brief = parseCreativeAssignmentBriefV1({ ...request.brief, clauses: consolidatedClauses });
   return graph && brief ? { code: 'interpreted', graph, brief, submittedClauseIds: boundedSubmitted } : { code: 'refused', reason: 'capacity' };
 }

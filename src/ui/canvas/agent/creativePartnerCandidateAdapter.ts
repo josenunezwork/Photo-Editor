@@ -1,3 +1,4 @@
+import { creativeAssignmentOperationStagesV1, usesOrderedAdjustmentStagesV1 } from '@/lib/automation/agent/creativePartner/orderedOperations';
 import { expandLightBackgroundMask, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
 import { compileAskLightBackgroundGraphDocumentV1 } from '@/ui/canvas/agent/partner/askStarterThumbnails';
 import { askPreparationWorkerClient } from '@/ui/canvas/agent/partner/askPreparationWorkerClient';
@@ -432,6 +433,21 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   };
   function ids(graph: CreativeAssignmentGraphV1, commit: boolean): CreativeAssignmentNativeIdsV1 {
     const prior = commit ? committedIds : null;
+    const ordered = usesOrderedAdjustmentStagesV1(graph);
+    const orderedAdjustments = ordered ? creativeAssignmentOperationStagesV1(graph).map(stage => {
+      const previous = prior?.orderedAdjustments?.find(value => value.regionId === stage.regionId
+        && value.effects[0]?.instanceId === stage.operations[0]?.instanceId);
+      const region = graph.regions.find(region => region.regionId === stage.regionId);
+      const reusableLayer = previous && (!region || committedResources.get(previous.layerId)?.acceptanceId === region.acceptanceId);
+      return {
+        regionId: stage.regionId,
+        layerId: reusableLayer ? previous.layerId : createId('cp-ordered-adjustment'),
+        effects: stage.operations.map(op => ({
+          instanceId: op.instanceId,
+          effectId: previous?.effects.find(effect => effect.instanceId === op.instanceId)?.effectId ?? createId('cp-effect'),
+        })),
+      };
+    }) : undefined;
     const globals = graph.operations.filter(op => op.scope.kind === 'whole-photo');
     const regions = graph.regions.filter(r => graph.operations.some(op => op.scope.kind === 'region' && op.scope.regionId === r.regionId));
     return { strategy: 'masked-adjustment-v1',
@@ -441,9 +457,10 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         return retained && retained.acceptanceId === mask?.acceptanceId && retained.referenceKey === JSON.stringify(graph.protection)
           ? priorLayerId! : createId('cp-protection');
       })() : null,
-      adjustmentLayerId: tier === 'S3' || tier === 'S4' ? prior?.adjustmentLayerId ?? createId('cp-adjustment') : null, baseLayerId: baseId,
-      globalEffects: globals.map(op => ({ instanceId: op.instanceId, effectId: prior?.globalEffects.find(e => e.instanceId === op.instanceId)?.effectId ?? createId('cp-global') })),
-      regionAdjustments: regions.map(region => {
+      adjustmentLayerId: !ordered && (tier === 'S3' || tier === 'S4') ? prior?.adjustmentLayerId ?? createId('cp-adjustment') : null, baseLayerId: baseId,
+      globalEffects: (ordered ? [] : globals).map(op => ({ instanceId: op.instanceId, effectId: prior?.globalEffects.find(e => e.instanceId === op.instanceId)?.effectId ?? createId('cp-global') })),
+      ...(orderedAdjustments ? { orderedAdjustments } : {}),
+      regionAdjustments: (ordered ? [] : regions).map(region => {
         const previous = prior?.regionAdjustments.find(value => value.regionId === region.regionId);
         const retained = previous && committedResources.get(previous.layerId);
         return { regionId: region.regionId, layerId: retained?.acceptanceId === region.acceptanceId ? previous!.layerId : createId('cp-region-adjustment'),
@@ -876,7 +893,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     async prepareManualDemonstration(count, signal) {
       if (signal.aborted || !runtimeCurrent() || pendingResources || !committedDraft || !committedIds || !committedBranchId
         || committedDraft.graph.regions.length || committedDraft.graph.protection
-        || committedIds.regionAdjustments.length || committedIds.protectionLayerId !== null) return refused('unsupported');
+        || committedIds.regionAdjustments.length || committedIds.orderedAdjustments || committedIds.protectionLayerId !== null) return refused('unsupported');
       // Both halves of the manual anchor capture a full native frame and hash a detached copy of it,
       // so both are charged `single-frame-capture` before anything is read.
       if (!creativePreservationAllocationBudgetV1(sourceDocument.width, sourceDocument.height, storage,
@@ -1043,7 +1060,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       if (!anchorCurrent() || !committedDraft || !committedPublicationId || !committedCommand) return null;
       const draft = committedDraft; const currentSource = source; const command = committedCommand;
       const publicationId = committedPublicationId;
-      const nativeEffects = committedIds?.globalEffects.map(({ effectId }) => anchor.document.layers.flatMap(layer => layer.effects).find(effect => effect.id === effectId));
+      const nativeEffects = (committedIds?.orderedAdjustments?.filter(adjustment => adjustment.regionId === null)
+        .flatMap(adjustment => adjustment.effects) ?? committedIds?.globalEffects)?.map(({ effectId }) => anchor.document.layers.flatMap(layer => layer.effects).find(effect => effect.id === effectId));
       return Object.freeze({ draft, currentSource, publicationId, commandId: publicationId,
         nativeEffects: nativeEffects?.every(effect => effect !== undefined) ? structuredClone(nativeEffects) : undefined,
         isCurrent: () => anchorCurrent() && source === currentSource && committedDraft === draft
