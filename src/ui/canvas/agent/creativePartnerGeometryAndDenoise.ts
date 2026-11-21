@@ -461,12 +461,21 @@ function resolveBackdropRgbForSubjectFrame(
   height: number,
   sourceAlphaCutout: boolean,
   preferredBackgroundRgb?: readonly [number, number, number] | null,
+  sweep?: ReturnType<typeof estimateStudioSweepField> | null,
 ): readonly [number, number, number] | null {
   if (preferredBackgroundRgb) return preferredBackgroundRgb;
   if (sourceAlphaCutout) return [255, 255, 255];
   const border = cutoutBorderStatistics({ width, height, data: rgba });
   if (border) {
     return [Math.round(border.mean[0]!), Math.round(border.mean[1]!), Math.round(border.mean[2]!)];
+  }
+  const resolvedSweep = sweep !== undefined ? sweep : estimateStudioSweepField({ width, height, data: rgba });
+  if (resolvedSweep) {
+    return [
+      Math.round(resolvedSweep.borderRgb[0]),
+      Math.round(resolvedSweep.borderRgb[1]),
+      Math.round(resolvedSweep.borderRgb[2]),
+    ];
   }
   return null;
 }
@@ -482,9 +491,10 @@ function renderSubjectFrameOrShadowPixels(input: Readonly<{
   floorShadow: FloorShadowOperationValueV1 | null;
   targetWidth: number;
   targetHeight: number;
+  sweep?: ReturnType<typeof estimateStudioSweepField> | null;
 }>): Readonly<{ width: number; height: number; rgba: Uint8Array }> | null {
   const { width, height, rgba, subjectAlpha, background, sourceAlphaCutout, frameSubject, floorShadow, targetWidth, targetHeight } = input;
-  const sweep = sourceAlphaCutout ? null : estimateStudioSweepField({ width, height, data: rgba });
+  const sweep = input.sweep !== undefined ? input.sweep : (sourceAlphaCutout ? null : estimateStudioSweepField({ width, height, data: rgba }));
   const shadowStrength = floorShadow ? floorShadow.strengthPermille / 500 : 1;
   try {
     if (frameSubject) {
@@ -499,6 +509,7 @@ function renderSubjectFrameOrShadowPixels(input: Readonly<{
         targetFill,
         shadow: floorShadow ? 'rebuild' : (sourceAlphaCutout ? 'none' : 'keep'),
         shadowStrength,
+        allowNearBottomShadow: floorShadow !== null,
         sweep,
       });
       return { width: framed.width, height: framed.height, rgba: framed.rgba };
@@ -518,6 +529,7 @@ function renderSubjectFrameOrShadowPixels(input: Readonly<{
           targetFill: 0.88,
           shadow: 'rebuild',
           shadowStrength,
+          allowNearBottomShadow: true,
           sweep: null,
         });
         return { width: framed.width, height: framed.height, rgba: framed.rgba };
@@ -530,6 +542,7 @@ function renderSubjectFrameOrShadowPixels(input: Readonly<{
         background,
         shadow: 'rebuild',
         shadowStrength,
+        allowNearBottomShadow: true,
         sweep,
       });
       return { width: shadowed.width, height: shadowed.height, rgba: shadowed.rgba };
@@ -566,12 +579,14 @@ export async function prepareSubjectFrameOrShadowPreviewDocumentV1(input: Readon
     return null;
   }
   const sourceAlphaCutout = working.sourceAlphaCutout === true;
+  const sweep = sourceAlphaCutout ? null : estimateStudioSweepField({ width: sample.width, height: sample.height, data: sample.data });
   const background = resolveBackdropRgbForSubjectFrame(
     sample.data,
     sample.width,
     sample.height,
     sourceAlphaCutout,
     context.preferredBackgroundRgb,
+    sweep,
   );
   if (!background) return null;
 
@@ -597,6 +612,7 @@ export async function prepareSubjectFrameOrShadowPreviewDocumentV1(input: Readon
     floorShadow,
     targetWidth: previewW,
     targetHeight: previewH,
+    sweep,
   });
   if (!rendered || signal.aborted) return null;
 
@@ -675,12 +691,30 @@ export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
     }
   }
 
+  let sweep: ReturnType<typeof estimateStudioSweepField> | null = null;
+  if (!sourceAlphaCutout) {
+    if (sourcePixels.width * sourcePixels.height > 1_000_000) {
+      const plainBase: Document = {
+        ...beforeDocument,
+        selection: null,
+        layers: [{ ...baseLayer, effects: [] }],
+      };
+      const workingSample = renderer.captureCompositeSample(plainBase, SUBJECT_FRAME_PREVIEW_MAX_EDGE);
+      if (workingSample.width > 0 && workingSample.height > 0 && workingSample.data.length === workingSample.width * workingSample.height * 4) {
+        sweep = estimateStudioSweepField({ width: workingSample.width, height: workingSample.height, data: workingSample.data });
+      }
+    } else {
+      sweep = estimateStudioSweepField({ width: sourcePixels.width, height: sourcePixels.height, data: sourcePixels.data });
+    }
+  }
+
   const background = resolveBackdropRgbForSubjectFrame(
     sourcePixels.data,
     sourcePixels.width,
     sourcePixels.height,
     sourceAlphaCutout,
     context.preferredBackgroundRgb,
+    sweep,
   );
   if (!background) return { code: 'refused', reason: 'publication-refused' };
 
@@ -699,6 +733,7 @@ export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
     floorShadow,
     targetWidth,
     targetHeight,
+    sweep,
   });
   if (!rendered || signal.aborted) return { code: 'refused', reason: signal.aborted ? 'cancelled' : 'publication-refused' };
 

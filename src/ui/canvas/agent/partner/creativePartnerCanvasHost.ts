@@ -10,6 +10,7 @@ import {
 import { readBackgroundReplacementRequestV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { readSubjectBackgroundRequest, interpretSubjectBackgroundRequestV1, type SubjectBackgroundTarget } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
+import { estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { regionComplementMaskV1 } from '@/lib/selection/subjectMask';
 import type { SubjectCutoutRefusalReason } from '@/lib/marketplace/busySceneCutout';
@@ -770,7 +771,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             const sample = await readSample();
             if (signal.aborted) return refused('cancelled');
             const border = sample?.sample ? cutoutBorderStatistics(sample.sample) : null;
-            if (!border) {
+            const sweep = !border && sample?.sample ? estimateStudioSweepField(sample.sample) : null;
+            if (!border && !sweep) {
               return refused('unsupported');
             }
           }

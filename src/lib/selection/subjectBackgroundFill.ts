@@ -23,6 +23,8 @@ export interface SubjectBackgroundFillOptions {
   readonly shadow?: ContactShadowPolicy;
   /** Optional multiplier for rebuilt contact-shadow darkening (`1` = default `0.26` peak). */
   readonly shadowStrength?: number;
+  /** When true, explicit floor-shadow synthesis allows subjects standing close to the bottom frame edge. */
+  readonly allowNearBottomShadow?: boolean;
   /** Optional smooth studio-sweep illumination model (working or source resolution). */
   readonly sweep?: StudioSweepField | null;
   /** Enables boundary transmission for a separately verified studio-glass contour. */
@@ -271,7 +273,13 @@ export function decontaminateSubjectForeground(input: {
   return { foreground, alpha, glassModified };
 }
 
-function buildRebuiltShadowField(alpha: Float32Array, width: number, height: number, shadowStrength = 1): Float32Array {
+function buildRebuiltShadowField(
+  alpha: Float32Array,
+  width: number,
+  height: number,
+  shadowStrength = 1,
+  allowNearBottom = false,
+): Float32Array {
   const peak = Math.max(0.05, Math.min(0.65, 0.26 * (Number.isFinite(shadowStrength) ? shadowStrength : 1)));
   const n = width * height;
   const half = new Uint8Array(n);
@@ -281,11 +289,12 @@ function buildRebuiltShadowField(alpha: Float32Array, width: number, height: num
   if (components.length === 0) return darkening;
   const maxPixels = components.reduce((best, part) => Math.max(best, part.pixels), 0);
   const borderBand = Math.max(8, Math.round(Math.min(width, height) * 0.045));
+  const bottomSkipBand = allowNearBottom ? Math.min(borderBand, 4) : borderBand;
 
   for (const part of components) {
     if (part.pixels < maxPixels * 0.02) continue;
     const bottom = part.box.y + part.box.height - 1;
-    if (bottom >= height - borderBand) continue;
+    if (bottom >= height - bottomSkipBand) continue;
     const slabHeight = Math.max(3, Math.round(part.box.height * 0.035));
     const slabTop = Math.max(part.box.y, bottom - slabHeight);
     let minCol = width, maxCol = -1;
@@ -300,7 +309,8 @@ function buildRebuiltShadowField(alpha: Float32Array, width: number, height: num
     if (maxCol < minCol) continue;
     const soft = Math.max(4, Math.min(48, part.box.height * 0.016));
     const reachX = Math.ceil(soft * 3.2), reachY = Math.ceil(soft * 2.2);
-    const y0 = Math.max(borderBand, Math.floor(slabTop - soft)), y1 = Math.min(height - 1 - borderBand, bottom + reachY);
+    const y0 = Math.max(borderBand, Math.floor(slabTop - soft));
+    const y1 = Math.min(height - 1 - (allowNearBottom ? 1 : borderBand), bottom + reachY);
     const x0 = Math.max(borderBand, minCol - reachX), x1 = Math.min(width - 1 - borderBand, maxCol + reachX);
     const cx = (minCol + maxCol) / 2, halfSpan = Math.max(2, (maxCol - minCol) / 2);
     for (let y = y0; y <= y1; y += 1) {
@@ -595,7 +605,7 @@ export function replaceSubjectBackground(options: SubjectBackgroundFillOptions):
   let footprint: Uint8Array = new Uint8Array(n);
   let shadowStrokeDetected = false;
   if (shadow === 'rebuild') {
-    const darkening = buildRebuiltShadowField(alpha, width, height, options.shadowStrength);
+    const darkening = buildRebuiltShadowField(alpha, width, height, options.shadowStrength, options.allowNearBottomShadow === true);
     footprint = applyShadowToBackground(out, alpha, foreground, darkening, background, width, height);
   } else if (shadow === 'keep' && sweep) {
     const filterStrokes = options.filterStudioShadowStrokes === true;
@@ -831,7 +841,7 @@ export function frameSubjectOnBackground(input: FramedSubjectInput): FramedSubje
   let shadowFootprint: Uint8Array = new Uint8Array(dn);
   let shadowStrokeDetected = false;
   if (shadow === 'rebuild') {
-    const darkening = buildRebuiltShadowField(outAlpha, dw, dh, input.shadowStrength);
+    const darkening = buildRebuiltShadowField(outAlpha, dw, dh, input.shadowStrength, input.allowNearBottomShadow === true);
     shadowFootprint = applyShadowToBackground(outRgba, outAlpha, outFg, darkening, background, dw, dh);
   } else if (shadow === 'keep' && sweep) {
     const filterStrokes = input.filterStudioShadowStrokes === true;
