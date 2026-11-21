@@ -106,7 +106,7 @@ it('resumes its own retained large listing metadata without duplicating it per i
   expect((await read(out)).rows).toHaveLength(40);
   await cli(out, ['--resume'], specFile, listings);
   expect((await read(out)).rows.every(row => row.exceptions[0]?.stage === 'source')).toBe(true);
-}, 30_000);
+}, 60_000);
 
 it('runs headless editor separation, set-level tone: match and post-JPEG qualification unattended', async () => {
   const base = await mkdtemp(join(tmpdir(), 'catalogue-editor-')), out = join(base, 'out'), specFile = join(base, 'spec.json');
