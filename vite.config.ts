@@ -80,22 +80,21 @@ import { AG_PSD_SOURCE_ALIAS, PAKO_CODEC_ALIAS } from './scripts/psd-package-ali
 import { minifyLiteRtRuntime } from './scripts/minify-litert-runtime';
 
 const exportJpegEncoderSpecifier = 'jpeg-js/lib/encoder.js';
-const exportJpegEncoderModuleId = '\0export-jpeg-encoder';
 const require = createRequire(import.meta.url);
+const exportJpegEncoderPath = require.resolve(exportJpegEncoderSpecifier);
 
-/** Expose the pinned JPEG encoder as ESM without its decoder or a browser Buffer global. */
+/** Expose the pinned JPEG encoder as ESM and keep its file identity for the shipped-source audit. */
 function exportJpegEncoderPlugin(): Plugin {
   return {
     name: 'export-jpeg-encoder',
     enforce: 'pre',
     resolveId(id) {
-      return id === exportJpegEncoderSpecifier ? exportJpegEncoderModuleId : null;
+      return id === exportJpegEncoderSpecifier ? exportJpegEncoderPath : null;
     },
     load(id) {
-      if (id !== exportJpegEncoderModuleId) return null;
-      const path = require.resolve(exportJpegEncoderSpecifier);
-      this.addWatchFile(path);
-      const source = readFileSync(path, 'utf8');
+      if (id !== exportJpegEncoderPath) return null;
+      this.addWatchFile(id);
+      const source = readFileSync(id, 'utf8');
       return `const module = {};
 const Buffer = { from: bytes => Uint8Array.from(bytes) };
 ${source}
@@ -1623,7 +1622,7 @@ export default defineConfig(({ command }) => {
         // too creates a vendor<->react import cycle for no caching win. PSD
         // parsing stays isolated so its on-demand import does not inflate startup.
         manualChunks(id, { getModuleInfo }) {
-          if (id === exportJpegEncoderModuleId) return 'export-jpeg-encoder';
+          if (id === exportJpegEncoderPath) return 'export-jpeg-encoder';
           // Workers also decode images; the interop helper must not pull the DOM-owning vendor bundle into them.
           if (id === '\0commonjsHelpers.js') return 'worker-codec-core';
           // Source pins are ordered. `manualChunkForPinnedSource` returns the
