@@ -173,7 +173,7 @@ async function thumbnailPixels(dataUrl: string | null): Promise<ThumbnailPixels 
   } catch { return null; }
 }
 
-type HandControls = Pick<HandBuiltMethodSettings, 'margin' | 'background' | 'shadow' | 'anchorClipped' | 'size' | 'logos' | 'maxEnlargement' | 'whenTooSmall' | 'keepSizeMinFill' | 'marginText'>;
+type HandControls = Pick<HandBuiltMethodSettings, 'margin' | 'background' | 'shadow' | 'referenceTone' | 'anchorClipped' | 'size' | 'logos' | 'maxEnlargement' | 'whenTooSmall' | 'keepSizeMinFill' | 'marginText'>;
 
 function sameLogoSettings(left: HandBuiltMethodSettings['logos'], right: HandBuiltMethodSettings['logos']): boolean {
   const leftPolicy = left?.policy ?? 'keep';
@@ -201,6 +201,7 @@ function sameHandSettings(left: HandControls, right: HandControls): boolean {
   const rightSmall = right.whenTooSmall ?? HAND_BUILT_WHEN_TOO_SMALL_DEFAULT;
   return leftSize.width === rightSize.width && leftSize.height === rightSize.height
     && left.margin === right.margin && left.background.toLowerCase() === right.background.toLowerCase() && left.shadow === right.shadow
+    && left.referenceTone?.profileDigest === right.referenceTone?.profileDigest
     && Boolean(left.anchorClipped) === Boolean(right.anchorClipped)
     && sameLogoSettings(left.logos, right.logos)
     && (left.maxEnlargement ?? HAND_BUILT_MAX_ENLARGEMENT_DEFAULT) === (right.maxEnlargement ?? HAND_BUILT_MAX_ENLARGEMENT_DEFAULT)
@@ -1369,6 +1370,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         request: previous.request,
         background: previous.background,
         shadow: previous.shadow,
+        ...(previous.referenceTone ? { referenceTone: previous.referenceTone } : {}),
         margin: previous.margin,
         ...(previous.anchorClipped ? { anchorClipped: true } : {}),
         ...(previous.logos ? { logos: previous.logos } : {}),
@@ -1457,6 +1459,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       margin: donor.margin,
       background: donor.background,
       shadow: donor.shadow,
+      ...(donor.referenceTone ? { referenceTone: donor.referenceTone } : {}),
       ...(donor.anchorClipped ? { anchorClipped: true } : {}),
       ...(donor.logos ? { logos: donor.logos } : {}),
       ...(donor.maxEnlargement !== undefined ? { maxEnlargement: donor.maxEnlargement } : {}),
