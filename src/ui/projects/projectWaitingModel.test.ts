@@ -298,10 +298,12 @@ it('keeps active and stopped recovery ahead of an earlier batch of checks', asyn
   const listItems = async (id: string) => ({
     items: id === older.id ? reviewItems(documents.slice(0, 1), 1) : [], corruptCount: 0,
   });
-  const active = await resolveProjectWaitingReview([older, { ...newer, status: 'running' }], listItems, undefined, { documents });
+  const running = { ...newer, status: 'running' as const, lease: { ownerId: 'runner', fencingEpoch: 1, expiresAt: 100 }, outcome: null };
+  const active = await resolveProjectWaitingReview([older, running], listItems, undefined, { documents });
   expect(active.waiting?.destination).toEqual({ kind: 'review', jobId: newer.id, section: 'progress' });
   expect([...active.ledgers.keys()]).toEqual([newer.id]);
-  const stopped = await resolveProjectWaitingReview([older, { ...newer, status: 'interrupted' }], listItems, undefined, { documents });
+  const interrupted = { ...newer, status: 'interrupted' as const, lease: null, outcome: null };
+  const stopped = await resolveProjectWaitingReview([older, interrupted], listItems, undefined, { documents });
   expect(stopped.waiting?.destination).toEqual({ kind: 'review', jobId: newer.id, section: 'stopped' });
 });
 
