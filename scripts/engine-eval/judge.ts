@@ -71,7 +71,7 @@ interface JudgeInput {
   readonly source: RgbaImage;
   readonly result: RgbaImage;
   readonly original?: RgbaImage;
-  readonly quota?: { readonly signal: AbortSignal; readonly onRefusal: (status: 402 | 429 | null) => void };
+  readonly quota?: { readonly signal: AbortSignal; readonly onRefusal: (status: 402 | 429 | null) => void; readonly onFailure?: () => void };
   readonly signal?: AbortSignal;
 }
 
@@ -222,6 +222,7 @@ export async function runCodexCliJudge(input: JudgeInput): Promise<JudgeResult> 
     const verdict = parseJudgeVerdict(new TextDecoder('utf-8', { fatal: true }).decode(processResult.lastMessage), input.task);
     return Object.freeze({ ...receipt, ...verdict, sentPreservationCrops, durationMs: Date.now() - start, error: null });
   } catch (error) {
+    input.quota?.onFailure?.();
     const message = error instanceof SyntaxError ? 'Judge returned invalid JSON.' : error instanceof Error ? error.message : 'Judge call failed.';
     return Object.freeze({
       ...receipt,
