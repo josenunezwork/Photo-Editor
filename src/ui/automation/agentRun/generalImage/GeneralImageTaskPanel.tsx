@@ -1772,10 +1772,10 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                       </div>
                     ) : null}
                     {startAgainReason ? <p data-general-image-start-again-reason="true" className="text-[11px] leading-4 text-secondary">{startAgainReason}</p> : null}
-                    <div className="flex flex-wrap items-center gap-2">
+                    {view.notice?.kind !== 'image-provider-refused' ? <div className="flex flex-wrap items-center gap-2">
                       <button type="button" data-general-image-start-again="true" className={`${startAgainClass} min-h-11 w-fit`} disabled={startAgainDisabled} onClick={handleStartAgain}>{COPY.startAgain}</button>
                       <GeneralImagePaidHoldDisclosure entry="start-again" summary={startAgainHoldSummary} inline />
-                    </div>
+                    </div> : null}
                     {showMakeThreeOptions ? (
                       <div className="grid gap-1">
                         <div className="flex flex-wrap items-center gap-2">

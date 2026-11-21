@@ -37,7 +37,8 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
   const phase = view?.phase ?? 'idle';
   const held = phase === 'held';
   const fenced = props.busy || !!view?.transitionPending;
-  const freshTaskRequired = requiresGeneralImageFreshTask(view ?? null);
+  const providerRefused = view?.notice?.kind === 'image-provider-refused';
+  const freshTaskRequired = providerRefused || requiresGeneralImageFreshTask(view ?? null);
   const direction = props.direction.trim();
   const active = ACTIVE_PHASES.has(phase);
   const continuation = CONTINUATION_PHASES.has(phase);
@@ -48,11 +49,11 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
   const publishing = phase === 'publishing';
   const answering = phase === 'needs-input';
   const inputVisible = !freshTaskRequired && (answering || active || held || continuation || result);
-  const newTaskAvailable = (phase === 'failed' || view?.taskId !== null) && !active && !publishing && (!answering || freshTaskRequired);
+  const newTaskAvailable = !providerRefused && (phase === 'failed' || view?.taskId !== null) && !active && !publishing && (!answering || freshTaskRequired);
   const showStop = !!view?.imageVariantsPending || phase !== 'published' && phase !== 'failed' && phase !== 'expired' && phase !== 'stopped';
   const hasDecisionActions = phase !== 'idle' && (!answering || freshTaskRequired);
   // Try Again sits beside the sentence that says what it sends, as Start does, and is the primary action after a failure.
-  const retry = view && generalImagePresentedPhase(view) === 'failed' && props.onRetry && props.retryDisclosure ? props.retryDisclosure : null;
+  const retry = !providerRefused && view && generalImagePresentedPhase(view) === 'failed' && props.onRetry && props.retryDisclosure ? props.retryDisclosure : null;
   const canKeep = canKeepGeneralImageSelection(props);
   // Keep one accent button in the panel at a time; continuation, stopped, failed, and keepable states keep the input button plain.
   const directionActionClass = result || continuation || phase === 'failed' || canKeep ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS;
@@ -161,7 +162,7 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
       {continuation && props.refiningResult && view?.canContinue ? <button type="button" className={ASK_CONTROL_CLASS} disabled={!canContinueNow} onClick={() => props.onContinue(false)}>{COPY.continueAssignment}</button> : null}
       {continuation && view?.canContinue && view.requirements.some(requirement => requirement.status === 'open' || requirement.status === 'declined') ? <button type="button" className={ASK_CONTROL_CLASS} disabled={!canContinueNow || direction.length > 0} onClick={() => props.onContinue(true)}>{COPY.continueRemaining}</button> : null}
       {!answering || freshTaskRequired ? stopAction : null}
-      {result && props.selected && !retry && !props.resultOnPhoto && props.onRequestRetry ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced} onClick={props.onRequestRetry}>{RESULT_COPY.tryAgain}</button> : null}
+      {result && props.selected && !retry && !providerRefused && !props.resultOnPhoto && props.onRequestRetry ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced} onClick={props.onRequestRetry}>{RESULT_COPY.tryAgain}</button> : null}
       {result && !props.resultOnPhoto ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced} onClick={props.onDiscard}
         title={askKeyTitle(COPY.discardResult, 'Esc')} aria-keyshortcuts={ASK_ARIA_KEYS.discard}>{COPY.discardResult}</button> : null}
       {newTaskAvailable && !result ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced || view?.imageVariantsPending} onClick={props.onNewTask}>{COPY.newTask}</button> : null}

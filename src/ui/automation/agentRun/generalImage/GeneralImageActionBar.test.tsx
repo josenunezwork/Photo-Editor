@@ -24,6 +24,21 @@ describe('GeneralImageActionBar', () => {
     expect(input.onKeep).toHaveBeenCalledExactlyOnceWith('human');
   });
 
+  it('preserves Keep after a provider refusal and leaves the new request action to the refusal notice', () => {
+    const input = props({
+      view: view('partial', { canProceed: true, notice: { kind: 'image-provider-refused', text: '' } }),
+      selected: candidate,
+      onRetry: vi.fn(),
+      retryDisclosure: 'Earlier disclosure',
+    });
+    render(<GeneralImageActionBar {...input} onRequestRetry={vi.fn()} />);
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: COPY.newTask })).toBeNull();
+    expect(screen.queryByRole('button', { name: ACTION_COPY.keepGoing })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: COPY.keep }));
+    expect(input.onKeep).toHaveBeenCalledExactlyOnceWith('human');
+  });
+
   it('scopes already-kept candidates to their task because continuation IDs repeat', () => {
     const previousStep = { taskId: 'earlier-task', candidateId: candidate.id } as GeneralImageTaskView['steps'][number];
     const input = props({ view: view('ready', { steps: [previousStep] }), selected: candidate });
