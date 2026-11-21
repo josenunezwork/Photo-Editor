@@ -193,6 +193,71 @@ describe('qualified Python helper model discovery', () => {
       32_768 - turn.programCharacterBudget.previousProgramPreludeCharacters - prev.length,
     );
   });
+
+  it('tells the planner the exact per-turn Python images and context keys in turnMetadata after the cached prefix (T1/T1__r2 KeyError guard)', () => {
+    const toolkit = qualifiedGeneralImagePythonTools({ imageId: tools.imageId, revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION });
+    const base = { ...request(), shareEvidence: true };
+    bindGeneralImagePythonToolContext(base, toolkit, () => true);
+    const initial = prepareGeneralImageModelContract(base);
+    const initialTurn = JSON.parse(initial.turnMetadata) as { pythonInputs: { defaultImagesKeys: string[]; repairIntegrationAvailable?: boolean; contextKeys: string[]; openFindingBoxesItemKeys?: string[] } };
+    expect(initialTurn.pythonInputs).toEqual({
+      defaultImagesKeys: ['source'],
+      repairIntegrationAvailable: false,
+      contextKeys: ['sourceAssetId'],
+    });
+
+    // T1 pattern: previous-candidate preview + open findings, but NO localRepairInput bound -> REPAIR must NOT be advertised, openFindingBoxes MUST be advertised.
+    const pngDataUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=';
+    const t1NoLocalRepair: GeneralImageModelRequest = {
+      ...request(),
+      shareEvidence: true,
+      routing: { route: 'repair', reason: 'candidate-revision' },
+      previews: [
+        { assetId: 'source', role: 'source', width: 1, height: 1, dataUrl: pngDataUrl },
+        { assetId: 'previous-candidate', role: 'candidate', width: 1, height: 1, dataUrl: pngDataUrl },
+      ],
+      priorOpenFindings: [{ bbox: { x: 0.0, y: 0.2, width: 0.2, height: 0.3 }, severity: 'major', category: 'lighting' }],
+    };
+    bindGeneralImagePythonToolContext(t1NoLocalRepair, toolkit, () => true);
+    const t1Contract = prepareGeneralImageModelContract(t1NoLocalRepair);
+    // Cached stable prefix stays byte-identical between turn 1 and the post-review repair turn!
+    expect(t1Contract.metadata).toBe(initial.metadata);
+    expect(t1Contract.instructions).toBe(initial.instructions);
+    const t1Turn = JSON.parse(t1Contract.turnMetadata) as { pythonInputs: { defaultImagesKeys: string[]; repairIntegrationAvailable?: boolean; repairIntegrationImagesKeys?: string[]; contextKeys: string[]; openFindingBoxesItemKeys?: string[] } };
+    expect(t1Turn.pythonInputs.defaultImagesKeys).toEqual(['source', 'previous-candidate', 'finding_mask']);
+    expect(t1Turn.pythonInputs.repairIntegrationAvailable).toBe(false);
+    expect(t1Turn.pythonInputs.repairIntegrationImagesKeys).toBeUndefined();
+    expect(t1Turn.pythonInputs.contextKeys).toEqual(['sourceAssetId', 'openFindingBoxes']);
+    expect(t1Turn.pythonInputs.openFindingBoxesItemKeys).toEqual(['x', 'y', 'width', 'height', 'severity', 'category', 'origin']);
+    expect(t1Contract.turnGuidance).toContain('images["REPAIR"] is NOT present');
+    expect(t1Contract.turnGuidance).toContain('context["openFindingBoxes"] is a tuple of dicts');
+
+    // T1__r2 pattern: localRepairInput IS bound -> repairIntegrationImagesKeys advertises REPAIR + finding_mask and contextKeys advertises openFindingBoxes.
+    const t1r2LocalRepair: GeneralImageModelRequest = {
+      ...t1NoLocalRepair,
+      previews: [
+        { assetId: 'source', role: 'source', width: 1, height: 1, dataUrl: pngDataUrl },
+        { assetId: 'REPAIR', role: 'candidate', width: 1, height: 1, dataUrl: pngDataUrl },
+      ],
+      localRepairInput: {
+        version: 'general-image-local-repair-input-v1',
+        sourceAssetId: 'REPAIR',
+        parentAssetId: 'source',
+        verdict: 'revise',
+        summary: 'Gray haze remains above items in two panes.',
+        issues: ['Reduce gray haze inside the two cited panes.'],
+        findings: [{ category: 'lighting', severity: 'major', bbox: [0.0, 0.2, 0.2, 0.3], pixelBox: [0, 2, 4, 3], observation: 'Haze remains.' }],
+      },
+    };
+    bindGeneralImagePythonToolContext(t1r2LocalRepair, toolkit, () => true);
+    const t1r2Contract = prepareGeneralImageModelContract(t1r2LocalRepair);
+    expect(t1r2Contract.metadata).toBe(initial.metadata);
+    const t1r2Turn = JSON.parse(t1r2Contract.turnMetadata) as { pythonInputs: { repairIntegrationImagesKeys?: string[]; repairIntegrationAvailable?: boolean; contextKeys: string[]; openFindingBoxesItemKeys?: string[] } };
+    expect(t1r2Turn.pythonInputs.repairIntegrationAvailable).toBeUndefined();
+    expect(t1r2Turn.pythonInputs.repairIntegrationImagesKeys).toEqual(['source', 'REPAIR', 'finding_mask']);
+    expect(t1r2Turn.pythonInputs.contextKeys).toEqual(['sourceAssetId', 'openFindingBoxes']);
+    expect(t1r2Turn.pythonInputs.openFindingBoxesItemKeys).toEqual(['x', 'y', 'width', 'height', 'severity', 'category', 'origin']);
+  });
 });
 
 /** wave34-001 s02-04-multi-unit-mailboxes model-request-1.json (the turn that chose a full-frame shadow image-edit), previews stripped. */

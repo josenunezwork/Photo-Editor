@@ -765,6 +765,77 @@ class RecolorToTarget(unittest.TestCase):
         self.assertFalse((result["pixels"][hole] == image[hole]).all())
         self.assertRaises(ValueError, lambda: recolor(image, panel, (29, 51, 86), exclude_white_holes=1))
 
+    def test_auto_protects_neutral_metallic_hardware_on_grey_and_chromatic_surfaces_unless_opted_out(self):
+        # Slightly warm grey painted panel (like a real grey steel locker) carrying three repeated metallic silver plates.
+        image = np.full((160, 220, 4), 255, np.uint8)
+        panel = np.zeros((160, 220), bool)
+        panel[15:145, 20:200] = True
+        image[panel, :3] = (176, 174, 169)  # near-neutral warm grey paint (C* ~ 2.2)
+        plates = []
+        for x0 in (40, 100, 160):
+            plate = np.zeros((160, 220), bool)
+            plate[40:60, x0:x0 + 26] = True
+            plates.append(plate)
+            # Brushed metallic silver gradient (mid-tone silver + bright specular highlight + dark recessed rim).
+            grad = np.linspace(110, 175, 20)[:, None]
+            image[40:60, x0:x0 + 26, :3] = np.repeat(grad.astype(np.uint8)[..., None], 3, axis=-1)
+            image[42:45, x0 + 3:x0 + 23, :3] = (232, 232, 232)  # specular glint
+            image[55:58, x0 + 4:x0 + 22, :3] = (45, 45, 45)     # recessed shadow / engraving
+        res = recolor(image, panel, (35, 62, 105))
+        m = res["measurements"]
+        out = res["pixels"]
+        self.assertGreater(m["protectedPixels"], 900)
+        self.assertLess(m["deltaE2000After"], 2.0)
+        for plate in plates:
+            core = ndi.binary_erosion(plate, iterations=2)
+            self.assertTrue((out[core] == image[core]).all(), "every repeated silver plate must stay untouched by default")
+        # Painted panel away from plates turns dark blue.
+        paint_sample = panel & ~ndi.binary_dilation(plates[0] | plates[1] | plates[2], iterations=4)
+        self.assertGreater(float(out[paint_sample, 2].mean()), float(out[paint_sample, 0].mean()) + 40.0)
+        # Opting out via protect_hardware=False (when request explicitly asks to recolour hardware) recolours the plates too.
+        opted_out = recolor(image, panel, (35, 62, 105), protect_hardware=False)
+        self.assertEqual(opted_out["measurements"]["protectedPixels"], 0)
+        self.assertGreater(float(opted_out["pixels"][plates[0], 2].mean()), float(opted_out["pixels"][plates[0], 0].mean()) + 30.0)
+        self.assertRaises(ValueError, lambda: recolor(image, panel, (35, 62, 105), protect_hardware=1))
+
+    def test_real_t11_and_t12_lockers_auto_protect_all_handles_and_number_plates(self):
+        root = "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers"
+        t11_path = os.path.join(root, "92-vented-single-tier-3wide-71368gy-u_f.jpg")
+        t12_path = os.path.join(root, "95-vented-double-tier-3wide-72358tn-u_f.jpg")
+        if not (os.path.exists(t11_path) and os.path.exists(t12_path)):
+            self.skipTest("real SMB locker photo fixtures not present on this machine")
+        from PIL import Image
+        cases = [
+            (
+                "T11",
+                t11_path,
+                [(410, 58, 22, 11), (538, 65, 22, 11), (666, 67, 20, 11), (384, 434, 38, 58), (512, 431, 38, 58), (642, 425, 36, 56)],
+            ),
+            (
+                "T12",
+                t12_path,
+                [(406, 78, 19, 9), (546, 85, 19, 9), (682, 91, 19, 9), (406, 463, 19, 9), (547, 457, 18, 9), (681, 452, 18, 8), (377, 222, 38, 64), (518, 224, 36, 62), (655, 225, 36, 60), (375, 597, 38, 64), (517, 588, 38, 64), (655, 578, 36, 62)],
+            ),
+        ]
+        for label, path, hw_boxes in cases:
+            img = np.array(Image.open(path).convert("RGBA"))
+            src_lab = lab(img[..., :3])
+            non_white = ~((src_lab[..., 0] > 92.0) & (np.hypot(src_lab[..., 1], src_lab[..., 2]) < 6.0))
+            lbl, _ = ndi.label(non_white)
+            sizes = np.bincount(lbl.ravel())
+            sizes[0] = 0
+            locker = ndi.binary_fill_holes(lbl == sizes.argmax())
+            res = recolor(img, locker, (35, 62, 105))
+            m = res["measurements"]
+            self.assertGreater(m["protectedPixels"], 8000, label)
+            self.assertLess(m["deltaE2000After"], 2.0, label)
+            out_lab = lab(res["pixels"][..., :3])
+            for x, y, w, h in hw_boxes:
+                patch_c = np.hypot(out_lab[y:y + h, x:x + w, 1], out_lab[y:y + h, x:x + w, 2])
+                self.assertLess(float(np.median(patch_c)), 3.0, f"{label} hardware box {(x, y, w, h)} must stay neutral silver")
+            opted_out = recolor(img, locker, (35, 62, 105), protect_hardware=False)
+            self.assertEqual(opted_out["measurements"]["protectedPixels"], 0, label)
+
     def test_strength_zero_is_the_identity_and_bad_inputs_are_refused(self):
         image, mask = surface()
         self.assertTrue((recolor(image, mask, (30, 70, 160), strength=0.0)["pixels"] == image).all())

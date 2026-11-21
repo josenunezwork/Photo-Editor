@@ -1,7 +1,9 @@
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from './pixels';
-import { GENERAL_IMAGE_FINDING_SCOPE_LIMITS as LIMITS, GENERAL_IMAGE_REPAIR_PERSON_MARGIN_PX, buildGeneralImageVerifiedCleanMask, deriveCompositeSubjectSeamBoxes, deriveGeneralImageFindingScopedMask, expandCompositeGroundingFindingBoxes, generalImageFindingReach, generalImageMaskCoverageRatio, generalImageMaskRing, generalImageOpenFindingBoxMetadata, generalImageOpenFindingBoxes, generalImageVerifiedCleanBoxes, isCompositeGroundingGoal, resolveGeneralImageFindingScope, subtractDilatedPersonMasks, trimRectsOutsidePersonMasks } from './findingScopedFootprint';
+import { GENERAL_IMAGE_FINDING_SCOPE_LIMITS as LIMITS, GENERAL_IMAGE_REPAIR_PERSON_MARGIN_PX, buildGeneralImageVerifiedCleanMask, deriveCompositeSubjectSeamBoxes, deriveGeneralImageFindingScopedMask, expandCompositeGroundingFindingBoxes, expandRepeatedPartFindingBoxes, generalImageFindingReach, generalImageMaskCoverageRatio, generalImageMaskRing, generalImageOpenFindingBoxMetadata, generalImageOpenFindingBoxes, generalImageVerifiedCleanBoxes, isCompositeGroundingGoal, resolveGeneralImageFindingScope, subtractDilatedPersonMasks, trimRectsOutsidePersonMasks } from './findingScopedFootprint';
 import type { GeneralImageQualityFinding } from './qualityEvidenceTypes';
 import type { GeneralImageRegionResource } from './regionTypes';
 import type { GeneralImageInspectionRect, GeneralImagePixels } from './types';
@@ -368,5 +370,93 @@ describe('finding-scoped repair footprint', () => {
     const trimmed6 = trimRectsOutsidePersonMasks([{ x: 550, y: 479, width: 311, height: 200 }], [personAlpha], W, H, 6);
     expect(trimmed6.length).toBe(1);
     expect(trimmed6[0]!.x + trimmed6[0]!.width).toBeLessThanOrEqual(827);
+  });
+
+  it('expandRepeatedPartFindingBoxes: a finding on one silver plate extends repair to all matching repeated plates while respecting verified-clean boxes and people', () => {
+    const W = 240;
+    const H = 160;
+    const rgba = new Uint8Array(W * H * 4);
+    for (let i = 0; i < W * H; i += 1) rgba.set([176, 174, 169, 255], i * 4);
+    const plateXs = [36, 108, 180];
+    for (const x0 of plateXs) {
+      for (let y = 30; y < 48; y += 1) {
+        const l = Math.round(115 + ((y - 30) / 18) * 60);
+        for (let x = x0; x < x0 + 28; x += 1) {
+          const isGlint = y >= 32 && y <= 34 && x >= x0 + 3 && x < x0 + 25;
+          const isShadow = y >= 43 && y <= 45 && x >= x0 + 4 && x < x0 + 24;
+          const v = isGlint ? 236 : isShadow ? 42 : l;
+          rgba.set([v, v, v, 255], (y * W + x) * 4);
+        }
+      }
+    }
+    const source = encodeGeneralImagePixels(W, H, rgba)!;
+    const leftPlate = { x: 36, y: 30, width: 28, height: 18 };
+    const expanded = expandRepeatedPartFindingBoxes({ source, citedBoxes: [leftPlate] });
+    expect(expanded).toHaveLength(3);
+    expect(expanded.some(b => Math.abs(b.x - 108) <= 3 && Math.abs(b.y - 30) <= 3)).toBe(true);
+    expect(expanded.some(b => Math.abs(b.x - 180) <= 3 && Math.abs(b.y - 30) <= 3)).toBe(true);
+
+    // Verified-clean boxes remain protected even if they visually match the cited plate.
+    const withCleanRight = expandRepeatedPartFindingBoxes({
+      source,
+      citedBoxes: [leftPlate],
+      verifiedCleanBoxes: [{ x: 176, y: 26, width: 36, height: 26 }],
+    });
+    expect(withCleanRight).toHaveLength(2);
+    expect(withCleanRight.some(b => Math.abs(b.x - 180) <= 3)).toBe(false);
+
+    // Non-repeated flat areas do not expand spuriously.
+    const flatBox = { x: 10, y: 100, width: 28, height: 18 };
+    expect(expandRepeatedPartFindingBoxes({ source, citedBoxes: [flatBox] })).toEqual([flatBox]);
+  });
+
+  it('expandRepeatedPartFindingBoxes: expands a single cited plate or handle finding to all repeated parts on real T11 and T12 locker photos', () => {
+    const findLockerFixture = (filename: string): string | null => {
+      for (const base of [
+        resolve(process.cwd(), 'tests/fixtures/photos/smb/lockers'),
+        resolve(process.cwd(), '../..', 'Projects/Photo Editor/tests/fixtures/photos/smb/lockers'),
+        '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers',
+      ]) {
+        const candidate = resolve(base, filename);
+        if (existsSync(candidate)) return candidate;
+      }
+      return null;
+    };
+    const t11Path = findLockerFixture('92-vented-single-tier-3wide-71368gy-u_f.jpg');
+    const t12Path = findLockerFixture('95-vented-double-tier-3wide-72358tn-u_f.jpg');
+    if (!t11Path || !t12Path) return;
+
+    const loadRgba = (path: string) => {
+      const raw = execFileSync('python3', ['-c', 'import sys; from PIL import Image; sys.stdout.buffer.write(Image.open(sys.argv[1]).convert("RGBA").tobytes())', path], { maxBuffer: 20_000_000 });
+      return encodeGeneralImagePixels(1000, 1000, new Uint8Array(raw))!;
+    };
+
+    const t11 = loadRgba(t11Path);
+    const t11Plates = expandRepeatedPartFindingBoxes({ source: t11, citedBoxes: [{ x: 408, y: 56, width: 29, height: 16 }] });
+    expect(t11Plates).toHaveLength(3);
+    expect(t11Plates.some(b => Math.abs(b.x - 536) <= 6 && Math.abs(b.y - 62) <= 6)).toBe(true);
+    expect(t11Plates.some(b => Math.abs(b.x - 662) <= 6 && Math.abs(b.y - 68) <= 6)).toBe(true);
+
+    const t11Handles = expandRepeatedPartFindingBoxes({ source: t11, citedBoxes: [{ x: 379, y: 428, width: 49, height: 74 }] });
+    expect(t11Handles).toHaveLength(3);
+    expect(t11Handles.some(b => Math.abs(b.x - 508) <= 8 && Math.abs(b.y - 424) <= 8)).toBe(true);
+    expect(t11Handles.some(b => Math.abs(b.x - 634) <= 8 && Math.abs(b.y - 418) <= 8)).toBe(true);
+
+    const t12 = loadRgba(t12Path);
+    const t12Plates = expandRepeatedPartFindingBoxes({ source: t12, citedBoxes: [{ x: 403, y: 76, width: 25, height: 13 }] });
+    expect(t12Plates).toHaveLength(6);
+    expect(t12Plates.some(b => Math.abs(b.x - 542) <= 6 && Math.abs(b.y - 82) <= 6)).toBe(true);
+    expect(t12Plates.some(b => Math.abs(b.x - 678) <= 6 && Math.abs(b.y - 88) <= 6)).toBe(true);
+    expect(t12Plates.some(b => Math.abs(b.x - 402) <= 6 && Math.abs(b.y - 460) <= 6)).toBe(true);
+    expect(t12Plates.some(b => Math.abs(b.x - 542) <= 6 && Math.abs(b.y - 454) <= 6)).toBe(true);
+    expect(t12Plates.some(b => Math.abs(b.x - 676) <= 6 && Math.abs(b.y - 448) <= 6)).toBe(true);
+
+    const t12Handles = expandRepeatedPartFindingBoxes({ source: t12, citedBoxes: [{ x: 373, y: 214, width: 52, height: 78 }] });
+    expect(t12Handles).toHaveLength(6);
+    expect(t12Handles.some(b => Math.abs(b.x - 513) <= 8 && Math.abs(b.y - 214) <= 8)).toBe(true);
+    expect(t12Handles.some(b => Math.abs(b.x - 650) <= 8 && Math.abs(b.y - 214) <= 8)).toBe(true);
+    expect(t12Handles.some(b => Math.abs(b.x - 373) <= 8 && Math.abs(b.y - 590) <= 8)).toBe(true);
+    expect(t12Handles.some(b => Math.abs(b.x - 513) <= 8 && Math.abs(b.y - 580) <= 8)).toBe(true);
+    expect(t12Handles.some(b => Math.abs(b.x - 650) <= 8 && Math.abs(b.y - 568) <= 8)).toBe(true);
   });
 });

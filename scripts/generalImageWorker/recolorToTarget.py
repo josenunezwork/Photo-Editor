@@ -305,6 +305,124 @@ def _rct_studio_white_mask(image, given, visible, kept, pad):
     return white_bg
 
 
+def _rct_auto_hardware_mask(image, given, visible, kept, white_bg):
+    """Detects neutral metallic/hardware regions (low-chroma, high-specular, compact small repeated parts such as
+    chrome/silver handles, locks, and number plates) inside the masked region so recolor_to_target protects them by
+    default even on near-neutral painted surfaces."""
+    height, width = given.shape
+    work = given & visible
+    if kept is not None:
+        work = work & ~kept
+    if white_bg is not None:
+        work = work & ~white_bg
+    surface_px = int(work.sum())
+    if surface_px < 400:
+        return None
+    rows, cols = _rct_np.flatnonzero(work.any(axis=1)), _rct_np.flatnonzero(work.any(axis=0))
+    y0, y1 = int(rows[0]), int(rows[-1]) + 1
+    x0, x1 = int(cols[0]), int(cols[-1]) + 1
+    crop_work = work[y0:y1, x0:x1]
+    crop_h, crop_w = y1 - y0, x1 - x0
+    L = _rct_np.empty((crop_h, crop_w), _rct_np.float32)
+    C = _rct_np.empty((crop_h, crop_w), _rct_np.float32)
+    step = max(1, _rct_BLOCK // max(1, crop_w))
+    for r in range(0, crop_h, step):
+        r1 = min(crop_h, r + step)
+        slab = _rct_lab(image[y0 + r:y0 + r1, x0:x1, :3])
+        L[r:r1] = slab[..., 0]
+        C[r:r1] = _rct_np.hypot(slab[..., 1], slab[..., 2])
+    paint_L = float(_rct_np.median(L[crop_work]))
+    paint_C = float(_rct_np.median(C[crop_work]))
+    inner = _rct_ndi.binary_erosion(given[y0:y1, x0:x1], iterations=2) & crop_work
+    if not inner.any():
+        return None
+    if paint_C >= 1.5:
+        chroma_cap = min(2.5, max(0.95, 0.45 * paint_C)) if paint_C < 8.0 else min(6.0, 0.25 * paint_C)
+        seed = inner & (C <= chroma_cap) & (L > 18.0)
+    else:
+        bright = _rct_ndi.binary_dilation(inner & (L >= max(paint_L + 14.0, 82.0)) & (C <= 3.0), iterations=8)
+        dark = _rct_ndi.binary_dilation(inner & (L <= min(paint_L - 18.0, 42.0)) & (C <= 3.0), iterations=8)
+        seed = inner & bright & dark & (C <= 3.0)
+        chroma_cap = 3.0
+    if not seed.any():
+        return None
+    square = _rct_np.ones((3, 3), bool)
+    closed = _rct_ndi.binary_closing(seed, structure=square, iterations=2)
+    lbl, count = _rct_ndi.label(closed, structure=square)
+    if count == 0:
+        return None
+    objs = _rct_ndi.find_objects(lbl)
+    cands = []
+    for cid, sl in enumerate(objs, 1):
+        if sl is None:
+            continue
+        sy, sx = sl
+        ch, cw = sy.stop - sy.start, sx.stop - sx.start
+        if cw < 10 or ch < 8 or max(cw / ch, ch / cw) > 5.0:
+            continue
+        filled = _rct_ndi.binary_fill_holes(lbl[sy, sx] == cid)
+        px = int(filled.sum())
+        if px < 80 or px > 0.04 * surface_px:
+            continue
+        fill_ratio = px / float(cw * ch)
+        if fill_ratio < 0.40:
+            continue
+        pL = L[sy, sx][filled]
+        pC = C[sy, sx][filled]
+        l_max = float(pL.max())
+        l_min = float(pL.min())
+        l_med = float(_rct_np.median(pL))
+        c_med = float(_rct_np.median(pC))
+        # Metallic hardware spans continuous mid-tone silver (30..82 L*) alongside bright specular highlights and dark recesses;
+        # flat bimodal white-and-black labels have near-zero mid-tone share and are left to keep_details instead.
+        mid_frac = float(((pL >= 30.0) & (pL <= 82.0)).mean())
+        if c_med > chroma_cap or mid_frac < 0.30:
+            continue
+        if l_max < max(paint_L + 10.0, 82.0) or l_min > min(paint_L - 15.0, 42.0) or (l_max - l_min) < 45.0:
+            continue
+        cands.append((sy, sx, filled, px, cw, ch, l_med, l_max, l_min, c_med, fill_ratio))
+    if not cands:
+        return None
+    accepted = []
+    for i, ci in enumerate(cands):
+        sy, sx, filled, px, cw, ch, l_med, l_max, l_min, c_med, fill_ratio = ci
+        peers = 0
+        for j, cj in enumerate(cands):
+            if i == j:
+                continue
+            _, _, _, px2, cw2, ch2, l_med2, _, _, _, _ = cj
+            if (0.65 <= cw / cw2 <= 1.54 and 0.65 <= ch / ch2 <= 1.54
+                and 0.55 <= px / px2 <= 1.82 and abs(l_med - l_med2) <= 15.0):
+                peers += 1
+        is_repeated = peers >= 1
+        is_strong_single = (
+            paint_C >= 1.5
+            and c_med <= min(0.95, 0.35 * paint_C)
+            and l_max >= max(paint_L + 14.0, 86.0)
+            and (l_max - l_min) >= 55.0
+            and fill_ratio >= 0.50
+            and px >= 150
+        )
+        if is_repeated or is_strong_single:
+            accepted.append((sy, sx, filled))
+    if not accepted:
+        return None
+    out = _rct_np.zeros((height, width), bool)
+    dark_rim_cap = max(chroma_cap + 0.6, 2.5)
+    for sy, sx, filled in accepted:
+        # Absorb immediately adjoining dark bevel/recess shadow pixels (L* <= 28) on the part's rim so recessed handles keep crisp edges.
+        py0, py1 = max(0, sy.start - 2), min(crop_h, sy.stop + 2)
+        px0, px1 = max(0, sx.start - 2), min(crop_w, sx.stop + 2)
+        local = _rct_np.zeros((py1 - py0, px1 - px0), bool)
+        local[sy.start - py0:sy.stop - py0, sx.start - px0:sx.stop - px0] = filled
+        rim = _rct_ndi.binary_dilation(local, structure=square, iterations=2) & ~local
+        dark_bevel = rim & (L[py0:py1, px0:px1] <= 28.0) & (C[py0:py1, px0:px1] <= dark_rim_cap) & inner[py0:py1, px0:px1]
+        if dark_bevel.any():
+            local = _rct_ndi.binary_fill_holes(local | dark_bevel)
+        out[y0 + py0:y0 + py1, x0 + px0:x0 + px1] |= local
+    return out if out.any() else None
+
+
 def _rct_outer_band(region, kept, visible, white_bg=None):
     """Where the region meets whatever surrounds it (not a kept detail): the band to unmix, the surface's own pixels inside
     it and the background beyond it, in a crop."""
@@ -510,7 +628,7 @@ def _rct_edge_counts(image, out_rgb, band, surface_rgb, target):
 
 
 def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=True, strength=1.0, feather_px=1.0, keep_details=True, grow_px=4,
-                      refine_edges=True, protect_mask=None, unmix_edges=True, texture=1.0, exclude_white_holes=True):
+                      refine_edges=True, protect_mask=None, unmix_edges=True, texture=1.0, exclude_white_holes=True, protect_hardware=True):
     """Recolours the masked region to target_srgb (three values 0-255), keeping its shading as a luminance ratio.
 
     match_lightness=False keeps each pixel's own luminance and takes only the swatch's hue and chroma. strength (0-1)
@@ -569,6 +687,8 @@ def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=Tru
         raise ValueError("texture must be between 0 and 1")
     if not isinstance(exclude_white_holes, bool):
         raise ValueError("exclude_white_holes must be True or False")
+    if not isinstance(protect_hardware, bool):
+        raise ValueError("protect_hardware must be True or False")
     keep = None if protect_mask is None else _rct_protect(protect_mask, (height, width))
     kept = None if keep is None else keep >= 0.5
     visible = image[..., 3] > 0
@@ -577,6 +697,13 @@ def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=Tru
     given = weight > 0.5
     white_pad = max(grow_px, _rct_WHITE_OUTER_GROW if grow_px > 0 else 0, _rct_OUTER_OUT) + _rct_OUTER_RADIUS + 4
     white_bg = _rct_studio_white_mask(image, given, visible, kept, white_pad) if exclude_white_holes else None
+    if protect_hardware and keep_details:
+        auto_hw = _rct_auto_hardware_mask(image, given, visible, kept, white_bg)
+        if auto_hw is not None:
+            keep = auto_hw.astype(_rct_np.float32) if keep is None else _rct_np.maximum(keep, auto_hw.astype(_rct_np.float32))
+            kept = auto_hw if kept is None else (kept | auto_hw)
+            if white_bg is not None:
+                white_bg &= ~auto_hw
     white_holes = None
     white_holes_excluded = 0
     if white_bg is not None:
