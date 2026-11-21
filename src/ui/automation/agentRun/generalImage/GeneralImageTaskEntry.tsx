@@ -49,6 +49,8 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
   const offered = useSyncExternalStore(generalImageSessionSetup.subscribe, generalImageSessionSetup.getOffer, generalImageSessionSetup.getOffer);
   const connection = useSyncExternalStore(generalImageConnection.subscribe, generalImageConnection.get);
   const { reconnect, reconnecting } = useGeneralImageReconnect();
+  const [pendingConnectionGoal, setPendingConnectionGoal] = useState<string | null>(null);
+  const needsReconnect = connection.needsReconnect === true || pendingConnectionGoal !== null;
   const [request, setRequest] = useState<Readonly<{ key: string; goal: string; express: boolean; confirm?: boolean; localUpscale?: true }> | null>(null);
   const [revealAddress, setRevealAddress] = useState(false);
   const servedRequest = useRef<number | null>(null);
@@ -58,6 +60,7 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
   const [failed, setFailed] = useState(false);
   const opening = useRef(false);
   const launch = useRef<HTMLButtonElement>(null);
+  const launchSection = useRef<HTMLElement>(null);
   const task = useRef<HTMLDivElement>(null);
   const restoreFocus = useRef(false);
   const [completion, setCompletion] = useState<GeneralImageTaskCompletion | null>(null);
@@ -81,11 +84,13 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
     else if (restoreFocus.current) { (askRoot.current?.querySelector<HTMLElement>('[data-ask-composer]') ?? launch.current)?.focus(); restoreFocus.current = false; }
   // A new host moves focus; closing or reconnecting can return it to the composer or launch button.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [Host, hostVisible, reconnecting]);
+  }, [Host, hostVisible, reconnecting, connection.needsReconnect]);
   useEffect(() => {
     if (!expressRequest || servedRequest.current === expressRequest.id) return;
     servedRequest.current = expressRequest.id;
-    const express = setup !== null && !generalImageConnection.get().needsReconnect;
+    // Opening with a remembered setup can warm the photo. Keep the words here until reconnect offers fresh Send review.
+    if (generalImageConnection.get().needsReconnect) { setPendingConnectionGoal(expressRequest.goal); return; }
+    const express = setup !== null;
     open({ key: `express-${expressRequest.id}`, goal: expressRequest.goal, express, confirm: !express });
   // The request id is the trigger; `open` reads only refs and setters.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -93,9 +98,10 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
   useEffect(() => {
     if (!openRequest || servedOpenRequest.current === openRequest.id) return;
     servedOpenRequest.current = openRequest.id;
-    // As the launch control would: the address field is revealed only when nothing is kept or offered to prefill it.
     const localUpscale = openRequest.localUpscale;
-    open({ key: `open-${openRequest.id}`, goal: openRequest.goal, express: false, confirm: !localUpscale && !!(setup || offered), localUpscale }, !localUpscale && !setup && !offered && !generalImageConnection.get().needsReconnect);
+    if (!localUpscale && generalImageConnection.get().needsReconnect) { setPendingConnectionGoal(openRequest.goal); return; }
+    // The address field is revealed only when nothing is kept or offered to prefill it.
+    open({ key: `open-${openRequest.id}`, goal: openRequest.goal, express: false, confirm: !localUpscale && !!(setup || offered), localUpscale }, !localUpscale && !setup && !offered);
   // The request id is the trigger; `setup` and `offered` are read at that moment, as a click would read them.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openRequest]);
@@ -122,9 +128,14 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
     if (result.outcome === 'discarded') { setHost(null); setRequest(null); }
   }
   function reconnectEngine() {
+    const focused = document.activeElement;
+    const retryHasFocus = Boolean(focused?.closest('[data-general-image-reconnect]'));
+    askRoot.current = launchSection.current?.closest<HTMLElement>('[data-creative-partner-host]') ?? null;
+    const goal = pendingConnectionGoal ?? initialGoal;
     void reconnect(() => {
-      if (initialGoal.trim()) open({ key: 'reconnected', goal: initialGoal, express: false, confirm: true });
-      else restoreFocus.current = true;
+      setPendingConnectionGoal(null);
+      if (goal.trim()) open({ key: 'reconnected', goal, express: false, confirm: true });
+      else if (retryHasFocus && (document.activeElement === focused || document.activeElement === document.body)) restoreFocus.current = true;
     });
   }
   const notice = completion ? <p ref={completionNotice} role="status" data-general-image-completion={completion.outcome} className="flex items-center gap-2 px-1 py-2 text-[12px] text-secondary">
@@ -133,11 +144,12 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
     {completion.outcome === 'kept' && !completionUndone && !completion.upscale ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => open()}>{COPY.refineKept}</button> : null}
   </p> : null;
   const host = Host ? <div ref={task} hidden={!hostVisible} className={hostVisible ? 'flex h-full min-h-0 flex-1 flex-col' : 'hidden'}><Host key={request?.key ?? 'manual'} initialGoal={request?.goal ?? initialGoal} express={request?.express ?? false} autoStartLocalUpscale={request?.localUpscale === true} onLocalUpscaleChange={active => { if (active) onOpenChange?.(true, true); else onOpenChange?.(true); }} revealAddress={revealAddress} confirmFromAsk={request?.confirm ?? false} reviewBeforeSend={request?.confirm ?? false} actions={actions} projectId={projectId} projects={projects} renderQuickVersion={renderQuickVersion} onComplete={complete} onTryOnDevice={onTryOnDevice ? goalText => { restoreFocus.current = true; onOpenChange?.(false); setHost(null); setHostVisible(false); setRequest(null); onTryOnDevice(goalText); } : undefined} onClose={() => { restoreFocus.current = true; onOpenChange?.(false); setHost(null); setHostVisible(false); setRequest(null); }} /></div> : null;
-  return <>{host}{!hostVisible ? <>{notice && conversation ? createPortal(notice, conversation) : notice}<section className="grid gap-1 border-b border-ask-muted pb-3" aria-label={COPY.launch}>
+  return <>{host}{!hostVisible ? <>{notice && conversation ? createPortal(notice, conversation) : notice}<section ref={launchSection} className="grid gap-1 border-b border-ask-muted pb-3" aria-label={COPY.launch}>
     {/* The limits a person agreed to at setup, said before they send: the honest answer to how long and how much. */}
-    {setup && !connection.needsReconnect && !reconnecting ? <p className="text-[11px] leading-4 text-secondary" data-general-image-engine-bounds="true">{COPY.engineBounds(Math.round(GENERAL_IMAGE_LIMITS.taskTimeoutMs / 60_000), generalImageMoney(setup.maxModelCostMicros, 'left'), setup.allowImageServices ? generalImageMoney(setup.maxImageCostMicros, 'left') : null)}</p> : null}
+    {setup && !needsReconnect && !reconnecting ? <p className="text-[11px] leading-4 text-secondary" data-general-image-engine-bounds="true">{COPY.engineBounds(Math.round(GENERAL_IMAGE_LIMITS.taskTimeoutMs / 60_000), generalImageMoney(setup.maxModelCostMicros, 'left'), setup.allowImageServices ? generalImageMoney(setup.maxImageCostMicros, 'left') : null)}</p> : null}
     {failed ? <p role="status" className="text-[12px] leading-5 text-secondary">{COPY.unavailable}</p> : null}
-    {reconnecting || connection.needsReconnect ? <GeneralImageReconnect reconnecting={reconnecting} onReconnect={reconnectEngine} /> : <div className="flex flex-wrap gap-2">
+    {pendingConnectionGoal ? <p className="break-words text-[12px] leading-5 text-primary">{SETUP_COPY.requestQuote(pendingConnectionGoal)}</p> : null}
+    {reconnecting || needsReconnect ? <GeneralImageReconnect phase={connection.phase} reconnecting={reconnecting} onReconnect={reconnectEngine} /> : <div className="flex flex-wrap gap-2">
       {setup || offered ? <button ref={launch} type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => open()}>{setup ? COPY.engineOptions : COPY.launch}</button>
         : <button ref={launch} type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => open(null, true)}>{SETUP_COPY.enterAddress}</button>}
       {setup ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => void generalImageConnection.disconnect()}>{COPY.engineDisconnect}</button> : null}

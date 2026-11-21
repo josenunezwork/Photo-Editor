@@ -30,7 +30,7 @@ describe('GeneralImageSetup', () => {
     const input = { ...props(), pairingAddress: 'expired-address', worker: listed ? serviceWorker : null, sharePreviews: true, allowImageServices: true };
     let finish!: () => void;
     const pending = new Promise<void>(resolve => { finish = resolve; });
-    const connect = vi.spyOn(generalImageConnection, 'connect').mockImplementation(async () => {
+    const connect = vi.spyOn(generalImageConnection, 'reconnect').mockImplementation(async () => {
       await pending;
       generalImageSessionSetup.offer('b'.repeat(64));
       generalImageConnection.paired(serviceWorker);

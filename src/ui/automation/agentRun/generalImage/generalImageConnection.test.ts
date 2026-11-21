@@ -45,7 +45,7 @@ it('remembers the lost connection across discovery and clears sharing choices be
   await connection.discover();
   expect(connection.get().needsReconnect).toBe(true);
   expect(fetcher.mock.calls.every(([url]) => url.endsWith('/discover'))).toBe(true);
-  await connection.connect();
+  await connection.reconnect();
   expect(connection.get()).toMatchObject({ phase: 'connected', needsReconnect: false });
   expect(setup.get()).toBeNull();
   expect(setup.getOffer()).toBe('d'.repeat(64));
@@ -63,6 +63,27 @@ it('qualifies a failed transport immediately and confirms recovery through polli
   expect(setup.getOffer()).not.toBeNull();
   await connection.discover();
   expect(connection.get().phase).toBe('connected');
+  expect(connection.get().needsReconnect).toBe(true);
+});
+
+it('retains only an offer when a disconnected worker still accepts the remembered credential', async () => {
+  const fetcher = vi.fn();
+  vi.stubGlobal('fetch', fetcher);
+  const { generalImageConnection: connection } = await import('./generalImageConnection');
+  const { generalImageSessionSetup: setup } = await import('./generalImageSessionSetup');
+  const token = 'c'.repeat(64);
+  setup.set({ pairingAddress: 'http://127.0.0.1:48732#' + token, sharePreviews: true, maxModelCostMicros: 1_000_000,
+    pace: 'until-accepted', allowImageServices: true, maxImageCostMicros: 1_000_000, imageServiceName: 'fixture / image' });
+  await connection.discover();
+  connection.transportFailed();
+  await connection.discover();
+  expect(connection.get()).toMatchObject({ phase: 'connected', needsReconnect: true });
+  expect(setup.get()?.sharePreviews).toBe(true);
+  await connection.reconnect();
+  expect(connection.get()).toMatchObject({ phase: 'connected', needsReconnect: false });
+  expect(setup.get()).toBeNull();
+  expect(setup.getOffer()).toBe(token);
+  expect(fetcher).not.toHaveBeenCalled();
 });
 it.each([403, 409])('maps HTTP %s pairing exhaustion to a present engine with too many connections', async status => {
   vi.stubGlobal('fetch', vi.fn(async (url: string) => url.endsWith('/discover')

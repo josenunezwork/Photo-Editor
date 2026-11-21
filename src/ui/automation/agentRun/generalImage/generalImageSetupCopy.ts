@@ -20,7 +20,7 @@ export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
   engineReconnect: 'Reconnect',
   /** Rendered with the command set as code between the two parts. */
   engineStart: Object.freeze({ before: 'Start it with ', command: 'npm run engine', after: '. The link it prints opens Ask connected.' }),
-  engineRestart: Object.freeze({ before: 'If it’s stopped, run ', after: ' in Terminal, then reconnect.' }),
+  engineRestart: Object.freeze({ before: 'If it’s stopped, run ', full: 'After stopping it, run ', after: ' in Terminal, then reconnect.' }),
   enterAddress: 'Enter Address',
   changeRequest: 'Change Request',
   requestQuote: (request: string) => `“${request.trim()}”`,
@@ -89,6 +89,7 @@ export const GENERAL_IMAGE_PROGRESS_COPY = Object.freeze({
   progress: 'Request Progress',
   stage: Object.freeze({
     preparing: 'Preparing photo',
+    retiring: 'Closing the earlier request',
     planning: 'Planning the edit',
     findingArea: 'Finding area',
     draftingLocally: 'Drafting on this device',

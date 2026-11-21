@@ -78,7 +78,7 @@ export function GeneralImageSetup(props: Readonly<SetupProps>) {
     return <section aria-labelledby={`${id}-title`} className="grid gap-3 animate-pop-in">
       <h4 id={`${id}-title`} className="sr-only">{COPY.setup}</h4>
       <section aria-label={COPY.stepConnect} data-general-image-step="connect" className="grid gap-1 border-b border-border pb-3">
-        {showReconnect ? <GeneralImageReconnect reconnecting={reconnecting || pairing || pairAfterAddressChange.current}
+        {showReconnect ? <GeneralImageReconnect phase={connection.phase} reconnecting={reconnecting || pairing || pairAfterAddressChange.current}
           disabled={props.locked || props.loadingAsset} onReconnect={reconnectEngine} /> :
         <p ref={connectStatus} tabIndex={-1} role="status" data-general-image-engine-status={engineState} className="flex items-start gap-2 text-[12px] leading-5 text-primary">
           <span aria-hidden="true" className={`mt-1.5 inline-block h-2 w-2 shrink-0 rounded-full ${connected ? 'bg-success' : props.pairing ? 'bg-accent' : 'bg-muted'}`} />

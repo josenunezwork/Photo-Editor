@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
-import { generalImageConnection } from './generalImageConnection';
+import { generalImageConnection, type EngineConnection } from './generalImageConnection';
+import { ENGINE_CONNECTION_COPY } from './generalImageConnectionCopy';
 import { GENERAL_IMAGE_SETUP_COPY as COPY } from './generalImageSetupCopy';
 
 export function useGeneralImageReconnect() {
@@ -17,7 +18,7 @@ export function useGeneralImageReconnect() {
     pending.current = true;
     setReconnecting(true);
     try {
-      await generalImageConnection.connect();
+      await generalImageConnection.reconnect();
       if (mounted.current && generalImageConnection.get().phase === 'connected') onConnected();
     } finally {
       pending.current = false;
@@ -28,15 +29,18 @@ export function useGeneralImageReconnect() {
   return { reconnect, reconnecting };
 }
 
-export function GeneralImageReconnect({ reconnecting, disabled, onReconnect }: Readonly<{ reconnecting: boolean; disabled?: boolean; onReconnect: () => void }>) {
+export function GeneralImageReconnect({ phase, reconnecting, disabled, onReconnect }: Readonly<{ phase: EngineConnection['phase']; reconnecting: boolean; disabled?: boolean; onReconnect: () => void }>) {
+  const blocked = phase === 'origin-refused';
+  const full = phase === 'capacity';
+  const status = blocked ? ENGINE_CONNECTION_COPY.originRefused : full ? ENGINE_CONNECTION_COPY.capacity : COPY.engineDisconnected;
   return <div className="grid gap-1" data-general-image-reconnect>
     <p role="status" className="text-[12px] leading-5 text-primary">
-      {reconnecting ? COPY.engineReconnecting : COPY.engineDisconnected}
+      {reconnecting ? COPY.engineReconnecting : status}
     </p>
     <button type="button" className={`${ASK_CONTROL_CLASS} w-fit aria-disabled:opacity-60`} aria-disabled={reconnecting || disabled || undefined}
       onClick={() => { if (!reconnecting && !disabled) onReconnect(); }}>{COPY.engineReconnect}</button>
-    <p className="break-words text-[11px] leading-4 text-secondary">
-      {COPY.engineRestart.before}<code className="whitespace-nowrap rounded bg-panel-raised px-1 font-mono text-primary">{COPY.engineStart.command}</code>{COPY.engineRestart.after}
-    </p>
+    {blocked ? <code className="break-words whitespace-pre-wrap text-[11px] text-primary">{ENGINE_CONNECTION_COPY.command}</code> : <p className="break-words text-[11px] leading-4 text-secondary">
+      {full ? COPY.engineRestart.full : COPY.engineRestart.before}<code className="whitespace-nowrap rounded bg-panel-raised px-1 font-mono text-primary">{COPY.engineStart.command}</code>{COPY.engineRestart.after}
+    </p>}
   </div>;
 }

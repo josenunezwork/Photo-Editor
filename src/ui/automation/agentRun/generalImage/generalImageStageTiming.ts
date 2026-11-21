@@ -2,7 +2,7 @@ import type { GeneralImageActiveRequest, GeneralImageTaskView } from '@/lib/auto
 
 const requestStage = {
   'worker-status': 'preparing',
-  retire: 'preparing',
+  retire: 'retiring',
   planner: 'planning',
   capture: 'preparing',
   region: 'findingArea',

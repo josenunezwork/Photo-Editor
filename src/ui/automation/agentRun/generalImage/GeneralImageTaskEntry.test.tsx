@@ -11,6 +11,7 @@ import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 import type { EngineConnection } from './generalImageConnection';
+import { ENGINE_CONNECTION_COPY } from './generalImageConnectionCopy';
 
 const connection = vi.hoisted(() => ({
   state: { phase: 'checking', worker: null } as EngineConnection,
@@ -20,7 +21,7 @@ const connection = vi.hoisted(() => ({
 vi.mock('./generalImageConnection', () => ({ generalImageConnection: {
   get: () => connection.state,
   subscribe: (listener: () => void) => { connection.listeners.add(listener); return () => connection.listeners.delete(listener); },
-  connect: connection.connect,
+  reconnect: connection.connect,
   disconnect: vi.fn(async () => generalImageSessionSetup.clear()),
 } }));
 
@@ -76,12 +77,59 @@ describe('GeneralImageTaskEntry (ASK2)', () => {
     expect(capture).not.toHaveBeenCalled();
   });
 
-  it('blocks the express route for an interrupted remembered connection', async () => {
-    generalImageSessionSetup.set({ ...setup, allowImageServices: true, maxImageCostMicros: 1_000_000, imageServiceName: 'provider / model' });
+  it('keeps an express request out of the engine until an explicit reconnect opens Send review', async () => {
+    generalImageSessionSetup.set(setup);
     setConnection({ phase: 'interrupted', worker: null, needsReconnect: true });
+    connection.connect.mockImplementation(async () => {
+      generalImageSessionSetup.clear();
+      generalImageSessionSetup.offer('e'.repeat(64));
+      setConnection({ phase: 'connected', worker: null });
+    });
     render(<GeneralImageTaskEntry {...base} expressRequest={{ id: 1, goal: 'Edit the sign' }} />);
-    expect((await screen.findByTestId('task-host')).dataset).toMatchObject({ express: 'false', confirm: 'true', reviewBeforeSend: 'true' });
+    expect(screen.queryByTestId('task-host')).toBeNull();
+    expect(screen.getByText(SETUP_COPY.requestQuote('Edit the sign'))).toBeTruthy();
     expect(connection.connect).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.engineReconnect }));
+    const host = await screen.findByTestId('task-host');
+    expect(host.dataset).toMatchObject({ express: 'false', confirm: 'true', reviewBeforeSend: 'true' });
+    expect(host.querySelector('textarea')!.value).toBe('Edit the sign');
+  });
+
+  it.each([false, true])('returns focus to Ask after idle reconnect if focus stayed on the retry: %s', async moved => {
+    setConnection({ phase: 'absent', worker: null, needsReconnect: true });
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    connection.connect.mockImplementation(async () => {
+      await pending;
+      generalImageSessionSetup.offer('e'.repeat(64));
+      setConnection({ phase: 'connected', worker: null });
+    });
+    render(<section data-creative-partner-host>
+      <GeneralImageTaskEntry {...base} initialGoal="" />
+      <textarea data-ask-composer aria-label="Ask" />
+      <button type="button">Other control</button>
+    </section>);
+    const retry = screen.getByRole('button', { name: SETUP_COPY.engineReconnect });
+    retry.focus();
+    fireEvent.click(retry);
+    const other = screen.getByRole('button', { name: 'Other control' });
+    if (moved) other.focus();
+    await act(async () => finish());
+    expect(document.activeElement).toBe(moved ? other : screen.getByLabelText('Ask'));
+    expect(screen.queryByTestId('task-host')).toBeNull();
+  });
+
+  it('shows the origin-specific restart command after reconnect is blocked', async () => {
+    setConnection({ phase: 'absent', worker: null, needsReconnect: true });
+    connection.connect.mockImplementation(async () => {
+      setConnection({ phase: 'origin-refused', worker: null, needsReconnect: true });
+    });
+    render(<GeneralImageTaskEntry {...base} />);
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.engineReconnect }));
+    expect(await screen.findByText(ENGINE_CONNECTION_COPY.originRefused)).toBeTruthy();
+    expect(screen.getByText(ENGINE_CONNECTION_COPY.command)).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: SETUP_COPY.engineReconnect })).toHaveLength(1);
+    expect(screen.queryByTestId('task-host')).toBeNull();
   });
 
   it('requires a first-request confirmation when only discovery offered a connection, even for express ingress', async () => {
