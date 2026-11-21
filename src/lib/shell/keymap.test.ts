@@ -474,6 +474,26 @@ describe('shortcut search helpers', () => {
     ]);
   });
 
+  it('matches Ctrl and Cmd for the same primary chord while preserving the rest of the combination', () => {
+    const actions = (query: string) => filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, query)
+      .flatMap((section) => section.rows.map((row) => row.action));
+
+    for (const query of ['Ctrl+Z', 'Cmd+Z', 'Control+z', '⌃Z', '⌘Z']) {
+      expect(actions(query), query).toEqual(['Undo']);
+    }
+    expect(actions('Ctrl+Shift+Z')).toEqual(['Redo']);
+    expect(actions('Shift+Cmd+Z')).toEqual(['Redo']);
+    expect(actions('Alt+Shift+Ctrl+E')).toEqual(['Quick Export']);
+    expect(actions('Ctrl+Backspace')).toEqual(['Fill selection or layer with background color']);
+    expect(actions('Ctrl+Home')).toEqual(['Jump to first or last result']);
+    expect(actions('Ctrl+Enter')).toEqual(['Send the request']);
+    expect(actions('Ctrl+Shift+Alt+click')).toEqual(['Mask to selection (replace / add / subtract / intersect)']);
+    expect(actions('Ctrl+Y')).toEqual(['Redo alternate']);
+    expect(actions('Cmd+Y')).toEqual([]);
+    expect(actions('Cmd+V')).toEqual(['Paste or place image']);
+    expect(actions('Ctrl+V')).toEqual([]);
+  });
+
   it('counts visible shortcut rows', () => {
     const tools = filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'Tools');
 

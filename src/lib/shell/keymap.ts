@@ -195,11 +195,27 @@ const PRIMARY_SHORTCUT_KEYS = [
   'showPixelGrid',
 ] as const satisfies ReadonlyArray<keyof typeof SHORTCUTS>;
 
+const PASTE_OR_PLACE_SHORTCUT = displayShortcut('Cmd+V');
+const MASK_TO_SELECTION_SHORTCUT = displayShortcut('Cmd+click / Cmd+Shift+click / Cmd+Alt+click / Cmd+Shift+Alt+click mask');
+
 const PRIMARY_SHORTCUT_VALUES = new Set<string>([
   ...PRIMARY_SHORTCUT_KEYS.map((key) => SHORTCUTS[key]),
   TOOL_SHORTCUTS.transform,
-  displayShortcut('Cmd+V'),
+  PASTE_OR_PLACE_SHORTCUT,
 ]);
+
+const PRIMARY_SEARCH_SHORTCUT_VALUES = new Set<string>([
+  ...PRIMARY_SHORTCUT_VALUES,
+  SHORTCUTS.quickExport,
+  SHORTCUTS.projectHub,
+  SHORTCUTS.fillBackground,
+  MASK_TO_SELECTION_SHORTCUT,
+  ...[...COMMAND_PALETTE_SHORTCUT_HINTS, ...ASK_SHORTCUT_HINTS]
+    .filter(({ shortcut }) => shortcut.startsWith('Cmd+'))
+    .map(({ shortcut }) => displayShortcut(shortcut)),
+]);
+// Paste depends on the browser's native shortcut, which is Cmd+V on the Mac.
+PRIMARY_SEARCH_SHORTCUT_VALUES.delete(PASTE_OR_PLACE_SHORTCUT);
 
 /**
  * Canonical, user-facing tool names shared by the toolbar and command palette. The registry owns
@@ -336,7 +352,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Cut pixels', shortcut: SHORTCUTS.cut },
       { action: 'Copy composite', shortcut: SHORTCUTS.copy },
       { action: 'Copy editor handoff pack', shortcut: SHORTCUTS.copyEditorHandoffPack },
-      { action: 'Paste or place image', shortcut: displayShortcut('Cmd+V') },
+      { action: 'Paste or place image', shortcut: PASTE_OR_PLACE_SHORTCUT },
       { action: 'Clear selected pixels', shortcut: SHORTCUTS.clearSelection },
       { action: 'Fill selection or layer with foreground color', shortcut: SHORTCUTS.fillForeground },
       { action: 'Fill selection or layer with background color', shortcut: SHORTCUTS.fillBackground },
@@ -367,7 +383,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Toggle quick mask', shortcut: SHORTCUTS.quickMask },
       { action: 'View layer mask alone', shortcut: 'Alt+click mask' },
       { action: 'Enable or disable layer mask', shortcut: 'Shift+click mask' },
-      { action: 'Mask to selection (replace / add / subtract / intersect)', shortcut: displayShortcut('Cmd+click / Cmd+Shift+click / Cmd+Alt+click / Cmd+Shift+Alt+click mask') },
+      { action: 'Mask to selection (replace / add / subtract / intersect)', shortcut: MASK_TO_SELECTION_SHORTCUT },
       { action: 'Copy mask to another layer', shortcut: 'Alt+drag mask' },
     ],
   },
@@ -444,7 +460,7 @@ const SHORTCUT_SEARCH_MODIFIER_NAMES: Record<string, string> = {
 };
 
 /** Only complete chords normalize modifier names and glyphs, so plain key queries keep text search. */
-function shortcutSearchChord(value: string): string | null {
+function shortcutSearchChord(value: string, aliasPrimaryModifier = false): string | null {
   let remaining = value.trim();
   const modifiers = new Set<string>();
 
@@ -459,8 +475,11 @@ function shortcutSearchChord(value: string): string | null {
     }
 
     const modifier = SHORTCUT_SEARCH_MODIFIER_NAMES[token.toLowerCase()];
-    if (modifiers.has(modifier)) return null;
-    modifiers.add(modifier);
+    const normalizedModifier = aliasPrimaryModifier && (modifier === 'meta' || modifier === 'control')
+      ? 'primary'
+      : modifier;
+    if (modifiers.has(normalizedModifier)) return null;
+    modifiers.add(normalizedModifier);
 
     remaining = afterToken.trimStart();
     if (remaining.startsWith('+') && (remaining.length > 1 || /^[a-z]/i.test(token))) {
@@ -480,6 +499,7 @@ export function filterShortcutSections(sections: ShortcutHelpSection[], query: s
   const typedQuery = query.trim().toLowerCase();
   const normalizedQuery = SHORTCUT_SEARCH_ALIASES[typedQuery] ?? typedQuery;
   const queryChord = shortcutSearchChord(typedQuery);
+  const primaryChord = queryChord === null ? null : shortcutSearchChord(typedQuery, true);
 
   if (!normalizedQuery) {
     return sections.map((section) => ({ ...section, rows: [...section.rows] }));
@@ -490,8 +510,7 @@ export function filterShortcutSections(sections: ShortcutHelpSection[], query: s
       const sectionMatches = section.title.toLowerCase().includes(normalizedQuery);
       const rows = sectionMatches
         ? section.rows
-        : section.rows.filter((row) => shortcutRowMatches(row, normalizedQuery)
-          || (queryChord !== null && row.shortcut.split(/\s+\/\s+/).some((chord) => shortcutSearchChord(chord) === queryChord)));
+        : section.rows.filter((row) => shortcutRowMatches(row, normalizedQuery, queryChord, primaryChord));
 
       return { ...section, rows: [...rows] };
     })
@@ -541,9 +560,20 @@ export function shortcutAccessibleLabel(label: string, shortcut: string): string
   return label + ' tool, shortcut ' + shortcut;
 }
 
-function shortcutRowMatches(row: ShortcutHelpRow, normalizedQuery: string): boolean {
-  return row.action.toLowerCase().includes(normalizedQuery) ||
-    row.shortcut.toLowerCase().includes(normalizedQuery);
+function shortcutRowMatches(
+  row: ShortcutHelpRow,
+  normalizedQuery: string,
+  queryChord: string | null,
+  primaryChord: string | null,
+): boolean {
+  if (row.action.toLowerCase().includes(normalizedQuery)) return true;
+  if (queryChord === null) return row.shortcut.toLowerCase().includes(normalizedQuery);
+
+  const aliasesPrimary = PRIMARY_SEARCH_SHORTCUT_VALUES.has(row.shortcut);
+  const expected = aliasesPrimary ? primaryChord : queryChord;
+  return expected !== null && row.shortcut.split(/\s+\/\s+/).some((chord) => (
+    shortcutSearchChord(chord.replace(/ mask$/, ''), aliasesPrimary) === expected
+  ));
 }
 
 interface KeymapDialogs {
