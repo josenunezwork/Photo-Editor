@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "1960c9cb5262f766a67d05b4d8d7e69212837b36",
-  "editorRevision": "1960c9cb5262f766a67d05b4d8d7e69212837b36",
+  "qualifiedBase": "a61b36f0d0471e6168d50dcbf7139637d5c3a115",
+  "editorRevision": "a61b36f0d0471e6168d50dcbf7139637d5c3a115",
   "files": [
     {
       "path": "index.html",
@@ -1441,13 +1441,13 @@
     },
     {
       "path": "scripts/generalImageWorker/contactShadow.py",
-      "sha256": "f15c2467fff3103a7fff2fc0ace0d561298d974fc8e5383eb7ddca2887f029ed",
-      "bytes": 28598
+      "sha256": "a0c066c24c5ca41e80ca372187f21d7fd22a50f8519e36538ab9f3fc3e2edf34",
+      "bytes": 30286
     },
     {
       "path": "scripts/generalImageWorker/contactShadow_test.py",
-      "sha256": "22fb8fe85fed59ab88db7dae55be5e59758aa8ee2a9f50b6f97604fe22dea8e4",
-      "bytes": 31033
+      "sha256": "1776953e6eb470db1bc0b44522f4f058d82cca0683851852fc3f912d11d863c2",
+      "bytes": 33445
     },
     {
       "path": "scripts/generalImageWorker/criteriaRevisionModelContract.ts",
@@ -1501,8 +1501,8 @@
     },
     {
       "path": "scripts/generalImageWorker/dockerRunner.ts",
-      "sha256": "076407cbdc6512ff8e58c1ea4d56147c152757e001f6d0c35bbbbfa280306b33",
-      "bytes": 18700
+      "sha256": "0aad658b0b3632a84e8f3181c11cb7fd539d444b2b07d34fed353bfc0db585f7",
+      "bytes": 18657
     },
     {
       "path": "scripts/generalImageWorker/durableJournalDirectory.ts",
@@ -1701,8 +1701,8 @@
     },
     {
       "path": "scripts/generalImageWorker/modelContract.ts",
-      "sha256": "4857269fdc492121beff423db8cd99057c8c4502d9616a3cdd902877e0b048b7",
-      "bytes": 273811
+      "sha256": "b2ba08647d09a447e32b0dfeab2cf9ed063654e3d42e80253a6eee478f0562de",
+      "bytes": 273817
     },
     {
       "path": "scripts/generalImageWorker/modelContractTestView.ts",
@@ -1776,13 +1776,13 @@
     },
     {
       "path": "scripts/generalImageWorker/pythonPreludes.ts",
-      "sha256": "5734ccdabef5e8e3a267a5b84ea46eba9f681839235bf2c6803d189d718545b8",
-      "bytes": 18136
+      "sha256": "7503940f3bb93867e0fa66a0c563fc5149f4e5c20c3405df2df85012370af4c6",
+      "bytes": 18137
     },
     {
       "path": "scripts/generalImageWorker/pythonToolCatalog.ts",
-      "sha256": "3d9bf2ccb1f65257de959addcb3361fa99e30eabc64f1d16274ecffadb70ec99",
-      "bytes": 67630
+      "sha256": "daeeabffe84c78fd18c39c4374cbf81caee8d9d050527adddf72718c018eedb1",
+      "bytes": 67866
     },
     {
       "path": "scripts/generalImageWorker/pythonToolContext.ts",
@@ -1821,13 +1821,13 @@
     },
     {
       "path": "scripts/generalImageWorker/recolorToTarget.py",
-      "sha256": "2fbc4a5e208e368b22378d9a2ff127f292e515cb36430c0d546cf5ddd9104600",
-      "bytes": 70502
+      "sha256": "99f831d776405ac1e44ced9e7c7442f2ecabaa753f0d5e47eb559dcccc719ab2",
+      "bytes": 73965
     },
     {
       "path": "scripts/generalImageWorker/recolorToTarget_test.py",
-      "sha256": "627f28bb6b9b9add304fc4445aa38a1fa46ea2733030c8719a39366020a45a5b",
-      "bytes": 53246
+      "sha256": "ccf43dac43fc8857faccb3af126022d9c40edf3bc0ae78b04bacea4cd690694e",
+      "bytes": 54557
     },
     {
       "path": "scripts/generalImageWorker/refineMaskEdges.py",
@@ -1881,8 +1881,8 @@
     },
     {
       "path": "scripts/generalImageWorker/service.ts",
-      "sha256": "eaa7356043cedbbaa6fade175073851d3cd09d4eee4f414c34667fe3d61836d7",
-      "bytes": 311149
+      "sha256": "fc257047c9f67b887a4567f6193d7fd4622b977c0efacc5ae8ea23416a287de5",
+      "bytes": 311354
     },
     {
       "path": "scripts/generalImageWorker/serviceScheduler.ts",
