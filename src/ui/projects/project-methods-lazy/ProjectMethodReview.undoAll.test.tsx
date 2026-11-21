@@ -9,6 +9,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import * as snapshots from '@/lib/library/projectDocuments';
 import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
+import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
 import { PRIMARY } from './projectMethodsStyles';
 
 const items = vi.hoisted(() => ({ value: [] as unknown[] }));
@@ -194,7 +195,7 @@ it('keeps the sticky review bar flush against the dialog body and scrolls the Un
   Element.prototype.scrollIntoView = scrollIntoView;
   try {
     const footer = renderReview();
-    const nav = await screen.findByRole('navigation');
+    const nav = await screen.findByRole('navigation', { name: REVIEW_COPY.navigation });
     expect(nav.className).toContain('-top-4');
     expect(nav.className).not.toContain('-mx-4');
     expect(screen.getByRole('heading', { name: COPY.checksSection(1) }).className).toContain('scroll-mt-16');
