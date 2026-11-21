@@ -824,7 +824,7 @@ describe('generalImage multi-plan hard-task controller flow', () => {
     expect(worker.experimentBatch).toHaveBeenCalledOnce();
     expect(worker.experimentBatch).toHaveBeenCalledWith(expect.objectContaining({
       experiments: Array.from({ length: 2 }, () => expect.objectContaining({ targetRegionId: floor.id, maskRegionIds: [broad.id], assets: [source] })),
-    }), expect.any(AbortSignal));
+    }), expect.any(AbortSignal), expect.any(Function));
     expect(worker.imageEdit).not.toHaveBeenCalled();
     expect(canvas.publish).not.toHaveBeenCalled();
     controller.dispose();
