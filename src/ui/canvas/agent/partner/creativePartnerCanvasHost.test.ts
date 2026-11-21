@@ -120,6 +120,23 @@ it('prepares a mark removal on the device when the model route is selected', asy
   expect(f.adapter.captureProviderImage).not.toHaveBeenCalled();
 });
 
+it('drafts the named corner logo repair while preserving the rest of the locker photo', async () => {
+  const f = fixture();
+  const prepare = vi.fn(async () => true);
+  f.adapter.prepareMarkRemoval = prepare;
+  await f.session.admitSource(f.document);
+  const before = useEditorStore.getState();
+  const text = 'Remove the little logo in the bottom right. Keep the rest of the locker photo exactly the same.';
+  expect(f.session.client.dispatch({ type: 'submit', text, context: f.session.client.getView().inputContext }).code).toBe('accepted');
+  await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+  expect(prepare).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ origin: 'local' }),
+    { target: 'logo', corner: 'bottom-right', cornerOnly: true, red: false, supported: true }, expect.any(AbortSignal));
+  expect(f.session.client.getView().currentDraft?.graph.operations).toMatchObject([{ kind: 'mark-removal' }]);
+  expect(f.adapter.captureProviderImage).not.toHaveBeenCalled();
+  expect(useEditorStore.getState().document).toBe(before.document);
+  expect(useEditorStore.getState().history).toBe(before.history);
+});
+
 it('keeps a compound native draft available when a logo step requires a separate repair', async () => {
   const f = fixture();
   const prepare = vi.fn(async () => true);

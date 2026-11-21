@@ -304,9 +304,11 @@ export function AskExperience(props: AskExperienceProps) {
   // UX10 A4: the on-device route has said it cannot make this change as asked. With an engine offered or connected the
   // reply is one sentence and one button that opens the engine with the person's words; nothing is sent by it.
   const onDeviceCannot = !offTopic && !needsAnswer && !specificLocalHint && (subjectBackgroundFailure !== null || refusedUnsupported);
-  const retouchTarget = latestMessage?.replyDrafted || latestMessage?.discarded ? null : readRetouchRemoveTarget(latestWords);
+  const retouchFinished = latestMessage?.replyDrafted || latestMessage?.discarded;
+  const markRemovalRequest = retouchFinished ? null : readMarkRemovalRequest(latestWords);
+  const retouchTarget = retouchFinished ? null : readRetouchRemoveTarget(latestWords)
+    ?? (markRemovalRequest ? { target: markRemovalRequest.target, toolsOnly: markRemovalRequest.cornerOnly } : null);
   const retouchRequest = retouchTarget !== null;
-  const markRemovalRequest = retouchRequest ? readMarkRemovalRequest(latestWords) : null;
   const markRemovalWorking = markRemovalRequest !== null && (view.execution !== 'idle' || view.successor !== null);
   const engineWords = !retouchTarget && draft.text.trim().length > 0 ? draft.text : latestWords;
   const needsAreaClauses = view.brief?.clauses.filter(clause => clause.support === 'needs-target') ?? [];
