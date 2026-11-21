@@ -3126,10 +3126,10 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
             releaseTask?.();
             releaseTask = null;
           }
-          const runBranch = async (parsed: GeneralImageExperimentRequest) => {
-            let reference: Awaited<ReturnType<WorkingInputRegistry['validatePythonReference']>> = null;
-            try {
-              return await runWorkerDockerBranch(pool, batchAbort.signal, async () => {
+          const runBranch = (parsed: GeneralImageExperimentRequest) =>
+            runWorkerDockerBranch(pool, batchAbort.signal, async () => {
+              let reference: Awaited<ReturnType<WorkingInputRegistry['validatePythonReference']>> = null;
+              try {
                 if (!batchCurrent()) return refusal;
                 const approvedMask = parsed.targetRegionId === undefined ? permissionMask : firstRegistry.effectiveMaskAsset(parsed.targetRegionId);
                 // Measure scope before subtracting subjects so a whole-photo mask cannot become bulk-edit authority.
@@ -3176,8 +3176,10 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
                 if (!batchCurrent()) return refusal;
                 cacheOutput(enforced.pixels, response);
                 return workingOutput ? { ...enforced, workingOutput } : enforced;
-              });
-            } catch (error) {
+              } finally {
+                if (reference) working?.discardPythonReference(reference.token);
+              }
+            }).catch(error => {
               if (stopRequested || controller.signal.aborted) return refusal;
               if (!hasBatchError) {
                 hasBatchError = true;
@@ -3186,10 +3188,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
               abortBatch();
               void cleanup(operation!).catch(() => undefined);
               throw error;
-            } finally {
-              if (reference) working?.discardPythonReference(reference.token);
-            }
-          };
+            });
           const settled = await Promise.allSettled(batch.experiments.map(async (parsed, index) => {
             const outcome = await runBranch(parsed);
             if (experimentStreamId && batchCurrent()) {
