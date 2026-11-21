@@ -35,7 +35,9 @@ export function analyseLookPhoto(sample: LightBackgroundSample, statistics: Phot
   const subject = analysePhotoStatistics(sample.data, coverage);
   return { ...statistics, subjectBounds: { x: left / mask.width, y: top / mask.height,
     width: (right - left + 1) / mask.width, height: (bottom - top + 1) / mask.height },
-    subjectDarkFraction: subject?.darkFraction ?? statistics.subjectDarkFraction, subjectLowLuminance: subject?.lowLuminance ?? statistics.subjectLowLuminance };
+    subjectDarkFraction: subject?.darkFraction ?? statistics.subjectDarkFraction,
+    subjectLowLuminance: subject?.lowLuminance ?? statistics.subjectLowLuminance,
+    subjectMedianLuminance: subject?.medianLuminance ?? statistics.subjectMedianLuminance };
 }
 
 /** Inverse GIMP brightness/contrast keeps the full curve above black and below white. */

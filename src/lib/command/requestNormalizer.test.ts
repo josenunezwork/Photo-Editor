@@ -28,6 +28,15 @@ describe('shared conversational edge normaliser across Ask matchers', () => {
       }
     }
     expect(stripConversationalEdgesV1('now, okay can you please make it warmer, thanks!')).toBe('make it warmer');
+    expect(stripConversationalEdgesV1('try warmer')).toBe('warmer');
+    expect(stripConversationalEdgesV1('try cooler')).toBe('cooler');
+    expect(stripConversationalEdgesV1('try a bit less')).toBe('a bit less');
+    expect(stripConversationalEdgesV1('and try a bit cooler')).toBe('a bit cooler');
+    expect(stripConversationalEdgesV1('try making it warmer')).toBe('warmer');
+    expect(stripConversationalEdgesV1('try to make it warmer')).toBe('make it warmer');
+    expect(stripConversationalEdgesV1('try warmer', { keepLeadingTry: true })).toBe('try warmer');
+    expect(stripConversationalEdgesV1('country club')).toBe('country club');
+    expect(stripConversationalEdgesV1('symmetry')).toBe('symmetry');
     expect(stripConversationalEdgesV1('make it look like now')).toBe('make it look like now');
     expect(stripConversationalEdgesV1('andes warmer')).toBe('andes warmer');
     expect(stripConversationalEdgesV1('warmer pleased')).toBe('warmer pleased');

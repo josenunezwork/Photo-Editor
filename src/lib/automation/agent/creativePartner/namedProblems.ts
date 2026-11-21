@@ -19,6 +19,7 @@ export function readColourCastRequest(text: string): ColourCast | null {
   if (/^(?:(?:fix|correct|balance) (?:the )?white balance|neutrali[sz]e (?:the )?colou?rs)$/u.test(words)) return 'neutral';
   const removed = /^(?:remove|fix|correct|reduce) (?:the |a |an )?(blue|yellow|green|magenta|orange|red) (?:colou?r )?cast$/u.exec(words);
   if (removed) return removed[1] as ColourCast;
+  if (/^(?:(?:(?:it|this|that|(?:(?:the|this|that|my) )?(?:photo|image|picture)) )?has (?:a |an )?)?(?:(?:colou?r|fluorescent|tungsten) cast|(?:weird|strange|odd|off|fluorescent) tint)$/u.test(words)) return 'neutral';
   const complaint = readPhotoComplaint(words);
   if (complaint && /^(?:blue|yellow|green|magenta|orange|red)$/u.test(complaint)) return complaint as ColourCast;
   const less = /^(?:make it )?less (blue|yellow|green|magenta|orange|red) overall$/u.exec(words);

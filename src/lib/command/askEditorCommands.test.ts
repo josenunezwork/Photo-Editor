@@ -191,6 +191,24 @@ it.each(['remove the spot', 'remove this blemish', 'clean up the dust'])('hands 
   expect(askEditorCommands(commands, words).map(command => command.id)).toEqual(['tool.heal']);
 });
 
+it.each([
+  'remove the red promotional text',
+  'remove the logo in the corner',
+  'erase the watermark',
+  'delete the stamp',
+  'remove the label',
+  'remove that object',
+])('offers Heal and Clone in deterministic order for %s', words => {
+  for (const catalog of [commands, [...commands].reverse()]) {
+    expect(askEditorCommands(catalog, words).map(command => command.id)).toEqual(['tool.heal', 'tool.clone']);
+  }
+  const colonCatalog: PaletteCommand[] = [
+    { id: 'tool:clone', title: 'Clone', group: 'Tools', enabled: true, run: () => {} },
+    { id: 'tool:heal', title: 'Healing Brush', group: 'Tools', enabled: true, run: () => {} },
+  ];
+  expect(askEditorCommands(colonCatalog, words).map(command => command.id)).toEqual(['tool:heal', 'tool:clone']);
+});
+
 it.each(['reduce the noise', 'reduce a noise', 'reduce an noise', 'reduce noise', 'make it less grainy', 'less grain', 'clean up the noise', 'denoise'])('offers the same denoise command for %s', words => {
   expect(askEditorCommands(commands, words).map(command => command.title)).toEqual(['Denoise (Non-Local Means)']);
 });
