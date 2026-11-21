@@ -1,9 +1,10 @@
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { parseGeneralImageCollateralBoxes } from '@/lib/automation/generalImage/collateralFacts';
-import { allowedFromBoxes, buildCollateralRegions, ciede2000, collateralEvidenceCrops, collateralEvidenceFact, collateralGateFact, COLLATERAL_GATE_EVIDENCE_THRESHOLDS, COLLATERAL_GATE_MEASUREMENT_ONLY, COLLATERAL_GATE_THRESHOLDS, COLLATERAL_GATE_VERSION, evaluateCollateralGate, srgbToLab, type CollateralGateReport } from './collateralGate';
+import { allowedFromBoxes, blurredLab, buildCollateralRegions, ciede2000, collateralEvidenceCrops, collateralEvidenceFact, collateralGateFact, COLLATERAL_GATE_EVIDENCE_THRESHOLDS, COLLATERAL_GATE_MEASUREMENT_ONLY, COLLATERAL_GATE_THRESHOLDS, COLLATERAL_GATE_VERSION, evaluateCollateralGate, srgbToLab, type CollateralGateReport } from './collateralGate';
 
 const W = 200, H = 160, N = W * H;
 function textured(): Uint8Array {
@@ -45,6 +46,17 @@ describe('collateral gate colour science', () => {
   it('converts sRGB white and black to the Lab extremes', () => {
     expect(srgbToLab(1, 1, 1)[0]).toBeCloseTo(100, 2);
     expect(srgbToLab(0, 0, 0)[0]).toBeCloseTo(0, 6);
+  });
+  it.each([
+    [17, 13, 1, 'b239a21cff567986dc5141632e8b5a4b03a5bcc0c0924a8d6bef82b09c5a4607'],
+    [1, 7, 1, '445571c4cf2bada8650b18b361d9c7c3f018bde7afb23b6594980b77cc5733df'],
+    [4, 2, 2, 'c52301d0997d7956d755212f68b5b64dffeabc9652170637bf6aa73bc4c48a7b'],
+  ] as const)('preserves exact blurred Lab on a %i × %i frame with sigma %i', (width, height, sigma, expected) => {
+    const rgba = Uint8Array.from({ length: width * height * 4 }, (_, i) => (i * i * 11 + i * 17) % 256);
+    const lab = blurredLab(rgba, width, height, sigma);
+    const bytes = Buffer.alloc(lab.length * 4);
+    lab.forEach((sample, i) => bytes.writeFloatLE(sample, i * 4));
+    expect(createHash('sha256').update(bytes).digest('hex')).toBe(expected);
   });
 });
 

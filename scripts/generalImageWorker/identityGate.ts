@@ -277,16 +277,31 @@ function ssimMap(a: Float32Array, b: Float32Array, w: number, h: number): Float6
 
 /** scipy correlate1d of a float32 plane along x (axis 1) or y (axis 0), float64 accumulation, float32 output. */
 function correlate1d(plane: Float32Array, w: number, h: number, weights: readonly number[], alongX: boolean, mode: 'constant' | 'reflect'): Float32Array {
-  const radius = (weights.length - 1) >> 1, out = new Float32Array(w * h), n = alongX ? w : h;
+  const radius = (weights.length - 1) >> 1;
+  const out = new Float32Array(w * h);
+  const axisLength = alongX ? w : h;
+  const stride = alongX ? 1 : w;
+  const radiusOffset = radius * stride;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const at = alongX ? x : y;
-    let s = 0;
-    for (let k = -radius; k <= radius; k++) {
-      let j = at + k;
-      if (j < 0 || j >= n) { if (mode === 'constant') continue; j = reflect(j, n); }
-      s += weights[k + radius]! * plane[alongX ? y * w + j : j * w + x]!;
+    const index = y * w + x;
+    let sum = 0;
+    if (at >= radius && at < axisLength - radius) {
+      for (let k = 0, offset = index - radiusOffset; k < weights.length; k++, offset += stride) {
+        sum += weights[k]! * plane[offset]!;
+      }
+    } else {
+      const axisStart = index - at * stride;
+      for (let k = 0; k < weights.length; k++) {
+        let sample = at - radius + k;
+        if (sample < 0 || sample >= axisLength) {
+          if (mode === 'constant') continue;
+          sample = reflect(sample, axisLength);
+        }
+        sum += weights[k]! * plane[axisStart + sample * stride]!;
+      }
     }
-    out[y * w + x] = s;
+    out[index] = sum;
   }
   return out;
 }

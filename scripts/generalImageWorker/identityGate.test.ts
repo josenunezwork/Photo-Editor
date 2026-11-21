@@ -1,9 +1,10 @@
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { buildCollateralRegions } from './collateralGate';
-import { evaluateIdentityGate, identityErodeRadius, IDENTITY_GATE_HARD_RULES, IDENTITY_GATE_PERSON_WORK_MAX_LONG_EDGE, IDENTITY_GATE_REASONS, IDENTITY_GATE_SMALL_PERSON_MAX_LONG_EDGE, IDENTITY_GATE_SMALL_PERSON_MIN_SHORT_EDGE, IDENTITY_GATE_THRESHOLDS, type IdentityInstance } from './identityGate';
+import { evaluateIdentityGate, identityErodeRadius, IDENTITY_GATE_HARD_RULES, IDENTITY_GATE_PERSON_WORK_MAX_LONG_EDGE, IDENTITY_GATE_REASONS, IDENTITY_GATE_SMALL_PERSON_MAX_LONG_EDGE, IDENTITY_GATE_SMALL_PERSON_MIN_SHORT_EDGE, IDENTITY_GATE_THRESHOLDS, skimageCanny, type IdentityInstance } from './identityGate';
 
 // 128 px synthetic scene written by __fixtures__/identityGate/make-golden.py: a textured blue product with a lettering plate
 // (rows 8..72, cols 8..80), a skin-tone person (cols 88..122) and a background; golden.json is identity_score.py's output.
@@ -18,6 +19,13 @@ async function scene() {
 }
 
 describe('identity gate', () => {
+  it.each([
+    [17, 13, 1, 'b3888e059424be0c57c624d0f014d7db846dccc43af7d7d1639a0011dac31853'],
+    [5, 7, 2, '1c8b63f355ddc5468c7bd45d6d07ae089348e8ad8b109923edd098183560083b'],
+  ] as const)('preserves exact Canny edges on a %i × %i frame with sigma %i', (width, height, sigma, expected) => {
+    const plane = Float32Array.from({ length: width * height }, (_, i) => ((i * i * 11 + i * 17) % 256) * (100 / 255));
+    expect(createHash('sha256').update(skimageCanny(plane, width, height, sigma, 1, 3)).digest('hex')).toBe(expected);
+  });
   it('passes identical images with every dE at 0', async () => {
     const s = await scene(), r = evaluateIdentityGate({ source: s.source, candidate: await s.cand('identical'), width: W, height: H, instances: s.instances() });
     expect(r.pass).toBe(true); expect(r.failures).toEqual([]);
