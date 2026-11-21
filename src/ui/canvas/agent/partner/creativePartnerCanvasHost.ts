@@ -928,6 +928,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             ?? (customAlpha ? reviewedSelectionAlpha8DigestV1(request.attempt.source.width, request.attempt.source.height, customAlpha) : null);
           let region = subjectBackgroundRegions.get(target.target);
           if (customDigest && region?.maskDigest !== customDigest) region = undefined;
+          // Darkening and replacement can share working coverage but require different full-size mattes.
+          if (replacementBg && region && !inferredBackdropAcceptanceIds.has(region.acceptanceId)) region = undefined;
           if (!region) {
             const resolved = customAlpha
               ? { alpha8: customAlpha, precomputed: replacementBg?.precomputed }
