@@ -24,7 +24,7 @@ and inflates it when a dark one turns pale; texture=1 carries the source's fine 
 import numpy as _rct_np
 from scipy import ndimage as _rct_ndi
 
-RECOLOR_TO_TARGET_REVISION = "recolor-to-target-v9"
+RECOLOR_TO_TARGET_REVISION = "recolor-to-target-v10"
 _rct_MAX_PIXELS = 4_194_304
 _rct_MIN_PIXELS = 16
 _rct_SAMPLE = 200_000
@@ -305,6 +305,50 @@ def _rct_studio_white_mask(image, given, visible, kept, pad):
     return white_bg
 
 
+def _rct_hardware_rim(lightness, seed, allowed):
+    # A recessed fitting interrupts the local paint gradient even when both have the same hue.
+    # Fit that gradient outside the rough part so grey paint in the seed does not become a kept rim.
+    y, x = _rct_np.indices(seed.shape, dtype=_rct_np.float32)
+    plane = _rct_np.stack((_rct_np.ones_like(y), y - y.mean(), x - x.mean()), axis=-1)
+    background = allowed & ~_rct_ndi.binary_dilation(seed, iterations=3)
+    if int(background.sum()) < 24:
+        return seed
+    fit = _rct_np.linalg.lstsq(plane[background], lightness[background], rcond=None)[0]
+    residual = lightness - plane @ fit
+    center = _rct_np.median(residual[background])
+    error = abs(residual[background] - center)
+    # A neighboring door seam can sit in the reference ring. Trim it before estimating paint noise.
+    typical = abs(residual - center) < max(2.5, 3 * _rct_np.median(error))
+    reference = background & typical
+    if int(reference.sum()) >= 24:
+        fit = _rct_np.linalg.lstsq(plane[reference], lightness[reference], rcond=None)[0]
+        residual = lightness - plane @ fit
+    smooth = _rct_ndi.gaussian_filter(residual, 0.6)
+    sample = smooth[background]
+    noise = _rct_np.median(abs(sample - _rct_np.median(sample)))
+    different = allowed & (abs(smooth) > max(3.4, 4.5 * noise))
+    # Close short runs where the bevel crosses the paint tone, then round off isolated protrusions.
+    closed = _rct_ndi.binary_closing(different, structure=_rct_np.ones((3, 3), bool), iterations=2)
+    rounded = _rct_ndi.binary_opening(_rct_ndi.binary_fill_holes(closed))
+    labels, count = _rct_ndi.label(rounded & allowed)
+    overlaps = _rct_np.bincount(labels[seed], minlength=count + 1)
+    overlaps[0] = 0
+    if not overlaps.any():
+        return seed
+    rim = labels == overlaps.argmax()
+    # With an ambiguous contour, retain the specular/recess proposal instead of attaching to the next part.
+    area = int(seed.sum())
+    if not 0.65 * area <= int(rim.sum()) <= 1.3 * area or int(overlaps.max()) < 0.60 * area:
+        return seed
+    # The center can have the same lightness as the paint. Keep it when refining the silhouette.
+    core = _rct_ndi.binary_erosion(seed, iterations=2)
+    radius = 3 if min(_rct_np.count_nonzero(seed.any(axis=0)), _rct_np.count_nonzero(seed.any(axis=1))) >= 24 else 2
+    offset = _rct_np.arange(-radius, radius + 1)
+    disk = offset[:, None] ** 2 + offset ** 2 <= radius ** 2
+    filled = _rct_ndi.binary_fill_holes(rim | core)
+    return _rct_ndi.binary_opening(filled, structure=disk) & allowed
+
+
 def _rct_auto_hardware_mask(image, given, visible, kept, white_bg):
     """Detects neutral metallic/hardware regions (low-chroma, high-specular, compact small repeated parts such as
     chrome/silver handles, locks, and number plates) inside the masked region so recolor_to_target protects them by
@@ -419,7 +463,17 @@ def _rct_auto_hardware_mask(image, given, visible, kept, white_bg):
         dark_bevel = rim & (L[py0:py1, px0:px1] <= 28.0) & (C[py0:py1, px0:px1] <= dark_rim_cap) & inner[py0:py1, px0:px1]
         if dark_bevel.any():
             local = _rct_ndi.binary_fill_holes(local | dark_bevel)
-        out[y0 + py0:y0 + py1, x0 + px0:x0 + px1] |= local
+        if paint_C < 8.0 and float(filled.mean()) < 0.97:
+            # Permit a few exterior samples on all sides, even when the proposal overhangs the true part.
+            ry0, ry1 = max(0, py0 - 5), min(crop_h, py1 + 5)
+            rx0, rx1 = max(0, px0 - 5), min(crop_w, px1 + 5)
+            patch = (slice(ry0, ry1), slice(rx0, rx1))
+            padded = _rct_np.zeros((ry1 - ry0, rx1 - rx0), bool)
+            padded[py0 - ry0:py1 - ry0, px0 - rx0:px1 - rx0] = local
+            refined = _rct_hardware_rim(L[patch], padded, crop_work[patch])
+            out[y0 + ry0:y0 + ry1, x0 + rx0:x0 + rx1] |= refined
+        else:
+            out[y0 + py0:y0 + py1, x0 + px0:x0 + px1] |= local
     return out if out.any() else None
 
 
@@ -654,6 +708,8 @@ def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=Tru
     the result's texture over the source's (1 is the source's). texture=0 is recolor-to-target-v7 exactly.
     exclude_white_holes (default True): on studio-white backdrops (L* > 90, C* < 8), excludes studio-white holes inside
     the product mask from recolouring (unless the surface itself is white) and guards edge growth against white backdrop.
+    protect_hardware (default True): preserves compact specular fittings with recessed shadows. On near-neutral paint,
+    follows the fitting's change in lightness against the local paint gradient to avoid leaving grey paint on the rim.
     """
     image = _rct_np.asarray(image_rgba)
     if image.dtype != _rct_np.uint8 or image.ndim != 3 or image.shape[2] != 4:

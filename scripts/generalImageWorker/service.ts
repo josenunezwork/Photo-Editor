@@ -3184,10 +3184,11 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         let rawExperiment: unknown;
         // The runner parses its request again: by now the named region masks are assets, so the handles are not sent a second time.
         const {localRepairInput:_localRepairInput,currentRegionInput:_currentRegionInput,maskRegionIds:_maskRegionIds,repairScope:_repairScope,...ordinaryExperiment}=parsed;
-        const fallbackOpenBoxes = !ordinaryExperiment.openFindingBoxes && parsed.localRepairInput?.footprint.kind === 'finding-scoped'
-          ? parsed.localRepairInput.footprint.boxes.map(box => ({ x: box.x, y: box.y, width: box.width, height: box.height, severity: 'major' as const, category: 'other' as const, origin: 'inherited' as const }))
-          : undefined;
-        const runnerRequest = fallbackOpenBoxes ? { ...ordinaryExperiment, openFindingBoxes: fallbackOpenBoxes, assets } : { ...ordinaryExperiment, assets };
+        const findingFootprint = parsed.localRepairInput?.footprint.kind === 'finding-scoped' ? parsed.localRepairInput.footprint : null;
+        const fallbackOpenBoxes = findingFootprint?.boxes.map(box => ({ x: box.x, y: box.y, width: box.width, height: box.height, severity: 'major' as const, category: 'other' as const, origin: 'inherited' as const }));
+        const openFindingBoxes = ordinaryExperiment.openFindingBoxes ?? fallbackOpenBoxes;
+        const verifiedCleanBoxes = ordinaryExperiment.verifiedCleanBoxes ?? findingFootprint?.verifiedCleanBoxes;
+        const runnerRequest = { ...ordinaryExperiment, assets, ...(openFindingBoxes ? { openFindingBoxes } : {}), ...(verifiedCleanBoxes ? { verifiedCleanBoxes } : {}) };
         try { rawExperiment = await options.runner.experiment(runnerRequest, controller.signal); } catch (error) { if (child) child.finish(); throw error; }
         if(currentRegion){const settledPolicy=await routingPolicy(controller.signal);if(!settledPolicy||!authorizationCurrent()||grant.modelPolicy!==JSON.stringify(settledPolicy.policy)){send(response,409,{code:'working-input-unavailable'},origin);return;}}
         if(localRepair){const settledPolicy=await routingPolicy(controller.signal);if(!settledPolicy||!authorizationCurrent()||grant.modelPolicy!==JSON.stringify(settledPolicy.policy)||settledPolicy.imageService!==null&&JSON.stringify(grant.imageService)!==JSON.stringify(settledPolicy.imageService)){send(response,409,{code:'working-input-unavailable'},origin);return;}}

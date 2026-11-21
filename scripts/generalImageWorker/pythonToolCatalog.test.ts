@@ -67,7 +67,7 @@ describe('add_contact_shadow and harmonize_subject_to_scene catalog entries', ()
   it('lists the ringSharpness measurement the helper now returns', () => {
     expect(catalog.addContactShadow!.returns).toContain('flat numeric dict of at most 18 keys');
     expect(catalog.addContactShadow!.returns).toContain('componentsGrounded (parts given a contact shadow)');
-    expect(catalog.addContactShadow!.call).toContain('components="all", bridge_gap_px=0, protect_mask=None, fill_floor_holes_px=0)');
+    expect(catalog.addContactShadow!.call).toContain('components="all", bridge_gap_px=0, protect_mask=None, fill_floor_holes_px=None)');
     expect(catalog.addContactShadow!.returns).toContain('seamBoxes');
     expect(catalog.harmonizeSubjectToScene!.call).toContain('feather_px=2.0, close_px=None, protect_mask=None)');
     expect(catalog.addContactShadow!.inputs).toContain('pass the union of every product or person mask in one call');
@@ -99,7 +99,7 @@ describe('refine_mask_edges and recolor_to_target catalog entries', () => {
 
   it('tells the planner to pass the kept details as protect_mask instead of cutting them out of the mask by hand', () => {
     const recolor = catalog.recolorToTarget!;
-    expect(recolor.revision).toBe('recolor-to-target-v9');
+    expect(recolor.revision).toBe('recolor-to-target-v10');
     expect(recolor.call).toContain('refine_edges=True, protect_mask=None, unmix_edges=True, texture=1.0, exclude_white_holes=True, protect_hardware=True) [global]');
     expect(recolor.inputs).toContain('protect_hardware True (default)');
     expect(recolor.useWhen).toContain('the parts to keep (a label, logo, handles, piping, legs) as protect_mask, rather than thresholding colours or cutting kept parts out of the mask by hand');

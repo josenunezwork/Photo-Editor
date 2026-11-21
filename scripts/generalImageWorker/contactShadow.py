@@ -5,7 +5,7 @@ import math as _shd_math
 import numpy as _shd_np
 from scipy import ndimage as _shd_ndi
 
-CONTACT_SHADOW_REVISION = "add-contact-shadow-v7"
+CONTACT_SHADOW_REVISION = "add-contact-shadow-v8"
 _shd_FLAT = 1.5  # contact shadow is this many times wider than tall (ground perspective)
 _shd_SLAB = 0.03  # lowest fraction of each part's height that rests on the ground
 _shd_SOFT = 0.03  # default softness / part height
@@ -254,8 +254,38 @@ def _shd_bridge_floor(ground, contours, gap):
 
 def _shd_fill_floor_holes(ground, excluded, limit):
     solid = ground >= 0.5
-    holes, _ = _shd_ndi.label(_shd_ndi.binary_fill_holes(solid) & ~solid)
-    keep = _shd_np.bincount(holes.ravel()) <= limit
+    area = int(solid.sum())
+    if area == 0 or area == solid.size:
+        return
+    if limit is None:
+        limit = min(4096, area // 50)
+    if limit == 0:
+        return
+    connected = _shd_np.ones((3, 3), bool)
+    h, w = solid.shape
+    # The crop can cut across the same floor on both sides of a gap. Let those
+    # runs enclose shallow cavities at the bottom without extending the floor sideways.
+    reach = min(32, max(2, w // 40))
+    bottom = _shd_np.pad(solid[-1], reach, mode="edge")
+    bottom = _shd_ndi.binary_closing(bottom, iterations=reach)[reach:-reach] | solid[-1]
+    enclosed = _shd_ndi.binary_fill_holes(_shd_np.vstack((solid, bottom)), structure=connected)[:-1]
+    # SAM can leave a pinhole channel from a floor dropout to the edge.
+    # Close the narrow channel for classification, then require a real cavity inside it.
+    padded = _shd_np.pad(solid, 2, mode="edge")
+    sealed = solid | _shd_ndi.binary_closing(padded, iterations=2)[2:-2, 2:-2]
+    filled = _shd_ndi.binary_fill_holes(sealed, structure=connected)
+    holes, count = _shd_ndi.label((filled | enclosed) & ~solid, structure=connected)
+    inside = (enclosed & ~solid) | (filled & ~sealed)
+    sizes = _shd_np.bincount(holes.ravel())
+    core_sizes = _shd_np.bincount(holes[inside], minlength=count + 1)
+    keep = (sizes <= limit) & (2 * core_sizes >= sizes)
+    for frame in (holes[0, :], holes[:, 0], holes[:, -1]):
+        keep[frame] = False
+    # Only short, shallow gaps with floor on both sides can touch the crop edge.
+    keep[holes[-1, ~bottom]] = False
+    shallow = min(16, max(3, h // 40))
+    deep_labels = _shd_np.bincount(holes[:-shallow].ravel(), minlength=count + 1) > 0
+    keep[holes[-1]] &= ~deep_labels[holes[-1]]
     # One excluded pixel makes the entire hole ambiguous, even if the remainder is editable.
     keep[holes[excluded]] = False
     keep[0] = False
@@ -296,7 +326,7 @@ def _shd_remove_floor_fringe(img, shadow, scene, contact, floor_contacts, gap, s
 
 def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_strength=0.5, cast_strength=None,
                        cast_length_px=None, softness_px=None, ground_mask=None, edit_mask=None, components="all",
-                       bridge_gap_px=0, protect_mask=None, fill_floor_holes_px=0):
+                       bridge_gap_px=0, protect_mask=None, fill_floor_holes_px=None):
     """Darken the scene where each subject part meets the ground.
     Returns revision, pixels, shadow, subjects, ungrounded, seamBoxes and measurements (<= 18 keys).
     """
@@ -359,10 +389,10 @@ def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_
     bridge_gap = int(bridge_gap_px)
     if bridge_gap < 0 or bridge_gap > 32 or bridge_gap != bridge_gap_px:
         raise ValueError("bridge_gap_px must be an integer 0..32")
-    floor_hole_limit = int(fill_floor_holes_px)
-    if floor_hole_limit < 0 or floor_hole_limit > 4096 or floor_hole_limit != fill_floor_holes_px:
-        raise ValueError("fill_floor_holes_px must be an integer 0..4096")
-    if floor_hole_limit and ground_mask is not None:
+    floor_hole_limit = None if fill_floor_holes_px is None else int(fill_floor_holes_px)
+    if floor_hole_limit is not None and (not 0 <= floor_hole_limit <= 4096 or floor_hole_limit != fill_floor_holes_px):
+        raise ValueError("fill_floor_holes_px must be None or an integer 0..4096")
+    if floor_hole_limit != 0 and ground_mask is not None:
         excluded = (cover > 0) | protected | ~visible
         if allowed is not None:
             excluded |= ~allowed
