@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryProject } from '@/lib/library/types';
@@ -153,6 +154,10 @@ describe('ProjectMethodNeedCheckGroups', () => {
       'cropped-at-edge',
     ]);
     expect(groupEls.every(el => el.open)).toBe(true);
+    const reasons = within(screen.getByRole('navigation', { name: REVIEW_COPY.reasons }));
+    const jump = reasons.getAllByRole('button')[2]!;
+    fireEvent.click(jump);
+    expect(document.activeElement).toBe(groupEls[2]!.querySelector('summary'));
 
     // 3-photo enlarge group: both Try Again and Select are shown as plain buttons and pass exact group IDs.
     const enlargeGroup = within(groupEls[0]!);

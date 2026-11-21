@@ -5,6 +5,7 @@ import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { keepProjectMethodResults, reconcileProjectMethodKeep, reconcileProjectMethodUndo, undoProjectMethodResult, type ProjectMethodKeepOutcome,
   type ProjectMethodKeepRefusal } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { methodCapabilityBindingsSuperseded, requireCurrentProjectLook } from '@/lib/automation/project/jobs/projectMethodPlan';
+import { markProjectMethodTiming, measureProjectMethodTiming } from '@/lib/automation/project/jobs/projectMethodTiming';
 import { buildApprovedMarginTextSetting, deserializeBrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import { isMethodCapabilityBindingEnabled, type GeneralImageMethodApprovedMarginMark } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
@@ -33,7 +34,7 @@ import { browserProjectMethodSubjectEvidence } from './projectMethodBrowserSubje
 import { FindLargerOriginalsDialog, type LargerOriginalFileItem } from './FindLargerOriginalsDialog';
 import { prepareMethodComparison, ProjectMethodComparison } from './ProjectMethodComparison';
 import { deriveProjectMethodRowFreshness, passingOrdinals, projectMethodResultRows, type ProjectMethodResultRow, type SavedProjectMethod } from './projectMethodFlow';
-import { projectMethodKeepPorts, projectMethodRekeepCardState, type ProjectMethodKeepEstimate, type ProjectMethodRekeepRefusal } from './projectMethodKeepHost';
+import { projectMethodKeepPorts, projectMethodRekeepCardState, withBulkProjectMethodKeepPorts, type ProjectMethodKeepEstimate, type ProjectMethodRekeepRefusal } from './projectMethodKeepHost';
 import {
   resolveNeedCheckGroupInReview,
   saveApprovedMarginMarksToLook,
@@ -47,6 +48,7 @@ import { undoProjectMethodResults } from '@/lib/automation/project/jobs/projectM
 import { ProjectMethodNeedCheckGroups } from './ProjectMethodNeedCheckGroups';
 import type { ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 import { ProjectMethodReviewMenu, ProjectMethodUndoAllDialog, type ProjectMethodUndoAllPhase } from './ProjectMethodUndoAll';
+import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
 
 const CARD = 'grid min-w-0 grid-cols-1 content-start gap-2 rounded border border-border bg-panel-raised p-3';
 const NONE_MARK_SET_DIGEST = '0'.repeat(64);
@@ -119,6 +121,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   const busy = activity !== null;
   const [undoAllPhase, setUndoAllPhase] = useState<ProjectMethodUndoAllPhase | null>(null);
   const stopKeepRef = useRef(false);
+  const keepInProgress = useRef(false);
   const stopUndoAll = useRef(false);
   // The photos of the last Undo All, and those it left kept; counts are read from the rows so they stay true afterwards.
   const [undoAllSummary, setUndoAllSummary] = useState<{ ordinals: readonly number[]; leftKept: ReadonlySet<number> } | null>(null);
@@ -130,10 +133,11 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   const [undoneChecks, setUndoneChecks] = useState<ReadonlyMap<number, {
     operationId: string; refusal: ProjectMethodRekeepRefusal | null;
   }>>(new Map());
-  const editorDocument = useEditorStore(state => state.document);
-  const editorHistory = useEditorStore(state => state.history);
-  const editorTabs = useDocumentTabsStore(state => state.tabs);
-  const activeEditorTab = useDocumentTabsStore(state => state.activeTabId);
+  const watchRekeepEditor = !busy && rawRows.some(row => row.undoneOperationId);
+  const editorDocument = useEditorStore(state => watchRekeepEditor ? state.document : null);
+  const editorHistory = useEditorStore(state => watchRekeepEditor ? state.history : null);
+  const editorTabs = useDocumentTabsStore(state => watchRekeepEditor ? state.tabs : null);
+  const activeEditorTab = useDocumentTabsStore(state => watchRekeepEditor ? state.activeTabId : null);
   const [availableBytes, setAvailableBytes] = useState<number | null>();
   const keepRequests = useRef(new Map<number, Promise<ProjectMethodKeepEstimate>>());
   const headroomRequest = useRef<Promise<number | null> | null>(null);
@@ -206,36 +210,40 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     const latest = useAutomationJobsStore.getState().jobs.find(item => item.id === jobId);
     const finished = latest && !projectMethodReviewIsLive(latest);
     try {
-      const next = await projectMethodResultRows(automationJobsDatabase, jobId, {
+      const next = await measureProjectMethodTiming('review.ledger-refresh', () => projectMethodResultRows(automationJobsDatabase, jobId, {
         finishedTargets: finished ? latest.plan.projectMethod?.targets : undefined,
         project,
         projectCreatedAt: latest?.plan.projectMethod?.projectCreatedAt,
         reconcileUndo: finished && recoverIntents ? item => reconcileProjectMethodUndo(jobId, item, { database: automationJobsDatabase, getProject: loadProjectStrict }, 'review') : undefined,
         reconcileKeep: finished && recoverIntents ? ordinal => reconcileProjectMethodKeep(jobId, ordinal, { database: automationJobsDatabase, getProject: loadProjectStrict }, 'review') : undefined,
-      });
+      }));
       if (version === refreshVersion.current) setRows(next);
     } catch { /* The job record remains the durable source. */ }
   }, [jobId, project]);
   useEffect(() => {
+    if (keepInProgress.current) return;
     const previous = lastRefresh.current;
     if (previous?.terminal !== terminal || previous.updatedAt !== job?.updatedAt) {
       lastRefresh.current = { terminal, updatedAt: job?.updatedAt };
       void refresh(terminal);
     }
-    if (terminal) return;
-    const timer = window.setInterval(() => { void useAutomationJobsStore.getState().refresh().catch(() => undefined); void refresh(); }, 700);
-    return () => window.clearInterval(timer);
   }, [refresh, terminal, job?.updatedAt]);
+  useEffect(() => {
+    if (terminal) return;
+    // Each item write bumps the job revision, which already triggers a ledger read above.
+    const timer = window.setInterval(() => { void useAutomationJobsStore.getState().refresh().catch(() => refresh()); }, 700);
+    return () => window.clearInterval(timer);
+  }, [refresh, terminal]);
   useEffect(() => {
     if (!terminal) return;
     return subscribeLibraryChanges(change => {
-      if (!change || change.kind === 'look-results-changed' && change.jobId === jobId) void refresh(true);
+      if (!keepInProgress.current && (!change || change.kind === 'look-results-changed' && change.jobId === jobId)) void refresh(true);
     });
   }, [jobId, refresh, terminal]);
   useEffect(() => {
     if (!rows.some(row => row.peerBusy)) return;
     // A peer can release its lock without another journal write, such as when its tab closes.
-    const timer = window.setTimeout(() => { void refresh(true); }, 700);
+    const timer = window.setTimeout(() => { if (!keepInProgress.current) void refresh(true); }, 700);
     return () => window.clearTimeout(timer);
   }, [refresh, rows]);
   useEffect(() => {
@@ -341,19 +349,27 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   }, [actions, busy, checkCapacity, profile, refreshHeadroom, rows, terminal, undoneCheckCurrent]);
 
   const keep = async (ordinals: readonly number[], mode: 'card' | 'ready-only') => {
-    if (!actions || busy || !ordinals.length) return;
+    if (!actions || busy || keepInProgress.current || !ordinals.length) return;
     stopKeepRef.current = false;
+    keepInProgress.current = true;
+    refreshVersion.current += 1;
     setActivity({ kind: 'keep', done: 0, total: ordinals.length, stopping: false });
     // A Keep changes what the last Undo All summary counted.
     setUndoAllSummary(null);
     setShowOnly(null);
     try {
-      const onResult = async (_ordinal: number, _outcome: ProjectMethodKeepOutcome, done: number) => {
+      const onResult = async (ordinal: number, outcome: ProjectMethodKeepOutcome, done: number) => {
         setActivity(current => current?.kind === 'keep' ? { ...current, done } : current);
-        await refresh();
+        // These outcomes acknowledge a settled journal. Review can move the card without reopening the ledger.
+        if (outcome === 'kept' || outcome === 'already-kept') setRows(current => current.map(row => {
+          if (row.ordinal !== ordinal) return row;
+          const { undoneOperationId: _undone, ...keptRow } = row;
+          return { ...keptRow, state: 'kept' };
+        }));
       };
       const outcomes: readonly ProjectMethodKeepOutcome[] = ordinals.length > 1
-        ? await keepProjectMethodResults(jobId, ordinals, projectMethodKeepPorts(actions), onResult, mode, () => stopKeepRef.current)
+        ? await measureProjectMethodTiming('review.bulk-keep', () => withBulkProjectMethodKeepPorts(actions,
+          ports => keepProjectMethodResults(jobId, ordinals, ports, onResult, mode, () => stopKeepRef.current)))
         : await keepProjectMethodResults(jobId, ordinals, projectMethodKeepPorts(actions), onResult, mode);
       setMessages(current => {
         const next = new Map(current);
@@ -368,10 +384,16 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
         return next;
       });
     } finally {
-      await refresh();
-      await useAutomationJobsStore.getState().refresh().catch(() => undefined);
-      await refreshHeadroom();
+      await Promise.all([
+        measureProjectMethodTiming('review.jobs-refresh', () => useAutomationJobsStore.getState().refresh().catch(() => undefined)),
+        measureProjectMethodTiming('review.capacity-refresh', refreshHeadroom),
+      ]);
+      const latest = useAutomationJobsStore.getState().jobs.find(item => item.id === jobId);
+      lastRefresh.current = { terminal: Boolean(latest && !projectMethodReviewIsLive(latest)), updatedAt: latest?.updatedAt };
+      await refresh(true);
+      keepInProgress.current = false;
       setActivity(null);
+      markProjectMethodTiming('review.keep-complete');
     }
   };
   const undo = async (ordinal: number) => {
@@ -680,13 +702,34 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   const showKeepAllReady = terminal && Boolean(actions) && prepared.length > 0 && !staleLook
     && (passing.length > 0 || awaitingBulkCapacity);
   const doneIsPrimary = terminal && !showKeepAllReady;
-  const preparedHeading = changed.length > 0 ? COPY.readySection(changed.length)
-    : kept === prepared.length ? COPY.keptSection(kept) : COPY.preparedSection(prepared.length);
+  const readyCount = prepared.filter(row => row.state === 'changed').length;
+  const undoneCount = prepared.length - readyCount - kept;
+  const readySection = { state: 'changed', id: 'method-review-prepared', count: readyCount, heading: COPY.readySection(readyCount), label: REVIEW_COPY.ready(readyCount) } as const;
+  const otherSections = [
+    { state: 'kept', id: 'method-review-kept', count: kept, heading: COPY.keptSection(kept), label: REVIEW_COPY.kept(kept) },
+    { state: 'undone', id: 'method-review-undone', count: undoneCount, heading: REVIEW_COPY.undone(undoneCount), label: REVIEW_COPY.undone(undoneCount) },
+  ] as const;
+  const sections = [readySection, ...otherSections];
+  const firstResultSection = sections.find(section => section.count > 0);
+  const focusSection = (id: string) => {
+    const heading = document.getElementById(id);
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView?.({ block: 'start' });
+  };
+  const sectionLink = (id: string, label: string) => <a className={BUTTON} href={`#${id}`} key={id} onClick={event => {
+    event.preventDefault();
+    focusSection(id);
+  }}>{label}</a>;
   return <section aria-labelledby="project-method-review-title" className="grid gap-4" data-project-method-review={terminal ? 'ready' : 'running'}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="text-[13px] font-semibold text-primary" id="project-method-review-title" ref={initialSection === 'progress' ? setSectionTarget : undefined} tabIndex={-1}>{COPY.reviewTitle}</h3>
       {!terminal ? <p className="text-[12px] text-secondary" role="status">{total ? COPY.preparing(done, total) : COPY.starting}</p> : null}
     </div>
+    {(prepared.length > 0 || checks.length > 0) && !showOnly ? <nav aria-label={REVIEW_COPY.navigation} className="sticky top-0 z-10 flex flex-wrap gap-2 bg-panel py-2" data-project-method-review-navigation="true">
+      {readySection.count > 0 ? sectionLink(readySection.id, readySection.label) : null}
+      {checks.length > 0 ? sectionLink('method-review-checks', REVIEW_COPY.checks(checks.length)) : null}
+      {otherSections.filter(section => section.count > 0).map(section => sectionLink(section.id, section.label))}
+    </nav> : null}
     {profile ? <p className="text-[12px] text-secondary">{COPY.resultSize(profile.width, profile.height)}</p> : null}
     {stepActivityParts.length > 0 ? (
       <p className="text-[12px] text-secondary" data-project-method-step-activity="true">
@@ -742,18 +785,21 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     </div> : null}
     {stopped ? <p className="text-[12px] text-secondary" ref={initialSection === 'stopped' ? setSectionTarget : undefined} tabIndex={-1}>{COPY.runStopped(done, total)}</p> : null}
     {terminal && !actions && (changed.length > 0 || kept > 0) ? <p className="text-[12px] text-secondary">{COPY.keepUnavailable}</p> : null}
-    {prepared.length ? <section aria-labelledby="method-review-prepared" className="grid gap-2">
-      <h4 className="text-[13px] font-semibold text-primary" id="method-review-prepared" ref={initialSection === 'ready' ? setSectionTarget : undefined} tabIndex={-1}>
-        {preparedHeading}
-      </h4>
-      {undoAllSummary ? <div className="flex flex-wrap items-center gap-2" data-project-method-undo-all-summary="true">
+    {undoAllSummary ? <div className="flex flex-wrap items-center gap-2" data-project-method-undo-all-summary="true">
         <p className="text-[12px] tabular-nums text-primary" role="status">{COPY.undoAllSummary(putBackCount, undoAllSummary.ordinals.length - putBackCount)}</p>
         {showOnly ? <button className={BUTTON} onClick={() => setShowOnly(null)} type="button">{COPY.undoAllShowAll}</button>
           : undoAllSummary.leftKept.size > 0 && putBackCount < undoAllSummary.ordinals.length
             ? <button className={BUTTON} onClick={() => setShowOnly(undoAllSummary.leftKept)} type="button">{COPY.undoAllShowThose}</button> : null}
       </div> : null}
+    {sections.map(section => {
+      const sectionRows = shownPrepared.filter(row => row.state === section.state);
+      if (!sectionRows.length) return null;
+      return <section aria-labelledby={section.id} className="grid gap-2" key={section.state}>
+      <h4 className="scroll-mt-12 text-[13px] font-semibold text-primary" id={section.id} ref={initialSection === 'ready' && section === firstResultSection ? setSectionTarget : undefined} tabIndex={-1}>
+        {section.heading}
+      </h4>
       <ul className="grid items-start gap-3 md:grid-cols-2 lg:grid-cols-3">
-        {shownPrepared.map(row => {
+        {sectionRows.map(row => {
           const title = refs.get(row.documentRefId)?.title ?? row.documentRefId;
           const comparison = previews.get(row.ordinal);
           const refusal = refusals.get(row.ordinal);
@@ -808,9 +854,10 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
           </li>;
         })}
       </ul>
-    </section> : null}
+    </section>;
+    })}
     {checks.length && !showOnly ? <section aria-labelledby="method-review-checks" className="grid gap-2">
-      <h4 className="text-[13px] font-semibold text-primary" id="method-review-checks" ref={initialSection === 'checks' ? setSectionTarget : undefined} tabIndex={-1}>{COPY.checksSection(checks.length)}</h4>
+      <h4 className="scroll-mt-12 text-[13px] font-semibold text-primary" id="method-review-checks" ref={initialSection === 'checks' ? setSectionTarget : undefined} tabIndex={-1}>{COPY.checksSection(checks.length)}</h4>
       <ProjectMethodNeedCheckGroups
         busy={busy}
         connected={connected}

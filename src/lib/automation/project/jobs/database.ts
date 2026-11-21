@@ -1359,6 +1359,17 @@ export class AutomationJobsDatabase {
     });
   }
 
+  /** Keep needs one current journal row and the job's lease status from the same snapshot. */
+  async loadItemWithJob(jobId: string, ordinal: number): Promise<{ job: AutomationJobRecord | null; item: AutomationJobItem | null }> {
+    return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE], 'readonly', async ({ store }) => {
+      const [job, item] = await Promise.all([
+        requestResult(store(AUTOMATION_JOBS_STORE).get(jobId)),
+        requestResult(store(AUTOMATION_JOB_ITEMS_STORE).get([jobId, ordinal])),
+      ]);
+      return { job: decodeAutomationJobRecord(job), item: decodeAutomationJobItem(item) };
+    });
+  }
+
   private async loadMethodStorage() {
     if (this.methodStorage) return this.methodStorage;
     const { createProjectMethodStorage } = await import('./projectMethodStorage');

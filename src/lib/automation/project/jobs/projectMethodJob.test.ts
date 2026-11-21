@@ -7,6 +7,30 @@ import { createMethodCandidateRecord } from './projectMethodCandidate';
 import { AutomationJobCoordinator } from './coordinator';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 describe('saved local method Jobs', () => {
+  it('measures the preparation and Keep milestones at their durable boundaries', async () => {
+    const s = await setup();
+    const started = performance.now();
+    await s.coordinator.runNext();
+    await keepProjectMethodResults('method-job', [0, 1], { database: s.database, ...s.publication });
+    const entries = performance.getEntriesByType('mark')
+      .filter(entry => entry.startTime >= started && entry.name.startsWith('project-method:'));
+    expect(entries.map(entry => entry.name)).toEqual([
+      'project-method:prepare.start',
+      'project-method:prepare.first-progress',
+      'project-method:prepare.first-ready',
+      'project-method:prepare.complete',
+      'project-method:keep.start',
+      'project-method:keep.first-committed',
+      'project-method:keep.complete',
+    ]);
+    const measured = (phase: string) => performance.getEntriesByName(`project-method:${phase}`, 'measure')
+      .filter(entry => entry.startTime >= started);
+    expect(measured('prepare.source-read')).toHaveLength(3);
+    expect(measured('prepare.stage')).toHaveLength(3);
+    expect(measured('keep.source-revalidation')).toHaveLength(2);
+    expect(measured('keep.journal-commit')).toHaveLength(2);
+  });
+
   it('yields a fresh Apply Look before claiming and recovers an expired owner lease on the same runner path', async () => {
     let now = 1_000;
     const s = await setup(() => now);
@@ -71,6 +95,21 @@ describe('saved local method Jobs', () => {
     // Untried photos remain Ready and keepable in a follow-up call.
     expect(await keepProjectMethodResults('method-job', [1, 2], { database: s.database, ...s.publication }, undefined, 'ready-only')).toEqual(['kept', 'kept']);
     expect(s.project.documents.map(ref => ref.versions?.length)).toEqual([1, 1, 1]);
+  });
+  it('reads only the requested journal rows and verifies the same frozen plan once per Keep', async () => {
+    const s = await setup();
+    await s.coordinator.runNext();
+    const list = vi.spyOn(s.database, 'listItems');
+    const read = vi.spyOn(s.database, 'loadItemWithJob');
+    const started = performance.now();
+    const kept = await keepProjectMethodResults('method-job', [0, 2], { database: s.database, ...s.publication }, async ordinal => {
+      if (ordinal === 0) s.sources[2]!.rgba[0] ^= 255;
+    }, 'ready-only');
+    expect(kept).toEqual(['kept', 'stale-source']);
+    expect(list).not.toHaveBeenCalled();
+    expect(read.mock.calls).toEqual([['method-job', 0], ['method-job', 2]]);
+    expect(performance.getEntriesByName('project-method:keep.plan', 'measure').filter(entry => entry.startTime >= started)).toHaveLength(1);
+    expect(s.commands()).toBe(1);
   });
   it('refuses stale sources before Keep and immediately before publication', async () => {
     const s = await setup(); await s.coordinator.runNext();
@@ -184,6 +223,17 @@ it('parks an uncertain target after a lost lease and refuses resume and external
   expect(await s.coordinator.runNext()).toMatchObject({ status: 'idle' });
   expect(s.publication.readSource).not.toHaveBeenCalled();
 });
+
+it('refuses an expired preparation fence before claiming a pending photo', async () => {
+  let now = 1_000;
+  const s = await setup(() => now);
+  const claim = await s.database.claim('method-job', 'worker', 100);
+  if (claim.status !== 'claimed') throw new Error('Expected a job claim');
+  now = claim.job.lease!.expiresAt + 1;
+  expect(await s.database.beginItem('method-job', claim.fence, 0)).toEqual({ status: 'fenced' });
+  expect((await s.database.loadItemWithJob('method-job', 0)).item?.status).toBe('pending');
+});
+
 it('resumes only proven pending photos after a safe pause', async () => {
   const s = await setup();
   const read = s.publication.readSource.getMockImplementation()!;

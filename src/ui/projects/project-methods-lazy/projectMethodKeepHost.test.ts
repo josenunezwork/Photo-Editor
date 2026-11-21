@@ -6,17 +6,22 @@ import { clearProjectDocumentLinks, projectDocumentLink, rememberProjectDocument
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import * as snapshots from '@/lib/library/projectDocuments';
+import * as library from '@/lib/library/libraryDb';
 import type { LibraryProject } from '@/lib/library/types';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { projectMethodKeepPorts } from './projectMethodKeepHost';
+import { projectMethodKeepPorts, withBulkProjectMethodKeepPorts } from './projectMethodKeepHost';
 
 const MiB = 1024 * 1024;
 const project = { id: 'project', name: 'Photos', documents: [], createdAt: 1, updatedAt: 1 } satisfies LibraryProject;
 const actions = { projectMethodRenderer: () => ({ maxTextureSize: 16384 }) } as unknown as CanvasActions;
 const handleTarget = { documentRefId: 'photo', headTileDocumentId: null, revisionAtAdd: null, versionCount: 0,
   sourceJson: JSON.stringify({ width: 8495, height: 5663 }) };
+const observeHost = vi.spyOn(methodLibrary, 'createProjectMethodLibraryPorts');
+projectMethodKeepPorts(actions);
+const host = observeHost.mock.calls[0]![0];
+observeHost.mockRestore();
 
 async function profile() {
   const { definition } = await sampleTestVersion();
@@ -27,9 +32,6 @@ async function profile() {
 afterEach(() => vi.restoreAllMocks());
 
 it('records a committed look Keep for the open photo and recognizes an exact restoration', () => {
-  const observe = vi.spyOn(methodLibrary, 'createProjectMethodLibraryPorts');
-  projectMethodKeepPorts(actions);
-  const host = observe.mock.calls[0][0];
   const priorEditor = useEditorStore.getState();
   const priorProjects = useLibraryStore.getState().projects;
   const document = createDocument({ name: 'Photo', width: 20, height: 20, layers: [] });
@@ -59,6 +61,62 @@ it('records a committed look Keep for the open photo and recognizes an exact res
     clearProjectDocumentLinks();
     useEditorStore.setState(priorEditor, true);
     useLibraryStore.setState({ projects: priorProjects });
+  }
+});
+
+it('keeps Review open when borrowing a linked photo during Keep', async () => {
+  const file = new File([], 'Photo.png');
+  vi.spyOn(library, 'loadProjectStrict').mockResolvedValue({ ...project, documents: [{
+    id: 'photo', title: file.name, addedAt: 1, thumbnail: null, width: 100, height: 100, layerCount: 1,
+    source: { kind: 'handle', handle: { queryPermission: async () => 'granted', getFile: async () => file } as unknown as FileSystemFileHandle },
+  }] });
+  const withTransientImageDocument = vi.fn(async () => 'borrowed');
+  projectMethodKeepPorts({ ...actions, withTransientImageDocument } as unknown as CanvasActions);
+  expect(await host.withPhoto(project.id, 'photo', async () => 'borrowed')).toBe('borrowed');
+  expect(withTransientImageDocument).toHaveBeenCalledExactlyOnceWith(file, expect.any(Function),
+    { isolateDocument: true, preserveHubOnOpen: true });
+});
+
+it('flushes only the latest committed project view after a bulk Keep exits early', async () => {
+  const immediate = projectMethodKeepPorts(actions);
+  const publish = vi.spyOn(immediate, 'publish');
+  const original = useLibraryStore.getState().projects;
+  const first = { ...project, updatedAt: 2 };
+  const last = { ...project, updatedAt: 3 };
+  const interrupted = new Error('Keep was interrupted');
+  const peerEdit = { ...first, name: 'Renamed' };
+  const otherIncarnation = { ...project, createdAt: 2 };
+  const load = vi.spyOn(library, 'loadProjectStrict').mockImplementationOnce(async () => {
+    useLibraryStore.setState({ projects: [peerEdit] });
+    return last;
+  }).mockResolvedValue(peerEdit);
+  const request = {} as Parameters<typeof immediate.publish>[0];
+  const start = async () => true;
+  publish.mockImplementationOnce(async (_request, _start, queueProjectView) => {
+    queueProjectView!(first);
+    queueProjectView!(last);
+    throw interrupted;
+  });
+  try {
+    useLibraryStore.setState({ projects: [project] });
+    await expect(withBulkProjectMethodKeepPorts(actions, async ports => {
+      await expect(ports.publish(request, start)).rejects.toBe(interrupted);
+      expect(useLibraryStore.getState().projects[0]).toBe(project);
+      throw interrupted;
+    })).rejects.toBe(interrupted);
+    expect(useLibraryStore.getState().projects[0]).toBe(peerEdit);
+    expect(load).toHaveBeenCalledTimes(2);
+
+    publish.mockImplementationOnce(async (_request, _start, queueProjectView) => {
+      queueProjectView!(last);
+      useLibraryStore.setState({ projects: [otherIncarnation] });
+      throw interrupted;
+    });
+    await expect(withBulkProjectMethodKeepPorts(actions, ports => ports.publish(request, start))).rejects.toBe(interrupted);
+    expect(useLibraryStore.getState().projects[0]).toBe(otherIncarnation);
+    expect(load).toHaveBeenCalledTimes(2);
+  } finally {
+    useLibraryStore.setState({ projects: original });
   }
 });
 

@@ -32,6 +32,7 @@ import { readProjectMethodPlan, projectMethodTargetCurrent, projectMethodTargetH
 import { createMethodCandidateRecord } from './projectMethodCandidate';
 import { automationJobPhotoCountsLabel } from './jobOutcomeCopy';
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
+import { markProjectMethodTiming, measureProjectMethodTiming } from './projectMethodTiming';
 
 const MARK_SET_CACHE_LIMIT = 8;
 const NONE_MARK_SET_DIGEST = '0'.repeat(64);
@@ -243,6 +244,7 @@ async function computePhotoSetDigest(
 }
 export async function runProjectMethodJob(job: AutomationJobRecord, fence: AutomationJobFence, database: AutomationJobsDatabase,
   ports: ProjectMethodExecutionPorts, getProject: (id: string) => Promise<LibraryProject | null>, guard: AutomationRunGuard): Promise<void> {
+  markProjectMethodTiming('prepare.start');
   const { scope, version, proof, projectId } = await readProjectMethodPlan(job.plan);
   try {
     await requireCurrentProjectLook(version);
@@ -259,7 +261,7 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
   }
   // The browser port may download model weights. Offline jobs use the installed runner's own subject finder.
   const subjectEvidence = scope.offlineOnly ? undefined : scope.browserOnly ? ports.browserSubjectEvidence : ports.subjectEvidence;
-  let fresh = (await database.load(job.id)).job;
+  let fresh = (await measureProjectMethodTiming('prepare.job-read', () => database.load(job.id))).job;
   if (!fresh || fresh.status !== 'running') throw new Error(COPY.leaseUnavailable);
   const ledger = await database.listItems(job.id);
   if (ledger.corruptCount || ledger.items.length !== scope.targets.length || !fresh.batchSummary || fresh.batchSummary.resumeSafety !== 'safe'
@@ -297,7 +299,7 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
     const project = await getProject(projectId);
     guard.assertActive();
     const learningDocs = resolveMarkLearningDocuments(project, scope);
-    photoSetDigest = await computePhotoSetDigest(projectId, scope, learningDocs);
+    photoSetDigest = await measureProjectMethodTiming('prepare.photo-set-digest', () => computePhotoSetDigest(projectId, scope, learningDocs));
     if (markCheckError !== null) {
       // Ensure any previously staged candidates are withdrawn and the failure is latched durably.
       const hasStaged = ledger.items.some(item => item.status === 'succeeded');
@@ -342,7 +344,8 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
       } else if (!restored) {
         let learnedOk = false;
         try {
-          learnedMarkSet = await ports.learnBrandMarks(learningProject, version.definition, photoSetDigest, guard.signal);
+          learnedMarkSet = await measureProjectMethodTiming('prepare.mark-learning',
+            () => ports.learnBrandMarks!(learningProject, version.definition, photoSetDigest, guard.signal));
           guard.assertActive();
           learnedOk = true;
         } catch (error) {
@@ -387,6 +390,7 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
     ? (version.definition.artifact.capabilities ?? []).filter(isMethodCapabilityBindingEnabled)
     : [];
   let capabilitySessions: ReadonlyMap<string, LocalMethodCapabilitySessionHandle> = new Map();
+  let firstReady = false;
   try {
     if (boundCapabilities.length > 0 && startOrdinal < scope.targets.length && markCheckError === null) {
       const openSandbox = await resolveBrowserCapabilitySandboxFactory(ports.openCapabilitySandbox);
@@ -416,11 +420,12 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
     const capabilityRunOptions = capabilitySessions.size > 0 ? { capabilitySessions } : undefined;
     for (let ordinal = startOrdinal; ordinal < scope.targets.length; ordinal++) {
       await guard.checkpoint?.(); guard.assertActive();
-      fresh = (await database.load(job.id)).job;
+      fresh = (await measureProjectMethodTiming('prepare.job-read', () => database.load(job.id))).job;
       if (!fresh || fresh.status !== 'running') throw new Error(COPY.leaseUnavailable);
       if (fresh.control.kind === 'pause') { requireWrite(await database.transition(job.id, fence, { status: 'paused' })); return; }
       if (fresh.control.kind === 'cancel') { requireWrite(await database.finalizeProjectBatchCancellation(job.id, fence, COPY.cancelled)); return; }
-      requireWrite(await database.beginItem(job.id, fence, ordinal));
+      requireWrite(await measureProjectMethodTiming('prepare.claim', () => database.beginItem(job.id, fence, ordinal)));
+      if (ordinal === startOrdinal) markProjectMethodTiming('prepare.first-progress');
       if (markCheckError !== null) {
         requireWrite(await database.skipItem(job.id, fence, ordinal, COPY.markCheckFailed, true, MARK_CHECK_FAILED_JSON));
         continue;
@@ -430,12 +435,12 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
       let reason: string = COPY.unavailableSource;
       let evidenceError: string | null = null;
       try {
-        const project = await getProject(projectId);
+        const project = await measureProjectMethodTiming('prepare.head-read', () => getProject(projectId));
         if (!projectMethodTargetCurrent(project, scope, target)) reason = COPY.staleSource;
         else {
-          const source = await ports.readSource(project!, target.documentRefId);
+          const source = await measureProjectMethodTiming('prepare.source-read', () => ports.readSource(project!, target.documentRefId));
           guard.assertActive();
-          const witness = await methodSampleWitness(projectMethodSource(target).id, source);
+          const witness = await measureProjectMethodTiming('prepare.source-witness', () => methodSampleWitness(projectMethodSource(target).id, source));
           if (!witness || methodJobJson(witness) !== methodJobJson(projectMethodSource(target))) reason = COPY.staleSource;
           else {
             let markEvidence: LocalMethodSource['markEvidence'];
@@ -445,7 +450,8 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
                 : null);
             if (effectiveMarkSet) {
               try {
-                markEvidence = await buildLocalMethodMarkEvidence(source, effectiveMarkSet, witness.pixelDigest);
+                markEvidence = await measureProjectMethodTiming('prepare.mark-evidence',
+                  () => buildLocalMethodMarkEvidence(source, effectiveMarkSet, witness.pixelDigest));
               } catch (error) {
                 guard.assertActive();
                 evidenceError = formatMarkCheckError(error);
@@ -460,19 +466,19 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
             if (evidenceError === null) {
               guard.assertActive();
               const sourceWithMark = markEvidence ? { ...source, markEvidence } : source;
-              const evidence = await (
+              const evidence = await measureProjectMethodTiming('prepare.subject-evidence', async () => (
                 capabilityRunOptions
                   ? subjectEvidence?.(version.definition, sourceWithMark, guard.signal, capabilityRunOptions)
                   : subjectEvidence?.(version.definition, sourceWithMark, guard.signal)
-              )?.catch(() => undefined);
+              )?.catch(() => undefined));
               guard.assertActive();
-              result = await runLocalMethod(
+              result = await measureProjectMethodTiming('prepare.local-method', () => runLocalMethod(
                 version.definition,
                 evidence ? { ...sourceWithMark, evidence } : sourceWithMark,
                 proof.parameters,
                 undefined,
                 capabilityRunOptions,
-              );
+              ));
               const failedVerdict = result.status === 'needs-check'
                 ? result.receipt.capabilityVerdicts?.find(v => !v.pass)
                 : undefined;
@@ -502,12 +508,19 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
         continue;
       }
       let record: Awaited<ReturnType<typeof createMethodCandidateRecord>>;
-      try { record = await createMethodCandidateRecord(job.id, ordinal, result, undefined, projectMethodTargetHead(target)); }
+      try { record = await measureProjectMethodTiming('prepare.pack-candidate',
+        () => createMethodCandidateRecord(job.id, ordinal, result!, undefined, projectMethodTargetHead(target))); }
       catch { requireWrite(await database.skipItem(job.id, fence, ordinal, COPY.storageRefused, true)); continue; }
       try {
-        const stored = await database.stageMethodCandidate(job.id, fence, record);
+        const stored = await measureProjectMethodTiming('prepare.stage', () => database.stageMethodCandidate(job.id, fence, record));
         if (stored.status === 'invalid-transition') requireWrite(await database.skipItem(job.id, fence, ordinal, COPY.storageRefused, true));
-        else requireWrite(stored);
+        else {
+          requireWrite(stored);
+          if (!firstReady) {
+            firstReady = true;
+            markProjectMethodTiming('prepare.first-ready');
+          }
+        }
       } catch (error) {
         // A rejected storage promise can have committed. Preserve uncertainty; never recompute it on resume.
         await database.markItemUncertain(job.id, fence, ordinal, COPY.uncertainStorage);
@@ -528,4 +541,5 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
       skipped: fresh.batchSummary.skipped, exported: 0, ...(markNote ? { skippedReasons: [markNote.slice(0, 320)] } : {}) }, createdAt: Date.now() }));
   requireWrite(await database.updateStep(job.id, fence, 'record-report', { status: 'succeeded' }));
   requireWrite(await database.transition(job.id, fence, { status: 'succeeded' }));
+  markProjectMethodTiming('prepare.complete');
 }
