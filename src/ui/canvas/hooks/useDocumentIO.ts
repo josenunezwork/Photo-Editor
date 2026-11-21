@@ -563,7 +563,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           },
         );
 
-        const { document: nextDocument, warning, fullResolutionReady } = decoded;
+        const { document: nextDocument, warning, resized, fullResolutionReady } = decoded;
         let publicationFailed = false;
         if (fullResolutionReady) {
           const primaryLayer = nextDocument.layers[0];
@@ -630,7 +630,11 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             rememberRecentFile(file.name, 'image');
             captureRecentAssetRef.current(file.name, 'image', options.recentCaptureToken);
           }
-          if (warning) showToast(warning, 'info', undefined, undefined, operationNotificationPolicy(nextDocument.id, 'info'));
+          if (warning) {
+            showToast(warning, 'info', undefined, undefined, resized
+              ? { subject: { kind: 'document', documentId: nextDocument.id }, ending: { kind: 'dismissed' } }
+              : operationNotificationPolicy(nextDocument.id, 'info'));
+          }
         });
 
         return;

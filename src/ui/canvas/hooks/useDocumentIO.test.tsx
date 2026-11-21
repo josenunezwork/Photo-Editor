@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { TextureLimitError } from '@/lib/platform/gpuTextureLimits';
+import { imageResizeWarning } from '@/lib/image/imageOpenCopy';
 import { fullResolutionBlockReason, awaitPendingFullResolutionUpgrade, forgetFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { operationNotificationPolicy } from '@/lib/platform/notifications';
 import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
@@ -850,12 +851,14 @@ describe('useDocumentLifecycle close ordering', () => {
     }
   });
 
-  it('flushes the actual image-loader Recent token and warning only after the tab publishes', async () => {
+  it.each([false, true])('flushes the image-loader Recent token and warning after publication (reduced size: %s)', async (resized) => {
     const source = createBlankDocument(8, 8, 'Source');
     const opened = createBlankDocument(8, 8, 'Opened');
     useEditorStore.getState().setDocument(source, { dirty: false });
     useDocumentTabsStore.getState().publish([sessionTab('source', useEditorStore.getState().captureDocumentSession())], 'source');
-    vi.mocked(decodeToDocument).mockResolvedValueOnce({ document: opened, warning: 'Color profile preserved.' } as never);
+    const warning = resized ? imageResizeWarning('opened', 16, 16, 8, 8) : 'Color profile preserved.';
+    const decoded = { document: opened, warning, ...(resized ? { resized: true as const } : {}) };
+    vi.mocked(decodeToDocument).mockResolvedValueOnce(decoded);
     const showToast = vi.fn();
     const ports = lifecyclePorts(source, showToast);
     ports.compositorRef.current = {
@@ -890,7 +893,9 @@ describe('useDocumentLifecycle close ordering', () => {
     useAgentWorkspaceStore.setState({ pendingPhotoId: null, showAskOnPhotoOpen: false });
     expect(rememberRecentFile).toHaveBeenCalledWith('opened.png', 'image');
     expect(capture).toHaveBeenCalledWith('opened.png', 'image', token);
-    expect(showToast).toHaveBeenCalledWith('Color profile preserved.', 'info', undefined, undefined, operationNotificationPolicy(opened.id, 'info'));
+    expect(showToast).toHaveBeenCalledWith(warning, 'info', undefined, undefined, resized
+      ? { subject: { kind: 'document', documentId: opened.id }, ending: { kind: 'dismissed' } }
+      : operationNotificationPolicy(opened.id, 'info'));
     rememberRecentFile.mockRestore();
   });
 
