@@ -234,6 +234,9 @@ export interface GeneralImageModelRequest {
   readonly assignmentId?: string;
   /** Local broker-only total assignment image allowance; provider payloads omit this field. */
   readonly assignmentAllowanceMicros?: number;
+  /** Shared model and combined allowances are local to the broker. */
+  readonly assignmentModelAllowanceMicros?: number;
+  readonly assignmentTotalAllowanceMicros?: number;
   /** Browser-controlled monotonic task intent; the worker rejects older region handles. */
   readonly intentEpoch: number;
   readonly role: 'planner' | 'critic';
@@ -465,7 +468,7 @@ export interface GeneralImageAttempt {
 export interface GeneralImageCandidate { readonly localFallback?: boolean; readonly humanOptionNumber?: number; readonly deliveryGateNotes?: readonly string[]; readonly qualityEvidence?: GeneralImageQualityEvidence; readonly qualityReviewContext?: GeneralImageQualityReviewContext; readonly verifiedFacts?: GeneralImageVerifiedFacts; readonly pixelLock?: import('./pixelLock').GeneralImagePixelLockSummary; readonly editScope?: import('./editScope').GeneralImageEditScope; readonly canonicalRegionKey?: string | null; readonly areaEdit?: boolean; readonly areaOrigin?: import('./editScope').GeneralImageAreaOrigin; readonly id: string; readonly pixels: GeneralImagePixels; readonly summary: string; readonly measurement: GeneralImageMeasurement; readonly hardChecks: 'passed' | 'failed'; readonly review: GeneralImageCandidateReview; readonly reviewSummary: string; readonly reviewRevision: number | null; readonly requirementIds: readonly string[]; readonly metRequirementIds: readonly string[]; readonly nativeAdjustmentStep?: GeneralImageNativeAdjustmentStep; readonly composition?: GeneralImageCompositionPlan; readonly stagedCompositionId?: string }
 export interface GeneralImageStep { readonly step: number; readonly taskId: string; readonly candidateId: string; readonly candidateDigest: string; readonly requirementIds: readonly string[]; readonly basis: 'model' | 'human'; readonly form: GeneralImagePublicationForm; readonly historyEntryId: string; readonly layerId: string; readonly binding: GeneralImageSourceBinding; readonly sourceKey: string | null; readonly changedPixels: number; readonly previewDataUrl: string | null; readonly pixelLockVerdict?: import('./pixelLock').CanonicalRegionDocumentVerdict }
 export interface GeneralImageApprovedImageReferenceInput { readonly assetId: string; readonly purpose: string; readonly disclosed: true }
-export interface GeneralImageTaskInput { readonly assignmentId?: string; readonly assignmentAllowanceMicros?: number; readonly candidateCount?: 1 | 3; readonly originalReferenceSharing?: GeneralImageOriginalReferenceAdmission; readonly approvedImageReferences?: readonly GeneralImageApprovedImageReferenceInput[]; readonly goal: string; readonly assets: readonly GeneralImageAsset[]; readonly binding: GeneralImageSourceBinding | null; readonly sourceKey: string | null; readonly canonicalRegionKey?: string | null; readonly canonicalRegion?: import('./pixelLock').CanonicalApprovedRegion | null; readonly areaEdit?: boolean; readonly areaOrigin?: import('./editScope').GeneralImageAreaOrigin; readonly sharePreviews: boolean; readonly maxImageCostMicros: number; readonly maxModelCostMicros: number; readonly selectedMethods?: readonly GeneralImageMethodVersion[]; readonly selectedMethodLearning?: readonly GeneralImageSelectedMethodLearning[]; readonly selectedMethodEvidence?: readonly GeneralImageSelectedMethodEvidence[]; readonly requireInitialPlan?: boolean }
+export interface GeneralImageTaskInput { readonly assignmentId?: string; readonly assignmentAllowanceMicros?: number; readonly assignmentModelAllowanceMicros?: number; readonly assignmentTotalAllowanceMicros?: number; readonly candidateCount?: 1 | 3; readonly originalReferenceSharing?: GeneralImageOriginalReferenceAdmission; readonly approvedImageReferences?: readonly GeneralImageApprovedImageReferenceInput[]; readonly goal: string; readonly assets: readonly GeneralImageAsset[]; readonly binding: GeneralImageSourceBinding | null; readonly sourceKey: string | null; readonly canonicalRegionKey?: string | null; readonly canonicalRegion?: import('./pixelLock').CanonicalApprovedRegion | null; readonly areaEdit?: boolean; readonly areaOrigin?: import('./editScope').GeneralImageAreaOrigin; readonly sharePreviews: boolean; readonly maxImageCostMicros: number; readonly maxModelCostMicros: number; readonly selectedMethods?: readonly GeneralImageMethodVersion[]; readonly selectedMethodLearning?: readonly GeneralImageSelectedMethodLearning[]; readonly selectedMethodEvidence?: readonly GeneralImageSelectedMethodEvidence[]; readonly requireInitialPlan?: boolean }
 export type GeneralImageTaskPhase = 'idle' | 'planning' | 'experimenting' | 'reviewing' | 'needs-input' | 'ready' | 'partial' | 'unsupported' | 'expired' | 'stopped' | 'held' | 'failed' | 'publishing' | 'published';
 export type GeneralImageSpendLedgerHealth = 'ready' | 'unreadable' | 'locked';
 export type GeneralImageSpendCallStatus = 'held' | 'settled' | 'unconfirmed' | 'released' | 'cleared';
@@ -515,6 +518,9 @@ export interface GeneralImageSpendUnmatchedReceipt {
   readonly recordedAt: number;
 }
 export interface GeneralImageSpendLedgerSnapshot {
+  readonly blocked?: true;
+  readonly remainingModelMicros?: number;
+  readonly remainingImageMicros?: number;
   readonly assignmentId: string;
   readonly allowanceMicros: number;
   readonly settledMicros: number;

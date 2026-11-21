@@ -408,3 +408,49 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
     });
   });
 });
+
+describe('shared image and model allowance', () => {
+  it('atomically charges both categories against one total and wakes an image only after settlement', async () => {
+    const ledger = createInMemoryImageReservationLedger();
+    const { signal } = new AbortController();
+    const assignmentId = 'batch';
+    const record = (reservationId: string, reservedMicros: number) => ({ reservationId, assignmentId, taskId: reservationId, reservedMicros });
+    expect((await ledger.checkOrCreateAssignment(assignmentId, 400_000, { modelMicros: 400_000, totalMicros: 500_000 })).ok).toBe(true);
+    expect(await ledger.reserveAssignmentCall('model', record('plan-a', 200_000), signal)).toBe(true);
+    expect(await ledger.reserveAssignmentCall('model', record('plan-b', 200_000), signal)).toBe(true);
+    expect(await ledger.admitForDispatch('plan-a')).toBe(true);
+    const image = ledger.reserveAssignmentCall('image', record('image', 200_000), signal);
+    const abort = new AbortController();
+    const cancelled = ledger.reserveAssignmentCall('image', record('cancelled', 300_000), abort.signal);
+    abort.abort();
+    expect(await cancelled).toBe(false);
+    expect(ledger.assignmentSnapshot(assignmentId)).toMatchObject({ heldMicros: 400_000, remainingMicros: 100_000 });
+    await ledger.settle('plan-a', { chargedMicros: 100_000, costStatus: 'reported', estimated: false });
+    expect(await image).toBe(true);
+    expect(ledger.taskCostMicros('plan-b')).toBe(0);
+    expect(ledger.taskCostMicros('image')).toBe(200_000);
+    expect(await ledger.markUnconfirmed('plan-b')).toBe(true);
+    expect(await ledger.admitForDispatch('image')).toBe(false);
+    expect(await ledger.setAllowance(assignmentId, 900_000)).toBeNull();
+  });
+
+  it('restores persisted model holds without reinterpreting them as image spend', async () => {
+    tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-shared-spend-'));
+    const file = join(tempDir, 'ledger.json');
+    const ledger = await openTracked(file);
+    const limits = { modelMicros: 400_000, totalMicros: 500_000 };
+    await ledger.checkOrCreateAssignment('batch', 200_000, limits);
+    const { signal } = new AbortController();
+    const record = { reservationId: 'plan', assignmentId: 'batch', taskId: 'photo', reservedMicros: 200_000 };
+    expect(await ledger.reserveAssignmentCall('model', record, signal)).toBe(true);
+    expect(await ledger.admitForDispatch('plan')).toBe(true);
+    await ledger.close();
+    const reopened = await openTracked(file);
+    expect(reopened.health()).toBe('ready');
+    expect(reopened.assignmentSnapshot('batch')).toMatchObject({
+      blocked: true, allowanceMicros: 500_000, unconfirmedMicros: 200_000, remainingModelMicros: 200_000, remainingImageMicros: 200_000,
+    });
+    expect(reopened.taskCostMicros('photo')).toBe(0);
+    expect(await reopened.reserveAssignmentCall('model', { ...record, reservationId: 'another' }, signal)).toBe(false);
+  });
+});

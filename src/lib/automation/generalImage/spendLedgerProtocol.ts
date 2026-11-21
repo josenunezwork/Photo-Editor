@@ -425,6 +425,9 @@ export function serializeGeneralImageSpendLedgerSnapshot(snapshot: GeneralImageS
     unconfirmedMicros: snapshot.unconfirmedMicros,
     unmatchedMicros,
     remainingMicros: snapshot.remainingMicros,
+    ...(snapshot.blocked === true ? { blocked: true } : {}),
+    ...(snapshot.remainingModelMicros !== undefined ? { remainingModelMicros: snapshot.remainingModelMicros } : {}),
+    ...(snapshot.remainingImageMicros !== undefined ? { remainingImageMicros: snapshot.remainingImageMicros } : {}),
     ...(snapshot.priorSpendUnknown === true ? { priorSpendUnknown: true } : {}),
     ...(olderCount > 0 ? { olderCount, olderTotalMicros } : {}),
     calls: Object.freeze(boundedCalls.map(serializeGeneralImageSpendCallEntry)),
@@ -435,7 +438,7 @@ export function serializeGeneralImageSpendLedgerSnapshot(snapshot: GeneralImageS
 export function parseGeneralImageSpendLedgerSnapshot(value: unknown): GeneralImageSpendLedgerSnapshot | null {
   const v = readExactDataRecord(value, {
     required: ['assignmentId', 'allowanceMicros', 'settledMicros', 'heldMicros', 'unconfirmedMicros', 'remainingMicros', 'calls'],
-    optional: ['unmatchedMicros', 'priorSpendUnknown', 'olderCount', 'olderTotalMicros', 'unmatched'],
+    optional: ['unmatchedMicros', 'priorSpendUnknown', 'olderCount', 'olderTotalMicros', 'unmatched', 'blocked', 'remainingModelMicros', 'remainingImageMicros'],
   });
   if (
     !v
@@ -450,6 +453,9 @@ export function parseGeneralImageSpendLedgerSnapshot(value: unknown): GeneralIma
   }
   if (v.unmatchedMicros !== undefined && !isSafeCount(v.unmatchedMicros)) return null;
   if (v.priorSpendUnknown !== undefined && typeof v.priorSpendUnknown !== 'boolean') return null;
+  if (v.blocked !== undefined && v.blocked !== true) return null;
+  if (v.remainingModelMicros !== undefined && !isSafeCount(v.remainingModelMicros)) return null;
+  if (v.remainingImageMicros !== undefined && !isSafeCount(v.remainingImageMicros)) return null;
   if (v.olderCount !== undefined && !isSafeCount(v.olderCount)) return null;
   if (v.olderTotalMicros !== undefined && !isSafeCount(v.olderTotalMicros)) return null;
   if ((v.olderCount !== undefined && v.olderCount > 0 && v.olderTotalMicros === undefined)
@@ -479,6 +485,9 @@ export function parseGeneralImageSpendLedgerSnapshot(value: unknown): GeneralIma
     unconfirmedMicros: v.unconfirmedMicros,
     unmatchedMicros: typeof v.unmatchedMicros === 'number' ? v.unmatchedMicros : 0,
     remainingMicros: v.remainingMicros,
+    ...(v.blocked === true ? { blocked: true } : {}),
+    ...(typeof v.remainingModelMicros === 'number' ? { remainingModelMicros: v.remainingModelMicros } : {}),
+    ...(typeof v.remainingImageMicros === 'number' ? { remainingImageMicros: v.remainingImageMicros } : {}),
     ...(v.priorSpendUnknown === true ? { priorSpendUnknown: true } : {}),
     ...(typeof v.olderCount === 'number' && v.olderCount > 0 ? { olderCount: v.olderCount, olderTotalMicros: v.olderTotalMicros as number } : {}),
     calls: calls as GeneralImageSpendCallEntry[],

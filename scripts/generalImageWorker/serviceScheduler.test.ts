@@ -58,6 +58,23 @@ describe('General Image worker scheduling', () => {
     next();
   });
 
+  it('queues the fourth sandbox independently of the three running sandboxes', async () => {
+    const scheduler = new GeneralImageServiceScheduler({ sandboxConcurrency: 3 });
+    const { signal } = new AbortController();
+    const releases = await Promise.all(Array.from({ length: 3 }, () => scheduler.acquireSandbox(signal)));
+    const queued = vi.fn();
+    const waiting = scheduler.acquireSandbox(signal).then(release => { queued(); return release; });
+    await Promise.resolve();
+    expect(queued).not.toHaveBeenCalled();
+    const native = await scheduler.acquireNative(signal);
+    native();
+    releases[0]!();
+    const release = await waiting;
+    expect(queued).toHaveBeenCalledOnce();
+    release();
+    releases.forEach(done => done());
+  });
+
   it('keeps task ordering independent of the single-child SAM queue', async () => {
     const scheduler = new GeneralImageServiceScheduler();
     const taskA = await scheduler.acquireTask('a', new AbortController().signal);
