@@ -254,6 +254,20 @@ class GlassRecessTests(unittest.TestCase):
         self.assertTrue(np.array_equal(out[~mask], src[~mask]))
         self.assertTrue(np.any(out[mask] != src[mask]))
 
+    def test_contents_does_not_draw_a_dark_line_where_permission_clips_an_item(self):
+        glass_recess, _ = load_helper()
+        src = np.full((120, 100, 4), 255, dtype=np.uint8)
+        src[..., :3] = (54, 51, 49)
+        mask = np.zeros(src.shape[:2], dtype=bool)
+        mask[10:108, 28:74] = True
+        src[10:108, 28:74, :3] = (20, 20, 19)
+        src[42:99, 24:74, :3] = (222, 177, 82)
+        out = glass_recess(src, mask, mode="contents", light_dir="top")["pixels"]
+        profile = luma(out[66, 26:40])
+        self.assertLess(float(np.abs(np.diff(profile)).max()), 16.0)
+        self.assertGreater(profile[0] - profile[-1], 30.0)
+        self.assertTrue(np.array_equal(out[~mask], src[~mask]))
+
     def test_changes_stay_strictly_inside_pane_mask_and_preserve_alpha(self):
         glass_recess, rev = load_helper()
         src, mask, _ = make_pane_bank(rows=2, cols=3)

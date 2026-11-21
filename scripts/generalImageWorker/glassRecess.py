@@ -791,8 +791,11 @@ def glass_recess(
         if contents:
             safety_px = max(1.0, min(6.0, round(0.030 * min(ph, pw))))
             # The original mask can include the outer frame even after trimming
-            # a protrusion. Leave an inward margin before changing any pixel.
-            blend *= _glr_np.clip((dist_edge - safety_px) / 1.75, 0.0, 1.0)
+            # a protrusion. Ease into the relight if a protected boundary also
+            # cuts across something bright, so it doesn't become a second rim.
+            ramp = max(3.0, min(8.0, 0.12 * min(ph, pw)))
+            weight = _glr_np.clip((dist_edge - safety_px) / ramp, 0.0, 1.0)
+            blend *= weight * weight * (3.0 - 2.0 * weight)
         active = m & (blend > 0.0)
         if not active.any():
             continue
