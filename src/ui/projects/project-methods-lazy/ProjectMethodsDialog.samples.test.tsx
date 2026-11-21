@@ -11,7 +11,7 @@ import { successorProjectMethod, type ProjectSampleTrial } from './projectMethod
 import { UNASSESSED_PROJECT_SAMPLE, type ProjectSampleSubject } from './projectMethodSampleSubject';
 import type { ProjectSampleSubjectRequest } from './projectMethodSampleSubject.worker';
 import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText } from './projectMethodsCopy';
-import { HAND_BUILT_DEFAULTS, HAND_BUILT_MAX_EDGE, handBuiltMethodVersion } from './projectMethodHandBuilt';
+import { HAND_BUILT_DEFAULTS, HAND_BUILT_MAX_EDGE, handBuiltMethodVersion, newProjectMethodVersion } from './projectMethodHandBuilt';
 
 const mocks = vi.hoisted(() => ({ tryOnSamples: vi.fn(), readSaved: vi.fn(), readSource: vi.fn(), accept: vi.fn(), prove: vi.fn(), save: vi.fn(),
   learnBrandMarks: vi.fn(), runSubmission: vi.fn(), submit: vi.fn(), connection: { phase: 'absent' } }));
@@ -309,7 +309,7 @@ it('carries the local check count into settings and updates the measured margin'
   expect(workers.at(-1)!.terminate).toHaveBeenCalledOnce();
 });
 
-it('offers a checked substitute for a failed provisional suggestion and keeps accepted comparisons', async () => {
+it.each(['on-device', 'test-engine'])('keeps accepted comparisons on the checked substitute retry for a %s look', async model => {
   const { photos, workers } = stubPickerChecks({ misses: ['b', 'd'] });
   const blueLocker = '64-18-23364BLU_f';
   const catalogue = { ...photos, documents: photos.documents.map(ref => ref.id === 'b' ? { ...ref, title: blueLocker } : ref) };
@@ -327,6 +327,9 @@ it('offers a checked substitute for a failed provisional suggestion and keeps ac
       return trial;
     }));
   const canvas = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  const build = handBuiltMethodVersion;
+  const engineVersion = model === 'on-device' ? null : vi.spyOn(await import('./projectMethodHandBuilt'), 'handBuiltMethodVersion')
+    .mockImplementationOnce(async settings => newProjectMethodVersion((await build(settings)).definition, model));
   vi.stubGlobal('ImageData', class {});
   try {
     render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={catalogue} selectedIds={[]} /></TooltipProvider>);
@@ -349,6 +352,7 @@ it('offers a checked substitute for a failed provisional suggestion and keeps ac
     fireEvent.click(await within(refusedCard).findByRole('button', { name: COPY.sampleSubstitute('Photo d') }));
     await screen.findByText(COPY.sampleSubstituteUsed(blueLocker, 'Photo d'));
     await waitFor(() => expect(cards()).toEqual(['a', 'c', 'd']));
+    expect(mocks.tryOnSamples.mock.calls[0]![1].provenance.model).toBe(model);
     expect(mocks.tryOnSamples.mock.calls[0]![3]).toEqual(['a', 'c', 'b']);
     expect(mocks.tryOnSamples.mock.calls[1]![3]).toEqual(['d']);
     expect(mocks.tryOnSamples.mock.calls[1]![1]).toBe(mocks.tryOnSamples.mock.calls[0]![1]);
@@ -356,6 +360,7 @@ it('offers a checked substitute for a failed provisional suggestion and keeps ac
     expect(mocks.accept.mock.calls.map(([trial]) => trial.refId)).toEqual(['a', 'c']);
     expect(screen.getByText(COPY.acceptedCount(2, 3))).toBeTruthy();
   } finally {
+    engineVersion?.mockRestore();
     canvas.mockRestore();
   }
 });

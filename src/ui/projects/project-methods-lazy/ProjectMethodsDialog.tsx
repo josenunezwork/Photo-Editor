@@ -790,7 +790,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const automaticSettings = !base && !reproof && !importedLook && !authoredSettings;
   const checkOptions = options ?? (view === 'request' && readingOptions.length ? readingOptions : null);
   const selectedSamples = manualSamples ?? continuedSuggestions?.ids ?? null;
-  const failedSuggestedTrials = view === 'proof' && version?.provenance.model === 'on-device'
+  const failedSuggestedTrials = view === 'proof' && version
     && trialProgress === null && continuedSuggestions
     ? trials.filter(trial => continuedSuggestions.ids.includes(trial.refId) && trial.trial?.result.status !== 'checks-passed')
     : [];
