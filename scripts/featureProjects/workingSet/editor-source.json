@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c161c469ec47b4af156ab869468f542ae19143dc",
-  "editorRevision": "c161c469ec47b4af156ab869468f542ae19143dc",
+  "qualifiedBase": "12f52fb9a7e468bcdde644ec55b7280df5158437",
+  "editorRevision": "12f52fb9a7e468bcdde644ec55b7280df5158437",
   "files": [
     {
       "path": "index.html",
@@ -1386,8 +1386,8 @@
     },
     {
       "path": "scripts/generalImageWorker/codexCliProcess.ts",
-      "sha256": "1635bb33c62f5a73ab643988cdfcddcd09c2923f74bf559c48490ff413bd529c",
-      "bytes": 19343
+      "sha256": "76c3a10e57f5a4163565a4e6fcf2327dfb87cd0a4ed4decc583e7b249fa45a2e",
+      "bytes": 20888
     },
     {
       "path": "scripts/generalImageWorker/codexCliProtocol.ts",
@@ -1396,8 +1396,8 @@
     },
     {
       "path": "scripts/generalImageWorker/codexCliProvider.ts",
-      "sha256": "d87b9c39311357f30adbf7b5c9572977453ebc7980d591365f343de975506f7e",
-      "bytes": 20710
+      "sha256": "25b4090dfb11b2b4bad42acf27e087a755f055235aa4753ef379347e67bbc1d0",
+      "bytes": 21041
     },
     {
       "path": "scripts/generalImageWorker/collateralGate.ts",
