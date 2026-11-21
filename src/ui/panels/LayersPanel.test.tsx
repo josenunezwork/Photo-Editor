@@ -1676,7 +1676,8 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
       undefined,
       expect.objectContaining({ subject: { kind: 'document', documentId: state.document?.id } }),
     );
-    expect(showToast.mock.calls[0]?.[4]?.undoCommand?.deref()).toBe(state.history.undoStack.at(-1));
+    const policy = showToast.mock.calls[0]?.[4];
+    expect(typeof policy === 'object' ? policy.undoCommand?.deref() : undefined).toBe(state.history.undoStack.at(-1));
   });
 
   it('gates context-menu mask deletion behind confirmation when consequences exist', async () => {
