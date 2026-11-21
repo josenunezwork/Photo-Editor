@@ -41,6 +41,7 @@ describe('isolated Docker lifecycle', () => {
     await expect(runner.experiment(input, new AbortController().signal)).resolves.toMatchObject({ kind: 'candidate', report: { summary: 'ok' } });
     expect(fake.calls.find(call => call.includes('create'))).toEqual(expect.arrayContaining(['--network', 'none', '--read-only', '--cap-drop', 'ALL', '--user', '65534:65534', image]));
     expect(fake.calls.at(-1)).toEqual(expect.arrayContaining(['ps', `id=${container}`]));
+    expect(JSON.parse(fake.inputs.join(''))).toMatchObject({ openFindingBoxes: [] });
     await runner.available(); expect(fake.calls.filter(call => call.includes('image'))).toHaveLength(1);
   });
   it('labels and reconciles only its own namespace, so a second runner never removes the worker\'s containers', async () => {

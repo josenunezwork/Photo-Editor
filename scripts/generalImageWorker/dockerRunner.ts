@@ -122,7 +122,7 @@ export class GeneralImageDockerRunner {
             program: prepared.program,
             assets: request.assets,
             ...(request.method ? { methodContext: methodContext(request) } : {}),
-            ...(request.openFindingBoxes?.length ? { openFindingBoxes: request.openFindingBoxes } : {}),
+            openFindingBoxes: request.openFindingBoxes ?? [],
             ...(request.verifiedCleanBoxes?.length ? { verifiedCleanBoxes: request.verifiedCleanBoxes } : {}),
           }),
           timeout: GENERAL_IMAGE_LIMITS.experimentTimeoutMs,

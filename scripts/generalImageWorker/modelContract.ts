@@ -889,7 +889,7 @@ function localizedPythonRepairGuidance(
   return ` When REPAIR is a lossless on-device candidate that already solved global tone or recolouring and only localized regions failed (such as a floor contact shadow or local rim), prefer a crop-focused image-edit on sourceAssetId REPAIR${referenceNote} — automatically scoped to the open finding boxes — over restarting image-edit from source across the whole object. Keep source as the image-edit base when REPAIR has a global introduced defect across the whole subject or window bank.`;
 }
 
-const LOCAL_REPAIR_PLANNER_GUIDANCE = ' localRepairInput offers a useful but unaccepted canonically reviewed REVISE proposal (from either an image-edit or an on-device Python attempt) for an ordinary Python experiment. Set input to repair-integration and targetRegionId to null (optionally passing maskRegionIds for read-only SAM helper masks from regions, arriving as images["<regionId>"], while write permission stays clamped to the inherited repair support or finding_mask) to combine images["REPAIR"] with its actual parent: images[context["sourceAssetId"]] for parentAssetId source, or images["REPAIR_PARENT"] otherwise. ORIGINAL remains immutable at context["sourceAssetId"]; no duplicate ORIGINAL array is supplied. These arrays are host-resolved inputs, not candidate selectors. When images["REPAIR"] is already mostly right, refine images["REPAIR"] as the base and use images[context["sourceAssetId"]] as the map within localRepairInput.findings boxes (when present) rather than starting over from source. Choose a suitable local integration when useful (such as merge_candidate_regions or a bounded helper call), without a fixed repair recipe. When localized open findings are present, Python also receives images["finding_mask"] (and images["verified_clean_mask"] when verified-clean plates exist) plus context["openFindingBoxes"] in working-image pixels; by default (repairScope "finding-boxes") pixels outside finding_mask stay bit-exact to REPAIR so localized fixes cannot damage clean areas. Set repairScope to "full-mask" only when leveling a flat panel genuinely requires full inherited mask support. Use the inherited images["mask"] alpha when supplied; never replace it. Preserve parent bytes outside inherited support, ORIGINAL outside task permission and ORIGINAL alpha. Do not invent masks, reuse ORIGINAL regions on changed pixels, or chain unreviewed intermediates. The composed final still requires fresh independent expert review and explicit Keep; the proposal feedback grants no acceptance or met status. This adds no image call or allowance.';
+const LOCAL_REPAIR_PLANNER_GUIDANCE = ' localRepairInput offers a useful but unaccepted canonically reviewed REVISE proposal (from either an image-edit or an on-device Python attempt) for an ordinary Python experiment. Set input to repair-integration and targetRegionId to null (optionally passing maskRegionIds for read-only SAM helper masks from regions, arriving as images["<regionId>"], while write permission stays clamped to the inherited repair support or finding_mask) to combine images["REPAIR"] with its actual parent: images[context["sourceAssetId"]] for parentAssetId source, or images["REPAIR_PARENT"] otherwise. ORIGINAL remains immutable at context["sourceAssetId"]; no duplicate ORIGINAL array is supplied. These arrays are host-resolved inputs, not candidate selectors. When images["REPAIR"] is already mostly right, refine images["REPAIR"] as the base and use images[context["sourceAssetId"]] as the map within localRepairInput.findings boxes (when present) rather than starting over from source. Choose a suitable local integration when useful (such as merge_candidate_regions or a bounded helper call), without a fixed repair recipe. When localized open findings are present, Python also receives images["finding_mask"] and images["verified_clean_mask"] plus context["openFindingBoxes"] in working-image pixels; by default (repairScope "finding-boxes") pixels outside finding_mask stay bit-exact to REPAIR so localized fixes cannot damage clean areas. Set repairScope to "full-mask" only when leveling a flat panel genuinely requires full inherited mask support. Respect the inherited support in images["mask"] alpha. Preserve parent bytes outside inherited support, ORIGINAL outside task permission and ORIGINAL alpha. Do not invent masks, reuse ORIGINAL regions on changed pixels, or chain unreviewed intermediates. The composed final still requires fresh independent expert review and explicit Keep; the proposal feedback grants no acceptance or met status. This adds no image call or allowance.';
 
 /** Open review findings (normalized boxes), added to the request by the controller; read defensively until every caller sends it. */
 type PriorOpenFinding = { readonly bbox: GeneralImageQualityBox; readonly severity: string; readonly category: string };
@@ -1271,7 +1271,7 @@ function buildPlannerPythonInputsMetadata(
   localRepair: GeneralImageLocalRepairInputPlanningContext | null,
   repair: GeneralImageRepairInputPlanningContext | null,
 ): PlannerPythonInputsMetadata {
-  const baseAssetKeys = request.assets.map(asset => asset.id);
+  const baseAssetKeys = [...request.assets.map(asset => asset.id), 'mask', 'verified_clean_mask'];
   const hasPreviousCandidate = request.previews.some(preview => preview.assetId === 'previous-candidate' && !preview.crop);
   const hasOpenFindings = priorOpenFindings(request).length > 0
     || (localRepair?.findings?.length ?? 0) > 0
@@ -1291,24 +1291,20 @@ function buildPlannerPythonInputsMetadata(
       ])]
     : null;
   const optionalMaskRegionKeys = regionMaskIds(request);
-  const contextKeys = [
-    'sourceAssetId',
-    ...(hasOpenFindings ? ['openFindingBoxes'] : []),
-  ];
   return {
     defaultImagesKeys,
     ...(repairIntegrationImagesKeys !== null
       ? { repairIntegrationImagesKeys }
       : { repairIntegrationAvailable: false as const }),
     ...(optionalMaskRegionKeys.length > 0 ? { optionalMaskRegionKeys } : {}),
-    contextKeys,
-    ...(hasOpenFindings ? { openFindingBoxesItemKeys: ['x', 'y', 'width', 'height', 'severity', 'category', 'origin'] } : {}),
+    contextKeys: ['sourceAssetId', 'openFindingBoxes'],
+    openFindingBoxesItemKeys: ['x', 'y', 'width', 'height', 'severity', 'category', 'origin'],
   };
 }
 
 function plannerPythonInputsTurnGuidance(request: GeneralImageModelRequest): string {
   if (request.role !== 'planner' || request.remainingExperiments === 0) return '';
-  return ' Exact per-turn Python inputs are listed in turnMetadata.pythonInputs: only index images[...] keys present in defaultImagesKeys (or repairIntegrationImagesKeys when repairIntegrationAvailable is not false; images["REPAIR"] is NOT present otherwise) and context[...] keys present in contextKeys (when openFindingBoxes is listed, context["openFindingBoxes"] is a tuple of dicts with keys x, y, width, height, severity, category, origin in working-image pixels, not 4-tuples).';
+  return ' Exact per-turn Python inputs are listed in turnMetadata.pythonInputs: only index images[...] keys present in defaultImagesKeys (or repairIntegrationImagesKeys when repairIntegrationAvailable is not false; images["REPAIR"] is NOT present otherwise) and context[...] keys present in contextKeys. The alpha of images["mask"] is the effective approved area (full frame when unrestricted). images["verified_clean_mask"] has zero alpha if no verified-clean plates exist. context["openFindingBoxes"] is a tuple of dicts with keys x, y, width, height, severity, category, origin in working-image pixels, or an empty tuple.';
 }
 
 /** Remaining task time and the host's cycle estimate (added by the controller); last in the per-turn metadata part. */

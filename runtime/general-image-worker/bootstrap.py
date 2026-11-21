@@ -66,6 +66,11 @@ def decode_pixels(value: Any) -> np.ndarray:
     return pixels
 
 
+def constant_mask(source: np.ndarray, alpha: int) -> np.ndarray:
+    # A source-grid view needs no extra decoded raster or transport bytes.
+    return np.broadcast_to(np.array([0, 0, 0, alpha], dtype=np.uint8), source.shape)
+
+
 def report(value: Any) -> dict[str, Any]:
     if not isinstance(value, dict): refuse("edit must return an object")
     summary, measurements = value.get("summary"), value.get("measurements")
@@ -106,14 +111,20 @@ def main() -> dict[str, Any]:
     if not isinstance(program, str) or not program or len(program) > MAX_PROGRAM_CHARS: refuse("program is invalid")
     if not isinstance(assets, list) or not assets: refuse("assets are invalid")
     images: dict[str, np.ndarray] = {}
+    permission_mask = None
     for asset in assets:
         if not isinstance(asset, dict) or not isinstance(asset.get("id"), str): refuse("asset id is invalid")
         asset_id = asset["id"]
         if asset_id in images: refuse("asset ids must be unique")
         images[asset_id] = decode_pixels(asset)
+        if asset.get("role") == "mask":
+            if permission_mask is not None: refuse("permission mask must be unique")
+            permission_mask = images[asset_id]
     source = images.get("source")
     if source is None: refuse("source asset is required")
-    context: dict[str, Any] = {"sourceAssetId": "source"}
+    if permission_mask is not None and permission_mask.shape != source.shape:
+        refuse("permission mask must match source dimensions")
+    context: dict[str, Any] = {"sourceAssetId": "source", "openFindingBoxes": ()}
     raw_finding_boxes = request.get("openFindingBoxes")
     raw_clean_boxes = request.get("verifiedCleanBoxes")
     h, w = int(source.shape[0]), int(source.shape[1])
@@ -170,8 +181,8 @@ def main() -> dict[str, Any]:
                 for bx, by, bw, bh in clean_rects:
                     ex0, ey0, ex1, ey1 = (bx + 2, by + 2, bx + bw - 2, by + bh - 2) if bw > 4 and bh > 4 else (bx, by, bx + bw, by + bh)
                     fmask[ey0:ey1, ex0:ex1, 3] = np.where(raw_open[ey0:ey1, ex0:ex1], fmask[ey0:ey1, ex0:ex1, 3], 0)
-            if "mask" in images:
-                fmask[..., 3] = np.where((fmask[..., 3] > 0) & (images["mask"][..., 3] > 0), images["mask"][..., 3], 0)
+            if permission_mask is not None:
+                fmask[..., 3] = np.where(fmask[..., 3] > 0, permission_mask[..., 3], 0)
             fmask.setflags(write=False)
             images["finding_mask"] = fmask
     method_context = request.get("methodContext")
@@ -189,6 +200,11 @@ def main() -> dict[str, Any]:
             if not isinstance(name, str) or not KEY.fullmatch(name) or not isinstance(asset_id, str) or asset_id not in images: refuse("reference binding is invalid")
         context["parameters"] = parameters
         context["referenceBindings"] = bindings
+    # The host sends the effective write mask as the mask-role asset for regional
+    # and repair inputs. With no mask-role asset the host permits the full grid.
+    images["mask"] = permission_mask if permission_mask is not None else constant_mask(source, 255)
+    if "verified_clean_mask" not in images:
+        images["verified_clean_mask"] = constant_mask(source, 0)
     namespace: dict[str, Any] = {"__builtins__": __builtins__, "np": np, "matte_foreground": __import__("matting").matte_foreground,
                                  "compose_foreground_background": __import__("compositing").compose_foreground_background,
                                  "warp_perspective_rgba": __import__("perspective").warp_perspective_rgba,

@@ -201,9 +201,10 @@ describe('qualified Python helper model discovery', () => {
     const initial = prepareGeneralImageModelContract(base);
     const initialTurn = JSON.parse(initial.turnMetadata) as { pythonInputs: { defaultImagesKeys: string[]; repairIntegrationAvailable?: boolean; contextKeys: string[]; openFindingBoxesItemKeys?: string[] } };
     expect(initialTurn.pythonInputs).toEqual({
-      defaultImagesKeys: ['source'],
+      defaultImagesKeys: ['source', 'mask', 'verified_clean_mask'],
       repairIntegrationAvailable: false,
-      contextKeys: ['sourceAssetId'],
+      contextKeys: ['sourceAssetId', 'openFindingBoxes'],
+      openFindingBoxesItemKeys: ['x', 'y', 'width', 'height', 'severity', 'category', 'origin'],
     });
 
     // T1 pattern: previous-candidate preview + open findings, but NO localRepairInput bound -> REPAIR must NOT be advertised, openFindingBoxes MUST be advertised.
@@ -224,7 +225,7 @@ describe('qualified Python helper model discovery', () => {
     expect(t1Contract.metadata).toBe(initial.metadata);
     expect(t1Contract.instructions).toBe(initial.instructions);
     const t1Turn = JSON.parse(t1Contract.turnMetadata) as { pythonInputs: { defaultImagesKeys: string[]; repairIntegrationAvailable?: boolean; repairIntegrationImagesKeys?: string[]; contextKeys: string[]; openFindingBoxesItemKeys?: string[] } };
-    expect(t1Turn.pythonInputs.defaultImagesKeys).toEqual(['source', 'previous-candidate', 'finding_mask']);
+    expect(t1Turn.pythonInputs.defaultImagesKeys).toEqual(['source', 'mask', 'verified_clean_mask', 'previous-candidate', 'finding_mask']);
     expect(t1Turn.pythonInputs.repairIntegrationAvailable).toBe(false);
     expect(t1Turn.pythonInputs.repairIntegrationImagesKeys).toBeUndefined();
     expect(t1Turn.pythonInputs.contextKeys).toEqual(['sourceAssetId', 'openFindingBoxes']);
@@ -254,7 +255,7 @@ describe('qualified Python helper model discovery', () => {
     expect(t1r2Contract.metadata).toBe(initial.metadata);
     const t1r2Turn = JSON.parse(t1r2Contract.turnMetadata) as { pythonInputs: { repairIntegrationImagesKeys?: string[]; repairIntegrationAvailable?: boolean; contextKeys: string[]; openFindingBoxesItemKeys?: string[] } };
     expect(t1r2Turn.pythonInputs.repairIntegrationAvailable).toBeUndefined();
-    expect(t1r2Turn.pythonInputs.repairIntegrationImagesKeys).toEqual(['source', 'REPAIR', 'finding_mask']);
+    expect(t1r2Turn.pythonInputs.repairIntegrationImagesKeys).toEqual(['source', 'mask', 'verified_clean_mask', 'REPAIR', 'finding_mask']);
     expect(t1r2Turn.pythonInputs.contextKeys).toEqual(['sourceAssetId', 'openFindingBoxes']);
     expect(t1r2Turn.pythonInputs.openFindingBoxesItemKeys).toEqual(['x', 'y', 'width', 'height', 'severity', 'category', 'origin']);
   });
