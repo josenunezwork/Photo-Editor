@@ -1,15 +1,16 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { sampleTestSources } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { methodJobTestSetup } from './projectMethodTestFixtures';
-import { computeProjectBatchPoolLimits, runOrderedProjectMethodWindow } from './projectMethodBatchPool';
+import { computeProjectBatchPoolLimits, ProjectMethodBatchPool, runOrderedProjectMethodWindow } from './projectMethodBatchPool';
 import { keepProjectMethodResults, undoProjectMethodResult } from './projectMethodKeep';
 import { createMethodCandidateRecord, validateMethodCandidate } from './projectMethodCandidate';
-import { projectMethodTargetHead } from './projectMethodPlan';
+import { projectMethodTargetHead, readProjectMethodPlan } from './projectMethodPlan';
 import { prepareProjectMethodItem } from './projectMethodPrepareItem';
 import { projectMethodSource } from './projectMethodTypes';
 import { undoProjectMethodResults } from './projectMethodUndoAll';
+import { applyProjectMethodItems } from './projectMethodApplyParallel';
 
-afterEach(() => { vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 const ALL = Array.from({ length: 12 }, (_, index) => index);
 
@@ -116,4 +117,76 @@ it('uses the CPU cap for shop photos and narrows the pool for camera files', () 
   expect(computeProjectBatchPoolLimits({ ...sizing, maxTargetPixels: 22_118_400 })).toMatchObject({ applyWorkers: 3 });
   expect(computeProjectBatchPoolLimits({ ...sizing, maxTargetPixels: 50_000_000 })).toMatchObject({ applyWorkers: 1 });
   expect(computeProjectBatchPoolLimits({ ...sizing, deviceMemoryGiB: null, maxTargetPixels: 22_118_400 })).toMatchObject({ applyWorkers: 1 });
+});
+
+it.each(['pause', 'cancel'] as const)('drops outstanding preparation after durable %s without publishing a candidate', async (action) => {
+  const s = await methodJobTestSetup(() => 1_000);
+  const claim = await s.database.claim('method-job', 'tab', 10_000);
+  if (claim.status !== 'claimed') throw new Error('Expected a claim.');
+  let enterWorker!: () => void;
+  const entered = new Promise<void>(resolve => { enterWorker = resolve; });
+  let leaveWorker!: () => void;
+  const release = new Promise<void>(resolve => { leaveWorker = resolve; });
+  const prepare = vi.spyOn(ProjectMethodBatchPool.prototype, 'prepare').mockImplementation(async () => {
+    enterWorker();
+    await release;
+    return { kind: 'skip', reason: 'Uncommitted output' };
+  });
+  const stop = new AbortController();
+  const run = applyProjectMethodItems({
+    parsed: await readProjectMethodPlan(claim.job.plan), job: claim.job, fence: claim.fence, database: s.database,
+    readProject: async () => s.project, browserWorker: { ensureReadPermission: async () => false },
+    capabilitySessions: new Map(), effectiveMarkSet: null, photoSetDigest: '0'.repeat(64), markCheckError: null,
+    guard: { assertActive: () => undefined }, workerSignal: stop.signal,
+  });
+  await entered;
+  expect(prepare).toHaveBeenCalled();
+  expect(await s.database.requestControl('method-job', action, 'person')).toMatchObject({ status: 'updated' });
+  stop.abort();
+  await expect(run).resolves.toMatchObject({ stopped: true });
+  leaveWorker();
+  const { job } = await s.database.load('method-job');
+  expect(job).toMatchObject({ status: action === 'pause' ? 'paused' : 'cancelled', batchSummary: {
+    completed: 0, nextOrdinal: 0, activeOrdinal: null, candidateStorageBytes: 0, resumeSafety: 'safe',
+  } });
+  expect((await s.database.listItems('method-job')).items.map(item => item.status)).toEqual(['pending', 'pending', 'pending']);
+  expect(s.commands()).toBe(0);
+});
+
+it('withdraws the settled prefix at the first mark error and skips the remaining photos in order', async () => {
+  const s = await methodJobTestSetup(() => 1_000);
+  const claim = await s.database.claim('method-job', 'tab', 10_000);
+  if (claim.status !== 'claimed') throw new Error('Expected a claim.');
+  const parsed = await readProjectMethodPlan(claim.job.plan);
+  const first = parsed.scope.targets[0]!;
+  const prepared = await prepareProjectMethodItem({
+    source: s.sources[0]!, expected: projectMethodSource(first), definition: s.version.definition,
+    parameters: s.proof.parameters, markSet: null, assertActive: () => undefined,
+  });
+  if (prepared.kind !== 'passed') throw new Error('Expected a passing first photo.');
+  const record = await createMethodCandidateRecord(claim.job.id, 0, prepared.result, undefined, projectMethodTargetHead(first));
+  let releaseFirst!: () => void;
+  const delay = new Promise<void>(resolve => { releaseFirst = resolve; });
+  vi.stubGlobal('navigator', { hardwareConcurrency: 8 });
+  vi.spyOn(ProjectMethodBatchPool.prototype, 'prepare').mockImplementation(async ordinal => {
+    if (ordinal === 0) { await delay; return { kind: 'candidate', record }; }
+    if (ordinal === 1) { releaseFirst(); return { kind: 'mark-error', error: 'stale-mark-evidence' }; }
+    return { kind: 'mark-error', error: 'later-error' };
+  });
+  const stages = vi.spyOn(s.database, 'stageNextMethodItem');
+  const result = await applyProjectMethodItems({
+    parsed, job: claim.job, fence: claim.fence, database: s.database,
+    readProject: async () => s.project, browserWorker: { ensureReadPermission: async () => false },
+    capabilitySessions: new Map(), effectiveMarkSet: null, photoSetDigest: '0'.repeat(64), markCheckError: null,
+    guard: { assertActive: () => undefined },
+  });
+  expect(result).toEqual({ stopped: false, markCheckError: 'stale-mark-evidence' });
+  expect(stages).toHaveBeenCalledExactlyOnceWith(claim.job.id, claim.fence, record, claim.job.plan);
+  expect(await s.database.readMethodCandidate(claim.job.id, 0)).toBeNull();
+  expect((await s.database.load(claim.job.id)).job).toMatchObject({
+    methodMarkLearning: { status: 'failed', error: 'stale-mark-evidence' },
+    batchSummary: { completed: 3, nextOrdinal: 3, processed: 0, skipped: 3, candidateStorageBytes: 0 },
+  });
+  expect((await s.database.listItems(claim.job.id)).items.map(item => item.status)).toEqual(['skipped', 'skipped', 'skipped']);
+  expect(s.commands()).toBe(0);
 });

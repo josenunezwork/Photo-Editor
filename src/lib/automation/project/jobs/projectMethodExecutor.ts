@@ -260,7 +260,9 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
   let fresh = (await measureProjectMethodTiming('prepare.job-read', () => database.load(job.id))).job;
   if (!fresh || fresh.status !== 'running') throw new Error(COPY.leaseUnavailable);
   const ledger = await database.listItems(job.id);
-  if (ledger.corruptCount || ledger.items.length !== scope.targets.length || !fresh.batchSummary || fresh.batchSummary.resumeSafety !== 'safe'
+  const candidateBytes = ledger.items.reduce((sum, item) => sum + (item.methodResult?.storageBytes ?? 0), 0);
+  if ((fresh.batchSummary?.candidateStorageBytes !== undefined && fresh.batchSummary.candidateStorageBytes !== candidateBytes)
+    || ledger.corruptCount || ledger.items.length !== scope.targets.length || !fresh.batchSummary || fresh.batchSummary.resumeSafety !== 'safe'
     || ledger.items.some((item, i) => (item.status === 'succeeded' && !item.methodResult) || item.ordinal !== i || item.documentRefId !== scope.targets[i]?.documentRefId
       || (i < fresh!.batchSummary!.nextOrdinal ? !['succeeded', 'skipped'].includes(item.status) : item.status !== 'pending'))) throw new Error(COPY.ledgerCheck);
   if (fresh.steps[0]?.status === 'pending') fresh = requireWrite(await database.updateStep(job.id, fence, 'run-batch', { status: 'running' }));

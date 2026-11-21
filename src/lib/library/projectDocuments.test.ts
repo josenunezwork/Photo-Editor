@@ -528,6 +528,26 @@ describe('project document snapshots', () => {
     ))?.data).toEqual(composite.data);
   });
 
+  it('reuses a staged source only for the content hash in the current snapshot manifest', async () => {
+    const { document, composite, sources } = twoLayerDocument();
+    const save = (pixels: PixelBuffer) => saveProjectDocumentSnapshotDetailed({
+      document, composite: pixels, readLayerPixels: layer => sources.get(layer.id) ?? null,
+    });
+    const first = await save(composite);
+    const newer = solidBuffer(composite.width, composite.height, 80);
+    const second = await save(newer);
+    const cached = new Map<string, PixelBuffer>();
+    const cache = {
+      take(hash: string) { const pixels = cached.get(hash); cached.delete(hash); return pixels; },
+      remember(hash: string, pixels: PixelBuffer) { cached.set(hash, pixels); },
+    };
+    const read = (id: string) => loadProjectDocumentSnapshotResource(id, PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, undefined, cache);
+    const original = await read(first.tileDocumentId);
+    expect(original?.data).toEqual(composite.data);
+    expect(await read(first.tileDocumentId)).toBe(original);
+    expect((await read(second.tileDocumentId))?.data).toEqual(newer.data);
+  });
+
   it('rejects a composite whose dimensions disagree with the document', async () => {
     const { document, sources } = twoLayerDocument();
 
