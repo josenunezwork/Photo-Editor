@@ -1250,6 +1250,34 @@ export interface BrandMarkLearner {
   finish(): BrandMarkSet;
 }
 
+export interface BrandMarkPhotoSummary {
+  readonly key: string;
+  readonly width: number;
+  readonly height: number;
+  readonly fingerprint: Uint8Array;
+  readonly candidates: readonly Omit<Candidate, 'photo'>[];
+  readonly overlayGrid: OverlayPhotoGrid;
+}
+
+/** Extracts the compact, structured-cloneable inputs used to learn a set's repeating marks. */
+export function summarizePhotoForBrandMarks(
+  image: BrandMarkRaster, maxEdge: number | null = BRAND_MARK_LEARN_MAX_EDGE,
+): BrandMarkPhotoSummary {
+  const working = maxEdge !== null ? downscaleForBrandMarkLearning(image, maxEdge) : image;
+  const key = rasterDigestKey(working);
+  const fingerprint = centreFingerprint(working);
+  const found: Omit<Candidate, 'photo'>[] = [];
+  for (const corner of CORNERS) {
+    const c = detachedCornerCandidate(working, 0, corner);
+    if (c) {
+      const { photo: _ignored, ...rest } = c;
+      found.push({ ...rest, sample: cropOpaqueSample(working, c.box) });
+    }
+  }
+  const overlayGrid = buildOverlayPhotoGrid(working, found.map(c => c.box));
+  return { key, width: working.width, height: working.height, fingerprint, candidates: found, overlayGrid };
+}
+
 /**
  * Streaming brand-mark learner that processes one photo at a time from a bounded downscaled copy so large
  * catalogues (for example fifty 48 MP photos) keep peak memory flat instead of retaining every decoded raster.
@@ -1257,34 +1285,10 @@ export interface BrandMarkLearner {
 export function createBrandMarkLearner(
   options: { readonly minimumWitnesses?: number; readonly maxEdge?: number | null } = {},
 ): BrandMarkLearner {
-  const minimumWitnesses = Math.max(BRAND_MARK_RULES.minimumWitnesses, options.minimumWitnesses ?? BRAND_MARK_RULES.minimumWitnesses);
+  const entries: BrandMarkPhotoSummary[] = [];
   const maxEdge = options.maxEdge === undefined ? BRAND_MARK_LEARN_MAX_EDGE : options.maxEdge;
-  interface PhotoSummary {
-    readonly key: string;
-    readonly width: number;
-    readonly height: number;
-    readonly fingerprint: Uint8Array;
-    readonly candidates: readonly Omit<Candidate, 'photo'>[];
-    readonly overlayGrid: OverlayPhotoGrid;
-  }
-  const entries: PhotoSummary[] = [];
-
   return {
-    add(image: BrandMarkRaster) {
-      const working = maxEdge !== null ? downscaleForBrandMarkLearning(image, maxEdge) : image;
-      const key = rasterDigestKey(working);
-      const fingerprint = centreFingerprint(working);
-      const found: Omit<Candidate, 'photo'>[] = [];
-      for (const corner of CORNERS) {
-        const c = detachedCornerCandidate(working, 0, corner);
-        if (c) {
-          const { photo: _ignored, ...rest } = c;
-          found.push({ ...rest, sample: cropOpaqueSample(working, c.box) });
-        }
-      }
-      const overlayGrid = buildOverlayPhotoGrid(working, found.map(c => c.box));
-      entries.push({ key, width: working.width, height: working.height, fingerprint, candidates: found, overlayGrid });
-    },
+    add(image) { entries.push(summarizePhotoForBrandMarks(image, maxEdge)); },
     retainedBytes() {
       let bytes = 0;
       for (const e of entries) {
@@ -1296,239 +1300,245 @@ export function createBrandMarkLearner(
       }
       return bytes;
     },
-    finish(): BrandMarkSet {
-      const ordered = [...entries].sort((a, b) =>
-        a.key.localeCompare(b.key)
-        || (a.width - b.width)
-        || (a.height - b.height)
-        || compareBytes(a.fingerprint, b.fingerprint),
-      );
-      const fingerprints = ordered.map(entry => entry.fingerprint);
-      // Count distinct products across the whole set so callers know when fewer than `minimumWitnesses` distinct photos were seen.
-      const setParent = Int32Array.from({ length: fingerprints.length }, (_, i) => i);
-      const findSet = (x: number): number => { while (setParent[x] !== x) { setParent[x] = setParent[setParent[x]!]!; x = setParent[x]!; } return x; };
-      for (let i = 0; i < fingerprints.length; i++) {
-        for (let j = i + 1; j < fingerprints.length; j++) {
-          if (findSet(i) !== findSet(j) && sameProduct(fingerprints[i]!, fingerprints[j]!)) {
-            setParent[findSet(j)] = findSet(i);
+    finish() { return assembleBrandMarkSetFromSummaries(entries, options); },
+  };
+}
+
+/** Assembles exactly the same set from summaries regardless of input order. */
+export function assembleBrandMarkSetFromSummaries(
+  entries: readonly BrandMarkPhotoSummary[], options: { readonly minimumWitnesses?: number } = {},
+): BrandMarkSet {
+  const minimumWitnesses = Math.max(BRAND_MARK_RULES.minimumWitnesses, options.minimumWitnesses ?? BRAND_MARK_RULES.minimumWitnesses);
+  const ordered = [...entries].sort((a, b) =>
+    a.key.localeCompare(b.key)
+    || (a.width - b.width)
+    || (a.height - b.height)
+    || compareBytes(a.fingerprint, b.fingerprint),
+  );
+  const fingerprints = ordered.map(entry => entry.fingerprint);
+  // Count distinct products across the whole set so callers know when fewer than `minimumWitnesses` distinct photos were seen.
+  const setParent = Int32Array.from({ length: fingerprints.length }, (_, i) => i);
+  const findSet = (x: number): number => { while (setParent[x] !== x) { setParent[x] = setParent[setParent[x]!]!; x = setParent[x]!; } return x; };
+  for (let i = 0; i < fingerprints.length; i++) {
+    for (let j = i + 1; j < fingerprints.length; j++) {
+      if (findSet(i) !== findSet(j) && sameProduct(fingerprints[i]!, fingerprints[j]!)) {
+        setParent[findSet(j)] = findSet(i);
+      }
+    }
+  }
+  const distinctPhotos = new Set(Array.from({ length: fingerprints.length }, (_, i) => findSet(i))).size;
+  if (entries.length < minimumWitnesses || distinctPhotos < minimumWitnesses) {
+    return { templates: [], photos: entries.length, distinctPhotos };
+  }
+  const candidates: Candidate[] = [];
+  ordered.forEach((entry, i) => {
+    for (const c of entry.candidates) candidates.push({ ...c, photo: i });
+  });
+  const parent = Int32Array.from({ length: candidates.length }, (_, i) => i);
+  const find = (x: number): number => { while (parent[x] !== x) { parent[x] = parent[parent[x]!]!; x = parent[x]!; } return x; };
+  for (let i = 0; i < candidates.length; i++) for (let j = i + 1; j < candidates.length; j++) {
+    if (find(i) === find(j) || candidates[i]!.corner !== candidates[j]!.corner) continue;
+    const agreement = shiftedAgreement(candidates[i]!.patch, candidates[j]!.patch);
+    if (agreement.correlation >= BRAND_MARK_RULES.learnCorrelation && agreement.difference <= BRAND_MARK_RULES.learnDifference) parent[find(j)] = find(i);
+  }
+  const groups = new Map<number, Candidate[]>();
+  candidates.forEach((c, i) => { const root = find(i); groups.set(root, [...(groups.get(root) ?? []), c]); });
+  const templates: BrandMarkTemplate[] = [];
+  const countDistinctProducts = (items: readonly Candidate[]): number => {
+    const prodParent = Int32Array.from({ length: items.length }, (_, i) => i);
+    const findProd = (x: number): number => { while (prodParent[x] !== x) { prodParent[x] = prodParent[prodParent[x]!]!; x = prodParent[x]!; } return x; };
+    for (let i = 0; i < items.length; i++) {
+      for (let j = i + 1; j < items.length; j++) {
+        if (findProd(i) !== findProd(j) && sameProduct(fingerprints[items[i]!.photo]!, fingerprints[items[j]!.photo]!)) {
+          prodParent[findProd(j)] = findProd(i);
+        }
+      }
+    }
+    return new Set(Array.from({ length: items.length }, (_, i) => findProd(i))).size;
+  };
+  const buildClusterTemplate = (
+    items: readonly Candidate[],
+    corner: BrandMarkCorner,
+    witnesses: number,
+    memberCount: number,
+    scaleAnchors: readonly BrandMarkScaleAnchor[],
+  ): BrandMarkTemplate | null => {
+    // Align each member patch within ±1 px to the cluster medoid so 1-px crop jitter never smears the median.
+    let medoid = items[0]!;
+    if (items.length > 2) {
+      let bestSum = -Infinity;
+      for (const a of items) {
+        let sum = 0;
+        for (const b of items) sum += patchAgreement(a.patch, b.patch, 0, 0).correlation;
+        if (sum > bestSum) { bestSum = sum; medoid = a; }
+      }
+    }
+    const aligned = items.map(m => {
+      const base = patchAgreement(medoid.patch, m.patch, 0, 0).correlation;
+      let bestDx = 0, bestDy = 0, bestCorr = base;
+      if (base < 0.96) {
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            if (!dx && !dy) continue;
+            const c = patchAgreement(medoid.patch, m.patch, dx, dy).correlation;
+            if (c > bestCorr + 0.015) { bestCorr = c; bestDx = dx; bestDy = dy; }
           }
         }
       }
-      const distinctPhotos = new Set(Array.from({ length: fingerprints.length }, (_, i) => findSet(i))).size;
-      if (entries.length < minimumWitnesses || distinctPhotos < minimumWitnesses) {
-        return { templates: [], photos: entries.length, distinctPhotos };
-      }
-      const candidates: Candidate[] = [];
-      ordered.forEach((entry, i) => {
-        for (const c of entry.candidates) candidates.push({ ...c, photo: i });
-      });
-      const parent = Int32Array.from({ length: candidates.length }, (_, i) => i);
-      const find = (x: number): number => { while (parent[x] !== x) { parent[x] = parent[parent[x]!]!; x = parent[x]!; } return x; };
-      for (let i = 0; i < candidates.length; i++) for (let j = i + 1; j < candidates.length; j++) {
-        if (find(i) === find(j) || candidates[i]!.corner !== candidates[j]!.corner) continue;
-        const agreement = shiftedAgreement(candidates[i]!.patch, candidates[j]!.patch);
-        if (agreement.correlation >= BRAND_MARK_RULES.learnCorrelation && agreement.difference <= BRAND_MARK_RULES.learnDifference) parent[find(j)] = find(i);
-      }
-      const groups = new Map<number, Candidate[]>();
-      candidates.forEach((c, i) => { const root = find(i); groups.set(root, [...(groups.get(root) ?? []), c]); });
-      const templates: BrandMarkTemplate[] = [];
-      const countDistinctProducts = (items: readonly Candidate[]): number => {
-        const prodParent = Int32Array.from({ length: items.length }, (_, i) => i);
-        const findProd = (x: number): number => { while (prodParent[x] !== x) { prodParent[x] = prodParent[prodParent[x]!]!; x = prodParent[x]!; } return x; };
-        for (let i = 0; i < items.length; i++) {
-          for (let j = i + 1; j < items.length; j++) {
-            if (findProd(i) !== findProd(j) && sameProduct(fingerprints[items[i]!.photo]!, fingerprints[items[j]!.photo]!)) {
-              prodParent[findProd(j)] = findProd(i);
-            }
-          }
-        }
-        return new Set(Array.from({ length: items.length }, (_, i) => findProd(i))).size;
-      };
-      const buildClusterTemplate = (
-        items: readonly Candidate[],
-        corner: BrandMarkCorner,
-        witnesses: number,
-        memberCount: number,
-        scaleAnchors: readonly BrandMarkScaleAnchor[],
-      ): BrandMarkTemplate | null => {
-        // Align each member patch within ±1 px to the cluster medoid so 1-px crop jitter never smears the median.
-        let medoid = items[0]!;
-        if (items.length > 2) {
-          let bestSum = -Infinity;
-          for (const a of items) {
-            let sum = 0;
-            for (const b of items) sum += patchAgreement(a.patch, b.patch, 0, 0).correlation;
-            if (sum > bestSum) { bestSum = sum; medoid = a; }
-          }
-        }
-        const aligned = items.map(m => {
-          const base = patchAgreement(medoid.patch, m.patch, 0, 0).correlation;
-          let bestDx = 0, bestDy = 0, bestCorr = base;
-          if (base < 0.96) {
-            for (let dy = -1; dy <= 1; dy++) {
-              for (let dx = -1; dx <= 1; dx++) {
-                if (!dx && !dy) continue;
-                const c = patchAgreement(medoid.patch, m.patch, dx, dy).correlation;
-                if (c > bestCorr + 0.015) { bestCorr = c; bestDx = dx; bestDy = dy; }
-              }
-            }
-          }
-          return { m, dx: bestDx, dy: bestDy };
-        });
-        const patchRgba = new Uint8Array(PW * PH * 4);
-        for (let py = 0; py < PH; py++) {
-          for (let px = 0; px < PW; px++) {
-            const p = py * PW + px;
-            for (let c = 0; c < 3; c++) {
-              patchRgba[p * 4 + c] = Math.round(median(aligned.map(({ m, dx, dy }) => {
-                const sx = px - dx, sy = py - dy;
-                return sx >= 0 && sx < PW && sy >= 0 && sy < PH ? m.patch[(sy * PW + sx) * 4 + c]! : m.backdrop[c]!;
-              })));
-            }
-          }
-        }
-        const derived = deriveBrandMarkTemplateInk(patchRgba);
-        if (!derived.ok) return null;
-        const patchInk = derived.derivedInk;
-        for (let p = 0; p < PW * PH; p++) {
-          if (!patchInk[p]) {
-            patchRgba[p * 4 + 3] = 0;
-            continue;
-          }
-          const difference = channelDistance(patchRgba, p * 4, derived.patchBg);
-          patchRgba[p * 4 + 3] = Math.min(255, Math.max(1, Math.round((difference - 8) * 255 / 48)));
-        }
-        if (!validateBrandMarkTemplatePatch(patchRgba, patchInk).ok) return null;
-        const best = items.reduce((a, b) => {
-          const areaDiff = b.box.width * b.box.height - a.box.width * a.box.height;
-          return areaDiff > 0 ? b : areaDiff < 0 ? a : b.photo < a.photo ? b : a;
-        });
-        const sample = best.sample!;
-        return {
-          id: '',
-          corner,
-          witnesses,
-          members: memberCount,
-          patchRgba,
-          patchInk,
-          scaleAnchors,
-          sample: { width: sample.width, height: sample.height, rgba: sample.rgba.slice() },
-        };
-      };
-      const itemResolutionScale = (m: Candidate) => Math.sqrt(m.box.width * m.box.height);
-      const partitionScaleBands = (items: readonly Candidate[]): Candidate[][] => {
-        const sorted = [...items].sort((a, b) => (itemResolutionScale(b) - itemResolutionScale(a)) || (a.photo - b.photo));
-        const bands: Candidate[][] = [];
-        for (const item of sorted) {
-          const s = itemResolutionScale(item);
-          const current = bands.at(-1);
-          if (current && s >= itemResolutionScale(current[0]!) * 0.72) {
-            current.push(item);
-          } else {
-            bands.push([item]);
-          }
-        }
-        return bands;
-      };
-      const pickSharpestWitnessBand = (bands: readonly (readonly Candidate[])[]): { readonly items: readonly Candidate[]; readonly usedBands: number } => {
-        for (let i = 0; i < bands.length; i++) {
-          if (countDistinctProducts(bands[i]!) >= minimumWitnesses) {
-            return { items: bands[i]!, usedBands: i + 1 };
-          }
-        }
-        const merged: Candidate[] = [];
-        for (let i = 0; i < bands.length; i++) {
-          merged.push(...bands[i]!);
-          if (countDistinctProducts(merged) >= minimumWitnesses) {
-            return { items: merged, usedBands: i + 1 };
-          }
-        }
-        return { items: merged, usedBands: bands.length };
-      };
-      const sampleAgreementWithTemplate = (templatePatchRgba: Uint8Array, m: Candidate): number => {
-        if (!m.sample) return patchAgreement(templatePatchRgba, m.patch, 0, 0).correlation;
-        return patchAgreementForBox(
-          templatePatchRgba,
-          m.sample,
-          { x: 0, y: 0, width: m.sample.width, height: m.sample.height },
-        ).correlation;
-      };
-      for (const members of groups.values()) {
-        // Transitive connected components over `sameProduct` keep witness counting independent of member order.
-        const distinctCount = countDistinctProducts(members);
-        if (distinctCount < minimumWitnesses) continue;
-        const clusters: { w: number[]; h: number[]; ix: number[]; iy: number[]; items: Candidate[] }[] = [];
-        for (const m of members) {
-          const hit = clusters.find(c => Math.abs(median(c.w) - m.widthFraction) <= 0.018 && Math.abs(median(c.h) - m.heightFraction) <= 0.012);
-          if (hit) { hit.w.push(m.widthFraction); hit.h.push(m.heightFraction); hit.ix.push(m.insetXFraction); hit.iy.push(m.insetYFraction); hit.items.push(m); }
-          else clusters.push({ w: [m.widthFraction], h: [m.heightFraction], ix: [m.insetXFraction], iy: [m.insetYFraction], items: [m] });
-        }
-        clusters.sort((a, b) => (b.items.length - a.items.length) || (median(b.w) - median(a.w)) || (median(b.h) - median(a.h)) || (median(a.ix) - median(b.ix)) || (median(a.iy) - median(b.iy)));
-        const anchorOf = (items: readonly Candidate[]): BrandMarkScaleAnchor => ({
-          widthFraction: median(items.map(m => m.widthFraction)),
-          heightFraction: median(items.map(m => m.heightFraction)),
-          insetXFraction: median(items.map(m => m.insetXFraction)),
-          insetYFraction: median(items.map(m => m.insetYFraction)),
-          count: items.length,
-        });
-        const allAnchors = clusters.map(c => anchorOf(c.items));
-        // Never average across very different source resolutions (for example 320 px thumbnails mixed with 1000 px
-        // photos): build the primary template from the sharpest resolution band that meets `minimumWitnesses`.
-        const primaryBands = partitionScaleBands(clusters[0]!.items);
-        const primaryPick = pickSharpestWitnessBand(primaryBands);
-        const sharpAnchor = anchorOf(primaryPick.items);
-        const sameAnchor = (a: BrandMarkScaleAnchor, b: BrandMarkScaleAnchor) =>
-          Math.abs(a.widthFraction - b.widthFraction) <= 0.003
-          && Math.abs(a.heightFraction - b.heightFraction) <= 0.003
-          && Math.abs(a.insetXFraction - b.insetXFraction) <= 0.003
-          && Math.abs(a.insetYFraction - b.insetYFraction) <= 0.003;
-        const primaryAnchors = allAnchors.some(a => sameAnchor(a, sharpAnchor))
-          ? allAnchors
-          : [sharpAnchor, ...allAnchors];
-        const primary = buildClusterTemplate(primaryPick.items, members[0]!.corner, distinctCount, members.length, primaryAnchors);
-        if (!primary) continue;
-        templates.push(primary);
-        // If a lower-resolution band inside the primary fractional-size cluster still diverges from the sharp primary
-        // template even after scale-matched comparison, keep a dedicated band template so small photos stay matched.
-        for (let bi = primaryPick.usedBands; bi < primaryBands.length; bi++) {
-          const band = primaryBands[bi]!;
-          const bandWitnesses = countDistinctProducts(band);
-          if (bandWitnesses < minimumWitnesses) continue;
-          const medianAgree = median(band.map(m => sampleAgreementWithTemplate(primary.patchRgba, m)));
-          if (medianAgree >= 0.92) continue;
-          const sub = buildClusterTemplate(band, members[0]!.corner, bandWitnesses, band.length, [anchorOf(band)]);
-          if (sub) templates.push(sub);
-        }
-        // When a secondary size/resolution tier has its own >= minimumWitnesses distinct products and its aspect or
-        // resampling shifts relative to the primary tier, emit a dedicated template so adding high-res photos never
-        // degrades matching on a smaller-resolution tier.
-        for (let ci = 1; ci < clusters.length; ci++) {
-          const cluster = clusters[ci]!;
-          const clusterWitnesses = countDistinctProducts(cluster.items);
-          if (clusterWitnesses < minimumWitnesses) continue;
-          const medianAgree = median(cluster.items.map(m => sampleAgreementWithTemplate(primary.patchRgba, m)));
-          if (medianAgree >= 0.94) continue;
-          const clusterBands = partitionScaleBands(cluster.items);
-          const clusterPick = pickSharpestWitnessBand(clusterBands);
-          const sub = buildClusterTemplate(clusterPick.items, members[0]!.corner, clusterWitnesses, cluster.items.length, [allAnchors[ci]!]);
-          if (sub) templates.push(sub);
+      return { m, dx: bestDx, dy: bestDy };
+    });
+    const patchRgba = new Uint8Array(PW * PH * 4);
+    for (let py = 0; py < PH; py++) {
+      for (let px = 0; px < PW; px++) {
+        const p = py * PW + px;
+        for (let c = 0; c < 3; c++) {
+          patchRgba[p * 4 + c] = Math.round(median(aligned.map(({ m, dx, dy }) => {
+            const sx = px - dx, sy = py - dy;
+            return sx >= 0 && sx < PW && sy >= 0 && sy < PH ? m.patch[(sy * PW + sx) * 4 + c]! : m.backdrop[c]!;
+          })));
         }
       }
-      templates.sort((a, b) => (b.witnesses - a.witnesses) || (b.members - a.members) || a.corner.localeCompare(b.corner) || compareBytes(a.patchRgba, b.patchRgba));
-      const namedTemplates = templates.map((t, i) => ({ ...t, id: `mark-${i + 1}-${t.corner}` }));
-      const overlayTemplates = learnRepeatedOverlays(
-        ordered.map(e => e.overlayGrid),
-        fingerprints,
-        namedTemplates,
-        minimumWitnesses,
-      );
-      return {
-        templates: namedTemplates,
-        ...(overlayTemplates.length ? { overlayTemplates } : {}),
-        photos: entries.length,
-        distinctPhotos,
-      };
-    },
+    }
+    const derived = deriveBrandMarkTemplateInk(patchRgba);
+    if (!derived.ok) return null;
+    const patchInk = derived.derivedInk;
+    for (let p = 0; p < PW * PH; p++) {
+      if (!patchInk[p]) {
+        patchRgba[p * 4 + 3] = 0;
+        continue;
+      }
+      const difference = channelDistance(patchRgba, p * 4, derived.patchBg);
+      patchRgba[p * 4 + 3] = Math.min(255, Math.max(1, Math.round((difference - 8) * 255 / 48)));
+    }
+    if (!validateBrandMarkTemplatePatch(patchRgba, patchInk).ok) return null;
+    const best = items.reduce((a, b) => {
+      const areaDiff = b.box.width * b.box.height - a.box.width * a.box.height;
+      return areaDiff > 0 ? b : areaDiff < 0 ? a : b.photo < a.photo ? b : a;
+    });
+    const sample = best.sample!;
+    return {
+      id: '',
+      corner,
+      witnesses,
+      members: memberCount,
+      patchRgba,
+      patchInk,
+      scaleAnchors,
+      sample: { width: sample.width, height: sample.height, rgba: sample.rgba.slice() },
+    };
+  };
+  const itemResolutionScale = (m: Candidate) => Math.sqrt(m.box.width * m.box.height);
+  const partitionScaleBands = (items: readonly Candidate[]): Candidate[][] => {
+    const sorted = [...items].sort((a, b) => (itemResolutionScale(b) - itemResolutionScale(a)) || (a.photo - b.photo));
+    const bands: Candidate[][] = [];
+    for (const item of sorted) {
+      const s = itemResolutionScale(item);
+      const current = bands.at(-1);
+      if (current && s >= itemResolutionScale(current[0]!) * 0.72) {
+        current.push(item);
+      } else {
+        bands.push([item]);
+      }
+    }
+    return bands;
+  };
+  const pickSharpestWitnessBand = (bands: readonly (readonly Candidate[])[]): { readonly items: readonly Candidate[]; readonly usedBands: number } => {
+    for (let i = 0; i < bands.length; i++) {
+      if (countDistinctProducts(bands[i]!) >= minimumWitnesses) {
+        return { items: bands[i]!, usedBands: i + 1 };
+      }
+    }
+    const merged: Candidate[] = [];
+    for (let i = 0; i < bands.length; i++) {
+      merged.push(...bands[i]!);
+      if (countDistinctProducts(merged) >= minimumWitnesses) {
+        return { items: merged, usedBands: i + 1 };
+      }
+    }
+    return { items: merged, usedBands: bands.length };
+  };
+  const sampleAgreementWithTemplate = (templatePatchRgba: Uint8Array, m: Candidate): number => {
+    if (!m.sample) return patchAgreement(templatePatchRgba, m.patch, 0, 0).correlation;
+    return patchAgreementForBox(
+      templatePatchRgba,
+      m.sample,
+      { x: 0, y: 0, width: m.sample.width, height: m.sample.height },
+    ).correlation;
+  };
+  for (const members of groups.values()) {
+    // Transitive connected components over `sameProduct` keep witness counting independent of member order.
+    const distinctCount = countDistinctProducts(members);
+    if (distinctCount < minimumWitnesses) continue;
+    const clusters: { w: number[]; h: number[]; ix: number[]; iy: number[]; items: Candidate[] }[] = [];
+    for (const m of members) {
+      const hit = clusters.find(c => Math.abs(median(c.w) - m.widthFraction) <= 0.018 && Math.abs(median(c.h) - m.heightFraction) <= 0.012);
+      if (hit) { hit.w.push(m.widthFraction); hit.h.push(m.heightFraction); hit.ix.push(m.insetXFraction); hit.iy.push(m.insetYFraction); hit.items.push(m); }
+      else clusters.push({ w: [m.widthFraction], h: [m.heightFraction], ix: [m.insetXFraction], iy: [m.insetYFraction], items: [m] });
+    }
+    clusters.sort((a, b) => (b.items.length - a.items.length) || (median(b.w) - median(a.w)) || (median(b.h) - median(a.h)) || (median(a.ix) - median(b.ix)) || (median(a.iy) - median(b.iy)));
+    const anchorOf = (items: readonly Candidate[]): BrandMarkScaleAnchor => ({
+      widthFraction: median(items.map(m => m.widthFraction)),
+      heightFraction: median(items.map(m => m.heightFraction)),
+      insetXFraction: median(items.map(m => m.insetXFraction)),
+      insetYFraction: median(items.map(m => m.insetYFraction)),
+      count: items.length,
+    });
+    const allAnchors = clusters.map(c => anchorOf(c.items));
+    // Never average across very different source resolutions (for example 320 px thumbnails mixed with 1000 px
+    // photos): build the primary template from the sharpest resolution band that meets `minimumWitnesses`.
+    const primaryBands = partitionScaleBands(clusters[0]!.items);
+    const primaryPick = pickSharpestWitnessBand(primaryBands);
+    const sharpAnchor = anchorOf(primaryPick.items);
+    const sameAnchor = (a: BrandMarkScaleAnchor, b: BrandMarkScaleAnchor) =>
+      Math.abs(a.widthFraction - b.widthFraction) <= 0.003
+      && Math.abs(a.heightFraction - b.heightFraction) <= 0.003
+      && Math.abs(a.insetXFraction - b.insetXFraction) <= 0.003
+      && Math.abs(a.insetYFraction - b.insetYFraction) <= 0.003;
+    const primaryAnchors = allAnchors.some(a => sameAnchor(a, sharpAnchor))
+      ? allAnchors
+      : [sharpAnchor, ...allAnchors];
+    const primary = buildClusterTemplate(primaryPick.items, members[0]!.corner, distinctCount, members.length, primaryAnchors);
+    if (!primary) continue;
+    templates.push(primary);
+    // If a lower-resolution band inside the primary fractional-size cluster still diverges from the sharp primary
+    // template even after scale-matched comparison, keep a dedicated band template so small photos stay matched.
+    for (let bi = primaryPick.usedBands; bi < primaryBands.length; bi++) {
+      const band = primaryBands[bi]!;
+      const bandWitnesses = countDistinctProducts(band);
+      if (bandWitnesses < minimumWitnesses) continue;
+      const medianAgree = median(band.map(m => sampleAgreementWithTemplate(primary.patchRgba, m)));
+      if (medianAgree >= 0.92) continue;
+      const sub = buildClusterTemplate(band, members[0]!.corner, bandWitnesses, band.length, [anchorOf(band)]);
+      if (sub) templates.push(sub);
+    }
+    // When a secondary size/resolution tier has its own >= minimumWitnesses distinct products and its aspect or
+    // resampling shifts relative to the primary tier, emit a dedicated template so adding high-res photos never
+    // degrades matching on a smaller-resolution tier.
+    for (let ci = 1; ci < clusters.length; ci++) {
+      const cluster = clusters[ci]!;
+      const clusterWitnesses = countDistinctProducts(cluster.items);
+      if (clusterWitnesses < minimumWitnesses) continue;
+      const medianAgree = median(cluster.items.map(m => sampleAgreementWithTemplate(primary.patchRgba, m)));
+      if (medianAgree >= 0.94) continue;
+      const clusterBands = partitionScaleBands(cluster.items);
+      const clusterPick = pickSharpestWitnessBand(clusterBands);
+      const sub = buildClusterTemplate(clusterPick.items, members[0]!.corner, clusterWitnesses, cluster.items.length, [allAnchors[ci]!]);
+      if (sub) templates.push(sub);
+    }
+  }
+  templates.sort((a, b) => (b.witnesses - a.witnesses) || (b.members - a.members) || a.corner.localeCompare(b.corner) || compareBytes(a.patchRgba, b.patchRgba));
+  const namedTemplates = templates.map((t, i) => ({ ...t, id: `mark-${i + 1}-${t.corner}` }));
+  const overlayTemplates = learnRepeatedOverlays(
+    ordered.map(e => e.overlayGrid),
+    fingerprints,
+    namedTemplates,
+    minimumWitnesses,
+  );
+  return {
+    templates: namedTemplates,
+    ...(overlayTemplates.length ? { overlayTemplates } : {}),
+    photos: entries.length,
+    distinctPhotos,
   };
 }
 
