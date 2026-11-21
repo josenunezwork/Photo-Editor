@@ -385,7 +385,10 @@ export class WorkingInputRegistry {
       this.#lineage.set(output, Object.freeze({ parentOutputId: consumed?.outputId ?? null, acceptedReviewId: consumed?.acceptedReviewId ?? null, selectionRevision: consumed?.selectionRevision ?? null, inputPixelDigest: inputIdentity.pixels, ...(consumed?.purpose === 'accepted-current-region' ? { purpose: consumed.purpose, requiresExpertReview: consumed.requiresExpertReview, regionId: consumed.regionId, effectiveMaskSha256: consumed.effectiveMaskSha256 } : {}), ...(consumed && consumed.purpose !== 'accepted-current' && consumed.purpose !== 'accepted-current-region' ? { purpose: consumed.purpose, reviseReviewId: consumed.reviseReviewId, reviewSequence: consumed.reviewSequence, effectiveMaskSha256: consumed.effectiveMaskSha256, ...(consumed.purpose === 'reviewed-local-integration' ? { integrationOutputId: consumed.integrationOutputId, integrationPixelDigest: consumed.integrationPixelDigest } : {}) } : {}), ...(reference ? { pythonReferenceOutputId: reference.output.outputId, pythonReferencePixelDigest: reference.output.candidatePixelDigest } : {}), ...(donor ? { donorReferenceOutputId: donor.output.outputId, donorReferencePixelDigest: donor.output.candidatePixelDigest } : {}) }));
       this.#captureMaskCoverage(output, effective);
       this.#capturePartialApplication(output, pixels, effective);
-      if (raw.overlayPlates && (raw.overlayPlates.plateRects.length > 0 || (raw.overlayPlates.flatPanelRects?.length ?? 0) > 0)) {
+      // These rectangles are inspection targets. Bind them to the new output so a
+      // repair cannot inherit the prior candidate's visual verdict or skip its crops.
+      const overlayPlates = raw.overlayPlates ?? (raw.kind === 'python' && parent ? this.#overlayPlates.get(parent)?.evidence : null);
+      if (overlayPlates && (overlayPlates.plateRects.length > 0 || (overlayPlates.flatPanelRects?.length ?? 0) > 0)) {
         this.#overlayPlates.set(output, Object.freeze({
           taskId: output.taskId,
           intentEpoch: output.intentEpoch,
@@ -394,7 +397,7 @@ export class WorkingInputRegistry {
           candidatePixelDigest: output.candidatePixelDigest,
           width: output.width,
           height: output.height,
-          evidence: raw.overlayPlates,
+          evidence: overlayPlates,
         }));
       }
       this.#outputs.set(output.outputId, output); return output;

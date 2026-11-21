@@ -1,6 +1,6 @@
 import type { GeneralImageLocalRepairActivation, GeneralImageLocalRepairActivationRequest } from '@/lib/automation/generalImage/localRepairInputTypes';
 import type { GeneralImageExperimentRequest } from '@/lib/automation/generalImage/types';
-import { getVerifiedContinuationReview } from './workingInputReview';
+import { getVerifiedContinuationReview, getVerifiedOverlayPlateReview, type OverlayPlateEvidence } from './workingInputReview';
 import { describe, expect, it, vi } from 'vitest';
 import { createGeneralImagePreview, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageModelRequest, type GeneralImageModelTurnResult, type GeneralImagePixels, type GeneralImageProposal, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
@@ -13,7 +13,7 @@ const policy=createRoutingPolicy('gpt-6.1-terra','gpt-6.1-sol');
 const service={provider:'openai',model:'test-image',executionRevision:'openai-image-png-v2',maxCostMicrosPerCall:1000};
 const signal=new AbortController().signal;
 const px=(values:number[]):GeneralImagePixels=>encodeGeneralImagePixels(3,1,new Uint8Array(values))!;
-async function fixture(task='task',maskless=false) {
+async function fixture(task='task',maskless=false,overlayPlates?: OverlayPlateEvidence) {
   const source:GeneralImageAsset={...px([10,20,30,255,40,50,60,255,80,90,100,1]),id:'source',name:'Source',role:'source'};
   const mask:GeneralImageAsset|null=maskless?null:{...px([255,255,255,255,255,255,255,255,255,255,255,0]),id:'mask',name:'Mask',role:'mask'};
   const footprint=px([255,255,255,255,255,255,255,0,255,255,255,0]);
@@ -22,7 +22,7 @@ async function fixture(task='task',maskless=false) {
   const registry=new WorkingInputRegistry({taskId:task,source,mask,imageService:service,policy,expiresAt:Date.now()+600000,isCurrent:current=>live&&current===epoch});
   const planner:GeneralImageModelRequest={version:GENERAL_IMAGE_PROTOCOL,taskId:task,intentEpoch:0,role:'planner',routingPolicyId:policy.policyId,routing:{route:'routine',reason:'routine'},maxModelCostMicros:1000000,planAllowed:false,goal:'Change the two colored parts',assets:[source,...(mask?[mask]:[])].map(({rgbaBase64:_pixels,...info})=>info),journal:[],previews:[],feedback:'',previousProgram:null,shareEvidence:true,remainingInspections:4,observations:[],userDirections:[],remainingExperiments:8,imageServicesAllowed:true,imageService:service,maxImageCostMicros:10000,requirements:[{id:'r1',text:'Change the first part',status:'open'},{id:'r2',text:'Preserve the second part',status:'open'}],step:1};
   await registry.useContext(planner);
-  const output=(await registry.registerOutput({kind:'image-service',pixels:candidate,input:source,effectiveMask:footprint},signal))!;
+  const output=(await registry.registerOutput({kind:'image-service',pixels:candidate,input:source,effectiveMask:footprint,...(overlayPlates ? {overlayPlates} : {})},signal))!;
   const scope=(proof:GeneralImageWorkingOutputProof=output)=>({taskId:task,intentEpoch:epoch,width:3,height:1,sourceSha256:proof.sourceSha256,protectionMaskSha256:proof.protectionMaskSha256,serviceContextDigest:proof.serviceContextDigest!,goal:planner.goal,userDirections:planner.userDirections,requirements:planner.requirements.map(({id,text,proof:requirementProof})=>({id,text,...(requirementProof?{proof:requirementProof}:{})}))});
   async function prepare(proof=output,pixels=candidate) { const request:GeneralImageModelRequest={...planner,intentEpoch:epoch,role:'critic',routing:{route:'critic',reason:'critic'},requirements:planner.requirements.map(({id,text})=>({id,text})),previews:[await createGeneralImagePreview(source,'source','source'),await createGeneralImagePreview(pixels,'candidate','candidate')],workingReview:{outputId:proof.outputId,scopeDigest:proof.scopeDigest,candidate:pixels}};return {request,pending:await registry.prepareReview(request,signal)}; }
   const result=(verdict:'accept'|'revise'|'reject'|'uncertain'='revise',patch:Partial<Extract<GeneralImageProposal,{kind:'critique'}>>={}):GeneralImageModelTurnResult=>({proposal:{kind:'critique',verdict,...(verdict==='uncertain'?{uncertainReason:'ambiguous-result' as const}:{}),summary:'The first part needs another adjustment',issues:['Preserve the visible edge'],metRequirementIds:['r2'],unmetRequirementIds:['r1'],...patch},receipt:{taskId:task,intentEpoch:epoch,policyId:policy.policyId,route:'critic',model:policy.critic.model,reservedMicros:policy.critic.maxCostMicrosPerCall,usage:{inputTokens:100,outputTokens:10,cachedInputTokens:0,cacheWriteTokens:0,estimatedCostMicros:30}}});
@@ -38,7 +38,9 @@ const localRequest=(f:Awaited<ReturnType<typeof fixture>>,activation:GeneralImag
 
 describe('private reviewed local integration lineage',()=>{
   it('binds original as actual baseline, distinct proposal, inherited footprint and one private Python token',async()=>{
-    const f=await fixture(),review=(await f.review()).workingRepairReview!;
+    const plateRects = [{ x: 0, y: 0, width: 1, height: 1 }];
+    const flatPanelRects = [{ x: 1, y: 0, width: 2, height: 1 }];
+    const f=await fixture('task', false, { platesRecovered: 1, restoreApplied: true, hasDropShadow: false, plateRects, flatPanelRects }),review=(await f.review()).workingRepairReview!;
     const activation=(await f.registry.activateLocalRepair(localActivation(f,review),signal))!;
     const results=await Promise.all([f.registry.consumeLocalRepair(localRequest(f,activation),signal),f.registry.consumeLocalRepair(localRequest(f,activation),signal)]);
     expect(results.filter(Boolean)).toHaveLength(1);const consumed=results.find(Boolean)!;
@@ -51,6 +53,7 @@ describe('private reviewed local integration lineage',()=>{
     const base=await f.prepare(output,final);expect(base.pending).toBeNull();
     const request={...base.request,routing:{route:'expert-critic' as const,reason:'generative-review' as const},continuationReview:{version:'general-image-continuation-review-v1' as const,parentOutputId:'source',parent:{width:f.source.width,height:f.source.height,rgbaBase64:f.source.rgbaBase64}}};
     const canonical=await f.registry.prepareReview(request,signal);expect(canonical).not.toBeNull();expect(getVerifiedContinuationReview(canonical!.request)?.kind).toBe('reviewed-local-integration');
+    expect(getVerifiedOverlayPlateReview(canonical!.request)).toMatchObject({ outputId: output.outputId, plateRects, flatPanelRects });
     const actual=f.result();const childReview=f.registry.settleReviewOutcome(canonical!.token,{...actual,receipt:{...actual.receipt,route:'expert-critic',model:policy['expert-critic'].model,reservedMicros:policy['expert-critic'].maxCostMicrosPerCall}},signal).workingRepairReview!;expect(childReview).not.toBeNull();
     const next=await f.registry.activateLocalRepair({...localActivation(f,childReview,2),...f.scope(output)},signal);expect(next).not.toBeNull();
     const descendant=localRequest(f,next!);expect(await f.registry.consumeLocalRepair({...descendant,localRepairInput:{...descendant.localRepairInput!,pixels:final}},signal)).not.toBeNull();
