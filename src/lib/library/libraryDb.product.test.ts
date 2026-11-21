@@ -616,13 +616,13 @@ describe('LibraryDocumentRef product metadata storage boundary', () => {
           ...makeProject().documents[0]!,
           id: 'doc-provenance',
           sourceByteHash: 'a1'.repeat(32),
-          importedSnapshot: validProvenance,
+          importedSnapshot: { ...validProvenance, sourceFilename: 'Locker, blue.jpg' },
         },
       ],
     });
     await saveProject(project);
     const loaded = await loadProject('proj-imported-snap');
-    expect(loaded?.documents[0]?.importedSnapshot).toEqual(validProvenance);
+    expect(loaded?.documents[0]?.importedSnapshot).toEqual({ ...validProvenance, sourceFilename: 'Locker, blue.jpg' });
 
     const built = await buildProjectArchiveWithManifest(
       {
@@ -642,6 +642,7 @@ describe('LibraryDocumentRef product metadata storage boundary', () => {
     );
     expect(built.manifest.documents).toHaveLength(1);
     expect(JSON.stringify(built.manifest)).not.toContain('importedSnapshot');
+    expect(JSON.stringify(built.manifest)).not.toContain('Locker, blue.jpg');
     expect(built.manifest.documents[0]).not.toHaveProperty('importedSnapshot');
 
     const earlierBranchProvenance = {
@@ -659,6 +660,7 @@ describe('LibraryDocumentRef product metadata storage boundary', () => {
       { ...validProvenance, sourceByteHash: 'A1'.repeat(32) },
       { ...validProvenance, byteLength: -5 },
       { ...validProvenance, compositeHash: 'not-a-hash' },
+      { ...validProvenance, sourceFilename: '' },
       'corrupt',
     ];
     for (const bad of badValues) {
