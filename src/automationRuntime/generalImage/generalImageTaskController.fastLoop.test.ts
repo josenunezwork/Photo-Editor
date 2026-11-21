@@ -493,8 +493,9 @@ describe('fast-loop retry cap, clean-source retries, routine critic, and target-
     expect(gateFailed.criticRequests.map(request => request.routing.route)).toEqual(['critic', 'expert-critic']);
   });
 
-  it.each(['image service', 'sandbox'] as const)('executes the region chain and %s edit in one planner turn', async (route) => {
+  it.each(['image service', 'sandbox', 'private source'] as const)('respects scope in the region-chain path with a %s', async (route) => {
     const useSandbox = route === 'sandbox';
+    const sharePreviews = route !== 'private source';
     const program = 'def edit(images, context): return images["source"]';
     const sourceSha256 = await sha256Bytes(decodeGeneralImagePixels(sourceAsset)!);
     const regionAlpha = new Uint8Array(sourceAsset.width * sourceAsset.height);
@@ -523,9 +524,11 @@ describe('fast-loop retry cap, clean-source retries, routine critic, and target-
         regionCapabilities,
         generativeReview: { version: 'general-image-generative-review-v1' as const, executionRevision: 'direct-expert-generative-review-v1' as const, ready: true },
       })),
+      prewarmPhoto: vi.fn(() => new Promise<never>(() => {})),
       propose: vi.fn(async (request: GeneralImageModelRequest) => {
         if (request.role === 'planner') {
           plannerRequests.push(request);
+          if (!sharePreviews) return generalImageTestTurn(request, { kind: 'finish', outcome: 'unsupported', summary: 'Photo sharing is off.', unmet: [] });
           return generalImageTestTurn(request, {
             kind: 'plan',
             requirements: ['Remove the red promotional text.'],
@@ -617,13 +620,21 @@ describe('fast-loop retry cap, clean-source retries, routine critic, and target-
         assets: [sourceAsset],
         binding: { documentId: 'doc-chain', revision: 1, generation: 1 },
         sourceKey: 'src-chain',
-        sharePreviews: true,
+        sharePreviews,
         maxImageCostMicros: route === 'image service' ? 10_000_000 : 0,
         maxModelCostMicros: 5_000_000,
       });
+      if (!sharePreviews) {
+        expect(worker.prewarmPhoto).not.toHaveBeenCalled();
+        expect(worker.experiment).not.toHaveBeenCalled();
+        expect(worker.imageEdit).not.toHaveBeenCalled();
+        return;
+      }
       expect(controller.getSnapshot().phase).toBe('ready');
       expect(plannerRequests).toHaveLength(1);
       expect(worker.regionChain).toHaveBeenCalledTimes(1);
+      expect(worker.prewarmPhoto).toHaveBeenCalledOnce();
+      expect(vi.mocked(worker.prewarmPhoto!).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(worker.propose).mock.invocationCallOrder[0]!);
       expect(plannerRequests[0]?.regionChainExperiment).toBe(true);
       expect(publish).not.toHaveBeenCalled();
       if (useSandbox) {

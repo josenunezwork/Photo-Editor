@@ -4571,6 +4571,7 @@ export function createGeneralImageTaskController(
     let routineTriageStreak = 0;
     let localizationFailures = 0;
     let unavailableBatchRevision: number | null = null;
+    let photoWarmupStarted = false;
     /** Revision-scoped keys of region requests the worker already refused; an identical retry is answered without dispatch. */
     const refusedRegionRequests = new Set<string>();
     let streakRevision = view.intentRevision;
@@ -4591,6 +4592,14 @@ export function createGeneralImageTaskController(
       set({ phase: 'planning', question: null });
       cycleStartedAt = now();
       const direction = pendingDirection === null ? null : { revision: pendingDirection.revision, role: 'planner' as const };
+      if (!photoWarmupStarted && view.modelCalls === 0 && !replay && input?.sharePreviews && worker.prewarmPhoto && worker.regionChain && status?.regionCapabilities?.length) {
+        const source = sourceAsset(input.assets);
+        if (source) {
+          photoWarmupStarted = true;
+          // The planner receives previews. Transfer and encode the native source on the local worker while it thinks.
+          void worker.prewarmPhoto(source, abort!.signal).catch(() => undefined);
+        }
+      }
       let request: GeneralImageModelRequest | null;
       try {
         request = replay?.request ?? await plannerRequest(runEpoch, requestRevision, feedback, transientPlannerCrops, unavailableBatchRevision !== requestRevision);
