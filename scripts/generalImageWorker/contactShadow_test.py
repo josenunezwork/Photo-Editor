@@ -320,7 +320,7 @@ class ContactShadowTest(unittest.TestCase):
         default = shadow(img, inside)["measurements"]
         self.assertAlmostEqual(default["maxDarkening"], 0.5, delta=0.02)
         self.assertGreater(default["maxDarkening"], shadow(img, inside, contact_strength=0.45)["measurements"]["maxDarkening"])
-        self.assertEqual(NS["CONTACT_SHADOW_REVISION"], "add-contact-shadow-v8")
+        self.assertEqual(NS["CONTACT_SHADOW_REVISION"], "add-contact-shadow-v9")
 
     def test_q_grounds_diagonal_edge_touching_base_and_staggered_feet_and_reports_ungrounded(self):
         # Perspective locker bank whose left corner touches the bottom edge while its diagonal base sits on the floor,
@@ -491,6 +491,39 @@ class ContactShadowTest(unittest.TestCase):
                 np.testing.assert_array_equal(out[~allowed | protected | subject], img[~allowed | protected | subject])
                 np.testing.assert_array_equal(out[..., 3], img[..., 3])
                 self.assertTrue((out[..., :3] <= img[..., :3]).all())
+
+    def test_diagonal_contact_spans_a_floor_dropout_without_crossing_an_occluder(self):
+        h, w = 230, 300
+        y, x = np.ogrid[:h, :w]
+        below = y - (170 - x // 5)
+        subject = (y >= 40) & (below <= 0) & (x >= 28) & (x < 266)
+        floor = below >= np.where((100 <= x) & (x < 170), 24, 5)
+        occlusion = (132 <= x) & (x < 144) & (below >= 1) & (below < 24)
+        img = np.full((h, w, 4), 164, np.uint8)
+        img[..., 3] = 255
+        img[subject | occlusion, :3] = 45
+        allowed = x < 212
+        allowed = np.broadcast_to(allowed, subject.shape)
+        out = shadow(img, subject, ground_mask=floor, protect_mask=occlusion, edit_mask=allowed,
+                     bridge_gap_px=10, cast_strength=0)["pixels"]
+        drop = img[..., 0].astype(int) - out[..., 0].astype(int)
+        near = (below == 3) & (80 <= x) & (x < 194) & ~occlusion
+        self.assertGreater(drop[near].min(), 18)
+        self.assertLess(np.ptp(drop[near]), 6)
+        np.testing.assert_array_equal(out[subject | occlusion | ~allowed], img[subject | occlusion | ~allowed])
+
+    def test_dark_floor_detail_does_not_pull_a_column_of_shadow_down_to_its_level(self):
+        h, w = 220, 320
+        img = np.full((h, w, 4), 165, np.uint8)
+        img[..., 3] = 255
+        subject = np.zeros((h, w), bool)
+        subject[35:149, 30:280] = True
+        img[subject, :3] = 55
+        img[155, 153, :3] = 76
+        floor = np.broadcast_to(np.arange(h)[:, None] >= 153, (h, w))
+        out = shadow(img, subject, ground_mask=floor, bridge_gap_px=10, cast_strength=0)["pixels"]
+        self.assertLessEqual(abs(int(out[152, 153, 0]) - int(out[152, 150, 0])), 2)
+        self.assertLess(out[155, 153, 0], out[155, 150, 0])
 
     def test_fills_only_small_enclosed_floor_dropouts_without_protected_pixels(self):
         h, w = 205, 300
