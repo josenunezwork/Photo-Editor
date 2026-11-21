@@ -888,12 +888,14 @@ async function persistPreparedProjectDocumentSnapshot(snapshot: PreparedProjectD
       return receipt;
     });
   } catch (error) {
+    const quota = isQuotaExceededError(error) ? new StorageFullError(STORAGE_FULL_OPERATION.savePhoto, incrementalWriteBytes) : null;
     if (reservation !== null) {
       try { await cancelFreshTileProvisioningV1(tileDocumentId, reservation); }
-      catch (cleanupCause) { throw Object.assign(new Error('Snapshot creation failed and its provisioning cleanup needs a retry.'), { creationCause: error, cleanupCause }); }
+      catch (cleanupCause) {
+        throw Object.assign(quota ?? new Error('Snapshot creation failed and its provisioning cleanup needs a retry.'), { creationCause: error, cleanupCause });
+      }
     }
-    if (isQuotaExceededError(error)) throw new StorageFullError(STORAGE_FULL_OPERATION.keep, incrementalWriteBytes);
-    throw error;
+    throw quota ?? error;
   } finally {
     releasePin();
   }

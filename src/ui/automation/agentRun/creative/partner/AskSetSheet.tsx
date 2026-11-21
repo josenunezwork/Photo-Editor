@@ -4,6 +4,7 @@ import type { Document } from '@/model/Document';
 import { useLibraryStore } from '@/state/libraryStore';
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { projectPhotoSelection } from '@/lib/library/projectPhotoSelection';
+import { STORAGE_FULL_OPERATION, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
 import { saveProjectEdit } from '@/ui/projects/saveProjectEdit';
 import { openAskSetProjectPhoto } from './askSetProject';
 import { initialAskSetScope } from './askSetProjectScope';
@@ -12,7 +13,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
-import { useEditorStore } from '@/state/editorStore';
+import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore';
+import { deferProjectPhotoKeepHistory } from '@/state/projectPhotoKeepHistory';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
 import { ASK_SET_COPY as COPY } from './askSetCopy';
 import { applyAskSet, reconcileAskSetSelection, type AskSetMode, type AskSetOutcome, type AskSetTarget, type KeptAskLook } from './askSetLook';
@@ -119,10 +121,33 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
           if (liveRules.protectLabelColours || liveRules.protectWhiteBackground) return false;
           return !!useEditorStore.getState().commitDocumentChange(name, before, after);
         },
-        save: async (target, document) => {
-          const ref = useLibraryStore.getState().projects.find(item => item.id === projectId)?.documents.find(item => item.id === target.projectRefId);
+        commitProject: async (target, name, before, after) => {
+          const project = useLibraryStore.getState().projects.find(item => item.id === projectId);
+          const ref = project?.documents.find(item => item.id === target.projectRefId);
           if (!projectId || !ref) throw new Error(COPY.saveFailed);
-          await saveProjectEdit(projectId, ref, document, actionsRef.current, fidelity);
+          const rules = mapProjectBriefRules(project?.brief);
+          if (rules.protectLabelColours || rules.protectWhiteBackground) throw new Error(COPY.publicationFailed);
+          const editor = useEditorStore.getState();
+          if (editor.document !== before) throw new Error(COPY.changed);
+          const token = editor.acquireDocumentIsolation(before.id);
+          const tentative = deferProjectPhotoKeepHistory(token);
+          let expected = before;
+          try {
+            editor.commitCompletedDocumentResourceCommand(name, before, after, () => undefined, () => undefined, undefined, 0, tentative.options);
+            const document = useEditorStore.getState().document;
+            const command = document && commandPublishedForDocument(document);
+            if (!document || !command || document.layers !== after.layers) throw new Error(COPY.publicationFailed);
+            try {
+              await saveProjectEdit(projectId, ref, document, actionsRef.current, fidelity, { assertMaySave: () => !controller.signal.aborted });
+              expected = document;
+            } catch (error) {
+              tentative.rollback(command);
+              throw storageFullErrorFor(error, STORAGE_FULL_OPERATION.keep, document.width * document.height * 4) ?? error;
+            }
+          } finally {
+            editor.releaseDocumentIsolation(token, () => useEditorStore.getState().document === expected
+              && (expected !== before || useEditorStore.getState().history === editor.history), tentative.finish);
+          }
         },
         onStart: (index, target) => setProcessing({ index, name: target.name }),
         onProgress: setOutcomes,
