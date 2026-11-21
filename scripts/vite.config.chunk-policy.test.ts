@@ -178,6 +178,10 @@ it('keeps the Ask connection UI with the workspace and the engine host behind it
   expect(manualChunkForPinnedSource(directory + 'GeneralImageTaskHost.tsx', 'agentic')).toBe('agent-image-task');
 });
 
+it.each(['standalone', 'agentic'] as const)('loads local mark removal with its pixel helpers in the %s build', mode => {
+  expect(manualChunkForPinnedSource('/src/lib/automation/agent/creativePartner/markRemovalPatch.ts', mode)).toBe('project-method');
+});
+
 /**
  * Roots whose emitted directory `vite.config.ts` does NOT enumerate for the
  * precache manifest builder. Enumeration is belt-and-braces — a directory the

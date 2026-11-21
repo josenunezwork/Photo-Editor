@@ -773,9 +773,10 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'image-size-pack', match: 'prefix', path: 'src/ui/projects/image-size-pack-lazy/' },
   { chunk: 'image-size-pack', match: 'prefix', path: 'src/lib/export/pngSizePack/' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/projects/marketplace-batch-lazy/subjectCutout.ts' },
-  // Only saved-look execution and sample review detect brand marks; leaving it on the marketplace prefix
-  // couples project-method to the MarketplaceBatchDialog UI chunk.
+  // Saved looks and local mark removal share the detector without loading the marketplace dialog.
   { chunk: 'project-method', match: 'exact', path: 'src/lib/marketplace/brandMarks.ts' },
+  // The patch is loaded for a draft. The broader Ask pin would load its pixel helpers when Ask opens.
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/agent/creativePartner/markRemovalPatch.ts' },
   // Shared cutout and fill math has worker-safe identities above; batch UI keeps its own first-use boundary.
   { chunk: 'marketplace-batch', match: 'prefix', path: 'src/ui/projects/marketplace-batch-lazy/' },
   { chunk: 'marketplace-batch', match: 'prefix', path: 'src/lib/marketplace/' },
