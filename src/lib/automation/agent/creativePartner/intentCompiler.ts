@@ -14,6 +14,8 @@ import { subjectBackgroundCapabilityAdmitsV1 } from './regions/subjectBackground
 import { readSubjectBackgroundRequest } from './regions/subjectBackgroundRequest';
 import { autoCorrectionKind } from './autoCorrectionRequest';
 import { isCompositeIntegrationRequestV1 } from './compositeRequest';
+import { isSizedProductFrameV1, readProductFramingIntentV1, stepProductFramingV1 } from './productFramingIntent';
+import { isContactShadowV1, readContactShadowIntentV1, stepContactShadowV1 } from './regions/contactShadowIntent';
 import {
   autoCorrection, estimateWhiteBalance, isStudioLightBackground, linearToSrgbUnit, safeNegativeExposureMilliEv,
   safePositiveExposureMilliEv, safeTemperaturePermille, safeTintPermille, solveSafeContrast, srgbByteToLinear, type PhotoStatistics,
@@ -421,7 +423,10 @@ export function creativeAssignmentFieldChangesV1(before: CreativeAssignmentGraph
     }
     const from = valuesOf(findOperation(before, operation.kind, operation.scope)) ?? NEUTRAL[operation.kind];
     const to = valuesOf(findOperation(after, operation.kind, operation.scope)) ?? NEUTRAL[operation.kind];
-    for (const field of CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[operation.kind]) {
+    const amounts = CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[operation.kind];
+    const fields = operation.kind === 'frame-subject' ? [...amounts, 'squarePixels']
+      : operation.kind === 'floor-shadow' ? [...amounts, 'softnessPermille'] : amounts;
+    for (const field of fields) {
       if ((from[field] ?? 0) !== (to[field] ?? 0)) changes.push(Object.freeze({ scope: operation.scope, kind: operation.kind, field, from: from[field] ?? 0, to: to[field] ?? 0 }));
     }
     if (operation.kind === 'color-fill' && (from.opacityPermille ?? 0) > 0 && (to.opacityPermille ?? 0) > 0 && from.opacityPermille === to.opacityPermille) {
@@ -638,7 +643,12 @@ function followUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, reques
       const key = `${scopeKey(c.scope)}:${c.kind}`;
       const targetOp = findOperation(target, c.kind, c.scope);
       const entry = grouped.get(key) ?? { kind: c.kind, scope: c.scope, values: { ...(valuesOf(targetOp) ?? NEUTRAL[c.kind]) }, remove: !targetOp };
-      entry.values[c.field] = clampField(request.attempt.origin, c.kind, c.field, c.to);
+      if (c.field !== 'squarePixels' && c.field !== 'softnessPermille') {
+        entry.values[c.field] = clampField(request.attempt.origin, c.kind, c.field, c.to);
+      }
+      if (entry.remove && (c.kind === 'frame-subject' || c.kind === 'floor-shadow')) {
+        entry.values = valuesOf(findOperation(request.graph, c.kind, c.scope)) ?? entry.values;
+      }
       grouped.set(key, entry);
     }
     for (const entry of grouped.values()) {
@@ -682,6 +692,7 @@ function followUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, reques
   }));
   const byOperation = new Map<string, { kind: OperationKind; scope: CreativeAssignmentScopeV1; values: Values }>();
   const handledCropScopes = new Set<string>();
+  const handledProductScopes = new Set<string>();
   for (const change of changes.filter(change => change.kind !== 'invert')) {
     const key = `${scopeKey(change.scope)}:${change.kind}`;
     if (change.kind === 'crop') {
@@ -704,6 +715,21 @@ function followUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, reques
         byOperation.set(key, { kind: 'crop', scope: change.scope, values: { ...nextValues } });
       }
       continue;
+    }
+    if (change.kind === 'frame-subject' || change.kind === 'floor-shadow') {
+      const current = findOperation(request.graph, change.kind, change.scope);
+      const previous = findOperation(before, change.kind, change.scope);
+      if (kind === 'undo' && (isSizedProductFrameV1(current) || isContactShadowV1(current)
+        || isSizedProductFrameV1(previous) || isContactShadowV1(previous))) {
+        if (!handledProductScopes.has(key)) {
+          handledProductScopes.add(key);
+          const operation = previous ?? current;
+          const values = valuesOf(operation);
+          if (values) byOperation.set(key, { kind: change.kind, scope: change.scope, values });
+        }
+        continue;
+      }
+      if (change.field === 'squarePixels' || change.field === 'softnessPermille' || change.field === 'square') continue;
     }
     const current = valuesOf(findOperation(request.graph, change.kind, change.scope)) ?? valuesOf(findOperation(after, change.kind, change.scope)) ?? { ...NEUTRAL[change.kind] };
     const prior = kind === 'undo' ? valuesOf(findOperation(before, change.kind, change.scope)) : null;
@@ -732,7 +758,8 @@ function followUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, reques
   for (const entry of byOperation.values()) {
     const operation = operationOf(request.attempt.origin, entry.kind, entry.values);
     if (!operation) return failure('needs-clarification');
-    const remove = kind === 'undo' && entry.scope.kind === 'region' && !findOperation(before, entry.kind, entry.scope);
+    const remove = kind === 'undo' && (entry.scope.kind === 'region' || handledProductScopes.has(`${scopeKey(entry.scope)}:${entry.kind}`))
+      && !findOperation(before, entry.kind, entry.scope);
     items.push({ operation, scope: entry.scope, support: supportAt(request, operation, entry.scope), ...(remove ? { remove: true } : {}) });
   }
   return items;
@@ -1322,8 +1349,34 @@ export function creativeAssignmentAlreadySatisfiedKindV1(text: string): Creative
 }
 
 /** A bounded local grammar. Unconsumed meaning is a visible clause, never silently dropped. */
+/** The local product operations are whole-photo edits, even when their words name the subject. */
+export function readCreativeAssignmentShopOperationV1(wording: string, request: Pick<InterpretInput, 'graph' | 'conversation'>) {
+  const framing = readProductFramingIntentV1(wording);
+  if (framing) return framing;
+  const whole = wholePhoto();
+  const activeFrame = findOperation(request.graph, 'frame-subject', whole);
+  if (isSizedProductFrameV1(activeFrame)) {
+    const stepped = stepProductFramingV1(wording, activeFrame);
+    if (stepped) return stepped;
+  }
+  const activeShadow = findOperation(request.graph, 'floor-shadow', whole);
+  if (isContactShadowV1(activeShadow)) {
+    const last = request.conversation?.lastChange;
+    const wasLast = last ? creativeAssignmentFieldChangesV1(last.before, last.after).some(change => change.kind === 'floor-shadow') : false;
+    const stepped = stepContactShadowV1(wording, activeShadow, wasLast);
+    if (stepped) return stepped;
+  }
+  return readContactShadowIntentV1(wording);
+}
+
 function parseClause(wording: string, request: InterpretInput, singleClause = true, siblingAddsGrain = false): readonly ParsedItem[] {
   if (request.attempt.origin === 'local') {
+    const shopOperation = readCreativeAssignmentShopOperationV1(wording, request);
+    if (shopOperation) {
+      const scope = wholePhoto();
+      if (shopOperation.kind === 'invalid-product-frame') return one({ operation: null, scope, support: 'needs-clarification' });
+      return one({ operation: shopOperation, scope, support: request.scope.kind === 'whole-photo' ? supportAt(request, shopOperation, scope) : 'guided' });
+    }
     const named = /^(.*?) (?:on|of) (?:the )?([a-z]+)$/u.exec(stripClauseEdges(wording.toLowerCase()));
     const amount = named ? creativeAssignmentFollowUpV1(named[1]!) : null;
     const quality = named ? CREATIVE_ASSIGNMENT_VOCABULARY_V1.nouns[named[2]!]
@@ -1692,7 +1745,7 @@ const HELD = '\u0000';
 const SPLIT = /\s+(?:and|with|plus|but|then)\s+|[;,\n]+/iu;
 const ANAPHORIC_CLAUSE_RE = /^(?:(?:the )?same(?: (?:look|thing|edit|one|draft|photo))?|(?:keep|leave) (?:that|this|it)(?: as(?: it)? is)?|like (?:this|that)|as (?:it|this) is)$/u;
 export function splitCreativeAssignmentSubmissionV1(text: string, hasDraftContext = false): readonly string[] {
-  if (SHADOW_LIFT_WITH_HIGHLIGHTS.test(stripClauseEdges(text))) return [text.trim()];
+  if (readProductFramingIntentV1(text) || readContactShadowIntentV1(text) || SHADOW_LIFT_WITH_HIGHLIGHTS.test(stripClauseEdges(text))) return [text.trim()];
   // “With marble” belongs to the replacement, so the engine receives the complete edit.
   const replacementsHeld = text.replace(/(\breplace\b[^,;\n]+?)(\s+with\s+)/giu,
     (_match, before: string, connective: string) => before + connective.replace(/\s/gu, HELD));
@@ -2289,7 +2342,9 @@ export function scaleCreativeAssignmentChangeV1(
   for (const item of changes) {
     const group = groups.get(scopeKey(item.scope)) ?? { scope: item.scope, operations: new Map() };
     const values = group.operations.get(item.kind) ?? { ...(valuesOf(findOperation(reference, item.kind, item.scope)) ?? NEUTRAL[item.kind]) };
-    values[item.field] = clampField(request.attempt.origin, item.kind, item.field, item.from + (item.to - item.from) * percent / 100);
+    if (item.field !== 'squarePixels' && item.field !== 'softnessPermille' && item.field !== 'square') {
+      values[item.field] = clampField(request.attempt.origin, item.kind, item.field, item.from + (item.to - item.from) * percent / 100);
+    }
     group.operations.set(item.kind, values);
     groups.set(scopeKey(item.scope), group);
   }
