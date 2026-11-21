@@ -1349,7 +1349,6 @@ export function creativeAssignmentAlreadySatisfiedKindV1(text: string): Creative
   return null;
 }
 
-/** A bounded local grammar. Unconsumed meaning is a visible clause, never silently dropped. */
 /** The local product operations are whole-photo edits, even when their words name the subject. */
 export function readCreativeAssignmentShopOperationV1(wording: string, request: Pick<InterpretInput, 'graph' | 'conversation'>) {
   const framing = readProductFramingIntentV1(wording);
@@ -1370,6 +1369,7 @@ export function readCreativeAssignmentShopOperationV1(wording: string, request: 
   return readContactShadowIntentV1(wording);
 }
 
+/** A bounded local grammar. Unconsumed meaning is a visible clause, never silently dropped. */
 function parseClause(wording: string, request: InterpretInput, singleClause = true, siblingAddsGrain = false): readonly ParsedItem[] {
   if (request.attempt.origin === 'local') {
     const shopOperation = readCreativeAssignmentShopOperationV1(wording, request);
