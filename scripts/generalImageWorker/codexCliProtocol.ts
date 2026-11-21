@@ -3,14 +3,15 @@ import { Buffer } from 'node:buffer';
 import { isRecord } from '@/lib/guards';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import type { GeneralImageModelRequest, GeneralImageModelUsage, GeneralImageProposal } from '@/lib/automation/generalImage/types';
+import { compactCodexOutputSchema } from './codexCliOutputSchema';
 import { CODEX_CLI_MAX_IMAGES } from './codexCliProcess';
 import { generalImageModelInputParts, prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
 
 export const CODEX_CLI_DEFAULT_MODEL = 'gpt-6.2-sol';
 export interface CodexCliProjectedRequest { readonly baseInstructions: string; readonly prompt: string; readonly schemaText: string; readonly images: readonly { name: string; bytes: Uint8Array }[]; readonly imageCount: number }
 export function projectCodexRequest(request: GeneralImageModelRequest): CodexCliProjectedRequest {
-  const contract = prepareGeneralImageModelContract(request), schemaText = JSON.stringify(contract.schema);
-  if (Buffer.byteLength(schemaText) > 65_536) throw new GeneralImageModelTurnError('provider-refused');
+  const contract = prepareGeneralImageModelContract(request), originalSchema = JSON.stringify(contract.schema);
+  if (Buffer.byteLength(originalSchema) > 65_536) throw new GeneralImageModelTurnError('provider-refused');
   // Codex puts every --image before stdin. Only host-authored text belongs in the reusable prefix ahead of those images.
   const { pythonTools, ...taskMetadata } = JSON.parse(contract.metadata) as Record<string, unknown>;
   const baseInstructions = [
@@ -33,7 +34,8 @@ export function projectCodexRequest(request: GeneralImageModelRequest): CodexCli
     lines.push(`[Attached image ${index} of ${total}: ${name}]`);
   }
   const prompt = lines.join('\n');
-  if (Buffer.byteLength(baseInstructions) + Buffer.byteLength(prompt) + Buffer.byteLength(schemaText) + images.reduce((sum, image) => sum + image.bytes.length, 0) > 12 * 1024 * 1024) throw new GeneralImageModelTurnError('provider-refused', null, 'codex-cli:input-bound', 'request-too-large');
+  if (Buffer.byteLength(baseInstructions) + Buffer.byteLength(prompt) + Buffer.byteLength(originalSchema) + images.reduce((sum, image) => sum + image.bytes.length, 0) > 12 * 1024 * 1024) throw new GeneralImageModelTurnError('provider-refused', null, 'codex-cli:input-bound', 'request-too-large');
+  const schemaText = compactCodexOutputSchema(contract.schema, originalSchema);
   return Object.freeze({ baseInstructions, prompt, schemaText, images, imageCount });
 }
 export interface CodexCliStreamDiagnostic { version: 1; admission: 'accepted' | 'invalid-utf8' | 'stream-invalid' | 'tool-refused' | 'turn-failed' | 'binding-refused' | 'usage-missing' | 'proposal-refused'; events: number; malformedEvents: number; eventTypes: Record<string, number>; itemTypes: Record<string, number>; agentMessages: number; reasoningItems: number; toolItems: number; reasoningOutputTokens: number | null }

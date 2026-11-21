@@ -5,6 +5,7 @@ import { isRecord } from '@/lib/guards';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
 import type { GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
+import { admitCodexStream, projectCodexRequest } from './codexCliProtocol';
 import { prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
 
 // Real lean-runner turns, frozen with 1x1 previews (see __fixtures__/modelContractReplay/README.md).
@@ -73,6 +74,50 @@ describe('regression: saved outputs still validate with their recorded kind', ()
   it.each(admitted)('$name ($covers)', ({ name }) => {
     const fixture = load(name), value = proposal(fixture);
     expect(validateGeneralImageModelProposal(value, request(fixture)).kind).toBe(value.proposal.kind);
+  });
+});
+
+function expandCodexDefinitions(schemaText: string): unknown {
+  const schema = JSON.parse(schemaText) as Record<string, unknown>;
+  const definitions = isRecord(schema.$defs) ? schema.$defs : {};
+  const expand = (node: unknown): unknown => {
+    if (Array.isArray(node)) return node.map(expand);
+    if (!isRecord(node)) return node;
+    const name = typeof node.$ref === 'string' ? /^#\/\$defs\/(codexShared\d+)$/.exec(node.$ref)?.[1] : undefined;
+    if (name !== undefined) return expand(definitions[name]);
+    return Object.fromEntries(Object.entries(node).map(([key, value]) => [key, expand(value)]));
+  };
+  const { $defs: _definitions, ...root } = schema;
+  const originalDefinitions = Object.fromEntries(Object.entries(definitions).filter(([name]) => !/^codexShared\d+$/.test(name)));
+  return expand(Object.keys(originalDefinitions).length ? { ...root, $defs: originalDefinitions } : root);
+}
+
+describe('Codex projection of real planner and critic turns', () => {
+  it.each(admitted)('$name keeps the schema and complete admitted decision', ({ name }) => {
+    const fixture = load(name);
+    const turn = request(fixture);
+    const projected = projectCodexRequest(turn);
+    const original = prepareGeneralImageModelContract(turn);
+    expect(expandCodexDefinitions(projected.schemaText)).toEqual(original.schema);
+    const message = outputText(fixture.response);
+    const schema = new Ajv();
+    expect(schema.validate(JSON.parse(projected.schemaText), JSON.parse(message)), schema.errorsText()).toBe(true);
+    const stream = [
+      { type: 'item.completed', item: { type: 'agent_message', text: message } },
+      { type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 1 } },
+    ].map(event => JSON.stringify(event)).join('\n');
+    const admitted = admitCodexStream(Buffer.from(stream), Buffer.from(message), turn);
+    expect(admitted.error).toBeNull();
+    expect(admitted.proposal).toEqual(validateGeneralImageModelProposal(JSON.parse(message), turn));
+  });
+
+  it('shares repeated planner branches while preserving existing references', () => {
+    const turn = request(load('w15-s01-02-cell-phone-storage-9.json'));
+    const original = JSON.stringify(prepareGeneralImageModelContract(turn).schema);
+    const { schemaText } = projectCodexRequest(turn);
+    expect(schemaText).toContain('#/$defs/geometricRegionPrompt');
+    expect(schemaText).toContain('#/$defs/codexShared');
+    expect(schemaText.length).toBeLessThan(original.length * 0.94);
   });
 });
 

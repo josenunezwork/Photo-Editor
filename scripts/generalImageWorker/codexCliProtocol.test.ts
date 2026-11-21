@@ -43,7 +43,6 @@ describe('Codex stream admission', () => {
     expect(projectCodexRequest({ ...request, shareEvidence: true, previews: Array.from({ length: 17 }, () => previews[0]) }).imageCount).toBe(17);
     expect(() => projectCodexRequest({ ...request, shareEvidence: true, previews: Array.from({ length: 18 }, () => previews[0]) })).toThrow(expect.objectContaining({ reason: 'invalid-proposal', detail: 'codex-cli:image-count-limit' }));
   });
-  it('projects the unmodified shared schema', () => { expect(projectCodexRequest(request).schemaText).toBe(JSON.stringify(prepareGeneralImageModelContract(request).schema)); });
   it('puts only the stable role and trusted toolkit before changing image evidence', () => {
     const first = { ...request, goal: 'Private task goal', feedback: 'Private task feedback' };
     const second = { ...first, goal: 'New private goal', feedback: 'New private feedback', step: 2 };
