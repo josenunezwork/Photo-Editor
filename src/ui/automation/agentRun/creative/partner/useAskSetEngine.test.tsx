@@ -5,7 +5,7 @@ import { createBlankDocument } from '@/model/Document';
 import { createEmptyDocumentTab } from '@/lib/document/documentTabs';
 import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
-import { GENERAL_IMAGE_PROTOCOL, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, GENERAL_IMAGE_PROTOCOL, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -21,7 +21,7 @@ vi.mock('@/lib/automation/generalImage/client', () => ({ createGeneralImageWorke
 
 afterEach(() => { cleanup(); generalImageSessionSetup.clear(); vi.restoreAllMocks(); });
 
-it.each(['unchanged', 'changed', 'stopped', 'clarified'] as const)('checks the set engine lifecycle (%s)', async scenario => {
+it.each(['unchanged', 'changed', 'stopped', 'clarified', 'whole-photo'] as const)('checks the set engine lifecycle (%s)', async scenario => {
   const first = createBlankDocument(1, 1, 'First');
   const second = createBlankDocument(1, 1, 'Second');
   useEditorStore.getState().setDocument(first);
@@ -35,22 +35,32 @@ it.each(['unchanged', 'changed', 'stopped', 'clarified'] as const)('checks the s
   ] });
   useLibraryStore.setState({ projects: [], hubProjectId: null });
   useAgentWorkspaceStore.setState({ projectScopeId: null });
+  const wholePhoto = scenario === 'whole-photo';
   const status = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready' as const,
-    provider: 'openai', model: 'model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null };
+    provider: 'openai', model: 'model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY,
+    modelCallCapacity: { version: GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, ready: true as const },
+    generativeReview: { version: 'general-image-generative-review-v1' as const, executionRevision: 'direct-expert-generative-review-v1' as const, ready: true },
+    imageService: wholePhoto ? { provider: 'openai', model: 'fixture-image', executionRevision: 'fixture-v1', maxCostMicrosPerCall: 100_000 } : null };
   const worker: GeneralImageWorkerPort = {
     status: vi.fn(async () => status), deliveryGateStatus: vi.fn(async () => null),
     spendLedger: vi.fn(async () => ({ version: GENERAL_IMAGE_PROTOCOL, ledgerState: 'ready' as const, assignment: null, unconfirmed: [] })),
     propose: vi.fn(async request => generalImageTestTurn(request, request.role === 'planner'
-      ? scenario === 'clarified' && !request.userDirections.length
-        ? { kind: 'question', question: 'Which color?', options: ['Blue', 'Green'] }
-        : { kind: 'experiment', program: 'def edit(images, context): return images["source"]', explanation: 'Adjust.' }
+      ? wholePhoto
+        ? { kind: 'image-edit', prompt: 'Replace the background.', sourceAssetId: 'source', maskAssetId: null, explanation: 'Replace the background.' }
+        : scenario === 'clarified' && !request.userDirections.length
+          ? { kind: 'question', question: 'Which color?', options: ['Blue', 'Green'] }
+          : { kind: 'experiment', program: 'def edit(images, context): return images["source"]', explanation: 'Adjust.' }
       : { kind: 'critique', verdict: 'accept', summary: 'Ready.', issues: [] })),
     experiment: vi.fn(async () => ({ kind: 'candidate' as const, pixels: { width: 1, height: 1, rgbaBase64: 'MgAA/w==' }, report: { summary: 'Changed.', measurements: {} } })),
-    imageEdit: vi.fn(), cancel: vi.fn(async () => undefined),
+    authorizeWholePhoto: vi.fn(async request => ({ ...request, grantedBy: 'user-click' as const, expiresAt: Date.now() + 60_000 })),
+    imageEdit: vi.fn(async () => ({ pixels: { width: 1, height: 1, rgbaBase64: 'MgAA/w==' }, summary: 'Changed.',
+      measurements: {}, chargedMicros: 100_000, costStatus: 'actual' as const })),
+    cancel: vi.fn(async () => undefined),
   };
   transport.worker = worker;
   const setup = { pairingAddress: 'test', sharePreviews: true, maxModelCostMicros: 1_000_000,
-    pace: scenario === 'clarified' ? 'until-accepted' as const : 'until-complete' as const, allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null };
+    pace: scenario === 'clarified' ? 'until-accepted' as const : 'until-complete' as const, allowImageServices: wholePhoto,
+    maxImageCostMicros: wholePhoto ? 200_000 : 0, imageServiceName: wholePhoto ? 'openai / fixture-image' : null };
   generalImageSessionSetup.set(setup);
   generalImageConnection.paired(status);
   const publish = vi.fn(async ({ binding }: { binding: { documentId: string; revision: number; generation: number } }) => {
@@ -88,6 +98,25 @@ it.each(['unchanged', 'changed', 'stopped', 'clarified'] as const)('checks the s
   }
   await act(() => result.current.startEngine(askSetEngineConsentKey(setup, status)));
   expect(publish).not.toHaveBeenCalled();
+  if (wholePhoto) {
+    const [tile, other] = result.current.view.tiles;
+    const question = tile!.engineWholePhotoQuestion!;
+    expect(question).toMatchObject({ taskId: expect.any(String), intentRevision: expect.any(Number) });
+    expect(other!.engineWholePhotoQuestion).toMatchObject({ taskId: expect.any(String), intentRevision: expect.any(Number) });
+    expect(other!.engineWholePhotoQuestion?.taskId).not.toBe(question.taskId);
+    expect(worker.authorizeWholePhoto).not.toHaveBeenCalled();
+    expect(worker.imageEdit).not.toHaveBeenCalled();
+    await act(() => result.current.authorizeEngineWholePhoto(other!.id, question));
+    await act(() => result.current.authorizeEngineWholePhoto(tile!.id, { ...question, intentRevision: question.intentRevision + 1 }));
+    expect(worker.authorizeWholePhoto).not.toHaveBeenCalled();
+    await act(() => result.current.authorizeEngineWholePhoto(tile!.id, question));
+    expect(worker.authorizeWholePhoto).toHaveBeenCalledExactlyOnceWith({
+      version: GENERAL_IMAGE_PROTOCOL, taskId: question.taskId, turnId: question.intentRevision,
+    }, expect.any(AbortSignal));
+    expect(worker.imageEdit).toHaveBeenCalledOnce();
+    expect(publish).not.toHaveBeenCalled();
+    return;
+  }
   if (scenario === 'clarified') {
     const pending = result.current.view.tiles[0]!;
     expect(pending.engineQuestion?.text).toBe('Which color?');

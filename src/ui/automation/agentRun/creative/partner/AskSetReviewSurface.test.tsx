@@ -388,6 +388,18 @@ it('sends an answer only from its photo’s question', () => {
   expect(answer).toHaveBeenCalledExactlyOnceWith('t-1', question, 'Blue');
 });
 
+it('binds the whole-photo button to the displayed photo and turn', () => {
+  const base = makeView();
+  const question = { taskId: 'second-task', intentRevision: 2 };
+  const view = makeView({ tiles: base.tiles.map((tile, index) => index === 1
+    ? { ...tile, engineWholePhotoQuestion: question } : tile) });
+  const authorize = vi.fn();
+  render(<AskSetReviewSurface {...surfaceProps(view)} onAuthorizeEngineWholePhoto={authorize} />);
+  expect(authorize).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.engineAuthorizeWhole }));
+  expect(authorize).toHaveBeenCalledExactlyOnceWith(view.tiles[1]!.id, question);
+});
+
 it('reports an engine preview only after its image has loaded and hides local inspection', () => {
   const base = makeView();
   const view = makeView({ tiles: [{ ...base.tiles[0]!, status: 'needs-engine', engineDraft: true,

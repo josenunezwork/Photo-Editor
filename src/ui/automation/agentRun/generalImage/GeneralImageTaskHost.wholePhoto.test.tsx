@@ -53,7 +53,7 @@ const WORKER_STATUS = {
 const jsonResponse = (value: unknown, status = 200) =>
   new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
 
-describe('GeneralImageTaskHost whole-photo button wiring, grant retirement, and single-caller boundary', () => {
+describe('Whole-photo button wiring, grant retirement, and explicit-click boundary', () => {
   beforeEach(() => {
     if (typeof URL.createObjectURL !== 'function') {
       vi.stubGlobal('URL', Object.assign(URL, {
@@ -207,9 +207,10 @@ describe('GeneralImageTaskHost whole-photo button wiring, grant retirement, and 
     await waitFor(() => expect(cancelCalls).toContain(grantCalls[0]!.taskId));
   });
 
-  it('boundary: same-origin app code is the app itself; exactly one production click-handler caller reaches authorizeWholePhoto and no planner, request body, restored state, retry, or effect reaches it', () => {
+  it('limits authorizeWholePhoto to explicit engine and Ask tile clicks and their exact transport paths', () => {
     const authorizeCallers: string[] = [];
     const routeCallers: string[] = [];
+    const askApprovalCallers: string[] = [];
 
     for (const file of collectProdTsFiles(SRC_ROOT)) {
       const rel = relative(REPO_ROOT, file);
@@ -217,31 +218,44 @@ describe('GeneralImageTaskHost whole-photo button wiring, grant retirement, and 
       if (/\bauthorizeWholePhoto\s*(?:\?\.)?\(/.test(text)) {
         authorizeCallers.push(rel);
       }
+      if (/\bauthorizeEngineWholePhoto\s*(?:\?\.)?\(/.test(text)) {
+        askApprovalCallers.push(rel);
+      }
       if (/['"]\/?(?:v1\/)?edit-scope\/whole-photo['"]/.test(text)) {
         routeCallers.push(rel);
       }
     }
 
-    // Exact production call chain:
-    // 1. UI click handler in GeneralImageTaskPanel.tsx -> controller.authorizeWholePhoto()
-    // 2. Transparent controller wrapper in generalImageFollowupController.ts -> active.authorizeWholePhoto()
-    // 3. Task controller method in generalImageTaskController.ts -> worker.authorizeWholePhoto()
-    // 4. Worker client transport in client.ts -> POST /v1/edit-scope/whole-photo
     expect(authorizeCallers.sort()).toEqual([
       'src/automationRuntime/generalImage/generalImageFollowupController.ts',
       'src/automationRuntime/generalImage/generalImageTaskController.ts',
       'src/lib/automation/generalImage/client.ts',
+      'src/ui/automation/agentRun/creative/partner/useAskSetController.ts',
       'src/ui/automation/agentRun/generalImage/GeneralImageTaskPanel.tsx',
     ]);
     expect(routeCallers.sort()).toEqual([
       'src/lib/automation/generalImage/client.ts',
     ]);
+    expect(askApprovalCallers).toEqual(['src/ui/automation/agentRun/creative/partner/AskSetRuntime.tsx']);
 
     // Verify GeneralImageTaskPanel.tsx invokes authorizeWholePhoto ONLY inside a button onClick handler, never in useEffect/restore/retry.
     const panelText = readFileSync(join(REPO_ROOT, 'src/ui/automation/agentRun/generalImage/GeneralImageTaskPanel.tsx'), 'utf8');
     const panelMatches = [...panelText.matchAll(/authorizeWholePhoto/g)];
     expect(panelMatches).toHaveLength(1);
     expect(panelText).toMatch(/onClick=\{\(\) => void state\.controller\?\.authorizeWholePhoto\?\.\(\)\}/);
+
+    const ask = (file: string) => readFileSync(join(REPO_ROOT, 'src/ui/automation/agentRun/creative/partner', file), 'utf8');
+    const askReview = ask('AskSetReviewSurface.tsx');
+    expect(askReview).toMatch(/onClick=\{\(\) => onAuthorizeEngineWholePhoto\(wholePhotoQuestion\)\}/);
+    expect(askReview).toContain('question => onAuthorizeEngineWholePhoto(tile.id, question)');
+    expect([...askReview.matchAll(/\bonAuthorizeEngineWholePhoto\(/g)]).toHaveLength(2);
+    const askRuntime = ask('AskSetRuntime.tsx');
+    expect(askRuntime).toMatch(/onAuthorizeEngineWholePhoto=\{\(id, question\) => \{ void controller\.authorizeEngineWholePhoto\(id, question\); \}\}/);
+    expect([...askRuntime.matchAll(/\bauthorizeEngineWholePhoto\(/g)]).toHaveLength(1);
+    const askController = ask('useAskSetController.ts');
+    expect(askController).toContain("resumeEnginePhoto(tileId, { kind: 'whole-photo', question })");
+    expect([...askController.matchAll(/\bresumeEnginePhoto\b/g)]).toHaveLength(3);
+    expect([...askController.matchAll(/\.authorizeWholePhoto\?\.\(\)/g)]).toHaveLength(1);
   });
 
   it('source scan: user-click grants are created ONLY by the whole-photo click handler path and keep-local-program scopes ONLY by createGeneralImageLocalProgramKeepScope', () => {

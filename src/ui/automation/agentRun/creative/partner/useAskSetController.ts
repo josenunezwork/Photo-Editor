@@ -107,7 +107,7 @@ export interface AskSetTileView {
   readonly busyAction: 'keeping' | 'undoing' | 'fixing' | null;
   readonly canUndo: boolean;
   readonly smallerVersionAvailable?: boolean;
-  readonly engineWholePhotoQuestion?: boolean;
+  readonly engineWholePhotoQuestion?: Readonly<{ taskId: string; intentRevision: number }>;
   readonly engineQuestion?: { readonly text: string; readonly intentRevision: number };
   readonly engineDraft?: boolean;
   readonly enginePreviewCandidateId?: string;
@@ -1078,7 +1078,9 @@ export function useAskSetController(options: {
               const changedCandidate = Boolean(candidate && (lastCandidate !== candidate.id || lastCandidatePixels !== candidate.pixels.rgbaBase64));
               if (!candidate || changedCandidate) { internal.enginePresentedCandidateId = undefined; internal.enginePresentedPixels = undefined; }
               commitTiles(existing => existing.map(item => item.id === tile.id && item.status !== 'kept' && item.busyAction === null ? {
-                ...item, engineDraft: Boolean(candidate), engineWholePhotoQuestion: Boolean(task.question?.canAuthorizeWholePhoto),
+                ...item, engineDraft: Boolean(candidate),
+                engineWholePhotoQuestion: task.phase === 'needs-input' && task.taskId && task.question?.canAuthorizeWholePhoto
+                  ? { taskId: task.taskId, intentRevision: task.intentRevision } : undefined,
                 engineQuestion: task.question && !task.question.canAuthorizeWholePhoto && task.phase === 'needs-input'
                   ? { text: task.question.text, intentRevision: task.intentRevision } : undefined,
                 ...(!candidate && item.engineDraft ? { status: 'needs-engine' as const, afterUrl: null, enginePreviewCandidateId: undefined } : {}),
@@ -2961,7 +2963,8 @@ export function useAskSetController(options: {
 
   const resumeEnginePhoto = async (
     tileId: string,
-    clarification: { readonly question: NonNullable<AskSetTileView['engineQuestion']>; readonly answer: string } | null,
+    reply: { readonly kind: 'answer'; readonly question: NonNullable<AskSetTileView['engineQuestion']>; readonly answer: string }
+      | { readonly kind: 'whole-photo'; readonly question: NonNullable<AskSetTileView['engineWholePhotoQuestion']> },
   ) => {
     const internal = internalMapRef.current.get(tileId);
     const controller = internal?.engineController;
@@ -2969,20 +2972,21 @@ export function useAskSetController(options: {
     if (!internal || !controller || !signal || signal.aborted) return;
     const requested = controller.getSnapshot();
     const question = requested.question;
-    const answer = clarification?.answer.trim();
-    if (requested.phase !== 'needs-input' || !question || (clarification
-      ? question.canAuthorizeWholePhoto || question.text !== clarification.question.text || requested.intentRevision !== clarification.question.intentRevision || !answer
-      : !question.canAuthorizeWholePhoto)) return;
+    if (requested.phase !== 'needs-input' || !question || requested.intentRevision !== reply.question.intentRevision) return;
+    const answer = reply.kind === 'answer' ? reply.answer.trim() : null;
+    if (reply.kind === 'answer' ? question.canAuthorizeWholePhoto || question.text !== reply.question.text || !answer
+      : !question.canAuthorizeWholePhoto || requested.taskId !== reply.question.taskId) return;
     setEngineRepliesRunning(count => count + 1);
     let release: (() => void) | null = null;
     try {
       const { acquireGeneralImageActiveItemSlot } = await import('@/automationRuntime/generalImage/generalImageActiveItemSlots');
       release = await acquireGeneralImageActiveItemSlot(signal);
-      if (!release || !await internal.engineDispatchCurrent?.() || signal.aborted || internalMapRef.current.get(tileId) !== internal) return;
+      if (!release || !await internal.engineDispatchCurrent?.() || signal.aborted
+        || internalMapRef.current.get(tileId) !== internal || internal.engineController !== controller) return;
       const latest = controller.getSnapshot();
       if (latest.phase !== 'needs-input' || latest.taskId !== requested.taskId || latest.intentRevision !== requested.intentRevision
         || latest.question?.text !== question.text || Boolean(latest.question.canAuthorizeWholePhoto) !== Boolean(question.canAuthorizeWholePhoto)) return;
-      if (answer) await controller.answer(answer);
+      if (answer !== null) await controller.answer(answer);
       else await controller.authorizeWholePhoto?.();
     } catch {
       if (!signal.aborted && internalMapRef.current.get(tileId) === internal) {
@@ -3091,9 +3095,10 @@ export function useAskSetController(options: {
       internal.engineEverReady = true;
       commitTiles(existing => existing.map(item => item.id === tileId ? { ...item, status: 'ready', checked: first ? true : item.checked } : item));
     },
-    authorizeEngineWholePhoto: (tileId: string) => resumeEnginePhoto(tileId, null),
+    authorizeEngineWholePhoto: (tileId: string, question: NonNullable<AskSetTileView['engineWholePhotoQuestion']>) =>
+      resumeEnginePhoto(tileId, { kind: 'whole-photo', question }),
     answerEngineQuestion: (tileId: string, question: NonNullable<AskSetTileView['engineQuestion']>, answer: string) =>
-      resumeEnginePhoto(tileId, { question, answer }),
+      resumeEnginePhoto(tileId, { kind: 'answer', question, answer }),
     handleFollowUp,
     keepTile,
     keepAll,

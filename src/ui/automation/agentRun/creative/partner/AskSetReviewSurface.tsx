@@ -47,7 +47,7 @@ export interface AskSetReviewSurfaceProps {
   readonly onChangeFidelity: (fidelity: SnapshotFidelity) => void;
   readonly onStop: () => void;
   readonly onStartEngine?: (consentKey: string) => void;
-  readonly onAuthorizeEngineWholePhoto?: (tileId: string) => void;
+  readonly onAuthorizeEngineWholePhoto?: (tileId: string, question: NonNullable<AskSetTileView['engineWholePhotoQuestion']>) => void;
   readonly onAnswerEngineQuestion?: (tileId: string, question: NonNullable<AskSetTileView['engineQuestion']>, answer: string) => void;
   readonly onEnginePreviewPresented?: (tileId: string, url: string) => void;
   readonly onClose: () => void;
@@ -296,7 +296,7 @@ function SetTileCard({
   readonly onUndo: () => void;
   readonly onInspect100: () => void;
   readonly onPointFix?: (point: PhotoPoint) => void;
-  readonly onAuthorizeEngineWholePhoto?: () => void;
+  readonly onAuthorizeEngineWholePhoto?: (question: NonNullable<AskSetTileView['engineWholePhotoQuestion']>) => void;
   readonly onAnswerEngineQuestion?: (question: NonNullable<AskSetTileView['engineQuestion']>, answer: string) => void;
   readonly onEnginePreviewPresented?: (url: string) => void;
 }) {
@@ -307,6 +307,7 @@ function SetTileCard({
     if (tile.beforeUrl && img?.complete && img.naturalWidth > 0) setLoadedBeforeUrl(tile.beforeUrl);
   }, [tile.beforeUrl]);
   const beforeLoaded = Boolean(tile.beforeUrl && loadedBeforeUrl === tile.beforeUrl);
+  const wholePhotoQuestion = tile.engineWholePhotoQuestion;
   const needsEngine = tile.status === 'needs-engine' && !tile.afterUrl;
   const reviewLabel = !tile.skipped && tile.status !== 'kept' ? subjectReviewLabel(tile) : null;
   const originalOnly = tile.noChange || needsSetProductChoice(tile) || (tile.matteConfidence === 'low' && !tile.afterUrl);
@@ -443,7 +444,10 @@ function SetTileCard({
         {tile.note}
       </p> : null}
 
-      {tile.engineWholePhotoQuestion && onAuthorizeEngineWholePhoto ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onAuthorizeEngineWholePhoto}>{COPY.engineAuthorizeWhole}</button> : null}
+      {wholePhotoQuestion && onAuthorizeEngineWholePhoto ? (
+        <button type="button" className={ASK_CONTROL_CLASS} disabled={disabled || keepLocked}
+          onClick={() => onAuthorizeEngineWholePhoto(wholePhotoQuestion)}>{COPY.engineAuthorizeWhole}</button>
+      ) : null}
       {tile.engineQuestion && onAnswerEngineQuestion ? (
         <form key={tile.engineQuestion.intentRevision} className="flex flex-wrap gap-1.5" onSubmit={event => {
           event.preventDefault();
@@ -787,7 +791,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
                 onUndo={() => onUndoTile(tile.id)}
                 onInspect100={() => onInspectTile100(tile.id)}
                 onPointFix={view.intent?.backgroundFill && onFixTileAtPoint ? point => onFixTileAtPoint(tile.id, point) : undefined}
-                onAuthorizeEngineWholePhoto={onAuthorizeEngineWholePhoto ? () => onAuthorizeEngineWholePhoto(tile.id) : undefined}
+                onAuthorizeEngineWholePhoto={onAuthorizeEngineWholePhoto ? question => onAuthorizeEngineWholePhoto(tile.id, question) : undefined}
                 onAnswerEngineQuestion={onAnswerEngineQuestion ? (question, answer) => onAnswerEngineQuestion(tile.id, question, answer) : undefined}
                 onEnginePreviewPresented={onEnginePreviewPresented ? url => onEnginePreviewPresented(tile.id, url) : undefined}
               />
