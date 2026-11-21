@@ -19,7 +19,7 @@ export function ProjectMethodMaskLegend({
 }) {
   return (
     <p
-      className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-secondary"
+      className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-secondary"
       data-project-method-mask-legend={photoId ?? 'true'}
     >
       <span className="inline-flex items-center gap-1">
@@ -33,7 +33,7 @@ export function ProjectMethodMaskLegend({
       </span>
       {showOverlap ? (
         <>
-          <span aria-hidden="true" className="text-secondary">{' · '}</span>
+          <span className="sr-only">{' · '}</span>
           <span className="inline-flex items-center gap-1">
             <span
               aria-hidden="true"
