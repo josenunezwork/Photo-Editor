@@ -824,6 +824,11 @@ sessions.
 
 ## Portable project archives (.gimpshoproj)
 
+Open a saved-look CLI review archive with **Open File**, then choose **Open Local Project**.
+It can contain editable results, held drafts, and originals for holds without drafts. Filter document
+titles for `Needs check`, then open **Cull** to review the filtered photos with the keyboard.
+See the [saved-look CLI guide](saved-look-cli.md) for creating the review archive.
+
 **Export project…** in the detail header writes a single portable `.gimpshoproj` file you
 can move between devices or browsers with no account and no cloud. It contains:
 

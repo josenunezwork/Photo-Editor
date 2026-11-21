@@ -82,7 +82,9 @@ stdout, stderr and wall time; a failed run is not output parity evidence.
 
 For a coding agent applying a `.look.json` to a folder, start with the
 [saved-look CLI guide](manual/saved-look-cli.md). It covers dry-run planning,
-machine output and resume.
+machine output and resume. Use `method create` to author a portable look,
+`method package` to collect verified PNGs under SKU names, and `method review-project`
+to open editable results and holds together in a Local project.
 
 `npm --silent run method -- run --method FILE --in DIR --out NEW_DIR --json` runs a
 `general-image-method-v6` recipe using installed local helpers. Invocation admission checks

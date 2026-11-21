@@ -401,7 +401,7 @@ live in that space**. They are not used to render, convert, or proof anything.
 | PSD export | Omitted, with the warning *"The source ICC profile cannot be written through ag-psd and was omitted."* |
 | OpenRaster | No profile handling. |
 | Encoded raster exports | The writer uses sRGB for the converted pixels. |
-| Project Export Photos | A source PNG with **Full size (native dimensions)** and **Automatic** background is copied byte for byte, including its embedded profile and any source metadata. |
+| Project Export Photos | With **Full size (native dimensions)** and **Automatic** background, a structurally plain source PNG can be copied byte for byte. A PNG with profile, text, EXIF, or other ancillary metadata is re-encoded in sRGB without carrying those source fields. |
 
 **What encoded exports carry.** The raster writers use a generated sRGB profile for converted pixels.
 
@@ -412,8 +412,10 @@ live in that space**. They are not used to render, convert, or proof anything.
   run, with no timestamp or machine identity in it.
 - **PNG, JPEG, and WebP** embed an sRGB profile by default. The export settings can omit the profile.
 
-The editor and project batch export resample in linear light. The batch long-edge setting caps the
-largest dimension for saved composites and linked files, and keeps smaller images at their original size.
+The editor and project batch export resample and blend mattes in linear light. Export reductions
+use a bounded Lanczos filter. The batch long-edge setting caps the largest dimension for saved
+composites and linked files. **Square…** centers the photo in the chosen square. Both batch
+settings keep smaller photos at their original scale.
 
 **16-bit TIFF.** In **File ▸ Export for Web**'s full form (Pro, or **More export
 options** in Essentials), choosing TIFF reveals a **Bit depth** control (8-bit default; the choice is dialog-local and resets to 8-bit

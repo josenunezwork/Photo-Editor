@@ -332,6 +332,17 @@ Changing scope or the document does not reuse dimensions from a different captur
 The summary line above the preview restates the encoding as, for example, `PNG lossless`,
 `TIFF lossless`, `BMP lossless`, `PDF lossless`, `PDF JPEG 92%`, `JPEG 92%`, `WebP 80%`, `AVIF 60%`.
 
+When a lossy format uses a white matte, **Use PNG for Exact White** switches to a lossless PNG
+so the white background stays white. **Use Lossless WebP** sets WebP quality to 100% and
+keeps transparency when Alpha is selected.
+
+### Exporting square project photos
+
+In a project's **Export Photos…** dialog, choose **Square…** under **Size** and enter a side
+length in pixels. The export centers the whole photo and pads the remaining space using the
+chosen background. Photos smaller than the square stay at their original scale. Long-edge
+sizes still cap the largest dimension and preserve the photo's aspect ratio.
+
 ### Delivery formats
 
 With PNG, JPEG or WebP as the primary format, choose companions under **Delivery formats** to
@@ -579,9 +590,9 @@ editable project.
 
 | Format | Alpha | Compression | Metadata | Embedded profile | Density |
 | --- | --- | --- | --- | --- | --- |
-| PNG | Yes | Lossless | Yes (`iTXt`) | No | `pHYs` |
-| JPEG | No — always flattened onto the matte | Lossy (quality) | Yes (XMP) | No | JFIF |
-| WebP | Yes | Lossy (quality) | No | No | No |
+| PNG | Yes | Lossless | Yes (`iTXt`) | Yes — sRGB by default | `pHYs` |
+| JPEG | No — always flattened onto the matte | Lossy (quality) | Yes (XMP) | Yes — sRGB by default | JFIF |
+| WebP | Yes | Lossy below 100%, lossless at 100% | No | Yes — sRGB by default | No |
 | AVIF | Yes | Lossy (quality) | No | No | No |
 | TIFF 8-bit | Yes (unassociated) | Lossless (PackBits) | Yes (XMP + values) | Yes — sRGB | `XResolution` / `YResolution` |
 | TIFF 16-bit | Yes (unassociated) | Lossless (PackBits) | Yes | Yes — sRGB | Yes |
@@ -590,8 +601,10 @@ editable project.
 
 Format notes:
 
-- **PNG** is the only lossless, alpha-capable format the browser encoder produces, and it is what
-  Quick Export, clipboard copies, and every internal snapshot use.
+- **PNG** preserves alpha and is used for Quick Export, clipboard copies, and internal snapshots.
+- **JPEG** at 90% quality or higher keeps full chroma (4:4:4) in JPEG export files. This keeps
+  fine colored edges sharper and can make files larger.
+- **WebP** at 100% uses lossless encoding. It preserves the export's straight RGBA values.
 - **TIFF** and **BMP** are written by the app's own encoders, because browsers cannot encode them
   from a canvas (they silently fall back to PNG). TIFF is a single-strip, little-endian baseline
   revision 6.0 file that round-trips through common readers. BMP is 24-bit `BI_RGB`, bottom-up, and
@@ -615,15 +628,15 @@ The output boundary is sRGB. An embedded source profile from the file you opened
 once, by the browser, at decode time; after that the profile describes pixels that no longer exist
 in that space. So:
 
-- Formats that can carry a profile (TIFF, PDF) embed a **generated, byte-reproducible sRGB ICC v2.1
-  profile**. It contains no timestamp, no machine identity, and nothing derived from your image.
+- Encoded TIFF, PDF, PNG, JPEG, and WebP embed a generated sRGB ICC v2.1 profile by default.
+  The profile contains no timestamp, machine identity, or data derived from your image.
 - The **source** profile is never embedded in a raster export. It is retained as provenance and
   round-tripped only by `.gimpshop`.
 - Untagged documents are treated as sRGB and export exactly like sRGB documents.
 - No conversion into another colour space happens at export. There is no CMM, no soft-proofing, and
   no CMYK output.
-- PNG, JPEG, WebP, and AVIF ship untagged. Browsers treat untagged as sRGB, so the output is not
-  wrong — it is unlabelled. Tagging them is recorded as future work in ADR 0017.
+- AVIF ships untagged. A full-size project PNG with an Automatic background can also keep
+  its original bytes when the source PNG has no profile or other ancillary metadata.
 
 ### Resolution and density
 
