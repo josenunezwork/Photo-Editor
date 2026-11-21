@@ -404,15 +404,20 @@ export function readAskSetRequest(
     });
   }
 
-  const explicitSet = hasExplicitSetTarget(repaired);
+  // "All" chooses the open tabs. The review shows their live count before any Keep.
+  const setWords = repaired.replace(
+    /\ball (?:two|three|four|five|six|seven|eight|nine|ten|[1-9]\d?) (open (?:photos|images))\b/giu,
+    'all $1',
+  );
+  const explicitSet = hasExplicitSetTarget(setWords);
   const projectOnlyContext = options.hasOpenDocument === false && (options.availableSetCount ?? 0) > 0;
   if (!explicitSet && !projectOnlyContext) return null;
 
-  const scope = detectScope(repaired);
+  const scope = detectScope(setWords);
   const subjectFilter = detectSubjectFilter(repaired);
   const mentionsConsistent = /\b(?:consistent|uniform)\b/iu.test(repaired);
 
-  let working = repaired;
+  let working = setWords;
   // A consistency header describes the clauses that follow, rather than an engine task.
   const colonSplit = /^(?:make|keep|get|bring)\b[^:]{0,80}?\b(?:consistent|uniform)\s*:\s*(.+)$/iu.exec(working);
   if (colonSplit) working = colonSplit[1]!.trim();
