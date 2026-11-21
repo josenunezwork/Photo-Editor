@@ -398,30 +398,30 @@ def _glr_contents_support(m, dist, indent, narrow):
     return protected
 
 
-def _glr_clear_metal_bands(img, m, y0, y1, x0, x1):
-    # An oversized pane mask can include the entire upper or lower rail. Use
-    # the nearby frame as a colour sample and look for the aperture edge across
-    # the middle of the pane. The middle keeps the keypad out of the samples.
+def _glr_clear_rail_pair(img, inside, m, y0, y1, x0, x1):
     h, w = m.shape
     rim = min(36, round(0.30 * h))
     if rim < 8 or w < 18:
         return m
-    middle = slice(x0 + w // 3, x1 - w // 4)
+
+    # The middle of the edge gives a straight aperture seam even where a
+    # keypad or nameplate breaks up the strip at one end.
+    middle = slice(x0 + w // 4, x1 - w // 4)
     patch = img[y0:y1, middle, :3].astype(_glr_np.float32)
     result = m.copy()
-    for edge, external, reverse in (
-        (patch[:rim], img[max(0, y0 - 9):max(0, y0 - 2), middle, :3], False),
-        (patch[-rim:][::-1], img[y1 + 2:y1 + 9, middle, :3], True),
+    for reverse, sample in (
+        (False, slice(max(0, y0 - 9), max(0, y0 - 2))),
+        (True, slice(y1 + 2, y1 + 9)),
     ):
-        if external.shape[0] < 3:
+        external = img[sample, middle, :3][~inside[sample, middle]]
+        if len(external) < max(12, patch.shape[1] * 2):
             continue
-        metal = _glr_np.median(external.reshape(-1, 3), axis=0)
-        if metal.max() - metal.min() > 28:
-            continue
-        edge_luma = edge @ _glr_LUMA
-        metal_luma = float(metal @ _glr_LUMA)
-        chroma = edge.max(axis=-1) - edge.min(axis=-1)
-        outer_metal = ((_glr_np.abs(edge_luma - metal_luma) < 19) & (chroma < 20)).mean(axis=1)
+        metal = _glr_np.median(external, axis=0)
+        edge = patch[-rim:][::-1] if reverse else patch[:rim]
+        diff = edge - metal
+        delta_luma = diff @ _glr_LUMA
+        delta_chroma = _glr_np.max(_glr_np.abs(diff - delta_luma[..., None]), axis=-1)
+        outer_metal = ((_glr_np.abs(delta_luma) < 19) & (delta_chroma < 13)).mean(axis=1)
         rail_depth = min(rim - 2, 9)
         rail = _glr_np.flatnonzero(
             (outer_metal[:rail_depth] > 0.65)
@@ -430,15 +430,16 @@ def _glr_clear_metal_bands(img, m, y0, y1, x0, x1):
         )
         if rail.size == 0:
             continue
-        interior = (edge_luma < metal_luma - 16) | (chroma > max(19, metal.max() - metal.min() + 10))
+        interior = (delta_luma < -16) | (delta_chroma > 13)
         share = interior.mean(axis=1)
         transition = _glr_np.flatnonzero((share[:-2] > 0.58) & (share[1:-1] > 0.58) & (share[2:] > 0.58))
         transition = transition[transition >= max(5, rail[0] + 3)]
         if not transition.size:
             continue
         cutoff = int(transition[0])
-        # Estimate slant across the aperture without following a single item
-        # edge or cutting a diagonal from a high-contrast lock or nameplate.
+
+        # Follow a slanted seam using a sustained step through the original
+        # image. A broad rail can also contain a bright lock or dark screws.
         start, stop = max(0, cutoff - 5), min(rim - 2, cutoff + 6)
         stable = interior[:-2] & interior[1:-1] & interior[2:]
         near = stable[start:stop]
@@ -453,6 +454,14 @@ def _glr_clear_metal_bands(img, m, y0, y1, x0, x1):
             side_distance = side_distance[::-1]
         result &= side_distance >= cuts[None, :]
     return result
+
+
+def _glr_clear_metal_bands(img, inside, m, y0, y1, x0, x1):
+    # A loose mask can swallow a whole side stile as well as a top or bottom
+    # rail. Use the same source-image seam test in both directions.
+    across = _glr_clear_rail_pair(img, inside, m, y0, y1, x0, x1)
+    down = _glr_clear_rail_pair(img.swapaxes(0, 1), inside.T, m.T, x0, x1, y0, y1)
+    return across & down.T
 
 
 def _glr_cubby_back(rgb, luma, m):
@@ -766,7 +775,7 @@ def glass_recess(
         # Erode outer 1-3 px spillover onto adjacent door frames or keypads before shading, and flag concave keypad notches.
         m, indent_edge, frame_rgb = _glr_erode_frame_keypad_fringe(img, inside, m_orig, y0, y1, x0, x1, h, w, contents)
         if contents:
-            m = _glr_clear_metal_bands(img, m, y0, y1, x0, x1)
+            m = _glr_clear_metal_bands(img, inside, m, y0, y1, x0, x1)
             dist_clean = _glr_border_aware_dist(m, y0, y1, x0, x1, h, w)
             m = _glr_contents_support(m, dist_clean, indent_edge, min(ph, pw))
         # Optional inward erosion when a caller passes erode_px > 0 for loose masks; default is 0 so bright items near inner bezels leave no unshaded rim halo.

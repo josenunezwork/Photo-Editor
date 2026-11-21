@@ -254,6 +254,21 @@ class GlassRecessTests(unittest.TestCase):
         self.assertTrue(np.array_equal(out[~mask], src[~mask]))
         self.assertTrue(np.any(out[mask] != src[mask]))
 
+    def test_contents_leaves_wide_side_stile_and_keypad_byte_identical(self):
+        glass_recess, _ = load_helper()
+        src, pane, [(x0, y0, x1, y1)] = make_pane_bank(rows=1, cols=1, pw=72, margin=30)
+        src[~pane, :3] = (114, 123, 141)
+        src[y0:y1, x0:x1, :3] = (55, 58, 64)
+        src[y0 + 17:y1 - 11, x0 + 8:x1 - 7, :3] = (229, 159, 85)
+        loose = pane.copy()
+        loose[y0:y1, x0 - 19:x1 + 19] = True
+        for y in range(y0 + 23, y0 + 41, 5):
+            src[y:y + 3, x1 + 2:x1 + 12, :3] = (218, 225, 223)
+            src[y:y + 3, x0 - 12:x0 - 2, :3] = (20, 25, 31)
+        out = glass_recess(src, loose, mode="contents")["pixels"]
+        np.testing.assert_array_equal(out[~pane], src[~pane])
+        self.assertTrue(np.any(out[pane] != src[pane]))
+
     def test_contents_does_not_draw_a_dark_line_where_permission_clips_an_item(self):
         glass_recess, _ = load_helper()
         src = np.full((120, 100, 4), 255, dtype=np.uint8)
