@@ -12,7 +12,7 @@ import { sha256Text, sha256Bytes } from '@/lib/automation/core/digest';
 import { verifyGeneralImageQualityReviewContext } from '@/lib/automation/generalImage/qualityEvidenceProtocol';
 import type { GeneralImageQualityReviewContext } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import { createGeneralImagePreview, createGeneralImagePreviewCrop, measureGeneralImageCandidate, measureGeneralImageVerifiedFacts, decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageInspectionRect, type GeneralImageModelRequest, type GeneralImagePixels, type GeneralImagePreview } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PREVIEW_EDGE, type GeneralImageAsset, type GeneralImageInspectionRect, type GeneralImageModelRequest, type GeneralImagePixels, type GeneralImagePreview } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_WORKING_REVIEW_MAX_PREVIEWS } from '@/lib/automation/generalImage/workingInputTypes';
 
 export interface VerifiedContinuationReview { readonly kind: 'accepted-current' | 'reviewed-repair' | 'reviewed-local-integration' | 'accepted-current-region'; readonly assetId: 'working-parent'; readonly width: number; readonly height: number; readonly parentPixelDigest: string; readonly contextDigest: string }
@@ -395,6 +395,13 @@ export function copyVerifiedContinuationReview(from: GeneralImageModelRequest, t
   }
 }
 
+// The submitted dimensions choose one supported rendering. The caller compares the complete
+// rebuilt view against the submission so an arbitrary size or altered preview still fails closed.
+function rebuildReviewPreview(pixels: GeneralImagePixels, preview: GeneralImagePreview): Promise<GeneralImagePreview> {
+  if (preview.crop) return createGeneralImagePreviewCrop(pixels, preview.assetId, preview.role, preview.crop, preview.crop.zoom);
+  return createGeneralImagePreview(pixels, preview.assetId, preview.role, Math.max(preview.width, preview.height) > GENERAL_IMAGE_PREVIEW_EDGE);
+}
+
 /** Rebuilds exact source/candidate views; unrelated browser preview bytes refuse review lineage. */
 export async function reconstructWorkingInputReview(request: GeneralImageModelRequest, source: GeneralImageAsset, mask: GeneralImageAsset | null, candidate: GeneralImagePixels, current: () => boolean, parent?: VerifiedWorkingInputParent): Promise<GeneralImageModelRequest | null> {
   if (!current() || request.role !== 'critic' || !request.shareEvidence || request.collectionBinding || request.browserCompositionEvidence || request.methods || request.loadedMethod || request.methodLearning || request.previews.length > GENERAL_IMAGE_WORKING_REVIEW_MAX_PREVIEWS || request.regions?.length || request.browserRegionMeasurement) return null;
@@ -411,7 +418,7 @@ export async function reconstructWorkingInputReview(request: GeneralImageModelRe
     const pixels = requested.role === 'source' && requested.assetId === source.id ? source : requested.role === 'candidate' && requested.assetId === candidateId ? candidate : null;
     if (!pixels) return null;
     if (!requested.crop) { if (requested.role === 'source') sourceBase += 1; else candidateBase += 1; }
-    const canonical = requested.crop ? await createGeneralImagePreviewCrop(pixels, requested.assetId, requested.role, requested.crop, requested.crop.zoom) : await createGeneralImagePreview(pixels, requested.assetId, requested.role);
+    const canonical = await rebuildReviewPreview(pixels, requested);
     if (!current() || !isDeepStrictEqual(requested, canonical)) return null;
     previews.push(Object.freeze(canonical));
   }
@@ -472,7 +479,7 @@ export async function verifyWorkerQualityReview(request: GeneralImageModelReques
       const expectedId = preview.role === 'source' ? sourceId : reviewUnitId;
       if (preview.assetId !== expectedId) return null;
       const pixels = preview.role === 'source' ? source : candidate;
-      const canonical = preview.crop ? await createGeneralImagePreviewCrop(pixels, preview.assetId, preview.role, preview.crop, preview.crop.zoom) : await createGeneralImagePreview(pixels, preview.assetId, preview.role);
+      const canonical = await rebuildReviewPreview(pixels, preview);
       if (!current() || !isDeepStrictEqual(preview, canonical)) return null;
     }
     return await verifyGeneralImageQualityReviewContext(request.qualityEvidence, request.previews, { taskId: request.taskId, intentEpoch: request.intentEpoch, reviewUnitId, sourceSha256, candidateSha256, sourceWidth: source.width, sourceHeight: source.height }, current);
@@ -488,7 +495,7 @@ export async function verifyWorkerQualitySourcePreviews(request: GeneralImageMod
   try {
     for (const preview of previews) {
       if (!current() || preview.assetId !== source.id) return false;
-      const canonical = preview.crop ? await createGeneralImagePreviewCrop(source, source.id, 'source', preview.crop, preview.crop.zoom) : await createGeneralImagePreview(source, source.id, 'source');
+      const canonical = await rebuildReviewPreview(source, preview);
       if (!current() || !isDeepStrictEqual(preview, canonical)) return false;
     }
     return current();
