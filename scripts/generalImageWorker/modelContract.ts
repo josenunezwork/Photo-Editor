@@ -919,7 +919,8 @@ const PAID_FIRST_OVERLAY_GUIDANCE = ' Run the bounded image-edit FIRST on the gr
 const LOCAL_INPAINT_GUIDANCE = ' For a small opaque mark over texture, use inpaint_local_region on the verified removal mask before a paid edit. Recover source detail from translucent overlays with the existing unmix helper first, and keep clean-sample fill for flat backdrops. Use a region-only chain when you need to check support before reconstructing. Compare the draft with the original near the mask at native scale. If context is insufficient or the draft distorts structure, use a different eligible operation.';
 
 function localInpaintPlanning(request: GeneralImageModelRequest, pythonTools: GeneralImageQualifiedPythonTools | null): boolean {
-  return request.role === 'planner' && Boolean(pythonTools?.inpaintRegion) && request.remainingExperiments > 0
+  return request.role === 'planner' && pythonTools?.toolkitRevision === GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION
+    && pythonTools.inpaintRegion !== undefined && request.remainingExperiments > 0
     && classifyGeneralImageTaskIntent(request.goal, request.userDirections) === 'erase-reconstruct';
 }
 
