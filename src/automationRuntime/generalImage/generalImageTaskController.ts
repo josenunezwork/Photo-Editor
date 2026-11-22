@@ -43,7 +43,7 @@ import { sameGeneralImageCurrentRegionBase, generalImageTaskRegionCurrentInput, 
 import type { GeneralImageCurrentRegionSelection } from './generalImageWorkingInput';
 import { GENERAL_IMAGE_FINAL_INSPECTION_FEEDBACK, isGeneralImageCriticInspectionFeedback } from '@/lib/automation/generalImage/criticInspectionFeedback';
 import { GENERAL_IMAGE_CRITIC_INSPECTION_COPY } from './generalImageCriticInspectionCopy';
-import { GeneralImageCriticEvidence, pairGeneralImageCriticInspection, generalImageCriticInspectionCapacity, generalImageCriticEvidenceCapacity, generalImagePriorFindingRects, generalImageAutoEvidenceRects, generalImageCoveringRects, generalImagePreservationRects, generalImageRectContains, generalImageTargetCropEvidence, createGeneralImageTargetCropPairs, formatGeneralImageTargetCropEvidence, measureGeneralImagePaneStreakRepetition, GENERAL_IMAGE_CRITIC_REVIEW_INSPECTIONS, GENERAL_IMAGE_POST_CRITIQUE_PLANNER_INSPECTIONS, GENERAL_IMAGE_FRESH_AUTO_EVIDENCE_RECTS, GENERAL_IMAGE_CONTINUATION_AUTO_EVIDENCE_RECTS, GENERAL_IMAGE_MAX_PRESERVATION_RECTS, type GeneralImagePreservationCrop, generalImageUnaddressedCollateralBoxes, generalImageWithCollateralFindings } from './generalImageCriticEvidence';
+import { GeneralImageCriticEvidence, pairGeneralImageCriticInspection, generalImageCriticInspectionCapacity, generalImageCriticEvidenceCapacity, generalImagePriorFindingRects, generalImageAutoEvidenceRects, generalImageFirstReviewCrops, generalImageCoveringRects, generalImagePreservationRects, generalImageRectContains, generalImageTargetCropEvidence, createGeneralImageTargetCropPairs, formatGeneralImageTargetCropEvidence, measureGeneralImagePaneStreakRepetition, GENERAL_IMAGE_CRITIC_REVIEW_INSPECTIONS, GENERAL_IMAGE_POST_CRITIQUE_PLANNER_INSPECTIONS, GENERAL_IMAGE_FRESH_AUTO_EVIDENCE_RECTS, GENERAL_IMAGE_CONTINUATION_AUTO_EVIDENCE_RECTS, GENERAL_IMAGE_MAX_PRESERVATION_RECTS, type GeneralImagePreservationCrop, generalImageUnaddressedCollateralBoxes, generalImageWithCollateralFindings } from './generalImageCriticEvidence';
 import { createGeneralImageSubjectMaskCache, extractCollateralBoxes, formatGeneralImageCoverageBox as formatCoverageBox, generalImageCriticCoverage, generalImageCriticCoverageFeedback as criticCoverageFeedback, type GeneralImageCriticCoverage } from './generalImageChangeAtlas';
 import { GENERAL_IMAGE_BUDGET_DELIVERY_CALLS, GENERAL_IMAGE_BUDGET_DELIVERY_COPY, GENERAL_IMAGE_DEADLINE_RESERVE_COPY, generalImageCycleEstimate, generalImageCycleFits, generalImageMinorFindingDelivery, generalImageWithinDeadlineReserve } from './generalImageDeadlineReserve';
 import { generalImageRegionChainProposalAllowed, maxGeneralImageBatchPlans, parseGeneralImageExperimentRequest } from '@/lib/automation/generalImage/protocol';
@@ -2295,7 +2295,7 @@ export function createGeneralImageTaskController(
     return null;
   };
 
-  const previews = async (run: number, revision: number, candidate: GeneralImagePixels | null, candidateAssetId = 'candidate', repair: GeneralImageCandidate | null = null, includeOverlays = true): Promise<readonly GeneralImagePreview[] | null> => {
+  const previews = async (run: number, revision: number, candidate: GeneralImagePixels | null, candidateAssetId = 'candidate', repair: GeneralImageCandidate | null = null, includeOverlays = true, criticOverview = false): Promise<readonly GeneralImagePreview[] | null> => {
     if (input === null || !input.sharePreviews) return [];
     const selected = input.assets.filter((asset) => asset.role === 'source' || asset.role === 'reference');
     const source = selected.filter(asset => asset.role === 'source');
@@ -2304,8 +2304,8 @@ export function createGeneralImageTaskController(
     const overlays = includeOverlays ? regionPreviews.slice(0, GENERAL_IMAGE_REGION_LIMITS.maxOverlayPreviews) : [];
     const fixed = source.length + (candidate === null ? 0 : 1) + (repair === null ? 0 : 1) + overlays.length;
     const result = await Promise.all([
-      ...source.map(asset => makePreview(asset, asset.id, 'source')),
-      ...(candidate === null ? [] : [makePreview(candidate, candidateAssetId, 'candidate')]),
+      ...source.map(asset => makePreview(asset, asset.id, 'source', criticOverview)),
+      ...(candidate === null ? [] : [makePreview(candidate, candidateAssetId, 'candidate', criticOverview)]),
       ...(repair === null ? [] : [makePreview(repair.pixels, GENERAL_IMAGE_REPAIR_ASSET_ID, 'candidate')]),
       ...overlays,
       ...references.slice(0, Math.max(0, maxSharedBasePreviews() - fixed)).map(asset => makePreview(asset, asset.id, 'reference')),
@@ -2578,10 +2578,10 @@ export function createGeneralImageTaskController(
     return request;
   };
 
-  const criticRequest = async (run: number, revision: number, candidate: GeneralImageCandidate, crops: readonly GeneralImagePreview[] = [], expert: 'none' | 'qualification' | 'uncertain' | 'generative' = 'none', branchProbe = false): Promise<GeneralImageModelRequest | null> => {
+  const criticRequest = async (run: number, revision: number, candidate: GeneralImageCandidate, crops: readonly GeneralImagePreview[] = [], expert: 'none' | 'qualification' | 'uncertain' | 'generative' = 'none', branchProbe = false, hostCrops: readonly GeneralImagePreservationCrop[] = []): Promise<GeneralImageModelRequest | null> => {
     if (input === null || criteriaReconciliation.hasPending()) return null;
     const preservationReview = status?.preservationReview && currentRequestContract().families.length > 0;
-    const shared = await previews(run, revision, candidate.pixels, candidate.id, null, pendingMethod !== null && !preservationReview);
+    const shared = await previews(run, revision, candidate.pixels, candidate.id, null, pendingMethod !== null && !preservationReview, true);
     if (shared === null || !live(run)) return null;
     if (pendingMethod && !generalImagePreparedReferenceReviewIsComplete(pendingMethod.execution.definition, pendingMethod.execution.invocation, shared, sourceAsset(input.assets)!.id, candidate.id)) {
       methods.finish(pendingMethod.invocationId, 'unreviewed'); pendingMethod = null; syncMethods();
@@ -2619,7 +2619,7 @@ export function createGeneralImageTaskController(
     if (qualityReady && !qualityEvidence) { if (!branchProbe) fail(run, 'quality-evidence-unavailable', QUALITY_COPY.unavailable, 'partial'); return null; }
     const priorOpenFindings = Object.freeze((priorFindingCandidate(candidate.id)?.qualityEvidence?.findings ?? []).flatMap(({ bbox, severity, category, disposition }) => disposition === 'nonissue' || severity === 'none' ? [] : [Object.freeze({ bbox, severity, category })]).slice(0, GENERAL_IMAGE_QUALITY_EVIDENCE_LIMITS.findings));
     const checks = await browserChecks(candidate);
-    const labelled = options.preservationCrops?.filter(box => crops.some(({ role, crop }) => role === 'source' && crop?.x === box.x && crop.y === box.y && crop.width === box.width && crop.height === box.height));
+    const labelled = [...hostCrops, ...(options.preservationCrops ?? [])].filter(box => crops.some(({ role, crop }) => role === 'source' && crop?.x === box.x && crop.y === box.y && crop.width === box.width && crop.height === box.height));
     const feedback = labelled?.length ? [checks, 'Labelled native source/candidate pairs:',
       ...labelled.map(({ x, y, width, height, label }) => `${label}: x ${x}, y ${y}, ${width} × ${height} px.`)].join('\n') : checks;
     if (!qualityCurrent()) return null;
@@ -2768,6 +2768,7 @@ export function createGeneralImageTaskController(
     const hasWorkingReview = context !== null && workingInputs.reviewBinding(candidate, context) !== undefined;
     const evidence = new GeneralImageCriticEvidence(criticCropCapacity(hasRubric, hasWorkingReview));
     let autoEvidenceAttached = false;
+    let hostCrops: readonly GeneralImagePreservationCrop[] = [];
     // Repeated or unadmissible close-ups earn one inspection-free verdict call before the candidate is left unreviewed.
     let finalVerdict = false;
     // At most one extra inspection turn is granted when the critic ran out of turns with an uncovered area cited.
@@ -2832,7 +2833,7 @@ export function createGeneralImageTaskController(
           const validRect = ({ x, y, width: w, height: h }: GeneralImageInspectionRect) =>
             [x, y, w, h].every(Number.isSafeInteger) && x >= 0 && y >= 0 && w > 0 && h > 0
             && w <= 512 && h <= 512 && x + w <= width && y + h <= height;
-          // Keep the evaluator's exact boxes and the ordinary review's slot for a follow-up close-up.
+          // Explicit inspector boxes take priority when supplied by an interactive caller.
           const referenceCount = input.assets.filter(asset => asset.role === 'reference').length;
           const labelled = !parent && hasRubric && referenceCount <= 5
             ? (options.preservationCrops ?? []).filter(validRect).slice(0, GENERAL_IMAGE_MAX_PRESERVATION_RECTS)
@@ -2844,16 +2845,18 @@ export function createGeneralImageTaskController(
           const measured = targetCropEvidence?.rects ?? [];
           const measuredFirst = reviewFamilies.some(family => family === 'badge' || family === 'overlay' || family === 'glass');
           const familyRects = measuredFirst ? [...measured, ...fallback] : [...fallback, ...measured];
+          hostCrops = Math.max(width, height) > 512
+            ? generalImageFirstReviewCrops(evidenceBinding.source, candidate.pixels, effectiveMaskForRects, candidateTargetRects.get(candidate.id) ?? [])
+            : [];
           const autoRects = labelled.length > 0 ? labelled
-            : hasRubric ? generalImageAutoEvidenceRects(coverageRects.slice(0, 2), familyRects, Math.min(3, maxAutoRects))
-              : coverageRects;
+            : generalImageAutoEvidenceRects(parent ? prior : [], hostCrops, maxAutoRects, [...coverageRects, ...familyRects]);
           const concern = preservationConcernFor(candidate);
           const focus = concern && generalImageCoveringRects([concern.rect], width, height, 1)[0];
           const detailRect = focus && (autoRects.find(rect => generalImageRectContains(rect, focus)) ?? focus);
           const prioritized = detailRect ? generalImageAutoEvidenceRects([detailRect], autoRects, Math.max(1, autoRects.length)) : autoRects;
-          // A working review has two overviews. Keep one close-up pair available for the preservation critic.
+          // Overlay review can require a 2× follow-up pair on top of the native views.
           const reviewRects = hasWorkingReview
-            ? prioritized.slice(0, workingReviewCropCapacity / 2 - (hasRubric ? 1 : 0))
+            ? prioritized.slice(0, workingReviewCropCapacity / 2 - (reviewFamilies.includes('overlay') ? 1 : 0))
             : prioritized;
           if (reviewRects.length > 0) {
             const autoCrops = await createGeneralImageTargetCropPairs(
@@ -2867,7 +2870,7 @@ export function createGeneralImageTaskController(
             }
           }
         }
-        const prepared = await criticRequest(run, reviewRevision, candidate, evidence.read(evidenceBinding), expert);
+        const prepared = await criticRequest(run, reviewRevision, candidate, evidence.read(evidenceBinding), expert, false, hostCrops);
         if (batchCurrent?.() === false) return 'stale';
         if (prepared === null) return reviewRevision !== view.intentRevision || preparedDirection !== pendingDirection ? 'stale' : null;
         const inspectionLimit = finalVerdict || generalImageWithinDeadlineReserve(deadline, now()) ? 0 : evidence.remainingInspections(evidenceBinding, { ...prepared, remainingInspections: GENERAL_IMAGE_LIMITS.maxInspections });

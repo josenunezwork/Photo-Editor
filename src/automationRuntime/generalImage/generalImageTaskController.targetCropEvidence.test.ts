@@ -157,7 +157,11 @@ describe('live critic target crop evidence', () => {
 
     expect(criticRequests).toHaveLength(2);
     const initialPairs = pairedCropRects(criticRequests[0]!, 'candidate-1');
-    expect(initialPairs).toHaveLength(3);
+    expect(initialPairs).toHaveLength(4);
+    expect(criticRequests[0]!.previews.filter(preview => !preview.crop).map(preview => preview.width)).toEqual([1024, 1024]);
+    expect(criticRequests[0]!.feedback).toContain('Largest visible change');
+    expect(criticRequests[0]!.feedback).toContain('Mask boundary');
+    expect(criticRequests[0]!.feedback).toContain('Little change inside the requested area');
     for (const box of [leftBox, centerBox, rightBox]) {
       expect(initialPairs.some(rect => rect.x <= box.x && rect.y <= box.y && rect.x + rect.width >= box.x + box.width && rect.y + rect.height >= box.y + box.height)).toBe(true);
     }

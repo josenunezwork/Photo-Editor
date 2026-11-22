@@ -24,7 +24,7 @@ import { getVerifiedContinuationReview, getVerifiedMaskBoundaryReview, getVerifi
 import { isOverlayTextRemovalTask } from './overlayPlateRestore';
 import { requiresOverlayTextRestoration } from '@/lib/automation/generalImage/overlayTextGuard';
 import { requestContract } from '@/lib/automation/generalImage/requestContract';
-import { buildBeforeAfterOverviewSheet, buildMultiCandidateOverviewSheet, buildRegionOverviewSheet, downsampleOverviewPng } from './overviewSheet';
+import { canPackBeforeAfterOverview, buildBeforeAfterOverviewSheet, buildMultiCandidateOverviewSheet, buildRegionOverviewSheet, downsampleOverviewPng } from './overviewSheet';
 import {
   findNearDuplicateMultiPlanBranches,
   batchInspectionShortlist,
@@ -2086,7 +2086,7 @@ function compactContractPreviews(
       if (srcUrl === null || candUrl === null) throw new Error('A shared preview was invalid.');
       const bothNative = previewAtFullResolution(request, fullSource) && previewAtFullResolution(request, fullCand);
       // Only pack downsampled overviews into a single side-by-side sheet; small native-resolution photos already send exact pixels without extra turns.
-      const sheet = bothNative ? null : buildBeforeAfterOverviewSheet(srcUrl, candUrl);
+      const sheet = !bothNative && canPackBeforeAfterOverview(fullSource, fullCand) ? buildBeforeAfterOverviewSheet(srcUrl, candUrl) : null;
       if (sheet) {
         const srcView = quality?.views.find(view => view.role === 'source' && view.kind === 'individual-full');
         const candView = quality?.views.find(view => view.role === 'candidate' && view.kind === 'individual-full');

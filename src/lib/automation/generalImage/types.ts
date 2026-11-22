@@ -32,6 +32,10 @@ import type { WholePhotoScalePlan } from './wholePhotoScale';
 
 /** Inert task data crosses compute and model boundaries; only the canvas host publishes pixels. */
 export const GENERAL_IMAGE_PROTOCOL = 'general-image-v13' as const;
+export const GENERAL_IMAGE_PREVIEW_EDGE = 512;
+export const GENERAL_IMAGE_CRITIC_OVERVIEW_EDGE = 1024;
+export const GENERAL_IMAGE_PREVIEW_DATA_URL_LIMIT = 1_500_000;
+export const GENERAL_IMAGE_CRITIC_OVERVIEW_DATA_URL_LIMIT = 6_000_000;
 export const GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER = 'X-Gimpshop-Preservation-Review';
 export const GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE = 'general-image-preservation-review-v1';
 export const GENERAL_IMAGE_LIMITS = /*#__PURE__*/ Object.freeze({ maxPixels: 4_194_304, maxAssets: 8, maxTotalPixels: 8_388_608, maxProgramCharacters: 32_768, maxGoalCharacters: 4000, maxTurns: 16, maxExperiments: 16, maxModelCalls: 24, maxCandidates: 6, maxInspections: 4, maxInspectionViews: 2, maxPlannerInspectionViews: 4, maxModelRepairsPerTurn: 1, experimentTimeoutMs: 30_000, taskTimeoutMs: 1_200_000, maxHistory: 32, maxRequirements: 6, maxMethodRequirements: 2, maxLedgerRequirements: 8, maxRequirementCharacters: 300, maxAssignmentTasks: 8 });

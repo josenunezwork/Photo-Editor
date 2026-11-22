@@ -121,6 +121,61 @@ export function generalImagePreservationRects(
   }));
 }
 
+/** Select separate native views from the edit and the original detail it must preserve. */
+export function generalImageFirstReviewCrops(
+  source: GeneralImagePixels,
+  candidate: GeneralImagePixels,
+  permission: GeneralImagePixels | null,
+  targets: readonly GeneralImageInspectionRect[],
+): readonly GeneralImagePreservationCrop[] {
+  const { width, height } = source;
+  if (candidate.width !== width || candidate.height !== height) return [];
+  const before = decodeGeneralImagePixels(source);
+  const after = decodeGeneralImagePixels(candidate);
+  const mask = permission?.width === width && permission.height === height ? decodeGeneralImagePixels(permission) : null;
+  if (!before || !after) return [];
+  const edge = 256;
+  const step = Math.max(1, Math.ceil(Math.max(width, height) / 512));
+  const windows: { rect: GeneralImageInspectionRect; change: number; boundary: number; detail: number; unchanged: number }[] = [];
+  const selectedAt = (offset: number) => !mask || mask[offset + 3]! > 0;
+  for (let top = 0; top < height; top += edge) {
+    for (let left = 0; left < width; left += edge) {
+      const rect = { x: Math.min(left, Math.max(0, width - edge)), y: Math.min(top, Math.max(0, height - edge)), width: Math.min(width, edge), height: Math.min(height, edge) };
+      let change = 0, boundary = 0, detail = 0, unchanged = 0;
+      for (let y = rect.y; y < rect.y + rect.height; y += step) {
+        for (let x = rect.x; x < rect.x + rect.width; x += step) {
+          const offset = (y * width + x) * 4;
+          const right = (y * width + Math.min(width - 1, x + step)) * 4;
+          const below = (Math.min(height - 1, y + step) * width + x) * 4;
+          const selected = selectedAt(offset);
+          if (selected !== selectedAt(right) || selected !== selectedAt(below)) boundary += 1;
+          let delta = 0;
+          for (let channel = 0; channel < 4; channel += 1) {
+            delta = Math.max(delta, Math.abs(before[offset + channel]! - after[offset + channel]!));
+          }
+          change += delta;
+          const target = targets.length === 0 ? mask !== null : targets.some(box => x >= box.x && y >= box.y && x < box.x + box.width && y < box.y + box.height);
+          if (target && selected && delta <= 3 && before[offset + 3]! > 0) unchanged += 1;
+          // Original contrast highlights small features such as latches, labels and seams.
+          detail += Math.min(64, Math.abs(before[offset]! - before[right]!) + Math.abs(before[offset]! - before[below]!));
+        }
+      }
+      windows.push({ rect, change, boundary, detail, unchanged });
+    }
+  }
+  const chosen: GeneralImagePreservationCrop[] = [];
+  const pick = (metric: 'change' | 'boundary' | 'detail' | 'unchanged', label: string) => {
+    const ranked = windows.filter(window => window[metric] > 0).sort((a, b) => b[metric] - a[metric]);
+    const next = ranked.find(({ rect }) => !chosen.some(existing => generalImageRectContains(existing, rect))) ?? ranked[0];
+    if (next) chosen.push({ ...next.rect, label });
+  };
+  pick('change', 'Largest visible change');
+  pick('boundary', 'Mask boundary');
+  pick('unchanged', 'Little change inside the requested area');
+  pick('detail', 'High-contrast source detail (check hardware, seams and labels)');
+  return chosen;
+}
+
 const cropKey = (preview: GeneralImagePreview) => [preview.assetId, preview.role, preview.crop?.x, preview.crop?.y, preview.crop?.width, preview.crop?.height, preview.crop?.sourceWidth, preview.crop?.sourceHeight, preview.crop?.zoom ?? 1].join(':');
 const candidateCropCount = (crops: readonly GeneralImagePreview[], candidateId: string) => new Set(crops.filter(preview => preview.role === 'candidate' && preview.assetId === candidateId).map(cropKey)).size;
 interface EvidenceBinding { readonly taskId: string; readonly intentEpoch: number; readonly source: GeneralImageAsset; readonly candidateId: string; readonly pixels: GeneralImagePixels; readonly parentOutputId?: string; readonly parent?: GeneralImagePixels }

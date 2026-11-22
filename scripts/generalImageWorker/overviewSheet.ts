@@ -8,6 +8,7 @@
  */
 import { Buffer } from 'node:buffer';
 import { inflateSync } from 'node:zlib';
+import { GENERAL_IMAGE_PREVIEW_EDGE } from '@/lib/automation/generalImage/types';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 
 export const GENERAL_IMAGE_OVERVIEW_SINGLE_MAX_EDGE = 384;
@@ -18,6 +19,11 @@ export const GENERAL_IMAGE_OVERVIEW_LABEL_BAND_PX = 14;
 
 const PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10] as const;
 const MAX_MEMO_ENTRIES = 64;
+
+// Wide overviews travel as separate images so provider tiling cannot shrink both panels together.
+export function canPackBeforeAfterOverview(before: CompactOverviewImage, after: CompactOverviewImage): boolean {
+  return Math.max(before.width, before.height, after.width, after.height) <= GENERAL_IMAGE_PREVIEW_EDGE;
+}
 
 export interface DecodedRgbaImage {
   readonly width: number;
