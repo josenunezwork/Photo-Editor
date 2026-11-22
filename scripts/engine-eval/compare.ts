@@ -1,5 +1,5 @@
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { join, resolve, sep } from 'node:path';
 import {
   boxesToAlpha8,
   cropRgba,
@@ -18,8 +18,11 @@ import {
   fillRect,
   fitImage,
 } from './sheet';
-import { loadEvalTasks } from './tasks';
-import type { EvalTaskDefinition, EvalTaskRunRecord } from './types';
+import type { EvalReportTrial } from './report';
+import { compareRubricScores, formatPairedRubricScores, scoreRubricReceipts } from './score';
+import { evalTaskPhotoCount } from './taskSets';
+import { loadEvalTasks, loadEvalTaskSelection } from './tasks';
+import { EVAL_TASK_SETS, type EvalTaskDefinition, type EvalTaskRunRecord } from './types';
 
 export interface MaskCoverageMetrics {
   readonly framePct: number;
@@ -532,6 +535,7 @@ export interface CompareCliArgs {
   readonly combinedDir: string | null;
   readonly outRoot: string | null;
   readonly tasksPath: string | null;
+  readonly rubricOnly?: true;
   readonly baselineLabel?: string;
   readonly combinedLabel?: string;
 }
@@ -548,6 +552,7 @@ export function parseCompareCliArgs(args: readonly string[]): CompareCliArgs {
     combinedDir: val('--combined'),
     outRoot: val('--out'),
     tasksPath: val('--tasks'),
+    ...(args.includes('--rubric-only') ? { rubricOnly: true } : {}),
     ...(baselineLabel ? { baselineLabel } : {}),
     ...(combinedLabel ? { combinedLabel } : {}),
   });
@@ -783,16 +788,58 @@ export async function buildComparisonSheetsAndMetrics(options: {
   return entries;
 }
 
+async function readDevRubricTrials(root: string, tasks: ReadonlyMap<string, EvalTaskDefinition>): Promise<readonly EvalReportTrial[]> {
+  if (resolve(root).split(sep).includes('heldout')) throw new Error('--rubric-only reads development receipts.');
+  const runs = await realpath(join(root, 'runs'));
+  if (runs.split(sep).includes('heldout')) throw new Error('--rubric-only reads development receipts.');
+  const names = (await readdir(runs, { withFileTypes: true }))
+    .filter(entry => entry.isFile() && entry.name.endsWith('.json')).map(entry => entry.name).sort();
+  return (await Promise.all(names.map(async name => {
+    const record = JSON.parse(await readFile(join(runs, name), 'utf8')) as EvalTaskRunRecord;
+    const task = tasks.get(record.taskId);
+    if (!task) throw new Error('A receipt is outside the development manifest.');
+    if (task.status === 'quarantined') return [];
+    const photoIndex = record.batchMember === undefined ? 0 : record.batchMember - 1;
+    const count = evalTaskPhotoCount(task);
+    const repeat = record.runTag ? `__${record.runTag}` : '';
+    const member = count > 1 ? `__p${String(photoIndex + 1).padStart(2, '0')}` : '';
+    const runKey = task.id + repeat + member;
+    if (!Number.isInteger(photoIndex) || photoIndex < 0 || photoIndex >= count
+      || (count > 1 && record.batchSize !== count)
+      || record.runKey !== runKey || name !== `${runKey}.json` || record.category !== task.category) {
+      throw new Error('A development receipt does not match its task, photo, or repeat.');
+    }
+    return [{ item: { task, photoIndex, runKey, runTag: record.runTag }, record }];
+  }))).flat();
+}
+
+export async function loadDevRubricComparison(baselineDir: string, candidateDir: string, tasksPath: string) {
+  const { tasks } = await loadEvalTaskSelection(tasksPath, EVAL_TASK_SETS, 'dev');
+  const taskMap = new Map(tasks.map(task => [task.id, task]));
+  const [before, after] = await Promise.all([
+    readDevRubricTrials(baselineDir, taskMap), readDevRubricTrials(candidateDir, taskMap),
+  ]);
+  const items = [...new Map([...before, ...after].map(({ item }) => [item.runKey, item])).values()];
+  if (!items.length) throw new Error('No frontier development receipts found.');
+  return { items, baseline: scoreRubricReceipts(before), candidate: scoreRubricReceipts(after) };
+}
+
 async function main(): Promise<void> {
   const parsed = parseCompareCliArgs(process.argv.slice(2));
   if (!parsed.baselineDir || !parsed.combinedDir) {
     process.stderr.write(
-      'Usage: npx vite-node scripts/engine-eval/compare.ts -- --baseline <dir> --combined <dir> [--out <dir>] [--tasks <tasks.json>] [--baseline-label <label>] [--combined-label <label>]\n',
+      'Usage: npx vite-node scripts/engine-eval/compare.ts -- --baseline <dir> --combined <dir> [--rubric-only | --out <dir>] [--tasks <tasks.json>] [--baseline-label <label>] [--combined-label <label>]\n',
     );
     process.exit(2);
   }
   const outRoot = resolve(parsed.outRoot ?? parsed.combinedDir);
   const tasksPath = resolve(parsed.tasksPath ?? join(process.cwd(), 'scripts/engine-eval/tasks.json'));
+  if (parsed.rubricOnly) {
+    const { items, baseline, candidate } = await loadDevRubricComparison(parsed.baselineDir, parsed.combinedDir, tasksPath);
+    process.stdout.write('Development receipt replay. For qualification, use a complete score with a protocol-matched baseline.\n\n');
+    process.stdout.write(formatPairedRubricScores(compareRubricScores(items, baseline, candidate)));
+    return;
+  }
   const entries = await buildComparisonSheetsAndMetrics({
     baselineDir: resolve(parsed.baselineDir),
     combinedDir: resolve(parsed.combinedDir),

@@ -3,6 +3,7 @@ import type { EvalBox, EvalCropBox, EvalTaskDefinition, EvalTaskSet, EvalTaskSpl
 
 export const evalTaskSet = (task: EvalTaskDefinition): EvalTaskSet => task.set ?? 'hard';
 export const evalTaskSplit = (task: EvalTaskDefinition): EvalTaskSplit => task.split ?? 'dev';
+export const evalTaskPhotoCount = (task: EvalTaskDefinition): number => task.set ? task.photoPaths.length : 1;
 export const isFreshHoldout = (task: EvalTaskDefinition): boolean => task.split === 'heldout' && task.id.startsWith('H');
 
 const crop = (label: string, x: number, y: number, width: number, height: number): EvalCropBox => ({ label, x, y, width, height });

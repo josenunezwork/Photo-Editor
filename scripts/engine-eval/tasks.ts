@@ -98,7 +98,7 @@ export function parseEvalTaskFile(raw: unknown): EvalTaskFile {
     }
     if (seenIds.has(item.id)) throw new Error(`Duplicate task id "${item.id}".`);
     seenIds.add(item.id);
-    const status = item.status ?? 'frontier';
+    const status = item.status === undefined ? 'frontier' : item.status;
     if (status !== 'frontier' && status !== 'quarantined') {
       throw new Error(`Task ${item.id}: status must be "frontier" or "quarantined".`);
     }

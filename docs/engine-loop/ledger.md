@@ -4,7 +4,13 @@ Iterate on dev receipts and native crops. Freeze the candidate before the benchm
 
 ## Accept rule
 
-A change qualifies when the relevant fresh-photo family’s visual pass gain over main exceeds the absolute A-to-B change on main. Use the same rule for the mean rubric to check that the pass gain reflects improved results across repeats. Check the full held-out cohort for quality regressions beyond the main-to-main differences, and check measured preservation, coverage, draft latency and spend alongside the visual scores. A change that improves only dev or the older tasks on previously used photos remains unproven. Qualifying a family without a fresh case requires adding one before the candidate is scored. Qualification requires complete scores. The scorer counts terminal model or transport refusals as failed photo trials and invalidates a run above 5%. Review visual quality on the intended evidence before making product claims.
+The primary score is the candidate-minus-main difference in the fraction of visual rubric checks passed, paired by task, source and repeat. A recorded trial with no delivery or a terminal model or transport refusal earns zero. E15 scores each photo individually. Average matched repeats within each task-photo, then give each manifest task equal weight by dividing its weight across its photos. For the 90% percentile interval, draw 10,000 samples of whole source photos with replacement, carrying along every task that uses each photo. Repeats stay within their source. A cohort with fewer than two distinct paired photos has no interval.
+
+Use complete, protocol-matched main and candidate scores for qualification. A gain on the fresh cohort requires the primary interval to lie above zero. An interval below zero indicates a regression, and an interval containing zero is inconclusive. Show the full held-out comparison and family regression alarms, and review measured preservation, delivery coverage, draft latency, spend and visual evidence alongside the score. Family and pass-count differences serve as diagnostics. A gain confined to dev or previously used photos remains unproven.
+
+Report each arm's all-request and delivered-only photo-trial means and counts side by side. The secondary paired delivered-only result uses the trials both arms delivered. Report the approximate detectable difference before the verdict, using the observed paired photo-cluster standard error at 80% power and two-sided 10% significance. This estimate depends on the cohort's observed variance and sample size. The existing refusal limit still invalidates a run above 5%.
+
+Judge crop coordinates stay with the judge. The benchmark controller and its outer timer use the requested task limit up to the app's 1,200 seconds. These changes require a fresh baseline for qualification.
 
 ## Split
 
@@ -16,7 +22,7 @@ A change qualifies when the relevant fresh-photo family’s visual pass gain ove
 | Follow-up | 2 | 1 | 0 |
 | Total | 31 | 9 | 10 |
 
-The catalogue task adds nine photo trials to each dev repeat. Three repeats give 120 dev and 57 held-out photo trials per score. The ladder and follow-up reuse some hard-set photos. The fresh-photo family breakdown is therefore required for acceptance. The ten added sources are distinct from all earlier manifest sources and references.
+The catalogue task adds nine photo trials to each dev repeat. T9 is the only quarantined fixture because its benchmark source and native comparison photo have different framing. Even a faithful enlargement can fail its fidelity check. Three scored repeats now give 117 dev and 57 held-out photo trials. Unsolved tasks stay in the frontier and earn the rubric credit they achieve. The ladder and follow-up reuse some hard-set photos. The ten added sources are distinct from all earlier manifest sources and references.
 
 ## Main baseline and repeatability
 
@@ -73,7 +79,19 @@ The pass denominator is task repeats. Brackets give the number judged, the obser
 | --- | --- | --- | --- | --- | --- |
 | All 28 dev, held-out and fresh held-out family rows | Unavailable | Unavailable | Unavailable | Unavailable | Unavailable |
 
-Main A establishes the baseline. Main B has 66 of 177 receipts and produced no score, so the run-to-run thresholds remain open for every family. The score, partial receipts and shared ledger are saved in the private experiment archive under `loopnoise2.report/`.
+Main A establishes the historical baseline. The original Main B stopped with 66 of 177 receipts and produced no score. The score, partial receipts and shared ledger are saved in the private experiment archive under `loopnoise2.report/`.
+
+#### Offline validation of the paired scorer
+
+Replayed the dev receipts from `loopnoise2.report/main-a` and the completed `loopnoise6.report/main-b`. Both saved scores identify revision `26382ecbc` with the same protocol and fixture digest. After removing the three T9 receipts on each side, the comparison pairs 117 trials over 30 manifest tasks and 29 distinct sources.
+
+| Replay | Primary rubric difference | 90% interval | Approximate detectable difference | Verdict |
+| --- | ---: | ---: | ---: | --- |
+| Main B vs. Main A | −0.0016 | [−0.0248, +0.0159] | 0.0295 | Inconclusive |
+| Main A vs. itself | 0.0000 | [0.0000, 0.0000] | 0.0000 | Inconclusive |
+| Main B with a planted gain vs. Main A | +0.0329 | [+0.0021, +0.0544] | 0.0391 | Improvement detected |
+
+For the planted gain, select alternate task IDs in sorted order, covering 15 of 30 tasks. Add 0.10 to their delivered trial rubrics up to a maximum of 1.0. This changed 31 Main B trials and preserved the original receipts. The unmodified Main B delivered 103 of 117 trials with a delivered-only mean of 0.6335. Main A delivered 110 of 117 with a mean of 0.6333. The catalogue family alarm still flagged a drop, with an interval of [−0.2417, −0.0833]. These saved runs used the earlier harness and cost $0 to rescore. New qualification still needs fresh protocol-matched runs.
 
 ### Earlier attempts
 

@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { normalize } from 'node:path';
 import { isRecord } from '@/lib/guards';
 import type { EvalMeasure } from './measures';
 import type { EvalReportTrial } from './report';
-import { evalTaskSplit, isFreshHoldout } from './taskSets';
+import { evalTaskPhotoCount, evalTaskSplit, isFreshHoldout } from './taskSets';
 import { nearMissPath, resolveEvalPhotoPath } from './tasks';
 import type { EvalTaskDefinition, EvalTaskRunRecord, EvalTaskSplit } from './types';
 
@@ -29,14 +30,22 @@ interface MetricTotal {
   readonly mean: number;
 }
 
-export interface FamilyScore {
-  readonly cohort: ScoreCohort;
-  readonly family: Family;
+interface RubricTotals {
   readonly trials: number;
   readonly recorded: number;
   readonly judged: number;
   readonly passes: number;
   readonly meanRubric: number;
+  readonly delivered: number;
+  readonly deliveredMeanRubric: number | null;
+}
+
+export interface CohortScore extends RubricTotals {
+  readonly cohort: ScoreCohort;
+}
+
+export interface FamilyScore extends CohortScore {
+  readonly family: Family;
   readonly measured: Readonly<Record<string, MetricTotal>>;
   readonly drafts: number;
   readonly medianDraftMs: number | null;
@@ -44,15 +53,18 @@ export interface FamilyScore {
 }
 
 export interface EvalScore {
-  readonly version: 1;
+  readonly version: 2;
   readonly revision: string;
   readonly protocol: string;
   readonly cohortDigest: string;
+  readonly receiptDigest: string;
+  readonly cohorts: readonly CohortScore[];
   readonly families: readonly FamilyScore[];
 }
 
+type ScoreItem = EvalReportTrial['item'];
 type ScoreTrial = Pick<EvalReportTrial, 'item'> & {
-  readonly record: Pick<EvalTaskRunRecord, 'judge' | 'measures' | 'modelRefusal' | 'firstDraftMs' | 'settledImageMicros' | 'heldImageMicros'> | null;
+  readonly record: Pick<EvalTaskRunRecord, 'resultFile' | 'judge' | 'measures' | 'modelRefusal' | 'firstDraftMs' | 'settledImageMicros' | 'heldImageMicros'> | null;
 };
 
 export const MAX_SCORE_REFUSAL_PERCENT = 5;
@@ -65,6 +77,67 @@ export function scoreRefusalSummary(trials: readonly { readonly record: Pick<Eva
 const mean = (values: readonly number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
 const key = (row: FamilyScore) => `${row.cohort}/${row.family}`;
 
+function usableJudge(row: ScoreTrial) {
+  const { record } = row;
+  return record?.resultFile && !record.modelRefusal && record.judge?.error === null ? record.judge : null;
+}
+
+export interface RubricObservation {
+  readonly rubric: number;
+  readonly delivered: boolean;
+  readonly judged: boolean;
+  readonly pass: boolean;
+}
+
+function rubricObservation(row: ScoreTrial): RubricObservation | null {
+  if (!row.record) return null;
+  const judge = usableJudge(row);
+  const passed = new Set(judge?.checks.filter(check => check.pass).map(check => check.id));
+  return {
+    rubric: row.item.task.rubric.filter(check => passed.has(check.id)).length / row.item.task.rubric.length,
+    delivered: Boolean(row.record.resultFile),
+    judged: judge !== null,
+    pass: judge?.overallPass ?? false,
+  };
+}
+
+export function scoreRubricReceipts(trials: readonly ScoreTrial[]): ReadonlyMap<string, RubricObservation> {
+  return new Map(trials.flatMap(row => {
+    if (row.item.task.status === 'quarantined') return [];
+    const observation = rubricObservation(row);
+    return observation ? [[row.item.runKey, observation] as const] : [];
+  }));
+}
+
+export function rubricReceiptDigest(observations: ReadonlyMap<string, RubricObservation>): string {
+  const ordered = [...observations].sort(([a], [b]) => a.localeCompare(b));
+  return createHash('sha256').update(JSON.stringify(ordered)).digest('hex');
+}
+
+function rubricTotals(observations: readonly (RubricObservation | null)[]): RubricTotals {
+  const delivered = observations.flatMap(row => row?.delivered ? [row.rubric] : []);
+  return {
+    trials: observations.length,
+    recorded: observations.filter(Boolean).length,
+    judged: observations.filter(row => row?.judged).length,
+    passes: observations.filter(row => row?.pass).length,
+    meanRubric: observations.length ? mean(observations.map(row => row?.rubric ?? 0)) : 0,
+    delivered: delivered.length,
+    deliveredMeanRubric: delivered.length ? mean(delivered) : null,
+  };
+}
+
+function scoreCohorts(item: ScoreItem): readonly ScoreCohort[] {
+  return isFreshHoldout(item.task) ? ['heldout', 'heldout-fresh'] : [evalTaskSplit(item.task)];
+}
+
+export function summarizeCohortScores(items: readonly ScoreItem[], observations: ReadonlyMap<string, RubricObservation>): readonly CohortScore[] {
+  return COHORT_ORDER.flatMap(cohort => {
+    const rows = items.filter(item => item.task.status === 'frontier' && scoreCohorts(item).includes(cohort));
+    return rows.length ? [{ cohort, ...rubricTotals(rows.map(item => observations.get(item.runKey) ?? null)) }] : [];
+  });
+}
+
 function median(values: readonly number[]): number | null {
   const sorted = [...values].sort((a, b) => a - b);
   if (sorted.length === 0) return null;
@@ -75,9 +148,8 @@ export function summarizeFamilyScores(trials: readonly ScoreTrial[]): readonly F
   const groups = new Map<string, { cohort: ScoreCohort; family: Family; trials: ScoreTrial[] }>();
   for (const trial of trials) {
     const { task } = trial.item;
-    const cohorts: ScoreCohort[] = [evalTaskSplit(task)];
-    if (isFreshHoldout(task)) cohorts.push('heldout-fresh');
-    for (const cohort of cohorts) {
+    if (task.status === 'quarantined') continue;
+    for (const cohort of scoreCohorts(trial.item)) {
       const id = `${cohort}/${task.category}`;
       const group = groups.get(id) ?? { cohort, family: task.category, trials: [] };
       group.trials.push(trial);
@@ -85,14 +157,9 @@ export function summarizeFamilyScores(trials: readonly ScoreTrial[]): readonly F
     }
   }
   return [...groups.values()].map(({ cohort, family, trials: rows }) => {
-    const byTaskRepeat = new Map<string, ScoreTrial[]>();
     const measurements = new Map<string, { observed: number; scores: number[] }>();
     for (const row of rows) {
       const { item, record } = row;
-      const taskRepeat = `${item.task.id}/${item.runTag ?? ''}`;
-      const members = byTaskRepeat.get(taskRepeat) ?? [];
-      members.push(row);
-      byTaskRepeat.set(taskRepeat, members);
       for (const expected of evalScoreMeasures(item.task, { width: 0, height: 0 })) {
         const actual = record?.modelRefusal ? undefined : record?.measures?.find(check => check.id === expected.id);
         const totals = measurements.get(expected.kind) ?? { observed: 0, scores: [] };
@@ -101,19 +168,11 @@ export function summarizeFamilyScores(trials: readonly ScoreTrial[]): readonly F
         measurements.set(expected.kind, totals);
       }
     }
-    const runs = [...byTaskRepeat.values()];
-    const judge = (row: ScoreTrial) => !row.record?.modelRefusal && row.record?.judge?.error === null ? row.record.judge : null;
     const drafts = rows.flatMap(({ record }) => record?.firstDraftMs == null ? [] : [record.firstDraftMs]);
-    const rubricFractions = runs.map(members => mean(members.map(row =>
-      (judge(row)?.checks.filter(check => check.pass).length ?? 0) / row.item.task.rubric.length)));
     const accountedMicros = rows.reduce((sum, { record }) =>
       sum + (record?.settledImageMicros ?? 0) + (record?.heldImageMicros ?? 0) + (record?.judge?.settledMicros ?? 0), 0);
     return {
-      cohort, family, trials: runs.length,
-      recorded: runs.filter(members => members.every(row => row.record)).length,
-      judged: runs.filter(members => members.every(row => judge(row))).length,
-      passes: runs.filter(members => members.every(row => judge(row)?.overallPass)).length,
-      meanRubric: mean(rubricFractions),
+      cohort, family, ...rubricTotals(rows.map(rubricObservation)),
       measured: Object.fromEntries([...measurements].sort(([a], [b]) => a.localeCompare(b))
         .map(([name, { observed, scores }]) => [name, { checks: scores.length, observed, mean: mean(scores) }])),
       drafts: drafts.length,
@@ -121,6 +180,138 @@ export function summarizeFamilyScores(trials: readonly ScoreTrial[]): readonly F
       accountedMicros,
     };
   }).sort((a, b) => COHORT_ORDER.indexOf(a.cohort) - COHORT_ORDER.indexOf(b.cohort) || a.family.localeCompare(b.family));
+}
+
+interface PairedEstimate {
+  readonly difference: number;
+  readonly photos: number;
+  readonly interval: readonly [number, number] | null;
+  readonly detectableDifference: number | null;
+}
+
+const BOOTSTRAP_SAMPLES = 10_000;
+// Normal approximation for 80% power at a two-sided 10% significance level.
+const DETECTABLE_DIFFERENCE_MULTIPLIER = 1.644853627 + 0.841621234;
+
+interface PhotoDifference {
+  weightedSum: number;
+  weight: number;
+}
+
+export function bootstrapPhotoDifferences(byPhoto: ReadonlyMap<string, PhotoDifference>): PairedEstimate | null {
+  const clusters = [...byPhoto].sort(([a], [b]) => a.localeCompare(b)).map(([, cluster]) => cluster);
+  const photos = clusters.length;
+  if (!photos) return null;
+  const weight = clusters.reduce((total, cluster) => total + cluster.weight, 0);
+  const difference = clusters.reduce((total, cluster) => total + cluster.weightedSum, 0) / weight;
+  if (photos < 2) return { difference, photos, interval: null, detectableDifference: null };
+
+  // Use cluster residuals so repeated tasks on the same source do not inflate precision.
+  const squaredResiduals = clusters.reduce((total, cluster) => total + (cluster.weightedSum - cluster.weight * difference) ** 2, 0);
+  const standardError = Math.sqrt(squaredResiduals * photos / (photos - 1)) / weight;
+  let seed = 60984;
+  const samples = Array.from({ length: BOOTSTRAP_SAMPLES }, () => {
+    let sum = 0;
+    let sampledWeight = 0;
+    for (let i = 0; i < photos; i++) {
+      seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+      const sampled = clusters[Math.floor(seed / 2 ** 32 * photos)]!;
+      sum += sampled.weightedSum;
+      sampledWeight += sampled.weight;
+    }
+    return sum / sampledWeight;
+  }).sort((a, b) => a - b);
+  return {
+    difference,
+    photos,
+    interval: [samples[Math.floor((samples.length - 1) * 0.05)]!, samples[Math.ceil((samples.length - 1) * 0.95)]!],
+    detectableDifference: standardError * DETECTABLE_DIFFERENCE_MULTIPLIER,
+  };
+}
+
+function pairedEstimate(
+  items: readonly ScoreItem[],
+  baseline: ReadonlyMap<string, RubricObservation>,
+  candidate: ReadonlyMap<string, RubricObservation>,
+  deliveredOnly: boolean,
+): PairedEstimate | null {
+  const byRequest = new Map<string, { photo: string; taskPhotoWeight: number; repeatDifferences: number[] }>();
+  for (const item of items) {
+    const before = baseline.get(item.runKey);
+    const after = candidate.get(item.runKey);
+    if (!before || !after || (deliveredOnly && !(before.delivered && after.delivered))) continue;
+    const requestKey = `${item.task.id}/${item.photoIndex}`;
+    const request = byRequest.get(requestKey) ?? {
+      photo: normalize(item.task.photoPaths[item.photoIndex]!),
+      taskPhotoWeight: 1 / evalTaskPhotoCount(item.task),
+      repeatDifferences: [],
+    };
+    request.repeatDifferences.push(after.rubric - before.rubric);
+    byRequest.set(requestKey, request);
+  }
+  const byPhoto = new Map<string, PhotoDifference>();
+  for (const { photo, taskPhotoWeight, repeatDifferences } of byRequest.values()) {
+    const cluster = byPhoto.get(photo) ?? { weightedSum: 0, weight: 0 };
+    cluster.weightedSum += taskPhotoWeight * mean(repeatDifferences);
+    cluster.weight += taskPhotoWeight;
+    byPhoto.set(photo, cluster);
+  }
+  return bootstrapPhotoDifferences(byPhoto);
+}
+
+export function compareRubricScores(
+  items: readonly ScoreItem[],
+  baseline: ReadonlyMap<string, RubricObservation>,
+  candidate: ReadonlyMap<string, RubricObservation>,
+) {
+  return COHORT_ORDER.flatMap(cohort => {
+    const rows = items.filter(item => item.task.status === 'frontier' && scoreCohorts(item).includes(cohort));
+    if (!rows.length) return [];
+    const matched = rows.filter(item => baseline.has(item.runKey) && candidate.has(item.runKey));
+    const families = [...new Set(matched.map(item => item.task.category))].sort();
+    return [{
+      cohort,
+      matched: matched.length,
+      planned: rows.length,
+      baseline: rubricTotals(matched.map(item => baseline.get(item.runKey)!)),
+      candidate: rubricTotals(matched.map(item => candidate.get(item.runKey)!)),
+      allRequests: pairedEstimate(matched, baseline, candidate, false),
+      bothDelivered: pairedEstimate(matched, baseline, candidate, true),
+      familyRegressions: families.flatMap(family => {
+        const estimate = pairedEstimate(matched.filter(item => item.task.category === family), baseline, candidate, false);
+        return estimate?.interval && estimate.interval[1] < 0 ? [{ family, ...estimate }] : [];
+      }),
+    }];
+  });
+}
+
+const formatRubric = (value: number | null) => value === null ? '—' : value.toFixed(4);
+
+export function formatPairedRubricScores(comparisons: ReturnType<typeof compareRubricScores>): string {
+  const interval = (estimate: PairedEstimate | null) => estimate?.interval
+    ? `[${formatRubric(estimate.interval[0])}, ${formatRubric(estimate.interval[1])}]`
+    : 'unavailable';
+  return comparisons.map(row => {
+    const bounds = row.allRequests?.interval;
+    const verdict = !bounds ? 'Insufficient photo pairs'
+      : bounds[0] > 0 ? 'Improvement detected' : bounds[1] < 0 ? 'Regression detected' : 'Inconclusive';
+    return [
+      `### ${row.cohort} paired rubric (${row.matched}/${row.planned} photo trials paired)`,
+      '| Arm | All requests | Delivered only |',
+      '| --- | ---: | ---: |',
+      ...([['Baseline', row.baseline], ['Candidate', row.candidate]] as const).map(([label, arm]) =>
+        `| ${label} | ${formatRubric(arm.trials ? arm.meanRubric : null)} [${arm.trials}] | ${formatRubric(arm.deliveredMeanRubric)} [${arm.delivered}] |`),
+      '',
+      'The table shows photo-trial means and counts. Paired differences give each manifest task equal planned weight.',
+      `All-request paired difference ${formatRubric(row.allRequests?.difference ?? null)}, 90% interval ${interval(row.allRequests)}, ${row.allRequests?.photos ?? 0} distinct photos.`,
+      `Both-delivered paired difference ${formatRubric(row.bothDelivered?.difference ?? null)}, 90% interval ${interval(row.bothDelivered)}, ${row.bothDelivered?.photos ?? 0} distinct photos.`,
+      `Approximate detectable all-request difference at 80% power from observed paired variance is ${formatRubric(row.allRequests?.detectableDifference ?? null)} rubric points.`,
+      `**Verdict** ${verdict}.`,
+      ...(row.familyRegressions.length ? [
+        `Family regression alarms · ${row.familyRegressions.map(family => `${family.family} ${interval(family)}`).join(', ')}.`,
+      ] : []),
+    ].join('\n');
+  }).join('\n\n') + '\n';
 }
 
 export async function scoreCohortDigest(tasks: readonly EvalTaskDefinition[], photoRoot: string, nearMissRoot: string | null): Promise<string> {
@@ -142,9 +333,21 @@ export async function scoreCohortDigest(tasks: readonly EvalTaskDefinition[], ph
 const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 const isFraction = (value: unknown): value is number => typeof value === 'number' && value >= 0 && value <= 1;
 
-export function parseScoreBaseline(raw: unknown, protocol: string, digest: string, expected: readonly FamilyScore[]): EvalScore {
-  if (!isRecord(raw) || raw.version !== 1 || raw.protocol !== protocol || raw.cohortDigest !== digest
+function hasCompleteRubricTotals(value: Record<string, unknown>, trials: number): boolean {
+  return value.trials === trials && value.recorded === trials
+    && isCount(value.delivered) && value.delivered <= trials
+    && isCount(value.judged) && value.judged <= value.delivered
+    && isCount(value.passes) && value.passes <= value.judged
+    && isFraction(value.meanRubric)
+    && (value.delivered === 0 ? value.deliveredMeanRubric === null : isFraction(value.deliveredMeanRubric));
+}
+
+export function parseScoreBaseline(
+  raw: unknown, protocol: string, digest: string, expected: readonly FamilyScore[],
+): EvalScore {
+  if (!isRecord(raw) || raw.version !== 2 || raw.protocol !== protocol || raw.cohortDigest !== digest
     || typeof raw.revision !== 'string' || !/^[a-f0-9]{40}$/.test(raw.revision)
+    || typeof raw.receiptDigest !== 'string' || !/^[a-f0-9]{64}$/.test(raw.receiptDigest) || !Array.isArray(raw.cohorts)
     || !Array.isArray(raw.families) || raw.families.length !== expected.length) {
     throw new Error('Baseline does not match the scoring protocol and fixture bytes.');
   }
@@ -152,9 +355,8 @@ export function parseScoreBaseline(raw: unknown, protocol: string, digest: strin
   for (const row of expected) {
     const matches = baseline.filter(other => isRecord(other) && other.cohort === row.cohort && other.family === row.family);
     const other = matches[0];
-    if (matches.length !== 1 || !isRecord(other) || other.trials !== row.trials || other.recorded !== row.trials
-      || !isCount(other.judged) || other.judged > row.trials || !isCount(other.passes) || other.passes > other.judged
-      || !isFraction(other.meanRubric) || !isCount(other.accountedMicros) || !isCount(other.drafts)
+    if (matches.length !== 1 || !isRecord(other) || !hasCompleteRubricTotals(other, row.trials)
+      || !isCount(other.accountedMicros) || !isCount(other.drafts)
       || (other.drafts === 0 ? other.medianDraftMs !== null
         : typeof other.medianDraftMs !== 'number' || !Number.isFinite(other.medianDraftMs) || other.medianDraftMs < 0)
       || !isRecord(other.measured) || Object.keys(other.measured).length !== Object.keys(row.measured).length) {
@@ -168,7 +370,26 @@ export function parseScoreBaseline(raw: unknown, protocol: string, digest: strin
       }
     }
   }
+  const expectedCohorts = COHORT_ORDER.flatMap(cohort => {
+    const trials = expected.filter(row => row.cohort === cohort).reduce((total, row) => total + row.trials, 0);
+    return trials ? [{ cohort, trials }] : [];
+  });
+  const cohorts = raw.cohorts;
+  if (cohorts.length !== expectedCohorts.length || expectedCohorts.some(({ cohort, trials }) => {
+    const matches = cohorts.filter(row => isRecord(row) && row.cohort === cohort);
+    return matches.length !== 1 || !hasCompleteRubricTotals(matches[0], trials);
+  })) {
+    throw new Error('Baseline has incomplete or invalid cohort totals.');
+  }
   return raw as unknown as EvalScore;
+}
+
+export function formatCohortScores(cohorts: readonly CohortScore[]): string {
+  return [
+    '| Cohort | All requests mean rubric (recorded / planned) | Delivered only mean rubric (count) |',
+    '| --- | ---: | ---: |',
+    ...cohorts.map(row => `| ${row.cohort} | ${formatRubric(row.meanRubric)} [${row.recorded}/${row.trials}] | ${formatRubric(row.deliveredMeanRubric)} [${row.delivered}] |`),
+  ].join('\n') + '\n';
 }
 
 export function formatFamilyScores(families: readonly FamilyScore[], baseline?: EvalScore): string {
@@ -179,8 +400,8 @@ export function formatFamilyScores(families: readonly FamilyScore[], baseline?: 
   const dollars = (row: FamilyScore) => row.accountedMicros / row.trials / 1_000_000;
   return [
     ...(baseline ? [`Baseline ${baseline.revision}. Parentheses show current minus baseline.`, ''] : []),
-    '| Cohort | Family | Pass / planned (judged) | Mean rubric | Measured means (observed / planned) | Median first draft s (count) | USD / task |',
-    '| --- | --- | ---: | ---: | --- | ---: | ---: |',
+    '| Cohort | Family | Pass / planned (judged) | All requests mean rubric | Delivered only mean rubric (count) | Measured means (observed / planned) | Median first draft s (count) | USD / photo trial |',
+    '| --- | --- | ---: | ---: | ---: | --- | ---: | ---: |',
     ...families.map(row => {
       const prior = baselineRows.get(key(row));
       const measured = Object.entries(row.measured).map(([kind, metric]) =>
@@ -189,7 +410,9 @@ export function formatFamilyScores(families: readonly FamilyScore[], baseline?: 
       const draft = draftSeconds === undefined ? '—' : draftSeconds.toFixed(2)
         + diff(draftSeconds, prior ? seconds(prior.medianDraftMs) : undefined, 2);
       const usd = dollars(row);
-      return `| ${row.cohort} | ${row.family} | ${row.passes}/${row.trials}${diff(row.passes, prior?.passes, 0)} [${row.judged}] | ${row.meanRubric.toFixed(3)}${diff(row.meanRubric, prior?.meanRubric, 3)} | ${measured || '—'} | ${draft} [${row.drafts}] | ${usd.toFixed(6)}${diff(usd, prior ? dollars(prior) : undefined, 6)} |`;
+      const delivered = formatRubric(row.deliveredMeanRubric)
+        + (row.deliveredMeanRubric === null ? '' : diff(row.deliveredMeanRubric, prior?.deliveredMeanRubric ?? undefined, 4));
+      return `| ${row.cohort} | ${row.family} | ${row.passes}/${row.trials}${diff(row.passes, prior?.passes, 0)} [${row.judged}] | ${row.meanRubric.toFixed(3)}${diff(row.meanRubric, prior?.meanRubric, 3)} | ${delivered} [${row.delivered}] | ${measured || '—'} | ${draft} [${row.drafts}] | ${usd.toFixed(6)}${diff(usd, prior ? dollars(prior) : undefined, 6)} |`;
     }),
   ].join('\n') + '\n';
 }

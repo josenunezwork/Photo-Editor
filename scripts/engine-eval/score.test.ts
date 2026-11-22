@@ -7,7 +7,11 @@ import { expect, it, vi } from 'vitest';
 import { EvalBudgetTracker } from './budget';
 import { EVAL_MODEL_RETRY_BACKOFF_MS, runEvalModelTurn } from './modelRefusals';
 import { buildManagedEngineArgs, createEvalQuotaStop, parseCliArgs, planEvalQueueItems, projectDevBudget, runTaskQueue } from './run';
-import { formatFamilyScores, parseScoreBaseline, scoreRefusalSummary, summarizeFamilyScores } from './score';
+import {
+  bootstrapPhotoDifferences, compareRubricScores, formatFamilyScores, formatPairedRubricScores, parseScoreBaseline,
+  rubricReceiptDigest, scoreRefusalSummary, scoreRubricReceipts, summarizeCohortScores, summarizeFamilyScores,
+  type RubricObservation,
+} from './score';
 import { artifactRootFor, assertPrivateEvalLedger, installPrivateEvalDocker, prepareEvalArtifactRoots } from './splitArtifacts';
 import { loadEvalTaskSelection } from './tasks';
 
@@ -172,7 +176,7 @@ it('keeps shared ledger detail out of the development report', () => {
   expect(result.entries.map(entry => entry.taskRunId)).toEqual(['run-a/dev-case']);
 });
 
-it('compares task repeats and prints only family totals for the holdout', async () => {
+it('scores each catalogue photo and prints only aggregates for the holdout', async () => {
   const path = resolve('scripts/engine-eval/tasks.json');
   const opts = parseCliArgs(['--out', '/tmp/eval', '--split', 'all', '--repeats', '1']);
   const { tasks } = await loadEvalTaskSelection(path, opts.sets, opts.split);
@@ -181,6 +185,7 @@ it('compares task repeats and prints only family totals for the holdout', async 
   const rows = items.map(item => ({
     item,
     record: {
+      resultFile: 'private.png',
       judge: {
         overallPass: item.photoIndex !== 8,
         error: null,
@@ -201,7 +206,7 @@ it('compares task repeats and prints only family totals for the holdout', async 
   }));
   const scores = summarizeFamilyScores(rows);
   expect(scores).toMatchObject([
-    { cohort: 'dev', family: 'catalogue', trials: 1, judged: 1, passes: 0, meanRubric: 0.9, drafts: 10, medianDraftMs: 1450, accountedMicros: 1800000 },
+    { cohort: 'dev', family: 'catalogue', trials: 10, judged: 10, passes: 9, meanRubric: 0.9, delivered: 10, deliveredMeanRubric: 0.9, drafts: 10, medianDraftMs: 1450, accountedMicros: 1800000 },
     { cohort: 'heldout', family: 'glass', trials: 1, judged: 1, passes: 1, measured: { size: { checks: 1, observed: 1, mean: 1 } } },
     { cohort: 'heldout-fresh', family: 'glass', trials: 1, judged: 1, passes: 1 },
   ]);
@@ -212,15 +217,93 @@ it('compares task repeats and prints only family totals for the holdout', async 
     cohort: 'heldout-fresh', family: 'glass', trials: 1, recorded: 1, judged: 0, passes: 0, meanRubric: 0,
     measured: expect.objectContaining({ size: { checks: 1, observed: 0, mean: 0 } }), accountedMicros: 180_000,
   }));
-  const raw = { version: 1, revision: '1'.repeat(40), protocol: 'protocol', cohortDigest: 'digest', families: scores };
+  const observations = scoreRubricReceipts(rows);
+  const raw = {
+    version: 2, revision: '1'.repeat(40), protocol: 'protocol', cohortDigest: 'digest',
+    receiptDigest: rubricReceiptDigest(observations), cohorts: summarizeCohortScores(items, observations), families: scores,
+  };
   const baseline = parseScoreBaseline(raw, 'protocol', 'digest', scores);
   expect(() => parseScoreBaseline(raw, 'different', 'digest', scores)).toThrow('does not match');
+  expect(() => parseScoreBaseline({ ...raw, version: 1 }, 'protocol', 'digest', scores)).toThrow('does not match');
+  expect(() => parseScoreBaseline({ ...raw, cohorts: [] }, 'protocol', 'digest', scores)).toThrow('cohort totals');
   expect(() => parseScoreBaseline({ ...raw, families: scores.slice(0, 1) }, 'protocol', 'digest', scores)).toThrow('does not match');
   const report = formatFamilyScores(scores, baseline);
   expect(report).toContain('| heldout | glass | 1/1 (+0)');
   expect(report).toContain('size 1.000 (+0.000) [1/1]');
   for (const privateText of ['H01', 'private.png', 'PRIVATE', selected[0]!.prompt]) {
     expect(report).not.toContain(privateText);
-    expect(JSON.stringify(scores)).not.toContain(privateText);
+    expect(JSON.stringify(raw)).not.toContain(privateText);
   }
+});
+
+it('bootstraps whole photos with deterministic percentile bounds and variance', () => {
+  const photos = new Map([
+    ['a', { weightedSum: 0.4, weight: 2 }],
+    ['b', { weightedSum: 0.4, weight: 1 }],
+    ['c', { weightedSum: 0.6, weight: 1 }],
+  ]);
+  const summary = bootstrapPhotoDifferences(photos)!;
+  expect(summary.photos).toBe(3);
+  expect(summary.difference).toBeCloseTo(0.35);
+  expect(summary.interval?.[0]).toBeCloseTo(0.24);
+  expect(summary.interval?.[1]).toBeCloseTo(1.6 / 3);
+  expect(summary.detectableDifference).toBeCloseTo(Math.sqrt(0.155 * 3 / 2) / 4 * 2.4865, 5);
+  expect(bootstrapPhotoDifferences(new Map([...photos].reverse()))).toEqual(summary);
+  const zero = { weightedSum: 0, weight: 1 };
+  expect(bootstrapPhotoDifferences(new Map([['a', zero], ['b', zero]])))
+    .toEqual({ difference: 0, photos: 2, interval: [0, 0], detectableDifference: 0 });
+  expect(bootstrapPhotoDifferences(new Map([['a', zero]]))).toMatchObject({ photos: 1, interval: null, detectableDifference: null });
+});
+
+it('counts catalogue photos individually while giving the catalogue one task weight in the paired score', async () => {
+  const opts = parseCliArgs(['--out', '/tmp/eval', '--set', 'all']);
+  const { tasks } = await loadEvalTaskSelection(resolve('scripts/engine-eval/tasks.json'), opts.sets);
+  const items = planEvalQueueItems([tasks[0]!, tasks.find(task => task.category === 'catalogue')!], opts);
+  const baseline = new Map(items.map(item => [item.runKey, { rubric: 0.5, delivered: true, judged: true, pass: false }]));
+  const candidate = new Map(items.map(item => [item.runKey, {
+    rubric: item.task.category === 'catalogue' ? 0.4 : 0.9, delivered: true, judged: true, pass: false,
+  }]));
+  const [dev] = compareRubricScores(items, baseline, candidate);
+  expect(dev!.matched).toBe(11);
+  expect(dev!.candidate.meanRubric).toBeCloseTo(4.9 / 11);
+  expect(dev!.allRequests?.difference).toBeCloseTo((0.4 - 0.1) / 2);
+  candidate.delete(items[0]!.runKey);
+  const [partial] = compareRubricScores(items, baseline, candidate);
+  expect(partial).toMatchObject({ matched: 10, planned: 11 });
+  expect(partial!.allRequests?.difference).toBeCloseTo(-0.1);
+});
+
+it('nests matched repeats, counts undelivered requests as zero, and excludes quarantined trials', async () => {
+  const { tasks } = await loadEvalTaskSelection(resolve('scripts/engine-eval/tasks.json'), ['hard']);
+  const photo = tasks[0]!;
+  const quarantine = tasks.find(task => task.status === 'quarantined')!;
+  const items = [
+    ...planEvalQueueItems([photo], parseCliArgs(['--out', '/tmp/eval', '--repeats', '3'])),
+    ...planEvalQueueItems([
+      { ...photo, id: 'same-source' },
+      { ...photo, id: 'other-source', photoPaths: ['other.jpg'] },
+    ], parseCliArgs(['--out', '/tmp/eval'])),
+    ...planEvalQueueItems(tasks, parseCliArgs(['--out', '/tmp/eval', '--only', quarantine.id])),
+  ];
+  const observation = (rubric: number, delivered = true): RubricObservation =>
+    ({ rubric, delivered, judged: delivered, pass: false });
+  const baseline = new Map(items.map(item => [item.runKey, observation(0.3)]));
+  const candidate = new Map(items.map((item, index) => [item.runKey, [
+    observation(0.5), observation(0.7), observation(0.9), observation(0.4), observation(0, false), observation(1),
+  ][index]!]));
+  const comparisons = compareRubricScores(items, baseline, candidate);
+  const [dev] = comparisons;
+  expect(dev).toMatchObject({
+    matched: 5, planned: 5, baseline: { delivered: 5 }, candidate: { trials: 5, delivered: 4 },
+    allRequests: { photos: 2 }, bothDelivered: { photos: 1, interval: null },
+  });
+  expect(dev!.allRequests?.difference).toBeCloseTo((0.4 + 0.1 - 0.3) / 3);
+  expect(dev!.bothDelivered?.difference).toBeCloseTo((0.4 + 0.1) / 2);
+  expect(dev!.candidate.deliveredMeanRubric).toBeCloseTo(0.625);
+  expect(summarizeFamilyScores(items.map(item => ({ item, record: null })))).toMatchObject([
+    { cohort: 'dev', family: photo.category, trials: 5 },
+  ]);
+  const formatted = formatPairedRubricScores(comparisons);
+  expect(formatted).toContain('All requests | Delivered only');
+  expect(formatted.indexOf('Approximate detectable')).toBeLessThan(formatted.indexOf('Verdict'));
 });
