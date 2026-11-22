@@ -7171,9 +7171,10 @@ export function createGeneralImageTaskController(
     deadline = startedAt + taskTimeoutMs;
     const size = frame.requestedSize ?? pixels;
     const summary = LOCAL_FRAME_COPY.ready(size.width, size.height);
+    const reviewSummary = measured.includes('subject-fill') ? LOCAL_FRAME_COPY.checkedPlacement : LOCAL_FRAME_COPY.checkedSize;
     const totalPixels = pixels.width * pixels.height;
     const candidate: GeneralImageCandidate = Object.freeze({
-      id: `candidate-${++candidateSequence}`, pixels, frame: frame.transform, summary, reviewSummary: summary,
+      id: `candidate-${++candidateSequence}`, pixels, frame: frame.transform, summary, reviewSummary,
       review: 'unreviewed', reviewRevision: view.intentRevision, hardChecks: 'passed',
       requirementIds: Object.freeze(view.requirements.map(requirement => requirement.id)), metRequirementIds: [],
       measurement: Object.freeze({ changedPixels: totalPixels, totalPixels, meanAbsoluteDelta: 0, maxOutsideMaskDelta: null, opaquePixels }),
