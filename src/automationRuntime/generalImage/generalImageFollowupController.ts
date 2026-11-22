@@ -143,6 +143,20 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     changedCounts.set(pixels, count); return count;
   }
   let sourceChanged = false;
+  function keepViaOwner(step: Step, view: GeneralImageTaskView): boolean {
+    return isNative(step) || (step.owner === active && step.strength === 1 && steps.length === 1 && view.phase !== 'published');
+  }
+  function stepKeepCheck(step: Step, activeView: GeneralImageTaskView): GeneralImageTaskView['selectedKeepCheck'] {
+    if (keepViaOwner(step, activeView)) {
+      const ownerView = step.owner === active ? activeView : step.owner.getSnapshot();
+      // A stopped owner may have cleared its selection while the wrapper retained its last picture.
+      const ownerSelection = ownerView.candidates.find(entry => entry.id === ownerView.selectedCandidateId);
+      return ownerSelection?.id === step.candidate.id && ownerSelection.pixels === step.candidate.pixels
+        ? ownerView.selectedKeepCheck : 'failed';
+    }
+    const check = step.owner.followupCandidateGate?.(step.candidate, 'keep');
+    return check === 'fail' ? 'failed' : check === 'pending' ? 'pending' : undefined;
+  }
   function snapshot(): GeneralImageTaskView {
     const view = active.getSnapshot();
     if (disposed) return { ...view, source: null, candidates: [], selectedCandidateId: null, steps: [] };
@@ -169,6 +183,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     return { ...view, candidates: visibleCandidates, selectedCandidateId, ...(showing ? {
       candidates: activeOwnsCandidates ? visibleCandidates.map(item => item.id === showing.id ? showing : item) : [showing],
       selectedCandidateId: showing.id,
+      selectedKeepCheck: step ? stepKeepCheck(step, view) : undefined,
       ...(activeOwnsCandidates ? {} : { humanCandidates: false }),
       source: original?.assets.find(asset => asset.role === 'source') ?? view.source,
       pendingDirection: activeOwnsCandidates ? view.pendingDirection : null,
@@ -337,7 +352,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
       const step = chosen() ?? (selected === 0 && steps[0] && original ? { ...steps[0], candidate: { ...steps[0].candidate, composition: undefined, nativeAdjustmentStep: undefined, stagedCompositionId: undefined }, pixels: original.assets.find(asset => asset.role === 'source')!, full: original.assets.find(asset => asset.role === 'source')!, strength: 0 } : null);
       const activeView = active.getSnapshot();
       if (disposed || sourceChanged || uncertain || invalidReceipt || pending || publishing || kept || !step || !original?.binding || step.candidate.hardChecks !== 'passed' || (activeView.imageVariantsPending && !activeView.humanCandidates)) return { status: 'invalid' };
-      if (step.candidate.upscale || step.candidate.composition || step.candidate.nativeAdjustmentStep || (step.owner === active && step.strength === 1 && steps.length === 1 && activeView.phase !== 'published')) {
+      if (keepViaOwner(step, activeView)) {
         publishing = true; const ticket = ++generation; emit();
         try {
           if (step.owner !== active) active.stop();
@@ -356,7 +371,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
           return { status: 'uncertain' };
         } finally { publishing = false; if (!disposed && ticket === generation) emit(); }
       }
-      const stepGate = step.owner.followupCandidateGate?.(step.candidate);
+      const stepGate = step.owner.followupCandidateGate?.(step.candidate, 'keep');
       if (stepGate && stepGate !== 'pass' && !(review === 'human' && stepGate === 'hold-people-unchecked')) return { status: 'invalid' };
       const baseline = publicationBase;
       const output = fullPixels(step);

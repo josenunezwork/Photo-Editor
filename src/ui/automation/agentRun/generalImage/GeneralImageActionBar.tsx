@@ -23,6 +23,7 @@ interface ReviewControls {
 /** Whether the selected result may be kept: the one rule the action bar and the result layer over the photo share. */
 export function canKeepGeneralImageSelection(props: Pick<GeneralImageActionBarProps, 'selected' | 'view'>): boolean {
   const { selected, view } = props;
+  if (view?.selectedKeepCheck !== undefined) return false;
   if (!selected || !view || view.notice?.kind === 'publication-uncertain' || view.steps.some(step => step.taskId === view.taskId && step.candidateId === selected.id) || view.terminalReason === 'source-changed' || view.imageVariantsPending && !view.humanCandidates || selected.hardChecks !== 'passed' || view.pendingDirection !== null
     || ((selected.composition !== undefined || selected.nativeAdjustmentStep !== undefined) && !selected.stagedCompositionId)) return false;
   const changed = selected.measurement.changedPixels;

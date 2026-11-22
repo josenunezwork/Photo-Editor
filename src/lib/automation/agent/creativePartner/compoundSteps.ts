@@ -1,5 +1,5 @@
 import type { CreativeAssignmentSourceV1 } from './assignmentTypes';
-import { splitCreativeAssignmentSubmissionV1 } from './intentCompiler';
+import { splitLocalCreativeAssignmentSubmissionV1 } from './intentCompiler';
 import { readSubjectBackgroundRequest } from './regions/subjectBackgroundRequest';
 
 const PRESERVE = /^(?:(?:keep|leave|preserve|keeping|leaving|preserving) (?!only\b)|without (?:changing|affecting|touching)\b|(?:do not|don’t|don't) (?:change|affect|touch)\b|while (?:keeping|leaving|preserving)\b)/iu;
@@ -9,7 +9,7 @@ export function readCreativeAssignmentCompoundStepsV1(
   text: string,
   size?: Pick<CreativeAssignmentSourceV1, 'width' | 'height'>,
 ): Readonly<{ steps: readonly string[]; unboundProtection: string | null }> {
-  const parts = splitCreativeAssignmentSubmissionV1(text, true);
+  const parts = splitLocalCreativeAssignmentSubmissionV1(text, true);
   const steps: string[] = [];
   let unboundProtection: string | null = null;
   for (const part of parts) {

@@ -32,6 +32,16 @@ describe('compound Ask request classes', () => {
     expect(compile(text).graph.operations.map(operation => operation.kind)).toEqual(order);
   });
 
+  it('shares a gentle qualifier between coordinated single-photo adjustments', () => {
+    expect(compile('Make it a little brighter and warmer').graph.operations).toMatchObject([
+      { kind: 'exposure', exposureMilliEv: 120 },
+      { kind: 'temperature', temperaturePermille: 160 },
+    ]);
+    expect(compile('Make it a little brighter, then warmer').graph.operations[1]).toMatchObject({
+      kind: 'temperature', temperaturePermille: 480,
+    });
+  });
+
   it('routes compound regional words through each native mask reader and binds the hardware exclusion', () => {
     const text = 'Recolor the locker green and darken the background, but keep the handles silver';
     const plan = readCreativeAssignmentCompoundStepsV1(text, photo.source);

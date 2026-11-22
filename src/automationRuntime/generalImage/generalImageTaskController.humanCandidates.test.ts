@@ -4,12 +4,12 @@ import { GENERAL_IMAGE_VARIANTS_COPY } from './generalImageVariantsCopy';
 import { describe, expect, it, vi } from 'vitest';
 import { candidateFixtureOutcomes, candidateFixtureResult, candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { generalImageTestReconciliation, generalImageTestTurn } from '@/test/generalImageModelFixture';
-import type { GeneralImageAsset, GeneralImageCanvasPort, GeneralImageModelRequest, GeneralImagePartialPreview, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import type { GeneralImageAsset, GeneralImageCandidate, GeneralImageCanvasPort, GeneralImageModelRequest, GeneralImagePartialPreview, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { createGeneralImageFollowupController, generalImageFollowups } from './generalImageFollowupController';
 import { withSimulatedWholePhotoClick } from '@/test/generalImageWholePhotoTestHelper';
-import { createGeneralImageTaskController } from './generalImageTaskController';
+import { createGeneralImageTaskController, type GeneralImageTaskControllerOptions } from './generalImageTaskController';
 
-function fixture() {
+function fixture(deliveryPolicy?: GeneralImageTaskControllerOptions['deliveryPolicy']) {
   const source: GeneralImageAsset = { id: 'source', name: 'Photo', role: 'source', width: 1, height: 1, rgbaBase64: btoa(String.fromCharCode(10, 20, 30, 255)) };
   let planner: GeneralImageModelRequest;
   const worker: GeneralImageWorkerPort = {
@@ -20,7 +20,7 @@ function fixture() {
     selectImageVariants: vi.fn(), finishImageVariants: vi.fn(async request => ({ ...request, finished: true })), revokeImageVariants: vi.fn(),
   };
   const canvas: GeneralImageCanvasPort = { capture: vi.fn(), publish: vi.fn(async () => ({ status: 'published' as const, historyEntryId: 'history-1', layerId: 'layer-1', form: 'replacement' as const, binding: { documentId: 'doc', revision: 2, generation: 1 }, sourceKey: null })) };
-  const controller = withSimulatedWholePhotoClick(createGeneralImageTaskController(worker, canvas, { createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }) }));
+  const controller = withSimulatedWholePhotoClick(createGeneralImageTaskController(worker, canvas, { deliveryPolicy, createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }) }));
   const input = { candidateCount: 3 as const, goal: 'Warm the photo', assets: [source], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 300_000, maxModelCostMicros: 2_000_000 };
   return { controller, worker, canvas, input };
 }
@@ -76,6 +76,31 @@ describe('human image candidates', () => {
       expect(f.controller.getSnapshot().candidates).toHaveLength(1);
     } finally { release(); f.controller.dispose(); }
   });
+
+  it('keeps the options whose required photo checks pass after the images arrive', async () => {
+    let release!: () => void;
+    const wait = new Promise<void>(resolve => { release = resolve; });
+    const gate = vi.fn(async (candidate: GeneralImageCandidate) => {
+      await wait;
+      const pass = candidate.humanOptionNumber !== 1;
+      return { pass, failures: pass ? [] : ['product-hue'], measured: ['product-hue'] };
+    });
+    const f = fixture({ gateVetoesAccept: true, gate });
+    const started = f.controller.start(f.input);
+    try {
+      await vi.waitFor(() => expect(gate).toHaveBeenCalledTimes(3));
+      expect(f.controller.getSnapshot()).toMatchObject({ selectedCandidateId: 'candidate-1', selectedKeepCheck: 'pending' });
+      expect(f.canvas.publish).not.toHaveBeenCalled();
+      release();
+      await started;
+      const snapshot = f.controller.getSnapshot();
+      expect(snapshot.candidates.map(candidate => candidate.humanOptionNumber)).toEqual([2, 3]);
+      expect(snapshot).toMatchObject({ selectedCandidateId: 'candidate-2', humanCandidateBatch: { ready: 2 } });
+      await expect(f.controller.keep('human')).resolves.toMatchObject({ status: 'published' });
+      expect(f.canvas.publish).toHaveBeenCalledOnce();
+    } finally { release(); f.controller.dispose(); await started; }
+  });
+
   it('does not expose or keep an option whose scope proof fails admission', async () => {
     const f = fixture();
     const original = vi.mocked(f.worker.imageVariants!).getMockImplementation()!;
