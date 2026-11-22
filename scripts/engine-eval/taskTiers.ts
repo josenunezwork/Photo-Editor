@@ -5,6 +5,7 @@ import { evalTaskSplit } from './taskSets';
 
 export type TaskPassCounts = readonly [sol: number, gemini: number];
 export type TaskTier = 'canary' | 'signal' | 'frontier';
+export const DEV_TIER_BASELINE_REVISION = devTaskPasses.baselineRevision;
 
 export function classifyTaskTier([sol, gemini]: TaskPassCounts): TaskTier {
   if (Math.min(sol, gemini) >= 5) return 'canary';

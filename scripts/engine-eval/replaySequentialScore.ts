@@ -3,8 +3,10 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { loadDevOutputs } from './calibrationData';
 import { candidateCheckNeedsSol } from './candidateJudge';
+import { canaryTaskIds } from './canaryScore';
 import { groupEvalDispatch, planEvalQueueItems, type EvalDispatch, type EvalQueueItem } from './evalPlan';
 import { applyArchiveMeasurements } from './measuredRubric';
+import { wilson95 } from './labelPack';
 import { applyRepeatSchedule, auditRepeatSchedule, REPEAT_REPLAY_DRAWS, REPEAT_REPLAY_SEED, scoreReplayDraws, stableRepeatTasks } from './repeatSchedule';
 import { scoreRubricReceipts, type RubricObservation } from './score';
 import { readDevScoreArchive, readScoreTrialImages, requireScoreBaselinePair } from './scoreArchive';
@@ -155,6 +157,7 @@ async function replay(aPath: string, bPath: string, draws: number, seed: number,
     return {
       before: simulate(adjustedItems, items, a, b, draws, seed),
       after: simulate(sequential, items, a, b, draws, seed, undefined, screen),
+      devCanaries: replayDevCanaries(a, b, tiers),
     };
   }
   const { outputs } = await loadDevOutputs([dirname(a.scoreFile), dirname(b.scoreFile)], manifest);
@@ -189,6 +192,29 @@ async function replay(aPath: string, bPath: string, draws: number, seed: number,
     registered: simulate(items, items, a, b, draws, seed),
     adaptive: simulate(adjustedItems, items, a, b, draws, seed),
     measuredSolProxy: simulate(adjustedItems, items, rescored[0]!, rescored[1]!, draws, seed, measured.map(result => result.measured)),
+  };
+}
+
+function replayDevCanaries(a: Arm, b: Arm, tiers: ReturnType<typeof devTierRegistry>) {
+  const ids = canaryTaskIds(tiers);
+  const records = [a, b].flatMap(arm => arm.trials.filter(row => ids.has(row.item.task.id)));
+  const groups = groupEvalDispatch(a.trials.filter(row => row.item.runTag === 'r1' && ids.has(row.item.task.id)).map(row => row.item));
+  const durations = new Map(groups.map(group => {
+    const rows = records.filter(row => row.item.task.id === group.photos[0]!.task.id);
+    const photoMs = rows.reduce((sum, { record }) => sum + Math.max(record.totalMs, Date.parse(record.finishedAt) - Date.parse(record.startedAt))
+      + (record.catalogue?.localMs ?? 0) + (record.judge ? GEMINI_SECONDS * 1000 : 0), 0) / 6;
+    return [group, { ...zeroResources, photoMs, warmMs: 0, authorMs: 0 }];
+  }));
+  const estimatedConfirmations = [...ids].reduce<[number, number]>(([min, max], id) => {
+    const [sol, gemini] = tiers.get(id)!;
+    return [min + Math.max(6 - sol, 6 - gemini) / 6, max + (12 - sol - gemini) / 6];
+  }, [0, 0]);
+  return {
+    tasks: ids.size, firstPassTrials: groups.reduce((sum, group) => sum + group.photos.length, 0),
+    firstPassMinutes: stageMinutes(groups, durations), estimatedConfirmations,
+    meanWorkerMinutesPerPhoto: [...durations.values()].reduce((sum, row) => sum + row.photoMs, 0) / groups.length / 60_000,
+    firstPassImageUsd: records.reduce((sum, { record }) => sum + record.settledImageMicros, 0) / 6_000_000,
+    longestTaskMinutes: Math.max(...[...durations.values()].map(row => row.photoMs)) / 60_000,
   };
 }
 
@@ -258,9 +284,11 @@ function simulate(
     }
   }
   return {
-    draws, seed, workers: WORKERS, pairedTrials: items.length, photos: random.photos,
+    draws, seed, workers: WORKERS, pairedTrials: items.length,
+    photos: new Set(items.map(item => item.task.photoPaths[item.photoIndex])).size,
     revision: a.revision, archiveReceiptDigests: [a.receiptDigest, b.receiptDigest],
     detectableDifference: scheduled.detectableDifference,
+    nullEfficacyWilson95: wilson95(samples[1]!.filter(row => row.decision === 'efficacy').length, draws),
     unbatchedDevMinutes: stageMinutes(groups, durations),
     ...Object.fromEntries(cases.map((name, index) => [name, summarize(samples[index]!, items.length)])),
   };

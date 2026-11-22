@@ -62,6 +62,7 @@ import {
   type RgbaImage,
 } from './imageIo';
 import { dispatchCataloguePhotos, runEvalCatalogueSet } from './catalogue';
+import { CANARY_CONFIRM_TAG, canaryTaskIds, readHeldoutTaskPassCounts, summarizeCanaryAttempts } from './canaryScore';
 import { CANDIDATE_JUDGE_POLICY, createCandidateJudge, hasQualificationEvidence } from './candidateJudge';
 import { createCodexQuotaPause, readCodexWeeklyUsage, type CodexQuotaPause } from './codexQuota';
 import { CODEX_JUDGE_MODEL, failedJudgeVerdict, runCodexCliJudge, runMultimodalJudge, type EvalJudgeProvider } from './judge';
@@ -79,7 +80,7 @@ import { isCompleteScoreReceipt, matchesScoreTrial, readBaselineRubric, readDevS
 import { evaluateDevLook, heldoutScoreOutcome, planScoreStages, poolScoreBaselines, scoreRandom } from './sequentialScore';
 import { artifactRootFor, assertPrivateEvalLedger, installPrivateEvalDocker, prepareEvalArtifactRoots } from './splitArtifacts';
 import { evalTaskSplit } from './taskSets';
-import { classifyTaskTier, devTierRegistry, tieredCandidateItems, type TaskPassCounts } from './taskTiers';
+import { classifyTaskTier, DEV_TIER_BASELINE_REVISION, devTierRegistry, tieredCandidateItems, type TaskPassCounts } from './taskTiers';
 import { groupEvalDispatch, planEvalQueueItems, type EvalDispatch, type EvalQueueItem } from './evalPlan';
 import { compareFollowupMeasures, scoreEvalMeasures, type EvalMeasureResult } from './measures';
 import { loadEvalTaskSelection, nearMissPath, parseEvalTaskSets, resolveEvalPhotoPath, verifyEvalTaskFixtures } from './tasks';
@@ -306,6 +307,8 @@ export interface CliOptions {
   readonly sets: readonly EvalTaskSet[];
   readonly split: EvalSplitSelection;
   readonly score: boolean;
+  readonly canary: boolean;
+  readonly heldoutGeminiReplay: string | null;
   readonly baseline: string | null;
   readonly baselineNoise: string | null;
   readonly screen: boolean;
@@ -356,7 +359,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   const outRoot = val('--out');
   if (!outRoot) {
     throw new Error(
-      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--split dev|heldout|all] [--score | --screen] [--baseline <score.json> [--baseline-noise <score.json>]] [--tasks <tasks.json> | --set hard|everyday|ladder|followup|all] [--near-miss-root <prior report directory>] [--only id1,id2] [--run-tag r2 | --run-tags r1,r2,r3 | --repeats 3] [--repeat-only id1,id2] [--repeat-tag r2] [--concurrency 1 | --in-flight 20] [--compute-slots 12] [--dry-run] [--force] [--skip-judge] [--judge-provider gemini|codex-cli] [--agy-judge [--judge-cache <directory>]] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--budget-ledger <path>] [--budget-scope <id>] [--image-cost-micros 1500000] [--image-provider gemini|openai] [--task-timeout-sec 300] [--planner-turn-timeout-sec 300] [--planner-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--planner-model <model>] [--planner-executable <abs-path>] [--critic-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--critic-model <model>] [--critic-executable <abs-path>] [--model-service-tier default|fast] [--docker-image <tag-or-id>] [--require-ready-workers]',
+      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--split dev|heldout|all] [--score | --screen | --set canary] [--baseline <score.json> [--baseline-noise <score.json>]] [--heldout-gemini-replay <private directory>] [--tasks <tasks.json> | --set hard|everyday|ladder|followup|all] [--near-miss-root <prior report directory>] [--only id1,id2] [--run-tag r2 | --run-tags r1,r2,r3 | --repeats 3] [--repeat-only id1,id2] [--repeat-tag r2] [--concurrency 1 | --in-flight 20] [--compute-slots 12] [--dry-run] [--force] [--skip-judge] [--judge-provider gemini|codex-cli] [--agy-judge [--judge-cache <directory>]] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--budget-ledger <path>] [--budget-scope <id>] [--image-cost-micros 1500000] [--image-provider gemini|openai] [--task-timeout-sec 300] [--planner-turn-timeout-sec 300] [--planner-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--planner-model <model>] [--planner-executable <abs-path>] [--critic-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--critic-model <model>] [--critic-executable <abs-path>] [--model-service-tier default|fast] [--docker-image <tag-or-id>] [--require-ready-workers]',
     );
   }
   const resolvedOutRoot = resolve(outRoot);
@@ -375,22 +378,31 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   };
   const screen = args.includes('--screen');
   const score = args.includes('--score') || screen;
+  const requestedSets = args.flatMap((argument, i) => argument === '--set' ? [args[i + 1] ?? ''] : []);
+  const canary = requestedSets.includes('canary');
+  const registered = score || canary;
+  if (canary && (score || requestedSets.length !== 1)) throw new Error('--set canary is a standalone weekly regression check.');
   const baseline = val('--baseline');
   const baselineNoise = val('--baseline-noise');
-  if (args.includes('--baseline') && (!score || !baseline)) throw new Error('--baseline requires --score and a saved score.json path.');
-  if ((args.includes('--baseline-noise') || screen) && (!score || !baseline || !baselineNoise)) {
-    throw new Error('Sequential scoring and --screen require --baseline and --baseline-noise score.json paths.');
+  if (args.includes('--baseline') && (!registered || !baseline)) throw new Error('--baseline requires a registered evaluation and a saved score.json path.');
+  if ((args.includes('--baseline-noise') || screen || canary) && (!registered || !baseline || !baselineNoise)) {
+    throw new Error('Sequential scoring, --screen, and --set canary require --baseline and --baseline-noise score.json paths.');
   }
   const agyJudge = args.includes('--agy-judge');
+  const heldoutGeminiReplay = val('--heldout-gemini-replay');
+  if (canary && (!agyJudge || !heldoutGeminiReplay)) throw new Error('--set canary requires --agy-judge and --heldout-gemini-replay.');
+  if (args.includes('--heldout-gemini-replay') && (!heldoutGeminiReplay || !agyJudge || !baselineNoise || screen)) {
+    throw new Error('--heldout-gemini-replay requires an archived Gemini replay directory and a held-out dual-judge run.');
+  }
   const judgeCachePath = val('--judge-cache');
   if (agyJudge && !baselineNoise) throw new Error('--agy-judge requires the two archived baselines for candidate scoring.');
   if (args.includes('--judge-cache') && (!agyJudge || !judgeCachePath)) {
     throw new Error('--judge-cache requires a directory and --agy-judge.');
   }
-  const split = args.includes('--split') ? val('--split') : score && !screen ? 'all' : 'dev';
+  if (canary && judgeCachePath) throw new Error('--set canary uses fresh judge evidence for both attempts.');
+  const split = args.includes('--split') ? val('--split') : registered && !screen ? 'all' : 'dev';
   if (split !== 'dev' && split !== 'heldout' && split !== 'all') throw new Error('Invalid --split; choose dev, heldout, or all.');
-  const requestedSets = args.flatMap((argument, i) => argument === '--set' ? [args[i + 1] ?? ''] : []);
-  const sets = parseEvalTaskSets(requestedSets.length === 0 && (args.includes('--split') || score) ? ['all'] : requestedSets);
+  const sets = parseEvalTaskSets(canary || (requestedSets.length === 0 && (args.includes('--split') || score)) ? ['all'] : requestedSets);
   if (split !== 'dev' && ['--tasks', '--only', '--repeat-only', '--attach'].some(flag => args.includes(flag))) {
     throw new Error('Held-out runs require the built-in manifest, a managed worker, and no task ID filters.');
   }
@@ -403,7 +415,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   const onlyRaw = collectCsv('--only');
   const runTag = val('--run-tag');
   const runTagsRaw = collectCsv('--run-tags');
-  const rawRepeats = val('--repeats') ?? (screen ? '1' : score ? '3' : null);
+  const rawRepeats = val('--repeats') ?? (screen || canary ? '1' : score ? '3' : null);
   const repeats = rawRepeats === null ? null : Number(rawRepeats);
   if (repeats !== null && (!Number.isSafeInteger(repeats) || repeats < 1 || repeats > 10)) {
     throw new Error('Invalid --repeats value; integer 1..10 expected.');
@@ -432,34 +444,34 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   if (args.includes('--budget-ledger') && !rawBudgetLedger) throw new Error('--budget-ledger requires a path.');
   const budgetLedgerPath = rawBudgetLedger ? resolve(rawBudgetLedger) : null;
   const budgetScope = val('--budget-scope');
-  const judgeProvider = args.includes('--judge-provider') ? val('--judge-provider') : score ? 'codex-cli' : 'gemini';
+  const judgeProvider = args.includes('--judge-provider') ? val('--judge-provider') : registered ? 'codex-cli' : 'gemini';
   if (judgeProvider !== 'gemini' && judgeProvider !== 'codex-cli') throw new Error('Invalid --judge-provider value; select gemini or codex-cli.');
-  const imageProvider = args.includes('--image-provider') ? val('--image-provider') : score ? 'openai' : 'gemini';
+  const imageProvider = args.includes('--image-provider') ? val('--image-provider') : registered ? 'openai' : 'gemini';
   if (imageProvider !== 'gemini' && imageProvider !== 'openai') throw new Error('Invalid --image-provider value; select gemini or openai.');
   if (attachUri !== null && args.includes('--image-provider')) throw new Error('--image-provider requires a managed engine.');
   const imageCostMicros = Number(val('--image-cost-micros') ?? String(GEMINI_IMAGE_MIN_RESERVATION_MICROS));
   const taskTimeoutSec = Number(val('--task-timeout-sec') ?? String(DEFAULT_TASK_TIMEOUT_SEC));
   const rawPlannerTurnTimeoutSec = val('--planner-turn-timeout-sec');
   const plannerTurnTimeoutSec = rawPlannerTurnTimeoutSec === null ? null : Number(rawPlannerTurnTimeoutSec);
-  const rawPlannerProvider = val('--planner-provider') ?? (score ? 'codex-cli' : null);
+  const rawPlannerProvider = val('--planner-provider') ?? (registered ? 'codex-cli' : null);
   if (rawPlannerProvider !== null && !(GENERAL_IMAGE_PLANNER_PROVIDERS as readonly string[]).includes(rawPlannerProvider)) {
     throw new Error(`Invalid --planner-provider value; select ${GENERAL_IMAGE_PLANNER_PROVIDERS.join(', ')}.`);
   }
-  const plannerModel = val('--planner-model') ?? (score ? CODEX_JUDGE_MODEL : null);
+  const plannerModel = val('--planner-model') ?? (registered ? CODEX_JUDGE_MODEL : null);
   const plannerExecutable = val('--planner-executable');
   if (plannerExecutable !== null && !isAbsolute(plannerExecutable)) {
     throw new Error('Invalid --planner-executable value; path must be absolute.');
   }
-  const rawCriticProvider = val('--critic-provider') ?? (score ? 'codex-cli' : null);
+  const rawCriticProvider = val('--critic-provider') ?? (registered ? 'codex-cli' : null);
   if (rawCriticProvider !== null && !(GENERAL_IMAGE_PLANNER_PROVIDERS as readonly string[]).includes(rawCriticProvider)) {
     throw new Error(`Invalid --critic-provider value; select ${GENERAL_IMAGE_PLANNER_PROVIDERS.join(', ')}.`);
   }
-  const criticModel = val('--critic-model') ?? (score ? CODEX_JUDGE_MODEL : null);
+  const criticModel = val('--critic-model') ?? (registered ? CODEX_JUDGE_MODEL : null);
   const criticExecutable = val('--critic-executable');
   if (criticExecutable !== null && !isAbsolute(criticExecutable)) {
     throw new Error('Invalid --critic-executable value; path must be absolute.');
   }
-  const rawServiceTier = val('--model-service-tier') ?? (score ? 'fast' : null);
+  const rawServiceTier = val('--model-service-tier') ?? (registered ? 'fast' : null);
   if (rawServiceTier !== null && rawServiceTier !== 'default' && rawServiceTier !== 'fast') {
     throw new Error('Invalid --model-service-tier value; select default or fast.');
   }
@@ -468,20 +480,21 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     throw new Error('Invalid --docker-image value; non-empty image tag or id expected.');
   }
   if (dockerImage !== null && attachUri !== null) throw new Error('--docker-image requires a managed engine.');
-  const requireReadyWorkers = score || args.includes('--require-ready-workers');
+  const requireReadyWorkers = registered || args.includes('--require-ready-workers');
   if (requireReadyWorkers && (dryRun || attachUri !== null || inFlight !== null)) {
     throw new Error('--require-ready-workers requires a live managed worker pool.');
   }
-  if (score && (split !== (screen ? 'dev' : 'all') || requestedSets.length > 0 || repeats !== (screen ? 1 : 3) || args.includes('--skip-judge')
+  if (registered && (split !== (screen ? 'dev' : 'all') || (!canary && requestedSets.length > 0)
+    || repeats !== (screen || canary ? 1 : 3) || args.includes('--skip-judge')
     || ['--tasks', '--only', '--repeat-only'].some(flag => args.includes(flag))
     || args.includes('--force') || !val('--budget-micros') || !dockerImage
     || plannerExecutable !== null || criticExecutable !== null
     || rawPlannerProvider !== 'codex-cli' || rawCriticProvider !== 'codex-cli' || rawServiceTier !== 'fast'
     || plannerModel !== CODEX_JUDGE_MODEL || criticModel !== CODEX_JUDGE_MODEL
     || judgeProvider !== 'codex-cli' || imageProvider !== 'openai')) {
-    throw new Error('--score requires the registered cohorts and repeat schedule, Codex Sol at ultrafast, an OpenAI image service, a Docker image and an explicit budget cap.');
+    throw new Error(`${canary ? '--set canary' : '--score'} requires the registered cohorts and repeat schedule, Codex Sol at ultrafast, an OpenAI image service, a Docker image and an explicit budget cap.`);
   }
-  if (score && budgetLedgerPath && !budgetScope) throw new Error('--score with a shared budget ledger requires a unique --budget-scope.');
+  if (registered && budgetLedgerPath && !budgetScope) throw new Error('A registered evaluation with a shared budget ledger requires a unique --budget-scope.');
   if ([runTag, repeatTag, ...runTagsRaw, budgetScope].some(value => value !== null && !/^[A-Za-z0-9_-]{1,64}$/.test(value))) {
     throw new Error('Run tags and budget scope must be 1 to 64 letters, numbers, underscores or hyphens.');
   }
@@ -512,10 +525,13 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     sets,
     split,
     score,
+    canary,
+    heldoutGeminiReplay: heldoutGeminiReplay ? resolve(heldoutGeminiReplay) : null,
     baseline: baseline ? resolve(baseline) : null,
     baselineNoise: baselineNoise ? resolve(baselineNoise) : null,
     screen,
-    candidateJudgeCache: agyJudge ? resolve(judgeCachePath ?? join(dirname(resolvedOutRoot), '.engine-eval-judge-cache')) : null,
+    candidateJudgeCache: agyJudge ? (canary ? join(resolvedOutRoot, 'canary-judge-cache') :
+      resolve(judgeCachePath ?? join(dirname(resolvedOutRoot), '.engine-eval-judge-cache'))) : null,
     nearMissRoot: nearMissRoot ? resolve(nearMissRoot) : null,
     outRoot: resolvedOutRoot,
     only: onlyRaw.length > 0 ? Object.freeze(onlyRaw) : null,
@@ -2325,7 +2341,7 @@ export async function runTaskQueue<TItem, TWorker, TResult>(options: {
   readonly closeWorker: (worker: TWorker, slot: number) => Promise<void>;
   readonly runItem: (worker: TWorker, item: TItem, slot: number, signal: AbortSignal) => Promise<TResult>;
   readonly isWorkerHealthy?: (worker: TWorker) => boolean;
-  readonly beforeItem?: (item: TItem, index: number) => Promise<'continue' | 'stop'>;
+  readonly beforeItem?: (item: TItem, index: number) => Promise<'continue' | 'skip' | 'stop'>;
   readonly stages?: {
     readonly ends: readonly number[];
     readonly complete: (index: number) => Promise<'continue' | 'stop' | { readonly advanceTo: number }>;
@@ -2459,6 +2475,7 @@ export async function runTaskQueue<TItem, TWorker, TResult>(options: {
             stoppedEarly = true;
             break;
           }
+          if (decision === 'skip') continue;
           if (stoppedEarly || signal.aborted) break;
           const result = await options.runItem(worker, next.item, slot, signal);
           results[next.index] = result;
@@ -2648,21 +2665,41 @@ export async function recoverScoreDispatch(input: {
   }
 }
 
+async function requireCurrentMainBaseline(archivedRevision: string): Promise<void> {
+  // Report, scorer, and pin changes can advance main while the engine and its registered protocol stay fixed.
+  const scoringPaths = new Set(['evalPlan.ts', 'repeatSchedule.ts', 'repeatSchedule.test.ts', 'replaySequentialScore.ts', 'run.ts', 'score.ts', 'scoreArchive.ts',
+    'sequentialScore.ts', 'sequentialScore.test.ts', 'splitArtifacts.ts', 'candidateJudge.ts', 'candidateJudge.test.ts', 'calibrationJudge.ts',
+    'judgeCache.ts', 'judgeCache.test.ts', 'judge.ts', 'judge.test.ts', 'measuredRubric.ts', 'measuredRubric.test.ts', 'types.ts',
+    'taskTiers.ts', 'taskTiers.test.ts', 'devTaskPasses.json', 'canaryScore.ts', 'canaryScore.test.ts'].map(path => `scripts/engine-eval/${path}`));
+  scoringPaths.add('scripts/bundle-baseline.json');
+  scoringPaths.add('scripts/featureProjects/workingSet/editor-source.json');
+  try {
+    await runExecFile('git', ['merge-base', '--is-ancestor', archivedRevision, 'main']);
+    const { stdout } = await runExecFile('git', ['diff', '--name-only', '-z', '--no-renames', archivedRevision, 'main', '--']);
+    if (stdout.split('\0').some(path => path && !path.startsWith('docs/') && !scoringPaths.has(path))) {
+      throw new Error('The scored engine changed.');
+    }
+  } catch {
+    throw new Error('The archived revision differs from local main. Register a new main baseline pair.');
+  }
+}
+
 export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof prepareEvalArtifactRoots>>): Promise<void> {
   const taskFile = await loadEvalTaskSelection(options.tasksPath, options.sets, options.split);
-  const sequential = options.baselineNoise !== null;
-  const archiveItems = planEvalQueueItems(taskFile.tasks, options.screen ? { ...options, repeats: 3 } : options);
+  const registered = options.score || options.canary;
+  const sequential = !options.canary && options.baselineNoise !== null;
+  const archiveItems = planEvalQueueItems(taskFile.tasks, options.screen || options.canary ? { ...options, repeats: 3 } : options);
   let plannedItems = archiveItems;
   const devArchiveItems = archiveItems.filter(item => evalTaskSplit(item.task) === 'dev');
-  const heldoutItems = plannedItems.filter(item => evalTaskSplit(item.task) === 'heldout');
-  const heldoutTasks = [...new Set(heldoutItems.map(item => item.task))];
+  let heldoutItems = archiveItems.filter(item => evalTaskSplit(item.task) === 'heldout');
+  let heldoutCanaries: ReadonlySet<string> = new Set();
   const ledgerRoot = roots.heldout ?? roots.dev;
   const outputFor = (item: EvalQueueItem) => artifactRootFor(roots, evalTaskSplit(item.task));
   const taskKey = (item: EvalQueueItem) => options.budgetScope ? `${options.budgetScope}/${item.runKey}` : item.runKey;
   const privateScratch = roots.heldout ? join(roots.heldout, 'scratch') : undefined;
   const plannedTasks = [...new Set(plannedItems.map(item => item.task))];
   const devTasks = [...new Set(devArchiveItems.map(item => item.task))];
-  await verifyEvalTaskFixtures(sequential ? devTasks : plannedTasks, taskFile.defaultPhotoRoot, options.nearMissRoot);
+  await verifyEvalTaskFixtures(sequential || options.canary ? devTasks : plannedTasks, taskFile.defaultPhotoRoot, options.nearMissRoot);
 
   const recordPath = (item: EvalQueueItem) => join(outputFor(item), 'runs', `${item.runKey}.json`);
   const budgetLedgerPath = !options.budgetLedgerPath ? join(ledgerRoot, 'budget-ledger.json')
@@ -2677,7 +2714,9 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
   let pooledBaseline: ReturnType<typeof poolScoreBaselines> | undefined;
   let devCohortDigest: string | undefined;
   let devTierCounts: ReadonlyMap<string, TaskPassCounts> | undefined;
-  if (options.score) {
+  let weeklyCanaryCounts: ReadonlyMap<string, TaskPassCounts> | undefined;
+  let confirmationItems: readonly EvalQueueItem[] = [];
+  if (registered) {
     const scopePrefix = options.budgetScope ? `${options.budgetScope}/` : '';
     if ((await budget.refresh()).entries.some(entry => entry.taskRunId.startsWith(scopePrefix))) {
       throw new Error('This scoring run already has reservations. Use a fresh budget scope without discarding past spend.');
@@ -2700,35 +2739,33 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
         readDevScoreArchive(options.baseline, devArchiveItems), readDevScoreArchive(options.baselineNoise, devArchiveItems),
       ]);
       requireScoreBaselinePair(baselineA, baselineB, protocol, devCohortDigest);
-      // Report, scorer, and pin changes can advance main while the engine and its registered protocol stay fixed.
-      const archivedRevision = baselineA.revision;
-      const scoringPaths = new Set(['evalPlan.ts', 'repeatSchedule.ts', 'repeatSchedule.test.ts', 'replaySequentialScore.ts', 'run.ts', 'score.ts', 'scoreArchive.ts',
-        'sequentialScore.ts', 'sequentialScore.test.ts', 'splitArtifacts.ts', 'candidateJudge.ts', 'candidateJudge.test.ts', 'calibrationJudge.ts',
-        'judgeCache.ts', 'judgeCache.test.ts', 'judge.ts', 'judge.test.ts', 'measuredRubric.ts', 'measuredRubric.test.ts', 'types.ts',
-        'taskTiers.ts', 'taskTiers.test.ts', 'devTaskPasses.json'].map(path => `scripts/engine-eval/${path}`));
-      scoringPaths.add('scripts/bundle-baseline.json');
-      scoringPaths.add('scripts/featureProjects/workingSet/editor-source.json');
-      try {
-        await runExecFile('git', ['merge-base', '--is-ancestor', archivedRevision, 'main']);
-        const { stdout } = await runExecFile('git', ['diff', '--name-only', '-z', '--no-renames', archivedRevision, 'main', '--']);
-        if (stdout.split('\0').some(path => path && !path.startsWith('docs/') && !scoringPaths.has(path))) {
-          throw new Error('The scored engine changed.');
-        }
-      } catch {
-        throw new Error('The archived revision differs from local main. Register a new main baseline pair.');
-      }
-      const rescore = (arm: NonNullable<typeof baselineA>) => options.candidateJudgeCache
-        ? scoreArchiveMeasurements(arm.trials, () => dirname(arm.scoreFile)) : arm.rubric;
-      const [a, b] = await Promise.all([rescore(baselineA), rescore(baselineB)]);
-      devBaselineRubric = a;
       devTierCounts = devTierRegistry(devArchiveItems);
-      const candidateDev = tieredCandidateItems(devArchiveItems, devTierCounts, 'sequential');
-      pooledBaseline = poolScoreBaselines(candidateDev, a, b);
-      plannedItems = options.screen ? tieredCandidateItems(devArchiveItems, devTierCounts, 'screen') : [...candidateDev, ...heldoutItems];
+      if (options.canary) {
+        if (baselineA.revision !== DEV_TIER_BASELINE_REVISION) throw new Error('Use the frozen baseline pair for the weekly canary check.');
+        weeklyCanaryCounts = new Map([...devTierCounts, ...await readHeldoutTaskPassCounts(
+          options.heldoutGeminiReplay!, heldoutItems, baselineA, baselineB)]);
+        const ids = canaryTaskIds(weeklyCanaryCounts);
+        const tasks = plannedTasks.filter(task => ids.has(task.id));
+        await verifyEvalTaskFixtures(tasks.filter(task => evalTaskSplit(task) === 'heldout'), taskFile.defaultPhotoRoot, options.nearMissRoot);
+        if (await scoreCohortDigest(plannedTasks, taskFile.defaultPhotoRoot, options.nearMissRoot) !== baselineA.cohortDigest) {
+          throw new Error('The full fixture digest differs from the archived main cohort.');
+        }
+        plannedItems = archiveItems.filter(item => item.runTag === 'r1' && ids.has(item.task.id));
+        confirmationItems = planEvalQueueItems(tasks, { ...options, repeats: null, runTag: CANARY_CONFIRM_TAG });
+      } else {
+        await requireCurrentMainBaseline(baselineA.revision);
+        const rescore = (arm: NonNullable<typeof baselineA>) => options.candidateJudgeCache
+          ? scoreArchiveMeasurements(arm.trials, () => dirname(arm.scoreFile)) : arm.rubric;
+        const [a, b] = await Promise.all([rescore(baselineA), rescore(baselineB)]);
+        devBaselineRubric = a;
+        const candidateDev = tieredCandidateItems(devArchiveItems, devTierCounts, 'sequential');
+        pooledBaseline = poolScoreBaselines(candidateDev, a, b);
+        plannedItems = options.screen ? tieredCandidateItems(devArchiveItems, devTierCounts, 'screen') : [...candidateDev, ...heldoutItems];
+      }
     }
     const cohortDigest = baselineA?.cohortDigest ?? await scoreCohortDigest(plannedTasks, taskFile.defaultPhotoRoot, options.nearMissRoot);
     scoreIdentity = { version: 2, revision: head.trim(), protocol, cohortDigest };
-    if (options.baseline && !sequential) {
+    if (options.baseline && !options.canary && !sequential) {
       baseline = parseScoreBaseline(JSON.parse(await readFile(options.baseline, 'utf8')) as unknown, protocol,
         scoreIdentity.cohortDigest, summarizeFamilyScores(plannedItems.map(item => ({ item, record: null }))));
       baselineRubric = await readBaselineRubric(options.baseline, baseline, plannedItems);
@@ -2746,7 +2783,7 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
       continue;
     }
     if (!options.force && await fileExists(recordPath(item))) {
-      if (options.score) throw new Error('Scoring requires a fresh output directory.');
+      if (registered) throw new Error('Scoring requires a fresh output directory.');
       process.stdout.write(`[eval] Skipping already-completed ${item.runKey} (use --force to re-run).\n`);
       continue;
     }
@@ -2761,7 +2798,7 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
   const stages = heldoutItems.length && sequential
     ? [...devStages, ...planScoreStages(grouped.filter(group => evalTaskSplit(group.photos[0]!.task) === 'heldout'), 'heldout', random)]
     : devStages;
-  const dispatches = sequential ? stages.flatMap(stage => stage.groups) : grouped;
+  const dispatches = sequential ? stages.flatMap(stage => stage.groups) : [...grouped, ...groupEvalDispatch(confirmationItems)];
   let stageEnd = 0;
   const stageEnds = stages.map(stage => stageEnd += stage.groups.length);
   const looks: ReturnType<typeof evaluateDevLook>[] = [];
@@ -2769,7 +2806,13 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
   let devDecision: ReturnType<typeof evaluateDevLook>['decision'] | null = null;
   let heldoutOpened = false;
   const runAbort = new AbortController();
-  const candidateJudge = options.candidateJudgeCache ? createCandidateJudge(options.candidateJudgeCache, runAbort.signal) : undefined;
+  const candidateJudge = options.candidateJudgeCache ? createCandidateJudge(options.candidateJudgeCache, runAbort.signal, options.canary) : undefined;
+  const confirmationJudge = options.canary
+    ? createCandidateJudge(options.candidateJudgeCache! + '-confirm', runAbort.signal, true) : undefined;
+  const canaryRows = (items: readonly EvalQueueItem[]): Promise<readonly EvalReportTrial[]> => Promise.all(items.map(async item => ({
+    item, record: await fileExists(recordPath(item)) ? JSON.parse(await readFile(recordPath(item), 'utf8')) as EvalTaskRunRecord : null,
+  })));
+  let confirmationIds: ReadonlySet<string> = new Set();
   const activeWorkers = new Set<ManagedEngine>();
   const processObservation = options.observeCliProcesses ? observeEvalCliProcesses(activeWorkers) : null;
   const activeControllers = new Set<{ stop: () => void | Promise<void> }>();
@@ -2799,8 +2842,8 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
 
   const router = createLoopbackPortRouter();
   const concurrency = options.inFlight ?? options.concurrency;
-  const quotaStop = createEvalQuotaStop(options.score, options.stopOnProviderRefusal);
-  const codexQuota = !options.dryRun && options.score && (
+  const quotaStop = createEvalQuotaStop(registered, options.stopOnProviderRefusal);
+  const codexQuota = !options.dryRun && registered && (
     options.plannerProvider === 'codex-cli' || options.criticProvider === 'codex-cli' || options.judgeProvider === 'codex-cli'
   ) ? createCodexQuotaPause({
     signal: runAbort.signal,
@@ -2867,7 +2910,7 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
             || (options.criticProvider !== null && criticProvider !== options.criticProvider)
             || (options.criticModel !== null && criticModel !== options.criticModel)
           )) throw new Error(`Worker ${slot} reported a different provider or model route than the benchmark requested.`);
-          if (options.score && status.imageService?.model !== OPENAI_IMAGE_MODELS[0]) {
+          if (registered && status.imageService?.model !== OPENAI_IMAGE_MODELS[0]) {
             throw new Error(`Worker ${slot} reported an unexpected OpenAI image model.`);
           }
           if (options.requireExactModelRoutes) requireExactEvalRoutes(status, options);
@@ -2913,7 +2956,7 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
         signal: runAbort.signal,
         startWorker: shared ? async () => shared : startWorker,
         closeWorker: shared ? async () => {} : closeWorker,
-        ...(shared || options.score ? { maxRetriesOnWorkerFailure: 0 } : {}),
+        ...(shared || registered ? { maxRetriesOnWorkerFailure: 0 } : {}),
         isWorkerHealthy: worker => (worker.managed ? worker.managed.isAlive() : true),
         ...(pooledBaseline && baselineA ? { stages: {
           ends: stageEnds,
@@ -2936,10 +2979,15 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
             devDecision = result.decision;
             process.stdout.write(`[eval] Development look ${result.look} (${result.trials} pairs): ${result.decision}, difference ${result.difference.toFixed(4)}.\n`);
             if (result.decision === 'continue') return 'continue';
-            if (result.decision !== 'efficacy' || !candidateJudge) return 'stop';
+            if (result.decision !== 'efficacy' || !candidateJudge || !options.heldoutGeminiReplay) return 'stop';
 
             if ((await budget.refresh()).heldMicros !== 0) throw new Error('Development scoring has unsettled reservations.');
             const main = baselineA!;
+            const tierCounts = await readHeldoutTaskPassCounts(options.heldoutGeminiReplay, heldoutItems, main, baselineB!);
+            heldoutCanaries = canaryTaskIds(tierCounts);
+            heldoutItems = heldoutItems.filter(item => !heldoutCanaries.has(item.task.id));
+            if (!heldoutItems.length) return 'stop';
+            const heldoutTasks = [...new Set(heldoutItems.map(item => item.task))];
             await verifyEvalTaskFixtures(heldoutTasks, taskFile.defaultPhotoRoot, options.nearMissRoot);
             const digest = await scoreCohortDigest(plannedTasks, taskFile.defaultPhotoRoot, options.nearMissRoot);
             if (digest !== main.cohortDigest) throw new Error('The full fixture digest differs from the archived main cohort.');
@@ -2950,13 +2998,27 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
             heldoutOpened = true;
             return { advanceTo: devStages.length };
           },
+        } } : weeklyCanaryCounts ? { stages: {
+          ends: [grouped.length, dispatches.length],
+          complete: async (index: number) => {
+            if (index === 0 && !runAbort.signal.aborted && !quotaStop.signal.aborted) {
+              const firstPass = summarizeCanaryAttempts(weeklyCanaryCounts!, await canaryRows(plannedItems), []);
+              confirmationIds = new Set(firstPass.filter(row => row.trial !== 'pass').map(row => row.taskId));
+              process.stdout.write(`[eval] Weekly canaries needing a confirmation run: ${confirmationIds.size}.\n`);
+            }
+            return 'continue';
+          },
         } } : {}),
         onWorkerFailure: failure => {
           const msg = failure.error instanceof Error ? failure.error.message : String(failure.error);
           workerErrors.push({ slot: failure.slot, stage: failure.stage, message: msg });
           process.stderr.write(`[eval] Worker slot ${failure.slot} failed (${failure.stage}).${roots.heldout ? '' : ` ${msg}`}\n`);
         },
-        beforeItem: async ({ setKey }) => {
+        beforeItem: async ({ setKey, photos }) => {
+          const { task, runTag } = photos[0]!;
+          if (heldoutCanaries.has(task.id) || (runTag === CANARY_CONFIRM_TAG && options.canary && !confirmationIds.has(task.id))) {
+            return 'skip';
+          }
           if (codexQuota && !runAbort.signal.aborted) {
             await codexQuota.wait(runAbort.signal).catch(error => {
               if (!runAbort.signal.aborted) throw error;
@@ -3005,8 +3067,8 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
             concurrency,
             quotaStop,
             codexQuota,
-            scoreMeasures: options.score,
-            candidateJudge,
+            scoreMeasures: registered,
+            candidateJudge: options.canary && photo.runTag === CANARY_CONFIRM_TAG ? confirmationJudge : candidateJudge,
             retireTask,
             signal,
             isWorkerAlive: worker.managed ? worker.managed.isAlive : undefined,
@@ -3018,7 +3080,7 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
             },
           });
           const recover = (members: readonly EvalQueueItem[], run: () => Promise<readonly EvalTaskRunRecord[]>) =>
-            options.score ? recoverScoreDispatch({
+            registered ? recoverScoreDispatch({
               photos: members, run, signal: AbortSignal.any([signal, quotaStop.signal]),
               budget, budgetScope: options.budgetScope, outRoot: outputFor,
               imageCostMicros: options.imageCostMicros, catalogue: setKey !== null,
@@ -3139,7 +3201,7 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
           break;
         }
       }
-      const stoppedForDecision = !heldoutOpened && devDecision !== null && !['continue', 'efficacy'].includes(devDecision);
+      const stoppedForDecision = !heldoutOpened && devDecision !== null && devDecision !== 'continue' && !runAbort.signal.aborted;
       if ((queueResult.stoppedEarly && !stoppedForDecision) || queueResult.itemErrors.size > 0) {
         stopReason ??= queueResult.itemErrors.size > 0 ? `${queueResult.itemErrors.size} queue items failed before finishing their receipts.` : 'Dispatch stopped early.';
         process.exitCode ??= 1;
@@ -3205,7 +3267,7 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
       }
     }
     const fresh = heldoutComparison.find(row => row.cohort === 'heldout-fresh');
-    const outcome = stopReason ? 'invalid' : devDecision === 'efficacy' ? heldoutScoreOutcome(fresh, Boolean(candidateJudge)) : devDecision;
+    const outcome = stopReason ? 'invalid' : devDecision === 'efficacy' ? heldoutScoreOutcome(fresh, heldoutOpened) : devDecision;
     const devDiagnostics = stopReason ? [] : compareRubricScores(
       devReceipts.map(row => row.item), devBaselineRubric!, scoreRubricReceipts(devReceipts),
     );
@@ -3213,6 +3275,7 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
       version: 1, mode: options.screen ? 'screen' : 'sequential', revision: scoreIdentity!.revision,
       baseline: { revision: baselineA!.revision, receiptDigests: [baselineA!.receiptDigest, baselineB!.receiptDigest] },
       devCohortDigest, protocol: scoreIdentity!.protocol, seed, outcome, stopReason, looks,
+      devTierBaselineRevision: DEV_TIER_BASELINE_REVISION,
       devTiers: Object.fromEntries([...devTierCounts!].map(([id, counts]) => [id, classifyTaskTier(counts)])),
       judgePolicy: candidateJudge ? CANDIDATE_JUDGE_POLICY : CODEX_JUDGE_MODEL,
       devDiagnosticsAgainstMainA: devDiagnostics,
@@ -3220,6 +3283,23 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
     };
     process.stdout.write(`[eval] ${options.screen ? 'Screen' : 'Sequential scoring'} outcome: ${outcome}.${stopReason ? ` ${stopReason}` : ''}\n`);
     if (heldoutComparison.length) process.stdout.write(formatPairedRubricScores(heldoutComparison));
+  } else if (weeklyCanaryCounts) {
+    const confirmedItems = confirmationItems.filter(item => confirmationIds.has(item.task.id));
+    const rows = await canaryRows(plannedItems);
+    const confirmations = await canaryRows(confirmedItems);
+    const results = summarizeCanaryAttempts(weeklyCanaryCounts, rows, confirmations);
+    const regressions = results.filter(row => row.outcome === 'regression').length;
+    const incomplete = results.filter(row => row.outcome === 'incomplete').length;
+    const invalid = Boolean(stopReason || snapshot.heldMicros !== 0 || scoreRefusalSummary([...rows, ...confirmations]).invalid);
+    const outcome = invalid || incomplete ? 'incomplete' : regressions > 0 ? 'regression' : 'pass';
+    if (outcome !== 'pass') process.exitCode ||= 2;
+    const weeklyReport = {
+      version: 1, revision: scoreIdentity!.revision,
+      baseline: { revision: baselineA!.revision, receiptDigests: [baselineA!.receiptDigest, baselineB!.receiptDigest] },
+      outcome, stopReason, regressions, incomplete, results,
+    };
+    await writeFile(join(roots.heldout!, 'canary-score.json'), JSON.stringify(weeklyReport, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
+    process.stdout.write(`[eval] Weekly canaries: ${outcome}, ${regressions} confirmed regression(s), ${incomplete} unresolved task(s). See heldout/canary-score.json.\n`);
   } else if (roots.heldout) {
     const trials: EvalReportTrial[] = [];
     for (const item of plannedItems) {
@@ -3263,8 +3343,9 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
     process.stdout.write(summary);
   }
   if (devItems.length > 0) {
-    const devBudget = projectDevBudget(snapshot, new Set(devItems.map(taskKey)));
-    const reportItems = sequential && !stopReason ? devReceipts.map(row => row.item) : devItems;
+    const reportItems = sequential && !stopReason ? devReceipts.map(row => row.item)
+      : [...devItems, ...confirmationItems.filter(item => evalTaskSplit(item.task) === 'dev' && confirmationIds.has(item.task.id))];
+    const devBudget = projectDevBudget(snapshot, new Set((options.canary ? reportItems : devItems).map(taskKey)));
     await buildEvalReport({ outRoot: roots.dev, items: reportItems, budget: devBudget, dryRun: options.dryRun, stopReason });
     const rows = await buildAllSheetsAndSummary({
       outRoot: roots.dev,
@@ -3284,7 +3365,7 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
 
 async function main(): Promise<void> {
   const options = parseCliArgs(process.argv.slice(2));
-  const roots = await prepareEvalArtifactRoots(options.outRoot, options.split, options.score);
+  const roots = await prepareEvalArtifactRoots(options.outRoot, options.split, options.score || options.canary);
   const previousTmpDir = process.env.TMPDIR;
   try {
     if (roots.heldout) {

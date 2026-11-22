@@ -111,7 +111,7 @@ export function hasQualificationEvidence({ item, record }: EvalReportTrial): boo
   });
 }
 
-export function createCandidateJudge(root: string, signal: AbortSignal) {
+export function createCandidateJudge(root: string, signal: AbortSignal, canary = false) {
   const caches = { dev: createJudgeCache(root, 'dev'), heldout: createJudgeCache(root, 'heldout') };
   let agy: ReturnType<typeof openCalibrationJudge> | undefined;
   let solProfile: Promise<string> | undefined;
@@ -132,7 +132,7 @@ export function createCandidateJudge(root: string, signal: AbortSignal) {
   }
 
   return (input: JudgeInput, measured: readonly JudgeCheckVerdict[], split: EvalTaskSplit, onGeminiQuota: () => void) =>
-    judgeCandidateResult(input, measured, split === 'heldout' ? 'qualification' : 'development', {
+    judgeCandidateResult(input, canary ? [] : measured, canary || split === 'heldout' ? 'qualification' : 'development', {
       async gemini(visual) {
         const judge = await (agy ??= openCalibrationJudge('agy-cli', signal));
         return cached(split, visual, `agy-cli/medium:${judge.executableProfile}`, judge.model, async blindId => {

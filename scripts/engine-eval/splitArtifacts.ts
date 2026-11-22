@@ -41,12 +41,15 @@ export function artifactRootFor(roots: EvalArtifactRoots, split: EvalTaskSplit):
 }
 
 export async function assertPrivateEvalLedger(requestedPath: string): Promise<string> {
-  // A shared ledger retains task IDs and reservations from both runs.
+  return resolvePrivateEvalFile(requestedPath, '--budget-ledger');
+}
+
+export async function resolvePrivateEvalFile(requestedPath: string, label: string): Promise<string> {
   const parent = await realpath(dirname(requestedPath));
   let ancestor = parent;
   while (basename(ancestor) !== 'heldout' && ancestor !== parse(ancestor).root) ancestor = dirname(ancestor);
   if (basename(ancestor) !== 'heldout' || ((await stat(ancestor)).mode & 0o077) !== 0) {
-    throw new Error('--budget-ledger must be inside a private heldout directory (mode 0700).');
+    throw new Error(`${label} must be inside a private heldout directory (mode 0700).`);
   }
   const path = join(parent, basename(requestedPath));
   const existing = await lstat(path).catch((error: NodeJS.ErrnoException) => {
@@ -54,7 +57,7 @@ export async function assertPrivateEvalLedger(requestedPath: string): Promise<st
     return null;
   });
   if (existing && (!existing.isFile() || existing.nlink !== 1 || (existing.mode & 0o077) !== 0)) {
-    throw new Error('--budget-ledger must be a private regular file.');
+    throw new Error(`${label} must be a private regular file.`);
   }
   return path;
 }
