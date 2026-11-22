@@ -30,11 +30,11 @@ Three scored repeats give 174 dev photo trials, including 57 in the `dev-retired
 
 ### Sequential candidate scoring rule
 
-Freeze the candidate and register the two complete, protocol-matched main archives before dispatch. Development comparisons pair by task, source and repeat against the mean of the two archived rubric scores. The analysis retains equal manifest-task weight, averages repeats within each task-photo and clusters by source. The historical standard error is the full-dev A/B pair estimate times √0.75, the variance ratio for comparing a new arm with the mean of two equally variable independent arms. At each look, use the larger of the observed paired standard error and the historical standard error scaled by √(planned trials / paired trials). The detectable difference is 2.4865 times the full-dev historical standard error.
+Freeze the candidate and register the two complete, protocol-matched main archives before dispatch. Development comparisons pair by task, source and repeat against the mean of the two archived rubric scores. The analysis retains equal manifest-task weight, averages repeats within each task-photo and clusters by source. The historical standard error is the full-dev A/B pair estimate times √0.75, the variance ratio for comparing a new arm with the mean of two equally variable independent arms. At each look, use the larger of the observed paired standard error and the historical standard error scaled by √(full registered trials / paired trials). The detectable difference is 2.4865 times the full-dev historical standard error. The adaptive schedule below uses the same variance floor.
 
 Use four prespecified development looks at 25%, 50%, 75% and 100% of planned dev trials. Round up to a whole dispatch so a catalogue repeat stays together. Drain in-flight work before evaluating a look or advancing to the next repeat. Task order is seeded before dispatch and shuffled within each repeat. Recompute the paired difference at each look, with a central 90% normal interval. Stop for futility when its upper bound falls below +0.05 rubric points. Stop for efficacy when the adjusted lower bound is strictly positive and the point estimate reaches the detectable difference. The one-sided normal critical values are 2.808, 2.576, 2.327 and 1.881. Their nominal alpha spends are 0.0025, 0.005, 0.010 and 0.030, totaling 0.0475 by the Bonferroni bound without assuming independent looks. This controls nominal alpha under the normal approximation. An unresolved final dev look is inconclusive.
 
-`--screen` runs the entire first dev repeat with the same 90% futility rule against the archived first-repeat scores. A screen reports futility or promotion. A dev efficacy decision opens the fixed, complete three-repeat held-out cohort, including at the final dev boundary. Qualification still requires the fresh cohort's paired 90% photo-bootstrap lower bound against Main A to exceed zero and valid receipts, settlements and refusal counts. The sequential result publishes held-out cohort aggregates. Dev decisions and early stops have a separate receipt from a complete main score.
+`--screen` runs the entire first dev repeat with the same 90% futility rule against the archived first-repeat scores. A screen reports futility or promotion. With the two-family judging route selected, a dev efficacy decision opens the fixed, complete three-repeat held-out cohort, including at the final dev boundary. Qualification requires the fresh cohort's paired 90% photo-bootstrap lower bound against Main A to exceed zero and valid receipts, settlements and refusal counts. The sequential result publishes held-out cohort aggregates. Dev decisions and early stops have a separate receipt from a complete main score.
 
 #### Offline replay on the expanded baseline pair
 
@@ -57,6 +57,47 @@ The timing model queues saved A/B mean receipt durations on four workers, counts
 | Raw A/B | 25.2 min | — | — |
 | Randomized A/B null | 36.5 min | 91.3 min | ~115.2 min |
 | Randomized A/B with +0.05 | 53.4 min | 91.4 min | ~103.6 min |
+
+#### Candidate repeat and judge efficiency, 2026-11-22
+
+The replay used the 174 DEV trials from `plan-baseline4.report/main-a` and the 174 from `plan-baseline5.report/main-b`. Main A appears in both reports with identical receipts. The first Main B attempt has 155 DEV trials, so the two complete arms supply the paired analysis. The original engine revision is `7207f2793`.
+
+| Role | Calls in the complete DEV pair | Input / scored trial | Output / scored trial | Input served from cache |
+| --- | ---: | ---: | ---: | ---: |
+| Planner | 1,595 | 160,704 | 2,423 | 52.60% |
+| Critic | 1,348 | 53,443 | 2,668 | 43.08% |
+| Sol judge | 293 (0.84 per trial) | unavailable | unavailable | unavailable |
+| agy Gemini replay | 293 (0.84 per trial, published DEV replay count) | unavailable | unavailable | unavailable |
+
+The planner used 74.4% of the 76.30M recorded planner and critic tokens. The largest tasks by recorded planner-plus-critic tokens across the six repeats were T1-glass (4.15M), L-glass-hard (4.02M), T13-glass-reference (3.60M), H08 (3.40M) and T11-recolor-92 (3.38M). T1-glass led the planner (3.67M), and T13-glass-reference led the critic (1.14M). Judge token counts and separate catalogue-authoring usage are absent from the saved DEV receipts. All token totals below include reported cached input. The planner-plus-critic cached share was 50.22% of their input. Future judging receipts record reported input, output and cached input by family.
+
+The one-repeat rule requires matching delivery and per-check outcomes across all six receipts for every task photo. A consistent clean nondelivery can also qualify, including archived framing requests that ended in the same unsupported state. Nineteen DEV tasks qualified, removing 38 of 174 trials. Other DEV tasks and the complete fresh cohort keep three repeats. Each paired task-photo uses only its scheduled repeat keys. Each task retains its manifest weight, and bootstraps still resample source-photo clusters. The original full-schedule variance floor and four efficacy boundaries remain in use. Each baseline pair must pass a 10,000-draw audit before dispatch. The audit requires the detectable difference to remain within 10% and the Wilson 95% upper bound on null efficacy to stay at or below 5%. A failed audit retains three repeats.
+
+| Archived DEV replay, 10,000 draws at seed 60984 | Three repeats | Adaptive |
+| --- | ---: | ---: |
+| Complete schedule | 174 trials | 136 trials |
+| Detectable difference | 0.03324 | 0.03324 |
+| Randomized null efficacy | 151/10,000 (1.51%) | 151/10,000 (1.51%) |
+| Randomized +0.05 efficacy | 84.47% | 84.44% |
+| Screen promotion, null / +0.05 | 29.26% / 97.65% | 29.26% / 97.65% |
+
+The randomized null swaps whole source-photo clusters. Its adaptive efficacy rate has a 95% Wilson interval of 1.29%–1.77%. Screen promotion only authorizes a subsequent benchmark. The replay measures development power and null efficacy against saved Sol verdicts. It supplies no fresh-cohort power estimate.
+
+The optional `--agy-judge` route applies exact size and registered outside-area proofs to both arms. A wrong explicit size can disprove a compound requirement. Matching size alone leaves visual evidence such as clean background or preserved proportions open. The registered margin and colour-distance measures still report scores. Their current visual rubric checks also ask about complete framing, coverage or shading, which those measures cannot establish. Ten saved checks took the deterministic path, and every substitution agreed with the archived Sol verdict. The archive's separate Sol verdicts supply the remaining baseline checks.
+
+Gemini receives all remaining visual checks for each result in one call. Sol receives the uncertain, provisionally contested and uncalibrated checks in one follow-up call. Fresh qualification requires a pass from both families on each visual check that earns credit, then the same positive paired bootstrap lower bound on the full fresh cohort. A Sol-only candidate that reaches efficacy reports `qualification-required` with the fresh cohort still closed. The known and provisionally contested types come from the DEV calibration and blind-label tables below. Every delivered DEV result in the adaptive replay still had at least one check requiring Sol under this policy. Per-check Gemini votes and token usage are unavailable in the DEV receipt directories. The following replay uses measured checks and archived Sol labels as a proxy for decisions, with the Gemini median from the published DEV calibration to project call time.
+
+| Candidate path | Recorded engine tokens before → after | Cold judge calls before → after (Sol / Gemini) | Wall minutes before → adaptive Sol → cold Gemini + Sol | Fully warm verdict cache |
+| --- | ---: | ---: | ---: | ---: |
+| Screen, 58 DEV trials | 12.80M → 12.80M | 48.5 / 0 → 48.5 / 48.5 | 30.8 → 30.8 → 34.8 | 27.8 min |
+| Sequential reject under the recycled null, 69.0 → 58.5 DEV trials | 14.97M → 13.00M | 58.0 / 0 → 50.7 / 50.7 | 36.5 → 33.0 → 38.0 | 29.9 min |
+| Full accept path, +0.05 DEV efficacy then 90 fresh trials | ~43.73M → ~40.29M | ~141 / 0 → ~129 / ~129 | ~103.6 → ~97.8 → ~109.6 | ~90.1 min |
+
+The last row uses the replay estimate for DEV (24.00M → 20.55M) and projects the fixed 90 fresh trials at the archived DEV token rate, about 19.73M on either route. The 45.4-minute fresh-phase and overhead allowance comes from the registered timing estimate above. Adding it to adaptive Sol DEV time shows how much the repeat change alone could save. The cold dual-judge projection adds about four minutes for Gemini in the fresh phase. Timings queue averaged saved receipt durations across four workers and drain each stage. They charge 19.35 seconds per Gemini call and the saved Sol call duration per Sol call. They assume zero cache hits in the cold columns and complete hits in the warm column. The token columns cover the recorded engine roles. Judge tokens add the applicable call count times each judge's unknown mean tokens per call. Cold screen can spend more total tokens, and the end-to-end judge-token savings cannot be recovered from these receipts.
+
+For cache evidence, the 49 and 48 delivered screen results were each distinct within their own arms and shared 13 exact input sets across arms. Over the full adaptive schedule, Main A had 105 distinct input sets across 125 deliveries and Main B had 103 across 124, with 14 shared sets. These are exact archived raster digests under the same task, compared before live prompt or judge binding checks. Case-level replay and cache tests exercised the new routing, qualification and reuse offline. No providers were called for this work.
+
+Reproduce with `vite-node --script scripts/engine-eval/replaySequentialScore.ts --a <Main_A_score.json> --b <Main_B_score.json>`. It reads the archived DEV receipts and DEV rasters.
 
 ### Expanded main baseline at `7207f2793`, 2026-11-22
 
