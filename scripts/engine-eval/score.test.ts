@@ -13,6 +13,7 @@ import {
   type RubricObservation,
 } from './score';
 import { artifactRootFor, assertPrivateEvalLedger, installPrivateEvalDocker, prepareEvalArtifactRoots } from './splitArtifacts';
+import { isFreshHoldout } from './taskSets';
 import { loadEvalTaskSelection } from './tasks';
 
 it('requires complete cohorts, a known provider recipe and a declared score budget', () => {
@@ -153,14 +154,14 @@ it('blocks a pending retry after a peer reports quota', async () => {
   expect(call).toHaveBeenCalledOnce();
 });
 
-it('allows exactly five percent terminal refusals and invalidates the ninth in a 177-photo score', () => {
+it('allows exactly five percent terminal refusals and invalidates the fourteenth in a 264-photo score', () => {
   const failed = { record: { modelRefusal: { role: 'critic' as const, kind: 'transient' as const } } };
   const completed = { record: {} };
   expect(scoreRefusalSummary([failed, ...Array.from({ length: 19 }, () => completed)]))
     .toEqual({ count: 1, planned: 20, invalid: false });
-  const trials = (count: number) => Array.from({ length: 177 }, (_, index) => index < count ? failed : completed);
-  expect(scoreRefusalSummary(trials(8))).toEqual({ count: 8, planned: 177, invalid: false });
-  expect(scoreRefusalSummary(trials(9))).toEqual({ count: 9, planned: 177, invalid: true });
+  const trials = (count: number) => Array.from({ length: 264 }, (_, index) => index < count ? failed : completed);
+  expect(scoreRefusalSummary(trials(13))).toEqual({ count: 13, planned: 264, invalid: false });
+  expect(scoreRefusalSummary(trials(14))).toEqual({ count: 14, planned: 264, invalid: true });
 });
 
 it('keeps shared ledger detail out of the development report', () => {
@@ -180,7 +181,13 @@ it('scores each catalogue photo and prints only aggregates for the holdout', asy
   const path = resolve('scripts/engine-eval/tasks.json');
   const opts = parseCliArgs(['--out', '/tmp/eval', '--split', 'all', '--repeats', '1']);
   const { tasks } = await loadEvalTaskSelection(path, opts.sets, opts.split);
-  const selected = tasks.filter(task => task.id === 'H01' || task.category === 'catalogue');
+  const previousHoldout = tasks.find(task => task.id === 'H01')!;
+  const freshHoldout = tasks.find(task => isFreshHoldout(task) && task.category === 'glass')!;
+  const selected = [
+    ...tasks.filter(task => task.category === 'catalogue' && task.split === 'dev'),
+    previousHoldout,
+    freshHoldout,
+  ];
   const items = planEvalQueueItems(selected, opts);
   const rows = items.map(item => ({
     item,
@@ -207,10 +214,12 @@ it('scores each catalogue photo and prints only aggregates for the holdout', asy
   const scores = summarizeFamilyScores(rows);
   expect(scores).toMatchObject([
     { cohort: 'dev', family: 'catalogue', trials: 10, judged: 10, passes: 9, meanRubric: 0.9, delivered: 10, deliveredMeanRubric: 0.9, drafts: 10, medianDraftMs: 1450, accountedMicros: 1800000 },
+    { cohort: 'dev', family: 'glass', trials: 1, judged: 1, passes: 1 },
+    { cohort: 'dev-retired-holdout', family: 'glass', trials: 1, judged: 1, passes: 1 },
     { cohort: 'heldout', family: 'glass', trials: 1, judged: 1, passes: 1, measured: { size: { checks: 1, observed: 1, mean: 1 } } },
     { cohort: 'heldout-fresh', family: 'glass', trials: 1, judged: 1, passes: 1 },
   ]);
-  const oneRefused = rows.map(row => row.item.task.id === 'H01'
+  const oneRefused = rows.map(row => row.item.task.id === freshHoldout.id
     ? { ...row, record: { ...row.record, modelRefusal: { role: 'critic' as const, kind: 'transient' as const } } }
     : row);
   expect(summarizeFamilyScores(oneRefused)).toContainEqual(expect.objectContaining({
@@ -218,6 +227,20 @@ it('scores each catalogue photo and prints only aggregates for the holdout', asy
     measured: expect.objectContaining({ size: { checks: 1, observed: 0, mean: 0 } }), accountedMicros: 180_000,
   }));
   const observations = scoreRubricReceipts(rows);
+  const comparisons = [
+    { cohort: 'dev', matched: 11, planned: 11 },
+    { cohort: 'dev-retired-holdout', matched: 1, planned: 1 },
+    { cohort: 'heldout', matched: 1, planned: 1 },
+    { cohort: 'heldout-fresh', matched: 1, planned: 1 },
+  ];
+  expect(compareRubricScores(items, observations, observations)).toMatchObject(comparisons);
+  const quarantined = rows.map(row => row.item.task === previousHoldout
+    ? { ...row, item: { ...row.item, task: { ...previousHoldout, status: 'quarantined' as const } } }
+    : row);
+  expect(summarizeFamilyScores(quarantined).map(row => row.cohort)).toEqual(['dev', 'heldout', 'heldout-fresh']);
+  expect(compareRubricScores(quarantined.map(row => row.item), observations, observations)).toMatchObject([
+    { cohort: 'dev', matched: 10, planned: 10 }, ...comparisons.slice(2),
+  ]);
   const raw = {
     version: 2, revision: '1'.repeat(40), protocol: 'protocol', cohortDigest: 'digest',
     receiptDigest: rubricReceiptDigest(observations), cohorts: summarizeCohortScores(items, observations), families: scores,
@@ -230,7 +253,7 @@ it('scores each catalogue photo and prints only aggregates for the holdout', asy
   const report = formatFamilyScores(scores, baseline);
   expect(report).toContain('| heldout | glass | 1/1 (+0)');
   expect(report).toContain('size 1.000 (+0.000) [1/1]');
-  for (const privateText of ['H01', 'private.png', 'PRIVATE', selected[0]!.prompt]) {
+  for (const privateText of [freshHoldout.id, 'private.png', 'PRIVATE', freshHoldout.prompt]) {
     expect(report).not.toContain(privateText);
     expect(JSON.stringify(raw)).not.toContain(privateText);
   }

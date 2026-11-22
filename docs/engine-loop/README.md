@@ -6,6 +6,8 @@ Develop with the dev set. The benchmark operator runs both splits for candidate 
 
 Before dispatch, establish the authorized upstream charge bound described in the ledger. Run from the branch being measured in a clean worktree. Set `NEAR_MISS_ROOT` to the saved 18b report directory containing the three hash-bound drafts. Set `OUT` to a fresh local directory. To compare, set `BASELINE` to the complete main run’s `score.json` in its original output directory, with its dev and private held-out receipts in place. Omit `--baseline "$BASELINE"` to record the first baseline.
 
+Place the private `holdout-fixtures/` directory under `tests/fixtures/photos/smb/` in the worktree running the evaluator. Git ignores the photo bytes. The evaluator decodes the fixtures and checks crop bounds before starting workers.
+
 ```sh
 export PATH="$HOME/.npm/_npx/387698761821791d/node_modules/node/bin:$PATH"
 export DOCKER_HOST="unix://$HOME/.colima/gimpshop-image-agent/docker.sock"
@@ -32,6 +34,7 @@ For a main noise pair, run the command twice in separate output directories with
 ## Read the output
 
 - `score.json` contains cohort and family aggregates. The report includes a paired rubric difference, a 90% interval and an estimate of the detectable difference for each compared cohort. The report’s deltas are candidate minus baseline.
+- The 19 previous held-out tasks contribute to development and appear in the `dev-retired-holdout` breakdown. The fresh 24-task set supplies the `heldout` and `heldout-fresh` rows.
 - Pass denominators and descriptive rubric means use photo trials. Every catalogue photo gets its own score, including when another photo in the set fails. An undelivered draft earns zero quality credit in all-request results. The paired primary score gives each manifest task equal weight.
 - Measured scores are grouped by check type and range from 0 to 1. The first-draft median uses photo trials with a progressive or selected draft. USD per photo trial includes billed image costs and any retained uncertain reservations. The Codex subscription has zero incremental per-call charge in the ledger.
 - The existing per-trial dev report and contact sheets are available for iteration. The runner creates `OUT/heldout/` privately for `--split all`. A standalone `--split heldout` requires a fresh `--out …/heldout`. Held-out runs use the built-in manifest and do not accept per-task filters.

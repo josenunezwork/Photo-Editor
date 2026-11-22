@@ -4,13 +4,13 @@ import { normalize } from 'node:path';
 import { isRecord } from '@/lib/guards';
 import type { EvalMeasure } from './measures';
 import type { EvalReportTrial } from './report';
-import { evalTaskPhotoCount, evalTaskSplit, isFreshHoldout } from './taskSets';
+import { evalTaskPhotoCount, evalTaskSplit, isFreshHoldout, isRetiredHoldout } from './taskSets';
 import { nearMissPath, resolveEvalPhotoPath } from './tasks';
 import type { EvalTaskDefinition, EvalTaskRunRecord, EvalTaskSplit } from './types';
 
 type Family = EvalTaskDefinition['category'];
-export type ScoreCohort = EvalTaskSplit | 'heldout-fresh';
-const COHORT_ORDER: readonly ScoreCohort[] = ['dev', 'heldout', 'heldout-fresh'];
+export type ScoreCohort = EvalTaskSplit | 'dev-retired-holdout' | 'heldout-fresh';
+const COHORT_ORDER: readonly ScoreCohort[] = ['dev', 'dev-retired-holdout', 'heldout', 'heldout-fresh'];
 
 export function evalScoreMeasures(
   task: EvalTaskDefinition, source: { readonly width: number; readonly height: number },
@@ -128,7 +128,10 @@ function rubricTotals(observations: readonly (RubricObservation | null)[]): Rubr
 }
 
 function scoreCohorts(item: ScoreItem): readonly ScoreCohort[] {
-  return isFreshHoldout(item.task) ? ['heldout', 'heldout-fresh'] : [evalTaskSplit(item.task)];
+  const cohorts: ScoreCohort[] = [evalTaskSplit(item.task)];
+  if (isRetiredHoldout(item.task)) cohorts.push('dev-retired-holdout');
+  if (isFreshHoldout(item.task)) cohorts.push('heldout-fresh');
+  return cohorts;
 }
 
 export function summarizeCohortScores(items: readonly ScoreItem[], observations: ReadonlyMap<string, RubricObservation>): readonly CohortScore[] {

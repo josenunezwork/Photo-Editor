@@ -5,8 +5,8 @@ import { expect, it } from 'vitest';
 import { writePngRgba } from './imageIo';
 import { summarizeEvalBatches, summarizeEvalSets } from './report';
 import { parseCliArgs, planEvalQueueItems } from './run';
-import { evalTaskSet, evalTaskSplit, isFreshHoldout } from './taskSets';
-import { loadEvalTaskSelection, parseEvalTaskFile, verifyEvalTaskFixtures } from './tasks';
+import { evalTaskSet, evalTaskSplit, HOLDOUT_FIXTURE_PREFIX, isFreshHoldout, isRetiredHoldout } from './taskSets';
+import { loadEvalTaskSelection, parseEvalTaskFile, resolveEvalPhotoPath, verifyEvalTaskFixtures } from './tasks';
 
 const path = resolve('scripts/engine-eval/tasks.json');
 
@@ -16,25 +16,25 @@ it('keeps the hard default and runs the selected development sets', async () => 
   const options = parseCliArgs(['--out', '/tmp/eval', '--set', 'everyday', '--set', 'ladder', '--set', 'followup', '--repeats', '2']);
   const selected = await loadEvalTaskSelection(path, options.sets);
   expect(selected.tasks.filter(task => evalTaskSet(task) === 'hard')).toHaveLength(0);
-  expect(selected.tasks.filter(task => task.set === 'everyday')).toHaveLength(10);
-  expect(selected.tasks.filter(task => task.set === 'ladder')).toHaveLength(6);
-  expect(selected.tasks.filter(task => task.set === 'followup')).toHaveLength(2);
+  expect(selected.tasks.filter(task => task.set === 'everyday')).toHaveLength(25);
+  expect(selected.tasks.filter(task => task.set === 'ladder')).toHaveLength(9);
+  expect(selected.tasks.filter(task => task.set === 'followup')).toHaveLength(3);
   const all = parseCliArgs(['--out', '/tmp/eval', '--set', 'all']);
-  expect((await loadEvalTaskSelection(path, all.sets)).tasks).toHaveLength(31);
+  expect((await loadEvalTaskSelection(path, all.sets)).tasks).toHaveLength(50);
   expect(() => parseCliArgs(['--out', '/tmp/eval', '--set'])).toThrow('--set');
   expect(() => parseCliArgs(['--out', '/tmp/eval', '--set', 'moon'])).toThrow('--set');
   const planned = planEvalQueueItems(selected.tasks, options);
-  expect(planned).toHaveLength(54);
-  expect(new Set(planned.map(item => item.runKey)).size).toBe(54);
+  expect(planned).toHaveLength(92);
+  expect(new Set(planned.map(item => item.runKey)).size).toBe(92);
   const batch = planned.filter(item => item.task.category === 'catalogue');
   expect(batch).toHaveLength(20);
   expect(batch.slice(0, 10).map(item => item.photoIndex)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
   expect(batch.at(-1)).toMatchObject({ runTag: 'r2', photoIndex: 9, runKey: 'E15-ten-photo-catalogue__r2__p10' });
   const rows = planned.map(item => ({ item, record: null }));
   expect(summarizeEvalSets(rows)).toMatchObject([
-    { set: 'everyday', tasks: 10, planned: 38, recorded: 0 },
-    { set: 'ladder', tasks: 6, planned: 12, outputs: 0 },
-    { set: 'followup', tasks: 2, planned: 4, improved: 0 },
+    { set: 'everyday', tasks: 25, planned: 68, recorded: 0 },
+    { set: 'ladder', tasks: 9, planned: 18, outputs: 0 },
+    { set: 'followup', tasks: 3, planned: 6, improved: 0 },
   ]);
   expect(summarizeEvalBatches(rows)).toMatchObject([
     { planned: 10, outputs: 0, layoutScore: null, consistent: false },
@@ -42,31 +42,48 @@ it('keeps the hard default and runs the selected development sets', async () => 
   ]);
 });
 
-it('selects 31 dev and 19 held-out tasks with ten distinct fresh source photos', async () => {
+it('moves the 19 previous holdout tasks into a second development cohort', async () => {
+  const options = parseCliArgs(['--out', '/tmp/eval', '--split', 'dev']);
+  const { tasks } = await loadEvalTaskSelection(path, options.sets, options.split);
+  const retired = tasks.filter(isRetiredHoldout);
+  expect(retired).toHaveLength(19);
+  expect(retired.filter(task => /^H[0-9]+$/.test(task.id))).toHaveLength(10);
+  expect(tasks.filter(task => evalTaskSplit(task) === 'dev' && !isRetiredHoldout(task))).toHaveLength(31);
+});
+
+it('selects the fresh fixtures only for held-out runs and resolves them inside the checkout', async () => {
+  const options = parseCliArgs(['--out', '/tmp/eval/heldout', '--split', 'heldout', '--repeats', '3']);
+  const { tasks, defaultPhotoRoot } = await loadEvalTaskSelection(path, options.sets, options.split);
+  const development = (await loadEvalTaskSelection(path, options.sets)).tasks;
+  const used = new Set(development.flatMap(task => [...task.photoPaths, ...(task.referencePhotoPaths ?? [])].map(file => basename(file))));
+  expect(tasks).toHaveLength(24);
+  const photoCounts: Record<string, number> = {};
+  for (const task of tasks) {
+    expect(isFreshHoldout(task)).toBe(true);
+    expect(isRetiredHoldout(task)).toBe(false);
+    expect(task.rubric.length).toBeGreaterThanOrEqual(3);
+    expect(task.measures?.some(check => check.kind === 'size')).toBe(true);
+    photoCounts[task.category] = (photoCounts[task.category] ?? 0) + task.photoPaths.length;
+    for (const file of task.photoPaths) {
+      expect(file.startsWith(HOLDOUT_FIXTURE_PREFIX)).toBe(true);
+      expect(resolveEvalPhotoPath(file, defaultPhotoRoot)).toBe(resolve('tests/fixtures/photos/smb', file));
+      expect(used.has(basename(file))).toBe(false);
+      used.add(basename(file));
+    }
+  }
+  expect(photoCounts).toEqual({ catalogue: 8, straighten: 5, framing: 4, composite: 4, glass: 5, upscale: 4 });
+  expect(planEvalQueueItems(tasks, options)).toHaveLength(90);
+});
+
+it('plans both development cohorts and the fresh holdout while skipping quarantine', async () => {
   const options = parseCliArgs(['--out', '/tmp/eval', '--split', 'all', '--repeats', '3']);
   const { tasks } = await loadEvalTaskSelection(path, options.sets, options.split);
-  const development = tasks.filter(task => evalTaskSplit(task) === 'dev');
-  const heldout = tasks.filter(task => evalTaskSplit(task) === 'heldout');
-  const fresh = heldout.filter(isFreshHoldout);
-  expect(development).toHaveLength(31);
-  expect(development.filter(task => evalTaskSet(task) === 'hard')).toHaveLength(13);
-  expect(heldout).toHaveLength(19);
-  expect(fresh).toHaveLength(10);
-  expect((await loadEvalTaskSelection(path, options.sets, 'heldout')).tasks).toEqual(heldout);
-  const used = new Set(tasks.filter(task => !isFreshHoldout(task)).flatMap(task =>
-    [...task.photoPaths, ...(task.referencePhotoPaths ?? [])].map(path => basename(path))));
-  for (const task of fresh) {
-    expect(task.photoPaths).toHaveLength(1);
-    const file = basename(task.photoPaths[0]!);
-    expect(used.has(file)).toBe(false);
-    used.add(file);
-  }
   const planned = planEvalQueueItems(tasks, options);
-  expect(planned).toHaveLength(174);
-  expect(planned.some(item => item.task.id === 'T9-upscale-01')).toBe(false);
-  for (const family of ['glass', 'composite', 'framing', 'upscale']) {
-    expect(planned.some(item => item.task.category === family)).toBe(true);
-  }
+  expect(planned).toHaveLength(264);
+  expect(planned.filter(item => evalTaskSplit(item.task) === 'dev')).toHaveLength(174);
+  expect(planned.filter(item => isRetiredHoldout(item.task))).toHaveLength(57);
+  expect(planned.filter(item => isFreshHoldout(item.task))).toHaveLength(90);
+  expect(planned.every(item => item.task.status === 'frontier')).toBe(true);
 });
 
 it('records the broken fixture and permits an explicit diagnostic run', async () => {

@@ -14,15 +14,17 @@ Judge crop coordinates stay with the judge. The benchmark controller and its out
 
 ## Split
 
-| Set | Dev tasks | Held-out tasks from the existing benchmark | New held-out tasks |
+| Set | Original dev tasks in scoring | Previous held-out tasks now in dev | Fresh held-out tasks |
 | --- | ---: | ---: | ---: |
-| Hard | 13 | 0 | 0 |
-| Everyday | 10 | 5 | 10 |
+| Hard | 12 | 0 | 0 |
+| Everyday | 10 | 15 | 24 |
 | Difficulty ladder | 6 | 3 | 0 |
 | Follow-up | 2 | 1 | 0 |
-| Total | 31 | 9 | 10 |
+| Total | 30 | 19 | 24 |
 
-The catalogue task adds nine photo trials to each dev repeat. T9 is the only quarantined fixture because its benchmark source and native comparison photo have different framing. Even a faithful enlargement can fail its fidelity check. Three scored repeats now give 117 dev and 57 held-out photo trials. Unsolved tasks stay in the frontier and earn the rubric credit they achieve. The ladder and follow-up reuse some hard-set photos. The ten added sources are distinct from all earlier manifest sources and references.
+T9 is the only quarantined fixture because its benchmark source and native comparison photo have different framing. Even a faithful enlargement can fail its fidelity check. Unsolved tasks stay in the frontier and earn the rubric credit they achieve. The ladder and follow-up reuse some hard-set photos.
+
+Three scored repeats give 174 dev photo trials, including 57 in the `dev-retired-holdout` breakdown. The development catalogue adds nine photo trials per repeat. The fresh held-out set has 30 distinct source photos across 24 tasks, including two four-photo catalogue tasks. It contributes 90 photo trials over three repeats to both the `heldout` and `heldout-fresh` rows. The historical runs below used the earlier split and fixture set.
 
 ## Main baseline and repeatability
 
