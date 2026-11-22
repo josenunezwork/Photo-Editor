@@ -68,7 +68,8 @@ function strataFor(output: CalibrationOutput, index: VotesByOutput, tone: ToneRe
   if (majorities.some(labels => new Set(labels.filter(label => label !== null)).size > 1)) groups.push('judge-vs-judge');
   if (output.ready && output.savedPass === false) groups.push('ready-but-failed');
   if (majorities.every(labels => labels.every(label => label === 'pass'))) groups.push('clear-pass');
-  if (majorities.some(labels => labels.every(label => label === 'fail'))) groups.push('clear-fail');
+  const references = majorities.map(unanimousReference);
+  if (references.includes('fail') && references.every(label => label === 'pass' || label === 'fail')) groups.push('clear-fail');
   return groups;
 }
 
@@ -200,17 +201,6 @@ export function renderCalibrationReport(
       });
     }
   }
-  const completePack = labelledCheckCount > 0 && contested.get('All checks')?.trials === labelledCheckCount;
-  if (completePack) {
-    for (const output of outputs) {
-      for (const check of output.task.rubric) {
-        const type = checkType(output.task, check.id);
-        const observed = contested.get(type);
-        const verdict = acceptanceCheck(majoritiesFor(index, output, check.id), observed ? observed.successes / observed.trials : null);
-        if (verdict !== 'excluded') tally(acceptance, type, verdict === 'pass');
-      }
-    }
-  }
   for (const { output, blindId } of pack) {
     for (const check of output.task.rubric) {
       const type = checkType(output.task, check.id);
@@ -231,6 +221,17 @@ export function renderCalibrationReport(
       JUDGE_FAMILIES.forEach((family, familyIndex) => {
         if (majorities[familyIndex] !== null) tally(reference === 'pass' ? sensitivity : specificity, family, majorities[familyIndex] === reference);
       });
+    }
+  }
+  const completePack = labelledCheckCount > 0 && contested.get('All checks')?.trials === labelledCheckCount;
+  if (completePack) {
+    for (const output of outputs) {
+      for (const check of output.task.rubric) {
+        const type = checkType(output.task, check.id);
+        const observed = contested.get(type);
+        const verdict = acceptanceCheck(majoritiesFor(index, output, check.id), observed ? observed.successes / observed.trials : null);
+        if (verdict !== 'excluded') tally(acceptance, type, verdict === 'pass');
+      }
     }
   }
   const toneRows = outputs.flatMap(output => {

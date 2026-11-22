@@ -84,6 +84,12 @@ it('samples distinct pixels across disagreements, historical Ready failures, and
   expect(report).toContain('1/2 (50.0%)');
   expect(report).toContain('| badge removal | 1/2 (50.0%) |');
   expect(report).toContain('| badge-removed | pass | fail | uncertain |');
+  expect(report).toContain('Acceptance remains uncalibrated');
+
+  const complete = [...votes, ...pack.flatMap(({ output }) => votesFor(output, ['pass', 'pass', 'pass'], 'label'))];
+  const finalReport = renderCalibrationReport(outputs, [], complete, readings, pack);
+  expect(finalReport).toMatch(/\| badge removal \| 0\/5 .* \| eligible \| 2\/6 \(33\.3%\) \|/);
+  expect(finalReport).not.toContain('Acceptance remains uncalibrated');
 });
 
 it('requires complete check coverage and a tool-free successful ACP transcript', () => {

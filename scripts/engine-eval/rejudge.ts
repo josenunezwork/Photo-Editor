@@ -48,41 +48,54 @@ async function runFamily(options: {
   let sent = 0;
   let failed = 0;
   let nextDispatch = 0;
-  outputsLoop: for (const output of outputs) {
-    signal.throwIfAborted();
-    const blindId = options.blindIds?.get(output.id) ?? output.id;
-    let evidence: ReturnType<typeof calibrationEvidence> | undefined;
-    const repeatCount = phase === 'label' ? 1 : STAGE_REPEATS;
-    for (let repeat = 1; repeat <= repeatCount; repeat++) {
-      const key = { family: judge.family, outputId: output.id, phase, repeat };
-      if (previous.has(voteKey(key))) continue;
-      evidence ??= calibrationEvidence(await loadJudgeInput(output), blindId);
-      await pause(Math.max(0, nextDispatch - performance.now()), undefined, { signal });
-      const start = performance.now();
-      let checks: CalibrationCheck[] | null = null;
-      let error: string | null = null;
-      try {
-        const answer = await judge.dispatch(evidence, signal);
-        checks = parseCalibrationChecks(answer, output.task.rubric.map(check => check.id));
-      } catch (cause) {
-        signal.throwIfAborted();
-        error = detail(cause);
+  let halted = false;
+  let index = 0;
+  const repeatCount = phase === 'label' ? 1 : STAGE_REPEATS;
+  const run = async () => {
+    while (!halted && index < outputs.length) {
+      signal.throwIfAborted();
+      const output = outputs[index++]!;
+      const blindId = options.blindIds?.get(output.id) ?? output.id;
+      let evidence: ReturnType<typeof calibrationEvidence> | undefined;
+      for (let repeat = 1; repeat <= repeatCount && !halted; repeat++) {
+        const key = { family: judge.family, outputId: output.id, phase, repeat };
+        if (previous.has(voteKey(key))) continue;
+        evidence ??= calibrationEvidence(await loadJudgeInput(output), blindId);
+        const scheduled = Math.max(nextDispatch, performance.now());
+        nextDispatch = scheduled + spacing;
+        await pause(Math.max(0, scheduled - performance.now()), undefined, { signal });
+        if (halted) break;
+        const start = performance.now();
+        let checks: CalibrationCheck[] | null = null;
+        let error: string | null = null;
+        try {
+          const answer = await judge.dispatch(evidence, signal);
+          checks = parseCalibrationChecks(answer, output.task.rubric.map(check => check.id));
+        } catch (cause) {
+          signal.throwIfAborted();
+          error = detail(cause);
+        }
+        const vote: CalibrationVote = { ...key, durationMs: Math.round(performance.now() - start), checks, error };
+        await appendFile(path, JSON.stringify(vote) + '\n', { mode: 0o600 });
+        sent++;
+        if (error) {
+          failed++;
+          consecutiveFailures++;
+          console.error(`${judge.family} ${phase} ${blindId}/${repeat}: ${error}`);
+          halted ||= consecutiveFailures >= 3 || /rate.limit|subscription limit|cleanup-uncertain/i.test(error);
+        } else {
+          consecutiveFailures = 0;
+        }
+        if (sent % 20 === 0) console.log(`${judge.family} ${phase}: ${sent} dispatched, ${failed} errors.`);
       }
-      const vote: CalibrationVote = { ...key, durationMs: Math.round(performance.now() - start), checks, error };
-      await appendFile(path, JSON.stringify(vote) + '\n', { mode: 0o600 });
-      nextDispatch = performance.now() + spacing;
-      sent++;
-      if (error) {
-        failed++;
-        consecutiveFailures++;
-        console.error(`${judge.family} ${phase} ${blindId}/${repeat}: ${error}`);
-        if (consecutiveFailures >= 3 || /rate.limit|subscription limit|cleanup-uncertain/i.test(error)) break outputsLoop;
-      } else {
-        consecutiveFailures = 0;
-      }
-      if (sent % 20 === 0) console.log(`${judge.family} ${phase}: ${sent} dispatched, ${failed} errors.`);
     }
-  }
+  };
+  // The Gemini transport takes longer per call. Two isolated ACP sessions share the same dispatch throttle.
+  const workers = judge.family === 'agy-cli' ? 2 : 1;
+  const results = await Promise.allSettled(Array.from({ length: workers }, async () => {
+    try { await run(); } catch (error) { halted = true; throw error; }
+  }));
+  for (const result of results) if (result.status === 'rejected') throw result.reason;
   console.log(`${judge.family} ${phase}: ${sent} dispatched, ${failed} errors.`);
 }
 
