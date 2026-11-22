@@ -1,5 +1,6 @@
 import { issueGeneralImageFrameKeep } from '@/lib/automation/generalImage/framing';
 import { planGeneralImageFrame, renderGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
+import { prepareLocalPhotoFrame, renderRetainedLocalPhotoFrame } from '@/lib/automation/generalImage/localFrameRunner';
 import { issueGeneralImageUpscaleKeep } from '@/lib/automation/generalImage/upscale';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -129,6 +130,47 @@ describe('general image canvas host', () => {
     useEditorStore.getState().undo();
     expect(useEditorStore.getState().document).toMatchObject({ ...nativeSize, layers: [layer] });
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it('keeps a local shop frame on the native source and restores the exact original resources on Undo', async () => {
+    const nativeSize = { width: 200, height: 160 };
+    const output = { width: 120, height: 120 };
+    const base = createRasterLayer({ id: 'base', name: 'Source', ...nativeSize });
+    const document = createDocument({ id: 'local-frame', name: 'Source', ...nativeSize, layers: [base], activeLayerId: base.id });
+    useEditorStore.getState().setDocument(document);
+    const install = vi.fn(() => true);
+    const dispose = vi.fn();
+    useEditorStore.setState({ resourceBridge: { installLayerPixelsChecked: install, disposeLayer: dispose } as unknown as LayerResourceBridge });
+    const native = new Uint8Array(nativeSize.width * nativeSize.height * 4);
+    for (let y = 0; y < nativeSize.height; y++) {
+      for (let x = 0; x < nativeSize.width; x++) {
+        const subject = x >= 60 && x < 120 && y >= 25 && y < 115;
+        native.set(subject ? [x, 45, 65, 255] : [210, 220, 228, 255], (y * nativeSize.width + x) * 4);
+      }
+    }
+    const compositor = { ...compositorWithPixels(nativeSize.width, nativeSize.height, native), caps: { maxTextureSize: 4096 } };
+    const port = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 1 });
+    const signal = new AbortController().signal;
+    const { asset, binding } = (await port.capture(signal))!;
+    const draft = prepareLocalPhotoFrame('Resize to 120 × 120 px with 10% margins. Replace the background with white.', asset)!;
+    const request = { binding, pixels: draft.pixels, name: 'Frame', form: 'replacement' as const, signal };
+    const frameKeep = issueGeneralImageFrameKeep({ ...draft.frame, binding, source: asset, pixels: draft.pixels });
+    await expect(port.publish({ ...request, frameKeep: { ...frameKeep } })).resolves.toMatchObject({ status: 'invalid' });
+    await expect(port.publish({ ...request, frameKeep, canonicalRegionKey: 'marked-area' })).resolves.toMatchObject({ status: 'invalid' });
+    expect(install).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    const before = useEditorStore.getState().document;
+    await expect(port.publish({ ...request, frameKeep })).resolves.toMatchObject({ status: 'published' });
+    expect(useEditorStore.getState().document).toMatchObject(output);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    const expected = renderRetainedLocalPhotoFrame({ ...nativeSize, data: native }, output, draft.frame);
+    expect(install.mock.calls[0]).toContainEqual(expected);
+    expect(Array.from(expected.slice(0, 4))).toEqual([255, 255, 255, 255]);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toMatchObject({ ...nativeSize, layers: before?.layers, activeLayerId: base.id });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(dispose).toHaveBeenCalledOnce();
+    expect(decodeGeneralImagePixels(asset)).toEqual(native);
   });
 
   it('captures the current selection as an immutable editable mask with the source witness', async () => {

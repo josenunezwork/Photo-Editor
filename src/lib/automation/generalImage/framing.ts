@@ -60,6 +60,12 @@ export interface GeneralImageRetainedFrame {
   readonly transform: GeneralImageFrameTransform;
   readonly subjectMask: (Size & { readonly alpha8Base64: string }) | null;
   readonly requestedSize: Size | null;
+  readonly localRaster?: Readonly<{
+    background: readonly [number, number, number] | 'transparent' | null;
+    padding: readonly [number, number, number] | null;
+    sourceAlphaCutout: boolean;
+    refractiveTrimap: boolean;
+  }>;
 }
 
 export interface GeneralImageFrameKeep extends GeneralImageRetainedFrame {

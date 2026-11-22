@@ -1763,14 +1763,20 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
               native.set(strip, y * fullWidth * 4);
             }
             const source = { width: fullWidth, height: fullHeight, data: native };
-            const matte = generalImageRetainedFrameMatte(frameKeep);
-            candidate = new Uint8Array(checkedRgba8BufferByteLength(frameSize.width, frameSize.height));
-            const renderRows = Math.max(1, Math.floor(65_536 / frameSize.width));
-            for (let y = 0; y < frameSize.height; y += renderRows) {
-              const strip = { y, height: Math.min(renderRows, frameSize.height - y) };
-              candidate.set(renderGeneralImageFrame(source, frameSize, frameKeep.transform, matte, strip), y * frameSize.width * 4);
-              await yieldCanvasHostSlice();
+            if (frameKeep.localRaster) {
+              const { renderRetainedLocalPhotoFrame } = await import('@/lib/automation/generalImage/localFrameRunner');
               if (!generalImageSignalIsLive(signal)) return Object.freeze({ status: 'cancelled' as const });
+              candidate = renderRetainedLocalPhotoFrame(source, frameSize, frameKeep);
+            } else {
+              const matte = generalImageRetainedFrameMatte(frameKeep);
+              candidate = new Uint8Array(checkedRgba8BufferByteLength(frameSize.width, frameSize.height));
+              const renderRows = Math.max(1, Math.floor(65_536 / frameSize.width));
+              for (let y = 0; y < frameSize.height; y += renderRows) {
+                const strip = { y, height: Math.min(renderRows, frameSize.height - y) };
+                candidate.set(renderGeneralImageFrame(source, frameSize, frameKeep.transform, matte, strip), y * frameSize.width * 4);
+                await yieldCanvasHostSlice();
+                if (!generalImageSignalIsLive(signal)) return Object.freeze({ status: 'cancelled' as const });
+              }
             }
           } catch {
             return Object.freeze({ status: signal.aborted ? 'cancelled' as const : 'failed' as const });

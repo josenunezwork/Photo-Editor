@@ -13,12 +13,13 @@ import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/ask
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
-import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_LIMITS, type GeneralImageCapture } from '@/lib/automation/generalImage/types';
 
 interface HostProps {
   readonly initialGoal: string;
   readonly express?: boolean;
   readonly autoStartLocalUpscale?: boolean;
+  readonly localFrameCapture?: GeneralImageCapture;
   readonly onLocalUpscaleChange?: (active: boolean) => void;
   readonly revealAddress?: boolean;
   readonly confirmFromAsk?: boolean;
@@ -33,9 +34,11 @@ interface HostProps {
 }
 
 type TaskHost = ComponentType<HostProps>;
+type TaskOpenRequest = Readonly<{ goal: string; localUpscale?: true; localFrameCapture?: GeneralImageCapture }>;
+type TaskRequest = TaskOpenRequest & Readonly<{ key: string; express: boolean; confirm?: boolean }>;
 
 /** A gesture owns the optional import, preserving Ask if the task code cannot load. */
-export function GeneralImageTaskEntry({ initialGoal, actions, projectId, projects, onOpenChange, onTryOnDevice, onKept, renderQuickVersion, expressRequest = null, openRequest = null }: Omit<HostProps, 'onClose' | 'onComplete' | 'express' | 'revealAddress' | 'confirmFromAsk' | 'reviewBeforeSend' | 'autoStartLocalUpscale' | 'onLocalUpscaleChange'> & Readonly<{ onOpenChange?: (open: boolean, localUpscale?: true) => void; onKept?: (result: Extract<GeneralImageTaskCompletion, { outcome: 'kept' }>) => void;
+export function GeneralImageTaskEntry({ initialGoal, actions, projectId, projects, onOpenChange, onTryOnDevice, onKept, renderQuickVersion, expressRequest = null, openRequest = null }: Omit<HostProps, 'onClose' | 'onComplete' | 'express' | 'revealAddress' | 'confirmFromAsk' | 'reviewBeforeSend' | 'autoStartLocalUpscale' | 'localFrameCapture' | 'onLocalUpscaleChange'> & Readonly<{ onOpenChange?: (open: boolean, onDevice?: true) => void; onKept?: (result: Extract<GeneralImageTaskCompletion, { outcome: 'kept' }>) => void;
   /** A first request sent from Ask's own box while a setup is remembered; a new `id` is a new request. */
   expressRequest?: Readonly<{ id: number; goal: string }> | null;
   /**
@@ -44,14 +47,14 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
    * two send buttons, which is their own send with the sharing choice in view (ADR 0097). With neither, it is the
    * ordinary form with the address showing. A new `id` opens it again; a re-render with the same `id` does nothing.
    */
-  openRequest?: Readonly<{ id: number; goal: string; localUpscale?: true }> | null }>) {
+  openRequest?: (TaskOpenRequest & Readonly<{ id: number }>) | null }>) {
   const setup = useSyncExternalStore(generalImageSessionSetup.subscribe, generalImageSessionSetup.get, generalImageSessionSetup.get);
   const offered = useSyncExternalStore(generalImageSessionSetup.subscribe, generalImageSessionSetup.getOffer, generalImageSessionSetup.getOffer);
   const connection = useSyncExternalStore(generalImageConnection.subscribe, generalImageConnection.get);
   const { reconnect, reconnecting } = useGeneralImageReconnect();
   const [pendingConnectionGoal, setPendingConnectionGoal] = useState<string | null>(null);
   const needsReconnect = connection.needsReconnect === true || pendingConnectionGoal !== null;
-  const [request, setRequest] = useState<Readonly<{ key: string; goal: string; express: boolean; confirm?: boolean; localUpscale?: true }> | null>(null);
+  const [request, setRequest] = useState<TaskRequest | null>(null);
   const [revealAddress, setRevealAddress] = useState(false);
   const servedRequest = useRef<number | null>(null);
   const servedOpenRequest = useRef<number | null>(null);
@@ -63,7 +66,7 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
   const launchSection = useRef<HTMLElement>(null);
   const task = useRef<HTMLDivElement>(null);
   const restoreFocus = useRef(false);
-  const [completion, setCompletion] = useState<GeneralImageTaskCompletion | null>(null);
+  const [completion, setCompletion] = useState<(GeneralImageTaskCompletion & { readonly localFrame?: true }) | null>(null);
   const [conversation, setConversation] = useState<HTMLElement | null>(null);
   const askRoot = useRef<HTMLElement | null>(null);
   const completionNotice = useRef<HTMLParagraphElement>(null);
@@ -98,14 +101,15 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
   useEffect(() => {
     if (!openRequest || servedOpenRequest.current === openRequest.id) return;
     servedOpenRequest.current = openRequest.id;
-    const localUpscale = openRequest.localUpscale;
-    if (!localUpscale && generalImageConnection.get().needsReconnect) { setPendingConnectionGoal(openRequest.goal); return; }
+    const { localUpscale, localFrameCapture, goal } = openRequest;
+    const onDevice = localUpscale || localFrameCapture;
+    if (!onDevice && generalImageConnection.get().needsReconnect) { setPendingConnectionGoal(goal); return; }
     // The address field is revealed only when nothing is kept or offered to prefill it.
-    open({ key: `open-${openRequest.id}`, goal: openRequest.goal, express: false, confirm: !localUpscale && !!(setup || offered), localUpscale }, !localUpscale && !setup && !offered);
+    open({ key: `open-${openRequest.id}`, goal, express: false, confirm: !onDevice && !!(setup || offered), localUpscale, localFrameCapture }, !onDevice && !setup && !offered);
   // The request id is the trigger; `setup` and `offered` are read at that moment, as a click would read them.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openRequest]);
-  function open(next: Readonly<{ key: string; goal: string; express: boolean; confirm?: boolean; localUpscale?: true }> | null = null, address = false) {
+  function open(next: TaskRequest | null = null, address = false) {
     if (opening.current || Host && hostVisible) return;
     if (Host && !next) { setHostVisible(true); onOpenChange?.(true); return; }
     setCompletion(null);
@@ -114,18 +118,18 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
     setRevealAddress(address);
     opening.current = true;
     // The build flag must guard the import itself so offline builds do not pull the engine's host graph into agent-image-task.
-    void (__AGENTIC_PROVIDERS__ ? import('./GeneralImageTaskHost') : Promise.reject(new Error('Image engine unavailable.'))).then(module => { opening.current = false; setHost(() => module.GeneralImageTaskHost); setHostVisible(true); if (next?.localUpscale) onOpenChange?.(true, true); else onOpenChange?.(true); }, () => { opening.current = false; setFailed(true); });
+    void (__AGENTIC_PROVIDERS__ ? import('./GeneralImageTaskHost') : Promise.reject(new Error('Image engine unavailable.'))).then(module => { opening.current = false; setHost(() => module.GeneralImageTaskHost); setHostVisible(true); if (next?.localUpscale || next?.localFrameCapture) onOpenChange?.(true, true); else onOpenChange?.(true); }, () => { opening.current = false; setFailed(true); });
   }
   function complete(result: GeneralImageTaskCompletion) {
     const root = task.current?.closest<HTMLElement>('[data-creative-partner-host]') ?? null;
     askRoot.current = root;
     setConversation(root?.querySelector<HTMLElement>('[data-ask-conversation-scroll]') ?? null);
     if (result.outcome === 'kept') { keptUndo.admit(result.before, result.layerId); onKept?.(result); }
-    setCompletion(result);
+    setCompletion(request?.localFrameCapture ? { ...result, localFrame: true } : result);
     restoreFocus.current = true;
     onOpenChange?.(false);
     setHostVisible(false);
-    if (result.outcome === 'discarded') { setHost(null); setRequest(null); }
+    if (result.outcome === 'discarded' || request?.localFrameCapture) { setHost(null); setRequest(null); }
   }
   function reconnectEngine() {
     const focused = document.activeElement;
@@ -141,9 +145,9 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
   const notice = completion ? <p ref={completionNotice} role="status" data-general-image-completion={completion.outcome} className="flex items-center gap-2 px-1 py-2 text-[12px] text-secondary">
     {completion.outcome === 'kept' ? completionUndone ? COPY.keptUndone : RESULT_COPY.kept : RESULT_COPY.discarded}
     {completion.outcome === 'kept' && keptUndo.available ? <><span aria-hidden="true">·</span><button type="button" className={ASK_CONTROL_CLASS} onClick={keptUndo.undo}>{RESULT_COPY.undo}</button></> : null}
-    {completion.outcome === 'kept' && !completionUndone && !completion.upscale ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => open()}>{COPY.refineKept}</button> : null}
+    {completion.outcome === 'kept' && !completionUndone && !completion.upscale && !completion.localFrame ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => open()}>{COPY.refineKept}</button> : null}
   </p> : null;
-  const host = Host ? <div ref={task} hidden={!hostVisible} className={hostVisible ? 'flex h-full min-h-0 flex-1 flex-col' : 'hidden'}><Host key={request?.key ?? 'manual'} initialGoal={request?.goal ?? initialGoal} express={request?.express ?? false} autoStartLocalUpscale={request?.localUpscale === true} onLocalUpscaleChange={active => { if (active) onOpenChange?.(true, true); else onOpenChange?.(true); }} revealAddress={revealAddress} confirmFromAsk={request?.confirm ?? false} reviewBeforeSend={request?.confirm ?? false} actions={actions} projectId={projectId} projects={projects} renderQuickVersion={renderQuickVersion} onComplete={complete} onTryOnDevice={onTryOnDevice ? goalText => { restoreFocus.current = true; onOpenChange?.(false); setHost(null); setHostVisible(false); setRequest(null); onTryOnDevice(goalText); } : undefined} onClose={() => { restoreFocus.current = true; onOpenChange?.(false); setHost(null); setHostVisible(false); setRequest(null); }} /></div> : null;
+  const host = Host ? <div ref={task} hidden={!hostVisible} className={hostVisible ? 'flex h-full min-h-0 flex-1 flex-col' : 'hidden'}><Host key={request?.key ?? 'manual'} initialGoal={request?.goal ?? initialGoal} express={request?.express ?? false} autoStartLocalUpscale={request?.localUpscale === true} localFrameCapture={request?.localFrameCapture} onLocalUpscaleChange={active => { if (active) onOpenChange?.(true, true); else onOpenChange?.(true); }} revealAddress={revealAddress} confirmFromAsk={request?.confirm ?? false} reviewBeforeSend={request?.confirm ?? false} actions={actions} projectId={projectId} projects={projects} renderQuickVersion={renderQuickVersion} onComplete={complete} onTryOnDevice={onTryOnDevice ? goalText => { restoreFocus.current = true; onOpenChange?.(false); setHost(null); setHostVisible(false); setRequest(null); onTryOnDevice(goalText); } : undefined} onClose={() => { restoreFocus.current = true; onOpenChange?.(false); setHost(null); setHostVisible(false); setRequest(null); }} /></div> : null;
   return <>{host}{!hostVisible ? <>{notice && conversation ? createPortal(notice, conversation) : notice}<section ref={launchSection} className="grid gap-1 border-b border-ask-muted pb-3" aria-label={COPY.launch}>
     {/* The limits a person agreed to at setup, said before they send: the honest answer to how long and how much. */}
     {setup && !needsReconnect && !reconnecting ? <p className="text-[11px] leading-4 text-secondary" data-general-image-engine-bounds="true">{COPY.engineBounds(Math.round(GENERAL_IMAGE_LIMITS.taskTimeoutMs / 60_000), generalImageMoney(setup.maxModelCostMicros, 'left'), setup.allowImageServices ? generalImageMoney(setup.maxImageCostMicros, 'left') : null)}</p> : null}

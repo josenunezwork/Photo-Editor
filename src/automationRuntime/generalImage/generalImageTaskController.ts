@@ -1,5 +1,8 @@
 import { GENERAL_IMAGE_FRAME_PROGRAM_PREFIX, generalImageFrameAllowed, generalImageFramePreviewSize, issueGeneralImageFrameKeep, parseGeneralImageFrameOperation, parseGeneralImageFrameTransform, requestedGeneralImageFrameSize, sameFrameSize, sameGeneralImageFrameTransform, type GeneralImageRetainedFrame } from '@/lib/automation/generalImage/framing';
 import { planGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
+import { LOCAL_FRAME_COPY } from '@/lib/automation/generalImage/localFrameCopy';
+import { readLocalFrameRequest } from '@/lib/automation/generalImage/localFrameRequest';
+import type { LocalPhotoFrameDraft } from '@/lib/automation/generalImage/localFrameRunner';
 import type { GeneralImagePreservationCheckResult } from '@/lib/automation/generalImage/preservationRubric';
 import { GENERAL_IMAGE_UPSCALE_COPY as UPSCALE_COPY, generalImageUpscaleDimensions, generalImageUpscaleRefusal, generalImageUpscaleRequestForSource, issueGeneralImageUpscaleKeep, verifyGeneralImageUpscaleKeep, type GeneralImageUpscaleKeep, type GeneralImageUpscaleRequest } from '@/lib/automation/generalImage/upscale';
 import { measureGeneralImageUpscale, type GeneralImageUpscaler } from '@/lib/automation/generalImage/upscaleRaster';
@@ -769,8 +772,10 @@ export function createGeneralImageTaskController(
   const framedCandidates = new WeakMap<GeneralImagePixels, GeneralImageRetainedFrame>();
   const upscaleKeeps = new WeakMap<GeneralImagePixels, GeneralImageUpscaleKeep>();
   let localUpscaleTaskId: string | null = null;
+  let localFrameTaskId: string | null = null;
   let upscaleUsedWorker = false;
   const isLocalUpscaleTask = () => view.taskId !== null && view.taskId === localUpscaleTaskId;
+  const isLocalFrameTask = () => view.taskId !== null && view.taskId === localFrameTaskId;
   // Requests carry the cap only when one was configured, so default tasks keep their exact wire shape.
   const modelCallCapField = options.maxModelCalls === undefined ? {} : { maxModelCalls: modelCallCap };
   const listeners = new Set<() => void>();
@@ -1454,7 +1459,7 @@ export function createGeneralImageTaskController(
   };
   // A result delivered at the hard deadline continues like an expired task; Keep is closed after the deadline.
   const deadlineEnded = () => ['ready', 'partial'].includes(view.phase) && !running && view.taskId !== null && (now() >= deadline || abort?.signal.aborted === true);
-  const continuationAvailable = () => !disposed && input !== null && !publicationUncertain && !modelReceiptInvalid && !keeping && transition === null
+  const continuationAvailable = () => !disposed && !isLocalFrameTask() && input !== null && !publicationUncertain && !modelReceiptInvalid && !keeping && transition === null
     && (['published', 'stopped', 'expired'].includes(view.phase) || deadlineEnded()) && assignmentTasks < GENERAL_IMAGE_LIMITS.maxAssignmentTasks
     && (view.taskId === null || retirements.get(view.taskId)?.settled.result !== false);
   const serviceAvailability = () => generalImageServiceAvailability({
@@ -1657,7 +1662,7 @@ export function createGeneralImageTaskController(
       ...view,
       canContinue: continuationAvailable(),
       canProceed: canProceed(),
-      pendingPaidTurn: view.taskId !== null ? currentPendingPaidTurn() : null,
+      pendingPaidTurn: view.taskId !== null && !isLocalFrameTask() ? currentPendingPaidTurn() : null,
     };
     emit();
   };
@@ -1994,7 +1999,7 @@ export function createGeneralImageTaskController(
   };
 
   const retireWorker = (id = activeTaskId()): Promise<boolean> => {
-    if (id === null || id === localUpscaleTaskId && !upscaleUsedWorker) return Promise.resolve(true);
+    if (id === null || id === localFrameTaskId || id === localUpscaleTaskId && !upscaleUsedWorker) return Promise.resolve(true);
     if (id === view.taskId) plannerEvidence.reset();
     const previous = retirements.get(id);
     if (previous) return previous.promise;
@@ -7159,6 +7164,36 @@ export function createGeneralImageTaskController(
     }
   };
 
+  const deliverLocalFrame = ({ pixels, frame, measured, opaquePixels }: LocalPhotoFrameDraft) => {
+    abort = new AbortController();
+    placeholderRequirement = false;
+    const startedAt = now();
+    deadline = startedAt + taskTimeoutMs;
+    const size = frame.requestedSize ?? pixels;
+    const summary = LOCAL_FRAME_COPY.ready(size.width, size.height);
+    const totalPixels = pixels.width * pixels.height;
+    const candidate: GeneralImageCandidate = Object.freeze({
+      id: `candidate-${++candidateSequence}`, pixels, frame: frame.transform, summary, reviewSummary: summary,
+      review: 'unreviewed', reviewRevision: view.intentRevision, hardChecks: 'passed',
+      requirementIds: Object.freeze(view.requirements.map(requirement => requirement.id)), metRequirementIds: [],
+      measurement: Object.freeze({ changedPixels: totalPixels, totalPixels, meanAbsoluteDelta: 0, maxOutsideMaskDelta: null, opaquePixels }),
+    });
+    const gate: GeneralImageDeliveryGateResult = Object.freeze({ pass: true, failures: Object.freeze([]), measured });
+    gateResults.set(pixels, gate);
+    framedCandidates.set(pixels, frame);
+    options.onRetainedFrame?.(pixels, frame);
+    deadlineDelivery = { taskId: view.taskId!, candidateId: candidate.id };
+    set({ startedAt, deadlineAt: deadline, phase: 'ready', terminalReason: 'accepted', summary, experiments: 1,
+      candidates: Object.freeze([candidate]), selectedCandidateId: candidate.id,
+      delivery: deliveryOf(candidate, 'accepted', null, { gate, rank: [] }),
+    });
+    recordTask('ready');
+  };
+
+  const prepareLocalFrame = async (goal: string, source: GeneralImageAsset, nativeSize: GeneralImageTaskInput['nativeSourceSize'], signal: AbortSignal) =>
+    import('@/lib/automation/generalImage/localFrameRunner').then(({ prepareLocalPhotoFrame }) =>
+      signal.aborted ? null : prepareLocalPhotoFrame(goal, source, nativeSize)).catch(() => null);
+
   const runLocalUpscale = async (request: GeneralImageUpscaleRequest) => {
     const captured = input!;
     const source = sourceAsset(captured.assets)!;
@@ -7297,7 +7332,7 @@ export function createGeneralImageTaskController(
   const canExportMethod = () => !criteriaReconciliation.hasPending() && !disposed && pendingDirection === null && view.taskId !== null && !['idle', 'stopped', 'expired', 'failed'].includes(view.phase);
 
   const runContinuation = async (direction: string | null, requestedCount: 1 | 3): Promise<void> => {
-    if (isLocalUpscaleTask() || stopTeardown || variantBatch.active || disposed || transition !== null || publicationUncertain || modelReceiptInvalid || input === null || !(['published', 'stopped', 'expired'].includes(view.phase) || deadlineEnded()) || assignmentTasks >= GENERAL_IMAGE_LIMITS.maxAssignmentTasks || (direction !== null && (direction.trim().length === 0 || direction.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters))) return;
+    if (isLocalUpscaleTask() || isLocalFrameTask() || stopTeardown || variantBatch.active || disposed || transition !== null || publicationUncertain || modelReceiptInvalid || input === null || !(['published', 'stopped', 'expired'].includes(view.phase) || deadlineEnded()) || assignmentTasks >= GENERAL_IMAGE_LIMITS.maxAssignmentTasks || (direction !== null && (direction.trim().length === 0 || direction.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters))) return;
     const oldTask = view.taskId; const continuationEpoch = ++epoch; const captureAbort = new AbortController(); transition = { epoch: continuationEpoch, abort: captureAbort, kind: 'continue' }; set({ transitionPending: true });
     try {
       if (!(await retireWorker(oldTask))) { if (!disposed && transition?.epoch === continuationEpoch) set({ summary: 'The previous worker task could not be retired. Continue is blocked.', notice: { kind: 'retirement-failed', text: 'The previous worker task could not be retired.' } }); return; }
@@ -7487,12 +7522,18 @@ export function createGeneralImageTaskController(
       const starting = { epoch: startEpoch, abort: startAbort, kind: 'start' as const };
       transition = starting; releaseHeld(); abort?.abort(); endDeadline(); set({ transitionPending: true });
       try {
+        const localFrame = !localUpscale && nextInput.assets.length === 1 && !nextInput.areaEdit && !nextInput.canonicalRegionKey
+          && !nextInput.canonicalRegion && !nextInput.requireInitialPlan && !nextInput.selectedMethods?.length
+          && !nextInput.originalReferenceSharing && readLocalFrameRequest(nextInput.goal)
+          ? await prepareLocalFrame(nextInput.goal, source, nextInput.nativeSourceSize, startAbort.signal)
+          : null;
+        if (disposed || transition !== starting || epoch !== startEpoch || startAbort.signal.aborted) return;
         const retired = await retireWorker(view.taskId);
         if (disposed || transition !== starting || epoch !== startEpoch || startAbort.signal.aborted) return;
         if (!retired) { set({ phase: 'failed', terminalReason: 'internal', error: 'The previous worker task could not be retired. Pair again before starting a new task.', notice: { kind: 'retirement-failed', text: 'The previous worker task could not be retired.' } }); return; }
-      const selectedReferenceCapability = localUpscale ? undefined : await ordinaryGeneralImageSelectedReferenceCapability(worker, nextInput.selectedMethods ?? [], startAbort.signal);
+      const selectedReferenceCapability = localUpscale || localFrame ? undefined : await ordinaryGeneralImageSelectedReferenceCapability(worker, nextInput.selectedMethods ?? [], startAbort.signal);
       if (disposed || transition !== starting || epoch !== startEpoch || startAbort.signal.aborted) return;
-      const selectedSupportSetCapability = localUpscale || nextInput.assets.some(asset => asset.role === 'reference') ? undefined : await ordinaryGeneralImageSelectedSupportSetCapability(worker, nextInput.selectedMethods ?? [], startAbort.signal);
+      const selectedSupportSetCapability = localUpscale || localFrame || nextInput.assets.some(asset => asset.role === 'reference') ? undefined : await ordinaryGeneralImageSelectedSupportSetCapability(worker, nextInput.selectedMethods ?? [], startAbort.signal);
       if (disposed || transition !== starting || epoch !== startEpoch || startAbort.signal.aborted) return;
       methods = new GeneralImageMethods(makeTaskId, selectedReferenceCapability, selectedSupportSetCapability); pendingMethod = null; progress.clear(); candidateFamilies.clear(); manualMethodReview = false;
       if (!verifyProjectMethodEvidence(nextInput.selectedMethodEvidence ?? []) || !(await methods.addSelected(nextInput.selectedMethods ?? [], nextInput.selectedMethodEvidence ?? [], nextInput.selectedMethodLearning ?? []))) { set({ phase: 'failed', terminalReason: 'internal', error: 'A selected project method is invalid.' }); return; }
@@ -7545,8 +7586,13 @@ export function createGeneralImageTaskController(
       stoppedTaskId = null; stoppedBatchPriorReservationIds = null; imageServiceBlocked = null; modelAllowance = input.maxModelCostMicros; taskModelReserved = 0; repairModelCalls = 0; repairTurnDeadlines = 0; reviseRepairAttempts = 0; completedRepairAttempts = 0; runningBest = null; routingReason = 'routine'; pairedRoutingFingerprint = null; modelReceiptInvalid = false; taskImageCeilings = 0; taskImageCalls = 0; turnPaidImageCalls = 0; turnPaidImageCallLimit = input.candidateCount === 3 ? 3 : singleTurnPaidImageLimit; paidImageCandidateIds.clear(); publicationUncertain = false; currentSourceKey = input.sourceKey; transition = null;
       recomputeAssignmentReserved();
       localUpscaleTaskId = localUpscale ? nextTaskId : null;
+      localFrameTaskId = localFrame ? nextTaskId : null;
       upscaleUsedWorker = false;
       view = { ...createInitialView(), inspectionLimit: GENERAL_IMAGE_ORDINARY_TASK_INSPECTION_LIMIT, methods: methods.views(), pace: view.pace, taskId: nextTaskId, assignmentId: nextAssignmentId, step: assignmentTasks, source: input.assets.find(asset => asset.role === 'source') ?? null, goal: input.goal, requirements: Object.freeze([defaultRequirement(input.goal)]), spendSnapshot, ledgerState, ledgerMessage, priorSpendUnknown, imageCostMicros: assignmentReserved, imageHeldMicros, imageUnconfirmedMicros, unconfirmedHolds, ...(priorImageReceipts ? { imageReceipts: priorImageReceipts } : {}), stopSettlement: null, pendingPaidTurn: Object.freeze({ remainingImages: turnPaidImageCallLimit, pausedProposalImages: null }), modelCostMicros: modelReserved, modelAllowanceMicros: modelAllowance, modelReceipts: priorModelReceipts }; emit();
+      if (localFrame) {
+        if (!disposed && epoch === startEpoch && !startAbort.signal.aborted && view.taskId === nextTaskId) deliverLocalFrame(localFrame);
+        return;
+      }
       if (localUpscale) {
         if (disposed || epoch !== startEpoch || startAbort.signal.aborted || view.taskId !== nextTaskId) return;
         const startedAt = now();
@@ -7734,6 +7780,16 @@ export function createGeneralImageTaskController(
     },
     async correct(correction) {
       if (stopTeardown || taskRetired()) return;
+      if (isLocalFrameTask()) {
+        const current = input, source = view.source, signal = abort?.signal, correctingEpoch = epoch;
+        if (!current || !source || !signal || signal.aborted || keeping || transition || view.phase !== 'ready'
+          || correction.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters || !readLocalFrameRequest(correction)) return;
+        const draft = await prepareLocalFrame(correction, current.assets[0]!, current.nativeSourceSize, signal);
+        if (disposed || signal.aborted || epoch !== correctingEpoch || keeping || transition || view.phase !== 'ready') return;
+        if (draft) await this.start({ ...current, goal: correction });
+        else set({ summary: LOCAL_FRAME_COPY.unavailable });
+        return;
+      }
       if (isLocalUpscaleTask()) {
         if (input && view.source && correction.length <= GENERAL_IMAGE_LIMITS.maxGoalCharacters && generalImageUpscaleRequestForSource(correction, view.source) && !running && ['ready', 'partial', 'unsupported'].includes(view.phase)) {
           await this.start({ ...input, goal: correction });
@@ -7762,6 +7818,11 @@ export function createGeneralImageTaskController(
     steer(text) {
       if (stopTeardown || taskRetired()) return 'refused';
       const direction = text.trim();
+      if (isLocalFrameTask()) {
+        if (disposed || keeping || transition || view.phase !== 'ready' || direction.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters || !readLocalFrameRequest(direction)) return 'refused';
+        void this.correct(direction);
+        return 'started';
+      }
       if (isLocalUpscaleTask()) {
         if (disposed || !input || running || keeping || transition || direction.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters || !['ready', 'partial', 'unsupported'].includes(view.phase) || !view.source || !generalImageUpscaleRequestForSource(direction, view.source)) return 'refused';
         void this.correct(direction);
@@ -8213,7 +8274,7 @@ export function createGeneralImageTaskController(
           });
         }
         abortWorker();
-        if (worker.spendLedger && !isLocalUpscaleTask()) {
+        if (worker.spendLedger && !isLocalUpscaleTask() && !isLocalFrameTask()) {
           pollAfterStopPending = true;
           startLedgerPoll();
           void syncFromWorkerLedger();
