@@ -41,7 +41,7 @@ import { sameGeneralImageCurrentRegionBase, generalImageTaskRegionCurrentInput, 
 import type { GeneralImageCurrentRegionSelection } from './generalImageWorkingInput';
 import { GENERAL_IMAGE_FINAL_INSPECTION_FEEDBACK, isGeneralImageCriticInspectionFeedback } from '@/lib/automation/generalImage/criticInspectionFeedback';
 import { GENERAL_IMAGE_CRITIC_INSPECTION_COPY } from './generalImageCriticInspectionCopy';
-import { GeneralImageCriticEvidence, pairGeneralImageCriticInspection, generalImageCriticInspectionCapacity, generalImageCriticEvidenceCapacity, generalImagePriorFindingRects, generalImageAutoEvidenceRects, generalImageCoveringRects, generalImagePreservationRects, generalImageTargetCropEvidence, createGeneralImageTargetCropPairs, formatGeneralImageTargetCropEvidence, measureGeneralImagePaneStreakRepetition, GENERAL_IMAGE_CRITIC_REVIEW_INSPECTIONS, GENERAL_IMAGE_POST_CRITIQUE_PLANNER_INSPECTIONS, GENERAL_IMAGE_FRESH_AUTO_EVIDENCE_RECTS, GENERAL_IMAGE_CONTINUATION_AUTO_EVIDENCE_RECTS, GENERAL_IMAGE_MAX_PRESERVATION_RECTS, type GeneralImagePreservationCrop, generalImageUnaddressedCollateralBoxes, generalImageWithCollateralFindings } from './generalImageCriticEvidence';
+import { GeneralImageCriticEvidence, pairGeneralImageCriticInspection, generalImageCriticInspectionCapacity, generalImageCriticEvidenceCapacity, generalImagePriorFindingRects, generalImageAutoEvidenceRects, generalImageCoveringRects, generalImagePreservationRects, generalImageRectContains, generalImageTargetCropEvidence, createGeneralImageTargetCropPairs, formatGeneralImageTargetCropEvidence, measureGeneralImagePaneStreakRepetition, GENERAL_IMAGE_CRITIC_REVIEW_INSPECTIONS, GENERAL_IMAGE_POST_CRITIQUE_PLANNER_INSPECTIONS, GENERAL_IMAGE_FRESH_AUTO_EVIDENCE_RECTS, GENERAL_IMAGE_CONTINUATION_AUTO_EVIDENCE_RECTS, GENERAL_IMAGE_MAX_PRESERVATION_RECTS, type GeneralImagePreservationCrop, generalImageUnaddressedCollateralBoxes, generalImageWithCollateralFindings } from './generalImageCriticEvidence';
 import { createGeneralImageSubjectMaskCache, extractCollateralBoxes, formatGeneralImageCoverageBox as formatCoverageBox, generalImageCriticCoverage, generalImageCriticCoverageFeedback as criticCoverageFeedback, type GeneralImageCriticCoverage } from './generalImageChangeAtlas';
 import { GENERAL_IMAGE_BUDGET_DELIVERY_CALLS, GENERAL_IMAGE_BUDGET_DELIVERY_COPY, GENERAL_IMAGE_DEADLINE_RESERVE_COPY, generalImageCycleEstimate, generalImageCycleFits, generalImageMinorFindingDelivery, generalImageWithinDeadlineReserve } from './generalImageDeadlineReserve';
 import { generalImageRegionChainProposalAllowed, maxGeneralImageBatchPlans, parseGeneralImageExperimentRequest } from '@/lib/automation/generalImage/protocol';
@@ -204,6 +204,8 @@ import {
   isOverlayTextRemovalIntent,
 } from '@/lib/automation/generalImage/overlayTextGuard';
 import { checkOverlayStructure, type OverlayStructureScope } from '@/lib/automation/generalImage/overlayStructureGate';
+import { findGeneralImageRecolorResidue } from '@/lib/automation/generalImage/recolorResidue';
+import { reconcileMeasuredPreservation, type MeasuredPreservationConcern } from './measuredPreservationReview';
 import { inferRequestedTextBadgeColour } from '@/lib/automation/generalImage/overlayStrokeFootprint';
 import { GENERAL_IMAGE_OVERLAY_STRUCTURE_CHANGED } from '@/lib/automation/generalImage/deliveryGateCopy';
 import { measureGeneralImageRegion, verifiedGeneralImageRegion } from '@/lib/automation/generalImage/regionMeasurement';
@@ -748,6 +750,11 @@ export function createGeneralImageTaskController(
   const criticCoverageNotes = new WeakMap<GeneralImagePixels, string>();
   const candidateTargetCropNotes = new WeakMap<GeneralImagePixels, string>();
   const candidatePaneStreakFlags = new WeakMap<GeneralImagePixels, boolean>();
+  const candidatePreservationConcerns = new WeakMap<GeneralImagePixels, Readonly<{ revision: number; concern: MeasuredPreservationConcern }>>();
+  const preservationConcernFor = (candidate: GeneralImageCandidate) => {
+    const entry = candidatePreservationConcerns.get(candidate.pixels);
+    return entry?.revision === view.intentRevision ? entry.concern : undefined;
+  };
   let coverageDowngradeTask: string | null = null;
   const bestEffortOn = options.deliveryPolicy?.bestEffort !== false;
   const relaxedAcceptOn = options.deliveryPolicy?.relaxedAccept === true;
@@ -2825,10 +2832,14 @@ export function createGeneralImageTaskController(
           const autoRects = labelled.length > 0 ? labelled
             : rubric ? generalImageAutoEvidenceRects(coverageRects.slice(0, 2), familyRects, Math.min(3, maxAutoRects))
               : coverageRects;
+          const concern = preservationConcernFor(candidate);
+          const focus = concern && generalImageCoveringRects([concern.rect], width, height, 1)[0];
+          const detailRect = focus && (autoRects.find(rect => generalImageRectContains(rect, focus)) ?? focus);
+          const prioritized = detailRect ? generalImageAutoEvidenceRects([detailRect], autoRects, Math.max(1, autoRects.length)) : autoRects;
           // A working review has two overviews. Keep one close-up pair available for the preservation critic.
           const reviewRects = hasWorkingReview
-            ? autoRects.slice(0, workingReviewCropCapacity / 2 - (rubric ? 1 : 0))
-            : autoRects;
+            ? prioritized.slice(0, workingReviewCropCapacity / 2 - (rubric ? 1 : 0))
+            : prioritized;
           if (reviewRects.length > 0) {
             const autoCrops = await createGeneralImageTargetCropPairs(
               { id: evidenceBinding.source.id, pixels: evidenceBinding.source },
@@ -2954,8 +2965,8 @@ export function createGeneralImageTaskController(
     effectiveMask: GeneralImageAsset, current: () => boolean,
   ): Promise<GeneralImageCandidate | null> => {
     if (!current() || !deliveryGate || view.pace === 'each-candidate' || view.holdRequested || deliveryDue()) return null;
-    // The early probe admits only two pairs. The evaluator's labelled set belongs on the ordinary review.
-    if (status?.preservationReview && options.preservationCrops?.length) return null;
+    // The early probe admits only two pairs and can end the batch before the measured concern reaches settlement.
+    if (preservationConcernFor(candidate) || status?.preservationReview && options.preservationCrops?.length) return null;
     if (!(await deliveryGateSettled(run, candidate)) || !current()) return null;
     const gate = settledGate(candidate);
     if (deliveryGateDisposition(candidate, gate) !== 'pass') return null;
@@ -3237,6 +3248,7 @@ export function createGeneralImageTaskController(
     const candidateCurrent = () => live(capturedEpoch) && input === capturedInput && view.intentRevision === capturedRevision && batchCurrent?.() !== false;
     const originalMask = input === null ? null : maskAsset(input.assets);
     const overlayTexts = [view.goal, ...userDirections];
+    const inspectRecolor = input?.sharePreviews === true && generalImagePreservationRubric(view.goal, userDirections)?.family === 'recolor';
     let overlayStructure: OverlayStructureScope | undefined;
     if (isOverlayTextRemovalIntent(overlayTexts)) {
       const colour = inferRequestedTextBadgeColour(overlayTexts, { isText: true, isBadge: false });
@@ -3248,14 +3260,23 @@ export function createGeneralImageTaskController(
           && region.coverage < 0.35 && !regionState.currentInputs.has(region.id))
         : undefined;
       const detectedFootprint = detected ? decodeGeneralImageBytes(detected.alpha8Base64, source.width * source.height) : null;
-      overlayStructure = { colour, ...(detectedFootprint ? { detectedFootprint } : {}) };
+      overlayStructure = { colour, ...(detectedFootprint ? { detectedFootprint } : {}),
+        ...(input?.sharePreviews === true && colour !== null ? { inspectDetail: true as const } : {}) };
     }
-    const measured = canPreparePixelsInWorker() ? await preparePixelsInWorker({ kind: 'measure', source, candidate: detached, mask: originalMask, baseline: comparison?.baseline ?? source, comparisonMask: comparison ? comparison.mask : mask, ...(overlayStructure ? { overlayStructure } : {}) }) : {
+    const measured = canPreparePixelsInWorker() ? await preparePixelsInWorker({
+      kind: 'measure', source, candidate: detached, mask: originalMask,
+      baseline: comparison?.baseline ?? source, comparisonMask: comparison ? comparison.mask : mask,
+      ...(overlayStructure ? { overlayStructure } : {}),
+      ...(inspectRecolor ? { inspectRecolor: true as const } : {}),
+    }) : {
       measurement: measureGeneralImageCandidate(comparison?.baseline ?? source, detached, comparison ? comparison.mask : mask),
       verifiedFacts: measureGeneralImageVerifiedFacts(source, detached, originalMask),
       ...(overlayStructure ? { overlayStructure: checkOverlayStructure(
         decodeGeneralImagePixels(source), decodeGeneralImagePixels(detached), source.width, source.height, overlayStructure,
         originalMask && decodeGeneralImagePixels(originalMask),
+      ) } : {}),
+      ...(inspectRecolor ? { recolorResidue: findGeneralImageRecolorResidue(
+        decodeGeneralImagePixels(source), decodeGeneralImagePixels(detached), source.width, source.height, originalMask && decodeGeneralImagePixels(originalMask),
       ) } : {}),
     };
     if (!candidateCurrent()) return null;
@@ -3269,6 +3290,9 @@ export function createGeneralImageTaskController(
     if (structureChanged) {
       overlayGateFailures.set(detached, Object.freeze({ pass: false, failures: Object.freeze([GENERAL_IMAGE_OVERLAY_STRUCTURE_CHANGED]), measured: Object.freeze(['overlay-structure']) }));
     }
+    const concern = measured.overlayStructure?.detailConcern
+      ?? (measured.recolorResidue ? { kind: 'recolor-residue' as const, rect: measured.recolorResidue } : undefined);
+    if (concern) candidatePreservationConcerns.set(detached, { revision: capturedRevision, concern });
     const verifiedFacts = measured.verifiedFacts;
     const lockMask = comparison ? comparison.mask : mask;
     const keepLineageMask = lineageTarget?.useForKeep ? lineageTarget.mask : null;
@@ -3920,6 +3944,9 @@ export function createGeneralImageTaskController(
   };
 
   const settleCritique = (candidate: GeneralImageCandidate, verdict: Extract<GeneralImageProposal, { kind: 'critique' }>, revision: number, native: boolean, scopeDigest: string | null, expertReceipt: GeneralImageModelReceipt | null, reviewBasis: 'routine' | 'expert' | 'none', quality?: GeneralImageRetainedQualityReview, current?: () => boolean): 'ready' | 'continue' | 'repair' => {
+    const concern = preservationConcernFor(candidate);
+    if (concern) verdict = reconcileMeasuredPreservation(verdict, concern, view.requirements
+      .filter(requirement => !requirement.proof || requirement.proof.kind === 'visual').map(requirement => requirement.id));
     const gate = gateVetoesAccept || batchCandidatePixels.has(candidate.pixels) ? settledGate(candidate) : null;
     const gateDisposition = deliveryGateDisposition(candidate, gate);
     const peopleUncheckedOnAccept = verdict.verdict === 'accept' && gateDisposition === 'hold-people-unchecked';
@@ -6014,6 +6041,7 @@ export function createGeneralImageTaskController(
         if (batchReviewResult === null) return;
 
         const needsIndividualReview = status?.preservationReview && generalImagePreservationRubric(view.goal, directionsFor('critic')) !== null;
+        const needsCandidateReview = (candidate: GeneralImageCandidate) => needsIndividualReview || preservationConcernFor(candidate) !== undefined;
         const reviewByLabel = new Map(batchReviewResult.critique.candidates.map(entry => [entry.label, entry]));
         const labelToCandidate = new Map<GeneralImageMultiPlanLabel, GeneralImageCandidate>();
         const visualReqIds = new Set(view.requirements.filter(req => !req.proof || req.proof.kind === 'visual').map(req => req.id));
@@ -6028,16 +6056,17 @@ export function createGeneralImageTaskController(
           const gateDisposition = deliveryGateDisposition(entry.candidate, gate);
           const hardFailed = entry.candidate.hardChecks !== 'passed';
           const gateVetoed = gateDisposition !== 'pass';
+          const needsReview = needsCandidateReview(entry.candidate);
           const statusReview: GeneralImageCandidate['review'] = hardFailed || gateDisposition === 'fail'
             ? 'rejected'
             : review.verdict === 'accept'
-              ? gateVetoed ? 'revise' : needsIndividualReview ? 'unreviewed' : 'accepted'
+              ? gateVetoed ? 'revise' : needsReview ? 'unreviewed' : 'accepted'
               : review.verdict === 'revise'
                 ? 'revise'
                 : review.verdict === 'reject'
                   ? 'rejected'
                   : 'unreviewed';
-          const met = hardFailed || gateVetoed || needsIndividualReview && review.verdict === 'accept'
+          const met = hardFailed || gateVetoed || needsReview && review.verdict === 'accept'
             ? []
             : review.metRequirementIds.filter(rid => visualReqIds.has(rid) && !review.unmetRequirementIds.includes(rid));
           const effectiveSummary = review.verdict === 'accept' && gateDisposition === 'hold-people-unchecked'
@@ -6110,7 +6139,7 @@ export function createGeneralImageTaskController(
         const winnerGate = deliveryGate ? settledGate(winner) : null;
         lastCandidate = winner;
         lastProgram = winnerEntry.program;
-        if (needsIndividualReview && winnerReview.verdict === 'accept') {
+        if (needsCandidateReview(winner) && winnerReview.verdict === 'accept') {
           const critique = await criticCandidate(runEpoch, winner, undefined, false, false, inBatch);
           if (!inBatch()) continue;
           if (critique === 'stale') { feedback = 'Direction changed. Re-plan before dispatching work.'; continue; }

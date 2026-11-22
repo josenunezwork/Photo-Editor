@@ -43,11 +43,33 @@ function expectPixelLocks(source: Buffer, candidate: Buffer, allowed: Uint8Array
 }
 
 describe('overlay structure delivery check', () => {
+  it.each([
+    [147, 147, 147, 255],
+    [136, 111, 108, 255],
+  ])('locates introduced luminance or chroma edges under the old text after the coarse check passes', (...markedPixel) => {
+    const width = 48, height = 48;
+    const source = new Uint8Array(width * height * 4);
+    const result = source.slice();
+    const core = new Uint8Array(width * height).fill(255);
+    const clean = [112, 112, 112, 255];
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        source.set([180, 90, 85, 255], (y * width + x) * 4);
+        result.set(x % 4 < 2 ? clean : markedPixel, (y * width + x) * 4);
+      }
+    }
+    expect(evaluateOverlayStructure(source, result, width, height, core, core, true)).toMatchObject({
+      pass: true, detailConcern: { kind: 'overlay-artifacts', rect: { width: 24, height: 24 } },
+    });
+    const preserved = result.map((_, offset) => clean[offset % 4]!);
+    expect(evaluateOverlayStructure(source, preserved, width, height, core, core, true)).not.toHaveProperty('detailConcern');
+  });
   it.each(['T3-mailbox-text-02', 'T4-mailbox-text-04', 'T5-mailbox-text-39'])('preserves the observed pass and rejects the redraw on %s', task => {
     const read = (name: string) => readPhoto(task, name);
     const { data: source, width, height } = read('source');
-    const check = (name: string) => checkOverlayStructure(source, read(name).data, width, height, { colour: 'red' }, null);
+    const check = (name: string) => checkOverlayStructure(source, read(name).data, width, height, { colour: 'red', inspectDetail: true }, null);
     expect(check('gemini-pass').pass).toBe(true);
+    expect(check('gemini-pass')).not.toHaveProperty('detailConcern');
     expect(check('openai-first')).toMatchObject({ pass: false, worstTile: expect.objectContaining({ width: 24, height: 24 }) });
     const footprint = overlayStrokeFootprint(source, width, height, 'red')!;
     const provider = read('openai-first').data;

@@ -11,6 +11,7 @@ import {
   type GeneralImageCandidate,
   type GeneralImageDeliveryGateResult,
   type GeneralImageModelRequest,
+  type GeneralImagePixels,
   type GeneralImageProposal,
   type GeneralImageWorkerPort,
 } from '@/lib/automation/generalImage/types';
@@ -85,6 +86,9 @@ function stepPixels(step: number) {
 }
 
 interface FixtureConfig {
+  readonly goal?: string;
+  readonly source?: GeneralImageAsset;
+  readonly experimentPixels?: (index: number) => GeneralImagePixels;
   readonly preservationReview?: true;
   readonly planner: (request: GeneralImageModelRequest, index: number, signal: AbortSignal) => Promise<GeneralImageProposal> | GeneralImageProposal;
   readonly critic?: (request: GeneralImageModelRequest, index: number) => GeneralImageProposal;
@@ -126,7 +130,7 @@ function buildFixture(cfg: FixtureConfig) {
     experiment: vi.fn(async () => {
       editIndex += 1;
       cfg.onEdit?.(editIndex);
-      return { kind: 'candidate' as const, pixels: stepPixels(editIndex), report: { summary: `Edit ${editIndex}`, measurements: {} } };
+      return { kind: 'candidate' as const, pixels: cfg.experimentPixels?.(editIndex) ?? stepPixels(editIndex), report: { summary: `Edit ${editIndex}`, measurements: {} } };
     }),
     imageEdit: vi.fn(async () => {
       editIndex += 1;
@@ -146,8 +150,8 @@ function buildFixture(cfg: FixtureConfig) {
     ...cfg.options,
   });
   const start = () => controller.start({
-    goal: cfg.preservationReview ? 'Ground the lockers on the floor. Keep the people unchanged.' : 'Match warehouse lighting and ground the lockers without altering the people.',
-    assets: [source],
+    goal: cfg.goal ?? (cfg.preservationReview ? 'Ground the lockers on the floor. Keep the people unchanged.' : 'Match warehouse lighting and ground the lockers without altering the people.'),
+    assets: [cfg.source ?? source],
     binding: { documentId: 'doc-gate', revision: 1, generation: 1 },
     sourceKey: null,
     sharePreviews: true,
@@ -158,6 +162,53 @@ function buildFixture(cfg: FixtureConfig) {
 }
 
 describe('preservation review settlement', () => {
+  it('shows the measured recolor concern at native scale and sends an apparent accept back for review', async () => {
+    const size = 384;
+    const paint = [202, 171, 128, 255];
+    const blue = [30, 60, 108, 255];
+    const original = new Uint8Array(size * size * 4);
+    const result = original.slice();
+    for (let i = 0; i < original.length; i += 4) {
+      original.set(paint, i);
+      result.set(blue, i);
+    }
+    const fleck = { x: 33, y: 282 };
+    for (let y = fleck.y; y < fleck.y + 5; y++) {
+      for (let x = fleck.x; x < fleck.x + 4; x++) result.set(paint, (y * size + x) * 4);
+    }
+    const planner = vi.fn((_request: GeneralImageModelRequest, index: number): GeneralImageProposal => index === 1 ? editProposal(1) : {
+      kind: 'round-forecast', decision: 'stop', reason: 'No repair within this task’s limits.',
+    });
+    const { controller, worker, start } = buildFixture({
+      goal: 'Make the cabinet dark blue.',
+      source: { ...source, ...encodeGeneralImagePixels(size, size, original)! },
+      experimentPixels: () => encodeGeneralImagePixels(size, size, result)!,
+      gate: () => PASS, planner, preservationReview: true,
+      critic: request => ({
+        kind: 'critique', verdict: 'accept', summary: 'Even recolor.', issues: [],
+        metRequirementIds: ['req-1'], unmetRequirementIds: [],
+        qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: request.qualityEvidence!.viewSetDigest, findings: [] },
+        preservationChecks: [{ id: 'finish', result: 'pass', observation: 'The color looks even.' }],
+      }),
+    });
+    try {
+      await start();
+      const critic = vi.mocked(worker.propose).mock.calls.find(([request]) => request.role === 'critic')?.[0];
+      const crop = critic?.previews.find(preview => preview.role === 'candidate' && preview.crop)?.crop;
+      expect(crop).toBeDefined();
+      expect(crop!.x).toBeLessThanOrEqual(fleck.x);
+      expect(crop!.y).toBeLessThanOrEqual(fleck.y);
+      expect(crop!.x + crop!.width).toBeGreaterThan(fleck.x);
+      expect(crop!.y + crop!.height).toBeGreaterThan(fleck.y);
+      expect(planner.mock.calls[1]?.[0].roundForecast?.openFindingIds).toContain('check-finish');
+      expect(controller.getSnapshot()).toMatchObject({
+        phase: 'partial', selectedCandidateId: 'candidate-1',
+        candidates: [{ review: 'revise', hardChecks: 'passed' }],
+      });
+    } finally {
+      controller.dispose();
+    }
+  });
   it('gives the named check to the existing forecast and keeps a checked draft available on stop', async () => {
     const planner = vi.fn((_request: GeneralImageModelRequest, index: number): GeneralImageProposal => index === 1 ? editProposal(1) : {
       kind: 'round-forecast', decision: 'stop', reason: 'Could not reach believable floor contact within the available attempts.',

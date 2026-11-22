@@ -37,6 +37,7 @@ import {
   renderGeneralImagePreviewFromBytes,
 } from './pixels';
 import type { GeneralImageInspectionRect, GeneralImageMeasurement, GeneralImageVerifiedFacts, GeneralImagePixels, GeneralImagePreview } from './types';
+import { findGeneralImageRecolorResidue } from './recolorResidue';
 
 interface RecentWorkerRaster extends PreparedPacketRaster {
   readonly bytes: Uint8Array;
@@ -156,7 +157,7 @@ export type PixelPreparation =
   | { readonly kind: 'encodeSource'; readonly width: number; readonly height: number; readonly rgba: Uint8Array }
   | { readonly kind: 'preview'; readonly pixels: GeneralImagePixels; readonly assetId: string; readonly role: GeneralImagePreview['role']; readonly rect?: GeneralImageInspectionRect; readonly zoom?: import('./types').GeneralImageInspectionZoom }
   | { readonly kind: 'digest'; readonly pixels: GeneralImagePixels }
-  | { readonly kind: 'measure'; readonly source: GeneralImagePixels; readonly candidate: GeneralImagePixels; readonly mask: GeneralImagePixels | null; readonly baseline: GeneralImagePixels; readonly comparisonMask: GeneralImagePixels | null; readonly overlayStructure?: OverlayStructureScope }
+  | { readonly kind: 'measure'; readonly source: GeneralImagePixels; readonly candidate: GeneralImagePixels; readonly mask: GeneralImagePixels | null; readonly baseline: GeneralImagePixels; readonly comparisonMask: GeneralImagePixels | null; readonly overlayStructure?: OverlayStructureScope; readonly inspectRecolor?: true }
   | { readonly kind: 'changeRects'; readonly source: GeneralImagePixels; readonly candidate: GeneralImagePixels; readonly mask: GeneralImagePixels | null; readonly k: number }
   | { readonly kind: 'criticCoverage'; readonly source: GeneralImagePixels; readonly candidate: GeneralImagePixels; readonly views: readonly GeneralImageInspectionRect[]; readonly regions: readonly GeneralImageSubjectRegion[]; readonly maxPairs: number };
 
@@ -333,6 +334,9 @@ export async function preparePixels(input: PixelPreparation) {
           ...(input.overlayStructure ? { overlayStructure: checkOverlayStructure(
             sourceBytes, candidateBytes, input.source.width, input.source.height, input.overlayStructure, maskBytes,
           ) } : {}),
+          ...(input.inspectRecolor && !maskInvalid && (!input.mask || maskBytes) ? { recolorResidue: findGeneralImageRecolorResidue(
+            sourceBytes, candidateBytes, input.source.width, input.source.height, maskBytes,
+          ) } : {}),
           ...(quickPreviewDataUrl ? { quickPreviewDataUrl } : {}),
         };
       }
@@ -389,6 +393,7 @@ export interface PixelPreparationResults {
     readonly measurement: GeneralImageMeasurement | null;
     readonly verifiedFacts: GeneralImageVerifiedFacts | null;
     readonly overlayStructure?: OverlayStructureCheck;
+    readonly recolorResidue?: GeneralImageInspectionRect | null;
     readonly quickPreviewDataUrl?: string;
   };
   readonly changeRects: readonly GeneralImageInspectionRect[];
