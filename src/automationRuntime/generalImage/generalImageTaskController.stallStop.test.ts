@@ -92,8 +92,10 @@ function reviewProposal(request: GeneralImageModelRequest, review: { summary: st
   };
 }
 
-describe('early stop on stalled revise loops (Attempt A replay fixture)', () => {
-  it('stops early with a plain explanation instead of burning 17 calls when revise rounds make no measurable progress', async () => {
+const finishPartial = { kind: 'finish', outcome: 'partial', summary: 'I cannot fix the remaining issues within this task.', unmet: [] } as const;
+
+describe('planner-directed repair and bounded task settlement', () => {
+  it('runs another named attempt after two unchanged reviews and honors the planner finish', async () => {
     let criticIndex = 0;
     let expIndex = 0;
     const worker: GeneralImageWorkerPort = {
@@ -110,6 +112,7 @@ describe('early stop on stalled revise loops (Attempt A replay fixture)', () => 
       })),
       propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
         if (request.role === 'planner') {
+          if (expIndex === 4) return generalImageTestTurn(request, finishPartial);
           return generalImageTestTurn(request, {
             kind: 'experiment',
             program: `def edit(images, context):\n    return images  # attempt-a strip ${expIndex + 1}`,
@@ -147,17 +150,15 @@ describe('early stop on stalled revise loops (Attempt A replay fixture)', () => 
     const view = controller.getSnapshot();
     controller.dispose();
 
-    // Stopped after baseline + 2 consecutive fruitless on-device experiments on the same target (3 experiments, 6 model calls).
-    expect(view.terminalReason).toBe('stalled-no-progress');
+    expect(view.terminalReason).toBe('planner-complete');
     expect(view.phase).toBe('partial');
-    expect(view.experiments).toBe(3);
-    expect(view.modelCalls).toBe(6);
+    expect(view.experiments).toBe(4);
+    expect(view.modelCalls).toBe(9);
     expect(view.selectedCandidateId).not.toBeNull();
-    expect(view.summary).toContain('no measurable progress');
-    expect(view.summary).toContain('hard floor seam');
+    expect(view.delivery?.candidateId).toBe(view.selectedCandidateId);
   });
 
-  it('caps fruitless on-device experiments at 2 even when pixels shift strongly each pass without raising the critic assessment (T1__r2 pattern)', async () => {
+  it('allows a different glass attempt after two unchanged reviews', async () => {
     let expIndex = 0;
     const worker: GeneralImageWorkerPort = {
       status: vi.fn(async () => ({
@@ -173,6 +174,7 @@ describe('early stop on stalled revise loops (Attempt A replay fixture)', () => 
       })),
       propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
         if (request.role === 'planner') {
+          if (expIndex === 4) return generalImageTestTurn(request, finishPartial);
           return generalImageTestTurn(request, {
             kind: 'experiment',
             program: `def edit(images, context):\n    return images  # glass fallback ${expIndex + 1}`,
@@ -212,15 +214,14 @@ describe('early stop on stalled revise loops (Attempt A replay fixture)', () => 
 
     const view = controller.getSnapshot();
     controller.dispose();
-    // Baseline EX1 + 2 consecutive fruitless on-device experiments (EX2, EX3) -> stop and deliver best candidate.
-    expect(view.terminalReason).toBe('stalled-no-progress');
+    expect(view.terminalReason).toBe('planner-complete');
     expect(view.phase).toBe('partial');
-    expect(view.experiments).toBe(3);
+    expect(view.experiments).toBe(4);
     expect(view.selectedCandidateId).not.toBeNull();
     expect(view.delivery?.basis).toBe('best-effort');
   });
 
-  it('stops after 2 consecutive fruitless on-device experiments following a paid image-edit on the same target', async () => {
+  it('continues on device after an inconclusive paid edit without dispatching a second paid call', async () => {
     let planTurn = 0;
     let expIndex = 0;
     const maskBytes = new Uint8Array(W * H * 4);
@@ -248,6 +249,7 @@ describe('early stop on stalled revise loops (Attempt A replay fixture)', () => 
       propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
         if (request.role === 'planner') {
           planTurn += 1;
+          if (expIndex === 3) return generalImageTestTurn(request, finishPartial);
           if (planTurn === 1) {
             return generalImageTestTurn(request, {
               kind: 'image-edit',
@@ -305,15 +307,15 @@ describe('early stop on stalled revise loops (Attempt A replay fixture)', () => 
 
     const view = controller.getSnapshot();
     controller.dispose();
-    // 1 paid IE1 (establishes baseline for this target) + 2 fruitless on-device experiments (EX1, EX2) -> stop!
-    expect(view.terminalReason).toBe('stalled-no-progress');
+    expect(view.terminalReason).toBe('planner-complete');
     expect(view.phase).toBe('partial');
-    expect(view.experiments).toBe(2);
-    expect(view.candidates).toHaveLength(3);
+    expect(view.experiments).toBe(3);
+    expect(view.candidates).toHaveLength(4);
+    expect(worker.imageEdit).toHaveBeenCalledTimes(1);
     expect(view.selectedCandidateId).not.toBeNull();
   });
 
-  it('resets the fruitless on-device counter when the critic assessment improves and continues to accept (T2/T4 pattern)', async () => {
+  it('continues to acceptance when the critic assessment improves (T2/T4 pattern)', async () => {
     let criticIndex = 0;
     let expIndex = 0;
     const worker: GeneralImageWorkerPort = {
@@ -380,7 +382,7 @@ describe('early stop on stalled revise loops (Attempt A replay fixture)', () => 
     expect(view.experiments).toBe(5);
   });
 
-  it('continues past 4 rounds when maxFruitlessOnDeviceExperiments is disabled and localized shadow pixels measurably improve each pass', async () => {
+  it('continues past 4 rounds when localized shadow pixels improve each pass', async () => {
     let criticIndex = 0;
     let expIndex = 0;
     const worker: GeneralImageWorkerPort = {
@@ -423,7 +425,7 @@ describe('early stop on stalled revise loops (Attempt A replay fixture)', () => 
     const controller = createGeneralImageTaskController(worker, canvas, {
       now: () => 0,
       createTaskId: () => 'progress-replay',
-      maxFruitlessOnDeviceExperiments: null,
+
     });
 
     await controller.start({
@@ -515,7 +517,7 @@ describe('early stop on stalled revise loops (Attempt A replay fixture)', () => 
     expect(view.experiments).toBe(5);
   });
 
-  it('resets the fruitless on-device counter when switching to a different target region', async () => {
+  it('continues when the planner switches to a different target region', async () => {
     const sha256 = async (bytes: Uint8Array) => {
       const digest = await crypto.subtle.digest('SHA-256', new Uint8Array(bytes));
       return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
@@ -623,7 +625,7 @@ describe('early stop on stalled revise loops (Attempt A replay fixture)', () => 
     expect(view.candidates).toHaveLength(4);
   });
 
-  it('retries once on the first repair-turn deadline when no repair has completed yet, and stops immediately once a repair has completed with a gate-passing candidate', async () => {
+  it('returns to the planner after turn deadlines with or without a completed repair', async () => {
     // Case A: candidate-1 passes the gate, critic revises, 0 repairs completed -> Turn 2 hits turn-deadline, retries once on Turn 3, and stops on 2nd deadline.
     let plannerTurn = 0;
     let expIndex = 0;
@@ -671,7 +673,7 @@ describe('early stop on stalled revise loops (Attempt A replay fixture)', () => 
             expect(request.routing.route).toBe('repair');
             throw new GeneralImageModelTurnError('provider-refused', null, 'agy-cli:process:deadline', 'turn-deadline');
           }
-          throw new Error(`unexpected planner turn ${String(plannerTurn)}`);
+          return generalImageTestTurn(request, finishPartial);
         }
         return generalImageTestTurn(request, reviewProposal(request, {
           summary: 'Needs further revision.',
@@ -706,19 +708,18 @@ describe('early stop on stalled revise loops (Attempt A replay fixture)', () => 
     });
     const viewA = controllerA.getSnapshot();
     controllerA.dispose();
-    // Retried once after Turn 2 deadline before stopping on Turn 3 (2nd deadline).
-    expect(plannerTurn).toBe(3);
+    expect(plannerTurn).toBe(4);
     expect(viewA.phase).toBe('partial');
-    expect(viewA.terminalReason).toBe('stalled-no-progress');
+    expect(viewA.terminalReason).toBe('planner-complete');
     expect(viewA.selectedCandidateId).toBe('candidate-1');
     expect(viewA.delivery).toMatchObject({
       candidateId: 'candidate-1',
       basis: 'best-effort',
-      stopReason: 'stalled-no-progress',
+      stopReason: 'planner-complete',
       gate: { pass: true },
     });
 
-    // Case B: once repair #1 completes (candidate-2), the first subsequent deadline (Turn 3) stops immediately.
+    // The previous repair remains eligible when the planner finishes after a timeout.
     plannerTurn = 0;
     expIndex = 0;
     const controllerB = createGeneralImageTaskController(makeWorker('after-completed-repair'), canvas, {
@@ -737,17 +738,17 @@ describe('early stop on stalled revise loops (Attempt A replay fixture)', () => 
     });
     const viewB = controllerB.getSnapshot();
     controllerB.dispose();
-    expect(plannerTurn).toBe(3);
+    expect(plannerTurn).toBe(4);
     expect(viewB.phase).toBe('partial');
-    expect(viewB.terminalReason).toBe('stalled-no-progress');
+    expect(viewB.terminalReason).toBe('planner-complete');
     expect(viewB.delivery).toMatchObject({
       basis: 'best-effort',
-      stopReason: 'stalled-no-progress',
+      stopReason: 'planner-complete',
       gate: { pass: true },
     });
   });
 
-  it('retries once on a repair-turn deadline when no gate-passing candidate is in hand yet, then stops on the second deadline', async () => {
+  it('returns to the planner after a deadline even when all candidates fail the gate', async () => {
     let plannerTurn = 0;
     let expIndex = 0;
     const worker: GeneralImageWorkerPort = {
@@ -782,7 +783,7 @@ describe('early stop on stalled revise loops (Attempt A replay fixture)', () => 
             expect(request.routing.route).toBe('repair');
             throw new GeneralImageModelTurnError('provider-refused', null, 'agy-cli:process:deadline', 'turn-deadline');
           }
-          throw new Error(`unexpected planner turn ${String(plannerTurn)}`);
+          return generalImageTestTurn(request, finishPartial);
         }
         return generalImageTestTurn(request, reviewProposal(request, {
           summary: 'Needs further revision.',
@@ -817,12 +818,13 @@ describe('early stop on stalled revise loops (Attempt A replay fixture)', () => 
 
     const view = controller.getSnapshot();
     controller.dispose();
-    expect(plannerTurn).toBe(4);
+    expect(plannerTurn).toBe(5);
     expect(view.phase).toBe('partial');
-    expect(view.terminalReason).toBe('stalled-no-progress');
+    expect(view.selectedCandidateId).toBeNull();
+    expect(view.terminalReason).toBe('planner-complete');
   });
 
-  it('does not reset reviseStall on a regression or a restart from source after a paid image-edit', async () => {
+  it('retains the first paid candidate when later repairs regress and the planner finishes', async () => {
     let planTurn = 0;
     let expIndex = 0;
     const maskBytes = new Uint8Array(W * H * 4);
@@ -854,6 +856,7 @@ describe('early stop on stalled revise loops (Attempt A replay fixture)', () => 
       propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
         if (request.role === 'planner') {
           planTurn += 1;
+          if (planTurn === 4) return generalImageTestTurn(request, finishPartial);
           if (planTurn === 1) {
             return generalImageTestTurn(request, {
               kind: 'image-edit',
@@ -901,8 +904,8 @@ describe('early stop on stalled revise loops (Attempt A replay fixture)', () => 
       now: () => 0,
       createTaskId: () => 'revise-stall-no-reset',
       maxAutoImageRepairs: 1,
-      maxFruitlessOnDeviceExperiments: null,
-      maxStalledReviseRounds: 2,
+
+
       deliveryPolicy: { gate },
     });
 
@@ -919,14 +922,13 @@ describe('early stop on stalled revise loops (Attempt A replay fixture)', () => 
 
     const view = controller.getSnapshot();
     controller.dispose();
-    // Baseline candidate-1 + 2 stalled source-restart regressions -> stop at 3 candidates and deliver candidate-1.
-    expect(view.terminalReason).toBe('stalled-no-progress');
+    expect(view.terminalReason).toBe('planner-complete');
     expect(view.candidates).toHaveLength(3);
     expect(view.selectedCandidateId).toBe('candidate-1');
     expect(view.delivery).toMatchObject({ candidateId: 'candidate-1', basis: 'best-effort', gate: { pass: true } });
   });
 
-  it('stops on repeated sandbox refusals of the same kind and delivers the best gate-passing candidate', async () => {
+  it('lets the planner finish after sandbox refusals and delivers the best gate-passing candidate', async () => {
     let plannerTurn = 0;
     const worker: GeneralImageWorkerPort = {
       status: vi.fn(async () => ({
@@ -943,6 +945,10 @@ describe('early stop on stalled revise loops (Attempt A replay fixture)', () => 
       propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
         if (request.role === 'planner') {
           plannerTurn += 1;
+          if (plannerTurn === 4) {
+            expect(request.feedback).toContain('compile:resource-limit');
+            return generalImageTestTurn(request, finishPartial);
+          }
           return generalImageTestTurn(request, {
             kind: 'experiment',
             program: `def edit(images, context):\n    return images  # turn ${plannerTurn}`,
@@ -988,11 +994,9 @@ describe('early stop on stalled revise loops (Attempt A replay fixture)', () => 
 
     const view = controller.getSnapshot();
     controller.dispose();
-    // Turn 1 -> candidate-1 (gate PASS); Turn 2 -> compile:resource-limit (#1); Turn 3 -> compile:resource-limit (#2) -> stop!
-    expect(plannerTurn).toBe(3);
+    expect(plannerTurn).toBe(4);
     expect(view.phase).toBe('partial');
-    expect(view.terminalReason).toBe('stalled-no-progress');
-    expect(view.summary).toContain('compile:resource-limit');
+    expect(view.terminalReason).toBe('planner-complete');
     expect(view.selectedCandidateId).toBe('candidate-1');
     expect(view.delivery).toMatchObject({ candidateId: 'candidate-1', basis: 'best-effort', gate: { pass: true } });
   });

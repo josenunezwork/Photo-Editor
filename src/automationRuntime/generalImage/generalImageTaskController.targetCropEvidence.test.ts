@@ -127,7 +127,7 @@ describe('live critic target crop evidence', () => {
       status: vi.fn(async () => ({
         version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready' as const,
         provider: 'openai', model: 'planner', providerReady: true,
-        modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null, preservationReview: true as const,
+        modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null, preservationReview: true as const, namedContinuation: true as const,
         regionCapabilities: [{ modelId: 'sam3.1-multiplex', checkpointSha256: 'a'.repeat(64), scoreModes: [{ promptKind: 'text' as const, scoreKind: 'detector-confidence' as const }] }],
       })),
       propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
