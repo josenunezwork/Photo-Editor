@@ -1,12 +1,12 @@
 # Image engine improvement ledger
 
-Iterate on dev receipts and native crops. Freeze the candidate before the benchmark operator runs the complete score and shares held-out family totals. Keep the benchmark fixture bytes, routes, settings and judge fixed while comparing a candidate with main.
+Iterate on dev receipts and native crops. Freeze the candidate before the benchmark operator starts scoring. The operator shares held-out cohort totals when qualification reaches the fresh split. Keep the benchmark fixture bytes, routes, settings and judge fixed while comparing a candidate with main.
 
 ## Accept rule
 
 The primary score is the candidate-minus-main difference in the fraction of visual rubric checks passed, paired by task, source and repeat. A recorded trial with no delivery or a terminal model or transport refusal earns zero. E15 scores each photo individually. Average matched repeats within each task-photo, then give each manifest task equal weight by dividing its weight across its photos. For the 90% percentile interval, draw 10,000 samples of whole source photos with replacement, carrying along every task that uses each photo. Repeats stay within their source. A cohort with fewer than two distinct paired photos has no interval.
 
-Use complete, protocol-matched main and candidate scores for qualification. A gain on the fresh cohort requires the primary interval to lie above zero. An interval below zero indicates a regression, and an interval containing zero is inconclusive. Show the full held-out comparison and family regression alarms, and review measured preservation, delivery coverage, draft latency, spend and visual evidence alongside the score. Family and pass-count differences serve as diagnostics. A gain confined to dev or previously used photos remains unproven.
+Use a complete, protocol-matched fresh cohort from main and the candidate for qualification. A gain on the fresh cohort requires the primary interval to lie above zero. An interval below zero indicates a regression, and an interval containing zero is inconclusive. Share the held-out cohort comparison. Review dev family regression alarms, measured preservation, delivery coverage, draft latency, spend and visual evidence alongside the score. Family and pass-count differences serve as diagnostics. A gain confined to dev or previously used photos remains unproven.
 
 Report each arm's all-request and delivered-only photo-trial means and counts side by side. The secondary paired delivered-only result uses the trials both arms delivered. Report the approximate detectable difference before the verdict, using the observed paired photo-cluster standard error at 80% power and two-sided 10% significance. This estimate depends on the cohort's observed variance and sample size. The existing refusal limit still invalidates a run above 5%.
 
@@ -35,6 +35,28 @@ Freeze the candidate and register the two complete, protocol-matched main archiv
 Use four prespecified development looks at 25%, 50%, 75% and 100% of planned dev trials. Round up to a whole dispatch so a catalogue repeat stays together. Drain in-flight work before evaluating a look or advancing to the next repeat. Task order is seeded before dispatch and shuffled within each repeat. Recompute the paired difference at each look, with a central 90% normal interval. Stop for futility when its upper bound falls below +0.05 rubric points. Stop for efficacy when the adjusted lower bound is strictly positive and the point estimate reaches the detectable difference. The one-sided normal critical values are 2.808, 2.576, 2.327 and 1.881. Their nominal alpha spends are 0.0025, 0.005, 0.010 and 0.030, totaling 0.0475 by the Bonferroni bound without assuming independent looks. This controls nominal alpha under the normal approximation. An unresolved final dev look is inconclusive.
 
 `--screen` runs the entire first dev repeat with the same 90% futility rule against the archived first-repeat scores. A screen reports futility or promotion. A dev efficacy decision opens the fixed, complete three-repeat held-out cohort, including at the final dev boundary. Qualification still requires the fresh cohort's paired 90% photo-bootstrap lower bound against Main A to exceed zero and valid receipts, settlements and refusal counts. The sequential result publishes held-out cohort aggregates. Dev decisions and early stops have a separate receipt from a complete main score.
+
+#### Offline replay on the expanded baseline pair
+
+The replay used `plan-baseline4.report/main-a` and `plan-baseline5.report/main-b`, 174 dev pairs over 44 source photos at `7207f2793`. It ran 10,000 draws with seed `60984`. Each draw shuffled the order within each repeat and kept catalogue repeats together. The raw A/B replay keeps the observed B-minus-A differences. The null replay randomly swaps A and B for whole source-photo clusters, keeping every task and repeat for a source together. The planted replay adds +0.05 to each randomized paired difference on the analysis scale. The replay uses the full A/B differences as the available noise contrast and the production pooled-variance floor. The archived pair yields a full-dev detectable difference of 0.0332.
+
+| Replay | Dev efficacy or screen promotion | Mean dev pairs used | Fraction of 174 dev pairs | Mean dev execution time at four workers | Dev decision under 40 min |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Raw A/B, shuffled | 0.00% efficacy | 47.9 | 27.6% | 25.2 min | 93.2% |
+| Randomized A/B null | 1.51% efficacy | 71.5 | 41.1% | 37.9 min | 60.8% |
+| Randomized A/B with +0.05 | 84.47% efficacy | 111.4 | 64.1% | 59.2 min | 17.2% |
+| One-repeat screen, null | 29.26% promote | 58.0 | 33.3% | 30.8 min | 100% |
+| One-repeat screen, +0.05 | 97.65% promote | 58.0 | 33.3% | 30.8 min | 100% |
+
+The randomized null crossed the dev efficacy gate in 151 of 10,000 draws, below the 5% ceiling even before requiring fresh qualification. The planted-gain power is for dev efficacy. Replay did not read fresh-cohort receipts or estimate the probability of passing the fresh test.
+
+The timing model queues saved A/B mean receipt durations on four workers, counts catalogue authoring once, and drains workers at stage boundaries. It covers task execution and judging. Worker startup, report writing and a provider quota pause can add time. For efficacy, the historical full-run mean of 129.2 minutes minus the 83.8-minute modeled unbatched dev run gives a rough 45.4-minute allowance for the fresh phase and historical overhead. The resulting estimates by terminal dev outcome are below.
+
+| Replay | Futility | Inconclusive | Efficacy including the fresh-phase allowance |
+| --- | ---: | ---: | ---: |
+| Raw A/B | 25.2 min | — | — |
+| Randomized A/B null | 36.5 min | 91.3 min | ~115.2 min |
+| Randomized A/B with +0.05 | 53.4 min | 91.4 min | ~103.6 min |
 
 ### Expanded main baseline at `7207f2793`, 2026-11-22
 
