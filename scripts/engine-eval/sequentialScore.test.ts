@@ -1,12 +1,14 @@
-import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { groupEvalDispatch, planEvalQueueItems } from './evalPlan';
+import { buildEvalReport } from './report';
 import { parseCliArgs, runTaskQueue } from './run';
 import { matchesScoreTrial, readDevScoreArchive } from './scoreArchive';
 import { compareRubricScores, rubricReceiptDigest, summarizeCohortScores, type RubricObservation } from './score';
 import { evaluateDevLook, heldoutScoreOutcome, planScoreStages, poolScoreBaselines, SCORE_LOOKS, scoreRandom } from './sequentialScore';
+import { ASSUMED_CANARY_EVIDENCE, devTierRegistry, tieredCandidateItems } from './taskTiers';
 import { loadEvalTaskSelection } from './tasks';
 import { EVAL_TASK_SETS, type EvalTaskRunRecord } from './types';
 
@@ -68,7 +70,7 @@ it('spends at most 5% across efficacy looks and lets a screen only reject or pro
   const { tasks } = await devTasks();
   const items = planEvalQueueItems(tasks, plan).slice(0, 12);
   const scores = (value: number) => new Map(items.map(item => [item.runKey, observation(value)]));
-  const baseline = { observations: scores(0.5), trials: items.length, standardError: 0.015, detectableDifference: 0.0373 };
+  const baseline = { ...poolScoreBaselines(items, scores(0.5), scores(0.5)), standardError: 0.015, detectableDifference: 0.0373 };
   expect(evaluateDevLook(items, baseline, scores(0.5), SCORE_LOOKS[0]).decision).toBe('futility');
   expect(evaluateDevLook(items, baseline, scores(0.54), SCORE_LOOKS[0]).decision).toBe('continue');
   expect(evaluateDevLook(items, baseline, scores(0.54), SCORE_LOOKS[3]).decision).toBe('efficacy');
@@ -76,6 +78,85 @@ it('spends at most 5% across efficacy looks and lets a screen only reject or pro
   expect(evaluateDevLook(items, baseline, scores(0.56), SCORE_LOOKS[0]).decision).toBe('efficacy');
   expect(evaluateDevLook(items, baseline, scores(0.56), 'screen').decision).toBe('promote');
   expect(evaluateDevLook(items, baseline, scores(0.5), 'screen').decision).toBe('futility');
+});
+
+it('scales development gains, uncertainty and thresholds without adding measured pairs or changing decisions', async () => {
+  const { tasks } = await devTasks();
+  const items = planEvalQueueItems(tasks, plan);
+  const { sequential, assumedCanaries } = tieredCandidateItems(items, devTierRegistry(items), []);
+  const a = new Map(items.map(item => [item.runKey, observation(0.5)]));
+  const b = new Map(items.map((item, index) => [item.runKey, observation(index % 2 ? 0.48 : 0.52)]));
+  const measured = poolScoreBaselines(sequential, a, b);
+  const imputed = poolScoreBaselines(sequential, a, b, assumedCanaries);
+  expect(imputed.weightScale).toBeCloseTo(42 / 49);
+  expect(imputed.observations).toEqual(measured.observations);
+  expect(imputed.standardError).toBe(measured.standardError);
+  expect(() => poolScoreBaselines(items, a, b, assumedCanaries)).toThrow('cannot have measured pairs');
+
+  const early = sequential.filter(item => ['T1-glass', 'T4-mailbox-text-04'].includes(item.task.id) && item.runTag === 'r1');
+  for (const { selected, look, scale } of [
+    { selected: early, look: SCORE_LOOKS[0], scale: 2 / 9 },
+    { selected: early, look: 'screen' as const, scale: 2 / 9 },
+    { selected: sequential, look: SCORE_LOOKS[3], scale: 42 / 49 },
+  ]) {
+    for (const gain of [0, 0.012, 0.05, 0.1]) {
+      const candidate = new Map(selected.map(item => [item.runKey, observation(measured.observations.get(item.runKey)!.rubric + gain)]));
+      const without = evaluateDevLook(selected, measured, candidate, look);
+      const withCanaries = evaluateDevLook(selected, imputed, candidate, look);
+      expect(withCanaries).toMatchObject({ decision: without.decision, trials: without.trials, photos: without.photos });
+      expect(withCanaries.weightScale).toBeCloseTo(scale);
+      expect(withCanaries.difference).toBeCloseTo(without.difference * scale);
+      expect(withCanaries.standardError).toBeCloseTo(without.standardError * scale);
+      expect(withCanaries.detectableDifference).toBeCloseTo(without.detectableDifference * scale);
+      expect(withCanaries.interval90[0]).toBeCloseTo(without.interval90[0] * scale);
+      expect(withCanaries.interval90[1]).toBeCloseTo(without.interval90[1] * scale);
+      if (without.screen) {
+        expect(withCanaries.screen?.minimumGain).toBeCloseTo(without.screen.minimumGain * scale);
+        expect(withCanaries.screen?.difference).toBeCloseTo(without.screen.difference * scale);
+      } else {
+        expect(withCanaries.practicalGain).toBeCloseTo(without.practicalGain! * scale);
+        expect(withCanaries.adjustedLower).toBeCloseTo(without.adjustedLower! * scale);
+      }
+    }
+  }
+});
+
+it('reports each candidate canary only as assumed even if measured receipts are present', async () => {
+  const { tasks } = await devTasks();
+  const items = planEvalQueueItems(tasks, plan);
+  const { assumedCanaries } = tieredCandidateItems(items, devTierRegistry(items), []);
+  const ids = new Set(assumedCanaries.map(row => row.taskId));
+  const canaries = items.filter(item => item.runTag === 'r1' && ids.has(item.task.id));
+  const measured = items.find(item => item.task.id === 'T2-composite')!;
+  const outRoot = await mkdtemp(join(tmpdir(), 'candidate-report-'));
+  try {
+    await mkdir(join(outRoot, 'runs'));
+    const receipt = JSON.stringify({
+      finalPhase: 'succeeded', firstDraftMs: 100, resultFile: 'a-result.png',
+      judge: { error: null, overallPass: true, checks: [{ id: 'check', pass: true }] },
+    });
+    for (const item of [...canaries, measured]) await writeFile(join(outRoot, 'runs', `${item.runKey}.json`), receipt);
+    await buildEvalReport({
+      outRoot, items: [...canaries, measured], assumedCanaries, dryRun: true, stopReason: null,
+      budget: { budgetMicros: 0, settledMicros: 0, heldMicros: 0, entries: [] },
+    });
+    const json = JSON.parse(await readFile(join(outRoot, 'evaluation.json'), 'utf8')) as unknown;
+    const markdown = await readFile(join(outRoot, 'report.md'), 'utf8');
+    expect(assumedCanaries).toHaveLength(7);
+    expect(json).toMatchObject({
+      assumedCanaries: [...ids].map(taskId => ({ taskId, difference: 0, evidence: ASSUMED_CANARY_EVIDENCE })),
+      sets: [{ recorded: 1, planned: 1, outputs: 1, judged: 1 }],
+      tasks: [{ id: measured.task.id, judges: 1 }],
+      trials: [{ runKey: measured.runKey, judgeScore: 1 }],
+    });
+    for (const item of canaries) {
+      expect(markdown.split('\n').filter(line => line.includes(item.task.id)))
+        .toEqual([`| ${item.task.id} | 0 | ${ASSUMED_CANARY_EVIDENCE} |`]);
+    }
+    expect(markdown).toContain(`runs/${measured.runKey}.json`);
+  } finally {
+    await rm(outRoot, { recursive: true, force: true });
+  }
 });
 
 it('limits an isolated source swing in the screen and promotes a gain across sources', async () => {

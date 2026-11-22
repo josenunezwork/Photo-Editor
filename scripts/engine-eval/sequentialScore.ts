@@ -3,6 +3,7 @@ import type { EvalQueueItem } from './evalPlan';
 import {
   DETECTABLE_DIFFERENCE_MULTIPLIER, pairedPhotoDifferences, photoDifferenceStats, type PhotoDifference, type RubricObservation,
 } from './score';
+import type { AssumedCanaryScore } from './taskTiers';
 
 export const PRACTICAL_RUBRIC_GAIN = 0.05;
 const CENTRAL_90_CRITICAL = 1.644853627;
@@ -77,6 +78,7 @@ export function planScoreStages<T extends TrialGroup>(
 
 export function poolScoreBaselines(
   items: readonly EvalQueueItem[], a: ReadonlyMap<string, RubricObservation>, b: ReadonlyMap<string, RubricObservation>,
+  assumedCanaries: readonly AssumedCanaryScore[] = [],
 ): PooledBaseline {
   const observations = new Map<string, RubricObservation>();
   for (const { runKey } of items) {
@@ -85,11 +87,15 @@ export function poolScoreBaselines(
     if (!left || !right || observations.has(runKey)) throw new Error('The baseline arms must cover the same unique trial keys.');
     observations.set(runKey, { ...left, rubric: (left.rubric + right.rubric) / 2 });
   }
-  const noise = photoDifferenceStats([...pairedPhotoDifferences(items, a, b, false).values()]);
+  const clusters = [...pairedPhotoDifferences(items, a, b, false).values()];
+  const noise = photoDifferenceStats(clusters);
   if (noise?.standardError == null) throw new Error('The baseline pair needs at least two distinct source photos.');
   // With equally variable independent arms, C − mean(A, B) has three quarters the variance of B − A.
   const standardError = noise.standardError * Math.sqrt(0.75);
-  return { observations, standardError, detectableDifference: standardError * DETECTABLE_DIFFERENCE_MULTIPLIER, trials: items.length };
+  return {
+    observations, standardError, detectableDifference: standardError * DETECTABLE_DIFFERENCE_MULTIPLIER,
+    trials: items.length, assumedCanaries, weightScale: canaryWeightScale(items, clusters, assumedCanaries),
+  };
 }
 
 interface PooledBaseline {
@@ -97,10 +103,23 @@ interface PooledBaseline {
   readonly standardError: number;
   readonly detectableDifference: number;
   readonly trials: number;
+  readonly assumedCanaries: readonly AssumedCanaryScore[];
+  readonly weightScale: number;
 }
 
 export type DevDecision = 'continue' | 'futility' | 'efficacy' | 'inconclusive' | 'promote';
 export type ScreenLook = 'screen' | 'historical-screen';
+
+function canaryWeightScale(
+  items: readonly EvalQueueItem[], clusters: readonly PhotoDifference[], assumedCanaries: readonly AssumedCanaryScore[],
+): number {
+  if (!assumedCanaries.length) return 1;
+  const taskIds = new Set(assumedCanaries.map(row => row.taskId));
+  if (items.some(item => taskIds.has(item.task.id))) throw new Error('An assumed canary cannot have measured pairs.');
+  // Each assumed task contributes one task's weight, zero gain and no sampled photo or repeat.
+  const measuredWeight = clusters.reduce((total, cluster) => total + cluster.weight, 0);
+  return measuredWeight / (measuredWeight + taskIds.size);
+}
 
 function screenDifference(clusters: readonly PhotoDifference[]): number {
   const sorted = clusters.map(({ weightedSum, weight }) => weightedSum / weight).sort((a, b) => a - b);
@@ -136,10 +155,16 @@ export function evaluateDevLook(
   else if (isScreen) decision = 'promote';
   else if (adjustedLower! > 0 && difference >= baseline.detectableDifference) decision = 'efficacy';
   else if (look.fraction === 1) decision = 'inconclusive';
+  // Report the zero-gain task weight by scaling the measured estimates and their thresholds together.
+  const weightScale = canaryWeightScale(items, clusters, baseline.assumedCanaries);
   return {
     look: isScreen ? 'screen' as const : look.fraction, decision, trials: items.length, photos,
-    difference, interval90, adjustedLower, detectableDifference: baseline.detectableDifference,
-    ...(screen ? { screen } : {}),
+    weightScale, difference: difference * weightScale, standardError: standardError * weightScale,
+    interval90: [interval90[0] * weightScale, interval90[1] * weightScale] as const,
+    adjustedLower: adjustedLower === null ? null : adjustedLower * weightScale,
+    detectableDifference: baseline.detectableDifference * weightScale,
+    screen: screen && { ...screen, difference: screen.difference * weightScale, minimumGain: screen.minimumGain * weightScale },
+    practicalGain: screen ? undefined : PRACTICAL_RUBRIC_GAIN * weightScale,
   };
 }
 

@@ -10,8 +10,8 @@ import { wilson95 } from './labelPack';
 import { applyRepeatSchedule, auditRepeatSchedule, REPEAT_REPLAY_DRAWS, REPEAT_REPLAY_SEED, scoreReplayDraws, stableRepeatTasks } from './repeatSchedule';
 import { scoreRubricReceipts, type RubricObservation } from './score';
 import { readDevScoreArchive, readScoreTrialImages, requireScoreBaselinePair } from './scoreArchive';
-import { evaluateDevLook, planScoreStages, poolScoreBaselines, scoreRandom, type ScreenLook } from './sequentialScore';
-import { classifyTaskTier, devTierRegistry, tieredCandidateItems } from './taskTiers';
+import { evaluateDevLook, planScoreStages, poolScoreBaselines, PRACTICAL_RUBRIC_GAIN, scoreRandom, type ScreenLook } from './sequentialScore';
+import { classifyTaskTier, devTierRegistry, tieredCandidateItems, type AssumedCanaryScore } from './taskTiers';
 import { loadEvalTaskSelection } from './tasks';
 import { EVAL_TASK_SETS } from './types';
 
@@ -157,10 +157,16 @@ async function replay(aPath: string, bPath: string, draws: number, seed: number,
     const previousScreen = nonCanary.filter(item => tier(item) === 'signal' && item.runTag === 'r1');
     const previousSequential = nonCanary.filter(item => tier(item) === 'signal' || item.runTag === 'r1');
     const schedule = tieredCandidateItems(items, tiers, stableTasks);
+    const screen = { items: schedule.screen, look: 'screen' } as const;
+    const zeroGainTaskIds = new Set(schedule.assumedCanaries.map(row => row.taskId));
     return {
       before: simulate(adjustedItems, items, a, b, draws, seed),
-      after: simulate(previousSequential, items, a, b, draws, seed, undefined, { items: previousScreen, look: 'historical-screen' }),
-      varianceScheduled: simulate(schedule.sequential, items, a, b, draws, seed, undefined, { items: schedule.screen, look: 'screen' }),
+      earlierAdaptiveNonCanaryGain: simulate(adjustedItems, items, a, b, draws, seed, undefined, { zeroGainTaskIds }),
+      after: simulate(previousSequential, items, a, b, draws, seed, undefined, { screen: { items: previousScreen, look: 'historical-screen' } }),
+      varianceScheduled: simulate(schedule.sequential, items, a, b, draws, seed, undefined, { screen }),
+      varianceScheduledWithAssumedCanaries: simulate(schedule.sequential, items, a, b, draws, seed, undefined, {
+        screen, assumedCanaries: schedule.assumedCanaries,
+      }),
       fullNonCanaryDetectableDifference: poolScoreBaselines(nonCanary, a.rubric, b.rubric).detectableDifference,
       devCanaries: replayDevCanaries(a, b, tiers),
     };
@@ -226,17 +232,22 @@ function replayDevCanaries(a: Arm, b: Arm, tiers: ReturnType<typeof devTierRegis
 function simulate(
   items: readonly EvalQueueItem[], archiveItems: readonly EvalQueueItem[], a: Arm, b: Arm, draws: number, seed: number,
   measured?: readonly Awaited<ReturnType<typeof applyArchiveMeasurements>>['measured'][],
-  screenOptions?: { readonly items: readonly EvalQueueItem[]; readonly look: ScreenLook },
+  options: {
+    readonly screen?: { readonly items: readonly EvalQueueItem[]; readonly look: ScreenLook };
+    readonly assumedCanaries?: readonly AssumedCanaryScore[];
+    readonly zeroGainTaskIds?: ReadonlySet<string>;
+  } = {},
 ) {
+  const { screen: screenOptions, assumedCanaries, zeroGainTaskIds } = options;
   const groups = groupEvalDispatch(items);
   const screenKeys = screenOptions && new Set(screenOptions.items.map(item => item.runKey));
   const screenGroups = screenKeys ? groups.filter(group => group.photos.every(photo => screenKeys.has(photo.runKey))) : groups;
   const pooled = poolScoreBaselines(archiveItems, a.rubric, b.rubric);
-  const scheduled = poolScoreBaselines(items, a.rubric, b.rubric);
+  const scheduled = poolScoreBaselines(items, a.rubric, b.rubric, assumedCanaries);
   // The two archives supply noise and one independent A/B contrast. Comparing B to its own pooled mean would halve that contrast.
   const reference = { ...(screenOptions ? scheduled : pooled), observations: a.rubric };
   const screenReference = screenOptions?.look === 'screen'
-    ? { ...poolScoreBaselines(screenOptions.items, a.rubric, b.rubric), observations: a.rubric } : reference;
+    ? { ...poolScoreBaselines(screenOptions.items, a.rubric, b.rubric, assumedCanaries), observations: a.rubric } : reference;
   const archives = [dispatchResources(a, measured?.[0]), dispatchResources(b, measured?.[1])];
   const durations = new Map(groups.map(group => {
     const byArm = archives.map(byKey => group.photos.map(({ runKey }) => byKey.get(runKey)!));
@@ -253,7 +264,8 @@ function simulate(
     new Map<string, RubricObservation>(selected.map(item => {
       const before = a.rubric.get(item.runKey)!;
       const after = b.rubric.get(item.runKey)!;
-      return [item.runKey, { ...after, rubric: before.rubric + sign(item.runKey) * (after.rubric - before.rubric) + gain }];
+      const planted = zeroGainTaskIds?.has(item.task.id) ? 0 : gain;
+      return [item.runKey, { ...after, rubric: before.rubric + sign(item.runKey) * (after.rubric - before.rubric) + planted }];
     }));
   for (let draw = 0; draw < draws; draw++) {
     const { sign, orderSeed } = random.next();
@@ -271,7 +283,7 @@ function simulate(
       if (!stage.look) continue;
       for (let scenario = 0; scenario < stopped.length; scenario++) {
         if (stopped[scenario]) continue;
-        const candidate = sample(selected, scenario === 0 ? () => 1 : sign, scenario === 2 ? 0.05 : 0);
+        const candidate = sample(selected, scenario === 0 ? () => 1 : sign, scenario === 2 ? PRACTICAL_RUBRIC_GAIN : 0);
         const { decision } = evaluateDevLook(selected, reference, candidate, stage.look);
         if (decision === 'continue') continue;
         samples[scenario]!.push({ decision, trials: selected.length, minutes, allJudgesCachedMinutes, ...resources });
@@ -281,7 +293,7 @@ function simulate(
     }
     const screen = planScoreStages(screenGroups, 'screen', scoreRandom(orderSeed))[0]!;
     const firstRepeat = screen.groups.flatMap(group => group.photos);
-    for (const gain of [0, 0.05]) {
+    for (const gain of [0, PRACTICAL_RUBRIC_GAIN]) {
       const { decision } = evaluateDevLook(firstRepeat, screenReference, sample(firstRepeat, sign, gain),
         screenOptions?.look ?? 'historical-screen');
       samples[gain === 0 ? 3 : 4]!.push({
@@ -295,7 +307,8 @@ function simulate(
     draws, seed, workers: WORKERS, pairedTrials: items.length,
     photos: new Set(items.map(item => item.task.photoPaths[item.photoIndex])).size,
     revision: a.revision, archiveReceiptDigests: [a.receiptDigest, b.receiptDigest],
-    detectableDifference: scheduled.detectableDifference,
+    detectableDifference: scheduled.detectableDifference * scheduled.weightScale,
+    ...(assumedCanaries?.length ? { assumedCanaries, weightScale: scheduled.weightScale } : {}),
     nullEfficacyWilson95: wilson95(samples[1]!.filter(row => row.decision === 'efficacy').length, draws),
     unbatchedDevMinutes: stageMinutes(groups, durations),
     ...Object.fromEntries(cases.map((name, index) => [name, summarize(samples[index]!, items.length)])),

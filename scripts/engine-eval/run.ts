@@ -2668,7 +2668,7 @@ export async function recoverScoreDispatch(input: {
 
 async function requireCurrentMainBaseline(archivedRevision: string): Promise<void> {
   // Report, scorer, and pin changes can advance main while the engine and its registered protocol stay fixed.
-  const scoringPaths = new Set(['evalPlan.ts', 'repeatSchedule.ts', 'repeatSchedule.test.ts', 'replaySequentialScore.ts', 'run.ts', 'score.ts', 'scoreArchive.ts',
+  const scoringPaths = new Set(['evalPlan.ts', 'repeatSchedule.ts', 'repeatSchedule.test.ts', 'replaySequentialScore.ts', 'report.ts', 'run.ts', 'score.ts', 'scoreArchive.ts',
     'sequentialScore.ts', 'sequentialScore.test.ts', 'splitArtifacts.ts', 'candidateJudge.ts', 'candidateJudge.test.ts', 'calibrationJudge.ts',
     'judgeCache.ts', 'judgeCache.test.ts', 'judge.ts', 'judge.test.ts', 'measuredRubric.ts', 'measuredRubric.test.ts', 'types.ts',
     'taskTiers.ts', 'taskTiers.test.ts', 'devTaskPasses.json', 'canaryScore.ts', 'canaryScore.test.ts'].map(path => `scripts/engine-eval/${path}`));
@@ -2763,7 +2763,7 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
         const stableTasks = stableRepeatTasks(baselineA.trials, baselineB.trials);
         const schedule = tieredCandidateItems(devArchiveItems, devTierCounts, stableTasks);
         singleRepeatDevTasks = stableTasks.filter(id => classifyTaskTier(devTierCounts!.get(id)!) !== 'canary');
-        pooledBaseline = poolScoreBaselines(options.screen ? schedule.screen : schedule.sequential, a, b);
+        pooledBaseline = poolScoreBaselines(options.screen ? schedule.screen : schedule.sequential, a, b, schedule.assumedCanaries);
         plannedItems = options.screen ? schedule.screen : [...schedule.sequential, ...heldoutItems];
       }
     }
@@ -2983,7 +2983,7 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
             devDecision = result.decision;
             const screenSummary = result.screen
               ? `, screen difference ${result.screen.difference.toFixed(4)} (minimum ${result.screen.minimumGain.toFixed(4)})` : '';
-            process.stdout.write(`[eval] Development look ${result.look} (${result.trials} pairs): ${result.decision}, difference ${result.difference.toFixed(4)}${screenSummary}.\n`);
+            process.stdout.write(`[eval] Development look ${result.look} (${result.trials} measured pairs): ${result.decision}, difference ${result.difference.toFixed(4)}${screenSummary}.\n`);
             if (result.decision === 'continue') return 'continue';
             if (result.decision !== 'efficacy' || !candidateJudge || !options.heldoutGeminiReplay) return 'stop';
 
@@ -3278,11 +3278,12 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
       devReceipts.map(row => row.item), devBaselineRubric!, scoreRubricReceipts(devReceipts),
     );
     sequentialResult = {
-      version: 1, mode: options.screen ? 'screen' : 'sequential', revision: scoreIdentity!.revision,
+      version: 2, mode: options.screen ? 'screen' : 'sequential', revision: scoreIdentity!.revision,
       baseline: { revision: baselineA!.revision, receiptDigests: [baselineA!.receiptDigest, baselineB!.receiptDigest] },
       devCohortDigest, protocol: scoreIdentity!.protocol, seed, outcome, stopReason, looks,
       devTierBaselineRevision: DEV_TIER_BASELINE_REVISION,
       devTiers: Object.fromEntries([...devTierCounts!].map(([id, counts]) => [id, classifyTaskTier(counts)])),
+      assumedCanaries: pooledBaseline!.assumedCanaries,
       singleRepeatDevTasks,
       judgePolicy: candidateJudge ? CANDIDATE_JUDGE_POLICY : CODEX_JUDGE_MODEL,
       devDiagnosticsAgainstMainA: devDiagnostics,
@@ -3353,7 +3354,10 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
     const reportItems = sequential && !stopReason ? devReceipts.map(row => row.item)
       : [...devItems, ...confirmationItems.filter(item => evalTaskSplit(item.task) === 'dev' && confirmationIds.has(item.task.id))];
     const devBudget = projectDevBudget(snapshot, new Set((options.canary ? reportItems : devItems).map(taskKey)));
-    await buildEvalReport({ outRoot: roots.dev, items: reportItems, budget: devBudget, dryRun: options.dryRun, stopReason });
+    await buildEvalReport({
+      outRoot: roots.dev, items: reportItems, budget: devBudget, dryRun: options.dryRun, stopReason,
+      ...(pooledBaseline ? { assumedCanaries: pooledBaseline.assumedCanaries } : {}),
+    });
     const rows = await buildAllSheetsAndSummary({
       outRoot: roots.dev,
       tasksPath: options.tasksPath,

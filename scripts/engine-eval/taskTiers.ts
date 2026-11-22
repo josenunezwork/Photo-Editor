@@ -8,6 +8,13 @@ export type TaskPassCounts = readonly [sol: number, gemini: number];
 export type TaskTier = 'canary' | 'signal' | 'frontier';
 export const DEV_TIER_BASELINE_REVISION = devTaskPasses.baselineRevision;
 
+export const ASSUMED_CANARY_EVIDENCE = 'assumed — weekly check';
+export interface AssumedCanaryScore {
+  readonly taskId: string;
+  readonly evidence: typeof ASSUMED_CANARY_EVIDENCE;
+  readonly difference: 0;
+}
+
 export function classifyTaskTier([sol, gemini]: TaskPassCounts): TaskTier {
   if (Math.min(sol, gemini) >= 5) return 'canary';
   if (Math.max(sol, gemini) <= 1) return 'frontier';
@@ -40,13 +47,20 @@ export function tieredCandidateItems(
   items: readonly EvalQueueItem[], counts: ReadonlyMap<string, TaskPassCounts>, stableTasks: readonly string[],
 ) {
   const stable = new Set(stableTasks);
+  const canaries = new Set<string>();
   const eligible = items.flatMap(item => {
     const pair = counts.get(item.task.id);
     if (!pair) throw new Error(`Missing tier for ${item.task.id}.`);
     const tier = classifyTaskTier(pair);
-    return tier === 'canary' ? [] : [{ item, tier }];
+    if (tier !== 'canary') return [{ item, tier }];
+    canaries.add(item.task.id);
+    return [];
   });
+  const assumedCanaries: readonly AssumedCanaryScore[] = [...canaries].map(taskId => ({
+    taskId, evidence: ASSUMED_CANARY_EVIDENCE, difference: 0,
+  }));
   return {
+    assumedCanaries,
     screen: eligible.filter(({ item, tier }) => item.runTag === 'r1' && (tier === 'signal' || !stable.has(item.task.id)))
       .map(({ item }) => item),
     sequential: applyRepeatSchedule(eligible.map(({ item }) => item), stableTasks),

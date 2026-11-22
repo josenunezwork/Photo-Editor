@@ -4,6 +4,7 @@ import { cropRgba, readImageRgba, writePngRgba } from './imageIo';
 import type { EvalMeasureResult } from './measures';
 import type { EvalQueueItem } from './run';
 import { evalTaskSet } from './taskSets';
+import type { AssumedCanaryScore } from './taskTiers';
 import { EVAL_TASK_SETS, type BudgetLedgerSnapshot, type EvalTaskRunRecord } from './types';
 
 export interface EvalReportTrial {
@@ -188,13 +189,16 @@ const safeCell = (value: string) => value.replaceAll('|', '\\|').replace(/[\r\n]
 export async function buildEvalReport(options: {
   readonly outRoot: string;
   readonly items: readonly EvalQueueItem[];
+  readonly assumedCanaries?: readonly AssumedCanaryScore[];
   readonly budget: BudgetLedgerSnapshot;
   readonly dryRun: boolean;
   readonly stopReason: string | null;
 }): Promise<void> {
-  const { outRoot, items, budget, dryRun, stopReason } = options;
+  const { outRoot, items, assumedCanaries = [], budget, dryRun, stopReason } = options;
+  const assumedTaskIds = new Set(assumedCanaries.map(row => row.taskId));
   const trials: EvalReportTrial[] = [];
   for (const item of items) {
+    if (assumedTaskIds.has(item.task.id)) continue;
     let record: EvalTaskRunRecord | null = null;
     try {
       record = JSON.parse(await readFile(join(outRoot, 'runs', `${item.runKey}.json`), 'utf8')) as EvalTaskRunRecord;
@@ -235,6 +239,12 @@ export async function buildEvalReport(options: {
     '| Task | Set | Outputs / planned | Visual passes / judged | Visual check mean | Measured mean | Mean first draft in s (count) | Settled total · mean per receipt |',
     '| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |',
     ...tasks.map(task => `| ${task.id} | ${task.set}${task.difficulty ? ` · ${task.difficulty}` : ''} | ${task.outputs} / ${task.planned} | ${task.passes} / ${task.judges} | ${number(task.meanJudgedScore)} | ${number(task.meanMeasureScore)} | ${number(task.meanFirstDraftMs === null ? null : task.meanFirstDraftMs / 1000)} (${task.firstDrafts}) | ${dollars(task.settledMicros)} · ${task.meanSettledMicros === null ? '—' : dollars(task.meanSettledMicros)} |`),
+    ...(assumedCanaries.length ? [
+      '', '## Canary assumptions in candidate scoring', '',
+      '| Task | Paired difference | Evidence |',
+      '| --- | ---: | --- |',
+      ...assumedCanaries.map(row => `| ${safeCell(row.taskId)} | ${row.difference} | ${row.evidence} |`),
+    ] : []),
     '', '## Per-trial results', '',
     '| Trial | Set | First draft / total (s) | Settled | Visual rubric | Deterministic checks (raw value and score) |',
     '| --- | --- | ---: | ---: | --- | --- |',
@@ -268,5 +278,8 @@ export async function buildEvalReport(options: {
     }
   }
   await writeFile(join(outRoot, 'report.md'), lines.join('\n') + '\n', 'utf8');
-  await writeFile(join(outRoot, 'evaluation.json'), JSON.stringify({ dryRun, stopReason, budget, sets, tasks, batches, weakest, trials: rows }, null, 2) + '\n', 'utf8');
+  await writeFile(join(outRoot, 'evaluation.json'), JSON.stringify({
+    dryRun, stopReason, budget, sets, tasks, batches, weakest, trials: rows,
+    ...(assumedCanaries.length ? { assumedCanaries } : {}),
+  }, null, 2) + '\n', 'utf8');
 }
