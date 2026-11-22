@@ -280,72 +280,72 @@ const caption84 = crop('Upper optional side panel caption', 36, 195, 255, 194);
 const lower84 = crop('Lower side panel order information and blue badge', 10, 575, 329, 405);
 const mailbox15 = crop('Door grid and internal shelves', 218, 45, 586, 740);
 
-const freshTask = (task: Omit<TaskInput, 'split' | 'set' | 'paidCallCap'>) =>
+const previousHoldoutTask = (task: Omit<TaskInput, 'split' | 'set' | 'paidCallCap'>) =>
   defineTask({ ...task, split: 'heldout', set: 'everyday', paidCallCap: 1 });
 
-const freshHoldout = [
-  freshTask({
+const previousIndependentHoldout = [
+  previousHoldoutTask({
     id: 'H01', category: 'glass', photos: 'mailboxes/08-custom-plexiglass-window-for-receptacle.jpg',
     prompt: 'Make the narrow dark window in the open receptacle door read as clear plexiglass. Add just a faint reflection. Leave the lock, cabinet, hinge and background alone.',
     target: [plexi], cropBoxes: [plexi, glassLock], preservationCrops: [plexi, glassLock],
     measures: [outside, edge(glassLock), size(1000)],
     checks: ['The narrow insert reads as clear plexiglass with a plausible soft reflection.', 'The insert keeps its shape and any visible contents.', 'The lock, housing, hinge and rest of the photo are unchanged.'],
   }),
-  freshTask({
+  previousHoldoutTask({
     id: 'H02', category: 'glass', photos: 'mailboxes/35-custom-window-engraving-on-clear-plastic-window-for-mail-ban.jpg',
     prompt: 'Make the transparent panel read as clear glossy acrylic with a subtle softbox reflection. Preserve the JOE engraving, the edges and profile of the panel, and the white background.',
     target: [clearPanel], cropBoxes: [clearPanel], preservationCrops: [clearPanel],
     measures: [outside, size(1000)],
     checks: ['The pane reads as clear acrylic with a subtle rather than opaque reflection.', 'The JOE engraving stays crisp and readable.', 'The original pane geometry, edges, white field and branding are preserved.'],
   }),
-  freshTask({
+  previousHoldoutTask({
     id: 'H03', category: 'overlay-text', photos: 'mailboxes/28-custom-door-engraving-regular-for-green-cluster-box-unit-and.jpg',
     prompt: 'Remove just the example engraving “234” from the green door panel. Match the surrounding paint. Keep the lock, panel edges, and branding.',
     target: [paintedNumbers], cropBoxes: [paintedNumbers, greenLock], preservationCrops: [paintedNumbers, greenLock],
     measures: [{ id: 'engraving', kind: 'overlay', crop: paintedNumbers.label, color: [220, 229, 225], tolerance: 35, full: 0.05, zero: 4 }, outside, edge(greenLock), size(1000)],
     checks: ['The three numerals are gone, including their antialiased edges.', 'The green paint reads as one continuous surface without a patch or halo.', 'The lock, panel outline, white backdrop and branding are unchanged.'],
   }),
-  freshTask({
+  previousHoldoutTask({
     id: 'H04', category: 'overlay-text', photos: 'lockers/84-designer-double-tier-s-style-3wide-37365gry_f.jpg',
     prompt: 'Remove only the gray “displayed with optional side panel” caption on the left. Keep the lower ordering note, the blue logo and the lockers.',
     target: [caption84], cropBoxes: [caption84, lower84], preservationCrops: [caption84, lower84],
     measures: [white(caption84), outside, edge(lower84), size(1000)],
     checks: ['The upper caption is gone and the surrounding white is uniform.', 'The lower ordering note and logo are unchanged.', 'All three lockers and their hardware stay intact.'],
   }),
-  freshTask({
+  previousHoldoutTask({
     id: 'H05', category: 'old-badge', photos: 'lockers/13-18-triple_tier.jpg',
     prompt: 'Remove the brand badge from the lower-right white corner. Preserve every part of the blue lockers and every leg.',
     target: [newLogo], cropBoxes: [newLogo, blueDoors], preservationCrops: [newLogo, blueDoors],
     measures: [white(newLogo), outside, edge(blueDoors), size(320)],
     checks: ['The wordmark, border and fine print are fully gone.', 'The repaired corner matches the rest of the white background.', 'The locker faces, vents, handles and legs are unchanged.'],
   }),
-  freshTask({
+  previousHoldoutTask({
     id: 'H06', category: 'upscale', photos: 'lockers/14-18-four_tier.jpg',
     prompt: 'Upscale this image to 1000 × 1000 px. Make the existing vents, handles and corner logo clearer without changing or inventing any details.',
     cropBoxes: [upscaleDetail], preservationCrops: [upscaleDetail], measures: [size(1000)],
     checks: ['The result is 1000 × 1000 and retains the original composition.', 'The actual vents, handles and joins look sharper without halos or invented detail.', 'The product geometry, shading and small brand badge are preserved.'],
   }),
-  freshTask({
+  previousHoldoutTask({
     id: 'H07', category: 'color-variant', photos: 'lockers/93-vented-single-tier-3wide-71352tn-u_f.jpg',
     prompt: 'Make the tan locker paint read as slate blue #52677B with the original shading. Leave the recessed silver handles, white background and logo alone.',
     cropBoxes: [tanMidtone, tanDetail], preservationCrops: [tanMidtone, tanDetail],
     measures: [{ id: 'paint', kind: 'color', crop: tanMidtone.label, target: [82, 103, 123], full: 5, zero: 19 }, edge(tanDetail, 75), size(1000)],
     checks: ['Paint reads as slate blue while retaining natural depth and light.', 'The recolor follows the vents and panel boundaries without tan fringes.', 'The silver hardware, logo, silhouette and white field are preserved.'],
   }),
-  freshTask({
+  previousHoldoutTask({
     id: 'H08', category: 'composite', photos: 'lockers/70-Locker-Room_v5.jpg',
     prompt: 'Give the middle and far orange locker banks slightly stronger contact shadows so their bases sit naturally on the patterned floor. Keep the floor pattern, faces and lighting elsewhere unchanged.',
     target: [roomJoin], cropBoxes: [roomJoin, roomDoors], preservationCrops: [roomJoin, roomDoors],
     measures: [outside, edge(roomDoors), size(1000, 667)],
     checks: ['The shadows attach to both bases and fall off softly into the surrounding floor.', 'The existing floor pattern stays recognizable without a dark outline or fill patch.', 'The locker faces, hardware, perspective and room light are preserved.'],
   }),
-  freshTask({
+  previousHoldoutTask({
     id: 'H09', category: 'background', photos: 'lockers/68-Band-room-3.jpg',
     prompt: 'Isolate the distant white locker bank on opaque white for the catalogue. Remove stands, chairs and the room. Preserve the arrangement and perspective of the visible lockers.',
     cropBoxes: [bandLockers], preservationCrops: [bandLockers], measures: [white(), size(1380, 757)],
     checks: ['Only the locker bank remains on clean opaque white.', 'Its visible doors, hardware, proportions and perspective match the source.', 'The edges are clean without foreground fragments or invented fittings.'],
   }),
-  freshTask({
+  previousHoldoutTask({
     id: 'H10', category: 'framing', photos: 'mailboxes/15-4b-horizontal-mailbox-5-door-high-unit-15-a-doors-14-usable-.jpg',
     prompt: 'Remove the bottom-right badge and center the entire mailbox on a pure white 1000 × 1000 px square with about 80 px of white at each end of its longest side. Preserve the original hardware and perspective.',
     cropBoxes: [mailbox15], measures: [size(1000), margins, white()],
@@ -353,4 +353,13 @@ const freshHoldout = [
   }),
 ];
 
-export const ADDITIONAL_EVAL_TASKS: readonly EvalTaskDefinition[] = [...everyday, ...ladderGlass, ...ladderText, ...ladderGround, ...followup, ...freshHoldout];
+const existingTasks = [...everyday, ...ladderGlass, ...ladderText, ...ladderGround, ...followup, ...previousIndependentHoldout];
+const retiredHoldoutIds = new Set(existingTasks.filter(task => task.split === 'heldout').map(task => task.id));
+
+export const isRetiredHoldout = (task: EvalTaskDefinition): boolean =>
+  task.split === 'dev' && retiredHoldoutIds.has(task.id);
+
+// Keep the old IDs for repeat selection and scoreboard comparisons within the development split.
+export const ADDITIONAL_EVAL_TASKS: readonly EvalTaskDefinition[] = existingTasks.map(task =>
+  retiredHoldoutIds.has(task.id) ? { ...task, split: 'dev' } : task,
+);

@@ -3,13 +3,13 @@ import { readFile } from 'node:fs/promises';
 import { isRecord } from '@/lib/guards';
 import type { EvalMeasure } from './measures';
 import type { EvalReportTrial } from './report';
-import { evalTaskSplit, isFreshHoldout } from './taskSets';
+import { evalTaskSplit, isFreshHoldout, isRetiredHoldout } from './taskSets';
 import { nearMissPath, resolveEvalPhotoPath } from './tasks';
 import type { EvalTaskDefinition, EvalTaskRunRecord, EvalTaskSplit } from './types';
 
 type Family = EvalTaskDefinition['category'];
-export type ScoreCohort = EvalTaskSplit | 'heldout-fresh';
-const COHORT_ORDER: readonly ScoreCohort[] = ['dev', 'heldout', 'heldout-fresh'];
+export type ScoreCohort = EvalTaskSplit | 'dev-retired-holdout' | 'heldout-fresh';
+const COHORT_ORDER: readonly ScoreCohort[] = ['dev', 'dev-retired-holdout', 'heldout', 'heldout-fresh'];
 
 export function evalScoreMeasures(
   task: EvalTaskDefinition, source: { readonly width: number; readonly height: number },
@@ -76,6 +76,7 @@ export function summarizeFamilyScores(trials: readonly ScoreTrial[]): readonly F
   for (const trial of trials) {
     const { task } = trial.item;
     const cohorts: ScoreCohort[] = [evalTaskSplit(task)];
+    if (isRetiredHoldout(task)) cohorts.push('dev-retired-holdout');
     if (isFreshHoldout(task)) cohorts.push('heldout-fresh');
     for (const cohort of cohorts) {
       const id = `${cohort}/${task.category}`;

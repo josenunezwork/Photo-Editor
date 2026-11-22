@@ -176,7 +176,12 @@ it('compares task repeats and prints only family totals for the holdout', async 
   const path = resolve('scripts/engine-eval/tasks.json');
   const opts = parseCliArgs(['--out', '/tmp/eval', '--split', 'all', '--repeats', '1']);
   const { tasks } = await loadEvalTaskSelection(path, opts.sets, opts.split);
-  const selected = tasks.filter(task => task.id === 'H01' || task.category === 'catalogue');
+  const previousHoldout = tasks.find(task => task.id === 'H01')!;
+  const selected = [
+    ...tasks.filter(task => task.category === 'catalogue' && task.split === 'dev'),
+    previousHoldout,
+    { ...previousHoldout, id: 'H99', split: 'heldout' as const },
+  ];
   const items = planEvalQueueItems(selected, opts);
   const rows = items.map(item => ({
     item,
@@ -202,10 +207,12 @@ it('compares task repeats and prints only family totals for the holdout', async 
   const scores = summarizeFamilyScores(rows);
   expect(scores).toMatchObject([
     { cohort: 'dev', family: 'catalogue', trials: 1, judged: 1, passes: 0, meanRubric: 0.9, drafts: 10, medianDraftMs: 1450, accountedMicros: 1800000 },
+    { cohort: 'dev', family: 'glass', trials: 1, judged: 1, passes: 1 },
+    { cohort: 'dev-retired-holdout', family: 'glass', trials: 1, judged: 1, passes: 1 },
     { cohort: 'heldout', family: 'glass', trials: 1, judged: 1, passes: 1, measured: { size: { checks: 1, observed: 1, mean: 1 } } },
     { cohort: 'heldout-fresh', family: 'glass', trials: 1, judged: 1, passes: 1 },
   ]);
-  const oneRefused = rows.map(row => row.item.task.id === 'H01'
+  const oneRefused = rows.map(row => row.item.task.id === 'H99'
     ? { ...row, record: { ...row.record, modelRefusal: { role: 'critic' as const, kind: 'transient' as const } } }
     : row);
   expect(summarizeFamilyScores(oneRefused)).toContainEqual(expect.objectContaining({
@@ -219,7 +226,7 @@ it('compares task repeats and prints only family totals for the holdout', async 
   const report = formatFamilyScores(scores, baseline);
   expect(report).toContain('| heldout | glass | 1/1 (+0)');
   expect(report).toContain('size 1.000 (+0.000) [1/1]');
-  for (const privateText of ['H01', 'private.png', 'PRIVATE', selected[0]!.prompt]) {
+  for (const privateText of ['H99', 'private.png', 'PRIVATE', selected[0]!.prompt]) {
     expect(report).not.toContain(privateText);
     expect(JSON.stringify(scores)).not.toContain(privateText);
   }
