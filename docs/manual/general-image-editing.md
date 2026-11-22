@@ -44,10 +44,11 @@ The panel shows the current stage, elapsed time, and **Stop**. Stages include **
 Open **Details** to see exact allowances, reservations, and receipts. Reservations are upper bounds.
 Your provider determines the final charge.
 
-Each new result appears over the photo with **Keep This Result** enabled as soon as the browser
-has checked its integrity. **Checking it — you can keep it now** means the model is still reviewing.
-Keep stops that review and any further work for this result, without waiting for its reply.
-If review finishes first, a **Checked:** line gives its advice, including any concern; Keep stays available.
+Each new result appears over the photo. **Checking whether this draft can be kept…** means
+a required photo check is still running. **Keep This Result** becomes available once the browser's
+integrity checks and any required local-worker check pass. **Checking it — you can keep it now**
+means the model is still reviewing. Keep stops that review and any further work for the result.
+If model review finishes first, a **Checked:** line gives its advice, including any concern.
 Detected regions appear as labelled outlines over the captured photo.
 These are the engine's reported regions, so inspect whether they identify the intended objects.
 Each model call reserves its ceiling before it runs; your provider determines the final charge.
@@ -70,10 +71,10 @@ the request and takes the result off the photo. Where the result cannot show ove
 open), the panel shows it with **Side by Side**, **Swipe**, **Toggle**, **Changes** and **Protected Area**.
 
 Choose **Keep This Result** on the photo or in the panel fallback when satisfied. Model review
-is advice, including when it raises a concern or no previews were shared. A result that fails the browser's
-integrity, mask, source-currentness or checked publication checks cannot be kept; its reason is shown. Nothing is added to
-your document until you keep it; Undo reverses a kept result. Inspect kept layers in the editor's
-Layers panel and undo history in History.
+is advice, including when it raises a concern or no previews were shared. A failed integrity, mask,
+source-currentness or required photo check blocks Keep and shows the reason. Keep adds the result
+to your document, and Undo reverses it. Inspect kept layers in the editor's Layers panel and undo
+history in History.
 After **Keep** or **Discard** the panel returns to Ask with the composer ready and says **Kept.** (with **Undo**
 while that Keep remains the newest History command) or **Discarded.** Earlier requests stay reachable through
 **Engine Options**. **Do the Same to Other
