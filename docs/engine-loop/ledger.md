@@ -28,95 +28,175 @@ Three scored repeats give 174 dev photo trials, including 57 in the `dev-retired
 
 ## Main baseline and repeatability
 
-### Expanded baseline runs at `7207f2793`, 2026-11-22
+### Expanded main baseline at `7207f2793`, 2026-11-22
 
-Main A completed all 264 trials. The four-hour lane deadline stopped Main B at 215 trials, after two complete repeats and 39 dev receipts in repeat three. The expanded baseline pair remains pending.
+Main A and Main B each completed 264 photo trials on the same revision. This pair establishes the expanded main baseline and its run-to-run noise. Use a protocol-matched main run for a later candidate comparison.
 
-Both runs were configured for three repeats of each frontier task, four workers, Codex CLI 0.169.0 with Sol `gpt-6.2-sol` at ultrafast for planning, critique and live judging, and OpenAI `gpt-image-2.6-sunburst` for image edits. The evaluator enforced a separate $8.50 settled-plus-open cap per run and a $0.50 reservation per paid edit. A separate guard watched for settled spend above $7.50. Node 24.20.0 ran the scorer.
+Both runs used three repeats per task, four workers, Node 24.20.0, and Codex CLI 0.169.0 with Sol `gpt-6.2-sol` at ultrafast for planning, critique and live judging. The image route was OpenAI `gpt-image-2.6-sunburst`. The 1,200 s task limit applied to both the controller and evaluator watchdog, with a 600 s planner-turn limit and the app’s 250 s review reserve.
 
-The explicit 1,200 s task limit feeds both the app controller and evaluator watchdog. The app keeps its separate 250 s review reserve. The planner-turn limit was 600 s. Wall times include any wait for the bench slot and cover each scoring invocation.
+The first Main B attempt recorded 215/264 receipts and settled $3.673546 before the previous lane’s four-hour deadline. The scorer requires a fresh output directory and budget scope, so the operator preserved that attempt and rescored Main B in full. One initial launch found misplaced private fixtures before dispatch and settled $0. The successful launch used polling to avoid the macOS FSEvents startup stall. The scorer verified its Docker image ID, settings, fixture digest and Main A rubric receipt digest before starting the workers.
 
-| Run | Dev recorded | Held-out recorded | Terminal refusals | Wall time | Settled | Open | Result |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| Main A | 174/174 | 90/90 | 4/264 | 138m 33s | $4.497163 | $0.000000 | Valid score, exit 0 |
-| Main B | 155/174 | 60/90 | 0/264 | 94m 26s | $3.673546 | $0.000000 | Time limit, exit 124 |
+| Run | Dev recorded | Held-out recorded | Terminal model or transport refusals | Wall time | Settled | Open | Paid edits | Largest edit charge |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Main A | 174/174 | 90/90 | 4/264 | 138m 33s | $4.497163 | $0.000000 | 83 | $0.077679 |
+| Main B | 174/174 | 90/90 | 0/264 | 119m 47s | $4.325589 | $0.000000 | 77 | $0.086657 |
 
-A launch with missing local held-out fixtures stopped before worker startup. The operator copied the 30 existing private fixtures into the ignored worktree path and checked the full manifest before dispatch. Main B had two worker status timeouts and two launch stalls before trial dispatch. A process sample located the stalls inside macOS FSEvents. The successful Main B launch used polling for Vite file notifications and a fresh loopback port, with the same scoring revision, models and limits. These predispatch attempts settled $0.
+Wall time covers each scoring invocation, including any wait for the bench slot. The two completed scores settled $8.822752. The fresh Main B attempt had an $8.50 settled-plus-open reservation cap, a $7.50 settled stop and $0.50 per-edit reservations. It was the only paid run in this lane.
 
-Main A recorded 83 settled paid edits. The highest settled edit charge was $0.077679. Every edit settled within its reservation.
+#### Paired rubric and detectable difference
 
-Main B recorded 66 settled paid edits. The highest settled edit charge was $0.086702. Every edit settled within its reservation.
+Differences are Main B minus Main A. The estimator gives each task equal weight, averages repeats within each task-photo and resamples whole source photos 10,000 times. Detectable differences are estimates in rubric points at 80% power and two-sided 10% significance. Both-delivered results use pairs with a delivery on each side.
 
-The scored attempts settled $8.170709 of the $16.00 aggregate cap.
+| Judge | Cohort | Paired trials | All-request difference | 90% interval | Photos | Detectable difference | Both-delivered difference | 90% interval | Photos |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Sol | dev | 174 | +0.0133 | [-0.0111, +0.0390] | 44 | 0.0384 | +0.0108 | [-0.0235, +0.0467] | 35 |
+| Sol | dev-retired-holdout | 57 | -0.0117 | [-0.0611, +0.0333] | 17 | 0.0732 | -0.0317 | [-0.1111, +0.0397] | 12 |
+| Sol | heldout | 90 | +0.0095 | [-0.0313, +0.0514] | 30 | 0.0632 | +0.0110 | [-0.0792, +0.1022] | 16 |
+| Sol | heldout-fresh | 90 | +0.0095 | [-0.0313, +0.0514] | 30 | 0.0632 | +0.0110 | [-0.0792, +0.1022] | 16 |
+| Gemini | dev | 174 | +0.0130 | [-0.0134, +0.0362] | 44 | 0.0366 | +0.0243 | [-0.0032, +0.0501] | 35 |
+| Gemini | dev-retired-holdout | 57 | 0.0000 | [-0.0500, +0.0444] | 17 | 0.0734 | +0.0238 | [-0.0278, +0.0684] | 12 |
+| Gemini | heldout | 90 | 0.0000 | [-0.0231, +0.0247] | 30 | 0.0370 | -0.0103 | [-0.0566, +0.0444] | 16 |
+| Gemini | heldout-fresh | 90 | 0.0000 | [-0.0231, +0.0247] | 30 | 0.0370 | -0.0103 | [-0.0566, +0.0444] | 16 |
 
-#### Sol rubric and delivery
+Sol all-request intervals contained zero in every cohort.
+Gemini all-request intervals contained zero in every cohort.
 
-All-request means use the planned photo trials. Undelivered or unjudged drafts earn zero. Delivered-only means use the delivered photo trials, including delivered drafts without a verdict.
+Sol flagged color-variant in `dev-retired-holdout` at -0.1111 with a 90% interval of [-0.1111, -0.1111] over 2 source photos.
+The private archive holds the held-out family alarms.
 
-Incomplete runs also contribute zero for missing receipts in the all-request column. Read these rows as descriptive diagnostics.
+The breakout below shows development task differences. Each task uses its own photo clusters for the interval. A task with a single paired source has no photo-cluster interval. The private receipts retain the held-out task and family breakdowns.
 
-| Run | Cohort | Delivered / planned | Judged | All requests | Delivered only |
-| --- | --- | ---: | ---: | ---: | ---: |
-| Main A | dev | 147/174 | 147 | 0.5924 | 0.7012 |
-| Main A | dev-retired-holdout | 42/57 | 42 | 0.4620 | 0.6270 |
-| Main A | heldout | 48/90 | 44 | 0.3759 | 0.7049 |
-| Main A | heldout-fresh | 48/90 | 44 | 0.3759 | 0.7049 |
-| Main B | dev | 133/174 | 133 | 0.5670 | 0.7419 |
-| Main B | dev-retired-holdout | 34/57 | 34 | 0.4152 | 0.6961 |
-| Main B | heldout | 33/90 | 33 | 0.2722 | 0.7424 |
-| Main B | heldout-fresh | 33/90 | 33 | 0.2722 | 0.7424 |
+<details>
+<summary>Development task differences</summary>
+
+| Dev task | Sol paired trials | Sol difference | Sol 90% interval | Gemini difference | Gemini 90% interval |
+| --- | --- | --- | --- | --- | --- |
+| `E01-blue-corner-logo` | 3 | 0.0000 | — | +0.1111 | — |
+| `E02-gray-corner-logo` | 3 | +0.1111 | — | +0.2222 | — |
+| `E03-mailbox-corner-logo` | 3 | 0.0000 | — | 0.0000 | — |
+| `E04-one-margin-caption` | 3 | 0.0000 | — | 0.0000 | — |
+| `E05-both-margin-captions` | 3 | 0.0000 | — | 0.0000 | — |
+| `E06-grommet-white` | 3 | +0.2222 | — | 0.0000 | — |
+| `E07-locker-bank-white` | 3 | -0.1111 | — | -0.3333 | — |
+| `E08-square-single-locker` | 3 | 0.0000 | — | 0.0000 | — |
+| `E09-square-locker-bank` | 3 | 0.0000 | — | 0.0000 | — |
+| `E10-brighten-dark-blue` | 3 | 0.0000 | — | 0.0000 | — |
+| `E11-lift-gray-midtone` | 3 | 0.0000 | — | 0.0000 | — |
+| `E12-tan-locker-navy` | 3 | +0.2222 | — | +0.1111 | — |
+| `E13-gray-cover-slate` | 3 | -0.1111 | — | -0.2222 | — |
+| `E14-straighten-crop` | 3 | 0.0000 | — | 0.0000 | — |
+| `E15-ten-photo-catalogue` | 30 | -0.0417 | [-0.0833, 0.0000] | 0.0000 | [0.0000, 0.0000] |
+| `F01-corner-specks` | 3 | -0.2222 | — | +0.1111 | — |
+| `F02-less-dark-navy` | 3 | 0.0000 | — | 0.0000 | — |
+| `F03-left-edge-smudge` | 3 | +0.2222 | — | 0.0000 | — |
+| `H01` | 3 | +0.1111 | — | 0.0000 | — |
+| `H02` | 3 | -0.3333 | — | +0.1111 | — |
+| `H03` | 3 | +0.1111 | — | 0.0000 | — |
+| `H04` | 3 | 0.0000 | — | 0.0000 | — |
+| `H05` | 3 | 0.0000 | — | 0.0000 | — |
+| `H06` | 3 | 0.0000 | — | 0.0000 | — |
+| `H07` | 3 | -0.1111 | — | 0.0000 | — |
+| `H08` | 3 | +0.1111 | — | -0.1111 | — |
+| `H09` | 3 | 0.0000 | — | 0.0000 | — |
+| `H10` | 3 | 0.0000 | — | 0.0000 | — |
+| `L-glass-easy` | 3 | 0.0000 | — | 0.0000 | — |
+| `L-glass-hard` | 3 | 0.0000 | — | +0.1111 | — |
+| `L-glass-medium` | 3 | -0.1111 | — | +0.1111 | — |
+| `L-grounding-easy` | 3 | +0.2222 | — | 0.0000 | — |
+| `L-grounding-hard` | 3 | +0.1111 | — | 0.0000 | — |
+| `L-grounding-medium` | 3 | -0.1111 | — | +0.1111 | — |
+| `L-mailbox-easy` | 3 | 0.0000 | — | -0.1111 | — |
+| `L-mailbox-hard` | 3 | +0.1111 | — | 0.0000 | — |
+| `L-mailbox-medium` | 3 | 0.0000 | — | +0.1111 | — |
+| `T1-glass` | 3 | 0.0000 | — | 0.0000 | — |
+| `T10-upscale-02` | 3 | 0.0000 | — | 0.0000 | — |
+| `T11-recolor-92` | 3 | +0.1667 | — | +0.1667 | — |
+| `T12-recolor-95` | 3 | +0.1667 | — | +0.1667 | — |
+| `T13-glass-reference` | 3 | 0.0000 | — | 0.0000 | — |
+| `T2-composite` | 3 | -0.2500 | — | -0.0833 | — |
+| `T3-mailbox-text-02` | 3 | -0.0833 | — | 0.0000 | — |
+| `T4-mailbox-text-04` | 3 | -0.2500 | — | 0.0000 | — |
+| `T5-mailbox-text-39` | 3 | +0.1667 | — | -0.1667 | — |
+| `T6-badge-55` | 3 | 0.0000 | — | +0.1111 | — |
+| `T7-badge-57` | 3 | +0.1111 | — | -0.1111 | — |
+| `T8-badge-65` | 3 | +0.2222 | — | +0.2222 | — |
+
+</details>
+
+#### All-request and delivered-only means
+
+These means give each photo trial equal weight. An undelivered or unjudged trial earns zero rubric credit. The delivered-only denominator includes delivered drafts without a verdict. Gemini’s uncertain checks receive zero credit in its mean.
+
+| Judge | Run | Cohort | Delivered / planned | Judged | All requests | Delivered only |
+| --- | --- | --- | --- | --- | --- | --- |
+| Sol | A | dev | 147/174 | 147 | 0.5924 | 0.7012 |
+| Sol | A | dev-retired-holdout | 42/57 | 42 | 0.4620 | 0.6270 |
+| Sol | A | heldout | 48/90 | 44 | 0.3759 | 0.7049 |
+| Sol | A | heldout-fresh | 48/90 | 44 | 0.3759 | 0.7049 |
+| Sol | B | dev | 146/174 | 146 | 0.5972 | 0.7118 |
+| Sol | B | dev-retired-holdout | 41/57 | 41 | 0.4503 | 0.6260 |
+| Sol | B | heldout | 49/90 | 49 | 0.3731 | 0.6854 |
+| Sol | B | heldout-fresh | 49/90 | 49 | 0.3731 | 0.6854 |
+| Gemini | A | dev | 147/174 | 147 | 0.6609 | 0.7823 |
+| Gemini | A | dev-retired-holdout | 42/57 | 42 | 0.5088 | 0.6905 |
+| Gemini | A | heldout | 48/90 | 48 | 0.4630 | 0.8681 |
+| Gemini | A | heldout-fresh | 48/90 | 48 | 0.4630 | 0.8681 |
+| Gemini | B | dev | 146/174 | 146 | 0.6719 | 0.8008 |
+| Gemini | B | dev-retired-holdout | 41/57 | 41 | 0.5088 | 0.7073 |
+| Gemini | B | heldout | 49/90 | 49 | 0.4630 | 0.8503 |
+| Gemini | B | heldout-fresh | 49/90 | 49 | 0.4630 | 0.8503 |
 
 | Dev family | Main A delivered / planned | Main B delivered / planned |
-| --- | ---: | ---: |
-| background | 6/9 | 6/9 |
+| --- | --- | --- |
+| background | 6/9 | 5/9 |
 | catalogue | 30/30 | 30/30 |
-| color-variant | 18/18 | 16/18 |
-| composite | 15/15 | 11/15 |
+| color-variant | 18/18 | 18/18 |
+| composite | 15/15 | 15/15 |
 | exposure | 6/6 | 6/6 |
 | framing | 0/9 | 0/9 |
-| glass | 21/21 | 18/21 |
-| old-badge | 24/24 | 22/24 |
-| overlay-text | 24/33 | 20/33 |
+| glass | 21/21 | 21/21 |
+| old-badge | 24/24 | 24/24 |
+| overlay-text | 24/33 | 24/33 |
 | straighten | 0/3 | 0/3 |
-| upscale | 3/6 | 4/6 |
-
-The private archive contains the held-out family breakdowns.
-
-#### Run-to-run difference
-
-Paired differences, 90% intervals and detectable differences are unavailable without two complete matched scores.
+| upscale | 3/6 | 3/6 |
 
 #### Gemini replay and consensus
 
-The live scorer uses Sol. The offline consensus tables and label interchange are present, and the live scorer has no three-family route. Antigravity reported 95% weekly and 98% five-hour Gemini capacity at preflight. Time expired before the subscription Gemini replay began. The archive holds the saved drafts and replay script.
+The agy Gemini `gemini-4-neon-medium` image preflight passed. The subscription judge replayed the saved source and result images, the original when required for a follow-up, and the registered judge crops. Each of the 390 delivered trials received one replay vote, with zero recorded transport or protocol errors. The replay took 68m 11s and incurred $0 in API or image charges.
 
-| Run | Cohort | Gemini outputs / saved | Gemini all requests | Gemini delivered only | Matched checks | Disagreements | Gemini uncertain |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Main A | dev | 0/147 | — | — | 0 | 0 | 0 |
-| Main A | heldout | 0/48 | — | — | 0 | 0 | 0 |
-| Main B | dev | 0/133 | — | — | 0 | 0 | 0 |
-| Main B | heldout | 0/33 | — | — | 0 | 0 | 0 |
+Matched checks have a usable live Sol vote and a Gemini vote. Disagreement counts compare binary votes. The Gemini uncertain column counts all replay checks with that label.
 
-The archived blind label sample would exclude 11 check types at the observed 15% threshold (95% Wilson intervals in the calibration table). The types are cleanup quality, color change, color coverage, composite integration, dimensions and background, glass appearance, hardware detail, product and people preservation, product preservation, text removal, and tone change. These are provisional exclusions because the independent three-family replay remains uncalibrated. The Sol figures use the full rubric.
+| Run | Cohort | Gemini verdicts / saved | Matched checks | Binary disagreements | Gemini uncertain | Of those, matched |
+| --- | --- | --- | --- | --- | --- | --- |
+| A | dev | 147/147 | 498 | 68 | 0 | 0 |
+| A | heldout | 48/48 | 153 | 23 | 0 | 0 |
+| B | dev | 146/146 | 495 | 71 | 0 | 0 |
+| B | heldout | 49/49 | 168 | 32 | 0 | 0 |
 
-| Run | Dev checks of provisional types / delivered checks | Held-out checks of provisional types / delivered checks |
-| --- | ---: | ---: |
-| Main A | 342/498 | 96/165 |
-| Main B | 306/456 | 64/113 |
+The calibration protocol requires two of three independent family majorities to pass. The earlier in-session Claude sample provisionally exceeded the 15% contested threshold for cleanup quality, color change, color coverage, composite integration, dimensions and background, glass appearance, hardware detail, product and people preservation, product preservation, text removal, and tone change. The blind-label table below carries the Wilson intervals. The independent three-family calibration remains open.
+
+The two available families yield a replay diagnostic. Screen out the provisionally contested types and types absent from the calibration pack, then count binary agreement where both votes exist. Missing votes, uncertain votes and opposite binary votes remain unresolved for this diagnostic. The baseline score uses the full rubric.
+
+| Run | Cohort | Delivered checks | Provisional exclusions | Type absent from calibration | Missing vote | Uncertain | Disagree | Agree pass | Agree fail |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| A | dev | 498 | 342 | 6 | 0 | 0 | 6 | 134 | 10 |
+| A | heldout | 165 | 96 | 0 | 4 | 0 | 1 | 64 | 0 |
+| B | dev | 495 | 340 | 5 | 0 | 0 | 6 | 134 | 10 |
+| B | heldout | 168 | 96 | 3 | 0 | 0 | 0 | 69 | 0 |
 
 #### Refusals and stops
 
-Codex reported 70% weekly capacity remaining at preflight. The scorer reads that weekly window before a shared 2-, 5- or 10-minute pause after a usage refusal. The affected turn retries before dispatch resumes. Confirmed weekly exhaustion and HTTP 402 stop the queue. Both live arms logged zero usage pauses.
+Both scores were within the 5% terminal model or transport refusal limit. The list includes other engine stop reasons and turn-level errors, so the counts can overlap.
 
 - Main A dev reported terminal reason planner-unsupported (16).
 - Main A heldout reported judge deadline (4), model turn planner/provider-refused/turn-deadline (2), terminal judge/transient (4), terminal reason planner-unsupported (41), terminal reason stalled-no-progress (3).
-- Main B dev reported terminal reason planner-unsupported (12).
-- Main B heldout reported terminal reason planner-unsupported (27), terminal reason stalled-no-progress (1).
+- Main B dev reported model turn planner/invalid-proposal (1), terminal reason model-call-limit (1), terminal reason planner-unsupported (15), terminal reason stalled-no-progress (5).
+- Main B heldout reported model turn planner/invalid-proposal (1), terminal reason internal (1), terminal reason planner-unsupported (40), terminal reason stalled-no-progress (4).
 
 | Run | Codex usage pauses (minutes) |
 | --- | --- |
-| Main A | 0 |
-| Main B | 0 |
+| A | 0 |
+| B | 0 |
 
 ### Expanded baseline attempts at `5c35bcfe0`, 2026-11-22
 
