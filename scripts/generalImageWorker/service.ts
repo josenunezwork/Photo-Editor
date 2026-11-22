@@ -1,5 +1,5 @@
 import { GENERAL_IMAGE_FRAME_PROGRAM_PREFIX, generalImageFrameAllowed, generalImageFramePreviewSize, parseGeneralImageFrameOperation, requestedGeneralImageFrameSize, type GeneralImageFrameTransform } from '@/lib/automation/generalImage/framing';
-import { planGeneralImageFrame, renderGeneralImageFrame, warpGeneralImageFrameMask } from '@/lib/automation/generalImage/framingRaster';
+import { measureGeneralImageFramingMargins, planGeneralImageFrame, renderGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
 import { GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE, GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_GLASS_RELIGHT_FEATURE, GENERAL_IMAGE_GLASS_RELIGHT_HEADER } from '@/lib/automation/generalImage/glassContentsIntent';
 import { localWorkerComputePool, runWorkerDockerBranch, runWorkerRaster, withWorkerComputePool, WORKER_COMPUTE_STATUS, type WorkerComputePool } from './computePool';
@@ -3203,22 +3203,14 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           const current = () => !controller.signal.aborted && beforeDeadline(grant)
             && liveGrant(parsed.taskId) === grant && grant.intentEpoch === parsed.intentEpoch && grant.workingContext === context;
           grant.experiments += 1; operation!.taskId = parsed.taskId; armTaskDeadline(grant);
+          releaseSlot = await scheduler.acquireNative(controller.signal);
           const framed = await runWorkerRaster(controller.signal, () => {
             const transform = planGeneralImageFrame(sourceSize, targetSize, framing, subject);
             const data = decodeGeneralImagePixels(original);
             if (!transform || !data) return null;
             const rgba = renderGeneralImageFrame({ ...sourceSize, data }, targetSize, transform, subject ? { size: sourceSize, alpha: subject } : null);
             const measurements: Record<string, number> = { width: targetSize.width, height: targetSize.height, ...(requestedSize ? { outputWidth: requestedSize.width, outputHeight: requestedSize.height } : {}) };
-            if (subject) {
-              const placed = warpGeneralImageFrameMask(subject, transform).mask;
-              let x0 = targetSize.width, x1 = 0, y0 = targetSize.height, y1 = 0;
-              for (let i = 0; i < placed.length; i++) {
-                if (placed[i]! < 128) continue;
-                const x = i % targetSize.width, y = Math.floor(i / targetSize.width);
-                x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + 1); y1 = Math.max(y1, y + 1);
-              }
-              Object.assign(measurements, { leftMargin: x0, topMargin: y0, rightMargin: targetSize.width - x1, bottomMargin: targetSize.height - y1 });
-            }
+            if (subject) Object.assign(measurements, measureGeneralImageFramingMargins(subject, transform));
             const summary = framing.kind === 'product' ? 'Centered the product on white.' : 'Reframed the original photo.';
             return { kind: 'candidate' as const, pixels: { ...targetSize, rgbaBase64: Buffer.from(rgba).toString('base64') }, report: { summary, measurements }, frame: transform };
           });

@@ -1,3 +1,5 @@
+import type { GeneralImageFrameTransform } from '@/lib/automation/generalImage/framing';
+import { planGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
 import { GENERAL_IMAGE_OVERLAY_STRUCTURE_CHANGED } from '@/lib/automation/generalImage/deliveryGateCopy';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
@@ -28,7 +30,7 @@ const review = (request: GeneralImageModelRequest, verdict: 'accept' | 'revise' 
 const controllers: ReturnType<typeof createGeneralImageTaskController>[] = [];
 afterEach(() => controllers.splice(0).forEach(controller => controller.dispose()));
 type Gate = NonNullable<NonNullable<GeneralImageTaskControllerOptions['deliveryPolicy']>['gate']>;
-function fixture(script: { source?: GeneralImageAsset; result?: GeneralImagePixels; goal?: string; gate?: Gate; flag?: boolean; mask?: boolean; critic?: (request: GeneralImageModelRequest, index: number) => GeneralImageProposal; planner?: (request: GeneralImageModelRequest, index: number) => GeneralImageProposal; relaxed?: boolean; variants?: boolean } = {}) {
+function fixture(script: { source?: GeneralImageAsset; result?: GeneralImagePixels; frame?: GeneralImageFrameTransform; goal?: string; gate?: Gate; flag?: boolean; mask?: boolean; critic?: (request: GeneralImageModelRequest, index: number) => GeneralImageProposal; planner?: (request: GeneralImageModelRequest, index: number) => GeneralImageProposal; relaxed?: boolean; variants?: boolean } = {}) {
   const planners: GeneralImageModelRequest[] = [], critics: GeneralImageModelRequest[] = [], contexts: GeneralImageDeliveryGateContext[] = [];
   let notifyCriticStarted!: () => void, notifyGateStarted!: () => void;
   const criticStarted = new Promise<void>(resolve => { notifyCriticStarted = resolve; });
@@ -51,7 +53,7 @@ function fixture(script: { source?: GeneralImageAsset; result?: GeneralImagePixe
       const proof = request.workingReview ? outputs.get(request.workingReview.outputId) : null;
       return proof ? { ...turn, workingAcceptedReview: { version: 'general-image-working-input-v1', taskId: request.taskId, intentEpoch: request.intentEpoch, outputId: proof.outputId, acceptedReviewId: `${proof.outputId}-review`, scopeDigest: proof.scopeDigest, candidatePixelDigest: proof.candidatePixelDigest, reviewInputDigest: 'c'.repeat(64), routingPolicyId: request.routingPolicyId, model: turn.receipt.model, metRequirementIds: [], unmetRequirementIds: [] } } : turn;
     }),
-    experiment: vi.fn(async () => ({ kind: 'candidate' as const, pixels: script.result ?? resultPixels(++edits), report: { summary: 'Edited.', measurements: {} } })),
+    experiment: vi.fn(async () => ({ kind: 'candidate' as const, pixels: script.result ?? resultPixels(++edits), ...(script.frame ? { frame: script.frame } : {}), report: { summary: 'Edited.', measurements: {} } })),
     imageEdit: vi.fn(async () => ({ pixels: resultPixels(++edits), summary: 'Edited.', measurements: {}, chargedMicros: 10, costStatus: 'reported' as const })),
     cancel: vi.fn(async () => undefined),
   };
@@ -99,6 +101,27 @@ function overlayFixturePixels() {
 }
 
 describe('opt-in host identity veto across delivery paths', () => {
+  it('admits a resized result only for its typed command and carries the checked frame into Keep', async () => {
+    const frameSize = { width: 3, height: 2 };
+    const operation = { kind: 'crop' as const, centerX: 0.5, centerY: 0.5, zoom: 1, rotation: 0 };
+    const transform = planGeneralImageFrame({ width: source.width, height: source.height }, frameSize, operation, null)!;
+    const pixels = encodeGeneralImagePixels(3, 2, new Uint8Array(24).fill(255))!;
+    const gate = vi.fn(() => PASS);
+    const framed = fixture({ result: pixels, frame: transform, goal: 'Crop the photo to 3 × 2 px.', gate,
+      planner: (_request, index) => index === 1 ? { ...edit, program: 'frame-photo:' + JSON.stringify(operation) } : finish });
+    await framed.start;
+    const candidate = framed.controller.getSnapshot().candidates[0];
+    expect(candidate).toMatchObject({ frame: transform, pixels, hardChecks: 'passed' });
+    expect(gate).toHaveBeenCalledOnce();
+    await expect(framed.controller.keep('human')).resolves.toMatchObject({ status: 'published' });
+
+    const forged = fixture({ result: pixels, frame: transform, goal: 'Crop the photo to 3 × 2 px.',
+      planner: (_request, index) => index === 1 ? edit : finish });
+    await forged.start;
+    expect(forged.controller.getSnapshot().candidates).toEqual([]);
+    await expect(forged.controller.keep('human')).resolves.toMatchObject({ status: 'invalid' });
+  });
+
   it('withholds a moved door during overlay removal even with the advisory identity gate', async () => {
     const make = overlayFixturePixels();
     const f = fixture({

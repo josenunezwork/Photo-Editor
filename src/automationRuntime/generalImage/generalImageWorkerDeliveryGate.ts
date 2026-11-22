@@ -121,7 +121,7 @@ export function createGeneralImageWorkerDeliveryGate(worker: Pick<GeneralImageWo
         signal.throwIfAborted();
         try {
           if (candidate.frame && evaluateVersion !== GENERAL_IMAGE_DELIVERY_GATE_SCHEMA_V2) throw new Error('The worker does not support framed identity checks.');
-          const value = await worker.evaluateDeliveryGate({ version: evaluateVersion, taskId: context.taskId, sourceSha256: preparation.sourceSha256, promptsSha256: preparation.promptsSha256, candidate: candidate.pixels, targetAlpha8Base64, ...(candidate.frame && evaluateVersion === GENERAL_IMAGE_DELIVERY_GATE_SCHEMA_V2 ? { frame: candidate.frame } : {}) }, signal);
+          const value = await worker.evaluateDeliveryGate({ version: evaluateVersion, taskId: context.taskId, sourceSha256: preparation.sourceSha256, promptsSha256: preparation.promptsSha256, candidate: candidate.pixels, targetAlpha8Base64, ...(candidate.frame ? { frame: candidate.frame } : {}) }, signal);
           signal.throwIfAborted();
           const result = parseGeneralImageDeliveryGateEvaluateResult(value);
           if (!result) throw new Error('Invalid identity check result.');
@@ -141,7 +141,7 @@ export function createGeneralImageWorkerDeliveryGate(worker: Pick<GeneralImageWo
           return out;
         } catch (error) {
           if (!signal.aborted && error instanceof Error) {
-            if (evaluateVersion === GENERAL_IMAGE_DELIVERY_GATE_SCHEMA_V2 && error.message.includes('(400')) {
+            if (!candidate.frame && evaluateVersion === GENERAL_IMAGE_DELIVERY_GATE_SCHEMA_V2 && error.message.includes('(400')) {
               // Older worker only accepts v1 evaluate requests; downgrade cleanly and retry once.
               evaluateVersion = GENERAL_IMAGE_DELIVERY_GATE_SCHEMA;
               continue;

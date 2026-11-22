@@ -48,7 +48,7 @@ export function parseGeneralImageFrameTransform(value: unknown): GeneralImageFra
   const v = readExactDataRecord(value, { required: ['source', 'output', 'centerX', 'centerY', 'scale', 'rotation'] });
   const source = v && frameSize(v.source), output = v && frameSize(v.output);
   return v && source && output && bounded(v.centerX, 0, source.width) && bounded(v.centerY, 0, source.height)
-    && bounded(v.scale, 1 / Math.max(source.width, source.height), 4) && bounded(v.rotation, -45, 45)
+    && bounded(v.scale, 0.25 / Math.max(source.width, source.height), 4 * Math.max(output.width, output.height)) && bounded(v.rotation, -45, 45)
     ? Object.freeze({ source: Object.freeze(source), output: Object.freeze(output), centerX: v.centerX, centerY: v.centerY, scale: v.scale, rotation: v.rotation }) : null;
 }
 
@@ -61,14 +61,17 @@ export interface GeneralImageFrameKeep {
   readonly source: GeneralImagePixels;
   readonly pixels: GeneralImagePixels;
   readonly transform: GeneralImageFrameTransform;
-  readonly subjectMask: GeneralImagePixels | null;
+  readonly subjectMask: (Size & { readonly alpha8Base64: string }) | null;
   readonly requestedSize: Size | null;
 }
 
 const issuedKeeps = new WeakSet<GeneralImageFrameKeep>();
 
 export function issueGeneralImageFrameKeep(keep: GeneralImageFrameKeep): GeneralImageFrameKeep {
-  const receipt = Object.freeze(keep);
+  const receipt = Object.freeze({ ...keep,
+    source: Object.freeze({ width: keep.source.width, height: keep.source.height, rgbaBase64: keep.source.rgbaBase64 }),
+    requestedSize: keep.requestedSize ? Object.freeze({ ...keep.requestedSize }) : null,
+  });
   issuedKeeps.add(receipt);
   return receipt;
 }
@@ -99,4 +102,11 @@ export function generalImageFramePreviewSize(size: Size): Size | null {
   if (generalImageByteLength(width, height) !== null) return { width, height };
   const scale = Math.sqrt(GENERAL_IMAGE_LIMITS.maxPixels / (width * height));
   return { width: Math.max(1, Math.floor(width * scale)), height: Math.max(1, Math.floor(height * scale)) };
+}
+
+/** Node and the editor may use different implementations of the trigonometric functions. */
+export function sameGeneralImageFrameTransform(a: GeneralImageFrameTransform, b: GeneralImageFrameTransform): boolean {
+  return sameFrameSize(a.source, b.source) && sameFrameSize(a.output, b.output) && a.rotation === b.rotation
+    && Math.abs(a.centerX - b.centerX) < 1e-7 && Math.abs(a.centerY - b.centerY) < 1e-7
+    && Math.abs(a.scale - b.scale) < 1e-9;
 }

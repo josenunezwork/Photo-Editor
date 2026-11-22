@@ -965,7 +965,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       // MAGIC1 E4: Undo is offered only for the one command this Keep added, while it is the newest in History.
       if (mounted.current && publication?.status === 'published') {
         const admitted = keptUndo.admit(historyBefore, publication.layerId);
-        if (admitted && selected.upscale) {
+        if (admitted && (selected.upscale || selected.frame)) {
           const editor = useEditorStore.getState();
           if (editor.viewportFollowsCanvas) editor.fitToWindow();
         }

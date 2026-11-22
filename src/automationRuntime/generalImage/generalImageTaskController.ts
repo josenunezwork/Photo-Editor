@@ -1,5 +1,5 @@
-import { GENERAL_IMAGE_FRAME_PROGRAM_PREFIX, generalImageFrameAllowed, generalImageFramePreviewSize, issueGeneralImageFrameKeep, parseGeneralImageFrameOperation, parseGeneralImageFrameTransform, requestedGeneralImageFrameSize, sameFrameSize, type GeneralImageFrameKeep } from '@/lib/automation/generalImage/framing';
-import { generalImageFramingAlpha, planGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
+import { GENERAL_IMAGE_FRAME_PROGRAM_PREFIX, generalImageFrameAllowed, generalImageFramePreviewSize, issueGeneralImageFrameKeep, parseGeneralImageFrameOperation, parseGeneralImageFrameTransform, requestedGeneralImageFrameSize, sameFrameSize, sameGeneralImageFrameTransform, type GeneralImageFrameKeep } from '@/lib/automation/generalImage/framing';
+import { planGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
 import type { GeneralImagePreservationCheckResult } from '@/lib/automation/generalImage/preservationRubric';
 import { GENERAL_IMAGE_UPSCALE_COPY as UPSCALE_COPY, generalImageUpscaleDimensions, generalImageUpscaleRefusal, generalImageUpscaleRequestForSource, issueGeneralImageUpscaleKeep, verifyGeneralImageUpscaleKeep, type GeneralImageUpscaleKeep, type GeneralImageUpscaleRequest } from '@/lib/automation/generalImage/upscale';
 import { measureGeneralImageUpscale, type GeneralImageUpscaler } from '@/lib/automation/generalImage/upscaleRaster';
@@ -1835,6 +1835,11 @@ export function createGeneralImageTaskController(
   };
 
   const browserChecks = async (candidate: GeneralImageCandidate) => {
+    const framing = framedCandidates.get(candidate.pixels);
+    if (framing) {
+      const { width, height } = framing.requestedSize ?? candidate.pixels;
+      return `Host framing places the original on a ${width} × ${height} px canvas. BEFORE and AFTER show different coordinates. Compare matching visual features rather than matching pixel positions.`;
+    }
     const base = `Browser-created candidate measurements: ${explanationForMeasurement(candidate.measurement)}`;
     const partial = await partialApplicationFor(candidate);
     const partialText = partial ? formatPartialApplicationCriticFeedback(partial) : '';
@@ -3254,23 +3259,28 @@ export function createGeneralImageTaskController(
     const requestedSize = requestedGeneralImageFrameSize(currentRequestContract());
     if (batchCurrent?.() === false || (requestedSize && !frame)
       || (result.frame !== undefined && !frame) || (!frame && !pixelsEqualShape(source, result.pixels))) return null;
+    const capturedInput = input, capturedEpoch = epoch, capturedRevision = view.intentRevision;
+    const candidateCurrent = () => live(capturedEpoch) && input === capturedInput && view.intentRevision === capturedRevision && batchCurrent?.() !== false;
     if (frame) {
-      if (mask || input?.areaEdit || input?.canonicalRegionKey || !decodeGeneralImagePixels(result.pixels)) return null;
+      const bytes = decodeGeneralImagePixels(result.pixels);
+      if (!bytes || mask || input?.areaEdit || input?.canonicalRegionKey) return null;
       const pixels = Object.freeze({ ...result.pixels });
       const totalPixels = pixels.width * pixels.height;
+      let opaquePixels = 0;
+      for (let i = 3; i < bytes.length; i += 4) if (bytes[i] === 255) opaquePixels++;
       if (sameFrameSize(source, pixels) && source.rgbaBase64 === pixels.rgbaBase64) return null;
       framedCandidates.set(pixels, frame);
+      routingReason = 'routine';
+      placeholderRequirement = false;
       const candidate: GeneralImageCandidate = Object.freeze({
         id: `candidate-${++candidateSequence}`, pixels, frame: frame.transform, summary: result.report.summary,
-        measurement: Object.freeze({ changedPixels: totalPixels, totalPixels, meanAbsoluteDelta: 0, maxOutsideMaskDelta: null, opaquePixels: 0 }),
+        measurement: Object.freeze({ changedPixels: totalPixels, totalPixels, meanAbsoluteDelta: 0, maxOutsideMaskDelta: null, opaquePixels }),
         hardChecks: 'passed', review: input?.sharePreviews ? 'pending' : 'unreviewed', reviewSummary: '',
         reviewRevision: null, requirementIds: Object.freeze([...claimed]), metRequirementIds: Object.freeze([]),
       });
-      return publishCandidate(candidate, null) ? candidate : null;
+      return publishCandidate(candidate, null, candidateCurrent) ? candidate : null;
     }
     const detached = Object.freeze({ width: result.pixels.width, height: result.pixels.height, rgbaBase64: result.pixels.rgbaBase64 });
-    const capturedInput = input, capturedEpoch = epoch, capturedRevision = view.intentRevision;
-    const candidateCurrent = () => live(capturedEpoch) && input === capturedInput && view.intentRevision === capturedRevision && batchCurrent?.() !== false;
     const originalMask = input === null ? null : maskAsset(input.assets);
     const request = currentRequestContract();
     const inspectRecolor = input?.sharePreviews === true && request.families.includes('recolor');
@@ -3568,9 +3578,15 @@ export function createGeneralImageTaskController(
   // Delivery records, the delivery gate and the best-effort pick.
   const overlayGateFailures = new WeakMap<GeneralImagePixels, GeneralImageDeliveryGateResult>();
   const gateResults = new WeakMap<GeneralImagePixels, GeneralImageDeliveryGateResult | Promise<GeneralImageDeliveryGateResult>>();
+  function frameMeetsRequestedSize(candidate: GeneralImageCandidate): boolean {
+    const target = requestedGeneralImageFrameSize(currentRequestContract());
+    const framedSize = framedCandidates.get(candidate.pixels)?.requestedSize;
+    return target === null || framedSize !== null && framedSize !== undefined && sameFrameSize(target, framedSize);
+  }
   const requiresKeepGate = (candidate: GeneralImageCandidate): boolean =>
     candidate.upscale === true || deliveryGate !== undefined && (candidate.frame !== undefined || gateVetoesAccept || batchCandidatePixels.has(candidate.pixels));
   const keepGateStatus = (candidate: GeneralImageCandidate) => {
+    if (!frameMeetsRequestedSize(candidate)) return 'fail';
     if (overlayGateFailures.has(candidate.pixels)) return 'fail';
     if (!requiresKeepGate(candidate)) return null;
     const result = gateResults.get(candidate.pixels);
@@ -6310,11 +6326,12 @@ export function createGeneralImageTaskController(
         const frameContract = currentRequestContract();
         const frameRequestedSize = requestedGeneralImageFrameSize(frameContract);
         const frameRegion = frameCommand?.kind === 'product' ? regionState.resources.get(frameCommand.regionId) : undefined;
-        const frameSubject = frameRegion?.sourceAssetId === source.id ? effectiveRegionMaskAsset(frameRegion, null) : null;
-        const frameAlpha = frameSubject ? decodeGeneralImagePixels(frameSubject) : null;
+        const frameSubject = frameRegion?.sourceAssetId === source.id && sameFrameSize(frameRegion, source)
+          ? Object.freeze({ width: frameRegion.width, height: frameRegion.height, alpha8Base64: frameRegion.alpha8Base64 }) : null;
+        const frameAlpha = frameSubject ? decodeGeneralImageBytes(frameSubject.alpha8Base64, frameSubject.width * frameSubject.height) : null;
         const sourceSize = { width: source.width, height: source.height };
         const framePreviewSize = frameCommand ? generalImageFramePreviewSize(frameRequestedSize ?? sourceSize) : null;
-        const expectedFrame = frameCommand && framePreviewSize ? planGeneralImageFrame(sourceSize, framePreviewSize, frameCommand, frameAlpha ? generalImageFramingAlpha(frameAlpha) : null) : null;
+        const expectedFrame = frameCommand && framePreviewSize ? planGeneralImageFrame(sourceSize, framePreviewSize, frameCommand, frameAlpha) : null;
         if (proposal.program.startsWith(GENERAL_IMAGE_FRAME_PROGRAM_PREFIX) && (!frameCommand || !expectedFrame
           || !generalImageFrameAllowed(frameContract, frameCommand, [view.goal, ...directionsFor('critic')])
           || pendingMethod || proposal.input || proposal.targetRegionId || proposal.maskRegionIds
@@ -6425,12 +6442,12 @@ export function createGeneralImageTaskController(
           if (!live(runEpoch)) return;
           if (result.kind === 'candidate' && (expectedFrame || result.frame)) {
             const frame = parseGeneralImageFrameTransform(result.frame);
-            if (!expectedFrame || !frame || JSON.stringify(frame) !== JSON.stringify(expectedFrame) || !sameFrameSize(frame.output, result.pixels)) {
+            if (!expectedFrame || !frame || !sameGeneralImageFrameTransform(frame, expectedFrame) || !sameFrameSize(frame.output, result.pixels)) {
               feedback = 'The worker did not return the admitted framing operation.';
               recordAttempt(attemptKind, 'invalid', claimed, null, feedback);
               continue;
             }
-            framedExperiments.set(result, { transform: expectedFrame, subjectMask: frameSubject, requestedSize: frameRequestedSize });
+            framedExperiments.set(result, { transform: frame, subjectMask: frameSubject, requestedSize: frameRequestedSize });
           }
           if (localSelection && !localSelection.isCurrent() || regionSelection && !regionSelection.isCurrent()) { feedback = regionSelection ? CURRENT_REGION_COPY.stale : REPAIR_COPY.stale; continue; }
           if (regionSelection && result.kind === 'candidate' && !preservesGeneralImageWorkingInput(source, workingBase!, result.pixels, mask, effectiveRegionMaskAsset(regionState.resources.get(proposal.targetRegionId!)!, mask))) { feedback = CURRENT_REGION_COPY.protection; recordAttempt(attemptKind, 'invalid', claimed, null, feedback); continue; }
@@ -7845,9 +7862,7 @@ export function createGeneralImageTaskController(
       const structuralCutout = candidate.composition?.kind === 'source-cutout';
       const upscaleKeep = upscaleKeeps.get(candidate.pixels);
       const frame = framedCandidates.get(candidate.pixels);
-      const requestedFrameSize = requestedGeneralImageFrameSize(currentRequestContract());
-      if (requestedFrameSize && (!frame?.requestedSize || !sameFrameSize(requestedFrameSize, frame.requestedSize))
-        || candidate.frame && !frame || frame && !sourceAsset) return { status: 'invalid' };
+      if (!frameMeetsRequestedSize(candidate) || candidate.frame && !frame || frame && !sourceAsset) return { status: 'invalid' };
       const frameKeep = frame && sourceAsset ? issueGeneralImageFrameKeep({ ...frame, binding: input.binding, pixels: candidate.pixels, source: sourceAsset }) : null;
       if (candidate.upscale && (!upscaleKeep || !sourceAsset || !verifyGeneralImageUpscaleKeep(upscaleKeep, input.binding, sourceAsset, candidate.pixels))) return { status: 'invalid' };
       const sourceByteLength = sourceAsset ? generalImageByteLength(sourceAsset.width, sourceAsset.height) : null;

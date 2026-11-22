@@ -358,8 +358,8 @@ function CanvasResultPicture({ picture, shown, before, split, viewport, bounds, 
     : `inset(0 0 0 ${String(before ? 100 : split)}%)`;
   return <>
     <img ref={image} aria-hidden={!shown || undefined} alt={shown ? COPY.resultAlt : ''} src={url} draggable={false}
-      className={area.areaEdit ? 'absolute select-none' : `absolute inset-0 h-full w-full select-none${downscaled ? '' : ' checkerboard'}`}
-      style={{ ...(area.areaEdit ? area.frameStyle : {}), ...(picture.framed ? { objectFit: 'contain', backgroundColor: '#202024' } : {}), clipPath, visibility: shown ? undefined : 'hidden' }} />
+      className={area.areaEdit ? 'absolute select-none' : `absolute inset-0 h-full w-full select-none${picture.framed ? ' bg-canvas object-contain' : downscaled ? '' : ' checkerboard'}`}
+      style={{ ...(area.areaEdit ? area.frameStyle : {}), clipPath, visibility: shown ? undefined : 'hidden' }} />
     {shown && native.url && native.rect ? <img data-general-image-native-detail="true" alt="" src={native.url} draggable={false} className="absolute select-none" style={{ ...generalImageAreaCropFrame(native.rect, documentSize), clipPath: generalImageAreaClipPath(native.rect, documentSize.width, split, before) }} /> : null}
   </>;
 }

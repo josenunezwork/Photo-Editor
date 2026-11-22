@@ -1,5 +1,5 @@
 import { sameFrameSize, verifyGeneralImageFrameKeep, type GeneralImageFrameKeep } from '@/lib/automation/generalImage/framing';
-import { generalImageFramingAlpha, renderGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
+import { renderGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
 import { materializeDocumentGeometryPlan, planDocumentGeometry } from '@/lib/document/documentGeometry';
 import { GENERAL_IMAGE_UPSCALE_COPY, verifyGeneralImageUpscaleKeep, type GeneralImageUpscaleKeep } from '@/lib/automation/generalImage/upscale';
 import { rememberGeneralImageInspectionCapture } from '@/lib/automation/generalImage/nativeInspection';
@@ -1762,10 +1762,11 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
               if (!sourceIsCurrent(capture, useEditorStore.getState(), compositor, environment.generation())) return Object.freeze({ status: 'stale' as const });
               native.set(strip, y * fullWidth * 4);
             }
-            const mask = frameKeep.subjectMask && decodeGeneralImagePixels(frameKeep.subjectMask);
-            if (frameKeep.subjectMask && !mask) return Object.freeze({ status: 'invalid' as const });
+            const footprint = frameKeep.subjectMask;
+            const mask = footprint && decodeGeneralImageBytes(footprint.alpha8Base64, footprint.width * footprint.height);
+            if (footprint && !mask) return Object.freeze({ status: 'invalid' as const });
             const source = { width: fullWidth, height: fullHeight, data: native };
-            const matte = mask ? { size: frameKeep.transform.source, alpha: generalImageFramingAlpha(mask) } : null;
+            const matte = mask ? { size: frameKeep.transform.source, alpha: mask } : null;
             candidate = new Uint8Array(checkedRgba8BufferByteLength(frameSize.width, frameSize.height));
             const renderRows = Math.max(1, Math.floor(65_536 / frameSize.width));
             for (let y = 0; y < frameSize.height; y += renderRows) {

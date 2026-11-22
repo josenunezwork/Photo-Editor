@@ -110,6 +110,7 @@ export function warpGeneralImageFrameMask(mask: Uint8Array, transform: GeneralIm
   return { mask: out, retained: covered === 0 ? 1 : kept / covered };
 }
 
-export function generalImageFramingAlpha(rgba: Uint8Array): Uint8Array {
-  return Uint8Array.from({ length: rgba.length / 4 }, (_, index) => rgba[index * 4 + 3]!);
+export function measureGeneralImageFramingMargins(subject: Uint8Array, transform: GeneralImageFrameTransform): Record<string, number> {
+  const box = alphaBoundingBox(warpGeneralImageFrameMask(subject, transform).mask, transform.output, 128);
+  return box ? { leftMargin: box.x, topMargin: box.y, rightMargin: transform.output.width - box.x - box.width, bottomMargin: transform.output.height - box.y - box.height } : {};
 }
