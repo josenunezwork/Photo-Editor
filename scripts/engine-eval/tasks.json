@@ -229,6 +229,8 @@
     },
     {
       "id": "T9-upscale-01",
+      "status": "quarantined",
+      "quarantineReason": "The benchmark source and native comparison photograph have different framing, so even a faithful enlargement can fail the product-fidelity check.",
       "split": "dev",
       "category": "upscale",
       "photoPaths": ["lockers/01-61362GY-A_f1.jpg"],

@@ -98,6 +98,14 @@ export function parseEvalTaskFile(raw: unknown): EvalTaskFile {
     }
     if (seenIds.has(item.id)) throw new Error(`Duplicate task id "${item.id}".`);
     seenIds.add(item.id);
+    const status = item.status ?? 'frontier';
+    if (status !== 'frontier' && status !== 'quarantined') {
+      throw new Error(`Task ${item.id}: status must be "frontier" or "quarantined".`);
+    }
+    const quarantineReason = typeof item.quarantineReason === 'string' ? item.quarantineReason.trim() : '';
+    if (status === 'quarantined' && !quarantineReason) {
+      throw new Error(`Task ${item.id}: quarantine requires a written reason.`);
+    }
     if (typeof item.category !== 'string' || !VALID_CATEGORIES.has(item.category as EvalTaskDefinition['category'])) {
       throw new Error(`Task ${item.id}: invalid category "${String(item.category)}".`);
     }
@@ -145,6 +153,8 @@ export function parseEvalTaskFile(raw: unknown): EvalTaskFile {
     const notes = typeof item.notes === 'string' ? item.notes : undefined;
     return Object.freeze({
       id: item.id,
+      status,
+      ...(quarantineReason ? { quarantineReason } : {}),
       category: item.category as EvalTaskDefinition['category'],
       split: item.split ?? 'dev',
       photoPaths: Object.freeze(item.photoPaths.map(p => p.trim())),

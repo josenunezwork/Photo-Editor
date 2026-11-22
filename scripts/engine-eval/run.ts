@@ -96,6 +96,7 @@ import type {
 const DEFAULT_WORKER_PORT = 48732;
 const DEFAULT_ORIGIN = 'http://127.0.0.1:5173';
 const DEFAULT_TASK_TIMEOUT_SEC = 300;
+const evalTaskTimeoutMs = (seconds: number) => Math.min(seconds * 1000, GENERAL_IMAGE_LIMITS.taskTimeoutMs);
 const DEFAULT_MAX_MODEL_COST_MICROS = 5_000_000;
 export const DEFAULT_EVAL_CONCURRENCY = 1;
 export const MAX_EVAL_CONCURRENCY = 16;
@@ -498,7 +499,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     budgetScope,
     imageCostMicros,
     imageProvider,
-    taskTimeoutSec,
+    taskTimeoutSec: evalTaskTimeoutMs(taskTimeoutSec) / 1000,
     plannerTurnTimeoutSec,
     plannerProvider: rawPlannerProvider as GeneralImagePlannerProvider | null,
     plannerModel,
@@ -549,11 +550,7 @@ export function buildManagedEngineArgs(options: {
   readonly dockerImage?: string | null;
   readonly dockerSocket?: string;
   readonly plannerTurnTimeoutSec?: number | null;
-  readonly taskTimeoutSec?: number | null;
 }): string[] {
-  const extendWorkerTaskTimeout = options.taskTimeoutSec !== undefined
-    && options.taskTimeoutSec !== null
-    && options.taskTimeoutSec * 1000 > GENERAL_IMAGE_LIMITS.taskTimeoutMs;
   return [
     'vite-node',
     'scripts/generalImageWorker/engine.ts',
@@ -575,7 +572,6 @@ export function buildManagedEngineArgs(options: {
     ...(options.maxActiveTasks ? ['--max-active-tasks', String(options.maxActiveTasks)] : []),
     ...(options.computeSlots ? ['--compute-slots', String(options.computeSlots)] : []),
     ...(options.dryRun ? ['--bench-dry-run'] : []),
-    ...(extendWorkerTaskTimeout ? ['--task-timeout-sec', String(options.taskTimeoutSec)] : []),
     ...(options.dryRun ? [] : ['--image-provider', options.imageProvider ?? 'gemini', '--image-cost-micros', String(options.imageCostMicros)]),
   ];
 }
@@ -648,7 +644,6 @@ async function startManagedEngine(options: {
   readonly modelServiceTier: 'default' | 'fast' | null;
   readonly dockerImage: string | null;
   readonly plannerTurnTimeoutSec: number | null;
-  readonly taskTimeoutSec: number;
   readonly signal?: AbortSignal;
 }): Promise<ManagedEngine> {
   if (options.signal?.aborted) {
@@ -1752,11 +1747,10 @@ async function runSingleTask(input: {
     : undefined;
 
   const canvasStub = createQualificationCanvasStub(sourceAsset);
-  const controllerTaskTimeoutMs = Math.max(GENERAL_IMAGE_LIMITS.taskTimeoutMs, input.taskTimeoutSec * 1000);
+  const controllerTaskTimeoutMs = evalTaskTimeoutMs(input.taskTimeoutSec);
   const controller = createGeneralImageTaskController(wrappedWorker, canvasStub.port, {
     createTaskId: () => `eval-${runKey}-${Date.now()}`,
     taskTimeoutMs: controllerTaskTimeoutMs,
-    ...(task.preservationCrops && workingWidth === nativeSource.width && workingHeight === nativeSource.height ? { preservationCrops: task.preservationCrops } : {}),
     ...(localUpscale ? { upscale: (await import('./localUpscale')).upscaleGeneralImageForEval } : {}),
     ...(deliveryPolicy ? { deliveryPolicy } : {}),
   });
@@ -1777,9 +1771,9 @@ async function runSingleTask(input: {
   });
 
   const timeoutTimer = setTimeout(() => {
-    cappedReason ??= `task-timeout-${input.taskTimeoutSec}s`;
+    cappedReason ??= `task-timeout-${controllerTaskTimeoutMs / 1000}s`;
     void controller.stop();
-  }, input.taskTimeoutSec * 1000);
+  }, controllerTaskTimeoutMs);
   const unregisterController = input.registerController?.(controller);
   const onAbortSignal = () => {
     void controller.stop();
@@ -2363,7 +2357,7 @@ export function planEvalQueueItems(
 ): readonly EvalQueueItem[] {
   const selectedTasks = options.only
     ? allTasks.filter(t => options.only!.includes(t.id))
-    : allTasks;
+    : allTasks.filter(task => task.status === 'frontier');
   if (selectedTasks.length === 0) {
     throw new Error(`No tasks matched --only ${options.only?.join(', ') ?? ''}.`);
   }
@@ -2558,7 +2552,6 @@ async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof pre
             modelServiceTier: options.modelServiceTier,
             dockerImage: options.dockerImage,
             plannerTurnTimeoutSec: options.plannerTurnTimeoutSec,
-            taskTimeoutSec: options.taskTimeoutSec,
             signal,
           });
           activeWorkers.add(managed);

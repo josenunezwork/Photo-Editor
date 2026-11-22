@@ -18,7 +18,7 @@ const mailbox02 = 'mailboxes/02-recessed-mounted-4c-horizontal-mailbox-6-door-hi
 const mailbox39 = 'mailboxes/39-custom-maximum-height-recessed-mounted-4c-horizontal-mailbox.jpg';
 const locker92 = 'lockers/92-vented-single-tier-3wide-71368gy-u_f.jpg';
 
-type TaskInput = Omit<EvalTaskDefinition, 'approvedArea' | 'rubric' | 'photoPaths'> & {
+type TaskInput = Omit<EvalTaskDefinition, 'approvedArea' | 'rubric' | 'photoPaths' | 'status'> & {
   readonly photos: string | readonly string[];
   readonly checks: readonly string[];
   readonly target?: readonly EvalBox[];
@@ -27,6 +27,7 @@ type TaskInput = Omit<EvalTaskDefinition, 'approvedArea' | 'rubric' | 'photoPath
 function defineTask({ photos, checks, target, split = 'dev', ...task }: TaskInput): EvalTaskDefinition {
   return {
     ...task,
+    status: 'frontier',
     split,
     photoPaths: typeof photos === 'string' ? [photos] : photos,
     approvedArea: 'engine-finds-it',

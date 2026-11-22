@@ -935,7 +935,7 @@ describe('eval runner flags and planner matrix comparison', () => {
     }
   });
 
-  it('forwards --planner-turn-timeout-sec and extended --task-timeout-sec, preserves repeats by runKey, and reports longest turn and blocked configs', async () => {
+  it('forwards --planner-turn-timeout-sec, caps --task-timeout-sec, and reports repeat timings and blocked configs', async () => {
     const parsed = parseCliArgs([
       '--out', '/tmp/eval-out',
       '--planner-provider', 'agy-cli',
@@ -947,7 +947,7 @@ describe('eval runner flags and planner matrix comparison', () => {
     ]);
     expect(parsed).toMatchObject({
       plannerTurnTimeoutSec: 600,
-      taskTimeoutSec: 3600,
+      taskTimeoutSec: 1200,
       budgetLedgerPath: resolve('/tmp/shared-ledger.json'),
       budgetScope: 'agy-carbon',
     });
@@ -960,9 +960,10 @@ describe('eval runner flags and planner matrix comparison', () => {
       plannerExecutable: null,
       modelServiceTier: null,
       plannerTurnTimeoutSec: parsed.plannerTurnTimeoutSec,
-      taskTimeoutSec: parsed.taskTimeoutSec,
     });
-    expect(longArgs).toEqual(expect.arrayContaining(['--planner-turn-timeout-sec', '600', '--task-timeout-sec', '3600']));
+    expect(longArgs).toEqual(expect.arrayContaining(['--planner-turn-timeout-sec', '600']));
+    expect(longArgs).not.toContain('--task-timeout-sec');
+    expect(parseCliArgs(['--out', '/tmp/x', '--task-timeout-sec', '87']).taskTimeoutSec).toBe(87);
     const defaultTaskArgs = buildManagedEngineArgs({
       port: 48750,
       dryRun: true,
@@ -972,7 +973,6 @@ describe('eval runner flags and planner matrix comparison', () => {
       plannerExecutable: null,
       modelServiceTier: null,
       plannerTurnTimeoutSec: 600,
-      taskTimeoutSec: 300,
     });
     expect(defaultTaskArgs).toContain('--planner-turn-timeout-sec');
     expect(defaultTaskArgs).not.toContain('--task-timeout-sec');
@@ -1069,9 +1069,10 @@ describe('eval runner flags and planner matrix comparison', () => {
     }
   });
 
-  it('does not cut off a 9-minute planner turn across controller and worker when bench task timeout is 3600s', async () => {
+  it('allows a 9-minute planner turn within the app task limit', async () => {
     const NINE_MIN_MS = 9 * 60_000;
-    const TASK_TIMEOUT_MS = 3_600_000;
+    const options = parseCliArgs(['--out', '/tmp/x', '--task-timeout-sec', '3600']);
+    const TASK_TIMEOUT_MS = options.taskTimeoutSec * 1000;
     const policy = createCodexCliRoutingPolicy();
     let observedDeadlineRemainingMs: number | null = null;
     const backend: GeneralImageWorkerBackend = {
@@ -1173,8 +1174,7 @@ describe('eval runner flags and planner matrix comparison', () => {
       createTaskId: () => 'eval-9min-test',
     });
     try {
-      // Confirm app default GENERAL_IMAGE_LIMITS.taskTimeoutMs was not changed.
-      expect(GENERAL_IMAGE_LIMITS.taskTimeoutMs).toBe(1_200_000);
+      expect(TASK_TIMEOUT_MS).toBe(GENERAL_IMAGE_LIMITS.taskTimeoutMs);
       const startPromise = controller.start({
         goal: 'Make the locker darker.',
         assets: [sourceAsset],
@@ -2132,7 +2132,8 @@ describe('parallel bench execution, atomic budget cap, failure recovery, and rep
     expect(queued.map(item => item.runTag)).toEqual(['r1', 'r1', 'r2', 'r2', 'r3', 'r3']);
 
     const fullQueued = planEvalQueueItems(taskFile.tasks, parsedTags);
-    expect(fullQueued).toHaveLength(taskFile.tasks.length * 3);
-    expect(new Set(fullQueued.map(item => item.runKey)).size).toBe(taskFile.tasks.length * 3);
+    const frontierCount = taskFile.tasks.filter(task => task.status === 'frontier').length;
+    expect(fullQueued).toHaveLength(frontierCount * 3);
+    expect(new Set(fullQueued.map(item => item.runKey)).size).toBe(frontierCount * 3);
   });
 });

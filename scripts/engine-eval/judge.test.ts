@@ -16,7 +16,8 @@ vi.mock('../generalImageWorker/codexCliProcess', async importOriginal => ({
 }));
 
 const task: EvalTaskDefinition = {
-  ...tasks.tasks[0] as EvalTaskDefinition,
+  ...tasks.tasks[0],
+  status: 'frontier',
   preservationCrops: [
     { label: 'Pane edge', x: 1, y: 0, width: 2, height: 1 },
     { label: 'Keypad', x: 0, y: 1, width: 1, height: 1 },
