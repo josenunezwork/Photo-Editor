@@ -904,6 +904,12 @@ describe('the pinned filter set is derived from the registry, not remembered', (
 });
 
 describe('manualChunks dispatches every source pin through the shared resolver', () => {
+  it('loads the filmstrip with Culling', () => {
+    const chunk = manualChunkForPinnedSource('/repo/src/ui/projects/CullFilmstrip.tsx');
+    expect(chunk).toBe('cull-mode');
+    expect(emittedChunkFileName('cull-mode')).toBe('cull-lazy/[name]-[hash].js');
+  });
+
   it('formats copied LiteRT loaders only during production builds', () => {
     if (typeof config !== 'function') throw new Error('Expected a Vite config factory');
     const resolved = config({ command: 'build', mode: 'production' });
