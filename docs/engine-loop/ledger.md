@@ -28,6 +28,86 @@ Three scored repeats give 174 dev photo trials, including 57 in the `dev-retired
 
 ## Main baseline and repeatability
 
+### Expanded baseline attempts at `5c35bcfe0`, 2026-11-22
+
+The expanded baseline remains pending. Both runs passed eight-worker readiness and then stopped on a Codex planner usage-limit signal. Both stopped before held-out dispatch.
+
+The catalogue smoke wrote 10/10 dev and 8/8 held-out photo receipts. It delivered all ten dev drafts and seven held-out drafts. The smoke settled $0.054203 with $0.000000 open under its $1.00 cap. An earlier live probe reached the authoring model and was refused by the local method validator before any photo receipt or paid image request. The authoring schema now requires exact source preservation and the catalogue prompt names the six required checks.
+
+Both runs were configured for three repeats of each frontier task, eight workers, Codex CLI 0.169.0 with Sol `gpt-6.2-sol` at ultrafast for planning, critique and live judging, and OpenAI `gpt-image-2.6-sunburst` for image edits. The evaluator enforced a separate $8.50 settled-plus-open cap per run and a $0.50 reservation per paid edit. A separate guard watched for settled spend above $7.50. Node 24.20.0 ran the scorer.
+
+The explicit 1,200 s task limit feeds both the app controller and evaluator watchdog. The app keeps its separate 250 s review reserve. The planner-turn limit was 600 s. Wall times include any wait for the bench slot.
+
+| Run | Dev recorded | Held-out recorded | Counted terminal refusals | Wall time | Settled | Open | Result |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Main A | 17/174 | 0/90 | 0/264 | 12m 9s | $0.164435 | $0.000000 | Quota stop, exit 2 |
+| Main B | 8/174 | 0/90 | 0/264 | 5m 38s | $0.000000 | $0.000000 | Quota stop, exit 2 |
+
+Main A recorded three settled paid edits. The largest charge was $0.055719 and all three fit their $0.50 reservations. All eight Main B worker ledgers had zero image reservations.
+
+The smoke and scored attempts settled $0.218638 of the $16.00 aggregate cap.
+
+#### Sol rubric and delivery
+
+All-request means use the planned photo trials. Undelivered or unjudged drafts earn zero. Delivered-only means use the delivered photo trials, including delivered drafts without a verdict.
+
+Incomplete runs also contribute zero for missing receipts in the all-request column. Read these rows as descriptive diagnostics.
+
+| Run | Cohort | Delivered / planned | Judged | All requests | Delivered only |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Main A | dev | 15/174 | 10 | 0.0412 | 0.4778 |
+| Main A | dev-retired-holdout | 1/57 | 1 | 0.0175 | 1.0000 |
+| Main A | heldout | 0/90 | 0 | 0.0000 | — |
+| Main A | heldout-fresh | 0/90 | 0 | 0.0000 | — |
+| Main B | dev | 2/174 | 0 | 0.0000 | 0.0000 |
+| Main B | dev-retired-holdout | 0/57 | 0 | 0.0000 | — |
+| Main B | heldout | 0/90 | 0 | 0.0000 | — |
+| Main B | heldout-fresh | 0/90 | 0 | 0.0000 | — |
+
+| Dev family | Main A delivered / planned | Main B delivered / planned |
+| --- | ---: | ---: |
+| background | 0/9 | 0/9 |
+| catalogue | 0/30 | 0/30 |
+| color-variant | 2/18 | 0/18 |
+| composite | 1/15 | 0/15 |
+| exposure | 0/6 | 0/6 |
+| framing | 0/9 | 0/9 |
+| glass | 2/21 | 1/21 |
+| old-badge | 6/24 | 1/24 |
+| overlay-text | 3/33 | 0/33 |
+| straighten | 0/3 | 0/3 |
+| upscale | 1/6 | 0/6 |
+
+The private archive contains the held-out family breakdowns.
+
+#### Run-to-run difference
+
+Paired differences, 90% intervals and detectable differences are unavailable without two complete matched scores.
+
+#### Gemini replay and consensus
+
+The live scorer accepts one judge per run. agy Gemini uses `gemini-4-neon-medium` on the subscription. The replay uses one blind verdict per saved draft, with the same rubric and native crop evidence. An uncertain Gemini verdict earns zero check credit.
+
+| Run | Cohort | Gemini outputs / saved | Gemini all requests | Gemini delivered only | Matched checks | Disagreements | Gemini uncertain |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Main A | dev | 15/15 | 0.0623 | 0.7222 | 35 | 4 | 0 |
+| Main A | heldout | 0/0 | — | — | 0 | 0 | 0 |
+| Main B | dev | 2/2 | 0.0048 | 0.4167 | 0 | 0 | 0 |
+| Main B | heldout | 0/0 | — | — | 0 | 0 | 0 |
+
+The archived blind label sample would exclude 11 check types at the observed 15% threshold (95% Wilson intervals in the calibration table). The types are cleanup quality, color change, color coverage, composite integration, dimensions and background, glass appearance, hardware detail, product and people preservation, product preservation, text removal, and tone change. These are provisional exclusions because the independent three-family replay remains uncalibrated. The Sol and Gemini figures use the full rubric. No exclusions were applied.
+
+| Run | Dev checks of provisional types / delivered checks | Held-out checks of provisional types / delivered checks |
+| --- | ---: | ---: |
+| Main A | 37/54 | 0/0 |
+| Main B | 4/7 | 0/0 |
+
+#### Refusals and stops
+
+Each run recorded one dev planner turn tagged `provider-refused/provider-rate-limited`. The quota guard stopped dispatch separately from the per-trial refusal counter. The weekly Codex gauge showed 73% remaining before Main A and 70% after each stop. A single-turn preflight passed on the same Sol ultrafast app-server route between runs. The saved diagnostics do not identify a quota window for the stop.
+
+Gemini reported 95% weekly and 99% five-hour capacity before dispatch and rejudged all 17 saved drafts without errors using the subscription. Main B stopped before either of its two drafts got a Sol verdict.
+
 ### Main at `d20244b86` with the expanded cohort, 2026-11-21–22
 
 The fresh baseline remains pending. Main A stopped after four catalogue authoring jobs failed without per-photo receipts. The scoring queue disables retries for failed items, so those gaps made a complete score impossible. Main B would encounter the same filename mismatch at this revision.
