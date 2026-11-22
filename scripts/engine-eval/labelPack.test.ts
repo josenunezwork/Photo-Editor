@@ -6,7 +6,7 @@ import type { CalibrationVote } from './rejudge';
 
 const asset = { path: '/private/main-a/ready-but-failed/runs/candidate/result.png', sha256: 'fixture-digest' };
 const task: CalibrationOutput['task'] = {
-  id: 'private-branch-arm', category: 'old-badge', photoPaths: [asset.path], approvedArea: 'engine-finds-it',
+  id: 'private-branch-arm', status: 'frontier', category: 'old-badge', photoPaths: [asset.path], approvedArea: 'engine-finds-it',
   cropBoxes: [], preservationCrops: [{ label: 'Corner', x: 0, y: 0, width: 1, height: 1 }],
   paidCallCap: 1, notes: 'hidden critic verdict', prompt: 'Remove the corner logo.',
   rubric: [{ id: 'badge-removed', check: 'The logo is gone.' }],

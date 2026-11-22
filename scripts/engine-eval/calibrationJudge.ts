@@ -229,7 +229,7 @@ export async function preflightCalibrationJudge(judge: CalibrationJudge, signal:
     }),
   });
   const task: JudgeInput['task'] = {
-    id: 'preflight', category: 'color-variant', photoPaths: [], approvedArea: 'engine-finds-it', cropBoxes: [],
+    id: 'preflight', status: 'frontier', category: 'color-variant', photoPaths: [], approvedArea: 'engine-finds-it', cropBoxes: [],
     preservationCrops: [{ label: 'Right half', x: 64, y: 0, width: 64, height }],
     paidCallCap: 0, prompt: 'Change the right half from blue to green. Leave the left half unchanged.',
     rubric: [{ id: 'changed', check: 'The right half of RESULT is green.' }, { id: 'blue', check: 'The right half of RESULT is blue.' }],
