@@ -6,8 +6,9 @@ import { generalImageFramePreviewSize, parseGeneralImageFrameTransform, sameFram
 import { generalImageRetainedFrameMatte, measureGeneralImageFramingMargins, renderGeneralImageFrame } from './framingRaster';
 import { measureLocalMethodPlacement, planLocalMethodLayout } from './methodLocalFraming';
 import { deriveClassicalSubject, estimateStudioSweepField, localMethodWorkingSource, STUDIO_GLASS_SUBJECT_ROUTE } from './methodLocalSubject';
-import { bytesToBase64, decodeGeneralImagePixels, encodeGeneralImagePixels } from './pixels';
+import { bytesToBase64, decodeGeneralImageBytes, decodeGeneralImagePixels, encodeGeneralImagePixels } from './pixels';
 import { readLocalFrameRequest } from './localFrameRequest';
+import { separateFramingCastShadow } from './localFrameSubject';
 import type { GeneralImagePixels } from './types';
 
 export interface LocalPhotoFrameDraft {
@@ -44,7 +45,10 @@ function renderLocalPhotoFrame(source: RgbaImage, output: Size, frame: GeneralIm
     left: box.x * scale + translateX, top: box.y * scale + translateY,
     right: (box.x + box.width) * scale + translateX, bottom: (box.y + box.height) * scale + translateY,
   } };
-  return frameSubjectOnBackground({ ...input, background: local.background, targetSize: output, transform: layout, shadow: 'keep', filterStudioShadowStrokes: true }, false);
+  const castShadow = local.castShadow;
+  const castAlpha = castShadow && decodeGeneralImageBytes(castShadow.alpha8Base64, castShadow.width * castShadow.height);
+  return frameSubjectOnBackground({ ...input, background: local.background, targetSize: output, transform: layout, shadow: 'keep',
+    filterStudioShadowStrokes: true, castShadow: castShadow && castAlpha ? { ...castShadow, alpha: castAlpha } : undefined }, false);
 }
 
 /** Keep and the evaluator replay the admitted placement on native pixels. */
@@ -59,17 +63,26 @@ export function prepareLocalPhotoFrame(goal: string, source: GeneralImagePixels,
   if (existing?.goal === goal && sameFrameSize(existing.native, native)) return existing.draft;
   const request = readLocalFrameRequest(goal);
   if (!request) return null;
-  const requestedSize = request.size ?? (request.square ? { width: Math.min(native.width, native.height), height: Math.min(native.width, native.height) } : { width: native.width, height: native.height });
+  const aspect = request.ratio ?? (request.square ? { width: 1, height: 1 } : null);
+  const units = aspect ? Math.floor(Math.min(native.width / aspect.width, native.height / aspect.height)) : 0;
+  const requestedSize = request.size ?? (!aspect ? { width: native.width, height: native.height }
+    : { width: units * aspect.width, height: units * aspect.height });
   const output = generalImageFramePreviewSize(requestedSize);
   const data = output && decodeGeneralImagePixels(source);
   if (!output || !data) return null;
   const sourceSize = { width: source.width, height: source.height };
   const sourceImage = { ...sourceSize, data };
-  const { evidence, working } = deriveClassicalSubject({ ...sourceSize, rgba: data });
-  const matte = evidence.alpha;
+  const { evidence, working, workingAlpha } = deriveClassicalSubject({ ...sourceSize, rgba: data });
+  const originalMatte = evidence.alpha;
   const refractiveTrimap = evidence.route === STUDIO_GLASS_SUBJECT_ROUTE;
   const sourceAlphaCutout = evidence.route === 'source-alpha';
-  if (!matte || (evidence.route !== 'plain-background' && !sourceAlphaCutout && !refractiveTrimap)) return null;
+  if (!originalMatte || (evidence.route !== 'plain-background' && !sourceAlphaCutout && !refractiveTrimap)) return null;
+  const border = !sourceAlphaCutout ? cutoutBorderStatistics(working) : null;
+  const sweep = evidence.route === 'plain-background' ? estimateStudioSweepField(working) : null;
+  const backdrop = sweep?.borderRgb ?? (border ? [border.mean[0]!, border.mean[1]!, border.mean[2]!] as const : null);
+  const separated = workingAlpha && evidence.route === 'plain-background'
+    ? separateFramingCastShadow(working, workingAlpha, sweep, backdrop) : null;
+  const matte = separated ? upsampleAlpha8Bilinear(separated.alpha, working.width, working.height, sourceSize.width, sourceSize.height) : originalMatte;
   const box = wholeProductBounds(matte, sourceSize);
   if (!box) return null;
   const limitingEdge = output.width / box.width <= output.height / box.height ? requestedSize.width : requestedSize.height;
@@ -77,20 +90,27 @@ export function prepareLocalPhotoFrame(goal: string, source: GeneralImagePixels,
   if (margin >= 0.5) return null;
   const placement = request.frame ? planLocalMethodLayout(box, sourceSize, output, margin) : null;
   if (request.frame && !placement) return null;
-  const scale = placement?.scale ?? Math.min(output.width / source.width, output.height / source.height);
-  const centerX = placement ? (output.width / 2 - placement.translateX) / scale : source.width / 2;
-  const centerY = placement ? (output.height / 2 - placement.translateY) / scale : source.height / 2;
+  const idealScale = placement?.scale ?? Math.min(output.width / source.width, output.height / source.height);
+  const centerX = placement ? (output.width / 2 - placement.translateX) / idealScale : source.width / 2;
+  const centerY = placement ? (output.height / 2 - placement.translateY) / idealScale : source.height / 2;
+  const extent = separated && request.background?.kind !== 'transparent' ? wholeProductBounds(originalMatte, sourceSize) : null;
+  // Leave room for the asymmetric shadow around the product's centre.
+  const scale = placement && extent ? Math.min(idealScale,
+    output.width / (2 * Math.max(centerX - extent.x, extent.x + extent.width - centerX)),
+    output.height / (2 * Math.max(centerY - extent.y, extent.y + extent.height - centerY))) : idealScale;
   const transform = parseGeneralImageFrameTransform({ source: sourceSize, output, centerX, centerY, scale, rotation: 0 });
   if (!transform) return null;
-  const border = !request.background && !sourceAlphaCutout ? cutoutBorderStatistics(working) : null;
-  const padding = border ? [Math.round(border.mean[0]!), Math.round(border.mean[1]!), Math.round(border.mean[2]!)] as const
-    : !request.background && !sourceAlphaCutout ? estimateStudioSweepField(working)?.borderRgb ?? null : null;
+  const padding = !request.background && border ? [Math.round(border.mean[0]!), Math.round(border.mean[1]!), Math.round(border.mean[2]!)] as const
+    : !request.background && !sourceAlphaCutout ? (sweep ?? estimateStudioSweepField(working))?.borderRgb ?? null : null;
   if (!request.background && !sourceAlphaCutout && !padding) return null;
   const frame: GeneralImageRetainedFrame = Object.freeze({ transform, requestedSize: Object.freeze(requestedSize),
     subjectMask: request.background ? Object.freeze({ ...sourceSize, alpha8Base64: bytesToBase64(matte) }) : null,
     localRaster: Object.freeze({ background: request.background?.kind === 'transparent' ? 'transparent'
       : request.background ? Object.freeze([...request.background.rgb] as const) : null,
-    padding: padding ? Object.freeze([...padding] as const) : null, sourceAlphaCutout, refractiveTrimap }),
+    padding: padding ? Object.freeze([...padding] as const) : null, sourceAlphaCutout, refractiveTrimap,
+      ...(separated && backdrop && request.background?.kind === 'solid' ? { castShadow: Object.freeze({ width: working.width,
+        height: working.height, alpha8Base64: bytesToBase64(separated.castShadow), backdrop: Object.freeze([...backdrop] as const) }) } : {}),
+    }),
   });
   const { rgba, alpha } = renderLocalPhotoFrame(sourceImage, output, frame);
   if (request.frame) {
@@ -99,7 +119,8 @@ export function prepareLocalPhotoFrame(goal: string, source: GeneralImagePixels,
       : measureGeneralImageFramingMargins(matte, transform);
     const { leftMargin, topMargin, rightMargin, bottomMargin } = margins;
     if (leftMargin === undefined || topMargin === undefined || rightMargin === undefined || bottomMargin === undefined) return null;
-    const verified = measureLocalMethodPlacement({ x: leftMargin, y: topMargin, width: output.width - leftMargin - rightMargin, height: output.height - topMargin - bottomMargin }, output, margin);
+    const effectiveMargin = (1 - (1 - 2 * margin) * scale / idealScale) / 2;
+    const verified = measureLocalMethodPlacement({ x: leftMargin, y: topMargin, width: output.width - leftMargin - rightMargin, height: output.height - topMargin - bottomMargin }, output, effectiveMargin);
     const tolerance = 3 / Math.min(output.width, output.height);
     if (verified.positionError > tolerance || verified.fillError > tolerance) return null;
   }

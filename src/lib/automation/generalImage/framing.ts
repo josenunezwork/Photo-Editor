@@ -65,6 +65,7 @@ export interface GeneralImageRetainedFrame {
     padding: readonly [number, number, number] | null;
     sourceAlphaCutout: boolean;
     refractiveTrimap: boolean;
+    castShadow?: Size & { readonly alpha8Base64: string; readonly backdrop: readonly [number, number, number] };
   }>;
 }
 
