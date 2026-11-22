@@ -94,6 +94,19 @@ it('reports one-round forecast closures only when the next review evaluated them
 });
 
 describe('EvalBudgetTracker', () => {
+  it('stops new reservations at the settled limit while prior work can settle under the hard cap', () => {
+    const tracker = new EvalBudgetTracker({ budgetMicros: 6_000_000, settledStopMicros: 5_000_000 });
+    const settled = tracker.reserve({ taskRunId: 'settled', kind: 'image-edit', holdMicros: 5_000_000 });
+    const pending = tracker.reserve({ taskRunId: 'pending', kind: 'image-edit', holdMicros: 500_000 });
+    tracker.settle(settled, 5_000_000);
+    const next = { taskRunId: 'next', kind: 'image-edit' as const, holdMicros: 500_000 };
+    expect(tracker.canReserve(next.holdMicros)).toBe(false);
+    expect(() => tracker.reserve(next)).toThrow('Settled spend reached');
+    tracker.settle(pending, 80_000);
+    expect(tracker.settledMicros()).toBe(5_080_000);
+    expect(tracker.heldMicros()).toBe(0);
+  });
+
   it('blocks before a call whose hold would push settled + held over the hard cap', () => {
     const tracker = new EvalBudgetTracker({ budgetMicros: 8_000_000 });
     const c1 = tracker.reserve({ taskRunId: 'T1', kind: 'image-edit', holdMicros: 1_500_000, taskImageCap: 3 });

@@ -2,7 +2,7 @@ import { isRecord } from '@/lib/guards';
 import devTaskPasses from './devTaskPasses.json';
 import type { EvalQueueItem } from './evalPlan';
 import { applyRepeatSchedule } from './repeatSchedule';
-import { evalTaskSplit } from './taskSets';
+import { evalTaskSplit, isFramingRouteTask } from './taskSets';
 
 export type TaskPassCounts = readonly [sol: number, gemini: number];
 export type TaskTier = 'canary' | 'signal' | 'frontier';
@@ -49,6 +49,7 @@ export function tieredCandidateItems(
   const stable = new Set(stableTasks);
   const canaries = new Set<string>();
   const eligible = items.flatMap(item => {
+    if (isFramingRouteTask(item.task)) return [{ item, tier: 'signal' as const }];
     const pair = counts.get(item.task.id);
     if (!pair) throw new Error(`Missing tier for ${item.task.id}.`);
     const tier = classifyTaskTier(pair);
@@ -61,8 +62,10 @@ export function tieredCandidateItems(
   }));
   return {
     assumedCanaries,
-    screen: eligible.filter(({ item, tier }) => item.runTag === 'r1' && (tier === 'signal' || !stable.has(item.task.id)))
+    screen: eligible.filter(({ item, tier }) => isFramingRouteTask(item.task)
+      || item.runTag === 'r1' && (tier === 'signal' || !stable.has(item.task.id)))
       .map(({ item }) => item),
-    sequential: applyRepeatSchedule(eligible.map(({ item }) => item), stableTasks),
+    sequential: applyRepeatSchedule(eligible.map(({ item }) => item), stableTasks.filter(id =>
+      !items.some(({ task }) => task.id === id && isFramingRouteTask(task)))),
   };
 }
