@@ -1,0 +1,197 @@
+import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, it, vi } from 'vitest';
+import { groupEvalDispatch, planEvalQueueItems } from './evalPlan';
+import { parseCliArgs, runTaskQueue } from './run';
+import { matchesScoreTrial, readDevScoreArchive } from './scoreArchive';
+import { rubricReceiptDigest, summarizeCohortScores, type RubricObservation } from './score';
+import { evaluateDevLook, heldoutScoreOutcome, planScoreStages, poolScoreBaselines, SCORE_LOOKS, scoreRandom } from './sequentialScore';
+import { loadEvalTaskSelection } from './tasks';
+import { EVAL_TASK_SETS, type EvalTaskRunRecord } from './types';
+
+const devTasks = () => loadEvalTaskSelection('scripts/engine-eval/tasks.json', EVAL_TASK_SETS, 'dev');
+const plan = { only: null, runTag: null, runTags: null, repeats: 3, repeatOnly: null, repeatTag: 'r2' } as const;
+const observation = (rubric: number): RubricObservation => ({ rubric, delivered: true, judged: true, pass: false });
+
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>(done => { resolve = done; });
+  return { resolve, promise };
+}
+
+it('reuses the registered three-repeat pair and restricts a screen to the full first dev repeat', () => {
+  const args = ['--out', '/tmp/score', '--budget-micros', '8000000', '--docker-image', 'worker:local',
+    '--baseline', '/tmp/a/score.json', '--baseline-noise', '/tmp/b/score.json'];
+  expect(parseCliArgs(['--score', ...args])).toMatchObject({ score: true, screen: false, repeats: 3, split: 'all' });
+  expect(parseCliArgs(['--screen', ...args])).toMatchObject({ score: true, screen: true, repeats: 1, split: 'dev' });
+  expect(() => parseCliArgs(['--screen', ...args.slice(0, -2)])).toThrow('--baseline-noise');
+  expect(() => parseCliArgs(['--screen', ...args, '--split', 'all'])).toThrow('registered cohorts');
+  expect(() => parseCliArgs(['--screen', ...args, '--repeats', '3'])).toThrow('repeat schedule');
+  expect(() => parseCliArgs(['--screen', ...args, '--only', 'T2-composite'])).toThrow('registered cohorts');
+});
+
+it('locks look boundaries to drained repeat groups and keeps catalogue photos together', async () => {
+  const { tasks } = await devTasks();
+  const items = planEvalQueueItems(tasks, plan);
+  const groups = groupEvalDispatch(items);
+  const staged = planScoreStages(groups, 'sequential', scoreRandom(60984));
+  expect(staged.flatMap(stage => stage.groups)).toHaveLength(groups.length);
+  expect(staged.flatMap(stage => stage.look ? [stage.look.fraction] : [])).toEqual([0.25, 0.5, 0.75, 1]);
+  expect(staged.flatMap(stage => stage.groups)[0]).not.toBe(groups[0]);
+  let count = 0;
+  const tags: string[] = [];
+  for (const stage of staged) {
+    const members = stage.groups.flatMap(group => group.photos);
+    tags.push(...members.map(photo => photo.runTag!));
+    expect(new Set(members.map(photo => photo.runTag)).size).toBe(1);
+    count += members.length;
+    if (stage.look) {
+      const target = Math.ceil(items.length * stage.look.fraction);
+      expect(count).toBeGreaterThanOrEqual(target);
+      expect(count - stage.groups.at(-1)!.photos.length).toBeLessThan(target);
+    }
+  }
+  expect(tags).toEqual([...tags].sort());
+  const screen = planScoreStages(groups, 'screen', scoreRandom(60984));
+  expect(screen).toHaveLength(1);
+  expect(screen[0]!.groups.flatMap(group => group.photos).map(photo => photo.runKey).sort())
+    .toEqual(items.filter(photo => photo.runTag === 'r1').map(photo => photo.runKey).sort());
+});
+
+it('spends at most 5% across efficacy looks and lets a screen only reject or promote', async () => {
+  expect(SCORE_LOOKS.reduce((spent, look) => spent + look.alpha, 0)).toBeCloseTo(0.0475);
+  const { tasks } = await devTasks();
+  const items = planEvalQueueItems(tasks, plan).slice(0, 12);
+  const scores = (value: number) => new Map(items.map(item => [item.runKey, observation(value)]));
+  const baseline = { observations: scores(0.5), trials: items.length, standardError: 0.015, detectableDifference: 0.0373 };
+  expect(evaluateDevLook(items, baseline, scores(0.5), SCORE_LOOKS[0]).decision).toBe('futility');
+  expect(evaluateDevLook(items, baseline, scores(0.54), SCORE_LOOKS[0]).decision).toBe('continue');
+  expect(evaluateDevLook(items, baseline, scores(0.54), SCORE_LOOKS[3]).decision).toBe('efficacy');
+  expect(evaluateDevLook(items, baseline, scores(0.533), SCORE_LOOKS[3]).decision).toBe('inconclusive');
+  expect(evaluateDevLook(items, baseline, scores(0.56), SCORE_LOOKS[0]).decision).toBe('efficacy');
+  expect(evaluateDevLook(items, baseline, scores(0.56), 'screen').decision).toBe('promote');
+  expect(evaluateDevLook(items, baseline, scores(0.5), 'screen').decision).toBe('futility');
+});
+
+it('pairs the exact repeat and source and gives a multi-photo task one manifest task weight', async () => {
+  const { tasks } = await devTasks();
+  const first = tasks.find(task => task.status === 'frontier')!;
+  const catalogue = { ...first, id: 'catalogue', set: 'everyday' as const, photoPaths: ['a', 'b'] };
+  const other = { ...first, id: 'other', photoPaths: ['a'] };
+  const items = planEvalQueueItems([catalogue, other], { ...plan, repeats: 2 });
+  const values = [0.3, 0.5, 0.7, -0.1, 0.5, 0.7];
+  const a = new Map(items.map(item => [item.runKey, observation(0)]));
+  const b = new Map(items.map((item, index) => [item.runKey, observation(values[index]!)]));
+  const baseline = poolScoreBaselines(items, a, b);
+  const result = evaluateDevLook(items, baseline, b, SCORE_LOOKS[3]);
+  expect(result).toMatchObject({ photos: 2, trials: 6 });
+  expect(result.difference).toBeCloseTo(0.25);
+  const misplaced = new Map(b);
+  misplaced.delete(items[0]!.runKey);
+  misplaced.set('catalogue__r3__p01', observation(0.3));
+  expect(() => evaluateDevLook(items, baseline, misplaced, SCORE_LOOKS[3])).toThrow('all planned paired receipts');
+});
+
+it('requires the complete fresh cohort and a strictly positive primary interval to qualify', () => {
+  const score = (interval: readonly [number, number], matched = 90) => ({ matched, planned: 90, allRequests: { interval } });
+  expect(heldoutScoreOutcome(undefined)).toBe('heldout-inconclusive');
+  expect(heldoutScoreOutcome(score([0.01, 0.07], 89))).toBe('heldout-inconclusive');
+  expect(heldoutScoreOutcome(score([0, 0.07]))).toBe('heldout-inconclusive');
+  expect(heldoutScoreOutcome(score([-0.07, -0.01]))).toBe('heldout-regression');
+  expect(heldoutScoreOutcome(score([0.01, 0.07]))).toBe('qualified');
+});
+
+it('checks a development archive before opening any private receipt', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'sequential-score-'));
+  try {
+    await mkdir(join(dir, 'runs'));
+    await mkdir(join(dir, 'heldout'));
+    const { tasks } = await devTasks();
+    const item = planEvalQueueItems(tasks, plan)[0]!;
+    const record = {
+      runKey: item.runKey, taskId: item.task.id, runTag: item.runTag, dryRun: false,
+      prompt: item.task.prompt,
+      sourcePhoto: `/a/different/worktree/${item.task.photoPaths[item.photoIndex]}`, resultFile: null, judge: null,
+    } as EvalTaskRunRecord;
+    expect(matchesScoreTrial({ item, record })).toBe(true);
+    expect(matchesScoreTrial({ item, record: { ...record, runTag: 'r2' } })).toBe(false);
+    expect(matchesScoreTrial({ item, record: { ...record, sourcePhoto: 'other.jpg' } })).toBe(false);
+    const rubric = new Map([[item.runKey, { rubric: 0, delivered: false, judged: false, pass: false }]]);
+    const score = {
+      version: 2, revision: 'a'.repeat(40), protocol: '{}', cohortDigest: 'b'.repeat(64), receiptDigest: 'c'.repeat(64),
+      devReceiptDigest: rubricReceiptDigest(rubric), cohorts: summarizeCohortScores([item], rubric),
+    };
+    const scorePath = join(dir, 'score.json');
+    const recordPath = join(dir, 'runs', `${item.runKey}.json`);
+    const privatePath = join(dir, 'heldout', 'private.json');
+    await writeFile(scorePath, JSON.stringify(score));
+    await writeFile(recordPath, JSON.stringify(record));
+    expect((await readDevScoreArchive(scorePath, [item])).rubric).toEqual(rubric);
+    await writeFile(scorePath, JSON.stringify({ ...score, devReceiptDigest: 'd'.repeat(64) }));
+    await expect(readDevScoreArchive(scorePath, [item])).rejects.toThrow('differ from score.json');
+    await writeFile(privatePath, 'unreadable as JSON');
+    await rm(recordPath);
+    await symlink(privatePath, recordPath);
+    await expect(readDevScoreArchive(scorePath, [item])).rejects.toThrow('requires DEV paths');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+it.each(['futility', 'efficacy'] as const)('drains admissions and decides %s before admitting any later dispatch', async outcome => {
+  const ran: string[] = [];
+  const looks: number[] = [];
+  const ready = deferred();
+  const firstLook = deferred();
+  const gate = deferred();
+  const queue = runTaskQueue({
+    items: ['first', 'slow', 'repeat-2', 'private'], concurrency: 2,
+    startWorker: async slot => slot, closeWorker: async () => {},
+    beforeItem: async item => {
+      if (item === 'slow') await ready.promise;
+      return 'continue';
+    },
+    runItem: async (_slot, item) => { ran.push(item); return item; },
+    stages: { ends: [2, 3, 4], complete: async index => {
+      looks.push(index);
+      if (index !== 0) return 'continue';
+      firstLook.resolve();
+      await gate.promise;
+      return outcome === 'futility' ? 'stop' : { advanceTo: 2 };
+    } },
+  });
+  try {
+    await vi.waitFor(() => expect(ran).toEqual(['first']));
+    expect(looks).toEqual([]);
+    ready.resolve();
+    await firstLook.promise;
+    expect(ran).toEqual(['first', 'slow']);
+  } finally {
+    ready.resolve();
+    gate.resolve();
+    await queue;
+  }
+  expect((await queue).completedCount).toBe(outcome === 'futility' ? 2 : 3);
+  expect(looks).toEqual(outcome === 'futility' ? [0] : [0, 2]);
+  expect(ran).toEqual(outcome === 'futility' ? ['first', 'slow'] : ['first', 'slow', 'private']);
+});
+
+it('keeps the next stage closed when its registered prefix has an unrecoverable error', async () => {
+  const ran: string[] = [];
+  const complete = vi.fn(async () => 'continue' as const);
+  const queue = await runTaskQueue({
+    items: ['first', 'missing-receipt', 'private'], concurrency: 2, maxRetriesOnWorkerFailure: 0,
+    startWorker: async slot => slot, closeWorker: async () => {},
+    runItem: async (_slot, item) => {
+      ran.push(item);
+      if (item === 'missing-receipt') throw new Error('Failed to write receipt');
+      return item;
+    },
+    stages: { ends: [2, 3], complete },
+  });
+  expect(queue.stoppedEarly).toBe(true);
+  expect(queue.itemErrors.size).toBe(1);
+  expect(complete).not.toHaveBeenCalled();
+  expect(ran).toEqual(['first', 'missing-receipt']);
+});

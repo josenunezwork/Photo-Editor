@@ -58,6 +58,8 @@ export interface EvalScore {
   readonly protocol: string;
   readonly cohortDigest: string;
   readonly receiptDigest: string;
+  readonly devCohortDigest?: string;
+  readonly devReceiptDigest?: string;
   readonly cohorts: readonly CohortScore[];
   readonly families: readonly FamilyScore[];
 }

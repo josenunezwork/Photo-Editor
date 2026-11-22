@@ -1,4 +1,4 @@
-import type { EvalQueueItem } from './run';
+import type { EvalQueueItem } from './evalPlan';
 import {
   DETECTABLE_DIFFERENCE_MULTIPLIER, pairedPhotoDifferences, photoDifferenceStats, type RubricObservation,
 } from './score';
@@ -44,7 +44,7 @@ export function planScoreStages<T extends TrialGroup>(
 ): readonly ScoreStage<T>[] {
   const repeats = ['r1', 'r2', 'r3'];
   if (!groups.length || groups.some(group => !group.photos.length || group.photos.some(photo =>
-    photo.runTag !== group.photos[0]!.runTag || !repeats.includes(photo.runTag)))) {
+    photo.runTag === null || photo.runTag !== group.photos[0]!.runTag || !repeats.includes(photo.runTag)))) {
     throw new Error('Scoring stages require nonempty groups from the three registered repeats.');
   }
   const total = groups.reduce((count, group) => count + group.photos.length, 0);
@@ -74,7 +74,7 @@ export function planScoreStages<T extends TrialGroup>(
 
 export function poolScoreBaselines(
   items: readonly EvalQueueItem[], a: ReadonlyMap<string, RubricObservation>, b: ReadonlyMap<string, RubricObservation>,
-) {
+): PooledBaseline {
   const observations = new Map<string, RubricObservation>();
   for (const { runKey } of items) {
     const left = a.get(runKey);
@@ -89,7 +89,13 @@ export function poolScoreBaselines(
   return { observations, standardError, detectableDifference: standardError * DETECTABLE_DIFFERENCE_MULTIPLIER, trials: items.length };
 }
 
-type PooledBaseline = ReturnType<typeof poolScoreBaselines>;
+interface PooledBaseline {
+  readonly observations: ReadonlyMap<string, RubricObservation>;
+  readonly standardError: number;
+  readonly detectableDifference: number;
+  readonly trials: number;
+}
+
 export type DevDecision = 'continue' | 'futility' | 'efficacy' | 'inconclusive' | 'promote';
 
 export function evaluateDevLook(
@@ -111,5 +117,19 @@ export function evaluateDevLook(
   else if (look === 'screen') decision = 'promote';
   else if (adjustedLower! > 0 && difference >= baseline.detectableDifference) decision = 'efficacy';
   else if (look.fraction === 1) decision = 'inconclusive';
-  return { decision, trials: items.length, photos, difference, interval90, adjustedLower, detectableDifference: baseline.detectableDifference };
+  return {
+    look: look === 'screen' ? look : look.fraction, decision, trials: items.length, photos,
+    difference, interval90, adjustedLower, detectableDifference: baseline.detectableDifference,
+  };
+}
+
+export function heldoutScoreOutcome(fresh: {
+  readonly matched: number;
+  readonly planned: number;
+  readonly allRequests: { readonly interval: readonly [number, number] | null } | null;
+} | undefined) {
+  const bounds = fresh?.allRequests?.interval;
+  if (!fresh || fresh.matched !== fresh.planned || !bounds) return 'heldout-inconclusive';
+  if (bounds[0] > 0) return 'qualified';
+  return bounds[1] < 0 ? 'heldout-regression' : 'heldout-inconclusive';
 }

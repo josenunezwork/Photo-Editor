@@ -2,10 +2,11 @@ import type { GeneralImageRetainedFrame } from '@/lib/automation/generalImage/fr
 import { generalImageRetainedFrameMatte, renderGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
 import { generalImageUpscaleRequestForSource } from '@/lib/automation/generalImage/upscale';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
-import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, isAbsolute, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { MAX_WORKER_COMPUTE_SLOTS } from '../generalImageWorker/computePool';
@@ -72,8 +73,11 @@ import {
   MAX_SCORE_REFUSAL_PERCENT, parseScoreBaseline, rubricReceiptDigest, scoreCohortDigest, scoreRefusalSummary,
   scoreRubricReceipts, summarizeCohortScores, summarizeFamilyScores, type EvalScore, type RubricObservation,
 } from './score';
+import { isCompleteScoreReceipt, matchesScoreTrial, readBaselineRubric, readDevScoreArchive, readScoreTrials, requireScoreBaselinePair } from './scoreArchive';
+import { evaluateDevLook, heldoutScoreOutcome, planScoreStages, poolScoreBaselines, scoreRandom } from './sequentialScore';
 import { artifactRootFor, assertPrivateEvalLedger, installPrivateEvalDocker, prepareEvalArtifactRoots } from './splitArtifacts';
-import { evalTaskPhotoCount, evalTaskSplit } from './taskSets';
+import { evalTaskSplit } from './taskSets';
+import { groupEvalDispatch, planEvalQueueItems, type EvalDispatch, type EvalQueueItem } from './evalPlan';
 import { compareFollowupMeasures, scoreEvalMeasures } from './measures';
 import { loadEvalTaskSelection, nearMissPath, parseEvalTaskSets, resolveEvalPhotoPath, verifyEvalTaskFixtures } from './tasks';
 import type {
@@ -299,6 +303,8 @@ export interface CliOptions {
   readonly split: EvalSplitSelection;
   readonly score: boolean;
   readonly baseline: string | null;
+  readonly baselineNoise: string | null;
+  readonly screen: boolean;
   readonly nearMissRoot: string | null;
   readonly outRoot: string;
   readonly only: readonly string[] | null;
@@ -345,7 +351,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   const outRoot = val('--out');
   if (!outRoot) {
     throw new Error(
-      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--split dev|heldout|all] [--score [--baseline <score.json>]] [--tasks <tasks.json> | --set hard|everyday|ladder|followup|all] [--near-miss-root <prior report directory>] [--only id1,id2] [--run-tag r2 | --run-tags r1,r2,r3 | --repeats 3] [--repeat-only id1,id2] [--repeat-tag r2] [--concurrency 1 | --in-flight 20] [--compute-slots 12] [--dry-run] [--force] [--skip-judge] [--judge-provider gemini|codex-cli] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--budget-ledger <path>] [--budget-scope <id>] [--image-cost-micros 1500000] [--image-provider gemini|openai] [--task-timeout-sec 300] [--planner-turn-timeout-sec 300] [--planner-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--planner-model <model>] [--planner-executable <abs-path>] [--critic-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--critic-model <model>] [--critic-executable <abs-path>] [--model-service-tier default|fast] [--docker-image <tag-or-id>] [--require-ready-workers]',
+      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--split dev|heldout|all] [--score | --screen] [--baseline <score.json> [--baseline-noise <score.json>]] [--tasks <tasks.json> | --set hard|everyday|ladder|followup|all] [--near-miss-root <prior report directory>] [--only id1,id2] [--run-tag r2 | --run-tags r1,r2,r3 | --repeats 3] [--repeat-only id1,id2] [--repeat-tag r2] [--concurrency 1 | --in-flight 20] [--compute-slots 12] [--dry-run] [--force] [--skip-judge] [--judge-provider gemini|codex-cli] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--budget-ledger <path>] [--budget-scope <id>] [--image-cost-micros 1500000] [--image-provider gemini|openai] [--task-timeout-sec 300] [--planner-turn-timeout-sec 300] [--planner-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--planner-model <model>] [--planner-executable <abs-path>] [--critic-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--critic-model <model>] [--critic-executable <abs-path>] [--model-service-tier default|fast] [--docker-image <tag-or-id>] [--require-ready-workers]',
     );
   }
   const resolvedOutRoot = resolve(outRoot);
@@ -362,10 +368,15 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     }
     return collected;
   };
-  const score = args.includes('--score');
+  const screen = args.includes('--screen');
+  const score = args.includes('--score') || screen;
   const baseline = val('--baseline');
+  const baselineNoise = val('--baseline-noise');
   if (args.includes('--baseline') && (!score || !baseline)) throw new Error('--baseline requires --score and a saved score.json path.');
-  const split = args.includes('--split') ? val('--split') : score ? 'all' : 'dev';
+  if ((args.includes('--baseline-noise') || screen) && (!score || !baseline || !baselineNoise)) {
+    throw new Error('Sequential scoring and --screen require --baseline and --baseline-noise score.json paths.');
+  }
+  const split = args.includes('--split') ? val('--split') : score && !screen ? 'all' : 'dev';
   if (split !== 'dev' && split !== 'heldout' && split !== 'all') throw new Error('Invalid --split; choose dev, heldout, or all.');
   const requestedSets = args.flatMap((argument, i) => argument === '--set' ? [args[i + 1] ?? ''] : []);
   const sets = parseEvalTaskSets(requestedSets.length === 0 && (args.includes('--split') || score) ? ['all'] : requestedSets);
@@ -381,7 +392,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   const onlyRaw = collectCsv('--only');
   const runTag = val('--run-tag');
   const runTagsRaw = collectCsv('--run-tags');
-  const rawRepeats = val('--repeats') ?? (score ? '3' : null);
+  const rawRepeats = val('--repeats') ?? (screen ? '1' : score ? '3' : null);
   const repeats = rawRepeats === null ? null : Number(rawRepeats);
   if (repeats !== null && (!Number.isSafeInteger(repeats) || repeats < 1 || repeats > 10)) {
     throw new Error('Invalid --repeats value; integer 1..10 expected.');
@@ -450,13 +461,14 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   if (requireReadyWorkers && (dryRun || attachUri !== null || inFlight !== null)) {
     throw new Error('--require-ready-workers requires a live managed worker pool.');
   }
-  if (score && (split !== 'all' || requestedSets.length > 0 || repeats !== 3 || args.includes('--skip-judge')
+  if (score && (split !== (screen ? 'dev' : 'all') || requestedSets.length > 0 || repeats !== (screen ? 1 : 3) || args.includes('--skip-judge')
+    || ['--tasks', '--only', '--repeat-only'].some(flag => args.includes(flag))
     || args.includes('--force') || !val('--budget-micros') || !dockerImage
     || plannerExecutable !== null || criticExecutable !== null
     || rawPlannerProvider !== 'codex-cli' || rawCriticProvider !== 'codex-cli' || rawServiceTier !== 'fast'
     || plannerModel !== CODEX_JUDGE_MODEL || criticModel !== CODEX_JUDGE_MODEL
     || judgeProvider !== 'codex-cli' || imageProvider !== 'openai')) {
-    throw new Error('--score requires both complete splits, three repeats, Codex Sol at ultrafast, an OpenAI image service, a Docker image and an explicit budget cap.');
+    throw new Error('--score requires the registered cohorts and repeat schedule, Codex Sol at ultrafast, an OpenAI image service, a Docker image and an explicit budget cap.');
   }
   if (score && budgetLedgerPath && !budgetScope) throw new Error('--score with a shared budget ledger requires a unique --budget-scope.');
   if ([runTag, repeatTag, ...runTagsRaw, budgetScope].some(value => value !== null && !/^[A-Za-z0-9_-]{1,64}$/.test(value))) {
@@ -490,6 +502,8 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     split,
     score,
     baseline: baseline ? resolve(baseline) : null,
+    baselineNoise: baselineNoise ? resolve(baselineNoise) : null,
+    screen,
     nearMissRoot: nearMissRoot ? resolve(nearMissRoot) : null,
     outRoot: resolvedOutRoot,
     only: onlyRaw.length > 0 ? Object.freeze(onlyRaw) : null,
@@ -2259,7 +2273,7 @@ export interface TaskQueueResult<TResult> {
   readonly workerFailures: readonly TaskQueueWorkerFailure[];
   /** Number of items completed. */
   readonly completedCount: number;
-  /** Whether dispatch stopped early due to budget, quota, or signal abort. */
+  /** Whether dispatch stopped early due to a stage decision, budget, quota, or signal abort. */
   readonly stoppedEarly: boolean;
 }
 
@@ -2276,6 +2290,10 @@ export async function runTaskQueue<TItem, TWorker, TResult>(options: {
   readonly runItem: (worker: TWorker, item: TItem, slot: number, signal: AbortSignal) => Promise<TResult>;
   readonly isWorkerHealthy?: (worker: TWorker) => boolean;
   readonly beforeItem?: (item: TItem, index: number) => Promise<'continue' | 'stop'>;
+  readonly stages?: {
+    readonly ends: readonly number[];
+    readonly complete: (index: number) => Promise<'continue' | 'stop' | { readonly advanceTo: number }>;
+  };
   readonly onItemComplete?: (result: TResult, item: TItem, index: number, slot: number) => Promise<'continue' | 'stop' | void> | 'continue' | 'stop' | void;
   readonly onWorkerFailure?: (failure: TaskQueueWorkerFailure) => void;
   readonly maxRetriesOnWorkerFailure?: number;
@@ -2305,6 +2323,13 @@ export async function runTaskQueue<TItem, TWorker, TResult>(options: {
   let activeSlots = workerCount;
   let completedCount = 0;
   let stoppedEarly = false;
+  let stageIndex = 0;
+  let stageCheck: Promise<void> | undefined;
+  let queueFailure: { error: unknown } | undefined;
+  if (options.stages && (options.stages.ends.at(-1) !== options.items.length
+    || options.stages.ends.some((end, i, ends) => !Number.isSafeInteger(end) || end <= (ends[i - 1] ?? 0)))) {
+    throw new Error('Queue stages must partition the planned items in order.');
+  }
 
   const waiters: Array<() => void> = [];
   const notifyAll = () => {
@@ -2345,6 +2370,40 @@ export async function runTaskQueue<TItem, TWorker, TResult>(options: {
       if (worker === null) return;
 
       while (!stoppedEarly && !signal.aborted) {
+        const end = options.stages?.ends[stageIndex];
+        if (end !== undefined && (queue[0]?.index ?? Infinity) >= end) {
+          if (inFlightCount > 0) {
+            await new Promise<void>(resolveWait => {
+              waiters.push(resolveWait);
+            });
+            continue;
+          }
+          if (itemErrors.size > 0) {
+            stoppedEarly = true;
+            notifyAll();
+            break;
+          }
+          // Admission and receipt callbacks are part of in-flight work. No worker can cross while the decision runs.
+          stageCheck ??= Promise.resolve().then(() => options.stages!.complete(stageIndex)).then(decision => {
+            if (decision === 'stop') stoppedEarly = true;
+            if (typeof decision === 'object') {
+              const { advanceTo } = decision;
+              const start = options.stages!.ends[advanceTo - 1];
+              if (!Number.isSafeInteger(advanceTo) || advanceTo <= stageIndex || advanceTo >= options.stages!.ends.length || start === undefined) {
+                throw new Error('The next queue stage must be a later planned stage.');
+              }
+              while (queue[0] && queue[0].index < start) queue.shift();
+              stageIndex = advanceTo;
+            } else stageIndex++;
+          }).catch(error => {
+            queueFailure = { error };
+            stoppedEarly = true;
+          });
+          const check = stageCheck;
+          await check;
+          if (stageCheck === check) stageCheck = undefined;
+          continue;
+        }
         const next = queue.shift();
         if (!next) {
           // Stay alive while peer workers still hold in-flight items that may be re-queued on a crash.
@@ -2354,27 +2413,24 @@ export async function runTaskQueue<TItem, TWorker, TResult>(options: {
           });
           continue;
         }
-        if (options.beforeItem) {
-          const decision = await options.beforeItem(next.item, next.index);
-          if (decision === 'stop') {
-            stoppedEarly = true;
-            notifyAll();
-            break;
-          }
-        }
-        if (stoppedEarly || signal.aborted) break;
-
         inFlightCount += 1;
         try {
+          const decision = await options.beforeItem?.(next.item, next.index).catch(error => {
+            queueFailure = { error };
+            return 'stop';
+          });
+          if (decision === 'stop') {
+            stoppedEarly = true;
+            break;
+          }
+          if (stoppedEarly || signal.aborted) break;
           const result = await options.runItem(worker, next.item, slot, signal);
-          inFlightCount -= 1;
           results[next.index] = result;
           completedCount += 1;
           const after = await options.onItemComplete?.(result, next.item, next.index, slot);
           if (after === 'stop') {
             stoppedEarly = true;
           }
-          notifyAll();
           if (options.isWorkerHealthy && !options.isWorkerHealthy(worker)) {
             const failure: TaskQueueWorkerFailure = Object.freeze({
               slot,
@@ -2387,10 +2443,8 @@ export async function runTaskQueue<TItem, TWorker, TResult>(options: {
             break;
           }
         } catch (error) {
-          inFlightCount -= 1;
           if (signal.aborted) {
             stoppedEarly = true;
-            notifyAll();
             break;
           }
           const failure: TaskQueueWorkerFailure = Object.freeze({
@@ -2407,8 +2461,10 @@ export async function runTaskQueue<TItem, TWorker, TResult>(options: {
           } else {
             itemErrors.set(next.index, error);
           }
-          notifyAll();
           break;
+        } finally {
+          inFlightCount -= 1;
+          notifyAll();
         }
       }
     } finally {
@@ -2439,6 +2495,7 @@ export async function runTaskQueue<TItem, TWorker, TResult>(options: {
     await Promise.allSettled([...readyWorkers].map(([slot, worker]) => options.closeWorker(worker, slot)));
   }
 
+  if (queueFailure) throw queueFailure.error;
   if (!stoppedEarly && !signal.aborted && queue.length > 0) {
     const firstErr = workerFailures[0]?.error;
     const detail = firstErr instanceof Error ? firstErr.message : String(firstErr ?? 'unknown worker failure');
@@ -2455,83 +2512,7 @@ export async function runTaskQueue<TItem, TWorker, TResult>(options: {
 }
 
 // ── 4. Entry Point ───────────────────────────────────────────────────────────
-export interface EvalQueueItem {
-  readonly task: EvalTaskDefinition;
-  readonly photoIndex: number;
-  readonly runKey: string;
-  readonly runTag: string | null;
-}
-
-interface EvalDispatch {
-  readonly setKey: string | null;
-  readonly photos: EvalQueueItem[];
-}
-
-/** Score keeps each photo receipt while execution assigns the whole catalogue repeat to one slot. */
-export function groupEvalDispatch(items: readonly EvalQueueItem[]): readonly EvalDispatch[] {
-  const dispatches: EvalDispatch[] = [];
-  const sets = new Map<string, EvalDispatch>();
-  for (const item of items) {
-    if (item.task.category !== 'catalogue' || item.task.photoPaths.length < 3) {
-      dispatches.push({ setKey: null, photos: [item] });
-      continue;
-    }
-    const setKey = item.runKey.slice(0, item.runKey.lastIndexOf('__p'));
-    let dispatch = sets.get(setKey);
-    if (!dispatch) {
-      dispatch = { setKey, photos: [] };
-      sets.set(setKey, dispatch);
-      dispatches.push(dispatch);
-    }
-    dispatch.photos.push(item);
-  }
-  return dispatches;
-}
-
-/** Builds the ordered list of eval runs from task selection and repeat/run-tag options, preserving round-by-round ordering. */
-export function planEvalQueueItems(
-  allTasks: readonly EvalTaskDefinition[],
-  options: Pick<CliOptions, 'only' | 'runTag' | 'runTags' | 'repeats' | 'repeatOnly' | 'repeatTag'>,
-): readonly EvalQueueItem[] {
-  const selectedTasks = options.only
-    ? allTasks.filter(t => options.only!.includes(t.id))
-    : allTasks.filter(task => task.status === 'frontier');
-  if (selectedTasks.length === 0) {
-    throw new Error(`No tasks matched --only ${options.only?.join(', ') ?? ''}.`);
-  }
-
-  const baseTags: readonly (string | null)[] = options.runTags && options.runTags.length > 0
-    ? options.runTags
-    : options.repeats !== null
-      ? (options.repeats === 1
-        ? [null]
-        : Array.from({ length: options.repeats }, (_, i) => `r${String(i + 1)}`))
-      : [options.runTag];
-
-  const plannedItems: EvalQueueItem[] = [];
-  const seenRunKeys = new Set<string>();
-  const enqueue = (task: EvalTaskDefinition, tag: string | null) => {
-    const count = evalTaskPhotoCount(task);
-    for (let photoIndex = 0; photoIndex < count; photoIndex += 1) {
-      const member = count > 1 ? `__p${String(photoIndex + 1).padStart(2, '0')}` : '';
-      const runKey = `${task.id}${tag ? `__${tag}` : ''}${member}`;
-      if (seenRunKeys.has(runKey)) continue;
-      seenRunKeys.add(runKey);
-      plannedItems.push(Object.freeze({ task, photoIndex, runKey, runTag: tag }));
-    }
-  };
-  for (const tag of baseTags) {
-    for (const task of selectedTasks) enqueue(task, tag);
-  }
-  if (options.repeatOnly) {
-    const repeatTasks = allTasks.filter(t => options.repeatOnly!.includes(t.id));
-    if (repeatTasks.length === 0) {
-      throw new Error(`No tasks matched --repeat-only ${options.repeatOnly.join(', ')}.`);
-    }
-    for (const task of repeatTasks) enqueue(task, options.repeatTag);
-  }
-  return Object.freeze(plannedItems);
-}
+export { groupEvalDispatch, planEvalQueueItems, type EvalQueueItem } from './evalPlan';
 
 interface PoolWorkerHandle {
   readonly slot: number;
@@ -2573,10 +2554,7 @@ export function requireExactEvalRoutes(
   }
 }
 
-export function isCompleteScoreReceipt({ item, record }: EvalReportTrial): boolean {
-  return Boolean(record && record.runKey === item.runKey && record.taskId === item.task.id
-    && (record.modelRefusal || !record.resultFile || (!record.error && record.judge && !record.judge.error)));
-}
+export { isCompleteScoreReceipt } from './scoreArchive';
 
 export async function recoverScoreDispatch(input: {
   readonly photos: readonly EvalQueueItem[];
@@ -2634,36 +2612,22 @@ export async function recoverScoreDispatch(input: {
   }
 }
 
-async function readBaselineRubric(
-  baselinePath: string, baseline: EvalScore, items: readonly EvalQueueItem[],
-): Promise<ReadonlyMap<string, RubricObservation>> {
-  const dev = dirname(baselinePath);
-  const roots = { dev, heldout: join(dev, 'heldout') };
-  const rows = await Promise.all(items.map(async item => {
-    const root = artifactRootFor(roots, evalTaskSplit(item.task));
-    try {
-      const record = JSON.parse(await readFile(join(root, 'runs', `${item.runKey}.json`), 'utf8')) as EvalTaskRunRecord;
-      return { item, record };
-    } catch {
-      throw new Error('Baseline needs its original development and private held-out receipts beside score.json.');
-    }
-  }));
-  const observations = scoreRubricReceipts(rows);
-  if (!rows.every(isCompleteScoreReceipt) || rubricReceiptDigest(observations) !== baseline.receiptDigest) {
-    throw new Error('Baseline rubric receipts are incomplete or differ from score.json.');
-  }
-  return observations;
-}
-
 export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof prepareEvalArtifactRoots>>): Promise<void> {
   const taskFile = await loadEvalTaskSelection(options.tasksPath, options.sets, options.split);
-  const plannedItems = planEvalQueueItems(taskFile.tasks, options);
+  const sequential = options.baselineNoise !== null;
+  const archiveItems = planEvalQueueItems(taskFile.tasks, options.screen ? { ...options, repeats: 3 } : options);
+  const plannedItems = options.screen ? archiveItems.filter(item => item.runTag === 'r1') : archiveItems;
+  const devArchiveItems = archiveItems.filter(item => evalTaskSplit(item.task) === 'dev');
+  const devItems = plannedItems.filter(item => evalTaskSplit(item.task) === 'dev');
+  const heldoutItems = plannedItems.filter(item => evalTaskSplit(item.task) === 'heldout');
+  const heldoutTasks = [...new Set(heldoutItems.map(item => item.task))];
   const ledgerRoot = roots.heldout ?? roots.dev;
   const outputFor = (item: EvalQueueItem) => artifactRootFor(roots, evalTaskSplit(item.task));
   const taskKey = (item: EvalQueueItem) => options.budgetScope ? `${options.budgetScope}/${item.runKey}` : item.runKey;
   const privateScratch = roots.heldout ? join(roots.heldout, 'scratch') : undefined;
   const plannedTasks = [...new Set(plannedItems.map(item => item.task))];
-  await verifyEvalTaskFixtures(plannedTasks, taskFile.defaultPhotoRoot, options.nearMissRoot);
+  const devTasks = [...new Set(devItems.map(item => item.task))];
+  await verifyEvalTaskFixtures(sequential ? devTasks : plannedTasks, taskFile.defaultPhotoRoot, options.nearMissRoot);
 
   const recordPath = (item: EvalQueueItem) => join(outputFor(item), 'runs', `${item.runKey}.json`);
   const budgetLedgerPath = !options.budgetLedgerPath ? join(ledgerRoot, 'budget-ledger.json')
@@ -2672,6 +2636,10 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
   let scoreIdentity: Pick<EvalScore, 'version' | 'revision' | 'protocol' | 'cohortDigest'> | null = null;
   let baseline: EvalScore | undefined;
   let baselineRubric: ReadonlyMap<string, RubricObservation> | undefined;
+  let baselineA: Awaited<ReturnType<typeof readDevScoreArchive>> | undefined;
+  let baselineB: Awaited<ReturnType<typeof readDevScoreArchive>> | undefined;
+  let pooledBaseline: ReturnType<typeof poolScoreBaselines> | undefined;
+  let devCohortDigest: string | undefined;
   if (options.score) {
     const scopePrefix = options.budgetScope ? `${options.budgetScope}/` : '';
     if ((await budget.refresh()).entries.some(entry => entry.taskRunId.startsWith(scopePrefix))) {
@@ -2684,13 +2652,37 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
     const { stdout: codex } = await runExecFile('codex', ['--version']);
     const protocol = JSON.stringify({
       scoring: 4, modelRetryBackoffMs: EVAL_MODEL_RETRY_BACKOFF_MS, maxModelRefusalPercent: MAX_SCORE_REFUSAL_PERCENT,
-      node: process.versions.node, repeats: options.repeats, planner: options.plannerModel, critic: options.criticModel,
+      node: process.versions.node, repeats: 3, planner: options.plannerModel, critic: options.criticModel,
       judge: CODEX_JUDGE_MODEL, tier: 'ultrafast', codex: codex.trim(), imageProvider: options.imageProvider, dockerImage: image.trim(),
       imageModel: OPENAI_IMAGE_MODELS[0], imageCostMicros: options.imageCostMicros, concurrency: options.concurrency, computeSlots: options.computeSlots,
       taskTimeoutSec: options.taskTimeoutSec, plannerTurnTimeoutSec: options.plannerTurnTimeoutSec,
     });
-    scoreIdentity = { version: 2, revision: head.trim(), protocol, cohortDigest: await scoreCohortDigest(plannedTasks, taskFile.defaultPhotoRoot, options.nearMissRoot) };
-    if (options.baseline) {
+    devCohortDigest = await scoreCohortDigest(devTasks, taskFile.defaultPhotoRoot, options.nearMissRoot);
+    if (options.baselineNoise && options.baseline) {
+      [baselineA, baselineB] = await Promise.all([
+        readDevScoreArchive(options.baseline, devArchiveItems), readDevScoreArchive(options.baselineNoise, devArchiveItems),
+      ]);
+      requireScoreBaselinePair(baselineA, baselineB, protocol, devCohortDigest);
+      // Report, scorer, and pin changes can advance main while the engine and its registered protocol stay fixed.
+      const archivedRevision = baselineA.revision;
+      const scoringPaths = new Set(['evalPlan.ts', 'replaySequentialScore.ts', 'run.ts', 'score.ts', 'scoreArchive.ts',
+        'sequentialScore.ts', 'sequentialScore.test.ts', 'splitArtifacts.ts'].map(path => `scripts/engine-eval/${path}`));
+      scoringPaths.add('scripts/bundle-baseline.json');
+      scoringPaths.add('scripts/featureProjects/workingSet/editor-source.json');
+      try {
+        await runExecFile('git', ['merge-base', '--is-ancestor', archivedRevision, 'main']);
+        const { stdout } = await runExecFile('git', ['diff', '--name-only', '-z', '--no-renames', archivedRevision, 'main', '--']);
+        if (stdout.split('\0').some(path => path && !path.startsWith('docs/') && !scoringPaths.has(path))) {
+          throw new Error('The scored engine changed.');
+        }
+      } catch {
+        throw new Error('The archived revision differs from local main. Register a new main baseline pair.');
+      }
+      pooledBaseline = poolScoreBaselines(devArchiveItems, baselineA.rubric, baselineB.rubric);
+    }
+    const cohortDigest = baselineA?.cohortDigest ?? await scoreCohortDigest(plannedTasks, taskFile.defaultPhotoRoot, options.nearMissRoot);
+    scoreIdentity = { version: 2, revision: head.trim(), protocol, cohortDigest };
+    if (options.baseline && !sequential) {
       baseline = parseScoreBaseline(JSON.parse(await readFile(options.baseline, 'utf8')) as unknown, protocol,
         scoreIdentity.cohortDigest, summarizeFamilyScores(plannedItems.map(item => ({ item, record: null }))));
       baselineRubric = await readBaselineRubric(options.baseline, baseline, plannedItems);
@@ -2702,6 +2694,10 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
 
   const pendingTasks: EvalQueueItem[] = [];
   for (const item of plannedItems) {
+    if (sequential && evalTaskSplit(item.task) === 'heldout') {
+      pendingTasks.push(item);
+      continue;
+    }
     if (!options.force && await fileExists(recordPath(item))) {
       if (options.score) throw new Error('Scoring requires a fresh output directory.');
       process.stdout.write(`[eval] Skipping already-completed ${item.runKey} (use --force to re-run).\n`);
@@ -2709,8 +2705,22 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
     }
     pendingTasks.push(item);
   }
-  for (const root of new Set(plannedItems.map(outputFor))) await mkdir(join(root, 'runs'), { recursive: true });
-  const dispatches = groupEvalDispatch(pendingTasks);
+  for (const root of new Set((sequential ? devItems : plannedItems).map(outputFor))) await mkdir(join(root, 'runs'), { recursive: true });
+  const seed = sequential ? randomBytes(4).readUInt32LE() : null;
+  const random = scoreRandom(seed ?? 0);
+  const grouped = groupEvalDispatch(pendingTasks);
+  const devStages = sequential ? planScoreStages(grouped.filter(group => evalTaskSplit(group.photos[0]!.task) === 'dev'),
+    options.screen ? 'screen' : 'sequential', random) : [];
+  const stages = heldoutItems.length && sequential
+    ? [...devStages, ...planScoreStages(grouped.filter(group => evalTaskSplit(group.photos[0]!.task) === 'heldout'), 'heldout', random)]
+    : devStages;
+  const dispatches = sequential ? stages.flatMap(stage => stage.groups) : grouped;
+  let stageEnd = 0;
+  const stageEnds = stages.map(stage => stageEnd += stage.groups.length);
+  const looks: ReturnType<typeof evaluateDevLook>[] = [];
+  const devReceipts: EvalReportTrial[] = [];
+  let devDecision: ReturnType<typeof evaluateDevLook>['decision'] | null = null;
+  let heldoutOpened = false;
   const runAbort = new AbortController();
   const activeWorkers = new Set<ManagedEngine>();
   const processObservation = options.observeCliProcesses ? observeEvalCliProcesses(activeWorkers) : null;
@@ -2857,6 +2867,41 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
         closeWorker: shared ? async () => {} : closeWorker,
         ...(shared || options.score ? { maxRetriesOnWorkerFailure: 0 } : {}),
         isWorkerHealthy: worker => (worker.managed ? worker.managed.isAlive() : true),
+        ...(pooledBaseline && baselineA ? { stages: {
+          ends: stageEnds,
+          complete: async (index: number) => {
+            if (index >= devStages.length) return 'continue';
+            if (runAbort.signal.aborted || quotaStop.signal.aborted) return 'stop';
+            const stage = devStages[index]!;
+            const rows = await readScoreTrials(stage.groups.flatMap(group => group.photos), outputFor);
+            if (!rows.every(matchesScoreTrial)) throw new Error('A development stage has a missing or mismatched receipt.');
+            devReceipts.push(...rows);
+            const look = options.screen ? 'screen' : stage.look;
+            if (!look) return 'continue';
+            if (scoreRefusalSummary(devReceipts).invalid) {
+              stopReason = `Development scoring exceeded the ${MAX_SCORE_REFUSAL_PERCENT}% model or transport refusal limit.`;
+              process.exitCode = 2;
+              return 'stop';
+            }
+            const result = evaluateDevLook(devReceipts.map(row => row.item), pooledBaseline!, scoreRubricReceipts(devReceipts), look);
+            looks.push(result);
+            devDecision = result.decision;
+            process.stdout.write(`[eval] Development look ${result.look} (${result.trials} pairs): ${result.decision}, difference ${result.difference.toFixed(4)}.\n`);
+            if (result.decision === 'continue') return 'continue';
+            if (result.decision !== 'efficacy') return 'stop';
+
+            if ((await budget.refresh()).heldMicros !== 0) throw new Error('Development scoring has unsettled reservations.');
+            const main = baselineA!;
+            await verifyEvalTaskFixtures(heldoutTasks, taskFile.defaultPhotoRoot, options.nearMissRoot);
+            const digest = await scoreCohortDigest(plannedTasks, taskFile.defaultPhotoRoot, options.nearMissRoot);
+            if (digest !== main.cohortDigest) throw new Error('The full fixture digest differs from the archived main cohort.');
+            baselineRubric = await readBaselineRubric(main.scoreFile, main, plannedItems, matchesScoreTrial);
+            if (runAbort.signal.aborted || quotaStop.signal.aborted) return 'stop';
+            await mkdir(join(roots.heldout!, 'runs'), { mode: 0o700 });
+            heldoutOpened = true;
+            return { advanceTo: devStages.length };
+          },
+        } } : {}),
         onWorkerFailure: failure => {
           const msg = failure.error instanceof Error ? failure.error.message : String(failure.error);
           workerErrors.push({ slot: failure.slot, stage: failure.stage, message: msg });
@@ -3044,11 +3089,10 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
           break;
         }
       }
-      if (queueResult.stoppedEarly || queueResult.itemErrors.size > 0) {
+      const stoppedForDecision = !heldoutOpened && devDecision !== null && !['continue', 'efficacy'].includes(devDecision);
+      if ((queueResult.stoppedEarly && !stoppedForDecision) || queueResult.itemErrors.size > 0) {
         stopReason ??= queueResult.itemErrors.size > 0 ? `${queueResult.itemErrors.size} queue items failed before finishing their receipts.` : 'Dispatch stopped early.';
-      }
-      if ((queueResult.stoppedEarly || queueResult.itemErrors.size > 0) && process.exitCode === undefined) {
-        process.exitCode = 1;
+        process.exitCode ??= 1;
       }
     }
 
@@ -3089,7 +3133,41 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
   if (process.exitCode && !stopReason) stopReason = 'The command did not complete cleanly.';
   const snapshot = await budget.refresh();
   let completeScore: EvalScore | null = null;
-  if (roots.heldout) {
+  let sequentialResult: object | null = null;
+  if (sequential) {
+    if (!stopReason && (snapshot.heldMicros !== 0 || devDecision === null || devDecision === 'continue')) {
+      stopReason = 'Development scoring ended without a complete decision and settled receipts.';
+      process.exitCode = 1;
+    }
+    let heldoutComparison: ReturnType<typeof compareRubricScores> = [];
+    if (heldoutOpened && !stopReason) {
+      const heldout = await readScoreTrials(heldoutItems, outputFor).catch(() => []);
+      const refusals = scoreRefusalSummary([...devReceipts, ...heldout]);
+      if (heldout.length !== heldoutItems.length || !heldout.every(matchesScoreTrial)) {
+        stopReason = 'A held-out receipt or judge verdict is missing or mismatched.';
+        process.exitCode = 1;
+      } else if (refusals.invalid) {
+        stopReason = `The run exceeded the ${MAX_SCORE_REFUSAL_PERCENT}% model or transport refusal limit.`;
+        process.exitCode = 2;
+      } else {
+        heldoutComparison = compareRubricScores(heldoutItems, baselineRubric!, scoreRubricReceipts(heldout), false);
+      }
+    }
+    const fresh = heldoutComparison.find(row => row.cohort === 'heldout-fresh');
+    const outcome = stopReason ? 'invalid' : devDecision === 'efficacy' ? heldoutScoreOutcome(fresh) : devDecision;
+    const devDiagnostics = stopReason ? [] : compareRubricScores(
+      devReceipts.map(row => row.item), baselineA!.rubric, scoreRubricReceipts(devReceipts),
+    );
+    sequentialResult = {
+      version: 1, mode: options.screen ? 'screen' : 'sequential', revision: scoreIdentity!.revision,
+      baseline: { revision: baselineA!.revision, receiptDigests: [baselineA!.receiptDigest, baselineB!.receiptDigest] },
+      devCohortDigest, protocol: scoreIdentity!.protocol, seed, outcome, stopReason, looks,
+      devDiagnosticsAgainstMainA: devDiagnostics,
+      heldout: heldoutComparison.map(({ familyRegressions: _familyRegressions, ...cohort }) => cohort),
+    };
+    process.stdout.write(`[eval] ${options.screen ? 'Screen' : 'Sequential scoring'} outcome: ${outcome}.${stopReason ? ` ${stopReason}` : ''}\n`);
+    if (heldoutComparison.length) process.stdout.write(formatPairedRubricScores(heldoutComparison));
+  } else if (roots.heldout) {
     const trials: EvalReportTrial[] = [];
     for (const item of plannedItems) {
       const path = recordPath(item);
@@ -3111,7 +3189,11 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
         stopReason = 'A receipt, settlement or judge verdict is missing. The score is incomplete.';
         process.exitCode = 1;
       } else {
-        completeScore = { ...scoreIdentity, receiptDigest: rubricReceiptDigest(rubric), cohorts, families };
+        const devRubric = scoreRubricReceipts(trials.filter(row => evalTaskSplit(row.item.task) === 'dev'));
+        completeScore = {
+          ...scoreIdentity, receiptDigest: rubricReceiptDigest(rubric), devCohortDigest,
+          devReceiptDigest: rubricReceiptDigest(devRubric), cohorts, families,
+        };
       }
     }
     const summary = [
@@ -3127,20 +3209,23 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
     await writeFile(join(options.split === 'heldout' ? roots.heldout : roots.dev, 'family-summary.md'), summary);
     process.stdout.write(summary);
   }
-  const devItems = plannedItems.filter(item => evalTaskSplit(item.task) === 'dev');
   if (devItems.length > 0) {
     const devBudget = projectDevBudget(snapshot, new Set(devItems.map(taskKey)));
-    await buildEvalReport({ outRoot: roots.dev, items: devItems, budget: devBudget, dryRun: options.dryRun, stopReason });
+    const reportItems = sequential && !stopReason ? devReceipts.map(row => row.item) : devItems;
+    await buildEvalReport({ outRoot: roots.dev, items: reportItems, budget: devBudget, dryRun: options.dryRun, stopReason });
     const rows = await buildAllSheetsAndSummary({
       outRoot: roots.dev,
       tasksPath: options.tasksPath,
-      tasks: devItems.map(item => item.task),
-      runKeys: new Set(devItems.map(item => item.runKey)),
+      tasks: reportItems.map(item => item.task),
+      runKeys: new Set(reportItems.map(item => item.runKey)),
     });
     process.stdout.write(`[eval] Generated ${rows.length} dev contact sheet(s) and report.md.\n`);
   }
   if (completeScore) {
     await writeFile(join(roots.dev, 'score.json'), JSON.stringify(completeScore, null, 2) + '\n', { flag: 'wx' });
+  }
+  if (sequentialResult) {
+    await writeFile(join(roots.dev, 'sequential-score.json'), JSON.stringify(sequentialResult, null, 2) + '\n', { flag: 'wx' });
   }
 }
 

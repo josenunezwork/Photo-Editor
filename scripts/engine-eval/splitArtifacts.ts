@@ -13,7 +13,13 @@ export async function prepareEvalArtifactRoots(
   if (split === 'heldout' && basename(outRoot) !== 'heldout') {
     throw new Error('--split heldout requires a fresh --out directory named heldout.');
   }
-  if (split === 'dev') return { dev: outRoot, heldout: null };
+  if (split === 'dev') {
+    if (freshOutput) {
+      await mkdir(dirname(outRoot), { recursive: true });
+      await mkdir(outRoot, { mode: 0o700 });
+    }
+    return { dev: outRoot, heldout: null };
+  }
   const parent = split === 'heldout' ? dirname(outRoot) : outRoot;
   if (freshOutput) {
     await mkdir(dirname(parent), { recursive: true });
