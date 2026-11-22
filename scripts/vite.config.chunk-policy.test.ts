@@ -1081,6 +1081,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/pixelPreparation.worker.ts': ['pixelPreparation.worker', 'agent-image-task'],
   'src/lib/automation/generalImage/pixelStringCache.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/pixels.ts': ['agent-pixel-math', 'agent-image-task'],
+  'src/lib/automation/generalImage/recolorResidue.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/types.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/upscale.ts': ['agent-run', 'agent-image-task'],
   'src/lib/automation/generalImage/upscaleLiteRt.ts': ['local-upscale', 'agent-image-task'],
