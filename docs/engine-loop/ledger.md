@@ -147,7 +147,9 @@ Sol and Gemini each produced three verdicts for every saved output. The 1,578 re
 | Text removal | 7/45 (15.6%) | 2/45 (4.4%) | 15/45 (33.3%) |
 | Tone change | 2/14 (14.3%) | 0/14 (0.0%) | 7/14 (50.0%) |
 
-Claude Code reported signed out when the two available pools finished. The blind label pass and its clear-pass and clear-fail controls require Claude’s replay. The reference, contested intervals, sensitivity and specificity remain pending.
+Claude Code reported signed out when the two available pools finished. The full independent blind label pass and three-family replay remain pending.
+
+The in-session Claude workflow samples clear controls using the two available replay majorities. Export with `npx vite-node --script scripts/engine-eval/labelExport.ts`, passing the three `--archive` roots in the order above, `--replay` for the saved replay directory, `--out` for a fresh blind pack, and `--key` for a private file outside that pack. Give the labeller the pack alone. Once the labeller has written all `labels/<itemId>.json` files, run `npx vite-node --script scripts/engine-eval/labelImport.ts --pack <blind pack> --key <private key>` from the repository root. The importer writes the in-session consensus tables under this heading after all submissions validate.
 
 #### E10 measured tone and visual brightening
 

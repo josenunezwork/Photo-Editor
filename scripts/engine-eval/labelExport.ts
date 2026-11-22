@@ -18,7 +18,7 @@ const INSTRUCTIONS = `# Blind photo labels
 
 Open each item’s item.json. Use its request and inspect every PNG listed there, including native crop pairs. The captions identify the photos and areas. Use the native dimensions in item.json for checks about size. For corrections, compare the corrected draft with the first draft and use the original photo to check preservation.
 
-Label each check independently. Use **pass** when the full check is visibly met, **fail** when the evidence contradicts it, and **uncertain** when the supplied evidence cannot resolve it. For preservation checks, inspect for collateral edits, blur, smears, and invented details. A defect in a native crop can contradict a check even if the whole photo looks fine. Give one short reason tied to the visible evidence for each answer.
+Label each check independently. Use **pass** when the full check is visibly met, **fail** when the evidence contradicts it, and **uncertain** when the supplied evidence cannot resolve it. For preservation checks, inspect for collateral edits, blur, smears, and invented details. A defect in a native crop can contradict a check even if the whole photo looks fine. Give one short reason tied to the visible evidence for each answer, on one line and at most 500 characters.
 
 Write one strict JSON file at labels/<itemId>.json. Copy the itemId and every check id from that item’s item.json. Include each id exactly once and use only the fields shown below. Complete every item.
 
