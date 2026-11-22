@@ -193,6 +193,11 @@ export function useCullPreviewPrefetch(
       return key ? [key, `${key}:full`] : [];
     });
     cache.prune(new Set(valid));
+  }, [cacheRef, documents, request]);
+
+  useEffect(() => {
+    const cache = cacheRef.current;
+    if (!cache || !request) return;
     const windowKeys = new Set<string>();
     const reference = documents[referenceIndex];
     const browsed = documents[browseIndex];

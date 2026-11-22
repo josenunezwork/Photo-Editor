@@ -31,7 +31,7 @@ describe('Library v8 collection compatibility precursor', () => {
       request.onerror = () => reject(request.error); request.onsuccess = () => { request.result.close(); resolve(); };
     });
     expect(await loadProjectStrict('project')).toEqual(legacy);
-    const db = await openCreativeExampleDatabaseV1(); expect(db.version).toBe(9);
+    const db = await openCreativeExampleDatabaseV1(); expect(db.version).toBe(10);
     expect(IMAGE_COLLECTION_STORE_NAMES.every(name => db.objectStoreNames.contains(name))).toBe(true); db.close();
     expect(await readImageCollectionCompatibility('project')).toEqual({ headers: [], items: [] });
     await new Promise<void>((resolve, reject) => {

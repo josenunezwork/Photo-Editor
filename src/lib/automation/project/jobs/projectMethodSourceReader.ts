@@ -66,18 +66,19 @@ export async function readProjectMethodPixels(input: ProjectMethodSourceInput, o
     throw new ProjectMethodSourceError('source-unavailable', 'project-photo-changed');
   }
   const { decodeBlobToSrgbBitmap, ImageDecodeError } = await import('@/lib/image/open');
-  const bitmap = await decodeBlobToSrgbBitmap(new Blob([bytes], { type: file.type })).catch((error: unknown) => {
+  const bitmap = await decodeBlobToSrgbBitmap(new Blob([bytes], { type: file.type }), bytes).catch((error: unknown) => {
     if (error instanceof ImageDecodeError) {
       throw new ProjectMethodSourceError('unsupported-source-intake', 'project-photo-decode-failed', { cause: error });
     }
     throw error;
   });
+  let canvas: OffscreenCanvas | undefined;
   try {
     if (options.maxPixels !== undefined && bitmap.width * bitmap.height > options.maxPixels) {
       throw new ProjectMethodSourceError('unsupported-source-intake', 'project-photo-decode-limit');
     }
     // A decode readback, not compositing: the editor's own open path uploads this same sRGB surface.
-    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
     const context = canvas.getContext('2d', { colorSpace: 'srgb', willReadFrequently: true });
     if (!context) throw new Error('project-photo-unavailable');
     context.drawImage(bitmap, 0, 0);
@@ -86,7 +87,11 @@ export async function readProjectMethodPixels(input: ProjectMethodSourceInput, o
     return { width: bitmap.width, height: bitmap.height, rgba, identity: input.id,
       revision: `file:${file.lastModified}:${file.size}`, decoder: PROJECT_METHOD_FILE_DECODER, orientation: 1, profile: 'srgb',
       originalByteDigest: digest, originalByteLength: bytes.byteLength };
-  } finally { bitmap.close(); }
+  } finally {
+    bitmap.close();
+    // The ImageData owns its readback. Drop the canvas backing before the next photo.
+    if (canvas) canvas.width = 0;
+  }
 }
 
 /** Reads one project photo on this device through the same decode path as Apply workers. */

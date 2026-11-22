@@ -10,7 +10,7 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { MAX_DOCUMENT_VERSIONS, libraryThumbnailDataUrl, mutateProjectTileReferences, projectMetadataBytes, type FreshTileAttachment } from '@/lib/library/libraryDb';
 import { isValidImportedSnapshotProvenance, matchesProjectPhotoHead, photoReplacementEpoch } from '@/lib/library/projectPhotoHead';
 import { planCapacitySafeProjectDocumentVersionV1 } from '@/lib/library/libraryVersionActions';
-import { discardFreshProjectDocumentSnapshotV1, freshProjectSnapshotProvisioning, ProjectSnapshotCapacityError, savePreparedProjectDocumentSnapshot,
+import { discardFreshProjectDocumentSnapshotV1, freshProjectSnapshotProvisioning, ProjectSnapshotCapacityError, savePreparedLinkedProjectDocumentSnapshots, savePreparedProjectDocumentSnapshot,
   type AuthoritativeSavedProjectDocumentSnapshot, type PreparedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
 import type { Document } from '@/model/Document';
 import { hasPendingRasterCommit, matchesDocumentResourceRedo, useEditorStore, type DocumentIsolationToken } from '@/state/editorStore';
@@ -91,20 +91,12 @@ export function stageProjectMethodSnapshot(snapshot: PreparedProjectDocumentSnap
   let discarded = false;
   const discardSnapshot = (receipt: AuthoritativeSavedProjectDocumentSnapshot) =>
     discardFreshProjectDocumentSnapshotV1(receipt).catch(() => undefined);
-  const save = (input: PreparedProjectDocumentSnapshot) =>
-    measureProjectMethodTiming('keep.editable-snapshot', () => savePreparedProjectDocumentSnapshot(input), ordinal);
+  const canContinue = () => !discarded && !signal?.aborted;
   const saved = capacity.then(async refusal => {
-    if (refusal || discarded || signal?.aborted) return null;
-    // The result can reuse CAS resources written by its original.
-    const original = originalSnapshot ? await save(originalSnapshot) : null;
-    try {
-      if (!discarded && !signal?.aborted) return { result: await save(snapshot), original };
-    } catch (error) {
-      if (original) await discardSnapshot(original);
-      throw error;
-    }
-    if (original) await discardSnapshot(original);
-    return null;
+    if (refusal || !canContinue()) return null;
+    return measureProjectMethodTiming('keep.editable-snapshot', async () => originalSnapshot
+      ? savePreparedLinkedProjectDocumentSnapshots(originalSnapshot, snapshot, canContinue)
+      : { result: await savePreparedProjectDocumentSnapshot(snapshot), original: null }, ordinal);
   });
   // The publisher can arrive after a rejected write. Its normal error path still receives the rejection.
   void saved.catch(() => undefined);
@@ -267,16 +259,17 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
         if (useEditorStore.getState().automationDocumentIsolationActive) throw new ProjectMethodNotPublishedError(COPY.keepRefused, false, true);
         if (!isClosed()) return null;
         if (!prefetched && !await start()) throw new Error(COPY.publicationStorage);
-        const capture = async (snapshot: PreparedProjectMethodKeep['snapshot']) => {
-          const saved = await measureProjectMethodTiming('keep.editable-snapshot', () => savePreparedProjectDocumentSnapshot(snapshot), prepared.ordinal);
-          staged.push(saved);
-          if (saved.fidelity !== 'editable' || !isClosed()) throw new Error(COPY.captureRefused);
-          return saved;
-        };
-        const { result: saved, original } = prefetched ?? await measureProjectMethodTiming('keep.snapshot-wait', async () => {
-          const original = linked && prepared.originalSnapshot ? await capture(prepared.originalSnapshot) : null;
-          return { original, result: await capture(prepared.snapshot) };
-        }, prepared.ordinal);
+        const output = prefetched ?? await measureProjectMethodTiming('keep.snapshot-wait',
+          () => measureProjectMethodTiming('keep.editable-snapshot', async () => {
+            const captured = linked && prepared.originalSnapshot
+              ? await savePreparedLinkedProjectDocumentSnapshots(prepared.originalSnapshot, prepared.snapshot, isClosed)
+              : { original: null, result: await savePreparedProjectDocumentSnapshot(prepared.snapshot) };
+            if (captured?.original) staged.push(captured.original);
+            if (captured) staged.push(captured.result);
+            return captured;
+          }, prepared.ordinal), prepared.ordinal);
+        if (!output) throw new Error(COPY.captureRefused);
+        const { result: saved, original } = output;
         const freshAttachments = staged.map(freshProjectSnapshotProvisioning);
         if (!!original !== !!linked || !isClosed() || staged.some(snapshot => snapshot.fidelity !== 'editable')
           || !freshAttachments.every(attachment => attachment !== null)) throw new Error(COPY.captureRefused);

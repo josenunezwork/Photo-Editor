@@ -82,7 +82,8 @@ export async function applyProjectMethodItems(input: {
     if (await honorControl()) return { stopped: true, markCheckError };
     signal?.throwIfAborted();
     if (pool) {
-      const sourceProject = await measureProjectMethodTiming('prepare.head-read', () => readProject(projectId));
+      const readCurrentProject = browserWorker.createCurrentProjectReader?.(projectId) ?? (() => readProject(projectId));
+      const sourceProject = await measureProjectMethodTiming('prepare.head-read', readCurrentProject);
       const refs = new Map(sourceProject?.documents.map(ref => [ref.id, ref]));
       signal?.throwIfAborted();
       pool.configure({ jobId: job.id, plan: job.plan, markSet: effectiveMarkSet, useBrowserSubject: !scope.offlineOnly,
@@ -108,7 +109,7 @@ export async function applyProjectMethodItems(input: {
           signal?.throwIfAborted();
           await guard.checkpoint?.(); guard.assertActive();
           const target = scope.targets[ordinal]!;
-          const project = await measureProjectMethodTiming('prepare.head-read', () => readProject(projectId));
+          const project = await measureProjectMethodTiming('prepare.head-read', readCurrentProject);
           if (!projectMethodTargetCurrent(project, scope, target)) prepared = { kind: 'skip', reason: COPY.staleSource };
           signal?.throwIfAborted();
           if (prepared.kind === 'mark-error') {

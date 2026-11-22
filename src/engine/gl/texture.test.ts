@@ -30,6 +30,16 @@ function fakeGl(): WebGL2RenderingContext {
 }
 
 describe('Texture storage mutation generation', () => {
+  it('reads bitmap dimensions without DOM video elements', () => {
+    vi.stubGlobal('HTMLVideoElement', undefined);
+    try {
+      const bitmap = { width: 1600, height: 1200 } as ImageBitmap;
+      expect(getTexImageSourceSize(bitmap)).toEqual({ width: 1600, height: 1200 });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('advances for every storage write and effective resize, but not sampling-only changes', () => {
     const gl = fakeGl();
     const texture = new Texture(gl, {

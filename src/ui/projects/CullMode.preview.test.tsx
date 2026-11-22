@@ -281,6 +281,27 @@ describe('CullMode walks the documents the grid was showing', () => {
     expect(document.querySelector('[data-cull-film-current="true"]')?.getAttribute('data-cull-film-item')).toBe('b');
   });
 
+  it('limits mounted filmstrip options while scrolling and advancing the roving focus', async () => {
+    loadComposite.mockResolvedValue(pixels());
+    open(Array.from({ length: 2000 }, (_, i) => snapshot(`photo-${i}`, `tile-${i}`)));
+    const film = screen.getByRole('listbox');
+    Object.defineProperty(film, 'clientWidth', { value: 1200 });
+    fireEvent.scroll(film, { target: { scrollLeft: 152 * 1000 } });
+    expect(filmIds().length).toBeLessThan(20);
+    expect(filmIds()).toContain('photo-0');
+
+    const distant = film.querySelector<HTMLButtonElement>('[data-cull-film-item="photo-1000"]')!;
+    distant.focus();
+    fireEvent.click(distant);
+    expect(document.activeElement).toBe(distant);
+    expect(distant.getAttribute('aria-posinset')).toBe('1001');
+    expect(distant.getAttribute('aria-setsize')).toBe('2000');
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(document.activeElement?.getAttribute('data-cull-film-item')).toBe('photo-1001');
+    expect(document.querySelector('[data-cull-counter]')?.textContent).toBe('1002 of 2000');
+    await act(async () => undefined);
+  });
+
   it('drops a document removed from the project while cull is open', () => {
     loadComposite.mockResolvedValue(pixels());
     open([snapshot('a', 'tile-a'), snapshot('b', 'tile-b'), snapshot('c', 'tile-c')], ['c', 'b', 'a']);

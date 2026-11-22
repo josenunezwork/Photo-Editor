@@ -11,7 +11,7 @@ import { imageResizeWarning } from './imageOpenCopy';
 import { TextureLimitError, textureLimitError } from '@/lib/platform/gpuTextureLimits';
 import { PNG_SIGNATURE } from './encodedDimensions';
 import { afterImagePaint } from './afterImagePaint';
-import { decodeImageInWorker, type DecodedImageSurface, type ImageDecodeRequest } from './decodeWorkerClient';
+import { decodeImageInWorker, type DecodedImageSurface, type ImageDecodeRequest, type ImageWorkerDecoder } from './decodeWorkerClient';
 import { probeImageDimensionsFast } from './fastHeaderProbe';
 
 export interface OpenedImage {
@@ -70,6 +70,8 @@ export interface OpenImageOptions {
   /** Automated edits preserve source dimensions unless the person explicitly chooses a smaller version. */
   allowTextureLimitResize?: boolean;
   preserveExistingResources?: boolean;
+  /** A sequential batch can reuse its own decoder without changing the image-open path. */
+  decodeWorker?: ImageWorkerDecoder;
   /**
    * A probe already taken for this same `File` by {@link probePlacedImageSourceSize}.
    * Reused only when the `File` identity matches, and only for the natural
@@ -159,7 +161,9 @@ async function openImageFileInternal(
   const target = fitWithinTextureLimit(dimensions.width, dimensions.height, options.maxTextureSize, options.allowTextureLimitResize);
 
   const request = { file, ...target, preview: false };
-  const workerSurface = await (options.decodeSurface ? options.decodeSurface(request, sourceBytes) : decodeImageInWorker(request));
+  const workerSurface = await (options.decodeSurface
+    ? options.decodeSurface(request, sourceBytes)
+    : (options.decodeWorker ?? decodeImageInWorker)(request));
   if (workerSurface) {
     return {
       ...workerSurface, width: target.width, height: target.height,
@@ -278,12 +282,12 @@ export async function probePlacedImageSourceSize(
  * a directly opened raster, then freeze the normalized sRGB surface into an
  * ImageBitmap that can be retained and explicitly closed by project importers.
  */
-export async function decodeBlobToSrgbBitmap(blob: Blob): Promise<ImageBitmap> {
+export async function decodeBlobToSrgbBitmap(blob: Blob, content?: Uint8Array): Promise<ImageBitmap> {
   if (typeof createImageBitmap !== 'function') {
     throw new Error('This browser cannot decode archived image layers.');
   }
 
-  const bytes = new Uint8Array(await blob.arrayBuffer());
+  const bytes = content ?? new Uint8Array(await blob.arrayBuffer());
   // JPEG and WebP use the browser decoder; only a PNG needs the exact-alpha codec chunk.
   if (PNG_SIGNATURE.every((byte, index) => bytes[index] === byte)) {
     const { canDecodePngWithoutColorConversion, decodePngPixels, PngDecodeError } = await import('./pngDecoder');
@@ -318,15 +322,19 @@ export async function decodeBlobToSrgbBitmap(blob: Blob): Promise<ImageBitmap> {
 
   const normalized = normalizeBitmapToSrgbSurface(decoded, decoded.width, decoded.height);
 
-  if (typeof ImageBitmap !== 'undefined' && normalized instanceof ImageBitmap) {
+  if (!('getContext' in normalized)) {
     return normalized;
   }
 
-  return createImageBitmap(normalized, {
-    colorSpaceConversion: 'none',
-    imageOrientation: 'from-image',
-    premultiplyAlpha: 'none',
-  });
+  try {
+    return await createImageBitmap(normalized, {
+      colorSpaceConversion: 'none',
+      imageOrientation: 'from-image',
+      premultiplyAlpha: 'none',
+    });
+  } finally {
+    normalized.width = 0;
+  }
 }
 
 export class ImageDecodeError extends Error {}
@@ -338,7 +346,7 @@ export class ImageDecodeError extends Error {}
  * WebGL upload consumes with UNPACK_COLORSPACE_CONVERSION_WEBGL disabled. The
  * Node test seam has no DOM and keeps the synthetic bitmap unchanged.
  */
-function normalizeBitmapToSrgbSurface(bitmap: ImageBitmap, width: number, height: number): TexImageSource {
+function normalizeBitmapToSrgbSurface(bitmap: ImageBitmap, width: number, height: number): HTMLCanvasElement | OffscreenCanvas | ImageBitmap {
   if (typeof document === 'undefined' && typeof OffscreenCanvas === 'undefined') return bitmap;
 
   const canvas = typeof document === 'undefined' ? new OffscreenCanvas(width, height) : document.createElement('canvas');

@@ -15,6 +15,7 @@ import type { LibraryProject, LibraryProjectSyncMeta } from './types';
 interface ProjectSyncRows {
   readonly values: readonly unknown[];
   readonly projects: LibraryProject[];
+  readonly unreadableLinkedProjects?: ReadonlyMap<string, LibraryProject>;
 }
 
 interface ProjectSyncSidecarPort {
@@ -311,7 +312,7 @@ export function createProjectSyncSidecars(port: ProjectSyncSidecarPort) {
           || !sameProjectSyncMetaV1(project.sync, fence.expectedSync)) {
           return { status: 'conflict', reason: !consent ? 'malformed-consent' : 'disabled' };
         }
-      } else if (rows.projects.some((project) => project.id === projectId)) {
+      } else if (rows.unreadableLinkedProjects?.has(projectId) || rows.projects.some((project) => project.id === projectId)) {
         return { status: 'conflict', reason: 'disabled' };
       }
       const existing = parseProjectSyncOperationV2(rawProjectSyncOperationV2(rows, projectId), projectId);

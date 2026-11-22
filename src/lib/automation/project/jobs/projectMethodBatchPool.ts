@@ -27,16 +27,17 @@ export interface BatchPoolSizingInput {
 }
 
 export function computeProjectBatchPoolLimits(input: BatchPoolSizingInput) {
-  const perWorkerPeakBytes = 48 * MIB + 36 * input.maxTargetPixels;
+  const perWorkerPeakBytes = 64 * MIB + 64 * input.maxTargetPixels;
   const deviceBudget = input.deviceMemoryGiB !== null ? input.deviceMemoryGiB * GIB * 0.25
     : input.jsHeapLimitBytes !== null ? input.jsHeapLimitBytes * 0.45 : 768 * MIB;
-  // Dedicated workers have separate heaps but share the renderer process with LiteRT and the editor.
-  const poolBudgetBytes = Math.min(2.5 * GIB, deviceBudget);
+  // Workers share renderer memory with the editor. Bitmap and canvas backing stores
+  // escape V8's heap limit, and the candidate window has its own queued buffers.
+  const poolBudgetBytes = Math.min(768 * MIB, deviceBudget);
   const cpuCap = Math.min(9, Math.max(1, Math.floor(input.hardwareConcurrency / 2)));
   const memCap = Math.max(1, Math.floor(poolBudgetBytes / perWorkerPeakBytes));
   const applyWorkers = Math.min(input.targetCount, cpuCap, memCap);
   return { applyWorkers, keepWorkers: Math.min(4, applyWorkers), perWorkerPeakBytes,
-    maxInFlightCandidateBytes: Math.floor(Math.min(1.2 * GIB, poolBudgetBytes * 0.5)) };
+    maxInFlightCandidateBytes: Math.floor(poolBudgetBytes * 0.5) };
 }
 
 export function browserProjectBatchPoolLimits(maxTargetPixels: number, targetCount: number) {

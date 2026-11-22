@@ -12,6 +12,7 @@ import { TILE_DELETE_LEASE_MS, TILE_REPAIR_ORPHAN_GRACE_MS, collectProjectTileId
 interface MaintenanceRows {
   values: readonly unknown[];
   projects: LibraryProject[];
+  unreadableLinkedTileIds?: ReadonlySet<string>;
   maintenance: Map<string, TileMaintenanceRecord>;
   corruptMaintenanceCount: number;
 }
@@ -207,7 +208,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
       if (requireDeleted && (project.deletedAt === undefined || (expectedDeletedAt !== undefined && project.deletedAt !== expectedDeletedAt))) throw new Error('Move this project to Recently deleted before removing it permanently.');
       const projectsAfter = rows.projects.filter((candidate) => candidate.id !== id);
       const dropped = collectProjectTileIds(project);
-      const referencedAfter = collectProjectsTileIds(projectsAfter);
+      const referencedAfter = collectProjectsTileIds(projectsAfter, rows.unreadableLinkedTileIds);
       journalProjectSeriesCleanup(rows, store, id, incarnation, capture);
       store.delete(id);
       const claims = claimDroppedProjectTiles(
@@ -241,7 +242,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
         store,
         rows,
         collectProjectTileIds(project),
-        collectProjectsTileIds(projectsAfter),
+        collectProjectsTileIds(projectsAfter, rows.unreadableLinkedTileIds),
         'project-delete',
         now,
       );
@@ -387,7 +388,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
           store,
           rows,
           collectProjectTileIds({ ...project, documents: [removed] }),
-          collectProjectsTileIds(projectsAfter),
+          collectProjectsTileIds(projectsAfter, rows.unreadableLinkedTileIds),
           'document-remove',
           now,
         );
@@ -418,7 +419,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
             store,
             rows,
             collectProjectTileIds({ ...project, documents: [removed] }),
-            collectProjectsTileIds(projectsAfter),
+            collectProjectsTileIds(projectsAfter, rows.unreadableLinkedTileIds),
             leaseOwner,
             claimNow,
             'document-remove',
@@ -464,7 +465,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
         const projectsAfter = replaceProjectRow(rows.projects, next);
         store.put(next);
         port.cancelMaintenanceForReferences(store, afterIds);
-        port.journalDroppedTiles(store, rows, dropped, collectProjectsTileIds(projectsAfter), reason, now);
+        port.journalDroppedTiles(store, rows, dropped, collectProjectsTileIds(projectsAfter, rows.unreadableLinkedTileIds), reason, now);
         return { status: 'changed', project: next } as const;
       });
     }
@@ -490,7 +491,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
           store.put(next);
           port.cancelMaintenanceForReferences(store, afterIds);
           const claims = dropped.size > 0
-            ? claimDroppedProjectTiles(store, rows, dropped, collectProjectsTileIds(projectsAfter), leaseOwner, claimNow, reason)
+            ? claimDroppedProjectTiles(store, rows, dropped, collectProjectsTileIds(projectsAfter, rows.unreadableLinkedTileIds), leaseOwner, claimNow, reason)
             : [];
           return { result: { status: 'changed', project: next } as const, claims };
         });
@@ -512,7 +513,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
   ): Promise<TileDeletionClaim | null> {
     if (!leaseOwner) throw new Error('A tile deletion claim requires a lease owner.');
     return port.transact((rows, store) => {
-      const referenced = collectProjectsTileIds(rows.projects);
+      const referenced = collectProjectsTileIds(rows.projects, rows.unreadableLinkedTileIds);
       const eligible: TileMaintenanceRecord[] = [];
       for (const record of rows.maintenance.values()) {
         if (referenced.has(record.tileDocumentId)) {
@@ -596,7 +597,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
   ): Promise<TileDeletionClaim[]> {
     if (claims.length === 0) return [];
     return port.transact((rows, store) => {
-      const referenced = collectProjectsTileIds(rows.projects);
+      const referenced = collectProjectsTileIds(rows.projects, rows.unreadableLinkedTileIds);
       const renewed: TileDeletionClaim[] = [];
       for (const claim of claims) {
         const record = rows.maintenance.get(claim.tileDocumentId);
@@ -672,7 +673,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
   ): Promise<TileIntegrityReconcileReport> {
     const physical = new Set(physicalTileIds);
     return port.transact((rows, store) => {
-      const referenced = collectProjectsTileIds(rows.projects);
+      const referenced = collectProjectsTileIds(rows.projects, rows.unreadableLinkedTileIds);
       const missingReferencedTileIds = [...referenced].filter((id) => !physical.has(id)).sort();
       const orphanTileIds = [...physical].filter((id) => !referenced.has(id)).sort();
 

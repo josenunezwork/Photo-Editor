@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { decodeImageInWorker } from './decodeWorkerClient';
+import { createImageDecodeSession, decodeImageInWorker } from './decodeWorkerClient';
 
 const request = { file: new File(['image'], 'photo.jpg'), width: 8000, height: 6000, resized: false, preview: false };
 
@@ -37,6 +37,31 @@ describe('worker decode ownership', () => {
     vi.stubGlobal('Worker', DecodeWorker);
     vi.stubGlobal('OffscreenCanvas', class {});
     await expect(decodeImageInWorker(request)).rejects.toThrow('Corrupt image');
+    expect(terminate).toHaveBeenCalledOnce();
+  });
+
+  it('reuses one batch worker across files, including after a refused decode', async () => {
+    const bitmap = { width: 100, height: 80 };
+    const start = vi.fn();
+    const terminate = vi.fn();
+    class DecodeWorker {
+      onmessage?: (event: { data: { bitmap: typeof bitmap } | { error: string } }) => void;
+      constructor() { start(); }
+      terminate = terminate;
+      postMessage(value: typeof request) {
+        const data = value.file.name === 'bad.jpg' ? { error: 'Corrupt image' } : { bitmap };
+        queueMicrotask(() => this.onmessage?.({ data }));
+      }
+    }
+    vi.stubGlobal('Worker', DecodeWorker);
+    vi.stubGlobal('OffscreenCanvas', class {});
+    const decoder = createImageDecodeSession();
+    expect(await decoder.decode(request)).toEqual({ bitmap });
+    await expect(decoder.decode({ ...request, file: new File([], 'bad.jpg') })).rejects.toThrow('Corrupt image');
+    expect(await decoder.decode(request)).toEqual({ bitmap });
+    expect(start).toHaveBeenCalledOnce();
+    expect(terminate).not.toHaveBeenCalled();
+    decoder.dispose();
     expect(terminate).toHaveBeenCalledOnce();
   });
 });

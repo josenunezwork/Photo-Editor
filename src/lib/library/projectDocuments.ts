@@ -52,6 +52,7 @@ import {
   loadProjects,
   reconcileTileIntegrity,
   reserveTileProvisioning,
+  reserveFreshTileProvisioningBatch,
   reserveFreshTileProvisioningV1,
   cancelFreshTileProvisioningV1,
   claimFreshTileDeletionV1,
@@ -778,8 +779,40 @@ export function savePreparedProjectDocumentSnapshot(snapshot: PreparedProjectDoc
   return persistPreparedProjectDocumentSnapshot(snapshot, createId('library-doc'), true, true);
 }
 
+/** Saves two linked-photo snapshots in dependency order under one reservation scan. */
+export async function savePreparedLinkedProjectDocumentSnapshots(original: PreparedProjectDocumentSnapshot,
+  result: PreparedProjectDocumentSnapshot, canContinue: () => boolean): Promise<{
+    original: AuthoritativeSavedProjectDocumentSnapshot;
+    result: AuthoritativeSavedProjectDocumentSnapshot;
+  } | null> {
+  const originalId = createId('library-doc');
+  const resultId = createId('library-doc');
+  let resultFence: number | undefined;
+  let savedOriginal: AuthoritativeSavedProjectDocumentSnapshot | undefined;
+  let savedResult: AuthoritativeSavedProjectDocumentSnapshot | undefined;
+  try {
+    if (!canContinue()) return null;
+    // The result can reuse CAS resources written by its original.
+    savedOriginal = await persistPreparedProjectDocumentSnapshot(original, originalId, true, true, async (id, now) => {
+      const [archiveFence, editedFence] = await reserveFreshTileProvisioningBatch([id, resultId], now);
+      resultFence = editedFence!;
+      return archiveFence!;
+    });
+    if (!canContinue()) return null;
+    savedResult = await persistPreparedProjectDocumentSnapshot(result, resultId, true, true, async () => resultFence!);
+    return { original: savedOriginal, result: savedResult };
+  } finally {
+    if (!savedResult) {
+      // The snapshot store and Library are separate transactions. Release only this pair's unclaimed reservations.
+      if (savedOriginal) await discardFreshProjectDocumentSnapshotV1(savedOriginal).catch(() => undefined);
+      if (resultFence !== undefined) await cancelFreshTileProvisioningV1(resultId, resultFence).catch(() => undefined);
+    }
+  }
+}
+
 async function persistPreparedProjectDocumentSnapshot(snapshot: PreparedProjectDocumentSnapshot,
-  tileDocumentId: string, createOnly: boolean, reuseConcurrentWrites = false): Promise<AuthoritativeSavedProjectDocumentSnapshot> {
+  tileDocumentId: string, createOnly: boolean, reuseConcurrentWrites = false,
+  reserveFresh = reserveFreshTileProvisioningV1): Promise<AuthoritativeSavedProjectDocumentSnapshot> {
   const { document, fidelity, orderedResourceIds } = snapshot;
   const resourceRefs = { ...snapshot.resourceRefs };
   const savedAt = Date.now();
@@ -808,7 +841,7 @@ async function persistPreparedProjectDocumentSnapshot(snapshot: PreparedProjectD
     // tile write but before a project ref is attached, repair can reclaim the
     // leaked tile after the provisioning grace. Attaching the ref clears this row
     // atomically with metadata via the integrity-aware libraryDb operations.
-    reservation = createOnly ? await reserveFreshTileProvisioningV1(tileDocumentId, savedAt) : null;
+    reservation = createOnly ? await reserveFresh(tileDocumentId, savedAt) : null;
     if (!createOnly) await reserveTileProvisioning(tileDocumentId, savedAt);
 
     return await enqueueSnapshotMutation(async () => {

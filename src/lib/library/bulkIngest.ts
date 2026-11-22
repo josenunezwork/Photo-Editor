@@ -40,6 +40,7 @@ import { STORAGE_FULL_OPERATION, StorageFullError, storageFullMessage } from '@/
 import { createDocument, type Document } from '@/model/Document';
 import { createId, createRasterLayer, type Layer } from '@/model/Layer';
 import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/encode';
+import { createImageDecodeSession, type ImageWorkerDecoder } from '@/lib/image/decodeWorkerClient';
 import { loadPhotoshop } from '@/lib/project/photoshopLoader';
 import { parseGimpshopProject } from '@/lib/project/gimpshop';
 import { parseOpenRasterArchive } from '@/lib/project/openRaster';
@@ -450,6 +451,7 @@ async function proveDuplicateStoredCopy(
   incomingHash: string,
   candidates: readonly ExistingPhotoCandidate[],
   readCurrentDocuments: () => Promise<readonly LibraryDocumentRef[] | null>,
+  decodeWorker: ImageWorkerDecoder,
 ): Promise<{
   readonly duplicate: boolean;
   readonly decodedMeta?: HandleMeta;
@@ -471,7 +473,7 @@ async function proveDuplicateStoredCopy(
         if (storedFile.size !== source.file.size) continue;
         const storedHash = await sha256Blob(storedFile);
         if (storedHash !== incomingHash) continue;
-        decodedMeta ??= await readHandleMeta(source.file, kind);
+        decodedMeta ??= await readHandleMeta(source.file, kind, decodeWorker);
         if (decodedMeta.width === candidate.width && decodedMeta.height === candidate.height) {
           const currentDocuments = await readCurrentDocuments();
           if (await isProvingCandidateStillCurrent(currentDocuments, candidate, source.file.name)) {
@@ -486,7 +488,7 @@ async function proveDuplicateStoredCopy(
       const loaded = await loadProjectDocumentSnapshot(candidate.tileDocumentId);
       if (!loaded) continue;
       if (!await isUntouchedImportedSnapshotNow(loaded, candidate)) continue;
-      decodedMeta ??= await readHandleMeta(source.file, kind);
+      decodedMeta ??= await readHandleMeta(source.file, kind, decodeWorker);
       if (decodedMeta.width === candidate.width && decodedMeta.height === candidate.height) {
         const currentDocuments = await readCurrentDocuments();
         if (await isProvingCandidateStillCurrent(currentDocuments, candidate, source.file.name)) {
@@ -604,52 +606,57 @@ export async function ingestFilesToProject(
     }
   };
 
-  for (const source of sources) {
-    // The file boundary is the only safe exit: a decode/persist already in
-    // flight finishes, so a stopped batch never leaves a half-written ref.
-    if (opts.signal?.aborted) {
-      stopped = true;
-      break;
+  const decoder = createImageDecodeSession();
+  try {
+    for (const source of sources) {
+      // The file boundary is the only safe exit: a decode/persist already in
+      // flight finishes, so a stopped batch never leaves a half-written ref.
+      if (opts.signal?.aborted) {
+        stopped = true;
+        break;
+      }
+
+      try {
+        const outcome = await ingestOne(source, existingIndex, readCurrentDocuments, decoder.decode);
+
+        if (typeof outcome === 'string') {
+          skipped.push({ name: source.file.name, reason: outcome });
+        } else if ('alreadyInProject' in outcome) {
+          alreadyInProject += 1;
+        } else {
+          pending.push({ name: source.file.name, ...outcome });
+        }
+      } catch (error) {
+        const full = await storageFullSentence(error, deps, source.file.size);
+        if (full) {
+          storageFull = full;
+          skipped.push({ name: source.file.name, reason: full });
+        } else {
+          skipped.push({ name: source.file.name, reason: classifyError(error) });
+        }
+      }
+
+      if (!storageFull && pending.length >= INGEST_WRITE_BATCH) await flush();
+      done += 1;
+      opts.onProgress?.(done, total);
+      if (storageFull) break;
     }
 
-    try {
-      const outcome = await ingestOne(source, existingIndex, readCurrentDocuments);
+    // Photos already read are written whether the batch finished, was stopped, or
+    // ran out of room while reading the next file: their snapshots are saved.
+    await flush();
 
-      if (typeof outcome === 'string') {
-        skipped.push({ name: source.file.name, reason: outcome });
-      } else if ('alreadyInProject' in outcome) {
-        alreadyInProject += 1;
-      } else {
-        pending.push({ name: source.file.name, ...outcome });
-      }
-    } catch (error) {
-      const full = await storageFullSentence(error, deps, source.file.size);
-      if (full) {
-        storageFull = full;
-        skipped.push({ name: source.file.name, reason: full });
-      } else {
-        skipped.push({ name: source.file.name, reason: classifyError(error) });
-      }
-    }
-
-    if (!storageFull && pending.length >= INGEST_WRITE_BATCH) await flush();
-    done += 1;
-    opts.onProgress?.(done, total);
-    if (storageFull) break;
+    return {
+      added,
+      ...(alreadyInProject > 0 ? { alreadyInProject } : {}),
+      skipped,
+      total,
+      stopped: storageFull ? true : stopped,
+      ...(storageFull ? { storageFull } : {}),
+    };
+  } finally {
+    decoder.dispose();
   }
-
-  // Photos already read are written whether the batch finished, was stopped, or
-  // ran out of room while reading the next file: their snapshots are saved.
-  await flush();
-
-  return {
-    added,
-    ...(alreadyInProject > 0 ? { alreadyInProject } : {}),
-    skipped,
-    total,
-    stopped: storageFull ? true : stopped,
-    ...(storageFull ? { storageFull } : {}),
-  };
 }
 
 /**
@@ -755,6 +762,7 @@ async function ingestOne(
   source: IngestSource,
   existingIndex: ExistingPhotoCandidateIndex | null,
   readCurrentDocuments: () => Promise<readonly LibraryDocumentRef[] | null>,
+  decodeWorker: ImageWorkerDecoder,
 ): Promise<IngestOutcome> {
   const kind = classifyFileName(source.file.name);
 
@@ -767,7 +775,7 @@ async function ingestOne(
   if (existingIndex && sourceByteHash) {
     const candidates = existingIndex.get(normalizeExactFileName(source.file.name));
     if (candidates && candidates.length > 0) {
-      const verdict = await proveDuplicateStoredCopy(source, kind, sourceByteHash, candidates, readCurrentDocuments);
+      const verdict = await proveDuplicateStoredCopy(source, kind, sourceByteHash, candidates, readCurrentDocuments, decodeWorker);
       if (verdict.duplicate) {
         return { alreadyInProject: true };
       }
@@ -776,7 +784,7 @@ async function ingestOne(
   }
 
   return source.handle
-    ? ingestAsHandle(source, source.handle, kind, sourceByteHash, predecodedMeta)
+    ? ingestAsHandle(source, source.handle, kind, decodeWorker, sourceByteHash, predecodedMeta)
     : ingestAsSnapshot(source, kind, sourceByteHash);
 }
 
@@ -789,11 +797,12 @@ async function ingestAsHandle(
   source: IngestSource,
   handle: FileSystemFileHandle,
   kind: IngestKind,
+  decodeWorker: ImageWorkerDecoder,
   sourceByteHash?: string,
   predecodedMeta?: HandleMeta,
 ): Promise<IngestOutcome> {
   const { file } = source;
-  const meta = predecodedMeta ?? await readHandleMeta(file, kind);
+  const meta = predecodedMeta ?? await readHandleMeta(file, kind, decodeWorker);
   const capture = await readCaptureForKind(file, kind);
   const ref: LibraryDocumentRef = {
     id: createId('library-doc-ref'),
@@ -916,20 +925,27 @@ interface HandleMeta {
   thumbnailSource: PixelBuffer | null;
 }
 
-async function readHandleMeta(file: File, kind: IngestKind): Promise<HandleMeta> {
+async function readHandleMeta(file: File, kind: IngestKind, decodeWorker?: ImageWorkerDecoder): Promise<HandleMeta> {
   const title = baseName(file.name);
 
   switch (kind) {
     case 'raster': {
       // Decode straight to the thumbnail edge — the handle keeps the full pixels.
-      const opened = await (await import('@/lib/image/open')).openImageFile(file, { maxTextureSize: LIBRARY_THUMBNAIL_MAX_EDGE });
-      return {
-        title,
-        width: opened.originalWidth,
-        height: opened.originalHeight,
-        layerCount: 1,
-        thumbnailSource: opened.pixels ?? canvasToPixelBuffer(opened.bitmap, opened.width, opened.height),
-      };
+      const opened = await (await import('@/lib/image/open')).openImageFile(file, {
+        maxTextureSize: LIBRARY_THUMBNAIL_MAX_EDGE,
+        ...(decodeWorker ? { decodeWorker } : {}),
+      });
+      try {
+        return {
+          title,
+          width: opened.originalWidth,
+          height: opened.originalHeight,
+          layerCount: 1,
+          thumbnailSource: opened.pixels ?? canvasToPixelBuffer(opened.bitmap, opened.width, opened.height),
+        };
+      } finally {
+        if (typeof ImageBitmap !== 'undefined' && opened.bitmap instanceof ImageBitmap) opened.bitmap.close();
+      }
     }
     case 'photoshop': {
       const { parsePhotoshopBuffer } = await loadPhotoshop();
