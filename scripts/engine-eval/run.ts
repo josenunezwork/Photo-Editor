@@ -3,10 +3,11 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
-import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { MAX_WORKER_COMPUTE_SLOTS } from '../generalImageWorker/computePool';
+import { atomic as writeCatalogueReceipt } from '../catalogue/storage';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
 import { createGeneralImageWorkerDeliveryGate } from '@/automationRuntime/generalImage/generalImageWorkerDeliveryGate';
 import {
@@ -57,6 +58,7 @@ import {
   writePngRgba,
   type RgbaImage,
 } from './imageIo';
+import { dispatchCataloguePhotos, runEvalCatalogueSet } from './catalogue';
 import { CODEX_JUDGE_MODEL, runCodexCliJudge, runMultimodalJudge, type EvalJudgeProvider } from './judge';
 import { classifyEvalModelRefusal, EVAL_MODEL_RETRY_BACKOFF_MS, runEvalModelTurn, type EvalModelRefusal } from './modelRefusals';
 import { buildAllSheetsAndSummary } from './sheet';
@@ -1066,7 +1068,7 @@ function scaleBoxes(boxes: readonly EvalBox[], srcW: number, srcH: number, dstW:
   }));
 }
 
-async function runSingleTask(input: {
+interface EvalPhotoRunInput {
   readonly task: EvalTaskDefinition;
   readonly photoRoot: string;
   readonly nearMissRoot: string | null;
@@ -1093,7 +1095,60 @@ async function runSingleTask(input: {
   readonly signal?: AbortSignal;
   readonly isWorkerAlive?: () => boolean;
   readonly registerController?: (controller: { stop: () => void | Promise<void> }) => () => void;
-}): Promise<EvalTaskRunRecord> {
+  readonly catalogue?: EvalTaskRunRecord['catalogue'];
+  readonly expectedSourceDigest?: string;
+}
+
+async function judgeEvalPhoto(
+  input: EvalPhotoRunInput, nativeSource: RgbaImage, resultImage: RgbaImage, original: RgbaImage | null,
+  observeTrialModelRefusal: (role: 'judge', refusal: EvalModelRefusal, willRetry: boolean) => void,
+  onCapped: (reason: string) => void,
+): Promise<EvalTaskRunRecord['judge']> {
+  const { task, runKey, budget, quotaStop } = input;
+  const budgetTaskKey = input.budgetScope ? `${input.budgetScope}/${runKey}` : runKey;
+  const judgeQuota = quotaStop ? {
+    signal: quotaStop.signal,
+    onRefusal: (status: 402 | 429 | null) => quotaStop.observeJudge(runKey, input.judgeProvider, status),
+    onProcessFailure: (label: string) => quotaStop.observeJudgeProcessFailure(runKey, input.judgeProvider, label),
+  } : undefined;
+
+  if (!input.dryRun && !input.skipJudge && !quotaStop?.signal.aborted && !input.signal?.aborted) {
+    if (input.judgeProvider === 'codex-cli') {
+      return runCodexCliJudge({
+        task, runKey, source: nativeSource, result: resultImage, ...(original ? { original } : {}), signal: input.signal, quota: judgeQuota,
+        ...(input.scoreMeasures ? { scoreModelFailure: (refusal, willRetry) => observeTrialModelRefusal('judge', refusal, willRetry) } : {}),
+      });
+    }
+    const apiKey = (process.env.GEMINI_API_KEY ?? process.env.GOOGLE_API_KEY ?? '').trim();
+    if (apiKey) {
+      try {
+        return await runMultimodalJudge({
+          task,
+          runKey,
+          budgetTaskRunId: budgetTaskKey,
+          source: nativeSource,
+          result: resultImage,
+          ...(original ? { original } : {}),
+          budget,
+          apiKey,
+          waitForCapacityMs: (input.concurrency ?? 1) > 1 ? 120_000 : 0,
+          signal: input.signal,
+          quota: judgeQuota,
+        });
+      } catch (error) {
+        if (error instanceof EvalBudgetExceededError) {
+          onCapped(`judge-budget-exceeded: ${error.message}`);
+        } else if (quotaStop?.signal.aborted) {
+          onCapped(quotaStop.block()?.reason ?? 'Judge stopped before dispatch.');
+        }
+      }
+    }
+  }
+
+  return null;
+}
+
+async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecord> {
   const { task, runKey, outRoot, baseWorker, status, budget, dryRun } = input;
   const quotaStop = input.quotaStop;
   let modelRefusal: EvalTaskRunRecord['modelRefusal'];
@@ -1125,7 +1180,7 @@ async function runSingleTask(input: {
   const originalPath = resolveEvalPhotoPath(task.photoPaths[input.photoIndex]!, input.photoRoot);
   const firstResultPath = nearMissPath(task, input.nearMissRoot);
   const sourcePhotoPath = firstResultPath ?? originalPath;
-  const nativeSource = await readImageRgba(sourcePhotoPath, task.followup?.sha256);
+  const nativeSource = await readImageRgba(sourcePhotoPath, task.followup?.sha256 ?? input.expectedSourceDigest);
   const sourceRelFile = `runs/${runKey}/source.png`;
   await writePngRgba(join(outRoot, sourceRelFile), nativeSource);
   const original = firstResultPath ? await readImageRgba(originalPath) : null;
@@ -1982,43 +2037,9 @@ async function runSingleTask(input: {
         measures)
     : null;
 
-  const judgeQuota = quotaStop ? {
-    signal: quotaStop.signal,
-    onRefusal: (status: 402 | 429 | null) => quotaStop.observeJudge(runKey, input.judgeProvider, status),
-    onProcessFailure: (label: string) => quotaStop.observeJudgeProcessFailure(runKey, input.judgeProvider, label),
-  } : undefined;
-  let judgeResult = null;
-  if (!dryRun && !input.skipJudge && !quotaStop?.signal.aborted && !modelRefusal && resultImage) {
-    const apiKey = (process.env.GEMINI_API_KEY ?? process.env.GOOGLE_API_KEY ?? '').trim();
-    if (input.judgeProvider === 'codex-cli') {
-      judgeResult = await runCodexCliJudge({
-        task, runKey, source: nativeSource, result: resultImage, ...(original ? { original } : {}), signal: input.signal, quota: judgeQuota,
-        ...(input.scoreMeasures ? { scoreModelFailure: (refusal, willRetry) => observeTrialModelRefusal('judge', refusal, willRetry) } : {}),
-      });
-    } else if (apiKey) {
-      try {
-        judgeResult = await runMultimodalJudge({
-          task,
-          runKey,
-          budgetTaskRunId: budgetTaskKey,
-          source: nativeSource,
-          result: resultImage,
-          ...(original ? { original } : {}),
-          budget,
-          apiKey,
-          waitForCapacityMs: (input.concurrency ?? 1) > 1 ? 120_000 : 0,
-          signal: input.signal,
-          quota: judgeQuota,
-        });
-      } catch (error) {
-        if (error instanceof EvalBudgetExceededError) {
-          cappedReason ??= `judge-budget-exceeded: ${error.message}`;
-        } else if (quotaStop?.signal.aborted) {
-          cappedReason ??= quotaStop.block()?.reason ?? 'Judge stopped before dispatch.';
-        }
-      }
-    }
-  }
+  const judgeResult = resultImage && !modelRefusal
+    ? await judgeEvalPhoto(input, nativeSource, resultImage, original, observeTrialModelRefusal, reason => { cappedReason ??= reason; })
+    : null;
 
   controller.dispose();
 
@@ -2057,6 +2078,7 @@ async function runSingleTask(input: {
     schemaVersion: 1,
     runKey,
     ...(modelRefusal ? { modelRefusal } : {}),
+    ...(input.catalogue ? { catalogue: input.catalogue } : {}),
     taskId: task.id,
     runTag: input.runTag,
     category: task.category,
@@ -2065,9 +2087,9 @@ async function runSingleTask(input: {
     ...(task.photoPaths.length > 1 && task.set ? { batchMember: input.photoIndex + 1, batchSize: task.photoPaths.length } : {}),
     ...(measures ? { measures } : {}),
     ...(task.followup && originalFile ? { followup: { originalPhoto: originalPath, originalFile, firstResultSha256: task.followup.sha256, scores: followupScores } } : {}),
-    firstDraftMs,
+    firstDraftMs: firstDraftMs === null ? null : firstDraftMs + (input.catalogue?.localMs ?? 0),
     firstDraftKind,
-    finalMs: resultFile ? finalMs : null,
+    finalMs: resultFile && finalMs !== null ? finalMs + (input.catalogue?.localMs ?? 0) : null,
     dryRun,
     startedAt: startedIso,
     finishedAt: new Date().toISOString(),
@@ -2103,8 +2125,8 @@ async function runSingleTask(input: {
     resultHeight: resultImage?.height ?? null,
     sourceFile: sourceRelFile,
     effectiveMaskFile,
-    firstResultMs,
-    totalMs,
+    firstResultMs: firstResultMs === null ? null : firstResultMs + (input.catalogue?.localMs ?? 0),
+    totalMs: totalMs + (input.catalogue?.localMs ?? 0),
     paidImageCalls,
     settledImageMicros,
     heldImageMicros,
@@ -2131,7 +2153,61 @@ async function runSingleTask(input: {
     error: runError,
   };
 
-  await writeFile(join(outRoot, 'runs', `${runKey}.json`), JSON.stringify(record, null, 2) + '\n', 'utf8');
+  if (input.catalogue) await writeCatalogueReceipt(join(outRoot, 'runs'), `${runKey}.json`, record);
+  else await writeFile(join(outRoot, 'runs', `${runKey}.json`), JSON.stringify(record, null, 2) + '\n', 'utf8');
+  return record;
+}
+
+async function recordCataloguePhoto(
+  input: EvalPhotoRunInput, catalogue: NonNullable<EvalTaskRunRecord['catalogue']>, resultFile: string | null, resultDigest?: string,
+): Promise<EvalTaskRunRecord> {
+  const { task, runKey, outRoot } = input;
+  const startedAt = new Date().toISOString();
+  const sourcePhoto = resolveEvalPhotoPath(task.photoPaths[input.photoIndex]!, input.photoRoot);
+  const source = await readImageRgba(sourcePhoto, input.expectedSourceDigest);
+  const result = resultFile ? await readImageRgba(join(outRoot, resultFile), resultDigest) : null;
+  const runDir = join(outRoot, 'runs', runKey);
+  await mkdir(runDir, { recursive: true });
+  const sourceFile = relative(outRoot, join(runDir, 'source.png'));
+  await writePngRgba(join(outRoot, sourceFile), source);
+  const measureSpecs = input.scoreMeasures ? evalScoreMeasures(task, source) : task.measures;
+  const outsideChange = result ? computeOutsideChangeReport(source, result, {
+    approvedBoxes: null, evaluationTargetBoxes: null, engineMaskAlpha8: null,
+  }) : null;
+  const measures = result && measureSpecs?.length
+    ? scoreEvalMeasures({ ...task, measures: measureSpecs }, source, result, outsideChange) : undefined;
+  let modelRefusal: EvalTaskRunRecord['modelRefusal'];
+  let cappedReason: string | null = null;
+  const judge = result ? await judgeEvalPhoto(input, source, result, null, (role, kind, willRetry) => {
+    if (input.scoreMeasures && !willRetry && kind !== 'quota') modelRefusal ??= { role, kind };
+  }, reason => { cappedReason ??= reason; }) : null;
+  const draftMs = result ? catalogue.localMs : null;
+  const record: EvalTaskRunRecord = {
+    schemaVersion: 1, runKey, taskId: task.id, runTag: input.runTag, category: task.category,
+    ...(task.set ? { set: task.set } : {}),
+    ...(task.difficulty ? { difficulty: task.difficulty } : {}),
+    batchMember: input.photoIndex + 1, batchSize: task.photoPaths.length, catalogue,
+    ...(measures ? { measures } : {}),
+    ...(modelRefusal ? { modelRefusal } : {}),
+    dryRun: input.dryRun, startedAt, finishedAt: new Date().toISOString(),
+    sourcePhoto, sourceFile, sourceWidth: source.width, sourceHeight: source.height,
+    workingWidth: source.width, workingHeight: source.height,
+    prompt: task.prompt, approvedArea: task.approvedArea, paidCallCap: task.paidCallCap,
+    imageHoldMicrosPerCall: input.imageCostMicros, plannerProvider: null, plannerModel: null,
+    imageProvider: null, imageModel: null, finalPhase: result ? 'ready' : 'needs-check',
+    terminalReason: result ? null : 'local-method-needs-check',
+    finalSummary: catalogue.failures.join(', ') || null, deliveryBasis: result ? 'local-method' : null,
+    selectedCandidateId: null, resultFile, resultWidth: result?.width ?? null, resultHeight: result?.height ?? null,
+    effectiveMaskFile: null, firstDraftMs: draftMs, firstDraftKind: result ? 'selected' : null,
+    firstResultMs: draftMs, finalMs: draftMs, totalMs: catalogue.localMs ?? 0,
+    paidImageCalls: 0, settledImageMicros: 0, heldImageMicros: 0,
+    modelCalls: 0, experimentsCount: 0, regionCallsCount: 0,
+    wholePhotoPauses: [], autonomousAnswers: [], cappedReason, plannerTurns: [], regions: [], experiments: [],
+    imageEdits: [], deliveryGateResults: [], candidates: [], outsideChange, judge, judgeProvider: input.judgeProvider,
+    error: null,
+  };
+  input.signal?.throwIfAborted();
+  await writeCatalogueReceipt(join(outRoot, 'runs'), `${runKey}.json`, record);
   return record;
 }
 
@@ -2354,6 +2430,32 @@ export interface EvalQueueItem {
   readonly runTag: string | null;
 }
 
+interface EvalDispatch {
+  readonly setKey: string | null;
+  readonly photos: EvalQueueItem[];
+}
+
+/** Score keeps each photo receipt while execution assigns the whole catalogue repeat to one slot. */
+export function groupEvalDispatch(items: readonly EvalQueueItem[]): readonly EvalDispatch[] {
+  const dispatches: EvalDispatch[] = [];
+  const sets = new Map<string, EvalDispatch>();
+  for (const item of items) {
+    if (item.task.category !== 'catalogue' || item.task.photoPaths.length < 3) {
+      dispatches.push({ setKey: null, photos: [item] });
+      continue;
+    }
+    const setKey = item.runKey.slice(0, item.runKey.lastIndexOf('__p'));
+    let dispatch = sets.get(setKey);
+    if (!dispatch) {
+      dispatch = { setKey, photos: [] };
+      sets.set(setKey, dispatch);
+      dispatches.push(dispatch);
+    }
+    dispatch.photos.push(item);
+  }
+  return dispatches;
+}
+
 /** Builds the ordered list of eval runs from task selection and repeat/run-tag options, preserving round-by-round ordering. */
 export function planEvalQueueItems(
   allTasks: readonly EvalTaskDefinition[],
@@ -2520,6 +2622,7 @@ async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof pre
     pendingTasks.push(item);
   }
   for (const root of new Set(plannedItems.map(outputFor))) await mkdir(join(root, 'runs'), { recursive: true });
+  const dispatches = groupEvalDispatch(pendingTasks);
   const runAbort = new AbortController();
   const activeWorkers = new Set<ManagedEngine>();
   const processObservation = options.observeCliProcesses ? observeEvalCliProcesses(activeWorkers) : null;
@@ -2556,8 +2659,8 @@ async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof pre
   let stopReason: string | null = null;
 
   try {
-    if (pendingTasks.length > 0) {
-      const workerCount = Math.min(concurrency, pendingTasks.length);
+    if (dispatches.length > 0) {
+      const workerCount = Math.min(concurrency, dispatches.length);
       const workerPorts = allocateWorkerPorts(options.port, options.inFlight === null ? workerCount : 1);
       const slotTag = (slot: number): string => concurrency > 1 ? `[${options.inFlight === null ? 'w' : 'task'}${slot}] ` : '';
 
@@ -2644,9 +2747,10 @@ async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof pre
         retiring = retirement.catch(() => undefined);
         return retirement;
       } : undefined;
+      const completedCataloguePhotos = new Set<string>();
 
-      const queueResult = await runTaskQueue<EvalQueueItem, PoolWorkerHandle, EvalTaskRunRecord>({
-        items: pendingTasks,
+      const queueResult = await runTaskQueue<EvalDispatch, PoolWorkerHandle, readonly EvalTaskRunRecord[]>({
+        items: dispatches,
         concurrency: workerCount,
         requireAllWorkers: options.requireReadyWorkers,
         signal: runAbort.signal,
@@ -2659,9 +2763,9 @@ async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof pre
           workerErrors.push({ slot: failure.slot, stage: failure.stage, message: msg });
           process.stderr.write(`[eval] Worker slot ${failure.slot} failed (${failure.stage}).${roots.heldout ? '' : ` ${msg}`}\n`);
         },
-        beforeItem: async () => {
+        beforeItem: async ({ setKey }) => {
           if (quotaStop.signal.aborted) return 'stop';
-          if (options.dryRun) return 'continue';
+          if (options.dryRun || setKey !== null) return 'continue';
           await budget.refresh();
           if (quotaStop.signal.aborted) return 'stop';
           const blocked = concurrency === 1
@@ -2674,18 +2778,19 @@ async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof pre
           }
           return 'continue';
         },
-        runItem: async (worker, item, slot, signal) => {
+        runItem: async (worker, { setKey, photos }, slot, signal) => {
+          const item = photos[0]!;
           if (evalTaskSplit(item.task) === 'dev') {
-            process.stdout.write(`[eval] ${slotTag(slot)}>>> Starting ${item.runKey} (${item.task.category}): "${item.task.prompt}"\n`);
+            process.stdout.write(`[eval] ${slotTag(slot)}>>> Starting ${setKey ?? item.runKey} (${item.task.category}): "${item.task.prompt}"\n`);
           }
-          return await runSingleTask({
-            task: item.task,
+          const photoInput = (photo: EvalQueueItem): EvalPhotoRunInput => ({
+            task: photo.task,
             photoRoot: taskFile.defaultPhotoRoot,
             nearMissRoot: options.nearMissRoot,
-            photoIndex: item.photoIndex,
-            runKey: item.runKey,
-            runTag: item.runTag,
-            outRoot: outputFor(item),
+            photoIndex: photo.photoIndex,
+            runKey: photo.runKey,
+            runTag: photo.runTag,
+            outRoot: outputFor(photo),
             baseWorker: worker.baseWorker,
             status: worker.status,
             deliveryGateReady: worker.deliveryGateReady,
@@ -2711,24 +2816,84 @@ async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof pre
               };
             },
           });
+          if (setKey === null) return [await runSingleTask(photoInput(item))];
+          const status = worker.status;
+          if (!options.dryRun && status.provider !== 'codex-cli') {
+            throw new Error('Live catalogue authoring requires the Codex CLI planner route.');
+          }
+          const out = join(outputFor(item), 'catalogue', setKey);
+          const setSignal = AbortSignal.any([signal, quotaStop.signal]);
+          const previousDigests = new Set<string>();
+          if (!options.force) {
+            for (const photo of plannedItems) {
+              if (photo.task !== item.task || photo.runTag !== item.runTag || !await fileExists(recordPath(photo))) continue;
+              const record = JSON.parse(await readFile(recordPath(photo), 'utf8')) as EvalTaskRunRecord;
+              const digest = record.catalogue?.methodDigest;
+              if (!digest) throw new Error('The existing photo receipt has no catalogue method. Use a fresh output directory.');
+              previousDigests.add(digest);
+              completedCataloguePhotos.add(photo.runKey);
+            }
+            if (previousDigests.size > 1) throw new Error('The existing photo receipts use different catalogue methods.');
+          }
+          const set = await runEvalCatalogueSet({
+            task: item.task, setKey, out, signal: setSignal,
+            expectedMethodDigest: previousDigests.values().next().value,
+            paths: item.task.photoPaths.map(path => resolveEvalPhotoPath(path, taskFile.defaultPhotoRoot)),
+            route: options.dryRun ? null : {
+              model: status.model,
+              ...(options.plannerExecutable ? { executable: options.plannerExecutable } : {}),
+              serviceTier: options.modelServiceTier ?? 'fast',
+              timeoutMs: evalTaskTimeoutMs(Math.min(options.taskTimeoutSec, options.plannerTurnTimeoutSec ?? options.taskTimeoutSec)),
+            },
+          }).catch(error => {
+            quotaStop.observeModel(setKey, status.provider, error);
+            throw error;
+          });
+          const rowInput = (photo: EvalQueueItem, row: (typeof set.receipt.rows)[number]) => {
+            const config = { ...photoInput(photo), signal: setSignal, expectedSourceDigest: set.sourceDigests[photo.photoIndex] };
+            const catalogue: NonNullable<EvalTaskRunRecord['catalogue']> = {
+              methodDigest: set.receipt.methodDigest, authoringMs: set.authoringMs, authorCalls: set.authorCalls,
+              localMs: row.processingMs ?? null, disposition: row.status === 'written' ? 'local' : 'exception',
+              failures: row.failures,
+            };
+            return { config, catalogue };
+          };
+          const remaining = photos.filter(photo => !completedCataloguePhotos.has(photo.runKey));
+          const remember = async (pending: Promise<EvalTaskRunRecord>) => {
+            const record = await pending;
+            completedCataloguePhotos.add(record.runKey);
+            return record;
+          };
+          return dispatchCataloguePhotos(set.receipt.rows, remaining, setSignal, async (photo, row) => {
+            const { config, catalogue } = rowInput(photo, row);
+            const result = row.outputs.find(output => output.path.endsWith('-result.png'));
+            if (!result) throw new Error('The local method receipt has no verified PNG.');
+            const resultFile = relative(config.outRoot, join(set.localRoot, result.path));
+            return remember(recordCataloguePhoto(config, catalogue, resultFile, result.sha256));
+          }, (photo, row) => {
+            const { config, catalogue } = rowInput(photo, row);
+            return remember(options.dryRun ? recordCataloguePhoto(config, catalogue, null) : runSingleTask({ ...config, catalogue }));
+          });
         },
-        onItemComplete: (record, item, _index, slot) => {
-          if (evalTaskSplit(item.task) === 'dev') {
-            const imgUsd = (record.settledImageMicros / 1_000_000).toFixed(4);
-            const judgeUsd = ((record.judge?.settledMicros ?? 0) / 1_000_000).toFixed(4);
-            const judgeLabel = record.judge
-              ? `${record.judge.overallPass ? 'PASS' : 'FAIL'} (${record.judge.checks.filter(c => c.pass).length}/${record.judge.checks.length})`
-              : 'none';
-            process.stdout.write(
-              `[eval] ${slotTag(slot)}<<< Finished ${item.runKey}: phase=${record.finalPhase} time=${(record.totalMs / 1000).toFixed(1)}s calls=${record.paidImageCalls} spend=$${imgUsd}+judge$${judgeUsd} judge=${judgeLabel}\n`,
-            );
+        onItemComplete: (records, { photos }, _index, slot) => {
+          for (const record of records) {
+            if (evalTaskSplit(photos[0]!.task) === 'dev') {
+              const imgUsd = (record.settledImageMicros / 1_000_000).toFixed(4);
+              const judgeUsd = ((record.judge?.settledMicros ?? 0) / 1_000_000).toFixed(4);
+              const judgeLabel = record.judge
+                ? `${record.judge.overallPass ? 'PASS' : 'FAIL'} (${record.judge.checks.filter(c => c.pass).length}/${record.judge.checks.length})`
+                : 'none';
+              process.stdout.write(
+                `[eval] ${slotTag(slot)}<<< Finished ${record.runKey}: phase=${record.finalPhase} time=${(record.totalMs / 1000).toFixed(1)}s calls=${record.paidImageCalls} spend=$${imgUsd}+judge$${judgeUsd} judge=${judgeLabel}\n`,
+              );
+            }
+            const quotaBlock = detectAgyQuotaBlock(record);
+            if (quotaBlock) {
+              if (!roots.heldout) process.stdout.write(`[eval] QUOTA-BLOCKED STOP after ${record.runKey}: ${quotaBlock}\n`);
+              return 'stop';
+            }
           }
-          const quotaBlock = detectAgyQuotaBlock(record);
-          if (quotaBlock) {
-            if (!roots.heldout) process.stdout.write(`[eval] QUOTA-BLOCKED STOP after ${item.runKey}: ${quotaBlock}\n`);
-            return 'stop';
-          }
-          return 'continue';
+          return quotaStop.signal.aborted ? 'stop' : 'continue';
         },
       });
 
@@ -2746,7 +2911,7 @@ async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof pre
         process.exitCode = 2;
       }
       // Record quota-blocked marker deterministically from the first quota-blocked task in canonical order.
-      for (const record of queueResult.results) {
+      for (const record of queueResult.results.flatMap(records => records ?? [])) {
         if (refusal) break;
         if (!record) continue;
         const quotaBlock = detectAgyQuotaBlock(record);
@@ -2762,7 +2927,7 @@ async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof pre
         }
       }
       if (queueResult.stoppedEarly || queueResult.itemErrors.size > 0) {
-        stopReason ??= queueResult.itemErrors.size > 0 ? `${queueResult.itemErrors.size} trials failed before writing a receipt.` : 'Dispatch stopped early.';
+        stopReason ??= queueResult.itemErrors.size > 0 ? `${queueResult.itemErrors.size} queue items failed before finishing their receipts.` : 'Dispatch stopped early.';
       }
       if ((queueResult.stoppedEarly || queueResult.itemErrors.size > 0) && process.exitCode === undefined) {
         process.exitCode = 1;

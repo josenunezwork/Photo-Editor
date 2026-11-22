@@ -289,6 +289,14 @@ export interface EvalTaskRunRecord {
   readonly difficulty?: EvalTaskDefinition['difficulty'];
   readonly batchMember?: number;
   readonly batchSize?: number;
+  readonly catalogue?: Readonly<{
+    methodDigest: string;
+    authorCalls: number;
+    authoringMs: number;
+    localMs: number | null;
+    disposition: 'local' | 'exception';
+    failures: readonly string[];
+  }>;
   readonly measures?: readonly EvalMeasureResult[];
   readonly followup?: Readonly<{
     readonly originalPhoto: string;
