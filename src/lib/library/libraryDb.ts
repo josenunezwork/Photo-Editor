@@ -48,7 +48,8 @@ import {
   type StoredDocumentThumbnail,
 } from './documentThumbnailStore';
 import {
-  PROJECT_FILE_HANDLES_REVISION_INDEX, PROJECT_FILE_HANDLES_STORE, ProjectFileHandlesCorruptError, deleteProjectFileHandles, hasStoredFileHandleSlot,
+  PROJECT_FILE_HANDLES_REVISION_INDEX, PROJECT_FILE_HANDLES_STORE, ProjectFileHandlesCorruptError, deleteProjectFileHandles,
+  hasProjectFileHandleBundle, hasStoredFileHandleSlot,
   projectWithoutReadableLinks, restoreProjectFileHandles, splitProjectFileHandles,
 } from './projectFileHandles';
 import type { RecentFileKind } from '@/lib/recent/recent';
@@ -712,8 +713,9 @@ function deleteProjectCompanionRows(
   });
 }
 
-const projectWriteRevisions = new WeakMap<IDBRequest<IDBValidKey>, string>();
-const committedProjectRevisions = new WeakMap<LibraryProject, string>();
+type ProjectStorageIdentity = { readonly revision: string; readonly fileHandlesRevision?: string };
+const projectWriteRevisions = new WeakMap<IDBRequest<IDBValidKey>, ProjectStorageIdentity>();
+const committedProjectRevisions = new WeakMap<LibraryProject, ProjectStorageIdentity>();
 
 /** Project rows write and remove their companion records atomically. Other records pass straight through. */
 function projectRowStore(tx: IDBTransaction, store: IDBObjectStore, projects: readonly LibraryProject[], blocked: ReadonlyMap<string, LibraryProject>): IDBObjectStore {
@@ -725,7 +727,7 @@ function projectRowStore(tx: IDBTransaction, store: IDBObjectStore, projects: re
     }
     const row = splitProjectRow(tx, value);
     const request = store[method](row);
-    projectWriteRevisions.set(request, row.storageRevision);
+    projectWriteRevisions.set(request, { revision: row.storageRevision, fileHandlesRevision: row.fileHandlesRevision });
     notifyProjectWrite(tx, value, projects.find(project => project.id === value.id));
     return request;
   };
@@ -772,7 +774,7 @@ function notifyProjectWrite(tx: IDBTransaction, project: LibraryProject, previou
  * limit refuses growth only; the byte cap measures the row as written, since a
  * thumbnail that cannot be reproduced stays inline.
  */
-function splitProjectRow(tx: IDBTransaction, project: LibraryProject): LibraryProject & { storageRevision: string } {
+function splitProjectRow(tx: IDBTransaction, project: LibraryProject): LibraryProject & { storageRevision: string; fileHandlesRevision?: string } {
   if (project.documents.length > MAX_LIBRARY_PROJECT_DOCUMENTS && project.documents.length > documentCountRead(tx, project.id)) {
     throw new Error(LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE);
   }
@@ -1532,6 +1534,7 @@ export async function mutateProjectTileReferences(
   methodSettlement?: import('@/lib/automation/project/jobs/projectMethodTypes').ProjectMethodLibrarySettlement,
 ): Promise<ProjectMutationResult> {
   const check = context ? (await import('./creativeContinuityDb')).projectContextTicketMatchesStorageV1 : null;
+  let writtenIdentity: ProjectStorageIdentity | undefined;
   const write = () => transactProjectRows((rows, store, tx) => {
     const project = rows.projects.find((candidate) => candidate.id === projectId);
     if (!project) return { status: 'missing' } as const;
@@ -1558,7 +1561,7 @@ export async function mutateProjectTileReferences(
       }
     }
     assertCanAddTileReferences(added, rows.maintenance);
-    const written = store.put(next);
+    writtenIdentity = projectWriteRevisions.get(store.put(next));
     // A Keep archives the old head. Clearing a missing maintenance key for every
     // existing head and version creates extra requests on every Keep and Undo.
     // Loaded raw IDs include malformed maintenance rows that still need clearing.
@@ -1577,16 +1580,14 @@ export async function mutateProjectTileReferences(
       tx.objectStore(IMAGE_METHODS_STORE).put({ ...methodSettlement, id });
       publishLibraryChangeOnCommit(tx, { kind: 'look-results-changed', jobId });
     }
-    const postimage = referencedAsWritten(tx, next);
-    const revision = projectWriteRevisions.get(written);
-    if (revision !== undefined) tx.addEventListener('complete', () => committedProjectRevisions.set(postimage, revision), { once: true });
-    return { status: 'changed', project: postimage } as const;
+    return { status: 'changed', project: referencedAsWritten(tx, next) } as const;
   }, undefined, context !== undefined, methodSettlement !== undefined);
   return withTileIntegrityLock(async () => {
     let committed = false;
     try {
       const result = await write();
       committed = result.status === 'changed';
+      if (result.status === 'changed' && writtenIdentity) committedProjectRevisions.set(result.project, writtenIdentity);
       return result;
     } finally {
       settle?.(committed);
@@ -1924,31 +1925,36 @@ async function loadProjectFromStorage(id: string): Promise<LibraryProject | null
  * another connection cannot leave a cached project looking current.
  */
 export function createCurrentProjectReader(projectId: string) {
-  let previous: { revision: string; project: LibraryProject } | undefined;
+  let previous: { identity: ProjectStorageIdentity; project: LibraryProject } | undefined;
   const read = async () => {
     requireIdb('read the Library project');
     await libraryMutationQueue;
     return libraryDb.transact(PROJECT_ROW_STORES, 'readonly', async tx => {
       const store = tx.objectStore(PROJECTS_STORE);
       const cached = previous;
-      if (cached && await idbRequestResult(
-        store.index(PROJECT_STORAGE_REVISION_INDEX).getKey([projectId, cached.revision]),
-        'Failed to check the Library project revision.',
-      ) === projectId) return cached.project;
+      if (cached) {
+        const { revision, fileHandlesRevision } = cached.identity;
+        const [key, handlesMatch] = await Promise.all([
+          idbRequestResult(store.index(PROJECT_STORAGE_REVISION_INDEX).getKey([projectId, revision]), 'Failed to check the Library project revision.'),
+          fileHandlesRevision === undefined || hasProjectFileHandleBundle(tx, projectId, fileHandlesRevision),
+        ]);
+        if (key === projectId && handlesMatch) return cached.project;
+      }
 
       const value: unknown = await idbRequestResult(store.get(projectId), 'Library store operation failed.');
       const project = isStoredLibraryProject(value) ? await loadedProjectRow(tx, value) : null;
       const revision = isRecord(value) ? value.storageRevision : undefined;
-      previous = project && typeof revision === 'string' && UUID_V1.test(revision) ? { revision, project } : undefined;
+      const fileHandlesRevision = isRecord(value) && typeof value.fileHandlesRevision === 'string' ? value.fileHandlesRevision : undefined;
+      previous = project && typeof revision === 'string' && UUID_V1.test(revision) ? { identity: { revision, fileHandlesRevision }, project } : undefined;
       return project;
     });
   };
   return Object.assign(read, {
     acceptCommitted(project: LibraryProject): void {
-      const revision = committedProjectRevisions.get(project);
+      const identity = committedProjectRevisions.get(project);
       // The writer hands back its exact postimage only after commit. A peer can
       // still overtake it, so even this value must pass the index check.
-      if (project.id === projectId && revision !== undefined) previous = { revision, project };
+      if (project.id === projectId && identity) previous = { identity, project };
     },
   });
 }

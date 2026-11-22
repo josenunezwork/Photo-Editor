@@ -429,6 +429,23 @@ describe('libraryDb projects', () => {
     await expect(loadProjects()).resolves.toEqual([unrelated]);
   });
 
+  it('refuses stale linked reads and a remote-only delete when the local bundle is unreadable', async () => {
+    const input = linkedProject();
+    const accountId = 'b67696d5-5f76-4c2c-86d9-f966bd73b26b';
+    await saveProject(input);
+    const read = createCurrentProjectReader(input.id);
+    expect((await beginProjectSyncConsentV1(accountId, input.id)).status).toBe('changed');
+    expect(await read()).toBeTruthy();
+    await putRaw('projectFileHandles', { id: input.id, revision: crypto.randomUUID(), handles: [] });
+
+    await expect(read()).rejects.toThrow(/linked files/);
+    await expect(reserveProjectSyncOperationV2(accountId, input.id, 'delete', 'c'.repeat(64), null))
+      .resolves.toEqual({ status: 'conflict', reason: 'disabled' });
+    await expect(clearProjectSyncConsentsV1(accountId)).resolves.toEqual({ complete: true, changedProjects: [] });
+    expect((await readRawProjects()).some(row => JSON.stringify((row as { id: unknown }).id)
+      === JSON.stringify(['project-sync-consent-v1', input.id]))).toBe(false);
+  });
+
   it('keeps compatibility reads empty but lets strict reads surface unavailable storage', async () => {
     vi.stubGlobal('indexedDB', undefined);
 

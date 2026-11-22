@@ -62,6 +62,13 @@ export function projectWithoutReadableLinks(row: LibraryProject): LibraryProject
     : ref) };
 }
 
+/** Check a cached bundle's durable binding without cloning its handles. */
+export async function hasProjectFileHandleBundle(tx: IDBTransaction, projectId: string, revision: string): Promise<boolean> {
+  const key = await idbRequestResult(tx.objectStore(PROJECT_FILE_HANDLES_STORE).index(PROJECT_FILE_HANDLES_REVISION_INDEX)
+    .getKey([projectId, revision]), 'Failed to check Library linked files.');
+  return key === projectId;
+}
+
 /** The project row and linked-file bundle are read from the same transaction snapshot. */
 export async function restoreProjectFileHandles(tx: IDBTransaction, row: LibraryProject): Promise<LibraryProject> {
   if (!('fileHandlesRevision' in row)) {
@@ -77,10 +84,7 @@ export async function restoreProjectFileHandles(tx: IDBTransaction, row: Library
   const store = tx.objectStore(PROJECT_FILE_HANDLES_STORE);
   if (!bundle) {
     const cached = recentBundles.get(indexedDB)?.get(project.id);
-    if (cached?.revision === fileHandlesRevision && await idbRequestResult(
-      store.index(PROJECT_FILE_HANDLES_REVISION_INDEX).getKey([project.id, fileHandlesRevision]),
-      'Failed to check Library linked files.',
-    ) === project.id) bundle = cached;
+    if (cached?.revision === fileHandlesRevision && await hasProjectFileHandleBundle(tx, project.id, fileHandlesRevision)) bundle = cached;
   }
   if (!bundle) {
     const value: unknown = await idbRequestResult(store.get(project.id), 'Failed to read Library linked files.');
