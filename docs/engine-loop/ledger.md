@@ -115,6 +115,76 @@ The benchmark operator authorized a shared $6.00 admission cap with $0.50 reserv
 
 Historical evidence for context. The hard set fell from 9/39 Sol visual passes in round 16 to 7/39 in round 18b. All seven passes in round 18b were badge removals. The earlier everyday, ladder and follow-up run judged 63 delivered images with 15 passes from 72 trials. It logged eight Codex planner or critic rate refusals and is ineligible as a baseline. Neither historical run used the full split and three-repeat scoring protocol. Sources are `engbench18b-report.md` and `benchset2-report.md` in the experiment report archive.
 
+## Judge calibration
+
+### model consensus, not human ground truth
+
+The replay uses saved DEV source, result and follow-up original images. All three families receive the same request, rubric, whole images and native crops with anonymous filenames. Each fresh rejudge call evaluates one output. The blind label pass uses a separate shuffle and a fresh call per family and output.
+
+| Archive | DEV receipts | Delivered outputs |
+| --- | ---: | ---: |
+| `loopnoise2.report/main-a` | 120 | 113 |
+| `loopnoise2.report/main-b` | 47 | 44 |
+| `loopnoise6.report/main-b` | 120 | 106 |
+| Total | 287 | 263 |
+
+The replay counts each delivered receipt. The 263 outputs contain 217 distinct sets of task and image digests. The label pack samples distinct sets and gives space to Ready-but-failed drafts, family disagreements, E10 judge-versus-measure conflicts, and clear passes and failures.
+
+One flip means that three calls to the same family on a fixed output disagree on a check. Pairwise disagreement compares the families’ three-call majorities. The reference comes from the separate blind pass. It admits unanimous labels, records splits as contested, and uses unanimous passes and failures to calculate sensitivity and specificity. Each family helps form its own reference through its fresh label. Wilson 95% intervals describe the contested share of the enriched pack, whose related photos and checks limit inference.
+
+Once the full calibration qualifies, two of three family majorities must pass a check. Check types above 15% observed contested are reported and excluded from acceptance. A type without complete reference evidence stays uncalibrated.
+
+The subscription replay is resumable with `scripts/engine-eval/rejudge.ts`. Use the same three `--archive` arguments and private `--out` directory for `--phase rejudge`, then `--phase label`, with `--send-dev-evidence` for those two phases. `--phase report` rebuilds the tables from the local call receipts.
+
+#### DEV replay on 2026-11-21
+
+| Judge | Image preflight | Admitted replay calls | Median call |
+| --- | --- | ---: | ---: |
+| Codex Sol `gpt-6.2-sol` | Passed | 789 / 789 | 6.48 s |
+| agy Gemini `gemini-4-neon-medium` | Passed | 789 / 789 | 19.35 s |
+| Claude Code `claude-opus-5-5` | Subscription sign-in required | 0 / 789 | — |
+
+Sol and Gemini each produced three verdicts for every saved output. The 1,578 replay calls had zero recorded protocol or transport errors. The run used the two CLI subscriptions and spent $0 on paid image edits and API judge calls.
+
+| Check type | Sol flips | Gemini flips | Sol and Gemini majority disagree |
+| --- | ---: | ---: | ---: |
+| All checks | 69/938 (7.4%) | 25/938 (2.7%) | 112/938 (11.9%) |
+| Badge removal | 1/118 (0.8%) | 3/118 (2.5%) | 3/118 (2.5%) |
+| Cleanup quality | 9/58 (15.5%) | 2/58 (3.4%) | 15/58 (25.9%) |
+| Color change | 9/28 (32.1%) | 0/28 (0.0%) | 6/28 (21.4%) |
+| Color coverage | 0/7 (0.0%) | 1/7 (14.3%) | 4/7 (57.1%) |
+| Composite integration | 1/38 (2.6%) | 3/38 (7.9%) | 2/38 (5.3%) |
+| Dimensions | 0/14 (0.0%) | 0/14 (0.0%) | 0/14 (0.0%) |
+| Dimensions and background | 6/74 (8.1%) | 3/74 (4.1%) | 5/74 (6.8%) |
+| Framing | 0/74 (0.0%) | 0/74 (0.0%) | 0/74 (0.0%) |
+| Glass appearance | 0/29 (0.0%) | 1/29 (3.4%) | 0/29 (0.0%) |
+| Hardware detail | 11/74 (14.9%) | 4/74 (5.4%) | 13/74 (17.6%) |
+| Interior realism | 0/15 (0.0%) | 0/15 (0.0%) | 0/15 (0.0%) |
+| Outside preservation | 5/95 (5.3%) | 1/95 (1.1%) | 16/95 (16.8%) |
+| Product and people preservation | 1/8 (12.5%) | 3/8 (37.5%) | 1/8 (12.5%) |
+| Product preservation | 17/233 (7.3%) | 2/233 (0.9%) | 25/233 (10.7%) |
+| Sharpness | 0/14 (0.0%) | 0/14 (0.0%) | 0/14 (0.0%) |
+| Text removal | 7/45 (15.6%) | 2/45 (4.4%) | 15/45 (33.3%) |
+| Tone change | 2/14 (14.3%) | 0/14 (0.0%) | 7/14 (50.0%) |
+
+Claude Code reported signed out when the two available pools finished. The blind label pass and its clear-pass and clear-fail controls require Claude’s replay. The reference, contested intervals, sensitivity and specificity remain pending.
+
+#### E10 measured tone and visual brightening
+
+The seven saved outputs start at mean crop luma 73.83. The deterministic label passes results within three code values of the target of 85. Errors above three and below eleven are unresolved by the measure. The visual rubric also asks for a modest change and preserved depth.
+
+| Archive / repeat | Result luma | Target error | Deterministic label | Saved Sol | Fresh Sol majority | Fresh Gemini majority |
+| --- | ---: | ---: | --- | --- | --- | --- |
+| Main A / r1 | 83.28 | 1.72 | Pass | Fail | Fail | Pass |
+| Main A / r2 | 83.98 | 1.02 | Pass | Fail | Pass | Pass |
+| Main A / r3 | 81.35 | 3.65 | Uncertain | Fail | Fail | Pass |
+| Partial Main B / r1 | 81.64 | 3.36 | Uncertain | Fail | Fail | Pass |
+| Complete Main B / r1 | 83.98 | 1.02 | Pass | Fail | Pass | Pass |
+| Complete Main B / r2 | 82.29 | 2.71 | Pass | Fail | Fail | Pass |
+| Complete Main B / r3 | 81.41 | 3.59 | Uncertain | Fail | Fail | Pass |
+
+The saved Sol verdict disagreed with all four measured passes. The fresh Sol majority disagreed with two, and the fresh Gemini majority agreed with all four. Sol and Gemini differed on five of seven visual tone checks.
+
 ## Rejected or unproven
 
 - **Glass, `engglass4`** — Both live T1 repeats scored 2/4. The subsequent lighting change was tested offline.
