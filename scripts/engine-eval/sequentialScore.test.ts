@@ -44,6 +44,10 @@ it('registers matched framing arms without accepting an unpaired candidate scree
   expect(() => parseCliArgs([...paired, '--framing-baseline', '/tmp/framing-a'])).toThrow('both registered framing');
   expect(parseCliArgs([...paired, '--framing-baseline', '/tmp/framing-a', '--framing-baseline-noise', '/tmp/framing-b']).framingBaselines)
     .toEqual(['/tmp/framing-a', '/tmp/framing-b']);
+  expect(() => parseCliArgs([...paired, '--comparison-main', 'main'])).toThrow('a full main revision');
+  const revision = 'a'.repeat(40);
+  expect(parseCliArgs([...paired, '--framing-baseline', '/tmp/framing-a', '--framing-baseline-noise', '/tmp/framing-b', '--comparison-main', revision]).comparisonMain)
+    .toBe(revision);
 });
 
 it('locks look boundaries to drained repeat groups and keeps catalogue photos together', async () => {

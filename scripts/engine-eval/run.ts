@@ -314,6 +314,7 @@ export interface CliOptions {
   readonly baselineNoise: string | null;
   readonly framingMain: boolean;
   readonly framingBaselines: readonly [string, string] | null;
+  readonly comparisonMain: string | null;
   readonly screen: boolean;
   readonly candidateJudgeCache: string | null;
   readonly nearMissRoot: string | null;
@@ -391,6 +392,10 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   const framingMain = args.includes('--register-framing-main');
   const framingA = val('--framing-baseline');
   const framingB = val('--framing-baseline-noise');
+  const comparisonMain = val('--comparison-main');
+  if (args.includes('--comparison-main') && ((!framingMain && !framingA) || !comparisonMain || !/^[a-f0-9]{40}$/.test(comparisonMain))) {
+    throw new Error('--comparison-main requires a full main revision for a registered framing comparison.');
+  }
   if (args.includes('--baseline') && (!registered || !baseline)) throw new Error('--baseline requires a registered evaluation and a saved score.json path.');
   if ((args.includes('--baseline-noise') || screen || canary) && (!registered || !baseline || !baselineNoise)) {
     throw new Error('Sequential scoring, --screen, and --set canary require --baseline and --baseline-noise score.json paths.');
@@ -547,6 +552,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     baselineNoise: baselineNoise ? resolve(baselineNoise) : null,
     framingMain,
     framingBaselines: framingA && framingB ? [resolve(framingA), resolve(framingB)] as const : null,
+    comparisonMain,
     screen,
     candidateJudgeCache: agyJudge ? (canary ? join(resolvedOutRoot, 'canary-judge-cache') :
       resolve(judgeCachePath ?? join(dirname(resolvedOutRoot), '.engine-eval-judge-cache'))) : null,
@@ -2690,7 +2696,7 @@ export async function recoverScoreDispatch(input: {
   }
 }
 
-async function requireCurrentMainBaseline(archivedRevision: string, framingRegistration = false): Promise<void> {
+async function requireMainBaseline(archivedRevision: string, comparisonMain: string, framingRegistration = false): Promise<void> {
   // Report, scorer, and pin changes can advance main while the engine and its registered protocol stay fixed.
   const scoringPaths = new Set(['evalPlan.ts', 'repeatSchedule.ts', 'repeatSchedule.test.ts', 'replaySequentialScore.ts', 'report.ts', 'run.ts', 'score.ts', 'scoreArchive.ts',
     'sequentialScore.ts', 'sequentialScore.test.ts', 'splitArtifacts.ts', 'candidateJudge.ts', 'candidateJudge.test.ts', 'calibrationJudge.ts',
@@ -2702,14 +2708,14 @@ async function requireCurrentMainBaseline(archivedRevision: string, framingRegis
   scoringPaths.add('scripts/bundle-baseline.json');
   scoringPaths.add('scripts/featureProjects/workingSet/editor-source.json');
   try {
-    const engineRevision = framingRegistration ? `${archivedRevision}^` : archivedRevision;
-    await runExecFile('git', ['merge-base', '--is-ancestor', engineRevision, 'main']);
-    const { stdout } = await runExecFile('git', ['diff', '--name-only', '-z', '--no-renames', archivedRevision, 'main', '--']);
+    const lineage = framingRegistration ? [comparisonMain, archivedRevision] : [archivedRevision, comparisonMain];
+    await runExecFile('git', ['merge-base', '--is-ancestor', ...lineage]);
+    const { stdout } = await runExecFile('git', ['diff', '--name-only', '-z', '--no-renames', archivedRevision, comparisonMain, '--']);
     if (stdout.split('\0').some(path => path && !path.startsWith('docs/') && !scoringPaths.has(path))) {
       throw new Error('The scored engine changed.');
     }
   } catch {
-    throw new Error('The archived revision differs from local main. Register a new main baseline pair.');
+    throw new Error('The archived engine differs from the comparison main revision. Register a new main baseline pair.');
   }
 }
 
@@ -2779,7 +2785,12 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
     const { stdout: worktreeChanges } = await runExecFile('git', ['status', '--porcelain', '--untracked-files=no']);
     if (worktreeChanges) throw new Error('Commit tracked worktree changes before scoring a revision.');
     const { stdout: head } = await runExecFile('git', ['rev-parse', 'HEAD']);
-    if (options.framingMain) await requireCurrentMainBaseline(head.trim(), true);
+    const comparisonMain = options.comparisonMain ?? 'main';
+    if (options.comparisonMain) {
+      await runExecFile('git', ['merge-base', '--is-ancestor', comparisonMain, 'main']);
+      await runExecFile('git', ['merge-base', '--is-ancestor', comparisonMain, head.trim()]);
+    }
+    if (options.framingMain) await requireMainBaseline(head.trim(), comparisonMain, true);
     const { stdout: image } = await runExecFile('docker', ['image', 'inspect', '--format', '{{.Id}}', options.dockerImage!]);
     const { stdout: codex } = await runExecFile('codex', ['--version']);
     const protocol = JSON.stringify({
@@ -2803,7 +2814,7 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
         const framingDigest = await digestTasks(devTasks.filter(isFramingRouteTask));
         requireScoreBaselinePair(...framingArms, protocol, framingDigest);
         if (framingArms.some(arm => arm.devCohortDigest !== framingDigest)) throw new Error('Framing arms must bind their development fixtures.');
-        await requireCurrentMainBaseline(framingArms[0].revision, true);
+        await requireMainBaseline(framingArms[0].revision, comparisonMain, true);
       }
       devTierCounts = devTierRegistry(standardDev);
       if (options.canary) {
@@ -2819,7 +2830,7 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
         plannedItems = archiveItems.filter(item => item.runTag === 'r1' && ids.has(item.task.id));
         confirmationItems = planEvalQueueItems(tasks, { ...options, repeats: null, runTag: CANARY_CONFIRM_TAG });
       } else {
-        await requireCurrentMainBaseline(baselineA.revision);
+        await requireMainBaseline(baselineA.revision, comparisonMain);
         const rescore = (arm: NonNullable<typeof baselineA>) => options.candidateJudgeCache
           ? scoreArchiveMeasurements(arm.trials, () => dirname(arm.scoreFile)) : arm.rubric;
         const [mainA, mainB] = await Promise.all([rescore(baselineA), rescore(baselineB)]);
@@ -3381,6 +3392,7 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
     sequentialResult = {
       version: 2, mode: options.screen ? 'screen' : 'sequential', revision: scoreIdentity!.revision,
       baseline: { revision: baselineA!.revision, receiptDigests: [baselineA!.receiptDigest, baselineB!.receiptDigest] },
+      ...(options.comparisonMain ? { comparisonMain: options.comparisonMain } : {}),
       ...(framingArms ? { framingBaseline: { revision: framingArms[0].revision, receiptDigests: framingArms.map(arm => arm.receiptDigest) } } : {}),
       ...(framingArms ? { framing: {
         dev: {
