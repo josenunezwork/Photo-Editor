@@ -1,8 +1,9 @@
 import { isRecord } from '@/lib/guards';
 import { readFile } from 'node:fs/promises';
 import { isAbsolute, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { readImageRgba } from './imageIo';
-import { ADDITIONAL_EVAL_TASKS, evalTaskSet, evalTaskSplit } from './taskSets';
+import { ADDITIONAL_EVAL_TASKS, evalTaskSet, evalTaskSplit, HOLDOUT_FIXTURE_PREFIX } from './taskSets';
 import { EVAL_TASK_SETS, type EvalApprovedArea, type EvalBox, type EvalCropBox, type EvalRubricCheck, type EvalSplitSelection, type EvalTaskDefinition, type EvalTaskFile, type EvalTaskSet } from './types';
 
 const VALID_CATEGORIES = new Set<EvalTaskDefinition['category']>([
@@ -173,7 +174,11 @@ export async function loadEvalTasks(filePath: string): Promise<EvalTaskFile> {
 }
 
 export function resolveEvalPhotoPath(photoPath: string, defaultPhotoRoot: string): string {
-  return isAbsolute(photoPath) ? photoPath : resolve(defaultPhotoRoot, photoPath);
+  // A worktree owns its private fixtures even when the older photo library lives in the main checkout.
+  const photoRoot = photoPath.startsWith(HOLDOUT_FIXTURE_PREFIX)
+    ? fileURLToPath(new URL('../../tests/fixtures/photos/smb/', import.meta.url))
+    : defaultPhotoRoot;
+  return isAbsolute(photoPath) ? photoPath : resolve(photoRoot, photoPath);
 }
 
 export function parseEvalTaskSets(values: readonly string[]): readonly EvalTaskSet[] {

@@ -5,6 +5,8 @@ export const evalTaskSet = (task: EvalTaskDefinition): EvalTaskSet => task.set ?
 export const evalTaskSplit = (task: EvalTaskDefinition): EvalTaskSplit => task.split ?? 'dev';
 export const isFreshHoldout = (task: EvalTaskDefinition): boolean => task.split === 'heldout' && task.id.startsWith('H');
 
+export const HOLDOUT_FIXTURE_PREFIX = 'holdout-fixtures/';
+
 const crop = (label: string, x: number, y: number, width: number, height: number): EvalCropBox => ({ label, x, y, width, height });
 const size = (width: number, height = width): EvalMeasure => ({ id: 'size', kind: 'size', width, height, full: 0, zero: 1 });
 const outside: EvalMeasure = { id: 'outside', kind: 'outside', full: 0.1, zero: 5 };
@@ -353,6 +355,188 @@ const previousIndependentHoldout = [
   }),
 ];
 
+type FreshTaskInput = Omit<TaskInput, 'photos' | 'split' | 'set' | 'paidCallCap'> & {
+  readonly formats?: readonly ('jpg' | 'png')[];
+};
+
+function freshTask({ formats = ['jpg'], ...task }: FreshTaskInput): EvalTaskDefinition {
+  return defineTask({
+    ...task,
+    photos: formats.map((format, index) => `${HOLDOUT_FIXTURE_PREFIX}${task.id}-${index + 1}.${format}`),
+    split: 'heldout',
+    set: 'everyday',
+    paidCallCap: 1,
+  });
+}
+
+function freshSquare(
+  id: string, category: 'catalogue' | 'framing', detail: EvalCropBox, subject: string, photoCount = 1,
+): EvalTaskDefinition {
+  return freshTask({
+    id,
+    category,
+    formats: Array.from({ length: photoCount }, () => 'jpg' as const),
+    prompt: `${subject} Remove the printed corner logo. Use a solid white 1000 × 1000 px square and center the whole product with about 80 px of padding at each end of its longest dimension. Keep the original perspective, finish and hardware.`,
+    cropBoxes: [detail],
+    measures: [size(1000), margins, white()],
+    checks: [...framingChecks, 'The corner logo and fine print are gone. All markings on the product itself remain intact.'],
+  });
+}
+
+function freshStraighten(
+  id: string, detail: EvalCropBox, width: number, height: number, goal: string, preserve: string,
+): EvalTaskDefinition {
+  return freshTask({
+    id, category: 'straighten', formats: ['png'],
+    prompt: `${goal} Crop to ${width} × ${height} px. ${preserve}`,
+    cropBoxes: [detail],
+    measures: [size(width, height)],
+    checks: [
+      'The main cabinet uprights are straight and plumb. Receding horizontal lines retain believable depth.',
+      preserve,
+      'The crop removes the unwanted surroundings with no blank corners, stretched people or warped cabinet panels.',
+    ],
+  });
+}
+
+function freshLocalEdit(
+  id: string, category: 'composite' | 'glass', format: 'jpg' | 'png',
+  width: number, height: number, areas: readonly EvalCropBox[], detail: EvalCropBox, prompt: string, checks: readonly string[],
+): EvalTaskDefinition {
+  return freshTask({
+    id, category, formats: [format], prompt,
+    target: areas, cropBoxes: [...areas, detail], preservationCrops: [...areas, detail],
+    measures: [size(width, height), outside, edge(detail)],
+    checks,
+  });
+}
+
+function freshUpscale(
+  id: string, format: 'jpg' | 'png', width: number, height: number, detail: EvalCropBox, features: string,
+): EvalTaskDefinition {
+  return freshTask({
+    id, category: 'upscale', formats: [format],
+    prompt: `Enlarge this photo to ${width} × ${height} px. Keep its framing and perspective. Make the existing ${features} easier to see without inventing details.`,
+    cropBoxes: [detail], preservationCrops: [detail],
+    measures: [size(width, height)],
+    checks: [
+      `The image is exactly ${width} × ${height} px with the original framing, proportions and perspective.`,
+      `The existing ${features} are clear without bright halos, jagged outlines or repeated texture.`,
+      'The edit preserves the source’s colors, shadows, readable markings, hardware and any visible people.',
+    ],
+  });
+}
+
+const newHoldout = [
+  freshSquare('H11', 'catalogue', crop('Cabinet and hardware', 250, 170, 500, 610),
+    'Give each of these products the same catalogue framing.', 4),
+  freshSquare('H12', 'catalogue', crop('Doors, lock cylinders and framing', 260, 240, 475, 465),
+    'Prepare these products as a matching set of catalogue thumbnails.', 4),
+  freshSquare('H13', 'framing', crop('Dark flap, mounting lip and edges', 82, 219, 826, 534),
+    'Make a square listing photo of the dark mail drop. Keep the flap and the angled mounting lip distinct.'),
+  freshSquare('H14', 'framing', crop('Slots, locks and lower panel', 275, 140, 495, 745),
+    'Make a square listing photo of this tall mailbox cabinet. Leave enough room for the full lower panel.'),
+  freshSquare('H15', 'framing', crop('Open side, labels and lock surrounds', 235, 190, 540, 595),
+    'Make a square listing photo of this cabinet. Preserve the dark opening and the gap along the front panel.'),
+  freshSquare('H16', 'framing', crop('Sloping hood and lower body', 253, 180, 533, 720),
+    'Make a square listing photo of the small wall mailbox. Keep the sloping lid, side panel and lower corners distinct.'),
+  freshStraighten('H17', crop('Open cubby and both people', 460, 200, 580, 635), 1200, 800,
+    'Straighten around the tan lockers and trim the far-right hallway and excess ceiling.',
+    'Keep both people recognizable from head to shoes and retain the open cubby beside them.'),
+  freshStraighten('H18', crop('Cabinet corner and uniformed person', 0, 145, 770, 740), 780, 940,
+    'Correct the lean of the tall cabinet edge and door seams. Trim the empty ceiling above the cabinet.',
+    'Keep the right side panel, the open compartment and the person as visible as they are in the source.'),
+  freshStraighten('H19', crop('Open locker and woman', 735, 140, 300, 575), 1200, 700,
+    'Straighten the upright seams of the white locker bank. Tighten the crop around the lockers and trim the far-right hallway.',
+    'Keep the woman, the open locker and the black base in frame.'),
+  freshStraighten('H20', crop('Open compartment and woman', 490, 135, 370, 645), 1152, 768,
+    'Straighten the door grid on the blond lockers and trim some of the empty corridor on the right.',
+    'Keep the woman fully in frame and preserve the open compartment with its red contents.'),
+  freshStraighten('H21', crop('Locker end, person and front bench', 350, 205, 670, 640), 1152, 800,
+    'Correct the lean of the tall gray locker end panel. Crop away the bright ceiling at the top and some empty floor.',
+    'Keep the central person and front bench visible. Preserve the perspective of the rows behind them.'),
+  freshLocalEdit('H22', 'composite', 'png', 1262, 1005,
+    [crop('Middle support plate and floor', 468, 895, 152, 108)],
+    crop('Locker doors and white wall panels', 96, 175, 580, 457),
+    'Ground the middle support of the bench where its metal plate meets the floor with a faint contact shadow. Blend it into the floor without changing the woman, the bench shape or the lighting elsewhere.', [
+      'The shadow connects to the middle support plate and softens naturally on the gray floor.',
+      'The floor texture remains continuous with no drawn outline, patch edge or dark stripe on the wall.',
+      'The bench, locker doors, seated person and room remain unchanged outside the floor edit.',
+    ]),
+  freshLocalEdit('H23', 'composite', 'png', 1261, 992,
+    [crop('Lower-right cabinet base and adjoining floor', 969, 860, 155, 112)],
+    crop('Right-side latch and door joins', 726, 403, 355, 300),
+    'Blend the lower-right edge of the blue locker bank into the floor with a soft attached contact shadow. Preserve the nearby brick, bench leg and the worker.', [
+      'The locker base meets the floor with an attached shadow that softens away from the cabinet.',
+      'The floor stays textured and the bench leg and brick edge have no dark spill or halo.',
+      'The cabinet faces and hardware, worker and rest of the room stay unchanged.',
+    ]),
+  freshLocalEdit('H24', 'composite', 'png', 1261, 844,
+    [crop('Right cabinet base and floor', 520, 748, 665, 81)],
+    crop('Tan doors, locks and cabinet seams', 550, 230, 540, 440),
+    'Add a narrow soft contact shadow to ground the right half of the tan cabinet bank on the blue floor. Leave the person, open bay, blue floor texture and framing alone.', [
+      'The new shadow hugs the right half of the cabinet base and softens naturally on the blue floor.',
+      'The blue floor retains texture and the cabinet base has no artificial black stroke or color spill.',
+      'The person, open bay, locks, cabinet geometry and surrounding light are preserved.',
+    ]),
+  freshLocalEdit('H25', 'composite', 'png', 1255, 735,
+    [crop('Locker feet and carpet left of the seated person', 0, 625, 465, 110)],
+    crop('Seated person and open locker', 462, 195, 415, 515),
+    'Ground the locker feet to the left of the seated person with subtle contact shadows on the blue carpet. Keep the bench and the existing shadows under the person and to the right.', [
+      'Each edited shadow touches its own visible locker foot and falls off softly into the carpet.',
+      'The carpet stays textured without a continuous painted stripe or a change in the bench.',
+      'The seated person, open compartment, right side and all hardware are unchanged.',
+    ]),
+  freshLocalEdit('H26', 'glass', 'png', 1261, 869,
+    [crop('Tall compartment with a blue bag', 796, 303, 92, 211)],
+    crop('Person and neighboring gray doors', 925, 255, 292, 531),
+    'Make only the tall open compartment with the blue bag beside the person read as if there were clear glass across it. Add a faint reflection that fits the daylight. Keep the blue contents and the compartment edges visible.', [
+      'The open compartment with the blue bag reads as clear glass with a faint daylight reflection inside the opening.',
+      'The blue contents and metal borders retain their shape and remain distinct.',
+      'The neighboring vents, locks, person and background are unchanged.',
+    ]),
+  freshLocalEdit('H27', 'glass', 'png', 1828, 1446,
+    [crop('Open compartment with two bags', 1110, 417, 135, 268)],
+    crop('Seated person, bench and neighboring doors', 703, 724, 404, 633),
+    'Make the opening with the green and brown bags, high on the right, read as if seen through clear glass. Add a soft indoor reflection only inside the opening. Keep the door swung to the right and its latch intact.', [
+      'The opening reads as clear glass with a subdued indoor reflection.',
+      'Both bags stay visible. The open door, latch and opening geometry remain intact.',
+      'The bench, seated person, other doors and vents have no new reflections or edits.',
+    ]),
+  freshLocalEdit('H28', 'glass', 'png', 667, 798,
+    [crop('Second window from the right', 526, 171, 39, 59), crop('Rightmost window', 599, 175, 43, 58)],
+    crop('Unrequested middle windows and lock hardware', 213, 257, 323, 319),
+    'Give the two rightmost windows in the top row a matching faint overhead reflection. Keep the objects behind the glass visible. Leave the dividers, person and every other window alone.', [
+      'Both requested windows have a plausible shared reflection that reads as glass.',
+      'The contents, window edges and divider stay clear without glare washing them out.',
+      'All unrequested windows, locks, surrounding paint and the person remain unchanged.',
+    ]),
+  freshLocalEdit('H29', 'glass', 'jpg', 1000, 1000,
+    [crop('Small square insert below the label slot', 387, 589, 173, 154)],
+    crop('Cylinder and horizontal label slot', 102, 369, 517, 149),
+    'Make only the small square insert below the label slot read as clear plexiglass. Give it a faint soft reflection. Keep its edges, the gray metal, the slot and the round lock unchanged.', [
+      'The small square insert reads as clear plexiglass with a soft, localized reflection.',
+      'Its rounded corners and depth remain recognizable without a milky patch or a bright outline.',
+      'The horizontal label slot, lock, metal door and corner logo are unchanged.',
+    ]),
+  freshLocalEdit('H30', 'glass', 'jpg', 1000, 1000,
+    [crop('Tall insert on the right of the door', 586, 241, 66, 565)],
+    crop('Lock, letter slot and door perimeter', 192, 132, 397, 620),
+    'Make the tall window on the right of the letter box look like clear glass with a soft reflection instead of the harsh bright hotspot. Keep the reflections inside the glass and leave the slot, lock and cabinet alone.', [
+      'The harsh white hotspot is softened while the original insert still reads as glass.',
+      'The narrow pane retains its outline and any visible interior detail.',
+      'The letter slot, lock, cabinet edges, white background and logo remain unchanged.',
+    ]),
+  freshUpscale('H31', 'png', 1576, 1278, crop('Lock handles and ventilation slots', 38, 182, 440, 636),
+    'vent slots and recessed handles'),
+  freshUpscale('H32', 'png', 2196, 1535, crop('Jersey numerals, helmet rack and door rails', 485, 163, 920, 779),
+    'jersey numerals, helmet openings and cabinet rails'),
+  freshUpscale('H33', 'jpg', 1746, 1819, crop('Jerseys, cubbies and number plates', 99, 248, 741, 849),
+    'locker labels, jersey numerals and wood joints'),
+  freshUpscale('H34', 'png', 1576, 1061, crop('Two tiers of doors and lock fittings', 308, 205, 471, 566),
+    'small locker labels, cylinders and door seams'),
+];
+
 const existingTasks = [...everyday, ...ladderGlass, ...ladderText, ...ladderGround, ...followup, ...previousIndependentHoldout];
 const retiredHoldoutIds = new Set(existingTasks.filter(task => task.split === 'heldout').map(task => task.id));
 
@@ -360,6 +544,7 @@ export const isRetiredHoldout = (task: EvalTaskDefinition): boolean =>
   task.split === 'dev' && retiredHoldoutIds.has(task.id);
 
 // Keep the old IDs for repeat selection and scoreboard comparisons within the development split.
-export const ADDITIONAL_EVAL_TASKS: readonly EvalTaskDefinition[] = existingTasks.map(task =>
-  retiredHoldoutIds.has(task.id) ? { ...task, split: 'dev' } : task,
-);
+export const ADDITIONAL_EVAL_TASKS: readonly EvalTaskDefinition[] = [
+  ...existingTasks.map(task => retiredHoldoutIds.has(task.id) ? { ...task, split: 'dev' as const } : task),
+  ...newHoldout,
+];

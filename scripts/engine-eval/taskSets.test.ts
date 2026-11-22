@@ -1,12 +1,12 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { writePngRgba } from './imageIo';
 import { summarizeEvalBatches, summarizeEvalSets } from './report';
 import { parseCliArgs, planEvalQueueItems } from './run';
-import { evalTaskSet, evalTaskSplit, isRetiredHoldout } from './taskSets';
-import { loadEvalTaskSelection, verifyEvalTaskFixtures } from './tasks';
+import { evalTaskSet, evalTaskSplit, HOLDOUT_FIXTURE_PREFIX, isFreshHoldout, isRetiredHoldout } from './taskSets';
+import { loadEvalTaskSelection, resolveEvalPhotoPath, verifyEvalTaskFixtures } from './tasks';
 
 const path = resolve('scripts/engine-eval/tasks.json');
 
@@ -49,6 +49,30 @@ it('moves the 19 previous holdout tasks into a second development cohort', async
   expect(retired).toHaveLength(19);
   expect(retired.filter(task => /^H[0-9]+$/.test(task.id))).toHaveLength(10);
   expect(tasks.filter(task => evalTaskSplit(task) === 'dev' && !isRetiredHoldout(task))).toHaveLength(31);
+});
+
+it('selects the fresh fixtures only for held-out runs and resolves them inside the checkout', async () => {
+  const options = parseCliArgs(['--out', '/tmp/eval/heldout', '--split', 'heldout', '--repeats', '3']);
+  const { tasks, defaultPhotoRoot } = await loadEvalTaskSelection(path, options.sets, options.split);
+  const development = (await loadEvalTaskSelection(path, options.sets)).tasks;
+  const used = new Set(development.flatMap(task => [...task.photoPaths, ...(task.referencePhotoPaths ?? [])].map(file => basename(file))));
+  expect(tasks).toHaveLength(24);
+  const photoCounts: Record<string, number> = {};
+  for (const task of tasks) {
+    expect(isFreshHoldout(task)).toBe(true);
+    expect(isRetiredHoldout(task)).toBe(false);
+    expect(task.rubric.length).toBeGreaterThanOrEqual(3);
+    expect(task.measures?.some(check => check.kind === 'size')).toBe(true);
+    photoCounts[task.category] = (photoCounts[task.category] ?? 0) + task.photoPaths.length;
+    for (const file of task.photoPaths) {
+      expect(file.startsWith(HOLDOUT_FIXTURE_PREFIX)).toBe(true);
+      expect(resolveEvalPhotoPath(file, defaultPhotoRoot)).toBe(resolve('tests/fixtures/photos/smb', file));
+      expect(used.has(basename(file))).toBe(false);
+      used.add(basename(file));
+    }
+  }
+  expect(photoCounts).toEqual({ catalogue: 8, straighten: 5, framing: 4, composite: 4, glass: 5, upscale: 4 });
+  expect(planEvalQueueItems(tasks, options)).toHaveLength(90);
 });
 
 it('rejects the wrong bytes for a saved near miss before worker dispatch', async () => {
