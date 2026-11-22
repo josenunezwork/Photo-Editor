@@ -414,7 +414,6 @@ export const UNIT_GUARDS = [
   ['src/lib/automation/provider/agentBrowserProviderTurn.test.ts', 'Protect browser provider admission.'],
   ['src/engine/shaders/ops/composite.parity.browser.test.ts', 'Smoke-test real GPU parity.'],
   ['scripts/featureProjects/workingSet/entry.process.test.ts', 'Keep native-entry refusal tests in every landing.'],
-  [REAL_CATALOGUE_TEST, 'Protect exact local method parity on the real catalogue when fixtures are present.'],
 ];
 
 // Broad patches use the complete corpus before paying dependency-discovery cost.
@@ -704,8 +703,18 @@ export async function main(argv = process.argv.slice(2)) {
   try {
     if (unitGroupsSelected.length) { const discovered = discoverUnitInventory(unitGroupsSelected); if (!discovered.length) throw new Error('Empty unit discovery for selected groups.'); inventory = discovered; allUnits = [...new Set(inventory.map(row => row.file))].sort(); }
     if (unitGroupsSelected.includes('editor-unit') && !allUnits.includes(REAL_CATALOGUE_TEST)) throw new Error(`Missing real-catalogue suite: ${REAL_CATALOGUE_TEST}`);
-    const nonEditor = allUnits.filter(file => classifyUnitTest(file) !== 'editor-unit');
-    selectedUnits = related ? selectUnitFiles([...(changed?.length ? discoverUnitFiles(['editor-unit'], process.env.GATE_BASE || 'origin/main') : []), ...nonEditor], allUnits) : allUnits;
+    selectedUnits = allUnits;
+    if (related) {
+      const relatedEditor = changed?.length ? discoverUnitFiles(['editor-unit'], process.env.GATE_BASE || 'origin/main') : [];
+      // Keep a direct editor-unit rerun usable for a catalogue failure. The import scan also sees deleted dependencies,
+      // and the photos are read from disk rather than imported by Vitest.
+      if (options.only === 'editor-unit' || (changed?.length
+        && groupTrigger(changed, ['tests/fixtures/photos/smb/'], importedFiles([REAL_CATALOGUE_TEST])))) {
+        relatedEditor.push(REAL_CATALOGUE_TEST);
+      }
+      const nonEditor = allUnits.filter(file => classifyUnitTest(file) !== 'editor-unit');
+      selectedUnits = selectUnitFiles([...relatedEditor, ...nonEditor], allUnits);
+    }
   } catch (error) {
     related = false;
     selectedUnits = allUnits;
