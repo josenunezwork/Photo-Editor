@@ -17,10 +17,11 @@ Write each milestone's bounded spec in [`.codex/`](.codex/README.md) before edit
 Use one writer per worktree, explicit file ownership, serial integration, and a
 shared final gate. Historical implementer assignments belong to the dated rounds.
 
-On 2026-11-21 the owner retired the Playwright suites. Prove changes with unit
-and integration tests, and check visible changes once in a private desktop
-browser with real mouse and keyboard input at 1440 × 900. Also check 1280 × 720
-when layout changes. Earlier suite results remain part of their dated receipts.
+On 2026-11-21 the Playwright suites and UI census were deleted in `e760e57db`.
+The [landing gate](scripts/gate.mjs) selects editor, engine worker and offline
+pipeline tests. Check visible changes once in a private desktop browser with
+real mouse and keyboard input at 1440 × 900. Also check 1280 × 720 when layout
+changes. Earlier suite and census results remain part of their dated receipts.
 
 ## Status legend and file rules
 
@@ -70,28 +71,42 @@ remainder is tracked elsewhere or was superseded — the entry's *Status note* s
 
 ## Open work
 
-**November 21 integration follow-ups.** Land7 through land9, including the land9b reconciliation, are on main
-at `8872a87ea`. See the [300-photo rehearsal](#full-project-apply-review-and-catalogue-delivery-2026-11-21)
-for the single Apply above 256 photos and the linked-file Keep and Undo proof.
+**November 21 integration follow-ups.** Land10 through land16 and the engine merge are in `876700b78`.
+Land11 closed the stale Ask Set message after Keep. Land16 verified Apply, Keep and Undo on 500 linked photos.
+The recent rounds below record each landing and the scope of its checks.
 
-- 🔵 **Engine merge (`england1`).** Hold the merge until the live gate passes on the repaired candidate. The
-  first live gate failed after preservation crops with extra fields were refused. A follow-up removed that
-  client refusal but hit the worker's preview limit on five trials. Live delivery, judge results and paid
-  settlement need a passing receipt on the candidate to be merged.
-- ⬜ **Engine quality.** Once `loopsetup1` lands, use the held-out loop in `docs/engine-loop/`. Establish
-  baseline repeatability first, then look for gains on fresh photos beyond the measured run-to-run variation.
-  The baseline pair is pending a confirmed provider charge bound. Carry forward glass edge and shelf-contact
-  issues (T1/T13), mailbox lettering and rail traces, and the floor and panel findings on T2. The archived
-  R11 and R12 results lack streamed branch receipts for a retrospective early-exit check.
-- ⬜ **Apply, Keep and Undo speed at ordinary photo sizes.** Idle preparation and background workers landed.
-  The 300-photo rehearsal closed the linked-file correctness check using 320 × 320 shop photos. Measure the
-  combined cold and warm paths with ordinary 12 MP or larger photos, including cached IS-Net, and revisit Keep
-  throughput for linked files.
-- ⬜ **Ask Set review copy.** After a successful Keep on closed project photos, remove the stale “No draft was
-  made” message beside “Kept 2 of 2 photos”.
-- 🔵 **Editor integration (land10).** The separate branch passed its standalone build and real-photo
-  walkthrough. Integrate it with current main and verify the combined tree. The chained background-to-recolor
-  flow after Undo, recolor spill, keyboard travel to Ask and integrated cold-start timings remain open.
+- 🔵 **Engine quality.** The [scoring loop](docs/engine-loop/README.md) landed in `173e1678d`. Iterate on 31 dev
+  tasks, then freeze the candidate for the benchmark operator to score both splits. The 19 held-out tasks
+  include ten on fresh photos. Three repeats produce 120 dev and 57 held-out photo trials, including the catalogue.
+  Keep held-out photos, crops and trial receipts private. Share family totals.
+  Main A and the isolated Main B both completed all 177 receipts with zero terminal refusals.
+  Visual passes moved from 22/93 to 23/93 on dev, 14/57 to 11/57 on held-out, and 7/30 to 3/30 on fresh held-out.
+  The [acceptance rule](docs/engine-loop/ledger.md#accept-rule) requires the fresh family's visual pass and
+  mean rubric gains to exceed their own absolute Main A to B differences. The ledger update in
+  `c5d660e51` records all 28 family thresholds. Fresh glass and overlay text need two more passes out of six.
+  Fresh color variants, composites, framing, background and upscale each need one more out of three.
+  Fresh badge removal already scored 3/3 on Main A, so it cannot clear its three-pass gain threshold on this
+  set. Mean rubric gains must exceed 0.166667 for glass, 0.055556 for overlay text, 0.111111 each for color
+  variants and composites, 0.222222 for badge removal, and zero for framing, background and upscale.
+  Use the unrounded thresholds from the scores. Check all held-out families for regressions beyond their
+  measured variation, and inspect preservation, measurement coverage, first-draft latency and spend.
+  A qualifying score must complete and stay at or below 5% terminal model or transport refusals.
+  Glass edges and shelf contact, mailbox lettering and rail traces, and the floor and panel findings on
+  the composite remain open. The archived R11 and R12 results lack streamed branch receipts for a
+  retrospective early-exit check.
+- ⚪ **Harness Phase 1 rejected for qualification.** The isolated rerun hit its $3.50 admission cap with
+  131 of 177 photo receipts and 11 terminal planner refusals (6.21%). It exited 2 without a valid score.
+  The ledger update in `80c834ec0` retains the diagnostic totals. The benchmark stopped before the blind
+  judge could measure improvement between rounds.
+- 🔵 **Checklist-first harness.** `cx/harness-checklist1` puts measured checks and visual questions ahead of
+  the first edit, records results on each round, and limits image-backed observations to approved preview
+  sharing. The branch is in development. Freeze the candidate and apply the complete held-out scoring
+  rule before claiming an improvement.
+- ⬜ **Apply, Keep and Undo speed at ordinary photo sizes.** The 500-photo run used linked shop photos up to
+  2.682 MP. Measure cold and warm paths with ordinary 12 MP or larger photos, including cached IS-Net, and
+  check the 2,000-photo target. Keep the linked-file and crash recovery checks in that proof.
+- ⬜ **Editor walkthrough follow-ups.** Land10b closed integration. The chained background-to-recolor flow after
+  Undo, recolor spill, keyboard travel to Ask and integrated cold-start timings remain open.
 
 **Simpler UI programme (2026-11-12, owner direction).** Four directions were approved: Ask becomes photo, box and
 button; one primary action per screen; plain words for machinery terms; and results shown as the image with
@@ -2477,7 +2492,7 @@ that revision. Browser proof covered production chunk imports.
 
 ### Save to Projects, keyboard navigation and earlier drafts (2026-11-21)
 
-Land10 integrated its six branches at `ccdcfa8be`. Integration with main is pending. **Save to Projects** saves
+Land10 integrated its six branches at `ccdcfa8be`. Land10b reconciled them with main at `c800c52e8`. **Save to Projects** saves
 an editable standalone photo locally and updates the same photo on later saves. **Save Project File** remains
 the archive action. **Export Image** names the configurable export. Project photo grids and Cull support
 keyboard navigation, Ask returns focus to its composer after Keep and Undo, and on-device background drafts
@@ -2494,3 +2509,85 @@ presses to reach Ask from the reopened editor. The walkthrough recorded zero out
 Export decisions passed five legacy browser cases and paint/warp passed ten. The documentation screenshot
 journey reloaded before the Pro dock check, RF2 geometry was interrupted, and the scheduler declined the
 remaining suites after retirement. Hosted and agentic builds and integrated cold-start timings remain unverified.
+
+### Ask drafts, project looks and faster batch Keep (2026-11-21)
+
+Land11 merged in `ecc445d01`. The optional engine shows progress, elapsed time and Stop. Reconnect keeps
+the request and opens Send review with fresh sharing choices. Ask adds local square framing, editable contact
+shadows and typed draft adjustments. Ask Set clears stale guidance after Keep, restores exact editor and
+Library state on Undo, and can save compatible kept framing as a Project Look after the person accepts three
+passing samples. **Need a check** adds J/K navigation, CSV and a targeted point cutout retry. Saved Looks can
+match exposure and white balance to a reference and add a contact shadow. The CLI adds opt-in smaller frames,
+grouped exceptions and verified selective resume. **Keep All Ready** prepares several photos before ordered
+publication and recovers an interrupted publication from its durable record.
+
+The integrated proof recorded 18,759 scoped unit passes and 484 fresh-page chunk import orders. At both desktop
+sizes, local Ask drafts took 170–642 ms on five photos, including a 14.82 MP original. Draft and follow-up left
+History empty, Keep added one entry, and Undo restored the original pixels. The browser used a mocked worker
+with $0 spend. Crash probes preserved one published photo and five originals. The lane measured 49.19 s to keep
+154 linked photos, above its 25 s target.
+
+### Engine live delivery and editable catalogue drafts (2026-11-21)
+
+The engine merge `12f52fb9a` followed a passing live check on `60aa4b2a6` after the earlier crop-schema and
+preview-limit failures. Eight qualified workers returned eight selected drafts with zero request refusals,
+transport losses or stranded holds. One paid edit settled at $0.054298. Both badge repeats passed all rubric
+checks. Glass and recolor remained partial, and the check produced no qualified paid glass edit.
+
+Land12 merged in `7d40b4173`. Ask adds exact square crops with editable masks, reuse across open photos and
+local mark removal that protects lettering. Project Review adds **Keep Again**, clearer size holds and a
+section-wide **Logo Detail** view. Teach a Step puts suggested samples first and supports replacing a sample
+by keyboard. Saved and linked versions use the same linear-light resize, and matte compositing in the 8-bit
+and 16-bit writers also runs in linear light.
+
+Land12 recorded 22,107 unit passes and 484 fresh-page import orders. Four browser-checked Keeps each wrote one
+History entry and undid exactly. Project Undo restored all 40 photo records after Keep Again. The export
+comparison found lower median RGB error on ten downscales and exact white for every clear test pixel.
+The shoe cutout halo and bright fringes around protected lettering remain open.
+
+### Browser suite retirement, catalogue delivery and export quality (2026-11-21)
+
+Land13 ended at `7b621baf8`. The Playwright suites and UI census were removed. The saved-look CLI can author
+looks, package verified outputs under SKU names, and open the results and holds as an editable Local review
+project. Export adds full-chroma JPEG at high quality, lossless WebP, fixed square batches and bounded
+downscaling, and preserves eligible PNG bytes when no conversion is needed. The evaluator checks the selected
+routes and records matched reports with refusal and ready timing.
+
+The original scoped gate was red. The corrected framebuffer assertion and focused retries produced assembled
+proof of 30,692 passes across all 2,499 selected files, with 490 fresh-page chunk import orders checked.
+At both desktop sizes, Chromium exported a 12.96 MP source in JPEG, PNG and WebP. The CLI reproduced a
+40-file catalogue ZIP byte for byte and opened a 142-document review with 102 holds. Tagged-import alpha,
+cross-browser export quality and release-wide verification remain open.
+
+### Teach a Step review and parallel engine evaluation (2026-11-21)
+
+Land14's tip `0786cbb18` is in the integrated history. Teach a Step improves its mask overlays and
+colour-matched legend, uses the held step's output to choose the default step type, and names the connected
+recipient in the sharing choice. The evaluator can run a configurable worker pool behind its loopback router, shares
+reservations across processes, and accepts the controller's synchronous Stop. The commits add tests for
+budget races, worker recovery and stable report ordering. The land14 integration receipt was unavailable.
+
+### Engine photo checks and gentle Ask adjustments (2026-11-21)
+
+Land15 ended at `bac73efca`. Required photo checks determine when the preview can be kept. Model review can
+still be pending. Measured defects can send the affected crop back for repair and appear in the draft verdict.
+Coordinated Ask edits preserve gentle exposure and warmth amounts as editable adjustments. The evaluator stops
+filtered as well as full runs if a reported edit charge exceeds its reservation.
+
+The combined suite passed 14,644 tests, and all 490 fresh-page chunk import orders passed after isolating the
+pixel worker's math imports. In Chromium, K was blocked during the required check, Keep wrote one History
+entry while model review was pending, and Undo restored the original. A 15.05 MP photo kept +0.12 EV and
++16% warmth as editable effects. The live check delivered ten drafts with verdicts and settled $0.163244 across
+three edits. Both badge trials passed. Glass, mailbox text and recolor still failed the visual rubric.
+
+### Large linked catalogues and Culling (2026-11-21)
+
+Land16 ended at `876700b78`. Apply, Keep and Undo reuse revision-checked project reads. Library v11 moves
+eligible linked file handles out of the main project row on the next write, and Apply bounds its worker pool
+by renderer memory. Culling mounts the visible part of the filmstrip and loads it when Culling opens.
+
+In Chromium on Apple Metal, 500 linked photos reached Review in 125.35 s. **Keep All Ready** saved 155 results
+in 14.97 s and left 345 for review. **Undo All Kept** restored all 155 in 12.31 s. All 500 file links and
+thumbnail digests matched the originals, with zero saved versions left. A renderer kill during the second
+publication preserved the first Keep and left the interrupted photo unchanged and marked uncertain. The
+browser run used photos up to 2.682 MP. The lane passed 2,917 catalogue tests and 492 chunk import orders.
