@@ -7,6 +7,7 @@ import tasks from './tasks.json';
 import { EvalBudgetTracker } from './budget';
 import { CODEX_JUDGE_MODEL, judgeHoldMicros, runCodexCliJudge, runMultimodalJudge } from './judge';
 import { encodePngBytes } from './imageIo';
+import { parseEvalTaskFile } from './tasks';
 import type { EvalTaskDefinition } from './types';
 
 const fixture = vi.hoisted(() => ({ executable: '' }));
@@ -16,8 +17,7 @@ vi.mock('../generalImageWorker/codexCliProcess', async importOriginal => ({
 }));
 
 const task: EvalTaskDefinition = {
-  ...tasks.tasks[0],
-  status: 'frontier',
+  ...parseEvalTaskFile(tasks).tasks[0]!,
   preservationCrops: [
     { label: 'Pane edge', x: 1, y: 0, width: 2, height: 1 },
     { label: 'Keypad', x: 0, y: 1, width: 1, height: 1 },
