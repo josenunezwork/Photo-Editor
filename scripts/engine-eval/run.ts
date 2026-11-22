@@ -61,6 +61,7 @@ import {
   type RgbaImage,
 } from './imageIo';
 import { dispatchCataloguePhotos, runEvalCatalogueSet } from './catalogue';
+import { createCodexQuotaPause, readCodexWeeklyUsage, type CodexQuotaPause } from './codexQuota';
 import { CODEX_JUDGE_MODEL, runCodexCliJudge, runMultimodalJudge, type EvalJudgeProvider } from './judge';
 import { classifyEvalModelRefusal, EVAL_MODEL_RETRY_BACKOFF_MS, runEvalModelTurn, type EvalModelRefusal } from './modelRefusals';
 import { buildAllSheetsAndSummary } from './sheet';
@@ -168,6 +169,10 @@ export function createEvalQuotaStop(strictScoring = false, stopOnProviderRefusal
   return {
     signal: stop.signal,
     block: () => blocked,
+    stopCodex(reason: 'billing' | 'weekly'): void {
+      record('Codex account', reason === 'billing' ? 402 : null,
+        reason === 'billing' ? 'Codex billing refused.' : 'Codex weekly usage exhausted.');
+    },
     observeImage(runKey: string, provider: string | undefined, failure: Pick<GeneralImageImageServiceError, 'kind' | 'dispatch'> & { readonly receipt?: GeneralImageImageServiceError['receipt'] }): void {
       if (failure.dispatch !== 'sent') {
         if (strictScoring && (failure.dispatch === 'unknown' || failure.kind === 'auth' || failure.kind === 'model-unavailable')) {
@@ -1092,6 +1097,7 @@ interface EvalPhotoRunInput {
   readonly budgetScope: string | null;
   readonly concurrency?: number;
   readonly quotaStop?: ReturnType<typeof createEvalQuotaStop>;
+  readonly codexQuota?: CodexQuotaPause;
   readonly scoreMeasures?: boolean;
   readonly retireTask?: (taskId: string) => Promise<void>;
   readonly signal?: AbortSignal;
@@ -1102,7 +1108,7 @@ interface EvalPhotoRunInput {
 }
 
 type EvalPhotoJudgeInput = Pick<EvalPhotoRunInput,
-  'task' | 'runKey' | 'budget' | 'quotaStop' | 'budgetScope' | 'judgeProvider'
+  'task' | 'runKey' | 'budget' | 'quotaStop' | 'codexQuota' | 'budgetScope' | 'judgeProvider'
   | 'dryRun' | 'skipJudge' | 'signal' | 'scoreMeasures' | 'concurrency'
 >;
 
@@ -1123,6 +1129,7 @@ async function judgeEvalPhoto(
     if (input.judgeProvider === 'codex-cli') {
       return runCodexCliJudge({
         task, runKey, source: nativeSource, result: resultImage, ...(original ? { original } : {}), signal: input.signal, quota: judgeQuota,
+        codexQuota: input.codexQuota,
         ...(input.scoreMeasures ? { scoreModelFailure: (refusal, willRetry) => observeTrialModelRefusal('judge', refusal, willRetry) } : {}),
       });
     }
@@ -1163,10 +1170,12 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
     if (input.scoreMeasures && !willRetry && refusal !== 'quota') modelRefusal ??= { role, kind: refusal };
   };
   const parallel = (input.concurrency ?? 1) > 1;
-  const reserveImage = async (reservation: Parameters<EvalBudgetTracker['reserveAtomic']>[0]) => {
+  const reserveImage = async (reservation: Parameters<EvalBudgetTracker['reserveAtomic']>[0], signal: AbortSignal) => {
     try {
-      return await (quotaStop ? quotaStop.reserve(budget, reservation, parallel, input.signal)
-        : parallel ? budget.reserveAtomicWaiting(reservation, { signal: input.signal })
+      const dispatchSignal = input.signal ? AbortSignal.any([input.signal, signal]) : signal;
+      if (input.codexQuota) await input.codexQuota.wait(dispatchSignal);
+      return await (quotaStop ? quotaStop.reserve(budget, reservation, parallel, dispatchSignal)
+        : parallel ? budget.reserveAtomicWaiting(reservation, { signal: dispatchSignal })
           : budget.reserveAtomic(reservation));
     } catch (error) {
       quotaStop?.observeBudget(runKey, error);
@@ -1383,11 +1392,15 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
         return (...callArgs: Parameters<GeneralImageWorkerPort['propose']>) => {
           const [request, signal] = callArgs;
           const routeProvider = status.modelRouting[request.routing.route].provider ?? status.provider;
+          const dispatchSignal = quotaStop ? AbortSignal.any([signal, quotaStop.signal]) : signal;
+          const codexQuota = routeProvider === 'codex-cli' ? input.codexQuota : undefined;
           let retried = false;
           return runEvalModelTurn({
-            call: () => proposeOnce(...callArgs),
+            call: () => codexQuota
+              ? codexQuota.run(() => proposeOnce(...callArgs), dispatchSignal)
+              : proposeOnce(...callArgs),
             retry: input.scoreMeasures === true && routeProvider === 'codex-cli',
-            signal: quotaStop ? AbortSignal.any([signal, quotaStop.signal]) : signal,
+            signal: dispatchSignal,
             onFailure: (error, refusal, willRetry) => {
               if (!willRetry) quotaStop?.observeModel(runKey, routeProvider, error);
               if (refusal || retried) observeTrialModelRefusal(request.role, refusal ?? 'transient', willRetry);
@@ -1550,7 +1563,7 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
               note: `${budgetTaskKey} call #${callIndex}`,
             };
             const reserveStart = relMs();
-            budgetCallId = await reserveImage(reserveInput);
+            budgetCallId = await reserveImage(reserveInput, callArgs[1]);
             budgetWaitMs = relMs() - reserveStart;
           } catch (error) {
             const reason = error instanceof EvalBudgetExceededError
@@ -1704,7 +1717,7 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
               callWeight: count,
               note: `${budgetTaskKey} variants #${callIndex}`,
             };
-            budgetCallId = await reserveImage(reserveInput);
+            budgetCallId = await reserveImage(reserveInput, callArgs[1]);
           } catch (error) {
             const reason = error instanceof Error ? error.message : String(error);
             cappedReason = reason;
@@ -2729,6 +2742,17 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
   const router = createLoopbackPortRouter();
   const concurrency = options.inFlight ?? options.concurrency;
   const quotaStop = createEvalQuotaStop(options.score, options.stopOnProviderRefusal);
+  const codexQuota = !options.dryRun && options.score && (
+    options.plannerProvider === 'codex-cli' || options.criticProvider === 'codex-cli' || options.judgeProvider === 'codex-cli'
+  ) ? createCodexQuotaPause({
+    signal: runAbort.signal,
+    readWeekly: signal => readCodexWeeklyUsage(signal, options.plannerProvider === 'codex-cli'
+      ? options.plannerExecutable ?? undefined : options.criticExecutable ?? undefined),
+    onPause: (backoffMs, weeklyUsed) => process.stdout.write(
+      `[eval] Codex usage refusal. Weekly usage ${weeklyUsed === null ? 'unavailable' : `${weeklyUsed}% used`}. Pausing new dispatch for ${backoffMs / 60_000} min.\n`,
+    ),
+    onStop: quotaStop.stopCodex,
+  }) : undefined;
   const workerErrors: { slot: number; stage: string; message: string }[] = [];
   let closeSharedWorker: (() => Promise<void>) | undefined;
   let stopReason: string | null = null;
@@ -2839,6 +2863,12 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
           process.stderr.write(`[eval] Worker slot ${failure.slot} failed (${failure.stage}).${roots.heldout ? '' : ` ${msg}`}\n`);
         },
         beforeItem: async ({ setKey }) => {
+          if (codexQuota && !runAbort.signal.aborted) {
+            await codexQuota.wait(runAbort.signal).catch(error => {
+              if (!runAbort.signal.aborted) throw error;
+            });
+          }
+          if (runAbort.signal.aborted) return 'stop';
           if (quotaStop.signal.aborted) return 'stop';
           if (options.dryRun || setKey !== null) return 'continue';
           await budget.refresh();
@@ -2880,6 +2910,7 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
             budgetScope: options.budgetScope,
             concurrency,
             quotaStop,
+            codexQuota,
             scoreMeasures: options.score,
             retireTask,
             signal,
@@ -2918,7 +2949,7 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
               if (previousDigests.size > 1) throw new Error('The existing photo receipts use different catalogue methods.');
             }
             const set = await runEvalCatalogueSet({
-              task: item.task, setKey, out, signal: setSignal,
+              task: item.task, setKey, out, signal: setSignal, codexQuota,
               expectedMethodDigest: previousDigests.values().next().value,
               paths: item.task.photoPaths.map(path => resolveEvalPhotoPath(path, taskFile.defaultPhotoRoot)),
               route: options.dryRun ? null : {
