@@ -50,6 +50,7 @@ async function sampleSet() {
   for (const [index, path] of paths.slice(3).entries()) {
     await writeFile(path, fixture(250 + index, 240, { width: 150 + index, height: 115 }));
   }
+  await writeFile(paths.at(-1)!, fixture(1024, 600, { width: 425, height: 310 }));
   await writeFile(join(photos, 'unselected.png'), fixture(100, 100, null));
   const { task } = await taskAndOptions();
   return {
@@ -78,6 +79,7 @@ it('authors one look and resumes mixed-aspect photos after a partial run, sendin
   const askPlanner = vi.fn<NonNullable<Parameters<typeof runEvalCatalogueSet>[0]['askPlanner']>>(async admission => {
     const projected = projectMethodAuthoringImages(admission, admission.samples, 'codex-cli');
     expect(projected.images).toHaveLength(3);
+    expect(admission.samples[2]).toMatchObject({ width: 512, height: 300 });
     expect(projected.prompt).toContain(input.task.prompt);
     expect(projected.prompt).not.toContain(input.task.cropBoxes[0]!.label);
     return definition;

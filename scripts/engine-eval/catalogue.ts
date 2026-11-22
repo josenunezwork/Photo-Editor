@@ -19,6 +19,8 @@ import { handBuiltMethodVersion, newProjectMethodVersion } from '@/ui/projects/p
 import { encodePngBytes, readImageRgba, resizeRgbaBilinear } from './imageIo';
 import type { EvalTaskDefinition } from './types';
 
+// A 512 px RGBA PNG fits the authoring request limit even when the preview cannot be compressed.
+const CATALOGUE_SAMPLE_EDGE = Math.min(512, PROJECT_METHOD_AUTHORING.previewEdge);
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const save = async (path: string, value: unknown) => {
   const bytes = Buffer.from(JSON.stringify(value, null, 2) + '\n');
@@ -84,7 +86,7 @@ async function authorCatalogueMethod(input: CatalogueSetInput, paths: readonly s
   for (const index of indexes) {
     input.signal.throwIfAborted();
     const source = await readImageRgba(paths[index]!);
-    const scale = Math.min(1, PROJECT_METHOD_AUTHORING.previewEdge / Math.max(source.width, source.height));
+    const scale = Math.min(1, CATALOGUE_SAMPLE_EDGE / Math.max(source.width, source.height));
     const width = Math.max(1, Math.round(source.width * scale)), height = Math.max(1, Math.round(source.height * scale));
     const preview = resizeRgbaBilinear(source, width, height);
     samples.push({
