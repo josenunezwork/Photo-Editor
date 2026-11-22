@@ -838,3 +838,43 @@ The E10 tone comparison uses the registered luma target. A conflict requires a b
 - **Composite, `compseam1`** — All three revised local replays cleared the base-seam check. R2 and R3 still had separate panel findings. No new Sol verdict.
 - **Composite, `engcomp3`** — Offline replay reduced the sampled under-relit metal from 1,044 to 2 pixels versus the starting replay and bright floor columns from 46 to zero. The edit preserved protected pixels. No new Sol verdict.
 - **Recolor, `recolorrims1`** — Offline 200% crops improved T11/T12 handle rims. All three historical T12 drafts had already reached ready with visible rim damage. The technique still missed eyelets in a native shoe-photo crop. No new Sol verdict.
+
+## Big LaMa local inpainting candidate, 2026-11-22
+
+**Disposition: keep the experiment on its branch.** The registered dev screen was invalid. The offline sensitivity check stays below promotion even when every rubric check passes on the one unjudgeable trial. The sequential run and fresh qualification did not open.
+
+Big LaMa reconstructs small masked marks from the surrounding texture, including seams, grilles, printed details and uneven surfaces. The planner calls `inpaint_local_region` as one existing experiment on the qualified image. The operation grows context around a source-grid mask, rejects crops above 512 × 512, intersects the supplied mask with host permission, and pastes RGB only inside that support. It preserves all alpha bytes. Flat sampled fills and source-detail recovery from translucent text remain available as separate operations. The NumPy and SciPy implementation reuses the sandbox's existing packages.
+
+### Build and local proof
+
+- The screen ran `f487258607803746c10e64d26a12749524a67fdd` with `gimpshop/general-image-worker:cx-lama1-v2` at `sha256:b5f5bcea4510b5c17a3930c81237ceca7b652b171e89049d3b68b96a6745ba48`. The evaluator required the explicit immutable Main A/B image ID `sha256:fddb1fa12abc247a4cb2399804c105ca2f49e6f5052d5769a04ba9333c0efe87` and matched every other registered protocol field. Offline preflight checked 50 dev definitions and 348 archived dev receipts.
+- A bad digest test showed that Colima's legacy builder ignored `ADD --checksum`. The scored image's actual model file matched `326ae1889b92d07c8819c35eaf561f8b290d057536eeb12524b72997f31005ec`. The final opt-in [Dockerfile](../../runtime/general-image-worker/Dockerfile.lama) enforces the hash with `sha256sum --check --strict`. It built `gimpshop/general-image-worker:cx-lama1-v4` at `sha256:9d5f8eabefba50c807e1130086ee60ca7a0c6a131ffe1126a8aa8894f40041d3`. The two images have matching hashes for the Python entrypoint and helper files, identical model bytes and matching Python package versions. A wrong digest refused the build, and a default image build ran without a weight fetch.
+- The Safetensors source is an immutable conversion listed as MIT. The original LaMa implementation is Apache-2.0. The conversion's 837 inference FP32 tensors matched the Sanster TorchScript release bit for bit. Three fixed input crops differed from that reference by at most one 8-bit RGB level inside the masks, with four differing channels out of 14,310. [Pinned weights](https://huggingface.co/michaelgold/big-lama/tree/98ab7cface89a594b381f32fc7a9f2cae3f91ccc) · [Original LaMa licence](https://github.com/advimman/lama/blob/main/LICENSE) · [Sanster checkpoint and published checksum](https://github.com/Sanster/IOPaint/blob/main/iopaint/model/lama.py)
+- A network-disabled container with one CPU and a 512 MiB limit took 1.20 s for a 128 × 128 crop. A 512 × 512 crop with 4.19 MP RGBA source and mask inputs took 17.38 s for inpainting and 17.76 s including decode and candidate serialization. Peak cgroup memory was 311.4 MiB. Process peak RSS was 534.3 MiB including mapped weight pages. The 18 small shop-photo edits had a 2.04 s median and 6.99 s maximum inference time under shared load.
+- The worker and runtime Vitest folders passed 2,434 and 1,052 tests respectively. Evaluator tests passed 39, and the Python inpainting and bootstrap checks passed eight. Removing the permission intersection in an isolated copy made its byte-exactness test fail. The real Chromium Ask path at 1440 × 900 used a local replay planner and the actual sandbox on a 3836 × 5754 product photo. The preview wrote zero History entries. Keep changed 6,851 pixels and wrote one entry. All alpha bytes stayed exact, the far field was byte-exact, and Undo restored the full exported RGBA byte for byte.
+
+### Offline reconstruction against the existing local routes
+
+Use the original pixels as ground truth for nine different shop photos, each with one synthetic text overlay and one opaque badge. Report the mean across photos of RGB absolute error in the marked pixels and absolute error in one-pixel RGB gradients touching the marked pixels, in 8-bit levels. The current local routes are overlay unmixing plus conditional residue cleanup and clean-neighbour fill for badges. The comparison uses those local baseline routes and makes no image-service calls. [Reproduction script](../../scripts/generalImageWorker/qualify_lama.py)
+
+| Family | RGB MAE, current → LaMa | Gradient MAE, current → LaMa | LaMa lower RGB MAE |
+| --- | ---: | ---: | ---: |
+| Overlay text | 48.78 → 6.11 | 23.02 → 5.08 | 9/9 |
+| Badge | 23.36 → 7.39 | 6.31 → 5.47 | 8/9 |
+
+LaMa preserved every exterior byte and every alpha byte on all 18 outputs. Native crops showed better continuity at many seams. The rebuilt openings in a blue grille and some tiny lock and engraving details were softer or shaped differently from the originals. Clean-neighbour fill beat LaMa on the nearly flat acrylic badge case.
+
+### Registered dev screen and diagnostic family scores
+
+Four workers completed 39 of 39 scheduled receipts in 27m 04s under the 1,200 s task limit. There were zero terminal model or transport refusals. One delivered recolor receipt had an incomplete Gemini ACP judge transcript, leaving 38 receipts accepted by the scorer's binding check. The scorer marked the screen invalid. Applying its registered statistic to every possible rubric value for that trial gives clipped differences from −0.0173 to −0.0065. The promotion threshold on the same canary-weighted scale was +0.0081. Even the most favorable completion falls short. The score receipt and trial were retained intact.
+
+The following developer diagnostics use only the two target families, whose receipts all passed the binding check. All target trials delivered, so delivered-only and all-request means agree. Paired differences compare the candidate with pooled Main A/B and cluster by source. The intervals are 90% photo-bootstrap intervals.
+
+| Family | Pairs / sources | Main A | Main B | Candidate | Paired difference [90% interval] | Detectable difference |
+| --- | ---: | ---: | ---: | ---: | --- | ---: |
+| Overlay text | 7 / 5 | 0.560 | 0.548 | 0.583 | +0.030 [−0.047, +0.139] | 0.150 |
+| Badge | 3 / 3 | 0.778 | 0.889 | 0.889 | +0.056 [0.000, +0.111] | 0.138 |
+
+Overlay text had median first drafts of 17.63 s, 21.46 s and 21.00 s on Main A, Main B and the candidate, with median task times of 231.00 s, 186.96 s and 278.71 s. Badge first drafts took 10.01 s, 6.45 s and 5.52 s, with median task times of 56.05 s, 74.81 s and 39.22 s. Three overlay experiment programs referenced LaMa and no badge experiment program did. The badge difference also fell below the historical A/B difference of 0.111. Neither family cleared its detectable difference.
+
+The screen settled $0.866015 across 15 image edits, with $0 open and a largest charge of $0.077684. The settled-plus-reserved cap was $6.00, the settled stop $5.00 and the per-edit reservation $0.50. Overlay trials settled $0.163199 across three edits. Badge trials settled $0. The receipt archive, sensitivity replay and offline results are retained under `.tmp/lama/` in the candidate worktree.
