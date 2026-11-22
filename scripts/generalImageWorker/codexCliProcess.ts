@@ -11,6 +11,13 @@ export type { VerifiedClaudeExecutable } from './claudeCliProcess';
 export interface CodexCliExecutableProfile { readonly version: string; readonly versionLine: string; readonly bytes: number; readonly sha256: string }
 /** Matches the protocol preview cap (maxAssets + 1 + maxInspections * maxInspectionViews) so valid planner repair requests are not refused before dispatch. */
 export const CODEX_CLI_MAX_IMAGES = GENERAL_IMAGE_LIMITS.maxAssets + 1 + GENERAL_IMAGE_LIMITS.maxInspections * GENERAL_IMAGE_LIMITS.maxInspectionViews;
+const attachmentNamePattern = /^image-\d{2}\.(png|jpg|webp)$/;
+
+export function codexImageName(ordinal: number, extension: string): string {
+  const name = `image-${String(ordinal).padStart(2, '0')}.${extension === 'jpeg' ? 'jpg' : extension}`;
+  if (!attachmentNamePattern.test(name)) throw new Error('Invalid image name.');
+  return name;
+}
 /** Abort a silent Codex CLI turn after this many ms with zero output bytes on stdout; distinct from the overall turn timeout so slow streaming models are never cut short. */
 export const CODEX_CLI_INACTIVITY_TIMEOUT_MS = 120_000;
 export const CODEX_CLI_MIN_RETRY_WINDOW_MS = 5000;
@@ -185,7 +192,7 @@ export async function runCodexCliProcess(input: CodexProcessInput, signal: Abort
     }
     const imagePaths: string[] = [];
     for (const image of input.images) {
-      if (!/^image-\d{2}\.(png|jpg|webp)$/.test(image.name)) throw new Error('Invalid image name.');
+      if (!attachmentNamePattern.test(image.name)) throw new Error('Invalid image name.');
       const imagePath = join(workspace, image.name);
       await writeFile(imagePath, image.bytes, { mode: 0o600, flag: 'wx' });
       imagePaths.push(imagePath);

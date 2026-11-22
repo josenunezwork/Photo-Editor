@@ -11,6 +11,7 @@ import { METHOD_AUTHORING_RECIPE_ARTIFACT_SCHEMA, METHOD_SUBJECT_PROMPT_SCHEMA }
 import { readGeminiJpegGeometry } from './geminiJpegDecode';
 import { PROJECT_METHOD_AUTHORING } from '@/lib/automation/generalImage/methodAuthoringProtocol';
 import { localMethodCatalog, LOCAL_METHOD_HELPER_DESCRIPTIONS } from '@/lib/automation/generalImage/methodLocalCatalog';
+import { codexImageName } from './codexCliProcess';
 
 export const METHOD_AUTHORING_LIMITS = Object.freeze({ calls: PROJECT_METHOD_AUTHORING.calls, capMicros: PROJECT_METHOD_AUTHORING.capMicros, milliseconds: PROJECT_METHOD_AUTHORING.milliseconds, images: 12, imageBytes: PROJECT_METHOD_AUTHORING.previewBytes, pixels: 2000000 });
 export type MethodAuthoringRecipient = 'openai' | 'gemini' | 'codex-cli' | 'claude-cli';
@@ -176,7 +177,14 @@ export function prepareMethodAuthoringContract(admission: MethodAuthoringAdmissi
 export function projectMethodAuthoringImages(admission: MethodAuthoringAdmission, images: readonly MethodAuthoringImage[], stage: MethodAuthoringRecipient) {
   if (stage !== admission.recipient) throw new Error('Authoring recipient changed.');
   const contract = prepareMethodAuthoringContract(admission, images, stage);
-  return { prompt: [contract.instructions, contract.metadata, canonical(contract.images.map(({ dataUrl: _data, ...metadata }) => metadata))].join('\n'), schemaText: canonical(contract.schema), images: contract.images.map((image, index) => ({ name: `sample-${index + 1}.${image.dataUrl.startsWith('data:image/jpeg') ? 'jpg' : 'png'}`, bytes: Buffer.from(image.dataUrl.split(',')[1]!, 'base64') })) };
+  return {
+    prompt: [contract.instructions, contract.metadata, canonical(contract.images.map(({ dataUrl: _data, ...metadata }) => metadata))].join('\n'),
+    schemaText: canonical(contract.schema),
+    images: contract.images.map((image, index) => ({
+      name: codexImageName(index + 1, image.dataUrl.startsWith('data:image/jpeg') ? 'jpg' : 'png'),
+      bytes: Buffer.from(image.dataUrl.split(',')[1]!, 'base64'),
+    })),
+  };
 }
 
 export class MethodAuthoringProposalRejected extends Error {}

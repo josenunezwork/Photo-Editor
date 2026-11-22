@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, realpath } from 'node:fs/promises';
-import { dirname, extname, join, relative, sep } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 import { compactCodexOutputSchema } from '../generalImageWorker/codexCliOutputSchema';
 import {
   CODEX_CLI_DEFAULT_EXECUTABLE, codexProcessRefusalCause, runCodexCliProcess, verifyCodexExecutable,
@@ -55,10 +55,7 @@ async function askCataloguePlanner(admission: MethodAuthoringAdmission, route: C
     subscriptionOnly: true, deadline, beforeDispatch: () => signal.throwIfAborted(),
     prompt: projected.prompt,
     schemaText: compactCodexOutputSchema(JSON.parse(projected.schemaText), projected.schemaText),
-    images: projected.images.map((image, index) => ({
-      name: `image-${String(index + 1).padStart(2, '0')}${extname(image.name)}`,
-      bytes: image.bytes,
-    })),
+    images: projected.images,
   }, signal);
   if (response.receipt.exitCode !== 0 || response.receipt.failure) {
     throw new GeneralImageModelTurnError('provider-refused', null, 'Catalogue authoring did not complete.', codexProcessRefusalCause(response));

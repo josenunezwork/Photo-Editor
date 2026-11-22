@@ -4,7 +4,7 @@ import { isRecord } from '@/lib/guards';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import type { GeneralImageModelRequest, GeneralImageModelUsage, GeneralImageProposal } from '@/lib/automation/generalImage/types';
 import { compactCodexOutputSchema } from './codexCliOutputSchema';
-import { CODEX_CLI_MAX_IMAGES } from './codexCliProcess';
+import { CODEX_CLI_MAX_IMAGES, codexImageName } from './codexCliProcess';
 import { generalImageModelInputParts, prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
 
 export const CODEX_CLI_DEFAULT_MODEL = 'gpt-6.2-sol';
@@ -29,7 +29,7 @@ export function projectCodexRequest(request: GeneralImageModelRequest): CodexCli
     const match = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(part.image);
     if (!match || part.image.length > 8 * 1024 * 1024) throw new GeneralImageModelTurnError('invalid-proposal', null, 'codex-cli:invalid-image-preview');
     const index = String(images.length + 1).padStart(2, '0'), total = String(imageCount).padStart(2, '0');
-    const name = `image-${index}.${match[1] === 'jpeg' ? 'jpg' : match[1]}`;
+    const name = codexImageName(images.length + 1, match[1]!);
     images.push({ name, bytes: Buffer.from(match[2], 'base64') });
     lines.push(`[Attached image ${index} of ${total}: ${name}]`);
   }
