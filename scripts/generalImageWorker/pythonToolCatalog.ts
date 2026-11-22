@@ -38,6 +38,15 @@ export function describeGeneralImagePythonTools(tools: GeneralImageQualifiedPyth
   return {
     ...base,
     toolkitRevision: tools.toolkitRevision,
+    ...(tools.inpaintRegion ? { inpaintLocalRegion: {
+      revision: tools.inpaintRegion,
+      call: 'inpaint_local_region(image_rgba, mask=None) [global; one inference per experiment]',
+      useWhen: 'Fill small opaque marks, overlay text, stickers or blemishes on textured surroundings. Use clean-sample fill for flat areas and recover original detail from translucent lettering where possible. The model predicts missing RGB from surrounding pixels. Check seams and product detail before accepting it.',
+      inputs: 'Current source-grid uint8 RGBA plus an optional source-grid boolean removal mask, e.g. images["mask"][..., 3] > 0. Default uses the admitted region. If no region was admitted, supply a tight boolean mask. Cover antialiasing and shadows without including details that should stay.',
+      bounds: 'The native-size mask and up to 32 px of surrounding context per side must fit in one crop of at most 512 × 512 px. Inspect or split distant targets into separate regions. The existing experiment deadline and 512 MiB limit apply.',
+      example: 'def edit(images, context):\n    r = inpaint_local_region(images[context["sourceAssetId"]])\n    return {"pixels": r["pixels"], "summary": "Filled the selected mark using surrounding texture.", "measurements": r["measurements"]}',
+      returns: 'Source-sized RGBA with only RGB inside the admitted mask replaced. Pixels outside the mask and all alpha bytes are copied exactly.',
+    } } : {}),
     programCharacterBudget: {
       maxProgramCharacters: programBudget.maxProgramCharacters,
       remainingProgramCharactersByHelper: programBudget.remainingProgramCharactersByHelper,

@@ -1,4 +1,4 @@
-FROM python:3.12.8-slim-bookworm@sha256:2199a62885a12290dc9c5be3ca0681d367576ab7bf037da120e564723292a2f0
+FROM python:3.12.8-slim-bookworm@sha256:2199a62885a12290dc9c5be3ca0681d367576ab7bf037da120e564723292a2f0 AS toolkit
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -17,3 +17,13 @@ RUN python /opt/gimpshop/prewarm.py && mv /tmp/gimpshop-numba-cache /opt/gimpsho
 COPY compositing.py perspective.py appearance.py /opt/gimpshop/
 USER 65534:65534
 ENTRYPOINT ["python", "/opt/gimpshop/bootstrap.py"]
+
+FROM toolkit AS lama
+USER root
+COPY lama_model.py lama_region.py /opt/gimpshop/
+ADD --checksum=sha256:326ae1889b92d07c8819c35eaf561f8b290d057536eeb12524b72997f31005ec https://huggingface.co/michaelgold/big-lama/resolve/98ab7cface89a594b381f32fc7a9f2cae3f91ccc/big-lama.safetensors /opt/gimpshop/big-lama.safetensors
+RUN chmod 0444 /opt/gimpshop/big-lama.safetensors
+LABEL org.gimpshop.image-worker.inpaint=big-lama-local-v1
+USER 65534:65534
+
+FROM toolkit AS default
