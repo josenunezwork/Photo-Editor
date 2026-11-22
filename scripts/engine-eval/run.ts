@@ -64,6 +64,7 @@ import {
   type RgbaImage,
 } from './imageIo';
 import { dispatchCataloguePhotos, runEvalCatalogueSet } from './catalogue';
+import { assertDevPath } from './calibrationData';
 import {
   CANARY_CONFIRM_TAG, canaryTaskIds, readHeldoutBaselineEvidence, readHeldoutTaskPassCounts,
   scoreHeldoutBaselineConsensus, summarizeCanaryAttempts,
@@ -412,6 +413,13 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   if (agyJudge && !baselineNoise) throw new Error('--agy-judge requires the two archived baselines for candidate scoring.');
   if (args.includes('--judge-cache') && (!agyJudge || !judgeCachePath)) {
     throw new Error('--judge-cache requires a directory and --agy-judge.');
+  }
+  if (qualifyHeldout && judgeCachePath) {
+    try {
+      assertDevPath(judgeCachePath);
+    } catch {
+      throw new Error('--judge-cache must be outside heldout. The scorer creates its own private held-out cache directory.');
+    }
   }
   if (canary && judgeCachePath) throw new Error('--set canary uses fresh judge evidence for both attempts.');
   const registeredSplit = qualifyHeldout ? 'heldout' : screen ? 'dev' : 'all';

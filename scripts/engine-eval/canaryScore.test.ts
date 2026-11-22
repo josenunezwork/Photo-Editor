@@ -71,6 +71,7 @@ it('requires a standalone fresh cohort with the registered baseline pair and bot
   expect(() => parseCliArgs([...args, '--split', 'all'])).toThrow('registered cohorts');
   expect(() => parseCliArgs([...args, '--only', 'sample'])).toThrow('no task ID filters');
   expect(() => parseCliArgs(args.slice(0, -3))).toThrow('requires --agy-judge');
+  expect(() => parseCliArgs([...args, '--judge-cache', '/tmp/trial/heldout/cache'])).toThrow('--judge-cache must be outside heldout');
 });
 
 it('reruns only initial misses and reports a repeated nondelivery as a regression', async () => {
