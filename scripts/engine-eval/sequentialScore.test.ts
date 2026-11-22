@@ -1,0 +1,304 @@
+import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, it, vi } from 'vitest';
+import { groupEvalDispatch, planEvalQueueItems } from './evalPlan';
+import { buildEvalReport } from './report';
+import { parseCliArgs, runTaskQueue } from './run';
+import { matchesScoreTrial, readDevScoreArchive } from './scoreArchive';
+import { compareRubricScores, rubricReceiptDigest, summarizeCohortScores, type RubricObservation } from './score';
+import { evaluateDevLook, heldoutScoreOutcome, planScoreStages, poolScoreBaselines, SCORE_LOOKS, scoreRandom } from './sequentialScore';
+import { ASSUMED_CANARY_EVIDENCE, devTierRegistry, tieredCandidateItems } from './taskTiers';
+import { loadEvalTaskSelection } from './tasks';
+import { EVAL_TASK_SETS, type EvalTaskRunRecord } from './types';
+
+const devTasks = () => loadEvalTaskSelection('scripts/engine-eval/tasks.json', EVAL_TASK_SETS, 'dev');
+const plan = { only: null, runTag: null, runTags: null, repeats: 3, repeatOnly: null, repeatTag: 'r2' } as const;
+const observation = (rubric: number): RubricObservation => ({ rubric, delivered: true, judged: true, pass: false });
+
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>(done => { resolve = done; });
+  return { resolve, promise };
+}
+
+it('reuses the registered three-repeat pair and restricts a screen to one dev repeat', () => {
+  const args = ['--out', '/tmp/score', '--budget-micros', '8000000', '--docker-image', 'worker:local',
+    '--baseline', '/tmp/a/score.json', '--baseline-noise', '/tmp/b/score.json'];
+  expect(parseCliArgs(['--score', ...args])).toMatchObject({ score: true, screen: false, repeats: 3, split: 'all' });
+  expect(parseCliArgs(['--screen', ...args])).toMatchObject({ score: true, screen: true, repeats: 1, split: 'dev' });
+  expect(parseCliArgs(['--screen', ...args]).candidateJudgeCache).toBeNull();
+  expect(parseCliArgs(['--screen', ...args, '--agy-judge', '--judge-cache', '/tmp/local-judges']).candidateJudgeCache).toBe('/tmp/local-judges');
+  expect(() => parseCliArgs(['--score', ...args.slice(0, -2), '--agy-judge'])).toThrow('two archived baselines');
+  expect(() => parseCliArgs(['--screen', ...args, '--judge-cache', '/tmp/local-judges'])).toThrow('--agy-judge');
+  expect(() => parseCliArgs(['--screen', ...args.slice(0, -2)])).toThrow('--baseline-noise');
+  expect(() => parseCliArgs(['--screen', ...args, '--split', 'all'])).toThrow('registered cohorts');
+  expect(() => parseCliArgs(['--screen', ...args, '--repeats', '3'])).toThrow('repeat schedule');
+  expect(() => parseCliArgs(['--screen', ...args, '--only', 'T2-composite'])).toThrow('registered cohorts');
+});
+
+it('locks look boundaries to drained repeat groups and keeps catalogue photos together', async () => {
+  const { tasks } = await devTasks();
+  const items = planEvalQueueItems(tasks, plan);
+  const groups = groupEvalDispatch(items);
+  const staged = planScoreStages(groups, 'sequential', scoreRandom(60984));
+  expect(staged.flatMap(stage => stage.groups)).toHaveLength(groups.length);
+  expect(staged.flatMap(stage => stage.look ? [stage.look.fraction] : [])).toEqual([0.25, 0.5, 0.75, 1]);
+  expect(staged.flatMap(stage => stage.groups)[0]).not.toBe(groups[0]);
+  let count = 0;
+  const tags: string[] = [];
+  for (const stage of staged) {
+    const members = stage.groups.flatMap(group => group.photos);
+    tags.push(...members.map(photo => photo.runTag!));
+    expect(new Set(members.map(photo => photo.runTag)).size).toBe(1);
+    count += members.length;
+    if (stage.look) {
+      const target = Math.ceil(items.length * stage.look.fraction);
+      expect(count).toBeGreaterThanOrEqual(target);
+      expect(count - stage.groups.at(-1)!.photos.length).toBeLessThan(target);
+    }
+  }
+  expect(tags).toEqual([...tags].sort());
+  const screen = planScoreStages(groups, 'screen', scoreRandom(60984));
+  expect(screen).toHaveLength(1);
+  expect(screen[0]!.groups.flatMap(group => group.photos).map(photo => photo.runKey).sort())
+    .toEqual(items.filter(photo => photo.runTag === 'r1').map(photo => photo.runKey).sort());
+});
+
+it('spends at most 5% across efficacy looks and lets a screen only reject or promote', async () => {
+  expect(SCORE_LOOKS.reduce((spent, look) => spent + look.alpha, 0)).toBeCloseTo(0.0475);
+  const { tasks } = await devTasks();
+  const items = planEvalQueueItems(tasks, plan).slice(0, 12);
+  const scores = (value: number) => new Map(items.map(item => [item.runKey, observation(value)]));
+  const baseline = { ...poolScoreBaselines(items, scores(0.5), scores(0.5)), standardError: 0.015, detectableDifference: 0.0373 };
+  expect(evaluateDevLook(items, baseline, scores(0.5), SCORE_LOOKS[0]).decision).toBe('futility');
+  expect(evaluateDevLook(items, baseline, scores(0.54), SCORE_LOOKS[0]).decision).toBe('continue');
+  expect(evaluateDevLook(items, baseline, scores(0.54), SCORE_LOOKS[3]).decision).toBe('efficacy');
+  expect(evaluateDevLook(items, baseline, scores(0.533), SCORE_LOOKS[3]).decision).toBe('inconclusive');
+  expect(evaluateDevLook(items, baseline, scores(0.56), SCORE_LOOKS[0]).decision).toBe('efficacy');
+  expect(evaluateDevLook(items, baseline, scores(0.56), 'screen').decision).toBe('promote');
+  expect(evaluateDevLook(items, baseline, scores(0.5), 'screen').decision).toBe('futility');
+});
+
+it('scales development gains, uncertainty and thresholds without adding measured pairs or changing decisions', async () => {
+  const { tasks } = await devTasks();
+  const items = planEvalQueueItems(tasks, plan);
+  const { sequential, assumedCanaries } = tieredCandidateItems(items, devTierRegistry(items), []);
+  const a = new Map(items.map(item => [item.runKey, observation(0.5)]));
+  const b = new Map(items.map((item, index) => [item.runKey, observation(index % 2 ? 0.48 : 0.52)]));
+  const measured = poolScoreBaselines(sequential, a, b);
+  const imputed = poolScoreBaselines(sequential, a, b, assumedCanaries);
+  expect(imputed.weightScale).toBeCloseTo(42 / 49);
+  expect(imputed.observations).toEqual(measured.observations);
+  expect(imputed.standardError).toBe(measured.standardError);
+  expect(() => poolScoreBaselines(items, a, b, assumedCanaries)).toThrow('cannot have measured pairs');
+
+  const early = sequential.filter(item => ['T1-glass', 'T4-mailbox-text-04'].includes(item.task.id) && item.runTag === 'r1');
+  for (const { selected, look, scale } of [
+    { selected: early, look: SCORE_LOOKS[0], scale: 2 / 9 },
+    { selected: early, look: 'screen' as const, scale: 2 / 9 },
+    { selected: sequential, look: SCORE_LOOKS[3], scale: 42 / 49 },
+  ]) {
+    for (const gain of [0, 0.012, 0.05, 0.1]) {
+      const candidate = new Map(selected.map(item => [item.runKey, observation(measured.observations.get(item.runKey)!.rubric + gain)]));
+      const without = evaluateDevLook(selected, measured, candidate, look);
+      const withCanaries = evaluateDevLook(selected, imputed, candidate, look);
+      expect(withCanaries).toMatchObject({ decision: without.decision, trials: without.trials, photos: without.photos });
+      expect(withCanaries.weightScale).toBeCloseTo(scale);
+      expect(withCanaries.difference).toBeCloseTo(without.difference * scale);
+      expect(withCanaries.standardError).toBeCloseTo(without.standardError * scale);
+      expect(withCanaries.detectableDifference).toBeCloseTo(without.detectableDifference * scale);
+      expect(withCanaries.interval90[0]).toBeCloseTo(without.interval90[0] * scale);
+      expect(withCanaries.interval90[1]).toBeCloseTo(without.interval90[1] * scale);
+      if (without.screen) {
+        expect(withCanaries.screen?.minimumGain).toBeCloseTo(without.screen.minimumGain * scale);
+        expect(withCanaries.screen?.difference).toBeCloseTo(without.screen.difference * scale);
+      } else {
+        expect(withCanaries.practicalGain).toBeCloseTo(without.practicalGain! * scale);
+        expect(withCanaries.adjustedLower).toBeCloseTo(without.adjustedLower! * scale);
+      }
+    }
+  }
+});
+
+it('reports each candidate canary only as assumed even if measured receipts are present', async () => {
+  const { tasks } = await devTasks();
+  const items = planEvalQueueItems(tasks, plan);
+  const { assumedCanaries } = tieredCandidateItems(items, devTierRegistry(items), []);
+  const ids = new Set(assumedCanaries.map(row => row.taskId));
+  const canaries = items.filter(item => item.runTag === 'r1' && ids.has(item.task.id));
+  const measured = items.find(item => item.task.id === 'T2-composite')!;
+  const outRoot = await mkdtemp(join(tmpdir(), 'candidate-report-'));
+  try {
+    await mkdir(join(outRoot, 'runs'));
+    const receipt = JSON.stringify({
+      finalPhase: 'succeeded', firstDraftMs: 100, resultFile: 'a-result.png',
+      judge: { error: null, overallPass: true, checks: [{ id: 'check', pass: true }] },
+    });
+    for (const item of [...canaries, measured]) await writeFile(join(outRoot, 'runs', `${item.runKey}.json`), receipt);
+    await buildEvalReport({
+      outRoot, items: [...canaries, measured], assumedCanaries, dryRun: true, stopReason: null,
+      budget: { budgetMicros: 0, settledMicros: 0, heldMicros: 0, entries: [] },
+    });
+    const json = JSON.parse(await readFile(join(outRoot, 'evaluation.json'), 'utf8')) as unknown;
+    const markdown = await readFile(join(outRoot, 'report.md'), 'utf8');
+    expect(assumedCanaries).toHaveLength(7);
+    expect(json).toMatchObject({
+      assumedCanaries: [...ids].map(taskId => ({ taskId, difference: 0, evidence: ASSUMED_CANARY_EVIDENCE })),
+      sets: [{ recorded: 1, planned: 1, outputs: 1, judged: 1 }],
+      tasks: [{ id: measured.task.id, judges: 1 }],
+      trials: [{ runKey: measured.runKey, judgeScore: 1 }],
+    });
+    for (const item of canaries) {
+      expect(markdown.split('\n').filter(line => line.includes(item.task.id)))
+        .toEqual([`| ${item.task.id} | 0 | ${ASSUMED_CANARY_EVIDENCE} |`]);
+    }
+    expect(markdown).toContain(`runs/${measured.runKey}.json`);
+  } finally {
+    await rm(outRoot, { recursive: true, force: true });
+  }
+});
+
+it('limits an isolated source swing in the screen and promotes a gain across sources', async () => {
+  const { tasks } = await devTasks();
+  const task = tasks.find(task => task.status === 'frontier')!;
+  const cohort = Array.from({ length: 25 }, (_, index) => ({ ...task, id: `task-${index}`, photoPaths: [`photo-${index}.jpg`] }));
+  const items = planEvalQueueItems(cohort, plan).filter(item => item.runTag === 'r1');
+  const scores = (rubric: (index: number) => number) => new Map(items.map((item, index) => [item.runKey, observation(rubric(index))]));
+  const reference = scores(() => 0);
+  const baseline = poolScoreBaselines(items, reference, reference);
+  const isolated = scores(index => index === 0 ? 1 : 0);
+  const result = evaluateDevLook(items, baseline, isolated, 'screen');
+  expect(result).toMatchObject({ look: 'screen', decision: 'futility', adjustedLower: null, screen: { minimumGain: 0.01, photoClip: 0.2 } });
+  expect(result.difference).toBeCloseTo(0.04);
+  expect(result.screen?.difference).toBeCloseTo(0.008);
+  expect(evaluateDevLook(items, baseline, isolated, 'historical-screen').decision).toBe('promote');
+  expect(evaluateDevLook(items, baseline, scores(index => index === 0 ? 1 : 0.05), 'screen').decision).toBe('promote');
+});
+
+it('pairs the exact repeat and source and gives a multi-photo task one manifest task weight', async () => {
+  const { tasks } = await devTasks();
+  const first = tasks.find(task => task.status === 'frontier')!;
+  const catalogue = { ...first, id: 'catalogue', set: 'everyday' as const, photoPaths: ['a', 'b'] };
+  const other = { ...first, id: 'other', photoPaths: ['a'] };
+  const items = planEvalQueueItems([catalogue, other], { ...plan, repeats: 2 });
+  const values = [0.3, 0.5, 0.7, -0.1, 0.5, 0.7];
+  const a = new Map(items.map(item => [item.runKey, observation(0)]));
+  const b = new Map(items.map((item, index) => [item.runKey, observation(values[index]!)]));
+  const baseline = poolScoreBaselines(items, a, b);
+  const result = evaluateDevLook(items, baseline, b, SCORE_LOOKS[3]);
+  expect(result).toMatchObject({ photos: 2, trials: 6 });
+  expect(result.difference).toBeCloseTo(0.25);
+  const unequal = items.filter(item => item.task === catalogue || item.runTag === 'r1');
+  const paired = compareRubricScores(unequal, a, b)[0]!;
+  expect(paired).toMatchObject({ matched: 5, allRequests: { photos: 2 } });
+  expect(paired.allRequests!.difference).toBeCloseTo((0.3 + 0.7) / 2);
+  const misplaced = new Map(b);
+  misplaced.delete(items[0]!.runKey);
+  misplaced.set('catalogue__r3__p01', observation(0.3));
+  expect(() => evaluateDevLook(items, baseline, misplaced, SCORE_LOOKS[3])).toThrow('all planned paired receipts');
+});
+
+it('requires the independent judge route, complete fresh cohort and positive primary interval to qualify', () => {
+  const score = (interval: readonly [number, number], matched = 90) => ({ matched, planned: 90, allRequests: { interval } });
+  expect(heldoutScoreOutcome(score([0.01, 0.07]), false)).toBe('qualification-required');
+  expect(heldoutScoreOutcome(undefined, true)).toBe('heldout-inconclusive');
+  expect(heldoutScoreOutcome(score([0.01, 0.07], 89), true)).toBe('heldout-inconclusive');
+  expect(heldoutScoreOutcome(score([0, 0.07]), true)).toBe('heldout-inconclusive');
+  expect(heldoutScoreOutcome(score([-0.07, -0.01]), true)).toBe('heldout-regression');
+  expect(heldoutScoreOutcome(score([0.01, 0.07]), true)).toBe('qualified');
+});
+
+it('checks a development archive before opening any private receipt', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'sequential-score-'));
+  try {
+    await mkdir(join(dir, 'runs'));
+    await mkdir(join(dir, 'heldout'));
+    const { tasks } = await devTasks();
+    const item = planEvalQueueItems(tasks, plan)[0]!;
+    const record = {
+      runKey: item.runKey, taskId: item.task.id, runTag: item.runTag, dryRun: false,
+      prompt: item.task.prompt,
+      sourcePhoto: `/a/different/worktree/${item.task.photoPaths[item.photoIndex]}`, resultFile: null, judge: null,
+    } as EvalTaskRunRecord;
+    expect(matchesScoreTrial({ item, record })).toBe(true);
+    expect(matchesScoreTrial({ item, record: { ...record, runTag: 'r2' } })).toBe(false);
+    expect(matchesScoreTrial({ item, record: { ...record, sourcePhoto: 'other.jpg' } })).toBe(false);
+    const rubric = new Map([[item.runKey, { rubric: 0, delivered: false, judged: false, pass: false }]]);
+    const score = {
+      version: 2, revision: 'a'.repeat(40), protocol: '{}', cohortDigest: 'b'.repeat(64), receiptDigest: 'c'.repeat(64),
+      devReceiptDigest: rubricReceiptDigest(rubric), cohorts: summarizeCohortScores([item], rubric),
+    };
+    const scorePath = join(dir, 'score.json');
+    const recordPath = join(dir, 'runs', `${item.runKey}.json`);
+    const privatePath = join(dir, 'heldout', 'private.json');
+    await writeFile(scorePath, JSON.stringify(score));
+    await writeFile(recordPath, JSON.stringify(record));
+    expect((await readDevScoreArchive(scorePath, [item])).rubric).toEqual(rubric);
+    await writeFile(scorePath, JSON.stringify({ ...score, devReceiptDigest: 'd'.repeat(64) }));
+    await expect(readDevScoreArchive(scorePath, [item])).rejects.toThrow('differ from score.json');
+    await writeFile(privatePath, 'unreadable as JSON');
+    await rm(recordPath);
+    await symlink(privatePath, recordPath);
+    await expect(readDevScoreArchive(scorePath, [item])).rejects.toThrow('requires DEV paths');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+it.each(['futility', 'efficacy'] as const)('drains admissions and decides %s before admitting any later dispatch', async outcome => {
+  const ran: string[] = [];
+  const looks: number[] = [];
+  const ready = deferred();
+  const firstLook = deferred();
+  const gate = deferred();
+  const queue = runTaskQueue({
+    items: ['first', 'slow', 'repeat-2', 'private'], concurrency: 2,
+    startWorker: async slot => slot, closeWorker: async () => {},
+    beforeItem: async item => {
+      if (item === 'slow') await ready.promise;
+      return 'continue';
+    },
+    runItem: async (_slot, item) => { ran.push(item); return item; },
+    stages: { ends: [2, 3, 4], complete: async index => {
+      looks.push(index);
+      if (index !== 0) return 'continue';
+      firstLook.resolve();
+      await gate.promise;
+      return outcome === 'futility' ? 'stop' : { advanceTo: 2 };
+    } },
+  });
+  try {
+    await vi.waitFor(() => expect(ran).toEqual(['first']));
+    expect(looks).toEqual([]);
+    ready.resolve();
+    await firstLook.promise;
+    expect(ran).toEqual(['first', 'slow']);
+  } finally {
+    ready.resolve();
+    gate.resolve();
+    await queue;
+  }
+  expect((await queue).completedCount).toBe(outcome === 'futility' ? 2 : 3);
+  expect(looks).toEqual(outcome === 'futility' ? [0] : [0, 2]);
+  expect(ran).toEqual(outcome === 'futility' ? ['first', 'slow'] : ['first', 'slow', 'private']);
+});
+
+it('keeps the next stage closed when its registered prefix has an unrecoverable error', async () => {
+  const ran: string[] = [];
+  const complete = vi.fn(async () => 'continue' as const);
+  const queue = await runTaskQueue({
+    items: ['first', 'missing-receipt', 'private'], concurrency: 2, maxRetriesOnWorkerFailure: 0,
+    startWorker: async slot => slot, closeWorker: async () => {},
+    runItem: async (_slot, item) => {
+      ran.push(item);
+      if (item === 'missing-receipt') throw new Error('Failed to write receipt');
+      return item;
+    },
+    stages: { ends: [2, 3], complete },
+  });
+  expect(queue.stoppedEarly).toBe(true);
+  expect(queue.itemErrors.size).toBe(1);
+  expect(complete).not.toHaveBeenCalled();
+  expect(ran).toEqual(['first', 'missing-receipt']);
+});

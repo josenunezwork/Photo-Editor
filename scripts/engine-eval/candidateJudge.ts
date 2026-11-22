@@ -1,0 +1,160 @@
+import { performance } from 'node:perf_hooks';
+import { isRecord } from '@/lib/guards';
+import { CODEX_CLI_DEFAULT_EXECUTABLE } from '../generalImageWorker/codexCliProcess';
+import { installedPlannerProfile } from '../generalImageWorker/engineSettings';
+import {
+  calibrateChecks, CALIBRATION_MODELS, openCalibrationJudge, parseCalibrationChecks, type CalibrationCheck,
+} from './calibrationJudge';
+import { judgeCacheIdentity, createJudgeCache } from './judgeCache';
+import { CODEX_JUDGE_MODEL, runCodexCliJudge, type JudgeInput } from './judge';
+import { checkType } from './labelPack';
+import type { EvalReportTrial } from './report';
+import type { CandidateJudgeCall, EvalTaskDefinition, EvalTaskSplit, JudgeCheckVerdict, JudgeResult } from './types';
+
+// These are the known types below the ledger's provisional contested threshold.
+// Checks absent from the calibration pack also require a second opinion.
+const SINGLE_JUDGE_TYPES = new Set([
+  'badge removal', 'dimensions', 'framing', 'interior realism', 'outside preservation', 'sharpness',
+]);
+const JUDGE_CACHE_PROTOCOL = 'engine-eval-candidate-v1';
+export const CANDIDATE_JUDGE_POLICY = `${JUDGE_CACHE_PROTOCOL}:${CALIBRATION_MODELS['agy-cli']}+${CODEX_JUDGE_MODEL}`;
+type JudgeMode = NonNullable<JudgeResult['candidateEvidence']>['mode'];
+type JudgeUsage = CandidateJudgeCall['usage'];
+type Verdict = Pick<CandidateJudgeCall, 'checks' | 'usage' | 'durationMs'>;
+
+interface CandidateJudges {
+  readonly gemini: (input: JudgeInput) => Promise<CandidateJudgeCall>;
+  readonly sol: (input: JudgeInput) => Promise<CandidateJudgeCall>;
+}
+
+function subset(input: JudgeInput, ids: ReadonlySet<string>): JudgeInput {
+  return { ...input, task: { ...input.task, rubric: input.task.rubric.filter(check => ids.has(check.id)) } };
+}
+
+function combinedUsage(calls: readonly CandidateJudgeCall[], field: keyof NonNullable<JudgeUsage>): number | null {
+  const dispatched = calls.filter(call => !call.cacheHit);
+  return dispatched.every(call => call.usage !== null)
+    ? dispatched.reduce((sum, call) => sum + call.usage![field], 0) : null;
+}
+
+export function candidateCheckNeedsSol(task: EvalTaskDefinition, id: string, label: CalibrationCheck['label'], mode: JudgeMode): boolean {
+  return mode === 'qualification' || label === 'uncertain' || !SINGLE_JUDGE_TYPES.has(checkType(task, id));
+}
+
+export async function judgeCandidateResult(
+  input: JudgeInput, measured: readonly JudgeCheckVerdict[], mode: JudgeMode, judges: CandidateJudges,
+): Promise<JudgeResult> {
+  const start = performance.now();
+  const deterministic = new Map(measured.map(check => [check.id, check]));
+  const visual = new Set(input.task.rubric.filter(check => !deterministic.has(check.id)).map(check => check.id));
+  const gemini = visual.size ? await judges.gemini(subset(input, visual)) : null;
+  const geminiChecks = new Map(gemini?.checks.map(check => [check.id, check]));
+  const needsSol = new Set([...visual].filter(id => {
+    const label = geminiChecks.get(id)?.label;
+    if (!label) throw new Error('Gemini omitted a requested candidate check.');
+    return candidateCheckNeedsSol(input.task, id, label, mode);
+  }));
+  const sol = needsSol.size ? await judges.sol(subset(input, needsSol)) : null;
+  const solChecks = new Map(sol?.checks.map(check => [check.id, check]));
+  const checks = input.task.rubric.map(({ id }): JudgeCheckVerdict => {
+    const measure = deterministic.get(id);
+    if (measure) return measure;
+    const first = geminiChecks.get(id)!;
+    const second = solChecks.get(id);
+    if (needsSol.has(id) && !second) throw new Error('Sol omitted a requested candidate check.');
+    if (mode === 'qualification') {
+      return { id, pass: first.label === 'pass' && second?.label === 'pass', reason: `Gemini (${first.label}): ${first.reason} Sol (${second!.label}): ${second!.reason}` };
+    }
+    // Match the archived Sol score on checks where calibration calls for escalation.
+    const vote = second ?? first;
+    return { id, pass: vote.label === 'pass', reason: vote.reason };
+  });
+  const calls = [gemini, sol].filter(call => call !== null);
+  return {
+    model: calls.map(call => call.model).join('+') || 'measures', usageStatus: 'subscription',
+    checks, overallPass: checks.every(check => check.pass), summary: `${checks.filter(check => check.pass).length}/${checks.length} checks passed.`,
+    durationMs: Math.round(performance.now() - start), settledMicros: 0, error: null,
+    inputTokens: combinedUsage(calls, 'inputTokens'), outputTokens: combinedUsage(calls, 'outputTokens'),
+    cachedInputTokens: combinedUsage(calls, 'cachedInputTokens'), candidateEvidence: { mode, measures: measured, gemini, sol },
+  };
+}
+
+function parseVerdict(value: unknown, ids: readonly string[]): Verdict {
+  if (!isRecord(value) || typeof value.durationMs !== 'number' || !Number.isSafeInteger(value.durationMs) || value.durationMs < 0) {
+    throw new Error('Invalid cached judge timing.');
+  }
+  const { usage } = value;
+  const token = (count: unknown): count is number => typeof count === 'number' && Number.isSafeInteger(count) && count >= 0;
+  if (usage !== null && (!isRecord(usage) || !token(usage.inputTokens) || !token(usage.outputTokens)
+    || !token(usage.cachedInputTokens) || usage.cachedInputTokens > usage.inputTokens)) {
+    throw new Error('Invalid cached judge usage.');
+  }
+  return {
+    durationMs: value.durationMs,
+    checks: parseCalibrationChecks(JSON.stringify({ checks: value.checks }), ids),
+    usage: usage as JudgeUsage,
+  };
+}
+
+export function hasQualificationEvidence({ item, record }: EvalReportTrial): boolean {
+  if (!record?.resultFile || record.modelRefusal) return true;
+  const evidence = record.judge?.candidateEvidence;
+  if (!evidence || evidence.mode !== 'qualification') return false;
+  const measured = new Map(evidence.measures.map(check => [check.id, check.pass]));
+  const checks = new Map(record.judge?.checks.map(check => [check.id, check.pass]));
+  return item.task.rubric.every(({ id }) => {
+    if (measured.has(id)) return checks.get(id) === measured.get(id);
+    if (evidence.gemini?.model !== CALIBRATION_MODELS['agy-cli'] || evidence.sol?.model !== CODEX_JUDGE_MODEL) return false;
+    const first = evidence.gemini.checks.find(check => check.id === id);
+    const second = evidence.sol.checks.find(check => check.id === id);
+    return first && second && checks.get(id) === (first.label === 'pass' && second.label === 'pass');
+  });
+}
+
+export function createCandidateJudge(root: string, signal: AbortSignal, canary = false) {
+  const caches = { dev: createJudgeCache(root, 'dev'), heldout: createJudgeCache(root, 'heldout') };
+  let agy: ReturnType<typeof openCalibrationJudge> | undefined;
+  let solProfile: Promise<string> | undefined;
+
+  async function cached(
+    split: EvalTaskSplit, input: JudgeInput, binding: string, model: string,
+    dispatch: (id: string) => Promise<Verdict>,
+  ): Promise<CandidateJudgeCall> {
+    input.signal?.throwIfAborted();
+    const identity = judgeCacheIdentity(input, JSON.stringify([JUDGE_CACHE_PROTOCOL, model, binding]));
+    const ids = input.task.rubric.map(check => check.id);
+    const entry = await caches[split].get(identity, value => parseVerdict(value, ids), () => {
+      input.signal?.throwIfAborted();
+      return dispatch(identity.key);
+    });
+    input.signal?.throwIfAborted();
+    return { ...entry.value, model, cacheHit: entry.hit };
+  }
+
+  return (input: JudgeInput, measured: readonly JudgeCheckVerdict[], split: EvalTaskSplit, onGeminiQuota: () => void) =>
+    judgeCandidateResult(input, canary ? [] : measured, canary || split === 'heldout' ? 'qualification' : 'development', {
+      async gemini(visual) {
+        const judge = await (agy ??= openCalibrationJudge('agy-cli', signal));
+        return cached(split, visual, `agy-cli/medium:${judge.executableProfile}`, judge.model, async blindId => {
+          const started = performance.now();
+          let usage: JudgeUsage = null;
+          const checks = await calibrateChecks(judge, visual, blindId, visual.signal ?? signal, value => { usage = value; }).catch(error => {
+            if (error instanceof Error && error.message.includes('subscription limit')) onGeminiQuota();
+            throw error;
+          });
+          return { checks, usage, durationMs: Math.round(performance.now() - started) };
+        });
+      },
+      async sol(visual) {
+        const profile = await (solProfile ??= installedPlannerProfile('codex-cli', CODEX_CLI_DEFAULT_EXECUTABLE, { PATH: process.env.PATH }));
+        return cached(split, visual, `codex-cli/high/fast:${profile}`, CODEX_JUDGE_MODEL, async () => {
+          const result = await runCodexCliJudge({ ...visual, strictChecks: true });
+          if (result.error !== null) throw new Error(result.error);
+          const checks = result.checks.map((check): CalibrationCheck => ({ id: check.id, label: check.pass ? 'pass' : 'fail', reason: check.reason }));
+          const { inputTokens, outputTokens, cachedInputTokens } = result;
+          const usage = inputTokens === null || outputTokens === null || cachedInputTokens == null ? null : { inputTokens, outputTokens, cachedInputTokens };
+          return { checks, usage, durationMs: result.durationMs };
+        });
+      },
+    });
+}

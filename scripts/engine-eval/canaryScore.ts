@@ -1,0 +1,144 @@
+import { isRecord } from '@/lib/guards';
+import { createHash } from 'node:crypto';
+import { readFile, realpath, stat } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { CALIBRATION_MODELS, parseCalibrationChecks } from './calibrationJudge';
+import { hasQualificationEvidence } from './candidateJudge';
+import type { EvalQueueItem } from './evalPlan';
+import type { EvalReportTrial } from './report';
+import { rubricReceiptDigest, scoreRubricReceipts } from './score';
+import { matchesScoreTrial, readDevScoreArchive, readScoreTrials } from './scoreArchive';
+import { resolvePrivateEvalFile } from './splitArtifacts';
+import { evalTaskSplit } from './taskSets';
+import { classifyTaskTier, type TaskPassCounts } from './taskTiers';
+
+export const CANARY_CONFIRM_TAG = 'confirm';
+type Arm = Awaited<ReturnType<typeof readDevScoreArchive>>;
+type Verdict = 'pass' | 'fail' | 'incomplete';
+
+async function readPrivateJson(path: string): Promise<unknown> {
+  return JSON.parse(await readFile(await resolvePrivateEvalFile(path, 'Held-out baseline evidence'), 'utf8')) as unknown;
+}
+
+async function readHeldoutArm(arm: Arm, items: readonly EvalQueueItem[], geminiPath: string) {
+  const root = await realpath(join(dirname(arm.scoreFile), 'heldout'));
+  if (root !== join(dirname(arm.scoreFile), 'heldout') || ((await stat(root)).mode & 0o077) !== 0
+    || await realpath(join(root, 'runs')) !== join(root, 'runs')) {
+    throw new Error('Expected the private baseline directory next to score.json.');
+  }
+  const trials = await readScoreTrials(items, () => root);
+  const sol = scoreRubricReceipts(trials);
+  if (!trials.every(matchesScoreTrial) || rubricReceiptDigest(new Map([...arm.rubric, ...sol])) !== arm.receiptDigest) {
+    throw new Error('Held-out baseline receipts are incomplete or differ from score.json.');
+  }
+
+  const keys = new Set(items.map(item => item.runKey));
+  const votes = new Map<string, Record<string, unknown>>();
+  const raw = await readFile(await resolvePrivateEvalFile(geminiPath, 'Held-out Gemini replay'), 'utf8');
+  for (const line of raw.split('\n').filter(Boolean)) {
+    const row: unknown = JSON.parse(line);
+    if (!isRecord(row) || typeof row.key !== 'string') throw new Error('Invalid saved Gemini verdict.');
+    if (keys.has(row.key)) votes.set(row.key, row);
+  }
+  const gemini = new Set<string>();
+  for (const { item, record } of trials) {
+    if (!record.resultFile) continue;
+    const vote = votes.get(item.runKey);
+    const base = `runs/${item.runKey}`;
+    const files = [base + '/source.png', base + '/result.png', ...(item.task.followup ? [base + '/original.png'] : [])];
+    if (record.sourceFile !== files[0] || record.resultFile !== files[1] || record.followup?.originalFile !== files[2]
+      || !vote || vote.error !== null || !Array.isArray(vote.assets) || vote.assets.length !== files.length) {
+      throw new Error('Held-out Gemini replay evidence is missing or mismatched.');
+    }
+    for (const [i, file] of files.entries()) {
+      const path = join(root, file);
+      if (await realpath(path) !== path || createHash('sha256').update(await readFile(path)).digest('hex') !== vote.assets[i]) {
+        throw new Error('Held-out Gemini verdict does not match its saved images.');
+      }
+    }
+    const checks = parseCalibrationChecks(JSON.stringify({ checks: vote.checks }), item.task.rubric.map(check => check.id));
+    if ((!record.modelRefusal || record.modelRefusal.role === 'judge') && checks.every(check => check.label === 'pass')) {
+      gemini.add(item.runKey);
+    }
+  }
+  return { sol, gemini };
+}
+
+export async function readHeldoutTaskPassCounts(
+  directory: string, items: readonly EvalQueueItem[], a: Arm, b: Arm,
+): Promise<ReadonlyMap<string, TaskPassCounts>> {
+  if (!items.length || items.some(item => evalTaskSplit(item.task) !== 'heldout')) {
+    throw new Error('Private tier registration requires the complete held-out trial keys.');
+  }
+  const binding = await readPrivateJson(join(directory, 'gemini-transport.json'));
+  if (!isRecord(binding) || binding.model !== CALIBRATION_MODELS['agy-cli'] || binding.votesPerOutput !== 1) {
+    throw new Error('Held-out tier registration requires the saved Gemini replay binding.');
+  }
+  const arms = await Promise.all([
+    readHeldoutArm(a, items, join(directory, 'gemini-main-a.jsonl')),
+    readHeldoutArm(b, items, join(directory, 'gemini-main-b.jsonl')),
+  ]);
+  const counts = new Map<string, TaskPassCounts>();
+  const repeats = new Map<string, EvalQueueItem[]>();
+  for (const item of items) {
+    const key = `${item.task.id}__${item.runTag}`;
+    const photos = repeats.get(key) ?? [];
+    photos.push(item);
+    repeats.set(key, photos);
+  }
+  for (const photos of repeats.values()) {
+    const id = photos[0]!.task.id;
+    const [sol, gemini] = counts.get(id) ?? [0, 0];
+    counts.set(id, [
+      sol + arms.filter(arm => photos.every(photo => arm.sol.get(photo.runKey)?.pass)).length,
+      gemini + arms.filter(arm => photos.every(photo => arm.gemini.has(photo.runKey))).length,
+    ]);
+  }
+  return counts;
+}
+
+export function canaryTaskIds(counts: ReadonlyMap<string, TaskPassCounts>): ReadonlySet<string> {
+  return new Set([...counts].filter(([, pair]) => classifyTaskTier(pair) === 'canary').map(([id]) => id));
+}
+
+export function canaryTrialVerdict(row: EvalReportTrial): Verdict {
+  const { record } = row;
+  if (!record || !matchesScoreTrial(row) || record.heldImageMicros > 0) return 'incomplete';
+  if (record.modelRefusal) return 'incomplete';
+  if (!record.resultFile) return 'fail';
+  if (!hasQualificationEvidence(row) || record.judge?.candidateEvidence?.measures.length !== 0) return 'incomplete';
+  return record.judge.overallPass ? 'pass' : 'fail';
+}
+
+export function summarizeCanaryAttempts(
+  counts: ReadonlyMap<string, TaskPassCounts>, initial: readonly EvalReportTrial[], confirmation: readonly EvalReportTrial[],
+) {
+  const photosByTask = (rows: readonly EvalReportTrial[]) => {
+    const grouped = new Map<string, Verdict[]>();
+    for (const row of rows) {
+      const id = row.item.task.id;
+      const verdicts = grouped.get(id) ?? [];
+      verdicts.push(canaryTrialVerdict(row));
+      grouped.set(id, verdicts);
+    }
+    return grouped;
+  };
+  const first = photosByTask(initial);
+  const second = photosByTask(confirmation);
+  const verdict = (photos: readonly Verdict[]): Verdict => {
+    if (photos.includes('incomplete')) return 'incomplete';
+    return photos.includes('fail') ? 'fail' : 'pass';
+  };
+  return [...first].map(([taskId, photos]) => {
+    const baseline = counts.get(taskId);
+    if (!baseline || classifyTaskTier(baseline) !== 'canary') throw new Error('Expected a registered canary baseline.');
+    const trial = verdict(photos);
+    const rerun = second.get(taskId);
+    const confirmed = trial === 'pass' ? null : rerun?.length === photos.length ? verdict(rerun) : 'incomplete';
+    const outcome = trial === 'pass' ? 'pass'
+      : confirmed === 'pass' ? 'cleared-on-confirmation'
+      : trial === 'fail' && confirmed === 'fail' ? 'regression' : 'incomplete';
+    const [sol, gemini] = baseline;
+    return { taskId, baseline: { sol, gemini, repeats: 6 }, trial, confirmation: confirmed, outcome };
+  });
+}

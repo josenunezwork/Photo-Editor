@@ -273,9 +273,24 @@ export interface JudgeResult {
   readonly summary: string;
   readonly inputTokens: number | null;
   readonly outputTokens: number | null;
+  readonly cachedInputTokens?: number | null;
   readonly settledMicros: number;
   readonly durationMs: number;
   readonly error: string | null;
+  readonly candidateEvidence?: Readonly<{
+    mode: 'development' | 'qualification';
+    measures: readonly JudgeCheckVerdict[];
+    gemini: CandidateJudgeCall | null;
+    sol: CandidateJudgeCall | null;
+  }>;
+}
+
+export interface CandidateJudgeCall {
+  readonly model: string;
+  readonly cacheHit: boolean;
+  readonly durationMs: number;
+  readonly usage: Pick<RecordedModelUsage, 'inputTokens' | 'outputTokens' | 'cachedInputTokens'> | null;
+  readonly checks: readonly Readonly<{ id: string; label: 'pass' | 'fail' | 'uncertain'; reason: string }>[];
 }
 
 export interface EvalTaskRunRecord {
@@ -362,7 +377,7 @@ export interface EvalTaskRunRecord {
   readonly candidates: readonly RecordedCandidate[];
   readonly outsideChange: OutsideChangeReport | null;
   readonly judge: JudgeResult | null;
-  readonly judgeProvider?: 'gemini' | 'codex-cli';
+  readonly judgeProvider?: 'gemini' | 'codex-cli' | 'agy-cli';
   readonly judgeSharesCriticModel?: boolean;
   readonly error: string | null;
 }

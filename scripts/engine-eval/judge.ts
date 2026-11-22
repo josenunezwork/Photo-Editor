@@ -4,6 +4,7 @@ import { GEMINI_LATEST_MODEL } from '@/lib/automation/provider/providerDefaults'
 import { isRecord } from '@/lib/guards';
 import { boundedGeminiJson, parseGeminiProviderUsage, upperGeminiModelCostMicros } from '../generalImageWorker/geminiProviderRouting';
 import { CODEX_CLI_DEFAULT_EXECUTABLE, codexProcessRefusalCause, runCodexCliProcess, verifyCodexExecutable } from '../generalImageWorker/codexCliProcess';
+import { codexCliModelUsage } from '../generalImageWorker/codexCliProtocol';
 import type { CodexQuotaPause } from './codexQuota';
 import { installedPlannerProfile } from '../generalImageWorker/engineSettings';
 import type { EvalBudgetTracker } from './budget';
@@ -69,6 +70,7 @@ export function judgeHoldMicros(model: string = GEMINI_LATEST_MODEL): number {
 }
 
 export interface JudgeInput {
+  readonly strictChecks?: boolean;
   readonly task: EvalTaskDefinition;
   readonly runKey: string;
   readonly source: RgbaImage;
@@ -143,11 +145,18 @@ function judgePrompt(input: JudgeInput, cropImages: readonly JudgeImage[], origi
   ].join('\n');
 }
 
-function parseJudgeVerdict(text: string, task: EvalTaskDefinition): Pick<JudgeResult, 'overallPass' | 'checks' | 'summary'> {
+function parseJudgeVerdict(text: string, task: EvalTaskDefinition, strict = false): Pick<JudgeResult, 'overallPass' | 'checks' | 'summary'> {
   if (!text.trim()) throw new Error('Judge returned empty text.');
 
   const parsed = JSON.parse(text) as unknown;
   if (!isRecord(parsed) || !Array.isArray(parsed.checks)) throw new Error('Judge JSON missing checks array.');
+  if (strict) {
+    const ids = parsed.checks.map(check => isRecord(check) && typeof check.pass === 'boolean'
+      && typeof check.reason === 'string' && check.reason.trim() ? check.id : null);
+    if (ids.length !== task.rubric.length || task.rubric.some(check => !ids.includes(check.id))) {
+      throw new Error('Judge did not return one verdict per requested check.');
+    }
+  }
 
   const verdictById = new Map<string, JudgeCheckVerdict>();
   for (const rawCheck of parsed.checks) {
@@ -177,7 +186,7 @@ function judgeSignal(signal: AbortSignal | undefined): AbortSignal {
   return signal ? AbortSignal.any([signal, timeout]) : timeout;
 }
 
-function failedJudgeVerdict(task: EvalTaskDefinition, message: string) {
+export function failedJudgeVerdict(task: EvalTaskDefinition, message: string) {
   return {
     overallPass: false,
     checks: task.rubric.map(item => Object.freeze({ id: item.id, pass: false, reason: 'Judge call errored.' })),
@@ -251,8 +260,10 @@ export async function runCodexCliJudge(input: JudgeInput): Promise<JudgeResult> 
       },
       call: codexQuota ? () => codexQuota.run(dispatch, dispatchSignal) : dispatch,
     });
-    const verdict = parseJudgeVerdict(new TextDecoder('utf-8', { fatal: true }).decode(processResult.lastMessage), input.task);
-    return Object.freeze({ ...receipt, ...verdict, sentPreservationCrops, durationMs: Date.now() - start, error: null });
+    const verdict = parseJudgeVerdict(new TextDecoder('utf-8', { fatal: true }).decode(processResult.lastMessage), input.task, input.strictChecks);
+    const usage = readSolJudgeUsage(processResult.stdout);
+    return Object.freeze({ ...receipt, ...verdict, sentPreservationCrops, durationMs: Date.now() - start, error: null,
+      inputTokens: usage?.inputTokens ?? null, outputTokens: usage?.outputTokens ?? null, cachedInputTokens: usage?.cachedInputTokens ?? null });
   } catch (error) {
     const message = error instanceof GeneralImageModelTurnError ? error.detail ?? error.message
       : error instanceof SyntaxError ? 'Judge returned invalid JSON.' : error instanceof Error ? error.message : 'Judge call failed.';
@@ -263,6 +274,18 @@ export async function runCodexCliJudge(input: JudgeInput): Promise<JudgeResult> 
       durationMs: Date.now() - start,
     });
   }
+}
+
+function readSolJudgeUsage(stdout: Uint8Array) {
+  for (const row of new TextDecoder().decode(stdout).split(/\r?\n/).reverse()) {
+    try {
+      const event: unknown = JSON.parse(row);
+      if (isRecord(event) && event.type === 'turn.completed') return codexCliModelUsage(event, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER);
+    } catch {
+      // A diagnostic line can coexist with the CLI's final usage event.
+    }
+  }
+  return null;
 }
 
 function prepareGeminiJudgeRequest(input: JudgeInput) {

@@ -66,6 +66,7 @@ if (args[0] === '--version') {
   process.stdin.on('end', () => {
     fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args, cwd: process.cwd(), images, schema, prompt, hasApiKey: !!process.env.OPENAI_API_KEY }) + '\\n');
     fs.writeFileSync(args[args.indexOf('-o') + 1], ${JSON.stringify(answer)});
+    console.log(JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 140, output_tokens: 28, cached_input_tokens: 120 } }));
   });
 }
 `, { mode: 0o700 });
@@ -84,6 +85,7 @@ it('uses fresh subscription sessions and sends the same ordered, labelled native
   const gemini = await runMultimodalJudge({ ...input, apiKey: 'fixture-key', budget, fetcher });
   const first = await runCodexCliJudge(input);
   expect(first).toMatchObject({ provider: 'codex-cli', model: CODEX_JUDGE_MODEL, usageStatus: 'subscription', settledMicros: 0, error: null, overallPass: false, sentPreservationCrops: expectedCrops });
+  expect(first).toMatchObject({ inputTokens: 140, outputTokens: 28, cachedInputTokens: 120 });
   const second = await runCodexCliJudge(input);
   expect(second).toMatchObject({ overallPass: gemini.overallPass, checks: gemini.checks, summary: gemini.summary });
   expect(gemini).toMatchObject({ error: null, sentPreservationCrops: expectedCrops });
@@ -136,6 +138,11 @@ it('records the sent crops even when the Codex verdict is malformed', async () =
   await expect(runCodexCliJudge(input)).resolves.toMatchObject({
     settledMicros: 0, usageStatus: 'subscription', overallPass: false, error: 'Judge returned invalid JSON.', sentPreservationCrops: expectedCrops,
   });
+});
+
+it('rejects missing visual verdicts when candidate scoring requires complete Sol evidence', async () => {
+  await fakeCodex(JSON.stringify({ overallPass: true, checks: [{ id: 'one', pass: true, reason: 'Within mask.' }] }));
+  expect((await runCodexCliJudge({ ...input, strictChecks: true })).error).toBe('Judge did not return one verdict per requested check.');
 });
 
 it('keeps native crop dimensions when whole images are resized', async () => {

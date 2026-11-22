@@ -58,6 +58,8 @@ export interface EvalScore {
   readonly protocol: string;
   readonly cohortDigest: string;
   readonly receiptDigest: string;
+  readonly devCohortDigest?: string;
+  readonly devReceiptDigest?: string;
   readonly cohorts: readonly CohortScore[];
   readonly families: readonly FamilyScore[];
 }
@@ -194,24 +196,32 @@ interface PairedEstimate {
 
 const BOOTSTRAP_SAMPLES = 10_000;
 // Normal approximation for 80% power at a two-sided 10% significance level.
-const DETECTABLE_DIFFERENCE_MULTIPLIER = 1.644853627 + 0.841621234;
+export const DETECTABLE_DIFFERENCE_MULTIPLIER = 1.644853627 + 0.841621234;
 
-interface PhotoDifference {
+export interface PhotoDifference {
   weightedSum: number;
   weight: number;
 }
 
-export function bootstrapPhotoDifferences(byPhoto: ReadonlyMap<string, PhotoDifference>): PairedEstimate | null {
-  const clusters = [...byPhoto].sort(([a], [b]) => a.localeCompare(b)).map(([, cluster]) => cluster);
+export function photoDifferenceStats(clusters: readonly PhotoDifference[]) {
   const photos = clusters.length;
   if (!photos) return null;
   const weight = clusters.reduce((total, cluster) => total + cluster.weight, 0);
   const difference = clusters.reduce((total, cluster) => total + cluster.weightedSum, 0) / weight;
-  if (photos < 2) return { difference, photos, interval: null, detectableDifference: null };
+  if (photos < 2) return { difference, photos, standardError: null };
 
   // Use cluster residuals so repeated tasks on the same source do not inflate precision.
   const squaredResiduals = clusters.reduce((total, cluster) => total + (cluster.weightedSum - cluster.weight * difference) ** 2, 0);
   const standardError = Math.sqrt(squaredResiduals * photos / (photos - 1)) / weight;
+  return { difference, photos, standardError };
+}
+
+export function bootstrapPhotoDifferences(byPhoto: ReadonlyMap<string, PhotoDifference>): PairedEstimate | null {
+  const clusters = [...byPhoto].sort(([a], [b]) => a.localeCompare(b)).map(([, cluster]) => cluster);
+  const stats = photoDifferenceStats(clusters);
+  if (!stats) return null;
+  const { difference, photos, standardError } = stats;
+  if (standardError === null) return { difference, photos, interval: null, detectableDifference: null };
   let seed = 60984;
   const samples = Array.from({ length: BOOTSTRAP_SAMPLES }, () => {
     let sum = 0;
@@ -232,12 +242,12 @@ export function bootstrapPhotoDifferences(byPhoto: ReadonlyMap<string, PhotoDiff
   };
 }
 
-function pairedEstimate(
+export function pairedPhotoDifferences(
   items: readonly ScoreItem[],
   baseline: ReadonlyMap<string, RubricObservation>,
   candidate: ReadonlyMap<string, RubricObservation>,
   deliveredOnly: boolean,
-): PairedEstimate | null {
+): ReadonlyMap<string, PhotoDifference> {
   const byRequest = new Map<string, { photo: string; taskPhotoWeight: number; repeatDifferences: number[] }>();
   for (const item of items) {
     const before = baseline.get(item.runKey);
@@ -259,30 +269,33 @@ function pairedEstimate(
     cluster.weight += taskPhotoWeight;
     byPhoto.set(photo, cluster);
   }
-  return bootstrapPhotoDifferences(byPhoto);
+  return byPhoto;
 }
 
 export function compareRubricScores(
   items: readonly ScoreItem[],
   baseline: ReadonlyMap<string, RubricObservation>,
   candidate: ReadonlyMap<string, RubricObservation>,
+  includeFamilies = true,
 ) {
   return COHORT_ORDER.flatMap(cohort => {
     const rows = items.filter(item => item.task.status === 'frontier' && scoreCohorts(item).includes(cohort));
     if (!rows.length) return [];
     const matched = rows.filter(item => baseline.has(item.runKey) && candidate.has(item.runKey));
-    const families = [...new Set(matched.map(item => item.task.category))].sort();
+    const estimate = (sample: readonly ScoreItem[], deliveredOnly: boolean) =>
+      bootstrapPhotoDifferences(pairedPhotoDifferences(sample, baseline, candidate, deliveredOnly));
+    const families = includeFamilies ? [...new Set(matched.map(item => item.task.category))].sort() : [];
     return [{
       cohort,
       matched: matched.length,
       planned: rows.length,
       baseline: rubricTotals(matched.map(item => baseline.get(item.runKey)!)),
       candidate: rubricTotals(matched.map(item => candidate.get(item.runKey)!)),
-      allRequests: pairedEstimate(matched, baseline, candidate, false),
-      bothDelivered: pairedEstimate(matched, baseline, candidate, true),
+      allRequests: estimate(matched, false),
+      bothDelivered: estimate(matched, true),
       familyRegressions: families.flatMap(family => {
-        const estimate = pairedEstimate(matched.filter(item => item.task.category === family), baseline, candidate, false);
-        return estimate?.interval && estimate.interval[1] < 0 ? [{ family, ...estimate }] : [];
+        const result = estimate(matched.filter(item => item.task.category === family), false);
+        return result?.interval && result.interval[1] < 0 ? [{ family, ...result }] : [];
       }),
     }];
   });
