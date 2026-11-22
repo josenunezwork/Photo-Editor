@@ -22,6 +22,7 @@ import { GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID, type GeneralImageLocalRepairInput
 import { GENERAL_IMAGE_CONTINUATION_PARENT_ID } from '@/lib/automation/generalImage/continuationReviewTypes';
 import { getVerifiedContinuationReview, getVerifiedMaskBoundaryReview, getVerifiedOverlayPlateReview, getVerifiedPartialApplicationReview, type VerifiedContinuationReview, type VerifiedOverlayPlateReview, type VerifiedPartialApplicationReview } from './workingInputReview';
 import { isOverlayTextRemovalTask } from './overlayPlateRestore';
+import { requiresOverlayTextRestoration } from '@/lib/automation/generalImage/overlayTextGuard';
 import { requestContract } from '@/lib/automation/generalImage/requestContract';
 import { buildBeforeAfterOverviewSheet, buildMultiCandidateOverviewSheet, buildRegionOverviewSheet, downsampleOverviewPng } from './overviewSheet';
 import {
@@ -342,6 +343,7 @@ function activeIntentText(goal: string, userDirections: readonly string[] = []):
 
 /** Classifies a task goal (and newest steering directions) into its prompt-routing intent class. */
 export function classifyGeneralImageTaskIntent(goal: string, userDirections: readonly string[] = []): GeneralImageTaskIntent {
+  if (requestContract(goal, userDirections).replacesBackground) return 'general';
   return classifyIntentText(activeIntentText(goal, userDirections));
 }
 
@@ -642,7 +644,8 @@ function evaluateOverlayTextPlateInspection(
   overlayPlateReview: VerifiedOverlayPlateReview | null,
 ): OverlayTextPlateInspectionState | null {
   if (request.role !== 'critic' || !request.shareEvidence) return null;
-  if (overlayPlateReview === null && !isOverlayTextRemovalTask([request.goal, ...request.userDirections])) return null;
+  const contract = requestContract(request.goal, request.userDirections);
+  if (contract.replacesBackground || overlayPlateReview === null && !requiresOverlayTextRestoration(contract)) return null;
   const source = request.assets.find(asset => asset.role === 'source');
   const width = overlayPlateReview?.width ?? source?.width ?? 1;
   const height = overlayPlateReview?.height ?? source?.height ?? 1;

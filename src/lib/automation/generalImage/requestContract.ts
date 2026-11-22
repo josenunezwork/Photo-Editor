@@ -12,6 +12,8 @@ export interface GeneralImageRequestContract {
   readonly protected: readonly string[];
 }
 
+type SizeFamily = 'framing' | 'upscale' | 'background';
+
 const REMOVE = /\b(?:remove|erase|delete|strip|wipe|clear)\b/iu;
 const BADGE = /\b(?:logos?|badges?|seals?|stickers?|emblems?|brand\s+marks?)\b/iu;
 const OVERLAY = /\b(?:text|lettering|words?|letters?|promo(?:tional)?|watermarks?|overlays?|captions?|typography)\b/iu;
@@ -38,7 +40,7 @@ export function requestContract(goal: string, directions: readonly string[] = []
   const families = new Set<GeneralImagePreservationFamily>();
   const protectedDetails = new Set<string>();
   let targetSize: GeneralImageRequestContract['targetSize'] = null;
-  let sizeFamily: 'framing' | 'upscale' | 'background' | null = null;
+  let sizeFamily: SizeFamily | null = null;
   for (const instruction of [goal, ...directions]) {
     const standaloneUpscale = parseGeneralImageUpscaleRequest(instruction);
     const clauses = instruction.split(CLAUSE_SEPARATOR);
@@ -60,7 +62,7 @@ export function requestContract(goal: string, directions: readonly string[] = []
       const target = removalTarget(edit);
       const surfaceText = target !== undefined && SURFACE_TEXT.test(target);
       const background = BACKGROUND_CHANGE.test(edit) || SUBJECT_ISOLATION.test(edit);
-      const dimensionFamily = upscale ? 'upscale' : framing ? 'framing' : background ? 'background' : sizeFamily ?? 'framing';
+      const dimensionFamily: SizeFamily = upscale ? 'upscale' : framing ? 'framing' : background ? 'background' : sizeFamily ?? 'framing';
       const matches: readonly [GeneralImagePreservationFamily, boolean][] = [
         ['glass', isGeneralImageGlassContentsIntent(edit)],
         ['composite', COMPOSITE.test(edit)],

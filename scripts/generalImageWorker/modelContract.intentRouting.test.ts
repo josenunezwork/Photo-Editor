@@ -118,6 +118,11 @@ describe('intent-split planner and critic guidance', () => {
     expect(classifyGeneralImageTaskIntent(BENCH_PROMPTS[0]!.prompt, ['Actually make this locker dark blue.'])).toBe('recolor');
   });
 
+  it('uses the active backdrop and framing scope for worker review routing', () => {
+    expect(classifyGeneralImageTaskIntent('Erase the red caption.', ['Replace the backdrop with white.'])).toBe('general');
+    expect(classifyGeneralImageTaskIntent('Straighten the photograph and crop it to 1200 × 900.')).toBe('general');
+  });
+
   it('stops over-constraining erase-reconstruct and composite-realism prompts while keeping role-static instructions cacheable', () => {
     const erase = prepareGeneralImageModelContract(makePlannerRequest(BENCH_PROMPTS[2]!.prompt));
     const glass = prepareGeneralImageModelContract(makePlannerRequest(BENCH_PROMPTS[0]!.prompt));
