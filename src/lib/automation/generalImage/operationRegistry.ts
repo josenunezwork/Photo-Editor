@@ -2,6 +2,7 @@ import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/e
 import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
 import type { Size } from '@/lib/marketplace/types';
 import { generalImageFramePreviewSize } from './framing';
+import { requestContract } from './requestContract';
 import { generalImageUpscaleDimensions, generalImageUpscaleRefusal, UPSCALE_MODEL_SCALE } from './upscale';
 
 export const GENERAL_IMAGE_OPERATION_PLAN = 'general-image-operation-plan-v1';
@@ -187,6 +188,9 @@ export function generalImageOperationPlanAllowed(reply: GeneralImageOperationPla
         const size = width ? { width, height } : square ? { width: Math.min(scene.native.width, scene.native.height), height: Math.min(scene.native.width, scene.native.height) } : scene.native;
         return generalImageFramePreviewSize(size) !== null && marginPixels < Math.min(size.width, size.height) / 2;
       }
+      case 'straighten':
+        return reply.operations.slice(0, index).every(previous =>
+          previous.kind === 'remove-corner-mark' || previous.kind === 'replace-logo');
       case 'adjust-tone-colour':
         return index === reply.operations.length - 1;
       case 'upscale':
@@ -230,10 +234,29 @@ export function parseGeneralImageOperationScene(value: unknown): GeneralImageOpe
 export function generalImageOperationReplyAllowed(
   reply: { readonly kind: string },
   scene: GeneralImageOperationScene | undefined,
+  goal: string,
 ): boolean {
   if (reply.kind === 'operation-plan' || reply.kind === 'operation-cannot') {
     const parsed = parseGeneralImageOperationPlanReply(reply);
-    return !!scene && !!parsed && generalImageOperationPlanAllowed(parsed, scene);
+    return !!scene && !!parsed && generalImageOperationPlanAllowed(parsed, scene)
+      && (parsed.kind === 'operation-cannot' || coversRecognizedEdits(parsed.operations, goal));
   }
   return scene === undefined || reply.kind === 'question';
+}
+
+// The planner interprets the full request. Reject a partial reply when the existing preservation contract detects it.
+function coversRecognizedEdits(operations: readonly GeneralImageOperation[], goal: string): boolean {
+  const { families, protected: protections } = requestContract(goal);
+  const includes = (...kinds: GeneralImageOperationKind[]) => operations.some(operation => kinds.includes(operation.kind));
+  if (protections.some(text => /^(?:the |this |current |original |existing )*(?:background|backdrop)\b/iu.test(text))
+    && includes('replace-background', 'adjust-tone-colour')) return false;
+  return families.every(family => {
+    switch (family) {
+      case 'background': return includes('replace-background');
+      case 'framing': return includes('frame', 'straighten');
+      case 'badge': return includes('remove-corner-mark', 'replace-logo');
+      case 'upscale': return includes('upscale');
+      default: return false;
+    }
+  });
 }

@@ -2794,7 +2794,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           const receipt = result && bindReceipt(result.receipt, parsed, admittedPolicy, ceiling);
           if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) return;
           if (!proposal || !receipt || (parsed.planRequired && proposal.kind !== 'plan' && proposal.kind !== 'question' && !(proposal.kind === 'finish' && proposal.outcome === 'unsupported')) || (proposal.kind === 'method-create' && (parsed.routing.route !== 'repair' || (proposal.definition.artifact.kind === 'image-service' && !parsed.imageServicesAllowed)))) { send(response, 502, { code: 'invalid-provider-result' }, origin); return; }
-          if (!generalImageOperationReplyAllowed(proposal, parsed.operationScene)) {
+          if (!generalImageOperationReplyAllowed(proposal, parsed.operationScene, parsed.goal)) {
             throw new GeneralImageModelTurnError('invalid-proposal', receipt, 'operation plan exceeds the admitted scene or request');
           }
           const chainProposal = proposal.kind === 'chain' ? proposal : proposal.kind === 'plan' && proposal.initialAction?.kind === 'chain' ? proposal.initialAction : null;

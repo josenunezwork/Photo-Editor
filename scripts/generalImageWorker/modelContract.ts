@@ -2326,7 +2326,7 @@ export function validateGeneralImageModelProposal(value: unknown, request: Gener
   continuationReviewContext(request);
   const reviewed = request.role === 'critic' ? projectSourceComparison(value, request) : value;
   const proposal = modelProposal(reviewed, request.role, request.role === 'planner' ? request.methodPreparedReference : undefined, request.role === 'planner' ? request.methodSupportSet : undefined);
-  if (!generalImageOperationReplyAllowed(proposal, request.operationScene)) throw notAllowed(proposal);
+  if (!generalImageOperationReplyAllowed(proposal, request.operationScene, request.goal)) throw notAllowed(proposal);
   if (request.operationScene) return proposal;
   if (proposal.kind === 'round-forecast') {
     const context = request.roundForecast;

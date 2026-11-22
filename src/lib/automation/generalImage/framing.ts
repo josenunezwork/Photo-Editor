@@ -60,6 +60,7 @@ export interface GeneralImageRetainedFrame {
   readonly transform: GeneralImageFrameTransform;
   readonly subjectMask: (Size & { readonly alpha8Base64: string }) | null;
   readonly requestedSize: Size | null;
+  readonly operationRaster?: import('./operationPlanRunner').GeneralImageRetainedOperationRaster;
   readonly localRaster?: Readonly<{
     background: readonly [number, number, number] | 'transparent' | null;
     padding: readonly [number, number, number] | null;
@@ -88,7 +89,8 @@ export function issueGeneralImageFrameKeep(keep: GeneralImageFrameKeep): General
 export function verifyGeneralImageFrameKeep(keep: GeneralImageFrameKeep, binding: GeneralImageSourceBinding, source: GeneralImagePixels, pixels: GeneralImagePixels): boolean {
   return issuedKeeps.has(keep) && keep.binding === binding && keep.pixels === pixels && keep.source.rgbaBase64 === source.rgbaBase64
     && sameFrameSize(source, keep.transform.source) && sameFrameSize(pixels, keep.transform.output)
-    && (!keep.requestedSize || sameFrameSize(pixels, generalImageFramePreviewSize(keep.requestedSize) ?? { width: 0, height: 0 }))
+    && (!keep.requestedSize || sameFrameSize(pixels, generalImageFramePreviewSize(keep.requestedSize) ?? { width: 0, height: 0 })
+      || keep.operationRaster !== undefined && sameFrameSize(keep.transform.source, keep.transform.output))
     && (!keep.subjectMask || sameFrameSize(source, keep.subjectMask));
 }
 

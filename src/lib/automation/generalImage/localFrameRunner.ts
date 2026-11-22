@@ -7,7 +7,7 @@ import { generalImageRetainedFrameMatte, measureGeneralImageFramingMargins, rend
 import { measureLocalMethodPlacement, planLocalMethodLayout } from './methodLocalFraming';
 import { deriveClassicalSubject, estimateStudioSweepField, localMethodWorkingSource, STUDIO_GLASS_SUBJECT_ROUTE } from './methodLocalSubject';
 import { bytesToBase64, decodeGeneralImagePixels, encodeGeneralImagePixels } from './pixels';
-import { readLocalFrameRequest } from './localFrameRequest';
+import { readLocalFrameRequest, type LocalFrameRequest } from './localFrameRequest';
 import type { GeneralImagePixels } from './types';
 
 export interface LocalPhotoFrameDraft {
@@ -59,17 +59,39 @@ export function prepareLocalPhotoFrame(goal: string, source: GeneralImagePixels,
   if (existing?.goal === goal && sameFrameSize(existing.native, native)) return existing.draft;
   const request = readLocalFrameRequest(goal);
   if (!request) return null;
-  const requestedSize = request.size ?? (request.square ? { width: Math.min(native.width, native.height), height: Math.min(native.width, native.height) } : { width: native.width, height: native.height });
-  const output = generalImageFramePreviewSize(requestedSize);
-  const data = output && decodeGeneralImagePixels(source);
-  if (!output || !data) return null;
-  const sourceSize = { width: source.width, height: source.height };
-  const sourceImage = { ...sourceSize, data };
-  const { evidence, working } = deriveClassicalSubject({ ...sourceSize, rgba: data });
+  const data = decodeGeneralImagePixels(source);
+  if (!data) return null;
+  const sourceImage = { width: source.width, height: source.height, data };
+  const { evidence, working } = deriveClassicalSubject({ width: source.width, height: source.height, rgba: data });
   const matte = evidence.alpha;
   const refractiveTrimap = evidence.route === STUDIO_GLASS_SUBJECT_ROUTE;
   const sourceAlphaCutout = evidence.route === 'source-alpha';
   if (!matte || (evidence.route !== 'plain-background' && !sourceAlphaCutout && !refractiveTrimap)) return null;
+  const result = executeLocalPhotoFrame(request, sourceImage, native, { matte, refractiveTrimap, sourceAlphaCutout, working });
+  if (!result) return null;
+  const { frame, rgba, measured } = result;
+  const pixels = encodeGeneralImagePixels(frame.transform.output.width, frame.transform.output.height, rgba);
+  if (!pixels || sameFrameSize(pixels, source) && pixels.rgbaBase64 === source.rgbaBase64 && sameFrameSize(source, frame.requestedSize!)) return null;
+  let opaquePixels = 0;
+  for (let offset = 3; offset < rgba.length; offset += 4) if (rgba[offset] === 255) opaquePixels++;
+  const draft = Object.freeze({ pixels: Object.freeze(pixels), frame, opaquePixels, measured });
+  prepared.set(source, { goal, native: { width: native.width, height: native.height }, draft });
+  return draft;
+}
+
+export interface LocalPhotoFrameFacts {
+  readonly matte: Uint8Array;
+  readonly working: RgbaImage;
+  readonly sourceAlphaCutout: boolean;
+  readonly refractiveTrimap: boolean;
+}
+
+export function executeLocalPhotoFrame(request: LocalFrameRequest, sourceImage: RgbaImage, native: Size, facts: LocalPhotoFrameFacts) {
+  const { matte, working, refractiveTrimap, sourceAlphaCutout } = facts;
+  const sourceSize = { width: sourceImage.width, height: sourceImage.height };
+  const requestedSize = request.size ?? (request.square ? { width: Math.min(native.width, native.height), height: Math.min(native.width, native.height) } : { width: native.width, height: native.height });
+  const output = generalImageFramePreviewSize(requestedSize);
+  if (!output) return null;
   const box = wholeProductBounds(matte, sourceSize);
   if (!box) return null;
   const limitingEdge = output.width / box.width <= output.height / box.height ? requestedSize.width : requestedSize.height;
@@ -77,9 +99,9 @@ export function prepareLocalPhotoFrame(goal: string, source: GeneralImagePixels,
   if (margin >= 0.5) return null;
   const placement = request.frame ? planLocalMethodLayout(box, sourceSize, output, margin) : null;
   if (request.frame && !placement) return null;
-  const scale = placement?.scale ?? Math.min(output.width / source.width, output.height / source.height);
-  const centerX = placement ? (output.width / 2 - placement.translateX) / scale : source.width / 2;
-  const centerY = placement ? (output.height / 2 - placement.translateY) / scale : source.height / 2;
+  const scale = placement?.scale ?? Math.min(output.width / sourceSize.width, output.height / sourceSize.height);
+  const centerX = placement ? (output.width / 2 - placement.translateX) / scale : sourceSize.width / 2;
+  const centerY = placement ? (output.height / 2 - placement.translateY) / scale : sourceSize.height / 2;
   const transform = parseGeneralImageFrameTransform({ source: sourceSize, output, centerX, centerY, scale, rotation: 0 });
   if (!transform) return null;
   const border = !request.background && !sourceAlphaCutout ? cutoutBorderStatistics(working) : null;
@@ -103,12 +125,5 @@ export function prepareLocalPhotoFrame(goal: string, source: GeneralImagePixels,
     const tolerance = 3 / Math.min(output.width, output.height);
     if (verified.positionError > tolerance || verified.fillError > tolerance) return null;
   }
-  const pixels = encodeGeneralImagePixels(output.width, output.height, rgba);
-  if (!pixels || sameFrameSize(pixels, source) && pixels.rgbaBase64 === source.rgbaBase64 && sameFrameSize(source, requestedSize)) return null;
-  let opaquePixels = 0;
-  for (let offset = 3; offset < rgba.length; offset += 4) if (rgba[offset] === 255) opaquePixels++;
-  const draft = Object.freeze({ pixels: Object.freeze(pixels), frame, opaquePixels,
-    measured: Object.freeze(request.frame ? ['output-size', 'subject-position', 'subject-fill'] : ['output-size']) });
-  prepared.set(source, { goal, native: { width: native.width, height: native.height }, draft });
-  return draft;
+  return { frame, rgba, measured: Object.freeze(request.frame ? ['output-size', 'subject-position', 'subject-fill'] : ['output-size']) };
 }

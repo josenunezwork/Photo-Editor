@@ -2051,10 +2051,15 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
       if (selected.frame && !frame) throw new Error('A framed result is missing its retained operation.');
       if (frame) {
         const { width, height } = frame.requestedSize ?? nativeSource;
-        const data = frame.localRaster
-          ? (await import('@/lib/automation/generalImage/localFrameRunner')).renderRetainedLocalPhotoFrame(nativeSource, { width, height }, frame)
-          : renderGeneralImageFrame(nativeSource, { width, height }, frame.transform, generalImageRetainedFrameMatte(frame));
-        resultImage = { width, height, data };
+        if (frame.operationRaster) {
+          const { renderRetainedOperationPreviewTone, renderRetainedOperationRaster } = await import('@/lib/automation/generalImage/operationPlanRunner');
+          resultImage = renderRetainedOperationPreviewTone(renderRetainedOperationRaster(nativeSource, frame.operationRaster), frame.operationRaster.tone);
+        } else {
+          const data = frame.localRaster
+            ? (await import('@/lib/automation/generalImage/localFrameRunner')).renderRetainedLocalPhotoFrame(nativeSource, { width, height }, frame)
+            : renderGeneralImageFrame(nativeSource, { width, height }, frame.transform, generalImageRetainedFrameMatte(frame));
+          resultImage = { width, height, data };
+        }
       } else if (scalePlan && scalePlan.downscaled && selected.pixels.width === workingWidth && selected.pixels.height === workingHeight) {
         const composited = compositeWholePhotoFullBuffer(
           nativeSource.data,

@@ -1,3 +1,6 @@
+import { GENERAL_IMAGE_OPERATION_COPY as OPERATION_COPY } from '@/lib/automation/generalImage/operationPlanCopy';
+import { GENERAL_IMAGE_OPERATIONS, GENERAL_IMAGE_OPERATION_PREVIEW_EDGE, generalImageOperationReplyAllowed, operationUpscaleTarget, parseGeneralImageOperationPlanReply } from '@/lib/automation/generalImage/operationRegistry';
+import { renderGeneralImagePreviewFromBytes, yieldPixelSlice } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_FRAME_PROGRAM_PREFIX, generalImageFrameAllowed, generalImageFramePreviewSize, issueGeneralImageFrameKeep, parseGeneralImageFrameOperation, parseGeneralImageFrameTransform, requestedGeneralImageFrameSize, sameFrameSize, sameGeneralImageFrameTransform, type GeneralImageRetainedFrame } from '@/lib/automation/generalImage/framing';
 import { planGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
 import { LOCAL_FRAME_COPY } from '@/lib/automation/generalImage/localFrameCopy';
@@ -7164,14 +7167,17 @@ export function createGeneralImageTaskController(
     }
   };
 
-  const deliverLocalFrame = ({ pixels, frame, measured, opaquePixels }: LocalPhotoFrameDraft) => {
-    abort = new AbortController();
+  const deliverLocalFrame = ({ pixels, frame, measured, opaquePixels }: LocalPhotoFrameDraft, planned = false) => {
+    if (!planned) {
+      abort = new AbortController();
+      deadline = now() + taskTimeoutMs;
+    }
+    running = false;
     placeholderRequirement = false;
-    const startedAt = now();
-    deadline = startedAt + taskTimeoutMs;
+    const startedAt = planned ? view.startedAt : now();
     const size = frame.requestedSize ?? pixels;
-    const summary = LOCAL_FRAME_COPY.ready(size.width, size.height);
-    const reviewSummary = measured.includes('subject-fill') ? LOCAL_FRAME_COPY.checkedPlacement : LOCAL_FRAME_COPY.checkedSize;
+    const summary = planned ? OPERATION_COPY.ready(size.width, size.height) : LOCAL_FRAME_COPY.ready(size.width, size.height);
+    const reviewSummary = planned ? OPERATION_COPY.checked : measured.includes('subject-fill') ? LOCAL_FRAME_COPY.checkedPlacement : LOCAL_FRAME_COPY.checkedSize;
     const totalPixels = pixels.width * pixels.height;
     const candidate: GeneralImageCandidate = Object.freeze({
       id: `candidate-${++candidateSequence}`, pixels, frame: frame.transform, summary, reviewSummary,
@@ -7195,7 +7201,7 @@ export function createGeneralImageTaskController(
     import('@/lib/automation/generalImage/localFrameRunner').then(({ prepareLocalPhotoFrame }) =>
       signal.aborted ? null : prepareLocalPhotoFrame(goal, source, nativeSize)).catch(() => null);
 
-  const runLocalUpscale = async (request: GeneralImageUpscaleRequest) => {
+  const runLocalUpscale = async (request: GeneralImageUpscaleRequest, planned = false) => {
     const captured = input!;
     const source = sourceAsset(captured.assets)!;
     const binding = captured.binding!;
@@ -7206,7 +7212,7 @@ export function createGeneralImageTaskController(
     abort = controller;
     running = true;
     deadlineDelivery = null;
-    status = null;
+    if (!planned) status = null;
     const current = () => live(run) && input === captured && view.taskId === taskId && view.intentRevision === revision && pendingDirection === null;
     const target = generalImageUpscaleDimensions(source, request);
     const blocked = captured.assets.length !== 1 || captured.areaEdit || captured.canonicalRegionKey || captured.canonicalRegion || captured.selectedMethods?.length
@@ -7245,7 +7251,7 @@ export function createGeneralImageTaskController(
           meanAbsoluteDelta: fidelity.meanAbsoluteDelta, maxOutsideMaskDelta: null, opaquePixels: fidelity.opaquePixels,
         }),
       });
-      let gate: GeneralImageDeliveryGateResult = Object.freeze({ pass: true, failures: Object.freeze([]), measured: Object.freeze(['upscale-source-fidelity']) });
+      let gate: GeneralImageDeliveryGateResult = Object.freeze({ pass: true, failures: Object.freeze([]), measured: Object.freeze(planned ? [...GENERAL_IMAGE_OPERATIONS.upscale.measurements] : ['upscale-source-fidelity']) });
       if (deliveryGate && captured.sharePreviews) {
         // The identity check compares the same field of view in source coordinates. The full-resolution raster stays in the editor.
         upscaleUsedWorker = true;
@@ -7279,6 +7285,86 @@ export function createGeneralImageTaskController(
       recordTask(phase);
     } catch {
       if (current()) fail(run, 'planner-unsupported', UPSCALE_COPY.unavailable, 'unsupported');
+    } finally {
+      endRequest(active);
+    }
+  };
+
+  const tryOperationPlan = async (runEpoch: number): Promise<boolean> => {
+    const captured = input;
+    if (!status?.operationPlan || !captured?.sharePreviews || view.modelCalls !== 0 || view.intentRevision !== 0
+      || view.step !== 1 || captured.areaEdit || captured.canonicalRegionKey || captured.canonicalRegion
+      || captured.requireInitialPlan || captured.selectedMethods?.length || captured.candidateCount === 3
+      || captured.originalReferenceSharing || captured.assets.some(asset => asset.role === 'mask')
+      || captured.assets.length > 2 || captured.assets.filter(asset => asset.role === 'source').length !== 1) return false;
+    const source = sourceAsset(captured.assets)!;
+    const reference = captured.assets.find(asset => asset.role === 'reference');
+    const signal = abort!.signal;
+    const current = () => live(runEpoch) && input === captured && view.intentRevision === 0 && pendingDirection === null;
+    const { measureGeneralImageOperationScene } = await import('@/lib/automation/generalImage/operationSceneFacts');
+    if (!current()) return false;
+    const facts = measureGeneralImageOperationScene(source, captured.nativeSourceSize ?? source, reference,
+      !!options.upscale || typeof document !== 'undefined');
+    if (!facts || reference && !facts.scene.logoReference) return false;
+
+    // The ordinary turn owns the model reservation and worker grant, including the original fallback permissions.
+    const request: GeneralImageModelRequest = {
+      version: GENERAL_IMAGE_PROTOCOL, operationScene: facts.scene, taskId: view.taskId!, assignmentId: view.assignmentId!,
+      assignmentAllowanceMicros: assignmentAllowance,
+      ...(captured.assignmentModelAllowanceMicros === undefined ? {} : { assignmentModelAllowanceMicros: captured.assignmentModelAllowanceMicros }),
+      ...(captured.assignmentTotalAllowanceMicros === undefined ? {} : { assignmentTotalAllowanceMicros: captured.assignmentTotalAllowanceMicros }),
+      ...modelCallCapField, ...plannerCallBudgetFields(false),
+      intentEpoch: 0, role: 'planner', routingPolicyId: status.modelRouting.policyId, routing: { route: 'routine', reason: 'routine' },
+      maxModelCostMicros: captured.maxModelCostMicros, maxImageCostMicros: captured.maxImageCostMicros,
+      imageServicesAllowed: imageServiceCapacity() && !refusalGuard.imageEditsDisabled(),
+      ...(status.imageService ? { imageService: status.imageService } : {}), shareEvidence: true, planAllowed: false,
+      goal: view.goal, assets: captured.assets.map(({ id, name, role, width, height }) => ({ id, name, role, width, height })),
+      previews: [renderGeneralImagePreviewFromBytes(source.width, source.height, facts.source.data, source.id, 'source', GENERAL_IMAGE_OPERATION_PREVIEW_EDGE)],
+      journal: [], feedback: '', previousProgram: null, observations: [], userDirections: [],
+      remainingExperiments: GENERAL_IMAGE_LIMITS.maxExperiments, remainingInspections: 0,
+      requirements: view.requirements.map(({ id, text, status }) => ({ id, text, status })), step: view.step,
+    };
+    let reply: GeneralImageProposal | null;
+    try {
+      reply = await proposeWithOneRepair(runEpoch, request, null, 0, undefined, false);
+    } catch (error) {
+      if (error instanceof GeneralImageModelTurnError && isRepairableGeneralImageModelTurnFailure(error.reason)) return false;
+      if (live(runEpoch)) fail(runEpoch, error instanceof ModelAdmissionError ? error.reason : 'provider-unavailable',
+        error instanceof Error ? error.message : MODEL_COPY.providerUnavailable, 'failed', error instanceof ModelAdmissionError ? error.refusalCause : null);
+      return true;
+    }
+    if (!current()) return false;
+    if (reply?.kind === 'question' && view.pace !== 'until-complete') {
+      journal('question', reply.question);
+      running = false;
+      set({ phase: 'needs-input', terminalReason: 'needs-input', question: Object.freeze({ text: reply.question, options: reply.options }) });
+      return true;
+    }
+    const plan = parseGeneralImageOperationPlanReply(reply);
+    if (plan?.kind !== 'operation-plan' || !generalImageOperationReplyAllowed(plan, facts.scene, request.goal)) return false;
+    const upscale = plan.operations[0];
+    if (upscale?.kind === 'upscale') {
+      localUpscaleTaskId = view.taskId;
+      // The plan already opened the worker task, even when enlargement itself stays on device.
+      upscaleUsedWorker = true;
+      await runLocalUpscale(operationUpscaleTarget(facts.scene, upscale.parameters), true);
+      return true;
+    }
+    const { executeGeneralImageOperationPlan } = await import('@/lib/automation/generalImage/operationPlanRunner');
+    if (!current()) return false;
+    set({ phase: 'experimenting', summary: OPERATION_COPY.preparing });
+    await yieldPixelSlice();
+    if (!current() || signal.aborted) return false;
+    const active = beginRequest('experiment');
+    try {
+      const draft = executeGeneralImageOperationPlan(plan, facts);
+      const target = requestedGeneralImageFrameSize(currentRequestContract());
+      if (!draft || target && (!draft.frame.requestedSize || !sameFrameSize(target, draft.frame.requestedSize))) return false;
+      if (!current()) return false;
+      if (view.holdRequested && !await suspendAt(runEpoch, 'before-critic', 'experimenting', false, current)) return false;
+      if (!current()) return false;
+      deliverLocalFrame(draft, true);
+      return true;
     } finally {
       endRequest(active);
     }
@@ -7325,7 +7411,8 @@ export function createGeneralImageTaskController(
         originalReferenceSharing = sharing;
         originalReferenceTask = task;
       }
-      await run(runEpoch, replay);
+      if (!replay && await tryOperationPlan(runEpoch)) return;
+      if (live(runEpoch)) await run(runEpoch, replay);
     } catch (error) { if (live(runEpoch)) fail(runEpoch, 'provider-unavailable', `The worker status check failed: ${error instanceof Error ? error.message : 'unknown error'}`, !modelReceiptInvalid && hasDeliverable() ? 'partial' : 'failed'); }
   };
 

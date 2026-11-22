@@ -1,3 +1,4 @@
+import { mapCreativeAssignmentTreatmentV1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
 import { sameFrameSize, verifyGeneralImageFrameKeep, type GeneralImageFrameKeep } from '@/lib/automation/generalImage/framing';
 import { generalImageRetainedFrameMatte, renderGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
 import { materializeDocumentGeometryPlan, planDocumentGeometry } from '@/lib/document/documentGeometry';
@@ -1763,7 +1764,13 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
               native.set(strip, y * fullWidth * 4);
             }
             const source = { width: fullWidth, height: fullHeight, data: native };
-            if (frameKeep.localRaster) {
+            if (frameKeep.operationRaster) {
+              const { renderRetainedOperationRaster } = await import('@/lib/automation/generalImage/operationPlanRunner');
+              if (!generalImageSignalIsLive(signal)) return Object.freeze({ status: 'cancelled' as const });
+              const rendered = renderRetainedOperationRaster(source, frameKeep.operationRaster);
+              if (!sameFrameSize(rendered, frameSize)) return Object.freeze({ status: 'invalid' as const });
+              candidate = rendered.data;
+            } else if (frameKeep.localRaster) {
               const { renderRetainedLocalPhotoFrame } = await import('@/lib/automation/generalImage/localFrameRunner');
               if (!generalImageSignalIsLive(signal)) return Object.freeze({ status: 'cancelled' as const });
               candidate = renderRetainedLocalPhotoFrame(source, frameSize, frameKeep);
@@ -2095,6 +2102,11 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           height: layerHeight,
           offset: layerOffset,
         });
+        for (const tone of frameKeep?.operationRaster?.tone ?? []) {
+          const node = mapCreativeAssignmentTreatmentV1(tone, `${layer.id}-${tone.kind}`);
+          if (!node) return Object.freeze({ status: 'invalid' as const });
+          layer.effects.push(node);
+        }
         // A full replacement hides source roots so transparent output pixels are not refilled; an area overlay keeps roots visible.
         const hiddenSource = publishedForm === 'replacement' ? { ...target, layers: target.layers.map(sourceLayer => sourceLayer.parentId === null ? { ...sourceLayer, visible: false } : sourceLayer) } : target;
         // Scale canvas metadata with the regular geometry plan. The hidden source layers retain their native resources.
