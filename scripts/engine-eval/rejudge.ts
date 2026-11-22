@@ -2,7 +2,7 @@ import { appendFile, mkdir, readFile, realpath, writeFile } from 'node:fs/promis
 import { join, resolve } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
-import { assertDevPath, describeTone, digest, loadDevOutputs, loadJudgeInput, type CalibrationOutput } from './calibrationData';
+import { assertDevPath, calibrationCorpusReceipt, describeTone, loadDevOutputs, loadJudgeInput, type CalibrationOutput } from './calibrationData';
 import {
   calibrationEvidence, JUDGE_FAMILIES, openCalibrationJudge, parseCalibrationChecks, preflightCalibrationJudge,
   type CalibrationCheck, type CalibrationJudge, type JudgeFamily,
@@ -130,9 +130,7 @@ async function main() {
   const { outputs, coverage } = await loadDevOutputs(values.archive, 'scripts/engine-eval/tasks.json');
   const tone = new Map(await Promise.all(outputs.filter(output => output.task.id === 'E10-brighten-dark-blue')
     .map(async output => [output.id, await describeTone(output)] as const)));
-  await writeOnce(join(out, 'corpus.json'), { coverage, outputs: outputs.map(({ id, runKey, task, pixels, archive, ready, savedPass }) => ({
-    id, runKey, task: digest(JSON.stringify(task)), pixels, archive, ready, savedPass,
-  })) });
+  await writeOnce(join(out, 'corpus.json'), calibrationCorpusReceipt(outputs, coverage));
   const readAll = async () => (await Promise.all(JUDGE_FAMILIES.map(family => readVotes(join(out, `${family}.jsonl`))))).flat();
   let votes = await readAll();
   const pack = selectLabelPack(outputs, votes, tone);

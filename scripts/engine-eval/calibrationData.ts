@@ -33,6 +33,12 @@ export interface ArchiveCoverage {
   readonly outputs: number;
 }
 
+export function calibrationCorpusReceipt(outputs: readonly CalibrationOutput[], coverage: readonly ArchiveCoverage[]) {
+  return { coverage, outputs: outputs.map(({ id, runKey, task, pixels, archive, ready, savedPass }) => ({
+    id, runKey, task: digest(JSON.stringify(task)), pixels, archive, ready, savedPass,
+  })) };
+}
+
 export function assertDevPath(path: string): void {
   if (resolve(path).split(sep).some(segment => /^held[-_]?out$/i.test(segment))) throw new Error('Calibration requires DEV paths.');
 }
