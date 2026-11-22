@@ -320,8 +320,9 @@ export function renderGeneralImagePreviewFromBytes(
   bytes: Uint8Array,
   assetId: string,
   role: GeneralImagePreview['role'],
+  maxEdge = 512,
 ): GeneralImagePreview {
-  const scale = Math.min(1, 512 / Math.max(sourceWidth, sourceHeight));
+  const scale = Math.min(1, maxEdge / Math.max(sourceWidth, sourceHeight));
   const width = Math.max(1, Math.round(sourceWidth * scale));
   const height = Math.max(1, Math.round(sourceHeight * scale));
   let data = bytes;

@@ -1,3 +1,4 @@
+import { GENERAL_IMAGE_OPERATIONS, generalImageOperationPlanSchema, generalImageOperationReplyAllowed } from '@/lib/automation/generalImage/operationRegistry';
 import { formatGeneralImagePreservationRubric, generalImagePreservationRubric, type GeneralImagePreservationCheck } from '@/lib/automation/generalImage/preservationRubric';
 import { criticPreservationChecks, criticPreservationGuidance, criticPreservationSchema, readCriticPreservationChecks } from './criticPreservation';
 import { generalImageGlassEffectRequested, isGeneralImageGlassContentsIntent } from '@/lib/automation/generalImage/glassContentsIntent';
@@ -2193,6 +2194,20 @@ function isPostCandidateRepairRequest(request: GeneralImageModelRequest): boolea
 /** Preview bytes remain separate so each transport can encode its own image parts. */
 export function prepareGeneralImageModelContract(request: GeneralImageModelRequest): GeneralImagePreparedModelContract {
   if (request.role !== 'planner' && request.role !== 'critic') throw new GeneralImageModelTurnError('wrong-role');
+  if (request.operationScene) {
+    const scene = request.operationScene;
+    const operations = Object.fromEntries(Object.entries(GENERAL_IMAGE_OPERATIONS)
+      .filter(([, operation]) => operation.available(scene)).map(([kind, operation]) => [kind, operation.description]));
+    return {
+      instructions: 'Translate the entire request into the offered photo operations, in execution order. If any requested edit or protection cannot be satisfied, return operation-cannot. Never deliver a subset. Ask a question only if the request would be covered once answered. Corner operations go before geometry, tone after geometry, and upscale runs alone. Respect measured scene facts and do not invent regions, reference assets, or coordinates.',
+      metadata: JSON.stringify({ goal: request.goal, scene, operations }),
+      previews: request.shareEvidence ? request.previews.map(preview => ({
+        metadata: JSON.stringify({ role: 'source', width: preview.width, height: preview.height }),
+        dataUrl: preview.dataUrl,
+      })) : [],
+      turnMetadata: '', turnGuidance: '', schema: generalImageOperationPlanSchema(scene),
+    };
+  }
   const pythonTools = getGeneralImagePythonToolContext(request);
   const hasMaskCoverage = Object.keys(maskCoverageMetadata(request)).length > 0;
   const diagnostic = diagnosticRasterPlanning(request);
@@ -2311,6 +2326,8 @@ export function validateGeneralImageModelProposal(value: unknown, request: Gener
   continuationReviewContext(request);
   const reviewed = request.role === 'critic' ? projectSourceComparison(value, request) : value;
   const proposal = modelProposal(reviewed, request.role, request.role === 'planner' ? request.methodPreparedReference : undefined, request.role === 'planner' ? request.methodSupportSet : undefined);
+  if (!generalImageOperationReplyAllowed(proposal, request.operationScene)) throw notAllowed(proposal);
+  if (request.operationScene) return proposal;
   if (proposal.kind === 'round-forecast') {
     const context = request.roundForecast;
     if (!context || request.role !== 'planner') throw notAllowed(proposal);
