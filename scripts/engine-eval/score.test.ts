@@ -1,12 +1,15 @@
 import { execFileSync } from 'node:child_process';
-import { lstat, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { expect, it, vi } from 'vitest';
 import { EvalBudgetTracker } from './budget';
 import { EVAL_MODEL_RETRY_BACKOFF_MS, runEvalModelTurn } from './modelRefusals';
-import { buildManagedEngineArgs, createEvalQuotaStop, parseCliArgs, planEvalQueueItems, projectDevBudget, runTaskQueue } from './run';
+import {
+  buildManagedEngineArgs, createEvalQuotaStop, groupEvalDispatch, isCompleteScoreReceipt, parseCliArgs,
+  planEvalQueueItems, projectDevBudget, recoverScoreDispatch, runTaskQueue,
+} from './run';
 import {
   bootstrapPhotoDifferences, compareRubricScores, formatFamilyScores, formatPairedRubricScores, parseScoreBaseline,
   rubricReceiptDigest, scoreRefusalSummary, scoreRubricReceipts, summarizeCohortScores, summarizeFamilyScores,
@@ -30,6 +33,58 @@ it('requires complete cohorts, a known provider recipe and a declared score budg
   expect(() => parseCliArgs(['--out', '/tmp/elsewhere', '--split', 'heldout'])).toThrow('named heldout');
   expect(() => parseCliArgs(['--out', '/tmp/eval', '--split', 'all', '--only', 'H01'])).toThrow('no task ID filters');
   expect(() => parseCliArgs(['--out', '/tmp/eval', '--split', 'all', '--run-tag', 'x/../../../escape'])).toThrow('Run tags');
+});
+
+it('records a failed catalogue and failed individual trial as zeroes and continues on the same worker', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'engine-eval-failed-receipts-'));
+  try {
+    const runDir = join(dir, 'runs');
+    await mkdir(runDir);
+    const { tasks } = await loadEvalTaskSelection('scripts/engine-eval/tasks.json', ['everyday'], 'dev');
+    const catalogue = tasks.find(task => task.category === 'catalogue')!;
+    const single = tasks.find(task => task.status === 'frontier' && task.photoPaths.length === 1)!;
+    const options = parseCliArgs(['--out', dir, '--repeats', '2']);
+    const [collection, photo, next] = groupEvalDispatch(planEvalQueueItems([catalogue, single], options));
+    const first = collection!.photos[0]!;
+    const firstPath = join(runDir, `${first.runKey}.json`);
+    await writeFile(firstPath, 'prior receipt bytes');
+    const budget = await EvalBudgetTracker.open(join(dir, 'budget.json'), 1_000_000);
+    const run = vi.fn(async (dispatch: typeof collection) => {
+      if (dispatch === collection) throw new Error('Catalogue authoring failed.');
+      if (dispatch === photo) throw new Error('Trial failed before its source was written.');
+      return [];
+    });
+    const queue = await runTaskQueue({
+      items: [collection!, photo!, next!], concurrency: 1,
+      startWorker: async () => ({}), closeWorker: async () => {},
+      runItem: (_, dispatch, _slot, signal) => recoverScoreDispatch({
+        photos: dispatch.photos, budget, budgetScope: null, signal, outRoot: () => dir,
+        imageCostMicros: 500_000, catalogue: dispatch.setKey !== null, run: () => run(dispatch),
+      }),
+    });
+    expect(run).toHaveBeenCalledTimes(3);
+    expect(queue.itemErrors.size).toBe(0);
+    expect(queue.completedCount).toBe(3);
+    expect(await readFile(firstPath, 'utf8')).toBe('prior receipt bytes');
+    const failed = [...collection!.photos.slice(1), ...photo!.photos];
+    const records = queue.results.flatMap(records => records ?? []);
+    expect(records).toHaveLength(failed.length);
+    for (const [index, item] of failed.entries()) {
+      const record = records[index]!;
+      expect(isCompleteScoreReceipt({ item, record })).toBe(true);
+      expect(isCompleteScoreReceipt({ item, record: null })).toBe(false);
+      expect(record).toMatchObject({
+        runKey: item.runKey, finalPhase: 'failed', resultFile: null, judge: null,
+        error: index < collection!.photos.length - 1 ? 'Catalogue authoring failed.' : 'Trial failed before its source was written.',
+      });
+      expect(JSON.parse(await readFile(join(runDir, `${item.runKey}.json`), 'utf8'))).toMatchObject(record);
+      expect(scoreRubricReceipts([{ item, record }]).get(item.runKey)).toEqual({
+        rubric: 0, delivered: false, judged: false, pass: false,
+      });
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 it('keeps held-out writes and shared ledgers in private real directories', async () => {

@@ -16,7 +16,7 @@ export interface LabelPackItem {
 type Phase = CalibrationVote['phase'];
 type VotesByOutput = ReadonlyMap<string, readonly CalibrationVote[]>;
 
-function indexVotes(votes: readonly CalibrationVote[]): VotesByOutput {
+export function indexVotes(votes: readonly CalibrationVote[]): VotesByOutput {
   const successful = new Map<string, CalibrationVote>();
   for (const vote of votes) {
     if (vote.error !== null || vote.checks === null) continue;
@@ -39,8 +39,13 @@ export function repeatMajority(labels: readonly CheckLabel[]): CheckLabel | null
 }
 
 export function unanimousReference(labels: readonly (CheckLabel | null)[]): CheckLabel | 'contested' | null {
+  if (labels.length !== JUDGE_FAMILIES.length) return null;
+  return agreement(labels);
+}
+
+function agreement(labels: readonly (CheckLabel | null)[]): CheckLabel | 'contested' | null {
   const first = labels[0];
-  if (labels.length !== JUDGE_FAMILIES.length || first == null || labels.some(label => label === null)) return null;
+  if (first == null || labels.some(label => label === null)) return null;
   return labels.every(label => label === first) ? first : 'contested';
 }
 
@@ -56,27 +61,31 @@ function votesFor(index: VotesByOutput, output: CalibrationOutput, family: Judge
     .flatMap(vote => vote.checks?.find(result => result.id === check)?.label ?? []);
 }
 
-function majoritiesFor(index: VotesByOutput, output: CalibrationOutput, id: string) {
-  return JUDGE_FAMILIES.map(family => repeatMajority(votesFor(index, output, family, id, 'rejudge')));
+export function majoritiesFor(index: VotesByOutput, output: CalibrationOutput, id: string, families: readonly JudgeFamily[] = JUDGE_FAMILIES) {
+  return families.map(family => repeatMajority(votesFor(index, output, family, id, 'rejudge')));
 }
 
-function strataFor(output: CalibrationOutput, index: VotesByOutput, tone: ToneReadings): readonly Stratum[] {
+function strataFor(output: CalibrationOutput, index: VotesByOutput, tone: ToneReadings, families: readonly JudgeFamily[]): readonly Stratum[] {
   const groups: Stratum[] = [];
-  const majorities = output.task.rubric.map(check => majoritiesFor(index, output, check.id));
+  const majorities = output.task.rubric.map(check => majoritiesFor(index, output, check.id, families));
   const numeric = tone.get(output.id)?.label;
   if (numeric && numeric !== 'uncertain' && majorities[0]?.some(label => label && label !== 'uncertain' && label !== numeric)) groups.push('judge-vs-measure');
   if (majorities.some(labels => new Set(labels.filter(label => label !== null)).size > 1)) groups.push('judge-vs-judge');
   if (output.ready && output.savedPass === false) groups.push('ready-but-failed');
   if (majorities.every(labels => labels.every(label => label === 'pass'))) groups.push('clear-pass');
-  const references = majorities.map(unanimousReference);
+  const references = majorities.map(agreement);
   if (references.includes('fail') && references.every(label => label === 'pass' || label === 'fail')) groups.push('clear-fail');
   return groups;
 }
 
-export function selectLabelPack(outputs: readonly CalibrationOutput[], votes: readonly CalibrationVote[], tone: ToneReadings, size = 60): LabelPackItem[] {
+export function selectLabelPack(
+  outputs: readonly CalibrationOutput[], votes: readonly CalibrationVote[], tone: ToneReadings,
+  size = 60, families: readonly JudgeFamily[] = JUDGE_FAMILIES,
+): LabelPackItem[] {
+  if (new Set(families).size !== families.length || families.length < 2) throw new Error('Sampling requires two or more distinct judge families.');
   const index = indexVotes(votes);
   const candidates = outputs.map(output => ({
-    output, strata: strataFor(output, index, tone), order: digest(`sample/${output.id}`),
+    output, strata: strataFor(output, index, tone, families), order: digest(`sample/${output.id}`),
   })).sort((a, b) => a.order.localeCompare(b.order));
   const chosen: LabelPackItem[] = [];
   const seen = new Set<string>();

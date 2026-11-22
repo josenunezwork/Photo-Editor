@@ -4,6 +4,7 @@ import { GEMINI_LATEST_MODEL } from '@/lib/automation/provider/providerDefaults'
 import { isRecord } from '@/lib/guards';
 import { boundedGeminiJson, parseGeminiProviderUsage, upperGeminiModelCostMicros } from '../generalImageWorker/geminiProviderRouting';
 import { CODEX_CLI_DEFAULT_EXECUTABLE, codexProcessRefusalCause, runCodexCliProcess, verifyCodexExecutable } from '../generalImageWorker/codexCliProcess';
+import type { CodexQuotaPause } from './codexQuota';
 import { installedPlannerProfile } from '../generalImageWorker/engineSettings';
 import type { EvalBudgetTracker } from './budget';
 import { encodePngBytes, resizeRgbaBilinear, type RgbaImage } from './imageIo';
@@ -79,6 +80,7 @@ export interface JudgeInput {
     readonly onProcessFailure?: (label: string) => void;
   };
   readonly scoreModelFailure?: (refusal: EvalModelRefusal, willRetry: boolean) => void;
+  readonly codexQuota?: CodexQuotaPause;
   readonly signal?: AbortSignal;
 }
 
@@ -206,7 +208,40 @@ export async function runCodexCliJudge(input: JudgeInput): Promise<JudgeResult> 
     if (!bytes || !sha256 || !versionLine || !/^codex-cli [0-9.]+$/.test(versionLine)) throw new Error('Invalid Codex CLI version.');
     const executable = await verifyCodexExecutable(path, signal, deadline, { bytes: Number(bytes), sha256, versionLine, version: versionLine.slice('codex-cli '.length) });
     const dispatchSignal = AbortSignal.any([input.signal, input.quota?.signal].filter(value => value !== undefined));
+    const codexQuota = input.codexQuota;
     let processFailure: string | undefined;
+    const dispatch = async () => {
+      processFailure = undefined;
+      const attemptSignal = judgeSignal(input.signal);
+      const result = await runCodexCliProcess({
+        executable,
+        model: CODEX_JUDGE_MODEL,
+        effort: 'high',
+        serviceTier: 'fast',
+        subscriptionOnly: true,
+        deadline: performance.now() + JUDGE_TIMEOUT_MS,
+        beforeDispatch: () => dispatchSignal.throwIfAborted(),
+        prompt: [JUDGE_INSTRUCTIONS, evidence.prompt].join('\n\n'),
+        schemaText: JSON.stringify(JUDGE_RESPONSE_SCHEMA),
+        images: evidence.images,
+      }, attemptSignal);
+      if (result.receipt.pid !== null) sentPreservationCrops = evidence.crops;
+      if (result.receipt.exitCode === 0 && !result.receipt.failure) return result;
+      const refusal = codexProcessRefusalCause(result);
+      if (refusal === 'provider-rate-limited') {
+        if (codexQuota) {
+          const detail = result.providerHttpStatus === 402 ? 'codex-cli:judge:402' : 'Codex CLI subscription usage limit reached.';
+          throw new GeneralImageModelTurnError('provider-refused', null, detail, refusal);
+        }
+        input.quota?.onRefusal(result.providerHttpStatus === 402 || result.providerHttpStatus === 429 ? result.providerHttpStatus : null);
+        throw new Error('Codex CLI subscription usage limit reached.');
+      }
+      const failure = result.receipt.failure ?? String(result.providerHttpStatus ?? 'exit');
+      if (!attemptSignal.aborted) processFailure = failure;
+      const detail = `Codex CLI judge failed (${failure}).`;
+      if (result.receipt.failure === 'cleanup-uncertain') throw new Error(detail);
+      throw new GeneralImageModelTurnError('provider-refused', null, detail, refusal);
+    };
     const processResult = await runEvalModelTurn({
       signal: dispatchSignal,
       retry: input.scoreModelFailure !== undefined,
@@ -214,34 +249,7 @@ export async function runCodexCliJudge(input: JudgeInput): Promise<JudgeResult> 
         if (refusal) input.scoreModelFailure?.(refusal, willRetry);
         if (!willRetry && processFailure !== undefined) input.quota?.onProcessFailure?.(processFailure);
       },
-      call: async () => {
-        processFailure = undefined;
-        const attemptSignal = judgeSignal(input.signal);
-        const result = await runCodexCliProcess({
-          executable,
-          model: CODEX_JUDGE_MODEL,
-          effort: 'high',
-          serviceTier: 'fast',
-          subscriptionOnly: true,
-          deadline: performance.now() + JUDGE_TIMEOUT_MS,
-          beforeDispatch: () => dispatchSignal.throwIfAborted(),
-          prompt: [JUDGE_INSTRUCTIONS, evidence.prompt].join('\n\n'),
-          schemaText: JSON.stringify(JUDGE_RESPONSE_SCHEMA),
-          images: evidence.images,
-        }, attemptSignal);
-        if (result.receipt.pid !== null) sentPreservationCrops = evidence.crops;
-        if (result.receipt.exitCode === 0 && !result.receipt.failure) return result;
-        const refusal = codexProcessRefusalCause(result);
-        if (refusal === 'provider-rate-limited') {
-          input.quota?.onRefusal(result.providerHttpStatus === 402 || result.providerHttpStatus === 429 ? result.providerHttpStatus : null);
-          throw new Error('Codex CLI subscription usage limit reached.');
-        }
-        const failure = result.receipt.failure ?? String(result.providerHttpStatus ?? 'exit');
-        if (!attemptSignal.aborted) processFailure = failure;
-        const detail = `Codex CLI judge failed (${failure}).`;
-        if (result.receipt.failure === 'cleanup-uncertain') throw new Error(detail);
-        throw new GeneralImageModelTurnError('provider-refused', null, detail, refusal);
-      },
+      call: codexQuota ? () => codexQuota.run(dispatch, dispatchSignal) : dispatch,
     });
     const verdict = parseJudgeVerdict(new TextDecoder('utf-8', { fatal: true }).decode(processResult.lastMessage), input.task);
     return Object.freeze({ ...receipt, ...verdict, sentPreservationCrops, durationMs: Date.now() - start, error: null });

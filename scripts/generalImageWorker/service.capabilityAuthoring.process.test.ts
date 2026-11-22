@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,9 +10,11 @@ import {
   type ProjectCapabilityAuthoringTurnRequest,
 } from '@/lib/automation/generalImage/capabilityAuthoringProtocol';
 import {
+  createCodexCliCapabilityAuthor,
   createOpenAICapabilityAuthor,
   type CapabilityAuthorTransport,
 } from './capabilityAuthoringProvider';
+import { installedPlannerProfile } from './engineSettings';
 import { createGeneralImageWorkerService, type GeneralImageWorkerServiceOptions } from './service';
 
 const origin = 'http://127.0.0.1:53000';
@@ -132,6 +134,39 @@ it('reports the actual configured recipient on GET /v1/capability/author and nev
         model: 'test-model',
       });
     });
+  }
+});
+
+it('stages opted-in thumbnails using filenames accepted by the Codex CLI runner', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'capability-thumbnails-'));
+  try {
+    const path = join(root, 'codex-fixture');
+    await writeFile(path, `#!${process.execPath}
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const args = process.argv.slice(2);
+if (args[0] === '--version') {
+  console.log('codex-cli 0.169.0');
+} else {
+  const images = args.flatMap((arg, index) => arg === '--image' ? [args[index + 1]] : []);
+  assert.deepEqual(images.map(image => path.basename(image)), ['image-01.png', 'image-02.png']);
+  assert.equal(fs.readFileSync(images[0]).toString('base64'), '${TINY_PNG.split(',')[1]}');
+  fs.writeFileSync(args[args.indexOf('-o') + 1], JSON.stringify({ source: ${JSON.stringify(VALID_SOURCE)}, setReducerSource: null }));
+}
+`, { mode: 0o700 });
+    const [bytes, sha256, versionLine] = (await installedPlannerProfile('codex-cli', path, { PATH: process.env.PATH })).split(':');
+    const author = createCodexCliCapabilityAuthor({ executablePath: path,
+      executableProfile: { bytes: Number(bytes), sha256: sha256!, versionLine: versionLine!, version: '0.169.0' } });
+    const dispatched = vi.fn(async () => {});
+    const result = await author.dispatch(makeTurnRequest({
+      recipient: 'codex-cli', shareThumbnails: true,
+      sampleThumbnails: ['sample-1', 'sample-2'].map(photoId => ({ photoId, width: 1, height: 1, dataUrl: TINY_PNG })),
+    }), new AbortController().signal, dispatched);
+    expect(dispatched).toHaveBeenCalledOnce();
+    expect(result.proposal).toEqual({ source: VALID_SOURCE, setReducerSource: null });
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });
 

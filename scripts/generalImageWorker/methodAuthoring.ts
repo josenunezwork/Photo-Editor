@@ -11,6 +11,7 @@ import { METHOD_AUTHORING_RECIPE_ARTIFACT_SCHEMA, METHOD_SUBJECT_PROMPT_SCHEMA }
 import { readGeminiJpegGeometry } from './geminiJpegDecode';
 import { PROJECT_METHOD_AUTHORING } from '@/lib/automation/generalImage/methodAuthoringProtocol';
 import { localMethodCatalog, LOCAL_METHOD_HELPER_DESCRIPTIONS } from '@/lib/automation/generalImage/methodLocalCatalog';
+import { codexImageName } from './codexCliProcess';
 
 export const METHOD_AUTHORING_LIMITS = Object.freeze({ calls: PROJECT_METHOD_AUTHORING.calls, capMicros: PROJECT_METHOD_AUTHORING.capMicros, milliseconds: PROJECT_METHOD_AUTHORING.milliseconds, images: 12, imageBytes: PROJECT_METHOD_AUTHORING.previewBytes, pixels: 2000000 });
 export type MethodAuthoringRecipient = 'openai' | 'gemini' | 'codex-cli' | 'claude-cli';
@@ -136,9 +137,13 @@ function authoringSchema(catalog: MethodAuthoringCatalog): Record<string, unknow
       const identity = installed.find(entry => ('op' in entry ? entry.op : entry.metric) === id);
       if (!identity) return [];
       const properties: Record<string, unknown> = { ...variant.properties, revision: exact(identity.revision), digest: exact(identity.digest) };
-      if ('metric' in identity && catalog.proofMode === 'browser') {
-        const maximum = BROWSER_CHECK_MAXIMUMS[identity.metric];
-        if (maximum !== undefined) properties['tolerance' in properties ? 'tolerance' : 'maximum'] = { type: 'number', minimum: 0, maximum };
+      if ('metric' in identity) {
+        if (catalog.requiredChecks.includes(identity.metric)) properties.required = exact(true);
+        if (identity.metric === 'source-preservation') properties.maximum = exact(0);
+        else if (catalog.proofMode === 'browser') {
+          const maximum = BROWSER_CHECK_MAXIMUMS[identity.metric];
+          if (maximum !== undefined) properties['tolerance' in properties ? 'tolerance' : 'maximum'] = { type: 'number', minimum: 0, maximum };
+        }
       }
       return [{ ...variant, properties }];
     });
@@ -176,7 +181,14 @@ export function prepareMethodAuthoringContract(admission: MethodAuthoringAdmissi
 export function projectMethodAuthoringImages(admission: MethodAuthoringAdmission, images: readonly MethodAuthoringImage[], stage: MethodAuthoringRecipient) {
   if (stage !== admission.recipient) throw new Error('Authoring recipient changed.');
   const contract = prepareMethodAuthoringContract(admission, images, stage);
-  return { prompt: [contract.instructions, contract.metadata, canonical(contract.images.map(({ dataUrl: _data, ...metadata }) => metadata))].join('\n'), schemaText: canonical(contract.schema), images: contract.images.map((image, index) => ({ name: `sample-${index + 1}.${image.dataUrl.startsWith('data:image/jpeg') ? 'jpg' : 'png'}`, bytes: Buffer.from(image.dataUrl.split(',')[1]!, 'base64') })) };
+  return {
+    prompt: [contract.instructions, contract.metadata, canonical(contract.images.map(({ dataUrl: _data, ...metadata }) => metadata))].join('\n'),
+    schemaText: canonical(contract.schema),
+    images: contract.images.map((image, index) => ({
+      name: codexImageName(index + 1, image.dataUrl.startsWith('data:image/jpeg') ? 'jpg' : 'png'),
+      bytes: Buffer.from(image.dataUrl.split(',')[1]!, 'base64'),
+    })),
+  };
 }
 
 export class MethodAuthoringProposalRejected extends Error {}
@@ -199,14 +211,17 @@ export function validateAuthoredMethod(raw: unknown, admission: MethodAuthoringA
   if (artifact.helpers.some(h => h.op === 'frame-subject')) { requiredChecks.add('subject-position'); requiredChecks.add('subject-fill'); }
   if (artifact.helpers.some(h => h.op === 'background-fill')) { requiredChecks.add('background-evenness'); requiredChecks.add('background-residual'); }
   if (artifact.helpers.some(h => h.op === 'reference-tone')) requiredChecks.add('tone-clipping');
+  const missing = [...requiredChecks].filter(metric => !artifact.checks.some(c => c.metric === metric && c.required));
+  if (missing.length) throw new MethodAuthoringProposalRejected(`Authored method omitted required checks (${missing.join(', ')}).`);
+  if (artifact.checks.some(check => check.metric === 'source-preservation' && check.maximum !== 0)) {
+    throw new MethodAuthoringProposalRejected('Authored method must use an exact source-preservation check.');
+  }
   if (artifact.targetProfile.shadow === 'add'
     || (artifact.targetProfile.tone.mode === 'reference' ? !catalog.referenceProfile || artifact.referenceProfileDigest !== catalog.referenceProfile.digest || canonical(artifact.targetProfile.tone) !== canonical(catalog.referenceProfile.tone) : artifact.referenceProfileDigest !== null)
     || artifact.capabilityRevision !== catalog.revision
     || artifact.helpers.some(h => (h.op === 'frame-subject' && h.edgeClipped !== undefined)
       || !catalog.helpers.some(c => c.op === h.op && c.revision === h.revision && c.digest === h.digest))
     || artifact.checks.some(h => !catalog.checks.some(c => c.metric === h.metric && c.revision === h.revision && c.digest === h.digest))
-    || [...requiredChecks].some(metric => !artifact.checks.some(c => c.metric === metric && c.required))
-    || artifact.checks.some(check => check.metric === 'source-preservation' && check.maximum !== 0)
     || (Object.keys(catalog.limits) as Array<keyof typeof catalog.limits>).some(key => artifact.limits[key] > catalog.limits[key])
     || artifact.recipe.steps.some(step => !catalog.recipeSteps.some(allowed => canonical(step) === canonical(allowed)))) throw new MethodAuthoringProposalRejected('Authored method exceeds the actual local capability catalog.');
   return method;

@@ -32,6 +32,7 @@ import {
   CODEX_CLI_DEFAULT_EXECUTABLE,
   CODEX_CLI_DEFAULT_SERVICE_TIER,
   CODEX_CLI_PROFILE,
+  codexImageName,
   runCodexCliProcess,
   verifyCodexExecutable,
   type CodexCliEffort,
@@ -369,7 +370,7 @@ export function createCodexCliCapabilityAuthor(options: {
       const images = turn.shareThumbnails && turn.sampleThumbnails
         ? turn.sampleThumbnails.map((thumb, index) => {
             const decoded = decodeDataUrlBytes(thumb.dataUrl);
-            return { name: `sample-${index + 1}.${decoded.ext}`, bytes: decoded.bytes };
+            return { name: codexImageName(index + 1, decoded.ext), bytes: decoded.bytes };
           })
         : [];
       await onPaidDispatch?.();

@@ -3,7 +3,7 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
 import { digestCanonicalJson } from '@/lib/automation/core/digest';
 import { describe, expect, it, vi } from 'vitest';
-import { createMethodAuthoringRun, prepareMethodAuthoringContract, projectMethodAuthoringImages, validateAuthoredMethod } from './methodAuthoring';
+import { createMethodAuthoringRun, installedMethodAuthoringCatalog, prepareMethodAuthoringContract, projectMethodAuthoringImages, validateAuthoredMethod } from './methodAuthoring';
 import { createOpenAIMethodAuthor } from './methodAuthoringProvider';
 import { upperModelCostMicros } from './providerRouting';
 
@@ -11,6 +11,21 @@ const conservativeSolCost = upperModelCostMicros('gpt-6.1-sol', 1000, 100);
 
 const digest = 'a'.repeat(64);
 const samples = [1, 2, 3].map(n => ({ id: `sample-${n}`, role: 'sample' as const, width: 1, height: 1, dataUrl: `data:image/png;base64,${Buffer.from(encodeRgba8Png({ width: 1, height: 1, data: Uint8Array.from([n, 0, 0, 255]) })).toString('base64')}` }));
+
+it('advertises source preservation as an exact required check in the catalogue authoring schema', async () => {
+  const contract = prepareMethodAuthoringContract({
+    ...input(), catalog: await installedMethodAuthoringCatalog(), recipient: 'codex-cli',
+  }, samples, 'codex-cli');
+  const schema = contract.schema as {
+    properties: { artifact: { properties: { checks: { items: { anyOf: Array<{ properties: Record<string, unknown> }> } } } } };
+  };
+  const check = schema.properties.artifact.properties.checks.items.anyOf.find(
+    variant => JSON.stringify(variant.properties.metric) === JSON.stringify({ type: 'string', enum: ['source-preservation'] }),
+  );
+  expect(check?.properties).toMatchObject({
+    required: { type: 'boolean', enum: [true] }, maximum: { type: 'number', enum: [0] },
+  });
+});
 const unrelated = { ...samples[0]!, id: 'unrelated', dataUrl: `data:image/png;base64,${Buffer.from(encodeRgba8Png({ width: 1, height: 1, data: Uint8Array.from([99, 0, 0, 255]) })).toString('base64')}` };
 const catalog = { revision: 'project-method-local-v1', helpers: [{ op: 'measure-source' as const, revision: 'measure-v1', digest }], checks: [{ metric: 'output-size' as const, revision: 'size-v1', digest }], requiredChecks: ['output-size' as const], recipeSteps: [{ type: 'fit-to-window' as const }], limits: { steps: 8, pixels: 100000000, bytes: 400000000, memoryBytes: 4000000000, checks: 8, milliseconds: 120000 } };
 const input = () => ({ runId: 'author-1', request: 'Preserve products and inspect output size', references: 'Preserve original tone; no reference image', samples, catalog, recipient: 'openai' as const, capMicros: 2000000, expiresAt: Date.now() + 1200000 });
@@ -200,7 +215,7 @@ it('offers real editing helpers with the executor identities rather than measure
     { ...helper('shadow'), preserve: true },
   ];
   artifact.checks = [{ ...check('output-size'), scope: 'output', unit: 'pixels', required: true }, { ...check('source-preservation'), scope: 'subject', unit: 'fraction', maximum: 0, required: true }];
-  expect(() => validateAuthoredMethod(proposal, admitted)).toThrow(/catalog/);
+  expect(() => validateAuthoredMethod(proposal, admitted)).toThrow(/omitted required checks.*subject-position.*background-residual/);
   (artifact.checks as unknown[]).push(
     { ...check('subject-position'), scope: 'subject', unit: 'fraction', tolerance: 0.025, required: true },
     { ...check('subject-fill'), scope: 'subject', unit: 'fraction', tolerance: 0.04, required: true },

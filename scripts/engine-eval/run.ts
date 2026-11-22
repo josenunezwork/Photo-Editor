@@ -61,6 +61,7 @@ import {
   type RgbaImage,
 } from './imageIo';
 import { dispatchCataloguePhotos, runEvalCatalogueSet } from './catalogue';
+import { createCodexQuotaPause, readCodexWeeklyUsage, type CodexQuotaPause } from './codexQuota';
 import { CODEX_JUDGE_MODEL, runCodexCliJudge, runMultimodalJudge, type EvalJudgeProvider } from './judge';
 import { classifyEvalModelRefusal, EVAL_MODEL_RETRY_BACKOFF_MS, runEvalModelTurn, type EvalModelRefusal } from './modelRefusals';
 import { buildAllSheetsAndSummary } from './sheet';
@@ -168,6 +169,10 @@ export function createEvalQuotaStop(strictScoring = false, stopOnProviderRefusal
   return {
     signal: stop.signal,
     block: () => blocked,
+    stopCodex(reason: 'billing' | 'weekly'): void {
+      record('Codex account', reason === 'billing' ? 402 : null,
+        reason === 'billing' ? 'Codex billing refused.' : 'Codex weekly usage exhausted.');
+    },
     observeImage(runKey: string, provider: string | undefined, failure: Pick<GeneralImageImageServiceError, 'kind' | 'dispatch'> & { readonly receipt?: GeneralImageImageServiceError['receipt'] }): void {
       if (failure.dispatch !== 'sent') {
         if (strictScoring && (failure.dispatch === 'unknown' || failure.kind === 'auth' || failure.kind === 'model-unavailable')) {
@@ -1092,6 +1097,7 @@ interface EvalPhotoRunInput {
   readonly budgetScope: string | null;
   readonly concurrency?: number;
   readonly quotaStop?: ReturnType<typeof createEvalQuotaStop>;
+  readonly codexQuota?: CodexQuotaPause;
   readonly scoreMeasures?: boolean;
   readonly retireTask?: (taskId: string) => Promise<void>;
   readonly signal?: AbortSignal;
@@ -1102,7 +1108,7 @@ interface EvalPhotoRunInput {
 }
 
 type EvalPhotoJudgeInput = Pick<EvalPhotoRunInput,
-  'task' | 'runKey' | 'budget' | 'quotaStop' | 'budgetScope' | 'judgeProvider'
+  'task' | 'runKey' | 'budget' | 'quotaStop' | 'codexQuota' | 'budgetScope' | 'judgeProvider'
   | 'dryRun' | 'skipJudge' | 'signal' | 'scoreMeasures' | 'concurrency'
 >;
 
@@ -1123,6 +1129,7 @@ async function judgeEvalPhoto(
     if (input.judgeProvider === 'codex-cli') {
       return runCodexCliJudge({
         task, runKey, source: nativeSource, result: resultImage, ...(original ? { original } : {}), signal: input.signal, quota: judgeQuota,
+        codexQuota: input.codexQuota,
         ...(input.scoreMeasures ? { scoreModelFailure: (refusal, willRetry) => observeTrialModelRefusal('judge', refusal, willRetry) } : {}),
       });
     }
@@ -1163,10 +1170,12 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
     if (input.scoreMeasures && !willRetry && refusal !== 'quota') modelRefusal ??= { role, kind: refusal };
   };
   const parallel = (input.concurrency ?? 1) > 1;
-  const reserveImage = async (reservation: Parameters<EvalBudgetTracker['reserveAtomic']>[0]) => {
+  const reserveImage = async (reservation: Parameters<EvalBudgetTracker['reserveAtomic']>[0], signal: AbortSignal) => {
     try {
-      return await (quotaStop ? quotaStop.reserve(budget, reservation, parallel, input.signal)
-        : parallel ? budget.reserveAtomicWaiting(reservation, { signal: input.signal })
+      const dispatchSignal = input.signal ? AbortSignal.any([input.signal, signal]) : signal;
+      if (input.codexQuota) await input.codexQuota.wait(dispatchSignal);
+      return await (quotaStop ? quotaStop.reserve(budget, reservation, parallel, dispatchSignal)
+        : parallel ? budget.reserveAtomicWaiting(reservation, { signal: dispatchSignal })
           : budget.reserveAtomic(reservation));
     } catch (error) {
       quotaStop?.observeBudget(runKey, error);
@@ -1383,11 +1392,15 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
         return (...callArgs: Parameters<GeneralImageWorkerPort['propose']>) => {
           const [request, signal] = callArgs;
           const routeProvider = status.modelRouting[request.routing.route].provider ?? status.provider;
+          const dispatchSignal = quotaStop ? AbortSignal.any([signal, quotaStop.signal]) : signal;
+          const codexQuota = routeProvider === 'codex-cli' ? input.codexQuota : undefined;
           let retried = false;
           return runEvalModelTurn({
-            call: () => proposeOnce(...callArgs),
+            call: () => codexQuota
+              ? codexQuota.run(() => proposeOnce(...callArgs), dispatchSignal)
+              : proposeOnce(...callArgs),
             retry: input.scoreMeasures === true && routeProvider === 'codex-cli',
-            signal: quotaStop ? AbortSignal.any([signal, quotaStop.signal]) : signal,
+            signal: dispatchSignal,
             onFailure: (error, refusal, willRetry) => {
               if (!willRetry) quotaStop?.observeModel(runKey, routeProvider, error);
               if (refusal || retried) observeTrialModelRefusal(request.role, refusal ?? 'transient', willRetry);
@@ -1550,7 +1563,7 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
               note: `${budgetTaskKey} call #${callIndex}`,
             };
             const reserveStart = relMs();
-            budgetCallId = await reserveImage(reserveInput);
+            budgetCallId = await reserveImage(reserveInput, callArgs[1]);
             budgetWaitMs = relMs() - reserveStart;
           } catch (error) {
             const reason = error instanceof EvalBudgetExceededError
@@ -1704,7 +1717,7 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
               callWeight: count,
               note: `${budgetTaskKey} variants #${callIndex}`,
             };
-            budgetCallId = await reserveImage(reserveInput);
+            budgetCallId = await reserveImage(reserveInput, callArgs[1]);
           } catch (error) {
             const reason = error instanceof Error ? error.message : String(error);
             cappedReason = reason;
@@ -2560,9 +2573,65 @@ export function requireExactEvalRoutes(
   }
 }
 
-function isCompleteScoreReceipt({ item, record }: EvalReportTrial): boolean {
-  return Boolean(record && record.runKey === item.runKey && record.taskId === item.task.id && !record.error
-    && (record.modelRefusal || !record.resultFile || (record.judge && !record.judge.error)));
+export function isCompleteScoreReceipt({ item, record }: EvalReportTrial): boolean {
+  return Boolean(record && record.runKey === item.runKey && record.taskId === item.task.id
+    && (record.modelRefusal || !record.resultFile || (!record.error && record.judge && !record.judge.error)));
+}
+
+export async function recoverScoreDispatch(input: {
+  readonly photos: readonly EvalQueueItem[];
+  readonly signal: AbortSignal;
+  readonly budget: EvalBudgetTracker;
+  readonly budgetScope: string | null;
+  readonly outRoot: (photo: EvalQueueItem) => string;
+  readonly imageCostMicros: number;
+  readonly catalogue: boolean;
+  readonly run: () => Promise<readonly EvalTaskRunRecord[]>;
+}): Promise<readonly EvalTaskRunRecord[]> {
+  const startedAt = new Date().toISOString();
+  const started = performance.now();
+  try {
+    return await input.run();
+  } catch (error) {
+    input.signal.throwIfAborted();
+    const snapshot = await input.budget.refresh();
+    const refusal = classifyEvalModelRefusal(error);
+    const cause = formatModelTurnError(error);
+    const records: EvalTaskRunRecord[] = [];
+    for (const photo of input.photos) {
+      const { task, runKey, runTag, photoIndex } = photo;
+      const dir = join(input.outRoot(photo), 'runs');
+      const name = `${runKey}.json`;
+      if (await fileExists(join(dir, name))) continue;
+      const taskRunId = input.budgetScope ? `${input.budgetScope}/${runKey}` : runKey;
+      const imageEntries = snapshot.entries.filter(entry => entry.taskRunId === taskRunId && entry.kind !== 'judge');
+      const record: EvalTaskRunRecord = {
+        schemaVersion: 1, runKey, taskId: task.id, runTag, category: task.category,
+        ...(task.set ? { set: task.set } : {}),
+        ...(task.difficulty ? { difficulty: task.difficulty } : {}),
+        batchMember: photoIndex + 1, batchSize: task.photoPaths.length,
+        dryRun: false, startedAt, finishedAt: new Date().toISOString(),
+        sourcePhoto: task.photoPaths[photoIndex]!, sourceFile: '',
+        sourceWidth: 0, sourceHeight: 0, workingWidth: 0, workingHeight: 0,
+        prompt: task.prompt, approvedArea: task.approvedArea, paidCallCap: task.paidCallCap,
+        imageHoldMicrosPerCall: input.imageCostMicros, plannerProvider: null, plannerModel: null,
+        imageProvider: null, imageModel: null, finalPhase: 'failed',
+        terminalReason: input.catalogue ? 'catalogue-receipt-failed' : 'trial-receipt-failed', finalSummary: null, deliveryBasis: null,
+        selectedCandidateId: null, resultFile: null, resultWidth: null, resultHeight: null, effectiveMaskFile: null,
+        firstResultMs: null, totalMs: Math.round(performance.now() - started),
+        paidImageCalls: imageEntries.filter(entry => entry.status !== 'released').reduce((sum, entry) => sum + (entry.callWeight ?? 1), 0),
+        settledImageMicros: imageEntries.reduce((sum, entry) => sum + (entry.settledMicros ?? 0), 0),
+        heldImageMicros: imageEntries.reduce((sum, entry) => sum + (entry.status === 'held' ? entry.holdMicros : 0), 0),
+        modelCalls: 0, experimentsCount: 0, regionCallsCount: 0, wholePhotoPauses: [], autonomousAnswers: [],
+        cappedReason: null, plannerTurns: [], regions: [], experiments: [], imageEdits: [], deliveryGateResults: [],
+        candidates: [], outsideChange: null, judge: null, error: cause,
+        ...(refusal === 'transient' || refusal === 'refused' ? { modelRefusal: { role: 'planner', kind: refusal } } : {}),
+      };
+      await writeCatalogueReceipt(dir, name, record);
+      records.push(record);
+    }
+    return records;
+  }
 }
 
 async function readBaselineRubric(
@@ -2586,7 +2655,7 @@ async function readBaselineRubric(
   return observations;
 }
 
-async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof prepareEvalArtifactRoots>>): Promise<void> {
+export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof prepareEvalArtifactRoots>>): Promise<void> {
   const taskFile = await loadEvalTaskSelection(options.tasksPath, options.sets, options.split);
   const plannedItems = planEvalQueueItems(taskFile.tasks, options);
   const ledgerRoot = roots.heldout ?? roots.dev;
@@ -2614,7 +2683,7 @@ async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof pre
     const { stdout: image } = await runExecFile('docker', ['image', 'inspect', '--format', '{{.Id}}', options.dockerImage!]);
     const { stdout: codex } = await runExecFile('codex', ['--version']);
     const protocol = JSON.stringify({
-      scoring: 3, modelRetryBackoffMs: EVAL_MODEL_RETRY_BACKOFF_MS, maxModelRefusalPercent: MAX_SCORE_REFUSAL_PERCENT,
+      scoring: 4, modelRetryBackoffMs: EVAL_MODEL_RETRY_BACKOFF_MS, maxModelRefusalPercent: MAX_SCORE_REFUSAL_PERCENT,
       node: process.versions.node, repeats: options.repeats, planner: options.plannerModel, critic: options.criticModel,
       judge: CODEX_JUDGE_MODEL, tier: 'ultrafast', codex: codex.trim(), imageProvider: options.imageProvider, dockerImage: image.trim(),
       imageModel: OPENAI_IMAGE_MODELS[0], imageCostMicros: options.imageCostMicros, concurrency: options.concurrency, computeSlots: options.computeSlots,
@@ -2673,6 +2742,17 @@ async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof pre
   const router = createLoopbackPortRouter();
   const concurrency = options.inFlight ?? options.concurrency;
   const quotaStop = createEvalQuotaStop(options.score, options.stopOnProviderRefusal);
+  const codexQuota = !options.dryRun && options.score && (
+    options.plannerProvider === 'codex-cli' || options.criticProvider === 'codex-cli' || options.judgeProvider === 'codex-cli'
+  ) ? createCodexQuotaPause({
+    signal: runAbort.signal,
+    readWeekly: signal => readCodexWeeklyUsage(signal, options.plannerProvider === 'codex-cli'
+      ? options.plannerExecutable ?? undefined : options.criticExecutable ?? undefined),
+    onPause: (backoffMs, weeklyUsed) => process.stdout.write(
+      `[eval] Codex usage refusal. Weekly usage ${weeklyUsed === null ? 'unavailable' : `${weeklyUsed}% used`}. Pausing new dispatch for ${backoffMs / 60_000} min.\n`,
+    ),
+    onStop: quotaStop.stopCodex,
+  }) : undefined;
   const workerErrors: { slot: number; stage: string; message: string }[] = [];
   let closeSharedWorker: (() => Promise<void>) | undefined;
   let stopReason: string | null = null;
@@ -2783,6 +2863,12 @@ async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof pre
           process.stderr.write(`[eval] Worker slot ${failure.slot} failed (${failure.stage}).${roots.heldout ? '' : ` ${msg}`}\n`);
         },
         beforeItem: async ({ setKey }) => {
+          if (codexQuota && !runAbort.signal.aborted) {
+            await codexQuota.wait(runAbort.signal).catch(error => {
+              if (!runAbort.signal.aborted) throw error;
+            });
+          }
+          if (runAbort.signal.aborted) return 'stop';
           if (quotaStop.signal.aborted) return 'stop';
           if (options.dryRun || setKey !== null) return 'continue';
           await budget.refresh();
@@ -2824,6 +2910,7 @@ async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof pre
             budgetScope: options.budgetScope,
             concurrency,
             quotaStop,
+            codexQuota,
             scoreMeasures: options.score,
             retireTask,
             signal,
@@ -2835,64 +2922,76 @@ async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof pre
               };
             },
           });
-          if (setKey === null) return [await runSingleTask(photoInput(item))];
-          const status = worker.status;
-          if (!options.dryRun && status.provider !== 'codex-cli') {
-            throw new Error('Live catalogue authoring requires the Codex CLI planner route.');
-          }
-          const out = join(outputFor(item), 'catalogue', setKey);
-          const setSignal = AbortSignal.any([signal, quotaStop.signal]);
-          const previousDigests = new Set<string>();
-          if (!options.force) {
-            for (const photo of plannedItems) {
-              if (photo.task !== item.task || photo.runTag !== item.runTag || !await fileExists(recordPath(photo))) continue;
-              const record = JSON.parse(await readFile(recordPath(photo), 'utf8')) as EvalTaskRunRecord;
-              const digest = record.catalogue?.methodDigest;
-              if (!digest) throw new Error('The existing photo receipt has no catalogue method. Use a fresh output directory.');
-              previousDigests.add(digest);
-              completedCataloguePhotos.add(photo.runKey);
+          const recover = (members: readonly EvalQueueItem[], run: () => Promise<readonly EvalTaskRunRecord[]>) =>
+            options.score ? recoverScoreDispatch({
+              photos: members, run, signal: AbortSignal.any([signal, quotaStop.signal]),
+              budget, budgetScope: options.budgetScope, outRoot: outputFor,
+              imageCostMicros: options.imageCostMicros, catalogue: setKey !== null,
+            }) : run();
+          if (setKey === null) return recover(photos, async () => [await runSingleTask(photoInput(item))]);
+          const runCatalogue = async () => {
+            const status = worker.status;
+            if (!options.dryRun && status.provider !== 'codex-cli') {
+              throw new Error('Live catalogue authoring requires the Codex CLI planner route.');
             }
-            if (previousDigests.size > 1) throw new Error('The existing photo receipts use different catalogue methods.');
-          }
-          const set = await runEvalCatalogueSet({
-            task: item.task, setKey, out, signal: setSignal,
-            expectedMethodDigest: previousDigests.values().next().value,
-            paths: item.task.photoPaths.map(path => resolveEvalPhotoPath(path, taskFile.defaultPhotoRoot)),
-            route: options.dryRun ? null : {
-              model: status.model,
-              ...(options.plannerExecutable ? { executable: options.plannerExecutable } : {}),
-              serviceTier: options.modelServiceTier ?? 'fast',
-              timeoutMs: evalTaskTimeoutMs(Math.min(options.taskTimeoutSec, options.plannerTurnTimeoutSec ?? options.taskTimeoutSec)),
-            },
-          }).catch(error => {
-            quotaStop.observeModel(setKey, status.provider, error);
-            throw error;
-          });
-          const rowInput = (photo: EvalQueueItem, row: (typeof set.receipt.rows)[number]) => {
-            const config = { ...photoInput(photo), signal: setSignal, expectedSourceDigest: set.sourceDigests[photo.photoIndex] };
-            const catalogue: NonNullable<EvalTaskRunRecord['catalogue']> = {
-              methodDigest: set.receipt.methodDigest, authoringMs: set.authoringMs, authorCalls: set.authorCalls,
-              localMs: row.processingMs ?? null, disposition: row.status === 'written' ? 'local' : 'exception',
-              failures: row.failures,
+            const out = join(outputFor(item), 'catalogue', setKey);
+            const setSignal = AbortSignal.any([signal, quotaStop.signal]);
+            const previousDigests = new Set<string>();
+            if (!options.force) {
+              for (const photo of plannedItems) {
+                if (photo.task !== item.task || photo.runTag !== item.runTag || !await fileExists(recordPath(photo))) continue;
+                const record = JSON.parse(await readFile(recordPath(photo), 'utf8')) as EvalTaskRunRecord;
+                const digest = record.catalogue?.methodDigest;
+                if (!digest) throw new Error('The existing photo receipt has no catalogue method. Use a fresh output directory.');
+                previousDigests.add(digest);
+                completedCataloguePhotos.add(photo.runKey);
+              }
+              if (previousDigests.size > 1) throw new Error('The existing photo receipts use different catalogue methods.');
+            }
+            const set = await runEvalCatalogueSet({
+              task: item.task, setKey, out, signal: setSignal, codexQuota,
+              expectedMethodDigest: previousDigests.values().next().value,
+              paths: item.task.photoPaths.map(path => resolveEvalPhotoPath(path, taskFile.defaultPhotoRoot)),
+              route: options.dryRun ? null : {
+                model: status.model,
+                ...(options.plannerExecutable ? { executable: options.plannerExecutable } : {}),
+                serviceTier: options.modelServiceTier ?? 'fast',
+                timeoutMs: evalTaskTimeoutMs(Math.min(options.taskTimeoutSec, options.plannerTurnTimeoutSec ?? options.taskTimeoutSec)),
+              },
+            }).catch(error => {
+              quotaStop.observeModel(setKey, status.provider, error);
+              throw error;
+            });
+            const rowInput = (photo: EvalQueueItem, row: (typeof set.receipt.rows)[number]) => {
+              const config = { ...photoInput(photo), signal: setSignal, expectedSourceDigest: set.sourceDigests[photo.photoIndex] };
+              const catalogue: NonNullable<EvalTaskRunRecord['catalogue']> = {
+                methodDigest: set.receipt.methodDigest, authoringMs: set.authoringMs, authorCalls: set.authorCalls,
+                localMs: row.processingMs ?? null, disposition: row.status === 'written' ? 'local' : 'exception',
+                failures: row.failures,
+              };
+              return { config, catalogue };
             };
-            return { config, catalogue };
+            const remaining = photos.filter(photo => !completedCataloguePhotos.has(photo.runKey));
+            const remember = async (photo: EvalQueueItem, run: () => Promise<EvalTaskRunRecord>) => {
+              const [record] = await recover([photo], async () => [await run()]);
+              if (!record) throw new Error('The catalogue photo receipt already exists.');
+              completedCataloguePhotos.add(record.runKey);
+              return record;
+            };
+            return dispatchCataloguePhotos(set.receipt.rows, remaining, setSignal, async (photo, row) => {
+              return remember(photo, async () => {
+                const { config, catalogue } = rowInput(photo, row);
+                const result = row.outputs.find(output => output.path.endsWith('-result.png'));
+                if (!result) throw new Error('The local method receipt has no verified PNG.');
+                const resultFile = relative(config.outRoot, join(set.localRoot, result.path));
+                return recordCataloguePhoto(config, catalogue, resultFile, result.sha256);
+              });
+            }, (photo, row) => {
+              const { config, catalogue } = rowInput(photo, row);
+              return remember(photo, () => options.dryRun ? recordCataloguePhoto(config, catalogue, null) : runSingleTask({ ...config, catalogue }));
+            });
           };
-          const remaining = photos.filter(photo => !completedCataloguePhotos.has(photo.runKey));
-          const remember = async (pending: Promise<EvalTaskRunRecord>) => {
-            const record = await pending;
-            completedCataloguePhotos.add(record.runKey);
-            return record;
-          };
-          return dispatchCataloguePhotos(set.receipt.rows, remaining, setSignal, async (photo, row) => {
-            const { config, catalogue } = rowInput(photo, row);
-            const result = row.outputs.find(output => output.path.endsWith('-result.png'));
-            if (!result) throw new Error('The local method receipt has no verified PNG.');
-            const resultFile = relative(config.outRoot, join(set.localRoot, result.path));
-            return remember(recordCataloguePhoto(config, catalogue, resultFile, result.sha256));
-          }, (photo, row) => {
-            const { config, catalogue } = rowInput(photo, row);
-            return remember(options.dryRun ? recordCataloguePhoto(config, catalogue, null) : runSingleTask({ ...config, catalogue }));
-          });
+          return recover(photos, runCatalogue);
         },
         onItemComplete: (records, { photos }, _index, slot) => {
           for (const record of records) {

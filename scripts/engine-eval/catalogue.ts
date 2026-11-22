@@ -17,6 +17,7 @@ import { digestGeneralImageMethodDefinition, parseStoredGeneralImageMethodVersio
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import { handBuiltMethodVersion, newProjectMethodVersion } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import { encodePngBytes, readImageRgba, resizeRgbaBilinear } from './imageIo';
+import type { CodexQuotaPause } from './codexQuota';
 import type { EvalTaskDefinition } from './types';
 
 // A 512 px RGBA PNG fits the authoring request limit even when the preview cannot be compressed.
@@ -58,7 +59,8 @@ async function askCataloguePlanner(admission: MethodAuthoringAdmission, route: C
     images: projected.images,
   }, signal);
   if (response.receipt.exitCode !== 0 || response.receipt.failure) {
-    throw new GeneralImageModelTurnError('provider-refused', null, 'Catalogue authoring did not complete.', codexProcessRefusalCause(response));
+    const detail = response.providerHttpStatus === 402 ? 'codex-cli:catalogue:402' : 'Catalogue authoring did not complete.';
+    throw new GeneralImageModelTurnError('provider-refused', null, detail, codexProcessRefusalCause(response));
   }
   return JSON.parse(new TextDecoder('utf8', { fatal: true }).decode(response.lastMessage)) as unknown;
 }
@@ -97,11 +99,18 @@ async function authorCatalogueMethod(input: CatalogueSetInput, paths: readonly s
   const admission: MethodAuthoringAdmission = {
     runId: input.setKey,
     request: goal,
-    references: 'The catalogue runner handles repeated corner badges locally. Author the requested framing and background as a single method. Use the installed full-resolution resource limits.',
+    references: [
+      'The catalogue runner handles repeated corner badges locally. Author the requested framing and background as a single method.',
+      `Set targetProfile to ${width} × ${height} px with background #ffffff, and frame-subject margin to ${margin}.`,
+      'Preserve original tone with a null referenceProfileDigest. Copy the installed full-resolution resource limits exactly.',
+      'Include output-size, source-preservation, subject-position, subject-fill, background-evenness and background-residual. Mark all six required and set source-preservation maximum to 0.',
+    ].join(' '),
     samples, catalog: await installedMethodAuthoringCatalog(), recipient: 'codex-cli',
     capMicros: PROJECT_METHOD_AUTHORING.capMicros, expiresAt: Date.now() + input.route.timeoutMs,
   };
-  const proposal = await (input.askPlanner ?? askCataloguePlanner)(admission, input.route, input.signal);
+  const route = input.route;
+  const dispatch = () => (input.askPlanner ?? askCataloguePlanner)(admission, route, input.signal);
+  const proposal = await (input.codexQuota ? input.codexQuota.run(dispatch, input.signal) : dispatch());
   const method = validateAuthoredMethod(proposal, admission);
   const { artifact } = method;
   const frame = artifact.helpers.find(helper => helper.op === 'frame-subject');
@@ -127,6 +136,7 @@ interface CatalogueSetInput {
   readonly paths: readonly string[];
   readonly out: string;
   readonly route: CatalogueAuthorRoute | null;
+  readonly codexQuota?: CodexQuotaPause;
   readonly signal: AbortSignal;
   readonly expectedMethodDigest?: string;
   readonly onProgress?: Parameters<typeof runMethodFiles>[0]['onProgress'];
