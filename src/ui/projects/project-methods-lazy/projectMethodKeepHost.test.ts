@@ -142,8 +142,8 @@ it('flushes only the latest committed project view after a bulk Keep exits early
 it('reuses the current project reader for one bulk action and checks the durable project each time', async () => {
   const changed = { ...project, name: 'Changed between photos' };
   vi.spyOn(libraryDb, 'loadProjectStrict').mockResolvedValue(project);
-  const read = vi.fn<() => Promise<LibraryProject | null>>()
-    .mockResolvedValueOnce(project).mockResolvedValueOnce(changed).mockResolvedValue(project);
+  const read = Object.assign(vi.fn<() => Promise<LibraryProject | null>>()
+    .mockResolvedValueOnce(project).mockResolvedValueOnce(changed).mockResolvedValue(project), { acceptCommitted: vi.fn() });
   const createReader = vi.spyOn(libraryDb, 'createCurrentProjectReader').mockReturnValue(read);
 
   await withBulkProjectMethodKeepPorts(actions, async ports => {
