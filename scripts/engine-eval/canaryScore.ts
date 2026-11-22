@@ -2,12 +2,13 @@ import { isRecord } from '@/lib/guards';
 import { createHash } from 'node:crypto';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { CALIBRATION_MODELS, parseCalibrationChecks } from './calibrationJudge';
+import { CALIBRATION_MODELS, parseCalibrationChecks, type CalibrationCheck } from './calibrationJudge';
 import { hasQualificationEvidence } from './candidateJudge';
 import type { EvalQueueItem } from './evalPlan';
+import { applyArchiveMeasurements } from './measuredRubric';
 import type { EvalReportTrial } from './report';
 import { rubricReceiptDigest, scoreRubricReceipts } from './score';
-import { matchesScoreTrial, readDevScoreArchive, readScoreTrials } from './scoreArchive';
+import { matchesScoreTrial, readDevScoreArchive, readScoreTrialImages, readScoreTrials } from './scoreArchive';
 import { resolvePrivateEvalFile } from './splitArtifacts';
 import { evalTaskSplit } from './taskSets';
 import { classifyTaskTier, type TaskPassCounts } from './taskTiers';
@@ -41,6 +42,7 @@ async function readHeldoutArm(arm: Arm, items: readonly EvalQueueItem[], geminiP
     if (keys.has(row.key)) votes.set(row.key, row);
   }
   const gemini = new Set<string>();
+  const geminiChecks = new Map<string, readonly CalibrationCheck[]>();
   for (const { item, record } of trials) {
     if (!record.resultFile) continue;
     const vote = votes.get(item.runKey);
@@ -57,16 +59,23 @@ async function readHeldoutArm(arm: Arm, items: readonly EvalQueueItem[], geminiP
       }
     }
     const checks = parseCalibrationChecks(JSON.stringify({ checks: vote.checks }), item.task.rubric.map(check => check.id));
+    geminiChecks.set(item.runKey, checks);
     if ((!record.modelRefusal || record.modelRefusal.role === 'judge') && checks.every(check => check.label === 'pass')) {
       gemini.add(item.runKey);
     }
   }
-  return { sol, gemini };
+  return { sol, gemini, geminiChecks, trials, root };
 }
 
 export async function readHeldoutTaskPassCounts(
   directory: string, items: readonly EvalQueueItem[], a: Arm, b: Arm,
 ): Promise<ReadonlyMap<string, TaskPassCounts>> {
+  return (await readHeldoutBaselineEvidence(directory, items, a, b)).counts;
+}
+
+export async function readHeldoutBaselineEvidence(
+  directory: string, items: readonly EvalQueueItem[], a: Arm, b: Arm,
+) {
   if (!items.length || items.some(item => evalTaskSplit(item.task) !== 'heldout')) {
     throw new Error('Private tier registration requires the complete held-out trial keys.');
   }
@@ -77,7 +86,7 @@ export async function readHeldoutTaskPassCounts(
   const arms = await Promise.all([
     readHeldoutArm(a, items, join(directory, 'gemini-main-a.jsonl')),
     readHeldoutArm(b, items, join(directory, 'gemini-main-b.jsonl')),
-  ]);
+  ] as const);
   const counts = new Map<string, TaskPassCounts>();
   const repeats = new Map<string, EvalQueueItem[]>();
   for (const item of items) {
@@ -94,7 +103,26 @@ export async function readHeldoutTaskPassCounts(
       gemini + arms.filter(arm => photos.every(photo => arm.gemini.has(photo.runKey))).length,
     ]);
   }
-  return counts;
+  return { counts, main: arms[0] };
+}
+
+export async function scoreHeldoutBaselineConsensus(
+  archive: Awaited<ReturnType<typeof readHeldoutArm>>, items: readonly EvalQueueItem[],
+) {
+  const keys = new Set(items.map(item => item.runKey));
+  const trials = archive.trials.filter(row => keys.has(row.item.runKey));
+  const measured = await applyArchiveMeasurements(trials, row => readScoreTrialImages(archive.root, row, false));
+  return scoreRubricReceipts(measured.rows.map(row => {
+    const { record, item } = row;
+    const judge = record.judge;
+    if (!record.resultFile || record.modelRefusal || !judge || judge.error !== null) return row;
+    const gemini = new Map(archive.geminiChecks.get(item.runKey)?.map(check => [check.id, check.label]));
+    const deterministic = new Set(measured.measured.get(item.runKey)?.map(check => check.id));
+    const checks = judge.checks.map(check => ({
+      ...check, pass: check.pass && (deterministic.has(check.id) || gemini.get(check.id) === 'pass'),
+    }));
+    return { item, record: { ...record, judge: { ...judge, checks, overallPass: checks.every(check => check.pass) } } };
+  }));
 }
 
 export function canaryTaskIds(counts: ReadonlyMap<string, TaskPassCounts>): ReadonlySet<string> {
