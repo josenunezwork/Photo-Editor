@@ -67,7 +67,7 @@ export function judgeHoldMicros(model: string = GEMINI_LATEST_MODEL): number {
   return upperGeminiModelCostMicros(model, JUDGE_MAX_INPUT_TOKENS, JUDGE_MAX_OUTPUT_TOKENS);
 }
 
-interface JudgeInput {
+export interface JudgeInput {
   readonly task: EvalTaskDefinition;
   readonly runKey: string;
   readonly source: RgbaImage;
@@ -88,12 +88,12 @@ interface JudgeImage {
   readonly bytes: Uint8Array;
 }
 
-function prepareJudgeEvidence(input: JudgeInput) {
+export function prepareJudgeEvidence(input: JudgeInput, blindName?: (imageNumber: number) => string) {
   const crops = selectPreservationCrops(input.task, input.source, input.result);
   const images: JudgeImage[] = [];
   const attach = (label: string, bytes: Uint8Array) => {
     const number = images.length + 1;
-    const name = `image-${String(number).padStart(2, '0')}.png`;
+    const name = blindName?.(number) ?? `image-${String(number).padStart(2, '0')}.png`;
     images.push({ name, caption: `Image ${number} (${name}): ${label}`, bytes });
   };
   attach(input.original ? 'Whole first draft (SOURCE)' : 'Whole SOURCE photo', prepareJudgeImage(input.source));
@@ -107,14 +107,14 @@ function prepareJudgeEvidence(input: JudgeInput) {
   return {
     images,
     crops: Object.freeze(crops.map(crop => crop.location)),
-    prompt: judgePrompt(input, cropImages, input.original ? images.at(-1) : undefined),
+    prompt: judgePrompt(input, cropImages, input.original ? images.at(-1) : undefined, blindName !== undefined),
   };
 }
 
-function judgePrompt(input: JudgeInput, cropImages: readonly JudgeImage[], originalImage?: JudgeImage): string {
+function judgePrompt(input: JudgeInput, cropImages: readonly JudgeImage[], originalImage?: JudgeImage, blind = false): string {
   const rubricLines = input.task.rubric.map(item => `- ${item.id}: ${item.check}`).join('\n');
   return [
-    `Task ID: ${input.task.id} (${input.task.category})`,
+    ...(!blind ? [`Task ID: ${input.task.id} (${input.task.category})`] : []),
     `User request: "${input.task.prompt}"`,
     `Source native dimensions: ${input.source.width}x${input.source.height}`,
     `Result native dimensions: ${input.result.width}x${input.result.height}`,
