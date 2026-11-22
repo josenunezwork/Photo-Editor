@@ -1,4 +1,3 @@
-import { GENERAL_IMAGE_FRAME_PROGRAM_PREFIX, requestedGeneralImageFrameSize } from '@/lib/automation/generalImage/framing';
 import { formatGeneralImagePreservationRubric, generalImagePreservationRubric, type GeneralImagePreservationCheck } from '@/lib/automation/generalImage/preservationRubric';
 import { criticPreservationChecks, criticPreservationGuidance, criticPreservationSchema, readCriticPreservationChecks } from './criticPreservation';
 import { generalImageGlassEffectRequested, isGeneralImageGlassContentsIntent } from '@/lib/automation/generalImage/glassContentsIntent';
