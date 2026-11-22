@@ -312,6 +312,7 @@ export interface CliOptions {
   readonly heldoutGeminiReplay: string | null;
   readonly baseline: string | null;
   readonly baselineNoise: string | null;
+  readonly baselineDockerImageId: string | null;
   readonly screen: boolean;
   readonly candidateJudgeCache: string | null;
   readonly nearMissRoot: string | null;
@@ -360,7 +361,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   const outRoot = val('--out');
   if (!outRoot) {
     throw new Error(
-      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--split dev|heldout|all] [--score | --screen | --set canary] [--baseline <score.json> [--baseline-noise <score.json>]] [--heldout-gemini-replay <private directory>] [--tasks <tasks.json> | --set hard|everyday|ladder|followup|all] [--near-miss-root <prior report directory>] [--only id1,id2] [--run-tag r2 | --run-tags r1,r2,r3 | --repeats 3] [--repeat-only id1,id2] [--repeat-tag r2] [--concurrency 1 | --in-flight 20] [--compute-slots 12] [--dry-run] [--force] [--skip-judge] [--judge-provider gemini|codex-cli] [--agy-judge [--judge-cache <directory>]] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--budget-ledger <path>] [--budget-scope <id>] [--image-cost-micros 1500000] [--image-provider gemini|openai] [--task-timeout-sec 300] [--planner-turn-timeout-sec 300] [--planner-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--planner-model <model>] [--planner-executable <abs-path>] [--critic-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--critic-model <model>] [--critic-executable <abs-path>] [--model-service-tier default|fast] [--docker-image <tag-or-id>] [--require-ready-workers]',
+      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--split dev|heldout|all] [--score | --screen | --set canary] [--baseline <score.json> [--baseline-noise <score.json>] [--baseline-docker-image-id <sha256:id>]] [--heldout-gemini-replay <private directory>] [--tasks <tasks.json> | --set hard|everyday|ladder|followup|all] [--near-miss-root <prior report directory>] [--only id1,id2] [--run-tag r2 | --run-tags r1,r2,r3 | --repeats 3] [--repeat-only id1,id2] [--repeat-tag r2] [--concurrency 1 | --in-flight 20] [--compute-slots 12] [--dry-run] [--force] [--skip-judge] [--judge-provider gemini|codex-cli] [--agy-judge [--judge-cache <directory>]] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--budget-ledger <path>] [--budget-scope <id>] [--image-cost-micros 1500000] [--image-provider gemini|openai] [--task-timeout-sec 300] [--planner-turn-timeout-sec 300] [--planner-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--planner-model <model>] [--planner-executable <abs-path>] [--critic-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--critic-model <model>] [--critic-executable <abs-path>] [--model-service-tier default|fast] [--docker-image <tag-or-id>] [--require-ready-workers]',
     );
   }
   const resolvedOutRoot = resolve(outRoot);
@@ -388,6 +389,11 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   if (args.includes('--baseline') && (!registered || !baseline)) throw new Error('--baseline requires a registered evaluation and a saved score.json path.');
   if ((args.includes('--baseline-noise') || screen || canary) && (!registered || !baseline || !baselineNoise)) {
     throw new Error('Sequential scoring, --screen, and --set canary require --baseline and --baseline-noise score.json paths.');
+  }
+  const baselineDockerImageId = val('--baseline-docker-image-id');
+  if (args.includes('--baseline-docker-image-id') && (!score || !baselineNoise
+    || !baselineDockerImageId || !/^sha256:[a-f0-9]{64}$/.test(baselineDockerImageId))) {
+    throw new Error('--baseline-docker-image-id requires a paired candidate score and an immutable sha256 image ID.');
   }
   const agyJudge = args.includes('--agy-judge');
   const heldoutGeminiReplay = val('--heldout-gemini-replay');
@@ -530,6 +536,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     heldoutGeminiReplay: heldoutGeminiReplay ? resolve(heldoutGeminiReplay) : null,
     baseline: baseline ? resolve(baseline) : null,
     baselineNoise: baselineNoise ? resolve(baselineNoise) : null,
+    baselineDockerImageId,
     screen,
     candidateJudgeCache: agyJudge ? (canary ? join(resolvedOutRoot, 'canary-judge-cache') :
       resolve(judgeCachePath ?? join(dirname(resolvedOutRoot), '.engine-eval-judge-cache'))) : null,
@@ -2728,19 +2735,23 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
     const { stdout: head } = await runExecFile('git', ['rev-parse', 'HEAD']);
     const { stdout: image } = await runExecFile('docker', ['image', 'inspect', '--format', '{{.Id}}', options.dockerImage!]);
     const { stdout: codex } = await runExecFile('codex', ['--version']);
-    const protocol = JSON.stringify({
+    const protocolFields = {
       scoring: 4, modelRetryBackoffMs: EVAL_MODEL_RETRY_BACKOFF_MS, maxModelRefusalPercent: MAX_SCORE_REFUSAL_PERCENT,
       node: process.versions.node, repeats: 3, planner: options.plannerModel, critic: options.criticModel,
       judge: CODEX_JUDGE_MODEL, tier: 'ultrafast', codex: codex.trim(), imageProvider: options.imageProvider, dockerImage: image.trim(),
       imageModel: OPENAI_IMAGE_MODELS[0], imageCostMicros: options.imageCostMicros, concurrency: options.concurrency, computeSlots: options.computeSlots,
       taskTimeoutSec: options.taskTimeoutSec, plannerTurnTimeoutSec: options.plannerTurnTimeoutSec,
-    });
+    };
+    const protocol = JSON.stringify(protocolFields);
     devCohortDigest = await scoreCohortDigest(devTasks, taskFile.defaultPhotoRoot, options.nearMissRoot);
     if (options.baselineNoise && options.baseline) {
       [baselineA, baselineB] = await Promise.all([
         readDevScoreArchive(options.baseline, devArchiveItems), readDevScoreArchive(options.baselineNoise, devArchiveItems),
       ]);
-      requireScoreBaselinePair(baselineA, baselineB, protocol, devCohortDigest);
+      // A candidate that changes the sandbox can declare the common archived image.
+      // The candidate still records the image it actually ran and matches every other field.
+      const baselineProtocol = JSON.stringify({ ...protocolFields, dockerImage: options.baselineDockerImageId ?? protocolFields.dockerImage });
+      requireScoreBaselinePair(baselineA, baselineB, baselineProtocol, devCohortDigest);
       devTierCounts = devTierRegistry(devArchiveItems);
       if (options.canary) {
         if (baselineA.revision !== DEV_TIER_BASELINE_REVISION) throw new Error('Use the frozen baseline pair for the weekly canary check.');
