@@ -9,6 +9,7 @@ import { applyRepeatSchedule, auditRepeatSchedule, REPEAT_REPLAY_DRAWS, REPEAT_R
 import { scoreRubricReceipts, type RubricObservation } from './score';
 import { readDevScoreArchive, readScoreTrialImages, requireScoreBaselinePair } from './scoreArchive';
 import { evaluateDevLook, planScoreStages, poolScoreBaselines, scoreRandom } from './sequentialScore';
+import { devTierRegistry, tieredCandidateItems } from './taskTiers';
 import { loadEvalTaskSelection } from './tasks';
 import { EVAL_TASK_SETS } from './types';
 
@@ -139,7 +140,7 @@ function summarize(samples: readonly DecisionSample[], total: number) {
   };
 }
 
-async function replay(aPath: string, bPath: string, draws: number, seed: number) {
+async function replay(aPath: string, bPath: string, draws: number, seed: number, tiersOnly: boolean) {
   const manifest = resolve('scripts/engine-eval/tasks.json');
   const { tasks } = await loadEvalTaskSelection(manifest, EVAL_TASK_SETS, 'dev');
   const items = planEvalQueueItems(tasks, { repeats: 3, only: null, runTag: null, runTags: null, repeatOnly: null, repeatTag: 'r2' });
@@ -147,6 +148,15 @@ async function replay(aPath: string, bPath: string, draws: number, seed: number)
   requireScoreBaselinePair(a, b, a.protocol);
   const stableTasks = stableRepeatTasks(a.trials, b.trials);
   const adjustedItems = applyRepeatSchedule(items, stableTasks);
+  if (tiersOnly) {
+    const tiers = devTierRegistry(items);
+    const screen = tieredCandidateItems(items, tiers, 'screen');
+    const sequential = tieredCandidateItems(items, tiers, 'sequential');
+    return {
+      before: simulate(adjustedItems, items, a, b, draws, seed),
+      after: simulate(sequential, items, a, b, draws, seed, undefined, screen),
+    };
+  }
   const { outputs } = await loadDevOutputs([dirname(a.scoreFile), dirname(b.scoreFile)], manifest);
   const cacheCoverage = (selection: readonly EvalQueueItem[]) => {
     const keys = new Set(selection.map(item => item.runKey));
@@ -185,12 +195,15 @@ async function replay(aPath: string, bPath: string, draws: number, seed: number)
 function simulate(
   items: readonly EvalQueueItem[], archiveItems: readonly EvalQueueItem[], a: Arm, b: Arm, draws: number, seed: number,
   measured?: readonly Awaited<ReturnType<typeof applyArchiveMeasurements>>['measured'][],
+  screenItems?: readonly EvalQueueItem[],
 ) {
   const groups = groupEvalDispatch(items);
+  const screenKeys = screenItems && new Set(screenItems.map(item => item.runKey));
+  const screenGroups = screenKeys ? groups.filter(group => group.photos.every(photo => screenKeys.has(photo.runKey))) : groups;
   const pooled = poolScoreBaselines(archiveItems, a.rubric, b.rubric);
   const scheduled = poolScoreBaselines(items, a.rubric, b.rubric);
   // The two archives supply noise and one independent A/B contrast. Comparing B to its own pooled mean would halve that contrast.
-  const reference = { ...pooled, observations: a.rubric };
+  const reference = { ...(screenItems ? scheduled : pooled), observations: a.rubric };
   const archives = [dispatchResources(a, measured?.[0]), dispatchResources(b, measured?.[1])];
   const durations = new Map(groups.map(group => {
     const byArm = archives.map(byKey => group.photos.map(({ runKey }) => byKey.get(runKey)!));
@@ -233,7 +246,7 @@ function simulate(
       }
       if (stopped.every(Boolean)) break;
     }
-    const screen = planScoreStages(groups, 'screen', scoreRandom(orderSeed))[0]!;
+    const screen = planScoreStages(screenGroups, 'screen', scoreRandom(orderSeed))[0]!;
     const firstRepeat = screen.groups.flatMap(group => group.photos);
     for (const gain of [0, 0.05]) {
       const { decision } = evaluateDevLook(firstRepeat, reference, sample(firstRepeat, sign, gain), 'screen');
@@ -255,14 +268,15 @@ function simulate(
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   void (async () => {
-    const { values: { a, b, draws = String(REPEAT_REPLAY_DRAWS), seed = String(REPEAT_REPLAY_SEED) } } = parseArgs({ options: {
+    const { values: { a, b, draws = String(REPEAT_REPLAY_DRAWS), seed = String(REPEAT_REPLAY_SEED), 'tiers-only': tiersOnly = false } } = parseArgs({ options: {
       a: { type: 'string' }, b: { type: 'string' }, draws: { type: 'string' }, seed: { type: 'string' },
+      'tiers-only': { type: 'boolean' },
     } });
     if (!a || !b || !Number.isSafeInteger(Number(draws)) || Number(draws) < 1
       || !Number.isSafeInteger(Number(seed)) || Number(seed) < 0 || Number(seed) >= 2 ** 32) {
-      throw new Error('Usage: vite-node --script scripts/engine-eval/replaySequentialScore.ts --a <score.json> --b <score.json> [--draws 10000] [--seed 60984]');
+      throw new Error('Usage: vite-node --script scripts/engine-eval/replaySequentialScore.ts --a <score.json> --b <score.json> [--tiers-only] [--draws 10000] [--seed 60984]');
     }
-    process.stdout.write(JSON.stringify(await replay(a, b, Number(draws), Number(seed)), null, 2) + '\n');
+    process.stdout.write(JSON.stringify(await replay(a, b, Number(draws), Number(seed), tiersOnly), null, 2) + '\n');
   })().catch(error => {
     process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
     process.exitCode = 1;

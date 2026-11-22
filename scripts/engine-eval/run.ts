@@ -67,7 +67,6 @@ import { createCodexQuotaPause, readCodexWeeklyUsage, type CodexQuotaPause } fro
 import { CODEX_JUDGE_MODEL, failedJudgeVerdict, runCodexCliJudge, runMultimodalJudge, type EvalJudgeProvider } from './judge';
 import { measuredRubricVerdicts, scoreArchiveMeasurements } from './measuredRubric';
 import { classifyEvalModelRefusal, EVAL_MODEL_RETRY_BACKOFF_MS, runEvalModelTurn, type EvalModelRefusal } from './modelRefusals';
-import { applyRepeatSchedule, auditRepeatSchedule, stableRepeatTasks } from './repeatSchedule';
 import { buildAllSheetsAndSummary } from './sheet';
 import { buildEvalReport, type EvalReportTrial } from './report';
 import { observeEvalCliProcesses } from './processObservation';
@@ -80,6 +79,7 @@ import { isCompleteScoreReceipt, matchesScoreTrial, readBaselineRubric, readDevS
 import { evaluateDevLook, heldoutScoreOutcome, planScoreStages, poolScoreBaselines, scoreRandom } from './sequentialScore';
 import { artifactRootFor, assertPrivateEvalLedger, installPrivateEvalDocker, prepareEvalArtifactRoots } from './splitArtifacts';
 import { evalTaskSplit } from './taskSets';
+import { classifyTaskTier, devTierRegistry, tieredCandidateItems, type TaskPassCounts } from './taskTiers';
 import { groupEvalDispatch, planEvalQueueItems, type EvalDispatch, type EvalQueueItem } from './evalPlan';
 import { compareFollowupMeasures, scoreEvalMeasures, type EvalMeasureResult } from './measures';
 import { loadEvalTaskSelection, nearMissPath, parseEvalTaskSets, resolveEvalPhotoPath, verifyEvalTaskFixtures } from './tasks';
@@ -2652,7 +2652,7 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
   const taskFile = await loadEvalTaskSelection(options.tasksPath, options.sets, options.split);
   const sequential = options.baselineNoise !== null;
   const archiveItems = planEvalQueueItems(taskFile.tasks, options.screen ? { ...options, repeats: 3 } : options);
-  let plannedItems = options.screen ? archiveItems.filter(item => item.runTag === 'r1') : archiveItems;
+  let plannedItems = archiveItems;
   const devArchiveItems = archiveItems.filter(item => evalTaskSplit(item.task) === 'dev');
   const heldoutItems = plannedItems.filter(item => evalTaskSplit(item.task) === 'heldout');
   const heldoutTasks = [...new Set(heldoutItems.map(item => item.task))];
@@ -2676,8 +2676,7 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
   let devBaselineRubric: ReadonlyMap<string, RubricObservation> | undefined;
   let pooledBaseline: ReturnType<typeof poolScoreBaselines> | undefined;
   let devCohortDigest: string | undefined;
-  let singleRepeatTasks: readonly string[] = [];
-  let repeatAudit: ReturnType<typeof auditRepeatSchedule> | undefined;
+  let devTierCounts: ReadonlyMap<string, TaskPassCounts> | undefined;
   if (options.score) {
     const scopePrefix = options.budgetScope ? `${options.budgetScope}/` : '';
     if ((await budget.refresh()).entries.some(entry => entry.taskRunId.startsWith(scopePrefix))) {
@@ -2705,7 +2704,8 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
       const archivedRevision = baselineA.revision;
       const scoringPaths = new Set(['evalPlan.ts', 'repeatSchedule.ts', 'repeatSchedule.test.ts', 'replaySequentialScore.ts', 'run.ts', 'score.ts', 'scoreArchive.ts',
         'sequentialScore.ts', 'sequentialScore.test.ts', 'splitArtifacts.ts', 'candidateJudge.ts', 'candidateJudge.test.ts', 'calibrationJudge.ts',
-        'judgeCache.ts', 'judgeCache.test.ts', 'judge.ts', 'judge.test.ts', 'measuredRubric.ts', 'measuredRubric.test.ts', 'types.ts'].map(path => `scripts/engine-eval/${path}`));
+        'judgeCache.ts', 'judgeCache.test.ts', 'judge.ts', 'judge.test.ts', 'measuredRubric.ts', 'measuredRubric.test.ts', 'types.ts',
+        'taskTiers.ts', 'taskTiers.test.ts', 'devTaskPasses.json'].map(path => `scripts/engine-eval/${path}`));
       scoringPaths.add('scripts/bundle-baseline.json');
       scoringPaths.add('scripts/featureProjects/workingSet/editor-source.json');
       try {
@@ -2721,17 +2721,10 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
         ? scoreArchiveMeasurements(arm.trials, () => dirname(arm.scoreFile)) : arm.rubric;
       const [a, b] = await Promise.all([rescore(baselineA), rescore(baselineB)]);
       devBaselineRubric = a;
-      pooledBaseline = poolScoreBaselines(devArchiveItems, a, b);
-      if (!options.screen) {
-        const stable = stableRepeatTasks(baselineA.trials, baselineB.trials);
-        if (stable.length) {
-          repeatAudit = auditRepeatSchedule(devArchiveItems, applyRepeatSchedule(devArchiveItems, stable), a, b);
-          if (repeatAudit.accepted) {
-            singleRepeatTasks = stable;
-            plannedItems = applyRepeatSchedule(plannedItems, stable);
-          }
-        }
-      }
+      devTierCounts = devTierRegistry(devArchiveItems);
+      const candidateDev = tieredCandidateItems(devArchiveItems, devTierCounts, 'sequential');
+      pooledBaseline = poolScoreBaselines(candidateDev, a, b);
+      plannedItems = options.screen ? tieredCandidateItems(devArchiveItems, devTierCounts, 'screen') : [...candidateDev, ...heldoutItems];
     }
     const cohortDigest = baselineA?.cohortDigest ?? await scoreCohortDigest(plannedTasks, taskFile.defaultPhotoRoot, options.nearMissRoot);
     scoreIdentity = { version: 2, revision: head.trim(), protocol, cohortDigest };
@@ -3219,7 +3212,8 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
     sequentialResult = {
       version: 1, mode: options.screen ? 'screen' : 'sequential', revision: scoreIdentity!.revision,
       baseline: { revision: baselineA!.revision, receiptDigests: [baselineA!.receiptDigest, baselineB!.receiptDigest] },
-      devCohortDigest, protocol: scoreIdentity!.protocol, seed, outcome, stopReason, looks, singleRepeatTasks, repeatAudit,
+      devCohortDigest, protocol: scoreIdentity!.protocol, seed, outcome, stopReason, looks,
+      devTiers: Object.fromEntries([...devTierCounts!].map(([id, counts]) => [id, classifyTaskTier(counts)])),
       judgePolicy: candidateJudge ? CANDIDATE_JUDGE_POLICY : CODEX_JUDGE_MODEL,
       devDiagnosticsAgainstMainA: devDiagnostics,
       heldout: heldoutComparison.map(({ familyRegressions: _familyRegressions, ...cohort }) => cohort),
