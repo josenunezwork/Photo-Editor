@@ -28,6 +28,70 @@ Three scored repeats give 174 dev photo trials, including 57 in the `dev-retired
 
 ## Main baseline and repeatability
 
+### Main at `d20244b86` with the expanded cohort, 2026-11-21–22
+
+The fresh baseline remains pending. Main A stopped after four catalogue authoring jobs failed without per-photo receipts. The scoring queue disables retries for failed items, so those gaps made a complete score impossible. Main B would encounter the same filename mismatch at this revision.
+
+Main A was configured for three repeats of each frontier task, eight workers, Codex CLI 0.169.0 with Sol `gpt-6.2-sol` at ultrafast for planning, critique and live judging, and OpenAI `gpt-image-2.6-sunburst` for image edits. The evaluator enforced a separate $8.50 settled-plus-open cap per run and a $0.50 reservation per paid edit. A separate guard was configured to stop dispatch above $7.50 settled. Node 24.20.0 ran the scorer.
+
+The explicit 1,200 s task limit feeds both the app controller and evaluator watchdog. The app keeps its separate 250 s review reserve. The planner-turn limit was 600 s.
+
+| Run | Dev recorded | Held-out recorded | Terminal refusals in receipts | Wall time | Settled | Open | Result |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Main A | 77/174 | 22/90 | 0/99 | 63m 18s | $1.726100 | $0.000000 | Interrupted, exit 143 |
+
+Main A recorded 31 settled paid edits. The largest charge was $0.077719 and all charges fit their $0.50 reservations. The operator stopped the run for the missing catalogue receipts before either spending threshold was reached.
+
+#### Sol rubric and delivery
+
+All-request means use the planned photo trials. An undelivered draft earns zero. Delivered-only means use the delivered photo trials.
+
+Incomplete runs also contribute zero for missing receipts in the all-request column. Read these rows as descriptive diagnostics.
+
+| Run | Cohort | Delivered / planned | Judged | All requests | Delivered only |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Main A | dev | 62/174 | 62 | 0.2332 | 0.6546 |
+| Main A | dev-retired-holdout | 18/57 | 18 | 0.2281 | 0.7222 |
+| Main A | heldout | 10/90 | 10 | 0.0667 | 0.6000 |
+| Main A | heldout-fresh | 10/90 | 10 | 0.0667 | 0.6000 |
+
+| Dev family | Main A delivered / planned |
+| --- | ---: |
+| background | 3/9 |
+| catalogue | 0/30 |
+| color-variant | 10/18 |
+| composite | 6/15 |
+| exposure | 4/6 |
+| framing | 0/9 |
+| glass | 11/21 |
+| old-badge | 14/24 |
+| overlay-text | 12/33 |
+| straighten | 0/3 |
+| upscale | 2/6 |
+
+The local `plan-baseline2.report` archive contains the held-out family breakdowns and private receipts.
+
+#### Run-to-run difference
+
+Paired differences, 90% intervals and detectable differences are unavailable without two complete matched scores.
+
+#### Gemini replay and consensus
+
+The live scorer accepts one judge per run. agy Gemini uses `gemini-4-neon-medium` on the subscription. The replay returned 72 blind verdicts for 72 saved drafts with zero errors. It used the same rubric and native crop evidence. An uncertain Gemini verdict earns zero check credit.
+
+| Run | Cohort | Gemini outputs / saved | Gemini all requests | Gemini delivered only | Matched checks | Disagreements | Gemini uncertain |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Main A | dev | 62/62 | 0.2682 | 0.7527 | 204 | 37 | 0 |
+| Main A | heldout | 10/10 | 0.0815 | 0.7333 | 30 | 8 | 0 |
+
+The archived blind label sample would exclude 11 check types at the observed 15% threshold (95% Wilson intervals in the calibration table). The types are cleanup quality, color change, color coverage, composite integration, dimensions and background, glass appearance, hardware detail, product and people preservation, product preservation, text removal, and tone change. These are provisional exclusions because the independent three-family replay remains uncalibrated. The Sol and Gemini figures use the full rubric.
+
+#### Refusals and stops
+
+The 99 completed photo receipts recorded zero terminal model or transport refusals. The four separate catalogue queue errors were local attachment failures. The method projection supplied filenames such as `sample-1.png`, which the Codex process runner rejected before spawning the authoring turn. Each failed job retained an authoring claim without a method. [Method projection](../../scripts/generalImageWorker/methodAuthoring.ts) · [Codex filename check](../../scripts/generalImageWorker/codexCliProcess.ts)
+
+Evaluator commit `34f640ccc` supplies sequential names such as `image-01.png`. An offline CLI regression reproduces the original failure and verifies the three attachments through method execution. The first live E15 probe after the fix received a proposal that failed local capability validation. A separate instrumented subscription probe admitted a method, wrote all ten DEV outputs, and made zero paid image requests. [Evaluator transport](../../scripts/engine-eval/catalogue.ts) · [Regression test](../../scripts/engine-eval/catalogue.test.ts)
+
 ### Main at `ecc445d01` on 2026-11-21
 
 Both commands used the merged scoring revision `26382ecbc` with Node 24.20.0, Codex CLI 0.169.0, and `gpt-6.2-sol` at ultrafast for planner, critic and judge. They ran both splits three times with eight workers and used OpenAI `gpt-image-2.6-sunburst` for image edits. Main B started with Main A’s `score.json` as its baseline.
