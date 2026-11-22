@@ -116,17 +116,38 @@ Once the full calibration qualifies, two of three family majorities must pass a 
 
 The subscription replay is resumable with `scripts/engine-eval/rejudge.ts`. Use the same three `--archive` arguments and private `--out` directory for `--phase rejudge`, then `--phase label`, with `--send-dev-evidence` for those two phases. `--phase report` rebuilds the tables from the local call receipts.
 
-#### Replay checkpoint at 20:50 Pacific on 2026-11-21
+#### DEV replay on 2026-11-21
 
-| Judge | Image preflight | Admitted replay calls | Checks that flipped across three calls |
+| Judge | Image preflight | Admitted replay calls | Median call |
 | --- | --- | ---: | ---: |
-| Codex Sol `gpt-6.2-sol` | Passed | 231 / 789 | 21 / 274 (7.7%) |
-| agy Gemini `gemini-4-neon-medium` | Passed | 143 / 789 | 3 / 165 (1.8%) |
+| Codex Sol `gpt-6.2-sol` | Passed | 789 / 789 | 6.48 s |
+| agy Gemini `gemini-4-neon-medium` | Passed | 789 / 789 | 19.35 s |
 | Claude Code `claude-opus-5-5` | Subscription sign-in required | 0 / 789 | — |
 
-Sol and Gemini majorities differed on 24 of 165 jointly completed checks (14.5%). These denominators describe the replay prefix, which gave E10 priority. Zero replay calls in the checkpoint returned a protocol or transport error. There were no paid image edits or API judge calls.
+Sol and Gemini each produced three verdicts for every saved output. The 1,578 replay calls had zero recorded protocol or transport errors. The run used the two CLI subscriptions and spent $0 on paid image edits and API judge calls.
 
-The blind label pass requires the complete three-family replay. The reference, contested intervals, sensitivity and specificity are pending.
+| Check type | Sol flips | Gemini flips | Sol and Gemini majority disagree |
+| --- | ---: | ---: | ---: |
+| All checks | 69/938 (7.4%) | 25/938 (2.7%) | 112/938 (11.9%) |
+| Badge removal | 1/118 (0.8%) | 3/118 (2.5%) | 3/118 (2.5%) |
+| Cleanup quality | 9/58 (15.5%) | 2/58 (3.4%) | 15/58 (25.9%) |
+| Color change | 9/28 (32.1%) | 0/28 (0.0%) | 6/28 (21.4%) |
+| Color coverage | 0/7 (0.0%) | 1/7 (14.3%) | 4/7 (57.1%) |
+| Composite integration | 1/38 (2.6%) | 3/38 (7.9%) | 2/38 (5.3%) |
+| Dimensions | 0/14 (0.0%) | 0/14 (0.0%) | 0/14 (0.0%) |
+| Dimensions and background | 6/74 (8.1%) | 3/74 (4.1%) | 5/74 (6.8%) |
+| Framing | 0/74 (0.0%) | 0/74 (0.0%) | 0/74 (0.0%) |
+| Glass appearance | 0/29 (0.0%) | 1/29 (3.4%) | 0/29 (0.0%) |
+| Hardware detail | 11/74 (14.9%) | 4/74 (5.4%) | 13/74 (17.6%) |
+| Interior realism | 0/15 (0.0%) | 0/15 (0.0%) | 0/15 (0.0%) |
+| Outside preservation | 5/95 (5.3%) | 1/95 (1.1%) | 16/95 (16.8%) |
+| Product and people preservation | 1/8 (12.5%) | 3/8 (37.5%) | 1/8 (12.5%) |
+| Product preservation | 17/233 (7.3%) | 2/233 (0.9%) | 25/233 (10.7%) |
+| Sharpness | 0/14 (0.0%) | 0/14 (0.0%) | 0/14 (0.0%) |
+| Text removal | 7/45 (15.6%) | 2/45 (4.4%) | 15/45 (33.3%) |
+| Tone change | 2/14 (14.3%) | 0/14 (0.0%) | 7/14 (50.0%) |
+
+Claude Code reported signed out when the two available pools finished. The blind label pass and its clear-pass and clear-fail controls require Claude’s replay. The reference, contested intervals, sensitivity and specificity remain pending.
 
 #### E10 measured tone and visual brightening
 
