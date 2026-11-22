@@ -537,6 +537,37 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     expect((await runLocalMethod(tinyTarget, { ...s1, markEvidence })).receipt.failures).toEqual(['mark-overlap']);
   });
 
+  it('fits a verified corner logo to a smaller frame and holds a frame that cannot retain it', async () => {
+    const source = studioProductWithCornerMark();
+    const second = studioProductWithCornerMark({ productBox: { x: 80, y: 50, w: 80, h: 100, rgb: [130, 60, 50] } });
+    const third = studioProductWithCornerMark({ productBox: { x: 48, y: 70, w: 130, h: 70, rgb: [40, 110, 75] } });
+    const marks = learnBrandMarks([source, second, third]);
+    const markEvidence = await buildLocalMethodMarkEvidence(source, marks);
+    const mark = markEvidence?.mark;
+    expect(mark?.onPlainBackground).toBe(true);
+    if (!mark) throw new Error('Expected a verified fixture logo');
+
+    const base = await whiteMethod();
+    const target = { width: 100, height: 100 };
+    Object.assign(base.artifact.targetProfile, target);
+    const result = await runLocalMethod(base, { ...source, markEvidence });
+    expect(result.status).toBe('checks-passed');
+    if (result.status !== 'checks-passed') throw new Error(result.receipt.failures.join(', '));
+    const { candidate, receipt } = result;
+    const logo = candidate.logo!;
+    const scale = target.width / source.width;
+    expect(logo.width).toBe(Math.round(mark.box.width * scale));
+    expect(logo.height).toBe(Math.round(mark.box.height * scale));
+    expect(target.width - logo.box.x - logo.width).toBe(Math.round((source.width - mark.box.x - mark.box.width) * scale));
+    expect(target.height - logo.box.y - logo.height).toBe(Math.round((source.height - mark.box.y - mark.box.height) * scale));
+    expect(framing.overlapsMarkClearance(candidate.transform.placedBox, logo.box, target)).toBe(false);
+    expect(receipt.derived?.markAction).toBe('kept');
+    expect(receipt.checks.every(check => check.status === 'pass')).toBe(true);
+
+    Object.assign(base.artifact.targetProfile, { width: 44, height: 44 });
+    expect((await runLocalMethod(base, { ...source, markEvidence })).receipt.failures).toEqual(['mark-overlap']);
+  });
+
   it('validates template correlation and explained ink fail-closed and refuses both high- and low-confidence overlay text on every run', async () => {
     const s1 = studioProductWithCornerMark({ productBox: { x: 44, y: 24, w: 152, h: 168 } });
     const s2 = studioProductWithCornerMark({ productBox: { x: 80, y: 50, w: 80, h: 100, rgb: [130, 60, 50] } });

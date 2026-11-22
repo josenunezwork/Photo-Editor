@@ -386,13 +386,15 @@ function prepareReplacementLogoLayer(
   return { width: placedWidth, height: placedHeight, rgba, box: { x, y, width: placedWidth, height: placedHeight } };
 }
 
-function keptMarkTargetBox(mark: ValidatedLocalMethodMark, source: Size, target: Size): Rect | null {
-  const { x, y, width, height } = mark.box;
-  const insetX = mark.corner.endsWith('right') ? source.width - (x + width) : x;
-  const insetY = mark.corner.startsWith('bottom') ? source.height - (y + height) : y;
+function keptMarkTargetBox(mark: ValidatedLocalMethodMark, source: Size, target: Size, scale: number): Rect | null {
+  const { x, y } = mark.box;
+  const width = Math.round(mark.box.width * scale);
+  const height = Math.round(mark.box.height * scale);
+  const insetX = Math.round((mark.corner.endsWith('right') ? source.width - (x + mark.box.width) : x) * scale);
+  const insetY = Math.round((mark.corner.startsWith('bottom') ? source.height - (y + mark.box.height) : y) * scale);
   const placedX = mark.corner.endsWith('right') ? target.width - insetX - width : insetX;
   const placedY = mark.corner.startsWith('bottom') ? target.height - insetY - height : insetY;
-  if (placedX < 0 || placedY < 0 || placedX + width > target.width || placedY + height > target.height
+  if ((scale < 1 && (width < 4 || height < 4)) || placedX < 0 || placedY < 0 || placedX + width > target.width || placedY + height > target.height
     || width > target.width * 0.45 || height > target.height * 0.30) {
     return null;
   }
@@ -470,7 +472,9 @@ function extractKeptLogoLayer(
       rgba[dp + 3] = Math.round(alpha * 255);
     }
   }
-  return { width: bw, height: bh, rgba, box: targetBox };
+  const { width, height } = targetBox;
+  return { width, height, box: targetBox,
+    rgba: width === bw && height === bh ? rgba : resampleStraightRgbaLinear(rgba, bw, bh, width, height) };
 }
 
 function logoVisibleOnBackground(logo: LocalMethodLogoLayer, background: readonly [number, number, number]): boolean {
@@ -1032,7 +1036,11 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       return refuse('logo-uncertain');
     }
     const markCleared = verifiedPlainMark !== null && (logosPolicy === 'remove' || logosPolicy === 'replace');
-    const keptMarkBox = logosPolicy === 'keep' && verifiedPlainMark ? keptMarkTargetBox(verifiedPlainMark, source, target) : null;
+    const keptMark = logosPolicy === 'keep' ? verifiedPlainMark : null;
+    const markFitScale = keptMark ? Math.min(1, target.width / source.width, target.height / source.height) : 1;
+    // Keep native logo pixels when they fit. Otherwise keep its proportions and corner inset on the smaller frame.
+    const keptMarkBox = keptMark && (keptMarkTargetBox(keptMark, source, target, 1)
+      ?? (markFitScale < 1 ? keptMarkTargetBox(keptMark, source, target, markFitScale) : null));
     if (logosPolicy === 'keep' && verifiedPlainMark && !keptMarkBox) return refuse('mark-overlap');
 
     if (input.evidence && (input.evidence.pixelDigest !== pixelDigest || input.evidence.width !== source.width || input.evidence.height !== source.height)) return refuse('stale-subject-evidence');
@@ -1357,8 +1365,8 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
 
     const logo: LocalMethodLogoLayer | null = logosPolicy === 'replace'
       ? replacementLogo
-      : logosPolicy === 'keep' && verifiedPlainMark && keptMarkBox
-        ? extractKeptLogoLayer(source, verifiedPlainMark, keptMarkBox, background)
+      : keptMark && keptMarkBox
+        ? extractKeptLogoLayer(source, keptMark, keptMarkBox, background)
         : null;
     if (logo && !logoVisibleOnBackground(logo, background)) return refuse('mark-not-visible');
 
