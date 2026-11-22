@@ -270,9 +270,10 @@ describe('preservation review settlement', () => {
 });
 
 describe('terminal delivery gate safety by construction', () => {
-  it('stalled-no-progress (T2 pattern, basis: null): selects best gate-passing candidate instead of gate-failed latest', async () => {
+  it('repair-call cap after inconclusive reviews: selects best gate-passing candidate instead of gate-failed latest', async () => {
     // Candidates 1..2 pass gate (with introduced major findings so bestEffortPick is null); candidate 3 fails person-identity and triggers stall.
     const f = buildFixture({
+      repairCalls: 2,
       planner: (_req, idx) => editProposal(idx),
       gate: candidate => candidate.id === 'candidate-3' ? FAIL_PERSON : PASS,
     });
@@ -281,14 +282,14 @@ describe('terminal delivery gate safety by construction', () => {
     f.controller.dispose();
 
     expect(view.phase).toBe('partial');
-    expect(view.terminalReason).toBe('stalled-no-progress');
+    expect(view.terminalReason).toBe('repair-limit');
     expect(view.candidates.map(c => c.id)).toEqual(['candidate-1', 'candidate-2', 'candidate-3']);
     expect(view.selectedCandidateId).toBe('candidate-1');
     expect(view.selectedCandidateId).not.toBe('candidate-3');
-    expect(view.delivery).toMatchObject({ candidateId: 'candidate-1', basis: 'best-effort', stopReason: 'stalled-no-progress', gate: { pass: true } });
+    expect(view.delivery).toMatchObject({ candidateId: 'candidate-1', basis: 'best-effort', stopReason: 'repair-limit', gate: { pass: true } });
   });
 
-  it('stalled-no-progress (2 repair-turn deadlines): never leaves a gate-failed latest candidate selected', async () => {
+  it('repair-call cap after repair-turn deadlines: never leaves a gate-failed latest candidate selected', async () => {
     const f = buildFixture({
       planner: (_req, idx) => {
         if (idx <= 2) return editProposal(idx);
@@ -301,7 +302,7 @@ describe('terminal delivery gate safety by construction', () => {
     f.controller.dispose();
 
     expect(view.phase).toBe('partial');
-    expect(view.terminalReason).toBe('stalled-no-progress');
+    expect(view.terminalReason).toBe('repair-limit');
     expect(view.selectedCandidateId).toBe('candidate-1');
   });
 
@@ -404,14 +405,14 @@ describe('terminal delivery gate safety by construction', () => {
   });
 
   it('delivers nothing with a plain reason when every candidate fails the delivery gate across every terminal path', async () => {
-    // 1. Stalled
+    // 1. Repair-call cap after inconclusive reviews
     {
       const f = buildFixture({ planner: (_req, idx) => editProposal(idx), gate: () => FAIL_PERSON });
       await f.start();
       const view = f.controller.getSnapshot();
       f.controller.dispose();
       expect(view.phase).toBe('partial');
-      expect(view.terminalReason).toBe('stalled-no-progress');
+      expect(view.terminalReason).toBe('repair-limit');
       expect(view.selectedCandidateId).toBeNull();
       expect(view.delivery).toBeNull();
       expect(view.unmet).toContain(GENERAL_IMAGE_NO_GATE_PASSING_CANDIDATE_COPY);
@@ -499,7 +500,7 @@ describe('terminal delivery gate safety by construction', () => {
       const view = f.controller.getSnapshot();
       f.controller.dispose();
       expect(view.phase).toBe('partial');
-      expect(view.terminalReason).toBe('stalled-no-progress');
+      expect(view.terminalReason).toBe('repair-limit');
       expect(view.selectedCandidateId).toBeNull();
       expect(view.delivery).toBeNull();
       expect(view.unmet).toContain(GENERAL_IMAGE_NO_GATE_PASSING_CANDIDATE_COPY);
@@ -517,7 +518,7 @@ describe('terminal delivery gate safety by construction', () => {
       const view = f.controller.getSnapshot();
       f.controller.dispose();
       expect(view.phase).toBe('partial');
-      expect(view.terminalReason).toBe('stalled-no-progress');
+      expect(view.terminalReason).toBe('repair-limit');
       expect(view.selectedCandidateId).toBeNull();
       expect(view.delivery).toBeNull();
       expect(view.unmet).toContain(GENERAL_IMAGE_NO_GATE_PASSING_CANDIDATE_COPY);
@@ -552,7 +553,7 @@ describe('terminal delivery gate safety by construction', () => {
     expect(plannerRequests[2]?.journal.some(entry => entry.candidateId === 'candidate-1' && entry.summary.includes('[BEST #1]'))).toBe(true);
     expect(seenPreviousPixels[2]).toBe(stepPixels(1).rgbaBase64);
     expect(view.phase).toBe('partial');
-    expect(view.terminalReason).toBe('stalled-no-progress');
+    expect(view.terminalReason).toBe('repair-limit');
     expect(view.selectedCandidateId).toBe('candidate-1');
   });
 });

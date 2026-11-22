@@ -368,6 +368,7 @@ export interface EvalTaskRunRecord {
   readonly cappedReason: string | null;
   readonly plannerTurns: readonly RecordedPlannerTurn[];
   readonly roundTrajectory?: GeneralImageRoundTrajectory;
+  readonly roundDrafts?: readonly Readonly<{ round: number; candidateId: string; file: string; review: RecordedCandidate['review'] }>[];
   readonly experimentBranches?: readonly Readonly<{ intentEpoch: number; index: number; arrivedAtMs: number; outcomeKind: string; program: string }>[];
   readonly regions: readonly RecordedRegionCall[];
   readonly experiments: readonly RecordedExperimentCall[];

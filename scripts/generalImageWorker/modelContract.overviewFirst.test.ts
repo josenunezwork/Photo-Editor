@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImagePreview } from '@/lib/automation/generalImage/types';
+import { parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import {
   evaluateGeneralImageFineDetailInspection,
@@ -253,6 +254,21 @@ function validReviseCritique(requirementIds: readonly string[] = ['req-1']): { p
     },
   };
 }
+
+it('passes judge-sized whole images and native crop pairs through request admission and worker preparation', () => {
+  const task = BENCH_TASKS.find(item => item.id === 'T1-glass')!;
+  const request = baseRequest(task, 'critic', { requirements: [{ id: 'req-1', text: 'Add depth behind the glass' }] });
+  const [width, height] = fitPreviewDimensions(1380, 698, 1024);
+  const whole = request.previews.map((preview, index) => ({ ...preview, width, height, dataUrl: patternedPng(width, height, index) }));
+  const crop = { x: 25, y: 60, width: 128, height: 128, sourceWidth: 1380, sourceHeight: 698 };
+  const detail = whole.map((preview, index) => ({ ...preview, width: crop.width, height: crop.height, dataUrl: patternedPng(crop.width, crop.height, index), crop }));
+  const admitted = parseGeneralImageModelRequest({ ...request, previews: [...whole, ...detail] });
+  expect(admitted).not.toBeNull();
+  const prepared = prepareGeneralImageModelContract(admitted!);
+  expect(prepared.previews.map(preview => preview.dataUrl)).toEqual([...whole, ...detail].map(preview => preview.dataUrl));
+  expect(prepared.previews.map(preview => parsePreviewMeta(preview).width)).toEqual([1024, 1024, 128, 128]);
+  expect(parseGeneralImageModelRequest({ ...baseRequest(task, 'planner'), previews: whole.slice(0, 1) })).toBeNull();
+});
 
 describe('overview-first request size across all 13 bench tasks', () => {
   it('reduces critic Turn 1 and repair planner bytes and estimated image tokens on every downsampled bench task', () => {

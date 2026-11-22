@@ -1,6 +1,6 @@
 import { createServer } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createGeneralImagePreview, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { createGeneralImagePreview, decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageModelTurnResult, type GeneralImageProposal, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 import type { GeneralImageMethodMetadata } from '@/lib/automation/generalImage/methodTypes';
 import type { GeneralImageWorkingActivationRequest, GeneralImageWorkingAcceptedReview, GeneralImageWorkingOutputProof } from '@/lib/automation/generalImage/workingInputTypes';
@@ -20,13 +20,14 @@ const context:GeneralImageModelRequest={version:GENERAL_IMAGE_PROTOCOL,taskId:'t
 let service:GeneralImageWorkerService|null=null;
 afterEach(async()=>{await service?.close();service=null;vi.restoreAllMocks();});
 function result(request:GeneralImageModelRequest,proposal:GeneralImageProposal):GeneralImageModelTurnResult{return{proposal,receipt:{taskId:request.taskId,intentEpoch:request.intentEpoch,policyId:policy.policyId,route:request.routing.route,model:policy[request.routing.route].model,reservedMicros:policy[request.routing.route].maxCostMicrosPerCall,usage:{inputTokens:10,outputTokens:1,cachedInputTokens:0,cacheWriteTokens:0,estimatedCostMicros:1}}};}
-async function fixture(modelBudget=1000,catalog?:readonly GeneralImageMethodMetadata[]){
+async function fixture(modelBudget=1000,catalog?:readonly GeneralImageMethodMetadata[], raster={source,mask,current,candidate}){
+ const {source,mask,current,candidate}=raster;
  const port=await new Promise<number>((resolve,reject)=>{const server=createServer();server.once('error',reject);server.listen(0,'127.0.0.1',()=>{const address=server.address();if(!address||typeof address==='string')return reject(Error('Port unavailable.'));server.close(()=>resolve(address.port));});});
  const backend:GeneralImageWorkerBackend={status:vi.fn<GeneralImageWorkerBackend['status']>(async()=>({version:GENERAL_IMAGE_PROTOCOL,workerId:'worker',runtime:'ready',provider:'openai',model:'routine',providerReady:true,modelRouting:policy,imageService:descriptor})),propose:vi.fn<GeneralImageWorkerBackend['propose']>(async request=>result(request,request.role==='critic'?{kind:'critique',verdict:'accept',summary:'Checked independently',issues:[],metRequirementIds:['req-1'],unmetRequirementIds:[]}:{kind:'question',question:'Which tint?',options:[]})),imageEdit:vi.fn<GeneralImageWorkerBackend['imageEdit']>(async()=>({pixels:candidate,summary:'Second edit',measurements:{},chargedMicros:100,costStatus:'upper-bound' as const}))};
  const runner:GeneralImageComputeRunner={available:vi.fn(async()=>true),experiment:vi.fn<GeneralImageComputeRunner['experiment']>(async()=>({kind:'candidate' as const,pixels:current,report:{summary:'First edit',measurements:{}}})),cancel:vi.fn(async()=>{})};
  service=createGeneralImageWorkerService({backend,runner,origin,token,port});await service.listen();
  const call=(path:string,body:unknown=null)=>fetch(`http://127.0.0.1:${port}/v1/${path}`,{method:body===null?'GET':'POST',headers:{Origin:origin,Authorization:`Bearer ${token}`,...(body===null?{}:{'Content-Type':'application/json'})},body:body===null?null:JSON.stringify(body)});
- const admittedContext={...context,maxModelCostMicros:modelBudget,...(catalog?{methods:catalog}:{})};
+ const admittedContext={...context,assets:[source,mask].map(({id,name,role,width,height})=>({id,name,role,width,height})),maxModelCostMicros:modelBudget,...(catalog?{methods:catalog}:{})};
  expect((await call('turn',admittedContext)).status).toBe(200);
  const computed=await call('experiment',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,program:'def edit(images, context): pass',assets:[source,mask]});expect(computed.status).toBe(200);
  const output=(await computed.json()).workingOutput as GeneralImageWorkingOutputProof;expect(output).toMatchObject({kind:'python',taskId:'task',intentEpoch:0});
@@ -46,6 +47,28 @@ describe('ordinary CURRENT image input over authenticated HTTP',()=>{
   const response=await f.call('image-edit',f.image(activation.activationId));expect(response.status).toBe(200);expect(await response.json()).toMatchObject({pixels:candidate,workingOutput:{kind:'image-service'}});
   const forwarded=vi.mocked(f.backend.imageEdit).mock.calls[0]![0];expect(forwarded.source).toEqual({...source,...current});expect(forwarded.mask).toEqual(mask);expect(forwarded).not.toHaveProperty('workingInput');
   expect((await f.call('image-edit',f.image(activation.activationId))).status).toBe(409);expect(f.backend.imageEdit).toHaveBeenCalledTimes(1);
+ });
+ it('rebuilds 1024 px overviews from the registered output before forwarding the critic turn', async () => {
+   const width = 1200, height = 50;
+   const expand = (input: typeof current) => {
+     const row = decodeGeneralImagePixels(input)!;
+     const bytes = new Uint8Array(width * height * 4);
+     for (let offset = 0; offset < bytes.length; offset += row.length) bytes.set(row, offset);
+     return encodeGeneralImagePixels(width, height, bytes)!;
+   };
+   const raster = { source: { ...source, ...expand(source) }, mask: { ...mask, ...expand(mask) }, current: expand(current), candidate: expand(candidate) };
+   const f = await fixture(1000, undefined, raster);
+   const before = await createGeneralImagePreview(raster.source, 'source', 'source', true);
+   const after = await createGeneralImagePreview(raster.current, 'candidate', 'candidate', true);
+   expect([before.width, after.width]).toEqual([1024, 1024]);
+   const forged = await createGeneralImagePreview(raster.candidate, 'candidate', 'candidate', true);
+   const calls = vi.mocked(f.backend.propose).mock.calls.length;
+   expect((await f.call('turn', { ...f.review, previews: [before, forged] })).status).toBe(409);
+   expect(f.backend.propose).toHaveBeenCalledTimes(calls);
+   const accepted = await f.call('turn', { ...f.review, previews: [before, after] });
+   expect(accepted.status).toBe(200);
+   expect(vi.mocked(f.backend.propose).mock.calls.at(-1)![0].previews).toEqual([before, after]);
+   expect(f.backend.imageEdit).not.toHaveBeenCalled();
  });
  it('registers Python continuity only through a private actual predecessor and independently reviews its new output',async()=>{
   const f=await fixture(),reference={id:'previous-candidate',name:'Previous candidate',role:'reference' as const,...current};

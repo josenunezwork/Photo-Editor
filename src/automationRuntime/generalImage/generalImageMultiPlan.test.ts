@@ -322,7 +322,9 @@ describe('generalImage multi-plan hard-task controller flow', () => {
           if (!req.roundForecast) return generalImageTestTurn(req, action);
           forecastRequests.push(req);
           forecasts += 1;
-          if (scenario === 'person-override') return generalImageTestTurn(req, { kind: 'round-forecast', decision: 'stop', reason: 'The glass still needs work.' });
+          if (scenario === 'person-override' || (scenario === 'missed' && req.feedback.includes('next approach repeats earlier work'))) {
+            return generalImageTestTurn(req, { kind: 'round-forecast', decision: 'stop', reason: 'The glass still needs work.' });
+          }
           return generalImageTestTurn(req, {
             kind: 'round-forecast', decision: 'continue', additionalRounds: 1,
             findingIds: [req.roundForecast.openFindingIds[0]!], reason: 'Address the remaining glass issue.', action,
@@ -364,7 +366,7 @@ describe('generalImage multi-plan hard-task controller flow', () => {
           expect(worker.experiment).not.toHaveBeenCalled();
         } else if (scenario === 'missed') {
           expect(controller.getSnapshot(), diagnostics()).toMatchObject({ phase: 'partial', selectedCandidateId: 'candidate-1', canProceed: true });
-          expect(controller.getSnapshot().roundTrajectory?.forecasts.map(entry => entry.outcome)).toEqual(['missed', 'repeated-strategy']);
+          expect(controller.getSnapshot().roundTrajectory?.forecasts.map(entry => entry.outcome)).toEqual(['missed', 'repeated-strategy', 'stopped']);
           expect(localAttempts).toBe(1);
         } else {
           expect(controller.getSnapshot(), diagnostics()).toMatchObject({ phase: 'ready', terminalReason: 'accepted' });

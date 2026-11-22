@@ -55,7 +55,7 @@ function makeFinding(
 }
 
 describe('convergence replays of recorded benchmark loops (T3__r2, T5, and T11)', () => {
-  it('replays T3-mailbox-text-02__r2: retries once when 0 repairs have completed and stops on the second post-candidate repair deadline delivering 4/4 candidate-1', async () => {
+  it('replays T3-mailbox-text-02__r2: returns to the planner after two timed-out turns and delivers the best draft on finish', async () => {
     let clockMs = 0;
     let firstResultMs: number | null = null;
     let plannerTurn = 0;
@@ -94,6 +94,7 @@ describe('convergence replays of recorded benchmark loops (T3__r2, T5, and T11)'
               requirementIds: [request.requirements[0]!.id],
             });
           }
+          if (plannerTurn === 4) return generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'I cannot remove the remaining haze.', unmet: ['Slight haze remains.'] });
           // Post-candidate repair turn hits the 90s post-candidate turn deadline (was 2x 236s in the recorded 578s run).
           expect(request.routing.route).toBe('repair');
           clockMs += POST_CANDIDATE_TURN_TIMEOUT_MS;
@@ -153,9 +154,7 @@ describe('convergence replays of recorded benchmark loops (T3__r2, T5, and T11)'
     const view = controller.getSnapshot();
     controller.dispose();
 
-    // Planner turn 2 saw the open defect box (not displaced by the nonissue check) and the structured ledger;
-    // with 0 completed repairs, the first deadline retried once (Turn 3) before stopping on the second deadline.
-    expect(plannerTurn).toBe(3);
+    expect(plannerTurn).toBe(4);
     expect(plannerRequests[1]!.feedback).toContain('px=[31:40,22:60]');
     expect(plannerRequests[1]!.feedback).toContain('Verified clean — keep untouched');
     expect(plannerRequests[1]!.feedback).toContain('candidate-1 [BEST #1]');
@@ -166,7 +165,7 @@ describe('convergence replays of recorded benchmark loops (T3__r2, T5, and T11)'
     expect(firstResultMs).toBe(22_000);
     expect(clockMs).toBe(347_000);
     expect(view.phase).toBe('partial');
-    expect(view.terminalReason).toBe('stalled-no-progress');
+    expect(view.terminalReason).toBe('planner-complete');
     expect(view.selectedCandidateId).toBe('candidate-1');
     expect(view.delivery).toMatchObject({ candidateId: 'candidate-1', basis: 'best-effort', gate: { pass: true } });
   });
@@ -309,7 +308,7 @@ describe('convergence replays of recorded benchmark loops (T3__r2, T5, and T11)'
     expect(view.delivery).toMatchObject({ candidateId: 'candidate-2', basis: 'accepted', gate: { pass: true } });
   });
 
-  it('replays T5-mailbox-text-39: forwards all 3 localized defect boxes to planner & Python, and stops immediately on repeated sandbox refusals delivering candidate-1', async () => {
+  it('replays T5-mailbox-text-39: forwards all 3 localized defect boxes to planner & Python, and delivers candidate-1 when the planner declines another repair', async () => {
     let clockMs = 0;
     let firstResultMs: number | null = null;
     let plannerTurn = 0;
@@ -349,6 +348,7 @@ describe('convergence replays of recorded benchmark loops (T3__r2, T5, and T11)'
               requirementIds: [request.requirements[0]!.id],
             });
           }
+          if (plannerTurn === 4) return generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'I cannot remove the remaining seam spots.', unmet: ['Three seam spots remain.'] });
           // Turns 2 and 3 attempt local scripts that both hit compile:resource-limit.
           clockMs += 8_000;
           return generalImageTestTurn(request, {
@@ -430,12 +430,11 @@ describe('convergence replays of recorded benchmark loops (T3__r2, T5, and T11)'
     expect(plannerRequests[2]!.previousProgram).toBeNull();
     expect(plannerRequests[2]!.feedback).toContain('reason=compile:resource-limit');
 
-    // Stopped immediately on 2nd identical sandbox refusal (70s total, 46s after candidate-1 vs 590s / 566s before!).
     expect(firstResultMs).toBe(24_000);
     expect(clockMs).toBe(70_000);
     expect(clockMs - firstResultMs!).toBeLessThan(60_000);
     expect(view.phase).toBe('partial');
-    expect(view.terminalReason).toBe('stalled-no-progress');
+    expect(view.terminalReason).toBe('planner-complete');
     expect(view.selectedCandidateId).toBe('candidate-1');
     expect(view.delivery).toMatchObject({ candidateId: 'candidate-1', basis: 'best-effort', gate: { pass: true } });
   });

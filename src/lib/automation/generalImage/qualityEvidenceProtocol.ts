@@ -3,7 +3,7 @@ import { probeAiExampleEncodedDimensions } from '@/lib/image/encodedDimensions';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { digestCanonicalJson, sha256Text } from '@/lib/automation/core/digest';
-import { GENERAL_IMAGE_LIMITS, type GeneralImagePreview, type GeneralImageRequirementInfo } from './types';
+import { GENERAL_IMAGE_CRITIC_OVERVIEW_DATA_URL_LIMIT, GENERAL_IMAGE_CRITIC_OVERVIEW_EDGE, GENERAL_IMAGE_PREVIEW_DATA_URL_LIMIT, GENERAL_IMAGE_PREVIEW_EDGE, GENERAL_IMAGE_LIMITS, type GeneralImagePreview, type GeneralImageRequirementInfo } from './types';
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA as VERSION, GENERAL_IMAGE_QUALITY_EVIDENCE_LIMITS as LIMIT, GENERAL_IMAGE_QUALITY_CATEGORIES, GENERAL_IMAGE_QUALITY_ORIGINS, GENERAL_IMAGE_QUALITY_DISPOSITIONS, GENERAL_IMAGE_QUALITY_SEVERITIES, GENERAL_IMAGE_QUALITY_CONFIDENCES, GENERAL_IMAGE_QUALITY_INTERVENTIONS, type GeneralImageQualityEvidenceCapability, type GeneralImageQualityBox, type GeneralImageQualityView, type GeneralImageQualityReviewContext, type GeneralImageQualityReviewIdentity, type GeneralImageQualityFinding, type GeneralImageQualityEvidence, type GeneralImageQualityCoverage } from './qualityEvidenceTypes';
 const id = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(v);
 const hash = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
@@ -23,7 +23,8 @@ export function parseGeneralImageQualityEvidenceCapability(value: unknown): Gene
 export function parseGeneralImageQualityView(value: unknown): GeneralImageQualityView | null {
   const v = readExactDataRecord(value, { required: ['viewId', 'previewIndex', 'assetId', 'role', 'kind', 'width', 'height', 'sourceRect', 'scale', 'previewSha256'] });
   const rect = v?.sourceRect === null ? null : box(v?.sourceRect, false);
-  if (!v || !id(v.viewId) || !count(v.previewIndex, LIMIT.views - 1) || !id(v.assetId) || !oneOf(v.role, ['source', 'candidate']) || !oneOf(v.kind, ['individual-full', 'native-detail', 'sheet-triage']) || !count(v.width, 512) || v.width < 1 || !count(v.height, 512) || v.height < 1 || !oneOf(v.scale, ['native', 'downsampled']) || !hash(v.previewSha256)) return null;
+  const edge = v?.kind === 'individual-full' ? GENERAL_IMAGE_CRITIC_OVERVIEW_EDGE : GENERAL_IMAGE_PREVIEW_EDGE;
+  if (!v || !id(v.viewId) || !count(v.previewIndex, LIMIT.views - 1) || !id(v.assetId) || !oneOf(v.role, ['source', 'candidate']) || !oneOf(v.kind, ['individual-full', 'native-detail', 'sheet-triage']) || !count(v.width, edge) || v.width < 1 || !count(v.height, edge) || v.height < 1 || !oneOf(v.scale, ['native', 'downsampled']) || !hash(v.previewSha256)) return null;
   const native1x = rect !== null && v.width === rect.width && v.height === rect.height;
   const native2x = rect !== null && v.kind === 'native-detail' && v.width === rect.width * 2 && v.height === rect.height * 2;
   if (v.kind === 'sheet-triage' ? v.sourceRect !== null || v.scale !== 'downsampled' : !rect || (!native2x && (v.width > rect.width || v.height > rect.height)) || (v.scale === 'native') !== (native1x || native2x) || v.kind === 'native-detail' && v.scale !== 'native') return null;
@@ -52,8 +53,12 @@ export function digestGeneralImageQualityViewSet(value: Omit<GeneralImageQuality
   const { viewSetDigest: _digest, ...context } = parsed;
   return digestCanonicalJson(context, { maxDepth: 8, maxNodes: 1000, maxStringCodeUnits: 20000, maxUtf8Bytes: 40000 }, { domain: `${VERSION}:view-set` });
 }
+function validQualityPreviewData(preview: GeneralImagePreview): boolean {
+  const dataLimit = preview.crop ? GENERAL_IMAGE_PREVIEW_DATA_URL_LIMIT : GENERAL_IMAGE_CRITIC_OVERVIEW_DATA_URL_LIMIT;
+  return typeof preview.dataUrl === 'string' && preview.dataUrl.length <= dataLimit && generalImagePngDataUrl(preview.dataUrl);
+}
 export function digestGeneralImageQualityPreview(preview: GeneralImagePreview): Promise<string> {
-  if (typeof preview.dataUrl !== 'string' || preview.dataUrl.length > 1_500_000 || !generalImagePngDataUrl(preview.dataUrl)) return Promise.reject(new TypeError('Invalid quality preview.'));
+  if (!validQualityPreviewData(preview)) return Promise.reject(new TypeError('Invalid quality preview.'));
   return sha256Text(preview.dataUrl, { domain: `${VERSION}:preview` });
 }
 export function generalImageQualityCoverage(context: GeneralImageQualityReviewContext): GeneralImageQualityCoverage {
@@ -171,7 +176,7 @@ export async function verifyGeneralImageQualityReviewContext(value: unknown, pre
     const preview = previews[view.previewIndex];
     if (!preview || preview.assetId !== view.assetId || preview.role !== view.role || preview.width !== view.width || preview.height !== view.height) return null;
     if (view.kind === 'native-detail' ? !preview.crop || JSON.stringify(view.sourceRect) !== JSON.stringify({ x: preview.crop.x, y: preview.crop.y, width: preview.crop.width, height: preview.crop.height }) || preview.crop.sourceWidth !== context.sourceWidth || preview.crop.sourceHeight !== context.sourceHeight : preview.crop !== undefined) return null;
-    if (typeof preview.dataUrl !== 'string' || preview.dataUrl.length > 1_500_000 || !generalImagePngDataUrl(preview.dataUrl)) return null;
+    if (!validQualityPreviewData(preview)) return null;
     try {
       const header = Uint8Array.from(atob(preview.dataUrl.slice(22, 66)), character => character.charCodeAt(0));
       const dimensions = await probeAiExampleEncodedDimensions(new Blob([header]), 'image/png');

@@ -166,6 +166,13 @@ export class EvalBudgetExceededError extends Error {
   }
 }
 
+export class EvalSettledStopError extends Error {
+  constructor(readonly settledMicros: number, readonly stopMicros: number) {
+    super(`Settled eval spend (${settledMicros} micros) reached the stop threshold (${stopMicros} micros).`);
+    this.name = 'EvalSettledStopError';
+  }
+}
+
 export class EvalTaskCallCapError extends Error {
   readonly code = 'eval-task-call-cap';
   constructor(readonly taskRunId: string, readonly usedCalls: number, readonly cap: number) {
@@ -190,16 +197,20 @@ export interface ReserveBudgetInput {
  */
 export class EvalBudgetTracker {
   private budgetMicros: number;
+  private readonly settledStopMicros: number | null;
   private entries: BudgetLedgerEntry[];
   private sequence = 0;
   private readonly ledgerPath: string | null;
   private readonly memoryMutexKey: string;
 
-  constructor(options: { readonly budgetMicros?: number; readonly ledgerPath?: string | null; readonly initial?: BudgetLedgerSnapshot } = {}) {
+  constructor(options: { readonly budgetMicros?: number; readonly settledStopMicros?: number | null; readonly ledgerPath?: string | null; readonly initial?: BudgetLedgerSnapshot } = {}) {
     const budgetMicros = options.budgetMicros ?? options.initial?.budgetMicros ?? DEFAULT_EVAL_BUDGET_MICROS;
     if (!Number.isSafeInteger(budgetMicros) || budgetMicros < 0) {
       throw new Error('Budget ceiling must be a non-negative integer in micros.');
     }
+    const stop = options.settledStopMicros ?? null;
+    if (stop !== null && (!Number.isSafeInteger(stop) || stop < 1 || stop > budgetMicros)) throw new Error('Settled spend stop must fit the budget ceiling.');
+    this.settledStopMicros = stop;
     this.budgetMicros = budgetMicros;
     this.ledgerPath = options.ledgerPath ?? null;
     this.memoryMutexKey = this.ledgerPath ? resolve(this.ledgerPath) : `mem:${randomBytes(8).toString('hex')}`;
@@ -207,7 +218,7 @@ export class EvalBudgetTracker {
     this.sequence = maxCallSequence(this.entries);
   }
 
-  static async open(ledgerPath: string, budgetMicros = DEFAULT_EVAL_BUDGET_MICROS): Promise<EvalBudgetTracker> {
+  static async open(ledgerPath: string, budgetMicros = DEFAULT_EVAL_BUDGET_MICROS, settledStopMicros: number | null = null): Promise<EvalBudgetTracker> {
     try {
       const text = await readFile(ledgerPath, 'utf8');
       const parsed = parseLedgerSnapshotText(text, ledgerPath);
@@ -215,11 +226,12 @@ export class EvalBudgetTracker {
       return new EvalBudgetTracker({
         budgetMicros: Math.min(budgetMicros, parsed.budgetMicros ?? budgetMicros),
         ledgerPath,
+        settledStopMicros,
         initial: parsed,
       });
     } catch (error) {
       if (isErrno(error, 'ENOENT')) {
-        return new EvalBudgetTracker({ budgetMicros, ledgerPath });
+        return new EvalBudgetTracker({ budgetMicros, ledgerPath, settledStopMicros });
       }
       throw error;
     }
@@ -281,6 +293,7 @@ export class EvalBudgetTracker {
       }
     }
     const settled = this.settledMicros();
+    if (this.settledStopMicros !== null && settled >= this.settledStopMicros) throw new EvalSettledStopError(settled, this.settledStopMicros);
     const held = this.heldMicros();
     if (settled + held + input.holdMicros > this.budgetMicros) {
       throw new EvalBudgetExceededError(settled, held, input.holdMicros, this.budgetMicros);

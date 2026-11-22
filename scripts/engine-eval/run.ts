@@ -29,6 +29,7 @@ import {
   GENERAL_IMAGE_LIMITS,
   type GeneralImageApprovedImageReferenceInput,
   type GeneralImageAsset,
+  type GeneralImageCandidate,
   type GeneralImageUpstreamFailureReason,
   type GeneralImageWorkerPort,
   type GeneralImageWorkerStatus,
@@ -50,6 +51,7 @@ import { createQualificationCanvasStub } from '../generalImageWorker/qualificati
 import {
   DEFAULT_EVAL_BUDGET_MICROS,
   EvalBudgetExceededError,
+  EvalSettledStopError,
   EvalBudgetTracker,
   EvalTaskCallCapError,
 } from './budget';
@@ -62,7 +64,11 @@ import {
   type RgbaImage,
 } from './imageIo';
 import { dispatchCataloguePhotos, runEvalCatalogueSet } from './catalogue';
-import { CANARY_CONFIRM_TAG, canaryTaskIds, readHeldoutTaskPassCounts, summarizeCanaryAttempts } from './canaryScore';
+import { assertDevPath } from './calibrationData';
+import {
+  CANARY_CONFIRM_TAG, canaryTaskIds, readHeldoutBaselineEvidence, readHeldoutTaskPassCounts,
+  scoreHeldoutBaselineConsensus, summarizeCanaryAttempts,
+} from './canaryScore';
 import { CANDIDATE_JUDGE_POLICY, createCandidateJudge, hasQualificationEvidence } from './candidateJudge';
 import { createCodexQuotaPause, readCodexWeeklyUsage, type CodexQuotaPause } from './codexQuota';
 import { CODEX_JUDGE_MODEL, failedJudgeVerdict, runCodexCliJudge, runMultimodalJudge, type EvalJudgeProvider } from './judge';
@@ -215,6 +221,7 @@ export function createEvalQuotaStop(strictScoring = false, stopOnProviderRefusal
       }
     },
     observeBudget(runKey: string, error: unknown): void {
+      if (error instanceof EvalSettledStopError) record(runKey, null, error.message);
       if (strictScoring && error instanceof EvalBudgetExceededError) record(runKey, null, `Hard budget cap prevented dispatch on ${runKey}`);
     },
     observeCharge,
@@ -308,6 +315,7 @@ export interface CliOptions {
   readonly sets: readonly EvalTaskSet[];
   readonly split: EvalSplitSelection;
   readonly score: boolean;
+  readonly qualifyHeldout: boolean;
   readonly canary: boolean;
   readonly heldoutGeminiReplay: string | null;
   readonly baseline: string | null;
@@ -332,6 +340,8 @@ export interface CliOptions {
   readonly inFlight: number | null;
   readonly computeSlots: number | null;
   readonly budgetMicros: number;
+  readonly settledStopMicros: number | null;
+  readonly recordRoundDrafts: boolean;
   readonly budgetLedgerPath: string | null;
   readonly budgetScope: string | null;
   readonly imageCostMicros: number;
@@ -360,7 +370,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   const outRoot = val('--out');
   if (!outRoot) {
     throw new Error(
-      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--split dev|heldout|all] [--score | --screen | --set canary] [--baseline <score.json> [--baseline-noise <score.json>]] [--heldout-gemini-replay <private directory>] [--tasks <tasks.json> | --set hard|everyday|ladder|followup|all] [--near-miss-root <prior report directory>] [--only id1,id2] [--run-tag r2 | --run-tags r1,r2,r3 | --repeats 3] [--repeat-only id1,id2] [--repeat-tag r2] [--concurrency 1 | --in-flight 20] [--compute-slots 12] [--dry-run] [--force] [--skip-judge] [--judge-provider gemini|codex-cli] [--agy-judge [--judge-cache <directory>]] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--budget-ledger <path>] [--budget-scope <id>] [--image-cost-micros 1500000] [--image-provider gemini|openai] [--task-timeout-sec 300] [--planner-turn-timeout-sec 300] [--planner-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--planner-model <model>] [--planner-executable <abs-path>] [--critic-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--critic-model <model>] [--critic-executable <abs-path>] [--model-service-tier default|fast] [--docker-image <tag-or-id>] [--require-ready-workers]',
+      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--split dev|heldout|all] [--score | --screen | --qualify-heldout | --set canary] [--baseline <score.json> [--baseline-noise <score.json>]] [--heldout-gemini-replay <private directory>] [--tasks <tasks.json> | --set hard|everyday|ladder|followup|all] [--near-miss-root <prior report directory>] [--only id1,id2] [--run-tag r2 | --run-tags r1,r2,r3 | --repeats 3] [--repeat-only id1,id2] [--repeat-tag r2] [--concurrency 1 | --in-flight 20] [--compute-slots 12] [--dry-run] [--force] [--skip-judge] [--judge-provider gemini|codex-cli] [--agy-judge [--judge-cache <directory>]] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--settled-stop-micros <micros>] [--record-round-drafts] [--budget-ledger <path>] [--budget-scope <id>] [--image-cost-micros 1500000] [--image-provider gemini|openai] [--task-timeout-sec 300] [--planner-turn-timeout-sec 300] [--planner-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--planner-model <model>] [--planner-executable <abs-path>] [--critic-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--critic-model <model>] [--critic-executable <abs-path>] [--model-service-tier default|fast] [--docker-image <tag-or-id>] [--require-ready-workers]',
     );
   }
   const resolvedOutRoot = resolve(outRoot);
@@ -378,7 +388,9 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     return collected;
   };
   const screen = args.includes('--screen');
-  const score = args.includes('--score') || screen;
+  const qualifyHeldout = args.includes('--qualify-heldout');
+  if (qualifyHeldout && (screen || args.includes('--score'))) throw new Error('--qualify-heldout is a standalone score.');
+  const score = args.includes('--score') || screen || qualifyHeldout;
   const requestedSets = args.flatMap((argument, i) => argument === '--set' ? [args[i + 1] ?? ''] : []);
   const canary = requestedSets.includes('canary');
   const registered = score || canary;
@@ -386,12 +398,14 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   const baseline = val('--baseline');
   const baselineNoise = val('--baseline-noise');
   if (args.includes('--baseline') && (!registered || !baseline)) throw new Error('--baseline requires a registered evaluation and a saved score.json path.');
-  if ((args.includes('--baseline-noise') || screen || canary) && (!registered || !baseline || !baselineNoise)) {
-    throw new Error('Sequential scoring, --screen, and --set canary require --baseline and --baseline-noise score.json paths.');
+  if ((args.includes('--baseline-noise') || screen || canary || qualifyHeldout) && (!registered || !baseline || !baselineNoise)) {
+    throw new Error('Sequential scoring, --screen, --qualify-heldout, and --set canary require --baseline and --baseline-noise score.json paths.');
   }
   const agyJudge = args.includes('--agy-judge');
   const heldoutGeminiReplay = val('--heldout-gemini-replay');
-  if (canary && (!agyJudge || !heldoutGeminiReplay)) throw new Error('--set canary requires --agy-judge and --heldout-gemini-replay.');
+  if ((canary || qualifyHeldout) && (!agyJudge || !heldoutGeminiReplay)) {
+    throw new Error(`${canary ? '--set canary' : '--qualify-heldout'} requires --agy-judge and --heldout-gemini-replay.`);
+  }
   if (args.includes('--heldout-gemini-replay') && (!heldoutGeminiReplay || !agyJudge || !baselineNoise || screen)) {
     throw new Error('--heldout-gemini-replay requires an archived Gemini replay directory and a held-out dual-judge run.');
   }
@@ -400,8 +414,16 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   if (args.includes('--judge-cache') && (!agyJudge || !judgeCachePath)) {
     throw new Error('--judge-cache requires a directory and --agy-judge.');
   }
+  if (qualifyHeldout && judgeCachePath) {
+    try {
+      assertDevPath(judgeCachePath);
+    } catch {
+      throw new Error('--judge-cache must be outside heldout. The scorer creates its own private held-out cache directory.');
+    }
+  }
   if (canary && judgeCachePath) throw new Error('--set canary uses fresh judge evidence for both attempts.');
-  const split = args.includes('--split') ? val('--split') : registered && !screen ? 'all' : 'dev';
+  const registeredSplit = qualifyHeldout ? 'heldout' : screen ? 'dev' : 'all';
+  const split = args.includes('--split') ? val('--split') : registered ? registeredSplit : 'dev';
   if (split !== 'dev' && split !== 'heldout' && split !== 'all') throw new Error('Invalid --split; choose dev, heldout, or all.');
   const sets = parseEvalTaskSets(canary || (requestedSets.length === 0 && (args.includes('--split') || score)) ? ['all'] : requestedSets);
   if (split !== 'dev' && ['--tasks', '--only', '--repeat-only', '--attach'].some(flag => args.includes(flag))) {
@@ -441,6 +463,8 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   const inFlight = optionalLimit('--in-flight', MAX_SHARED_EVAL_TASKS);
   const computeSlots = optionalLimit('--compute-slots', MAX_WORKER_COMPUTE_SLOTS);
   const budgetMicros = Number(val('--budget-micros') ?? String(DEFAULT_EVAL_BUDGET_MICROS));
+  const settledStopMicros = optionalLimit('--settled-stop-micros', budgetMicros);
+  const recordRoundDrafts = args.includes('--record-round-drafts');
   const rawBudgetLedger = val('--budget-ledger');
   if (args.includes('--budget-ledger') && !rawBudgetLedger) throw new Error('--budget-ledger requires a path.');
   const budgetLedgerPath = rawBudgetLedger ? resolve(rawBudgetLedger) : null;
@@ -485,7 +509,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   if (requireReadyWorkers && (dryRun || attachUri !== null || inFlight !== null)) {
     throw new Error('--require-ready-workers requires a live managed worker pool.');
   }
-  if (registered && (split !== (screen ? 'dev' : 'all') || (!canary && requestedSets.length > 0)
+  if (registered && (split !== registeredSplit || (!canary && requestedSets.length > 0)
     || repeats !== (screen || canary ? 1 : 3) || args.includes('--skip-judge')
     || ['--tasks', '--only', '--repeat-only'].some(flag => args.includes(flag))
     || args.includes('--force') || !val('--budget-micros') || !dockerImage
@@ -526,6 +550,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     sets,
     split,
     score,
+    qualifyHeldout,
     canary,
     heldoutGeminiReplay: heldoutGeminiReplay ? resolve(heldoutGeminiReplay) : null,
     baseline: baseline ? resolve(baseline) : null,
@@ -551,6 +576,8 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     inFlight,
     computeSlots,
     budgetMicros,
+    settledStopMicros,
+    recordRoundDrafts,
     budgetLedgerPath,
     budgetScope,
     imageCostMicros,
@@ -1128,6 +1155,7 @@ interface EvalPhotoRunInput {
   readonly outRoot: string;
   readonly baseWorker: GeneralImageWorkerPort;
   readonly status: GeneralImageWorkerStatus;
+  readonly recordRoundDrafts?: boolean;
   readonly deliveryGateReady: boolean;
   readonly budget: EvalBudgetTracker;
   readonly dryRun: boolean;
@@ -1902,12 +1930,79 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
     ...(deliveryPolicy ? { deliveryPolicy } : {}),
   });
 
+  function renderNativeCandidate(candidate: GeneralImageCandidate): RgbaImage | null {
+    const decoded = decodeGeneralImagePixels(candidate.pixels);
+    if (!decoded) return null;
+    const frame = framed.get(candidate.pixels);
+    if (candidate.frame && !frame) throw new Error('A framed result is missing its retained operation.');
+    if (frame) {
+      const { width, height } = frame.requestedSize ?? nativeSource;
+      return { width, height, data: renderGeneralImageFrame(nativeSource, { width, height }, frame.transform, generalImageRetainedFrameMatte(frame)) };
+    } else if (scalePlan && scalePlan.downscaled && candidate.pixels.width === workingWidth && candidate.pixels.height === workingHeight) {
+      const composited = compositeWholePhotoFullBuffer(
+        nativeSource.data,
+        workingRgba,
+        decoded,
+        nativeSource.width,
+        nativeSource.height,
+        workingWidth,
+        workingHeight,
+      );
+      if (!composited) {
+        return { width: nativeSource.width, height: nativeSource.height, data: nativeSource.data.slice() };
+      } else if (composited.form === 'replacement') {
+        return { width: nativeSource.width, height: nativeSource.height, data: composited.rgba };
+      } else {
+        const full = nativeSource.data.slice();
+        const { x, y, width: bw, height: bh } = composited.bounds;
+        for (let row = 0; row < bh; row += 1) {
+          for (let col = 0; col < bw; col += 1) {
+            const so = (row * bw + col) * 4;
+            const a = composited.rgba[so + 3]! / 255;
+            if (a <= 0) continue;
+            const doff = ((y + row) * nativeSource.width + (x + col)) * 4;
+            if (a >= 1) {
+              full[doff] = composited.rgba[so]!;
+              full[doff + 1] = composited.rgba[so + 1]!;
+              full[doff + 2] = composited.rgba[so + 2]!;
+            } else {
+              full[doff] = Math.round(full[doff]! * (1 - a) + composited.rgba[so]! * a);
+              full[doff + 1] = Math.round(full[doff + 1]! * (1 - a) + composited.rgba[so + 1]! * a);
+              full[doff + 2] = Math.round(full[doff + 2]! * (1 - a) + composited.rgba[so + 2]! * a);
+            }
+          }
+        }
+        return { width: nativeSource.width, height: nativeSource.height, data: full };
+      }
+    } else {
+      return { width: candidate.pixels.width, height: candidate.pixels.height, data: decoded };
+    }
+  }
+
+  const roundDrafts: NonNullable<EvalTaskRunRecord['roundDrafts']>[number][] = [];
+  let savedRound = 0;
+  let roundWrites = Promise.resolve();
+  let roundWriteError: unknown;
   let firstResultMs: number | null = null;
   let submissionMs: number | null = null;
   let firstDraftMs: number | null = null;
   let firstDraftKind: EvalTaskRunRecord['firstDraftKind'] = null;
   const unsub = controller.subscribe(() => {
     const view = controller.getSnapshot();
+    const round = view.roundTrajectory?.rounds.at(-1);
+    if (input.recordRoundDrafts && round && round.round > savedRound) {
+      savedRound = round.round;
+      const candidate = view.candidates.find(entry => entry.id === round.reviewedCandidateId);
+      if (candidate) {
+        const file = `runs/${runKey}/candidates/round-${round.round}-${candidate.id}.png`;
+        roundDrafts.push({ round: round.round, candidateId: candidate.id, file, review: candidate.review });
+        roundWrites = roundWrites.then(async () => {
+          const image = renderNativeCandidate(candidate);
+          if (!image) throw new Error('Invalid pixels in a reviewed draft.');
+          await writePngRgba(join(outRoot, file), image);
+        }).catch(error => { roundWriteError ??= error; });
+      }
+    }
     if (firstResultMs === null && view.candidates.length > 0) firstResultMs = relMs();
     if (firstDraftMs !== null || submissionMs === null) return;
     if (view.partialPreview) firstDraftKind = 'progressive';
@@ -2044,56 +2139,14 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
   }
 
   if (selected) {
-    const decoded = decodeGeneralImagePixels(selected.pixels);
-    if (decoded) {
-      const frame = framed.get(selected.pixels);
-      if (selected.frame && !frame) throw new Error('A framed result is missing its retained operation.');
-      if (frame) {
-        const { width, height } = frame.requestedSize ?? nativeSource;
-        resultImage = { width, height, data: renderGeneralImageFrame(nativeSource, { width, height }, frame.transform, generalImageRetainedFrameMatte(frame)) };
-      } else if (scalePlan && scalePlan.downscaled && selected.pixels.width === workingWidth && selected.pixels.height === workingHeight) {
-        const composited = compositeWholePhotoFullBuffer(
-          nativeSource.data,
-          workingRgba,
-          decoded,
-          nativeSource.width,
-          nativeSource.height,
-          workingWidth,
-          workingHeight,
-        );
-        if (!composited) {
-          resultImage = { width: nativeSource.width, height: nativeSource.height, data: nativeSource.data.slice() };
-        } else if (composited.form === 'replacement') {
-          resultImage = { width: nativeSource.width, height: nativeSource.height, data: composited.rgba };
-        } else {
-          const full = nativeSource.data.slice();
-          const { x, y, width: bw, height: bh } = composited.bounds;
-          for (let row = 0; row < bh; row += 1) {
-            for (let col = 0; col < bw; col += 1) {
-              const so = (row * bw + col) * 4;
-              const a = composited.rgba[so + 3]! / 255;
-              if (a <= 0) continue;
-              const doff = ((y + row) * nativeSource.width + (x + col)) * 4;
-              if (a >= 1) {
-                full[doff] = composited.rgba[so]!;
-                full[doff + 1] = composited.rgba[so + 1]!;
-                full[doff + 2] = composited.rgba[so + 2]!;
-              } else {
-                full[doff] = Math.round(full[doff]! * (1 - a) + composited.rgba[so]! * a);
-                full[doff + 1] = Math.round(full[doff + 1]! * (1 - a) + composited.rgba[so + 1]! * a);
-                full[doff + 2] = Math.round(full[doff + 2]! * (1 - a) + composited.rgba[so + 2]! * a);
-              }
-            }
-          }
-          resultImage = { width: nativeSource.width, height: nativeSource.height, data: full };
-        }
-      } else {
-        resultImage = { width: selected.pixels.width, height: selected.pixels.height, data: decoded };
-      }
+    resultImage = renderNativeCandidate(selected);
+    if (resultImage) {
       resultFile = `runs/${runKey}/result.png`;
       await writePngRgba(join(outRoot, resultFile), resultImage);
     }
   }
+  await roundWrites;
+  if (roundWriteError) throw roundWriteError;
 
   // Build union of any engine-segmented region masks for diff metrics and sheet overlay.
   let engineMaskUnion: Uint8Array | null = null;
@@ -2231,6 +2284,7 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
     cappedReason,
     plannerTurns,
     ...(view.roundTrajectory ? { roundTrajectory: view.roundTrajectory } : {}),
+    ...(roundDrafts.length > 0 ? { roundDrafts } : {}),
     ...(experimentBranches.length > 0 ? { experimentBranches } : {}),
     regions,
     experiments,
@@ -2686,9 +2740,10 @@ async function requireCurrentMainBaseline(archivedRevision: string): Promise<voi
 }
 
 export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof prepareEvalArtifactRoots>>): Promise<void> {
-  const taskFile = await loadEvalTaskSelection(options.tasksPath, options.sets, options.split);
+  // Qualification reads the full manifest to validate the saved baseline, then schedules only fresh trials.
+  const taskFile = await loadEvalTaskSelection(options.tasksPath, options.sets, options.qualifyHeldout ? 'all' : options.split);
   const registered = options.score || options.canary;
-  const sequential = !options.canary && options.baselineNoise !== null;
+  const sequential = !options.canary && !options.qualifyHeldout && options.baselineNoise !== null;
   const archiveItems = planEvalQueueItems(taskFile.tasks, options.screen || options.canary ? { ...options, repeats: 3 } : options);
   let plannedItems = archiveItems;
   const devArchiveItems = archiveItems.filter(item => evalTaskSplit(item.task) === 'dev');
@@ -2700,12 +2755,13 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
   const privateScratch = roots.heldout ? join(roots.heldout, 'scratch') : undefined;
   const plannedTasks = [...new Set(plannedItems.map(item => item.task))];
   const devTasks = [...new Set(devArchiveItems.map(item => item.task))];
-  await verifyEvalTaskFixtures(sequential || options.canary ? devTasks : plannedTasks, taskFile.defaultPhotoRoot, options.nearMissRoot);
+  await verifyEvalTaskFixtures(sequential || options.canary || options.qualifyHeldout ? devTasks : plannedTasks,
+    taskFile.defaultPhotoRoot, options.nearMissRoot);
 
   const recordPath = (item: EvalQueueItem) => join(outputFor(item), 'runs', `${item.runKey}.json`);
   const budgetLedgerPath = !options.budgetLedgerPath ? join(ledgerRoot, 'budget-ledger.json')
     : roots.heldout ? await assertPrivateEvalLedger(options.budgetLedgerPath) : options.budgetLedgerPath;
-  const budget = await EvalBudgetTracker.open(budgetLedgerPath, options.budgetMicros);
+  const budget = await EvalBudgetTracker.open(budgetLedgerPath, options.budgetMicros, options.settledStopMicros);
   let scoreIdentity: Pick<EvalScore, 'version' | 'revision' | 'protocol' | 'cohortDigest'> | null = null;
   let baseline: EvalScore | undefined;
   let baselineRubric: ReadonlyMap<string, RubricObservation> | undefined;
@@ -2741,10 +2797,10 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
         readDevScoreArchive(options.baseline, devArchiveItems), readDevScoreArchive(options.baselineNoise, devArchiveItems),
       ]);
       requireScoreBaselinePair(baselineA, baselineB, protocol, devCohortDigest);
-      devTierCounts = devTierRegistry(devArchiveItems);
+      if (!options.qualifyHeldout) devTierCounts = devTierRegistry(devArchiveItems);
       if (options.canary) {
         if (baselineA.revision !== DEV_TIER_BASELINE_REVISION) throw new Error('Use the frozen baseline pair for the weekly canary check.');
-        weeklyCanaryCounts = new Map([...devTierCounts, ...await readHeldoutTaskPassCounts(
+        weeklyCanaryCounts = new Map([...devTierCounts!, ...await readHeldoutTaskPassCounts(
           options.heldoutGeminiReplay!, heldoutItems, baselineA, baselineB)]);
         const ids = canaryTaskIds(weeklyCanaryCounts);
         const tasks = plannedTasks.filter(task => ids.has(task.id));
@@ -2754,6 +2810,18 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
         }
         plannedItems = archiveItems.filter(item => item.runTag === 'r1' && ids.has(item.task.id));
         confirmationItems = planEvalQueueItems(tasks, { ...options, repeats: null, runTag: CANARY_CONFIRM_TAG });
+      } else if (options.qualifyHeldout) {
+        await requireCurrentMainBaseline(baselineA.revision);
+        const evidence = await readHeldoutBaselineEvidence(options.heldoutGeminiReplay!, heldoutItems, baselineA, baselineB);
+        heldoutCanaries = canaryTaskIds(evidence.counts);
+        heldoutItems = heldoutItems.filter(item => !heldoutCanaries.has(item.task.id));
+        if (!heldoutItems.length) throw new Error('No fresh trials remain after excluding canaries.');
+        await verifyEvalTaskFixtures([...new Set(heldoutItems.map(item => item.task))], taskFile.defaultPhotoRoot, options.nearMissRoot);
+        if (await scoreCohortDigest(plannedTasks, taskFile.defaultPhotoRoot, options.nearMissRoot) !== baselineA.cohortDigest) {
+          throw new Error('The full fixture digest differs from the archived main cohort.');
+        }
+        baselineRubric = await scoreHeldoutBaselineConsensus(evidence.main, heldoutItems);
+        plannedItems = heldoutItems;
       } else {
         await requireCurrentMainBaseline(baselineA.revision);
         const rescore = (arm: NonNullable<typeof baselineA>) => options.candidateJudgeCache
@@ -2761,7 +2829,7 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
         const [a, b] = await Promise.all([rescore(baselineA), rescore(baselineB)]);
         devBaselineRubric = a;
         const stableTasks = stableRepeatTasks(baselineA.trials, baselineB.trials);
-        const schedule = tieredCandidateItems(devArchiveItems, devTierCounts, stableTasks);
+        const schedule = tieredCandidateItems(devArchiveItems, devTierCounts!, stableTasks);
         singleRepeatDevTasks = stableTasks.filter(id => classifyTaskTier(devTierCounts!.get(id)!) !== 'canary');
         pooledBaseline = poolScoreBaselines(options.screen ? schedule.screen : schedule.sequential, a, b, schedule.assumedCanaries);
         plannedItems = options.screen ? schedule.screen : [...schedule.sequential, ...heldoutItems];
@@ -2769,7 +2837,7 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
     }
     const cohortDigest = baselineA?.cohortDigest ?? await scoreCohortDigest(plannedTasks, taskFile.defaultPhotoRoot, options.nearMissRoot);
     scoreIdentity = { version: 2, revision: head.trim(), protocol, cohortDigest };
-    if (options.baseline && !options.canary && !sequential) {
+    if (options.baseline && !options.canary && !sequential && !options.qualifyHeldout) {
       baseline = parseScoreBaseline(JSON.parse(await readFile(options.baseline, 'utf8')) as unknown, protocol,
         scoreIdentity.cohortDigest, summarizeFamilyScores(plannedItems.map(item => ({ item, record: null }))));
       baselineRubric = await readBaselineRubric(options.baseline, baseline, plannedItems);
@@ -2799,10 +2867,11 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
   const grouped = groupEvalDispatch(pendingTasks);
   const devStages = sequential ? planScoreStages(grouped.filter(group => evalTaskSplit(group.photos[0]!.task) === 'dev'),
     options.screen ? 'screen' : 'sequential', random) : [];
-  const stages = heldoutItems.length && sequential
+  const stages = heldoutItems.length && (sequential || options.qualifyHeldout)
     ? [...devStages, ...planScoreStages(grouped.filter(group => evalTaskSplit(group.photos[0]!.task) === 'heldout'), 'heldout', random)]
     : devStages;
-  const dispatches = sequential ? stages.flatMap(stage => stage.groups) : [...grouped, ...groupEvalDispatch(confirmationItems)];
+  const dispatches = sequential || options.qualifyHeldout ? stages.flatMap(stage => stage.groups)
+    : [...grouped, ...groupEvalDispatch(confirmationItems)];
   let stageEnd = 0;
   const stageEnds = stages.map(stage => stageEnd += stage.groups.length);
   const looks: ReturnType<typeof evaluateDevLook>[] = [];
@@ -3004,6 +3073,8 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
             heldoutOpened = true;
             return { advanceTo: devStages.length };
           },
+        } } : options.qualifyHeldout ? { stages: {
+          ends: stageEnds, complete: async () => 'continue' as const,
         } } : weeklyCanaryCounts ? { stages: {
           ends: [grouped.length, dispatches.length],
           complete: async (index: number) => {
@@ -3060,6 +3131,7 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
             outRoot: outputFor(photo),
             baseWorker: worker.baseWorker,
             status: worker.status,
+            recordRoundDrafts: options.recordRoundDrafts,
             deliveryGateReady: worker.deliveryGateReady,
             budget,
             dryRun: options.dryRun,
@@ -3291,6 +3363,27 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
     };
     process.stdout.write(`[eval] ${options.screen ? 'Screen' : 'Sequential scoring'} outcome: ${outcome}.${stopReason ? ` ${stopReason}` : ''}\n`);
     if (heldoutComparison.length) process.stdout.write(formatPairedRubricScores(heldoutComparison));
+  } else if (options.qualifyHeldout) {
+    const rows = await Promise.all(heldoutItems.map(async item => ({
+      item, record: await fileExists(recordPath(item)) ? JSON.parse(await readFile(recordPath(item), 'utf8')) as EvalTaskRunRecord : null,
+    })));
+    const refusals = scoreRefusalSummary(rows);
+    const recorded = rows.filter(row => row.record).length;
+    if (!stopReason && (snapshot.heldMicros !== 0 || !rows.every(row => matchesScoreTrial(row) && hasQualificationEvidence(row)))) {
+      stopReason = 'A held-out receipt, settlement or judge verdict is missing or mismatched.';
+    }
+    if (!stopReason && refusals.invalid) stopReason = `The run exceeded the ${MAX_SCORE_REFUSAL_PERCENT}% model or transport refusal limit.`;
+    const heldout = stopReason ? [] : compareRubricScores(heldoutItems, baselineRubric!, scoreRubricReceipts(rows));
+    const fresh = heldout.find(row => row.cohort === 'heldout-fresh');
+    const outcome = stopReason ? 'invalid' : fresh?.familyRegressions.length ? 'heldout-regression' : heldoutScoreOutcome(fresh, true);
+    if (stopReason) process.exitCode ||= 2;
+    const result = {
+      version: 1, revision: scoreIdentity!.revision, protocol: scoreIdentity!.protocol, cohortDigest: scoreIdentity!.cohortDigest,
+      baseline: { revision: baselineA!.revision, receiptDigests: [baselineA!.receiptDigest, baselineB!.receiptDigest] },
+      judgePolicy: CANDIDATE_JUDGE_POLICY, excludedCanaries: heldoutCanaries.size, outcome, stopReason, recorded, refusals, heldout,
+    };
+    await writeFile(join(roots.heldout!, 'qualification-score.json'), JSON.stringify(result, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
+    process.stdout.write(`[eval] Fresh held-out qualification: ${outcome}, ${recorded}/${heldoutItems.length} receipts, ${fresh?.familyRegressions.length ?? 0} family regression alarm(s).${stopReason ? ` ${stopReason}` : ''}\n`);
   } else if (weeklyCanaryCounts) {
     const confirmedItems = confirmationItems.filter(item => confirmationIds.has(item.task.id));
     const rows = await canaryRows(plannedItems);
