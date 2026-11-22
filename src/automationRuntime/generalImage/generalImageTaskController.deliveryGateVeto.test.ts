@@ -83,20 +83,24 @@ function fixture(script: { source?: GeneralImageAsset; result?: GeneralImagePixe
   return { controller, worker, start, planners, critics, contexts, invariant, criticStarted, gateStarted };
 }
 
+function overlayFixturePixels() {
+  const w = 96, h = 64;
+  return (seam: number, overlay: boolean) => {
+    const bytes = new Uint8Array(w * h * 4).fill(255);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const offset = (y * w + x) * 4;
+        bytes.fill(x === seam ? 32 : 183, offset, offset + 3);
+        if (overlay && y >= 10 && y < 17 && x >= 12 && x < 35) bytes.set([209, 62, 51], offset);
+      }
+    }
+    return encodeGeneralImagePixels(w, h, bytes)!;
+  };
+}
+
 describe('opt-in host identity veto across delivery paths', () => {
   it('withholds a moved door during overlay removal even with the advisory identity gate', async () => {
-    const w = 96, h = 64;
-    const make = (seam: number, overlay: boolean) => {
-      const bytes = new Uint8Array(w * h * 4).fill(255);
-      for (let y = 0; y < h; y++) {
-        for (let x = 0; x < w; x++) {
-          const offset = (y * w + x) * 4;
-          bytes.fill(x === seam ? 32 : 183, offset, offset + 3);
-          if (overlay && y >= 10 && y < 17 && x >= 12 && x < 35) bytes.set([209, 62, 51], offset);
-        }
-      }
-      return encodeGeneralImagePixels(w, h, bytes)!;
-    };
+    const make = overlayFixturePixels();
     const f = fixture({
       source: { ...source, ...make(62, true) },
       result: make(68, false),
@@ -111,6 +115,25 @@ describe('opt-in host identity veto across delivery paths', () => {
     });
     expect(f.critics).toHaveLength(0);
     expect(await f.controller.keep()).toMatchObject({ status: 'invalid' });
+  });
+
+  it('sends the result of a backdrop replacement and caption removal to the ordinary identity gate', async () => {
+    const make = overlayFixturePixels();
+    const gate = vi.fn(() => PASS);
+    const f = fixture({
+      source: { ...source, ...make(62, true) },
+      result: make(68, false),
+      goal: 'Show the subject on pure white. Remove the red promotional caption and surrounding panel.',
+      gate,
+      planner: (_request, index) => index === 1 ? edit : finish,
+    });
+    await f.start;
+    expect(gate).toHaveBeenCalled();
+    expect(f.controller.getSnapshot()).toMatchObject({
+      candidates: [{ hardChecks: 'passed', review: 'accepted' }],
+      delivery: { candidateId: 'candidate-1', gate: PASS },
+    });
+    f.invariant();
   });
 
   it('vetoes a drifted accept before accounting and delivers the next passing candidate', async () => {

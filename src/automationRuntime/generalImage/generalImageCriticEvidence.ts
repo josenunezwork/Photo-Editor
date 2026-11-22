@@ -3,7 +3,7 @@ import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImagePixels, 
 import { GENERAL_IMAGE_CONTINUATION_PARENT_ID } from '@/lib/automation/generalImage/continuationReviewTypes';
 import { generalImageTaskInspectionLimit, type GeneralImageOrdinaryInspectionLimit } from '@/lib/automation/generalImage/ordinaryTaskPolicy';
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_LIMITS, type GeneralImageQualityEvidence, type GeneralImageQualityFinding, type GeneralImageQualityReviewContext } from '@/lib/automation/generalImage/qualityEvidenceTypes';
-import type { GeneralImagePreservationFamily } from '@/lib/automation/generalImage/preservationRubric';
+import type { GeneralImagePreservationFamily } from '@/lib/automation/generalImage/requestContract';
 
 /** Close-ups one critic review, or one planner turn after a critique, may request; repeated zooms otherwise starve candidate attempts. */
 export const GENERAL_IMAGE_CRITIC_REVIEW_INSPECTIONS = 2;

@@ -1,7 +1,7 @@
-import { generalImagePreservationRubric, type GeneralImagePreservationCheckResult } from '@/lib/automation/generalImage/preservationRubric';
+import type { GeneralImagePreservationCheckResult } from '@/lib/automation/generalImage/preservationRubric';
 import { GENERAL_IMAGE_UPSCALE_COPY as UPSCALE_COPY, generalImageUpscaleDimensions, generalImageUpscaleRefusal, generalImageUpscaleRequestForSource, issueGeneralImageUpscaleKeep, verifyGeneralImageUpscaleKeep, type GeneralImageUpscaleKeep, type GeneralImageUpscaleRequest } from '@/lib/automation/generalImage/upscale';
 import { measureGeneralImageUpscale, type GeneralImageUpscaler } from '@/lib/automation/generalImage/upscaleRaster';
-import { isGeneralImageGlassContentsIntent } from '@/lib/automation/generalImage/glassContentsIntent';
+import { requestContract } from '@/lib/automation/generalImage/requestContract';
 import { prepareGeneralImageSinglePanePixels } from '@/lib/automation/generalImage/glassPaneMask';
 import { generalImageCollateralSentence, parseGeneralImageCollateralBoxes } from '@/lib/automation/generalImage/collateralFacts';
 import { GENERAL_IMAGE_PROVIDER_REFUSAL_COPY as PROVIDER_REFUSAL_COPY } from '@/lib/automation/generalImage/imageProviderRefusalCopy';
@@ -55,7 +55,7 @@ import { GENERAL_IMAGE_QUALITY_EVIDENCE_LIMITS } from '@/lib/automation/generalI
 import { createGeneralImageHostQualityReview, createGeneralImageHostQualityPlannerFeedback, retainGeneralImageHostQualityReview, type GeneralImageRetainedQualityReview } from './generalImageQualityReview';
 import { measureGeneralImagePartialApplication, formatPartialApplicationCriticFeedback, formatPartialApplicationPlannerFeedback, type PartialApplicationDiagnostics } from '@/lib/automation/generalImage/partialApplicationDiagnostics';
 import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, GENERAL_IMAGE_REPAIR_ASSET_ID } from '@/lib/automation/generalImage/repairInputTypes';
-import { GENERAL_IMAGE_FINDING_SCOPE_LIMITS, expandRepeatedPartFindingBoxes, generalImageOpenFindingBoxMetadata, generalImageVerifiedCleanBoxes, isCompositeGroundingGoal } from '@/lib/automation/generalImage/findingScopedFootprint';
+import { GENERAL_IMAGE_FINDING_SCOPE_LIMITS, expandRepeatedPartFindingBoxes, generalImageOpenFindingBoxMetadata, generalImageVerifiedCleanBoxes } from '@/lib/automation/generalImage/findingScopedFootprint';
 import { GENERAL_IMAGE_FORECAST_COPY, GeneralImageRoundLedger, generalImageForecastStrategies } from './generalImageRoundLedger';
 import { buildGeneralImagePlannerJournal, extractGeneralImageHelperNames, formatGeneralImageAttemptLedger, formatGeneralImageRefusalReason, type GeneralImageAttemptLedgerRecord } from './generalImageAttemptLedger';
 import {
@@ -201,7 +201,7 @@ import { sha256Bytes } from '@/lib/automation/core/digest';
 import {
   POST_EDIT_UNMIX_OVERLAY_TEXT_FEEDBACK,
   findDisallowedPostEditUnmixCall,
-  isOverlayTextRemovalIntent,
+  requiresOverlayTextRestoration,
 } from '@/lib/automation/generalImage/overlayTextGuard';
 import { checkOverlayStructure, type OverlayStructureScope } from '@/lib/automation/generalImage/overlayStructureGate';
 import { findGeneralImageRecolorResidue } from '@/lib/automation/generalImage/recolorResidue';
@@ -1462,7 +1462,7 @@ export function createGeneralImageTaskController(
   const imageServiceCapacity = () => serviceAvailability() === 'available';
   // The two attempts only apply when this worker can run the relighting helper.
   const glassContentsTask = () => pairedStatus?.glassRelight === true && input?.candidateCount !== 3
-    && [view.goal, ...userDirections].some(isGeneralImageGlassContentsIntent);
+    && currentRequestContract().families.includes('glass');
   const glassLocalFailures = () => {
     // Continue can retain the assignment ledger while starting a task with no attempts.
     const taskAttempts = attemptLedger.slice(attemptLedger.length - view.attempts.length);
@@ -1793,6 +1793,8 @@ export function createGeneralImageTaskController(
     return Object.freeze([...userDirections, pendingDirection.text].slice(-GENERAL_IMAGE_LIMITS.maxHistory));
   };
 
+  const currentRequestContract = () => requestContract(view.goal, directionsFor('critic'));
+
   const deliverDirection = (run: number, revision: number, role: 'planner' | 'critic') => {
     if (pendingDirection?.revision !== revision) return false;
     userDirections = Object.freeze([...userDirections, pendingDirection.text].slice(-GENERAL_IMAGE_LIMITS.maxHistory));
@@ -1834,7 +1836,7 @@ export function createGeneralImageTaskController(
     const partialText = partial ? formatPartialApplicationCriticFeedback(partial) : '';
     const targetCropText = candidateTargetCropNotes.get(candidate.pixels) ?? '';
     const coverage = criticCoverageOn ? criticCoverageNotes.get(candidate.pixels) ?? '' : '';
-    const composite = isCompositeGroundingGoal(view.goal, directionsFor('critic')) ? generalImageCollateralSentence(candidate.summary, 'composite') : '';
+    const composite = currentRequestContract().families.includes('composite') ? generalImageCollateralSentence(candidate.summary, 'composite') : '';
     return [base, partialText, targetCropText, coverage, composite].filter(Boolean).join('\n');
   };
 
@@ -2567,7 +2569,7 @@ export function createGeneralImageTaskController(
 
   const criticRequest = async (run: number, revision: number, candidate: GeneralImageCandidate, crops: readonly GeneralImagePreview[] = [], expert: 'none' | 'qualification' | 'uncertain' | 'generative' = 'none', branchProbe = false): Promise<GeneralImageModelRequest | null> => {
     if (input === null || criteriaReconciliation.hasPending()) return null;
-    const preservationReview = status?.preservationReview && generalImagePreservationRubric(view.goal, directionsFor('critic')) !== null;
+    const preservationReview = status?.preservationReview && currentRequestContract().families.length > 0;
     const shared = await previews(run, revision, candidate.pixels, candidate.id, null, pendingMethod !== null && !preservationReview);
     if (shared === null || !live(run)) return null;
     if (pendingMethod && !generalImagePreparedReferenceReviewIsComplete(pendingMethod.execution.definition, pendingMethod.execution.invocation, shared, sourceAsset(input.assets)!.id, candidate.id)) {
@@ -2706,7 +2708,7 @@ export function createGeneralImageTaskController(
     if (
       !gatesPassedCleanly
       || parent === null
-      || status?.preservationReview && generalImagePreservationRubric(view.goal, directionsFor('critic')) !== null
+      || status?.preservationReview && currentRequestContract().families.length > 0
       || parent.review !== 'accepted'
       || parent.reviewRevision !== view.intentRevision
       || pendingMethod !== null
@@ -2749,10 +2751,11 @@ export function createGeneralImageTaskController(
     if (nativeRevision !== undefined && (nativeRevision !== view.intentRevision || !candidateCompositions.has(candidate.id))) return 'stale';
     set({ phase: 'reviewing' });
     if (batchCurrent?.() === false) return 'stale';
-    const rubric = status?.preservationReview ? generalImagePreservationRubric(view.goal, directionsFor('critic')) : null;
+    const reviewFamilies = status?.preservationReview ? currentRequestContract().families : [];
+    const hasRubric = reviewFamilies.length > 0;
     const context = workingContext();
     const hasWorkingReview = context !== null && workingInputs.reviewBinding(candidate, context) !== undefined;
-    const evidence = new GeneralImageCriticEvidence(criticCropCapacity(rubric !== null, hasWorkingReview));
+    const evidence = new GeneralImageCriticEvidence(criticCropCapacity(hasRubric, hasWorkingReview));
     let autoEvidenceAttached = false;
     // Repeated or unadmissible close-ups earn one inspection-free verdict call before the candidate is left unreviewed.
     let finalVerdict = false;
@@ -2803,7 +2806,7 @@ export function createGeneralImageTaskController(
           }
           const prior = generalImagePriorFindingRects(priorFindingCandidate(candidate.id)?.qualityEvidence, width, height, maxAutoRects);
           const partialCrops = partial && partial.surfacedFindings.length > 0 ? partial.recommendedCropRects : [];
-          const compositeBoxes = isCompositeGroundingGoal(view.goal, directionsFor('critic'))
+          const compositeBoxes = currentRequestContract().families.includes('composite')
             ? parseGeneralImageCollateralBoxes(candidate.summary, 'composite').slice(0, 3).filter(box => box.width > 0 && box.height > 0 && box.x + box.width <= width && box.y + box.height <= height)
             : [];
           const suspectCrops = [...generalImageCoveringRects(compositeBoxes, width, height, maxAutoRects), ...partialCrops];
@@ -2820,17 +2823,18 @@ export function createGeneralImageTaskController(
             && w <= 512 && h <= 512 && x + w <= width && y + h <= height;
           // Keep the evaluator's exact boxes and the ordinary review's slot for a follow-up close-up.
           const referenceCount = input.assets.filter(asset => asset.role === 'reference').length;
-          const labelled = !parent && rubric && referenceCount <= 5
+          const labelled = !parent && hasRubric && referenceCount <= 5
             ? (options.preservationCrops ?? []).filter(validRect).slice(0, GENERAL_IMAGE_MAX_PRESERVATION_RECTS)
             : [];
-          const fallback = rubric && labelled.length === 0
-            ? generalImagePreservationRects(rubric.family, width, height, effectiveMaskForRects ? generalImageMaskBounds(effectiveMaskForRects) : null)
-            : [];
+          const targetBounds = effectiveMaskForRects ? generalImageMaskBounds(effectiveMaskForRects) : null;
+          const familyCrops = labelled.length === 0 ? reviewFamilies.map(family =>
+            generalImagePreservationRects(family, width, height, targetBounds)) : [];
+          const fallback = [0, 1, 2].flatMap(index => familyCrops.flatMap(rects => rects.slice(index, index + 1)));
           const measured = targetCropEvidence?.rects ?? [];
-          const measuredFirst = rubric?.family === 'badge' || rubric?.family === 'overlay' || rubric?.family === 'glass';
+          const measuredFirst = reviewFamilies.some(family => family === 'badge' || family === 'overlay' || family === 'glass');
           const familyRects = measuredFirst ? [...measured, ...fallback] : [...fallback, ...measured];
           const autoRects = labelled.length > 0 ? labelled
-            : rubric ? generalImageAutoEvidenceRects(coverageRects.slice(0, 2), familyRects, Math.min(3, maxAutoRects))
+            : hasRubric ? generalImageAutoEvidenceRects(coverageRects.slice(0, 2), familyRects, Math.min(3, maxAutoRects))
               : coverageRects;
           const concern = preservationConcernFor(candidate);
           const focus = concern && generalImageCoveringRects([concern.rect], width, height, 1)[0];
@@ -2838,7 +2842,7 @@ export function createGeneralImageTaskController(
           const prioritized = detailRect ? generalImageAutoEvidenceRects([detailRect], autoRects, Math.max(1, autoRects.length)) : autoRects;
           // A working review has two overviews. Keep one close-up pair available for the preservation critic.
           const reviewRects = hasWorkingReview
-            ? prioritized.slice(0, workingReviewCropCapacity / 2 - (rubric ? 1 : 0))
+            ? prioritized.slice(0, workingReviewCropCapacity / 2 - (hasRubric ? 1 : 0))
             : prioritized;
           if (reviewRects.length > 0) {
             const autoCrops = await createGeneralImageTargetCropPairs(
@@ -2947,7 +2951,7 @@ export function createGeneralImageTaskController(
             return 'stale';
           } else {
             if (!variantBatch.active) running = false;
-            const phase = rubric && currentIncumbent() === null ? 'partial' : 'ready';
+            const phase = hasRubric && currentIncumbent() === null ? 'partial' : 'ready';
             set({ phase, terminalReason: 'provider-unavailable', summary: 'The visual critic was unavailable.', question: null });
             if (batchCurrent?.() === false) return 'stale';
             restoreIncumbent();
@@ -3116,7 +3120,7 @@ export function createGeneralImageTaskController(
         maxImageCostMicros: input.maxImageCostMicros,
         shareEvidence: true,
         remainingInspections,
-        ...(status?.preservationReview && generalImagePreservationRubric(view.goal, directionsFor('critic')) ? { preservationReview: true as const } : {}),
+        ...(status?.preservationReview && currentRequestContract().families.length > 0 ? { preservationReview: true as const } : {}),
         batchReview: Object.freeze({
           version: GENERAL_IMAGE_BATCH_REVIEW_SCHEMA,
           candidates: batchInfos,
@@ -3247,10 +3251,11 @@ export function createGeneralImageTaskController(
     const capturedInput = input, capturedEpoch = epoch, capturedRevision = view.intentRevision;
     const candidateCurrent = () => live(capturedEpoch) && input === capturedInput && view.intentRevision === capturedRevision && batchCurrent?.() !== false;
     const originalMask = input === null ? null : maskAsset(input.assets);
-    const overlayTexts = [view.goal, ...userDirections];
-    const inspectRecolor = input?.sharePreviews === true && generalImagePreservationRubric(view.goal, userDirections)?.family === 'recolor';
+    const request = currentRequestContract();
+    const inspectRecolor = input?.sharePreviews === true && request.families.includes('recolor');
     let overlayStructure: OverlayStructureScope | undefined;
-    if (isOverlayTextRemovalIntent(overlayTexts)) {
+    if (requiresOverlayTextRestoration(request)) {
+      const overlayTexts = [view.goal, ...directionsFor('critic')];
       const colour = inferRequestedTextBadgeColour(overlayTexts, { isText: true, isBadge: false });
       const detected = colour === null
         ? [...regionState.resources.values()].reverse().find(region =>
@@ -4002,7 +4007,7 @@ export function createGeneralImageTaskController(
         if (paidImageDraft) uncertainPaidOnDeviceRepairActive = true;
         updateAttempt(unreviewed);
         const onDeviceHint = paidImageDraft
-          ? isOverlayTextRemovalIntent([view.goal, ...userDirections])
+          ? requiresOverlayTextRestoration(currentRequestContract())
             ? 'Refine images["previous-candidate"] on device using refine_overlay_residue (with images[context["sourceAssetId"]] as source_rgba) rather than restarting from source; no additional paid image call is available for this turn.'
             : 'Make one bounded on-device repair of images["previous-candidate"] rather than restarting from source; no additional paid image call is available for this turn.'
           : '';
@@ -6060,7 +6065,7 @@ export function createGeneralImageTaskController(
         if (batchReviewResult === 'stale') { feedback = 'Direction changed. Re-plan before dispatching work.'; continue; }
         if (batchReviewResult === null) return;
 
-        const needsIndividualReview = status?.preservationReview && generalImagePreservationRubric(view.goal, directionsFor('critic')) !== null;
+        const needsIndividualReview = status?.preservationReview && currentRequestContract().families.length > 0;
         const needsCandidateReview = (candidate: GeneralImageCandidate) => needsIndividualReview || preservationConcernFor(candidate) !== undefined;
         const reviewByLabel = new Map(batchReviewResult.critique.candidates.map(entry => [entry.label, entry]));
         const labelToCandidate = new Map<GeneralImageMultiPlanLabel, GeneralImageCandidate>();
@@ -6300,7 +6305,7 @@ export function createGeneralImageTaskController(
         }
         if (
           paidImageCandidateIds.size > 0
-          && isOverlayTextRemovalIntent([view.goal, ...userDirections])
+          && requiresOverlayTextRestoration(currentRequestContract())
           && findDisallowedPostEditUnmixCall(proposal.program) !== null
         ) {
           feedback = POST_EDIT_UNMIX_OVERLAY_TEXT_FEEDBACK;

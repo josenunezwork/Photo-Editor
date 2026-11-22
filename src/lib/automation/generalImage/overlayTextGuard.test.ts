@@ -1,24 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import {
   findDisallowedPostEditUnmixCall,
-  isOverlayTextRemovalIntent,
+  requiresOverlayTextRestoration,
 } from './overlayTextGuard';
+import { requestContract } from './requestContract';
 
 describe('overlayTextGuard', () => {
-  it('matches overlay-text removal intents and excludes background removals', () => {
-    expect(isOverlayTextRemovalIntent(['Remove the red promotional text.'])).toBe(true);
-    expect(isOverlayTextRemovalIntent(['Erase the diagonal watermark across the mailbox.'])).toBe(true);
-    expect(isOverlayTextRemovalIntent(['Remove the white background.'])).toBe(false);
-    expect(isOverlayTextRemovalIntent(['Make the locker dark blue.'])).toBe(false);
-  });
-
-  it('keeps requests to erase product lettering separate from promotional overlays', () => {
-    const doorText = 'Remove the text from the mailbox door without changing the door seams.';
-    expect(isOverlayTextRemovalIntent([doorText])).toBe(false);
-    expect(isOverlayTextRemovalIntent([doorText], ['Remove the red promotional overlay across the mailbox.'])).toBe(false);
-    expect(isOverlayTextRemovalIntent(['Remove the red promotional text from the mailbox door.'], [doorText])).toBe(true);
-    expect(isOverlayTextRemovalIntent(['Remove the text from the photo of the mailbox door.'])).toBe(true);
-    expect(isOverlayTextRemovalIntent(['Clean up the product photo.'], ['Remove the red promotional overlay.'])).toBe(true);
+  it('applies restoration only to overlay removal on the retained image', () => {
+    for (const goal of ['Remove the red promotional text.', 'Erase the diagonal watermark across the mailbox.']) {
+      expect(requiresOverlayTextRestoration(requestContract(goal))).toBe(true);
+    }
+    for (const goal of [
+      'Remove the white background.',
+      'Make the locker dark blue.',
+      'Remove the text from the mailbox door without changing the door seams.',
+      'Replace the backdrop with white and remove the caption.',
+    ]) {
+      expect(requiresOverlayTextRestoration(requestContract(goal))).toBe(false);
+    }
+    expect(requiresOverlayTextRestoration(requestContract('Remove the text from the photo of the mailbox door.'))).toBe(true);
   });
 
   it('allows unmix_overlay_text with mode="plates" and base_rgba set to the edited result', () => {

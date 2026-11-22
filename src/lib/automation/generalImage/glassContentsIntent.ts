@@ -1,7 +1,7 @@
 export const GENERAL_IMAGE_GLASS_RELIGHT_FEATURE = 'general-image-glass-relight-v1';
 export const GENERAL_IMAGE_GLASS_RELIGHT_HEADER = 'X-Gimpshop-Glass-Relight';
 
-const THROUGH_GLASS = /\b(?:through|behind)\s+(?:(?:the|clear|locker|cabinet|display case|window)\s+)*glass\b/i;
+const THROUGH_GLASS = /\b(?:through|behind)\s+(?:(?:the|real|clear|locker|cabinet|display case|window)\s+)*glass\b/i;
 const GLASS_CUBBY = /\b(?:locker|cabinet|cubby|display case|showcase)\b.{0,45}\b(?:glass|see-through|contents?|items?)\b/i;
 const GLASS_SURFACE_REALISM = /\b(?:make|help make) (?:the |this |these )?(?:glass|glazing|window panes?)\b[^.!?;\n]{0,45}\b(?:lockers?|cabinets?|cubby|cubbies|display cases?|showcases?)\b[^.!?;\n]{0,45}\b(?:look|feel) (?:more )?(?:real(?:istic)?|natural|believable|photorealistic)\b/i;
 const CONTENTS_REALISM = /\b(?:real(?:istic|ism)?|natural(?:ly)?|pasted|cutouts?|cut[- ]out|relight|ground(?:ed|ing)?|sitting|seated|lighting|shadows?|depth|interior|soften)\b/i;

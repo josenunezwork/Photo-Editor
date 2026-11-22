@@ -3,16 +3,17 @@ import { join, resolve } from 'node:path';
 import { reconcileMeasuredPreservation, type MeasuredPreservationConcern } from '@/automationRuntime/generalImage/measuredPreservationReview';
 import { checkOverlayStructure } from '@/lib/automation/generalImage/overlayStructureGate';
 import { inferRequestedTextBadgeColour } from '@/lib/automation/generalImage/overlayStrokeFootprint';
-import { isOverlayTextRemovalIntent } from '@/lib/automation/generalImage/overlayTextGuard';
-import { generalImagePreservationRubric } from '@/lib/automation/generalImage/preservationRubric';
+import { requiresOverlayTextRestoration } from '@/lib/automation/generalImage/overlayTextGuard';
+import { requestContract } from '@/lib/automation/generalImage/requestContract';
 import { findGeneralImageRecolorResidue } from '@/lib/automation/generalImage/recolorResidue';
 import { buildBoxMaskRgba, readImageRgba } from './imageIo';
 import type { EvalTaskRunRecord } from './types';
 
 async function evaluateConcern(root: string, run: EvalTaskRunRecord): Promise<MeasuredPreservationConcern | undefined> {
-  const color = isOverlayTextRemovalIntent([run.prompt])
+  const contract = requestContract(run.prompt);
+  const color = requiresOverlayTextRestoration(contract)
     ? inferRequestedTextBadgeColour([run.prompt], { isText: true, isBadge: false }) : null;
-  const recolor = generalImagePreservationRubric(run.prompt)?.family === 'recolor';
+  const recolor = contract.families.includes('recolor');
   if (!color && !recolor) return undefined;
   const directory = join(root, 'runs', run.runKey);
   const [source, result] = await Promise.all([

@@ -1,5 +1,5 @@
 import { GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE, GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER } from '@/lib/automation/generalImage/types';
-import { GENERAL_IMAGE_GLASS_RELIGHT_FEATURE, GENERAL_IMAGE_GLASS_RELIGHT_HEADER, isGeneralImageGlassContentsIntent } from '@/lib/automation/generalImage/glassContentsIntent';
+import { GENERAL_IMAGE_GLASS_RELIGHT_FEATURE, GENERAL_IMAGE_GLASS_RELIGHT_HEADER } from '@/lib/automation/generalImage/glassContentsIntent';
 import { localWorkerComputePool, runWorkerDockerBranch, runWorkerRaster, withWorkerComputePool, WORKER_COMPUTE_STATUS, type WorkerComputePool } from './computePool';
 import { imageProviderDispatchRefusal } from './imageProviderFallback';
 import { PROJECT_METHOD_AUTHORING } from '@/lib/automation/generalImage/methodAuthoringProtocol';
@@ -118,7 +118,7 @@ import { SamCleanupUncertainError } from './samCleanup';
 import { sam31ToSamSelection, samSelectionStatus, samSelectionToSam31 } from './samSelectionAdapter';
 import { buildGeneralImageVerifiedCleanMask, deriveGeneralImageFindingScopedMask, GENERAL_IMAGE_FINDING_SCOPE_LIMITS, GENERAL_IMAGE_REPAIR_PERSON_MARGIN_PX, trimRectsOutsidePersonMasks } from '@/lib/automation/generalImage/findingScopedFootprint';
 import { cleanSam31ResponseMasks, erodePaneMaskClearOfFrames, isRegionPersonByGeometry, refineRecolorProductMask, samMaskSubtract } from './samMaskCleanup';
-import { classifyGeneralImageTaskIntent } from './modelContract';
+import { requestContract } from '@/lib/automation/generalImage/requestContract';
 import { blendCompositeRepairNearPeople, compositeContactSubject, compositeQualitySummary, requestsAddedContactShadow } from './compositeQuality';
 import { protectedCornerMarkProduct, subtractProtectedCornerMarkProduct } from './protectedCornerMark';
 import { filterRepeatedPaneBank, SAM_BANK_MIN_INSTANCES } from './samBankRegularity';
@@ -1497,7 +1497,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           && !textBadgeIntent
           && !geometricBadgeApplied
           && grant.workingContext
-          && classifyGeneralImageTaskIntent(grant.workingContext.goal, grant.workingContext.userDirections) === 'recolor'
+          && requestContract(grant.workingContext.goal, grant.workingContext.userDirections).families.includes('recolor')
         ) {
           const queryText = prompt.kind === 'text' ? prompt.text : (prompt.label ?? '');
           const isProtectDetailQuery = /\b(handle|latch|lock|knob|keypad|plate|nameplate|label|logo|badge|tag|sticker|text|lettering|number|numeral|button|zipper|piping|trim|chrome|silver|hardware|wheel|tire|rim|headlight|taillight|window|glass|windshield)\b/i.test(queryText);
@@ -2607,7 +2607,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         if (!child) {
           if(parsed.role==='planner'){const {diagnosticCandidateSelection:_transientSelection,...workingContext}=parsed;grant.workingContext=workingContext;grant.diagnosticCandidateBlocked=!diagnosticCandidateContext(parsed);grant.diagnosticBlocked=!diagnosticRasterOriginalContext(parsed);}
           // Keep the crop requirement after the planner reopens image edits for this intent.
-          if (parsed.glassFallbackPending && [parsed.goal, ...parsed.userDirections].some(isGeneralImageGlassContentsIntent)) {
+          if (parsed.glassFallbackPending && requestContract(parsed.goal, parsed.userDirections).families.includes('glass')) {
             grant.glassCropEpoch = parsed.intentEpoch;
           }
           const scope=grant.working?await grant.working.useContext(parsed):null;
@@ -3287,7 +3287,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         const localGuardBaseline = currentRegion?.pixels ?? (localRepair?.preserveProposal ? localRepair.proposal : localRepair?.pixels) ?? registry.sourceAsset();
         let enforced = !child && !parsed.method && preserved?.kind==='candidate' ? await runWorkerRaster(controller.signal, () => applyLocalDetailGuard(preserved, localGuardBaseline, { ...(localGuardPrompt ? { prompt: localGuardPrompt } : {}), ...(localGuardMask ? { mask: localGuardMask } : {}) })) : preserved;
         if (!child && !parsed.method && enforced?.kind === 'candidate' && grant.workingContext
-          && classifyGeneralImageTaskIntent(grant.workingContext.goal, grant.workingContext.userDirections) === 'composite-grounding') {
+          && requestContract(grant.workingContext.goal, grant.workingContext.userDirections).families.includes('composite')) {
           const original = registry.sourceAsset();
           const people = grant.personMasksBySource?.get(sourceDigest(original) ?? '') ?? [];
           const expectAddedContactShadow = requestsAddedContactShadow(grant.workingContext.goal, grant.workingContext.userDirections);
@@ -3564,7 +3564,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       const restoreSource=overlayEdit || protectedProduct ? outbound.source : repairInput ? {...parsed.source,...repairInput.pixels} : registry.sourceAsset();
       const compositeContext = !child && !method && grant.workingContext;
       const compositeGrounding = !!compositeContext
-        && classifyGeneralImageTaskIntent(compositeContext.goal, compositeContext.userDirections) === 'composite-grounding';
+        && requestContract(compositeContext.goal, compositeContext.userDirections).families.includes('composite');
       const seamPeople = compositeGrounding && repairInput && postDispatchOrigin !== 'person' ? repairPersonMasks ?? [] : [];
       const blendRepair = (pixels: GeneralImagePixels): GeneralImagePixels => effectiveMask && seamPeople.length > 0
         ? blendCompositeRepairNearPeople(restoreSource, pixels, effectiveMask, seamPeople) : pixels;

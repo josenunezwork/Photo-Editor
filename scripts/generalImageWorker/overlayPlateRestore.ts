@@ -7,7 +7,8 @@
  * or label area is recovered. Keeps outside-mask pixels bit-exact and records compact telemetry
  * plus recovered plate rectangles for the critic review gate.
  */
-import { isOverlayTextRemovalIntent } from '@/lib/automation/generalImage/overlayTextGuard';
+import { requiresOverlayTextRestoration } from '@/lib/automation/generalImage/overlayTextGuard';
+import { requestContract } from '@/lib/automation/generalImage/requestContract';
 import { parseGeneralImageExperimentOutcome } from '@/lib/automation/generalImage/protocol';
 import {
   GENERAL_IMAGE_LIMITS,
@@ -26,7 +27,13 @@ const MAX_SUMMARY = 4000;
 
 /** True when the task goal, user directions, or edit prompt requests removing overlay/promotional text or a watermark. */
 export function isOverlayTextRemovalTask(texts: readonly (string | null | undefined)[], proposedEdits?: readonly string[]): boolean {
-  return isOverlayTextRemovalIntent(texts, proposedEdits);
+  const [goal = '', ...directions] = texts.filter((text): text is string => typeof text === 'string');
+  const authored = requestContract(goal, directions);
+  if (authored.replacesBackground || authored.families.includes('surface-text')) {
+    return requiresOverlayTextRestoration(authored);
+  }
+  return requiresOverlayTextRestoration(authored)
+    || proposedEdits?.some(edit => requiresOverlayTextRestoration(requestContract(edit))) === true;
 }
 
 /** Deterministic worker program that runs plate restoration and flat-panel tonal levelling inside the sandboxed Python toolkit. */
