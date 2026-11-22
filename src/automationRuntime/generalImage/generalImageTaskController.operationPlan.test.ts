@@ -5,6 +5,7 @@ import { encodeGeneralImagePixels, decodeGeneralImagePixels } from '@/lib/automa
 import { parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImagePixels, type GeneralImageProposal, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestImplementation } from '@/test/generalImageModelFixture';
+import { createGeneralImageFollowupController, generalImageFollowups } from './generalImageFollowupController';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 
 const compoundGoal = 'Remove the bottom-right badge and frame the product square.';
@@ -15,14 +16,15 @@ const operations = [
 const compound = { kind: 'operation-plan', operations } as const;
 const oldRoute = { kind: 'finish', outcome: 'unsupported', summary: 'Legacy route.', unmet: [] } as const;
 
-function fixture(reply: (request: GeneralImageModelRequest) => GeneralImageProposal | Promise<GeneralImageProposal>) {
+function fixture(reply: (request: GeneralImageModelRequest) => GeneralImageProposal | Promise<GeneralImageProposal>, followup = false) {
   const propose = vi.fn(generalImageTestImplementation(async request => request.operationScene ? reply(request) : oldRoute));
   const worker: GeneralImageWorkerPort = {
     status: vi.fn<GeneralImageWorkerPort['status']>(async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', operationPlan: true,
       provider: 'openai', model: GENERAL_IMAGE_TEST_POLICY.routine.model, providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null })),
     propose, imageEdit: vi.fn(), experiment: vi.fn(), cancel: vi.fn(async () => {}),
   };
-  const publish = vi.fn(async () => ({ status: 'cancelled' as const }));
+  const publish = vi.fn<import('@/lib/automation/generalImage/types').GeneralImageCanvasPort['publish']>(async () => ({ status: 'cancelled' }));
+  const canvas = { capture: vi.fn(), publish };
   const onRetainedFrame = vi.fn();
   const upscale = vi.fn(async (source: GeneralImagePixels, target: { width: number; height: number }) => {
     const rgba = decodeGeneralImagePixels(source)!;
@@ -33,7 +35,8 @@ function fixture(reply: (request: GeneralImageModelRequest) => GeneralImagePropo
     }
     return encodeGeneralImagePixels(target.width, target.height, output)!;
   });
-  const controller = createGeneralImageTaskController(worker, { capture: vi.fn(), publish }, { onRetainedFrame, upscale });
+  const create = () => createGeneralImageTaskController(worker, canvas, { onRetainedFrame, upscale });
+  const controller = followup ? createGeneralImageFollowupController(create, canvas) : create();
   const start = (goal: string, restrictions = {}) => controller.start({ goal, assets: [operationTestPhoto(true)], sourceKey: null,
     binding: { documentId: 'photo', revision: 1, generation: 1 }, sharePreviews: true, maxImageCostMicros: 0,
     maxModelCostMicros: 100_000, ...restrictions });
@@ -91,6 +94,28 @@ it('does not retain a draft if Stop wins a race against the typed planner reply'
   expect(run.controller.getSnapshot()).toMatchObject({ phase: 'stopped', candidates: [] });
   expect(run.publish).not.toHaveBeenCalled();
   expect(run.onRetainedFrame).not.toHaveBeenCalled();
+  run.controller.dispose();
+});
+
+it('keeps a different-grid draft through the Ask wrapper and replans a direction against the bound original', async () => {
+  const run = fixture(() => compound, true);
+  await run.start(compoundGoal);
+  const first = run.controller.getSnapshot();
+  expect(first.candidates[0]?.measurement.changedPixels).toBeGreaterThan(0);
+  expect(first.selectedKeepCheck).toBeUndefined();
+  const session = generalImageFollowups(run.controller)!;
+  session.strength(0.5);
+  expect(session.snapshot().strength).toBe(1);
+  await session.send('Use a little more padding.');
+  expect(run.propose.mock.calls[1]?.[0]).toMatchObject({
+    goal: expect.stringContaining('The input is the original photo.'),
+    operationScene: expect.objectContaining({ working: { width: 320, height: 300 } }),
+  });
+  expect(run.publish).not.toHaveBeenCalled();
+  await run.controller.keep('human');
+  expect(run.publish).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    frameKeep: expect.objectContaining({ operationRaster: expect.any(Object) }), form: 'replacement',
+  }));
   run.controller.dispose();
 });
 

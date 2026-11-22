@@ -1,5 +1,5 @@
 import { GENERAL_IMAGE_UPSCALE_COPY, parseGeneralImageUpscaleRequest } from '@/lib/automation/generalImage/upscale';
-import type { GeneralImageAsset, GeneralImageCandidate, GeneralImageCanvasPort, GeneralImagePixels, GeneralImagePublication, GeneralImageTaskController, GeneralImageTaskInput, GeneralImageTaskView, GeneralImageWorkerPort, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import type { GeneralImageAsset, GeneralImageCandidate, GeneralImageCanvasPort, GeneralImageCapture, GeneralImagePixels, GeneralImagePublication, GeneralImageTaskController, GeneralImageTaskInput, GeneralImageTaskView, GeneralImageWorkerPort, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 import {
   extractGeneralImageWholePhotoFlag,
@@ -122,7 +122,8 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     const cached = changedCounts.get(pixels);
     if (cached !== undefined) return cached;
     if (!publicationBase) return 0;
-    if (stepForPixels?.candidate.upscale) return stepForPixels.candidate.measurement.changedPixels;
+    if (stepForPixels && stepForPixels.candidate.pixels === pixels
+      && (stepForPixels.candidate.upscale || stepForPixels.candidate.frame)) return stepForPixels.candidate.measurement.changedPixels;
     if (publicationBase.width === pixels.width && publicationBase.height === pixels.height && publicationBase.rgbaBase64 === pixels.rgbaBase64) {
       changedCounts.set(pixels, 0);
       return 0;
@@ -202,6 +203,13 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     unsubscribe(); for (const owner of owners) owner.dispose(); owners.clear();
     sourceChanged = false; original = null; publicationBase = null; changedCounts = new WeakMap(); retrySource = null; steps = []; selected = 0; pending = false; kept = false; stoppedByKeep = false; uncertain = false; invalidReceipt = false; keptPixels = null; keptSourceKey = null; notice = null; sharedAssignmentId = null; sharedLedgerBacked = false;
   }
+  function matchesKeptCapture(capture: GeneralImageCapture | null): capture is GeneralImageCapture {
+    if (!capture || capture.binding.documentId !== original?.binding?.documentId) return false;
+    const framedKeep = steps.some(step => step.candidate.frame && step.candidate.pixels === keptPixels);
+    if (keptSourceKey !== null && framedKeep) return capture.sourceKey === keptSourceKey;
+    return (keptSourceKey !== null ? capture.sourceKey === keptSourceKey : capture.asset.rgbaBase64 === keptPixels?.rgbaBase64)
+      && capture.asset.width === keptPixels?.width && capture.asset.height === keptPixels?.height;
+  }
   async function send(text: string) {
     const words = text.trim();
     if (disposed || sourceChanged || uncertain || invalidReceipt || pending || publishing || !original || !words || words.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) return;
@@ -224,14 +232,17 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     const imageRemainder = original.maxImageCostMicros - priorImageMicros - view.imageCostMicros;
     const modelRemainder = original.maxModelCostMicros - spentModel - view.modelCostMicros;
     if (passes >= GENERAL_IMAGE_LIMITS.maxAssignmentTasks || imageRemainder < 0 || modelRemainder < minimumModelCostMicros) { notice = COPY.limit; emit(); return; }
-    const nextRequest = generalImageFollowupGoal(step?.request ?? original.goal, words, action.kind === 'retry');
+    const replanFrame = !kept && step?.candidate.operationPlan === true && step.candidate.frame !== undefined;
+    const nextRequest = replanFrame && action.kind !== 'retry'
+      ? COPY.replanFrame(step.request, words)
+      : generalImageFollowupGoal(step?.request ?? original.goal, words, action.kind === 'retry');
     if (nextRequest.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) { notice = COPY.unsupported; emit(); return; }
     pending = true; notice = null; const ticket = ++generation; emit();
     try {
       if (kept) {
         const capture = await canvas.capture(new AbortController().signal, { selection: 'ignore' });
         if (disposed || ticket !== generation) return;
-        if (!capture || capture.binding.documentId !== original.binding?.documentId || (keptSourceKey !== null ? capture.sourceKey !== keptSourceKey : capture.asset.rgbaBase64 !== keptPixels?.rgbaBase64) || capture.asset.width !== keptPixels?.width || capture.asset.height !== keptPixels?.height) { notice = COPY.closed; return; }
+        if (!matchesKeptCapture(capture)) { notice = COPY.closed; return; }
         publicationBase = capture.asset; changedCounts = new WeakMap();
         const priorMask = original.assets.find(asset => asset.role === 'mask') ?? null;
         const priorWholePhoto = maskCoversWholePhoto(priorMask)
@@ -244,6 +255,9 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
           ...restOriginal,
           binding: capture.binding,
           sourceKey: capture.sourceKey,
+          nativeSourceSize: capture.scaledPhoto
+            ? { width: capture.scaledPhoto.documentWidth, height: capture.scaledPhoto.documentHeight }
+            : { width: capture.asset.width, height: capture.asset.height },
           ...(priorWholePhoto ? {} : {
             ...(capture.canonicalRegionKey !== undefined ? { canonicalRegionKey: capture.canonicalRegionKey } : original.canonicalRegionKey !== undefined ? { canonicalRegionKey: original.canonicalRegionKey } : {}),
             ...(capture.canonicalRegion !== undefined ? { canonicalRegion: capture.canonicalRegion } : original.canonicalRegion !== undefined ? { canonicalRegion: original.canonicalRegion } : {}),
@@ -255,7 +269,9 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
         steps = []; selected = 0; kept = false;
       }
       const baseline = original.assets.find(asset => asset.role === 'source')!;
-      const source = action.kind === 'retry' ? step?.source ?? retrySource ?? baseline : step ? { ...baseline, ...fullPixels(step) } : baseline;
+      // The saved plan can replay against the bound original. A stretched draft cannot be used as that native source.
+      const source = replanFrame ? baseline
+        : action.kind === 'retry' ? step?.source ?? retrySource ?? baseline : step ? { ...baseline, ...fullPixels(step) } : baseline;
       sharedAssignmentId = sharedAssignmentId ?? view.assignmentId;
       spentImage = sharedLedgerBacked ? view.imageCostMicros : spentImage + view.imageCostMicros;
       spentModel += view.modelCostMicros;
@@ -306,7 +322,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     try {
       const capture = await canvas.capture(new AbortController().signal, { selection: 'ignore' });
       if (disposed || ticket !== generation) return false;
-      if (!capture || capture.binding.documentId !== original.binding?.documentId || (keptSourceKey !== null ? capture.sourceKey !== keptSourceKey : capture.asset.rgbaBase64 !== keptPixels?.rgbaBase64) || capture.asset.width !== keptPixels?.width || capture.asset.height !== keptPixels?.height) { notice = COPY.closed; return false; }
+      if (!matchesKeptCapture(capture)) { notice = COPY.closed; return false; }
       publicationBase = capture.asset; changedCounts = new WeakMap();
       original = {
         ...original,
@@ -320,7 +336,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     } catch { if (!disposed && ticket === generation) notice = COPY.closed; return false; }
     finally { if (!disposed && ticket === generation) { pending = false; emit(); } }
   }
-  function isNative(step: Step | null | undefined): boolean { return !!(step?.candidate.upscale || step?.candidate.composition || step?.candidate.nativeAdjustmentStep); }
+  function isNative(step: Step | null | undefined): boolean { return !!(step?.candidate.upscale || step?.candidate.frame || step?.candidate.composition || step?.candidate.nativeAdjustmentStep); }
   function fullPixels(step: Step): GeneralImagePixels {
     if (step.full) return step.full;
     step.full = original ? blendGeneralImageResult(original.assets.find(asset => asset.role === 'source')!, step.candidate.pixels, step.strength) ?? step.candidate.pixels : step.candidate.pixels;
