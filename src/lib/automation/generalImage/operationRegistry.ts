@@ -1,3 +1,4 @@
+import { CREATIVE_ASSIGNMENT_CP2_FIELD_RANGES_V1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
 import type { Size } from '@/lib/marketplace/types';
@@ -20,6 +21,12 @@ type Parameter = Readonly<
 const integer = (minimum: number, maximum: number) => ({ type: 'integer', minimum, maximum } as const);
 const number = (minimum: number, maximum: number) => ({ type: 'number', minimum, maximum } as const);
 const choice = <const Values extends readonly string[]>(...values: Values) => ({ type: 'string', enum: values } as const);
+
+function toneParameter(kind: 'exposure' | 'temperature' | 'vibrance', name: string) {
+  const range = CREATIVE_ASSIGNMENT_CP2_FIELD_RANGES_V1[kind]?.find(([field]) => field === name);
+  if (!range) throw new Error('Missing model range for a registered tone control.');
+  return integer(range[1], range[2]);
+}
 
 export type OperationCorner = typeof GENERAL_IMAGE_OPERATION_CORNERS[number];
 export interface GeneralImageOperationScene {
@@ -62,8 +69,8 @@ export const GENERAL_IMAGE_OPERATIONS = {
     description: 'Replace the background with a solid RGB color or transparency. Use zeros for transparent RGB. Does not change the product color or replace a scene.',
   },
   'adjust-tone-colour': {
-    parameters: { exposureMilliEv: integer(-1000, 1000), temperaturePermille: integer(-1000, 1000),
-      tintPermille: integer(-1000, 1000), saturationPermille: integer(-1000, 1000) },
+    parameters: { exposureMilliEv: toneParameter('exposure', 'exposureMilliEv'), temperaturePermille: toneParameter('temperature', 'temperaturePermille'),
+      tintPermille: toneParameter('temperature', 'tintPermille'), saturationPermille: toneParameter('vibrance', 'saturationPermille') },
     measurements: ['tone-direction', 'alpha-preserved'], executor: 'device', available: () => true,
     description: 'Apply whole-photo editable exposure, white balance, or saturation. Use zero for unchanged controls. Does not cover subject-only corrections or a protected backdrop.',
   },
@@ -101,7 +108,7 @@ export type GeneralImageOperationPlanReply =
   | Readonly<{ kind: 'operation-plan'; operations: readonly GeneralImageOperation[] }>
   | Readonly<{ kind: 'operation-cannot' }>;
 
-const exactObject = (properties: Readonly<Record<string, unknown>>) => ({
+const exactObject = <P extends Readonly<Record<string, unknown>>>(properties: P) => ({
   type: 'object', properties, required: Object.keys(properties), additionalProperties: false,
 });
 

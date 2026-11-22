@@ -1,3 +1,4 @@
+import { mapCreativeAssignmentTreatmentV1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
 import { describe, expect, it } from 'vitest';
 import { allDevOperationTestScene, operationTestPhoto } from './operationTestFixtures';
 import { generalImageOperationPlanSchema, generalImageOperationPlanAllowed, GENERAL_IMAGE_MAX_OPERATIONS,
@@ -81,6 +82,15 @@ describe('measured image operations', () => {
     expect(executeGeneralImageOperationPlan(plan({ kind: 'straighten', parameters: { width: 280, height: 260 } }), {
       ...facts, scene: { ...facts.scene, tilt: 6 },
     })).toBeNull();
+  });
+
+  it('keeps model tone endpoints within the editable node ranges', () => {
+    const { exposureMilliEv, temperaturePermille, tintPermille, saturationPermille } = GENERAL_IMAGE_OPERATIONS['adjust-tone-colour'].parameters;
+    for (const bound of ['minimum', 'maximum'] as const) {
+      expect(mapCreativeAssignmentTreatmentV1({ kind: 'exposure', exposureMilliEv: exposureMilliEv[bound] }, 'exposure')).not.toBeNull();
+      expect(mapCreativeAssignmentTreatmentV1({ kind: 'temperature', temperaturePermille: temperaturePermille[bound], tintPermille: tintPermille[bound] }, 'temperature')).not.toBeNull();
+      expect(mapCreativeAssignmentTreatmentV1({ kind: 'vibrance', saturationPermille: saturationPermille[bound], vibrancePermille: 0 }, 'saturation')).not.toBeNull();
+    }
   });
 
   it('checks tone direction and retains editable controls over unchanged source pixels', () => {

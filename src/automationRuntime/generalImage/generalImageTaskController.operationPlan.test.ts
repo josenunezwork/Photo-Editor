@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_OPERATION_COPY } from '@/lib/automation/generalImage/operationPlanCopy';
 import { operationTestPhoto } from '@/lib/automation/generalImage/operationTestFixtures';
 import { encodeGeneralImagePixels, decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImagePixels, type GeneralImageProposal, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestImplementation } from '@/test/generalImageModelFixture';
 import { createGeneralImageTaskController } from './generalImageTaskController';
@@ -17,7 +18,7 @@ const oldRoute = { kind: 'finish', outcome: 'unsupported', summary: 'Legacy rout
 function fixture(reply: (request: GeneralImageModelRequest) => GeneralImageProposal | Promise<GeneralImageProposal>) {
   const propose = vi.fn(generalImageTestImplementation(async request => request.operationScene ? reply(request) : oldRoute));
   const worker: GeneralImageWorkerPort = {
-    status: vi.fn(async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', operationPlan: true,
+    status: vi.fn<GeneralImageWorkerPort['status']>(async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', operationPlan: true,
       provider: 'openai', model: GENERAL_IMAGE_TEST_POLICY.routine.model, providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null })),
     propose, imageEdit: vi.fn(), experiment: vi.fn(), cancel: vi.fn(async () => {}),
   };
@@ -46,6 +47,8 @@ it('delivers a compound draft after one planner call without running a critic or
     operationScene: expect.objectContaining({ corners: ['bottom-right'] }), role: 'planner', shareEvidence: true,
     previews: [expect.objectContaining({ role: 'source' })],
   }), expect.any(AbortSignal));
+  const [request] = run.propose.mock.calls[0]!;
+  expect(parseGeneralImageModelRequest(JSON.parse(JSON.stringify(request)))?.operationScene).toEqual(request.operationScene);
   expect(run.controller.getSnapshot()).toMatchObject({ modelCalls: 1, phase: 'ready', candidates: [
     { hardChecks: 'passed', review: 'unreviewed', reviewSummary: GENERAL_IMAGE_OPERATION_COPY.checked, pixels: { width: 300, height: 300 } },
   ] });
