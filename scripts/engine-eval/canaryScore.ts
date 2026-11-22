@@ -114,8 +114,8 @@ export async function scoreHeldoutBaselineConsensus(
   const measured = await applyArchiveMeasurements(trials, row => readScoreTrialImages(archive.root, row, false));
   return scoreRubricReceipts(measured.rows.map(row => {
     const { record, item } = row;
-    const judge = record.judge;
-    if (!record.resultFile || record.modelRefusal || !judge || judge.error !== null) return row;
+    const judge = record?.judge;
+    if (!record?.resultFile || record.modelRefusal || !judge || judge.error !== null) return row;
     const gemini = new Map(archive.geminiChecks.get(item.runKey)?.map(check => [check.id, check.label]));
     const deterministic = new Set(measured.measured.get(item.runKey)?.map(check => check.id));
     const checks = judge.checks.map(check => ({
