@@ -14,7 +14,8 @@ export interface EvalReportTrial {
 const score = (values: readonly number[]) => values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
 const dollars = (micros: number) => `$${(micros / 1_000_000).toFixed(6)}`;
 const number = (value: number | null, digits = 2) => value === null ? '—' : value.toFixed(digits);
-const usableJudge = (record: EvalTaskRunRecord | null) => record?.judge && !record.judge.error ? record.judge : null;
+const usableJudge = <T extends { readonly error: string | null }>(record: { readonly judge: T | null } | null) =>
+  record?.judge && !record.judge.error ? record.judge : null;
 const measureScore = (record: EvalTaskRunRecord | null) => score(record?.measures?.map(check => check.score) ?? []);
 const judgeScore = (record: EvalTaskRunRecord | null) => score(usableJudge(record)?.checks.map(check => Number(check.pass)) ?? []);
 const settled = (record: EvalTaskRunRecord | null) => (record?.settledImageMicros ?? 0) + (record?.judge?.settledMicros ?? 0);
@@ -41,8 +42,14 @@ export function summarizeEvalSets(trials: readonly EvalReportTrial[]) {
   });
 }
 
-export function summarizeEvalBatches(trials: readonly EvalReportTrial[]) {
-  const batches = new Map<string, EvalReportTrial[]>();
+type EvalBatchTrial = Pick<EvalReportTrial, 'item'> & {
+  readonly record: Pick<EvalTaskRunRecord, 'resultFile' | 'measures' | 'catalogue' | 'totalMs' | 'settledImageMicros'> & {
+    readonly judge: Pick<NonNullable<EvalTaskRunRecord['judge']>, 'overallPass' | 'error'> | null;
+  } | null;
+};
+
+export function summarizeEvalBatches(trials: readonly EvalBatchTrial[]) {
+  const batches = new Map<string, EvalBatchTrial[]>();
   for (const trial of trials) {
     if (trial.item.task.photoPaths.length < 2 || evalTaskSet(trial.item.task) === 'hard') continue;
     const key = `${trial.item.task.id}${trial.item.runTag ? `__${trial.item.runTag}` : ''}`;
@@ -63,10 +70,30 @@ export function summarizeEvalBatches(trials: readonly EvalReportTrial[]) {
       return checks.length === 3 && checks.every(check => check.score === 1);
     }).length;
     const layoutScore = insetSpread === null ? null : Math.max(0, Math.min(1, (8 - insetSpread) / 5));
+    const judged = rows.filter(row => usableJudge(row.record)).length;
     const allJudgedPass = rows.filter(row => usableJudge(row.record)?.overallPass).length === planned;
+    const catalogueRows = rows.flatMap(({ record }) => record?.catalogue ? [{ record, method: record.catalogue }] : []);
+    const method = catalogueRows[0]?.method;
+    const localJudges = catalogueRows.flatMap(({ record, method }) => {
+      const judge = method.disposition === 'local' ? usableJudge(record) : null;
+      return judge ? [judge] : [];
+    });
+    const methodStats = method ? {
+      authorCalls: method.authorCalls,
+      authoringMs: method.authoringMs,
+      recorded: catalogueRows.length,
+      exactSize: catalogueRows.filter(({ record }) => record.measures?.some(check => check.kind === 'size' && check.value === 0)).length,
+      observedInsetSpread: insets.length > 0 ? Math.max(...insets) - Math.min(...insets) : null,
+      exceptions: catalogueRows.filter(({ method }) => method.disposition === 'exception').length,
+      localJudged: localJudges.length,
+      missedExceptions: localJudges.filter(judge => !judge.overallPass).length,
+      meanEditingMs: (method.authoringMs + catalogueRows.reduce((sum, { record }) => sum + record.totalMs, 0)) / catalogueRows.length,
+      meanEditMicros: catalogueRows.reduce((sum, { record }) => sum + record.settledImageMicros, 0) / catalogueRows.length,
+    } : null;
     return {
       id, planned, outputs, membersMeetingLayout, memberInsets: insets, insetSpread,
-      layoutScore, allJudgedPass, consistent: membersMeetingLayout === planned && layoutScore === 1 && allJudgedPass,
+      layoutScore, judged, allJudgedPass, consistent: membersMeetingLayout === planned && layoutScore === 1 && allJudgedPass,
+      ...(methodStats ? { method: methodStats } : {}),
     };
   });
 }
@@ -188,6 +215,7 @@ export async function buildEvalReport(options: {
     heldImageMicros: record?.heldImageMicros ?? 0,
     judge: record?.judge ?? null, judgeScore: judgeScore(record), measureScore: measureScore(record),
     measures: record?.measures ?? [], followup: record?.followup ?? null, resultFile: record?.resultFile ?? null,
+    ...(record?.catalogue ? { catalogue: record.catalogue } : {}),
     modelRefusal: record?.modelRefusal ?? null,
     error: record?.error ?? record?.cappedReason ?? null, receipt: record ? `runs/${item.runKey}.json` : null,
   }));
@@ -221,10 +249,15 @@ export async function buildEvalReport(options: {
     lines.push(`| ${trialLink} | ${row.set} | ${number(row.firstDraftMs === null ? null : row.firstDraftMs / 1000)} / ${number(row.totalMs === null ? null : row.totalMs / 1000)} | ${row.receipt ? dollars(row.settledMicros) : '—'} | ${phase}${row.judgeScore === null ? '' : ` ${row.judge!.checks.filter(check => check.pass).length}/${row.judge!.checks.length}`} | ${measurements.length ? safeCell(measurements.join(' · ')) : '—'} |`);
   }
   if (batches.length) {
-    lines.push('', '## Ten-photo catalogue consistency', '',
+    lines.push('', '## Catalogue consistency', '',
       'Insets are measured on the product’s longest axis. The spread earns full credit at 3 percentage points or less and zero at 8 or more. A consistent set requires every image to meet its layout checks and pass visual review.', '');
     for (const batch of batches) {
-      lines.push(`- ${batch.id} produced ${batch.outputs}/${batch.planned} images. ${batch.membersMeetingLayout} met size, margin and white-background targets. Inset spread ${number(batch.insetSpread)} pp, spread score ${number(batch.layoutScore)}. ${batch.consistent ? 'Set passed.' : 'Set did not pass.'}`);
+      const verdict = batch.consistent ? 'Set passed.' : batch.judged < batch.planned ? 'Visual qualification incomplete.' : 'Set did not pass.';
+      lines.push(`- ${batch.id} produced ${batch.outputs}/${batch.planned} images. ${batch.membersMeetingLayout} met size, margin and white-background targets. Inset spread ${number(batch.insetSpread)} pp, spread score ${number(batch.layoutScore)}. ${verdict}`);
+      if (batch.method) {
+        const m = batch.method;
+        lines.push(`  ${m.authorCalls} planner authoring calls. Exact size ${m.exactSize}/${batch.planned}. Observed inset spread ${number(m.observedInsetSpread)} pp across ${batch.memberInsets.length} measured outputs. Per recorded photo ${number(m.meanEditingMs / 1000)} s and ${dollars(m.meanEditMicros)} in settled image edits. Timing includes amortized authoring and per-photo editing. Exceptions ${m.exceptions}/${m.recorded}, missed exceptions ${m.localJudged ? `${m.missedExceptions}/${m.localJudged} locally accepted photos judged` : 'unmeasured'}.`);
+      }
     }
   }
   if (weakest.length) {

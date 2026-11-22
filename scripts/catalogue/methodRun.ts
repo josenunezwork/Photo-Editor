@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, mkdir, mkdtemp, open, readdir, realpath, rename, rm } from 'node:fs/promises';
-import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 import { isProductSubjectPrompt } from '@/lib/automation/generalImage/methodRecipeProtocol';
 import { GENERAL_IMAGE_METHOD_RECIPE_LIMITS } from '@/lib/automation/generalImage/methodLocalCatalog';
 import { isRecord } from '@/lib/guards';
@@ -27,6 +27,9 @@ const isSupportedInput = (name: string) => ['.png', '.jpg', '.jpeg', '.webp'].in
 export interface MethodRunOptions {
   readonly method: unknown; readonly input: string; readonly out: string; readonly parameters?: LocalMethodParameters;
   readonly resume?: boolean; readonly jobs?: number; readonly allowSmaller?: boolean;
+  /** An ordered collection of paths relative to input. Omit to enumerate the input directory. */
+  readonly sources?: readonly string[];
+  readonly signal?: AbortSignal;
   /** A directory of agent-supplied mattes named by the original file's sha256 (`--mattes`). */
   readonly mattes?: string;
   /** JSON file mapping an original SHA-256 or an input path to a product noun. */
@@ -46,6 +49,7 @@ export interface MethodRunRow {
   readonly fallback?: 'smaller-frame';
   readonly outputWidth?: number;
   readonly outputHeight?: number;
+  readonly processingMs?: number;
 }
 
 const RETRYABLE_METHOD_FAILURES = new Set([
@@ -370,6 +374,7 @@ async function prepareRunSet(
   input: string,
   entries: readonly string[],
   workers: readonly MethodWorkerSlot[],
+  signal?: AbortSignal,
 ) {
   // Workers already downscale to the standard learning size before sending rasters.
   const learner = brandMarks ? createBrandMarkLearner({ maxEdge: null }) : undefined;
@@ -379,6 +384,7 @@ async function prepareRunSet(
   let unreadablePhotos = 0;
   try {
     await runOrderedMethodBatch(entries, workers, async (name, worker) => {
+      signal?.throwIfAborted();
       if (!isSupportedInput(name)) return undefined;
       const path = join(input, name);
       if (!(await exists(path))?.isFile()) return undefined;
@@ -438,7 +444,15 @@ async function resolveMethodInputs(options: MethodRunOptions, input: string) {
     if (error instanceof Error && error.message === LOCAL_CAPABILITY_MISMATCH) throw new Error(STALE_METHOD_FILE);
     throw error;
   });
-  const entries = await sourceEntries(input);
+  const entries = options.sources ? [...options.sources] : await sourceEntries(input);
+  if (options.sources) {
+    if (new Set(entries).size !== entries.length || !entries.length) throw new Error('Invalid method source set.');
+    for (const name of entries) {
+      const path = join(input, name);
+      if (!name || isAbsolute(name) || normalize(name) !== name || name.split(sep).includes('..')
+        || await realpath(path) !== path || !(await lstat(path)).isFile()) throw new Error('Invalid method source path.');
+    }
+  }
   const maximumBytes = invocation.method.artifact.limits.bytes;
   const subjects = options.subjectMap
     ? await readSubjectMap(options.subjectMap, input, options.input, entries, maximumBytes) : undefined;
@@ -493,6 +507,7 @@ export async function runMethodFiles(options: MethodRunOptions) {
 
 /** The journal is synced before progress is published. Output files are immutable across interrupted runs. */
 async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: readonly MethodWorkerSlot[]) {
+  options.signal?.throwIfAborted();
   const { input, destination, existing } = await resolveMethodPaths(options);
   if (existing && !options.resume) throw new Error('Destination exists. Use --resume to verify and continue.');
   const bindingPath = join(destination, 'run.json');
@@ -527,8 +542,9 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
   );
   let preparedSet: Awaited<ReturnType<typeof prepareRunSet>>;
   try {
-    preparedSet = await prepareRunSet(learnBrandMarks, setCapabilities.length > 0, maximumBytes, input, entries, workers);
+    preparedSet = await prepareRunSet(learnBrandMarks, setCapabilities.length > 0, maximumBytes, input, entries, workers, options.signal);
   } catch (error) {
+    options.signal?.throwIfAborted();
     if (!learnBrandMarks) throw error;
     const preparationError = formatPreparationError(error);
     const failedRows: MethodRunRow[] = entries.map(name => ({
@@ -571,6 +587,7 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
     : undefined;
   const binding = { schema: 'local-method-journal-v1', methodDigest: invocation.methodDigest,
     parameters: Object.fromEntries(Object.entries(invocation.parameters).sort(([a], [b]) => a.localeCompare(b))), input,
+    ...(options.sources ? { sources: entries } : {}),
     ...(options.allowSmaller ? { allowSmaller: true } : {}),
     ...(subjectMapDigest ? { subjectMapDigest } : {}),
     ...(options.brandMarks === 'off' ? { brandMarks: 'off' as const } : brandMarksDigest ? { brandMarksDigest } : {}),
@@ -635,14 +652,16 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
 
   type PreparedPhoto =
     | { readonly kind: 'prior'; readonly row: MethodRunRow }
-    | { readonly kind: 'new'; readonly sourceSha256: string; readonly result: MethodWorkResult; readonly distance: number | null }
-    | { readonly kind: 'failed'; readonly sourceSha256: string | null; readonly error: unknown };
+    | { readonly kind: 'new'; readonly sourceSha256: string; readonly result: MethodWorkResult; readonly distance: number | null; readonly started: number }
+    | { readonly kind: 'failed'; readonly sourceSha256: string | null; readonly error: unknown; readonly started: number };
 
   const preparePhoto = async (name: string, worker: MethodWorkerSlot): Promise<PreparedPhoto> => {
+    options.signal?.throwIfAborted();
     const prior = previous.get(name);
     if (prior && !retryMethodHold(prior, matteDirectory !== undefined)) return { kind: 'prior', row: prior };
     const path = join(input, name);
     let sourceSha256: string | null = null;
+    const started = performance.now();
     try {
       const bytes = await readOriginal(path, maximumBytes);
       sourceSha256 = hash(bytes);
@@ -651,7 +670,7 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
       const photo = { bytes, ...(subjectOverride ? { subjectOverride } : {}) };
       try {
         const result = worker ? await worker.execute(photo, { run, subjectAdmission }) : await options.execute!({ ...run, ...photo });
-        return { kind: 'new', sourceSha256, result, distance: thresholdDistance(result, invocation) };
+        return { kind: 'new', sourceSha256, result, distance: thresholdDistance(result, invocation), started };
       } catch (error) {
         if (error instanceof MethodSubjectAdmissionError) throw error;
         if (!(error instanceof Error) || error.message !== INTERNAL_METHOD_ERROR) reportMethodExecutionError(error);
@@ -659,11 +678,12 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
       }
     } catch (error) {
       if (error instanceof MethodSubjectAdmissionError) throw error;
-      return { kind: 'failed', sourceSha256, error };
+      return { kind: 'failed', sourceSha256, error, started };
     }
   };
 
   const publishPhoto = async (photo: PreparedPhoto, source: string, index: number) => {
+    options.signal?.throwIfAborted();
     if (photo.kind === 'prior') {
       const digest = photo.row.sourceSha256;
       if (digest !== null) {
@@ -698,6 +718,7 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
       await verifyMethodOriginal(path, photo.sourceSha256, maximumBytes);
       row = { source, sourceSha256, originalUnchanged, status: result.status === 'checks-passed' ? 'written' : 'needs-check',
         failures: [...result.receipt.failures], outputs, execution, thresholdDistance: photo.distance,
+        ...(options.sources ? { processingMs: Math.round(performance.now() - photo.started) } : {}),
         ...(result.fallback && outputs.length === 2 ? { fallback: result.fallback, outputWidth: result.outputWidth, outputHeight: result.outputHeight } : {}),
       };
     } catch (error) {
@@ -707,6 +728,7 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
       }
       row = { source, sourceSha256, originalUnchanged, status: 'needs-check',
         failures: [error instanceof Error ? error.message : 'local-execution-failed'], outputs,
+        ...(options.sources ? { processingMs: Math.round(performance.now() - photo.started) } : {}),
         ...(execution === undefined ? {} : { execution }) };
     }
     rows[index] = row;
