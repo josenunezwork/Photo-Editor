@@ -98,7 +98,7 @@ async function writeOnce(path: string, value: unknown) {
 
 async function main() {
   const { values } = parseArgs({ args: process.argv.slice(2).filter(arg => arg !== '--'), options: {
-    archive: { type: 'string', multiple: true }, out: { type: 'string' }, tasks: { type: 'string' },
+    archive: { type: 'string', multiple: true }, out: { type: 'string' },
     family: { type: 'string', multiple: true }, phase: { type: 'string', default: 'rejudge' },
     'spacing-ms': { type: 'string', default: '1000' }, 'send-dev-evidence': { type: 'boolean' },
   } });
@@ -114,7 +114,7 @@ async function main() {
   await mkdir(resolve(values.out), { mode: 0o700, recursive: true });
   const out = await realpath(values.out);
   assertDevPath(out);
-  const { outputs, coverage } = await loadDevOutputs(values.archive, values.tasks ?? 'scripts/engine-eval/tasks.json');
+  const { outputs, coverage } = await loadDevOutputs(values.archive, 'scripts/engine-eval/tasks.json');
   const tone = new Map(await Promise.all(outputs.filter(output => output.task.id === 'E10-brighten-dark-blue')
     .map(async output => [output.id, await describeTone(output)] as const)));
   await writeOnce(join(out, 'corpus.json'), { coverage, outputs: outputs.map(({ id, runKey, task, pixels, archive, ready, savedPass }) => ({
@@ -123,6 +123,7 @@ async function main() {
   const readAll = async () => (await Promise.all(JUDGE_FAMILIES.map(family => readVotes(join(out, `${family}.jsonl`))))).flat();
   let votes = await readAll();
   const pack = selectLabelPack(outputs, votes, tone);
+  const replayOrder = outputs.slice().sort((a, b) => Number(tone.has(b.id)) - Number(tone.has(a.id)) || a.id.localeCompare(b.id));
   if (phase === 'label') {
     if (pack.length === 0 || !outputs.every(output => JUDGE_FAMILIES.every(family =>
       votes.filter(vote => vote.outputId === output.id && vote.phase === 'rejudge' && vote.family === family && vote.checks !== null).length === STAGE_REPEATS))) {
@@ -143,7 +144,7 @@ async function main() {
           await writeOnce(join(out, `${family}-profile.json`), { profile: judge.executableProfile, model: judge.model });
           console.log(`${family}: image preflight passed (${judge.model}).`);
           await runFamily({
-            judge, outputs: phase === 'label' ? pack.map(item => item.output) : outputs.slice().sort((a, b) => a.id.localeCompare(b.id)),
+            judge, outputs: phase === 'label' ? pack.map(item => item.output) : replayOrder,
             phase: phase === 'label' ? 'label' : 'rejudge', out, spacing, signal: stop.signal,
             ...(phase === 'label' ? { blindIds: new Map(pack.map(item => [item.output.id, item.blindId])) } : {}),
           });
@@ -161,11 +162,12 @@ async function main() {
   const currentPack = selectLabelPack(outputs, votes, tone);
   const report = renderCalibrationReport(outputs, coverage, votes, tone, currentPack);
   await writeFile(join(out, 'calibration.md'), report, { mode: 0o600 });
-  const successful = new Set(votes.filter(vote => vote.checks !== null).map(voteKey));
-  const planned = phase === 'label' ? currentPack.length * JUDGE_FAMILIES.length : outputs.length * JUDGE_FAMILIES.length * STAGE_REPEATS;
-  const admitted = votes.filter(vote => vote.checks !== null && vote.phase === (phase === 'label' ? 'label' : 'rejudge'));
-  if (new Set(admitted.map(voteKey)).size !== planned) process.exitCode ??= 2;
-  console.log(`${successful.size} successful judgments in ${join(out, 'calibration.md')}.`);
+  const successful = votes.filter(vote => vote.checks !== null);
+  const rejudgeComplete = successful.filter(vote => vote.phase === 'rejudge').length === outputs.length * JUDGE_FAMILIES.length * STAGE_REPEATS;
+  const labelComplete = currentPack.length > 0
+    && successful.filter(vote => vote.phase === 'label').length === currentPack.length * JUDGE_FAMILIES.length;
+  if (!rejudgeComplete || (phase !== 'rejudge' && !labelComplete)) process.exitCode ??= 2;
+  console.log(`${successful.length} successful judgments in ${join(out, 'calibration.md')}.`);
 }
 
 main().catch(error => {
