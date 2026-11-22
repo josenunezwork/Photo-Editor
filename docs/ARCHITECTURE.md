@@ -261,27 +261,23 @@ cache separate from editor session state, so Hub, Project, and automation surfac
 
 Product-owned ambient Web Locks and BroadcastChannels resolve their registered names through `src/lib/platform/resourceScope.ts`, with a caller-selected bootstrap namespace and byte-identical empty-scope production names ([ADR 0086](adr/0086-namespaced-process-coordination.md)).
 
-Persistence uses a third hand-rolled IndexedDB database, `gimpshop-library` (now `DB_VERSION = 2`), with two
-in-line-keyed object stores: `projects` holds durable, unbounded `LibraryProject` records (metadata, document
-references, and small data-URL thumbnails) and `recentAssets` holds the heavy, non-JSON side-table for the recents
-strip (a thumbnail plus an optional re-grantable `FileSystemFileHandle`, keyed by a deterministic name+kind id).
-The v2 upgrade is deliberately schema-light: the IMP7 Projects-Round-2 fields are all **optional** additions to the
-existing records — per-project `notes`, `colorTag`, `lastOpenedAt`/`openCount`, and a `sync` bookkeeping block, plus
-per-document-ref `lastOpenedAt`, `openCount`, `revisionAtAdd`, and `storageBytes` (see `src/lib/library/types.ts`).
-Because every new field is optional, the `onupgradeneeded` handler is `oldVersion`-aware and idempotent — it needs
-no data migration and a v1 record loads unchanged. A new `placeholder` document source (`remote-handle` /
-`remote-pending`) represents a document known only from a cloud backup whose bytes are not on this device.
-`libraryDb.ts` copies
-`src/lib/platform/sessionRecovery.ts`'s open-with-timeout / `onblocked` race handling and its module-level serialized mutation queue
-verbatim, applies the same corrupt-record tolerance (bad records are skipped on load, never thrown), and enforces
-self-imposed byte budgets (a ~48 KB thumbnail cap, a 4 MiB per-project metadata budget, and a 24-record recents
-residency cap). The localStorage MRU `gimpshop.recentFiles.v1` (`src/lib/recent/recent.ts`) stays the authoritative ordered list for
-JSON-safe metadata (cap raised 8 → 12); IndexedDB holds only the bits localStorage cannot.
+The `gimpshop-library` IndexedDB database is at schema version 11. The `projects` store holds project metadata and
+document references, with limits of 5,000 photos and 16 MiB of metadata per project. The `documentThumbnails` store
+holds each photo's thumbnail, and screens resolve the visible thumbnails on demand. Sets of at least 128 linked-file
+handles are stored together in `projectFileHandles`. The project row and its referenced records are updated in a
+single transaction. Apply, bulk Keep, and Undo can reuse a loaded project after checking its stored revision and, when
+present, its linked-file record's revision. Keep and Undo can move a handle between the current photo and its retained
+original while reusing the same handle record.
 
-IMP9 ("PM as the moat") widens the project model with three more **optional** ref fields and **no
-`DB_VERSION` bump** — following the v1→v2 precedent exactly, because no object store or index changes, only
-the record shape. `LibraryDocumentRef` gains `rating?: number` (integer 1–5), `flag?: 'pick' | 'reject'`,
-and `versions?: readonly LibraryDocumentVersion[]` (`src/lib/library/types.ts`). The `isLibraryDocumentRef`/
+Older rows with inline thumbnails or handles remain readable. The next eligible project write moves those values
+into their separate stores. Earlier editor versions cannot reopen a database upgraded to version 11. A placeholder
+document can represent a cloud-backed photo whose source bytes are unavailable on this device. The `recentAssets`
+store holds thumbnails and optional re-grantable handles for the recents strip. The localStorage MRU
+`gimpshop.recentFiles.v1` remains the ordered list for its JSON-safe metadata.
+
+The project model includes three optional ref fields. `LibraryDocumentRef` carries `rating?: number` (integer
+1–5), `flag?: 'pick' | 'reject'`, and `versions?: readonly LibraryDocumentVersion[]`
+(`src/lib/library/types.ts`). The `isLibraryDocumentRef`/
 `isLibraryProject` guards get new clauses in the existing `isOptionalFiniteNumber` style, and per the house
 rule an invalid value (non-integer/out-of-range rating, unknown flag, malformed version entry) drops that
 field on load rather than throwing. The keyboard model for culling is a pure, unit-tested mapper
@@ -300,8 +296,8 @@ IMP7's "bulk import is a decoder coupled to the live GL compositor" rejection. I
 `AbortSignal` and stops at a file boundary, so a stopped batch never leaves a half-written ref; the returned
 `IngestSummary` carries `total` and `stopped` so the caller's single toast can say how much actually landed.
 `src/lib/library/hubSearch.ts`
-(pillar 4) is a pure `searchLibrary()` over the already-hydrated in-memory store — no index, no debounce at
-the 4 MiB/project scale — reusing the command-palette `fuzzyMatch`/`MatchRange` machinery and ranking
+(pillar 4) is a pure `searchLibrary()` over the already-hydrated in-memory store, reusing the command-palette
+`fuzzyMatch`/`MatchRange` machinery and ranking
 project-name > document-title > notes with recency tiebreak. `searchLibraryPage()` is the primary entry
 point, returning the capped page and the uncapped match total from one scan; `searchLibrary()` delegates to
 it, so the twenty-result cap is applied in exactly one place and the announced total can never be measured
