@@ -1,0 +1,115 @@
+import { SRGB8_TO_LINEAR, encodeLinear } from '@/lib/marketplace/color';
+import { alphaBoundingBox } from '@/lib/marketplace/layout';
+import type { RgbaImage, Size } from '@/lib/marketplace/types';
+import { type GeneralImageFrameOperation, type GeneralImageFrameTransform, parseGeneralImageFrameTransform } from './framing';
+
+function rotationComponents(rotation: number) {
+  const radians = rotation * Math.PI / 180;
+  return { cos: Math.cos(radians), sin: Math.sin(radians) };
+}
+
+export function planGeneralImageFrame(source: Size, output: Size, operation: GeneralImageFrameOperation, subject: Uint8Array | null): GeneralImageFrameTransform | null {
+  if (operation.kind === 'product') {
+    const box = subject && alphaBoundingBox(subject, source, 128);
+    if (!box) return null;
+    const scale = operation.fill * Math.min(output.width / box.width, output.height / box.height);
+    return parseGeneralImageFrameTransform({ source, output, centerX: box.x + box.width / 2, centerY: box.y + box.height / 2, scale, rotation: 0 });
+  }
+  const { cos, sin } = rotationComponents(operation.rotation);
+  const spanX = Math.abs(cos) * output.width + Math.abs(sin) * output.height;
+  const spanY = Math.abs(sin) * output.width + Math.abs(cos) * output.height;
+  const scale = operation.zoom * Math.max(spanX / source.width, spanY / source.height);
+  const halfX = spanX / (2 * scale), halfY = spanY / (2 * scale);
+  const centerX = Math.max(halfX, Math.min(source.width - halfX, operation.centerX * source.width));
+  const centerY = Math.max(halfY, Math.min(source.height - halfY, operation.centerY * source.height));
+  return parseGeneralImageFrameTransform({ source, output, centerX, centerY, scale, rotation: operation.rotation });
+}
+
+function inverse(transform: GeneralImageFrameTransform, source: Size, output: Size) {
+  const { cos, sin } = rotationComponents(transform.rotation);
+  const sx = transform.source.width / source.width, sy = transform.source.height / source.height;
+  const ox = transform.output.width / output.width, oy = transform.output.height / output.height;
+  return {
+    a: cos * ox / (sx * transform.scale), b: sin * oy / (sx * transform.scale),
+    c: -sin * ox / (sy * transform.scale), d: cos * oy / (sy * transform.scale),
+    x: transform.centerX / sx, y: transform.centerY / sy,
+  };
+}
+
+/** The same placement renders the draft, its comparison reference, and the native Keep. */
+export function renderGeneralImageFrame(source: RgbaImage, output: Size, transform: GeneralImageFrameTransform, matte: { size: Size; alpha: Uint8Array } | null, strip = { y: 0, height: output.height }): Uint8Array {
+  const result = new Uint8Array(output.width * strip.height * 4);
+  const { a, b, c, d, x, y } = inverse(transform, source, output);
+  const taps = Math.max(1, Math.min(4, Math.ceil(Math.max(Math.hypot(a, c), Math.hypot(b, d)) - 1e-9)));
+  const matteScaleX = matte ? matte.size.width / source.width : 0;
+  const matteScaleY = matte ? matte.size.height / source.height : 0;
+  const totals = new Float64Array(4);
+  for (let row = strip.y; row < strip.y + strip.height; row++) {
+    for (let col = 0; col < output.width; col++) {
+      totals.fill(0);
+      for (let ty = 0; ty < taps; ty++) {
+        for (let tx = 0; tx < taps; tx++) {
+          const dx = col + (tx + 0.5) / taps - output.width / 2;
+          const dy = row + (ty + 0.5) / taps - output.height / 2;
+          const u = x + a * dx + b * dy, v = y + c * dx + d * dy;
+          if (u < 0 || v < 0 || u >= source.width || v >= source.height) continue;
+          const px = Math.max(0, Math.min(source.width - 1, u - 0.5));
+          const py = Math.max(0, Math.min(source.height - 1, v - 0.5));
+          const left = Math.floor(px), top = Math.floor(py);
+          for (let j = 0; j < 2; j++) {
+            const sy = Math.min(source.height - 1, top + j);
+            const wy = j === 0 ? 1 - (py - top) : py - top;
+            for (let i = 0; i < 2; i++) {
+              const sx = Math.min(source.width - 1, left + i);
+              const weight = wy * (i === 0 ? 1 - (px - left) : px - left);
+              if (weight === 0) continue;
+              const p = (sy * source.width + sx) * 4;
+              const cover = matte ? matte.alpha[Math.floor((sy + 0.5) * matteScaleY) * matte.size.width + Math.floor((sx + 0.5) * matteScaleX)]! / 255 : 1;
+              const alpha = weight * cover * source.data[p + 3]! / 255;
+              totals[0]! += alpha * SRGB8_TO_LINEAR[source.data[p]!]!;
+              totals[1]! += alpha * SRGB8_TO_LINEAR[source.data[p + 1]!]!;
+              totals[2]! += alpha * SRGB8_TO_LINEAR[source.data[p + 2]!]!;
+              totals[3]! += alpha;
+            }
+          }
+        }
+      }
+      const dst = ((row - strip.y) * output.width + col) * 4;
+      const alpha = totals[3]! / (taps * taps);
+      for (let channel = 0; channel < 3; channel++) {
+        const linear = totals[channel]! / (taps * taps);
+        result[dst + channel] = encodeLinear(matte ? linear + 1 - alpha : alpha > 0 ? linear / alpha : 0);
+      }
+      result[dst + 3] = matte ? 255 : Math.round(alpha * 255);
+    }
+  }
+  return result;
+}
+
+export function warpGeneralImageFrameMask(mask: Uint8Array, transform: GeneralImageFrameTransform): { mask: Uint8Array; retained: number } {
+  const { source, output } = transform;
+  const out = new Uint8Array(output.width * output.height);
+  const { a, b, c, d, x, y } = inverse(transform, source, output);
+  for (let row = 0; row < output.height; row++) {
+    for (let col = 0; col < output.width; col++) {
+      const dx = col + 0.5 - output.width / 2, dy = row + 0.5 - output.height / 2;
+      const u = Math.floor(x + a * dx + b * dy), v = Math.floor(y + c * dx + d * dy);
+      if (u >= 0 && v >= 0 && u < source.width && v < source.height) out[row * output.width + col] = mask[v * source.width + u]!;
+    }
+  }
+  const { cos, sin } = rotationComponents(transform.rotation);
+  let covered = 0, kept = 0;
+  for (let index = 0; index < mask.length; index++) {
+    if (!mask[index]) continue;
+    covered++;
+    const dx = (index % source.width + 0.5 - x) * transform.scale;
+    const dy = (Math.floor(index / source.width) + 0.5 - y) * transform.scale;
+    const u = cos * dx - sin * dy + output.width / 2, v = sin * dx + cos * dy + output.height / 2;
+    if (u >= 0 && v >= 0 && u < output.width && v < output.height) kept++;
+  }
+  return { mask: out, retained: covered === 0 ? 1 : kept / covered };
+}
+
+export function generalImageFramingAlpha(rgba: Uint8Array): Uint8Array {
+  return Uint8Array.from({ length: rgba.length / 4 }, (_, index) => rgba[index * 4 + 3]!);
+}

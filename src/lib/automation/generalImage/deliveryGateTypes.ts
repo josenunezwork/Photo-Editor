@@ -41,6 +41,7 @@ export interface GeneralImageDeliveryGateEvaluateRequest {
   readonly promptsSha256: string;
   readonly candidate: GeneralImagePixels;
   readonly targetAlpha8Base64: string | null;
+  readonly frame?: import('./framing').GeneralImageFrameTransform;
 }
 export type GeneralImageDeliveryGateFailure = 'product-hue' | 'product-lettering' | 'person-identity' | 'dimensions';
 export type GeneralImageDeliveryGateCheck = 'product-hue' | 'product-lettering' | 'person-identity';

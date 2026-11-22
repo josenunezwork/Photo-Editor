@@ -1,3 +1,4 @@
+import { parseGeneralImageFrameTransform, sameFrameSize } from './framing';
 import type { GeneralImagePreservationCheckResult } from './preservationRubric';
 import { parseGeneralImageProviderRefusal } from './imageProviderRefusal';
 import { parseGeneralImageImageReceipt } from './imageReceipt';
@@ -840,11 +841,13 @@ function observation(value: unknown): GeneralImageObservation | null {
 export function parseGeneralImageExperimentOutcome(value: unknown): GeneralImageExperimentOutcome | null {
   if (!isExactDataRecord(value)) return null;
   if (value.kind === 'candidate') {
-    const v = readExactDataRecord(value, { required: ['kind', 'pixels', 'report'], optional: ['workingOutput'] });
+    const v = readExactDataRecord(value, { required: ['kind', 'pixels', 'report'], optional: ['workingOutput', 'frame'] });
     const pixels = v ? parseGeneralImagePixels(v.pixels) : null; const report = v ? parseGeneralImageProgramReport(v.report) : null;
     const workingOutput = v?.workingOutput === undefined ? null : parseGeneralImageWorkingOutputProof(v.workingOutput);
     if (v?.workingOutput !== undefined && (!workingOutput || workingOutput.kind !== 'python' || workingOutput.width !== pixels?.width || workingOutput.height !== pixels?.height)) return null;
-    return pixels && report ? { kind: 'candidate', pixels, report, ...(workingOutput ? { workingOutput } : {}) } : null;
+    const frame = v?.frame === undefined ? null : parseGeneralImageFrameTransform(v.frame);
+    if (v?.frame !== undefined && (!frame || !pixels || workingOutput || !sameFrameSize(frame.output, pixels))) return null;
+    return pixels && report ? { kind: 'candidate', pixels, report, ...(frame ? { frame } : {}), ...(workingOutput ? { workingOutput } : {}) } : null;
   }
   if (value.kind === 'observation') {
     const v = readExactDataRecord(value, { required: ['kind', 'report'] }); const report = v ? parseGeneralImageProgramReport(v.report) : null;

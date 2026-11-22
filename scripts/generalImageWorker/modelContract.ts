@@ -1,3 +1,4 @@
+import { GENERAL_IMAGE_FRAME_PROGRAM_PREFIX, requestedGeneralImageFrameSize } from '@/lib/automation/generalImage/framing';
 import { formatGeneralImagePreservationRubric, generalImagePreservationRubric, type GeneralImagePreservationCheck } from '@/lib/automation/generalImage/preservationRubric';
 import { criticPreservationChecks, criticPreservationGuidance, criticPreservationSchema, readCriticPreservationChecks } from './criticPreservation';
 import { generalImageGlassEffectRequested, isGeneralImageGlassContentsIntent } from '@/lib/automation/generalImage/glassContentsIntent';
@@ -2107,8 +2108,8 @@ function compactContractPreviews(
               assetId: fullCand.assetId,
               role: 'candidate',
               ...(candView ? { viewId: candView.viewId } : {}),
-              sourceWidth: sourceAsset?.width ?? fullCand.width,
-              sourceHeight: sourceAsset?.height ?? fullCand.height,
+              sourceWidth: candView?.width ?? fullCand.width,
+              sourceHeight: candView?.height ?? fullCand.height,
             },
             width: sheet.width,
             height: sheet.height,

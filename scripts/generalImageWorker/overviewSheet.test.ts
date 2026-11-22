@@ -65,6 +65,19 @@ describe('overviewSheet compact overview builders', () => {
     expect(buildBeforeAfterOverviewSheet(before, after)).toBe(sheet);
   });
 
+  it('centers different aspect ratios in their own panels without stretching', () => {
+    const before = makePngDataUrl(120, 40, [200, 40, 40, 255]);
+    const after = makePngDataUrl(40, 120, [40, 60, 210, 255]);
+    const sheet = buildBeforeAfterOverviewSheet(before, after)!;
+    const { data, width } = decodePngDataUrlSync(sheet.dataUrl)!;
+    const right = sheet.panelWidth + GENERAL_IMAGE_OVERVIEW_DIVIDER_PX;
+    const pixel = (x: number, y: number) => Array.from(data.subarray(4 * (y * width + x), 4 * (y * width + x) + 4));
+    expect(pixel(15, GENERAL_IMAGE_OVERVIEW_LABEL_BAND_PX + 5)).toEqual([28, 28, 32, 255]);
+    expect(pixel(15, GENERAL_IMAGE_OVERVIEW_LABEL_BAND_PX + 55)).toEqual([200, 40, 40, 255]);
+    expect(pixel(right + 15, GENERAL_IMAGE_OVERVIEW_LABEL_BAND_PX + 55)).toEqual([28, 28, 32, 255]);
+    expect(pixel(right + 55, GENERAL_IMAGE_OVERVIEW_LABEL_BAND_PX + 55)).toEqual([40, 60, 210, 255]);
+  });
+
   it('keeps small images at 100% native pixels in a single side-by-side sheet when keepNative is true', () => {
     const before = makePngDataUrl(320, 320, [100, 100, 100, 255]);
     const after = makePngDataUrl(320, 320, [150, 150, 150, 255]);

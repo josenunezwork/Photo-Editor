@@ -160,7 +160,7 @@ export class GeneralImageDockerRunner {
       if (result.code === 137) return { kind: 'refused', diagnostic: { stage: 'runtime', code: 'resource-limit', exceptionClass: null, programLine: null } };
       if (result.code !== null && result.code > 128) return { kind: 'refused', diagnostic: { stage: 'execute', code: 'program-error', exceptionClass: 'other', programLine: null } };
       if (result.code !== 0) return { kind: 'refused', diagnostic: { stage: 'runtime', code: 'runtime-unavailable', exceptionClass: null, programLine: null } };
-      if (!parsed) {
+      if (!parsed || (parsed.kind === 'candidate' && parsed.frame)) {
         process.stderr.write('experiment-outcome: failed to parse worker JSON outcome; refusing with invalid-result.\n');
         return { kind: 'refused', diagnostic: { stage: 'result', code: 'invalid-result', exceptionClass: null, programLine: null } };
       }

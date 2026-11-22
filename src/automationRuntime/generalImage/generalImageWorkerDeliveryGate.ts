@@ -120,7 +120,8 @@ export function createGeneralImageWorkerDeliveryGate(worker: Pick<GeneralImageWo
         const preparation = await prepare();
         signal.throwIfAborted();
         try {
-          const value = await worker.evaluateDeliveryGate({ version: evaluateVersion, taskId: context.taskId, sourceSha256: preparation.sourceSha256, promptsSha256: preparation.promptsSha256, candidate: candidate.pixels, targetAlpha8Base64 }, signal);
+          if (candidate.frame && evaluateVersion !== GENERAL_IMAGE_DELIVERY_GATE_SCHEMA_V2) throw new Error('The worker does not support framed identity checks.');
+          const value = await worker.evaluateDeliveryGate({ version: evaluateVersion, taskId: context.taskId, sourceSha256: preparation.sourceSha256, promptsSha256: preparation.promptsSha256, candidate: candidate.pixels, targetAlpha8Base64, ...(candidate.frame && evaluateVersion === GENERAL_IMAGE_DELIVERY_GATE_SCHEMA_V2 ? { frame: candidate.frame } : {}) }, signal);
           signal.throwIfAborted();
           const result = parseGeneralImageDeliveryGateEvaluateResult(value);
           if (!result) throw new Error('Invalid identity check result.');

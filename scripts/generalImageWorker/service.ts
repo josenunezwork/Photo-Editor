@@ -1,3 +1,5 @@
+import { GENERAL_IMAGE_FRAME_PROGRAM_PREFIX, generalImageFrameAllowed, generalImageFramePreviewSize, parseGeneralImageFrameOperation, requestedGeneralImageFrameSize, type GeneralImageFrameTransform } from '@/lib/automation/generalImage/framing';
+import { planGeneralImageFrame, renderGeneralImageFrame, warpGeneralImageFrameMask } from '@/lib/automation/generalImage/framingRaster';
 import { GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE, GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_GLASS_RELIGHT_FEATURE, GENERAL_IMAGE_GLASS_RELIGHT_HEADER } from '@/lib/automation/generalImage/glassContentsIntent';
 import { localWorkerComputePool, runWorkerDockerBranch, runWorkerRaster, withWorkerComputePool, WORKER_COMPUTE_STATUS, type WorkerComputePool } from './computePool';
@@ -189,6 +191,7 @@ class PersonCheckFailedError extends Error {
 /** Every grant budget is ordinary task accounting; held model capacity is reserved but not yet dispatched. */
 interface TaskGrant {
   compositeSubject?: Readonly<{ id: string; intentEpoch: number }>;
+  framedOutputs?: Map<string, Readonly<{ sourceSha256: string; frame: GeneralImageFrameTransform }>>;
   readonly assignmentId: string; readonly assignmentSpendLimits?: AssignmentSpendLimits; glassCropEpoch?: number; regionChain?: GeneralImageRegionChainAdmission; regionChainRetried?: boolean; readonly maxModelCalls?: number; heldModelMicros: number; heldModelCalls: number; variants?: ImageVariantsBatch; variantRequests?: Map<string, VariantRequestRecord>; personMasksBySource?: Map<string, readonly Uint8Array[]>; completeSubjectMasksBySource?: Map<string, readonly Uint8Array[]>; unfinalizedEngineRegionIds?: Set<string>; overlayPlatesByCandidate?: Map<string, RegisteredOutputOverlayPlates>; readonly originalReferenceAdmission?:GeneralImageOriginalReferenceAdmission; diagnosticCandidate?:DiagnosticCandidateRegistry; diagnosticCandidateThrough?:number; diagnosticCandidateEnded?:boolean; diagnosticCandidateBlocked?:boolean; diagnosticBudget?:DiagnosticMapBudget; diagnosticRasters?:DiagnosticRasterRegistry; diagnosticRetired?:boolean; diagnosticBlocked?:boolean; readonly expires: number; readonly maxCost: number; readonly identity: string; readonly maxModelCost: number; readonly modelPolicy: string; readonly sharing: boolean; readonly assets: GeneralImageModelRequest['assets']; readonly images: boolean; imageBlocked: boolean; readonly imageService: GeneralImageWorkerStatus['imageService']; calls: number; repairCalls: number; modelCost: number; experiments: number; imageCalls: number; successfulImageCalls: number; regionCalls: number; reservedRegionCalls: number; cost: number; intentEpoch: number | null; revoked: boolean; readonly preparations: GeneralImageMethodRegionPreparations; regions: GeneralImageTaskRegionRegistry | null; working: WorkingInputRegistry | null; workingContext: GeneralImageModelRequest | null
 }
 interface Operation { detachedPaidSettlement?: boolean; requestLocalCancellation?: boolean; diagnosticCandidateRevision?:number; diagnosticCandidate?:boolean; diagnosticRetirement?:boolean; diagnosticRaster?:boolean; taskId: string | null; collectionParentKey:string|null; collectionEpochKey:string|null; readonly controller: AbortController; readonly settled: Promise<void>; settle(): void; cleanup: Promise<void> | null; computeStarted: boolean }
@@ -617,7 +620,7 @@ function selectCompositeSubject(
 function advanceIntent(grant: TaskGrant, epoch: number): boolean {
   if (!Number.isSafeInteger(epoch) || epoch < 0 || (grant.intentEpoch !== null && epoch < grant.intentEpoch)) return false;
   if (!grant.preparations.useIntentEpoch(epoch)) return false;
-  if (grant.intentEpoch !== null && grant.intentEpoch !== epoch) { grant.unfinalizedEngineRegionIds?.clear(); grant.variants?.finish(); grant.variants=undefined; grant.diagnosticCandidate?.retire();grant.diagnosticCandidate=undefined;grant.diagnosticCandidateThrough=-1;grant.diagnosticCandidateEnded=false;grant.diagnosticCandidateBlocked=false;grant.diagnosticRasters?.retire();grant.diagnosticRasters=undefined;grant.diagnosticBudget?.retire();grant.diagnosticBudget=undefined;grant.diagnosticRetired=false;grant.diagnosticBlocked=false; grant.working?.revoke(); grant.working = null; grant.workingContext = null; }
+  if (grant.intentEpoch !== null && grant.intentEpoch !== epoch) { grant.framedOutputs?.clear(); grant.unfinalizedEngineRegionIds?.clear(); grant.variants?.finish(); grant.variants=undefined; grant.diagnosticCandidate?.retire();grant.diagnosticCandidate=undefined;grant.diagnosticCandidateThrough=-1;grant.diagnosticCandidateEnded=false;grant.diagnosticCandidateBlocked=false;grant.diagnosticRasters?.retire();grant.diagnosticRasters=undefined;grant.diagnosticBudget?.retire();grant.diagnosticBudget=undefined;grant.diagnosticRetired=false;grant.diagnosticBlocked=false; grant.working?.revoke(); grant.working = null; grant.workingContext = null; }
   grant.intentEpoch = epoch;
   return grant.regions === null || grant.regions.useIntentEpoch(epoch);
 }
@@ -1809,6 +1812,13 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         operation.requestLocalCancellation = true;
         operation.taskId = parsed.taskId;
         if (!deliveryGateCache) { send(response, 503, { code: 'delivery-gate-unavailable' }, origin); return; }
+        if (parsed.kind === 'evaluate' && parsed.input.frame) {
+          const digest = sourceDigest(parsed.input.candidate);
+          const recorded = digest && liveGrant(parsed.taskId)?.framedOutputs?.get(digest);
+          if (!recorded || recorded.sourceSha256 !== parsed.input.sourceSha256 || JSON.stringify(recorded.frame) !== JSON.stringify(parsed.input.frame)) {
+            send(response, 409, { code: 'unrecorded-frame' }, origin); return;
+          }
+        }
         releaseSlot = await scheduler.acquireNative(controller.signal);
         if (!beforeDeadline()) throw new Error('cancelled');
         try {
@@ -3174,6 +3184,54 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         if (!await validMethodExecution(parsed, grant.assets,preparedReferenceCap,supportSetCap) || !beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) { if(child) child.finish(); send(response, 409, { code: 'task-unavailable' }, origin); return; }
         const registry = taskRegions(grant, parsed.taskId, parsed.assets);
         if (!advanceIntent(grant, parsed.intentEpoch)) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
+        if (parsed.program.startsWith(GENERAL_IMAGE_FRAME_PROGRAM_PREFIX)) {
+          const framing = parseGeneralImageFrameOperation(parsed.program);
+          const context = grant.workingContext;
+          const contract = context && requestContract(context.goal, context.userDirections);
+          if (!framing || !context || !contract || !registry || child || parsed.method || parsed.targetRegionId
+            || parsed.localRepairInput || parsed.currentRegionInput || parsed.maskRegionIds
+            || parsed.assets.some(asset => asset.role === 'mask') || grant.assets.some(asset => asset.role === 'mask')
+            || !generalImageFrameAllowed(contract, framing, [context.goal, ...context.userDirections])) {
+            send(response, 409, { code: 'task-unavailable' }, origin); return;
+          }
+          const original = registry.sourceAsset();
+          const sourceSize = { width: original.width, height: original.height };
+          const requestedSize = requestedGeneralImageFrameSize(contract);
+          const targetSize = generalImageFramePreviewSize(requestedSize ?? sourceSize);
+          if (!targetSize) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
+          const subject = framing.kind === 'product' ? registry.getEffectiveMask(framing.regionId) : null;
+          const current = () => !controller.signal.aborted && beforeDeadline(grant)
+            && liveGrant(parsed.taskId) === grant && grant.intentEpoch === parsed.intentEpoch && grant.workingContext === context;
+          grant.experiments += 1; operation!.taskId = parsed.taskId; armTaskDeadline(grant);
+          const framed = await runWorkerRaster(controller.signal, () => {
+            const transform = planGeneralImageFrame(sourceSize, targetSize, framing, subject);
+            const data = decodeGeneralImagePixels(original);
+            if (!transform || !data) return null;
+            const rgba = renderGeneralImageFrame({ ...sourceSize, data }, targetSize, transform, subject ? { size: sourceSize, alpha: subject } : null);
+            const measurements: Record<string, number> = { width: targetSize.width, height: targetSize.height, ...(requestedSize ? { outputWidth: requestedSize.width, outputHeight: requestedSize.height } : {}) };
+            if (subject) {
+              const placed = warpGeneralImageFrameMask(subject, transform).mask;
+              let x0 = targetSize.width, x1 = 0, y0 = targetSize.height, y1 = 0;
+              for (let i = 0; i < placed.length; i++) {
+                if (placed[i]! < 128) continue;
+                const x = i % targetSize.width, y = Math.floor(i / targetSize.width);
+                x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + 1); y1 = Math.max(y1, y + 1);
+              }
+              Object.assign(measurements, { leftMargin: x0, topMargin: y0, rightMargin: targetSize.width - x1, bottomMargin: targetSize.height - y1 });
+            }
+            const summary = framing.kind === 'product' ? 'Centered the product on white.' : 'Reframed the original photo.';
+            return { kind: 'candidate' as const, pixels: { ...targetSize, rgbaBase64: Buffer.from(rgba).toString('base64') }, report: { summary, measurements }, frame: transform };
+          });
+          if (current()) {
+            const inputDigest = sourceDigest(original), outputDigest = framed && sourceDigest(framed.pixels);
+            if (framed && inputDigest && outputDigest) {
+              (grant.framedOutputs ??= new Map()).set(outputDigest, { sourceSha256: inputDigest, frame: framed.frame });
+              cacheOutput(framed.pixels, response);
+            }
+            await sendPacketOrJson(request, response, 200, framed ?? { kind: 'refused', diagnostic: { stage: 'result', code: 'invalid-result', exceptionClass: null, programLine: null } }, origin, current);
+          }
+          return;
+        }
         const chain = grant.regionChain;
         const chainEdit = chain?.proposal.edit;
         const chainedExperiment = chain && chainEdit && 'program' in chainEdit ? { chain, program: chainEdit.program } : null;
@@ -3302,7 +3360,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           enforced = { ...candidate, report: { ...candidate.report, summary } };
           if (authorizationCurrent() && subjectId && subject) grant.compositeSubject = { id: subjectId, intentEpoch: parsed.intentEpoch };
         }
-        if (enforced?.kind==='candidate'&&enforced.workingOutput) { if(child) child.finish(); send(response,502,{code:'invalid-worker-result'},origin); return; }
+        if (enforced?.kind==='candidate'&&(enforced.workingOutput || enforced.frame)) { if(child) child.finish(); send(response,502,{code:'invalid-worker-result'},origin); return; }
         if (child) {
           if (enforced?.kind === 'candidate') {
             if (!authorizationCurrent() || !await runWorkerRaster(controller.signal, () => child.candidate(enforced.pixels)) || !authorizationCurrent()) {

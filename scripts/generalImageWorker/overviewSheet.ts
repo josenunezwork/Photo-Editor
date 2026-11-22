@@ -366,15 +366,15 @@ export function buildBeforeAfterOverviewSheet(
 
   const before = decodePngDataUrlSync(beforeDataUrl);
   const after = decodePngDataUrlSync(afterDataUrl);
-  if (!before || !after || before.width !== after.width || before.height !== after.height) {
-    return memoSet(beforeAfterMemo, key, null);
-  }
-  const native = keepNative && Math.max(before.width, before.height) <= GENERAL_IMAGE_OVERVIEW_NATIVE_MAX_EDGE;
-  const scale = native ? 1 : Math.min(1, maxPanelEdge / Math.max(before.width, before.height));
-  const panelWidth = Math.max(1, Math.round(before.width * scale));
-  const panelHeight = Math.max(1, Math.round(before.height * scale));
-  const leftPixels = downsampleRgba(before, panelWidth, panelHeight);
-  const rightPixels = downsampleRgba(after, panelWidth, panelHeight);
+  if (!before || !after) return memoSet(beforeAfterMemo, key, null);
+  const longest = Math.max(before.width, before.height, after.width, after.height);
+  const native = keepNative && longest <= GENERAL_IMAGE_OVERVIEW_NATIVE_MAX_EDGE;
+  const scale = native ? 1 : Math.min(1, maxPanelEdge / longest);
+  const leftWidth = Math.max(1, Math.round(before.width * scale)), leftHeight = Math.max(1, Math.round(before.height * scale));
+  const rightWidth = Math.max(1, Math.round(after.width * scale)), rightHeight = Math.max(1, Math.round(after.height * scale));
+  const panelWidth = Math.max(leftWidth, rightWidth), panelHeight = Math.max(leftHeight, rightHeight);
+  const leftPixels = downsampleRgba(before, leftWidth, leftHeight);
+  const rightPixels = downsampleRgba(after, rightWidth, rightHeight);
 
   const width = panelWidth * 2 + GENERAL_IMAGE_OVERVIEW_DIVIDER_PX;
   const height = panelHeight + GENERAL_IMAGE_OVERVIEW_LABEL_BAND_PX;
@@ -387,8 +387,8 @@ export function buildBeforeAfterOverviewSheet(
   }
   drawLabel(canvas, width, height, 'BEFORE', 4, 2);
   drawLabel(canvas, width, height, 'AFTER', panelWidth + GENERAL_IMAGE_OVERVIEW_DIVIDER_PX + 4, 2);
-  blitOpaquePanel(canvas, width, leftPixels, panelWidth, panelHeight, 0, GENERAL_IMAGE_OVERVIEW_LABEL_BAND_PX);
-  blitOpaquePanel(canvas, width, rightPixels, panelWidth, panelHeight, panelWidth + GENERAL_IMAGE_OVERVIEW_DIVIDER_PX, GENERAL_IMAGE_OVERVIEW_LABEL_BAND_PX);
+  blitOpaquePanel(canvas, width, leftPixels, leftWidth, leftHeight, Math.floor((panelWidth - leftWidth) / 2), GENERAL_IMAGE_OVERVIEW_LABEL_BAND_PX + Math.floor((panelHeight - leftHeight) / 2));
+  blitOpaquePanel(canvas, width, rightPixels, rightWidth, rightHeight, panelWidth + GENERAL_IMAGE_OVERVIEW_DIVIDER_PX + Math.floor((panelWidth - rightWidth) / 2), GENERAL_IMAGE_OVERVIEW_LABEL_BAND_PX + Math.floor((panelHeight - rightHeight) / 2));
 
   return memoSet(beforeAfterMemo, key, Object.freeze({
     dataUrl: encodePngDataUrl(width, height, canvas),
@@ -396,7 +396,7 @@ export function buildBeforeAfterOverviewSheet(
     height,
     panelWidth,
     panelHeight,
-    native: native && panelWidth === before.width && panelHeight === before.height,
+    native: scale === 1 && keepNative,
   }));
 }
 
